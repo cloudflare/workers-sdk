@@ -1,6 +1,6 @@
 import assert from "node:assert";
 import { createReadStream } from "node:fs";
-import { lstat, readdir, readFile } from "node:fs/promises";
+import { lstat, readdir, readFile, stat } from "node:fs/promises";
 import * as path from "node:path";
 import {
 	CF_ASSETS_IGNORE_FILENAME,
@@ -728,7 +728,7 @@ export const buildAssetManifest = async (
 			}
 
 			const filepath = path.join(dir, relativeFilepath);
-			const filestat = await lstat(filepath);
+			const filestat = await stat(filepath);
 
 			if (filestat.isSymbolicLink() || filestat.isDirectory()) {
 				return;
