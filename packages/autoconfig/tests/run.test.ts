@@ -2038,6 +2038,7 @@ export default { plugins: [analog({ ssr: false }), nitro({ static: true })] };`,
 			if (existingPackageJson) {
 				await seed({ "package.json": JSON.stringify(packageJson) });
 			}
+			const context = createMockContext();
 			const install = vi
 				.spyOn(cliPackages, "installPackages")
 				.mockImplementation(async () => {
@@ -2063,12 +2064,17 @@ export default { plugins: [analog({ ssr: false }), nitro({ static: true })] };`,
 						manager === "pnpm" ? PnpmPackageManager : NpmPackageManager,
 				},
 				{
-					context: createMockContext(),
+					context,
 					skipConfirmations: true,
 					runBuild: false,
 				}
 			);
 			expect(install).toHaveBeenCalledTimes(1);
+			if (manager === "pnpm") {
+				expect(context.logger.log).toHaveBeenCalledWith(
+					"🔨 Allow dependency build scripts in pnpm-workspace.yaml:"
+				);
+			}
 		}
 	);
 
@@ -2082,7 +2088,17 @@ export default { plugins: [analog({ ssr: false }), nitro({ static: true })] };`,
 				"pnpm-workspace.yaml": original,
 			});
 			const context = createMockContext();
-			vi.mocked(context.dialogs.confirm).mockResolvedValue(false);
+			vi.mocked(context.dialogs.confirm).mockImplementation(async (message) => {
+				if (message === "Proceed with setup?") {
+					expect(context.logger.log).toHaveBeenCalledWith(
+						"🔨 Allow dependency build scripts in pnpm-workspace.yaml:"
+					);
+					expect(context.logger.log).toHaveBeenCalledWith(" - esbuild");
+					expect(context.logger.log).toHaveBeenCalledWith(" - workerd");
+					expect(readFileSync("pnpm-workspace.yaml", "utf8")).toBe(original);
+				}
+				return false;
+			});
 			const install = vi
 				.spyOn(cliPackages, "installPackages")
 				.mockResolvedValue();
@@ -2107,6 +2123,9 @@ export default { plugins: [analog({ ssr: false }), nitro({ static: true })] };`,
 				await result;
 			}
 			expect(readFileSync("pnpm-workspace.yaml", "utf8")).toBe(original);
+			expect(context.logger.log).toHaveBeenCalledWith(
+				"🔨 Allow dependency build scripts in pnpm-workspace.yaml:"
+			);
 			expect(install).not.toHaveBeenCalled();
 		}
 	);
