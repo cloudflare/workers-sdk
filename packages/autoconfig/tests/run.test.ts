@@ -2025,4 +2025,89 @@ export default { plugins: [analog({ ssr: false }), nitro({ static: true })] };`,
 
 		expect(existsSync(".assetsignore")).toBe(false);
 	});
+
+	it.for([
+		{ manager: "pnpm", existingPackageJson: true },
+		{ manager: "npm", existingPackageJson: true },
+		{ manager: "pnpm", existingPackageJson: false },
+		{ manager: "npm", existingPackageJson: false },
+	] as const)(
+		"sets up pnpm approvals before installing with $manager (existing package.json: $existingPackageJson)",
+		async ({ manager, existingPackageJson }, { expect }) => {
+			const packageJson = { name: "build-approval-app" };
+			if (existingPackageJson) {
+				await seed({ "package.json": JSON.stringify(packageJson) });
+			}
+			const install = vi
+				.spyOn(cliPackages, "installPackages")
+				.mockImplementation(async () => {
+					expect(existsSync("pnpm-workspace.yaml")).toBe(manager === "pnpm");
+					if (manager === "pnpm") {
+						expect(readFileSync("pnpm-workspace.yaml", "utf8")).toContain(
+							"workerd: true"
+						);
+					}
+				});
+			await runAutoConfig(
+				{
+					configured: false,
+					projectPath: process.cwd(),
+					workerName: packageJson.name,
+					framework: new ViteBuildToolFramework({
+						id: "static",
+						name: "Static",
+					}),
+					outputDir: "dist",
+					packageJson: existingPackageJson ? packageJson : undefined,
+					packageManager:
+						manager === "pnpm" ? PnpmPackageManager : NpmPackageManager,
+				},
+				{
+					context: createMockContext(),
+					skipConfirmations: true,
+					runBuild: false,
+				}
+			);
+			expect(install).toHaveBeenCalledTimes(1);
+		}
+	);
+
+	it.for(["dry-run", "cancelled"] as const)(
+		"leaves pnpm policy untouched for %s setup",
+		async (mode, { expect }) => {
+			const packageJson = { name: "unchanged-app" };
+			const original = "# keep existing policy\nallowBuilds: {sharp: true}\n";
+			await seed({
+				"package.json": JSON.stringify(packageJson),
+				"pnpm-workspace.yaml": original,
+			});
+			const context = createMockContext();
+			vi.mocked(context.dialogs.confirm).mockResolvedValue(false);
+			const install = vi
+				.spyOn(cliPackages, "installPackages")
+				.mockResolvedValue();
+			const result = runAutoConfig(
+				{
+					configured: false,
+					projectPath: process.cwd(),
+					workerName: packageJson.name,
+					framework: new ViteBuildToolFramework({
+						id: "static",
+						name: "Static",
+					}),
+					outputDir: "dist",
+					packageJson,
+					packageManager: PnpmPackageManager,
+				},
+				{ context, dryRun: mode === "dry-run", runBuild: false }
+			);
+			if (mode === "cancelled") {
+				await expect(result).rejects.toThrow("Setup cancelled");
+			} else {
+				await result;
+			}
+			expect(readFileSync("pnpm-workspace.yaml", "utf8")).toBe(original);
+			expect(install).not.toHaveBeenCalled();
+		}
+	);
 });

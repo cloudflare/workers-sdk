@@ -55,6 +55,7 @@ import {
 	CF_VITE_PLUGIN_VERSION_RANGE,
 	CF_VITE_VERSION_RANGE,
 } from "./frameworks/utils/vite-plugin-version";
+import { writePnpmBuildApprovals } from "./pnpm-build-approvals";
 import {
 	CLOUDFLARE_TYPES_INCLUDE,
 	getCloudflareTypesTsconfigUpdate,
@@ -332,6 +333,10 @@ export async function runAutoConfig(
 
 	const hasPackageJson =
 		packageJson !== undefined || scaffold?.createPackageJson;
+	if (hasPackageJson && packageManager.type === "pnpm") {
+		await writePnpmBuildApprovals(projectPath);
+	}
+
 	if (hasPackageJson) {
 		if (target === "cf") {
 			const packages = getCfPackagesToInstall(
