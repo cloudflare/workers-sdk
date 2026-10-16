@@ -2044,9 +2044,13 @@ export default { plugins: [analog({ ssr: false }), nitro({ static: true })] };`,
 				.mockImplementation(async () => {
 					expect(existsSync("pnpm-workspace.yaml")).toBe(manager === "pnpm");
 					if (manager === "pnpm") {
-						expect(readFileSync("pnpm-workspace.yaml", "utf8")).toContain(
-							"workerd: true"
-						);
+						expect(readFileSync("pnpm-workspace.yaml", "utf8"))
+							.toMatchInlineSnapshot(`
+								"allowBuilds:
+								  esbuild: true
+								  workerd: true
+								"
+							`);
 					}
 				});
 			await runAutoConfig(
@@ -2075,6 +2079,7 @@ export default { plugins: [analog({ ssr: false }), nitro({ static: true })] };`,
 					"🔨 Allow dependency build scripts in pnpm-workspace.yaml:"
 				);
 			}
+			expect(existsSync("pnpm-workspace.yaml")).toBe(manager === "pnpm");
 		}
 	);
 
