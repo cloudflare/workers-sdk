@@ -28,7 +28,6 @@
 		"typegen:cf:rpc": "cd rpc && cf workers types --include-runtime=false",
 		"typegen:cf:web-assembly": "cd web-assembly && cf workers types --include-runtime=false",
 		"typegen:cf:workers-assets": "cd workers-assets && cf workers types --include-runtime=false",
-		"typegen:cf:workers-assets-no-dir": "cd workers-assets-no-dir && cf workers types --include-runtime=false",
 		"typegen:cf:workflows": "cd workflows && cf workers types --include-runtime=false",
 		"typegen:cf:workflows-exports": "cd workflows-exports && cf workers types --include-runtime=false",
 		"typegen:container-app": "wrangler types ./container-app/src/env.d.ts -c ./container-app/wrangler.jsonc --no-include-runtime",
