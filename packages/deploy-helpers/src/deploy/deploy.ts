@@ -211,7 +211,11 @@ async function deployWorker(
 	const assetsOptions = resolveAssetOptions(props, config);
 
 	// Any validation that does not require API calls should go in validateWorkerProps()
-	const { name } = validateWorkerProps({ ...props, assetsOptions }, config);
+	const { name } = validateWorkerProps(
+		{ ...props, assetsOptions },
+		config,
+		options.deployCommand
+	);
 	const scriptName = name;
 	let latestDeployment: ApiDeployment | undefined;
 
