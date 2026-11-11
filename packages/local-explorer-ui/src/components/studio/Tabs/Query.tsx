@@ -1,5 +1,4 @@
 import { Button, DropdownMenu } from "@cloudflare/kumo";
-import { SplitPane } from "@cloudflare/workers-editor-shared";
 import { BinocularsIcon, CaretDownIcon, PlayIcon } from "@phosphor-icons/react";
 import {
 	useCallback,
@@ -14,6 +13,7 @@ import { beautifySQLQuery } from "../../../utils/studio/formatter";
 import { useStudioContext } from "../Context";
 import { StudioQueryResultSummary } from "../QueryResult/Summary";
 import { StudioQueryResultTab } from "../QueryResult/Tab";
+import { SplitPane } from "../SplitPane";
 import { StudioSQLEditor } from "../SQLEditor";
 import {
 	resolveStudioToNearestStatement,

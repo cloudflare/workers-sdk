@@ -1,11 +1,11 @@
 import { Button } from "@cloudflare/kumo";
-import { SplitPane } from "@cloudflare/workers-editor-shared";
 import { KeyIcon } from "@phosphor-icons/react";
 import { produce } from "immer";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { getIsSchemaDirty } from "../../../../utils/studio";
 import { useModal } from "../../Modal";
 import { StudioCommitConfirmation } from "../../Modal/CommitConfirmation";
+import { SplitPane } from "../../SplitPane";
 import { StudioSQLEditor } from "../../SQLEditor";
 import { StudioColumnEditorModal, StudioColumnSchemaEditor } from "./Column";
 import { StudioConstraintListEditor } from "./ConstraintListEditor";
