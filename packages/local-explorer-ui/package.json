@@ -21,9 +21,8 @@
 		"test:watch": "vitest"
 	},
 	"dependencies": {
-		"@base-ui/react": "^1.1.0",
-		"@cloudflare/kumo": "^1.18.0",
-		"@cloudflare/workers-editor-shared": "^0.1.1",
+		"@base-ui/react": "^1.9.0",
+		"@cloudflare/kumo": "^2.18.0",
 		"@codemirror/autocomplete": "^6.20.0",
 		"@codemirror/commands": "^6.10.2",
 		"@codemirror/lang-sql": "^6.10.0",
