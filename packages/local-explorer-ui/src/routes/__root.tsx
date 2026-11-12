@@ -1,4 +1,4 @@
-import { Sidebar, Toasty } from "@cloudflare/kumo";
+import { Toasty } from "@cloudflare/kumo";
 import {
 	createRootRoute,
 	Outlet,
@@ -6,25 +6,11 @@ import {
 	useRouter,
 	useRouterState,
 } from "@tanstack/react-router";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { localExplorerListWorkers } from "../api";
 import { NotFound } from "../components/NotFound";
-import { AppSidebar } from "../components/Sidebar";
-import {
-	filterVisibleWorkers,
-	getSelectedWorker,
-} from "../components/WorkerSelector";
-import {
-	loadSidebarOpenState,
-	saveSidebarOpenState,
-} from "../utils/sidebar-state";
-import {
-	applyThemeMode,
-	getNextThemeMode,
-	loadThemeMode,
-	saveThemeMode,
-} from "../utils/theme-state";
-import type { ThemeMode } from "../utils/theme-state";
+import { AppSidebar, AppSidebarProvider } from "../components/sidebar";
+import { filterVisibleWorkers, getSelectedWorker } from "../utils/workers";
 
 export const Route = createRootRoute({
 	component: RootLayout,
@@ -53,24 +39,6 @@ function RootLayout() {
 		includeSearch: false,
 		to: "/email/routing/$captureId",
 	});
-
-	const [sidebarOpen, setSidebarOpen] = useState<boolean>(loadSidebarOpenState);
-	const [themeMode, setThemeMode] = useState<ThemeMode>(loadThemeMode);
-
-	const handleSidebarOpenChange = useCallback((open: boolean) => {
-		setSidebarOpen(open);
-		saveSidebarOpenState(open);
-	}, []);
-
-	const handleCycleTheme = useCallback(() => {
-		const next = getNextThemeMode(themeMode);
-		saveThemeMode(next);
-		applyThemeMode(
-			next,
-			window.matchMedia("(prefers-color-scheme: dark)").matches
-		);
-		setThemeMode(next);
-	}, [themeMode]);
 
 	// Filter out internal workers (like __asset-worker__, __router-worker__, etc.)
 	const visibleWorkers = useMemo(
@@ -109,24 +77,18 @@ function RootLayout() {
 	return (
 		<Toasty>
 			<div className="flex h-screen overflow-hidden">
-				<Sidebar.Provider
-					onOpenChange={handleSidebarOpenChange}
-					open={sidebarOpen}
-					resizable={true}
-				>
+				<AppSidebarProvider>
 					<AppSidebar
 						bindings={selectedWorkerObj?.bindings}
 						currentPath={currentPath}
-						onCycleTheme={handleCycleTheme}
 						onWorkerChange={handleWorkerChange}
 						selectedWorker={selectedWorker}
-						themeMode={themeMode}
 						workers={visibleWorkers}
 					/>
 					<main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
 						<Outlet />
 					</main>
-				</Sidebar.Provider>
+				</AppSidebarProvider>
 			</div>
 		</Toasty>
 	);
