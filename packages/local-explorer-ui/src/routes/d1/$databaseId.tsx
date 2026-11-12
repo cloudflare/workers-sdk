@@ -19,8 +19,8 @@ import { Studio } from "../../components/studio";
 import { DropTableConfirmationModal } from "../../components/studio/Modal/DropTableConfirmation";
 import { StudioTableActionsDropdown } from "../../components/studio/Table/ActionsDropdown";
 import { TableSelect } from "../../components/TableSelect";
-import { getSelectedWorker } from "../../components/WorkerSelector";
 import { LocalD1Driver } from "../../drivers/d1";
+import { getSelectedWorker } from "../../utils/workers";
 import type { StudioRef } from "../../components/studio";
 import type { StudioResource } from "../../types/studio";
 

@@ -32,7 +32,7 @@ import { FlagTable } from "../../components/flagship/FlagTable";
 import { TextInput } from "../../components/flagship/FormFields";
 import { TestFlagDialog } from "../../components/flagship/TestFlagDialog";
 import { ResourceError } from "../../components/ResourceError";
-import { getSelectedWorker } from "../../components/WorkerSelector";
+import { getSelectedWorker } from "../../utils/workers";
 import type { FlagshipFlag } from "../../api";
 import type { JSX } from "react";
 

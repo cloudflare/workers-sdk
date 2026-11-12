@@ -9,7 +9,7 @@ import {
 } from "react";
 import { localExplorerListWorkers } from "../../api";
 import { LOCAL_EXPLORER_API_PATH } from "../../constants";
-import { filterVisibleWorkers } from "../WorkerSelector";
+import { filterVisibleWorkers } from "../../utils/workers";
 import {
 	cronCustomRowsStorageKey,
 	cronTimePresetsStorageKey,
@@ -437,9 +437,9 @@ export function CronTriggersProvider({
 						worker.name,
 						storage.current
 							? readPersistedCronTimePresets(
-									storage.current,
-									timePresetPersistenceKey
-								)
+								storage.current,
+								timePresetPersistenceKey
+							)
 							: []
 					);
 					hydratedTimePresetPersistenceKeys.current.add(
@@ -620,7 +620,7 @@ export function CronTriggersProvider({
 					if (!response.ok) {
 						throw new Error(
 							envelope?.errors?.[0]?.message ??
-								`Invocation failed with status ${response.status}.`
+							`Invocation failed with status ${response.status}.`
 						);
 					}
 					const result = scheduledResult(envelope?.result);
@@ -630,25 +630,25 @@ export function CronTriggersProvider({
 					updateRow(workerName, id, (current) =>
 						current.invocation?.requestId === requestId
 							? {
-									...current,
-									invocation: { ...snapshot, result, status: "result" },
-								}
+								...current,
+								invocation: { ...snapshot, result, status: "result" },
+							}
 							: current
 					);
 				} catch (error) {
 					updateRow(workerName, id, (current) =>
 						current.invocation?.requestId === requestId
 							? {
-									...current,
-									invocation: {
-										...snapshot,
-										error:
-											error instanceof Error
-												? error.message
-												: "Invocation failed.",
-										status: "error",
-									},
-								}
+								...current,
+								invocation: {
+									...snapshot,
+									error:
+										error instanceof Error
+											? error.message
+											: "Invocation failed.",
+									status: "error",
+								},
+							}
 							: current
 					);
 				} finally {

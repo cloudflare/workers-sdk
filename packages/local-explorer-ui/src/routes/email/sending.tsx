@@ -20,9 +20,9 @@ import { EmailServiceEmptyState } from "../../components/email/EmailServiceEmpty
 import { hasEmailTruncationWarning } from "../../components/email/EmailTruncationWarning";
 import { SentEmailDetails } from "../../components/email/SentEmailDetails";
 import { ResourceError } from "../../components/ResourceError";
-import { getSelectedWorker } from "../../components/WorkerSelector";
 import { timeAgo } from "../../components/workflows/helpers";
 import { formatEmailAddress } from "../../utils/format";
+import { getSelectedWorker } from "../../utils/workers";
 import { toEmailId } from "./shared/types";
 import { useCursorPaginatedList } from "./shared/useCursorPaginatedList";
 import type { EmailSendingDetail, EmailSendingItem } from "../../api";
@@ -233,9 +233,8 @@ function EmailSendingView(): JSX.Element {
 
 			<div className="[container-type:inline-size] flex min-h-0 w-full flex-1 overflow-hidden border-y border-kumo-fill bg-kumo-base">
 				<EmailList
-					className={`flex-none transition-[flex-basis] duration-300 ease-in-out ${
-						selectedId === null ? "" : "border-r border-kumo-fill"
-					}`}
+					className={`flex-none transition-[flex-basis] duration-300 ease-in-out ${selectedId === null ? "" : "border-r border-kumo-fill"
+						}`}
 					disabled={paging || refreshing}
 					emptyState="No emails sent yet. Messages sent via a send_email binding will appear here."
 					error={error}
@@ -260,11 +259,10 @@ function EmailSendingView(): JSX.Element {
 				/>
 				<section
 					aria-hidden={selectedId === null}
-					className={`min-w-0 flex-none overflow-hidden transition-[flex-basis,transform,opacity] duration-300 ease-in-out ${
-						selectedId === null
+					className={`min-w-0 flex-none overflow-hidden transition-[flex-basis,transform,opacity] duration-300 ease-in-out ${selectedId === null
 							? "pointer-events-none translate-x-full opacity-0"
 							: "translate-x-0 opacity-100"
-					}`}
+						}`}
 					data-testid="sent-email-details"
 					inert={selectedId === null}
 					style={{ flexBasis: selectedId === null ? "0%" : "50%" }}

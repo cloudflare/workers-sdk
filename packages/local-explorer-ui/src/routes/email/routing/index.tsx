@@ -13,9 +13,9 @@ import { EmailList } from "../../../components/email/EmailList";
 import { EMAIL_PAGE_SIZE } from "../../../components/email/EmailPagination";
 import { SendTestEmailDialog } from "../../../components/email/SendTestEmailDialog";
 import { ResourceError } from "../../../components/ResourceError";
-import { getSelectedWorker } from "../../../components/WorkerSelector";
 import { timeAgo } from "../../../components/workflows/helpers";
 import { formatEmailAddress } from "../../../utils/format";
+import { getSelectedWorker } from "../../../utils/workers";
 import { useCursorPaginatedList } from "../shared/useCursorPaginatedList";
 import {
 	getEmailRoutingActionKey,
@@ -42,7 +42,7 @@ export const Route = createFileRoute("/email/routing/")({
 		if (response.error || !response.response.ok) {
 			throw new Error(
 				response.error?.errors?.[0]?.message ??
-					"Failed to load received emails."
+				"Failed to load received emails."
 			);
 		}
 		const emails = response.data?.result;
@@ -70,7 +70,7 @@ function EmailRoutingView(): JSX.Element {
 			if (response.error || !response.response.ok) {
 				throw new Error(
 					response.error?.errors?.[0]?.message ??
-						"Failed to load received emails."
+					"Failed to load received emails."
 				);
 			}
 			const result = response.data?.result;

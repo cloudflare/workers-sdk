@@ -17,7 +17,7 @@ import { Breadcrumbs } from "../../components/Breadcrumbs";
 import { KVTable } from "../../components/KVTable";
 import { ResourceError } from "../../components/ResourceError";
 import { SearchForm } from "../../components/SearchForm";
-import { getSelectedWorker } from "../../components/WorkerSelector";
+import { getSelectedWorker } from "../../utils/workers";
 import type { KVEntry, WorkersKvKey } from "../../api";
 
 export const Route = createFileRoute("/kv/$namespaceId")({

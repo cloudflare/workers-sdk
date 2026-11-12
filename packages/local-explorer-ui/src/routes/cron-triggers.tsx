@@ -10,11 +10,8 @@ import {
 	CronTriggersProvider,
 	useCronTriggers,
 } from "../components/cron-triggers/CronTriggersContext";
-import {
-	filterVisibleWorkers,
-	getSelectedWorker,
-} from "../components/WorkerSelector";
 import { isEqual } from "../utils/is-equal";
+import { filterVisibleWorkers, getSelectedWorker } from "../utils/workers";
 import type { LocalExplorerWorker } from "../api";
 import type { JSX } from "react";
 
@@ -48,11 +45,11 @@ function CronTriggersLayout(): JSX.Element {
 	const visibleWorkerCount = filterVisibleWorkers(loaderData.workers).length;
 	const selectedWorker = loaderData.bootstrapAuthoritative
 		? getSelectedWorker(
-				loaderData.workers,
-				search.worker
-					? new URLSearchParams({ worker: search.worker }).toString()
-					: ""
-			)
+			loaderData.workers,
+			search.worker
+				? new URLSearchParams({ worker: search.worker }).toString()
+				: ""
+		)
 		: undefined;
 	const activeWorkerName = loaderData.bootstrapAuthoritative
 		? selectedWorker?.name
@@ -72,7 +69,7 @@ function CronTriggersLayout(): JSX.Element {
 				: undefined;
 			const workers =
 				selectedWorkerMetadata &&
-				!refreshedNames.has(selectedWorkerMetadata.name)
+					!refreshedNames.has(selectedWorkerMetadata.name)
 					? [...metadata, selectedWorkerMetadata]
 					: metadata;
 			const metadataChanged = !isEqual(loaderData.workers, workers);

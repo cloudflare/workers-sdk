@@ -6,7 +6,7 @@ import {
 	useNavigate,
 } from "@tanstack/react-router";
 import { useEffect, type JSX } from "react";
-import { getSelectedWorker } from "../components/WorkerSelector";
+import { getSelectedWorker } from "../utils/workers";
 import { isEmailCaptureId } from "./email/shared/types";
 
 export const Route = createFileRoute("/email")({
