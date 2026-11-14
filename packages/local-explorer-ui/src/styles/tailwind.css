@@ -5,7 +5,35 @@
 
 @custom-variant dark (@media (prefers-color-scheme: dark));
 
+@font-face {
+	font-family: "Inter";
+	src: url("../assets/fonts/inter.woff2") format('woff2');
+	font-weight: 100 900;
+	font-display: swap;
+	font-style: normal;
+	font-variant: normal;
+}
+
+@font-face {
+	font-family: "Inter";
+	src: url("../assets/fonts/inter-italic.woff2") format('woff2');
+	font-weight: 100 900;
+	font-display: swap;
+	font-style: italic;
+}
+
+@font-face {
+	font-family: "Paper Mono";
+	src: url("../assets/fonts/paper-mono.woff2") format('woff2');
+	font-weight: 100 900;
+	font-display: swap;
+	font-style: normal;
+}
+
 @theme {
+	/* Font Configuration */
+	--font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;;
+	--font-mono: "Paper Mono", ui-monospace, SFMono-Regular, monospace;
 	/* Local Explorer layout sizing */
 	--width-sidebar: 240px;
 
