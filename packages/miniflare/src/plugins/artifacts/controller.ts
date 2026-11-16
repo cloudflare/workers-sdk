@@ -9,12 +9,20 @@ import type { GitSidecar } from "./git-sidecar";
 export interface LocalArtifactsBackend {
 	sidecar: GitSidecar;
 	port: number;
+	/** The port returned in Git remote URLs. */
+	advertisedPort: number;
 }
 
 export interface LocalArtifactsBackendOptions {
 	namespace?: string;
 	portFile?: string;
 	socketName?: string;
+	/**
+	 * Keep the recorded port when another process holds it. Remote URLs then
+	 * name the process serving this storage, such as `wrangler dev`, rather
+	 * than a short-lived instance's fallback port.
+	 */
+	keepRecordedPort?: boolean;
 }
 
 interface Backend extends LocalArtifactsBackend {
@@ -87,6 +95,7 @@ export class ArtifactsController {
 	 * @param options.portFile Reuses the Git port recorded here, if it's free.
 	 * @param options.socketName The workerd socket Git connections are forwarded
 	 * to, once `commitUpdate()` gives its port.
+	 * @param options.keepRecordedPort Advertises the recorded port even if it's taken.
 	 */
 	get(
 		root: string,
@@ -116,15 +125,24 @@ export class ArtifactsController {
 
 	async #start(
 		root: string,
-		{ namespace, portFile, socketName }: LocalArtifactsBackendOptions,
+		{
+			namespace,
+			portFile,
+			socketName,
+			keepRecordedPort,
+		}: LocalArtifactsBackendOptions,
 		onExit: () => void
 	): Promise<Backend> {
-		const relay = await listenForGit(portFile);
+		const { relay, advertisedPort } = await listenForGit(
+			portFile,
+			keepRecordedPort ?? false
+		);
 		this.#relays.add(relay);
 		try {
 			return await this.#startSidecar(
 				root,
 				relay,
+				advertisedPort,
 				namespace,
 				socketName,
 				onExit
@@ -138,6 +156,7 @@ export class ArtifactsController {
 	async #startSidecar(
 		root: string,
 		relay: GitRelay,
+		advertisedPort: number,
 		namespace: string | undefined,
 		socketName: string | undefined,
 		onExit: () => void
@@ -172,6 +191,7 @@ export class ArtifactsController {
 			});
 			return {
 				port,
+				advertisedPort,
 				relay,
 				socketName,
 				sidecar: {
@@ -239,19 +259,24 @@ export class ArtifactsController {
  * Clones keep their `origin` URL, so listen on the port this storage directory
  * had last time. Fall back to any free port if another process now holds it.
  */
-async function listenForGit(portFile: string | undefined): Promise<GitRelay> {
+async function listenForGit(
+	portFile: string | undefined,
+	keepRecordedPort: boolean
+): Promise<{ relay: GitRelay; advertisedPort: number }> {
 	if (portFile === undefined) {
-		return GitRelay.listen();
+		const relay = await GitRelay.listen();
+		return { relay, advertisedPort: relay.port };
 	}
 	const previous = Number.parseInt(
 		await readFile(portFile, "utf8").catch(() => ""),
 		10
 	);
-	const relay = await GitRelay.listen(
-		Number.isInteger(previous) && previous > 0 && previous < 65536
-			? previous
-			: undefined
-	);
+	const recorded =
+		Number.isInteger(previous) && previous > 0 && previous < 65536;
+	const relay = await GitRelay.listen(recorded ? previous : undefined);
+	if (recorded && keepRecordedPort) {
+		return { relay, advertisedPort: previous };
+	}
 	try {
 		if (relay.port !== previous) {
 			await mkdir(path.dirname(portFile), { recursive: true });
@@ -261,7 +286,7 @@ async function listenForGit(portFile: string | undefined): Promise<GitRelay> {
 		await relay.close();
 		throw error;
 	}
-	return relay;
+	return { relay, advertisedPort: relay.port };
 }
 
 type SidecarStartupMessage =
