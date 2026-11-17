@@ -404,6 +404,7 @@ async function prepareContainers(
 	const plan = createContainerPreviewPlanForCfConfig({
 		containers: containers.map(({ config }) => config),
 		exports,
+		complianceRegion: settings.complianceRegion,
 	});
 	if (plan === undefined) {
 		return undefined;

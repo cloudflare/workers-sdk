@@ -391,6 +391,7 @@ export function getWranglerContainerConfiguration(
 				exports: config.exports,
 				containerBuildId,
 				configPath,
+				complianceConfig: config,
 			}),
 	};
 }
@@ -428,6 +429,7 @@ export function getCloudflareConfigContainerConfiguration(
 				// Like `entrypoint`, image paths are relative to the config's directory
 				root: path.dirname(configPath),
 				containerBuildId,
+				complianceRegion: settings.complianceRegion,
 			}),
 	};
 }

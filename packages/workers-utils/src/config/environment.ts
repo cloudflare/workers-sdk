@@ -97,6 +97,17 @@ type UnsafeBinding = {
 	[key: string]: unknown;
 };
 
+/** Jurisdictions a Durable Object-managed Container image can be stored in. */
+export const DURABLE_OBJECT_CONTAINER_IMAGE_JURISDICTIONS = [
+	"eu",
+	"fedramp",
+	"retail",
+	"us",
+] as const;
+
+export type DurableObjectContainerImageJurisdiction =
+	(typeof DURABLE_OBJECT_CONTAINER_IMAGE_JURISDICTIONS)[number];
+
 /**
  * An image Wrangler prepares for a Durable Object-managed container.
  */
@@ -113,13 +124,49 @@ export type DurableObjectContainerImage =
 			build_context?: string;
 			/** Variables available to the image only while it is being built. */
 			build_vars?: Record<string, string>;
+			/**
+			 * Jurisdictions whose managed registries Wrangler pushes this image to:
+			 * `eu` uses `eu.registry.cloudflare.com`, `fedramp` uses the FedRAMP
+			 * Moderate registry, `frm.registry.cloudflare.com`, `retail` uses
+			 * `registry.cloudflare.com`, and `us` uses `us.registry.cloudflare.com`.
+			 * Without `jurisdictions`, the default managed registry is used.
+			 *
+			 * An image in one registry runs from its full reference. An image in
+			 * several registries runs from a reference without a registry host,
+			 * which each Container pulls from the registry of its own jurisdiction,
+			 * with no fallback to the retail registry. `eu` and `us` Containers can
+			 * also run an image that is only in the retail registry, such as one
+			 * without `jurisdictions`, but take no snapshots while doing so.
+			 * Not supported in the FedRAMP High compliance region, which has a
+			 * single registry.
+			 */
+			jurisdictions?: DurableObjectContainerImageJurisdiction[];
 			image?: never;
 	  }
 	| {
 			/**
-			 * Digest-pinned image in the account's managed registry.
+			 * Digest-pinned image, either in one of the managed registries of the
+			 * image's `jurisdictions` (the default managed registry without them),
+			 * or without a registry host:
+			 * `<account-id>/<repository>@sha256:<digest>`.
 			 */
 			image: string;
+			/**
+			 * Jurisdictions whose managed registries store this image: `eu` uses
+			 * `eu.registry.cloudflare.com`, `fedramp` uses the FedRAMP Moderate
+			 * registry, `frm.registry.cloudflare.com`, `retail` uses
+			 * `registry.cloudflare.com`, and `us` uses `us.registry.cloudflare.com`.
+			 *
+			 * An image in one registry runs from its full reference. An image in
+			 * several registries runs from a reference without a registry host,
+			 * which each Container pulls from the registry of its own jurisdiction,
+			 * with no fallback to the retail registry. `eu` and `us` Containers can
+			 * also run an image that is only in the retail registry, such as one
+			 * without `jurisdictions`, but take no snapshots while doing so.
+			 * Not supported in the FedRAMP High compliance region, which has a
+			 * single registry.
+			 */
+			jurisdictions?: DurableObjectContainerImageJurisdiction[];
 			dockerfile?: never;
 			build_context?: never;
 			build_vars?: never;
