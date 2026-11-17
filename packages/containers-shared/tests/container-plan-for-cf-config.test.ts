@@ -82,6 +82,40 @@ describe("createContainerDevPlanForCfConfig", () => {
 		});
 	});
 
+	test("pulls an image without a registry host from its first jurisdiction's registry", ({
+		expect,
+	}) => {
+		const reference = `account/api@sha256:${"a".repeat(64)}`;
+		const plan = createContainerDevPlanForCfConfig({
+			containers: [
+				ContainerConfigSchema.parse({
+					name: "managed",
+					schedulingPolicy: "durable-object",
+					images: {
+						api: { reference, jurisdictions: ["fedramp", "retail"] },
+					},
+				}),
+			],
+			exports: {
+				ManagedDO: {
+					type: "durable-object",
+					storage: "sqlite",
+					container: "managed",
+				},
+			},
+			root: "/project",
+			containerBuildId: "build-123",
+			complianceRegion: "public",
+		});
+
+		expect(plan?.containerOptions).toMatchObject([
+			{
+				image_name: "api",
+				image_uri: `frm.registry.cloudflare.com/${reference}`,
+			},
+		]);
+	});
+
 	test("does not require a build ID for an empty named-image Container", ({
 		expect,
 	}) => {
@@ -194,6 +228,78 @@ describe("createContainerPreviewPlanForCfConfig", () => {
 				image_name: "api",
 				image_uri: "registry.example.com/api@sha256:abc",
 				image_tag: "registry.example.com/api@sha256:abc",
+			},
+		]);
+	});
+
+	test("runs an image in another registry from its first jurisdiction's registry", ({
+		expect,
+	}) => {
+		const imagePath = `account/api@sha256:${"a".repeat(64)}`;
+		const pullableReference = `eu.registry.cloudflare.com/${imagePath}`;
+		const plan = createContainerPreviewPlanForCfConfig({
+			containers: [
+				BuildOutputContainerConfigSchema.parse({
+					name: "managed",
+					schedulingPolicy: "durable-object",
+					images: {
+						api: {
+							reference: `registry.cloudflare.com/${imagePath}`,
+							jurisdictions: ["eu"],
+						},
+					},
+				}),
+			],
+			exports: {
+				ManagedDO: {
+					type: "durable-object",
+					storage: "sqlite",
+					container: "managed",
+				},
+			},
+		});
+
+		expect(plan?.containerOptions).toEqual([
+			{
+				class_name: "ManagedDO",
+				image_name: "api",
+				image_uri: pullableReference,
+				image_tag: pullableReference,
+			},
+		]);
+	});
+
+	test("runs an image without a registry host from its first jurisdiction's registry", ({
+		expect,
+	}) => {
+		const reference = `account/api@sha256:${"a".repeat(64)}`;
+		const pullableReference = `us.registry.cloudflare.com/${reference}`;
+		const plan = createContainerPreviewPlanForCfConfig({
+			containers: [
+				BuildOutputContainerConfigSchema.parse({
+					name: "managed",
+					schedulingPolicy: "durable-object",
+					images: { api: { reference, jurisdictions: ["us", "eu"] } },
+				}),
+			],
+			exports: {
+				ManagedDO: {
+					type: "durable-object",
+					storage: "sqlite",
+					container: "managed",
+				},
+			},
+		});
+
+		expect(plan?.containerRuntimeOptions.get("ManagedDO")).toEqual({
+			images: [{ name: "api", image: pullableReference }],
+		});
+		expect(plan?.containerOptions).toEqual([
+			{
+				class_name: "ManagedDO",
+				image_name: "api",
+				image_uri: pullableReference,
+				image_tag: pullableReference,
 			},
 		]);
 	});

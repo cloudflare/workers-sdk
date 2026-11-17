@@ -1427,6 +1427,7 @@ export function getMiniflareWorkerOptions(
 				exports: config.exports,
 				containerBuildId: options?.containerBuildId,
 				configPath: config.configPath,
+				complianceConfig: config,
 			})
 		: undefined;
 	const bindings = getBindings(

@@ -474,6 +474,32 @@ const BuildOutputContainerImageSchema = z.union([
 	ContainerImageLocalReferenceSchema,
 ]);
 
+const DurableObjectContainerImageJurisdictionsSchema = z
+	.array(z.enum(["eu", "fedramp", "retail", "us"]))
+	.min(1)
+	.refine((value) => new Set(value).size === value.length, {
+		message: "must not list a jurisdiction more than once",
+	})
+	.optional();
+
+const DurableObjectContainerImageSchema = z.union([
+	ContainerImageDockerfileSchema.extend({
+		jurisdictions: DurableObjectContainerImageJurisdictionsSchema,
+	}),
+	ContainerImageReferenceSchema.extend({
+		jurisdictions: DurableObjectContainerImageJurisdictionsSchema,
+	}),
+]);
+
+const BuildOutputDurableObjectContainerImageSchema = z.union([
+	ContainerImageReferenceSchema.extend({
+		jurisdictions: DurableObjectContainerImageJurisdictionsSchema,
+	}),
+	ContainerImageLocalReferenceSchema.extend({
+		jurisdictions: DurableObjectContainerImageJurisdictionsSchema,
+	}),
+]);
+
 const VALID_ROLLOUT_STEP_PERCENTAGES = new Set([5, 10, 20, 25, 50, 100]);
 
 const ContainerRolloutStepPercentageSchema = z
@@ -641,7 +667,7 @@ export const ContainerConfigSchema = z.union([
 		image: ContainerImageSchema,
 	}).superRefine(validateContainerRelationships),
 	DurableObjectContainerBaseSchema.extend({
-		images: z.record(z.string(), ContainerImageSchema).optional(),
+		images: z.record(z.string(), DurableObjectContainerImageSchema).optional(),
 	}),
 ]);
 
@@ -657,7 +683,9 @@ export const BuildOutputContainerConfigSchema = z.union([
 		image: BuildOutputContainerImageSchema,
 	}).superRefine(validateContainerRelationships),
 	DurableObjectContainerBaseSchema.extend({
-		images: z.record(z.string(), BuildOutputContainerImageSchema).optional(),
+		images: z
+			.record(z.string(), BuildOutputDurableObjectContainerImageSchema)
+			.optional(),
 	}),
 ]);
 
