@@ -11,7 +11,7 @@ export default defineConfig([
 			"src/apply-d1-migrations.ts",
 		],
 		clean: true,
-		platform: "node",
+		platform: "browser",
 		outputOptions: { keepNames: true },
 		format: "esm",
 		deps: {
