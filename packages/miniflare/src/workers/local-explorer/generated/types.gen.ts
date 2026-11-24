@@ -5091,6 +5091,126 @@ export type ArtifactsTokensRevokeResponses = {
 export type ArtifactsTokensRevokeResponse =
 	ArtifactsTokensRevokeResponses[keyof ArtifactsTokensRevokeResponses];
 
+export type BrapiGetRecordingData = {
+	body?: never;
+	path: {
+		/**
+		 * Session ID.
+		 */
+		session_id: string;
+	};
+	query?: never;
+	url: "/browser-rendering/recording/{session_id}";
+};
+
+export type BrapiGetRecordingErrors = {
+	/**
+	 * The request contains errors or didn't properly encode content.
+	 */
+	400: {
+		errors?: Array<{
+			/**
+			 * Error code.
+			 */
+			code: number;
+			/**
+			 * Error message.
+			 */
+			message: string;
+		}>;
+		/**
+		 * Response status.
+		 */
+		success: boolean;
+	};
+	/**
+	 * Recording not found
+	 */
+	404: {
+		errors?: Array<{
+			/**
+			 * Error code.
+			 */
+			code: number;
+			/**
+			 * Error message.
+			 */
+			message: string;
+		}>;
+		/**
+		 * Response status.
+		 */
+		success: boolean;
+	};
+	/**
+	 * Internal server error
+	 */
+	500: {
+		errors?: Array<{
+			/**
+			 * Error code.
+			 */
+			code: number;
+			/**
+			 * Error message.
+			 */
+			message: string;
+		}>;
+		/**
+		 * Response status.
+		 */
+		success: boolean;
+	};
+};
+
+export type BrapiGetRecordingError =
+	BrapiGetRecordingErrors[keyof BrapiGetRecordingErrors];
+
+export type BrapiGetRecordingResponses = {
+	/**
+	 * Returns the recording data as a dictionary of events per targetId.
+	 */
+	200: {
+		errors?: Array<{
+			/**
+			 * Error code.
+			 */
+			code: number;
+			/**
+			 * Error message.
+			 */
+			message: string;
+		}>;
+		result: {
+			/**
+			 * Recording duration in milliseconds.
+			 */
+			duration: number;
+			/**
+			 * Recording events by target ID.
+			 */
+			events: {
+				[key: string]: Array<{
+					[key: string]: {
+						[key: string]: unknown;
+					} | null;
+				}>;
+			};
+			/**
+			 * Session ID.
+			 */
+			sessionId: string;
+		};
+		/**
+		 * Response status.
+		 */
+		success: boolean;
+	};
+};
+
+export type BrapiGetRecordingResponse =
+	BrapiGetRecordingResponses[keyof BrapiGetRecordingResponses];
+
 export type R2BucketDeleteObjectsData = {
 	/**
 	 * Array of object keys to delete

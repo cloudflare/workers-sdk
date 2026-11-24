@@ -99,6 +99,11 @@ const localExplorerWorkerPath = path.join(
 	"local-explorer",
 	"explorer.worker.ts"
 );
+const rrwebRecorderPath = path.join(
+	workersRoot,
+	"browser-rendering",
+	"rrweb-recorder.worker.ts"
+);
 const assetWorkerPaths = new Set([
 	path.join(workersRoot, "assets", "assets.worker.ts"),
 	path.join(workersRoot, "assets", "router.worker.ts"),
@@ -232,14 +237,18 @@ const embedWorkersPlugin = {
 		build.onLoad({ filter: /.*/, namespace }, async (args) => {
 			// Reuse existing build context in watch mode for incremental rebuilds
 			let builder = workersBuilders.get(args.path);
+			// The rrweb recorder runs in Chrome pages, not workerd, so it's built as
+			// a minified IIFE without a source map; it's sent to and parsed by every
+			// recorded page.
+			const isPageScript = args.path === rrwebRecorderPath;
 			if (builder === undefined) {
 				builder = await esbuild.context({
 					platform: "node", // Marks `node:*` imports as external
 					conditions: ["workerd", "worker", "browser"],
-					format: "esm",
+					format: isPageScript ? "iife" : "esm",
 					target: "esnext",
 					bundle: true,
-					sourcemap,
+					sourcemap: isPageScript ? false : sourcemap,
 					sourcesContent: true,
 					// These virtual modules are provided by workerd at runtime
 					external: [
@@ -251,6 +260,7 @@ const embedWorkersPlugin = {
 					metafile: true,
 					entryPoints: [args.path],
 					minifySyntax: true,
+					minify: isPageScript,
 					outdir: build.initialOptions.outdir,
 					outbase: pkgRoot,
 					plugins: [
@@ -274,7 +284,12 @@ const embedWorkersPlugin = {
 										process.env.SPARROW_SOURCE_KEY ?? ""
 									),
 								}
-							: {},
+							: isPageScript
+								? {
+										"process.env.NODE_ENV": JSON.stringify("production"),
+										"process.env": "{}",
+									}
+								: {},
 				});
 			}
 
@@ -302,6 +317,9 @@ const embedWorkersPlugin = {
 			// Return a stub module that lazily reads the bundled worker from disk.
 			// The worker source is read once and cached in the `contents` closure.
 			// A sourceURL comment is appended so devtools can map back to the file.
+			const sourceUrl = isPageScript
+				? ""
+				: ` + "//# sourceURL=" + url.pathToFileURL(filePath)`;
 			const contents = `
       import fs from "fs";
       import path from "path";
@@ -310,7 +328,7 @@ const embedWorkersPlugin = {
       export default function() {
          if (contents !== undefined) return contents;
          const filePath = path.join(__dirname, "workers", ${outPath});
-         contents = fs.readFileSync(filePath, "utf8") + "//# sourceURL=" + url.pathToFileURL(filePath);
+         contents = fs.readFileSync(filePath, "utf8")${sourceUrl};
          return contents;
       }
       `;

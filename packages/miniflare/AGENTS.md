@@ -15,6 +15,7 @@ Local dev simulator for Cloudflare Workers, powered by workerd runtime. Main cla
 - `src/workers/core/dev-registry-proxy.worker.ts` — Proxy worker for cross-process service bindings via debug port RPC
 - `src/workers/core/dev-registry-proxy-shared.worker.ts` — Shared proxy logic (registry Map, DO proxy class). Tail event serializers live in `@cloudflare/workers-utils/tail-events`
 - `src/plugins/browser-rendering/quick-actions/` — Browser Run `quickAction()` support; the binding Worker forwards calls to the loopback, where puppeteer drives a dedicated Chrome from Node.js
+- `src/plugins/browser-rendering/recording.ts` — Browser Run session recording; a second DevTools client injects rrweb (`src/workers/browser-rendering/rrweb-recorder.worker.ts`, built as an IIFE) into every page and, once Chrome closes, saves the events to `<persist root>/browser-rendering/recordings/<sessionId>.json` for the Local Explorer to serve. For a recorded session, the binding Worker holds a client's CDP `Browser.close` back until the recorder has received the events Chrome already has, and Miniflare's exit hook saves sessions still open when the process is signalled
 - `src/shared/dev-registry.ts` — Filesystem-based worker registry (chokidar watch, heartbeat, stale cleanup)
 - `src/shared/persist-root-lock.ts` — Token-safe startup serialisation for shared persistent storage
 - `src/shared/DEV_REGISTRY.md` — Full architecture doc for the dev registry
