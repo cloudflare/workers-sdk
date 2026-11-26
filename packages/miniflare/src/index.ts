@@ -3468,7 +3468,8 @@ export class Miniflare {
 			actualRuntimeOrigin,
 			userRuntimeOrigin,
 			cfBlob,
-			options
+			options,
+			forward.headers
 		);
 
 		// Pass `forward` as the input, not `init`, so its body keeps a known length.
