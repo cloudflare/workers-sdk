@@ -1,9 +1,6 @@
 import assert from "node:assert";
 import { resolveCfComplianceRegion } from "@cloudflare/workers-utils/compliance";
-import {
-	getBindingLocalSupport,
-	resolveBindingRemote,
-} from "@cloudflare/workers-utils/config";
+import { resolveBindingRemote } from "@cloudflare/workers-utils/config";
 import { getRemoteBindings } from "./config-bindings";
 import { startRemoteProxySession } from "./start-remote-proxy-session";
 import type { ConfigBindings } from "./config-bindings";
@@ -102,14 +99,14 @@ export type RemoteBindingsContext = {
 };
 
 /**
- * Potentially starts or updates a remote proxy session.
+ * Starts or updates a remote proxy session that connects on the first binding call.
  *
  * For a `cloudflare.config.ts`, the compliance region is resolved with
  * `resolveCfComplianceRegion` once a session is needed, and that region is used
  * for its credentials, its preview and deciding whether it can be reused.
  *
  * When the credentials or the region change, the existing session is disposed
- * only once its replacement is ready, so it stays live if this throws.
+ * only once its replacement is locally ready, so it stays live if this throws.
  */
 export async function maybeStartOrUpdateRemoteProxySession(
 	workerConfigObject: WorkerConfigObject,
@@ -149,21 +146,22 @@ export async function maybeStartOrUpdateRemoteProxySession(
 		complianceRegion === preExistingRemoteProxySessionData?.complianceRegion;
 	let remoteProxySession = preExistingRemoteProxySessionData?.session;
 
-	if (!authSameAsBefore || !regionSameAsBefore) {
+	if (!remoteProxySession || !authSameAsBefore || !regionSameAsBefore) {
 		// Start the replacement before disposing the existing session. Callers
-		// keep their session data when this throws (for example, when the new
-		// credentials fail), so that session must stay live for a later call with
+		// keep their session data when local startup throws, so that session must
+		// stay live for a later call with
 		// the original credentials and region to reuse.
 		const replacement = await startSession(remoteBindings, {
 			workerName: workerConfigObject.name,
 			complianceRegion,
 			cliDisplayName: context.cliDisplayName,
 			auth: hook,
+			lazy: true,
 			logger: context.logger,
 		});
 		await replacement.ready;
 		try {
-			await preExistingRemoteProxySessionData?.session?.dispose();
+			await remoteProxySession?.dispose();
 		} catch (error) {
 			// Throwing now would leak the replacement and leave the caller with the
 			// session it failed to dispose.
@@ -173,33 +171,16 @@ export async function maybeStartOrUpdateRemoteProxySession(
 			);
 		}
 		remoteProxySession = replacement;
-	} else {
-		const remoteBindingsAreSameAsBefore = deepStrictEqual(
+	} else if (
+		!deepStrictEqual(
 			remoteBindings,
 			preExistingRemoteProxySessionData?.remoteBindings
-		);
-
-		if (!remoteBindingsAreSameAsBefore) {
-			if (!remoteProxySession) {
-				if (Object.keys(remoteBindings).length > 0) {
-					remoteProxySession = await startSession(remoteBindings, {
-						workerName: workerConfigObject.name,
-						complianceRegion,
-						cliDisplayName: context.cliDisplayName,
-						auth: hook,
-						logger: context.logger,
-					});
-				}
-			} else {
-				await remoteProxySession.updateBindings(remoteBindings);
-			}
-		}
+		)
+	) {
+		await remoteProxySession.updateBindings(remoteBindings);
 	}
 
-	await remoteProxySession?.ready;
-	if (!remoteProxySession) {
-		return null;
-	}
+	await remoteProxySession.ready;
 	return {
 		session: remoteProxySession,
 		remoteBindings,
@@ -207,19 +188,6 @@ export async function maybeStartOrUpdateRemoteProxySession(
 		authKey: key,
 		complianceRegion,
 	};
-}
-
-/** Decide when to connect to a nonempty set of bindings selected by {@link pickRemoteBindings}. */
-export function shouldStartRemoteProxySessionLazily(
-	remoteBindings: Record<string, Binding>
-): boolean {
-	return Object.values(remoteBindings).every((binding) => {
-		const support = getBindingLocalSupport(binding.type);
-		return (
-			support === "remote" ||
-			support === "DO-NOT-USE-this-resource-will-never-have-a-local-simulator"
-		);
-	});
 }
 
 function deepStrictEqual(source: unknown, target: unknown): boolean {
