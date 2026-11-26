@@ -29,15 +29,6 @@ export function pickRemoteBindings(
 	);
 }
 
-/** Remote Hyperdrive needs a connected session to set up its local TCP bridge. */
-export function shouldStartRemoteProxySessionLazily(
-	remoteBindings: Record<string, Binding>
-): boolean {
-	return !Object.values(remoteBindings).some(
-		(binding) => binding.type === "hyperdrive"
-	);
-}
-
 export type WorkerConfigObject = {
 	/** The name of the worker. */
 	name?: string;
@@ -153,24 +144,15 @@ export async function maybeStartOrUpdateRemoteProxySession(
 			: deepStrictEqual(hook, preExistingRemoteProxySessionData?.auth);
 	const regionSameAsBefore =
 		complianceRegion === preExistingRemoteProxySessionData?.complianceRegion;
-	const lazy = shouldStartRemoteProxySessionLazily(remoteBindings);
-	const wasLazy = shouldStartRemoteProxySessionLazily(
-		preExistingRemoteProxySessionData?.remoteBindings ?? {}
-	);
 	let remoteProxySession = preExistingRemoteProxySessionData?.session;
 
-	if (
-		!remoteProxySession ||
-		!authSameAsBefore ||
-		!regionSameAsBefore ||
-		lazy !== wasLazy
-	) {
+	if (!remoteProxySession || !authSameAsBefore || !regionSameAsBefore) {
 		const replacement = await startSession(remoteBindings, {
 			workerName: workerConfigObject.name,
 			complianceRegion,
 			cliDisplayName: context.cliDisplayName,
 			auth: hook,
-			lazy,
+			lazy: true,
 			logger: context.logger,
 		});
 		await replacement.ready;
