@@ -29,6 +29,15 @@ export function pickRemoteBindings(
 	);
 }
 
+/** Remote Hyperdrive needs a connected session to set up its local TCP bridge. */
+export function shouldStartRemoteProxySessionLazily(
+	remoteBindings: Record<string, Binding>
+): boolean {
+	return !Object.values(remoteBindings).some(
+		(binding) => binding.type === "hyperdrive"
+	);
+}
+
 export type WorkerConfigObject = {
 	/** The name of the worker. */
 	name?: string;
@@ -99,14 +108,14 @@ export type RemoteBindingsContext = {
 };
 
 /**
- * Starts or updates a remote proxy session that connects on the first binding call.
+ * Starts or updates a remote proxy session, deferring connection when possible.
  *
  * For a `cloudflare.config.ts`, the compliance region is resolved with
  * `resolveCfComplianceRegion` once a session is needed, and that region is used
  * for its credentials, its preview and deciding whether it can be reused.
  *
- * When the credentials or the region change, the existing session is disposed
- * only once its replacement is locally ready, so it stays live if this throws.
+ * When a new session is needed, the existing session is disposed only after
+ * its replacement is ready, so it stays live if startup throws.
  */
 export async function maybeStartOrUpdateRemoteProxySession(
 	workerConfigObject: WorkerConfigObject,
@@ -144,19 +153,24 @@ export async function maybeStartOrUpdateRemoteProxySession(
 			: deepStrictEqual(hook, preExistingRemoteProxySessionData?.auth);
 	const regionSameAsBefore =
 		complianceRegion === preExistingRemoteProxySessionData?.complianceRegion;
+	const lazy = shouldStartRemoteProxySessionLazily(remoteBindings);
+	const wasLazy = shouldStartRemoteProxySessionLazily(
+		preExistingRemoteProxySessionData?.remoteBindings ?? {}
+	);
 	let remoteProxySession = preExistingRemoteProxySessionData?.session;
 
-	if (!remoteProxySession || !authSameAsBefore || !regionSameAsBefore) {
-		// Start the replacement before disposing the existing session. Callers
-		// keep their session data when local startup throws, so that session must
-		// stay live for a later call with
-		// the original credentials and region to reuse.
+	if (
+		!remoteProxySession ||
+		!authSameAsBefore ||
+		!regionSameAsBefore ||
+		lazy !== wasLazy
+	) {
 		const replacement = await startSession(remoteBindings, {
 			workerName: workerConfigObject.name,
 			complianceRegion,
 			cliDisplayName: context.cliDisplayName,
 			auth: hook,
-			lazy: true,
+			lazy,
 			logger: context.logger,
 		});
 		await replacement.ready;
