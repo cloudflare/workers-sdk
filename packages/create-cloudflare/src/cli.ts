@@ -18,12 +18,14 @@ import {
 	detectPackageManager,
 	rectifyPmMismatch,
 } from "helpers/packageManagers";
+import { writePackageManagerOverrides } from "helpers/packageOverrides";
 import { installCf, installWrangler, npmInstall } from "helpers/packages";
 import {
 	getPnpmIgnoredBuildsGuidance,
 	isIgnoredBuildsError,
 	writePnpmBuildApprovals,
 } from "helpers/pnpmBuildApprovals";
+import { formatVitePlusProject } from "helpers/vitePlus";
 import { version } from "../package.json";
 import { usesCfCli } from "./cf/config";
 import { maybeOpenBrowser, offerToDeploy, runDeploy } from "./deploy";
@@ -128,6 +130,7 @@ const create = async (ctx: C3Context) => {
 	}
 	updatePackageName(ctx);
 
+	writePackageManagerOverrides(ctx);
 	writePnpmBuildApprovals(ctx.project.path);
 
 	chdir(ctx.project.path);
@@ -185,6 +188,8 @@ const configure = async (ctx: C3Context) => {
 		await updatePackageScripts(ctx);
 
 		await addTypes(ctx);
+
+		await formatVitePlusProject(ctx);
 	}
 
 	// Autoconfig doesn't mess with version control, so C3 runs this after autoconfig

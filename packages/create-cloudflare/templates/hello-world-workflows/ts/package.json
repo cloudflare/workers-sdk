@@ -2,14 +2,21 @@
 	"name": "<PACKAGE_NAME>",
 	"version": "0.0.0",
 	"private": true,
+	"type": "module",
 	"scripts": {
 		"deploy": "wrangler deploy",
 		"start": "wrangler dev",
 		"dev": "wrangler dev",
-		"cf-typegen": "wrangler types"
+		"cf-typegen": "wrangler types",
+		"check": "vp check"
 	},
 	"devDependencies": {
 		"typescript": "^5.0.4",
+		"vite-plus": "1.8.0",
 		"wrangler": "^4.6.0"
+	},
+	"overrides": {
+		"vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
+		"vitest": "5.1.1"
 	}
 }
