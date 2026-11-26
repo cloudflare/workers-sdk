@@ -1,5 +1,8 @@
 import assert from "node:assert";
-import { resolveBindingRemote } from "@cloudflare/workers-utils/config";
+import {
+	getBindingLocalSupport,
+	resolveBindingRemote,
+} from "@cloudflare/workers-utils/config";
 import { getRemoteBindings } from "./config-bindings";
 import { startRemoteProxySession } from "./start-remote-proxy-session";
 import type { ConfigBindings } from "./config-bindings";
@@ -145,6 +148,18 @@ export async function maybeStartOrUpdateRemoteProxySession(
 		auth: hook,
 		authKey: key,
 	};
+}
+
+export function shouldStartRemoteProxySessionLazily(
+	remoteBindings: Record<string, Binding>
+): boolean {
+	return Object.values(remoteBindings).every((binding) => {
+		const support = getBindingLocalSupport(binding.type);
+		return (
+			support === "remote" ||
+			support === "DO-NOT-USE-this-resource-will-never-have-a-local-simulator"
+		);
+	});
 }
 
 function deepStrictEqual(source: unknown, target: unknown): boolean {
