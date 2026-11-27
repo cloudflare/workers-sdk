@@ -200,7 +200,7 @@ export async function runAutoConfig(
 			dryRun: true,
 			packageManager,
 			context,
-			wranglerConfigPath: autoConfigDetails.wranglerConfigPath,
+			wranglerConfig: autoConfigDetails.wranglerConfig,
 		}
 	);
 	// cloudflare.config.ts is the only place cf saves the Worker name
@@ -384,7 +384,7 @@ export async function runAutoConfig(
 		dryRun: false,
 		packageManager,
 		context,
-		wranglerConfigPath: autoConfigDetails.wranglerConfigPath,
+		wranglerConfig: autoConfigDetails.wranglerConfig,
 	});
 	const workerConfig = mergeWorkerConfig(
 		defaultWorkerConfig,
