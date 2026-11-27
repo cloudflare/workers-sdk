@@ -1,7 +1,12 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { watch } from "chokidar";
-import { DeferredPromise, getWorkerRegistry, Miniflare } from "miniflare";
+import { FSWatcher, watch } from "chokidar";
+import {
+	DeferredPromise,
+	getWorkerRegistry,
+	LogLevel,
+	Miniflare,
+} from "miniflare";
 import { describe, onTestFinished, test, vi } from "vitest";
 import { DevRegistry } from "../src/shared/dev-registry";
 import {
@@ -15,6 +20,8 @@ import type {
 	WorkerDefinition,
 	WorkerRegistry,
 } from "miniflare";
+
+vi.mock("chokidar", { spy: true });
 
 describe("DevRegistry", { concurrent: false }, () => {
 	test("waits for the filesystem watcher to be ready", async ({ expect }) => {
@@ -38,6 +45,39 @@ describe("DevRegistry", { concurrent: false }, () => {
 		} finally {
 			await registry.dispose();
 		}
+	});
+
+	test("warns once when the filesystem watcher emits errors", async ({
+		expect,
+	}) => {
+		const log = new TestLog();
+		const registry = new DevRegistry(await useTmp(), undefined, log);
+		onTestFinished(() => registry.dispose());
+
+		const watcher = new FSWatcher();
+		const mockWatch = vi.mocked(watch).mockReturnValueOnce(watcher);
+		onTestFinished(() => {
+			mockWatch.mockReset();
+		});
+
+		const watching = registry.watch(
+			new Map([["worker", { classNames: new Set(), entrypoints: new Set() }]])
+		);
+		const error = Object.assign(
+			new Error("EMFILE: too many open files, watch"),
+			{
+				code: "EMFILE",
+			}
+		);
+		expect(() => watcher.emit("error", error)).not.toThrow();
+		watcher.emit("ready");
+		await watching;
+		expect(() => watcher.emit("error", error)).not.toThrow();
+		expect(log.logsAtLevel(LogLevel.WARN)).toEqual([
+			expect.stringContaining(
+				"Cross-process service bindings may miss registry changes."
+			),
+		]);
 	});
 
 	test("leaves no filesystem watcher behind with shared storage", async ({

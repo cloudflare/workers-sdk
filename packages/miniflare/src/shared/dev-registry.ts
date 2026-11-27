@@ -135,6 +135,15 @@ export class DevRegistry {
 			}).on("all", () => {
 				this.refresh();
 			});
+			let warned = false;
+			watcher.on("error", (error: Error) => {
+				if (!warned) {
+					warned = true;
+					this.log.warn(
+						`Dev registry watcher error (${error.message}). Cross-process service bindings may miss registry changes.`
+					);
+				}
+			});
 			this.watcherLiveness = liveness;
 			this.watcher = watcher;
 			// Chokidar installs native watchers asynchronously during its initial
