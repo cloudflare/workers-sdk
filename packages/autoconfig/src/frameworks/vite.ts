@@ -74,13 +74,16 @@ export class Vite extends Framework {
 
 /**
  * Creates a minimal `vite.config` file with the Cloudflare plugin already
- * configured. Used when a Vite project has no config file (e.g. projects
- * scaffolded with `npm create vite@latest --template vanilla`).
+ * configured. Used when a project that builds with Vite has no config file (e.g. projects
+ * scaffolded with `npm create vite@latest --template vanilla`, or a Hono app).
  *
  * Use an explicit ESM extension for cf so the config can load the ESM-only
  * plugin without changing the project's package.json module type.
  */
-function createViteConfig(projectPath: string, target: AutoConfigTarget): void {
+export function createViteConfig(
+	projectPath: string,
+	target: AutoConfigTarget
+): void {
 	const ext =
 		target === "cf" ? "mts" : usesTypescript(projectPath) ? "ts" : "js";
 	const filePath = join(projectPath, `vite.config.${ext}`);
