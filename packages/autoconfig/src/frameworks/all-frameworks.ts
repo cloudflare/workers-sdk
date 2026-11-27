@@ -75,25 +75,19 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 			supportsCf: true,
 			supported: true,
 		},
-		target === "cf"
-			? {
-					id: "hono",
-					name: "Hono",
-					class: Hono,
-					frameworkPackageInfo: {
-						name: "hono",
-						// cf doesn't change the Hono app, so any version works
-						minimumVersion: "0.0.0",
-						maximumKnownMajorVersion: "4",
-					},
-					supportsCf: true,
-					supported: true,
-				}
-			: {
-					id: "hono",
-					name: "Hono",
-					supported: false,
-				},
+		{
+			id: "hono",
+			name: "Hono",
+			class: Hono,
+			frameworkPackageInfo: {
+				name: "hono",
+				minimumVersion: "4.0.0",
+				maximumKnownMajorVersion: "4",
+			},
+			supportsCf: true,
+			// Only cf sets up Hono, by keeping the Worker that Wrangler already deploys
+			supported: target === "cf",
+		},
 		// Hugo builds a static site and has no npm package. Wrangler sets it up as a static site
 		// without listing it.
 		...(target === "cf"
