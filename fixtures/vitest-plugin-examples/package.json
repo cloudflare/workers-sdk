@@ -11,6 +11,7 @@
 		"typegen:cf:ai-vectorize": "cd ai-vectorize && cf workers types --include-runtime=false",
 		"typegen:cf:basics-integration-auxiliary": "cd basics-integration-auxiliary/auxiliary-worker && cf workers types --include-runtime=false",
 		"typegen:cf:basics-unit-integration-self": "cd basics-unit-integration-self && cf workers types --include-runtime=false",
+		"typegen:cf:container-app": "cd container-app && cf workers types --include-runtime=false",
 		"typegen:cf:d1": "cd d1 && cf workers types --include-runtime=false",
 		"typegen:cf:durable-objects": "cd durable-objects && cf workers types --include-runtime=false",
 		"typegen:cf:durable-objects-exports": "cd durable-objects-exports && cf workers types --include-runtime=false",
@@ -33,8 +34,7 @@
 		"typegen:cf:web-assembly": "cd web-assembly && cf workers types --include-runtime=false",
 		"typegen:cf:workers-assets": "cd workers-assets && cf workers types --include-runtime=false",
 		"typegen:cf:workflows": "cd workflows && cf workers types --include-runtime=false",
-		"typegen:cf:workflows-exports": "cd workflows-exports && cf workers types --include-runtime=false",
-		"typegen:container-app": "wrangler types ./container-app/src/env.d.ts -c ./container-app/wrangler.jsonc --no-include-runtime"
+		"typegen:cf:workflows-exports": "cd workflows-exports && cf workers types --include-runtime=false"
 	},
 	"devDependencies": {
 		"@better-auth/stripe": "^1.4.6",
