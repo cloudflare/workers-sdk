@@ -129,6 +129,49 @@ test("qualifies managed-registry images for the selected account", ({
 	]);
 });
 
+test.for(["fedramp_high", "fedramp-high"])(
+	"prepares managed images with CLOUDFLARE_COMPLIANCE_REGION=%s",
+	async (region, { expect }) => {
+		vi.stubEnv("CLOUDFLARE_API_BASE_URL", undefined);
+		vi.stubEnv("CF_API_BASE_URL", undefined);
+		vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", region);
+		vi.stubEnv("CLOUDFLARE_CONTAINER_REGISTRY", undefined);
+		vi.stubEnv("WRANGLER_API_ENVIRONMENT", undefined);
+		vi.stubEnv("CLOUDFLARE_API_TOKEN", "my-token");
+		vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", undefined);
+
+		await prepareContainerImagesForVite({
+			dockerPath: "docker",
+			containerOptionsByWorker: new Map([
+				[
+					{ account_id: "abc123", compliance_region: "fedramp_high" },
+					[
+						{
+							image_uri: "registry.fed.cloudflare.com/app:latest",
+							image_tag: "cloudflare-dev/app:build-id",
+							class_name: "ContainerDO",
+						},
+					],
+				],
+			]),
+			logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+		});
+
+		expect(OpenAPI.BASE).toBe(
+			"https://api.fed.cloudflare.com/client/v4/accounts/abc123/containers"
+		);
+		expect(prepareContainerImagesForDev).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				containerOptions: [
+					expect.objectContaining({
+						image_uri: "registry.fed.cloudflare.com/abc123/app:latest",
+					}),
+				],
+			})
+		);
+	}
+);
+
 test("prepares registry images with their owning Worker configuration", async ({
 	expect,
 }) => {
@@ -371,8 +414,7 @@ test.for([
 		});
 		expect(prepareContainerImagesForDev).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({
-				configFileName,
-				disableContainersHint: `To suppress this error if you do not intend on triggering any container instances, set dev.enable_containers to false in your ${configFileName}.`,
+				dockerUnavailableHint: `To suppress this error if you do not intend on triggering any container instances, set dev.enable_containers to false in your ${configFileName}.`,
 				registryConfigureCommand: "wrangler containers registries configure",
 			})
 		);
