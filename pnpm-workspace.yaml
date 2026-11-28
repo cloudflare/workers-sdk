@@ -4,6 +4,7 @@ packages:
   - "packages/vite-plugin-cloudflare/playground"
   - "fixtures/*"
   - "fixtures/vitest-plugin-examples/context-exports/auxiliary-worker"
+  - "fixtures/vitest-plugin-examples/multiple-workers/*-service"
   - "tools"
 
 # We update various dependencies on an infrequent recurring basis.

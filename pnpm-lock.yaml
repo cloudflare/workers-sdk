@@ -1370,6 +1370,30 @@ importers:
         specifier: catalog:default
         version: 8.3.4(@types/node@22.15.17)(esbuild@0.28.2)(jiti@2.6.1)(tsx@4.23.15)(yaml@2.9.0)
 
+  fixtures/vitest-plugin-examples/multiple-workers/auth-service:
+    devDependencies:
+      '@cloudflare/vite-plugin':
+        specifier: workspace:*
+        version: link:../../../../packages/vite-plugin-cloudflare
+      cf:
+        specifier: catalog:default
+        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+      vite:
+        specifier: catalog:default
+        version: 8.3.4(@types/node@22.15.17)(esbuild@0.28.2)(jiti@2.6.1)(tsx@4.23.15)(yaml@2.9.0)
+
+  fixtures/vitest-plugin-examples/multiple-workers/database-service:
+    devDependencies:
+      '@cloudflare/vite-plugin':
+        specifier: workspace:*
+        version: link:../../../../packages/vite-plugin-cloudflare
+      cf:
+        specifier: catalog:default
+        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+      vite:
+        specifier: catalog:default
+        version: 8.3.4(@types/node@22.15.17)(esbuild@0.28.2)(jiti@2.6.1)(tsx@4.23.15)(yaml@2.9.0)
+
   fixtures/vitest-plugin-remote-bindings:
     devDependencies:
       '@cloudflare/vitest-plugin':
