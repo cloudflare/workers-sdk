@@ -7,9 +7,7 @@ export default defineConfig({
 		compatibilityDate: "2026-10-19",
 		entrypoint,
 		env: {
-			PIPELINE: bindings.pipeline({
-				name: "my-pipeline",
-			}),
+			PIPELINE: bindings.pipeline({ streamId: "my-pipeline" }),
 		},
 	},
 });
