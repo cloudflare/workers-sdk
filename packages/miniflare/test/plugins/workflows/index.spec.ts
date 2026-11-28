@@ -608,9 +608,13 @@ async function waitForSleepStart(
 			`http://localhost${CorePaths.EXPLORER}/api/workflows/LIFECYCLE_WORKFLOW/instances/${id}`
 		);
 		const data = (await res.json()) as {
-			result?: { steps?: { type: string }[] };
+			result?: { steps?: { type: string; finished: boolean }[] };
 		};
-		if (data.result?.steps?.some((step) => step.type === "sleep")) {
+		if (
+			data.result?.steps?.some(
+				(step) => step.type === "sleep" && !step.finished
+			)
+		) {
 			return;
 		}
 		await scheduler.wait(100);
