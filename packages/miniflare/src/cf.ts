@@ -7,6 +7,7 @@ import { fetch } from "undici";
 import type { ParsedInstanceOptions } from "./config/schema";
 import type { Log } from "./shared";
 import type { IncomingRequestCfProperties } from "@cloudflare/workers-types/experimental";
+import type { Dispatcher } from "undici";
 
 /**
  * Gets the default path for the cf.json cache file.
@@ -173,7 +174,8 @@ function getCfOptionWithEnvOverride(cf: CoreOptions["cf"]): CoreOptions["cf"] {
 
 export async function setupCf(
 	log: Log,
-	cf: CoreOptions["cf"]
+	cf: CoreOptions["cf"],
+	getDispatcher: () => Dispatcher
 ): Promise<Record<string, unknown>> {
 	// Apply environment variable override
 	const effectiveCf = getCfOptionWithEnvOverride(cf);
@@ -203,6 +205,7 @@ export async function setupCf(
 
 	try {
 		const res = await fetch(defaultCfFetchEndpoint, {
+			dispatcher: getDispatcher(),
 			signal: AbortSignal.timeout(3000),
 		});
 		const cfText = await res.text();

@@ -1,56 +1,53 @@
 import http from "node:http";
-import { isDeepStrictEqual } from "node:util";
-import { Agent } from "undici";
+import { createRequire } from "node:module";
 import type { Dispatcher } from "undici";
 
-let defaultAgent: Agent | undefined;
+const startupProxy = preserveStartupProxy();
 
 /**
- * Recover Node's proxy settings when Undici supplies its own direct default.
- * Node configures its HTTP agent independently of Undici and normalises both
- * startup opt-ins there. Undici cannot identify whether a plain Agent was
- * explicitly installed, so only substitute an unconfigured Agent. If Undici
- * changes its internals, prefer the existing dispatcher.
+ * Node 22 installs its startup proxy in the legacy slot. Undo the overwrite
+ * when Miniflare first loads Undici 8, without changing Undici 8's own global.
+ * If Undici was already loaded, its default and a caller's plain Agent are
+ * indistinguishable, so leave both dispatcher slots alone.
  */
-export function getStartupProxyOptions(dispatcher: Dispatcher) {
+function preserveStartupProxy() {
+	const legacyKey = Symbol.for("undici.globalDispatcher.1");
+	const globalKey = Symbol.for("undici.globalDispatcher.2");
+	const legacy = Object.getOwnPropertyDescriptor(globalThis, legacyKey);
+	const legacyDispatcher: unknown = legacy?.value;
+	if (
+		Object.hasOwn(globalThis, globalKey) ||
+		!legacy ||
+		legacyDispatcher?.constructor.name !== "EnvHttpProxyAgent"
+	) {
+		return;
+	}
+
 	const agent: http.Agent & { options?: { proxyEnv?: NodeJS.ProcessEnv } } =
 		http.globalAgent;
 	const env = agent.options?.proxyEnv;
 	const httpProxy = env?.http_proxy ?? env?.HTTP_PROXY ?? "";
 	const httpsProxy = env?.https_proxy ?? env?.HTTPS_PROXY ?? "";
-	if (
-		!(httpProxy || httpsProxy) ||
-		!(dispatcher instanceof Agent) ||
-		Object.getPrototypeOf(dispatcher) !== Agent.prototype ||
-		dispatcher.closed ||
-		dispatcher.destroyed ||
-		dispatcher.dispatch !== Agent.prototype.dispatch ||
-		dispatcher.eventNames().length > 0
-	) {
+	if (!(httpProxy || httpsProxy)) {
 		return;
 	}
 
-	defaultAgent ??= new Agent();
-	const symbols = Object.getOwnPropertySymbols(defaultAgent);
-	const options = symbols.find((symbol) => symbol.description === "options");
-	const factory = symbols.find((symbol) => symbol.description === "factory");
-	if (
-		options === undefined ||
-		factory === undefined ||
-		!Object.hasOwn(dispatcher, options) ||
-		!Object.hasOwn(dispatcher, factory) ||
-		Reflect.get(dispatcher, factory) !== Reflect.get(defaultAgent, factory) ||
-		!isDeepStrictEqual(
-			Reflect.get(dispatcher, options),
-			Reflect.get(defaultAgent, options)
-		)
-	) {
-		return;
+	const require = createRequire(__filename);
+	try {
+		const { getGlobalDispatcher } =
+			require("undici") as typeof import("undici");
+		return {
+			dispatcher: getGlobalDispatcher(),
+			options: { httpProxy, httpsProxy },
+		};
+	} finally {
+		Object.defineProperty(globalThis, legacyKey, legacy);
 	}
+}
 
-	return {
-		httpProxy,
-		httpsProxy,
-		noProxy: env?.no_proxy ?? env?.NO_PROXY ?? "",
-	};
+/** Return proxy options only for the Undici default observed during import. */
+export function getStartupProxyOptions(dispatcher: Dispatcher) {
+	return startupProxy?.dispatcher === dispatcher
+		? startupProxy.options
+		: undefined;
 }
