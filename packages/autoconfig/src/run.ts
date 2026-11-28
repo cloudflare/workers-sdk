@@ -43,7 +43,10 @@ import {
 	type PackageJsonScriptsOverrides,
 	validateFrameworkTargetSupport,
 } from "./frameworks";
-import { getFrameworkPackageInfo } from "./frameworks/all-frameworks";
+import {
+	getFrameworkPackageInfo,
+	staticFramework,
+} from "./frameworks/all-frameworks";
 import { Static } from "./frameworks/static";
 import {
 	CF_VITE_PLUGIN_VERSION_RANGE,
@@ -109,6 +112,17 @@ export async function runAutoConfig(
 		displayAutoConfigDetails(updatedAutoConfigDetails, context, {
 			heading: "Updated Project Settings:",
 		});
+	}
+	// cf finds a static site's files again on every build, since no config stores the directory
+	if (
+		target === "cf" &&
+		updatedAutoConfigDetails.framework?.id === staticFramework.id &&
+		autoConfigDetails.outputDir !== undefined &&
+		updatedAutoConfigDetails.outputDir !== autoConfigDetails.outputDir
+	) {
+		context.logger.warn(
+			`cf finds the site's files on every build, so it will use ${autoConfigDetails.outputDir} again. To deploy ${updatedAutoConfigDetails.outputDir}, run \`cf deploy ${updatedAutoConfigDetails.outputDir}\`.`
+		);
 	}
 
 	autoConfigDetails = updatedAutoConfigDetails;

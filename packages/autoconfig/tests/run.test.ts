@@ -522,6 +522,33 @@ describe("runAutoConfig()", () => {
 		}
 	);
 
+	it("says that cf finds a static site's files again when setup changes the directory", async ({
+		expect,
+	}) => {
+		await seed({
+			"docs/site/index.html": "<h1>Docs</h1>",
+			"public/index.html": "<h1>Old</h1>",
+		});
+		const context = createMockContext({
+			dialogs: {
+				confirm: vi.fn().mockResolvedValue(true),
+				prompt: vi
+					.fn()
+					.mockResolvedValueOnce("site")
+					.mockResolvedValueOnce("docs/site")
+					.mockResolvedValueOnce(""),
+				select: vi.fn().mockResolvedValue("static"),
+			},
+		});
+		const details = await getDetailsForAutoConfig({ context });
+
+		await runAutoConfig(details, { context, runBuild: false });
+
+		expect(context.logger.warn).toHaveBeenCalledWith(
+			"cf finds the site's files on every build, so it will use public again. To deploy docs/site, run `cf deploy docs/site`."
+		);
+	});
+
 	it("refuses a framework that autoconfig doesn't list on cf", async ({
 		expect,
 	}) => {
