@@ -104,20 +104,20 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		).resolves.toMatchObject({ configured: false });
 	});
 
-	it("sets up a framework detected only from a config file as a static site on cf", async ({
+	it("sets up a framework detected only from a config file as a static site with its output directory on cf", async ({
 		expect,
 	}) => {
-		// @netlify/build-info takes a root `config.json` for Hugo's
 		await seed({
-			"config.json": "{}",
-			"public/index.html": "<h1>Hello World</h1>",
+			"_config.yml": "title: Site\n",
+			"index.html": "---\n---\n<h1>{{ site.title }}</h1>",
+			"_site/index.html": "<h1>Site</h1>",
 		});
 
 		await expect(
 			details.getDetailsForAutoConfig({ context })
 		).resolves.toMatchObject({
 			framework: { id: "static" },
-			outputDir: "public",
+			outputDir: "_site",
 		});
 	});
 

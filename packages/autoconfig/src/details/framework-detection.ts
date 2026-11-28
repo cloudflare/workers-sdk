@@ -117,22 +117,8 @@ export async function detectFramework(
 				existsSync(join(workspaceRoot, lockFile))
 			));
 
-	// On cf, a framework that autoconfig doesn't list counts only when its npm dependency is found.
-	// @netlify/build-info also detects some from a config file name alone, such as Hugo from
-	// `config.json`, which other tools use too.
-	const trustedBuildSettings =
-		target === "cf"
-			? buildSettings.filter(
-					({ baseDirectory, framework }) =>
-						isKnownFramework(framework.id, target) ||
-						project.frameworks
-							.get(baseDirectory ?? "")
-							?.find(({ id }) => id === framework.id)?.detected?.package !==
-							undefined
-				)
-			: buildSettings;
 	const maybeDetectedFramework = maybeFindDetectedFramework(
-		trustedBuildSettings,
+		buildSettings,
 		context,
 		target
 	);
@@ -141,15 +127,30 @@ export async function detectFramework(
 		const frameworkIsSupported =
 			isKnownFramework(frameworkId, target) &&
 			isFrameworkSupported(frameworkId, target);
+		const frameworkSettings = project.frameworks
+			.get(maybeDetectedFramework.baseDirectory ?? "")
+			?.find(({ id }) => id === frameworkId);
+
+		// A framework that autoconfig doesn't list counts only when its npm dependency is found.
+		// @netlify/build-info also detects some from a config file name alone, such as Hugo from
+		// `config.json`, which other tools use too. Such a match is taken for a static site, which
+		// keeps the framework's output directory, such as Jekyll's `_site`.
+		if (
+			!isKnownFramework(frameworkId, target) &&
+			frameworkSettings?.detected?.package === undefined
+		) {
+			maybeDetectedFramework.framework = {
+				id: staticFramework.id,
+				name: staticFramework.name,
+			};
+		}
 
 		// @netlify/build-info prefers package.json scripts over the framework's
 		// built-in commands. cf needs direct commands for supported frameworks, but
 		// delegates unsupported frameworks to an installed Cloudflare dev server and
 		// must not execute their generic package scripts.
 		const detectedFrameworkSettings = frameworkIsSupported
-			? project.frameworks
-					.get(maybeDetectedFramework.baseDirectory ?? "")
-					?.find(({ id }) => id === frameworkId)
+			? frameworkSettings
 			: undefined;
 		maybeDetectedFramework.devCommand = detectedFrameworkSettings?.dev?.command;
 		maybeDetectedFramework.buildCommand =
