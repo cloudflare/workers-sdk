@@ -263,4 +263,26 @@ describe("createMiniflareExports", () => {
 			})
 		).toThrow("Expected runtime options");
 	});
+
+	test("drops Containers when local Containers are disabled", ({ expect }) => {
+		const exports = createMiniflareExports({
+			exports: {
+				ContainerDO: {
+					type: "durable-object",
+					storage: "sqlite",
+					container: "api",
+				},
+			},
+			containerRuntimeOptions: undefined,
+			enableContainers: false,
+		});
+
+		expect(exports).toEqual({
+			ContainerDO: {
+				type: "durable-object",
+				storage: "sqlite",
+				container: undefined,
+			},
+		});
+	});
 });

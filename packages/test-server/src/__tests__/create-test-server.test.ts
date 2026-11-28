@@ -285,6 +285,65 @@ describe("createTestServer", () => {
 		}
 	);
 
+	it("runs a Container-backed Durable Object without its Container when `containers` is `false`", async ({
+		expect,
+	}) => {
+		await writeBuild({
+			projectDir: ".",
+			workers: {
+				default: {
+					config: {
+						name: "container-worker",
+						exports: {
+							Sandbox: {
+								type: "durable-object",
+								storage: "sqlite",
+								container: "sandbox",
+							},
+						},
+						env: {
+							SANDBOX: {
+								type: "durable-object",
+								worker: "container-worker",
+								exportName: "Sandbox",
+							},
+						},
+					},
+					script: `
+						import { DurableObject } from "cloudflare:workers";
+
+						export class Sandbox extends DurableObject {
+							fetch() {
+								return new Response(String(this.ctx.container));
+							}
+						}
+
+						export default {
+							fetch(request, env) {
+								return env.SANDBOX.get(env.SANDBOX.idFromName("test")).fetch(request);
+							}
+						};
+					`,
+				},
+			},
+			containers: {
+				sandbox: {
+					name: "sandbox",
+					maxInstances: 20,
+					image: { localReference: "test-server-container:test" },
+				},
+			},
+		});
+		const server = createTestServer({
+			containers: false,
+			workers: [{ projectDir: "." }],
+		});
+		onTestFinished(server.close);
+
+		await server.listen();
+		expect(await (await server.fetch("/")).text()).toBe("undefined");
+	});
+
 	it("reads secrets for the build's mode, which the test can override", async ({
 		expect,
 	}) => {

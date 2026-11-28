@@ -128,6 +128,14 @@ const WorkersPoolOptionsSchema = z.object({
 	 * defaults to `"test"` and can be overridden with `--mode`.
 	 */
 	config: z.union([z.boolean(), z.string().min(1)]).optional(),
+	/**
+	 * Whether to run the Worker's Containers locally. Defaults to `true`. Set
+	 * to `false` to run tests without Docker: images aren't built or pulled,
+	 * and Durable Objects that use a Container run without one, so
+	 * `ctx.container` is `undefined`. Requires `config`; with a Wrangler
+	 * configuration file, set `dev.enable_containers` instead.
+	 */
+	containers: z.boolean().optional(),
 });
 
 type CompatibleWorkerOptions = LegacyWorkerOptions & {
@@ -551,6 +559,7 @@ function resolveProjectWorkers(
 					remoteBindings: options.remoteBindings,
 					remoteProxyConnectionString,
 					containerRuntimeOptions,
+					enableContainers: options.containers,
 				});
 
 	worker.config.tailConsumers = filterTails(
@@ -668,6 +677,12 @@ async function parseCustomPoolOptions(
 		);
 	}
 
+	if (options.containers !== undefined && newConfig === undefined) {
+		throw new TypeError(
+			"`containers` can only be used with `config`. To turn off local Containers with a Wrangler configuration file, set `dev.enable_containers` to `false` in it."
+		);
+	}
+
 	let configPath: string | undefined;
 	let config: Config | undefined;
 	// Wrangler environments have no `cloudflare.config.ts` equivalent yet
@@ -690,7 +705,12 @@ async function parseCustomPoolOptions(
 		};
 		const containerEnvironment = await prepareProjectContainers(
 			project,
-			getCloudflareConfigContainerConfiguration(cloudflareConfig, configPath),
+			options.containers === false
+				? undefined
+				: getCloudflareConfigContainerConfiguration(
+						cloudflareConfig,
+						configPath
+					),
 			containerLogger
 		);
 		options.containerEngine = containerEnvironment?.containerEngine;

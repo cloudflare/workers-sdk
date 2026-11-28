@@ -49,6 +49,13 @@ export type TestServerOptions = {
 	 */
 	root?: string | undefined;
 	/**
+	 * Whether to run the Workers' Containers locally. Defaults to `true`. Set
+	 * to `false` to run tests without Docker: images aren't pulled, and Durable
+	 * Objects that use a Container run without one, so `ctx.container` is
+	 * `undefined`.
+	 */
+	containers?: boolean | undefined;
+	/**
 	 * Workers to run in this server. The first worker is the primary worker.
 	 */
 	workers: WorkerInput[];

@@ -140,6 +140,13 @@ export interface PluginConfig extends EntryWorkerOptions {
 	persistState?: PersistState;
 	inspectorPort?: number | false;
 	remoteBindings?: boolean;
+	/**
+	 * Whether to run Containers locally during dev and preview. Defaults to
+	 * `true`. Set to `false` to work without Docker: images aren't built or
+	 * pulled, and Durable Objects that use a Container run without one, so
+	 * `ctx.container` is `undefined`. Builds are unaffected.
+	 */
+	containers?: boolean;
 	tunnel?: boolean | TunnelConfig;
 	/**
 	 * Options for generating Worker types from `cloudflare.config.ts`. Type
@@ -168,6 +175,7 @@ interface BaseResolvedConfig {
 	types: ResolvedTypeGenerationOptions;
 	experimental: Pick<Experimental, "headersAndRedirectsDevModeSupport">;
 	remoteBindings: boolean;
+	enableContainers: boolean;
 	tunnel: TunnelConfig;
 	localEnv: LoadedEnv;
 	devVars: Record<string, string> | undefined;
@@ -342,6 +350,7 @@ export async function resolvePluginConfig(
 	const shared = {
 		persistState: pluginConfig.persistState ?? true,
 		inspectorPort: pluginConfig.inspectorPort,
+		enableContainers: pluginConfig.containers ?? true,
 		types,
 		tunnel:
 			typeof pluginConfig.tunnel === "boolean"
