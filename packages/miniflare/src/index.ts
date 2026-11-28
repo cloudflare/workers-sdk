@@ -1,3 +1,4 @@
+import "./http/startup-proxy";
 import assert from "node:assert";
 import crypto from "node:crypto";
 import dgram from "node:dgram";
@@ -2169,7 +2170,9 @@ export class Miniflare {
 
 		await this.#loadExternalPlugins(this.#workerOpts);
 
-		sharedOpts.cf = await setupCf(this.#log, sharedOpts.cf);
+		sharedOpts.cf = await setupCf(this.#log, sharedOpts.cf, () =>
+			this.#getExternalDispatcher()
+		);
 		this.#cfObject = sharedOpts.cf;
 
 		// Bindings to Workers outside this instance go through the dev registry
@@ -3301,6 +3304,17 @@ export class Miniflare {
 		return this.#runtimeMutex.runWith(() => this.#setOptions(opts));
 	}
 
+	#getExternalDispatcher(): Dispatcher {
+		const globalDispatcher = getGlobalDispatcher();
+		const startupProxyOptions = getStartupProxyOptions(globalDispatcher);
+		return startupProxyOptions
+			? (this.#startupProxyDispatcher ??= new EnvHttpProxyAgent({
+					...startupProxyOptions,
+					allowH2: false,
+				}))
+			: globalDispatcher;
+	}
+
 	dispatchFetch: DispatchFetch = async (input, init) => {
 		this.#checkDisposed();
 		await this.ready;
@@ -3322,16 +3336,8 @@ export class Miniflare {
 		}
 
 		const cfBlob = forward.cf ? { ...fallbackCf, ...forward.cf } : undefined;
-		const globalDispatcher = getGlobalDispatcher();
-		const startupProxyOptions = getStartupProxyOptions(globalDispatcher);
-		const externalDispatcher = startupProxyOptions
-			? (this.#startupProxyDispatcher ??= new EnvHttpProxyAgent({
-					...startupProxyOptions,
-					allowH2: false,
-				}))
-			: globalDispatcher;
 		const dispatcher = new DispatchFetchDispatcher(
-			externalDispatcher,
+			init?.dispatcher ?? this.#getExternalDispatcher(),
 			this.#runtimeDispatcher,
 			actualRuntimeOrigin,
 			userRuntimeOrigin,

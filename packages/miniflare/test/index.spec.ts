@@ -4585,17 +4585,15 @@ test("Miniflare: logs post-restart callback failures", async ({ expect }) => {
 });
 
 test.skipIf(!process.allowedNodeEnvironmentFlags.has("--use-env-proxy")).for([
-	{ mode: "env", undiciFirst: false, custom: false, expected: "proxied" },
-	{ mode: "env", undiciFirst: true, custom: false, expected: "proxied" },
-	{ mode: "flag", undiciFirst: true, custom: false, expected: "proxied" },
-	{ mode: "off", undiciFirst: true, custom: false, expected: "direct" },
-	{ mode: "env", undiciFirst: true, custom: true, expected: "direct" },
+	{ mode: "env", undiciFirst: false, custom: "none" },
+	{ mode: "env", undiciFirst: true, custom: "none" },
+	{ mode: "flag", undiciFirst: false, custom: "none" },
+	{ mode: "off", undiciFirst: false, custom: "none" },
+	{ mode: "env", undiciFirst: true, custom: "before" },
+	{ mode: "env", undiciFirst: false, custom: "after" },
 ])(
 	"Miniflare: external redirect proxy (mode=$mode, Undici first=$undiciFirst, custom dispatcher=$custom)",
-	async (
-		{ mode, undiciFirst, custom, expected },
-		{ expect, onTestFinished }
-	) => {
+	async ({ mode, undiciFirst, custom }, { onTestFinished }) => {
 		const { http: destination } = await useServer((req, res) => {
 			res.end("direct");
 		});
@@ -4638,33 +4636,58 @@ test.skipIf(!process.allowedNodeEnvironmentFlags.has("--use-env-proxy")).for([
 			],
 		};
 		const execFile = util.promisify(childProcess.execFile);
-		const { stdout } = await execFile(
+		await execFile(
 			process.execPath,
 			[
 				...(mode === "flag" ? ["--use-env-proxy"] : []),
 				"-e",
 				`const assert = require("node:assert/strict");
+				const destination = ${JSON.stringify(destination.href)};
+				const mode = ${JSON.stringify(mode)};
+				const custom = ${JSON.stringify(custom)};
+				const undiciFirst = ${undiciFirst};
+				const nativeFetch = async () => (await globalThis.fetch(destination)).text();
 				const loadUndici = () => require(${JSON.stringify(require.resolve("undici"))});
-				const undiciBefore = ${undiciFirst} ? loadUndici() : undefined;
-				const custom = ${custom} ? new undiciBefore.Agent({ connections: 1 }) : undefined;
-				if (custom) undiciBefore.setGlobalDispatcher(custom);
-				const beforeImport = undiciBefore?.getGlobalDispatcher();
-				const { Miniflare } = require(${JSON.stringify(require.resolve("miniflare"))});
-				const { fetch, getGlobalDispatcher } = loadUndici();
-				const afterImport = getGlobalDispatcher();
-				if (undiciBefore) assert.equal(afterImport, beforeImport);
 				(async () => {
+					const legacyOnly = !Object.hasOwn(globalThis, Symbol.for("undici.globalDispatcher.2"));
+					assert.equal(await nativeFetch(), mode === "off" ? "direct" : "proxied");
+					const undiciBefore = undiciFirst ? loadUndici() : undefined;
+					let customAgent;
+					if (custom === "before") {
+						customAgent = new undiciBefore.Agent();
+						undiciBefore.setGlobalDispatcher(customAgent);
+					}
+					const beforeImport = undiciBefore?.getGlobalDispatcher();
+					const nativeBeforeImport = await nativeFetch();
+					const { Miniflare } = require(${JSON.stringify(require.resolve("miniflare"))});
+					const { Agent, EnvHttpProxyAgent, fetch, getGlobalDispatcher, setGlobalDispatcher } = loadUndici();
+					if (undiciBefore) assert.equal(getGlobalDispatcher(), beforeImport);
+					assert.equal(await nativeFetch(), nativeBeforeImport);
+					assert.equal(nativeBeforeImport, mode === "off" || custom === "before" || (undiciFirst && legacyOnly) ? "direct" : "proxied");
+					if (custom === "after") {
+						customAgent = new Agent();
+						setGlobalDispatcher(customAgent);
+					}
+					const dispatcher = getGlobalDispatcher();
+					const proxyAgent = new EnvHttpProxyAgent();
 					const mf = new Miniflare(${JSON.stringify(options)});
 					try {
-						const fetchGlobally = async () => (await fetch(${JSON.stringify(destination.href)})).text();
+						const fetchGlobally = async () => (await fetch(destination)).text();
+						const dispatch = async (init) => (await mf.dispatchFetch("http://placeholder/", init)).text();
 						const beforeDispatch = await fetchGlobally();
-						const redirect = await mf.dispatchFetch("http://placeholder/");
-						console.log(await redirect.text());
-						assert.equal(getGlobalDispatcher(), afterImport);
+						const expected = mode === "off" || customAgent || (undiciFirst && legacyOnly) ? "direct" : "proxied";
+						assert.equal(await dispatch(), expected);
+						assert.equal(await dispatch({ dispatcher: proxyAgent }), "proxied");
+						assert.equal(getGlobalDispatcher(), dispatcher);
 						assert.equal(await fetchGlobally(), beforeDispatch);
+						process.env.no_proxy = "*";
+						assert.equal(await dispatch(), "direct");
+						process.env.no_proxy = "";
+						assert.equal(await dispatch(), expected);
 					} finally {
 						await mf.dispose();
-						await custom?.close();
+						await proxyAgent.close();
+						await customAgent?.close();
 					}
 				})().catch((error) => { console.error(error); process.exitCode = 1; });`,
 			],
@@ -4681,7 +4704,6 @@ test.skipIf(!process.allowedNodeEnvironmentFlags.has("--use-env-proxy")).for([
 				timeout: 15_000,
 			}
 		);
-		expect(stdout.trim()).toBe(expected);
 	}
 );
 

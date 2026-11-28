@@ -748,6 +748,12 @@ defined at the top-level.
   no need to do that yourself first. Additionally, the host of the request's URL
   is always ignored and replaced with the `workerd` server's.
 
+  Pass `init.dispatcher` to control how redirects to external origins are
+  followed. On Node.js 22, if your application loads Undici 8 before Miniflare,
+  Undici may replace Node.js's startup proxy dispatcher. To use environment
+  proxies for these redirects, configure Undici's global dispatcher explicitly
+  or pass an Undici `EnvHttpProxyAgent` as `init.dispatcher`.
+
 - `dispatchConnect(options?: { protocol?: "tcp"; workerName?: string; port?: number }): Promise<net.Socket>`
 - `dispatchConnect(options: { protocol: "udp"; workerName?: string; port?: number }): Promise<dgram.Socket>`
 
