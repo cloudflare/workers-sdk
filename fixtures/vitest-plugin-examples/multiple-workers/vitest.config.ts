@@ -64,9 +64,7 @@ export default mergeConfig(
 		plugins: [
 			cloudflareTest({
 				// Configuration for the test runner and "API service" Worker
-				wrangler: {
-					configPath: "./api-service/wrangler.jsonc",
-				},
+				config: "./api-service/cloudflare.config.ts",
 				miniflare: {
 					bindings: {
 						TEST_AUTH_PUBLIC_KEY: authKeypair.publicKey,
@@ -74,13 +72,14 @@ export default mergeConfig(
 
 					workers: [
 						// Configuration for "auxiliary" Worker dependencies.
-						// Unfortunately, auxiliary Workers cannot load their configuration
-						// from `wrangler.toml` files, and must be configured with Miniflare
-						// `WorkerOptions`.
+						// Auxiliary Workers can't load their `cloudflare.config.ts` yet, so they're
+						// configured with Miniflare `WorkerOptions`.
 						{
 							name: "auth-service",
 							modules: true,
-							scriptPath: "./auth-service/dist/index.js", // Built by `global-setup.ts`
+							// Built by `global-setup.ts` with `cf build`
+							scriptPath:
+								"./auth-service/.cloudflare/output/v1/workers/default/bundle/index.js",
 							compatibilityDate: "2024-01-01",
 							compatibilityFlags: ["nodejs_compat"],
 							bindings: { AUTH_PUBLIC_KEY: authKeypair.publicKey },
@@ -90,7 +89,9 @@ export default mergeConfig(
 						{
 							name: "database-service",
 							modules: true,
-							scriptPath: "./database-service/dist/index.js", // Built by `global-setup.ts`
+							// Built by `global-setup.ts` with `cf build`
+							scriptPath:
+								"./database-service/.cloudflare/output/v1/workers/default/bundle/index.js",
 							compatibilityDate: "2024-01-01",
 							compatibilityFlags: ["nodejs_compat"],
 							kvNamespaces: ["KV_NAMESPACE"],
