@@ -1,5 +1,5 @@
 {
-	"name": "@fixture/vitest-plugin-examples-basics-integration-auxiliary",
+	"name": "@fixture/vitest-plugin-examples-basics-integration-auxiliary-worker",
 	"private": true,
 	"type": "module",
 	"devDependencies": {

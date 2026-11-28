@@ -1358,11 +1358,11 @@ importers:
         specifier: workspace:*
         version: link:../../packages/wrangler
 
-  fixtures/vitest-plugin-examples/basics-integration-auxiliary:
+  fixtures/vitest-plugin-examples/basics-integration-auxiliary/auxiliary-worker:
     devDependencies:
       '@cloudflare/vite-plugin':
         specifier: workspace:*
-        version: link:../../../packages/vite-plugin-cloudflare
+        version: link:../../../../packages/vite-plugin-cloudflare
       cf:
         specifier: catalog:default
         version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)

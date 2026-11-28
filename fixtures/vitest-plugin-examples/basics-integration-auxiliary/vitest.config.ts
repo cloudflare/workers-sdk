@@ -32,7 +32,7 @@ export default mergeConfig(
 							modules: true,
 							// Built by `global-setup.ts` with `cf build`
 							scriptPath:
-								"./.cloudflare/output/v1/workers/default/bundle/index.js",
+								"./auxiliary-worker/.cloudflare/output/v1/workers/default/bundle/index.js",
 							compatibilityDate: "2024-01-01",
 							compatibilityFlags: ["nodejs_compat"],
 						},

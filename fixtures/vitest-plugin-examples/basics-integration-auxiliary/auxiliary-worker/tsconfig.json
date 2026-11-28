@@ -5,5 +5,5 @@
 		// `.ts` extension
 		"allowImportingTsExtensions": true
 	},
-	"include": ["./**/*.ts", "../cloudflare.config.ts", "../.cloudflare/types"]
+	"include": ["./index.ts", "./cloudflare.config.ts", "./.cloudflare/types"]
 }
