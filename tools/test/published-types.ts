@@ -9,14 +9,14 @@ import path from "node:path";
 import ts from "typescript";
 
 /**
- * Type-check a Worker project using a package's published declarations and
+ * Type-check a consumer project using a package's published declarations and
  * installed dependencies.
  *
  * @param consumerRoot - Absolute path to an empty temporary directory.
  * @param packageRoot - Absolute path to the workspace package.
  * @param buildDirectory - Directory containing the package's built output.
  * @param source - TypeScript source importing the package's public API.
- * @param ambientTypes - Explicit ambient types available to the consumer.
+ * @param consumerOptions - Explicit ambient packages, libraries and module settings.
  * @returns Diagnostics in the consumer, package, and workspace dependencies.
  */
 export function checkPublishedTypes(
@@ -24,8 +24,15 @@ export function checkPublishedTypes(
 	packageRoot: string,
 	buildDirectory: string,
 	source: string,
-	ambientTypes: string[] = ["node", "@cloudflare/workers-types/experimental"]
+	consumerOptions: Pick<
+		ts.CompilerOptions,
+		"types" | "lib" | "module" | "moduleResolution"
+	> = {}
 ): string[] {
+	const ambientTypes = consumerOptions.types ?? [
+		"node",
+		"@cloudflare/workers-types/experimental",
+	];
 	const manifest = JSON.parse(
 		readFileSync(path.join(packageRoot, "package.json"), "utf8")
 	) as {
@@ -73,6 +80,7 @@ export function checkPublishedTypes(
 	writeFileSync(consumer, source);
 	const options: ts.CompilerOptions = {
 		module: ts.ModuleKind.NodeNext,
+		...consumerOptions,
 		target: ts.ScriptTarget.ES2022,
 		strict: true,
 		skipLibCheck: false,

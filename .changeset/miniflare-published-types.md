@@ -1,5 +1,5 @@
 ---
-"miniflare": patch
+"miniflare": minor
 ---
 
 Ensure Miniflare's published TypeScript declarations resolve without private workspace packages or undeclared development dependencies.

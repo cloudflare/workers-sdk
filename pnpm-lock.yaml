@@ -93,6 +93,10 @@ catalogs:
     zod:
       specifier: 4.6.6
       version: 4.6.6
+  workers-types-pinned:
+    '@cloudflare/workers-types':
+      specifier: 5.20261203.1
+      version: 5.20261203.1
 
 overrides:
   '@types/react-dom@18>@types/react': ^18
@@ -2503,7 +2507,7 @@ importers:
   packages/miniflare:
     dependencies:
       '@cloudflare/workers-types':
-        specifier: catalog:default
+        specifier: catalog:workers-types-pinned
         version: 5.20261203.1
       '@cspotcode/source-map-support':
         specifier: 0.8.1
