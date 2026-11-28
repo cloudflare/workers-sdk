@@ -4584,9 +4584,18 @@ test("Miniflare: logs post-restart callback failures", async ({ expect }) => {
 	expect(await response.text()).toBe("ok");
 });
 
-test.skipIf(!process.allowedNodeEnvironmentFlags.has("--use-env-proxy"))(
-	"Miniflare: external redirects respect Node's startup proxy",
-	async ({ expect, onTestFinished }) => {
+test.skipIf(!process.allowedNodeEnvironmentFlags.has("--use-env-proxy")).for([
+	{ mode: "env", undiciFirst: false, custom: false, expected: "proxied" },
+	{ mode: "env", undiciFirst: true, custom: false, expected: "proxied" },
+	{ mode: "flag", undiciFirst: true, custom: false, expected: "proxied" },
+	{ mode: "off", undiciFirst: true, custom: false, expected: "direct" },
+	{ mode: "env", undiciFirst: true, custom: true, expected: "direct" },
+])(
+	"Miniflare: external redirect proxy (mode=$mode, Undici first=$undiciFirst, custom dispatcher=$custom)",
+	async (
+		{ mode, undiciFirst, custom, expected },
+		{ expect, onTestFinished }
+	) => {
 		const { http: destination } = await useServer((req, res) => {
 			res.end("direct");
 		});
@@ -4632,23 +4641,38 @@ test.skipIf(!process.allowedNodeEnvironmentFlags.has("--use-env-proxy"))(
 		const { stdout } = await execFile(
 			process.execPath,
 			[
+				...(mode === "flag" ? ["--use-env-proxy"] : []),
 				"-e",
-				`const { Miniflare } = require(${JSON.stringify(require.resolve("miniflare"))});
+				`const assert = require("node:assert/strict");
+				const loadUndici = () => require(${JSON.stringify(require.resolve("undici"))});
+				const undiciBefore = ${undiciFirst} ? loadUndici() : undefined;
+				const custom = ${custom} ? new undiciBefore.Agent({ connections: 1 }) : undefined;
+				if (custom) undiciBefore.setGlobalDispatcher(custom);
+				const beforeImport = undiciBefore?.getGlobalDispatcher();
+				const { Miniflare } = require(${JSON.stringify(require.resolve("miniflare"))});
+				const { fetch, getGlobalDispatcher } = loadUndici();
+				const afterImport = getGlobalDispatcher();
+				if (undiciBefore) assert.equal(afterImport, beforeImport);
 				(async () => {
 					const mf = new Miniflare(${JSON.stringify(options)});
 					try {
-						const native = await fetch(${JSON.stringify(destination.href)});
+						const fetchGlobally = async () => (await fetch(${JSON.stringify(destination.href)})).text();
+						const beforeDispatch = await fetchGlobally();
 						const redirect = await mf.dispatchFetch("http://placeholder/");
-						console.log(JSON.stringify([await native.text(), await redirect.text()]));
+						console.log(await redirect.text());
+						assert.equal(getGlobalDispatcher(), afterImport);
+						assert.equal(await fetchGlobally(), beforeDispatch);
 					} finally {
 						await mf.dispose();
+						await custom?.close();
 					}
 				})().catch((error) => { console.error(error); process.exitCode = 1; });`,
 			],
 			{
 				env: {
 					...process.env,
-					NODE_USE_ENV_PROXY: "1",
+					NODE_OPTIONS: "",
+					NODE_USE_ENV_PROXY: mode === "env" ? "1" : "0",
 					HTTP_PROXY: proxyURL,
 					http_proxy: proxyURL,
 					NO_PROXY: "",
@@ -4657,7 +4681,7 @@ test.skipIf(!process.allowedNodeEnvironmentFlags.has("--use-env-proxy"))(
 				timeout: 15_000,
 			}
 		);
-		expect(JSON.parse(stdout)).toEqual(["proxied", "proxied"]);
+		expect(stdout.trim()).toBe(expected);
 	}
 );
 
