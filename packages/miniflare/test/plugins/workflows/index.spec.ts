@@ -597,6 +597,29 @@ async function waitForStepOutput(
 	);
 }
 
+async function waitForSleepStart(
+	mf: Miniflare,
+	id: string,
+	timeoutMs = 5000
+): Promise<void> {
+	const begin = performance.now();
+	while (performance.now() - begin < timeoutMs) {
+		const res = await mf.dispatchFetch(
+			`http://localhost${CorePaths.EXPLORER}/api/workflows/LIFECYCLE_WORKFLOW/instances/${id}`
+		);
+		const data = (await res.json()) as {
+			result?: { steps?: { type: string }[] };
+		};
+		if (data.result?.steps?.some((step) => step.type === "sleep")) {
+			return;
+		}
+		await scheduler.wait(100);
+	}
+	throw new Error(
+		`Timed out waiting for the sleep of "${id}" after ${timeoutMs}ms`
+	);
+}
+
 function updateLocalExplorerWorkflowInstanceStatus(
 	mf: Miniflare,
 	id: string,
@@ -882,7 +905,8 @@ describe("workflow instance lifecycle methods", () => {
 				"http://localhost/sleep?id=delete-sleeping"
 			);
 			await createResponse.text();
-			await waitForStepOutput(mf, "delete-sleeping", "before-sleep-done");
+			// Delete once the instance is in its sleep, which set the alarm under test
+			await waitForSleepStart(mf, "delete-sleeping");
 
 			const deleteResponse =
 				via === "binding"
