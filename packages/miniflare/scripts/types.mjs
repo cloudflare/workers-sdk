@@ -36,7 +36,11 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { Extractor, ExtractorConfig } from "@microsoft/api-extractor";
+import {
+	Extractor,
+	ExtractorConfig,
+	ExtractorLogLevel,
+} from "@microsoft/api-extractor";
 import ts from "typescript";
 import { getPackage, pkgRoot } from "./common.mjs";
 
@@ -177,6 +181,92 @@ function emitPrivateDeclarations() {
 	return !result.emitSkipped && diagnostics.length === 0;
 }
 
+/**
+ * API Extractor's bundled-package resolution does not reliably resolve
+ * TypeScript's emitted inline import types. Convert named references to the
+ * bundled configuration package into explicit type imports before rollup.
+ * Keep their original types (including type arguments) and avoid name
+ * collisions with declarations already present in the file.
+ *
+ * @param {string} directory
+ */
+function normaliseBundledImportTypes(directory) {
+	for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+		const filePath = path.join(directory, entry.name);
+		if (entry.isDirectory()) {
+			normaliseBundledImportTypes(filePath);
+			continue;
+		}
+		if (!entry.isFile() || !entry.name.endsWith(".d.ts")) {
+			continue;
+		}
+		const text = fs.readFileSync(filePath, "utf8");
+		if (!text.includes("@cloudflare/config")) {
+			continue;
+		}
+		const source = ts.createSourceFile(
+			filePath,
+			text,
+			ts.ScriptTarget.Latest,
+			true
+		);
+		/** @type {Map<string, { moduleName: string, name: string, alias: string }>} */
+		const imports = new Map();
+		/** @type {{start: number, end: number, replacement: string}[]} */
+		const edits = [];
+		/** @param {ts.Node} node */
+		function visit(node) {
+			if (
+				ts.isImportTypeNode(node) &&
+				!node.attributes &&
+				ts.isLiteralTypeNode(node.argument) &&
+				ts.isStringLiteral(node.argument.literal) &&
+				node.qualifier &&
+				ts.isIdentifier(node.qualifier)
+			) {
+				const moduleName = node.argument.literal.text;
+				if (
+					moduleName === "@cloudflare/config" ||
+					moduleName.startsWith("@cloudflare/config/")
+				) {
+					const name = node.qualifier.text;
+					const key = moduleName + ":" + name;
+					let binding = imports.get(key);
+					if (!binding) {
+						let alias = "__bundledConfig" + name;
+						while (
+							text.includes(alias) ||
+							[...imports.values()].some((item) => item.alias === alias)
+						) {
+							alias += "_";
+						}
+						binding = { moduleName, name, alias };
+						imports.set(key, binding);
+					}
+					edits.push({
+						start: node.getStart(source),
+						end: node.qualifier.end,
+						replacement: (node.isTypeOf ? "typeof " : "") + binding.alias,
+					});
+				}
+			}
+			ts.forEachChild(node, visit);
+		}
+		visit(source);
+		if (edits.length === 0) {
+			continue;
+		}
+		let result = text;
+		for (const { start, end, replacement } of edits.reverse()) {
+			result = result.slice(0, start) + replacement + result.slice(end);
+		}
+		for (const { moduleName, name, alias } of imports.values()) {
+			result += `\nimport type { ${name} as ${alias} } from ${JSON.stringify(moduleName)};\n`;
+		}
+		fs.writeFileSync(filePath, result);
+	}
+}
+
 // --- API Extractor: roll up .d.ts files into a single declaration file ---
 
 // TODO: consider using more of api-extractor, it's got lots of nifty features
@@ -263,6 +353,8 @@ function bundleTypes() {
 		return;
 	}
 
+	normaliseBundledImportTypes(path.join(pkgRoot, "dist-types/src"));
+
 	console.log(`\nBundling types...`);
 
 	// Temporarily swap index.d.ts with index.ts content (see workaround above)
@@ -279,6 +371,24 @@ function bundleTypes() {
 		const extractorRes = Extractor.invoke(extractorCfg, {
 			localBuild: true,
 			showVerboseMessages: true,
+			messageCallback(message) {
+				// These implementation declarations support the public types but
+				// are intentionally not separate public API exports.
+				// All other forgotten exports remain build failures.
+				if (
+					message.messageId === "ae-forgotten-export" &&
+					[
+						"UnsafeBindingSchema",
+						"WorkerConfigSchema",
+						"ARTIFACTS_EVENT_TYPES",
+						"RouterConfigSchema",
+						"AssetConfigSchema",
+						"SendEmailDestinationOptions",
+					].some((name) => message.text.includes(`"${name}"`))
+				) {
+					message.logLevel = ExtractorLogLevel.Info;
+				}
+			},
 		});
 
 		const { errorCount, warningCount } = extractorRes;
