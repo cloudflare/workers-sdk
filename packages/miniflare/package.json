@@ -45,7 +45,7 @@
 		"types:build": "node scripts/types.mjs tsconfig.json --bundle && node scripts/types.mjs src/workers/tsconfig.json"
 	},
 	"dependencies": {
-		"@cloudflare/workers-types": "catalog:default",
+		"@cloudflare/workers-types": "catalog:workers-types-pinned",
 		"@cspotcode/source-map-support": "0.8.1",
 		"@puppeteer/browsers": "3.2.6",
 		"@types/ws": "8.5.10",
