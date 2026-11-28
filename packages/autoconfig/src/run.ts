@@ -759,6 +759,27 @@ export async function saveWranglerJsonc(
 		...wranglerConfig,
 	});
 
+	// A framework's scaffolder (such as `@opennextjs/cloudflare migrate`) may name
+	// the Worker itself, e.g. after package.json, and add service bindings that
+	// reference the Worker by that name. When we write a different Worker name
+	// over it, those self-references must follow, or they point at a Worker that
+	// doesn't exist and the deploy is rejected.
+	const previousName = existingWranglerConfig.name;
+	const newName = mergedWranglerConfig.name;
+	if (
+		previousName !== undefined &&
+		newName !== undefined &&
+		previousName !== newName &&
+		Array.isArray(mergedWranglerConfig.services)
+	) {
+		mergedWranglerConfig.services = mergedWranglerConfig.services.map(
+			(service) =>
+				service.service === previousName
+					? { ...service, service: newName }
+					: service
+		);
+	}
+
 	await writeFile(
 		resolve(projectPath, "wrangler.jsonc"),
 		JSON.stringify(mergedWranglerConfig, null, 2) + "\n"
