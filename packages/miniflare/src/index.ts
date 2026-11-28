@@ -4160,6 +4160,24 @@ export class Miniflare {
 	}
 }
 
+export type {
+	ArtifactsEventSubscription,
+	ArtifactsEventType,
+	BindingDevOptions,
+	ParsedWorkerConfig,
+	SendEmailBinding,
+	SendEmailBindingOptions,
+	VpcNetworkBinding,
+	VpcNetworkBindingOptions,
+} from "@cloudflare/config";
+export type { AssetConfig, RouterConfig } from "@cloudflare/workers-shared";
+export type {
+	ModifierCallback,
+	WorkflowInstanceModifier,
+	WorkflowInstanceIntrospector,
+	WorkflowIntrospector,
+	WorkflowStepSelector,
+} from "@cloudflare/workflows-shared/src/types";
 export type { WorkerdStructuredLog } from "./plugins/core";
 
 export type { FlagshipAdmin } from "./workers/flagship/admin";
