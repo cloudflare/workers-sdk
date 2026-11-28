@@ -238,12 +238,12 @@ function convertUndiciHeadersToStandard(
 				if (value === undefined) {
 					continue;
 				}
-				if (typeof value === "string") {
-					standardHeaders.append(name, value);
-				} else {
+				if (Array.isArray(value)) {
 					for (const v of value) {
 						standardHeaders.append(name, v);
 					}
+				} else {
+					standardHeaders.append(name, String(value));
 				}
 			}
 		}
