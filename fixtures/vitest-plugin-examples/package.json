@@ -9,6 +9,7 @@
 		"test": "vitest",
 		"test:ci": "vitest run",
 		"typegen:cf:ai-vectorize": "cd ai-vectorize && cf workers types --include-runtime=false",
+		"typegen:cf:basics-integration-auxiliary": "cd basics-integration-auxiliary && cf workers types --include-runtime=false",
 		"typegen:cf:basics-unit-integration-self": "cd basics-unit-integration-self && cf workers types --include-runtime=false",
 		"typegen:cf:d1": "cd d1 && cf workers types --include-runtime=false",
 		"typegen:cf:durable-objects": "cd durable-objects && cf workers types --include-runtime=false",

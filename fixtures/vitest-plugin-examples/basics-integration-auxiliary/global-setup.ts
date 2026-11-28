@@ -4,6 +4,6 @@ import childProcess from "node:child_process";
 export default function () {
 	const label = "Built basics-integration-auxiliary worker";
 	console.time(label);
-	childProcess.execSync("wrangler build", { cwd: __dirname });
+	childProcess.execSync("cf build", { cwd: __dirname });
 	console.timeEnd(label);
 }

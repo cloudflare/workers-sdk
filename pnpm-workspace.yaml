@@ -3,6 +3,7 @@ packages:
   - "packages/vite-plugin-cloudflare/playground/*"
   - "packages/vite-plugin-cloudflare/playground"
   - "fixtures/*"
+  - "fixtures/vitest-plugin-examples/basics-integration-auxiliary"
   - "fixtures/vitest-plugin-examples/context-exports/auxiliary-worker"
   - "fixtures/vitest-plugin-examples/multiple-workers/*-service"
   - "tools"
