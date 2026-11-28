@@ -22,6 +22,11 @@ import {
 } from "../frameworks/all-frameworks";
 import { getCfNextBuild, OPENNEXT_BUILD_ERROR } from "../frameworks/next";
 import { UnknownFramework } from "../frameworks/unknown";
+import {
+	getViteConfigPath,
+	hasViteConfig,
+	usesNativeJsViteConfig,
+} from "../frameworks/utils/vite-config";
 import { readWranglerConfig } from "../wrangler-config/read";
 import { detectFramework } from "./framework-detection";
 import { getViteProjectCommands, usesVitePlus } from "./vite-commands";
@@ -287,6 +292,21 @@ export async function getDetailsForAutoConfig({
 		target === "cf" && !useStaticAssets && framework.id === "next"
 			? getCfNextBuild(projectPath, packageJson, configured)
 			: undefined;
+	const useNativeLoaderScripts =
+		target === "cf" &&
+		framework.id === "vite" &&
+		packageJson !== undefined &&
+		viteCommands?.runner !== "vite-plus" &&
+		hasViteConfig(projectPath) &&
+		getViteConfigPath(projectPath).endsWith(".js") &&
+		usesNativeJsViteConfig(projectPath);
+	const { type: packageManagerName } = packageManager;
+	const buildScript =
+		nextBuild === "custom"
+			? "cf:build"
+			: useNativeLoaderScripts
+				? "build"
+				: undefined;
 	const baseDetails = {
 		projectPath,
 		framework,
@@ -302,16 +322,18 @@ export async function getDetailsForAutoConfig({
 		...(nextBuild === "custom" ? { usesCustomCfBuild: true } : {}),
 		devCommand: useStaticAssets
 			? undefined
-			: getProjectCommand(
-					detectedFramework.devCommand ?? fallbackCommands?.devCommand,
-					packageManager,
-					packageJson,
-					target
-				),
+			: useNativeLoaderScripts
+				? `${packageManagerName} run dev${packageManagerName === "npm" ? " --" : ""}`
+				: getProjectCommand(
+						detectedFramework.devCommand ?? fallbackCommands?.devCommand,
+						packageManager,
+						packageJson,
+						target
+					),
 		buildCommand: useStaticAssets
 			? undefined
-			: nextBuild === "custom"
-				? `${packageManager.type} run cf:build${packageManager.type === "npm" ? " --" : ""}`
+			: buildScript
+				? `${packageManagerName} run ${buildScript}${packageManagerName === "npm" ? " --" : ""}`
 				: getProjectCommand(
 						detectedFramework.buildCommand ?? fallbackCommands?.buildCommand,
 						packageManager,
