@@ -3,13 +3,14 @@ import { defineProject, mergeConfig } from "vitest/config";
 import configShared from "../../../vitest.shared";
 
 // Configuration for the "auxiliary" Worker under test.
-// Unfortunately, auxiliary Workers cannot load their configuration
-// from wrangler config files, and must be configured with Miniflare
-// `WorkerOptions`.
+// Auxiliary Workers can't load their `cloudflare.config.ts` yet, so they're
+// configured with Miniflare `WorkerOptions`.
 export const auxiliaryWorker = {
 	name: "auxiliary-worker",
 	modules: true,
-	scriptPath: "./auxiliary-worker/dist/index.js", // Built by `global-setup.ts`
+	// Built by `global-setup.ts` with `cf build`
+	scriptPath:
+		"./auxiliary-worker/.cloudflare/output/v1/workers/default/bundle/index.js",
 	compatibilityDate: "2025-11-01",
 	compatibilityFlags: ["nodejs_compat", "enable_ctx_exports"],
 	bindings: {

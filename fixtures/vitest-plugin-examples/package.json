@@ -14,6 +14,7 @@
 		"typegen:cf:durable-objects": "cd durable-objects && cf workers types --include-runtime=false",
 		"typegen:cf:durable-objects-exports": "cd durable-objects-exports && cf workers types --include-runtime=false",
 		"typegen:cf:context-exports": "cd context-exports/src && cf workers types --include-runtime=false",
+		"typegen:cf:context-exports:auxiliary-worker": "cd context-exports/auxiliary-worker && cf workers types --include-runtime=false",
 		"typegen:cf:dynamic-import": "cd dynamic-import && cf workers types --include-runtime=false",
 		"typegen:cf:hyperdrive": "cd hyperdrive && cf workers types --include-runtime=false",
 		"typegen:cf:images": "cd images && cf workers types --include-runtime=false",
