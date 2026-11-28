@@ -1,10 +1,17 @@
 /**
- * Dependencies that _are not_ bundled along with miniflare.
+ * Dependencies that must be installed alongside Miniflare.
  *
  * These must be explicitly documented with a reason why they cannot be bundled.
  * This list is validated by `tools/deployments/validate-package-dependencies.ts`.
  */
 export const EXTERNAL_DEPENDENCIES = [
+	// Public declarations refer to these packages. Browser and Zod runtime
+	// implementations remain bundled in the existing CJS output.
+	"@cloudflare/workers-types",
+	"@puppeteer/browsers",
+	"@types/ws",
+	"zod",
+
 	// Must be external - uses require.resolve() and require.cache manipulation
 	// to load fresh instances of the module at runtime (see sourcemap.ts)
 	"@cspotcode/source-map-support",

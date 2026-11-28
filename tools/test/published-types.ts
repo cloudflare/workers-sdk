@@ -16,13 +16,15 @@ import ts from "typescript";
  * @param packageRoot - Absolute path to the workspace package.
  * @param buildDirectory - Directory containing the package's built output.
  * @param source - TypeScript source importing the package's public API.
+ * @param ambientTypes - Explicit ambient types available to the consumer.
  * @returns Diagnostics in the consumer, package, and workspace dependencies.
  */
 export function checkPublishedTypes(
 	consumerRoot: string,
 	packageRoot: string,
 	buildDirectory: string,
-	source: string
+	source: string,
+	ambientTypes: string[] = ["node", "@cloudflare/workers-types/experimental"]
 ): string[] {
 	const manifest = JSON.parse(
 		readFileSync(path.join(packageRoot, "package.json"), "utf8")
@@ -51,7 +53,9 @@ export function checkPublishedTypes(
 		...Object.keys(manifest.dependencies ?? {}),
 		...Object.keys(manifest.peerDependencies ?? {}),
 		"@types/node",
-		"@cloudflare/workers-types",
+		...(ambientTypes.includes("@cloudflare/workers-types/experimental")
+			? ["@cloudflare/workers-types"]
+			: []),
 	])) {
 		const destination = path.join(consumerRoot, "node_modules", name);
 		mkdirSync(path.dirname(destination), { recursive: true });
@@ -73,7 +77,7 @@ export function checkPublishedTypes(
 		strict: true,
 		skipLibCheck: false,
 		noEmit: true,
-		types: ["node", "@cloudflare/workers-types/experimental"],
+		types: ambientTypes,
 	};
 	const host = ts.createCompilerHost(options);
 	host.getCurrentDirectory = () => consumerRoot;

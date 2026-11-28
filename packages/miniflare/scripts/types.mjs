@@ -140,6 +140,43 @@ function buildTypes() {
 	bundleTypes();
 }
 
+/**
+ * Emit the private workspace types before API Extractor sees them. Passing
+ * TypeScript sources directly to the extractor can copy value initialisers
+ * (including Zod schemas) into the published declaration file.
+ *
+ * @returns {boolean} Whether the declaration emit succeeded.
+ */
+function emitPrivateDeclarations() {
+	const packagesRoot = path.dirname(pkgRoot);
+	const program = ts.createProgram({
+		rootNames: [
+			path.join(packagesRoot, "workers-shared/index.ts"),
+			path.join(packagesRoot, "workflows-shared/src/types.ts"),
+		],
+		options: {
+			module: ts.ModuleKind.ESNext,
+			moduleResolution: ts.ModuleResolutionKind.Bundler,
+			target: ts.ScriptTarget.ESNext,
+			strict: true,
+			esModuleInterop: true,
+			skipLibCheck: true,
+			types: ["node"],
+			declaration: true,
+			emitDeclarationOnly: true,
+			noEmitOnError: true,
+			rootDir: packagesRoot,
+			outDir: path.join(pkgRoot, "dist-types/private-packages"),
+		},
+	});
+	const result = program.emit();
+	const diagnostics = ts
+		.getPreEmitDiagnostics(program)
+		.concat(result.diagnostics);
+	diagnostics.forEach(reportDiagnostic);
+	return !result.emitSkipped && diagnostics.length === 0;
+}
+
 // --- API Extractor: roll up .d.ts files into a single declaration file ---
 
 // TODO: consider using more of api-extractor, it's got lots of nifty features
@@ -150,6 +187,10 @@ const extractorCfgObject = {
 	projectFolder: "<lookup>",
 	// Input: individual .d.ts files emitted by tsc into dist-types/
 	mainEntryPointFilePath: "<projectFolder>/dist-types/src/index.d.ts",
+	// Bundle only the configuration declarations actually referenced by
+	// Miniflare. The full configuration API requires Worker ambient types
+	// and is not a standalone Node consumer dependency.
+	bundledPackages: ["@cloudflare/config"],
 	compiler: {
 		// Uses tsconfig.bundle.json which extends tsconfig.json but remaps
 		// paths to point at dist-types/ instead of source files.
@@ -184,11 +225,8 @@ const extractorCfgObject = {
 		extractorMessageReporting: {
 			default: { logLevel: "warning" },
 			"ae-missing-release-tag": { logLevel: "none" },
-			// Our public config types transitively reference `@cloudflare/workers-shared`
-			// (via `@cloudflare/config` -> `@cloudflare/workers-utils`), which has no
-			// `exports`/`types` map, so bare imports resolve to its `.ts` source rather
-			// than a `.d.ts`. API Extractor never surfaces those types in the rollup, so
-			// this is a false positive we can safely ignore.
+			// Some transitive workspace references still resolve to source files.
+			// The separate published-type check verifies the resulting artifact.
 			"ae-wrong-input-file-type": { logLevel: "none" },
 		},
 	},
@@ -217,6 +255,11 @@ const originalDtsContent = fs.readFileSync(indexDtsPath);
  */
 function bundleTypes() {
 	if (!bundle) {
+		return;
+	}
+
+	if (!emitPrivateDeclarations()) {
+		process.exitCode = 1;
 		return;
 	}
 
