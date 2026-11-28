@@ -33,8 +33,10 @@ assert.equal(typeof defineWranglerConfig, "function");`,
 if (require.main === module) {
 	const target = process.argv[2];
 	assert(
-		target === "wrangler" || target === "vite-plugin-cloudflare",
-		"Usage: node -r esbuild-register tools/test/check-built-entry-points.ts <wrangler|vite-plugin-cloudflare>"
+		target === "wrangler" ||
+			target === "vite-plugin-cloudflare" ||
+			target === "miniflare",
+		"Usage: node -r esbuild-register tools/test/check-built-entry-points.ts <wrangler|vite-plugin-cloudflare|miniflare>"
 	);
 	const packageRoot = path.resolve(__dirname, "../../packages", target);
 	const consumerRoot = mkdtempSync(
@@ -56,13 +58,22 @@ import { defineWranglerConfig } from "wrangler/experimental-config";
 defineWranglerConfig({});
 void getPlatformProxy;`
 					)
-				: checkPublishedTypes(
-						consumerRoot,
-						packageRoot,
-						"dist",
-						`import { cloudflare } from "@cloudflare/vite-plugin";
+				: target === "miniflare"
+					? checkPublishedTypes(
+							consumerRoot,
+							packageRoot,
+							"dist/src",
+							`import type { MiniflareOptions } from "miniflare";
+export type Options = MiniflareOptions;`,
+							["node"]
+						)
+					: checkPublishedTypes(
+							consumerRoot,
+							packageRoot,
+							"dist",
+							`import { cloudflare } from "@cloudflare/vite-plugin";
 cloudflare();`
-					);
+						);
 		assert.equal(
 			diagnostics.length,
 			0,
