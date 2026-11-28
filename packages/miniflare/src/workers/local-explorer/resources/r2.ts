@@ -302,7 +302,7 @@ type PutObjectHeaders = NonNullable<
  * - `Content-Type` header: File MIME type
  * - `cf-r2-custom-metadata` header: JSON-encoded custom metadata
  *
- * @see https://developers.cloudflare.com/api/resources/r2/subresources/buckets/subresources/objects/methods/put/
+ * @see https://developers.cloudflare.com/api/resources/r2/subresources/buckets/subresources/objects/methods/upload/
  */
 export async function putR2Object(
 	c: AppContext,
