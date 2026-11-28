@@ -4759,8 +4759,12 @@ test.skipIf(!process.allowedNodeEnvironmentFlags.has("--use-env-proxy")).for([
 		const address = proxy.address();
 		assert(address && typeof address !== "string");
 		const proxyURL = `http://127.0.0.1:${address.port}`;
+		const cfPath =
+			mode === "env" && !undiciFirst && custom === "none"
+				? path.join(await useTmp(), "cf.json")
+				: false;
 		const options = {
-			cf: false,
+			cf: cfPath,
 			workers: [
 				{
 					config: {
@@ -4780,6 +4784,8 @@ test.skipIf(!process.allowedNodeEnvironmentFlags.has("--use-env-proxy")).for([
 				...(mode === "flag" ? ["--use-env-proxy"] : []),
 				"-e",
 				`const assert = require("node:assert/strict");
+				const { readFile } = require("node:fs/promises");
+				const options = ${JSON.stringify(options)};
 				const destination = ${JSON.stringify(destination.href)};
 				const mode = ${JSON.stringify(mode)};
 				const custom = ${JSON.stringify(custom)};
@@ -4798,7 +4804,7 @@ test.skipIf(!process.allowedNodeEnvironmentFlags.has("--use-env-proxy")).for([
 					const beforeImport = undiciBefore?.getGlobalDispatcher();
 					const nativeBeforeImport = await nativeFetch();
 					const { Miniflare } = require(${JSON.stringify(require.resolve("miniflare"))});
-					const { Agent, EnvHttpProxyAgent, fetch, getGlobalDispatcher, setGlobalDispatcher } = loadUndici();
+					const { Agent, EnvHttpProxyAgent, MockAgent, fetch, getGlobalDispatcher, setGlobalDispatcher } = loadUndici();
 					if (undiciBefore) assert.equal(getGlobalDispatcher(), beforeImport);
 					assert.equal(await nativeFetch(), nativeBeforeImport);
 					assert.equal(nativeBeforeImport, mode === "off" || custom === "before" || (undiciFirst && legacyOnly) ? "direct" : "proxied");
@@ -4808,13 +4814,31 @@ test.skipIf(!process.allowedNodeEnvironmentFlags.has("--use-env-proxy")).for([
 					}
 					const dispatcher = getGlobalDispatcher();
 					const proxyAgent = new EnvHttpProxyAgent();
-					const mf = new Miniflare(${JSON.stringify(options)});
+					const metadata = { colo: "TST" };
+					const metadataMock = new MockAgent();
+					if (options.cf) {
+						metadataMock.disableNetConnect();
+						metadataMock.get("https://workers.cloudflare.com").intercept({ path: "/cf.json" }).reply(200, metadata);
+						const proxyDispatcher = legacyOnly ? EnvHttpProxyAgent.prototype : dispatcher;
+						const proxyDispatch = proxyDispatcher.dispatch;
+						proxyDispatcher.dispatch = function(init, handler) {
+							if (String(init.origin) === "https://workers.cloudflare.com" && init.path === "/cf.json") {
+								return metadataMock.dispatch(init, handler);
+							}
+							return proxyDispatch.call(this, init, handler);
+						};
+					}
+					const mf = new Miniflare(options);
 					try {
 						const fetchGlobally = async () => (await fetch(destination)).text();
 						const dispatch = async (init) => (await mf.dispatchFetch("http://placeholder/", init)).text();
 						const beforeDispatch = await fetchGlobally();
 						const expected = mode === "off" || customAgent || (undiciFirst && legacyOnly) ? "direct" : "proxied";
 						assert.equal(await dispatch(), expected);
+						if (options.cf) {
+							metadataMock.assertNoPendingInterceptors();
+							assert.deepEqual(JSON.parse(await readFile(options.cf, "utf8")), metadata);
+						}
 						assert.equal(await dispatch({ dispatcher: proxyAgent }), "proxied");
 						assert.equal(getGlobalDispatcher(), dispatcher);
 						assert.equal(await fetchGlobally(), beforeDispatch);
@@ -4825,6 +4849,7 @@ test.skipIf(!process.allowedNodeEnvironmentFlags.has("--use-env-proxy")).for([
 					} finally {
 						await mf.dispose();
 						await proxyAgent.close();
+						await metadataMock.close();
 						await customAgent?.close();
 					}
 				})().catch((error) => { console.error(error); process.exitCode = 1; });`,
