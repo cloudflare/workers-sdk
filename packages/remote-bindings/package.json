@@ -31,12 +31,12 @@
 		"test:watch": "vitest"
 	},
 	"dependencies": {
-		"@cloudflare/cli-shared-helpers": "0.3.14",
-		"@cloudflare/deploy-helpers": "0.31.0",
-		"@cloudflare/workers-auth": "0.19.0",
-		"@cloudflare/workers-utils": "0.58.0",
+		"@cloudflare/cli-shared-helpers": "0.4.0",
+		"@cloudflare/deploy-helpers": "0.32.0",
+		"@cloudflare/workers-auth": "0.19.1",
+		"@cloudflare/workers-utils": "0.59.0",
 		"chalk": "catalog:default",
-		"miniflare": "5.20261127.0-beta",
+		"miniflare": "5.20261127.1-beta",
 		"undici": "catalog:default",
 		"ws": "catalog:default"
 	},
