@@ -192,6 +192,42 @@ const remoteProxySessionsDataMap = new Map<
 	RemoteProxySessionData | null
 >();
 
+/**
+ * Whether every segment of `filePath` below `baseDir` matches an entry on disk
+ * with exactly the same case. Case-insensitive filesystems (the macOS and
+ * Windows defaults) resolve paths of any case, but deployed assets are matched
+ * case-sensitively, so dev must not serve a file for a path of another case.
+ */
+async function hasExactCase(
+	baseDir: string,
+	filePath: string
+): Promise<boolean> {
+	const relativePath = path.relative(baseDir, filePath);
+	let currentDir = baseDir;
+
+	for (const segment of relativePath.split(path.sep)) {
+		if (segment === "") {
+			continue;
+		}
+
+		// Compare Unicode-normalized names, since some filesystems store names
+		// in a different normalization form than the one requested.
+		const normalizedSegment = segment.normalize("NFC");
+		const entries = await fsp.readdir(currentDir);
+		const entry = entries.find(
+			(name) => name.normalize("NFC") === normalizedSegment
+		);
+
+		if (entry === undefined) {
+			return false;
+		}
+
+		currentDir = path.join(currentDir, entry);
+	}
+
+	return true;
+}
+
 function createRemoteBindingsLogger(logger: vite.Logger): RemoteBindingsLogger {
 	const write = (
 		level: "info" | "warn" | "error",
@@ -323,7 +359,13 @@ export async function getDevMiniflareOptions(
 									try {
 										const stats = await fsp.stat(resolvedPath);
 
-										if (stats.isFile()) {
+										if (
+											stats.isFile() &&
+											(await hasExactCase(
+												resolvedPath === publicDirFilePath ? publicDir : root,
+												resolvedPath
+											))
+										) {
 											return MiniflareResponse.json(
 												resolvedPath === publicDirFilePath
 													? `${PUBLIC_DIR_PREFIX}${pathname}`
