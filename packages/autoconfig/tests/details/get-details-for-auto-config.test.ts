@@ -104,6 +104,42 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		).resolves.toMatchObject({ configured: false });
 	});
 
+	it("sets up a framework detected only from a config file as a static site on cf", async ({
+		expect,
+	}) => {
+		// @netlify/build-info takes a root `config.json` for Hugo's
+		await seed({
+			"config.json": "{}",
+			"public/index.html": "<h1>Hello World</h1>",
+		});
+
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).resolves.toMatchObject({
+			framework: { id: "static" },
+			outputDir: "public",
+		});
+	});
+
+	it("reports a framework that autoconfig doesn't list as itself on cf, and as static on Wrangler", async ({
+		expect,
+	}) => {
+		await seed({
+			"package.json": JSON.stringify({ dependencies: { gatsby: "5" } }),
+			"package-lock.json": JSON.stringify({ lockfileVersion: 3 }),
+			"public/index.html": "<h1>Gatsby</h1>",
+		});
+
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).resolves.toMatchObject({
+			framework: { id: "gatsby", name: "Gatsby" },
+		});
+		await expect(
+			details.getDetailsForAutoConfig({ context, target: "wrangler" })
+		).resolves.toMatchObject({ framework: { id: "static" } });
+	});
+
 	it("reports the output directory of a static site that has a Cloudflare config", async ({
 		expect,
 	}) => {
@@ -932,8 +968,8 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 					"functions/api/hello.js": pagesFunction,
 				});
 				// A framework detected with its output in the project root but missing
-				// from `allFrameworksInfos`, so it is handled as a static site and would
-				// deploy the project root as assets
+				// from `allFrameworksInfos`, so Wrangler handles it as a static site and
+				// would deploy the project root as assets
 				vi.mocked(detectFramework).mockResolvedValueOnce({
 					detectedFramework: {
 						framework: { id: "gatsby", name: "Gatsby" },
@@ -943,7 +979,10 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 				});
 
 				await expect(
-					details.getDetailsForAutoConfig({ context: nonInteractiveContext })
+					details.getDetailsForAutoConfig({
+						context: nonInteractiveContext,
+						target: "wrangler",
+					})
 				).rejects.toThrow(
 					"looks like a Cloudflare Pages project using Pages Functions"
 				);

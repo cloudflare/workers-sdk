@@ -117,8 +117,22 @@ export async function detectFramework(
 				existsSync(join(workspaceRoot, lockFile))
 			));
 
+	// On cf, a framework that autoconfig doesn't list counts only when its npm dependency is found.
+	// @netlify/build-info also detects some from a config file name alone, such as Hugo from
+	// `config.json`, which other tools use too.
+	const trustedBuildSettings =
+		target === "cf"
+			? buildSettings.filter(
+					({ baseDirectory, framework }) =>
+						isKnownFramework(framework.id, target) ||
+						project.frameworks
+							.get(baseDirectory ?? "")
+							?.find(({ id }) => id === framework.id)?.detected?.package !==
+							undefined
+				)
+			: buildSettings;
 	const maybeDetectedFramework = maybeFindDetectedFramework(
-		buildSettings,
+		trustedBuildSettings,
 		context,
 		target
 	);

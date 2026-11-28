@@ -522,6 +522,22 @@ describe("runAutoConfig()", () => {
 		}
 	);
 
+	it("refuses a framework that autoconfig doesn't list on cf", async ({
+		expect,
+	}) => {
+		await seed({
+			"package.json": JSON.stringify({ dependencies: { gatsby: "5" } }),
+			"public/index.html": "<h1>Gatsby</h1>",
+		});
+		const context = createMockContext();
+		const details = await getDetailsForAutoConfig({ context });
+
+		await expect(
+			runAutoConfig(details, { context, dryRun: true })
+		).rejects.toThrow("cf can't set up Gatsby projects automatically yet.");
+		expect(existsSync("cloudflare.config.ts")).toBe(false);
+	});
+
 	it("rejects autoconfiguration for an unsupported framework", async ({
 		expect,
 	}) => {

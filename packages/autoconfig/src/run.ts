@@ -148,10 +148,12 @@ export async function runAutoConfig(
 	const { packageManager } = autoConfigDetails;
 	const isWorkspaceRoot = autoConfigDetails.isWorkspaceRoot ?? false;
 
-	const frameworkPackageInfo = getFrameworkPackageInfo(
+	const frameworkPackageInfo = isKnownFramework(
 		autoConfigDetails.framework.id,
 		target
-	);
+	)
+		? getFrameworkPackageInfo(autoConfigDetails.framework.id, target)
+		: undefined;
 	const workspaceVite = getWorkspaceVite(autoConfigDetails, target);
 	const validateViteAfterInstall = needsViteInstall(
 		autoConfigDetails,

@@ -14,11 +14,12 @@ import {
 	AutoConfigDetectionError,
 	AutoConfigFrameworkConfigurationError,
 } from "../errors";
-import { getFrameworkClassInstance } from "../frameworks";
+import { getFrameworkClassInstance, isKnownFramework } from "../frameworks";
 import {
 	getAllFrameworksInfos,
 	staticFramework,
 } from "../frameworks/all-frameworks";
+import { UnknownFramework } from "../frameworks/unknown";
 import { detectFramework } from "./framework-detection";
 import { getViteProjectCommands, usesVitePlus } from "./vite-commands";
 import type { AutoConfigContext, AutoConfigTarget } from "../context";
@@ -188,10 +189,11 @@ export async function getDetailsForAutoConfig({
 		await detectFramework(projectPath, context, { wranglerConfig, target });
 	const nodeModulesPaths = getNodeModulesPaths(projectPath, workspaceRoot);
 
-	const detectedFrameworkInstance = getFrameworkClassInstance(
-		detectedFramework.framework.id,
-		target
-	);
+	// On cf, a framework that autoconfig doesn't list is reported as itself, not as a static site
+	const detectedFrameworkInstance =
+		target === "cf" && !isKnownFramework(detectedFramework.framework.id, target)
+			? new UnknownFramework(detectedFramework.framework)
+			: getFrameworkClassInstance(detectedFramework.framework.id, target);
 	const configured =
 		hasCloudflareConfig ||
 		detectedFrameworkInstance.isConfigured(projectPath, { target });
@@ -222,7 +224,7 @@ export async function getDetailsForAutoConfig({
 			? normalizeOutputDir(projectPath, requestedOutputDir)
 			: (detectedFramework.dist ?? (await findAssetsDir(projectPath)));
 
-	// Unknown frameworks also use the static class. Validate its assets before
+	// On Wrangler, unknown frameworks also use the static class. Validate its assets before
 	// a native Vite fallback can replace the framework and output directory.
 	if (!configured && framework.id === staticFramework.id) {
 		await assertNoPagesFunctionsWithRootAssets(
