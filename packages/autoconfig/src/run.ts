@@ -2,6 +2,7 @@ import assert from "node:assert";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { quoteShellArgs } from "@cloudflare/cli-shared-helpers/command";
 import {
 	maybeAppendWranglerToGitIgnoreLikeFile,
 	maybeAppendWranglerToGitIgnore,
@@ -113,15 +114,17 @@ export async function runAutoConfig(
 			heading: "Updated Project Settings:",
 		});
 	}
-	// cf finds a static site's files again on every build, since no config stores the directory
+	// Nothing saves a static site's directory, and the one cf detects can change with the project
 	if (
 		target === "cf" &&
 		updatedAutoConfigDetails.framework?.id === staticFramework.id &&
 		autoConfigDetails.outputDir !== undefined &&
+		updatedAutoConfigDetails.outputDir !== undefined &&
 		updatedAutoConfigDetails.outputDir !== autoConfigDetails.outputDir
 	) {
+		const outputDir = updatedAutoConfigDetails.outputDir;
 		context.logger.warn(
-			`cf finds the site's files on every build, so it will use ${autoConfigDetails.outputDir} again. To deploy ${updatedAutoConfigDetails.outputDir}, run \`cf deploy ${updatedAutoConfigDetails.outputDir}\`.`
+			`cf doesn't save the directory you chose. Without a directory, \`cf build\` and \`cf deploy\` detect one again, which may not be ${outputDir}. To deploy it, run \`${quoteShellArgs(["cf", "deploy", outputDir])}\`.`
 		);
 	}
 
@@ -963,8 +966,7 @@ export async function buildOperationsSummary(
 
 	if (hasPackageJson) {
 		const existingScripts = packageJson?.scripts ?? {};
-		const scriptOverrides =
-			target === "wrangler" ? packageJsonScriptsOverrides : undefined;
+		const scriptOverrides = packageJsonScriptsOverrides;
 		const buildCommandPrefix =
 			target === "wrangler" && autoConfigDetails.buildCommand
 				? `${autoConfigDetails.buildCommand} && `

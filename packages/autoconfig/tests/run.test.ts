@@ -210,7 +210,10 @@ describe("runAutoConfig()", () => {
 		expect(cliPackages.installWrangler).not.toHaveBeenCalled();
 		expect(
 			JSON.parse(readFileSync(join(projectPath, "package.json"), "utf8"))
-		).toMatchObject({ name: "static-app", scripts: { deploy: "cf deploy" } });
+		).toMatchObject({
+			name: "static-app",
+			scripts: { deploy: "cf deploy public" },
+		});
 		expect(existsSync("cloudflare.config.ts")).toBe(false);
 		expect(existsSync(join(projectPath, "cloudflare.config.ts"))).toBe(true);
 	});
@@ -272,7 +275,7 @@ describe("runAutoConfig()", () => {
 		expect(summary.scripts).toEqual({
 			dev: "cf dev",
 			build: "cf build",
-			deploy: "cf deploy",
+			deploy: "cf deploy .",
 		});
 		expect(JSON.parse(readFileSync(packageJsonPath, "utf8"))).toMatchObject({
 			type: "module",
@@ -383,7 +386,7 @@ describe("runAutoConfig()", () => {
 		expect(summary.scripts).toEqual({
 			dev: "cf dev",
 			build: "cf build",
-			deploy: "cf deploy",
+			deploy: "cf deploy .",
 		});
 		expect(std.out).toContain("Create package.json");
 		expect(std.out).toContain("Create tsconfig.json");
@@ -522,7 +525,7 @@ describe("runAutoConfig()", () => {
 		}
 	);
 
-	it("says that cf finds a static site's files again when setup changes the directory", async ({
+	it("warns that cf doesn't save a static site's directory chosen during setup", async ({
 		expect,
 	}) => {
 		await seed({
@@ -545,7 +548,34 @@ describe("runAutoConfig()", () => {
 		await runAutoConfig(details, { context, runBuild: false });
 
 		expect(context.logger.warn).toHaveBeenCalledWith(
-			"cf finds the site's files on every build, so it will use public again. To deploy docs/site, run `cf deploy docs/site`."
+			"cf doesn't save the directory you chose. Without a directory, `cf build` and `cf deploy` detect one again, which may not be docs/site. To deploy it, run `cf deploy docs/site`."
+		);
+	});
+
+	it("quotes a directory with spaces in the deploy hint", async ({
+		expect,
+	}) => {
+		await seed({
+			"docs/my site/index.html": "<h1>Docs</h1>",
+			"public/index.html": "<h1>Old</h1>",
+		});
+		const context = createMockContext({
+			dialogs: {
+				confirm: vi.fn().mockResolvedValue(true),
+				prompt: vi
+					.fn()
+					.mockResolvedValueOnce("site")
+					.mockResolvedValueOnce("docs/my site")
+					.mockResolvedValueOnce(""),
+				select: vi.fn().mockResolvedValue("static"),
+			},
+		});
+		const details = await getDetailsForAutoConfig({ context });
+
+		await runAutoConfig(details, { context, runBuild: false });
+
+		expect(context.logger.warn).toHaveBeenCalledWith(
+			`cf doesn't save the directory you chose. Without a directory, \`cf build\` and \`cf deploy\` detect one again, which may not be docs/my site. To deploy it, run \`cf deploy ${process.platform === "win32" ? '"docs/my site"' : "'docs/my site'"}\`.`
 		);
 	});
 
