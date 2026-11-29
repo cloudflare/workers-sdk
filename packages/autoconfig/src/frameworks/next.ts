@@ -28,7 +28,7 @@ function supportsVinext(nextVersion: string): boolean {
 	return semiver(nextVersion, VINEXT_MINIMUM_NEXT_VERSION) >= 0;
 }
 
-/** Classifies the cf-only Next.js path: explicit custom build, unsupported OpenNext, or default. */
+/** Selects `custom` for configured projects with `cf:build`, `unsupported` for OpenNext, or leaves the default build unchanged. */
 export function getCfNextBuild(
 	projectPath: string,
 	packageJson: PackageJSON | undefined,
@@ -56,10 +56,9 @@ export function getCfNextBuild(
 	}
 	const buildScript = packageJson?.scripts?.build;
 	const configuredForOpenNext =
-		configured &&
-		(dependencies["@opennextjs/cloudflare"] !== undefined ||
-			(typeof buildScript === "string" &&
-				/\bopennextjs-cloudflare\b/.test(buildScript)));
+		(typeof buildScript === "string" &&
+			/\bopennextjs-cloudflare\b/.test(buildScript)) ||
+		(configured && dependencies["@opennextjs/cloudflare"] !== undefined);
 	return needsOpenNext || configuredForOpenNext ? "unsupported" : undefined;
 }
 

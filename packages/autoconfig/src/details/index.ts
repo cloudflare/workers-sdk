@@ -299,6 +299,7 @@ export async function getDetailsForAutoConfig({
 		...(nextBuild === "unsupported"
 			? { cfBuildError: OPENNEXT_BUILD_ERROR }
 			: {}),
+		...(nextBuild === "custom" ? { usesCustomCfBuild: true } : {}),
 		devCommand: useStaticAssets
 			? undefined
 			: getProjectCommand(

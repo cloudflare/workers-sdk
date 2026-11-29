@@ -82,6 +82,13 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			rejected: true,
 		},
 		{
+			configured: false,
+			next: "^16.1.0",
+			build: "opennextjs-cloudflare build",
+			openNextDependency: true,
+			rejected: true,
+		},
+		{
 			configured: true,
 			next: "^15.5.0",
 			build: "next build && next-sitemap",
@@ -147,6 +154,7 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			} else {
 				expect(project.cfBuildError).toBeUndefined();
 				if (customBuild) {
+					expect(project.usesCustomCfBuild).toBe(true);
 					expect(project.buildCommand).toBe("npm run cf:build --");
 				}
 			}
