@@ -140,7 +140,8 @@ export interface PluginConfig extends EntryWorkerOptions {
 	 * Whether to run Containers locally during dev and preview. Defaults to
 	 * `true`. Set to `false` to work without Docker: images aren't built or
 	 * pulled, and Durable Objects that use a Container run without one, so
-	 * `ctx.container` is `undefined`. Builds are unaffected.
+	 * `ctx.container` is `undefined`. Builds, including pages they prerender,
+	 * are unaffected.
 	 */
 	containers?: boolean;
 	tunnel?: boolean | TunnelConfig;
@@ -334,8 +335,10 @@ export async function resolvePluginConfig(
 			: viteEnv.mode;
 	const root = userConfig.root ? path.resolve(userConfig.root) : process.cwd();
 	const envDir = resolveEnvDir(root, userConfig.envDir);
+	// Set when a build starts a preview, e.g. to prerender pages
+	const isPrerender = !!process.env.CLOUDFLARE_VITE_BUILD;
 	const preview = viteEnv.isPreview
-		? await readBuildOutputPreview(root, !!process.env.CLOUDFLARE_VITE_BUILD)
+		? await readBuildOutputPreview(root, isPrerender)
 		: undefined;
 	const localEnvMode = preview ? preview.rootConfig.buildContext.mode : mode;
 	const [localEnv, devVars] = await Promise.all([
@@ -372,6 +375,9 @@ export async function resolvePluginConfig(
 		const { accountId, complianceRegion } = preview.rootConfig.settings ?? {};
 		return {
 			...shared,
+			// `containers` is a local setting, so it doesn't change what a build
+			// prerenders
+			enableContainers: shared.enableContainers || isPrerender,
 			remoteBindings,
 			type: "preview",
 			mode: localEnvMode,

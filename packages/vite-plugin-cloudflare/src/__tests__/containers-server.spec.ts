@@ -353,6 +353,8 @@ describe.each(["dev", "preview"] as const)(
 				// Builds keep the Containers, so only preview turns them off
 				const builder = await createBuilder(config(true));
 				await builder.buildApp();
+				// As in a separate `vite preview`, rather than one the build starts
+				vi.stubEnv("CLOUDFLARE_VITE_BUILD", undefined);
 			}
 			const server = await (mode === "dev"
 				? createServer(config(false))
