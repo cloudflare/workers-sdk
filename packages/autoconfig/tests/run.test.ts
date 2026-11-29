@@ -552,7 +552,7 @@ describe("runAutoConfig()", () => {
 		);
 	});
 
-	it("quotes a directory with spaces in the deploy hint", async ({
+	it("quotes a directory with spaces in the deploy script and hint", async ({
 		expect,
 	}) => {
 		await seed({
@@ -575,7 +575,30 @@ describe("runAutoConfig()", () => {
 		await runAutoConfig(details, { context, runBuild: false });
 
 		expect(context.logger.warn).toHaveBeenCalledWith(
-			`cf doesn't save the directory you chose. Without a directory, \`cf build\` and \`cf deploy\` detect one again, which may not be docs/my site. To deploy it, run \`cf deploy ${process.platform === "win32" ? '"docs/my site"' : "'docs/my site'"}\`.`
+			'cf doesn\'t save the directory you chose. Without a directory, `cf build` and `cf deploy` detect one again, which may not be docs/my site. To deploy it, run `cf deploy "docs/my site"`.'
+		);
+		expect(JSON.parse(readFileSync("package.json", "utf8"))).toMatchObject({
+			scripts: { deploy: 'cf deploy "docs/my site"' },
+		});
+	});
+
+	it("refuses a static site directory whose name a shell would change", async ({
+		expect,
+	}) => {
+		await expect(
+			runAutoConfig(
+				{
+					configured: false,
+					projectPath: process.cwd(),
+					workerName: "site",
+					framework: new Static({ id: "static", name: "Static" }),
+					outputDir: "$(id)",
+					packageManager: NpmPackageManager,
+				},
+				{ context: createMockContext(), dryRun: true }
+			)
+		).rejects.toThrow(
+			"cf can't put the directory $(id) in the deploy script, because shells give some of its characters a special meaning."
 		);
 	});
 

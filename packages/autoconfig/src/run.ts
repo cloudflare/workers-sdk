@@ -2,7 +2,6 @@ import assert from "node:assert";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { quoteShellArgs } from "@cloudflare/cli-shared-helpers/command";
 import {
 	maybeAppendWranglerToGitIgnoreLikeFile,
 	maybeAppendWranglerToGitIgnore,
@@ -48,7 +47,7 @@ import {
 	getFrameworkPackageInfo,
 	staticFramework,
 } from "./frameworks/all-frameworks";
-import { Static } from "./frameworks/static";
+import { getStaticDeployCommand, Static } from "./frameworks/static";
 import {
 	CF_VITE_PLUGIN_VERSION_RANGE,
 	CF_VITE_VERSION_RANGE,
@@ -124,7 +123,7 @@ export async function runAutoConfig(
 	) {
 		const outputDir = updatedAutoConfigDetails.outputDir;
 		context.logger.warn(
-			`cf doesn't save the directory you chose. Without a directory, \`cf build\` and \`cf deploy\` detect one again, which may not be ${outputDir}. To deploy it, run \`${quoteShellArgs(["cf", "deploy", outputDir])}\`.`
+			`cf doesn't save the directory you chose. Without a directory, \`cf build\` and \`cf deploy\` detect one again, which may not be ${outputDir}. To deploy it, run \`${getStaticDeployCommand(outputDir)}\`.`
 		);
 	}
 
