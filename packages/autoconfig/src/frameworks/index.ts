@@ -100,7 +100,8 @@ export type FrameworkInfo = {
 			supported: true;
 			supportsCf: boolean;
 			class: typeof Framework;
-			frameworkPackageInfo: AutoConfigFrameworkPackageInfo;
+			/** Missing for a framework without an npm package, such as Hugo */
+			frameworkPackageInfo?: AutoConfigFrameworkPackageInfo;
 	  }
 );
 

@@ -17,7 +17,7 @@ import { beforeEach, describe, it, vi } from "vitest";
 import { getDetailsForAutoConfig } from "../src/details";
 import { getFrameworkClassInstance } from "../src/frameworks";
 import { Framework } from "../src/frameworks/framework-class";
-import { Static } from "../src/frameworks/static";
+import { configureStaticSite, Static } from "../src/frameworks/static";
 import { Vite } from "../src/frameworks/vite";
 import { runAutoConfig } from "../src/run";
 import { createMockContext } from "./helpers/mock-context";
@@ -55,10 +55,10 @@ class OwnAssetsDirectoryFramework extends Framework {
 	}
 }
 
-class BuildCommandOverrideFramework extends Static {
+class BuildCommandOverrideFramework extends Framework {
 	configure(options: ConfigurationOptions): ConfigurationResults {
 		return {
-			...super.configure(options),
+			...configureStaticSite(options),
 			buildCommandOverride: "npx framework build",
 		};
 	}
@@ -531,7 +531,10 @@ describe("runAutoConfig()", () => {
 				devDependencies: vitePlus ? { "vite-plus": "1.4.0" } : {},
 			};
 			await seed({ "package.json": JSON.stringify(packageJson) });
-			const framework = getFrameworkClassInstance("static", "cf");
+			const framework = new BuildCommandOverrideFramework({
+				id: "static",
+				name: "Static",
+			});
 			vi.spyOn(framework, "configure").mockReturnValue({
 				buildTool: "wrangler",
 				workerConfig: {},

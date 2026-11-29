@@ -78,6 +78,19 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 			name: "Hono",
 			supported: false,
 		},
+		// Hugo builds a static site and has no npm package. Wrangler sets it up as a static site
+		// without listing it.
+		...(target === "cf"
+			? [
+					{
+						id: "hugo",
+						name: "Hugo",
+						class: Static,
+						supportsCf: true,
+						supported: true,
+					},
+				]
+			: []),
 		{
 			id: "next",
 			name: "Next.js",
@@ -275,13 +288,7 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 type StaticFrameworkInfo = Omit<
 	Extract<FrameworkInfo, { supported: true }>,
 	"frameworkPackageInfo"
-> & {
-	/**
-	 * Site generators that cf builds with their own command and then deploys as static sites.
-	 * Each counts only when one of the config files listed here is found.
-	 */
-	generators: readonly { id: string; configFiles: readonly string[] }[];
-};
+>;
 
 export const staticFramework = {
 	id: "static",
@@ -289,9 +296,6 @@ export const staticFramework = {
 	class: Static,
 	supportsCf: true,
 	supported: true,
-	// @netlify/build-info also detects Hugo from `config.json`, `config.toml` and `config.yaml`,
-	// which other tools use too
-	generators: [{ id: "hugo", configFiles: ["hugo.toml"] }],
 } as const satisfies StaticFrameworkInfo;
 
 /**
@@ -311,21 +315,17 @@ export function getAllFrameworksInfos(target: AutoConfigTarget) {
  * Gets the package information for a given framework, erroring if the framework
  * could not be determined or is not supported.
  *
- * Returns `undefined` for the "static" framework, which has no associated package.
+ * Returns `undefined` for a framework without an npm package, such as the "static" framework.
  *
  * @param frameworkId The id of the target framework
  * @param target The configuration target
- * @returns The framework's target package info, or undefined if the framework is "static"
+ * @returns The framework's target package info, or undefined if it has no npm package
  */
 export function getFrameworkPackageInfo(
 	frameworkId: FrameworkInfo["id"],
 	target: AutoConfigTarget
 ): AutoConfigFrameworkPackageInfo | undefined {
-	if (frameworkId === staticFramework.id) {
-		// The "static" framework does not have an associated package
-		return undefined;
-	}
-	const targetedFramework = getAllKnownFrameworks(target).find(
+	const targetedFramework = getAllFrameworksInfos(target).find(
 		(framework) => framework.id === frameworkId
 	);
 	assert(
@@ -338,5 +338,7 @@ export function getFrameworkPackageInfo(
 		targetedFramework.supported,
 		`Framework unexpectedly not supported ${JSON.stringify(frameworkId)}`
 	);
-	return targetedFramework.frameworkPackageInfo;
+	return "frameworkPackageInfo" in targetedFramework
+		? targetedFramework.frameworkPackageInfo
+		: undefined;
 }

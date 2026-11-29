@@ -39,6 +39,17 @@ export abstract class Framework {
 		return false;
 	}
 
+	/**
+	 * Whether the project's settings build only static files, so cf can deploy them without a
+	 * Worker. Frameworks read their settings without running the project's config.
+	 *
+	 * @param _projectPath The path of the project
+	 * @returns `false` unless the settings clearly build only static files
+	 */
+	isStaticSite(_projectPath: string): boolean {
+		return false;
+	}
+
 	abstract configure(
 		options: ConfigurationOptions
 	): Promise<ConfigurationResults> | ConfigurationResults;

@@ -43,11 +43,12 @@ import {
 	type PackageJsonScriptsOverrides,
 	validateFrameworkTargetSupport,
 } from "./frameworks";
+import { getFrameworkPackageInfo } from "./frameworks/all-frameworks";
 import {
-	getFrameworkPackageInfo,
-	staticFramework,
-} from "./frameworks/all-frameworks";
-import { getStaticDeployCommand, Static } from "./frameworks/static";
+	configureStaticSite,
+	getStaticDeployCommand,
+	Static,
+} from "./frameworks/static";
 import {
 	CF_VITE_PLUGIN_VERSION_RANGE,
 	CF_VITE_VERSION_RANGE,
@@ -63,7 +64,9 @@ import type { AutoConfigContext, AutoConfigTarget } from "./context";
 import type { ViteRunner } from "./details/vite-commands";
 import type {
 	BuildConfig,
+	ConfigurationOptions,
 	ConfigurationResults,
+	Framework,
 } from "./frameworks/framework-class";
 import type {
 	AutoConfigDetails,
@@ -116,7 +119,9 @@ export async function runAutoConfig(
 	// Nothing saves a static site's directory, and the one cf detects can change with the project
 	if (
 		target === "cf" &&
-		updatedAutoConfigDetails.framework?.id === staticFramework.id &&
+		updatedAutoConfigDetails.framework?.isStaticSite(
+			updatedAutoConfigDetails.projectPath
+		) === true &&
 		autoConfigDetails.outputDir !== undefined &&
 		updatedAutoConfigDetails.outputDir !== undefined &&
 		updatedAutoConfigDetails.outputDir !== autoConfigDetails.outputDir
@@ -184,8 +189,9 @@ export async function runAutoConfig(
 		);
 	}
 
-	const dryRunConfigurationResults =
-		await autoConfigDetails.framework.configure({
+	const dryRunConfigurationResults = await configureFramework(
+		autoConfigDetails.framework,
+		{
 			target,
 			outputDir: autoConfigDetails.outputDir,
 			projectPath: autoConfigDetails.projectPath,
@@ -195,7 +201,8 @@ export async function runAutoConfig(
 			dryRun: true,
 			packageManager,
 			context,
-		});
+		}
+	);
 	// cloudflare.config.ts is the only place cf saves the Worker name
 	const skipCloudflareConfig =
 		dryRunConfigurationResults.optionalCloudflareConfig === true &&
@@ -367,17 +374,20 @@ export async function runAutoConfig(
 		);
 	}
 
-	const configurationResults = await autoConfigDetails.framework.configure({
-		target,
-		outputDir: autoConfigDetails.outputDir,
-		projectPath: autoConfigDetails.projectPath,
-		workerName: autoConfigDetails.workerName,
-		buildCommand: autoConfigDetails.buildCommand,
-		isWorkspaceRoot,
-		dryRun: false,
-		packageManager,
-		context,
-	});
+	const configurationResults = await configureFramework(
+		autoConfigDetails.framework,
+		{
+			target,
+			outputDir: autoConfigDetails.outputDir,
+			projectPath: autoConfigDetails.projectPath,
+			workerName: autoConfigDetails.workerName,
+			buildCommand: autoConfigDetails.buildCommand,
+			isWorkspaceRoot,
+			dryRun: false,
+			packageManager,
+			context,
+		}
+	);
 	const workerConfig = mergeWorkerConfig(
 		defaultWorkerConfig,
 		skipCloudflareConfig ? null : configurationResults.workerConfig
@@ -681,6 +691,41 @@ function getCfPackagesToInstall(
 		packages.push(`vite@${CF_VITE_VERSION_RANGE}`);
 	}
 	return packages;
+}
+
+/**
+ * Runs a framework's setup, or the shared static setup when the framework uses it.
+ *
+ * @param framework The detected framework
+ * @param options The setup options
+ * @returns The setup results
+ */
+function configureFramework(
+	framework: Framework,
+	options: ConfigurationOptions
+): Promise<ConfigurationResults> | ConfigurationResults {
+	return usesStaticSetup(framework, options.projectPath, options.target)
+		? configureStaticSite(options)
+		: framework.configure(options);
+}
+
+/**
+ * Whether setup uses the shared static setup. On cf, that's any framework whose settings build only
+ * static files. On Wrangler, frameworks keep their own setup, so only the static framework uses it.
+ *
+ * @param framework The detected framework
+ * @param projectPath The project directory
+ * @param target The configuration target
+ * @returns Whether setup uses the shared static setup
+ */
+function usesStaticSetup(
+	framework: Framework,
+	projectPath: string,
+	target: AutoConfigTarget
+): boolean {
+	return target === "cf"
+		? framework.isStaticSite(projectPath)
+		: framework instanceof Static;
 }
 
 /**
@@ -1087,7 +1132,11 @@ export async function buildOperationsSummary(
 
 	if (
 		autoConfigDetails.framework &&
-		!(autoConfigDetails.framework instanceof Static) &&
+		!usesStaticSetup(
+			autoConfigDetails.framework,
+			autoConfigDetails.projectPath,
+			target
+		) &&
 		!autoConfigDetails.framework.isConfigured(autoConfigDetails.projectPath, {
 			target,
 		})
