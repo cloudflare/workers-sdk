@@ -20,6 +20,7 @@ import {
 	getAllFrameworksInfos,
 	staticFramework,
 } from "../frameworks/all-frameworks";
+import { getCfNextBuild, OPENNEXT_BUILD_ERROR } from "../frameworks/next";
 import { UnknownFramework } from "../frameworks/unknown";
 import { readWranglerConfig } from "../wrangler-config/read";
 import { detectFramework } from "./framework-detection";
@@ -282,6 +283,10 @@ export async function getDetailsForAutoConfig({
 		outputDir = "dist";
 	}
 
+	const nextBuild =
+		target === "cf" && !useStaticAssets && framework.id === "next"
+			? getCfNextBuild(projectPath, packageJson, configured)
+			: undefined;
 	const baseDetails = {
 		projectPath,
 		framework,
@@ -291,6 +296,9 @@ export async function getDetailsForAutoConfig({
 		nodeModulesPaths,
 		workspaceRoot,
 		commandError: viteCommands?.error,
+		...(nextBuild === "unsupported"
+			? { cfBuildError: OPENNEXT_BUILD_ERROR }
+			: {}),
 		devCommand: useStaticAssets
 			? undefined
 			: getProjectCommand(
@@ -301,12 +309,14 @@ export async function getDetailsForAutoConfig({
 				),
 		buildCommand: useStaticAssets
 			? undefined
-			: getProjectCommand(
-					detectedFramework.buildCommand ?? fallbackCommands?.buildCommand,
-					packageManager,
-					packageJson,
-					target
-				),
+			: nextBuild === "custom"
+				? `${packageManager.type} run build${packageManager.type === "npm" ? " --" : ""}`
+				: getProjectCommand(
+						detectedFramework.buildCommand ?? fallbackCommands?.buildCommand,
+						packageManager,
+						packageJson,
+						target
+					),
 		env: framework.env,
 		workerName: getWorkerName(packageJson?.name, projectPath),
 		wranglerConfig,
@@ -458,6 +468,14 @@ export function assertProjectCommandsAvailable(
 				telemetryMessage: "autoconfig vite command unavailable",
 			}
 		);
+	}
+}
+
+export function assertCfBuildSupported(details: AutoConfigDetails): void {
+	if (details.cfBuildError) {
+		throw new AutoConfigFrameworkConfigurationError(details.cfBuildError, {
+			telemetryMessage: "autoconfig cf build unsupported",
+		});
 	}
 }
 

@@ -72,6 +72,50 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 	const std = mockConsoleMethods();
 	const context = createMockContext();
 
+	it.for([
+		{ configured: false, next: "^15.5.0", build: "next build", rejected: true },
+		{ configured: true, next: "^15.5.0", build: "next build", rejected: true },
+		{
+			configured: true,
+			next: "^16.0.0",
+			build: "opennextjs-cloudflare build",
+			rejected: true,
+		},
+		{
+			configured: true,
+			next: "^15.5.0",
+			build: "next build && node scripts/emit-build-output.mjs",
+			rejected: false,
+		},
+	])(
+		"checks the cf build path for $next ($build, configured=$configured)",
+		async ({ configured, next, build, rejected }, { expect }) => {
+			await seed({
+				"package.json": JSON.stringify({
+					name: "next-app",
+					dependencies: { next },
+					scripts: { build },
+				}),
+				"package-lock.json": "{}",
+				...(configured ? { "cloudflare.config.ts": "export default {};" } : {}),
+			});
+
+			const project = await details.getDetailsForAutoConfig({
+				target: "cf",
+				context,
+			});
+			expect(project.configured).toBe(configured);
+			if (rejected) {
+				expect(() => details.assertCfBuildSupported(project)).toThrow(
+					"Use Wrangler with OpenNext"
+				);
+			} else {
+				expect(project.cfBuildError).toBeUndefined();
+				expect(project.buildCommand).toBe("npm run build --");
+			}
+		}
+	);
+
 	afterEach(() => {
 		fileSystemErrors.readdir.clear();
 		fileSystemErrors.stat.clear();

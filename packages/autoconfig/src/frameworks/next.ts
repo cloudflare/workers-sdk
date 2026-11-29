@@ -1,11 +1,14 @@
 import { runCommand } from "@cloudflare/cli-shared-helpers/command";
+import { getInstalledPackageVersion } from "@cloudflare/workers-utils";
 import semiver from "semiver";
+import { intersects, validRange } from "semver";
+import { AutoConfigFrameworkConfigurationError } from "../errors";
 import { Framework } from "./framework-class";
-import type { AutoConfigTarget } from "../context";
 import type {
 	ConfigurationOptions,
 	ConfigurationResults,
 } from "./framework-class";
+import type { PackageJSON } from "@cloudflare/workers-utils";
 
 // vinext does not support Next.js versions before 16, so those projects keep using OpenNext.
 // Later majors also use vinext rather than falling back to OpenNext, whose output cf does not deploy.
@@ -19,12 +22,62 @@ const OPENNEXT_CONFIGURATION_DESCRIPTION =
 const VINEXT_CONFIGURATION_DESCRIPTION =
 	"Configuring project for Next.js with vinext by running `vinext init`";
 
+export const OPENNEXT_BUILD_ERROR =
+	"OpenNext builds a Worker but does not emit the Build Output v1 required by cf. Use Wrangler with OpenNext to set up and deploy this project: https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/";
+
+function supportsVinext(nextVersion: string): boolean {
+	return semiver(nextVersion, VINEXT_MINIMUM_NEXT_VERSION) >= 0;
+}
+
+export function getCfNextBuild(
+	projectPath: string,
+	packageJson: PackageJSON | undefined,
+	configured: boolean
+): "unsupported" | "custom" | undefined {
+	const dependencies = {
+		...packageJson?.devDependencies,
+		...packageJson?.dependencies,
+	};
+	const installedVersion = getInstalledPackageVersion("next", projectPath);
+	const declaredRange = dependencies.next;
+	const needsOpenNext = installedVersion
+		? !supportsVinext(installedVersion)
+		: typeof declaredRange === "string" &&
+			validRange(declaredRange) !== null &&
+			!intersects(declaredRange, `>=${VINEXT_MINIMUM_NEXT_VERSION}`);
+	const buildScript = packageJson?.scripts?.build;
+	const callsOpenNext =
+		typeof buildScript === "string" &&
+		/\bopennextjs-cloudflare\b/.test(buildScript);
+	const hasOpenNext =
+		dependencies["@opennextjs/cloudflare"] !== undefined || callsOpenNext;
+	if (!needsOpenNext && !hasOpenNext) {
+		return;
+	}
+	if (
+		configured &&
+		!callsOpenNext &&
+		typeof buildScript === "string" &&
+		buildScript.trim() !== "" &&
+		!/^next\s+build(?:\s+[^;&|]+)?$/.test(buildScript.trim()) &&
+		!/\bcf\s+build\b/.test(buildScript)
+	) {
+		return "custom";
+	}
+	return "unsupported";
+}
+
 export class NextJs extends Framework {
 	async configure(
 		options: ConfigurationOptions
 	): Promise<ConfigurationResults> {
 		// The summary displays this description after the dry run, so it names the tool that will run
-		if (this.shouldUseVinext(options.target)) {
+		if (options.target === "cf") {
+			if (!supportsVinext(this.frameworkVersion)) {
+				throw new AutoConfigFrameworkConfigurationError(OPENNEXT_BUILD_ERROR, {
+					telemetryMessage: "autoconfig cf build unsupported",
+				});
+			}
 			this.configurationDescription = VINEXT_CONFIGURATION_DESCRIPTION;
 			return configureWithVinext(options);
 		}
@@ -34,23 +87,6 @@ export class NextJs extends Framework {
 	}
 
 	configurationDescription = OPENNEXT_CONFIGURATION_DESCRIPTION;
-
-	/**
-	 * Determines whether the project should be configured with vinext rather than OpenNext.
-	 *
-	 * vinext builds the project with the Cloudflare Vite plugin, producing the Build Output
-	 * that cf deploys, so it is used for the cf target whenever the project's Next.js version
-	 * supports it.
-	 *
-	 * @param target The autoconfig target
-	 * @returns `true` if the project should be configured with vinext
-	 */
-	private shouldUseVinext(target: AutoConfigTarget): boolean {
-		return (
-			target === "cf" &&
-			semiver(this.frameworkVersion, VINEXT_MINIMUM_NEXT_VERSION) >= 0
-		);
-	}
 }
 
 /**
