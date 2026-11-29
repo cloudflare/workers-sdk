@@ -202,7 +202,7 @@ export const devArgs = {
 		type: "boolean",
 	},
 	"test-scheduled": {
-		describe: "Test scheduled events by visiting /__scheduled in browser",
+		describe: "Test scheduled events at /cdn-cgi/local/scheduled",
 		type: "boolean",
 		default: false,
 	},

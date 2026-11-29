@@ -124,6 +124,16 @@ describe("wrangler", () => {
 		});
 	});
 
+	it("dev help points --test-scheduled to the reserved route", async ({
+		expect,
+	}) => {
+		await runWrangler("dev --help");
+
+		expect(std.out.replace(/\s+/g, " ")).toContain(
+			"--test-scheduled Test scheduled events at /cdn-cgi/local/scheduled"
+		);
+	});
+
 	describe("--temporary", () => {
 		it("is rejected on commands that don't opt in", async ({ expect }) => {
 			await expect(runWrangler("whoami --temporary")).rejects.toThrow(
