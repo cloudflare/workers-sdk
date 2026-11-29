@@ -4146,6 +4146,23 @@ describe("normalizeAndValidateConfig()", () => {
 
 		// Vectorize
 		describe("[vectorize]", () => {
+			it("should reject an unsupported index version", ({ expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						vectorize: [
+							{ binding: "INDEX", index_name: "index", index_version: "v3" },
+						],
+					} as unknown as RawConfig,
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.renderErrors()).toContain(
+					'"vectorize[0].index_version"'
+				);
+			});
+
 			it("should error if vectorize is an object", ({ expect }) => {
 				const { diagnostics } = normalizeAndValidateConfig(
 					{ vectorize: {} } as unknown as RawConfig,

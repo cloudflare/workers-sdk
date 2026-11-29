@@ -238,8 +238,12 @@ export function convertConfigToBindings(
 				break;
 			}
 			case "vectorize": {
-				for (const { binding, ...x } of info) {
-					output[binding] = { type: "vectorize", ...x };
+				for (const {
+					binding,
+					index_version: _indexVersion,
+					...options
+				} of info) {
+					output[binding] = { type: "vectorize", ...options };
 				}
 				break;
 			}

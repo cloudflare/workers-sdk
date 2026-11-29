@@ -225,7 +225,8 @@ describe("vectorize commands", () => {
 			  "vectorize": [
 			    {
 			      "binding": "VECTORIZE_INDEX",
-			      "index_name": "test-index"
+			      "index_name": "test-index",
+			      "index_version": "v1"
 			    }
 			  ]
 			}"
@@ -248,7 +249,8 @@ describe("vectorize commands", () => {
 			  "vectorize": [
 			    {
 			      "binding": "VECTORIZE",
-			      "index_name": "test-index"
+			      "index_name": "test-index",
+			      "index_version": "v2"
 			    }
 			  ]
 			}"
@@ -274,7 +276,8 @@ describe("vectorize commands", () => {
 			  "vectorize": [
 			    {
 			      "binding": "VECTORIZE",
-			      "index_name": "test-index"
+			      "index_name": "test-index",
+			      "index_version": "v2"
 			    }
 			  ]
 			}"

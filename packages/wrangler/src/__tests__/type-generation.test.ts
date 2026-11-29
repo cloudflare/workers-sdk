@@ -611,6 +611,31 @@ describe("generate types - CLI", () => {
 		);
 	});
 
+	it.for([false, true])(
+		"generates types for both Vectorize index versions (per-environment: %s)",
+		async (perEnvironment, { expect }) => {
+			const vectorize = [
+				{ binding: "CURRENT", index_name: "current", index_version: "v2" },
+				{ binding: "LEGACY", index_name: "legacy", index_version: "v1" },
+				{ binding: "UNVERSIONED", index_name: "unversioned" },
+			];
+			fs.writeFileSync(
+				"wrangler.jsonc",
+				JSON.stringify(
+					perEnvironment ? { env: { staging: { vectorize } } } : { vectorize }
+				)
+			);
+
+			await runWrangler("types --include-runtime=false");
+
+			const types = fs.readFileSync("worker-configuration.d.ts", "utf-8");
+			expect(types).toContain("CURRENT: Vectorize;");
+			expect(types).toContain("LEGACY: VectorizeIndex;");
+			expect(types).toContain("UNVERSIONED: VectorizeIndex;");
+			await runWrangler("types --check");
+		}
+	);
+
 	describe("main module inference", () => {
 		it.for(["src/index.ts", ".worker-src/index.ts", ".worker.ts"])(
 			"includes the main module by default for %s",

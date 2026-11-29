@@ -128,6 +128,7 @@ export const vectorizeCreateCommand = createCommand({
 			(name) => ({
 				binding: getValidBindingName(name ?? bindingName, bindingName),
 				index_name: indexResult.name,
+				index_version: args.deprecatedV1 ? "v1" : "v2",
 			}),
 			config.configPath,
 			args.env,

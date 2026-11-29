@@ -2704,7 +2704,12 @@ function collectCoreBindings(
 				});
 			}
 
-			addBinding(vectorize.binding, "VectorizeIndex", "vectorize", envName);
+			addBinding(
+				vectorize.binding,
+				vectorize.index_version === "v2" ? "Vectorize" : "VectorizeIndex",
+				"vectorize",
+				envName
+			);
 		}
 
 		for (const [index, hyperdrive] of (env.hyperdrive ?? []).entries()) {
@@ -3779,7 +3784,7 @@ function collectCoreBindingsPerEnvironment(
 			bindings.push({
 				bindingCategory: "vectorize",
 				name: vectorize.binding,
-				type: "VectorizeIndex",
+				type: vectorize.index_version === "v2" ? "Vectorize" : "VectorizeIndex",
 			});
 		}
 

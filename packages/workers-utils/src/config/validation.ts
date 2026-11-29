@@ -5441,6 +5441,18 @@ const validateVectorizeBinding: ValidatorFn = (diagnostics, field, value) => {
 		);
 		isValid = false;
 	}
+	if (
+		!validateOptionalProperty(
+			diagnostics,
+			field,
+			"index_version",
+			"index_version" in value ? value.index_version : undefined,
+			"string",
+			["v1", "v2"]
+		)
+	) {
+		isValid = false;
+	}
 
 	if (!isRemoteValid(value, field, diagnostics)) {
 		isValid = false;
@@ -5449,6 +5461,7 @@ const validateVectorizeBinding: ValidatorFn = (diagnostics, field, value) => {
 	validateAdditionalProperties(diagnostics, field, Object.keys(value), [
 		"binding",
 		"index_name",
+		"index_version",
 		"remote",
 	]);
 

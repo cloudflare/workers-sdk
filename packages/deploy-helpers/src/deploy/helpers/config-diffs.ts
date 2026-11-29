@@ -293,7 +293,7 @@ function removeRemoteConfigFieldFromBindings(normalizedConfig: Config): void {
 
 	if (normalizedConfig.vectorize?.length) {
 		normalizedConfig.vectorize = normalizedConfig.vectorize.map(
-			({ remote: _, ...binding }) => binding
+			({ remote: _remote, index_version: _indexVersion, ...binding }) => binding
 		);
 	}
 

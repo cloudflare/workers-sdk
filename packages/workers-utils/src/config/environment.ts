@@ -1368,6 +1368,8 @@ export interface EnvironmentNonInheritable {
 		binding: string;
 		/** The name of the index. */
 		index_name: string;
+		/** The existing index version, used only for type generation. Omit to keep the legacy V1 type. */
+		index_version?: "v1" | "v2";
 		/** Whether the Vectorize index should be remote or not in local development */
 		remote?: boolean;
 	}[];

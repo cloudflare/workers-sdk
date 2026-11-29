@@ -131,6 +131,22 @@ describe("custom-domain remote config diffs", () => {
 });
 
 describe("binding fields omitted by the API", () => {
+	it("ignores the Vectorize type generation version", ({ expect }) => {
+		const remote = mapWorkerMetadataBindings([
+			{ type: "vectorize", name: "INDEX", index_name: "my-index" },
+		]);
+		const local = {
+			vectorize: [
+				{ binding: "INDEX", index_name: "my-index", index_version: "v2" },
+			],
+		} as Config;
+
+		expect(getRemoteConfigDiff(remote, local)).toEqual({
+			diff: null,
+			nonDestructive: true,
+		});
+	});
+
 	it("treats an absent R2 jurisdiction as unchanged", ({ expect }) => {
 		const remote = mapWorkerMetadataBindings([
 			{

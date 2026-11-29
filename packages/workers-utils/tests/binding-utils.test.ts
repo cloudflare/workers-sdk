@@ -27,6 +27,25 @@ describe("convertConfigToBindings", () => {
 		});
 	});
 
+	test("excludes the Vectorize index version from runtime bindings", ({
+		expect,
+	}) => {
+		expect(
+			convertConfigToBindings({
+				vectorize: [
+					{
+						binding: "INDEX",
+						index_name: "index",
+						index_version: "v2",
+						remote: true,
+					},
+				],
+			})
+		).toEqual({
+			INDEX: { type: "vectorize", index_name: "index", remote: true },
+		});
+	});
+
 	test("ignores images url_transformations", ({ expect }) => {
 		const urlTransformations = { enabled: true, allowed_origins: ["*"] };
 
