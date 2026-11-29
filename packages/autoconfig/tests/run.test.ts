@@ -230,6 +230,7 @@ describe("runAutoConfig()", () => {
 		const packageJsonPath = join(projectPath, "package.json");
 		vi.mocked(context.dialogs.confirm)
 			.mockResolvedValueOnce(false)
+			.mockResolvedValueOnce(true)
 			.mockImplementationOnce(async () => {
 				expect(existsSync(packageJsonPath)).toBe(false);
 				expect(existsSync(join(projectPath, "tsconfig.json"))).toBe(false);
@@ -258,6 +259,10 @@ describe("runAutoConfig()", () => {
 		});
 		const summary = await runAutoConfig(details, { context });
 
+		expect(context.dialogs.confirm).toHaveBeenCalledWith(
+			'Create cloudflare.config.ts to save the Worker name "site"?',
+			{ defaultValue: true, fallbackValue: true }
+		);
 		expect(context.dialogs.confirm).toHaveBeenLastCalledWith(
 			"Proceed with setup and create package.json and tsconfig.json?",
 			{ defaultValue: true, fallbackValue: true }
@@ -314,7 +319,9 @@ describe("runAutoConfig()", () => {
 			"package.json": packageJson,
 		});
 		const context = createMockContext();
-		vi.mocked(context.dialogs.confirm).mockResolvedValue(false);
+		vi.mocked(context.dialogs.confirm).mockImplementation(async (text) =>
+			text.startsWith("Create cloudflare.config.ts")
+		);
 		const details = await getDetailsForAutoConfig({ context });
 
 		await expect(runAutoConfig(details, { context })).rejects.toThrow(
@@ -338,6 +345,44 @@ describe("runAutoConfig()", () => {
 		expect(cliPackages.installPackages).not.toHaveBeenCalled();
 		expect(cliPackages.installWrangler).not.toHaveBeenCalled();
 		expect(context.runCommand).not.toHaveBeenCalled();
+	});
+
+	it("sets up a static site without cloudflare.config.ts when the user declines it", async ({
+		expect,
+	}) => {
+		await seed({
+			"index.html": "<h1>Hello World</h1>",
+			"package.json": JSON.stringify({ name: "static-app" }),
+		});
+		const context = createMockContext();
+		vi.mocked(context.dialogs.confirm).mockImplementation(
+			async (text) => text === "Proceed with setup?"
+		);
+		const details = await getDetailsForAutoConfig({ context });
+		const summary = await runAutoConfig(details, { context });
+
+		expect(context.dialogs.confirm).toHaveBeenCalledWith(
+			'Create cloudflare.config.ts to save the Worker name "static-app"?',
+			{ defaultValue: true, fallbackValue: true }
+		);
+		expect(std.out).toContain(
+			"Without cloudflare.config.ts, cf names the Worker from package.json, or the folder, on each deploy."
+		);
+		expect(summary.scripts).toEqual({ deploy: "cf deploy ." });
+		expect(JSON.parse(readFileSync("package.json", "utf8"))).toMatchObject({
+			scripts: { deploy: "cf deploy ." },
+		});
+		expect(cliPackages.installPackages).toHaveBeenCalledWith(
+			"npm",
+			["cf@latest"],
+			{ cwd: process.cwd(), dev: true, isWorkspaceRoot: false }
+		);
+		for (const file of ["cloudflare.config.ts", "tsconfig.json"]) {
+			expect(existsSync(file)).toBe(false);
+		}
+		expect(await getDetailsForAutoConfig({ context })).toMatchObject({
+			configured: false,
+		});
 	});
 
 	it("creates the missing project files without asking for confirmation in CI", async ({

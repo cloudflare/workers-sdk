@@ -195,6 +195,20 @@ export async function runAutoConfig(
 			packageManager,
 			context,
 		});
+	// cloudflare.config.ts is the only place cf saves the Worker name
+	const skipCloudflareConfig =
+		dryRunConfigurationResults.optionalCloudflareConfig === true &&
+		!skipConfirmations &&
+		!(await context.dialogs.confirm(
+			`Create cloudflare.config.ts to save the Worker name "${autoConfigDetails.workerName}"?`,
+			{ defaultValue: true, fallbackValue: true }
+		));
+	if (skipCloudflareConfig) {
+		dryRunConfigurationResults.workerConfig = null;
+		logger.log(
+			"Without cloudflare.config.ts, cf names the Worker from package.json, or the folder, on each deploy."
+		);
+	}
 	const dryRunWorkerConfig = mergeWorkerConfig(
 		defaultWorkerConfig,
 		dryRunConfigurationResults.workerConfig
@@ -364,7 +378,7 @@ export async function runAutoConfig(
 	});
 	const workerConfig = mergeWorkerConfig(
 		defaultWorkerConfig,
-		configurationResults.workerConfig
+		skipCloudflareConfig ? null : configurationResults.workerConfig
 	);
 
 	if (hasPackageJson) {

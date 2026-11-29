@@ -16,6 +16,7 @@ export class Static extends Framework {
 			// cf doesn't save a static site's directory, so the deploy script names it
 			...(target === "cf"
 				? {
+						optionalCloudflareConfig: true,
 						packageJsonScriptsOverrides: {
 							deploy: getStaticDeployCommand(outputDir),
 						},
