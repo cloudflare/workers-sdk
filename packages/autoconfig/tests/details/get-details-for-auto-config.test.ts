@@ -92,6 +92,8 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			"npm run generate && opennextjs-cloudflare build",
 			"NODE_ENV=production opennextjs-cloudflare build",
 			"npm exec -- opennextjs-cloudflare build",
+			"npm exec --package=@opennextjs/cloudflare -- opennextjs-cloudflare build",
+			"npx -p @opennextjs/cloudflare opennextjs-cloudflare build",
 			"pnpm opennextjs-cloudflare build",
 			"yarn opennextjs-cloudflare build",
 			"bun opennextjs-cloudflare build",
@@ -101,13 +103,17 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			build,
 			rejected: true,
 		})),
-		{
+		...[
+			'echo "instead of bash; opennextjs-cloudflare build" && next build',
+			"cat <<'EOF'\nopennextjs-cloudflare build\nEOF\nnext build",
+			"printf '%s\\n' \\\n  opennextjs-cloudflare build && next build",
+			"case x in x|opennextjs-cloudflare) next build ;; esac",
+		].map((build) => ({
 			configured: false,
 			next: "^16.0.0",
-			build:
-				'echo "instead of bash; opennextjs-cloudflare build" && next build',
+			build,
 			rejected: false,
-		},
+		})),
 		{
 			configured: true,
 			next: "^15.5.0",

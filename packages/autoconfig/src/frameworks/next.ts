@@ -61,12 +61,23 @@ export function getCfNextBuild(
 	return needsOpenNext || configuredForOpenNext ? "unsupported" : undefined;
 }
 
-/** Recognizes conventional OpenNext command forms without evaluating shell scripts or following aliases. */
+/** Recognizes conventional OpenNext command lists without interpreting compound shell syntax or aliases. */
 function invokesOpenNext(script: string): boolean {
+	const logicalScript = script.replace(/'[^']*'|\\\r?\n/g, (match) =>
+		match.startsWith("\\") ? "" : match
+	);
 	const tokens =
-		script.match(
-			/#[^\r\n]*|[\r\n;&|()]+|(?:"(?:\\.|[^"\\])*"|'[^']*'|\\[^\r\n]|[^\s"'\\;&|()])+/g
+		logicalScript.match(
+			/#[^\r\n]*|<<|[\r\n;&|()]+|(?:"(?:\\.|[^"\\])*"|'[^']*'|\\[^\r\n]|[^\s"'\\;&|()<])+/g
 		) ?? [];
+	if (
+		tokens.some(
+			(token) =>
+				token === "<<" || (/[()]/.test(token) && /^[;&|()]+$/.test(token))
+		)
+	) {
+		return false;
+	}
 	const words: string[] = [];
 	for (const token of [...tokens, ";"]) {
 		if (token.startsWith("#")) {
@@ -92,11 +103,20 @@ function invokesOpenNext(script: string): boolean {
 		} else if (runner === "pnpm" || runner === "yarn" || runner === "bun") {
 			commandIndex++;
 		}
-		while (
-			commandIndex > start &&
-			/^-(?:-|y|-yes)$/.test(words[commandIndex] ?? "")
-		) {
-			commandIndex++;
+		if (commandIndex > start) {
+			while (commandIndex < words.length) {
+				const option = words[commandIndex];
+				if (option === "--package" || option === "-p") {
+					commandIndex += 2;
+				} else if (/^(?:-y|--yes|--package=.+)$/.test(option)) {
+					commandIndex++;
+				} else {
+					if (option === "--") {
+						commandIndex++;
+					}
+					break;
+				}
+			}
 		}
 		if (
 			/^(?:opennextjs-cloudflare(?:\.cmd)?|@opennextjs\/cloudflare(?:@[^\s]+)?)$/.test(
