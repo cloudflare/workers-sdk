@@ -2,10 +2,6 @@
 "create-cloudflare": patch
 ---
 
-Update dependencies of "create-cloudflare"
+Scaffold new Analog projects with `create-analog` 3.0.0
 
-The following dependency versions have been updated:
-
-| Dependency    | From  | To    |
-| ------------- | ----- | ----- |
-| create-analog | 2.9.7 | 3.0.0 |
+C3 configures Analog 3's standalone Nitro plugin to build for Cloudflare Workers, so new projects can use the generated preview and deploy scripts.
