@@ -97,6 +97,10 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			"pnpm opennextjs-cloudflare build",
 			"yarn opennextjs-cloudflare build",
 			"bun opennextjs-cloudflare build",
+			"echo $(git rev-parse --short HEAD) && npx @opennextjs/cloudflare build",
+			"cat <<'EOF'\nrelease notes\nEOF\nopennextjs-cloudflare build",
+			"opennextjs-cloudflare build && cat <<-EOF\n\trelease notes\n\tEOF\n",
+			"case x in x) echo done ;; esac && opennextjs-cloudflare build",
 		].map((build) => ({
 			configured: false,
 			next: "^16.1.0",

@@ -66,24 +66,37 @@ function invokesOpenNext(script: string): boolean {
 	const logicalScript = script.replace(/'[^']*'|\\\r?\n/g, (match) =>
 		match.startsWith("\\") ? "" : match
 	);
-	const tokens =
-		logicalScript.match(
-			/#[^\r\n]*|<<|[\r\n;&|()]+|(?:"(?:\\.|[^"\\])*"|'[^']*'|\\[^\r\n]|[^\s"'\\;&|()<])+/g
-		) ?? [];
-	if (
-		tokens.some(
-			(token) =>
-				token === "<<" || (/[()]/.test(token) && /^[;&|()]+$/.test(token))
-		)
-	) {
-		return false;
-	}
 	const words: string[] = [];
-	for (const token of [...tokens, ";"]) {
+	let parentheses = 0;
+	let caseDepth = 0;
+	for (const token of shellTokens(`${logicalScript};`)) {
 		if (token.startsWith("#")) {
 			continue;
 		}
-		if (!/^[\r\n;&|()]+$/.test(token)) {
+		if (caseDepth) {
+			if (token === "esac") {
+				caseDepth--;
+			} else if (token === "case") {
+				caseDepth++;
+			}
+			continue;
+		}
+		if (token === "(") {
+			parentheses++;
+			continue;
+		}
+		if (token === ")") {
+			parentheses = Math.max(0, parentheses - 1);
+			continue;
+		}
+		if (parentheses) {
+			continue;
+		}
+		if (!words.length && token === "case") {
+			caseDepth++;
+			continue;
+		}
+		if (!/^[\r\n;&|]+$/.test(token)) {
 			words.push(token.replace(/^("|')(.*)\1$/, "$2"));
 			continue;
 		}
@@ -128,6 +141,38 @@ function invokesOpenNext(script: string): boolean {
 		words.length = 0;
 	}
 	return false;
+}
+
+function* shellTokens(script: string): Generator<string> {
+	const tokens =
+		/#[^\r\n]*|<<(-?)[ \t]*(?:"([\w.-]+)"|'([\w.-]+)'|\\?([\w.-]+))|\r?\n|[;&|]+|[()]|(?:"(?:\\.|[^"\\])*"|'[^']*'|\\[^\r\n]|[^\s"'\\;&|()<])+/g;
+	const delimiters: { word: string; stripTabs: boolean }[] = [];
+	for (let match = tokens.exec(script); match; match = tokens.exec(script)) {
+		const [token, stripTabs, doubleQuoted, singleQuoted, unquoted] = match;
+		if (stripTabs !== undefined) {
+			delimiters.push({
+				word: doubleQuoted ?? singleQuoted ?? unquoted,
+				stripTabs: stripTabs === "-",
+			});
+			continue;
+		}
+		yield token;
+		if (!token.endsWith("\n") || !delimiters.length) {
+			continue;
+		}
+		for (const { word, stripTabs } of delimiters.splice(0)) {
+			while (tokens.lastIndex < script.length) {
+				const end = script.indexOf("\n", tokens.lastIndex);
+				const line = script
+					.slice(tokens.lastIndex, end < 0 ? script.length : end)
+					.replace(/\r$/, "");
+				tokens.lastIndex = end < 0 ? script.length : end + 1;
+				if ((stripTabs ? line.replace(/^\t+/, "") : line) === word) {
+					break;
+				}
+			}
+		}
+	}
 }
 
 export class NextJs extends Framework {
