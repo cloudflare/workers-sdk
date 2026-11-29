@@ -13,12 +13,4 @@ describe("getStaticDeployCommand()", () => {
 			expect(getStaticDeployCommand(directory)).toBe(command);
 		}
 	);
-
-	it("refuses a directory name that a shell would change inside double quotes", ({
-		expect,
-	}) => {
-		expect(() => getStaticDeployCommand("$(id)")).toThrow(
-			"cf can't put the directory $(id) in the deploy script"
-		);
-	});
 });

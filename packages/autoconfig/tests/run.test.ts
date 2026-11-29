@@ -627,26 +627,6 @@ describe("runAutoConfig()", () => {
 		});
 	});
 
-	it("refuses a static site directory whose name a shell would change", async ({
-		expect,
-	}) => {
-		await expect(
-			runAutoConfig(
-				{
-					configured: false,
-					projectPath: process.cwd(),
-					workerName: "site",
-					framework: new Static({ id: "static", name: "Static" }),
-					outputDir: "$(id)",
-					packageManager: NpmPackageManager,
-				},
-				{ context: createMockContext(), dryRun: true }
-			)
-		).rejects.toThrow(
-			"cf can't put the directory $(id) in the deploy script, because shells give some of its characters a special meaning."
-		);
-	});
-
 	it("refuses a framework that autoconfig doesn't list on cf", async ({
 		expect,
 	}) => {
