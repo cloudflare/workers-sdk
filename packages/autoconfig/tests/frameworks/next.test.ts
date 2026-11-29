@@ -190,6 +190,7 @@ describe("Next.js framework configure()", () => {
 			expect(results.buildCommandOverride).toBe(
 				"npx opennextjs-cloudflare build"
 			);
+			expect(results.packageJsonScriptsOverrides).toBeUndefined();
 			expect(framework.configurationDescription).toBe(
 				"Configuring project for Next.js with OpenNext by running `@opennextjs/cloudflare migrate`"
 			);
