@@ -150,40 +150,119 @@ describe("export", () => {
 		expect(fs.readFileSync("test-remote.sql", "utf8")).toBe(mockSqlContent);
 	});
 
-	it("should send the compatibility dump option to the API", async ({
+	it.for([
+		["", {}],
+		["--compatibility sqlite3_cli_only", { compatibility: "sqlite3_cli_only" }],
+		[
+			"--skip-unsupported-virtual-tables",
+			{ skip_unsupported_virtual_tables: true },
+		],
+		["--skip-unsupported-virtual-tables=false", {}],
+	] as const)(
+		"should send the dump options on every poll (%s)",
+		async ([flags, options], { expect }) => {
+			setIsTTY(false);
+			writeWranglerConfig({
+				d1_databases: [
+					{ binding: "DATABASE", database_name: "db", database_id: "xxxx" },
+				],
+			});
+			msw.use(
+				...getMswSuccessMembershipHandlers([
+					{ id: "some-account-id", name: "test-account" },
+				])
+			);
+			const requestBodies: Record<string, unknown>[] = [];
+			mockResponses(requestBodies);
+			msw.use(
+				http.get("https://example.com/xxxx-yyyy.sql", async () => {
+					return HttpResponse.text("PRAGMA defer_foreign_keys=TRUE;", {
+						status: 200,
+					});
+				})
+			);
+
+			await runWrangler(
+				`d1 export db --remote --output test-remote.sql ${flags}`
+			);
+
+			expect(requestBodies).toHaveLength(2);
+			for (const request of requestBodies) {
+				expect(request.dump_options).toEqual({
+					no_schema: false,
+					no_data: false,
+					tables: [],
+					...options,
+				});
+			}
+			if ("skip_unsupported_virtual_tables" in options) {
+				expect(std.warn).toMatch(/complete\s+backup/);
+			} else {
+				expect(std.warn).not.toMatch(/complete\s+backup/);
+			}
+		}
+	);
+
+	it("should reject skipping virtual tables in the SQLite CLI format", async ({
+		expect,
+	}) => {
+		await expect(
+			runWrangler(
+				"d1 export db --remote --output export.sql --compatibility sqlite3_cli_only --skip-unsupported-virtual-tables"
+			)
+		).rejects.toThrow(
+			"Cannot combine --skip-unsupported-virtual-tables with --compatibility sqlite3_cli_only."
+		);
+	});
+
+	it("should export and restore the supported part of a local database on request", async ({
 		expect,
 	}) => {
 		setIsTTY(false);
 		writeWranglerConfig({
 			d1_databases: [
 				{ binding: "DATABASE", database_name: "db", database_id: "xxxx" },
+				{ binding: "RESTORE", database_name: "restore", database_id: "yyyy" },
 			],
 		});
-		msw.use(
-			...getMswSuccessMembershipHandlers([
-				{ id: "some-account-id", name: "test-account" },
-			])
+		fs.writeFileSync(
+			"data.sql",
+			`
+			CREATE TABLE documents (body TEXT);
+			CREATE VIRTUAL TABLE search_fts USING fts5(body);
+			CREATE TABLE search_fts_notes (body TEXT);
+			CREATE TRIGGER populate_search AFTER INSERT ON documents BEGIN INSERT INTO search_fts VALUES (NEW.body); END;
+			CREATE VIEW search_view AS SELECT body FROM "SEARCH_FTS";
+			CREATE VIEW search_alias AS SELECT body FROM search_view;
+			CREATE VIEW document_view AS SELECT body FROM documents;
+			INSERT INTO documents VALUES ('keep me');
+			INSERT INTO search_fts_notes VALUES ('keep this too');
+		`
 		);
-		const requestBodies: Record<string, unknown>[] = [];
-		mockResponses(requestBodies);
-		msw.use(
-			http.get("https://example.com/xxxx-yyyy.sql", async () => {
-				return HttpResponse.text("PRAGMA defer_foreign_keys=TRUE;", {
-					status: 200,
-				});
-			})
-		);
-
+		await runWrangler("d1 execute db --local --file data.sql");
+		const command = "d1 export db --local --output export.sql";
+		for (const flag of ["", "--skip-unsupported-virtual-tables=false"]) {
+			await expect(runWrangler(`${command} ${flag}`)).rejects.toThrow(
+				"Add --skip-unsupported-virtual-tables"
+			);
+		}
+		expect(fs.existsSync("export.sql")).toBe(false);
+		await runWrangler(`${command} --skip-unsupported-virtual-tables`);
+		const [notice, ...dump] = fs.readFileSync("export.sql", "utf8").split("\n");
+		expect(notice).toMatch(/^-- Partial D1 export:/);
+		expect(dump).toEqual([
+			"PRAGMA defer_foreign_keys=TRUE;",
+			"CREATE TABLE documents (body TEXT);",
+			`INSERT INTO "documents" ("body") VALUES('keep me');`,
+			"CREATE TABLE search_fts_notes (body TEXT);",
+			`INSERT INTO "search_fts_notes" ("body") VALUES('keep this too');`,
+			"CREATE VIEW document_view AS SELECT body FROM documents;",
+		]);
+		await runWrangler("d1 execute restore --local --file export.sql");
 		await runWrangler(
-			"d1 export db --remote --output test-remote.sql --compatibility sqlite3_cli_only"
+			'd1 execute restore --local --command "SELECT body FROM document_view"'
 		);
-
-		expect(requestBodies[0]?.dump_options).toEqual({
-			no_schema: false,
-			no_data: false,
-			tables: [],
-			compatibility: "sqlite3_cli_only",
-		});
+		expect(std.out).toContain("keep me");
 	});
 
 	it("should throw if compatibility sqlite3_cli_only is used for a local export", async ({
