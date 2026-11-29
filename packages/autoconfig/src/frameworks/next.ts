@@ -145,11 +145,17 @@ function invokesOpenNext(script: string): boolean {
 
 function* shellTokens(script: string): Generator<string> {
 	const tokens =
-		/#[^\r\n]*|<<(-?)[ \t]*(?:"([\w.-]+)"|'([\w.-]+)'|\\?([\w.-]+))|\r?\n|[;&|]+|[()]|(?:"(?:\\.|[^"\\])*"|'[^']*'|\\[^\r\n]|[^\s"'\\;&|()<])+/g;
+		/#[^\r\n]*|<<<|<<(-?)[ \t]*(?:"([\w.-]+)"|'([\w.-]+)'|\\?([\w.-]+))|\r?\n|[;&|]+|[()]|(?:"(?:\\.|[^"\\])*"|'[^']*'|\\[^\r\n]|[^\s"'\\;&|()<])+/g;
 	const delimiters: { word: string; stripTabs: boolean }[] = [];
+	let arithmetic = false;
 	for (let match = tokens.exec(script); match; match = tokens.exec(script)) {
 		const [token, stripTabs, doubleQuoted, singleQuoted, unquoted] = match;
-		if (stripTabs !== undefined) {
+		if (token === "(" && script[tokens.lastIndex] === "(") {
+			arithmetic = true;
+		} else if (token === ")" && script[tokens.lastIndex] === ")") {
+			arithmetic = false;
+		}
+		if (stripTabs !== undefined && !arithmetic) {
 			delimiters.push({
 				word: doubleQuoted ?? singleQuoted ?? unquoted,
 				stripTabs: stripTabs === "-",
