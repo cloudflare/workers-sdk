@@ -56,12 +56,55 @@ export function getCfNextBuild(
 	}
 	const buildScript = packageJson?.scripts?.build;
 	const configuredForOpenNext =
-		(typeof buildScript === "string" &&
-			/^\s*(?:(?:npx|(?:npm|pnpm|yarn|bun)\s+exec|pnpm\s+dlx|bunx)\s+)?(?:opennextjs-cloudflare|@opennextjs\/cloudflare)(?:\s|$)/.test(
-				buildScript
-			)) ||
+		(typeof buildScript === "string" && invokesOpenNext(buildScript)) ||
 		(configured && dependencies["@opennextjs/cloudflare"] !== undefined);
 	return needsOpenNext || configuredForOpenNext ? "unsupported" : undefined;
+}
+
+function invokesOpenNext(script: string): boolean {
+	const tokens =
+		script.match(
+			/#[^\r\n]*|[\r\n;&|()]+|(?:"(?:\\.|[^"\\])*"|'[^']*'|\\[^\r\n]|[^\s"'\\;&|()])+/g
+		) ?? [];
+	const words: string[] = [];
+	for (const token of [...tokens, ";"]) {
+		if (token.startsWith("#")) {
+			continue;
+		}
+		if (!/^[\r\n;&|()]+$/.test(token)) {
+			words.push(token.replace(/^("|')(.*)\1$/, "$2"));
+			continue;
+		}
+		const start = words.findIndex((word) => !/^[A-Za-z_]\w*=/.test(word));
+		const runner = words[start];
+		let commandIndex = start;
+		if (runner === "npx" || runner === "bunx") {
+			commandIndex++;
+		} else if (
+			(runner === "npm" ||
+				runner === "pnpm" ||
+				runner === "yarn" ||
+				runner === "bun") &&
+			(words[start + 1] === "exec" || words[start + 1] === "dlx")
+		) {
+			commandIndex += 2;
+		}
+		while (
+			commandIndex > start &&
+			/^-(?:-|y|-yes)$/.test(words[commandIndex] ?? "")
+		) {
+			commandIndex++;
+		}
+		if (
+			/^(?:opennextjs-cloudflare(?:\.cmd)?|@opennextjs\/cloudflare(?:@[^\s]+)?)$/.test(
+				words[commandIndex] ?? ""
+			)
+		) {
+			return true;
+		}
+		words.length = 0;
+	}
+	return false;
 }
 
 export class NextJs extends Framework {

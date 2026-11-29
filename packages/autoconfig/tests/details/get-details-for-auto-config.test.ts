@@ -88,6 +88,23 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			openNextDependency: true,
 			rejected: true,
 		},
+		...[
+			"npm run generate && opennextjs-cloudflare build",
+			"NODE_ENV=production opennextjs-cloudflare build",
+			"npm exec -- opennextjs-cloudflare build",
+		].map((build) => ({
+			configured: false,
+			next: "^16.1.0",
+			build,
+			rejected: true,
+		})),
+		{
+			configured: false,
+			next: "^16.0.0",
+			build:
+				'echo "instead of bash; opennextjs-cloudflare build" && next build',
+			rejected: false,
+		},
 		{
 			configured: true,
 			next: "^15.5.0",
