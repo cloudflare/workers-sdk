@@ -4,4 +4,4 @@
 
 Build Hugo sites on cf
 
-On cf, a Hugo site is now built with `hugo` and deployed from `public` as a static site, so cf no longer deploys a stale `public` folder. Its deploy script is plain `cf deploy`, which builds before it deploys.
+cf now recognises Hugo sites, runs `hugo`, and deploys the `public` folder it builds. Before, cf deployed whatever was already in `public` without building the site.
