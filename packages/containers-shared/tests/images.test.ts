@@ -442,4 +442,27 @@ describe("prepareContainerImagesForDev", () => {
 			);
 		}
 	);
+
+	it("adds the caller's hint to the native Windows error", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		const platform = vi
+			.spyOn(process, "platform", "get")
+			.mockReturnValue("win32");
+		onTestFinished(() => platform.mockRestore());
+		await expect(
+			prepareContainerImagesForDev({
+				dockerPath: "test-docker",
+				containerOptions: [],
+				registryConfigureCommand: "test registry configure",
+				onContainerImagePreparationStart: vi.fn(),
+				onContainerImagePreparationEnd: vi.fn(),
+				logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+				dockerUnavailableHint: "Disable Containers in the test config.",
+			})
+		).rejects.toThrow(
+			"Local development with containers is currently not supported on Windows. You should use WSL instead.\n\nDisable Containers in the test config."
+		);
+	});
 });
