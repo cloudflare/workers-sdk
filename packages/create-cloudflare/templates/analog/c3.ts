@@ -15,8 +15,14 @@ import type { C3Context } from "types";
 const { npm } = detectPackageManager();
 
 const generate = async (ctx: C3Context) => {
+	const additionalArgs = ctx.args.additionalArgs ?? [];
+	const delimiterIndex = additionalArgs.indexOf("--");
+	const options =
+		delimiterIndex === -1
+			? additionalArgs
+			: additionalArgs.slice(0, delimiterIndex);
 	if (
-		ctx.args.additionalArgs?.some(
+		options.some(
 			(arg, index, args) =>
 				arg === "--server=nestjs" ||
 				(arg === "--server" && args[index + 1] === "nestjs")

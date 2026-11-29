@@ -26,6 +26,18 @@ describe("Analog Workers scaffolding", () => {
 			expect(runFrameworkGenerator).not.toHaveBeenCalled();
 		}
 	);
+
+	test("leaves server flags after the generator delimiter alone", async ({
+		expect,
+	}) => {
+		const ctx = createTestContext();
+		ctx.args.additionalArgs = ["--", "--server=nestjs"];
+		if (!analog.generate) {
+			throw new Error("The Analog template must run a generator");
+		}
+		await analog.generate(ctx);
+		expect(runFrameworkGenerator).toHaveBeenCalledWith(ctx, expect.any(Array));
+	});
 });
 
 async function configureAnalog(plugins: string) {
