@@ -57,7 +57,9 @@ export function getCfNextBuild(
 	const buildScript = packageJson?.scripts?.build;
 	const configuredForOpenNext =
 		(typeof buildScript === "string" &&
-			/\bopennextjs-cloudflare\b/.test(buildScript)) ||
+			/^\s*(?:(?:npx|(?:npm|pnpm|yarn|bun)\s+exec|pnpm\s+dlx|bunx)\s+)?(?:opennextjs-cloudflare|@opennextjs\/cloudflare)(?:\s|$)/.test(
+				buildScript
+			)) ||
 		(configured && dependencies["@opennextjs/cloudflare"] !== undefined);
 	return needsOpenNext || configuredForOpenNext ? "unsupported" : undefined;
 }

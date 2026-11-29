@@ -111,7 +111,7 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		{
 			configured: false,
 			next: "^16.0.0",
-			build: "next build",
+			build: "next build # use opennextjs-cloudflare only for Wrangler",
 			openNextDependency: true,
 			rejected: false,
 		},
