@@ -29,6 +29,22 @@ describe("printBindings", () => {
 		expect(output).toContain("env.SERVICE (api-worker)");
 	});
 
+	test("distinguishes secrets from hidden environment variables", ({
+		expect,
+	}) => {
+		const output = captureBindings({
+			API_TOKEN: { type: "secret_text", value: "test-token" },
+			CLI_VAR: { type: "plain_text", value: "test-override", hidden: true },
+		});
+
+		expect(output).toMatch(/env\.API_TOKEN \("\(hidden\)"\)\s+Secret\b/);
+		expect(output).toMatch(
+			/env\.CLI_VAR \("\(hidden\)"\)\s+Environment Variable\b/
+		);
+		expect(output).not.toContain("test-token");
+		expect(output).not.toContain("test-override");
+	});
+
 	test("accepts the structural subset of a Miniflare worker registry", ({
 		expect,
 	}) => {
