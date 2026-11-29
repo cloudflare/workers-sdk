@@ -31,6 +31,7 @@ const configure = async (ctx: C3Context) => {
 
 	updateStatus(`Updating configuration in ${blue(filePath)}`);
 
+	let configuredNitro = false;
 	transformFile(filePath, {
 		visitCallExpression: function (call) {
 			const { callee, arguments: args } = call.node;
@@ -54,11 +55,21 @@ const configure = async (ctx: C3Context) => {
 				args.push(builders.objectExpression(options));
 			} else if (args[0]?.type === "ObjectExpression") {
 				mergeObjectProperties(args[0], options);
+			} else {
+				throw new Error(
+					`Cannot configure Analog for Cloudflare Workers: expected nitro() in ${filePath} to receive an object literal or no arguments.`
+				);
 			}
 
+			configuredNitro = true;
 			return false;
 		},
 	});
+	if (!configuredNitro) {
+		throw new Error(
+			`Cannot configure Analog for Cloudflare Workers: no nitro() call found in ${filePath}.`
+		);
+	}
 };
 
 const config: TemplateConfig = {
