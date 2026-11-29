@@ -8,11 +8,12 @@ import {
 	DispatchFetchDispatcher,
 	fetch,
 	FormData,
+	Miniflare,
 } from "miniflare";
 import { errors, MockAgent, Pool } from "undici";
 import { assert, onTestFinished, test } from "vitest";
 import { WebSocketServer } from "ws";
-import { useServer } from "../test-shared";
+import { singleModuleManifest, useDispose, useServer } from "../test-shared";
 import type { CloseEvent, MessageEvent } from "miniflare";
 import type { AddressInfo } from "node:net";
 
@@ -293,6 +294,34 @@ test("fetch: returns regular response if no WebSocket response returned", async 
 	expect(res.headers.get("Content-Type")).toBe("text/html");
 	expect(await res.text()).toBe("<p>Not Found</p>");
 });
+test.for([204, 205, 304])(
+	"fetch: returns a WebSocket upgrade response with null body status %i",
+	async (status, { expect }) => {
+		const mf = new Miniflare({
+			workers: [
+				{
+					config: {
+						name: "",
+						compatibilityDate: "2025-01-01",
+						manifest: singleModuleManifest(`export default {
+							fetch() {
+								return new Response(null, { status: ${status} });
+							}
+						}`),
+					},
+				},
+			],
+		});
+		useDispose(mf);
+		await mf.ready;
+
+		const res = await mf.dispatchFetch("http://127.0.0.1/", {
+			headers: { Upgrade: "websocket" },
+		});
+		expect(res.status).toBe(status);
+		expect(await res.text()).toBe("");
+	}
+);
 test.for(["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH"])(
 	"fetch: DispatchFetchDispatcher reuses connections across %s requests",
 	async (method, { expect }) => {

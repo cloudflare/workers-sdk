@@ -11,6 +11,9 @@ import type http from "node:http";
 import type { UndiciHeaders } from "undici/types/dispatcher";
 
 const ignored = ["transfer-encoding", "connection", "keep-alive", "expect"];
+// Statuses a response to a WebSocket upgrade can have that cannot carry a body
+// https://fetch.spec.whatwg.org/#null-body-status
+const nullBodyStatuses = [204, 205, 304];
 
 export async function fetch(
 	input: RequestInfo,
@@ -79,7 +82,21 @@ export async function fetch(
 		});
 		ws.once("unexpected-response", (_, req) => {
 			const headers = convertUndiciHeadersToStandard(req.headers);
-			const response = new Response(req, {
+			// `undici`'s `Response` constructor rejects a body for these statuses.
+			// The throw would happen in a `ws` event listener, so it would crash the
+			// process instead of rejecting `responsePromise`.
+			const nullBody =
+				req.statusCode !== undefined &&
+				nullBodyStatuses.includes(req.statusCode);
+			if (nullBody) {
+				// The body can't be exposed, so discard it and close the connection.
+				// Capture the socket now, as `req` detaches it once it ends.
+				const socket = req.socket;
+				req.on("error", () => {});
+				req.resume();
+				req.once("end", () => socket?.destroy());
+			}
+			const response = new Response(nullBody ? null : req, {
 				status: req.statusCode,
 				headers,
 			});
