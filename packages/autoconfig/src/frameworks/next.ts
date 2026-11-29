@@ -148,18 +148,11 @@ function* shellTokens(script: string): Generator<string> {
 		/#[^\r\n]*|<<<|<<(-?)[ \t]*(?:"([\w.-]+)"|'([\w.-]+)'|\\?([\w.-]+))|\r?\n|[;&|]+|[()]|(?:"(?:\\.|[^"\\])*"|'[^']*'|\\[^\r\n]|[^\s"'\\;&|()<])+/g;
 	const delimiters: { word: string; stripTabs: boolean }[] = [];
 	let arithmetic = false;
-	let skipHereStringOperand = false;
 	for (let match = tokens.exec(script); match; match = tokens.exec(script)) {
 		const [token, stripTabs, doubleQuoted, singleQuoted, unquoted] = match;
 		if (token === "<<<") {
-			skipHereStringOperand = true;
+			tokens.lastIndex = hereStringOperandEnd(script, tokens.lastIndex);
 			continue;
-		}
-		if (skipHereStringOperand) {
-			skipHereStringOperand = false;
-			if (!/^[\r\n;&|()]+$/.test(token)) {
-				continue;
-			}
 		}
 		if (token === "(" && script[tokens.lastIndex] === "(") {
 			arithmetic = true;
@@ -190,6 +183,30 @@ function* shellTokens(script: string): Generator<string> {
 			}
 		}
 	}
+}
+
+function hereStringOperandEnd(script: string, start: number): number {
+	while (script[start] === " " || script[start] === "\t") {
+		start++;
+	}
+	const operand =
+		/"(?:\\.|[^"\\])*"|'[^']*'|`(?:\\.|[^`\\])*`|\\[^\r\n]|\$[({]|[(){}]|[^]/y;
+	operand.lastIndex = start;
+	const closing: string[] = [];
+	for (let match = operand.exec(script); match; match = operand.exec(script)) {
+		const [part] = match;
+		if (!closing.length && /^[\s;&|()]$/.test(part)) {
+			return match.index;
+		}
+		if (part === "$(" || (closing.at(-1) === ")" && part === "(")) {
+			closing.push(")");
+		} else if (part === "${") {
+			closing.push("}");
+		} else if (part === closing.at(-1)) {
+			closing.pop();
+		}
+	}
+	return script.length;
 }
 
 export class NextJs extends Framework {

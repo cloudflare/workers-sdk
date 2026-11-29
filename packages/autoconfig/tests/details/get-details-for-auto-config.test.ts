@@ -103,6 +103,7 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			"case x in x) echo done ;; esac && opennextjs-cloudflare build",
 			"cat <<< 'notes'\nopennextjs-cloudflare build",
 			"<<< 'notes' opennextjs-cloudflare build",
+			"<<< $(echo notes) opennextjs-cloudflare build",
 			"echo $((1<<2))\nopennextjs-cloudflare build",
 		].map((build) => ({
 			configured: false,
@@ -115,6 +116,8 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			"cat <<'EOF'\nopennextjs-cloudflare build\nEOF\nnext build",
 			"printf '%s\\n' \\\n  opennextjs-cloudflare build && next build",
 			"case x in x|opennextjs-cloudflare) next build ;; esac",
+			"<<< ${BUILD_NOTE:-Use opennextjs-cloudflare for Wrangler} cat && next build",
+			"<<< $(echo notes)opennextjs-cloudflare cat && next build",
 		].map((build) => ({
 			configured: false,
 			next: "^16.0.0",
