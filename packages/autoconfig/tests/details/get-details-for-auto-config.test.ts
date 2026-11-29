@@ -101,7 +101,8 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			"cat <<'EOF'\nrelease notes\nEOF\nopennextjs-cloudflare build",
 			"opennextjs-cloudflare build && cat <<-EOF\n\trelease notes\n\tEOF\n",
 			"case x in x) echo done ;; esac && opennextjs-cloudflare build",
-			"cat <<< 'release notes'\nopennextjs-cloudflare build",
+			"cat <<< 'notes'\nopennextjs-cloudflare build",
+			"<<< 'notes' opennextjs-cloudflare build",
 			"echo $((1<<2))\nopennextjs-cloudflare build",
 		].map((build) => ({
 			configured: false,

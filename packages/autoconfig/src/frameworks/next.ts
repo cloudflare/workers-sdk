@@ -148,8 +148,19 @@ function* shellTokens(script: string): Generator<string> {
 		/#[^\r\n]*|<<<|<<(-?)[ \t]*(?:"([\w.-]+)"|'([\w.-]+)'|\\?([\w.-]+))|\r?\n|[;&|]+|[()]|(?:"(?:\\.|[^"\\])*"|'[^']*'|\\[^\r\n]|[^\s"'\\;&|()<])+/g;
 	const delimiters: { word: string; stripTabs: boolean }[] = [];
 	let arithmetic = false;
+	let skipHereStringOperand = false;
 	for (let match = tokens.exec(script); match; match = tokens.exec(script)) {
 		const [token, stripTabs, doubleQuoted, singleQuoted, unquoted] = match;
+		if (token === "<<<") {
+			skipHereStringOperand = true;
+			continue;
+		}
+		if (skipHereStringOperand) {
+			skipHereStringOperand = false;
+			if (!/^[\r\n;&|()]+$/.test(token)) {
+				continue;
+			}
+		}
 		if (token === "(" && script[tokens.lastIndex] === "(") {
 			arithmetic = true;
 		} else if (token === ")" && script[tokens.lastIndex] === ")") {
