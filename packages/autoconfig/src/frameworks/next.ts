@@ -61,6 +61,7 @@ export function getCfNextBuild(
 	return needsOpenNext || configuredForOpenNext ? "unsupported" : undefined;
 }
 
+/** Recognizes conventional OpenNext command forms without evaluating shell scripts or following aliases. */
 function invokesOpenNext(script: string): boolean {
 	const tokens =
 		script.match(
@@ -88,6 +89,8 @@ function invokesOpenNext(script: string): boolean {
 			(words[start + 1] === "exec" || words[start + 1] === "dlx")
 		) {
 			commandIndex += 2;
+		} else if (runner === "pnpm" || runner === "yarn" || runner === "bun") {
+			commandIndex++;
 		}
 		while (
 			commandIndex > start &&

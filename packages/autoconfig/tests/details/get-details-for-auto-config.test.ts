@@ -92,6 +92,9 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			"npm run generate && opennextjs-cloudflare build",
 			"NODE_ENV=production opennextjs-cloudflare build",
 			"npm exec -- opennextjs-cloudflare build",
+			"pnpm opennextjs-cloudflare build",
+			"yarn opennextjs-cloudflare build",
+			"bun opennextjs-cloudflare build",
 		].map((build) => ({
 			configured: false,
 			next: "^16.1.0",
