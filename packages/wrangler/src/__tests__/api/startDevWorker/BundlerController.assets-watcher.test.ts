@@ -1,5 +1,7 @@
 import assert from "node:assert";
 import { EventEmitter } from "node:events";
+import { existsSync } from "node:fs";
+import { rename, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { runInTempDir, seed } from "@cloudflare/workers-utils/test-helpers";
@@ -60,6 +62,23 @@ function assetsConfig() {
 	});
 }
 
+function assetsAt(
+	directory: string,
+	persist: string = path.join(path.resolve("."), ".wrangler/state")
+): StartDevWorkerOptions {
+	const config = configDefaults({
+		projectRoot: path.resolve("."),
+		assets: {
+			directory,
+			binding: undefined,
+			routerConfig: { has_user_worker: true },
+			assetConfig: {},
+		},
+	});
+	config.dev.persist = persist;
+	return config;
+}
+
 /**
  * A config that makes the controller create two watchers: one for the custom
  * build's watched paths and one for the assets directory.
@@ -81,11 +100,14 @@ type FakeWatcher = EventEmitter & { close: ReturnType<typeof vi.fn> };
 
 /**
  * Make `watch()` hand the controller watchers whose events we drive ourselves,
- * recording every one so that tests can assert they all get closed.
+ * recording every call so that tests can close them and read the options for
+ * a call they name.
  */
 function mockWatchers(expect: ExpectStatic, { closeDelayMs = 0 } = {}) {
 	const created: FakeWatcher[] = [];
-	vi.mocked(watch).mockImplementation(() => {
+	const calls: Array<Parameters<typeof watch>[1]> = [];
+	vi.mocked(watch).mockImplementation((_paths, options) => {
+		calls.push(options);
 		const fakeWatcher = new EventEmitter() as FakeWatcher;
 		let closing: Promise<void> | undefined;
 		// Repeated `close()` calls return the same promise, as chokidar's do.
@@ -101,6 +123,24 @@ function mockWatchers(expect: ExpectStatic, { closeDelayMs = 0 } = {}) {
 			const watcher = created[index];
 			assert(watcher);
 			return watcher;
+		},
+		ignoredDirs(index: number): string[] {
+			const ignored = calls[index]?.ignored;
+			return (Array.isArray(ignored) ? ignored : [ignored]).filter(
+				(entry) => typeof entry === "string"
+			);
+		},
+		async ignoresAsset(index: number, relativePath: string, withStats = true) {
+			const ignored = calls[index]?.ignored;
+			const matcher = (Array.isArray(ignored) ? ignored : [ignored]).find(
+				(entry) => typeof entry === "function"
+			);
+			assert(matcher);
+			const absolutePath = path.resolve(relativePath);
+			return matcher(
+				absolutePath,
+				withStats ? await stat(absolutePath) : undefined
+			);
 		},
 	};
 }
@@ -240,6 +280,224 @@ describe("BundlerController — assets watcher", () => {
 			expect(fakeWatcher.close).toHaveBeenCalled();
 		}
 	);
+
+	test("uses .assetsignore rules to watch the project root and reloads when they change", async ({
+		expect,
+	}) => {
+		const watchers = mockWatchers(expect);
+		await seed({
+			".assetsignore":
+				"node_modules\n/.cloudflare/\n*.bak\n*private*\n!private/\n",
+			".cloudflare/config.json": "{}",
+			"node_modules/example/index.js": "export {};",
+			"private/index.html": "<h1>Visible</h1>",
+			"index.bak": "Ignored",
+			_headers: "/\n  X-Test: yes\n",
+			_redirects: "/old /new 302\n",
+		});
+
+		const projectRoot = path.resolve(".");
+		const firstBundle = bus.waitFor("bundleComplete");
+		controller.onConfigUpdate({
+			type: "configUpdate",
+			config: assetsAt(projectRoot),
+		});
+		await firstBundle;
+		const firstWatcher = await watchers.at(0);
+		expect(watchers.ignoredDirs(0)).toEqual([
+			path.join(projectRoot, ".wrangler"),
+			path.join(projectRoot, ".wrangler/state"),
+		]);
+		for (const ignoredPath of ["node_modules", ".cloudflare", "index.bak"]) {
+			expect(await watchers.ignoresAsset(0, ignoredPath), ignoredPath).toBe(
+				true
+			);
+		}
+		for (const watchedPath of [
+			".assetsignore",
+			"_headers",
+			"_redirects",
+			"private",
+		]) {
+			expect(await watchers.ignoresAsset(0, watchedPath), watchedPath).toBe(
+				false
+			);
+		}
+		expect(await watchers.ignoresAsset(0, "node_modules", false)).toBe(true);
+		expect(await watchers.ignoresAsset(0, "private", false)).toBe(false);
+
+		const ignoreReload = bus.waitFor("bundleComplete");
+		await seed({
+			".assetsignore":
+				"node_modules\n/.cloudflare/\n!/node_modules/\n!/.cloudflare/\n",
+		});
+		firstWatcher.emit("all", "change", path.resolve(".assetsignore"));
+		await ignoreReload;
+		await watchers.at(1);
+		expect(firstWatcher.close).toHaveBeenCalled();
+		expect(await watchers.ignoresAsset(1, ".cloudflare")).toBe(false);
+		expect(await watchers.ignoresAsset(1, "node_modules")).toBe(false);
+	});
+
+	test.for([
+		{ name: "uppercase entries only", addLowercaseFiles: false },
+		{ name: "both spellings present", addLowercaseFiles: true },
+	])(
+		"only watches differently cased metadata if the lowercase lookup finds it ($name)",
+		async ({ addLowercaseFiles }, { expect, skip }) => {
+			const watchers = mockWatchers(expect);
+			const metadataPaths = [
+				"assets/.ASSETSIGNORE",
+				"assets/_HEADERS",
+				"assets/_REDIRECTS",
+			];
+			await seed(
+				Object.fromEntries(metadataPaths.map((filePath) => [filePath, ""]))
+			);
+			const caseInsensitive = existsSync("assets/.assetsignore");
+			if (addLowercaseFiles) {
+				if (caseInsensitive) {
+					skip("Requires a case-sensitive filesystem");
+				}
+				await seed(
+					Object.fromEntries(
+						metadataPaths.map((filePath) => [filePath.toLowerCase(), ""])
+					)
+				);
+			}
+
+			controller.onConfigUpdate({
+				type: "configUpdate",
+				config: assetsConfig(),
+			});
+			await watchers.at(0);
+			for (const metadataPath of metadataPaths) {
+				expect(await watchers.ignoresAsset(0, metadataPath), metadataPath).toBe(
+					!caseInsensitive
+				);
+				expect(
+					await watchers.ignoresAsset(
+						0,
+						metadataPath.toLowerCase(),
+						caseInsensitive || addLowercaseFiles
+					)
+				).toBe(false);
+			}
+		}
+	);
+
+	test("reloads when a file changes in a newly unignored directory", async ({
+		expect,
+	}) => {
+		const { watch: realWatch } =
+			await vi.importActual<typeof import("chokidar")>("chokidar");
+		const readyWatchers: FSWatcher[] = [];
+		vi.mocked(watch).mockImplementation((paths, options) => {
+			const watcher = realWatch(paths, { ...options, usePolling: true });
+			watcher.once("ready", () => readyWatchers.push(watcher));
+			return watcher;
+		});
+
+		const lowercaseIgnoreFile = "assets/.assetsignore";
+		const uppercaseIgnoreFile = "assets/.ASSETSIGNORE";
+		await seed({
+			[uppercaseIgnoreFile]: "drafts/\n",
+			"assets/drafts/index.html": "Draft",
+		});
+		const ignoreFile = existsSync(lowercaseIgnoreFile)
+			? uppercaseIgnoreFile
+			: lowercaseIgnoreFile;
+		if (ignoreFile === lowercaseIgnoreFile) {
+			await rename(uppercaseIgnoreFile, lowercaseIgnoreFile);
+		}
+
+		const assetsDir = path.resolve("assets");
+		const draftsDir = path.join(assetsDir, "drafts");
+		const firstBundle = bus.waitFor("bundleComplete");
+		controller.onConfigUpdate({
+			type: "configUpdate",
+			config: assetsAt(assetsDir),
+		});
+		await firstBundle;
+		await expect.poll(() => readyWatchers.length).toBe(1);
+		expect(readyWatchers[0]?.getWatched()[draftsDir]).toBeUndefined();
+
+		const ignoreReload = bus.waitFor("bundleComplete");
+		await seed({ [ignoreFile]: "" });
+		await ignoreReload;
+		await expect
+			.poll(() => readyWatchers[1]?.getWatched()[draftsDir])
+			.toContain("index.html");
+
+		const assetReload = bus.waitFor("bundleComplete");
+		await seed({ "assets/drafts/index.html": "Published" });
+		await assetReload;
+
+		const ignoreRemovalReload = bus.waitFor("bundleComplete");
+		await unlink(ignoreFile);
+		await ignoreRemovalReload;
+		await expect.poll(() => readyWatchers.length).toBe(3);
+	});
+
+	test("ignores a persist directory inside the assets tree", async ({
+		expect,
+	}) => {
+		const watchers = mockWatchers(expect);
+
+		const projectRoot = path.resolve(".");
+		const persist = path.join(projectRoot, "persist-state");
+		const firstBundle = bus.waitFor("bundleComplete");
+		controller.onConfigUpdate({
+			type: "configUpdate",
+			config: assetsAt(projectRoot, persist),
+		});
+		await firstBundle;
+		await watchers.at(0);
+
+		expect(watchers.ignoredDirs(0)).toEqual([
+			path.join(projectRoot, ".wrangler"),
+			persist,
+		]);
+	});
+
+	test("watches assets that live under node_modules", async ({ expect }) => {
+		const watchers = mockWatchers(expect);
+
+		const projectRoot = path.resolve(".");
+		const assetsDir = path.resolve("node_modules/example/public");
+		const firstBundle = bus.waitFor("bundleComplete");
+		controller.onConfigUpdate({
+			type: "configUpdate",
+			config: assetsAt(assetsDir),
+		});
+		await firstBundle;
+		await watchers.at(0);
+
+		expect(watchers.ignoredDirs(0)).toEqual([
+			path.join(projectRoot, ".wrangler"),
+			path.join(projectRoot, ".wrangler/state"),
+		]);
+	});
+
+	test("keeps watching when the persist path is the assets directory", async ({
+		expect,
+	}) => {
+		const watchers = mockWatchers(expect);
+
+		const projectRoot = path.resolve(".");
+		const assetsDir = path.resolve("public");
+		const firstBundle = bus.waitFor("bundleComplete");
+		controller.onConfigUpdate({
+			type: "configUpdate",
+			config: assetsAt(assetsDir, assetsDir),
+		});
+		await firstBundle;
+		await watchers.at(0);
+
+		expect(watchers.ignoredDirs(0)).toEqual([
+			path.join(projectRoot, ".wrangler"),
+		]);
+	});
 
 	test("no watchers are created by a config reload that outlives teardown", async ({
 		expect,

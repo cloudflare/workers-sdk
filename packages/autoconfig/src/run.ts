@@ -5,23 +5,38 @@ import { resolve } from "node:path";
 import {
 	maybeAppendWranglerToGitIgnoreLikeFile,
 	maybeAppendWranglerToGitIgnore,
+	PROJECT_ROOT_ASSETS_IGNORE_ENTRIES,
 } from "@cloudflare/cli-shared-helpers/gitignore";
 import {
 	installPackages,
 	installWrangler,
 } from "@cloudflare/cli-shared-helpers/packages";
-import { convertToWranglerConfig, InputConfigSchema } from "@cloudflare/config";
+import {
+	convertToWranglerConfig,
+	CloudflareConfigSchema,
+} from "@cloudflare/config";
 import {
 	DEFAULT_COMPAT_DATE,
 	FatalError,
 	isNodejsCompatDefaultOn,
 	parseJSONC,
+	toValidWorkerName,
 } from "@cloudflare/workers-utils";
+import * as find from "empathic/find";
+import { getScaffoldedProjectAssetsIgnoreEntries } from "./assets-ignore";
 import {
 	assertNonConfigured,
+	assertProjectCommandsAvailable,
 	confirmAutoConfigDetails,
 	displayAutoConfigDetails,
+	getProjectCommand,
+	getDetailsForAutoConfig,
 } from "./details";
+import {
+	getViteRunner,
+	readWorkspacePackage,
+	resolveViteRunnerExecutable,
+} from "./details/vite-commands";
 import {
 	isFrameworkSupported,
 	isKnownFramework,
@@ -30,8 +45,19 @@ import {
 } from "./frameworks";
 import { getFrameworkPackageInfo } from "./frameworks/all-frameworks";
 import { Static } from "./frameworks/static";
+import {
+	CF_VITE_PLUGIN_VERSION_RANGE,
+	CF_VITE_VERSION_RANGE,
+} from "./frameworks/utils/vite-plugin-version";
+import {
+	CLOUDFLARE_TYPES_INCLUDE,
+	getCloudflareTypesTsconfigUpdate,
+	saveCloudflareTsconfig,
+	saveCloudflareTypesTsconfigUpdate,
+} from "./tsconfig";
 import { usesTypescript } from "./uses-typescript";
 import type { AutoConfigContext, AutoConfigTarget } from "./context";
+import type { ViteRunner } from "./details/vite-commands";
 import type {
 	BuildConfig,
 	ConfigurationResults,
@@ -43,7 +69,8 @@ import type {
 	AutoConfigSummary,
 } from "./types";
 import type { WorkerConfig } from "@cloudflare/config";
-import type { PackageJSON, RawConfig } from "@cloudflare/workers-utils";
+import type { PackageJSON } from "@cloudflare/workers-utils";
+import type { RawConfig } from "@cloudflare/workers-utils/config";
 
 /**
  * Runs the full autoconfig flow: displays detected settings, confirms with the user,
@@ -64,7 +91,9 @@ export async function runAutoConfig(
 	const dryRun = autoConfigOptions.dryRun === true;
 	const runBuild = !dryRun && (autoConfigOptions.runBuild ?? true);
 	const skipConfirmations =
-		dryRun || autoConfigOptions.skipConfirmations === true;
+		dryRun ||
+		autoConfigOptions.skipConfirmations === true ||
+		(target === "cf" && context.isNonInteractiveOrCI?.() === true);
 	const enableTargetCliInstallation =
 		autoConfigOptions.enableTargetCliInstallation ?? true;
 
@@ -74,7 +103,7 @@ export async function runAutoConfig(
 
 	const updatedAutoConfigDetails = skipConfirmations
 		? autoConfigDetails
-		: await confirmAutoConfigDetails(autoConfigDetails, context);
+		: await confirmAutoConfigDetails(autoConfigDetails, context, target);
 
 	if (autoConfigDetails !== updatedAutoConfigDetails) {
 		displayAutoConfigDetails(updatedAutoConfigDetails, context, {
@@ -86,9 +115,10 @@ export async function runAutoConfig(
 	assertNonConfigured(autoConfigDetails);
 	validateFrameworkTargetSupport(autoConfigDetails.framework, target);
 
-	if (isKnownFramework(autoConfigDetails.framework.id)) {
+	if (isKnownFramework(autoConfigDetails.framework.id, target)) {
 		const frameworkIsSupported = isFrameworkSupported(
-			autoConfigDetails.framework.id
+			autoConfigDetails.framework.id,
+			target
 		);
 		if (!frameworkIsSupported) {
 			throw new FatalError(
@@ -119,9 +149,16 @@ export async function runAutoConfig(
 	const isWorkspaceRoot = autoConfigDetails.isWorkspaceRoot ?? false;
 
 	const frameworkPackageInfo = getFrameworkPackageInfo(
-		autoConfigDetails.framework.id
+		autoConfigDetails.framework.id,
+		target
 	);
-	if (frameworkPackageInfo) {
+	const workspaceVite = getWorkspaceVite(autoConfigDetails, target);
+	const validateViteAfterInstall = needsViteInstall(
+		autoConfigDetails,
+		target,
+		workspaceVite
+	);
+	if (frameworkPackageInfo && !validateViteAfterInstall) {
 		autoConfigDetails.framework.validateFrameworkVersion(
 			autoConfigDetails.projectPath,
 			frameworkPackageInfo,
@@ -156,10 +193,28 @@ export async function runAutoConfig(
 		);
 	}
 
+	const scaffold = getCfProjectScaffold(
+		autoConfigDetails,
+		dryRunConfigurationResults,
+		target,
+		workspaceVite
+	);
 	const { npx } = packageManager;
-	const buildCommand =
+	let buildCommand =
 		dryRunConfigurationResults.buildCommandOverride ??
-		autoConfigDetails.buildCommand;
+		autoConfigDetails.buildCommand ??
+		(autoConfigDetails.commandError && autoConfigDetails.framework.id === "vite"
+			? "vite build"
+			: undefined);
+	// Preserve shell commands while normalizing Vite selected by framework overrides.
+	if (buildCommand === "vite build" || buildCommand === `${npx} vite build`) {
+		buildCommand = getProjectCommand(
+			buildCommand,
+			packageManager,
+			scaffold?.workspaceVite?.packageJson ?? autoConfigDetails.packageJson,
+			target
+		);
+	}
 
 	const autoConfigSummary = await buildOperationsSummary(
 		{ ...autoConfigDetails, outputDir: autoConfigDetails.outputDir },
@@ -180,52 +235,103 @@ export async function runAutoConfig(
 		dryRunConfigurationResults.packageJsonScriptsOverrides
 	);
 
-	if (
-		!(
-			skipConfirmations ||
-			(await context.dialogs.confirm("Proceed with setup?"))
-		)
-	) {
-		throw new FatalError("Setup cancelled", {
-			telemetryMessage: "autoconfig run setup cancelled",
-		});
-	}
-
 	if (dryRun) {
-		logger.log(
-			`✋  ${"Autoconfig process run in dry-run mode, existing now."}`
-		);
+		logger.log(`✋  ${"Autoconfig process run in dry-run mode, exiting now."}`);
 		logger.log("");
 
 		return autoConfigSummary;
+	}
+
+	if (!skipConfirmations) {
+		const newProjectFiles = [
+			scaffold?.createPackageJson && "package.json",
+			scaffold?.createTsconfig === "required"
+				? "tsconfig.json"
+				: scaffold?.createTsconfig === "fallback" &&
+					"tsconfig.json (if the framework doesn't create one)",
+		].filter(Boolean);
+		const confirmed =
+			newProjectFiles.length > 0
+				? await context.dialogs.confirm(
+						`Proceed with setup and create ${newProjectFiles.join(" and ")}${scaffold?.createTsconfig === "fallback" ? " and install TypeScript if needed" : ""}?`,
+						{ defaultValue: true, fallbackValue: true }
+					)
+				: await context.dialogs.confirm("Proceed with setup?");
+		if (!confirmed) {
+			throw new FatalError("Setup cancelled", {
+				telemetryMessage: "autoconfig run setup cancelled",
+			});
+		}
 	}
 
 	logger.debug(
 		`Running autoconfig with:\n${JSON.stringify(autoConfigDetails, null, 2)}...`
 	);
 
-	if (autoConfigDetails.packageJson && enableTargetCliInstallation) {
+	const { projectPath, packageJson } = autoConfigDetails;
+	const packageJsonPath = resolve(projectPath, "package.json");
+	if (scaffold?.createPackageJson) {
+		const manifest = {
+			name: toValidWorkerName(
+				autoConfigDetails.workerName
+					.trim()
+					.toLowerCase()
+					.replaceAll(/\s+/g, "-")
+			),
+			private: true,
+			type: "module",
+		};
+		await writeFile(packageJsonPath, `${JSON.stringify(manifest, null, 2)}\n`, {
+			flag: "wx",
+		});
+	}
+
+	const hasPackageJson =
+		packageJson !== undefined || scaffold?.createPackageJson;
+	if (hasPackageJson) {
 		if (target === "cf") {
-			const hasCfDependency =
-				autoConfigDetails.packageJson.dependencies?.cf !== undefined ||
-				autoConfigDetails.packageJson.devDependencies?.cf !== undefined;
-			if (!hasCfDependency) {
-				await installPackages(packageManager.type, ["cf@latest"], {
+			const packages = getCfPackagesToInstall(
+				packageJson,
+				enableTargetCliInstallation,
+				scaffold
+			);
+			const workspaceViteRoot = scaffold?.workspaceVite?.root;
+			if (
+				packages.length > 0 ||
+				(validateViteAfterInstall && !workspaceViteRoot)
+			) {
+				await installPackages(packageManager.type, packages, {
+					cwd: projectPath,
 					dev: true,
 					isWorkspaceRoot,
 				});
 			}
-		} else {
+			if (
+				workspaceViteRoot &&
+				needsViteInstall(autoConfigDetails, target, workspaceVite)
+			) {
+				await installPackages(packageManager.type, [], {
+					cwd: workspaceViteRoot,
+				});
+			}
+			if (dryRunConfigurationResults.buildTool === "wrangler") {
+				await installWrangler(
+					packageManager.type,
+					isWorkspaceRoot,
+					projectPath
+				);
+			}
+		} else if (enableTargetCliInstallation) {
 			await installWrangler(packageManager.type, isWorkspaceRoot);
 		}
 	}
 
-	if (
-		autoConfigDetails.packageJson &&
-		target === "cf" &&
-		dryRunConfigurationResults.buildTool === "wrangler"
-	) {
-		await installWrangler(packageManager.type, isWorkspaceRoot);
+	if (frameworkPackageInfo && validateViteAfterInstall) {
+		autoConfigDetails.framework.validateFrameworkVersion(
+			projectPath,
+			frameworkPackageInfo,
+			context
+		);
 	}
 
 	const configurationResults = await autoConfigDetails.framework.configure({
@@ -243,29 +349,48 @@ export async function runAutoConfig(
 		configurationResults.workerConfig
 	);
 
-	if (autoConfigDetails.packageJson) {
-		const packageJsonPath = resolve(
-			autoConfigDetails.projectPath,
-			"package.json"
-		);
+	if (hasPackageJson) {
 		const existingPackageJson = JSON.parse(
 			await readFile(packageJsonPath, "utf8")
 		) as PackageJSON;
-
-		await writeFile(
-			packageJsonPath,
-			JSON.stringify(
-				{
-					...existingPackageJson,
-					scripts: {
-						...existingPackageJson.scripts,
-						...autoConfigSummary.scripts,
-					},
-				} satisfies PackageJSON,
-				null,
-				2
-			) + "\n"
+		const existingScripts = existingPackageJson.scripts ?? {};
+		const scriptsToAdd = Object.fromEntries(
+			Object.entries(autoConfigSummary.scripts).filter(
+				([name]) => target === "wrangler" || !(name in existingScripts)
+			)
 		);
+		autoConfigSummary.scripts = scriptsToAdd;
+
+		if (Object.keys(scriptsToAdd).length > 0) {
+			await writeFile(
+				packageJsonPath,
+				JSON.stringify(
+					{
+						...existingPackageJson,
+						scripts: {
+							...existingScripts,
+							...scriptsToAdd,
+						},
+					} satisfies PackageJSON,
+					null,
+					2
+				) + "\n"
+			);
+		}
+		if (
+			scaffold?.createTsconfig === "fallback" &&
+			!hasProjectDependency(existingPackageJson, "typescript")
+		) {
+			const typescriptPackage =
+				autoConfigDetails.framework.id === "astro"
+					? "typescript@^6"
+					: "typescript";
+			await installPackages(packageManager.type, [typescriptPackage], {
+				cwd: projectPath,
+				dev: true,
+				isWorkspaceRoot,
+			});
+		}
 	}
 
 	if (target === "wrangler") {
@@ -281,29 +406,103 @@ export async function runAutoConfig(
 	}
 
 	if (target === "cf") {
-		if (workerConfig !== null) {
-			await saveCloudflareConfig(autoConfigDetails.projectPath, workerConfig);
+		if (scaffold?.createTsconfig && !usesTypescript(projectPath)) {
+			await saveCloudflareTsconfig(
+				projectPath,
+				Boolean(workerConfig?.entrypoint)
+			);
+		} else if (workerConfig?.entrypoint) {
+			await saveCloudflareTypesTsconfigUpdate(projectPath, context);
 		}
 		if (
 			configurationResults.buildTool === "wrangler" &&
 			configurationResults.buildConfig
 		) {
-			await saveWranglerConfigTs(
-				autoConfigDetails.projectPath,
-				configurationResults.buildConfig
+			await saveWranglerConfigTs(projectPath, configurationResults.buildConfig);
+		}
+	}
+
+	if (scaffold) {
+		const gitIgnorePath = resolve(projectPath, ".gitignore");
+		if (existsSync(gitIgnorePath) || find.up(".git", { cwd: projectPath })) {
+			maybeAppendWranglerToGitIgnoreLikeFile(gitIgnorePath, {
+				additionalEntries: [".cloudflare/", "node_modules/"],
+			});
+		}
+	} else {
+		maybeAppendWranglerToGitIgnore(projectPath);
+	}
+
+	// If the project root is the assets directory, make sure we don't
+	// accidentally upload sensitive files or anything a Cloudflare Pages upload
+	// would have skipped. Compare the assets directory the generated config uses
+	// rather than the detected output directory: frameworks such as Nuxt
+	// configure their own build output, and the uploader only reads the
+	// `.assetsignore` inside the assets directory. Paths are resolved because the
+	// configured directory is relative (e.g. ".") while projectPath is usually
+	// absolute.
+	const assetsDirectory = configurationResults.buildConfig?.assetsDirectory;
+	if (
+		assetsDirectory !== undefined &&
+		resolve(autoConfigDetails.projectPath, assetsDirectory) ===
+			resolve(autoConfigDetails.projectPath)
+	) {
+		maybeAppendWranglerToGitIgnoreLikeFile(
+			`${autoConfigDetails.projectPath}/.assetsignore`,
+			{
+				additionalEntries: scaffold
+					? getScaffoldedProjectAssetsIgnoreEntries(packageManager.lockFiles)
+					: PROJECT_ROOT_ASSETS_IGNORE_ENTRIES,
+				requireEnvWildcard: true,
+			}
+		);
+
+		// In an assets-only project, Pages server code at the root is now excluded
+		// from the assets rather than published, but it is not deployed as a
+		// Worker either, so say so. With a Worker entrypoint, a root `_worker.js`
+		// may be the framework's own build output.
+		const pagesServerCode = workerConfig?.entrypoint
+			? []
+			: ["functions", "_worker.js"].filter((name) =>
+					existsSync(resolve(autoConfigDetails.projectPath, name))
+				);
+		if (pagesServerCode.length > 0) {
+			context.logger.warn(
+				`${pagesServerCode.map((name) => `\`${name}\``).join(" and ")} in the project root will not be deployed: the project is configured as static assets, so Pages server code is excluded from the upload (via .assetsignore) and is not run. To keep it, migrate it to a Worker: https://developers.cloudflare.com/workers/static-assets/migration-guides/migrate-from-pages/`
 			);
 		}
 	}
 
-	maybeAppendWranglerToGitIgnore(autoConfigDetails.projectPath);
-
-	// If we're uploading the project path as the output directory, make sure we don't accidentally upload any sensitive Wrangler files
-	if (autoConfigDetails.outputDir === autoConfigDetails.projectPath) {
-		maybeAppendWranglerToGitIgnoreLikeFile(
-			`${autoConfigDetails.projectPath}/.assetsignore`
-		);
+	if (target === "cf" && workerConfig !== null) {
+		await saveCloudflareConfig(projectPath, workerConfig);
 	}
 
+	// Setup can install missing packages or activate the plugin. Recheck command
+	// readiness after those changes, only when a build will actually be executed.
+	if (target === "cf" && runBuild && autoConfigDetails.commandError) {
+		const configuredDetails = await getDetailsForAutoConfig({
+			projectPath: autoConfigDetails.projectPath,
+			target,
+			context,
+		});
+		assertProjectCommandsAvailable(configuredDetails);
+		buildCommand =
+			configurationResults.buildCommandOverride ??
+			configuredDetails.buildCommand ??
+			buildCommand;
+		if (buildCommand === "vite build" || buildCommand === `${npx} vite build`) {
+			const configuredPackageJson = configuredDetails.packageJson;
+			buildCommand = getProjectCommand(
+				buildCommand,
+				packageManager,
+				getViteRunner(configuredPackageJson)
+					? configuredPackageJson
+					: (scaffold?.workspaceVite?.packageJson ?? configuredPackageJson),
+				target
+			);
+		}
+		autoConfigSummary.buildCommand = buildCommand;
+	}
 	if (buildCommand && runBuild) {
 		await context.runCommand(
 			buildCommand,
@@ -313,6 +512,141 @@ export async function runAutoConfig(
 	}
 
 	return autoConfigSummary;
+}
+
+/** Determines whether cf must install the selected runner or its Vite core before validating the Vite version. */
+function needsViteInstall(
+	{
+		framework,
+		packageJson,
+		projectPath,
+		nodeModulesPaths = [resolve(projectPath, "node_modules")],
+	}: AutoConfigDetailsForNonConfiguredProject,
+	target: AutoConfigTarget,
+	workspaceVite?: WorkspaceVite
+): boolean {
+	if (target !== "cf" || framework.id !== "vite") {
+		return false;
+	}
+	const runner = getViteRunner(packageJson) ?? workspaceVite?.runner ?? "vite";
+	return (
+		!resolveViteRunnerExecutable(nodeModulesPaths, runner) ||
+		!nodeModulesPaths.some((directory) =>
+			existsSync(resolve(directory, "vite", "package.json"))
+		)
+	);
+}
+
+type WorkspaceVite = {
+	root: string;
+	runner: ViteRunner;
+	packageJson: PackageJSON;
+};
+
+/** Finds the workspace's runner when the application has not declared its own. */
+function getWorkspaceVite(
+	{ packageJson, workspaceRoot }: AutoConfigDetailsForNonConfiguredProject,
+	target: AutoConfigTarget
+): WorkspaceVite | undefined {
+	if (target !== "cf" || !workspaceRoot || getViteRunner(packageJson)) {
+		return;
+	}
+	const workspacePackageJson = readWorkspacePackage(workspaceRoot);
+	const runner = getViteRunner(workspacePackageJson);
+	if (workspacePackageJson && runner) {
+		return { root: workspaceRoot, runner, packageJson: workspacePackageJson };
+	}
+}
+
+type CfProjectScaffold = {
+	createPackageJson: boolean;
+	createTsconfig?: "required" | "fallback";
+	installVite: boolean;
+	workspaceVite?: WorkspaceVite;
+};
+
+/** Plans the supporting files and local Vite runner when setup generates a Cloudflare config. */
+function getCfProjectScaffold(
+	{
+		packageJson,
+		projectPath,
+		nodeModulesPaths,
+	}: AutoConfigDetailsForNonConfiguredProject,
+	{ workerConfig, createsCloudflareConfig, buildTool }: ConfigurationResults,
+	target: AutoConfigTarget,
+	workspaceVite: WorkspaceVite | undefined
+): CfProjectScaffold | undefined {
+	if (target !== "cf" || (workerConfig === null && !createsCloudflareConfig)) {
+		return;
+	}
+
+	const createPackageJson = packageJson === undefined;
+	if (createPackageJson && existsSync(resolve(projectPath, "package.json"))) {
+		throw new FatalError(
+			"The existing package.json could not be read. Fix it before running autoconfig again.",
+			{ telemetryMessage: "autoconfig invalid package json" }
+		);
+	}
+	if (
+		workerConfig !== null &&
+		packageJson &&
+		"type" in packageJson &&
+		packageJson.type === "commonjs"
+	) {
+		throw new FatalError(
+			'Cannot generate cloudflare.config.ts in a package with "type": "commonjs". Convert the package to ESM (moving any remaining CommonJS files to .cjs) before running autoconfig again.',
+			{ telemetryMessage: "autoconfig commonjs package unsupported" }
+		);
+	}
+	const usesVite = buildTool === "vite";
+	return {
+		createPackageJson,
+		createTsconfig: usesTypescript(projectPath)
+			? undefined
+			: workerConfig === null
+				? "fallback"
+				: "required",
+		workspaceVite: usesVite ? workspaceVite : undefined,
+		installVite:
+			usesVite &&
+			workerConfig !== null &&
+			!getViteRunner(packageJson) &&
+			!workspaceVite &&
+			!resolveViteRunnerExecutable(nodeModulesPaths?.slice(1) ?? [], "vite"),
+	};
+}
+
+/** Checks whether the project already declares a dependency. */
+function hasProjectDependency(
+	packageJson: PackageJSON | undefined,
+	name: string
+): boolean {
+	return (
+		name in (packageJson?.dependencies ?? {}) ||
+		name in (packageJson?.devDependencies ?? {})
+	);
+}
+
+/** Returns missing tooling dependencies not installed by the framework adapter. */
+function getCfPackagesToInstall(
+	packageJson: PackageJSON | undefined,
+	enableTargetCliInstallation: boolean,
+	scaffold: CfProjectScaffold | undefined
+): string[] {
+	const packages = [];
+	if (enableTargetCliInstallation && !hasProjectDependency(packageJson, "cf")) {
+		packages.push("cf@latest");
+	}
+	if (
+		scaffold?.createTsconfig === "required" &&
+		!hasProjectDependency(packageJson, "typescript")
+	) {
+		packages.push("typescript");
+	}
+	if (scaffold?.installVite) {
+		packages.push(`vite@${CF_VITE_VERSION_RANGE}`);
+	}
+	return packages;
 }
 
 /**
@@ -346,7 +680,7 @@ function getWranglerConfig(
 		return null;
 	}
 
-	const parsedConfig = InputConfigSchema.parse({ worker: workerConfig });
+	const parsedConfig = CloudflareConfigSchema.parse({ worker: workerConfig });
 	const convertedWranglerConfig = convertToWranglerConfig(parsedConfig);
 	const wranglerConfig = ensureNodejsCompatIsEnabled({
 		$schema: "node_modules/wrangler/config-schema.json",
@@ -470,7 +804,8 @@ async function saveWranglerConfigTs(
  * @returns The configuration module source
  */
 function renderCloudflareConfig(workerConfig: WorkerConfig): string {
-	return `import { defineConfig } from "cf/config";\n\nexport default defineConfig({\n  worker: ${JSON.stringify(workerConfig, null, 2).replaceAll("\n", "\n  ")}\n});\n`;
+	// Static directories may have no package.json or local cf installation.
+	return `import type { CloudflareConfig } from "cf/config";\n\nexport default {\n  worker: ${JSON.stringify(workerConfig, null, 2).replaceAll("\n", "\n  ")}\n} satisfies CloudflareConfig;\n`;
 }
 
 /**
@@ -546,15 +881,44 @@ export async function buildOperationsSummary(
 		versionCommand: projectCommands.version,
 	};
 
-	const packagesToInstall = new Set<string>();
-	if (autoConfigDetails.packageJson) {
-		if (enableTargetCliInstallation) {
-			packagesToInstall.add(target);
+	const scaffold = getCfProjectScaffold(
+		autoConfigDetails,
+		configurationResults,
+		target,
+		getWorkspaceVite(autoConfigDetails, target)
+	);
+	const workspaceVite = scaffold?.workspaceVite;
+	if (scaffold?.createPackageJson) {
+		logger.log("📄 Create package.json");
+		logger.log("");
+	}
+	const { packageJson, projectPath } = autoConfigDetails;
+	const hasPackageJson =
+		packageJson !== undefined || scaffold?.createPackageJson;
+	const appPackages =
+		hasPackageJson && target === "cf"
+			? getCfPackagesToInstall(
+					packageJson,
+					enableTargetCliInstallation,
+					scaffold
+				)
+			: [];
+	const packagesToInstall = new Set(appPackages);
+	const viteInstallNeeded =
+		hasPackageJson &&
+		needsViteInstall(autoConfigDetails, target, workspaceVite);
+	if (viteInstallNeeded && !workspaceVite && appPackages.length === 0) {
+		logger.log("📦 Install project dependencies");
+		logger.log("");
+	}
+	if (hasPackageJson) {
+		if (target === "wrangler" && enableTargetCliInstallation) {
+			packagesToInstall.add("wrangler");
 		}
 		if (configurationResults.buildTool === "vite") {
 			packagesToInstall.add(
 				target === "cf"
-					? "@cloudflare/vite-plugin@beta"
+					? `@cloudflare/vite-plugin@${CF_VITE_PLUGIN_VERSION_RANGE}`
 					: "@cloudflare/vite-plugin"
 			);
 		} else if (
@@ -568,25 +932,40 @@ export async function buildOperationsSummary(
 	if (packagesToInstall.size > 0) {
 		logger.log("📦 Install packages:");
 		for (const packageName of packagesToInstall) {
-			logger.log(` - ${packageName} (devDependency)`);
+			logger.log(` - ${packageName.replace(/@latest$/, "")} (devDependency)`);
 		}
 		logger.log("");
 	}
+	if (viteInstallNeeded && workspaceVite) {
+		logger.log(
+			appPackages.length > 0
+				? "📦 Install workspace dependencies if Vite tooling is still missing"
+				: "📦 Install workspace dependencies"
+		);
+		logger.log("");
+	}
 
-	if (autoConfigDetails.packageJson) {
+	if (hasPackageJson) {
+		const existingScripts = packageJson?.scripts ?? {};
 		const scriptOverrides =
 			target === "wrangler" ? packageJsonScriptsOverrides : undefined;
 		const buildCommandPrefix =
 			target === "wrangler" && autoConfigDetails.buildCommand
 				? `${autoConfigDetails.buildCommand} && `
 				: "";
-		summary.scripts = {
-			deploy:
-				scriptOverrides?.deploy ?? `${buildCommandPrefix}${target} deploy`,
-		};
+		if (target === "wrangler" || !("deploy" in existingScripts)) {
+			summary.scripts.deploy =
+				scriptOverrides?.deploy ?? `${buildCommandPrefix}${target} deploy`;
+		}
 		if (target === "wrangler") {
 			summary.scripts.preview =
 				scriptOverrides?.preview ?? `${buildCommandPrefix}${target} dev`;
+		} else if (scaffold) {
+			for (const command of ["dev", "build"]) {
+				if (!(command in existingScripts)) {
+					summary.scripts[command] = `cf ${command}`;
+				}
+			}
 		}
 
 		const containsServerSideCode =
@@ -596,17 +975,45 @@ export async function buildOperationsSummary(
 		if (
 			// If there is no server side code, then there is no need to add the cf-typegen script
 			containsServerSideCode &&
-			usesTypescript(autoConfigDetails.projectPath) &&
-			!("cf-typegen" in (autoConfigDetails.packageJson.scripts ?? {}))
+			(scaffold?.createTsconfig || usesTypescript(projectPath)) &&
+			!("cf-typegen" in existingScripts)
 		) {
 			summary.scripts["cf-typegen"] =
-				scriptOverrides?.typegen ?? `${target} types`;
+				scriptOverrides?.typegen ??
+				(target === "cf" ? "cf workers types" : "wrangler types");
 		}
 
-		logger.log("📝 Update package.json scripts:");
-		for (const [name, script] of Object.entries(summary.scripts)) {
-			logger.log(` - "${name}": "${script}"`);
+		if (Object.keys(summary.scripts).length > 0) {
+			logger.log("📝 Update package.json scripts:");
+			for (const [name, script] of Object.entries(summary.scripts)) {
+				logger.log(` - "${name}": "${script}"`);
+			}
+			logger.log("");
 		}
+	}
+
+	// Projects with Worker code (an entrypoint) get the `cf-typegen` script. Its output in
+	// `.cloudflare/types` needs its own `include` entry, since patterns like `**/*` skip dot-directories
+	const tsconfigUpdate =
+		target === "cf" && workerConfig?.entrypoint
+			? getCloudflareTypesTsconfigUpdate(autoConfigDetails.projectPath)
+			: undefined;
+	if (scaffold?.createTsconfig === "required") {
+		logger.log("📄 Create tsconfig.json");
+		logger.log("");
+	} else if (scaffold?.createTsconfig === "fallback") {
+		logger.log(
+			"📄 After framework setup, create tsconfig.json and install TypeScript if either is still missing."
+		);
+		logger.log("");
+	} else if (tsconfigUpdate?.type === "update") {
+		logger.log("📝 Update tsconfig.json:");
+		logger.log(
+			` - Add ${JSON.stringify(CLOUDFLARE_TYPES_INCLUDE)} to "include"`
+		);
+		logger.log("");
+	} else if (tsconfigUpdate?.type === "manual") {
+		logger.warn(tsconfigUpdate.message);
 		logger.log("");
 	}
 

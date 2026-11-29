@@ -12,6 +12,7 @@ import { CoreBindings } from "../../workers";
 import { D1_LOCAL_ENTRY_SERVICE_NAME } from "../../workers/d1/constants";
 import { KV_LOCAL_ENTRY_SERVICE_NAME } from "../../workers/kv/constants";
 import { R2_LOCAL_ENTRY_SERVICE_NAME } from "../../workers/r2/constants";
+import { getFlagshipExplorerService } from "../flagship";
 import {
 	getEnvBindingsOfType,
 	getTriggersOfType,
@@ -20,6 +21,11 @@ import {
 	WORKER_BINDING_SERVICE_LOOPBACK,
 	SERVICE_DEV_REGISTRY_PROXY,
 } from "../shared";
+import {
+	getWorkflowBindingServiceName,
+	getWorkflowNamespaceKey,
+	WORKFLOWS_PLUGIN_NAME,
+} from "../workflows";
 import {
 	EMAIL_STORE_SERVICE_NAME,
 	getUserServiceName,
@@ -31,11 +37,13 @@ import type {
 	DurableObjectClassNames,
 	ParsedInstanceOptions,
 	ParsedWorkerOptions,
+	WorkflowExporters,
 	WorkflowOption,
 } from "../shared";
 import type {
 	BindingIdMap,
 	ExplorerWorkerOpts,
+	FlagshipBindingInfo,
 	WorkerResourceBindings,
 	WorkflowBindingInfo,
 } from "./types";
@@ -47,6 +55,7 @@ export interface ExplorerServicesOptions {
 	hasDurableObjects: boolean;
 	workerNames: string[];
 	explorerWorkerOpts: ExplorerWorkerOpts;
+	workflowExporters: WorkflowExporters;
 	telemetry: {
 		enabled: boolean;
 		deviceId?: string;
@@ -72,6 +81,7 @@ export function getExplorerServices(
 		hasDurableObjects,
 		workerNames,
 		explorerWorkerOpts,
+		workflowExporters,
 		telemetry,
 		observabilityEnabled,
 		sharedOptions,
@@ -110,6 +120,10 @@ export function getExplorerServices(
 				{},
 				sharedOptions
 			),
+		},
+		{
+			name: CoreBindings.SERVICE_FLAGSHIP,
+			service: getFlagshipExplorerService(sharedOptions),
 		},
 		{
 			name: CoreBindings.SERVICE_KV,
@@ -186,14 +200,45 @@ export function getExplorerServices(
 	// for the instance detail view. Same pattern as DO namespace bindings above.
 	// The Engine DO has no alarms and its constructor is idempotent, so waking
 	// it up for reads is safe.
+	// Exported Workflows run their Engines in the Worker that exports them.
 	for (const workflowInfo of Object.values(bindingIdMap.workflows)) {
+		const exporter = workflowExporters.get(workflowInfo.name);
 		explorerBindings.push({
 			name: workflowInfo.engineBinding,
-			durableObjectNamespace: {
-				className: "Engine",
-				serviceName: `workflows:${workflowInfo.name}`,
-			},
+			durableObjectNamespace:
+				exporter === undefined
+					? {
+							className: "Engine",
+							serviceName: `workflows:${workflowInfo.name}`,
+						}
+					: {
+							className: getWorkflowNamespaceKey(workflowInfo.name),
+							serviceName: getUserServiceName(exporter.workerName),
+						},
 		});
+
+		// A Workflow declared only in `exports` has no proxy binding to reuse.
+		if (
+			!workflowProxyBindings.some(
+				(binding) => binding.name === workflowInfo.binding
+			)
+		) {
+			explorerBindings.push({
+				name: workflowInfo.binding,
+				wrapped: {
+					moduleName: `${WORKFLOWS_PLUGIN_NAME}:local-wrapped-binding`,
+					innerBindings: [
+						{
+							name: "binding",
+							service: {
+								name: getWorkflowBindingServiceName(workflowInfo.name),
+								entrypoint: "WorkflowBinding",
+							},
+						},
+					],
+				},
+			});
+		}
 	}
 
 	return [
@@ -221,13 +266,14 @@ export function getExplorerServices(
 
 /**
  * Build binding ID map from worker options, proxy bindings, Durable Object
- * class names, and workflow options.
+ * class names, exported Workflows, and workflow options.
  * Maps resource IDs to binding information for the local explorer.
  */
 export function constructExplorerBindingMap(
 	allWorkerOpts: ParsedWorkerOptions[],
 	proxyBindings: Worker_Binding[],
 	durableObjectClassNames: DurableObjectClassNames,
+	workflowExporters: WorkflowExporters,
 	workflowOptions?: Map<string, WorkflowOption>
 ): BindingIdMap {
 	const IDToBindingName: BindingIdMap = {
@@ -236,9 +282,23 @@ export function constructExplorerBindingMap(
 		do: {},
 		r2: {},
 		workflows: {},
+		flagship: Object.create(null) as BindingIdMap["flagship"],
 	};
 
 	for (const workerOpts of allWorkerOpts) {
+		for (const { id: appId, bindingName } of getLocalFlagshipBindings(
+			workerOpts
+		)) {
+			const existing = IDToBindingName.flagship[appId];
+			if (existing === undefined) {
+				IDToBindingName.flagship[appId] = {
+					appId,
+					bindings: [bindingName],
+				} satisfies FlagshipBindingInfo;
+			} else {
+				existing.bindings.push(bindingName);
+			}
+		}
 		for (const [bindingName, binding] of getEnvBindingsOfType(
 			workerOpts.config,
 			"d1"
@@ -337,7 +397,31 @@ export function constructExplorerBindingMap(
 		}
 	}
 
+	// A Workflow declared only in `exports` has no binding to find above, so the
+	// explorer gets its own binding to it (see `getExplorerServices()`).
+	for (const [workflowName, exporter] of workflowExporters) {
+		IDToBindingName.workflows[workflowName] ??= {
+			name: workflowName,
+			className: exporter.className,
+			scriptName: exporter.workerName,
+			binding: `EXPLORER_WORKFLOW_BINDING_${workflowName}`,
+			engineBinding: `EXPLORER_WORKFLOW_ENGINE_${workflowName}`,
+		};
+	}
+
 	return IDToBindingName;
+}
+
+/** Returns the locally simulated Flagship bindings configured for a worker. */
+export function getLocalFlagshipBindings(
+	workerOpts: ParsedWorkerOptions
+): WorkerResourceBindings["flagship"] {
+	return getEnvBindingsOfType(workerOpts.config, "flagship")
+		.filter(
+			([, binding]) =>
+				getRemoteProxyConnectionString(binding, workerOpts.dev) === undefined
+		)
+		.map(([bindingName, binding]) => ({ id: binding.id, bindingName }));
 }
 
 /**
@@ -362,6 +446,7 @@ export function constructExplorerWorkerOpts(
 			do: [],
 			workflows: [],
 			sendEmail: [],
+			flagship: [],
 		};
 
 		for (const [bindingName, binding] of getEnvBindingsOfType(
@@ -425,6 +510,8 @@ export function constructExplorerWorkerOpts(
 		) ?? {}) {
 			bindings.sendEmail.push({ bindingName });
 		}
+
+		bindings.flagship.push(...getLocalFlagshipBindings(workerOpts));
 
 		result[workerName] = {
 			bindings,

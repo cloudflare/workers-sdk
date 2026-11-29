@@ -4,6 +4,7 @@ import { beforeEach, describe, test, vi } from "vitest";
 import {
 	maybeAppendWranglerToGitIgnore,
 	maybeAppendWranglerToGitIgnoreLikeFile,
+	PROJECT_ROOT_ASSETS_IGNORE_ENTRIES,
 } from "../gitignore";
 import type { PathLike } from "node:fs";
 import type { Mock } from "vitest";
@@ -330,6 +331,168 @@ describe("maybeAppendWranglerToGitIgnoreLikeFile", () => {
 			  ],
 			]
 		`);
+	});
+
+	test("should append additional entries after the wrangler entries", ({
+		expect,
+	}) => {
+		mockIgnoreFile(
+			"my-project/.assetsignore",
+			`
+      *.bak
+    `
+		);
+		maybeAppendWranglerToGitIgnoreLikeFile("my-project/.assetsignore", {
+			additionalEntries: PROJECT_ROOT_ASSETS_IGNORE_ENTRIES,
+		});
+
+		expect(appendFileSyncMock.mock.calls).toMatchInlineSnapshot(`
+			[
+			  [
+			    "my-project/.assetsignore",
+			    "
+			# wrangler files
+			.wrangler
+			.dev.vars*
+			!.dev.vars.example
+			.env*
+			!.env.example
+			/_worker.js
+			/_routes.json
+			/functions
+			node_modules
+			.git
+			.DS_Store
+			.npmrc
+			",
+			  ],
+			]
+		`);
+	});
+
+	test("should skip additional entries covered by existing patterns without broadening directory-only entries", ({
+		expect,
+	}) => {
+		mockIgnoreFile(
+			"my-project/.assetsignore",
+			`
+      .wrangler
+      .dev.vars*
+      !.dev.vars.example
+      .env*
+      !.env.example
+      /functions
+      .git
+      node_modules
+      .cloudflare/
+    `
+		);
+		maybeAppendWranglerToGitIgnoreLikeFile("my-project/.assetsignore", {
+			additionalEntries: [
+				"/functions",
+				".git",
+				".npmrc",
+				"node_modules/",
+				".cloudflare",
+			],
+		});
+
+		expect(appendFileSyncMock.mock.calls).toMatchInlineSnapshot(`
+			[
+			  [
+			    "my-project/.assetsignore",
+			    "
+			.npmrc
+			.cloudflare
+			",
+			  ],
+			]
+		`);
+	});
+
+	test("preserves a later exception to an existing additional ignore rule", ({
+		expect,
+	}) => {
+		const filePath = "my-project/.gitignore";
+		mockIgnoreFile(
+			filePath,
+			".wrangler\n.dev.vars*\n!.dev.vars.example\n.env*\n!.env.example\nnode_modules\n!/node_modules/\n"
+		);
+		maybeAppendWranglerToGitIgnoreLikeFile(filePath, {
+			additionalEntries: ["node_modules/"],
+		});
+
+		expect(appendFileSyncMock).not.toHaveBeenCalled();
+	});
+
+	test("should not append an additional entry twice when it is repeated or already queued", ({
+		expect,
+	}) => {
+		mockIgnoreFile("my-project/.assetsignore", "");
+		maybeAppendWranglerToGitIgnoreLikeFile("my-project/.assetsignore", {
+			additionalEntries: [".npmrc", ".npmrc", ".env*"],
+		});
+
+		expect(appendFileSyncMock.mock.calls).toMatchInlineSnapshot(`
+			[
+			  [
+			    "my-project/.assetsignore",
+			    "
+
+			# wrangler files
+			.wrangler
+			.dev.vars*
+			!.dev.vars.example
+			.env*
+			!.env.example
+			.npmrc
+			",
+			  ],
+			]
+		`);
+	});
+
+	test.for([".env", ".env.local", "/.env*"])(
+		"should add .env* when only %s is present and requireEnvWildcard is set",
+		(existingEnvEntry, { expect }) => {
+			mockIgnoreFile(
+				"my-project/.assetsignore",
+				`
+        .wrangler
+        .dev.vars*
+        !.dev.vars.example
+        ${existingEnvEntry}
+        !.env.example
+      `
+			);
+			maybeAppendWranglerToGitIgnoreLikeFile("my-project/.assetsignore", {
+				requireEnvWildcard: true,
+			});
+
+			expect(appendFileSyncMock.mock.calls).toEqual([
+				["my-project/.assetsignore", "\n.env*\n"],
+			]);
+		}
+	);
+
+	test("should not add .env* when it is already present and requireEnvWildcard is set", ({
+		expect,
+	}) => {
+		mockIgnoreFile(
+			"my-project/.assetsignore",
+			`
+      .wrangler
+      .dev.vars*
+      !.dev.vars.example
+      .env* # comment
+      !.env.example
+    `
+		);
+		maybeAppendWranglerToGitIgnoreLikeFile("my-project/.assetsignore", {
+			requireEnvWildcard: true,
+		});
+
+		expect(appendFileSyncMock).not.toHaveBeenCalled();
 	});
 
 	function mockIgnoreFile(path: string, content: string) {

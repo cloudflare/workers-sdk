@@ -5,8 +5,12 @@ export type {
 	AutoConfigDialogs,
 } from "./context";
 
-export { getDetailsForAutoConfig } from "./details";
+export {
+	getDetailsForAutoConfig,
+	assertProjectCommandsAvailable,
+} from "./details";
 export { runAutoConfig, buildOperationsSummary } from "./run";
+export { getScaffoldedAssetsIgnorePatterns } from "./assets-ignore";
 
 export { Framework } from "./frameworks/framework-class";
 export type {
@@ -25,8 +29,20 @@ export type {
 
 export { displayAutoConfigDetails, confirmAutoConfigDetails } from "./details";
 
+export {
+	migrateBundler,
+	migrateWranglerConfig,
+} from "./wrangler-config/migrate";
+export type {
+	BundlerMigrationOptions,
+	MigrationFollowUp,
+	MigrationResult,
+	WranglerConfigMigrationOptions,
+} from "./wrangler-config/types";
+
 export type {
 	AutoConfigDetails,
+	AutoConfigCommandError,
 	AutoConfigDetailsForConfiguredProject,
 	AutoConfigDetailsForNonConfiguredProject,
 	AutoConfigOptions,

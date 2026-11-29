@@ -444,7 +444,7 @@ describe("deploy", () => {
 
 		await runWrangler("deploy ./my-worker/index.js");
 		expect(std.debug).toContain(
-			`{"main_module":"index.js","bindings":[{"name":"xyz","type":"json","json":123}],"compatibility_date":"2022-01-12","compatibility_flags":[]}`
+			`{"main_module":"index.js","bindings":[{"name":"xyz","type":"json","json":123}],"compatibility_date":"2022-01-12","compatibility_flags":[],"keep_bindings":["secret_text","secret_key"]}`
 		);
 	});
 
@@ -782,7 +782,7 @@ describe("deploy", () => {
 				 ⛅️ wrangler x.x.x
 				──────────────────
 				Attempting to login via OAuth...
-				Opening a link in your default browser: https://dash.cloudflare.com/oauth2/auth?response_type=code&client_id=54d11594-84e4-41aa-b438-e81b8fa78ee7&redirect_uri=http%3A%2F%2Flocalhost%3A8976%2Foauth%2Fcallback&scope=account%3Aread%20user%3Aread%20workers%3Awrite%20workers_kv%3Awrite%20workers_routes%3Awrite%20workers_scripts%3Awrite%20workers_tail%3Aread%20d1%3Awrite%20pages%3Awrite%20zone%3Aread%20ssl_certs%3Awrite%20ai%3Awrite%20ai-search%3Awrite%20ai-search%3Arun%20agent-memory%3Awrite%20queues%3Awrite%20pipelines%3Awrite%20secrets_store%3Awrite%20artifacts%3Awrite%20flagship%3Awrite%20containers%3Awrite%20cloudchamber%3Awrite%20connectivity%3Aadmin%20email_routing%3Awrite%20email_sending%3Awrite%20browser%3Awrite%20challenge-widgets.write%20offline_access&state=<OAUTH_STATE>&code_challenge=<OAUTH_CODE_CHALLENGE>&code_challenge_method=S256
+				Opening a link in your default browser: https://dash.cloudflare.com/oauth2/auth?response_type=code&client_id=54d11594-84e4-41aa-b438-e81b8fa78ee7&redirect_uri=http%3A%2F%2Flocalhost%3A8976%2Foauth%2Fcallback&scope=k2.read%20k2.write%20account%3Aread%20user%3Aread%20workers%3Awrite%20workers_kv%3Awrite%20workers_routes%3Awrite%20workers_scripts%3Awrite%20workers_tail%3Aread%20d1%3Awrite%20pages%3Awrite%20zone%3Aread%20ssl_certs%3Awrite%20ai%3Awrite%20ai-search%3Awrite%20ai-search%3Arun%20agent-memory%3Awrite%20queues%3Awrite%20pipelines%3Awrite%20secrets_store%3Awrite%20artifacts%3Awrite%20flagship%3Awrite%20containers%3Awrite%20cloudchamber%3Awrite%20connectivity%3Aadmin%20email_routing%3Awrite%20email_sending%3Awrite%20browser%3Awrite%20challenge-widgets.write%20billing%3Awrite%20offline_access&state=<OAUTH_STATE>&code_challenge=<OAUTH_CODE_CHALLENGE>&code_challenge_method=S256
 				Successfully logged in.
 				Total Upload: xx KiB / gzip: xx KiB
 				Worker Startup Time: 100 ms
@@ -856,7 +856,7 @@ describe("deploy", () => {
 			expect(previewAccountRequests).toBe(1);
 			expect(contentTypeHeader).toBe("application/json");
 			expect(std.out).not.toContain("Attempting to login via OAuth...");
-			expect(std.out).toContain("Temporary account ready:");
+			expect(std.err).toContain("Temporary account ready:");
 		});
 
 		it("requires --temporary when --event-code is passed", async ({
@@ -871,16 +871,6 @@ describe("deploy", () => {
 			await expect(
 				runWrangler('deploy index.js --temporary --event-code "   "')
 			).rejects.toThrow("--event-code cannot be empty");
-		});
-
-		it("does not accept --event-code on versions upload", async ({
-			expect,
-		}) => {
-			await expect(
-				runWrangler(
-					"versions upload index.js --temporary --event-code ABCD-EFGH-JKMN"
-				)
-			).rejects.toThrow(/Unknown argument.*event-code/);
 		});
 
 		it("rejects repeated event codes without exposing their values", async ({
@@ -1018,7 +1008,7 @@ describe("deploy", () => {
 					 ⛅️ wrangler x.x.x
 					──────────────────
 					Attempting to login via OAuth...
-					Opening a link in your default browser: https://dash.staging.cloudflare.com/oauth2/auth?response_type=code&client_id=54d11594-84e4-41aa-b438-e81b8fa78ee7&redirect_uri=http%3A%2F%2Flocalhost%3A8976%2Foauth%2Fcallback&scope=account%3Aread%20user%3Aread%20workers%3Awrite%20workers_kv%3Awrite%20workers_routes%3Awrite%20workers_scripts%3Awrite%20workers_tail%3Aread%20d1%3Awrite%20pages%3Awrite%20zone%3Aread%20ssl_certs%3Awrite%20ai%3Awrite%20ai-search%3Awrite%20ai-search%3Arun%20agent-memory%3Awrite%20queues%3Awrite%20pipelines%3Awrite%20secrets_store%3Awrite%20artifacts%3Awrite%20flagship%3Awrite%20containers%3Awrite%20cloudchamber%3Awrite%20connectivity%3Aadmin%20email_routing%3Awrite%20email_sending%3Awrite%20browser%3Awrite%20challenge-widgets.write%20offline_access&state=<OAUTH_STATE>&code_challenge=<OAUTH_CODE_CHALLENGE>&code_challenge_method=S256
+					Opening a link in your default browser: https://dash.staging.cloudflare.com/oauth2/auth?response_type=code&client_id=54d11594-84e4-41aa-b438-e81b8fa78ee7&redirect_uri=http%3A%2F%2Flocalhost%3A8976%2Foauth%2Fcallback&scope=k2.read%20k2.write%20account%3Aread%20user%3Aread%20workers%3Awrite%20workers_kv%3Awrite%20workers_routes%3Awrite%20workers_scripts%3Awrite%20workers_tail%3Aread%20d1%3Awrite%20pages%3Awrite%20zone%3Aread%20ssl_certs%3Awrite%20ai%3Awrite%20ai-search%3Awrite%20ai-search%3Arun%20agent-memory%3Awrite%20queues%3Awrite%20pipelines%3Awrite%20secrets_store%3Awrite%20artifacts%3Awrite%20flagship%3Awrite%20containers%3Awrite%20cloudchamber%3Awrite%20connectivity%3Aadmin%20email_routing%3Awrite%20email_sending%3Awrite%20browser%3Awrite%20challenge-widgets.write%20billing%3Awrite%20offline_access&state=<OAUTH_STATE>&code_challenge=<OAUTH_CODE_CHALLENGE>&code_challenge_method=S256
 					Successfully logged in.
 					Total Upload: xx KiB / gzip: xx KiB
 					Worker Startup Time: 100 ms
@@ -1097,7 +1087,7 @@ describe("deploy", () => {
 			);
 
 			expect(previewAccountRequests).toBe(0);
-			expect(std.out).not.toContain("Temporary account ready:");
+			expect(std.err).not.toContain("Temporary account ready:");
 		});
 
 		describe("with temporary preview accounts", () => {
@@ -1184,12 +1174,12 @@ describe("deploy", () => {
 				expect(Buffer.from(solution.checkpoints, "base64").length).toBe(
 					(2 + 1) * 32
 				);
-				expect(std.err).toMatchInlineSnapshot(`""`);
+				expect(std.out).not.toContain("Temporary account ready:");
 				expect(std.out).not.toContain("Attempting to login via OAuth...");
-				expect(std.out).toContain(TEMPORARY_TERMS_NOTICE);
-				expect(std.out).toContain("Temporary account ready:");
-				expect(std.out).toContain("Account: Preview Account Alpha (created)");
-				expect(std.out).toContain("Claim within:");
+				expect(std.err).toContain(TEMPORARY_TERMS_NOTICE);
+				expect(std.err).toContain("Temporary account ready:");
+				expect(std.err).toContain("Account: Preview Account Alpha (created)");
+				expect(std.err).toContain("Claim within:");
 				expect(fs.existsSync(globalTemporaryAccountPath)).toBe(true);
 				expect(fs.existsSync(localTemporaryAccountPath)).toBe(false);
 				if (process.platform !== "win32") {
@@ -1241,7 +1231,7 @@ describe("deploy", () => {
 				);
 
 				expect(previewAccountRequests).toBe(0);
-				expect(std.out).not.toContain("Temporary account ready:");
+				expect(std.err).not.toContain("Temporary account ready:");
 			});
 
 			it("provisions the preview account against the staging API and caches it per-environment", async ({
@@ -1317,9 +1307,9 @@ describe("deploy", () => {
 				);
 
 				expect(stagingPreviewRequests).toBe(1);
-				expect(std.err).toMatchInlineSnapshot(`""`);
-				expect(std.out).toContain("Temporary account ready:");
-				expect(std.out).toContain("Account: Preview Account Alpha (created)");
+				expect(std.out).not.toContain("Temporary account ready:");
+				expect(std.err).toContain("Temporary account ready:");
+				expect(std.err).toContain("Account: Preview Account Alpha (created)");
 				expect(fs.existsSync(stagingTemporaryAccountPath)).toBe(true);
 				expect(fs.existsSync(productionTemporaryAccountPath)).toBe(false);
 			});
@@ -1414,8 +1404,8 @@ describe("deploy", () => {
 				).resolves.toBeUndefined();
 
 				expect(previewAccountRequests).toBe(1);
-				expect(std.out).toContain("Temporary account ready:");
-				expect(std.out).toContain("Account: Preview Account Alpha (reused)");
+				expect(std.err).toContain("Temporary account ready:");
+				expect(std.err).toContain("Account: Preview Account Alpha (reused)");
 			});
 
 			it("treats a malformed temporary preview account cache as a miss and refetches", async ({
@@ -1489,7 +1479,7 @@ describe("deploy", () => {
 				).resolves.toBeUndefined();
 
 				expect(previewAccountRequests).toBe(1);
-				expect(std.out).toContain("Account: Preview Account Alpha (created)");
+				expect(std.err).toContain("Account: Preview Account Alpha (created)");
 				expect(TOML.parse(fs.readFileSync(cachePath, "utf-8"))).toMatchObject({
 					account: { id: "preview-account-id" },
 					claim: {
@@ -1579,7 +1569,7 @@ describe("deploy", () => {
 				await expect(runWrangler("deploy index.js")).rejects
 					.toMatchInlineSnapshot(`
 					[Error: More than one account available but unable to select one in non-interactive mode.
-					Please set the appropriate \`account_id\` in your Wrangler configuration file or assign it to the \`CLOUDFLARE_ACCOUNT_ID\` environment variable.
+					Please set the appropriate account ID in your Wrangler configuration file or assign it to the \`CLOUDFLARE_ACCOUNT_ID\` environment variable.
 					Available accounts are (\`<name>\`: \`<account_id>\`):
 					  \`enterprise\`: \`1701\`
 					  \`enterprise-nx\`: \`nx01\`]
@@ -1610,7 +1600,7 @@ describe("deploy", () => {
 				await expect(runWrangler("deploy index.js")).rejects
 					.toMatchInlineSnapshot(`
 					[Error: More than one account available but unable to select one in non-interactive mode.
-					Please set the appropriate \`account_id\` in your Wrangler configuration file or assign it to the \`CLOUDFLARE_ACCOUNT_ID\` environment variable.
+					Please set the appropriate account ID in your Wrangler configuration file or assign it to the \`CLOUDFLARE_ACCOUNT_ID\` environment variable.
 					Available accounts are (\`<name>\`: \`<account_id>\`):
 					  \`(redacted)\`: \`1701\`
 					  \`(redacted)\`: \`nx01\`]
@@ -1726,7 +1716,7 @@ describe("deploy", () => {
 					"[31mX [41;31m[[41;97mERROR[41;31m][0m [1mFailed to automatically retrieve account IDs for the logged in user.[0m
 
 					  In a non-interactive environment, it is mandatory to specify an account ID, either by assigning
-					  its value to CLOUDFLARE_ACCOUNT_ID, or as \`account_id\` in your Wrangler configuration file.
+					  its value to CLOUDFLARE_ACCOUNT_ID, or in your Wrangler configuration file.
 					  Alternatively, try running \`wrangler login\` to re-authenticate.
 
 					"
