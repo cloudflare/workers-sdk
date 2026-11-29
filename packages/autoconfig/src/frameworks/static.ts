@@ -30,7 +30,7 @@ export class Static extends Framework {
  * which can run a package.json script.
  *
  * @param directory The static site's directory, relative to the project
- * @returns The command, with the directory in double quotes when it contains spaces
+ * @returns The command, with the directory in double quotes unless it's a plain path
  * @throws {AutoConfigFrameworkConfigurationError} If the directory name has characters that
  * either shell acts on even inside double quotes
  */
@@ -43,7 +43,7 @@ export function getStaticDeployCommand(directory: string): string {
 		);
 	}
 
-	return /\s/.test(portableDirectory)
-		? `cf deploy "${portableDirectory}"`
-		: `cf deploy ${portableDirectory}`;
+	return /^[\w./-]+$/.test(portableDirectory)
+		? `cf deploy ${portableDirectory}`
+		: `cf deploy "${portableDirectory}"`;
 }
