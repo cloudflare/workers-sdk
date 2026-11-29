@@ -241,9 +241,9 @@ export function convertConfigToBindings(
 				for (const {
 					binding,
 					index_version: _indexVersion,
-					...options
+					...bindingOptions
 				} of info) {
-					output[binding] = { type: "vectorize", ...options };
+					output[binding] = { type: "vectorize", ...bindingOptions };
 				}
 				break;
 			}
