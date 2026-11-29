@@ -104,6 +104,8 @@ export type ConfigurationOptions = {
 	outputDir: string;
 	projectPath: string;
 	workerName: string;
+	/** The command that builds the project, if it has one */
+	buildCommand?: string;
 	dryRun: boolean;
 	packageManager: PackageManager;
 	isWorkspaceRoot: boolean;

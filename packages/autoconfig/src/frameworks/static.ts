@@ -6,16 +6,21 @@ import type {
 } from "./framework-class";
 
 export class Static extends Framework {
-	configure({ outputDir, target }: ConfigurationOptions): ConfigurationResults {
+	configure({
+		outputDir,
+		target,
+		buildCommand,
+	}: ConfigurationOptions): ConfigurationResults {
 		return {
 			// cf writes the assets of a static site itself, without Wrangler
 			buildTool: target === "cf" ? undefined : "wrangler",
 			workerConfig: {},
 			buildConfig: { assetsDirectory: outputDir },
 			optionalCloudflareConfig: target === "cf",
-			// cf doesn't save a static site's directory, so the deploy script names it
+			// cf doesn't save a static site's directory, so the deploy script names it. A site with a
+			// build gets plain `cf deploy`, which builds before it deploys.
 			packageJsonScriptsOverrides:
-				target === "cf"
+				target === "cf" && !buildCommand
 					? { deploy: getStaticDeployCommand(outputDir) }
 					: undefined,
 		};

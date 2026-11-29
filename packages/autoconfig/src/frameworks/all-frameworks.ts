@@ -275,7 +275,13 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 type StaticFrameworkInfo = Omit<
 	Extract<FrameworkInfo, { supported: true }>,
 	"frameworkPackageInfo"
->;
+> & {
+	/**
+	 * Site generators that cf builds with their own command and then deploys as static sites.
+	 * Each counts only when one of the config files listed here is found.
+	 */
+	generators: readonly { id: string; configFiles: readonly string[] }[];
+};
 
 export const staticFramework = {
 	id: "static",
@@ -283,6 +289,9 @@ export const staticFramework = {
 	class: Static,
 	supportsCf: true,
 	supported: true,
+	// @netlify/build-info also detects Hugo from `config.json`, `config.toml` and `config.yaml`,
+	// which other tools use too
+	generators: [{ id: "hugo", configFiles: ["hugo.toml"] }],
 } as const satisfies StaticFrameworkInfo;
 
 /**

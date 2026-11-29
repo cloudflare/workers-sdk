@@ -104,6 +104,34 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		).resolves.toMatchObject({ configured: false });
 	});
 
+	it("builds a Hugo site with its own command before deploying it as a static site on cf", async ({
+		expect,
+	}) => {
+		await seed({
+			"hugo.toml": 'title = "Site"\n',
+			"content/_index.md": "# Site\n",
+		});
+
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).resolves.toMatchObject({
+			framework: { id: "static" },
+			buildCommand: "hugo",
+			devCommand: "hugo server -w",
+			outputDir: "public",
+		});
+	});
+
+	it("doesn't run Hugo for a site matched only by a generic config file name on cf", async ({
+		expect,
+	}) => {
+		await seed({ "config.json": "{}", "index.html": "<h1>Site</h1>" });
+
+		const result = await details.getDetailsForAutoConfig({ context });
+		expect(result.framework?.id).toBe("static");
+		expect(result.buildCommand).toBeUndefined();
+	});
+
 	it.for([
 		{
 			how: "npm package",

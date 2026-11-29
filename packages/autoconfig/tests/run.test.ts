@@ -420,6 +420,29 @@ describe("runAutoConfig()", () => {
 		expect(entries).not.toContain("node_modules/");
 	});
 
+	it("writes plain `cf deploy` for a static site with a build, so the site is built before it's deployed", async ({
+		expect,
+	}) => {
+		await seed({
+			"hugo.toml": 'title = "Site"\n',
+			"package.json": JSON.stringify({ name: "hugo-site" }),
+		});
+		const context = createMockContext();
+		const details = await getDetailsForAutoConfig({ context });
+		const summary = await runAutoConfig(details, {
+			context,
+			skipConfirmations: true,
+			enableTargetCliInstallation: false,
+			runBuild: false,
+		});
+
+		expect(summary.buildCommand).toBe("hugo");
+		expect(summary.scripts).toMatchObject({
+			build: "cf build",
+			deploy: "cf deploy",
+		});
+	});
+
 	it("previews the missing files without writing or installing anything", async ({
 		expect,
 	}) => {
