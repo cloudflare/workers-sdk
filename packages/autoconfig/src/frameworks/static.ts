@@ -13,15 +13,12 @@ export class Static extends Framework {
 			buildTool: target === "cf" ? undefined : "wrangler",
 			workerConfig: {},
 			buildConfig: { assetsDirectory: outputDir },
+			optionalCloudflareConfig: target === "cf",
 			// cf doesn't save a static site's directory, so the deploy script names it
-			...(target === "cf"
-				? {
-						optionalCloudflareConfig: true,
-						packageJsonScriptsOverrides: {
-							deploy: getStaticDeployCommand(outputDir),
-						},
-					}
-				: {}),
+			packageJsonScriptsOverrides:
+				target === "cf"
+					? { deploy: getStaticDeployCommand(outputDir) }
+					: undefined,
 		};
 	}
 }
