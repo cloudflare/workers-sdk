@@ -13,4 +13,10 @@ describe("getStaticDeployCommand()", () => {
 			expect(getStaticDeployCommand(directory)).toBe(command);
 		}
 	);
+
+	it("runs the site's build before deploying its directory", ({ expect }) => {
+		expect(getStaticDeployCommand("public", "hugo")).toBe(
+			"hugo && cf deploy public"
+		);
+	});
 });

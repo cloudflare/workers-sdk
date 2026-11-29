@@ -126,9 +126,9 @@ export async function runAutoConfig(
 		updatedAutoConfigDetails.outputDir !== undefined &&
 		updatedAutoConfigDetails.outputDir !== autoConfigDetails.outputDir
 	) {
-		const outputDir = updatedAutoConfigDetails.outputDir;
+		const { outputDir, buildCommand } = updatedAutoConfigDetails;
 		context.logger.warn(
-			`cf doesn't save the directory you chose. Without a directory, \`cf build\` and \`cf deploy\` detect one again, which may not be ${outputDir}. To deploy it, run \`${getStaticDeployCommand(outputDir)}\`.`
+			`cf doesn't save the directory you chose. Without a directory, \`cf build\` and \`cf deploy\` detect one again, which may not be ${outputDir}. To deploy it, run \`${getStaticDeployCommand(outputDir, buildCommand)}\`.`
 		);
 	}
 

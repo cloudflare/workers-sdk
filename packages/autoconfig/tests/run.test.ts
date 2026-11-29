@@ -420,7 +420,7 @@ describe("runAutoConfig()", () => {
 		expect(entries).not.toContain("node_modules/");
 	});
 
-	it("writes plain `cf deploy` for a static site with a build, so the site is built before it's deployed", async ({
+	it("writes the build and the directory into the deploy script of a static site with a build", async ({
 		expect,
 	}) => {
 		await seed({
@@ -438,9 +438,35 @@ describe("runAutoConfig()", () => {
 
 		expect(summary.buildCommand).toBe("hugo");
 		expect(summary.scripts).toMatchObject({
-			build: "cf build",
-			deploy: "cf deploy",
+			deploy: "hugo && cf deploy public",
 		});
+	});
+
+	it("includes the build in the hint for a directory chosen during setup", async ({
+		expect,
+	}) => {
+		await seed({
+			"hugo.toml": 'title = "Site"\n',
+			"package.json": JSON.stringify({ name: "hugo-site" }),
+		});
+		const context = createMockContext({
+			dialogs: {
+				confirm: vi.fn().mockResolvedValue(true),
+				prompt: vi
+					.fn()
+					.mockResolvedValueOnce("site")
+					.mockResolvedValueOnce("site")
+					.mockResolvedValueOnce("hugo"),
+				select: vi.fn().mockResolvedValue("hugo"),
+			},
+		});
+		const details = await getDetailsForAutoConfig({ context });
+
+		await runAutoConfig(details, { context, runBuild: false });
+
+		expect(context.logger.warn).toHaveBeenCalledWith(
+			"cf doesn't save the directory you chose. Without a directory, `cf build` and `cf deploy` detect one again, which may not be site. To deploy it, run `hugo && cf deploy site`."
+		);
 	});
 
 	it("previews the missing files without writing or installing anything", async ({
