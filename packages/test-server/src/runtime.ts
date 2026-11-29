@@ -139,7 +139,8 @@ export async function disposeRemoteProxySessions(
 
 /**
  * Resolves one Worker in a project's Build Output for Miniflare. A test-only
- * Worker is already Miniflare config, so Miniflare runs it as given.
+ * Worker is already Miniflare config, so Miniflare runs it as given, apart
+ * from its Containers when local Containers are disabled.
  *
  * @param ctx The server's state
  * @param root The directory that a relative `projectDir` path resolves from
@@ -157,9 +158,25 @@ async function resolveWorker(
 	enableContainers: boolean
 ): Promise<ResolvedWorker> {
 	if ("miniflareConfig" in input) {
+		let config = input.miniflareConfig;
+		if (!enableContainers && config.exports !== undefined) {
+			// As in Build Output Workers, Durable Objects that use a Container run
+			// without one
+			config = {
+				...config,
+				exports: Object.fromEntries(
+					Object.entries(config.exports).map(([name, workerExport]) => [
+						name,
+						"container" in workerExport
+							? { ...workerExport, container: undefined }
+							: workerExport,
+					])
+				),
+			};
+		}
 		return {
 			projectDir: root,
-			options: { config: input.miniflareConfig },
+			options: { config },
 			remoteProxySessionData: null,
 		};
 	}
