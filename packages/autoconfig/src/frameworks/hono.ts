@@ -1,7 +1,5 @@
 import { existsSync } from "node:fs";
 import { dirname, posix, relative, resolve, sep } from "node:path";
-import { brandColor, dim } from "@cloudflare/cli-shared-helpers/colors";
-import { installPackages } from "@cloudflare/cli-shared-helpers/packages";
 import { parseFile } from "@cloudflare/shared-ast-primitives";
 import * as recast from "recast";
 import { AutoConfigFrameworkConfigurationError } from "../errors";
@@ -77,15 +75,6 @@ export class Hono extends Framework {
 		]);
 
 		if (!dryRun) {
-			// Vite+ provides Vite itself
-			if (!("vite" in dependencies) && !("vite-plus" in dependencies)) {
-				await installPackages(packageManager.type, ["vite"], {
-					dev: true,
-					startText: "Installing Vite",
-					doneText: `${brandColor("installed")} ${dim("vite")}`,
-					isWorkspaceRoot,
-				});
-			}
 			await installCloudflareVitePlugin({
 				packageManager: packageManager.type,
 				isWorkspaceRoot,
@@ -95,6 +84,7 @@ export class Hono extends Framework {
 
 			if (viteConfigExists) {
 				transformViteConfig(projectPath, {
+					target,
 					incompatibleVitePlugins: honoVitePlugins.names,
 				});
 			} else {

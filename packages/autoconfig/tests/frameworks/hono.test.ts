@@ -53,11 +53,8 @@ describe("Hono", () => {
 			buildTool: "vite",
 			workerConfig: { entrypoint: "./src/index.ts" },
 		});
-		expect(cliPackages.installPackages).toHaveBeenCalledWith(
-			"npm",
-			["vite"],
-			expect.objectContaining({ dev: true })
-		);
+		// Setup installs Vite before configuring the framework
+		expect(cliPackages.installPackages).not.toHaveBeenCalled();
 		expect(installCloudflareVitePlugin).toHaveBeenCalled();
 		expect(readFileSync("vite.config.mts", "utf8")).toContain(
 			"plugins: [cloudflare()]"
@@ -97,6 +94,28 @@ export default defineConfig({
 		expect(cliPackages.installPackages).not.toHaveBeenCalled();
 		const viteConfig = readFileSync("vite.config.ts", "utf8");
 		expect(viteConfig).toContain("plugins: [cloudflare()]");
+		expect(viteConfig).not.toContain("@hono/");
+	});
+
+	it("imports the Cloudflare plugin so that Vite can load the config of a package that isn't ESM", async ({
+		expect,
+	}) => {
+		await seed({
+			"package.json": JSON.stringify({ devDependencies: { vite: "^8.0.0" } }),
+			"src/index.ts": HONO_APP,
+			"vite.config.ts": `import honoDevServer from "@hono/vite-dev-server";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+	plugins: [honoDevServer({ entry: "src/index.ts" })],
+});
+`,
+		});
+
+		await configure();
+
+		const viteConfig = readFileSync("vite.config.ts", "utf8");
+		expect(viteConfig).toContain('import("@cloudflare/vite-plugin").then(');
 		expect(viteConfig).not.toContain("@hono/");
 	});
 
