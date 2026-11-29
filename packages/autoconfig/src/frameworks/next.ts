@@ -134,16 +134,15 @@ async function configureWithOpenNext({
 		// `@opennextjs/cloudflare migrate` creates the wrangler config file
 		workerConfig: {},
 		// These scripts deploy with Wrangler; cf writes its own
-		...(target === "wrangler"
-			? {
-					packageJsonScriptsOverrides: {
+		packageJsonScriptsOverrides:
+			target === "wrangler"
+				? {
 						preview:
 							"opennextjs-cloudflare build && opennextjs-cloudflare preview",
 						deploy:
 							"opennextjs-cloudflare build && opennextjs-cloudflare deploy",
-					},
-				}
-			: {}),
+					}
+				: undefined,
 		buildCommandOverride: `${npx} opennextjs-cloudflare build`,
 		deployCommandOverride: `${npx} opennextjs-cloudflare deploy`,
 		versionCommandOverride: `${npx} opennextjs-cloudflare upload`,
