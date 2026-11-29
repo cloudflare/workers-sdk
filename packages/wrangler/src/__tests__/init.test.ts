@@ -879,8 +879,10 @@ describe("init", () => {
 			);
 		}
 
-		test("delegates to C3 --type pre-existing", async () => {
-			await runWrangler("init --from-dash existing-memory-crystal");
+		test("delegates the dashboard import and -y defaults to C3", async ({
+			expect,
+		}) => {
+			await runWrangler("init --from-dash existing-memory-crystal -y");
 
 			checkFiles({
 				items: {
@@ -900,7 +902,7 @@ describe("init", () => {
 				  "out": "
 				 ⛅️ wrangler x.x.x
 				──────────────────
-				🌀 Running \`mockpm create cloudflare existing-memory-crystal --existing-script existing-memory-crystal\`...",
+				🌀 Running \`mockpm create cloudflare existing-memory-crystal --existing-script existing-memory-crystal --wrangler-defaults\`...",
 				  "warn": "",
 				}
 			`);
@@ -914,6 +916,7 @@ describe("init", () => {
 					"existing-memory-crystal",
 					"--existing-script",
 					"existing-memory-crystal",
+					"--wrangler-defaults",
 				],
 				{
 					nodeOptions: {
@@ -1013,6 +1016,31 @@ describe("init", () => {
 
 					"
 				`);
+		});
+
+		it("explains why a Worker with no script content cannot be imported", async ({
+			expect,
+		}) => {
+			msw.use(
+				http.get(
+					"*/accounts/:accountId/workers/services/:scriptName/environments/:environment/content/v2",
+					() => new HttpResponse(null, { status: 204 }),
+					{ once: true }
+				)
+			);
+
+			await expect(
+				runWrangler(
+					"init --from-dash isolinear-optical-chip -y --no-delegate-c3"
+				)
+			).rejects.toThrow("does not support importing static assets");
+			expect(std.err).toContain("Cloudflare returned no Worker script");
+			checkFiles({
+				items: {
+					"isolinear-optical-chip/src/index.js": false,
+					"isolinear-optical-chip/wrangler.jsonc": false,
+				},
+			});
 		});
 
 		it("should download source script from dashboard w/ out positional <name>", async () => {
