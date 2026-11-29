@@ -2812,7 +2812,9 @@ export class Miniflare {
 				: undefined,
 			verbose: this.#sharedOpts.verbose,
 			handleStructuredLogs: this.#sharedOpts.handleStructuredLogs,
-			onWorkerdCrashRestart: () => this.#handleWorkerdCrash(),
+			onUnexpectedWorkerdExit:
+				this.#sharedOpts.unsafeHandleRuntimeExit ??
+				(() => this.#handleWorkerdCrash()),
 			runtimeEnv: this.#sharedOpts.unsafeRuntimeEnv,
 		};
 		const maybeSocketPorts = await withPersistRootStartupLock(
