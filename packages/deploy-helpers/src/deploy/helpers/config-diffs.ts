@@ -163,7 +163,7 @@ function normalizeLocalResolvedConfigAsRemote(
 		routes: localResolvedConfig.routes?.map(normalizeCustomDomainRoute),
 	};
 
-	removeRemoteConfigFieldFromBindings(normalizedConfig);
+	removeLocalOnlyBindingFields(normalizedConfig);
 
 	// Currently remotely we only get the assets' binding name, so we need remove
 	// everything else, if present, from the local one
@@ -229,24 +229,28 @@ function normalizeRemoteCustomDomainRoute(
 	return normalized;
 }
 
-/**
- * Given a configuration object removes all the `remote` config settings from all the bindings
- * in the configuration (this is used as part of the config normalization since the `remote`
- * key is not present in the remote configuration object)
- *
- * @param normalizedConfig The target configuration object (which gets updated side-effectfully)
- */
-function removeRemoteConfigFieldFromBindings(normalizedConfig: Config): void {
-	for (const bindingField of [
-		"kv_namespaces",
-		"r2_buckets",
-		"d1_databases",
-	] as const) {
+/** Remove binding fields the Worker API does not return from the comparison config. */
+function removeLocalOnlyBindingFields(normalizedConfig: Config): void {
+	for (const bindingField of ["kv_namespaces", "r2_buckets"] as const) {
 		if (normalizedConfig[bindingField]?.length) {
 			normalizedConfig[bindingField] = normalizedConfig[bindingField].map(
 				({ remote: _, ...binding }) => binding
 			);
 		}
+	}
+
+	if (normalizedConfig.d1_databases?.length) {
+		normalizedConfig.d1_databases = normalizedConfig.d1_databases.map(
+			({
+				remote: _remote,
+				migrations_dir: _migrationsDir,
+				migrations_table: _migrationsTable,
+				migrations_pattern: _migrationsPattern,
+				preview_database_id: _previewDatabaseId,
+				database_name,
+				...binding
+			}) => (binding.database_id ? binding : { ...binding, database_name })
+		);
 	}
 
 	if (normalizedConfig.services?.length) {

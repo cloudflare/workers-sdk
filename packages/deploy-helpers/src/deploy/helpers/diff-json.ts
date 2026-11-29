@@ -62,9 +62,10 @@ export function isNonDestructive(diff: JsonLike): boolean {
 	if (Array.isArray(diff)) {
 		for (const element of diff) {
 			if (Array.isArray(element) && element.length === 2) {
-				if (element[0] === "-") {
-					return false;
-				} else if (element[0] === "~") {
+				if (
+					element[0] === "-" ||
+					(element[0] === "~" && !isNonDestructive(element[1]))
+				) {
 					return false;
 				} else if (element[0] !== "+") {
 					continue;
