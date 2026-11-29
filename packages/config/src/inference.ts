@@ -8,6 +8,7 @@ import type {
 	TypedKvBinding,
 	TypedPipelineBinding,
 	TypedQueueBinding,
+	TypedVectorizeV2Binding,
 } from "./bindings";
 import type { WorkerReference } from "./definition";
 import type { Pipeline } from "cloudflare:pipelines";
@@ -60,8 +61,8 @@ type ExtractInstance<T, TInstance> =
  * Mapping from binding type literals to Cloudflare runtime types.
  *
  * Entries fall into two groups:
- * - Parameterized bindings (ai, json, kv, pipeline, queue, text) refine their
- *   runtime type from the binding instance via nominal matches against the
+ * - Parameterized bindings (ai, json, kv, pipeline, queue, text, vectorize)
+ *   refine their runtime type from the binding instance via nominal matches against the
  *   `Typed*Binding` / `JsonBinding` / `TextBinding` interfaces from
  *   `./bindings`. When `TBinding` does not match, the entry falls back to the
  *   unparameterized runtime type.
@@ -89,6 +90,9 @@ interface BindingTypeMap<TBinding> {
 		: Pipeline;
 	queue: TBinding extends TypedQueueBinding<infer T> ? Queue<T> : Queue;
 	text: TBinding extends TextBinding<infer T> ? T : never;
+	vectorize: TBinding extends TypedVectorizeV2Binding
+		? Vectorize
+		: VectorizeIndex;
 
 	// Non-parameterized bindings
 	"agent-memory": AgentMemoryNamespace;
@@ -116,7 +120,6 @@ interface BindingTypeMap<TBinding> {
 	"secrets-store-secret": SecretsStoreSecret;
 	"send-email": SendEmail;
 	stream: StreamBinding;
-	vectorize: VectorizeIndex;
 	"version-metadata": WorkerVersionMetadata;
 	"vpc-service": Fetcher;
 	"vpc-network": Fetcher;

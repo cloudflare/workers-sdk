@@ -364,13 +364,21 @@ export function convertBindings(
 			["secret_name", "secretName"],
 		]
 	);
-	convertArrayBindings(
-		"vectorize",
-		"binding",
-		"bindings.vectorize",
-		[["index_name", "name"]],
-		{ remote: true }
-	);
+	for (const [index, entry] of getRecords(source, "vectorize").entries()) {
+		imports.add("bindings");
+		addBinding(
+			bindings,
+			entry.binding,
+			call(
+				entry.index_version === "v2"
+					? "bindings.vectorizeV2"
+					: "bindings.vectorize",
+				optionsFromRecord(entry, [["index_name", "name"]], true)
+			),
+			pathFor("vectorize", index),
+			report
+		);
+	}
 	convertArrayBindings("oidc_tokens", "binding", "bindings.oidcToken", [
 		["audience", "audience"],
 		["alg", "alg"],

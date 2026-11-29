@@ -35,3 +35,9 @@ export default defineConfig((ctx) => ({
 	},
 }));
 ```
+
+## Vectorize bindings
+
+Use `bindings.vectorizeV2({ name: "my-index" })` for a V2 index. This infers
+the `Vectorize` runtime type for your binding. Keep `bindings.vectorize()` for
+legacy V1 indexes, which use the `VectorizeIndex` type.

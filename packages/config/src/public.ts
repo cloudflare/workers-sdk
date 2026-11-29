@@ -73,6 +73,7 @@ export type {
 	TypedKvBinding,
 	TypedPipelineBinding,
 	TypedQueueBinding,
+	TypedVectorizeV2Binding,
 	UnsafeBinding,
 	VectorizeBinding,
 	VectorizeBindingOptions,

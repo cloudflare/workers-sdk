@@ -633,6 +633,12 @@ export interface VectorizeBinding extends VectorizeBindingOptions {
 	type: "vectorize";
 }
 
+/** Binding to a Vectorize V2 index. */
+export interface TypedVectorizeV2Binding extends VectorizeBinding {
+	/** @internal Carries type parameters for inference */
+	__typeParams: ["v2"];
+}
+
 /** Binding to the Worker version's metadata. */
 export interface VersionMetadataBinding {
 	type: "version-metadata";
@@ -927,11 +933,13 @@ export interface Bindings {
 	 */
 	text<T extends string>(value: T): TextBinding<T>;
 	/**
-	 * Binding to a Vectorize index.
+	 * Binding to a legacy Vectorize V1 index. Use {@link Bindings.vectorizeV2} for V2.
 	 *
 	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#vectorize-indexes
 	 */
 	vectorize(options: VectorizeBindingOptions): VectorizeBinding;
+	/** Binding to a Vectorize V2 index. */
+	vectorizeV2(options: VectorizeBindingOptions): TypedVectorizeV2Binding;
 	/** Binding to the Worker version's metadata. */
 	versionMetadata(): VersionMetadataBinding;
 	/** Binding to a VPC network. */
@@ -1013,6 +1021,7 @@ export const bindings = {
 	stream: (options) => ({ type: "stream", ...options }),
 	text: (value) => ({ type: "text", value }),
 	vectorize: (options) => ({ type: "vectorize", ...options }),
+	vectorizeV2: (options) => ({ type: "vectorize", ...options }),
 	versionMetadata: () => ({ type: "version-metadata" }),
 	vpcService: (options) => ({ type: "vpc-service", ...options }),
 	vpcNetwork: (options) => ({ type: "vpc-network", ...options }),
