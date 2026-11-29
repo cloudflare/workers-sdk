@@ -310,7 +310,7 @@ export async function getDetailsForAutoConfig({
 		buildCommand: useStaticAssets
 			? undefined
 			: nextBuild === "custom"
-				? `${packageManager.type} run build${packageManager.type === "npm" ? " --" : ""}`
+				? `${packageManager.type} run cf:build${packageManager.type === "npm" ? " --" : ""}`
 				: getProjectCommand(
 						detectedFramework.buildCommand ?? fallbackCommands?.buildCommand,
 						packageManager,
@@ -471,6 +471,7 @@ export function assertProjectCommandsAvailable(
 	}
 }
 
+/** Rejects a known incompatible cf build path before setup or build; does not validate emitted artifacts. */
 export function assertCfBuildSupported(details: AutoConfigDetails): void {
 	if (details.cfBuildError) {
 		throw new AutoConfigFrameworkConfigurationError(details.cfBuildError, {

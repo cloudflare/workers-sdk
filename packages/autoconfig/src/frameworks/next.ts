@@ -1,7 +1,7 @@
 import { runCommand } from "@cloudflare/cli-shared-helpers/command";
 import { getInstalledPackageVersion } from "@cloudflare/workers-utils";
 import semiver from "semiver";
-import { intersects, validRange } from "semver";
+import { intersects, valid, validRange } from "semver";
 import { AutoConfigFrameworkConfigurationError } from "../errors";
 import { Framework } from "./framework-class";
 import type {
@@ -10,8 +10,7 @@ import type {
 } from "./framework-class";
 import type { PackageJSON } from "@cloudflare/workers-utils";
 
-// vinext does not support Next.js versions before 16, so those projects keep using OpenNext.
-// Later majors also use vinext rather than falling back to OpenNext, whose output cf does not deploy.
+// cf uses vinext starting with Next.js 16. Wrangler continues to support OpenNext.
 const VINEXT_MINIMUM_NEXT_VERSION = "16.0.0";
 
 // `--name` requires vinext 1.2.0 or later
@@ -29,6 +28,7 @@ function supportsVinext(nextVersion: string): boolean {
 	return semiver(nextVersion, VINEXT_MINIMUM_NEXT_VERSION) >= 0;
 }
 
+/** Classifies the cf-only Next.js path: explicit custom build, unsupported OpenNext, or default. */
 export function getCfNextBuild(
 	projectPath: string,
 	packageJson: PackageJSON | undefined,
@@ -40,31 +40,27 @@ export function getCfNextBuild(
 	};
 	const installedVersion = getInstalledPackageVersion("next", projectPath);
 	const declaredRange = dependencies.next;
-	const needsOpenNext = installedVersion
-		? !supportsVinext(installedVersion)
+	const exactVersion =
+		installedVersion ??
+		(typeof declaredRange === "string" && valid(declaredRange));
+	const needsOpenNext = exactVersion
+		? !supportsVinext(exactVersion)
 		: typeof declaredRange === "string" &&
 			validRange(declaredRange) !== null &&
-			!intersects(declaredRange, `>=${VINEXT_MINIMUM_NEXT_VERSION}`);
-	const buildScript = packageJson?.scripts?.build;
-	const callsOpenNext =
-		typeof buildScript === "string" &&
-		/\bopennextjs-cloudflare\b/.test(buildScript);
-	const hasOpenNext =
-		dependencies["@opennextjs/cloudflare"] !== undefined || callsOpenNext;
-	if (!needsOpenNext && !hasOpenNext) {
-		return;
-	}
-	if (
-		configured &&
-		!callsOpenNext &&
-		typeof buildScript === "string" &&
-		buildScript.trim() !== "" &&
-		!/^next\s+build(?:\s+[^;&|]+)?$/.test(buildScript.trim()) &&
-		!/\bcf\s+build\b/.test(buildScript)
-	) {
+			!intersects(declaredRange, `>=${VINEXT_MINIMUM_NEXT_VERSION}`, {
+				includePrerelease: true,
+			});
+	const customBuild = packageJson?.scripts?.["cf:build"];
+	if (configured && typeof customBuild === "string" && customBuild.trim()) {
 		return "custom";
 	}
-	return "unsupported";
+	const buildScript = packageJson?.scripts?.build;
+	const configuredForOpenNext =
+		configured &&
+		(dependencies["@opennextjs/cloudflare"] !== undefined ||
+			(typeof buildScript === "string" &&
+				/\bopennextjs-cloudflare\b/.test(buildScript)));
+	return needsOpenNext || configuredForOpenNext ? "unsupported" : undefined;
 }
 
 export class NextJs extends Framework {

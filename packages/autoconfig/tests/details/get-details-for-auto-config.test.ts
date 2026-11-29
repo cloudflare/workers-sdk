@@ -84,17 +84,52 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		{
 			configured: true,
 			next: "^15.5.0",
-			build: "next build && node scripts/emit-build-output.mjs",
+			build: "next build && next-sitemap",
+			rejected: true,
+		},
+		{
+			configured: true,
+			next: "^15.5.0",
+			build: "opennextjs-cloudflare build",
+			customBuild: "npm run build && node scripts/emit-build-output.mjs",
+			rejected: false,
+		},
+		{
+			configured: true,
+			next: "^16.0.0",
+			build: "next build",
+			customBuild: "npm run build",
+			rejected: false,
+		},
+		{
+			configured: false,
+			next: "^16.0.0",
+			build: "next build",
+			openNextDependency: true,
+			rejected: false,
+		},
+		{
+			configured: false,
+			next: "16.1.0-canary.1",
+			build: "next build",
 			rejected: false,
 		},
 	])(
 		"checks the cf build path for $next ($build, configured=$configured)",
-		async ({ configured, next, build, rejected }, { expect }) => {
+		async (
+			{ configured, next, build, customBuild, openNextDependency, rejected },
+			{ expect }
+		) => {
 			await seed({
 				"package.json": JSON.stringify({
 					name: "next-app",
-					dependencies: { next },
-					scripts: { build },
+					dependencies: {
+						next,
+						...(openNextDependency
+							? { "@opennextjs/cloudflare": "^1.0.0" }
+							: {}),
+					},
+					scripts: { build, "cf:build": customBuild },
 				}),
 				"package-lock.json": "{}",
 				...(configured ? { "cloudflare.config.ts": "export default {};" } : {}),
@@ -111,7 +146,9 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 				);
 			} else {
 				expect(project.cfBuildError).toBeUndefined();
-				expect(project.buildCommand).toBe("npm run build --");
+				if (customBuild) {
+					expect(project.buildCommand).toBe("npm run cf:build --");
+				}
 			}
 		}
 	);
