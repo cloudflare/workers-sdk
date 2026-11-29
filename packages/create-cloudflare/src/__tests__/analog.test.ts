@@ -1,12 +1,32 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
+import { runFrameworkGenerator } from "frameworks/index";
 import { describe, test, vi } from "vitest";
 import analog from "../../templates/analog/c3";
 import { createTestContext } from "./helpers";
 
+vi.mock("frameworks/index", () => ({ runFrameworkGenerator: vi.fn() }));
+
 vi.mock("helpers/compatDate", () => ({
 	getWorkerdCompatibilityDate: () => "2026-11-24",
 }));
+
+describe("Analog Workers scaffolding", () => {
+	test.for([["--server=nestjs"], ["--server", "nestjs"]])(
+		"rejects %j before running the generator",
+		async (additionalArgs, { expect }) => {
+			const ctx = createTestContext();
+			ctx.args.additionalArgs = additionalArgs;
+			if (!analog.generate) {
+				throw new Error("The Analog template must run a generator");
+			}
+			await expect(analog.generate(ctx)).rejects.toThrow(
+				"C3 requires the Nitro server for Analog on Cloudflare Workers"
+			);
+			expect(runFrameworkGenerator).not.toHaveBeenCalled();
+		}
+	);
+});
 
 async function configureAnalog(plugins: string) {
 	const ctx = createTestContext();

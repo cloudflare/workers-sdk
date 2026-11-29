@@ -15,6 +15,18 @@ import type { C3Context } from "types";
 const { npm } = detectPackageManager();
 
 const generate = async (ctx: C3Context) => {
+	if (
+		ctx.args.additionalArgs?.some(
+			(arg, index, args) =>
+				arg === "--server=nestjs" ||
+				(arg === "--server" && args[index + 1] === "nestjs")
+		)
+	) {
+		throw new Error(
+			"C3 requires the Nitro server for Analog on Cloudflare Workers. Remove --server=nestjs or use --server=nitro."
+		);
+	}
+
 	await runFrameworkGenerator(ctx, [
 		ctx.project.name,
 		"--template=latest",
