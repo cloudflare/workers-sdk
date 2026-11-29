@@ -88,6 +88,40 @@ describe("asset directory symlinks through Vite preview", () => {
 		}
 	});
 
+	test.skipIf(process.platform === "win32")(
+		"skips traversing unreadable ignored directories",
+		async ({ expect, onTestFinished }) => {
+			await fs.writeFile("dist/client/.assetsignore", "/ignored/\n");
+			await fs.mkdir("dist/client/ignored");
+			await fs.writeFile("dist/client/ignored/asset.txt", "ignored");
+			const ignoredDirectory = await fs.realpath("dist/client/ignored");
+			onTestFinished(() => fs.chmod(ignoredDirectory, 0o700));
+			await fs.chmod(ignoredDirectory, 0);
+			const server = await preview({
+				root: process.cwd(),
+				configFile: false,
+				logLevel: "silent",
+				preview: { port: 0 },
+				plugins: [
+					cloudflare({
+						inspectorPort: false,
+						persistState: false,
+						remoteBindings: false,
+					}),
+				],
+			});
+			onTestFinished(() => server.close());
+			const url = server.resolvedUrls?.local[0];
+			assert(url);
+			const included = await fetch(new URL("/asset.txt", url));
+			expect(included.status).toBe(200);
+			expect(await included.text()).toBe("included");
+			const ignored = await fetch(new URL("/ignored/asset.txt", url));
+			await ignored.arrayBuffer();
+			expect(ignored.status).toBe(404);
+		}
+	);
+
 	test("skips directory aliases that point back to an ancestor", async ({
 		expect,
 		onTestFinished,
