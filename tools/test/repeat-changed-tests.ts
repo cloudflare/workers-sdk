@@ -216,7 +216,8 @@ function closestAncestor(
 /** Map each workspace package directory to the package. */
 export function readWorkspace(root: string): Map<string, WorkspacePackage> {
 	const manifest = readFileSync(path.join(root, "pnpm-workspace.yaml"), "utf8");
-	const section = /^packages:\r?\n((?:[ \t]+-.*\n)+)/m.exec(manifest);
+	// `[^\n]` rather than `.`, which stops at the `\r` of a CRLF checkout.
+	const section = /^packages:\r?\n((?:[ \t]+-[^\n]*\n)+)/m.exec(manifest);
 	assert(section, "Expected a packages list in pnpm-workspace.yaml");
 	const patterns = Array.from(
 		section[1].matchAll(/-\s*["']?([^"'\n]+)["']?/g),
