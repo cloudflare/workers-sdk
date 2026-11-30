@@ -23,6 +23,7 @@ import type {
 	ConfigurationOptions,
 	ConfigurationResults,
 	StaticSite,
+	StaticSiteDetectionOptions,
 } from "./framework-class";
 import type { PackageManager } from "@cloudflare/workers-utils";
 import type { Program } from "esprima";
@@ -30,8 +31,14 @@ import type { Program } from "esprima";
 export class Astro extends Framework {
 	override readonly supportsMode = true;
 
-	override findStaticSite(projectPath: string): StaticSite | undefined {
-		return readStaticAstroConfig(projectPath);
+	override findStaticSite(
+		projectPath: string,
+		options?: StaticSiteDetectionOptions
+	): StaticSite | undefined {
+		// Only cf sets up a static Astro site, so Wrangler doesn't read the config for one
+		return options?.target === "cf"
+			? readStaticAstroConfig(projectPath)
+			: undefined;
 	}
 
 	async configure({

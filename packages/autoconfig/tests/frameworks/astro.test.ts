@@ -136,6 +136,11 @@ describe("Astro framework", () => {
 
 describe("Astro.findStaticSite()", () => {
 	runInTempDir();
+	const cf = {
+		target: "cf",
+		packageJson: undefined,
+		configured: false,
+	} as const;
 
 	it.for([
 		{
@@ -224,7 +229,10 @@ describe("Astro.findStaticSite()", () => {
 			writeFileSync(file, config);
 
 			expect(
-				new Astro({ id: "astro", name: "Astro" }).findStaticSite(process.cwd())
+				new Astro({ id: "astro", name: "Astro" }).findStaticSite(
+					process.cwd(),
+					cf
+				)
 			).toEqual(expected);
 		}
 	);
@@ -242,17 +250,43 @@ describe("Astro.findStaticSite()", () => {
 		);
 
 		expect(() =>
-			new Astro({ id: "astro", name: "Astro" }).findStaticSite(process.cwd())
+			new Astro({ id: "astro", name: "Astro" }).findStaticSite(
+				process.cwd(),
+				cf
+			)
 		).toThrow(
 			"This project has more than one Astro config file (`astro.config.mjs`, `astro.config.ts`), so cf won't guess which one Astro reads."
 		);
+	});
+
+	it("doesn't read the config on Wrangler, so more than one config file isn't refused there", ({
+		expect,
+	}) => {
+		writeFileSync(
+			"astro.config.mjs",
+			'export default defineConfig({ output: "static" });'
+		);
+		writeFileSync(
+			"astro.config.ts",
+			'export default defineConfig({ output: "server" });'
+		);
+
+		expect(
+			new Astro({ id: "astro", name: "Astro" }).findStaticSite(process.cwd(), {
+				...cf,
+				target: "wrangler",
+			})
+		).toBeUndefined();
 	});
 
 	it("reports no static site without a config file, since Astro can be given one elsewhere", ({
 		expect,
 	}) => {
 		expect(
-			new Astro({ id: "astro", name: "Astro" }).findStaticSite(process.cwd())
+			new Astro({ id: "astro", name: "Astro" }).findStaticSite(
+				process.cwd(),
+				cf
+			)
 		).toBeUndefined();
 	});
 });
