@@ -1877,6 +1877,70 @@ describe("migrateWranglerConfig", () => {
 		}
 	);
 
+	it("leaves scripts that run Wrangler with another config unchanged", async ({
+		expect,
+	}) => {
+		const packageJson = JSON.stringify({
+			devDependencies: {
+				"@cloudflare/vite-plugin": "^2.0.0-rc.0",
+				cf: "1.0.0",
+			},
+			scripts: { deploy: "wrangler deploy", dev: "wrangler dev" },
+		});
+		const cwd = await createProject({
+			"package.json": packageJson,
+			"wrangler.jsonc": JSON.stringify({
+				compatibility_date: "2026-09-23",
+				name: "production-api",
+			}),
+			"wrangler.staging.jsonc": JSON.stringify({
+				compatibility_date: "2026-09-23",
+				name: "staging-api",
+			}),
+		});
+
+		const result = await migrate(path.join(cwd, "wrangler.staging.jsonc"));
+
+		expect(result.changedFiles).toEqual(["cloudflare.config.ts"]);
+		expect(await readFile(path.join(cwd, "package.json"), "utf8")).toBe(
+			packageJson
+		);
+	});
+
+	it("keeps rewritten scripts when installing dependencies", async ({
+		expect,
+	}) => {
+		const cwd = await createProject({
+			"package.json": JSON.stringify({
+				scripts: { deploy: "wrangler deploy" },
+			}),
+			"wrangler.json": JSON.stringify({
+				compatibility_date: "2026-09-23",
+				name: "example-worker",
+			}),
+		});
+		vi.mocked(installPackages).mockImplementationOnce(async () => {
+			const packageJsonPath = path.join(cwd, "package.json");
+			const packageJson = JSON.parse(
+				await readFile(packageJsonPath, "utf8")
+			) as Record<string, unknown>;
+			await writeFile(
+				packageJsonPath,
+				JSON.stringify({ ...packageJson, devDependencies: { cf: "latest" } })
+			);
+		});
+
+		const result = await migrateBundler(path.join(cwd, "wrangler.json"));
+
+		expect(result.changedFiles).toEqual(["package.json"]);
+		expect(
+			JSON.parse(await readFile(path.join(cwd, "package.json"), "utf8"))
+		).toEqual({
+			devDependencies: { cf: "latest" },
+			scripts: { deploy: "cf deploy" },
+		});
+	});
+
 	it("does not write during a dry run", async ({ expect }) => {
 		const cwd = await createProject({
 			"wrangler.toml":

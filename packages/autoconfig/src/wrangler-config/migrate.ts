@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { ensureCleanGitWorktree } from "@cloudflare/cli-shared-helpers/git";
+import { findWranglerConfig } from "@cloudflare/workers-utils/config";
 import {
 	addMigrationTodos,
 	renderCloudflareConfig,
@@ -329,10 +330,13 @@ export async function migrateBundler(
 			wranglerConfig
 		);
 	}
-	// Like dependencies, scripts are only changed in the project's own readable package.json
+	// Like dependencies, scripts are only changed in the project's own readable package.json.
+	// They also need to run Wrangler with this config, or cf would develop and deploy another Worker
 	const packageJsonPath = path.join(projectDirectory, "package.json");
 	const packageJson =
-		cfDepPlan.action === "install" || cfDepPlan.action === "already-installed"
+		(cfDepPlan.action === "install" ||
+			cfDepPlan.action === "already-installed") &&
+		findWranglerConfig(projectDirectory).userConfigPath === absoluteConfigPath
 			? (JSON.parse(await readFile(packageJsonPath, "utf8")) as PackageJSON)
 			: undefined;
 	const scripts =
