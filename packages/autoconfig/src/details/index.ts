@@ -309,6 +309,7 @@ export async function getDetailsForAutoConfig({
 				? "build"
 				: undefined;
 	const nextExport = typeof nextBuild === "object" ? nextBuild : undefined;
+	const packageBuild = packageJson?.scripts?.build;
 	if (nextExport) {
 		framework = new NextStaticExport();
 		outputDir = nextExport.exportDirectory;
@@ -343,7 +344,10 @@ export async function getDetailsForAutoConfig({
 			: buildScript
 				? `${packageManagerName} run ${buildScript}${packageManagerName === "npm" ? " --" : ""}`
 				: nextExport
-					? "next build"
+					? typeof packageBuild === "string" &&
+						packageBuild.trim() === "next build"
+						? `${packageManager.type} run build`
+						: "next build"
 					: getProjectCommand(
 							detectedFramework.buildCommand ?? fallbackCommands?.buildCommand,
 							packageManager,

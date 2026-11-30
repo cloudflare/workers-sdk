@@ -586,15 +586,27 @@ describe("runAutoConfig()", () => {
 		}
 	);
 
-	it.for([undefined, "opennextjs-cloudflare deploy"])(
+	it.for([
+		{
+			build: "opennextjs-cloudflare build",
+			deploy: undefined,
+			command: "next build",
+			standalone: "npx next build",
+		},
+		{
+			build: "next build",
+			deploy: "opennextjs-cloudflare deploy",
+			command: "npm run build",
+			standalone: "npm run build",
+		},
+	])(
 		"configures Next.js static assets without overwriting existing deploy script %s",
-		async (deploy, { expect }) => {
-			const build = "opennextjs-cloudflare build";
+		async ({ build, deploy, command, standalone }, { expect }) => {
 			await seed({
 				"package.json": JSON.stringify({
 					name: "next-app",
 					dependencies: { next: "^15.0.0" },
-					scripts: { build, deploy },
+					scripts: { build, deploy, prebuild: "node prepare.mjs" },
 				}),
 				"package-lock.json": "{}",
 				"next.config.mjs":
@@ -609,14 +621,13 @@ describe("runAutoConfig()", () => {
 				enableTargetCliInstallation: false,
 			});
 			expect(summary).toMatchObject({
-				buildCommand: "next build",
+				buildCommand: command,
 				buildConfig: { assetsDirectory: "site output" },
-				deployCommand: 'npx next build && npx cf deploy "site output"',
-				versionCommand:
-					'npx next build && npx cf workers versions create "site output"',
+				deployCommand: `${standalone} && npx cf deploy "site output"`,
+				versionCommand: `${standalone} && npx cf workers versions create "site output"`,
 			});
 			expect(runCommand).toHaveBeenCalledExactlyOnceWith(
-				"next build",
+				command,
 				process.cwd(),
 				"[build]"
 			);
@@ -624,8 +635,14 @@ describe("runAutoConfig()", () => {
 				JSON.parse(readFileSync("package.json", "utf8")).scripts
 			).toMatchObject({
 				build,
-				deploy: deploy ?? 'next build && cf deploy "site output"',
+				deploy: deploy ?? `${command} && cf deploy "site output"`,
 			});
+			if (deploy) {
+				expect(context.logger.warn).toHaveBeenCalledWith(
+					`Keeping the existing deploy script. To deploy the Next.js static export, run: ${summary.deployCommand}`
+				);
+			}
+			expect(summary.workerConfig?.assets?.notFoundHandling).toBe("404-page");
 			expect(existsSync("cloudflare.config.ts")).toBe(true);
 			expect(readFileSync("cloudflare.config.ts", "utf8")).not.toContain(
 				"cf/config"

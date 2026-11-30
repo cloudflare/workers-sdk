@@ -30,6 +30,11 @@ function supportsVinext(nextVersion: string): boolean {
 	return semiver(nextVersion, VINEXT_MINIMUM_NEXT_VERSION) >= 0;
 }
 
+/**
+ * Chooses the cf build route for a Next.js project.
+ * @returns A custom build, a supported static export, or an unsupported OpenNext build.
+ * Returns undefined when normal framework routing should continue.
+ */
 export function getCfNextBuild(
 	projectPath: string,
 	packageJson: PackageJSON | undefined,
@@ -68,9 +73,7 @@ export function getCfNextBuild(
 			});
 	if (
 		supportsStaticExport &&
-		(needsOpenNext ||
-			configuredForOpenNext ||
-			dependencies["@opennextjs/cloudflare"] !== undefined) &&
+		(needsOpenNext || configuredForOpenNext) &&
 		dependencies.vinext === undefined &&
 		getInstalledPackageVersion("vinext", projectPath) === undefined
 	) {

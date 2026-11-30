@@ -210,6 +210,7 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 				'const config = { output: "export", distDir: "site output" }; export default config;',
 			next: "^16.0.0",
 			openNext: true,
+			build: "opennextjs-cloudflare build",
 			directory: "site output",
 		},
 		{
@@ -232,6 +233,36 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			next: "^15.0.0",
 			configured: true,
 			customBuild: "node custom-build.js",
+		},
+		{
+			config: "next.config.js",
+			source: 'const config = { "output": "export" }; module.exports = config;',
+			next: "^15.0.0",
+			directory: "out",
+		},
+		{
+			config: "next.config.ts",
+			source: 'export default { output: "export" } as const;',
+			next: "^15.0.0",
+			directory: "out",
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export", "output": "standalone" };',
+			next: "^15.0.0",
+			rejected: true,
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export", basePath: "/docs" };',
+			next: "^15.0.0",
+			rejected: true,
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export" };',
+			next: "^16.0.0",
+			openNext: true,
 		},
 		{
 			config: "next.config.js",
@@ -305,7 +336,10 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 						...(fixture.openNext && { "@opennextjs/cloudflare": "^1.0.0" }),
 						...(fixture.vinext === "declared" && { vinext: "^1.4.6" }),
 					},
-					scripts: { build: "next build", "cf:build": fixture.customBuild },
+					scripts: {
+						build: fixture.build ?? "next build",
+						"cf:build": fixture.customBuild,
+					},
 				}),
 				"package-lock.json": "{}",
 				[fixture.config]: fixture.source,
@@ -325,7 +359,7 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			expect(Boolean(project.cfBuildError)).toBe(fixture.rejected ?? false);
 			if (fixture.directory) {
 				expect(project).toMatchObject({
-					buildCommand: "next build",
+					buildCommand: fixture.build ? "next build" : "npm run build",
 					devCommand: "next dev",
 					outputDir: fixture.directory,
 				});

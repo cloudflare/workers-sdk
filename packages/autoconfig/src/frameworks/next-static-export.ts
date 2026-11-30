@@ -16,6 +16,7 @@ export class NextStaticExport extends Static {
 	override configure({
 		outputDir,
 		packageManager,
+		buildCommand,
 	}: ConfigurationOptions): ConfigurationResults {
 		assert(
 			isNextExportDirectory(outputDir),
@@ -23,14 +24,17 @@ export class NextStaticExport extends Static {
 		);
 		const directoryArg = outputDir.includes(" ") ? `"${outputDir}"` : outputDir;
 		const { npx } = packageManager;
+		const scriptBuild = buildCommand ?? "next build";
+		const standaloneBuild =
+			scriptBuild === "next build" ? `${npx} next build` : scriptBuild;
 		return {
-			workerConfig: {},
+			workerConfig: { assets: { notFoundHandling: "404-page" } },
 			buildConfig: { assetsDirectory: outputDir },
 			packageJsonScriptsOverrides: {
-				deploy: `next build && cf deploy ${directoryArg}`,
+				deploy: `${scriptBuild} && cf deploy ${directoryArg}`,
 			},
-			deployCommandOverride: `${npx} next build && ${npx} cf deploy ${directoryArg}`,
-			versionCommandOverride: `${npx} next build && ${npx} cf workers versions create ${directoryArg}`,
+			deployCommandOverride: `${standaloneBuild} && ${npx} cf deploy ${directoryArg}`,
+			versionCommandOverride: `${standaloneBuild} && ${npx} cf workers versions create ${directoryArg}`,
 		};
 	}
 }
@@ -137,7 +141,7 @@ function parseExportDirectory(source: string): string | undefined {
 				: property.key.type === "StringLiteral"
 					? property.key.value
 					: undefined;
-		if (key === "output" || key === "distDir") {
+		if (key === "output" || key === "distDir" || key === "basePath") {
 			if (
 				property.type !== "ObjectProperty" ||
 				property.value.type !== "StringLiteral" ||
@@ -149,6 +153,9 @@ function parseExportDirectory(source: string): string | undefined {
 		}
 	}
 	const distDir = settings.get("distDir");
+	if (settings.get("basePath")) {
+		return;
+	}
 	const directory =
 		distDir === undefined || distDir === ".next" ? "out" : distDir;
 	if (settings.get("output") === "export" && isNextExportDirectory(directory)) {
