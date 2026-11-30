@@ -247,10 +247,15 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 				buildCommand: "hugo",
 				devCommand: "hugo server -w",
 				outputDir: "public",
+				staticSite: { outputDir: undefined },
 			});
-			await expect(
-				details.getDetailsForAutoConfig({ context, target: "wrangler" })
-			).resolves.toMatchObject({ framework: { id: "static" } });
+			const wranglerDetails = await details.getDetailsForAutoConfig({
+				context,
+				target: "wrangler",
+			});
+			expect(wranglerDetails).toMatchObject({ framework: { id: "static" } });
+			// Only cf reads a framework's settings for a static site
+			expect(wranglerDetails.staticSite).toBeUndefined();
 		}
 	);
 

@@ -50,7 +50,7 @@ type AutoConfigDetailsBase = {
 	env?: Readonly<Record<string, string>>;
 	/** The output directory (if no framework is used, points to the raw asset files) */
 	outputDir: string;
-	/** What the project's settings build, when they build only static files */
+	/** On cf, what the project's settings build, when they build only static files */
 	staticSite?: StaticSite;
 	/** The detected package manager for the project */
 	packageManager: PackageManager;

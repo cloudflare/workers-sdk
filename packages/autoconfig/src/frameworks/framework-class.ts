@@ -48,8 +48,8 @@ export abstract class Framework {
 
 	/**
 	 * Finds the static site that the project's settings build, so cf can deploy it without a
-	 * Worker. Frameworks read their settings without running the project's config. Detection
-	 * calls this once and reports the result as `staticSite` in the details.
+	 * Worker. Frameworks read their settings without running the project's config. On cf,
+	 * detection calls this once and reports the result as `staticSite` in the details.
 	 *
 	 * @param _projectPath The path of the project
 	 * @returns `undefined` unless the settings clearly build only static files
