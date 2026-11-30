@@ -449,7 +449,7 @@ describe("runAutoConfig()", () => {
 		{
 			target: "cf",
 			version: "14.1.0",
-			deploy: "npx next build && cf deploy out",
+			deploy: "next build && cf deploy out",
 		},
 		{
 			target: "wrangler",
