@@ -173,12 +173,11 @@ export async function runAutoConfig(
 	const { packageManager } = autoConfigDetails;
 	const isWorkspaceRoot = autoConfigDetails.isWorkspaceRoot ?? false;
 
-	const frameworkPackageInfo = isKnownFramework(
-		autoConfigDetails.framework.id,
-		target
-	)
-		? getFrameworkPackageInfo(autoConfigDetails.framework.id, target)
-		: undefined;
+	const frameworkPackageInfo =
+		!isNextStaticExport(autoConfigDetails) &&
+		isKnownFramework(autoConfigDetails.framework.id, target)
+			? getFrameworkPackageInfo(autoConfigDetails.framework.id, target)
+			: undefined;
 	const workspaceVite = getWorkspaceVite(autoConfigDetails, target);
 	const validateViteAfterInstall = needsViteInstall(
 		autoConfigDetails,
@@ -521,7 +520,11 @@ export async function runAutoConfig(
 	}
 
 	if (target === "cf" && workerConfig !== null) {
-		await saveCloudflareConfig(projectPath, workerConfig);
+		await saveCloudflareConfig(
+			projectPath,
+			workerConfig,
+			!isNextStaticExport(autoConfigDetails)
+		);
 	}
 
 	// Setup can install missing packages or activate the plugin. Recheck command
@@ -618,6 +621,8 @@ function getCfProjectScaffold(
 		packageJson,
 		projectPath,
 		nodeModulesPaths,
+		framework,
+		staticSite,
 	}: AutoConfigDetailsForNonConfiguredProject,
 	{ workerConfig, createsCloudflareConfig, buildTool }: ConfigurationResults,
 	target: AutoConfigTarget,
@@ -648,11 +653,13 @@ function getCfProjectScaffold(
 	const usesVite = buildTool === "vite";
 	return {
 		createPackageJson,
-		createTsconfig: usesTypescript(projectPath)
-			? undefined
-			: workerConfig === null
-				? "fallback"
-				: "required",
+		createTsconfig:
+			isNextStaticExport({ framework, staticSite }) ||
+			usesTypescript(projectPath)
+				? undefined
+				: workerConfig === null
+					? "fallback"
+					: "required",
 		workspaceVite: usesVite ? workspaceVite : undefined,
 		installVite:
 			usesVite &&
@@ -708,8 +715,16 @@ function configureFramework(
 	options: ConfigurationOptions
 ): Promise<ConfigurationResults> | ConfigurationResults {
 	return usesStaticSetup(details, options.target)
-		? configureStaticSite(options)
+		? (details.framework.configureStaticSite?.(options) ??
+				configureStaticSite(options))
 		: details.framework.configure(options);
+}
+
+function isNextStaticExport({
+	framework,
+	staticSite,
+}: Pick<AutoConfigDetails, "framework" | "staticSite">): boolean {
+	return framework?.id === "next" && staticSite !== undefined;
 }
 
 /**
@@ -851,17 +866,19 @@ export async function saveWranglerJsonc(
  *
  * @param projectPath The project directory
  * @param workerConfig The Worker configuration to write
+ * @param typed Whether to reference cf's exported config type
  */
 async function saveCloudflareConfig(
 	projectPath: string,
-	workerConfig: WorkerConfig
+	workerConfig: WorkerConfig,
+	typed: boolean
 ): Promise<void> {
 	const configPath = resolve(projectPath, "cloudflare.config.ts");
 	if (existsSync(configPath)) {
 		return;
 	}
 
-	await writeFile(configPath, renderCloudflareConfig(workerConfig));
+	await writeFile(configPath, renderCloudflareConfig(workerConfig, typed));
 }
 
 /**
@@ -884,11 +901,18 @@ async function saveWranglerConfigTs(
  * Renders a Worker configuration as a `cloudflare.config.ts` module.
  *
  * @param workerConfig The Worker configuration to render
+ * @param typed Whether to reference cf's exported config type
  * @returns The configuration module source
  */
-function renderCloudflareConfig(workerConfig: WorkerConfig): string {
+function renderCloudflareConfig(
+	workerConfig: WorkerConfig,
+	typed: boolean
+): string {
 	// Static directories may have no package.json or local cf installation.
-	return `import type { CloudflareConfig } from "cf/config";\n\nexport default {\n  worker: ${JSON.stringify(workerConfig, null, 2).replaceAll("\n", "\n  ")}\n} satisfies CloudflareConfig;\n`;
+	const declaration = `export default {\n  worker: ${JSON.stringify(workerConfig, null, 2).replaceAll("\n", "\n  ")}\n}`;
+	return typed
+		? `import type { CloudflareConfig } from "cf/config";\n\n${declaration} satisfies CloudflareConfig;\n`
+		: `${declaration};\n`;
 }
 
 /**
@@ -960,6 +984,10 @@ export async function buildOperationsSummary(
 				}),
 		outputDir: autoConfigDetails.outputDir,
 		frameworkId: autoConfigDetails.framework.id,
+		...(autoConfigDetails.staticSite !== undefined &&
+			usesStaticSetup(autoConfigDetails, target) && {
+				staticSite: autoConfigDetails.staticSite,
+			}),
 		buildCommand: projectCommands.build,
 		deployCommand: projectCommands.deploy,
 		versionCommand: projectCommands.version,
@@ -1031,6 +1059,7 @@ export async function buildOperationsSummary(
 
 	if (hasPackageJson) {
 		const existingScripts = packageJson?.scripts ?? {};
+		const nextStaticExport = isNextStaticExport(autoConfigDetails);
 		const scriptOverrides = packageJsonScriptsOverrides;
 		const buildCommandPrefix =
 			target === "wrangler" && autoConfigDetails.buildCommand
@@ -1039,6 +1068,13 @@ export async function buildOperationsSummary(
 		if (target === "wrangler" || !("deploy" in existingScripts)) {
 			summary.scripts.deploy =
 				scriptOverrides?.deploy ?? `${buildCommandPrefix}${target} deploy`;
+		} else if (
+			nextStaticExport &&
+			existingScripts.deploy !== scriptOverrides?.deploy
+		) {
+			logger.warn(
+				`Keeping the existing deploy script. To deploy the Next.js static export, run: ${summary.deployCommand}`
+			);
 		}
 		if (target === "wrangler") {
 			summary.scripts.preview =
@@ -1046,7 +1082,8 @@ export async function buildOperationsSummary(
 		} else if (scaffold) {
 			for (const command of ["dev", "build"]) {
 				if (!(command in existingScripts)) {
-					summary.scripts[command] = `cf ${command}`;
+					summary.scripts[command] =
+						`${nextStaticExport ? "next" : "cf"} ${command}`;
 				}
 			}
 		}
@@ -1102,7 +1139,14 @@ export async function buildOperationsSummary(
 
 	if (target === "cf" && workerConfig) {
 		logger.log("📄 Create cloudflare.config.ts:");
-		logger.log(indentFileContent(renderCloudflareConfig(workerConfig)));
+		logger.log(
+			indentFileContent(
+				renderCloudflareConfig(
+					workerConfig,
+					!isNextStaticExport(autoConfigDetails)
+				)
+			)
+		);
 		logger.log("");
 	}
 

@@ -4,14 +4,21 @@ import semiver from "semiver";
 import { intersects, valid, validRange } from "semver";
 import { AutoConfigFrameworkConfigurationError } from "../errors";
 import { Framework } from "./framework-class";
+import {
+	configureNextStaticExport,
+	getNextExportDirectory,
+} from "./next-static-export";
 import type {
 	ConfigurationOptions,
 	ConfigurationResults,
+	StaticSite,
+	StaticSiteDetectionOptions,
 } from "./framework-class";
 import type { PackageJSON } from "@cloudflare/workers-utils";
 
 // cf uses vinext starting with Next.js 16. Wrangler continues to support OpenNext.
 const VINEXT_MINIMUM_NEXT_VERSION = "16.0.0";
+const STATIC_EXPORT_MINIMUM_NEXT_VERSION = "13.3.0";
 
 // `--name` requires vinext 1.2.0 or later
 const VINEXT_PACKAGE = "vinext@^1.4.6";
@@ -28,12 +35,16 @@ function supportsVinext(nextVersion: string): boolean {
 	return semiver(nextVersion, VINEXT_MINIMUM_NEXT_VERSION) >= 0;
 }
 
-/** Selects `custom` for configured projects with `cf:build`, `unsupported` for OpenNext, or leaves the default build unchanged. */
+/**
+ * Chooses the cf build route for a Next.js project.
+ * @returns A custom build or the OpenNext route, with or without static export support.
+ * Returns undefined when normal framework routing should continue.
+ */
 export function getCfNextBuild(
 	projectPath: string,
 	packageJson: PackageJSON | undefined,
 	configured: boolean
-): "unsupported" | "custom" | undefined {
+): "unsupported" | "custom" | "static-capable" | undefined {
 	const dependencies = {
 		...packageJson?.devDependencies,
 		...packageJson?.dependencies,
@@ -58,6 +69,21 @@ export function getCfNextBuild(
 	const configuredForOpenNext =
 		(typeof buildScript === "string" && invokesOpenNext(buildScript)) ||
 		(configured && dependencies["@opennextjs/cloudflare"] !== undefined);
+	const supportsStaticExport = exactVersion
+		? semiver(exactVersion, STATIC_EXPORT_MINIMUM_NEXT_VERSION) >= 0
+		: typeof declaredRange === "string" &&
+			validRange(declaredRange) !== null &&
+			!intersects(declaredRange, `<${STATIC_EXPORT_MINIMUM_NEXT_VERSION}`, {
+				includePrerelease: true,
+			});
+	if (
+		supportsStaticExport &&
+		(needsOpenNext || configuredForOpenNext) &&
+		dependencies.vinext === undefined &&
+		getInstalledPackageVersion("vinext", projectPath) === undefined
+	) {
+		return "static-capable";
+	}
 	return needsOpenNext || configuredForOpenNext ? "unsupported" : undefined;
 }
 
@@ -210,6 +236,29 @@ function hereStringOperandEnd(script: string, start: number): number {
 }
 
 export class NextJs extends Framework {
+	override findStaticSite(
+		projectPath: string,
+		options?: StaticSiteDetectionOptions
+	): StaticSite | undefined {
+		if (
+			options?.target !== "cf" ||
+			getCfNextBuild(projectPath, options.packageJson, options.configured) !==
+				"static-capable"
+		) {
+			return;
+		}
+		const outputDir = getNextExportDirectory(projectPath);
+		if (outputDir) {
+			return { outputDir };
+		}
+	}
+
+	override configureStaticSite(
+		options: ConfigurationOptions
+	): ConfigurationResults {
+		return configureNextStaticExport(options);
+	}
+
 	async configure(
 		options: ConfigurationOptions
 	): Promise<ConfigurationResults> {

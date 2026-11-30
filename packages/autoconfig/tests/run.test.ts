@@ -587,6 +587,74 @@ describe("runAutoConfig()", () => {
 	);
 
 	it.for([
+		{
+			build: "opennextjs-cloudflare build",
+			deploy: undefined,
+			command: "next build",
+			standalone: "npx next build",
+		},
+		{
+			build: "next build",
+			deploy: "opennextjs-cloudflare deploy",
+			command: "npm run build",
+			standalone: "npm run build",
+		},
+	])(
+		"configures Next.js static assets without overwriting existing deploy script %s",
+		async ({ build, deploy, command, standalone }, { expect }) => {
+			await seed({
+				"package.json": JSON.stringify({
+					name: "next-app",
+					dependencies: { next: "^15.0.0" },
+					scripts: { build, deploy, prebuild: "node prepare.mjs" },
+				}),
+				"package-lock.json": "{}",
+				"next.config.mjs":
+					'export default { output: "export", distDir: "site output" };',
+			});
+			const context = createMockContext();
+			const runCommand = vi.spyOn(context, "runCommand");
+			const details = await getDetailsForAutoConfig({ context, target: "cf" });
+			const summary = await runAutoConfig(details, {
+				context,
+				skipConfirmations: true,
+				enableTargetCliInstallation: false,
+			});
+			expect(summary).toMatchObject({
+				frameworkId: "next",
+				staticSite: { outputDir: "site output" },
+				buildCommand: command,
+				buildConfig: { assetsDirectory: "site output" },
+				deployCommand: `${standalone} && npx cf deploy "site output"`,
+				versionCommand: `${standalone} && npx cf workers versions create "site output"`,
+			});
+			expect(runCommand).toHaveBeenCalledExactlyOnceWith(
+				command,
+				process.cwd(),
+				"[build]"
+			);
+			expect(
+				JSON.parse(readFileSync("package.json", "utf8")).scripts
+			).toMatchObject({
+				build,
+				deploy: deploy ?? `${command} && cf deploy "site output"`,
+			});
+			if (deploy) {
+				expect(context.logger.warn).toHaveBeenCalledWith(
+					`Keeping the existing deploy script. To deploy the Next.js static export, run: ${summary.deployCommand}`
+				);
+			}
+			expect(summary.workerConfig?.assets?.notFoundHandling).toBe("404-page");
+			expect(existsSync("cloudflare.config.ts")).toBe(true);
+			expect(readFileSync("cloudflare.config.ts", "utf8")).not.toContain(
+				"cf/config"
+			);
+			expect(existsSync("tsconfig.json")).toBe(false);
+			expect(existsSync("wrangler.config.ts")).toBe(false);
+		}
+	);
+
+	it.for([
 		{ packageManager: NpmPackageManager, vitePlus: true },
 		{ packageManager: PnpmPackageManager, vitePlus: true },
 		{ packageManager: NpmPackageManager, vitePlus: false },

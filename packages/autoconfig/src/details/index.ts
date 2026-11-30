@@ -238,7 +238,9 @@ export async function getDetailsForAutoConfig({
 		logger.debug("No package.json found when running autoconfig");
 	}
 
-	let staticSite = framework.findStaticSite(projectPath);
+	const staticSiteOptions = { target, packageJson, configured };
+	let staticSite = framework.findStaticSite(projectPath, staticSiteOptions);
+	const nextExport = framework.id === "next" && staticSite !== undefined;
 	let outputDir =
 		!configured &&
 		requestedOutputDir !== undefined &&
@@ -259,12 +261,14 @@ export async function getDetailsForAutoConfig({
 		);
 	}
 
-	const inspectViteProject = canInspectViteProject({
-		target,
-		useStaticAssets,
-		configured,
-		detectedFramework,
-	});
+	const inspectViteProject =
+		!nextExport &&
+		canInspectViteProject({
+			target,
+			useStaticAssets,
+			configured,
+			detectedFramework,
+		});
 	const useNativeCommands =
 		!detectedFramework.devCommand && !detectedFramework.buildCommand;
 	const viteCommands = inspectViteProject
@@ -281,7 +285,7 @@ export async function getDetailsForAutoConfig({
 	const fallbackCommands = useNativeCommands ? viteCommands : undefined;
 	if (fallbackCommands) {
 		framework = getFrameworkClassInstance("vite", target);
-		staticSite = framework.findStaticSite(projectPath);
+		staticSite = framework.findStaticSite(projectPath, staticSiteOptions);
 	}
 
 	if (fallbackCommands && detectedFramework.dist === undefined) {
@@ -289,7 +293,7 @@ export async function getDetailsForAutoConfig({
 	}
 
 	const nextBuild =
-		target === "cf" && !useStaticAssets && framework.id === "next"
+		target === "cf" && !nextExport && framework.id === "next"
 			? getCfNextBuild(projectPath, packageJson, configured)
 			: undefined;
 	const useNativeLoaderScripts =
@@ -307,6 +311,7 @@ export async function getDetailsForAutoConfig({
 			: useNativeLoaderScripts
 				? "build"
 				: undefined;
+	const packageBuild = packageJson?.scripts?.build;
 	const baseDetails = {
 		projectPath,
 		framework,
@@ -316,30 +321,37 @@ export async function getDetailsForAutoConfig({
 		nodeModulesPaths,
 		workspaceRoot,
 		commandError: viteCommands?.error,
-		...(nextBuild === "unsupported"
+		...(nextBuild === "unsupported" || nextBuild === "static-capable"
 			? { cfBuildError: OPENNEXT_BUILD_ERROR }
 			: {}),
 		...(nextBuild === "custom" ? { usesCustomCfBuild: true } : {}),
 		devCommand: useStaticAssets
 			? undefined
-			: useNativeLoaderScripts
-				? `${packageManagerName} run dev${packageManagerName === "npm" ? " --" : ""}`
-				: getProjectCommand(
-						detectedFramework.devCommand ?? fallbackCommands?.devCommand,
-						packageManager,
-						packageJson,
-						target
-					),
+			: nextExport
+				? "next dev"
+				: useNativeLoaderScripts
+					? `${packageManagerName} run dev${packageManagerName === "npm" ? " --" : ""}`
+					: getProjectCommand(
+							detectedFramework.devCommand ?? fallbackCommands?.devCommand,
+							packageManager,
+							packageJson,
+							target
+						),
 		buildCommand: useStaticAssets
 			? undefined
 			: buildScript
 				? `${packageManagerName} run ${buildScript}${packageManagerName === "npm" ? " --" : ""}`
-				: getProjectCommand(
-						detectedFramework.buildCommand ?? fallbackCommands?.buildCommand,
-						packageManager,
-						packageJson,
-						target
-					),
+				: nextExport
+					? typeof packageBuild === "string" &&
+						packageBuild.trim() === "next build"
+						? `${packageManagerName} run build`
+						: "next build"
+					: getProjectCommand(
+							detectedFramework.buildCommand ?? fallbackCommands?.buildCommand,
+							packageManager,
+							packageJson,
+							target
+						),
 		env: framework.env,
 		workerName: getWorkerName(packageJson?.name, projectPath),
 		wranglerConfig,
@@ -612,7 +624,7 @@ export async function confirmAutoConfigDetails(
 	context: AutoConfigContext,
 	target: AutoConfigTarget = "cf"
 ): Promise<AutoConfigDetails> {
-	const { dialogs } = context;
+	const { dialogs, logger } = context;
 	const allFrameworksInfos = getAllFrameworksInfos(target);
 	const modifySettings = await dialogs.confirm(
 		"Do you want to modify these settings?",
@@ -625,6 +637,14 @@ export async function confirmAutoConfigDetails(
 
 	// Just spreading the object to shallow clone it to avoid some potential side effects
 	const { ...updatedAutoConfigDetails } = autoConfigDetails;
+	const isNextStaticExport =
+		autoConfigDetails.framework?.id === "next" &&
+		autoConfigDetails.staticSite !== undefined;
+	if (isNextStaticExport) {
+		logger.log(
+			"For Next.js static exports, setup uses the detected build command and output directory. You can only change the Worker name here."
+		);
+	}
 
 	const workerName = await dialogs.prompt(
 		"What do you want to name your Worker?",
@@ -641,6 +661,9 @@ export async function confirmAutoConfigDetails(
 	);
 
 	updatedAutoConfigDetails.workerName = workerName;
+	if (isNextStaticExport) {
+		return updatedAutoConfigDetails;
+	}
 
 	const frameworkId = await dialogs.select(
 		"What framework is your application using?",
@@ -672,9 +695,16 @@ export async function confirmAutoConfigDetails(
 		target
 	);
 	updatedAutoConfigDetails.staticSite =
-		updatedAutoConfigDetails.framework.findStaticSite(
-			updatedAutoConfigDetails.projectPath
-		);
+		frameworkId === "next"
+			? undefined
+			: updatedAutoConfigDetails.framework.findStaticSite(
+					updatedAutoConfigDetails.projectPath,
+					{
+						target,
+						packageJson: updatedAutoConfigDetails.packageJson,
+						configured: false,
+					}
+				);
 
 	const outputDir = await dialogs.prompt(
 		"What directory contains your applications' output/asset files?",
