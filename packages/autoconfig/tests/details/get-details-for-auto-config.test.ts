@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { NpmPackageManager } from "@cloudflare/workers-utils";
 import {
 	mockConsoleMethods,
@@ -215,7 +215,7 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			await expect(
 				details.getDetailsForAutoConfig({ context })
 			).rejects.toThrow(
-				`This project has more than one Hugo config file in one place (${message}), so cf won't guess which one sets the output folder. Build the site, then run \`cf deploy <directory>\` with the folder Hugo writes to.`
+				`This project has more than one Hugo config file in one place (${message.replaceAll("/", sep)}), so cf won't guess which one sets the output folder. Build the site, then run \`cf deploy <directory>\` with the folder Hugo writes to.`
 			);
 		}
 	);
