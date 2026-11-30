@@ -23,7 +23,31 @@ export type ConfigInput<T> =
 	| Promise<T>
 	| ((ctx: ConfigContext) => T | Promise<T>);
 
-/** Recursively apply declared config properties without expanding open records. */
+/** Keys that typed binding helpers add to carry type parameters for inference. */
+type InferenceOnlyKeys = "__typeParams";
+
+type UnknownKeys<TInput, TConfig> = Exclude<
+	keyof TInput,
+	keyof TConfig | InferenceOnlyKeys
+>;
+
+/**
+ * Map each property of `TInput` that `TConfig` does not declare to `never`, so
+ * that passing one is a type error at that property. This is `unknown` when
+ * there are none, because intersecting with `{}` would stop TypeScript from
+ * rejecting values that share no properties with an all-optional config.
+ */
+type UnknownProperties<TInput, TConfig> = [
+	UnknownKeys<TInput, TConfig>,
+] extends [never]
+	? unknown
+	: { [K in UnknownKeys<TInput, TConfig>]: never };
+
+/**
+ * Recursively apply declared config properties, and reject properties that the
+ * config does not declare. Each entry of an open record, such as `env`, is
+ * checked against the record's value type.
+ */
 type ContextualProperties<
 	TInput extends object,
 	TConfig,
@@ -34,26 +58,65 @@ type ContextualProperties<
 			}
 		: TConfig
 	: string extends keyof TConfig
-		? TConfig
+		? {
+				[K in keyof TInput]: ContextualConfig<
+					TInput[K],
+					TConfig[K & keyof TConfig]
+				>;
+			}
 		: {
 				[K in keyof TConfig]: K extends keyof TInput
 					? ContextualConfig<TInput[K], TConfig[K]>
 					: TConfig[K];
-			};
+			} & UnknownProperties<TInput, TConfig>;
+
+/**
+ * Whether two types are identical. Being assignable to each other is not
+ * enough: an input with only a config's required properties, such as an async
+ * factory's widened result, is assignable both ways but still needs the
+ * config's documentation.
+ */
+type Identical<A, B> =
+	(<T>() => T extends A ? 1 : 0) extends <T>() => T extends B ? 1 : 0
+		? true
+		: false;
 
 type ContextualConfig<TInput, TConfig> =
-	TInput extends Promise<infer TValue>
-		? Promise<ContextualConfig<TValue, TConfig>>
-		: TInput extends (ctx: ConfigContext) => infer TResult
-			? (ctx: ConfigContext) => ContextualConfig<TResult, TConfig>
-			: TConfig extends unknown
-				? TInput extends TConfig
-					? TInput &
-							(TInput extends object
-								? ContextualProperties<TInput, TConfig>
-								: TConfig)
-					: never
-				: never;
+	// An input that is identical to its config, such as a declared `Json` value
+	// or `WorkerConfig`, has nothing left to check. Stopping here also ends the
+	// recursion for recursive types, so it runs before unions are distributed.
+	Identical<TInput, TConfig> extends true
+		? TInput
+		: TInput extends Promise<infer TValue>
+			? Promise<ContextualConfig<TValue, TConfig>>
+			: TInput extends (ctx: ConfigContext) => infer TResult
+				? (ctx: ConfigContext) => ContextualConfig<TResult, TConfig>
+				: // `unknown` and `any` accept any value, so there is nothing to check.
+					// Without `strictNullChecks`, this also skips configs whose
+					// properties are all optional.
+					unknown extends TConfig
+					? TInput
+					: TConfig extends unknown
+						? TInput extends TConfig
+							? TInput &
+									(TInput extends object
+										? ContextualProperties<TInput, TConfig>
+										: TConfig)
+							: never
+						: never;
+
+/**
+ * Check a `define*` helper's input against its config. TypeScript infers an
+ * input that is not a valid config as the helper's constraint, so that input
+ * is checked against the constraint alone. Intersecting it with
+ * `ContextualConfig` would stop TypeScript from rejecting values that share no
+ * properties with an all-optional config, such as an async factory's promise.
+ * The input is always assignable to the constraint, so it is the constraint
+ * when the reverse also holds.
+ */
+type CheckedConfig<TInput, TConfig> = [ConfigInput<TConfig>] extends [TInput]
+	? unknown
+	: ContextualConfig<TInput, TConfig>;
 
 export type ContainerDefinition<T extends ContainerConfig = ContainerConfig> =
 	ConfigInput<T>;
@@ -81,7 +144,7 @@ export type WorkerReference = string | WorkerDefinition;
  */
 export function defineConfig<
 	const TInput extends ConfigInput<CloudflareConfig>,
->(config: TInput & ContextualConfig<TInput, CloudflareConfig>): TInput {
+>(config: TInput & CheckedConfig<TInput, CloudflareConfig>): TInput {
 	return config;
 }
 
@@ -100,7 +163,7 @@ export function defineConfig<
  */
 export function defineContainer<
 	const TInput extends ConfigInput<ContainerConfig>,
->(config: TInput & ContextualConfig<TInput, ContainerConfig>): TInput {
+>(config: TInput & CheckedConfig<TInput, ContainerConfig>): TInput {
 	return config;
 }
 
@@ -118,7 +181,7 @@ export function defineContainer<
  * ```
  */
 export function defineWorker<const TInput extends ConfigInput<WorkerConfig>>(
-	config: TInput & ContextualConfig<TInput, WorkerConfig>
+	config: TInput & CheckedConfig<TInput, WorkerConfig>
 ): TInput {
 	return config;
 }
