@@ -9,6 +9,8 @@ defineConfig({
 	worker: {
 		name: "inline-worker",
 		compatibilityDate: "2026-09-25",
+		env: { MESSAGE: { type: "text", value: "inline-message" } },
+		exports: { Counter: { type: "durable-object", storage: "sqlite" } },
 	},
 	containers: [
 		{
@@ -27,6 +29,26 @@ defineContainer({
 	name: "standalone-container",
 	image: { dockerfile: "./Dockerfile" },
 });
+
+defineConfig(() => ({
+	worker: { name: "factory-worker", compatibilityDate: "2026-09-26" },
+}));
+
+defineConfig(async () => ({
+	worker: { name: "async-factory-worker", compatibilityDate: "2026-09-27" },
+}));
+
+defineConfig({
+	worker: async () => ({
+		name: "nested-async-worker",
+		compatibilityDate: "2026-09-28",
+	}),
+});
+
+defineWorker(async () => ({
+	name: "async-standalone-worker",
+	compatibilityDate: "2026-09-29",
+}));
 `;
 const testFilePath = fileURLToPath(
 	new URL("inline-worker-jsdoc.ts", import.meta.url)
@@ -69,6 +91,11 @@ it("preserves JSDoc for define helper fields", ({ expect }) => {
 				'compatibilityDate: "2026-09-25"',
 				"which version of the Workers runtime is used.",
 			],
+			[
+				'value: "inline-message"',
+				"The string value made available to the Worker.",
+			],
+			['storage: "sqlite"', "Selects the SQLite-backed storage engine"],
 			['name: "inline-container"', "Name of the application."],
 			[
 				'image: { dockerfile: "./inline.Dockerfile" }',
@@ -82,6 +109,10 @@ it("preserves JSDoc for define helper fields", ({ expect }) => {
 				"The image to build or deploy.",
 			],
 			['dockerfile: "./Dockerfile"', "The path to a Dockerfile."],
+			['name: "factory-worker"', "The name of your Worker."],
+			['name: "async-factory-worker"', "The name of your Worker."],
+			['name: "nested-async-worker"', "The name of your Worker."],
+			['name: "async-standalone-worker"', "The name of your Worker."],
 		] as const) {
 			const info = languageService.getQuickInfoAtPosition(
 				testFilePath,
