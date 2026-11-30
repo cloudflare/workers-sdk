@@ -9,15 +9,15 @@ type InspectError = Error & {
 	transientMissingImage: boolean;
 };
 
-const isTransientMissingImage = (stderr: string): boolean => {
+function isTransientMissingImage(stderr: string): boolean {
 	const message = stderr.toLowerCase();
 	return (
 		message.includes("no such image") ||
 		message.includes("failed to find image")
 	);
-};
+}
 
-const createInspectError = (stderr: string): InspectError => {
+function createInspectError(stderr: string): InspectError {
 	const error = new UserError(
 		`failed inspecting image locally: ${stderr.trim()}`,
 		{
@@ -28,22 +28,23 @@ const createInspectError = (stderr: string): InspectError => {
 		stderr: stderr.trim(),
 		transientMissingImage: isTransientMissingImage(stderr),
 	});
-};
+}
 
-const createSpawnError = (error: Error): InspectError => {
+function createSpawnError(error: Error): InspectError {
 	return Object.assign(error, {
 		stderr: "",
 		transientMissingImage: false,
 	});
-};
+}
 
-const sleep = (ms: number): Promise<void> =>
-	new Promise((resolve) => setTimeout(resolve, ms));
+function sleep(ms: number): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
-const inspectOnce = async (
+async function inspectOnce(
 	dockerPath: string,
 	options: { imageTag: string; formatString: string }
-): Promise<string> => {
+): Promise<string> {
 	return new Promise((resolve, reject) => {
 		const proc = spawn(
 			dockerPath,
@@ -71,15 +72,15 @@ const inspectOnce = async (
 		});
 		proc.on("error", (error) => reject(createSpawnError(error)));
 	});
-};
+}
 
-const isRetryableInspectError = (error: unknown): error is InspectError => {
+function isRetryableInspectError(error: unknown): error is InspectError {
 	return (
 		error instanceof Error &&
 		"transientMissingImage" in error &&
 		error.transientMissingImage === true
 	);
-};
+}
 
 export async function dockerImageInspect(
 	dockerPath: string,
