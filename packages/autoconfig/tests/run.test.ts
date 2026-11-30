@@ -1313,6 +1313,44 @@ describe("runAutoConfig()", () => {
 		});
 	});
 
+	it("writes a Wrangler assets-only SPA config for Analog Minimal", async ({
+		expect,
+	}) => {
+		await seed({
+			"package.json": JSON.stringify({
+				name: "analog-minimal",
+				scripts: { build: "vite build" },
+				devDependencies: { "@analogjs/platform": "3.0.0" },
+			}),
+			"node_modules/@analogjs/platform/package.json": JSON.stringify({
+				name: "@analogjs/platform",
+				version: "3.0.0",
+			}),
+			"vite.config.ts": `import analog from "@analogjs/platform";
+import nitro from "@analogjs/vite-plugin-nitro";
+export default { plugins: [analog({ ssr: false }), nitro({ static: true })] };`,
+		});
+		const context = createMockContext();
+		const details = await getDetailsForAutoConfig({
+			context,
+			target: "wrangler",
+		});
+		await runAutoConfig(details, {
+			target: "wrangler",
+			context,
+			skipConfirmations: true,
+			runBuild: false,
+			enableTargetCliInstallation: false,
+		});
+
+		const config = JSON.parse(readFileSync("wrangler.jsonc", "utf8"));
+		expect(config).not.toHaveProperty("main");
+		expect(config.assets).toEqual({
+			directory: "./dist/analog/public",
+			not_found_handling: "single-page-application",
+		});
+	});
+
 	it("writes build configuration when an external tool owns the Worker configuration", async ({
 		expect,
 	}) => {

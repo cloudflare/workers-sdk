@@ -36,16 +36,23 @@ const generate = async (ctx: C3Context) => {
 		);
 	}
 
-	const hasTemplate = options.some(
-		(arg) =>
-			arg === "--template" ||
-			arg === "-t" ||
-			arg.startsWith("--template=") ||
-			arg.startsWith("-t=")
-	);
+	const templateOptions = options.flatMap((arg, index) => {
+		if (arg === "--template" || arg === "-t") {
+			return [options[index + 1]];
+		}
+		if (arg.startsWith("--template=") || arg.startsWith("-t=")) {
+			return [arg.slice(arg.indexOf("=") + 1)];
+		}
+		return [];
+	});
+	if (templateOptions.includes("angular-v21")) {
+		throw new Error(
+			"The Analog angular-v21 starter does not include the Nitro plugin required for Cloudflare Workers. Use --template=latest, --template=blog, --template=minimal, or --template=angular-v20."
+		);
+	}
 	await runFrameworkGenerator(ctx, [
 		ctx.project.name,
-		...(hasTemplate ? [] : ["--template=latest"]),
+		...(templateOptions.length ? [] : ["--template=latest"]),
 		// Analog's npm Vite overrides can fail as deps shift; remove once fixed upstream.
 		...(npm === "npm" ? ["--skipViteOverrides"] : []),
 	]);

@@ -27,11 +27,35 @@ describe("Analog Workers scaffolding", () => {
 		}
 	);
 
-	test("leaves server flags after the generator delimiter alone", async ({
+	test.for([
+		["--template", "angular-v21"],
+		["--template=angular-v21"],
+		["-t", "angular-v21"],
+		["-t=angular-v21"],
+	])(
+		"rejects unsupported starter %j before scaffolding",
+		async (additionalArgs, { expect }) => {
+			const ctx = createTestContext();
+			ctx.args.additionalArgs = additionalArgs;
+			if (!analog.generate) {
+				throw new Error("The Analog template must run a generator");
+			}
+			await expect(analog.generate(ctx)).rejects.toThrow(
+				"The Analog angular-v21 starter does not include the Nitro plugin required for Cloudflare Workers"
+			);
+			expect(runFrameworkGenerator).not.toHaveBeenCalled();
+		}
+	);
+
+	test("leaves flags after the generator delimiter alone", async ({
 		expect,
 	}) => {
 		const ctx = createTestContext();
-		ctx.args.additionalArgs = ["--", "--server=nestjs"];
+		ctx.args.additionalArgs = [
+			"--",
+			"--server=nestjs",
+			"--template=angular-v21",
+		];
 		if (!analog.generate) {
 			throw new Error("The Analog template must run a generator");
 		}
