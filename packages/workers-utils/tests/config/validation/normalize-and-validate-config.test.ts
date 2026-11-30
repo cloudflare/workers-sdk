@@ -12124,6 +12124,61 @@ describe("normalizeAndValidateConfig()", () => {
 			`);
 		});
 
+		it("should warn with a removal message on top-level type without flagging unexpected fields", ({
+			expect,
+		}) => {
+			const { diagnostics } = normalizeAndValidateConfig(
+				// @ts-expect-error type has been removed
+				{ name: "test-worker", type: "javascript" },
+				undefined,
+				undefined,
+				{}
+			);
+			expect(diagnostics.hasErrors()).toBe(false);
+			expect(diagnostics.hasUnexpectedFieldsInTree()).toBe(false);
+			expect(diagnostics.renderWarnings()).toMatchInlineSnapshot(`
+				"Processing wrangler configuration:
+				  - [1mRemoved[0m: "type":
+				    The "type" field was removed in Wrangler v4 and is no longer needed, so please remove it. Wrangler bundles JavaScript, TypeScript, JSX, and modules out of the box. For a custom build step, use \`build.command\` instead."
+			`);
+		});
+
+		it("should warn with a removal message on top-level and env zone_id without flagging unexpected fields", ({
+			expect,
+		}) => {
+			const topLevel = normalizeAndValidateConfig(
+				// @ts-expect-error top-level zone_id has been removed
+				{ name: "test-worker", zone_id: "zone-123" },
+				undefined,
+				undefined,
+				{}
+			);
+			expect(topLevel.diagnostics.hasErrors()).toBe(false);
+			expect(topLevel.diagnostics.hasUnexpectedFieldsInTree()).toBe(false);
+			expect(topLevel.diagnostics.renderWarnings()).toMatchInlineSnapshot(`
+				"Processing wrangler configuration:
+				  - [1mRemoved[0m: "zone_id":
+				    The "zone_id" field was removed in Wrangler v4, so please remove it. Wrangler infers each route's zone from its pattern. If a route needs an explicit zone (such as an SSL for SaaS wildcard route), set \`zone_id\` on that route instead, as \`{ pattern, zone_id }\`."
+			`);
+
+			const namedEnv = normalizeAndValidateConfig(
+				// @ts-expect-error env zone_id has been removed
+				{ name: "test-worker", env: { ENV1: { zone_id: "zone-456" } } },
+				undefined,
+				undefined,
+				{ env: "ENV1" }
+			);
+			expect(namedEnv.diagnostics.hasErrors()).toBe(false);
+			expect(namedEnv.diagnostics.hasUnexpectedFieldsInTree()).toBe(false);
+			expect(namedEnv.diagnostics.renderWarnings()).toMatchInlineSnapshot(`
+				"Processing wrangler configuration:
+
+				  - "env.ENV1" environment configuration
+				    - [1mRemoved[0m: "zone_id":
+				      The "zone_id" field was removed in Wrangler v4, so please remove it. Wrangler infers each route's zone from its pattern. If a route needs an explicit zone (such as an SSL for SaaS wildcard route), set \`zone_id\` on that route instead, as \`{ pattern, zone_id }\`."
+			`);
+		});
+
 		it("should error on invalid environment values", ({ expect }) => {
 			const expectedConfig: RawEnvironment = {
 				name: 111,
