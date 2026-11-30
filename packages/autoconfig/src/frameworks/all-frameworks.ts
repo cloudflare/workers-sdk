@@ -325,9 +325,9 @@ export function getFrameworkPackageInfo(
 	frameworkId: FrameworkInfo["id"],
 	target: AutoConfigTarget
 ): AutoConfigFrameworkPackageInfo | undefined {
-	const targetedFramework = getAllFrameworksInfos(target).find(
-		(framework) => framework.id === frameworkId
-	);
+	const targetedFramework: FrameworkInfo | undefined = getAllFrameworksInfos(
+		target
+	).find((framework) => framework.id === frameworkId);
 	assert(
 		targetedFramework,
 		`Could not determine framework package info for ${JSON.stringify(
@@ -338,7 +338,5 @@ export function getFrameworkPackageInfo(
 		targetedFramework.supported,
 		`Framework unexpectedly not supported ${JSON.stringify(frameworkId)}`
 	);
-	return "frameworkPackageInfo" in targetedFramework
-		? targetedFramework.frameworkPackageInfo
-		: undefined;
+	return targetedFramework.frameworkPackageInfo;
 }
