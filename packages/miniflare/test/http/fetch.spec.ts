@@ -5,6 +5,7 @@ import net from "node:net";
 import { setImmediate } from "node:timers/promises";
 import { URLSearchParams } from "node:url";
 import { promisify } from "node:util";
+import { gunzipSync } from "node:zlib";
 import {
 	DeferredPromise,
 	DispatchFetchDispatcher,
@@ -509,4 +510,70 @@ test("fetch: closes the runtime connection once a rejected WebSocket upgrade bod
 		dangling,
 		"no socket to the runtime may linger once the response body is consumed"
 	).toEqual([]);
+});
+
+test("dispatchFetch: keeps Content-Encoding on a compressed WebSocket upgrade rejection", async ({
+	expect,
+}) => {
+	const mf = new Miniflare({
+		host: "127.0.0.1",
+		cf: false,
+		workers: [
+			{
+				config: {
+					name: "",
+					compatibilityDate: "2025-01-01",
+					manifest: singleModuleManifest(`export default {
+						fetch() {
+							return new Response("unauthorized", {
+								status: 401,
+								headers: { "Content-Encoding": "gzip" },
+							});
+						}
+					}`),
+				},
+			},
+		],
+	});
+	useDispose(mf);
+
+	const res = await mf.dispatchFetch("http://127.0.0.1/", {
+		headers: { Upgrade: "websocket", "Accept-Encoding": "gzip" },
+	});
+	expect(res.status).toBe(401);
+	expect(res.headers.get("Content-Encoding")).toBe("gzip");
+	expect(gunzipSync(await res.arrayBuffer()).toString()).toBe("unauthorized");
+});
+
+test("dispatchFetch: removes Content-Encoding from a successful WebSocket upgrade", async ({
+	expect,
+}) => {
+	const mf = new Miniflare({
+		host: "127.0.0.1",
+		cf: false,
+		workers: [
+			{
+				config: {
+					name: "",
+					compatibilityDate: "2025-01-01",
+					manifest: singleModuleManifest(`export default {
+						fetch() {
+							const [client, server] = Object.values(new WebSocketPair());
+							server.accept();
+							return new Response(null, { status: 101, webSocket: client });
+						}
+					}`),
+				},
+			},
+		],
+	});
+	useDispose(mf);
+
+	// Accepting gzip makes Miniflare's entry Worker add the header.
+	const res = await mf.dispatchFetch("http://127.0.0.1/", {
+		headers: { Upgrade: "websocket", "Accept-Encoding": "gzip" },
+	});
+	expect(res.status).toBe(101);
+	expect(res.headers.get("Content-Encoding")).toBe(null);
+	expect(res.headers.get("MF-Content-Encoding")).toBe("gzip");
 });

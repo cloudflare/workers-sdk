@@ -1,7 +1,8 @@
 import { once } from "node:events";
 import http from "node:http";
 import net from "node:net";
-import { text } from "node:stream/consumers";
+import { buffer, text } from "node:stream/consumers";
+import { gunzipSync } from "node:zlib";
 import { DeferredPromise, Headers, Miniflare, Response } from "miniflare";
 import {
 	afterEach,
@@ -738,13 +739,22 @@ describe("handleWebSocket", () => {
 		expect(raw).not.toContain("<h1>login page</h1>");
 	});
 
-	test("reports the Worker's 401 as an unexpected response to a WebSocket client", async ({
+	test("reports the Worker's compressed 401 as an unexpected response to a WebSocket client", async ({
 		expect,
 	}) => {
-		startMiniflare(REJECTING_WORKER_SCRIPT);
+		startMiniflare(`export default {
+			fetch() {
+				return new Response("unauthorized", {
+					status: 401,
+					headers: { "Content-Encoding": "gzip" },
+				});
+			}
+		}`);
 		await listen();
 
-		const client = new WebSocket(`ws://127.0.0.1:${port}/`);
+		const client = new WebSocket(`ws://127.0.0.1:${port}/`, {
+			headers: { "Accept-Encoding": "gzip" },
+		});
 		onTestFinished(() => client.terminate());
 		const upgradeResponse = await new Promise<http.IncomingMessage>(
 			(resolve, reject) => {
@@ -754,8 +764,11 @@ describe("handleWebSocket", () => {
 				client.once("error", reject);
 			}
 		);
-		upgradeResponse.resume();
 		expect(upgradeResponse.statusCode).toBe(401);
+		expect(upgradeResponse.headers["content-encoding"]).toBe("gzip");
+		expect(gunzipSync(await buffer(upgradeResponse)).toString()).toBe(
+			"unauthorized"
+		);
 	});
 
 	test("sends the Worker rejection after a completed keep-alive response on the same socket", async ({
