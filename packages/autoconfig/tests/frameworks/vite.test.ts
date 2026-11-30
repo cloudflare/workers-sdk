@@ -88,6 +88,23 @@ export default defineConfig({ plugins: [cloudflare()] });\n`
 	});
 
 	describe("configure()", () => {
+		it.for(["js", "ts"])(
+			"preserves Wrangler's Vite setup in a typeless package with a .%s config",
+			async (extension, { expect }) => {
+				await writeFile("package.json", "{}");
+				const configPath = `vite.config.${extension}`;
+				await writeFile(
+					configPath,
+					'import { defineConfig } from "vite"; export default defineConfig({ plugins: [] });'
+				);
+				const framework = new Vite({ id: "vite", name: "Vite" });
+				await framework.configure({ ...BASE_OPTIONS, target: "wrangler" });
+				expect(readFileSync(configPath, "utf8")).toContain(
+					'import { cloudflare } from "@cloudflare/vite-plugin"'
+				);
+			}
+		);
+
 		it.for([
 			{ extension: "cjs", dryRun: false },
 			{ extension: "cjs", dryRun: true },

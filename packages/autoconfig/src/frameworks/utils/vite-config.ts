@@ -291,6 +291,11 @@ export function usesNativeJsViteConfig(
 	);
 }
 
+/**
+ * Recognizes a native-loader Vite command, optionally preceded by one-shot `tsc` commands.
+ * Watch commands are excluded because they would not reach the Vite command.
+ * @returns Whether this script can load the default config without the Vite bundler.
+ */
 function usesNativeViteLoader(
 	script: unknown,
 	command: "dev" | "build"
@@ -541,10 +546,7 @@ function renderViteConfig(
 			extension === ".js" &&
 			usesNativeJsViteConfig(projectPath, target)
 		);
-	if (
-		[".cjs", ".cts"].includes(extension) ||
-		(plainVite && bundleAsCommonJs && target !== "cf")
-	) {
+	if ([".cjs", ".cts"].includes(extension)) {
 		throw unsupportedCommonJsViteConfig();
 	}
 	let deferPluginImport = target === "cf" && bundleAsCommonJs;
