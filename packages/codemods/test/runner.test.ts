@@ -640,6 +640,7 @@ export default defineWorkersProject({
 					cf: "1.0.0",
 				},
 				name: "dry-run-test",
+				scripts: { deploy: "wrangler deploy" },
 			}),
 			[configPath]: JSON.stringify({
 				compatibility_date: "2026-09-24",
@@ -662,7 +663,7 @@ export default defineWorkersProject({
 		});
 
 		expect(result).toMatchObject({
-			changedFiles: ["cloudflare.config.ts"],
+			changedFiles: ["cloudflare.config.ts", "package.json"],
 			followUps: [],
 			requiresInstall: false,
 			status: "complete",

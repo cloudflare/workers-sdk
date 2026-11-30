@@ -1800,6 +1800,83 @@ describe("migrateWranglerConfig", () => {
 		).resolves.toContain("AUTH: bindings.worker");
 	});
 
+	it.for([
+		{
+			scripts: {
+				deploy: "wrangler deploy",
+				dev: "wrangler dev",
+				start: "wrangler dev",
+			},
+			expected: { deploy: "cf deploy", dev: "cf dev", start: "wrangler dev" },
+		},
+		{
+			scripts: {
+				build: "react-router build",
+				deploy: "npm run build && wrangler deploy",
+				preview: "npm run build && wrangler dev",
+			},
+			expected: {
+				build: "react-router build",
+				deploy: "cf deploy",
+				preview: "npm run build && wrangler dev",
+			},
+		},
+		{
+			scripts: { deploy: "$npm_execpath run build && wrangler deploy" },
+			expected: { deploy: "cf deploy" },
+		},
+		{
+			scripts: {
+				build: "astro build",
+				deploy: "astro build && wrangler deploy",
+			},
+			expected: { build: "astro build", deploy: "cf deploy" },
+		},
+		{
+			scripts: { deploy: "wrangler deploy --minify", dev: "wrangler dev" },
+			expected: { deploy: "wrangler deploy --minify", dev: "cf dev" },
+		},
+	])(
+		"points Wrangler scripts at cf: $scripts.deploy",
+		async ({ scripts, expected }, { expect }) => {
+			const packageJson = JSON.stringify({
+				devDependencies: {
+					"@cloudflare/vite-plugin": "^2.0.0-rc.0",
+					cf: "1.0.0",
+				},
+				scripts,
+			});
+			const cwd = await createProject({
+				"package.json": packageJson,
+				"wrangler.json": JSON.stringify({
+					compatibility_date: "2026-09-23",
+					name: "example-worker",
+				}),
+			});
+
+			const preview = await migrate(path.join(cwd, "wrangler.json"), {
+				dryRun: true,
+			});
+			expect(preview.changedFiles).toEqual([
+				"cloudflare.config.ts",
+				"package.json",
+			]);
+			expect(await readFile(path.join(cwd, "package.json"), "utf8")).toBe(
+				packageJson
+			);
+
+			const result = await migrate(path.join(cwd, "wrangler.json"));
+			expect(result.changedFiles).toEqual([
+				"cloudflare.config.ts",
+				"package.json",
+			]);
+			expect(
+				JSON.parse(await readFile(path.join(cwd, "package.json"), "utf8"))
+					.scripts
+			).toEqual(expected);
+		}
+	);
+
 	it("does not write during a dry run", async ({ expect }) => {
 		const cwd = await createProject({
 			"wrangler.toml":

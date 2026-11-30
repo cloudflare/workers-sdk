@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { ensureCleanGitWorktree } from "@cloudflare/cli-shared-helpers/git";
 import {
@@ -31,6 +31,7 @@ import type {
 	MigrationResult,
 	WranglerConfigMigrationOptions,
 } from "./types";
+import type { PackageJSON } from "@cloudflare/workers-utils";
 
 async function assertTargetsDoNotExist(filePaths: string[]): Promise<void> {
 	const targetsExist = await Promise.all(filePaths.map(fileExists));
@@ -50,6 +51,43 @@ function formatDependencies(packages: string[]): string {
 		return formatted.join(" and ");
 	}
 	return `${formatted.slice(0, -1).join(", ")} and ${formatted.at(-1)}`;
+}
+
+/** The build step that C3 templates run before `wrangler deploy`. */
+const RUN_BUILD_SCRIPT = /^(?:npm|pnpm|yarn|bun|\$npm_execpath) run build$/;
+
+/**
+ * Points the `dev` and `deploy` scripts that run Wrangler at cf. `cf deploy` builds the
+ * project itself, so it also replaces a build step before `wrangler deploy`. Scripts with
+ * Wrangler flags or other steps are left unchanged.
+ *
+ * @param scripts The scripts in the project's package.json.
+ *
+ * @returns All scripts with the rewrites applied, or `undefined` if none apply.
+ */
+function rewriteWranglerScripts(
+	scripts: Record<string, unknown>
+): Record<string, unknown> | undefined {
+	const rewrites: Record<string, string> = {};
+	if (scripts.dev === "wrangler dev") {
+		rewrites.dev = "cf dev";
+	}
+	const deploy =
+		typeof scripts.deploy === "string"
+			? /^(?:(.+) && )?wrangler deploy$/.exec(scripts.deploy)
+			: null;
+	const buildStep = deploy?.[1];
+	if (
+		deploy &&
+		(buildStep === undefined ||
+			buildStep === scripts.build ||
+			RUN_BUILD_SCRIPT.test(buildStep))
+	) {
+		rewrites.deploy = "cf deploy";
+	}
+	return Object.keys(rewrites).length > 0
+		? { ...scripts, ...rewrites }
+		: undefined;
 }
 
 function getMigrationStatus(
@@ -139,7 +177,8 @@ export async function migrateWranglerConfig(
 
 /**
  * Migrates the build settings of one exact Wrangler configuration file for a bundler, once
- * {@link migrateWranglerConfig} has written `cloudflare.config.ts`, and installs the packages
+ * {@link migrateWranglerConfig} has written `cloudflare.config.ts`, points the package.json
+ * scripts that run `wrangler dev` and `wrangler deploy` at cf, and installs the packages
  * the migrated project needs. With Wrangler, the settings go to `wrangler.config.ts`; with
  * Vite, the ones it doesn't carry over become follow-ups. Blocking follow-ups are added to
  * the TODO list in `cloudflare.config.ts`.
@@ -290,11 +329,20 @@ export async function migrateBundler(
 			wranglerConfig
 		);
 	}
+	// Like dependencies, scripts are only changed in the project's own readable package.json
+	const packageJsonPath = path.join(projectDirectory, "package.json");
+	const packageJson =
+		cfDepPlan.action === "install" || cfDepPlan.action === "already-installed"
+			? (JSON.parse(await readFile(packageJsonPath, "utf8")) as PackageJSON)
+			: undefined;
+	const scripts =
+		packageJson?.scripts && rewriteWranglerScripts(packageJson.scripts);
 	const changedFiles = [
 		...outputs.keys(),
 		...(followUps.some(({ blocking }) => blocking)
 			? [cloudflareConfigPath]
 			: []),
+		...(scripts ? [packageJsonPath] : []),
 	];
 	let requiresInstall =
 		cfDepPlan.action !== "already-installed" ||
@@ -310,6 +358,12 @@ export async function migrateBundler(
 			followUps,
 			outputs.keys()
 		);
+		if (scripts) {
+			await writeFile(
+				packageJsonPath,
+				`${JSON.stringify({ ...packageJson, scripts }, null, 2)}\n`
+			);
+		}
 	}
 	if (installDependencies && dependenciesToInstall.length > 0) {
 		let dependencyFollowUp: MigrationFollowUp | undefined;
@@ -368,7 +422,8 @@ export async function migrateBundler(
 	}
 
 	return {
-		changedFiles: changedFiles.map((filePath) =>
+		// Installing dependencies also reports package.json
+		changedFiles: Array.from(new Set(changedFiles), (filePath) =>
 			path.relative(projectDirectory, filePath)
 		),
 		followUps,
