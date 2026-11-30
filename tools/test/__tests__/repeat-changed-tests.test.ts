@@ -85,7 +85,17 @@ describe("readWorkspace", () => {
 	it("reads how each package runs its tests", ({ expect }) => {
 		writeFileSync(
 			path.join(root, "pnpm-workspace.yaml"),
-			'packages:\r\n  - "packages/*"\r\n  - "fixtures/*"\r\n\r\ngitChecks: false\r\n'
+			[
+				"packages:",
+				'  - "packages/*"',
+				'  - "packages/vite/playground/*"',
+				'  - "packages/vite/playground"',
+				'  - "fixtures/*"',
+				'  - "tools"',
+				"",
+				"gitChecks: false",
+				"",
+			].join("\r\n")
 		);
 		writePackage("packages/runtime", { test: "vitest run" }, [
 			"vitest.config.mts",
@@ -109,7 +119,14 @@ describe("readWorkspace", () => {
 			["vitest.workers.config.ts"]
 		);
 		writePackage("packages/lint", { test: "node rules/a.test.mjs" });
-		writePackage("packages/worker-♫", {});
+		writePackage("packages/vite", { test: "vitest run" }, ["vitest.config.ts"]);
+		writePackage(
+			"packages/vite/playground",
+			{ test: "vitest run -c vitest.config.e2e.ts" },
+			["vitest.config.e2e.ts"]
+		);
+		writePackage("packages/vite/playground/worker-♫", {});
+		writePackage("tools", { "test:ci": "vitest run" }, ["vitest.config.mts"]);
 		// Outside the workspace globs.
 		writePackage("templates/hello-world", { test: "vitest run" });
 
@@ -144,9 +161,27 @@ describe("readWorkspace", () => {
 				hasPretestCi: false,
 				hasCustomConfig: false,
 			},
-			"packages/worker-♫": {
+			"packages/vite": {
+				name: "vite",
+				usesVitest: true,
+				hasPretestCi: false,
+				hasCustomConfig: false,
+			},
+			"packages/vite/playground": {
+				name: "playground",
+				usesVitest: true,
+				hasPretestCi: false,
+				hasCustomConfig: true,
+			},
+			"packages/vite/playground/worker-♫": {
 				name: "worker-♫",
 				usesVitest: false,
+				hasPretestCi: false,
+				hasCustomConfig: false,
+			},
+			tools: {
+				name: "tools",
+				usesVitest: true,
 				hasPretestCi: false,
 				hasCustomConfig: false,
 			},
