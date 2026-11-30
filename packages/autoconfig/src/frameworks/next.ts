@@ -22,7 +22,7 @@ const VINEXT_CONFIGURATION_DESCRIPTION =
 	"Configuring project for Next.js with vinext by running `vinext init`";
 
 export const OPENNEXT_BUILD_ERROR =
-	"OpenNext builds a Worker but does not emit the Build Output v1 required by cf. Use Wrangler with OpenNext to set up and deploy this project: https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/";
+	"OpenNext builds are not supported by cf. Use Wrangler with OpenNext to set up and deploy this project: https://developers.cloudflare.com/workers/framework-guides/web-apps/opennext/";
 
 function supportsVinext(nextVersion: string): boolean {
 	return semiver(nextVersion, VINEXT_MINIMUM_NEXT_VERSION) >= 0;
@@ -149,7 +149,7 @@ function* shellTokens(script: string): Generator<string> {
 	const delimiters: { word: string; stripTabs: boolean }[] = [];
 	let arithmetic = false;
 	for (let match = tokens.exec(script); match; match = tokens.exec(script)) {
-		const [token, stripTabs, doubleQuoted, singleQuoted, unquoted] = match;
+		const [token, tabMarker, doubleQuoted, singleQuoted, unquoted] = match;
 		if (token === "<<<") {
 			tokens.lastIndex = hereStringOperandEnd(script, tokens.lastIndex);
 			continue;
@@ -159,10 +159,10 @@ function* shellTokens(script: string): Generator<string> {
 		} else if (token === ")" && script[tokens.lastIndex] === ")") {
 			arithmetic = false;
 		}
-		if (stripTabs !== undefined && !arithmetic) {
+		if (tabMarker !== undefined && !arithmetic) {
 			delimiters.push({
 				word: doubleQuoted ?? singleQuoted ?? unquoted,
-				stripTabs: stripTabs === "-",
+				stripTabs: tabMarker === "-",
 			});
 			continue;
 		}
