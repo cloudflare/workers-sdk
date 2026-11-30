@@ -3,11 +3,12 @@ import { Framework } from "./framework-class";
 import type {
 	ConfigurationOptions,
 	ConfigurationResults,
+	StaticSite,
 } from "./framework-class";
 
 export class Static extends Framework {
-	override isStaticSite(): boolean {
-		return true;
+	override findStaticSite(_projectPath: string): StaticSite {
+		return {};
 	}
 
 	configure(options: ConfigurationOptions): ConfigurationResults {

@@ -217,12 +217,13 @@ export async function getDetailsForAutoConfig({
 		logger.debug("No package.json found when running autoconfig");
 	}
 
+	let staticSite = framework.findStaticSite(projectPath);
 	let outputDir =
 		!configured &&
 		requestedOutputDir !== undefined &&
 		framework.id === staticFramework.id
 			? normalizeOutputDir(projectPath, requestedOutputDir)
-			: (framework.getOutputDir(projectPath) ??
+			: (staticSite?.outputDir ??
 				detectedFramework.dist ??
 				(await findAssetsDir(projectPath)));
 
@@ -259,6 +260,7 @@ export async function getDetailsForAutoConfig({
 	const fallbackCommands = useNativeCommands ? viteCommands : undefined;
 	if (fallbackCommands) {
 		framework = getFrameworkClassInstance("vite", target);
+		staticSite = framework.findStaticSite(projectPath);
 	}
 
 	if (fallbackCommands && detectedFramework.dist === undefined) {
@@ -268,6 +270,7 @@ export async function getDetailsForAutoConfig({
 	const baseDetails = {
 		projectPath,
 		framework,
+		staticSite,
 		packageJson,
 		packageManager,
 		nodeModulesPaths,
@@ -578,6 +581,10 @@ export async function confirmAutoConfigDetails(
 		frameworkId,
 		target
 	);
+	updatedAutoConfigDetails.staticSite =
+		updatedAutoConfigDetails.framework.findStaticSite(
+			updatedAutoConfigDetails.projectPath
+		);
 
 	const outputDir = await dialogs.prompt(
 		"What directory contains your applications' output/asset files?",

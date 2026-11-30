@@ -2,11 +2,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { parseTOML } from "@cloudflare/workers-utils";
 import { Static } from "./static";
+import type { StaticSite } from "./framework-class";
 
 /** Hugo, a site generator whose build writes only static files */
 export class Hugo extends Static {
-	override getOutputDir(projectPath: string): string | undefined {
-		return readPublishDir(projectPath);
+	override findStaticSite(projectPath: string): StaticSite {
+		return { outputDir: readPublishDir(projectPath) };
 	}
 }
 

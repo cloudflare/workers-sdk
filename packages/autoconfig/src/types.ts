@@ -1,6 +1,6 @@
 import type { AutoConfigContext, AutoConfigTarget } from "./context";
 import type { Framework } from "./frameworks/framework-class";
-import type { BuildConfig } from "./frameworks/framework-class";
+import type { BuildConfig, StaticSite } from "./frameworks/framework-class";
 import type { WorkerConfig } from "@cloudflare/config";
 import type { PackageManager } from "@cloudflare/workers-utils";
 import type { PackageJSON } from "@cloudflare/workers-utils";
@@ -43,6 +43,8 @@ type AutoConfigDetailsBase = {
 	env?: Readonly<Record<string, string>>;
 	/** The output directory (if no framework is used, points to the raw asset files) */
 	outputDir: string;
+	/** What the project's settings build, when they build only static files */
+	staticSite?: StaticSite;
 	/** The detected package manager for the project */
 	packageManager: PackageManager;
 	/** Whether the current path is at the root of a workspace */

@@ -67,6 +67,7 @@ import type {
 	ConfigurationOptions,
 	ConfigurationResults,
 	Framework,
+	StaticSite,
 } from "./frameworks/framework-class";
 import type {
 	AutoConfigDetails,
@@ -119,9 +120,7 @@ export async function runAutoConfig(
 	// Nothing saves a static site's directory, and the one cf detects can change with the project
 	if (
 		target === "cf" &&
-		updatedAutoConfigDetails.framework?.isStaticSite(
-			updatedAutoConfigDetails.projectPath
-		) === true &&
+		updatedAutoConfigDetails.staticSite !== undefined &&
 		autoConfigDetails.outputDir !== undefined &&
 		updatedAutoConfigDetails.outputDir !== undefined &&
 		updatedAutoConfigDetails.outputDir !== autoConfigDetails.outputDir
@@ -190,7 +189,7 @@ export async function runAutoConfig(
 	}
 
 	const dryRunConfigurationResults = await configureFramework(
-		autoConfigDetails.framework,
+		autoConfigDetails,
 		{
 			target,
 			outputDir: autoConfigDetails.outputDir,
@@ -374,20 +373,17 @@ export async function runAutoConfig(
 		);
 	}
 
-	const configurationResults = await configureFramework(
-		autoConfigDetails.framework,
-		{
-			target,
-			outputDir: autoConfigDetails.outputDir,
-			projectPath: autoConfigDetails.projectPath,
-			workerName: autoConfigDetails.workerName,
-			buildCommand: autoConfigDetails.buildCommand,
-			isWorkspaceRoot,
-			dryRun: false,
-			packageManager,
-			context,
-		}
-	);
+	const configurationResults = await configureFramework(autoConfigDetails, {
+		target,
+		outputDir: autoConfigDetails.outputDir,
+		projectPath: autoConfigDetails.projectPath,
+		workerName: autoConfigDetails.workerName,
+		buildCommand: autoConfigDetails.buildCommand,
+		isWorkspaceRoot,
+		dryRun: false,
+		packageManager,
+		context,
+	});
 	const workerConfig = mergeWorkerConfig(
 		defaultWorkerConfig,
 		skipCloudflareConfig ? null : configurationResults.workerConfig
@@ -694,37 +690,35 @@ function getCfPackagesToInstall(
 }
 
 /**
- * Runs a framework's setup, or the shared static setup when the framework uses it.
+ * Runs a framework's setup, or the shared static setup when the project uses it.
  *
- * @param framework The detected framework
+ * @param details The project's framework, and the static site its settings build, if any
  * @param options The setup options
  * @returns The setup results
  */
 function configureFramework(
-	framework: Framework,
+	details: { framework: Framework; staticSite?: StaticSite },
 	options: ConfigurationOptions
 ): Promise<ConfigurationResults> | ConfigurationResults {
-	return usesStaticSetup(framework, options.projectPath, options.target)
+	return usesStaticSetup(details, options.target)
 		? configureStaticSite(options)
-		: framework.configure(options);
+		: details.framework.configure(options);
 }
 
 /**
- * Whether setup uses the shared static setup. On cf, that's any framework whose settings build only
+ * Whether setup uses the shared static setup. On cf, that's any project whose settings build only
  * static files. On Wrangler, frameworks keep their own setup, so only the static framework uses it.
  *
- * @param framework The detected framework
- * @param projectPath The project directory
+ * @param details The project's framework, and the static site its settings build, if any
  * @param target The configuration target
  * @returns Whether setup uses the shared static setup
  */
 function usesStaticSetup(
-	framework: Framework,
-	projectPath: string,
+	{ framework, staticSite }: { framework: Framework; staticSite?: StaticSite },
 	target: AutoConfigTarget
 ): boolean {
 	return target === "cf"
-		? framework.isStaticSite(projectPath)
+		? staticSite !== undefined
 		: framework instanceof Static;
 }
 
@@ -1132,11 +1126,7 @@ export async function buildOperationsSummary(
 
 	if (
 		autoConfigDetails.framework &&
-		!usesStaticSetup(
-			autoConfigDetails.framework,
-			autoConfigDetails.projectPath,
-			target
-		) &&
+		!usesStaticSetup(autoConfigDetails, target) &&
 		!autoConfigDetails.framework.isConfigured(autoConfigDetails.projectPath, {
 			target,
 		})

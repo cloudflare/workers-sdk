@@ -87,6 +87,7 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 						id: "hugo",
 						name: "Hugo",
 						class: Hugo,
+						frameworkPackageInfo: undefined,
 						supportsCf: true,
 						supported: true,
 					},
@@ -281,23 +282,14 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 	] as const satisfies FrameworkInfo[];
 }
 
-/**
- * Type specific for the "static" framework.
- *
- * It is supported by autoconfig but, unlike all other frameworks, it doesn't have a package associated to it
- */
-type StaticFrameworkInfo = Omit<
-	Extract<FrameworkInfo, { supported: true }>,
-	"frameworkPackageInfo"
->;
-
 export const staticFramework = {
 	id: "static",
 	name: "Static",
 	class: Static,
+	frameworkPackageInfo: undefined,
 	supportsCf: true,
 	supported: true,
-} as const satisfies StaticFrameworkInfo;
+} as const satisfies FrameworkInfo;
 
 /**
  * Information for all the possible frameworks for a configuration target. This includes the "static" framework.
@@ -309,7 +301,7 @@ export function getAllFrameworksInfos(target: AutoConfigTarget) {
 	return [
 		staticFramework,
 		...getAllKnownFrameworks(target),
-	] as const satisfies (FrameworkInfo | StaticFrameworkInfo)[];
+	] as const satisfies FrameworkInfo[];
 }
 
 /**
@@ -326,9 +318,9 @@ export function getFrameworkPackageInfo(
 	frameworkId: FrameworkInfo["id"],
 	target: AutoConfigTarget
 ): AutoConfigFrameworkPackageInfo | undefined {
-	const targetedFramework: FrameworkInfo | undefined = getAllFrameworksInfos(
-		target
-	).find((framework) => framework.id === frameworkId);
+	const targetedFramework = getAllFrameworksInfos(target).find(
+		(framework) => framework.id === frameworkId
+	);
 	assert(
 		targetedFramework,
 		`Could not determine framework package info for ${JSON.stringify(
