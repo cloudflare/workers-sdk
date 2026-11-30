@@ -1,7 +1,7 @@
 ---
 "@cloudflare/workers-shared": patch
 "@cloudflare/pages-shared": patch
-"@cloudflare/vite-plugin": patch
+"@cloudflare/vite-plugin": minor
 "miniflare": patch
 ---
 
