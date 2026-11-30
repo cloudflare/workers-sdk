@@ -1,4 +1,4 @@
-import path from "node:path";
+import { normalizeRelativePath } from "@cloudflare/workers-utils";
 import {
 	CONFIGURATION_DOCS_URL,
 	ENVIRONMENTS_DOCS_URL,
@@ -407,12 +407,6 @@ function addViteToolingFollowUp(
 	}
 }
 
-function normalizeDirectory(directory: string): string {
-	return path.posix
-		.normalize(directory.replaceAll("\\", "/"))
-		.replace(/(.)\/+$/, "$1");
-}
-
 /**
  * Checks whether the Vite build deploys a Wrangler assets directory's files at the same URLs,
  * going by default folder names: it's Vite's default public folder, which Vite copies into its
@@ -424,7 +418,7 @@ function normalizeDirectory(directory: string): string {
  * @returns Whether the Vite build deploys the directory's files
  */
 function isDeployedByVite(directory: string, outputDir?: string): boolean {
-	const normalizedDirectory = normalizeDirectory(directory);
+	const normalizedDirectory = normalizeRelativePath(directory);
 	if (normalizedDirectory === "public") {
 		return true;
 	}
@@ -432,7 +426,7 @@ function isDeployedByVite(directory: string, outputDir?: string): boolean {
 		return false;
 	}
 
-	return normalizedDirectory === normalizeDirectory(outputDir);
+	return normalizedDirectory === normalizeRelativePath(outputDir);
 }
 
 /**
