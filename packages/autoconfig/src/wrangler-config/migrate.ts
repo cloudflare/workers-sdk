@@ -177,7 +177,7 @@ export async function migrateBundler(
 		bundler,
 		outputDir
 	);
-	const followUps = [...build.followUps];
+	const followUps = [...(options.followUps ?? []), ...build.followUps];
 	const wranglerConfig = renderWranglerConfig(build);
 	const [cfDepPlan, wranglerDepPlan, vitePluginDepPlan] = await Promise.all([
 		planCfDependencyInstallation(projectDirectory),

@@ -9,6 +9,8 @@ export interface WranglerConfigMigrationOptions {
 export interface BundlerMigrationOptions {
 	bundler?: MigrationBundler;
 	dryRun?: boolean;
+	/** Follow-ups from the caller's own migration steps, such as framework setup. They are returned and written like the bundler's own: blocking ones go to the TODO list in `cloudflare.config.ts`. */
+	followUps?: MigrationFollowUp[];
 	/**
 	 * The folder the project's build writes to, relative to the Wrangler config. Pass the
 	 * `outputDir` that detection reports. With Vite, a Wrangler assets directory that is this

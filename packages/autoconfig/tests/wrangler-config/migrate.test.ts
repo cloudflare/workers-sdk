@@ -839,6 +839,43 @@ describe("migrateWranglerConfig", () => {
 		expect(result.requiresInstall).toBe(false);
 	});
 
+	it("adds the caller's follow-ups to the result and the TODO list", async ({
+		expect,
+	}) => {
+		const cwd = await createProject({
+			"package.json": JSON.stringify({
+				devDependencies: { cf: "1.0.0", wrangler: "^4.136.0" },
+				name: "example-worker",
+			}),
+			"wrangler.json": JSON.stringify({
+				compatibility_date: "2026-09-23",
+				name: "example-worker",
+			}),
+		});
+		const followUp = {
+			blocking: true,
+			code: "framework-setup-failed",
+			message: "cf can't set up SvelteKit yet.",
+		};
+
+		const result = await migrate(path.join(cwd, "wrangler.json"), {
+			bundler: "wrangler",
+			followUps: [followUp],
+		});
+
+		expect(result).toMatchObject({
+			changedFiles: ["cloudflare.config.ts"],
+			followUps: [followUp],
+			status: "needs-intervention",
+		});
+		const output = await readFile(
+			path.join(cwd, "cloudflare.config.ts"),
+			"utf8"
+		);
+		expect(output).toContain(followUp.message);
+		expect(output).toContain("Migration incomplete.");
+	});
+
 	it("skips unreadable dependency state when installation is disabled", async ({
 		expect,
 	}) => {
