@@ -36,7 +36,7 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 				// Analog didn't work well before 2.0.0 with Cloudflare
 				// See: https://github.com/cloudflare/workers-sdk/issues/11470
 				minimumVersion: "2.0.0",
-				maximumKnownMajorVersion: "2",
+				maximumKnownMajorVersion: "3",
 			},
 			supportsCf: false,
 			supported: true,

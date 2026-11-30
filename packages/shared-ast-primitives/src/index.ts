@@ -11,6 +11,7 @@ import type { Program } from "esprima";
 // guards, and `types.visit`). Re-exported directly so `types` keeps its
 // namespace and can be used in type positions.
 export { print, types } from "recast";
+export { isAnalogStaticSite } from "./analog";
 
 /*
   CODEMOD TIPS & TRICKS
