@@ -9,6 +9,7 @@ import type {
 	RemoteProxySessionData,
 } from "./maybe-start-or-update-session";
 import type { startRemoteProxySession } from "./start-remote-proxy-session";
+import type { Binding } from "@cloudflare/workers-utils";
 import type { RemoteProxyConnectionString } from "miniflare";
 
 function createTestLogger(): RemoteBindingsLogger {
@@ -40,6 +41,125 @@ function createTestSession() {
 }
 
 describe("maybeStartOrUpdateRemoteProxySession", () => {
+	it.for<Record<string, Binding>>([
+		{ AI: { type: "ai" } },
+		{ AI: { type: "ai", remote: true } },
+		{
+			VECTORS: { type: "vectorize", index_name: "search", remote: true },
+		},
+		{ KV: { type: "kv_namespace", id: "kv", remote: true } },
+		{ DB: { type: "hyperdrive", id: "db", remote: true } },
+		{
+			ORDERS: { type: "k2", stream: "orders" },
+			DB: { type: "hyperdrive", id: "db", remote: false },
+		},
+		{
+			ORDERS: { type: "k2", stream: "orders" },
+			KV: { type: "kv_namespace", id: "kv", remote: true },
+		},
+	])(
+		"defers the connection for any remote bindings (%j)",
+		async (bindings, { expect }) => {
+			const startSession = vi
+				.fn<typeof startRemoteProxySession>()
+				.mockResolvedValue(createTestSession());
+			await maybeStartOrUpdateRemoteProxySession(
+				{ bindings },
+				undefined,
+				testAuth,
+				{ cliDisplayName: "Wrangler", logger: createTestLogger() },
+				startSession
+			);
+			expect(startSession).toHaveBeenCalledWith(
+				pickRemoteBindings(bindings),
+				expect.objectContaining({ lazy: true, auth: testAuth })
+			);
+		}
+	);
+
+	it("reuses the lazy session when remote Hyperdrive is added or removed", async ({
+		expect,
+	}) => {
+		const startSession = vi.fn<typeof startRemoteProxySession>(async () =>
+			createTestSession()
+		);
+		const context: RemoteBindingsContext = {
+			cliDisplayName: "Wrangler",
+			logger: createTestLogger(),
+		};
+		const bindings = {
+			KV: { type: "kv_namespace", id: "kv", remote: true },
+		} satisfies Record<string, Binding>;
+		const withHyperdrive = {
+			...bindings,
+			DB: { type: "hyperdrive", id: "db", remote: true },
+		} satisfies Record<string, Binding>;
+		const first = await maybeStartOrUpdateRemoteProxySession(
+			{ bindings },
+			undefined,
+			testAuth,
+			context,
+			startSession
+		);
+		const added = await maybeStartOrUpdateRemoteProxySession(
+			{ bindings: withHyperdrive },
+			first,
+			testAuth,
+			context,
+			startSession
+		);
+		const removed = await maybeStartOrUpdateRemoteProxySession(
+			{ bindings },
+			added,
+			testAuth,
+			context,
+			startSession
+		);
+		expect(added?.session).toBe(first?.session);
+		expect(removed?.session).toBe(first?.session);
+		expect(first?.session.dispose).not.toHaveBeenCalled();
+		expect(startSession).toHaveBeenCalledOnce();
+		expect(first?.session.updateBindings).toHaveBeenNthCalledWith(
+			1,
+			withHyperdrive
+		);
+		expect(first?.session.updateBindings).toHaveBeenNthCalledWith(2, bindings);
+	});
+
+	it("reuses a session when replacing a remote-only binding with a local-capable remote binding", async ({
+		expect,
+	}) => {
+		const startSession = vi
+			.fn<typeof startRemoteProxySession>()
+			.mockImplementation(async () => createTestSession());
+		const context: RemoteBindingsContext = {
+			cliDisplayName: "Wrangler",
+			logger: createTestLogger(),
+		};
+		const first = await maybeStartOrUpdateRemoteProxySession(
+			{ bindings: { AI: { type: "ai" } } },
+			undefined,
+			testAuth,
+			context,
+			startSession
+		);
+		const bindings = {
+			KV: { type: "kv_namespace" as const, id: "kv", remote: true },
+		};
+		const next = await maybeStartOrUpdateRemoteProxySession(
+			{ bindings },
+			first,
+			testAuth,
+			context,
+			startSession
+		);
+		expect(first?.session.dispose).not.toHaveBeenCalled();
+		expect(next?.session).toBe(first?.session);
+		expect(first?.session.updateBindings).toHaveBeenCalledExactlyOnceWith(
+			bindings
+		);
+		expect(startSession).toHaveBeenCalledOnce();
+	});
 	it.for([undefined, true])(
 		"selects K2 bindings for remote development with remote=%s",
 		(remote, { expect }) => {
@@ -158,7 +278,12 @@ describe("maybeStartOrUpdateRemoteProxySession", () => {
 		const startSession = vi.fn<typeof startRemoteProxySession>();
 
 		const result = await maybeStartOrUpdateRemoteProxySession(
-			{ bindings: {} },
+			{
+				bindings: {
+					LOCAL: { type: "kv_namespace", id: "local", remote: false },
+					DEFAULT: { type: "kv_namespace", id: "default" },
+				},
+			},
 			undefined,
 			testAuth,
 			{ cliDisplayName: "Wrangler", logger: createTestLogger() },

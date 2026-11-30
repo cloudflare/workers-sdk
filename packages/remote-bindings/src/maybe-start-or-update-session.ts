@@ -70,7 +70,7 @@ export type RemoteBindingsContext = {
 	logger: RemoteBindingsLogger;
 };
 
-/** Potentially starts or updates a remote proxy session. */
+/** Starts or updates a remote proxy session, deferring connection when possible. */
 export async function maybeStartOrUpdateRemoteProxySession(
 	workerConfigObject: WorkerConfigObject,
 	preExistingRemoteProxySessionData: RemoteProxySessionData | null | undefined,
@@ -100,45 +100,26 @@ export async function maybeStartOrUpdateRemoteProxySession(
 			: deepStrictEqual(hook, preExistingRemoteProxySessionData?.auth);
 	let remoteProxySession = preExistingRemoteProxySessionData?.session;
 
-	if (!authSameAsBefore) {
-		if (preExistingRemoteProxySessionData?.session) {
-			await preExistingRemoteProxySessionData.session.dispose();
-		}
-
+	if (!remoteProxySession || !authSameAsBefore) {
+		await remoteProxySession?.dispose();
 		remoteProxySession = await startSession(remoteBindings, {
 			workerName: workerConfigObject.name,
 			complianceRegion: workerConfigObject.complianceRegion,
 			cliDisplayName: context.cliDisplayName,
 			auth: hook,
+			lazy: true,
 			logger: context.logger,
 		});
-	} else {
-		const remoteBindingsAreSameAsBefore = deepStrictEqual(
+	} else if (
+		!deepStrictEqual(
 			remoteBindings,
 			preExistingRemoteProxySessionData?.remoteBindings
-		);
-
-		if (!remoteBindingsAreSameAsBefore) {
-			if (!remoteProxySession) {
-				if (Object.keys(remoteBindings).length > 0) {
-					remoteProxySession = await startSession(remoteBindings, {
-						workerName: workerConfigObject.name,
-						complianceRegion: workerConfigObject.complianceRegion,
-						cliDisplayName: context.cliDisplayName,
-						auth: hook,
-						logger: context.logger,
-					});
-				}
-			} else {
-				await remoteProxySession.updateBindings(remoteBindings);
-			}
-		}
+		)
+	) {
+		await remoteProxySession.updateBindings(remoteBindings);
 	}
 
-	await remoteProxySession?.ready;
-	if (!remoteProxySession) {
-		return null;
-	}
+	await remoteProxySession.ready;
 	return {
 		session: remoteProxySession,
 		remoteBindings,
