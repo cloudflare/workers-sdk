@@ -451,7 +451,7 @@ function addViteAssetsDirectoryFollowUp(
 	followUps.push(
 		createFollowUp(
 			"vite-assets-directory",
-			`Vite doesn't deploy the files in the Wrangler assets directory \`${directory}\`. Move them into Vite's public folder (\`public\` by default), or point Vite's \`publicDir\` at it.`,
+			`Vite may not deploy the files in the Wrangler assets directory \`${directory}\`. If it's where your Vite build writes, remove this TODO. Otherwise, move its files into Vite's public folder (\`public\` by default), or point Vite's \`publicDir\` at it.`,
 			{
 				docsUrl: CONFIGURATION_DOCS_URL,
 				sourcePath: `${sourcePrefix ? `${sourcePrefix}.` : ""}assets.directory`,
