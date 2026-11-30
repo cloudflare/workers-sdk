@@ -12139,7 +12139,7 @@ describe("normalizeAndValidateConfig()", () => {
 			expect(diagnostics.renderWarnings()).toMatchInlineSnapshot(`
 				"Processing wrangler configuration:
 				  - [1mRemoved[0m: "type":
-				    The "type" field was removed in Wrangler v4 and is no longer needed. Wrangler bundles JavaScript, TypeScript, JSX, and modules out of the box; for custom build steps, use the \`[build]\` configuration. Please remove "type" from your configuration file."
+				    The "type" field was removed in Wrangler v4 and is no longer needed, so please remove it. Wrangler bundles JavaScript, TypeScript, JSX, and modules out of the box. For a custom build step, use \`build.command\` instead."
 			`);
 		});
 
@@ -12158,7 +12158,7 @@ describe("normalizeAndValidateConfig()", () => {
 			expect(topLevel.diagnostics.renderWarnings()).toMatchInlineSnapshot(`
 				"Processing wrangler configuration:
 				  - [1mRemoved[0m: "zone_id":
-				    The "zone_id" field was removed in Wrangler v4. For standard routes, Wrangler infers the zone from your route pattern automatically; when explicit zone configuration is needed (such as SSL for SaaS wildcard routes), specify \`zone_id\` per route object in \`routes\` (for example, \`routes = [{ pattern = "example.com/*", zone_id = "..." }]\`). Please remove "zone_id" from your configuration file."
+				    The "zone_id" field was removed in Wrangler v4, so please remove it. Wrangler infers each route's zone from its pattern. If a route needs an explicit zone (such as an SSL for SaaS wildcard route), set \`zone_id\` on that route instead, as \`{ pattern, zone_id }\`."
 			`);
 
 			const namedEnv = normalizeAndValidateConfig(
@@ -12175,7 +12175,7 @@ describe("normalizeAndValidateConfig()", () => {
 
 				  - "env.ENV1" environment configuration
 				    - [1mRemoved[0m: "zone_id":
-				      The "zone_id" field was removed in Wrangler v4. For standard routes, Wrangler infers the zone from your route pattern automatically; when explicit zone configuration is needed (such as SSL for SaaS wildcard routes), specify \`zone_id\` per route object in \`routes\` (for example, \`routes = [{ pattern = "example.com/*", zone_id = "..." }]\`). Please remove "zone_id" from your configuration file."
+				      The "zone_id" field was removed in Wrangler v4, so please remove it. Wrangler infers each route's zone from its pattern. If a route needs an explicit zone (such as an SSL for SaaS wildcard route), set \`zone_id\` on that route instead, as \`{ pattern, zone_id }\`."
 			`);
 		});
 
