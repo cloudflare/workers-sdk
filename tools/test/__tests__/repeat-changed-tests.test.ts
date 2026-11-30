@@ -1,5 +1,8 @@
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, it } from "vitest";
+import { afterEach, beforeEach, describe, it } from "vitest";
+import { clean } from "../../clean/clean";
 import {
 	groupTestFiles,
 	platformExclusion,
@@ -57,35 +60,97 @@ describe("runsConcurrently", () => {
 });
 
 describe("readWorkspace", () => {
-	const workspace = readWorkspace(path.resolve(__dirname, "../../.."));
-
-	it("reads how each real package runs its tests", ({ expect }) => {
-		expect(workspace.get("packages/miniflare")).toEqual({
-			name: "miniflare",
-			usesVitest: true,
-			hasPretestCi: false,
-			hasCustomConfig: false,
-		});
-		expect(workspace.get("fixtures/workers-with-assets-spa")).toMatchObject({
-			usesVitest: true,
-			hasPretestCi: true,
-		});
-		expect(
-			workspace.get("fixtures/vitest-plugin-remote-bindings")
-		).toMatchObject({ usesVitest: true, hasCustomConfig: true });
-		expect(workspace.get("packages/lint-config-shared")).toMatchObject({
-			usesVitest: false,
-		});
-		// A package with both default and custom-named configs.
-		expect(workspace.get("packages/local-explorer-ui")).toMatchObject({
-			hasCustomConfig: true,
-		});
+	let root: string;
+	beforeEach(() => {
+		root = realpathSync(mkdtempSync(path.join(tmpdir(), "repeat-tests-")));
 	});
+	afterEach(() => clean([root]));
 
-	it("includes packages with non-ASCII directory names", ({ expect }) => {
-		expect(
-			workspace.has("packages/vite-plugin-cloudflare/playground/worker-♫")
-		).toBe(true);
+	/** Write a workspace package with the given scripts and root files. */
+	function writePackage(
+		dir: string,
+		scripts: Record<string, string>,
+		files: string[] = []
+	) {
+		mkdirSync(path.join(root, dir), { recursive: true });
+		writeFileSync(
+			path.join(root, dir, "package.json"),
+			JSON.stringify({ name: path.basename(dir), scripts })
+		);
+		for (const file of files) {
+			writeFileSync(path.join(root, dir, file), "");
+		}
+	}
+
+	it("reads how each package runs its tests", ({ expect }) => {
+		writeFileSync(
+			path.join(root, "pnpm-workspace.yaml"),
+			'packages:\r\n  - "packages/*"\r\n  - "fixtures/*"\r\n\r\ngitChecks: false\r\n'
+		);
+		writePackage("packages/runtime", { test: "vitest run" }, [
+			"vitest.config.mts",
+		]);
+		writePackage(
+			"packages/explorer",
+			{ test: "vitest run", "test:e2e": "vitest run -c vitest.config.e2e.ts" },
+			["vitest.config.mts", "vitest.config.e2e.ts"]
+		);
+		writePackage(
+			"fixtures/browser",
+			{ "pretest:ci": "playwright install chromium", "test:ci": "vitest run" },
+			["vitest.config.mts"]
+		);
+		writePackage(
+			"fixtures/remote",
+			{
+				"test:ci": "node run-tests.mjs",
+				test: "vitest run --config vitest.workers.config.ts",
+			},
+			["vitest.workers.config.ts"]
+		);
+		writePackage("packages/lint", { test: "node rules/a.test.mjs" });
+		writePackage("packages/worker-♫", {});
+		// Outside the workspace globs.
+		writePackage("templates/hello-world", { test: "vitest run" });
+
+		expect(Object.fromEntries(readWorkspace(root))).toEqual({
+			"packages/runtime": {
+				name: "runtime",
+				usesVitest: true,
+				hasPretestCi: false,
+				hasCustomConfig: false,
+			},
+			"packages/explorer": {
+				name: "explorer",
+				usesVitest: true,
+				hasPretestCi: false,
+				hasCustomConfig: true,
+			},
+			"fixtures/browser": {
+				name: "browser",
+				usesVitest: true,
+				hasPretestCi: true,
+				hasCustomConfig: false,
+			},
+			"fixtures/remote": {
+				name: "remote",
+				usesVitest: true,
+				hasPretestCi: false,
+				hasCustomConfig: true,
+			},
+			"packages/lint": {
+				name: "lint",
+				usesVitest: false,
+				hasPretestCi: false,
+				hasCustomConfig: false,
+			},
+			"packages/worker-♫": {
+				name: "worker-♫",
+				usesVitest: false,
+				hasPretestCi: false,
+				hasCustomConfig: false,
+			},
+		});
 	});
 });
 
