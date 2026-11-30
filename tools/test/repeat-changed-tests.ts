@@ -214,7 +214,7 @@ function closestAncestor(
 }
 
 /** Map each workspace package directory to the package. */
-function readWorkspace(root: string): Map<string, WorkspacePackage> {
+export function readWorkspace(root: string): Map<string, WorkspacePackage> {
 	const manifest = readFileSync(path.join(root, "pnpm-workspace.yaml"), "utf8");
 	const section = /^packages:\r?\n((?:[ \t]+-.*\n)+)/m.exec(manifest);
 	assert(section, "Expected a packages list in pnpm-workspace.yaml");
