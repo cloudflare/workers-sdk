@@ -57,6 +57,11 @@ const RESERVED_WORKFLOW_INSTANCE_IDS: ReadonlySet<string> = new Set([
 // The shape of instance IDs that Workflows generates itself.
 const RESERVED_GENERATED_WORKFLOW_INSTANCE_ID_REGEX = /^cf_[0-9a-f]{64}$/;
 
+/**
+ * Checks for IDs that a new instance can't use even though they pass
+ * `isValidWorkflowInstanceId()`. IDs that address existing instances are
+ * checked with `isValidAddressableWorkflowInstanceId()` instead.
+ */
 export function isReservedWorkflowInstanceId(id: string): boolean {
 	return (
 		RESERVED_WORKFLOW_INSTANCE_IDS.has(id) ||

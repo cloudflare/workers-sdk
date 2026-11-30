@@ -64,6 +64,11 @@ export function createWorkflowError(
 	return new WorkflowError(`(${errorCode}) ${message}`);
 }
 
+/**
+ * Returns the plain `Error` that the production binding rejects with. A
+ * `WorkflowError` would reach a calling Worker without the
+ * `enhanced_error_serialization` flag as `WorkflowError: <message>`.
+ */
 export function createBindingError(message: string, errorCode: string): Error {
 	return new Error(`(${errorCode}) ${message}`);
 }

@@ -440,11 +440,18 @@ export class WorkflowBinding extends WorkerEntrypoint<Env> {
 		return await stub.hasInstance();
 	}
 
+	/**
+	 * Creates an instance as the production binding does. A missing or `null`
+	 * argument gets a generated ID, and `params: null` runs the instance with
+	 * `{}` as its payload. Rejects with a plain `Error` whose message starts with
+	 * `(body)` for invalid options or params that storage can't clone,
+	 * `(instance.invalid_id)` for an invalid or reserved ID, or
+	 * `(instance.already_exists)` for an ID that's in use.
+	 */
 	public async create(options?: WorkflowInstanceCreateOptions): Promise<{
 		id: string;
 	}> {
-		// Like the production binding, treat a missing or null argument as no
-		// options, check the options before the id, and reject with plain Errors.
+		// Like the production binding, check the options before the id.
 		const createOptions = options ?? {};
 		const validation = createOptionsSchema.safeParse(createOptions);
 		if (!validation.success) {
@@ -476,8 +483,6 @@ export class WorkflowBinding extends WorkerEntrypoint<Env> {
 			throw duplicateInstanceError(id);
 		}
 
-		// Like the production binding, run the instance with {} when the params
-		// are null.
 		const params = createOptions.params ?? {};
 
 		// The production engine stores params with the instance, after its
