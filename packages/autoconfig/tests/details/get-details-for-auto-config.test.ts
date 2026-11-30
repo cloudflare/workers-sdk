@@ -225,6 +225,61 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 
 	it.for([
 		{
+			label: "a variable in next.config.mjs",
+			files: {
+				"next.config.mjs":
+					'const nextConfig = { output: "export" };\nexport default nextConfig;\n',
+			},
+			staticSite: { outputDir: "out" },
+		},
+		{
+			label: "module.exports in next.config.js",
+			files: { "next.config.js": 'module.exports = { output: "export" };\n' },
+			staticSite: { outputDir: "out" },
+		},
+		{
+			label: "a typed next.config.ts with a distDir",
+			files: {
+				"next.config.ts":
+					'import type { NextConfig } from "next";\nconst nextConfig: NextConfig = { output: "export", distDir: "build" };\nexport default nextConfig;\n',
+			},
+			staticSite: { outputDir: "build" },
+		},
+		{
+			label: "a computed output",
+			files: {
+				"next.config.mjs": "export default { output: process.env.OUTPUT };\n",
+			},
+			staticSite: undefined,
+		},
+		{
+			label: "a wrapped config",
+			files: {
+				"next.config.mjs":
+					'import createMDX from "@next/mdx";\nexport default createMDX()({ output: "export" });\n',
+			},
+			staticSite: undefined,
+		},
+	])(
+		"reads a Next.js static export from $label",
+		async ({ files, staticSite }, { expect }) => {
+			await seed({
+				...files,
+				"package.json": JSON.stringify({ dependencies: { next: "15.5.0" } }),
+			});
+
+			await expect(
+				details.getDetailsForAutoConfig({ context })
+			).resolves.toMatchObject({
+				framework: { id: "next" },
+				staticSite,
+				outputDir: staticSite?.outputDir ?? ".next",
+			});
+		}
+	);
+
+	it.for([
+		{
 			how: "npm package",
 			files: {
 				"package.json": JSON.stringify({ dependencies: { gatsby: "5" } }),

@@ -444,6 +444,44 @@ describe("runAutoConfig()", () => {
 		});
 	});
 
+	it.for([
+		// Below the version OpenNext needs, which the static setup doesn't use
+		{
+			target: "cf",
+			version: "14.1.0",
+			deploy: "npx next build && cf deploy out",
+		},
+		{
+			target: "wrangler",
+			version: "15.5.0",
+			deploy: "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
+		},
+	] as const)(
+		"sets up a Next.js $version static export on $target",
+		async ({ target, version, deploy }, { expect }) => {
+			await seed({
+				"next.config.mjs": 'export default { output: "export" };\n',
+				"package.json": JSON.stringify({
+					name: "next-site",
+					dependencies: { next: version },
+				}),
+				"node_modules/next/package.json": JSON.stringify({
+					name: "next",
+					version,
+				}),
+			});
+			const context = createMockContext();
+			const details = await getDetailsForAutoConfig({ context, target });
+			const summary = await runAutoConfig(details, {
+				context,
+				target,
+				dryRun: true,
+			});
+
+			expect(summary.scripts).toMatchObject({ deploy });
+		}
+	);
+
 	it("includes the build in the hint for a directory chosen during setup", async ({
 		expect,
 	}) => {

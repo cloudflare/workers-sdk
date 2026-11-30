@@ -168,12 +168,12 @@ export async function runAutoConfig(
 	const { packageManager } = autoConfigDetails;
 	const isWorkspaceRoot = autoConfigDetails.isWorkspaceRoot ?? false;
 
-	const frameworkPackageInfo = isKnownFramework(
-		autoConfigDetails.framework.id,
-		target
-	)
-		? getFrameworkPackageInfo(autoConfigDetails.framework.id, target)
-		: undefined;
+	// The shared static setup runs only the site's build, so the framework's version limits don't apply
+	const frameworkPackageInfo =
+		isKnownFramework(autoConfigDetails.framework.id, target) &&
+		!usesStaticSetup(autoConfigDetails, target)
+			? getFrameworkPackageInfo(autoConfigDetails.framework.id, target)
+			: undefined;
 	const workspaceVite = getWorkspaceVite(autoConfigDetails, target);
 	const validateViteAfterInstall = needsViteInstall(
 		autoConfigDetails,
