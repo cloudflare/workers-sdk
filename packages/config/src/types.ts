@@ -12,7 +12,7 @@ import type {
 	AiSearchBinding,
 	AiSearchNamespaceBinding,
 	AnalyticsEngineDatasetBinding,
-	AnalyticsSQLBinding,
+	AnalyticsSqlBinding,
 	ArtifactsBinding,
 	AssetsBinding,
 	BrowserBinding,
@@ -28,10 +28,12 @@ import type {
 	LogfwdrBinding,
 	MediaBinding,
 	MtlsCertificateBinding,
+	OidcTokenBinding,
 	PipelineBinding,
 	QueueBinding,
 	R2Binding,
 	RateLimitBinding,
+	RealtimeKitBinding,
 	SecretBinding,
 	SecretsStoreSecretBinding,
 	SendEmailBinding,
@@ -106,7 +108,7 @@ type Binding =
 	| AiSearchBinding
 	| AiSearchNamespaceBinding
 	| AnalyticsEngineDatasetBinding
-	| AnalyticsSQLBinding
+	| AnalyticsSqlBinding
 	| ArtifactsBinding
 	| AssetsBinding
 	| BrowserBinding
@@ -114,6 +116,7 @@ type Binding =
 	| DispatchNamespaceBinding
 	| DurableObjectBinding
 	| FlagshipBinding
+	| RealtimeKitBinding
 	| HyperdriveBinding
 	| ImagesBinding
 	| JsonBinding
@@ -122,6 +125,7 @@ type Binding =
 	| LogfwdrBinding
 	| MediaBinding
 	| MtlsCertificateBinding
+	| OidcTokenBinding
 	| PipelineBinding
 	| QueueBinding
 	| R2Binding
@@ -366,7 +370,7 @@ export interface DurableObjectContainerConfig extends BaseContainerConfig {
 
 /**
  * Container application configuration. This is the input shape passed to
- * `defineContainer` and parsed at runtime by `InputContainerSchema`.
+ * `defineContainer` and parsed at runtime by `ContainerConfigSchema`.
  */
 export type ContainerConfig =
 	| DurableObjectContainerConfig
@@ -376,7 +380,7 @@ export type ContainerConfig =
  * Worker configuration. This is the input shape passed to
  * [`defineWorker`](https://developers.cloudflare.com/workers/wrangler/configuration/).
  *
- * Fields are parsed and normalised at runtime by `InputWorkerSchema` before
+ * Fields are parsed and normalised at runtime by `WorkerConfigSchema` before
  * being passed to downstream tooling.
  */
 export interface WorkerConfig {
@@ -602,6 +606,29 @@ export interface WorkerConfig {
 	};
 
 	/**
+	 * Cloudflare Images configuration for this Worker. The Images binding
+	 * itself is declared in `env`.
+	 */
+	images?: {
+		/** Configures `/cdn-cgi/image/...` URL transformations for this Worker. */
+		urlTransformations?: {
+			/**
+			 * Whether URL transformations are enabled. Set to `false` to disable
+			 * them, overriding any zone-level setting.
+			 */
+			enabled: boolean;
+			/**
+			 * Origins that images may be fetched from, e.g. `"images.example.com"`,
+			 * `"*.example.com"` or `"images.example.com/uploads/"`, without the protocol.
+			 * When set, only these origins are allowed; the Worker's own zone isn't implied.
+			 * Use `["*"]` to allow any origin, which is less secure as anyone can then
+			 * use this Worker to transform images from any site. At most 10 entries.
+			 */
+			allowedOrigins?: string[];
+		};
+	};
+
+	/**
 	 * Whether we use `<name>.<subdomain>.workers.dev` to
 	 * test and deploy your Worker.
 	 *
@@ -618,13 +645,6 @@ export interface WorkerConfig {
 	 * @default false
 	 */
 	previewUrls?: boolean;
-
-	/**
-	 * Designates this Worker as an internal-only "first-party" Worker.
-	 *
-	 * @internal
-	 */
-	firstPartyWorker?: boolean;
 
 	/**
 	 * Experimental features. Fields here may change or be removed without a
@@ -644,6 +664,12 @@ export interface WorkerConfig {
 			/** The name of the service streaming tail events will be forwarded to. */
 			worker: string;
 		}>;
+		/**
+		 * Designates this Worker as an internal-only "first-party" Worker.
+		 *
+		 * @internal
+		 */
+		firstPartyWorker?: boolean;
 	};
 
 	/**

@@ -40,7 +40,7 @@ describe("Astro framework", () => {
 	runInTempDir();
 
 	beforeEach(() => {
-		vi.spyOn(cliCommand, "runCommand").mockImplementation(async () => {});
+		vi.spyOn(cliCommand, "runCommand").mockImplementation(async () => "");
 		vi.spyOn(cliPackages, "installPackages").mockImplementation(async () => {});
 	});
 
@@ -53,19 +53,19 @@ describe("Astro framework", () => {
 				getOptions(projectPath)
 			);
 
-			expect(cliPackages.installPackages).toHaveBeenCalledWith(
-				"npm",
-				["astro@beta"],
-				expect.objectContaining({ cwd: projectPath })
-			);
+			expect(cliPackages.installPackages).not.toHaveBeenCalled();
 			expect(cliCommand.runCommand).toHaveBeenCalledWith(
-				["npx", "astro", "add", "@astrojs/cloudflare@beta", "-y"],
+				["npx", "astro@beta", "add", "@astrojs/cloudflare@beta", "-y"],
 				expect.objectContaining({ cwd: projectPath })
 			);
 			expect(existsSync(join(projectPath, "public", ".assetsignore"))).toBe(
 				false
 			);
-			expect(result).toEqual({ workerConfig: null });
+			expect(result).toEqual({
+				buildTool: "vite",
+				workerConfig: null,
+				createsCloudflareConfig: true,
+			});
 		}
 	);
 
@@ -76,7 +76,11 @@ describe("Astro framework", () => {
 
 		expect(cliPackages.installPackages).not.toHaveBeenCalled();
 		expect(cliCommand.runCommand).not.toHaveBeenCalled();
-		expect(result).toEqual({ workerConfig: null });
+		expect(result).toEqual({
+			buildTool: "vite",
+			workerConfig: null,
+			createsCloudflareConfig: true,
+		});
 	});
 
 	it("configures Astro 6 or later for Wrangler with `astro add cloudflare`", async ({

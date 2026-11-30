@@ -38,7 +38,7 @@ export const d1TimeTravelRestoreCommand = createCommand({
 		timestamp: {
 			type: "string",
 			description:
-				"Accepts a Unix (seconds from epoch) or RFC3339 timestamp (e.g. 2023-07-13T08:46:42.228Z) to retrieve a bookmark for (within the last 30 days)",
+				"Unix (seconds since epoch) or RFC3339 timestamp (for example, 2023-07-13T08:46:42.228Z) to restore to. Use a timestamp within your plan's retention window: 7 days on Workers Free or 30 days on Workers Paid.",
 		},
 		json: {
 			type: "boolean",

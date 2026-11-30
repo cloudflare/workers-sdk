@@ -6,7 +6,7 @@ This first version of the local Artifacts emulator requires Git 2.32 or newer in
 
 Git 2.32 provides `GIT_CONFIG_GLOBAL`, which the emulator uses to isolate host Git settings. Use an up-to-date, security-patched release.
 
-In Wrangler and Vite, a binding with `"remote": true` or an omitted `remote` setting does not start the local emulator and does not need local Git, unless remote bindings are disabled (see below). Workers Vitest uses the local emulator unless `remote` is `true`. Production Artifacts also does not require Git on your machine. We plan to open-source a JavaScript Git engine in the future; it is not part of this initial local release, which uses native Git.
+A binding with `"remote": true` does not start the local emulator and does not need local Git, unless remote bindings are disabled (see below). Production Artifacts also does not require Git on your machine. We plan to open-source a JavaScript Git engine in the future; it is not part of this initial local release, which uses native Git.
 
 ## Configure a binding
 
@@ -17,9 +17,7 @@ For a Wrangler project, add an Artifacts binding to `wrangler.jsonc`:
 	"name": "example-worker",
 	"main": "src/index.ts",
 	"compatibility_date": "2026-09-03",
-	"artifacts": [
-		{ "binding": "REPOS", "namespace": "examples", "remote": false },
-	],
+	"artifacts": [{ "binding": "REPOS", "namespace": "examples" }],
 }
 ```
 
@@ -34,10 +32,7 @@ export default defineConfig({
 		entrypoint: "./src/index.ts",
 		compatibilityDate: "2026-09-03",
 		env: {
-			REPOS: bindings.artifacts({
-				namespace: "examples",
-				dev: { remote: false },
-			}),
+			REPOS: bindings.artifacts({ namespace: "examples" }),
 		},
 	},
 });
@@ -45,9 +40,7 @@ export default defineConfig({
 
 In Workers Vitest, point `cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" } })` at the Wrangler config above, or `cloudflareTest({ config: true })` at `cloudflare.config.ts`. These paths share the Miniflare implementation.
 
-In Wrangler and Vite, the local emulator is opt-in: set `remote: false` on the binding. If `remote` is omitted or set to `true`, development uses the deployed Artifacts resource and the credentials required by that tool; with `remote` omitted, the dev tool warns that changes affect real repositories. When remote bindings are disabled (`wrangler dev --local`, or Vite's `remoteBindings: false`), every Artifacts binding uses the local emulator.
-
-Workers Vitest defaults the other way, so a test suite does not create, push to or delete real repositories by accident: an omitted `remote` uses the local emulator, and `remote: true` opts into the deployed resource. Do not rely on production repositories being available locally.
+Artifacts bindings use the local emulator by default in Wrangler, Vite and Workers Vitest, like KV, R2 and D1. Set `remote: true` (`dev: { remote: true }` in `cloudflare.config.ts`) to use deployed repos instead, with the credentials required by your tool. Artifacts used to default to deployed repos, so while `remote` is omitted, `wrangler dev`, `getPlatformProxy()` and Vite warn once for each binding, not on every config reload, that the binding uses the local simulator; set `remote: false` to silence the warning. When remote bindings are disabled (`wrangler dev --local`, or Vite's `remoteBindings: false`), every Artifacts binding uses the local emulator. Do not rely on production repositories being available locally.
 
 A Worker can create and inspect a local repository:
 
@@ -72,6 +65,103 @@ unset REPO_TOKEN
 ```
 
 After pushing `hello.txt` to `main`, read it in the Worker with `await repo.readFile({ ref: "main", path: "hello.txt" })` (a `Blob`, or `null` when absent). The initial create token permits writes. Its plaintext is returned only once; if you lose it, use `repo.createToken("read")` for cloning or `repo.createToken("write")` for pushing and save the returned `plaintext` securely. Revoke tokens that are no longer needed. Avoid printing tokens or committing them to config. A plain request without a token cannot clone a private local repository. The dev tool prints the Git remote prefix for each namespace at startup. Its loopback port is recorded with the persisted state, so clones keep working across restarts; if another process has taken that port, a new one is chosen and printed, and `info()` returns the new URL.
+
+## Receive repository events
+
+Local namespaces publish the documented [Artifacts events](https://developers.cloudflare.com/artifacts/guides/event-subscriptions/) when you create, import, fork, or delete a repository, and when you create or revoke a repository token. Creation, import, and fork also publish a token-created event for the initial repository token. Push, clone, and fetch events are not yet published locally. Local support does not establish which events are available for each deployed subscription destination. Each delivery has the deployed message shape (`type`, `source`, `payload`, and `metadata`). Locally, `metadata.accountId` is `"local"`, and `metadata.eventSubscriptionId` stays the same while the subscription's configuration does. Identical subscriptions deliver separate copies with distinct IDs.
+
+### Start a Workflow
+
+Use the same `triggers.events` configuration you deploy. Each target must be a Workflow defined by the same Worker. A matching event starts a Workflow instance, and the event message is its `event.payload`:
+
+```jsonc
+{
+	"name": "example-worker",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-09-03",
+	"artifacts": [
+		{ "binding": "REPOS", "namespace": "examples", "remote": false },
+	],
+	"workflows": [
+		{
+			"binding": "ON_REPO_CREATED",
+			"name": "on-repo-created",
+			"class_name": "OnRepoCreated",
+		},
+	],
+	"triggers": {
+		"events": [
+			{
+				"type": "cf.artifacts.repo.created",
+				"filter": { "namespace": "examples" },
+				"targets": [{ "type": "workflow", "workflow_name": "on-repo-created" }],
+			},
+		],
+	},
+}
+```
+
+```ts
+import { WorkflowEntrypoint } from "cloudflare:workers";
+// Declare the fields this Workflow consumes in your application.
+// No dependency on the development-only Miniflare package is needed.
+export interface RepoCreated {
+	type: "cf.artifacts.repo.created";
+	source: { type: "artifacts"; namespace: string; repoName: string };
+	payload: { repoId: string };
+}
+
+export class OnRepoCreated extends WorkflowEntrypoint<Env, RepoCreated> {
+	async run(event, step) {
+		const { source, payload } = event.payload;
+		await step.do("bootstrap repository", async () => {
+			const repo = await this.env.REPOS.get(source.repoName);
+			return { repoId: payload.repoId, info: await repo.info() };
+		});
+	}
+}
+```
+
+Wrangler and Workers Vitest continue to read `triggers.events` from `wrangler.jsonc`. For native `cloudflare.config.ts` projects (including `cf`, Vite, and Workers Vitest), declare events directly on the Workflow export:
+
+```ts
+import { bindings, defineConfig, exports } from "@cloudflare/config";
+
+export default defineConfig({
+	worker: {
+		name: "example-worker",
+		entrypoint: "./src/index.ts",
+		compatibilityDate: "2026-09-03",
+		env: {
+			REPOS: bindings.artifacts({
+				namespace: "examples",
+				dev: { remote: false },
+			}),
+		},
+		exports: {
+			OnRepoCreated: exports.workflow({
+				name: "on-repo-created",
+				events: [
+					{
+						type: "cf.artifacts.repo.created",
+						filter: { namespace: "examples" },
+					},
+				],
+			}),
+		},
+	},
+});
+```
+
+There is no separate target: the Workflow declaring an event receives it. The export key names the Worker's `WorkflowEntrypoint` class. A binding to a Workflow in another Worker cannot declare events for that Workflow.
+
+Both configuration formats use the same Worker implementation above. Native-to-Wrangler conversion generates `triggers.events` with targets derived from the owning Workflow, preserving any cron triggers. `cf migrate` performs the reverse: it attaches each legacy event subscription to its matching Workflow export, creating exports from local `workflows` bindings when necessary. Subscriptions without a string `type` or any targets, or with a non-object `filter`, and missing, external, or ambiguous targets, produce a blocking migration follow-up rather than silently losing subscriptions. `cf migrate` does not check event types or filter values; Wrangler already rejects unsupported ones. `wrangler dev` rejects a target this Worker does not define, as `wrangler deploy` does.
+
+Miniflare consumes native Workflow exports directly. Wrangler's legacy `workflows` bindings carry their events in Miniflare's binding-only `unsafeConfig.events`, alongside `unsafeConfig.limits`; this is an adapter detail, not a second public native configuration format. Every declaration Miniflare receives is a separate subscription, so Wrangler gives each event to one declaration: the Workflow export when there is one, otherwise the Worker's first binding to that Workflow.
+
+Local delivery is unordered: events from consecutive operations (including repository creation and its initial token) may arrive in either order. Do not infer production ordering guarantees from the emulator.
+
+Delivery happens after the repository change commits and does not fail the repository operation. A failed delivery is logged and not retried by the publisher. Local Artifacts-to-queue delivery is not supported by this feature; queue subscription configuration is outside this change's scope.
 
 ## Storage and network boundaries
 

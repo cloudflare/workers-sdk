@@ -1,6 +1,6 @@
 {
 	"name": "@cloudflare/codemods",
-	"version": "0.7.7",
+	"version": "0.11.0",
 	"description": "Codemods for upgrading Cloudflare developer projects",
 	"keywords": [
 		"cloudflare",
@@ -35,7 +35,7 @@
 		"access": "public"
 	},
 	"scripts": {
-		"build": "tsup",
+		"build": "tsdown",
 		"check:type": "tsc -p ./tsconfig.json",
 		"deploy": "echo 'no deploy'",
 		"test": "vitest",
@@ -43,6 +43,7 @@
 		"type:tests": "tsc -p ./test/tsconfig.json"
 	},
 	"devDependencies": {
+		"@cloudflare/autoconfig": "workspace:*",
 		"@cloudflare/cli-shared-helpers": "workspace:*",
 		"@cloudflare/shared-ast-primitives": "workspace:*",
 		"@cloudflare/workers-tsconfig": "workspace:*",
@@ -50,7 +51,7 @@
 		"@types/node": "catalog:default",
 		"esbuild": "catalog:default",
 		"tinyglobby": "catalog:default",
-		"tsup": "8.3.0",
+		"tsdown": "catalog:default",
 		"typescript": "catalog:default",
 		"vitest": "catalog:default"
 	},

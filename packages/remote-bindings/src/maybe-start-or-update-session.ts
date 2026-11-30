@@ -1,9 +1,6 @@
 import assert from "node:assert";
-import { resolveBindingRemote } from "@cloudflare/workers-utils";
-import {
-	getRemoteBindings,
-	warnForDefaultRemoteBindings,
-} from "./config-bindings";
+import { resolveBindingRemote } from "@cloudflare/workers-utils/config";
+import { getRemoteBindings } from "./config-bindings";
 import { startRemoteProxySession } from "./start-remote-proxy-session";
 import type { ConfigBindings } from "./config-bindings";
 import type { RemoteBindingsLogger } from "./logger";
@@ -13,9 +10,9 @@ import type {
 	AsyncHook,
 	Binding,
 	CfAccount,
-	Config,
 	StartDevWorkerInput,
 } from "@cloudflare/workers-utils";
+import type { Config } from "@cloudflare/workers-utils/config";
 
 export function pickRemoteBindings(
 	bindings: Record<string, Binding>
@@ -73,7 +70,12 @@ export type RemoteBindingsContext = {
 	logger: RemoteBindingsLogger;
 };
 
-/** Potentially starts or updates a remote proxy session. */
+/**
+ * Potentially starts or updates a remote proxy session.
+ *
+ * When the credentials change, the existing session is disposed only once its
+ * replacement is ready, so it stays live if this throws.
+ */
 export async function maybeStartOrUpdateRemoteProxySession(
 	workerConfigObject: WorkerConfigObject,
 	preExistingRemoteProxySessionData: RemoteProxySessionData | null | undefined,
@@ -89,13 +91,6 @@ export async function maybeStartOrUpdateRemoteProxySession(
 		workerConfigObject.target === "cf"
 			? getRemoteBindings({ env: workerConfigObject.env })
 			: workerConfigObject.bindings;
-	if (workerConfigObject.target === "cf") {
-		// Native-config consumers skip this function when remote bindings are
-		// disabled. Wrangler emits its warning when building Miniflare options.
-		warnForDefaultRemoteBindings(bindings, true, (message) =>
-			context.logger.warn(message)
-		);
-	}
 	const remoteBindings = pickRemoteBindings(bindings);
 	if (
 		Object.keys(remoteBindings).length === 0 &&
@@ -111,17 +106,29 @@ export async function maybeStartOrUpdateRemoteProxySession(
 	let remoteProxySession = preExistingRemoteProxySessionData?.session;
 
 	if (!authSameAsBefore) {
-		if (preExistingRemoteProxySessionData?.session) {
-			await preExistingRemoteProxySessionData.session.dispose();
-		}
-
-		remoteProxySession = await startSession(remoteBindings, {
+		// Start the replacement before disposing the existing session. Callers
+		// keep their session data when this throws (for example, when the new
+		// credentials fail), so that session must stay live for a later call with
+		// the original credentials to reuse.
+		const replacement = await startSession(remoteBindings, {
 			workerName: workerConfigObject.name,
 			complianceRegion: workerConfigObject.complianceRegion,
 			cliDisplayName: context.cliDisplayName,
 			auth: hook,
 			logger: context.logger,
 		});
+		await replacement.ready;
+		try {
+			await preExistingRemoteProxySessionData?.session?.dispose();
+		} catch (error) {
+			// Throwing now would leak the replacement and leave the caller with the
+			// session it failed to dispose.
+			context.logger.debug(
+				"Failed to dispose the replaced remote proxy session:",
+				error
+			);
+		}
+		remoteProxySession = replacement;
 	} else {
 		const remoteBindingsAreSameAsBefore = deepStrictEqual(
 			remoteBindings,

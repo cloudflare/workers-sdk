@@ -16,10 +16,13 @@ vi.mock("../../src/frameworks/utils/vite-plugin", () => ({
  * Configures the project in the current directory for cf.
  *
  * @param context The autoconfig context
+ * @param version The installed SolidStart version
  * @returns The configuration results
  */
-function configureForCf(context: AutoConfigContext) {
-	return new SolidStart({ id: "solid-start", name: "Solid Start" }).configure({
+function configureForCf(context: AutoConfigContext, version: string) {
+	const framework = new SolidStart({ id: "solid-start", name: "Solid Start" });
+	vi.spyOn(framework, "frameworkVersion", "get").mockReturnValue(version);
+	return framework.configure({
 		target: "cf",
 		projectPath: process.cwd(),
 		outputDir: "dist",
@@ -39,6 +42,7 @@ describe("SolidStart", () => {
 	}) => {
 		// The vite.config.ts of the SolidStart 2 basic template
 		await seed({
+			"package.json": '{"type":"module"}',
 			"vite.config.ts": dedent`
 				import { defineConfig } from "vite";
 				import { nitro } from "nitro/vite";
@@ -53,7 +57,7 @@ describe("SolidStart", () => {
 			`,
 		});
 
-		const result = await configureForCf(createMockContext());
+		const result = await configureForCf(createMockContext(), "2.0.0");
 
 		expect(result).toEqual({
 			buildTool: "vite",
@@ -61,7 +65,7 @@ describe("SolidStart", () => {
 		});
 		// `cloudflare()` relies on plugin v2 defaulting to the `ssr` environment
 		expect(installCloudflareVitePlugin).toHaveBeenCalledWith(
-			expect.objectContaining({ version: "^2.0.0-beta.v.0" })
+			expect.objectContaining({ version: "^2.0.0-rc.0" })
 		);
 		expect(readFileSync("vite.config.ts", "utf8")).toMatchInlineSnapshot(`
 			"import { defineConfig } from "vite";
@@ -102,7 +106,7 @@ describe("SolidStart", () => {
 		});
 		const context = createMockContext();
 
-		await configureForCf(context);
+		await configureForCf(context, "2.0.0");
 
 		expect(context.logger.warn).toHaveBeenCalledWith(
 			expect.stringContaining("`environments.ssr.optimizeDeps.exclude`")
@@ -110,5 +114,34 @@ describe("SolidStart", () => {
 		const viteConfig = readFileSync("vite.config.js", "utf8");
 		expect(viteConfig.match(/environments/g)).toHaveLength(1);
 		expect(viteConfig).toContain('exclude: ["foo"]');
+	});
+
+	it("leaves server pre-bundling to SolidStart from 2.2.3", async ({
+		expect,
+	}) => {
+		await seed({
+			"package.json": '{"type":"module"}',
+			"vite.config.ts": dedent`
+				import { defineConfig } from "vite";
+				import { nitro } from "nitro/vite";
+				import { solidStart } from "@solidjs/start/config";
+
+				export default defineConfig({
+				  plugins: [solidStart(), nitro()],
+				});
+			`,
+		});
+
+		await configureForCf(createMockContext(), "2.2.3");
+
+		expect(readFileSync("vite.config.ts", "utf8")).toMatchInlineSnapshot(`
+			"import { defineConfig } from "vite";
+			import { solidStart } from "@solidjs/start/config";
+			import { cloudflare } from "@cloudflare/vite-plugin";
+
+			export default defineConfig({
+			  plugins: [solidStart(), cloudflare()],
+			});"
+		`);
 	});
 });

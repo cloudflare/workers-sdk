@@ -15,9 +15,13 @@ import { maybeStartOrUpdateRemoteProxySession } from "@cloudflare/remote-binding
 import {
 	getBrowserRenderingHeadfulFromEnv,
 	getLocalExplorerEnabledFromEnv,
+	getLocalExplorerUseViteAllowedHostsFromEnv,
 	getLocalObservabilityEnabledFromEnv,
-	getZoneFromRoute,
+	getWorkerRouteHostname,
+	getWorkerZone,
 } from "@cloudflare/workers-utils";
+import { toApiComplianceRegion } from "@cloudflare/workers-utils/compliance";
+import { createArtifactsLocalDefaultWarner } from "@cloudflare/workers-utils/config";
 import { getDockerPath } from "@cloudflare/workers-utils/docker-path";
 import {
 	buildPublicUrl,
@@ -46,7 +50,6 @@ import { checkForNpmUpdate } from "./update-check";
 import {
 	debuglog,
 	satisfiesMinimumViteVersion,
-	toApiComplianceRegion,
 	withTrailingSlash,
 } from "./utils";
 import type { Bundle } from "./build-output-preview";
@@ -58,8 +61,8 @@ import type {
 } from "./context";
 import type { PersistState } from "./plugin-config";
 import type {
-	ParsedInputWorkerConfig,
-	ParsedOutputWorkerConfig,
+	ParsedWorkerConfig,
+	ParsedBuildOutputWorkerConfig,
 } from "@cloudflare/config";
 import type {
 	ContainerDevOptions,
@@ -215,32 +218,6 @@ function createRemoteBindingsLogger(logger: vite.Logger): RemoteBindingsLogger {
 	};
 }
 
-function getWorkerZone(
-	config: Pick<ParsedInputWorkerConfig, "domains" | "triggers">
-): string | undefined {
-	// Domains are converted to routes before fetch triggers, so this mirrors the
-	// first-route selection used by Wrangler's Miniflare options.
-	const domain = config.domains?.[0];
-	if (domain !== undefined) {
-		return getZoneFromRoute(
-			typeof domain === "string" ? domain : domain.hostname
-		);
-	}
-
-	const fetchTrigger = config.triggers?.find(
-		(trigger) => trigger.type === "fetch"
-	);
-	if (fetchTrigger?.type !== "fetch") {
-		return undefined;
-	}
-
-	return getZoneFromRoute(
-		fetchTrigger.zone?.includes(".")
-			? { pattern: fetchTrigger.pattern, zone_name: fetchTrigger.zone }
-			: fetchTrigger.pattern
-	);
-}
-
 export async function getDevMiniflareOptions(
 	ctx: AssetsOnlyPluginContext | WorkersPluginContext,
 	viteDevServer: vite.ViteDevServer
@@ -262,6 +239,7 @@ export async function getDevMiniflareOptions(
 		resolvedPluginConfig.devVars,
 		resolvedPluginConfig.remoteBindings,
 		resolvedViteConfig.mode,
+		resolvedViteConfig.root,
 		viteDevServer.config.logger
 	);
 	const [routerWorkerManifest, assetWorkerManifest, viteProxyWorkerManifest] =
@@ -278,6 +256,12 @@ export async function getDevMiniflareOptions(
 				// TODO: Move this handling into Miniflare so Access is applied to the
 				// user Worker invocation without propagating through Worker boundaries.
 				access: entryWorkerConfig?.access,
+				// Requests are routed to the router, so Miniflare looks up the
+				// `/cdn-cgi/image/` config here
+				images:
+					resolvedPluginConfig.type === "assets-only"
+						? resolvedPluginConfig.config.images
+						: entryWorkerConfig?.images,
 				compatibilityDate: INTERNAL_WORKERS_COMPATIBILITY_DATE,
 				compatibilityFlags: ["enable_ctx_exports"],
 				manifest: routerWorkerManifest,
@@ -632,6 +616,7 @@ export async function getDevMiniflareOptions(
 								},
 								dev: {
 									zone: getWorkerZone(config),
+									routeHostname: getWorkerRouteHostname(config),
 									remoteProxyConnectionString:
 										remoteProxySessionData?.session
 											?.remoteProxyConnectionString,
@@ -662,12 +647,20 @@ export async function getDevMiniflareOptions(
 	const miniflareOptions: MiniflareOptions = {
 		log: logger,
 		publicUrl,
+		// Vite serves `public/` files that Miniflare can't see
+		unsafeImageUrlTransformationsFetchViaPublicUrl: true,
 		unsafeProxySharedSecret: PROXY_SHARED_SECRET,
 		logRequests: false,
 		inspectorPort:
 			inputInspectorPort === false ? undefined : inputInspectorPort,
 		unsafeDevRegistryPath: getDefaultDevRegistryPath(),
 		unsafeTriggerHandlers: true,
+		// Trust Vite's hosts only with explicit opt-in; true never disables validation.
+		unsafeCdnCgiAllowedHosts:
+			getLocalExplorerUseViteAllowedHostsFromEnv() &&
+			serverConfig.allowedHosts !== true
+				? serverConfig.allowedHosts
+				: undefined,
 		unsafeLocalExplorer: getLocalExplorerEnabledFromEnv(),
 		// The switch for local observability capture: tells Miniflare core to
 		// attach the trace collector to each user worker. Opt-in via the
@@ -813,7 +806,8 @@ export async function getPreviewMiniflareOptions(
 		resolvedPluginConfig.localEnv,
 		resolvedPluginConfig.devVars,
 		resolvedPluginConfig.remoteBindings,
-		resolvedViteConfig.mode,
+		resolvedPluginConfig.mode,
+		resolvedViteConfig.root,
 		vitePreviewServer.config.logger
 	);
 	const containerPlansByWorkerName = new Map<string, ContainerDevPlan>();
@@ -906,6 +900,7 @@ export async function getPreviewMiniflareOptions(
 				},
 				dev: {
 					zone: getWorkerZone(config),
+					routeHostname: getWorkerRouteHostname(config),
 					remoteProxyConnectionString:
 						remoteProxySessionData?.session?.remoteProxyConnectionString,
 					unsafeInspectorProxy: inputInspectorPort !== false,
@@ -932,6 +927,12 @@ export async function getPreviewMiniflareOptions(
 			inputInspectorPort === false ? undefined : inputInspectorPort,
 		unsafeDevRegistryPath: getDefaultDevRegistryPath(),
 		unsafeTriggerHandlers: true,
+		// Trust Vite's hosts only with explicit opt-in; true never disables validation.
+		unsafeCdnCgiAllowedHosts:
+			getLocalExplorerUseViteAllowedHostsFromEnv() &&
+			serverConfig.allowedHosts !== true
+				? serverConfig.allowedHosts
+				: undefined,
 		unsafeLocalExplorer: getLocalExplorerEnabledFromEnv(),
 		// The one switch for local observability: this env var tells Miniflare
 		// core to attach the trace collector to each user worker.
@@ -957,16 +958,44 @@ export async function getPreviewMiniflareOptions(
 	};
 }
 
+// Remembers warnings per project root, so restarting the dev server after a
+// config change doesn't repeat them.
+const warnForArtifactsLocalDefault =
+	createArtifactsLocalDefaultWarner("cloudflare-config");
+
 function resolveLocalBindingsByWorkerName(
-	workerConfigs: Array<ParsedInputWorkerConfig | ParsedOutputWorkerConfig>,
+	workerConfigs: Array<ParsedWorkerConfig | ParsedBuildOutputWorkerConfig>,
 	localEnv: LoadedEnv,
 	devVars: Record<string, string> | undefined,
 	remoteBindings: boolean,
-	mode: string,
+	mode: string | undefined,
+	projectRoot: string,
 	logger: vite.Logger
 ): Map<string, MiniflareEnv> {
 	const resolvedLocalBindingsByWorkerName = new Map<string, MiniflareEnv>();
 	for (const config of workerConfigs) {
+		if (remoteBindings) {
+			warnForArtifactsLocalDefault(
+				{
+					id: projectRoot,
+					bindings: Object.entries(config.env ?? {}).flatMap(
+						([name, binding]) =>
+							binding.type === "artifacts"
+								? [
+										{
+											name,
+											remote: binding.dev?.remote,
+											// Name the Worker when several could declare the binding.
+											worker:
+												workerConfigs.length > 1 ? config.name : undefined,
+										},
+									]
+								: []
+					),
+				},
+				(message) => logger.warn(message)
+			);
+		}
 		resolvedLocalBindingsByWorkerName.set(
 			config.name,
 			resolveLocalBindings(config.env, {
