@@ -7,6 +7,7 @@ import { once } from "node:events";
 import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import http from "node:http";
+import { createSecureServer } from "node:http2";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -28,6 +29,7 @@ import {
 } from "miniflare";
 import { afterEach, test, vi } from "vitest";
 import { WebSocketServer } from "ws";
+import { CERT, KEY } from "../src/http/cert";
 import { assertIsV2ModuleFallbackProtocol } from "../src/plugins/core/module-fallback";
 import { MAX_EMAIL_BODY_BYTES } from "../src/workers/email/capture";
 import {
@@ -4584,6 +4586,90 @@ test("Miniflare: logs post-restart callback failures", async ({ expect }) => {
 	expect(await response.text()).toBe("ok");
 });
 
+test.for(["Miniflare first", "Undici first"])(
+	"Miniflare: SDK requests default to HTTP/1.1 (%s)",
+	async (importOrder, { onTestFinished }) => {
+		const server = createSecureServer({
+			cert: CERT,
+			key: KEY,
+			allowHTTP1: true,
+		});
+		server.on("request", (request, response) => {
+			response.end(request.httpVersion);
+		});
+		server.listen(0, "127.0.0.1");
+		await once(server, "listening");
+		onTestFinished(() => util.promisify(server.close).call(server));
+		const address = server.address();
+		assert(address && typeof address !== "string");
+		const destination = `https://127.0.0.1:${address.port}/`;
+		const caPath = path.join(await useTmp(), "ca.pem");
+		await fs.writeFile(caPath, CERT);
+		const options = {
+			cf: false,
+			workers: [
+				{
+					config: {
+						name: "",
+						compatibilityDate: "2025-05-01",
+						manifest: singleModuleManifest(`export default {
+						fetch() { return Response.redirect(${JSON.stringify(destination)}); }
+					}`),
+					},
+				},
+			],
+		};
+		const execFile = util.promisify(childProcess.execFile);
+		await execFile(
+			process.execPath,
+			[
+				"-e",
+				`const assert = require("node:assert/strict");
+			const loadMiniflare = () => require(${JSON.stringify(require.resolve("miniflare"))});
+			const loadUndici = () => require(${JSON.stringify(require.resolve("undici"))});
+			if (${JSON.stringify(importOrder)} === "Undici first") loadUndici();
+			const { Miniflare, fetch, Request } = loadMiniflare();
+			const { Agent, fetch: undiciFetch, getGlobalDispatcher, setGlobalDispatcher } = loadUndici();
+			(async () => {
+				const transport = await import(${JSON.stringify(import.meta.resolve("@cloudflare/workers-utils/http-transport"))});
+				const original = getGlobalDispatcher();
+				const custom = new Agent({ allowH2: true, preferH2: true });
+				const mf = new Miniflare(${JSON.stringify(options)});
+				const destination = ${JSON.stringify(destination)};
+				try {
+					const dispatch = async (init) => (await mf.dispatchFetch("http://placeholder/", init)).text();
+					assert.equal(await dispatch(), "1.1");
+					assert.equal(await (await fetch(destination)).text(), "1.1");
+					assert.equal(getGlobalDispatcher(), original);
+					assert.equal(await dispatch({ dispatcher: custom }), "2.0");
+					assert.equal(await (await mf.dispatchFetch(new Request("http://placeholder/", { dispatcher: custom }))).text(), "2.0");
+					assert.equal(await (await fetch(new Request(destination, { dispatcher: custom }))).text(), "2.0");
+					setGlobalDispatcher(custom);
+					assert.equal(await dispatch(), "1.1");
+					assert.equal(await (await transport.fetch(destination)).text(), "1.1");
+					assert.equal(await (await transport.request(destination)).body.text(), "1.1");
+					assert.equal(await (await transport.fetch(destination, { dispatcher: custom })).text(), "2.0");
+					assert.equal(await (await transport.request(destination, { dispatcher: custom })).body.text(), "2.0");
+					assert.equal(await (await undiciFetch(destination)).text(), "2.0");
+					assert.equal(getGlobalDispatcher(), custom);
+				} finally {
+					await mf.dispose();
+					await custom.close();
+				}
+			})().catch((error) => { console.error(error); process.exitCode = 1; });`,
+			],
+			{
+				env: {
+					...process.env,
+					NODE_EXTRA_CA_CERTS: caPath,
+					NODE_USE_ENV_PROXY: "0",
+				},
+				timeout: 15_000,
+			}
+		);
+	}
+);
+
 test.skipIf(!process.allowedNodeEnvironmentFlags.has("--use-env-proxy")).for([
 	{ mode: "env", undiciFirst: false, custom: "none" },
 	{ mode: "env", undiciFirst: true, custom: "none" },
@@ -4591,9 +4677,20 @@ test.skipIf(!process.allowedNodeEnvironmentFlags.has("--use-env-proxy")).for([
 	{ mode: "off", undiciFirst: false, custom: "none" },
 	{ mode: "env", undiciFirst: true, custom: "before" },
 	{ mode: "env", undiciFirst: false, custom: "after" },
+	{ mode: "env", undiciFirst: false, custom: "none", replaceHttpAgent: true },
+	{
+		mode: "env",
+		undiciFirst: false,
+		custom: "none",
+		replaceHttpAgent: true,
+		clearProxyEnv: true,
+	},
 ])(
-	"Miniflare: external redirect proxy (mode=$mode, Undici first=$undiciFirst, custom dispatcher=$custom)",
-	async ({ mode, undiciFirst, custom }, { onTestFinished }) => {
+	"Miniflare: external redirect proxy (mode=$mode, Undici first=$undiciFirst, custom dispatcher=$custom, replace HTTP agent=$replaceHttpAgent, clear proxy env=$clearProxyEnv)",
+	async (
+		{ mode, undiciFirst, custom, replaceHttpAgent, clearProxyEnv },
+		{ onTestFinished }
+	) => {
 		const { http: destination } = await useServer((req, res) => {
 			res.end("direct");
 		});
@@ -4622,7 +4719,7 @@ test.skipIf(!process.allowedNodeEnvironmentFlags.has("--use-env-proxy")).for([
 		assert(address && typeof address !== "string");
 		const proxyURL = `http://127.0.0.1:${address.port}`;
 		const cfPath =
-			mode === "env" && !undiciFirst && custom === "none"
+			mode === "env" && !undiciFirst && custom === "none" && !clearProxyEnv
 				? path.join(await useTmp(), "cf.json")
 				: false;
 		const options = {
@@ -4657,6 +4754,17 @@ test.skipIf(!process.allowedNodeEnvironmentFlags.has("--use-env-proxy")).for([
 				(async () => {
 					const legacyOnly = !Object.hasOwn(globalThis, Symbol.for("undici.globalDispatcher.2"));
 					assert.equal(await nativeFetch(), mode === "off" ? "direct" : "proxied");
+					if (${Boolean(replaceHttpAgent)}) {
+						const http = require("node:http");
+						http.globalAgent = new http.Agent();
+					}
+					const clearedLegacyProxyEnv = legacyOnly && ${Boolean(clearProxyEnv)};
+					if (clearedLegacyProxyEnv) {
+						process.env.HTTP_PROXY = "";
+						process.env.http_proxy = "";
+						process.env.HTTPS_PROXY = "";
+						process.env.https_proxy = "";
+					}
 					const undiciBefore = undiciFirst ? loadUndici() : undefined;
 					let customAgent;
 					if (custom === "before") {
@@ -4675,7 +4783,7 @@ test.skipIf(!process.allowedNodeEnvironmentFlags.has("--use-env-proxy")).for([
 						setGlobalDispatcher(customAgent);
 					}
 					const dispatcher = getGlobalDispatcher();
-					const proxyAgent = new EnvHttpProxyAgent();
+					const proxyAgent = new EnvHttpProxyAgent({ httpProxy: ${JSON.stringify(proxyURL)} });
 					const metadata = { colo: "TST" };
 					const metadataMock = new MockAgent();
 					if (options.cf) {
@@ -4695,7 +4803,7 @@ test.skipIf(!process.allowedNodeEnvironmentFlags.has("--use-env-proxy")).for([
 						const fetchGlobally = async () => (await fetch(destination)).text();
 						const dispatch = async (init) => (await mf.dispatchFetch("http://placeholder/", init)).text();
 						const beforeDispatch = await fetchGlobally();
-						const expected = mode === "off" || customAgent || (undiciFirst && legacyOnly) ? "direct" : "proxied";
+						const expected = mode === "off" || customAgent || (undiciFirst && legacyOnly) || clearedLegacyProxyEnv ? "direct" : "proxied";
 						assert.equal(await dispatch(), expected);
 						if (options.cf) {
 							metadataMock.assertNoPendingInterceptors();
@@ -4723,6 +4831,8 @@ test.skipIf(!process.allowedNodeEnvironmentFlags.has("--use-env-proxy")).for([
 					NODE_USE_ENV_PROXY: mode === "env" ? "1" : "0",
 					HTTP_PROXY: proxyURL,
 					http_proxy: proxyURL,
+					HTTPS_PROXY: proxyURL,
+					https_proxy: proxyURL,
 					NO_PROXY: "",
 					no_proxy: "",
 				},

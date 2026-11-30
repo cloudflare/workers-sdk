@@ -13,6 +13,10 @@ import util from "node:util";
 import zlib from "node:zlib";
 import { checkMacOSVersion } from "@cloudflare/cli-shared-helpers";
 import { removeDir, removeDirSync } from "@cloudflare/workers-utils/fs-helpers";
+import {
+	getDefaultHttpDispatcher,
+	getRequestDispatcher,
+} from "@cloudflare/workers-utils/http-transport";
 import { formatZodError } from "@cloudflare/workers-utils/zod-format";
 import {
 	WorkflowInstanceIntrospectorHandle,
@@ -1331,6 +1335,7 @@ export class Miniflare {
 		const headers = new Headers(request.headers);
 		headers.delete("host");
 		this.#imageSourceDispatcher ??= new Agent({
+			allowH2: false,
 			connect: { rejectUnauthorized: false },
 		});
 		const res = await fetch(target, {
@@ -2963,6 +2968,7 @@ export class Miniflare {
 			// leaking sockets from the old Pool.
 			void this.#runtimeDispatcher?.close().catch(() => {});
 			this.#runtimeDispatcher = new Pool(this.#runtimeEntryURL, {
+				allowH2: false,
 				connect: { rejectUnauthorized: false },
 				// Close idle client sockets before workerd's 5s idle timeout
 				keepAliveTimeout: 1_000,
@@ -2984,7 +2990,8 @@ export class Miniflare {
 			this.#devRegistryPort = devRegistryPort;
 			if (devRegistryPort !== undefined) {
 				this.#devRegistryDispatcher = new Pool(
-					new URL(`http://127.0.0.1:${devRegistryPort}`)
+					new URL(`http://127.0.0.1:${devRegistryPort}`),
+					{ allowH2: false }
 				);
 			} else {
 				this.#devRegistryDispatcher = undefined;
@@ -3312,7 +3319,7 @@ export class Miniflare {
 					...startupProxyOptions,
 					allowH2: false,
 				}))
-			: globalDispatcher;
+			: getDefaultHttpDispatcher(globalDispatcher);
 	}
 
 	dispatchFetch: DispatchFetch = async (input, init) => {
@@ -3337,7 +3344,7 @@ export class Miniflare {
 
 		const cfBlob = forward.cf ? { ...fallbackCf, ...forward.cf } : undefined;
 		const dispatcher = new DispatchFetchDispatcher(
-			init?.dispatcher ?? this.#getExternalDispatcher(),
+			getRequestDispatcher(forward) ?? this.#getExternalDispatcher(),
 			this.#runtimeDispatcher,
 			actualRuntimeOrigin,
 			userRuntimeOrigin,

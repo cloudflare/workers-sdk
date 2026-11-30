@@ -748,12 +748,19 @@ defined at the top-level.
   no need to do that yourself first. Additionally, the host of the request's URL
   is always ignored and replaced with the `workerd` server's.
 
-  Pass `init.dispatcher` to control how HTTP(S) redirects to external origins
-  are followed. This does not apply to WebSocket upgrades. On Node.js 22, if
-  your application loads Undici 8 before Miniflare, Undici may replace Node.js's
-  startup proxy dispatcher. To use environment proxies for these redirects,
-  configure Undici's global dispatcher explicitly or pass an Undici
-  `EnvHttpProxyAgent` as `init.dispatcher`.
+  Pass a dispatcher in `init.dispatcher` or on an Undici `Request` to control
+  how HTTP(S) redirects to external origins are followed. `init.dispatcher`
+  takes precedence. The initial request to `workerd` and WebSocket upgrades
+  do not use this dispatcher.
+
+  On Node.js 22, if your application loads Undici 8 before Miniflare, Undici
+  may replace Node.js's startup proxy dispatcher. If Miniflare detects the
+  startup proxy but the original proxy settings are unavailable (for example,
+  if the Node HTTP agent was replaced), it reads the proxy URLs from the
+  environment at import time. These can differ from the URLs used by native
+  `fetch` if the environment changed after startup. To choose the proxy for
+  external redirects explicitly, pass an Undici `EnvHttpProxyAgent` as the
+  dispatcher or configure Undici's global dispatcher.
 
 - `dispatchConnect(options?: { protocol?: "tcp"; workerName?: string; port?: number }): Promise<net.Socket>`
 - `dispatchConnect(options: { protocol: "udp"; workerName?: string; port?: number }): Promise<dgram.Socket>`

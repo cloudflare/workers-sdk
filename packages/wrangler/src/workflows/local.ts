@@ -1,5 +1,5 @@
 import { UserError } from "@cloudflare/workers-utils";
-import { fetch } from "undici";
+import { fetch } from "@cloudflare/workers-utils/http-transport";
 import { logger } from "../logger";
 import type {
 	InstanceStatusAndLogs,

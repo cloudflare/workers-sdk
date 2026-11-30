@@ -1,4 +1,5 @@
 import assert from "node:assert";
+import { fetch as httpFetch } from "@cloudflare/workers-utils/http-transport";
 import * as undici from "undici";
 import NodeWebSocket from "ws";
 import { CoreHeaders, DeferredPromise } from "../workers";
@@ -88,9 +89,7 @@ export async function fetch(
 		return responsePromise;
 	}
 
-	const response = await undici.fetch(request, {
-		dispatcher: requestInit?.dispatcher,
-	});
+	const response = await httpFetch(request);
 	return new Response(response.body, response);
 }
 
