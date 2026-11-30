@@ -964,7 +964,7 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		}
 	);
 
-	it("should use the name from the Wrangler config over the package.json one as the worker name", async ({
+	it("should use a non-empty name from the Wrangler config over the package.json one as the worker name", async ({
 		expect,
 	}) => {
 		await seed({
@@ -976,6 +976,13 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			details.getDetailsForAutoConfig({ context })
 		).resolves.toMatchObject({
 			workerName: "name-from-wrangler",
+		});
+
+		await writeFile("wrangler.jsonc", JSON.stringify({ name: "" }));
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).resolves.toMatchObject({
+			workerName: "name-from-package",
 		});
 	});
 

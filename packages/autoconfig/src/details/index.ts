@@ -342,7 +342,7 @@ export async function getDetailsForAutoConfig({
 					),
 		env: framework.env,
 		workerName: getWorkerName(
-			wranglerConfig?.name ?? packageJson?.name,
+			wranglerConfig?.name || packageJson?.name,
 			projectPath
 		),
 		wranglerConfig,
