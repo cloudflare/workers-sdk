@@ -5,6 +5,7 @@ import {
 	existsSync,
 	mkdirSync,
 	readFileSync,
+	readdirSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
@@ -24,6 +25,7 @@ import { isFixtureSkippedOn } from "./fixture-shard.mts";
  */
 
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+const CUSTOM_CONFIG = /^vitest\..*config.*\.[cm]?[jt]s$/;
 const VITEST_CONFIG_NAMES = [
 	"vitest.config.ts",
 	"vitest.config.mts",
@@ -40,6 +42,8 @@ export interface WorkspacePackage {
 	usesVitest: boolean;
 	/** Whether it prepares its tests in a `pretest:ci` script, e.g. by installing a browser. */
 	hasPretestCi: boolean;
+	/** Whether its root holds a Vitest config with a custom name, which only its own scripts select. */
+	hasCustomConfig: boolean;
 }
 
 /** Test files that one Vitest invocation runs, in one workspace package. */
@@ -145,6 +149,13 @@ export function groupTestFiles(
 				config = findConfig(dir);
 				return config !== undefined || dir === packageDir;
 			});
+			if (config === undefined && workspacePackage.hasCustomConfig) {
+				skipped.push({
+					file,
+					reason: `${packageDir} runs Vitest with a custom config through its own scripts`,
+				});
+				continue;
+			}
 		}
 		config &&= path.posix.relative(packageDir, config);
 		const key = `${packageDir}\0${config ?? ""}`;
@@ -226,6 +237,12 @@ function readWorkspace(root: string): Map<string, WorkspacePackage> {
 					/\bvitest\b/.test(script)
 				),
 				hasPretestCi: scripts["pretest:ci"] !== undefined,
+				hasCustomConfig: readdirSync(
+					path.join(root, path.dirname(manifestPath))
+				).some(
+					(entry) =>
+						CUSTOM_CONFIG.test(entry) && !VITEST_CONFIG_NAMES.includes(entry)
+				),
 			});
 		}
 	}
@@ -331,7 +348,9 @@ function runVitest(
 					if (result.status !== "passed" && failed.length === 0) {
 						failed.push(`(file ${result.status})`);
 					}
-					results.set(file, failed);
+					// A file in several projects is reported once per project; it
+					// passes only if every project passes.
+					results.set(file, [...(results.get(file) ?? []), ...failed]);
 				}
 			}
 			resolve({
@@ -413,7 +432,8 @@ function writeSummary(markdown: string) {
 async function main() {
 	const { values } = parseArgs({
 		options: {
-			base: { type: "string", default: "HEAD^1" },
+			// `~` rather than `^`, which cmd.exe treats as an escape character.
+			base: { type: "string", default: "HEAD~1" },
 			runs: { type: "string", default: "5" },
 		},
 	});

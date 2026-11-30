@@ -722,7 +722,9 @@ jobs:
 
       - name: Run changed test files 5 times
         if: steps.changes.outputs.tests == 'true'
-        run: pnpm run test:ci:repeat-changed --base=HEAD^1 --runs=5
+        # `HEAD~1`, not `HEAD^1`: pnpm runs scripts through cmd.exe on Windows,
+        # which treats `^` as an escape character.
+        run: pnpm run test:ci:repeat-changed --base=HEAD~1 --runs=5
         env:
           NODE_OPTIONS: "--max_old_space_size=8192"
           WRANGLER_LOG_PATH: ${{ runner.temp }}/wrangler-debug-logs/

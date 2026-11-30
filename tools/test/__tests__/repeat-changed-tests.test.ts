@@ -59,6 +59,7 @@ describe("groupTestFiles", () => {
 		name,
 		usesVitest: true,
 		hasPretestCi: false,
+		hasCustomConfig: false,
 	});
 	const workspace = new Map<string, WorkspacePackage>([
 		["packages/miniflare", vitestPackage("miniflare")],
@@ -72,7 +73,21 @@ describe("groupTestFiles", () => {
 		["fixtures/browser-run", vitestPackage("browser-run")],
 		[
 			"packages/lint-config-shared",
-			{ name: "lint-config-shared", usesVitest: false, hasPretestCi: false },
+			{
+				name: "lint-config-shared",
+				usesVitest: false,
+				hasPretestCi: false,
+				hasCustomConfig: false,
+			},
+		],
+		[
+			"fixtures/vitest-plugin-remote-bindings",
+			{
+				name: "vitest-plugin-remote-bindings",
+				usesVitest: true,
+				hasPretestCi: false,
+				hasCustomConfig: true,
+			},
 		],
 	]);
 	const files = new Set([
@@ -93,6 +108,7 @@ describe("groupTestFiles", () => {
 		"fixtures/vitest-plugin-examples/durable-objects/vitest.config.ts",
 		"fixtures/browser-run/package.json",
 		"packages/lint-config-shared/package.json",
+		"fixtures/vitest-plugin-remote-bindings/package.json",
 	]);
 	const exists = (file: string) => files.has(file);
 
@@ -182,6 +198,7 @@ describe("groupTestFiles", () => {
 				"packages/create-cloudflare/templates/hello-world/test/index.spec.ts",
 				"packages/lint-config-shared/rules/__tests__/h.test.mjs",
 				"fixtures/browser-run/test/i.test.ts",
+				"fixtures/vitest-plugin-remote-bindings/test/k.spec.ts",
 				"scripts/j.test.ts",
 			],
 			workspace,
@@ -205,6 +222,11 @@ describe("groupTestFiles", () => {
 			{
 				file: "fixtures/browser-run/test/i.test.ts",
 				reason: "CI does not run this fixture on linux",
+			},
+			{
+				file: "fixtures/vitest-plugin-remote-bindings/test/k.spec.ts",
+				reason:
+					"fixtures/vitest-plugin-remote-bindings runs Vitest with a custom config through its own scripts",
 			},
 			{ file: "scripts/j.test.ts", reason: "not in a workspace package" },
 		]);
