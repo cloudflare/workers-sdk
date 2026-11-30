@@ -26,15 +26,16 @@ function makeOptions(directory: string): MiniflareOptions {
 	};
 }
 
-async function fetchWithHeadersFile(headersFile: string) {
+async function fetchWithHeadersFile(headersFile: string, assetPath = "/") {
 	const tmp = await useTmp();
-	await fs.writeFile(path.join(tmp, "index.html"), "hi");
+	const assetName = assetPath === "/" ? "index.html" : assetPath.slice(1);
+	await fs.writeFile(path.join(tmp, assetName), "hi");
 	await fs.writeFile(path.join(tmp, "_headers"), headersFile);
 
 	const mf = new Miniflare(makeOptions(tmp));
 	useDispose(mf);
 
-	const res = await mf.dispatchFetch("http://example.com/");
+	const res = await mf.dispatchFetch(`http://example.com${assetPath}`);
 	await res.arrayBuffer();
 	return res;
 }
@@ -105,3 +106,37 @@ test("_headers applies unsets before all assignments for a repeated path", async
 	expect(res.headers.get("x-keep")).toBe("original");
 	expect(res.headers.has("content-type")).toBe(false);
 });
+
+test.for([
+	{ assetPath: "/", repeatedPath: "/*", interveningPath: "/" },
+	{ assetPath: "/foo.txt", repeatedPath: "/foo.txt", interveningPath: "/*" },
+])(
+	"_headers applies distinct matching paths in production key order for $assetPath",
+	async ({ assetPath, repeatedPath, interveningPath }, { expect }) => {
+		const res = await fetchWithHeadersFile(
+			[
+				repeatedPath,
+				"  X-Merge: first",
+				"  X-Order: first",
+				"",
+				interveningPath,
+				"  ! X-Merge",
+				"  X-Merge: middle",
+				"  X-Order: middle",
+				"  X-Removed: middle",
+				"",
+				repeatedPath,
+				"  X-Merge: last",
+				"  X-Order: last",
+				"  ! X-Removed",
+				"",
+			].join("\n"),
+			assetPath
+		);
+
+		expect(res.status).toBe(200);
+		expect(res.headers.get("x-merge")).toBe("middle, first, last");
+		expect(res.headers.get("x-order")).toBe("middle, first, last");
+		expect(res.headers.has("x-removed")).toBe(false);
+	}
+);

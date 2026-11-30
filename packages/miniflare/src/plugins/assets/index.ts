@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path, { join } from "node:path";
@@ -53,6 +54,20 @@ import type { Service } from "../../runtime";
 import type { Plugin } from "../shared";
 import type { Logger, RouterConfig } from "@cloudflare/workers-shared";
 import type { AssetConfig } from "@cloudflare/workers-shared/utils/types";
+
+/**
+ * Match the Workers deploy pipeline's Go JSON encoding, which sorts path keys
+ * by UTF-8 bytes before the asset worker reads the rules in key order.
+ */
+function orderHeaderRulesForAssetWorker(
+	rules: NonNullable<AssetConfig["headers"]>["rules"]
+) {
+	return Object.fromEntries(
+		Object.entries(rules).sort(([left], [right]) =>
+			Buffer.compare(Buffer.from(left), Buffer.from(right))
+		)
+	);
+}
 
 function resolveAssetDirectory(
 	rootPath: string | undefined,
@@ -198,6 +213,11 @@ export const ASSETS_PLUGIN: Plugin = {
 					logger: assetParserLogger,
 				}).headers
 			);
+			if (parsedHeaders) {
+				parsedHeaders.rules = orderHeaderRulesForAssetWorker(
+					parsedHeaders.rules
+				);
+			}
 		}
 
 		const routerConfig = resolveRouterConfig(options.config);
