@@ -5,6 +5,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { brandColor } from "@cloudflare/cli-shared-helpers/colors";
 import {
 	checkWorkerNameValidity,
+	getCIOverrideName,
 	getWorkerName,
 	NpmPackageManager,
 	parsePackageJSON,
@@ -341,10 +342,12 @@ export async function getDetailsForAutoConfig({
 						target
 					),
 		env: framework.env,
-		workerName: getWorkerName(
-			wranglerConfig?.name || packageJson?.name,
-			projectPath
-		),
+		// The Wrangler name belongs to an existing Worker, so it's kept as written. As on deploy,
+		// the CI override name still takes precedence.
+		workerName:
+			wranglerConfig?.name && getCIOverrideName() === undefined
+				? wranglerConfig.name
+				: getWorkerName(packageJson?.name, projectPath),
 		wranglerConfig,
 	};
 
@@ -634,6 +637,10 @@ export async function confirmAutoConfigDetails(
 		{
 			defaultValue: autoConfigDetails.workerName ?? "",
 			validate: (value: string) => {
+				// The detected name can be an existing Worker's, which new names couldn't use
+				if (value === autoConfigDetails.workerName) {
+					return true;
+				}
 				const validity = checkWorkerNameValidity(value);
 				if (validity.valid) {
 					return true;

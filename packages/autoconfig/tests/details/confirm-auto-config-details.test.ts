@@ -196,6 +196,37 @@ describe("autoconfig details - confirmAutoConfigDetails()", () => {
 			expect(updatedAutoConfigDetails.framework?.id).toBe("nuxt");
 			expect(updatedAutoConfigDetails.framework?.name).toBe("Nuxt");
 		});
+
+		test("the detected Worker name can be kept even if a new name couldn't use it", async ({
+			expect,
+		}) => {
+			const modifyContext = createMockContext({
+				dialogs: {
+					confirm: vi.fn().mockResolvedValue(true),
+					prompt: vi.fn().mockResolvedValue("store_api"),
+					select: vi.fn().mockResolvedValue("static"),
+				},
+			});
+
+			await confirmAutoConfigDetails(
+				{
+					workerName: "store_api",
+					projectPath: "<PROJECT_PATH>",
+					configured: false,
+					framework: new Static({ id: "static", name: "Static" }),
+					outputDir: "./public",
+					packageManager: NpmPackageManager,
+				},
+				modifyContext
+			);
+
+			const validate = vi.mocked(modifyContext.dialogs.prompt).mock
+				.calls[0]?.[1]?.validate;
+			expect(validate?.("store_api")).toBe(true);
+			expect(validate?.("other_api")).toBe(
+				"Project names must only contain lowercase characters, numbers, and dashes."
+			);
+		});
 	});
 
 	describe("non-interactive mode", () => {
