@@ -94,7 +94,7 @@ function readSetting(path: string, name: string): string | undefined {
 				? parseTOML(text, path)
 				: ext === ".json"
 					? JSON.parse(text)
-					: parseYAML(text);
+					: parseYAML(text, { merge: true });
 	} catch {
 		return undefined;
 	}

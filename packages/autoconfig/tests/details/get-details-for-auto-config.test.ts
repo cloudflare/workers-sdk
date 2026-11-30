@@ -148,6 +148,14 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			outputDir: "docs",
 		},
 		{
+			label: "a YAML merge key",
+			files: {
+				"config.yaml":
+					"defaults: &defaults\n  publishDir: site\n<<: *defaults\n",
+			},
+			outputDir: "site",
+		},
+		{
 			label: "config/_default",
 			files: {
 				"hugo.toml": 'title = "Site"\n',
