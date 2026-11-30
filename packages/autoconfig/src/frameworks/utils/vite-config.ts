@@ -292,19 +292,34 @@ export function usesNativeJsViteConfig(
 }
 
 /**
- * Recognizes a native-loader Vite command, optionally preceded by one-shot `tsc` commands.
- * Watch commands are excluded because they would not reach the Vite command.
- * @returns Whether this script can load the default config without the Vite bundler.
+ * Checks whether a package script runs Vite with the native loader and default config.
+ * Only simple command chains are supported. Any preceding `tsc` commands must exit
+ * before Vite can run, so watch commands are excluded.
  */
 function usesNativeViteLoader(
 	script: unknown,
 	command: "dev" | "build"
 ): boolean {
+	const viteCommand = getViteCommandArguments(script);
+	if (!viteCommand) {
+		return false;
+	}
+	if (command === "build") {
+		if (viteCommand.shift() !== "build") {
+			return false;
+		}
+	} else if (["dev", "serve"].includes(viteCommand[0])) {
+		viteCommand.shift();
+	}
+	return hasNativeViteLoaderOption(viteCommand, command);
+}
+
+function getViteCommandArguments(script: unknown): string[] | undefined {
 	if (
 		typeof script !== "string" ||
 		!/^[\w\t ./=:@,+-]+(?:&&[\w\t ./=:@,+-]+)*$/.test(script)
 	) {
-		return false;
+		return;
 	}
 	const commands = script
 		.split("&&")
@@ -315,15 +330,15 @@ function usesNativeViteLoader(
 		!commands.every(isOneShotTypeScriptCommand) ||
 		viteCommand.shift() !== "vite"
 	) {
-		return false;
+		return;
 	}
-	if (command === "build") {
-		if (viteCommand.shift() !== "build") {
-			return false;
-		}
-	} else if (["dev", "serve"].includes(viteCommand[0])) {
-		viteCommand.shift();
-	}
+	return viteCommand;
+}
+
+function hasNativeViteLoaderOption(
+	viteCommand: string[],
+	command: "dev" | "build"
+): boolean {
 	let native = false;
 	for (let index = 0; index < viteCommand.length; index++) {
 		const argument = viteCommand[index];
@@ -613,7 +628,7 @@ function renderViteConfig(
 					);
 				if (!t.Identifier.check(existing?.local)) {
 					throw new UserError(
-						"Cannot modify Vite config: use a named cloudflare import from @cloudflare/vite-plugin or add the plugin manually.",
+						'Cannot automatically update your Vite config. Change the @cloudflare/vite-plugin import to `import { cloudflare } from "@cloudflare/vite-plugin"` and rerun setup.',
 						{ telemetryMessage: "autoconfig vite plugin import unsupported" }
 					);
 				}

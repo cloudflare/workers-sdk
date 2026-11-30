@@ -107,9 +107,28 @@ export default { plugins: [cloudflare()] };`,
 		});
 	});
 
-	it.for([false, true])(
-		"reads BOM manifests without overriding the Vite+ runner (Vite+: %s)",
-		async (vitePlus, { expect }) => {
+	it.for([
+		{
+			name: "preserves native-loader scripts for plain Vite on Node 22.7",
+			vitePlus: false,
+			nodeVersion: "22.7.0",
+			usePackageScripts: true,
+		},
+		{
+			name: "uses fallback commands for plain Vite before Node 22.7",
+			vitePlus: false,
+			nodeVersion: "22.6.0",
+			usePackageScripts: false,
+		},
+		{
+			name: "keeps the Vite+ runner even when native-loader scripts are present",
+			vitePlus: true,
+			nodeVersion: "22.7.0",
+			usePackageScripts: false,
+		},
+	])(
+		"$name in a BOM-prefixed manifest",
+		async ({ vitePlus, nodeVersion, usePackageScripts }, { expect }) => {
 			const binary = await seedProject(vitePlus);
 			await seed({
 				"package.json":
@@ -127,17 +146,21 @@ export default { plugins: [cloudflare()] };`,
 				"vite.config.js": "export default {};",
 			});
 			await omitFrameworkCommands();
-			const details = await getDetailsForAutoConfig({ context });
-			const [major, minor] = process.versions.node.split(".").map(Number);
-			if (!vitePlus && (major > 22 || (major === 22 && minor >= 7))) {
+			const originalNodeVersion = process.versions.node;
+			Object.defineProperty(process.versions, "node", { value: nodeVersion });
+			try {
+				const details = await getDetailsForAutoConfig({ context });
 				expect(details).toMatchObject({
-					devCommand: "npm run dev --",
-					buildCommand: "npm run build --",
+					devCommand: usePackageScripts
+						? "npm run dev --"
+						: `${invocation(binary)} dev`,
+					buildCommand: usePackageScripts
+						? "npm run build --"
+						: `${invocation(binary)} build`,
 				});
-			} else {
-				expect(details).toMatchObject({
-					devCommand: `${invocation(binary)} dev`,
-					buildCommand: `${invocation(binary)} build`,
+			} finally {
+				Object.defineProperty(process.versions, "node", {
+					value: originalNodeVersion,
 				});
 			}
 		}

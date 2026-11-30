@@ -344,6 +344,23 @@ export default viteConfig(() => {
 			}
 		);
 
+		it("explains how to retry setup with a named Cloudflare plugin import", async ({
+			expect,
+		}) => {
+			const source = `import { defineConfig } from "vite";
+import * as workers from "@cloudflare/vite-plugin";
+export default defineConfig({});
+`;
+			await writeFile("vite.config.ts", source);
+			await expect(
+				new Vite({ id: "vite", name: "Vite" }).configure(BASE_OPTIONS)
+			).rejects.toThrow(
+				'Change the @cloudflare/vite-plugin import to `import { cloudflare } from "@cloudflare/vite-plugin"` and rerun setup.'
+			);
+			expect(cliPackages.installPackages).not.toHaveBeenCalled();
+			expect(readFileSync("vite.config.ts", "utf8")).toBe(source);
+		});
+
 		it("rejects reusing a static plugin import in a bundled CommonJS config before installing", async ({
 			expect,
 		}) => {
