@@ -127,6 +127,34 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 	);
 
 	it.for([
+		{ file: "hugo.toml", config: 'publishDir = "docs"\n', outputDir: "docs" },
+		{ file: "hugo.toml", config: 'publishdir = "dist"\n', outputDir: "dist" },
+		{
+			file: "config.json",
+			config: '{ "publishDir": "site" }',
+			outputDir: "site",
+		},
+		{ file: "config.yaml", config: "publishDir: docs\n", outputDir: "public" },
+		{
+			file: "hugo.toml",
+			config: 'publishDir = "../site"\n',
+			outputDir: "public",
+		},
+	])(
+		"reads Hugo's publishDir from $file on cf when it can ($config)",
+		async ({ file, config, outputDir }, { expect }) => {
+			await seed({ [file]: config, "content/_index.md": "# Site\n" });
+
+			await expect(
+				details.getDetailsForAutoConfig({ context })
+			).resolves.toMatchObject({ framework: { id: "hugo" }, outputDir });
+			await expect(
+				details.getDetailsForAutoConfig({ context, target: "wrangler" })
+			).resolves.toMatchObject({ outputDir: "public" });
+		}
+	);
+
+	it.for([
 		{
 			how: "npm package",
 			files: {

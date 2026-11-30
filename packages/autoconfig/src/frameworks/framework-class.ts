@@ -50,6 +50,17 @@ export abstract class Framework {
 		return false;
 	}
 
+	/**
+	 * The directory that the project's settings build into, when the framework can read it from
+	 * them without running the project's config.
+	 *
+	 * @param _projectPath The path of the project
+	 * @returns The directory, relative to the project, or `undefined` to use the detected one
+	 */
+	getOutputDir(_projectPath: string): string | undefined {
+		return undefined;
+	}
+
 	abstract configure(
 		options: ConfigurationOptions
 	): Promise<ConfigurationResults> | ConfigurationResults;

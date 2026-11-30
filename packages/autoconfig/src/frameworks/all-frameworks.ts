@@ -2,6 +2,7 @@ import assert from "node:assert";
 import { Analog } from "./analog";
 import { Angular } from "./angular";
 import { Astro } from "./astro";
+import { Hugo } from "./hugo";
 import { NextJs } from "./next";
 import { Nuxt } from "./nuxt";
 import { Qwik } from "./qwik";
@@ -85,7 +86,7 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 					{
 						id: "hugo",
 						name: "Hugo",
-						class: Static,
+						class: Hugo,
 						supportsCf: true,
 						supported: true,
 					},

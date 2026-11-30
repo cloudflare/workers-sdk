@@ -222,7 +222,9 @@ export async function getDetailsForAutoConfig({
 		requestedOutputDir !== undefined &&
 		framework.id === staticFramework.id
 			? normalizeOutputDir(projectPath, requestedOutputDir)
-			: (detectedFramework.dist ?? (await findAssetsDir(projectPath)));
+			: (framework.getOutputDir(projectPath) ??
+				detectedFramework.dist ??
+				(await findAssetsDir(projectPath)));
 
 	// On Wrangler, unknown frameworks also use the static class. Validate its assets before
 	// a native Vite fallback can replace the framework and output directory.
