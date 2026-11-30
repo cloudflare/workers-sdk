@@ -9,6 +9,12 @@ export interface WranglerConfigMigrationOptions {
 export interface BundlerMigrationOptions {
 	bundler?: MigrationBundler;
 	dryRun?: boolean;
+	/**
+	 * The folder the project's build writes to, relative to the Wrangler config. Pass the
+	 * `outputDir` that detection reports. With Vite, a Wrangler assets directory that is this
+	 * folder needs no follow-up, because Vite deploys its build output.
+	 */
+	outputDir?: string;
 	/** Whether to install cf and install or upgrade Vite plugin and Wrangler dependencies when needed. Required dependency changes become blocking follow-ups when false. */
 	installDependencies?: boolean;
 }
