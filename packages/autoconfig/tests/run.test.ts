@@ -586,6 +586,55 @@ describe("runAutoConfig()", () => {
 		}
 	);
 
+	it.for([undefined, "opennextjs-cloudflare deploy"])(
+		"configures Next.js static assets without overwriting existing deploy script %s",
+		async (deploy, { expect }) => {
+			const build = "opennextjs-cloudflare build";
+			await seed({
+				"package.json": JSON.stringify({
+					name: "next-app",
+					dependencies: { next: "^15.0.0" },
+					scripts: { build, deploy },
+				}),
+				"package-lock.json": "{}",
+				"next.config.mjs":
+					'export default { output: "export", distDir: "site output" };',
+			});
+			const context = createMockContext();
+			const runCommand = vi.spyOn(context, "runCommand");
+			const details = await getDetailsForAutoConfig({ context, target: "cf" });
+			const summary = await runAutoConfig(details, {
+				context,
+				skipConfirmations: true,
+				enableTargetCliInstallation: false,
+			});
+			expect(summary).toMatchObject({
+				buildCommand: "next build",
+				buildConfig: { assetsDirectory: "site output" },
+				deployCommand: 'npx next build && npx cf deploy "site output"',
+				versionCommand:
+					'npx next build && npx cf workers versions create "site output"',
+			});
+			expect(runCommand).toHaveBeenCalledExactlyOnceWith(
+				"next build",
+				process.cwd(),
+				"[build]"
+			);
+			expect(
+				JSON.parse(readFileSync("package.json", "utf8")).scripts
+			).toMatchObject({
+				build,
+				deploy: deploy ?? 'next build && cf deploy "site output"',
+			});
+			expect(existsSync("cloudflare.config.ts")).toBe(true);
+			expect(readFileSync("cloudflare.config.ts", "utf8")).not.toContain(
+				"cf/config"
+			);
+			expect(existsSync("tsconfig.json")).toBe(false);
+			expect(existsSync("wrangler.config.ts")).toBe(false);
+		}
+	);
+
 	it.for([
 		{ packageManager: NpmPackageManager, vitePlus: true },
 		{ packageManager: PnpmPackageManager, vitePlus: true },

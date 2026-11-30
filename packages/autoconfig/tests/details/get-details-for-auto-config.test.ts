@@ -197,6 +197,148 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		}
 	);
 
+	it.for([
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export" };',
+			next: "^15.0.0",
+			directory: "out",
+		},
+		{
+			config: "next.config.mjs",
+			source:
+				'const config = { output: "export", distDir: "site output" }; export default config;',
+			next: "^16.0.0",
+			openNext: true,
+			directory: "site output",
+		},
+		{
+			config: "next.config.ts",
+			source:
+				'import type { NextConfig } from "next"; export default { output: "export", distDir: ".next" } satisfies NextConfig;',
+			next: "^15.0.0",
+			directory: "out",
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export" };',
+			next: "^15.0.0",
+			configured: true,
+			directory: "out",
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export" };',
+			next: "^15.0.0",
+			configured: true,
+			customBuild: "node custom-build.js",
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export" };',
+			next: "^16.0.0",
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export" };',
+			next: "^16.0.0",
+			openNext: true,
+			vinext: "declared",
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export" };',
+			next: "^16.0.0",
+			openNext: true,
+			vinext: "installed",
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export" };',
+			next: "^15.0.0",
+			target: "wrangler" as const,
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export" };',
+			next: "^12.0.0",
+			rejected: true,
+		},
+		{
+			config: "next.config.js",
+			source: "module.exports = { output: process.env.NEXT_OUTPUT };",
+			next: "^15.0.0",
+			rejected: true,
+		},
+		{
+			config: "next.config.mjs",
+			source: 'export default { output: "export", ...overrides };',
+			next: "^15.0.0",
+			rejected: true,
+		},
+		{
+			config: "next.config.mjs",
+			source: '// output: "export"\nexport default {};',
+			next: "^15.0.0",
+			rejected: true,
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export", distDir: "../public" };',
+			next: "^15.0.0",
+			rejected: true,
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export", distDir: "out\\n" };',
+			next: "^15.0.0",
+			rejected: true,
+		},
+	])(
+		"routes $next with $config ($source, vinext=$vinext, target=$target)",
+		async (fixture, { expect }) => {
+			await seed({
+				"package.json": JSON.stringify({
+					name: "next-app",
+					dependencies: {
+						next: fixture.next,
+						...(fixture.openNext && { "@opennextjs/cloudflare": "^1.0.0" }),
+						...(fixture.vinext === "declared" && { vinext: "^1.4.6" }),
+					},
+					scripts: { build: "next build", "cf:build": fixture.customBuild },
+				}),
+				"package-lock.json": "{}",
+				[fixture.config]: fixture.source,
+				...(fixture.configured && {
+					"cloudflare.config.ts": "export default {};",
+				}),
+				...(fixture.vinext === "installed" && {
+					"node_modules/vinext/package.json":
+						'{"name":"vinext","version":"1.4.6"}',
+				}),
+			});
+			const project = await details.getDetailsForAutoConfig({
+				target: fixture.target ?? "cf",
+				context,
+			});
+			expect(project.framework.id).toBe(fixture.directory ? "static" : "next");
+			expect(Boolean(project.cfBuildError)).toBe(fixture.rejected ?? false);
+			if (fixture.directory) {
+				expect(project).toMatchObject({
+					buildCommand: "next build",
+					devCommand: "next dev",
+					outputDir: fixture.directory,
+				});
+			}
+			if (fixture.customBuild) {
+				expect(project).toMatchObject({
+					usesCustomCfBuild: true,
+					buildCommand: "npm run cf:build --",
+				});
+			}
+		}
+	);
+
 	afterEach(() => {
 		fileSystemErrors.readdir.clear();
 		fileSystemErrors.stat.clear();

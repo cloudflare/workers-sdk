@@ -21,6 +21,7 @@ import {
 	staticFramework,
 } from "../frameworks/all-frameworks";
 import { getCfNextBuild, OPENNEXT_BUILD_ERROR } from "../frameworks/next";
+import { NextStaticExport } from "../frameworks/next-static-export";
 import { UnknownFramework } from "../frameworks/unknown";
 import {
 	getViteConfigPath,
@@ -307,6 +308,11 @@ export async function getDetailsForAutoConfig({
 			: useNativeLoaderScripts
 				? "build"
 				: undefined;
+	const nextExport = typeof nextBuild === "object" ? nextBuild : undefined;
+	if (nextExport) {
+		framework = new NextStaticExport();
+		outputDir = nextExport.exportDirectory;
+	}
 	const baseDetails = {
 		projectPath,
 		framework,
@@ -315,31 +321,35 @@ export async function getDetailsForAutoConfig({
 		packageManager,
 		nodeModulesPaths,
 		workspaceRoot,
-		commandError: viteCommands?.error,
+		commandError: nextExport ? undefined : viteCommands?.error,
 		...(nextBuild === "unsupported"
 			? { cfBuildError: OPENNEXT_BUILD_ERROR }
 			: {}),
 		...(nextBuild === "custom" ? { usesCustomCfBuild: true } : {}),
 		devCommand: useStaticAssets
 			? undefined
-			: useNativeLoaderScripts
-				? `${packageManagerName} run dev${packageManagerName === "npm" ? " --" : ""}`
-				: getProjectCommand(
-						detectedFramework.devCommand ?? fallbackCommands?.devCommand,
-						packageManager,
-						packageJson,
-						target
-					),
+			: nextExport
+				? "next dev"
+				: useNativeLoaderScripts
+					? `${packageManagerName} run dev${packageManagerName === "npm" ? " --" : ""}`
+					: getProjectCommand(
+							detectedFramework.devCommand ?? fallbackCommands?.devCommand,
+							packageManager,
+							packageJson,
+							target
+						),
 		buildCommand: useStaticAssets
 			? undefined
 			: buildScript
 				? `${packageManagerName} run ${buildScript}${packageManagerName === "npm" ? " --" : ""}`
-				: getProjectCommand(
-						detectedFramework.buildCommand ?? fallbackCommands?.buildCommand,
-						packageManager,
-						packageJson,
-						target
-					),
+				: nextExport
+					? "next build"
+					: getProjectCommand(
+							detectedFramework.buildCommand ?? fallbackCommands?.buildCommand,
+							packageManager,
+							packageJson,
+							target
+						),
 		env: framework.env,
 		workerName: getWorkerName(packageJson?.name, projectPath),
 		wranglerConfig,
@@ -641,6 +651,9 @@ export async function confirmAutoConfigDetails(
 	);
 
 	updatedAutoConfigDetails.workerName = workerName;
+	if (autoConfigDetails.framework instanceof NextStaticExport) {
+		return updatedAutoConfigDetails;
+	}
 
 	const frameworkId = await dialogs.select(
 		"What framework is your application using?",
