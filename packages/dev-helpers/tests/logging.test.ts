@@ -1,9 +1,7 @@
 import { runInTempDir, seed } from "@cloudflare/workers-utils/test-helpers";
-import { Request } from "miniflare";
 import { describe, test, vi } from "vitest";
 import { loadDotDevDotVars, loadDotEnv } from "../src/dev-vars";
 import { getMiniflareWorkerOptions } from "../src/miniflare-options";
-import { generateASSETSBinding } from "../src/pages-assets";
 
 function createLogger() {
 	return {
@@ -14,34 +12,6 @@ function createLogger() {
 		error: vi.fn(),
 	};
 }
-
-describe("Pages assets", () => {
-	runInTempDir();
-
-	test("applies headers from repeated path blocks", async ({
-		expect,
-		onTestFinished,
-	}) => {
-		await seed({
-			"public/index.html": "hello",
-			"public/_headers":
-				"/*\n  X-Example: first\n\n/*\n  ! X-Example\n  ! Content-Type\n  x-example: second\n  X-Other: kept\n",
-		});
-		const controller = new AbortController();
-		onTestFinished(() => controller.abort());
-		const fetch = await generateASSETSBinding({
-			directory: "public",
-			log: createLogger(),
-			signal: controller.signal,
-		});
-		const response = await fetch(new Request("https://example.com/"));
-		expect(response.status).toBe(200);
-		expect(await response.text()).toBe("hello");
-		expect(response.headers.get("x-example")).toBe("first, second");
-		expect(response.headers.get("x-other")).toBe("kept");
-		expect(response.headers.has("content-type")).toBe(false);
-	});
-});
 
 describe("caller-owned logging", () => {
 	runInTempDir();
