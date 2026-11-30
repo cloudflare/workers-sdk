@@ -142,72 +142,90 @@ describe("Astro.findStaticSite()", () => {
 			file: "astro.config.mjs",
 			config:
 				'import { defineConfig } from "astro/config";\n\nexport default defineConfig({});',
-			isStatic: false,
+			expected: undefined,
 		},
 		{
 			file: "astro.config.mjs",
 			config:
 				'export default defineConfig({ site: "https://example.com", output: "static", integrations: [mdx()] });',
-			isStatic: true,
+			expected: {},
 		},
 		{
 			file: "astro.config.ts",
 			config: 'export default { output: "static" } satisfies AstroUserConfig;',
-			isStatic: true,
+			expected: {},
 		},
 		{
 			file: "astro.config.mjs",
 			config: 'export default defineConfig({ "output": "static" });',
-			isStatic: true,
+			expected: {},
 		},
 		{
 			file: "astro.config.mjs",
 			config:
 				'export default defineConfig({ "output": "static", "adapter": cloudflare() });',
-			isStatic: false,
+			expected: undefined,
 		},
 		{
 			file: "astro.config.mjs",
 			config:
 				'import cloudflare from "@astrojs/cloudflare";\n\nexport default defineConfig({ output: "static", adapter: cloudflare() });',
-			isStatic: false,
+			expected: undefined,
 		},
 		{
 			file: "astro.config.mjs",
 			config: 'export default defineConfig({ output: "server" });',
-			isStatic: false,
+			expected: undefined,
 		},
 		{
 			file: "astro.config.mjs",
 			config:
 				'const base = {};\n\nexport default defineConfig({ output: "static", ...base });',
-			isStatic: false,
+			expected: undefined,
 		},
 		{
 			file: "astro.config.mjs",
 			config: "const config = {};\n\nexport default config;",
-			isStatic: false,
+			expected: undefined,
 		},
 		{
 			file: "astro.config.mjs",
 			config:
 				'export default defineConfig({ output: "static", outDir: "build" });',
-			isStatic: false,
+			expected: { outputDir: "build" },
 		},
 		{
 			file: "astro.config.mjs",
 			config:
 				'export default mergeConfig({ output: "static" }, { output: "server" });',
-			isStatic: false,
+			expected: undefined,
+		},
+		{
+			file: "astro.config.mjs",
+			config:
+				'export default defineConfig({ "output": "static", "outDir": "./dist/" });',
+			expected: { outputDir: "dist" },
+		},
+		{
+			file: "astro.config.mjs",
+			config:
+				'export default defineConfig({ output: "static", outDir: "../out" });',
+			expected: undefined,
+		},
+		{
+			file: "astro.config.mjs",
+			config:
+				'export default defineConfig({ output: "static", root: "./site" });',
+			expected: undefined,
 		},
 	])(
-		"reports a static site ($isStatic) for $config",
-		({ file, config, isStatic }, { expect }) => {
+		"reads the static site for $config",
+		({ file, config, expected }, { expect }) => {
 			writeFileSync(file, config);
 
 			expect(
 				new Astro({ id: "astro", name: "Astro" }).findStaticSite(process.cwd())
-			).toEqual(isStatic ? {} : undefined);
+			).toEqual(expected);
 		}
 	);
 

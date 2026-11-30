@@ -3,7 +3,7 @@ import {
 	readFileSync as fsReadFileSync,
 	writeFileSync,
 } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { updateStatus } from "@cloudflare/cli-shared-helpers";
 import { blue, brandColor, dim } from "@cloudflare/cli-shared-helpers/colors";
 import { runCommand } from "@cloudflare/cli-shared-helpers/command";
@@ -31,7 +31,7 @@ export class Astro extends Framework {
 	override readonly supportsMode = true;
 
 	override findStaticSite(projectPath: string): StaticSite | undefined {
-		return hasStaticAstroConfig(projectPath) ? {} : undefined;
+		return readStaticAstroConfig(projectPath);
 	}
 
 	async configure({
@@ -184,15 +184,16 @@ function getAstroConfigPaths(projectPath: string): string[] {
 }
 
 /**
- * Whether the project's Astro config says it builds a static site: it sets `output: "static"` and
- * sets up no adapter. A missing adapter alone doesn't make a site static, since Astro renders
+ * Reads the static site that the project's Astro config builds: the config sets `output: "static"`
+ * and sets up no adapter. A missing adapter alone doesn't make a site static, since Astro renders
  * pages on demand without one in development.
  *
  * @param projectPath The path of the project
- * @returns `false` if the config can't be found, or read without running it
+ * @returns The static site, with the `outDir` the config sets, or `undefined` if the config doesn't
+ * build one, or can't be found or read without running it
  * @throws {AutoConfigFrameworkConfigurationError} If the project has more than one Astro config file
  */
-function hasStaticAstroConfig(projectPath: string): boolean {
+function readStaticAstroConfig(projectPath: string): StaticSite | undefined {
 	const configPaths = getAstroConfigPaths(projectPath);
 	// Astro reads only one of them, so cf can't tell which settings apply
 	if (configPaths.length > 1) {
@@ -206,7 +207,7 @@ function hasStaticAstroConfig(projectPath: string): boolean {
 	// Without a config file here, Astro may be given one elsewhere with `--config`
 	const [configPath] = configPaths;
 	if (configPath === undefined) {
-		return false;
+		return undefined;
 	}
 
 	let program: Program | null = null;
@@ -214,7 +215,7 @@ function hasStaticAstroConfig(projectPath: string): boolean {
 		program = parseFile(configPath);
 	} catch {}
 	if (program === null) {
-		return false;
+		return undefined;
 	}
 
 	let config: recast.types.namedTypes.ObjectExpression | undefined;
@@ -245,7 +246,7 @@ function hasStaticAstroConfig(projectPath: string): boolean {
 	});
 
 	if (config === undefined) {
-		return false;
+		return undefined;
 	}
 	// A setting's name, whether it's written `output` or `"output"`. Spread or computed settings
 	// can't be read without running the config.
@@ -258,25 +259,38 @@ function hasStaticAstroConfig(projectPath: string): boolean {
 							: property.key.type === "StringLiteral"
 								? property.key.value
 								: undefined,
-					isStatic:
-						property.value.type === "StringLiteral" &&
-						property.value.value === "static",
+					value:
+						property.value.type === "StringLiteral"
+							? property.value.value
+							: undefined,
 				}
 			: undefined
 	);
-	// A custom `outDir` isn't the directory that detection reports
-	return (
+	if (
+		!settings.some(
+			(setting) => setting?.name === "output" && setting.value === "static"
+		) ||
 		settings.some(
-			(setting) => setting?.name === "output" && setting.isStatic
-		) &&
-		settings.every(
 			(setting) =>
-				setting?.name !== undefined &&
-				setting.name !== "adapter" &&
-				setting.name !== "outDir" &&
-				(setting.name !== "output" || setting.isStatic)
+				setting?.name === undefined ||
+				setting.name === "adapter" ||
+				// `root` moves the folders that Astro reads and writes
+				setting.name === "root" ||
+				(setting.name === "output" && setting.value !== "static") ||
+				(setting.name === "outDir" && setting.value === undefined)
 		)
-	);
+	) {
+		return undefined;
+	}
+
+	const outDir = settings.find((setting) => setting?.name === "outDir")?.value;
+	if (outDir === undefined) {
+		return {};
+	}
+	const directory = relative(projectPath, resolve(projectPath, outDir)) || ".";
+	return directory.startsWith("..") || isAbsolute(directory)
+		? undefined
+		: { outputDir: directory };
 }
 
 /**
