@@ -10,6 +10,7 @@ import { useCallback, useMemo } from "react";
 import { localExplorerListWorkers } from "../api";
 import { NotFound } from "../components/NotFound";
 import { AppSidebar, AppSidebarProvider } from "../components/sidebar";
+import { KumoLinkProvider } from "../components/KumoLinkProvider"
 import { filterVisibleWorkers, getSelectedWorker } from "../utils/workers";
 
 export const Route = createRootRoute({
@@ -74,22 +75,24 @@ function RootLayout() {
 		[router, routerState.location.searchStr, routingDetailParams]
 	);
 
-	return (
+	return(
 		<Toasty>
-			<div className="flex h-screen overflow-hidden">
-				<AppSidebarProvider>
-					<AppSidebar
+			<KumoLinkProvider>
+				<div className="flex h-screen overflow-hidden">
+					<AppSidebarProvider>
+						<AppSidebar
 						bindings={selectedWorkerObj?.bindings}
 						currentPath={currentPath}
 						onWorkerChange={handleWorkerChange}
 						selectedWorker={selectedWorker}
 						workers={visibleWorkers}
-					/>
-					<main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-						<Outlet />
-					</main>
-				</AppSidebarProvider>
-			</div>
+						/>
+						<main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+							<Outlet />
+						</main>
+					</AppSidebarProvider>
+				</div>
+			</KumoLinkProvider>
 		</Toasty>
 	);
 }

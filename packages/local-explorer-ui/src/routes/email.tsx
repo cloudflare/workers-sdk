@@ -2,8 +2,8 @@ import {
 	createFileRoute,
 	getRouteApi,
 	Outlet,
-	useMatchRoute,
 	useNavigate,
+	useRouterState,
 } from "@tanstack/react-router";
 import { useEffect, type JSX } from "react";
 import { getSelectedWorker } from "../utils/workers";
@@ -25,24 +25,22 @@ function EmailLayout(): JSX.Element {
 	const { workers } = rootRoute.useLoaderData();
 	const search = Route.useSearch();
 	const navigate = useNavigate();
-	const matchRoute = useMatchRoute();
-	const routingListMatch = matchRoute({
-		includeSearch: false,
-		to: "/email/routing",
+	const { isLoading, pathname } = useRouterState({
+		select: (s) => ({
+			isLoading: s.isLoading,
+			pathname: s.location.pathname,
+		}),
 	});
-	const routingDetailParams = matchRoute({
-		includeSearch: false,
-		to: "/email/routing/$captureId",
-	});
-	const sendingRouteMatch = matchRoute({
-		includeSearch: false,
-		to: "/email/sending",
-	});
-	const listRoute = routingListMatch
-		? ("/email/routing" as const)
-		: sendingRouteMatch
-			? ("/email/sending" as const)
-			: undefined;
+
+	const routingDetailMatch = /^\/email\/routing\/([^/]+)$/.exec(pathname);
+	const captureId = routingDetailMatch?.[1];
+	const listRoute =
+		pathname === "/email/routing"
+			? ("/email/routing" as const)
+			: pathname === "/email/sending"
+				? ("/email/sending" as const)
+				: undefined;
+
 	const selectedWorker =
 		getSelectedWorker(
 			workers,
@@ -52,20 +50,23 @@ function EmailLayout(): JSX.Element {
 		)?.name ?? "";
 
 	useEffect(() => {
+		if (isLoading) {
+			return;
+		}
 		// Detail URLs identify a specific Worker-owned resource. If that Worker is
 		// no longer visible, preserve the requested identity so the detail API can
 		// report it as missing or unavailable instead of targeting the default Worker.
-		if (routingDetailParams) {
+		if (captureId !== undefined) {
 			if (
 				search.lookup === "message-id" ||
-				!isEmailCaptureId(routingDetailParams.captureId) ||
+				!isEmailCaptureId(captureId) ||
 				search.worker !== undefined ||
 				selectedWorker === ""
 			) {
 				return;
 			}
 			void navigate({
-				params: routingDetailParams,
+				params: { captureId },
 				replace: true,
 				search: (previous) => ({ ...previous, worker: selectedWorker }),
 				to: "/email/routing/$captureId",
@@ -84,9 +85,10 @@ function EmailLayout(): JSX.Element {
 			});
 		}
 	}, [
+		captureId,
 		listRoute,
+		isLoading,
 		navigate,
-		routingDetailParams,
 		search.lookup,
 		search.worker,
 		selectedWorker,

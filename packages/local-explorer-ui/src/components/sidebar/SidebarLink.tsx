@@ -12,14 +12,11 @@ export function SidebarLinkButton({
 	...props
 }: Omit<SidebarMenuButtonProps, "href"> & {
 	link: SidebarNavItem["link"];
-}): JSX.Element {
-	const { children: _children, ...linkProps } = useLinkProps(
-		link as UseLinkPropsOptions
-	);
+	}): JSX.Element {
+	const { href } = useLinkProps(link as UseLinkPropsOptions);
 	return (
 		<Sidebar.MenuButton
-			{...props}
-			{...(linkProps as Omit<SidebarMenuButtonProps, "children">)}
+			{...props} href={href}
 		>
 			{children}
 		</Sidebar.MenuButton>
@@ -33,14 +30,10 @@ export function SidebarLinkSubButton({
 }: Omit<SidebarMenuSubButtonProps, "href"> & {
 	link: SidebarNavItem["link"];
 }): JSX.Element {
-	const { children: _children, ...linkProps } = useLinkProps(
-		link as UseLinkPropsOptions
-	);
-
+	const { href } = useLinkProps(link as UseLinkPropsOptions);
 	return (
 		<Sidebar.MenuSubButton
-			{...props}
-			{...(linkProps as Omit<SidebarMenuSubButtonProps, "children">)}
+			{...props} href={href}
 		>
 			{children}
 		</Sidebar.MenuSubButton>

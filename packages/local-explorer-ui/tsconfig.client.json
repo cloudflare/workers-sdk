@@ -1,9 +1,29 @@
 {
-	"extends": ["@cloudflare/workers-tsconfig/react.json"],
+	"extends": [
+		"@cloudflare/workers-tsconfig/react.json"
+	],
 	"compilerOptions": {
 		"composite": true,
-		"tsBuildInfoFile": "./node_modules/.tmp/tsconfig.client.tsbuildinfo"
+		"tsBuildInfoFile": "./node_modules/.tmp/tsconfig.client.tsbuildinfo",
+		"paths": {
+			"react": [
+				"./node_modules/@types/react/index.d.ts"
+			],
+			"react/jsx-runtime": [
+				"./node_modules/@types/react/jsx-runtime.d.ts"
+			],
+			"react/jsx-dev-runtime": [
+				"./node_modules/@types/react/jsx-dev-runtime.d.ts"
+			],
+			"react-dom": [
+				"./node_modules/@types/react-dom/index.d.ts"
+			]
+		}
 	},
-	"include": ["src"],
-	"exclude": ["src/__e2e__"]
+	"include": [
+		"src"
+	],
+	"exclude": [
+		"src/__e2e__"
+	]
 }
