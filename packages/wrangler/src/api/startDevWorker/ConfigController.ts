@@ -10,6 +10,7 @@ import {
 	getDockerPath,
 	UserError,
 } from "@cloudflare/workers-utils";
+import { getComplianceRegionFallback } from "@cloudflare/workers-utils/compliance";
 import {
 	configFileName,
 	extractBindingsOfType,
@@ -32,6 +33,7 @@ import { logger, runWithLogLevel } from "../../logger";
 import { checkTypesDiff } from "../../type-generation/helpers";
 import { regenerateNewConfigTypes } from "../../type-generation/new-config";
 import {
+	isCfAuthActive,
 	loginOrRefreshIfRequired,
 	requireApiToken,
 	requireAuth,
@@ -833,6 +835,17 @@ export class ConfigController extends Controller {
 						useRedirectIfAvailable: true,
 					});
 				}
+			}
+			// `cf dev` gives `CLOUDFLARE_COMPLIANCE_REGION` precedence over the
+			// region in `cloudflare.config.ts`, as other cf commands do, rather
+			// than failing when they differ as Wrangler does
+			if (isCfAuthActive() && newConfig) {
+				fileConfig = {
+					...fileConfig,
+					compliance_region: getComplianceRegionFallback(
+						newConfig.parsedConfig.complianceRegion
+					),
+				};
 			}
 
 			let watchPaths: string[] = [];

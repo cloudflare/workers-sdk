@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { resolveNamedTunnel, startTunnel } from "@cloudflare/workers-utils";
-import { toApiComplianceRegion } from "@cloudflare/workers-utils/compliance";
+import { getComplianceRegionFallback } from "@cloudflare/workers-utils/compliance";
 import getPort from "get-port";
 import colors from "picocolors";
 import encodeQR from "qr";
@@ -486,7 +486,7 @@ export async function setupDevTunnel(
 		name: tunnel.name,
 		allowedMail: tunnel.allowedMail,
 		accountId: ctx.resolvedPluginConfig.settings.accountId,
-		complianceRegion: toApiComplianceRegion(
+		complianceRegion: getComplianceRegionFallback(
 			ctx.resolvedPluginConfig.settings.complianceRegion
 		),
 		// We will restart the server with the tunnel hostnames in allowedHosts if needed
@@ -566,7 +566,7 @@ export async function setupPreviewTunnel(
 		allowedMail: tunnel.allowedMail,
 		allowedHosts: preview?.allowedHosts,
 		accountId: ctx.resolvedPluginConfig.settings.accountId,
-		complianceRegion: toApiComplianceRegion(
+		complianceRegion: getComplianceRegionFallback(
 			ctx.resolvedPluginConfig.settings.complianceRegion
 		),
 		getAuth: () =>

@@ -7,7 +7,7 @@ import {
 	prepareContainerImagesForDev,
 	resolveDockerHost,
 } from "@cloudflare/containers-shared";
-import { toApiComplianceRegion } from "@cloudflare/workers-utils/compliance";
+import { getComplianceRegionFallback } from "@cloudflare/workers-utils/compliance";
 import { getDockerPath } from "@cloudflare/workers-utils/docker-path";
 import { UserError } from "@cloudflare/workers-utils/errors";
 import type { LoadedNewConfig } from "./new-config";
@@ -406,17 +406,15 @@ export function getCloudflareConfigContainerConfiguration(
 	{ containers, settings, worker }: LoadedNewConfig,
 	configPath: string
 ): ProjectContainerConfiguration {
+	// `CLOUDFLARE_COMPLIANCE_REGION` takes precedence over the configured
+	// region, as in cf
+	const complianceRegion = getComplianceRegionFallback(
+		settings.complianceRegion
+	);
 	return {
-		complianceConfig: {
-			compliance_region: toApiComplianceRegion(settings.complianceRegion),
-		},
+		complianceConfig: { compliance_region: complianceRegion },
 		registryConfigureCommand: "cf containers registries create",
-		planInputs: [
-			configPath,
-			settings.complianceRegion,
-			containers,
-			worker.exports,
-		],
+		planInputs: [configPath, complianceRegion, containers, worker.exports],
 		createPlan: (containerBuildId) =>
 			createContainerDevPlanForCfConfig({
 				containers,

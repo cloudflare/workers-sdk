@@ -1,4 +1,5 @@
 import { beforeEach, describe, it, vi } from "vitest";
+import { getComplianceRegionFallback } from "../src/compliance";
 import {
 	getCloudflareApiBaseUrl,
 	getCloudflareComplianceRegion,
@@ -53,6 +54,53 @@ describe("getCloudflareComplianceRegion", () => {
 		vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", "fedramp");
 
 		expect(() => getCloudflareComplianceRegion({})).toThrow(
+			'Expected "fedramp" to be one of ["public","fedramp_high","fedramp-high"]'
+		);
+	});
+});
+
+describe("getComplianceRegionFallback", () => {
+	beforeEach(() => {
+		vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", undefined);
+	});
+
+	it.for([
+		[undefined, undefined],
+		["public", "public"],
+		["fedramp-high", "fedramp_high"],
+	] as const)(
+		"returns a configured region of %s as %s",
+		([configuredRegion, expected], { expect }) => {
+			expect(getComplianceRegionFallback(configuredRegion)).toBe(expected);
+		}
+	);
+
+	it.for([
+		["fedramp-high", "public"],
+		["public", "fedramp-high"],
+	] as const)(
+		"lets CLOUDFLARE_COMPLIANCE_REGION=%s take precedence over a configured region of %s",
+		([region, configuredRegion], { expect }) => {
+			vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", region);
+
+			const complianceRegion = getComplianceRegionFallback(configuredRegion);
+
+			expect(complianceRegion).toBeUndefined();
+			expect(
+				getCloudflareComplianceRegion({ compliance_region: complianceRegion })
+			).toBe(region === "public" ? "public" : "fedramp_high");
+		}
+	);
+
+	it("leaves an unknown region for the API helpers to reject", ({ expect }) => {
+		vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", "fedramp");
+
+		const complianceRegion = getComplianceRegionFallback("public");
+
+		expect(complianceRegion).toBeUndefined();
+		expect(() =>
+			getCloudflareComplianceRegion({ compliance_region: complianceRegion })
+		).toThrow(
 			'Expected "fedramp" to be one of ["public","fedramp_high","fedramp-high"]'
 		);
 	});

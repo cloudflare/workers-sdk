@@ -95,6 +95,49 @@ describe("cf-wrangler dev configuration", () => {
 	);
 
 	it.for([
+		{ entrypoint: "cf-wrangler", complianceRegion: undefined },
+		{ entrypoint: "wrangler", complianceRegion: "public" },
+	] as const)(
+		"$entrypoint sets complianceRegion to $complianceRegion when CLOUDFLARE_COMPLIANCE_REGION differs from cloudflare.config.ts",
+		async ({ entrypoint, complianceRegion }, { expect }) => {
+			vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", "fedramp-high");
+			await seed({
+				"cloudflare.config.ts": `export default {
+				complianceRegion: "public",
+				worker: {
+					name: "region-worker",
+					compatibilityDate: "2026-05-18",
+					entrypoint: "./src/index.js",
+				},
+			};`,
+				"wrangler.config.ts": `export default { types: { generate: false } };`,
+				"src/index.js": "export default {}",
+			});
+			const options = {
+				experimentalNewConfig: true,
+				local: true,
+				port: 8787,
+				inspectorPort: 9229,
+				disableDevRegistry: true,
+				showInteractiveDevSession: false,
+			} as StartDevOptions;
+
+			if (entrypoint === "cf-wrangler") {
+				options.onReady = () => {
+					setImmediate(() => devEnv.emit("teardown"));
+				};
+				await expect(runCfWranglerDev(options)).resolves.toBe(0);
+			} else {
+				await startDev(options);
+			}
+
+			// cf-wrangler leaves the region unset, so the API helpers use the
+			// environment variable instead of failing because they differ
+			expect(controller.latestConfig?.complianceRegion).toBe(complianceRegion);
+		}
+	);
+
+	it.for([
 		{
 			name: "cf-wrangler's default state directory",
 			entrypoint: "cf-wrangler",

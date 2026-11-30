@@ -39,7 +39,12 @@ describe("remote bindings auth profiles", () => {
 		"should change the authentication key when the environment profile changes to %s",
 		async (profile, { expect }) => {
 			vi.stubEnv("CLOUDFLARE_AUTH_PROFILE", "work");
-			const workAuth = getRemoteBindingsAuth(process.cwd(), accountId, getAuth);
+			const workAuth = getRemoteBindingsAuth({
+				profileDir: process.cwd(),
+				accountId,
+				complianceRegion: undefined,
+				getAuth,
+			});
 			assert(typeof workAuth.hook === "function");
 			await expect(workAuth.hook()).resolves.toEqual({
 				accountId,
@@ -47,16 +52,26 @@ describe("remote bindings auth profiles", () => {
 			});
 
 			vi.stubEnv("CLOUDFLARE_AUTH_PROFILE", profile);
-			const nextAuth = getRemoteBindingsAuth(process.cwd(), accountId, getAuth);
+			const nextAuth = getRemoteBindingsAuth({
+				profileDir: process.cwd(),
+				accountId,
+				complianceRegion: undefined,
+				getAuth,
+			});
 			assert(typeof nextAuth.hook === "function");
 			expect(nextAuth.key).not.toBe(workAuth.key);
 			await expect(nextAuth.hook()).resolves.toEqual({
 				accountId,
 				apiToken: { apiToken: `${profile ?? "personal"}-token` },
 			});
-			expect(getRemoteBindingsAuth(process.cwd(), accountId, getAuth).key).toBe(
-				nextAuth.key
-			);
+			expect(
+				getRemoteBindingsAuth({
+					profileDir: process.cwd(),
+					accountId,
+					complianceRegion: undefined,
+					getAuth,
+				}).key
+			).toBe(nextAuth.key);
 		}
 	);
 
@@ -64,13 +79,19 @@ describe("remote bindings auth profiles", () => {
 		expect,
 	}) => {
 		vi.stubEnv("CLOUDFLARE_AUTH_PROFILE", "work");
-		const workAuth = getRemoteBindingsAuth(process.cwd(), accountId, getAuth);
-		vi.stubEnv("CLOUDFLARE_AUTH_PROFILE", "personal");
-		const personalAuth = getRemoteBindingsAuth(
-			process.cwd(),
+		const workAuth = getRemoteBindingsAuth({
+			profileDir: process.cwd(),
 			accountId,
-			getAuth
-		);
+			complianceRegion: undefined,
+			getAuth,
+		});
+		vi.stubEnv("CLOUDFLARE_AUTH_PROFILE", "personal");
+		const personalAuth = getRemoteBindingsAuth({
+			profileDir: process.cwd(),
+			accountId,
+			complianceRegion: undefined,
+			getAuth,
+		});
 		assert(
 			typeof workAuth.hook === "function" &&
 				typeof personalAuth.hook === "function"

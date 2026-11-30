@@ -1,4 +1,5 @@
 import { inputPrompt } from "@cloudflare/cli-shared-helpers/interactive";
+import { createRemoteBindingsAuth } from "@cloudflare/remote-bindings/auth";
 import {
 	createCfAuth,
 	createCfProfileStore,
@@ -9,6 +10,7 @@ import type { ServerContext } from "./runtime";
 import type { RemoteBindingsAuth } from "@cloudflare/remote-bindings";
 import type { AuthContext, CloudflareAuth } from "@cloudflare/workers-auth/cf";
 import type { Logger } from "@cloudflare/workers-utils";
+import type { ComplianceConfig } from "@cloudflare/workers-utils/compliance";
 
 class AccountSelectionUnavailable extends Error {
 	constructor() {
@@ -73,34 +75,43 @@ function createAuthForProfile(profile: string, logger: Logger): CloudflareAuth {
 /**
  * Get the cf credentials for a Build Output remote bindings session.
  *
- * @param ctx The server's context, whose Workers share each profile's auth.
- * @param profileDir Directory used to resolve the cf auth profile.
- * @param accountId The configured account ID, if any.
+ * @param options.ctx The server's context, whose Workers share each profile's
+ * auth.
+ * @param options.profileDir Directory used to resolve the cf auth profile.
+ * @param options.accountId The build's account ID, if any.
+ * `CLOUDFLARE_ACCOUNT_ID` takes precedence over it.
+ * @param options.complianceRegion The build's compliance region from
+ * `getComplianceRegionFallback`, so `undefined` when
+ * `CLOUDFLARE_COMPLIANCE_REGION` is set.
  * @returns A hook resolving the account ID and API token, with a key
  * identifying those credentials.
  */
-export function getRemoteBindingsAuth(
-	ctx: ServerContext,
-	profileDir: string,
-	accountId: string | undefined
-): RemoteBindingsAuth {
+export function getRemoteBindingsAuth({
+	ctx,
+	profileDir,
+	accountId,
+	complianceRegion,
+}: {
+	ctx: ServerContext;
+	profileDir: string;
+	accountId: string | undefined;
+	complianceRegion: ComplianceConfig["compliance_region"];
+}): RemoteBindingsAuth {
 	const profile = createCfProfileStore({ logger: ctx.logger }).resolve({
 		cwd: profileDir,
 	});
-	return {
-		hook: async () => {
+	return createRemoteBindingsAuth({
+		profileDir,
+		profile,
+		accountId,
+		complianceRegion,
+		getAuth: () => {
 			let auth = ctx.authByProfile.get(profile);
 			if (!auth) {
 				auth = createAuthForProfile(profile, ctx.logger);
 				ctx.authByProfile.set(profile, auth);
 			}
-			return {
-				accountId: await auth.requireAuth(
-					accountId ? { account_id: accountId } : {}
-				),
-				apiToken: auth.requireApiToken(),
-			};
+			return auth;
 		},
-		key: JSON.stringify([profileDir, accountId, profile]),
-	};
+	});
 }

@@ -89,7 +89,17 @@ test("remote bindings auth uses the cf profile for the project", async ({
 }) => {
 	const logger = createLogger(createViteLogger("silent"));
 	const getAuth = () => createAuth("/project", logger);
-	const auth = getRemoteBindingsAuth("/project", "account-id", getAuth);
+	const getRemoteAuth = (
+		options: Partial<Parameters<typeof getRemoteBindingsAuth>[0]> = {}
+	) =>
+		getRemoteBindingsAuth({
+			profileDir: "/project",
+			accountId: "account-id",
+			complianceRegion: undefined,
+			getAuth,
+			...options,
+		});
+	const auth = getRemoteAuth();
 	assert(typeof auth.hook === "function");
 
 	await expect(auth.hook()).resolves.toEqual({
@@ -102,38 +112,30 @@ test("remote bindings auth uses the cf profile for the project", async ({
 		account_id: "account-id",
 	});
 	// The key identifies the credentials, so a rebuilt hook keeps the session
-	expect(getRemoteBindingsAuth("/project", "account-id", getAuth).key).toBe(
+	expect(getRemoteAuth().key).toBe(auth.key);
+	expect(getRemoteAuth({ accountId: "other-account" }).key).not.toBe(auth.key);
+	expect(getRemoteAuth({ complianceRegion: "fedramp_high" }).key).not.toBe(
 		auth.key
 	);
-	expect(
-		getRemoteBindingsAuth("/project", "other-account", getAuth).key
-	).not.toBe(auth.key);
 });
 
-test("remote bindings auth changes its key when the account or token variable changes", ({
+test("remote bindings auth authenticates in the configured compliance region", async ({
 	expect,
-	onTestFinished,
 }) => {
-	onTestFinished(() => {
-		vi.unstubAllEnvs();
-	});
 	const logger = createLogger(createViteLogger("silent"));
-	const getAuth = () => createAuth("/project", logger);
-	const getKey = () =>
-		getRemoteBindingsAuth("/project", "account-id", getAuth).key;
-	vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "first-account");
-	vi.stubEnv("CLOUDFLARE_API_TOKEN", "first-token");
-	const firstKey = getKey();
+	const auth = getRemoteBindingsAuth({
+		profileDir: "/project",
+		accountId: undefined,
+		complianceRegion: "fedramp_high",
+		getAuth: () => createAuth("/project", logger),
+	});
+	assert(typeof auth.hook === "function");
 
-	// Vite restarts with new values after an edit to a `.env` file
-	vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "second-account");
-	const accountKey = getKey();
-	vi.stubEnv("CLOUDFLARE_API_TOKEN", "second-token");
-	const tokenKey = getKey();
+	await auth.hook();
 
-	expect(accountKey).not.toBe(firstKey);
-	expect(tokenKey).not.toBe(accountKey);
-	expect(tokenKey).not.toContain("second-token");
+	expect(mocks.cfAuth.requireAuth).toHaveBeenLastCalledWith({
+		compliance_region: "fedramp_high",
+	});
 });
 
 test("account selection explains how to configure the account", async ({

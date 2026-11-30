@@ -7,7 +7,7 @@ import {
 	formatZodError,
 	getCloudflareComplianceRegion,
 } from "@cloudflare/workers-utils";
-import { toApiComplianceRegion } from "@cloudflare/workers-utils/compliance";
+import { getComplianceRegionFallback } from "@cloudflare/workers-utils/compliance";
 import {
 	convertConfigToBindings,
 	DEFAULT_MODULE_RULES,
@@ -698,22 +698,28 @@ async function parseCustomPoolOptions(
 
 		const preExistingRemoteProxySessionData =
 			remoteProxySessionsDataMap.get(configPath);
+		// `CLOUDFLARE_COMPLIANCE_REGION` takes precedence over the configured
+		// region, as in cf
+		const complianceRegion = getComplianceRegionFallback(
+			settings.complianceRegion
+		);
 		const remoteProxySessionData = options.remoteBindings
 			? await maybeStartOrUpdateRemoteProxySession(
 					{
 						name: worker.name,
 						target: "cf",
 						env: worker.env,
-						complianceRegion: toApiComplianceRegion(settings.complianceRegion),
+						complianceRegion,
 					},
 					preExistingRemoteProxySessionData ?? null,
 					// `cloudflare.config.ts` belongs to cf, so use cf's credentials
-					getRemoteBindingsAuth(
-						"cf",
-						path.dirname(configPath),
-						settings.accountId,
-						remoteBindingsLogger
-					),
+					getRemoteBindingsAuth({
+						target: "cf",
+						profileDir: path.dirname(configPath),
+						accountId: settings.accountId,
+						complianceRegion,
+						logger: remoteBindingsLogger,
+					}),
 					{ cliDisplayName: "cf", logger: remoteBindingsLogger }
 				)
 			: null;
@@ -782,12 +788,13 @@ async function parseCustomPoolOptions(
 						complianceRegion: getCloudflareComplianceRegion(config),
 					},
 					preExistingRemoteProxySessionData ?? null,
-					getRemoteBindingsAuth(
-						"wrangler",
-						path.dirname(configPath),
-						config.account_id,
-						remoteBindingsLogger
-					),
+					getRemoteBindingsAuth({
+						target: "wrangler",
+						profileDir: path.dirname(configPath),
+						accountId: config.account_id,
+						complianceRegion: config.compliance_region,
+						logger: remoteBindingsLogger,
+					}),
 					{ cliDisplayName: "Wrangler", logger: remoteBindingsLogger }
 				)
 			: null;

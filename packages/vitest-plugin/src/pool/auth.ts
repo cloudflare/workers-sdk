@@ -1,4 +1,5 @@
 import { inputPrompt } from "@cloudflare/cli-shared-helpers/interactive";
+import { createRemoteBindingsAuth } from "@cloudflare/remote-bindings/auth";
 import {
 	createCfAuth,
 	createCfProfileStore,
@@ -12,6 +13,7 @@ import { version as packageVersion } from "../../package.json";
 import type { RemoteBindingsAuth } from "@cloudflare/remote-bindings";
 import type { CloudflareAuth } from "@cloudflare/workers-auth/cf";
 import type { Logger } from "@cloudflare/workers-utils";
+import type { ComplianceConfig } from "@cloudflare/workers-utils/compliance";
 
 class AccountSelectionUnavailable extends Error {
 	constructor() {
@@ -108,34 +110,41 @@ function getAuth(
  * Get the credentials for a remote bindings session: cf's for a
  * `cloudflare.config.ts`, Wrangler's for a Wrangler config.
  *
- * @param target Which CLI's credentials the config uses.
- * @param profileDir Directory used to resolve the auth profile.
- * @param accountId The configured account ID, if any.
- * @param logger Logger for the auth flow.
+ * @param options.target Which CLI's credentials the config uses.
+ * @param options.profileDir Directory used to resolve the auth profile.
+ * @param options.accountId The configured account ID, if any. With cf's
+ * rules `CLOUDFLARE_ACCOUNT_ID` takes precedence over it; with Wrangler's, it
+ * takes precedence over the variable.
+ * @param options.complianceRegion The configured compliance region, if any.
+ * For a `cloudflare.config.ts`, it's from `getComplianceRegionFallback`, so
+ * `undefined` when `CLOUDFLARE_COMPLIANCE_REGION` is set.
+ * @param options.logger Logger for the auth flow.
  * @returns A hook resolving the account ID and API token, with a key
  * identifying those credentials.
  */
-export function getRemoteBindingsAuth(
-	target: AuthTarget,
-	profileDir: string,
-	accountId: string | undefined,
-	logger: Logger
-): RemoteBindingsAuth {
+export function getRemoteBindingsAuth({
+	target,
+	profileDir,
+	accountId,
+	complianceRegion,
+	logger,
+}: {
+	target: AuthTarget;
+	profileDir: string;
+	accountId: string | undefined;
+	complianceRegion: ComplianceConfig["compliance_region"];
+	logger: Logger;
+}): RemoteBindingsAuth {
 	const profileStore =
 		target === "cf"
 			? createCfProfileStore({ logger })
 			: createWranglerProfileStore({ logger });
 	const profile = profileStore.resolve({ cwd: profileDir });
-	return {
-		hook: async () => {
-			const auth = getAuth(target, profileDir, profile, logger);
-			return {
-				accountId: await auth.requireAuth(
-					accountId ? { account_id: accountId } : {}
-				),
-				apiToken: auth.requireApiToken(),
-			};
-		},
-		key: JSON.stringify([profileDir, accountId, profile]),
-	};
+	return createRemoteBindingsAuth({
+		profileDir,
+		profile,
+		accountId,
+		complianceRegion,
+		getAuth: () => getAuth(target, profileDir, profile, logger),
+	});
 }

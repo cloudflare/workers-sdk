@@ -23,7 +23,12 @@ describe("getRemoteBindingsAuth", () => {
 		expect,
 	}) => {
 		const ctx = createServerContext();
-		const auth = getRemoteBindingsAuth(ctx, "/project", "account-id");
+		const auth = getRemoteBindingsAuth({
+			ctx,
+			profileDir: "/project",
+			accountId: "account-id",
+			complianceRegion: undefined,
+		});
 		assert(typeof auth.hook === "function");
 
 		await expect(auth.hook()).resolves.toEqual({
@@ -37,7 +42,12 @@ describe("getRemoteBindingsAuth", () => {
 		});
 
 		// The server's other Workers share the profile's auth
-		const otherAuth = getRemoteBindingsAuth(ctx, "/other", undefined);
+		const otherAuth = getRemoteBindingsAuth({
+			ctx,
+			profileDir: "/other",
+			accountId: undefined,
+			complianceRegion: undefined,
+		});
 		assert(typeof otherAuth.hook === "function");
 		await otherAuth.hook();
 		expect(createCfAuth).toHaveBeenCalledOnce();
@@ -48,9 +58,37 @@ describe("getRemoteBindingsAuth", () => {
 		expect,
 	}) => {
 		const key = (accountId: string) =>
-			getRemoteBindingsAuth(createServerContext(), "/project", accountId).key;
+			getRemoteBindingsAuth({
+				ctx: createServerContext(),
+				profileDir: "/project",
+				accountId,
+				complianceRegion: undefined,
+			}).key;
 
 		expect(key("account-id")).toBe(key("account-id"));
 		expect(key("other-account")).not.toBe(key("account-id"));
+	});
+
+	it("authenticates in the compliance region, and keys the credentials by it", async ({
+		expect,
+	}) => {
+		const getAuth = (complianceRegion: "fedramp_high" | undefined) =>
+			getRemoteBindingsAuth({
+				ctx: createServerContext(),
+				profileDir: "/project",
+				accountId: "account-id",
+				complianceRegion,
+			});
+		const fedRampAuth = getAuth("fedramp_high");
+		assert(typeof fedRampAuth.hook === "function");
+
+		await fedRampAuth.hook();
+
+		expect(mocks.cfAuth.requireAuth).toHaveBeenLastCalledWith({
+			account_id: "account-id",
+			compliance_region: "fedramp_high",
+		});
+		expect(getAuth(undefined).key).not.toBe(fedRampAuth.key);
+		expect(getAuth("fedramp_high").key).toBe(fedRampAuth.key);
 	});
 });
