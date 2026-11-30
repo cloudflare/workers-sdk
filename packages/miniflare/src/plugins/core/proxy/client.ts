@@ -587,8 +587,9 @@ class ProxyStubHandler<T extends object>
 			},
 		});
 		let result: unknown;
-		if (syncRes.headers.get(CoreHeaders.OP_RESULT_TYPE) === "Function") {
-			const func = this.#createFunction(key);
+		const resultType = syncRes.headers.get(CoreHeaders.OP_RESULT_TYPE);
+		if (resultType === "Function" || resultType === "AsyncFunction") {
+			const func = this.#createFunction(key, resultType === "AsyncFunction");
 			// RPC methods may also be namespaces (e.g. `binding.items.list()`). Members that
 			// exist on functions (`name`, `length`, `call`, `toString`, ...) resolve locally.
 			const nested =
@@ -693,7 +694,7 @@ class ProxyStubHandler<T extends object>
 		return null;
 	}
 
-	#createFunction(key: string) {
+	#createFunction(key: string, knownAsync: boolean) {
 		// Optimisation: if the function returns a `Promise`, we know it must be
 		// async (assuming all async functions always return `Promise`s). When
 		// combined with the optimisation to cache known methods, this allows us to
@@ -701,7 +702,6 @@ class ProxyStubHandler<T extends object>
 		// 1) Synchronously get method
 		// 2) Synchronously call method returning `Promise`
 		// 3) Asynchronously resolve returned `Promise`
-		let knownAsync = false;
 		// `{ [key]: () => {} }[key]` evaluates to a function named `key` as opposed
 		// to `(anonymous)`. This is useful for debugging, as logging the function
 		// will include the name.
