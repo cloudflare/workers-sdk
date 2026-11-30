@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { logRaw, updateStatus } from "@cloudflare/cli-shared-helpers";
 import { blue } from "@cloudflare/cli-shared-helpers/colors";
 import {
+	isAnalogStaticSite,
 	mergeObjectProperties,
 	transformFile,
 } from "@cloudflare/shared-ast-primitives";
@@ -35,9 +36,16 @@ const generate = async (ctx: C3Context) => {
 		);
 	}
 
+	const hasTemplate = options.some(
+		(arg) =>
+			arg === "--template" ||
+			arg === "-t" ||
+			arg.startsWith("--template=") ||
+			arg.startsWith("-t=")
+	);
 	await runFrameworkGenerator(ctx, [
 		ctx.project.name,
-		"--template=latest",
+		...(hasTemplate ? [] : ["--template=latest"]),
 		// Analog's npm Vite overrides can fail as deps shift; remove once fixed upstream.
 		...(npm === "npm" ? ["--skipViteOverrides"] : []),
 	]);
@@ -52,10 +60,15 @@ const configure = async (ctx: C3Context) => {
 	updateStatus(`Updating configuration in ${blue(filePath)}`);
 
 	let configuredNitro = false;
-	let staticSite = false;
+	let platformOptions: recast.types.namedTypes.ObjectExpression | undefined;
+	let nitroOptions: recast.types.namedTypes.ObjectExpression | undefined;
 	transformFile(filePath, {
 		visitCallExpression: function (call) {
 			const { callee, arguments: args } = call.node;
+			if (callee.type === "Identifier" && callee.name === "analog") {
+				platformOptions =
+					args[0]?.type === "ObjectExpression" ? args[0] : undefined;
+			}
 			if (callee.type !== "Identifier" || callee.name !== "nitro") {
 				return this.traverse(call);
 			}
@@ -75,17 +88,7 @@ const configure = async (ctx: C3Context) => {
 			if (args.length === 0) {
 				args.push(builders.objectExpression(options));
 			} else if (args[0]?.type === "ObjectExpression") {
-				staticSite = args[0].properties.some(
-					(property) =>
-						property.type === "ObjectProperty" &&
-						((property.key.type === "Identifier" &&
-							!property.computed &&
-							property.key.name === "static") ||
-							(property.key.type === "StringLiteral" &&
-								property.key.value === "static")) &&
-						property.value.type === "BooleanLiteral" &&
-						property.value.value
-				);
+				nitroOptions = args[0];
 				mergeObjectProperties(args[0], options);
 			} else {
 				throw new Error(
@@ -102,7 +105,7 @@ const configure = async (ctx: C3Context) => {
 			`Cannot configure Analog for Cloudflare Workers: no nitro() call found in ${filePath}.`
 		);
 	}
-	if (staticSite) {
+	if (isAnalogStaticSite(platformOptions, nitroOptions)) {
 		const configPath = join(ctx.project.path, "wrangler.jsonc");
 		const config = readJSONWithComments(configPath);
 		delete config.main;
@@ -112,6 +115,7 @@ const configure = async (ctx: C3Context) => {
 			!Array.isArray(config.assets)
 		) {
 			delete config.assets.binding;
+			config.assets.not_found_handling = "single-page-application";
 		}
 		writeJSONWithComments(configPath, config);
 	}

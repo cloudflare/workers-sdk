@@ -91,20 +91,42 @@ export default { plugins: [analog()] };`;
 		expect(readFileSync("vite.config.ts", "utf8")).toBe(config);
 	});
 
-	it("uses assets-only config for the Minimal starter, including in dry runs", ({
-		expect,
-	}) => {
-		const config = `import analog from "@analogjs/platform";
+	it.for([
+		"analog({ ssr: false, prerender: { routes: [] } }), angular(), nitro({ static: true })",
+		"nitro(), analog({ static: true }), angular()",
+		"analog(), angular(), nitro({ static: false, analog: { static: true } })",
+	])(
+		"configures assets and SPA routing for %s in both setup modes",
+		(plugins, { expect }) => {
+			const config = `import analog from "@analogjs/platform";
 import angular from "@analogjs/vite-plugin-angular";
 import nitro from "@analogjs/vite-plugin-nitro";
-export default { plugins: [analog({ ssr: false, prerender: { routes: [] } }), angular(), nitro({ static: true })] };`;
-		writeFileSync("vite.config.ts", config);
-		const dryRun = configureAnalog("3.0.0", true);
-		expect(readFileSync("vite.config.ts", "utf8")).toBe(config);
-		expect(dryRun.workerConfig).toEqual({});
-		expect(dryRun.buildConfig?.assetsDirectory).toBe("./dist/analog/public");
-		expect(configureAnalog("3.0.0")).toEqual(dryRun);
-		expect(readFileSync("vite.config.ts", "utf8")).toContain("static: true");
+export default { plugins: [${plugins}] };`;
+			writeFileSync("vite.config.ts", config);
+			const dryRun = configureAnalog("3.0.0", true);
+			expect(readFileSync("vite.config.ts", "utf8")).toBe(config);
+			expect(dryRun.workerConfig).toEqual({
+				assets: { notFoundHandling: "single-page-application" },
+			});
+			expect(dryRun.buildConfig?.assetsDirectory).toBe("./dist/analog/public");
+			expect(configureAnalog("3.0.0")).toEqual(dryRun);
+			expect(readFileSync("vite.config.ts", "utf8")).toContain("static: true");
+		}
+	);
+
+	it("keeps the Worker when nested Analog options turn off static mode", ({
+		expect,
+	}) => {
+		writeFileSync(
+			"vite.config.ts",
+			`import analog from "@analogjs/platform";
+import nitro from "@analogjs/vite-plugin-nitro";
+export default { plugins: [analog(), nitro({ static: true, analog: { static: false } })] };`
+		);
+		expect(configureAnalog("3.0.0").workerConfig).toEqual({
+			entrypoint: "./dist/analog/server/index.mjs",
+			env: { ASSETS: { type: "assets" } },
+		});
 	});
 
 	it("explains how to configure native Nitro without writing its config", ({

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { updateStatus } from "@cloudflare/cli-shared-helpers";
 import { blue } from "@cloudflare/cli-shared-helpers/colors";
 import {
+	isAnalogStaticSite,
 	mergeObjectProperties,
 	parseFile,
 } from "@cloudflare/shared-ast-primitives";
@@ -30,7 +31,7 @@ export class Analog extends Framework {
 		return {
 			buildTool: "wrangler",
 			workerConfig: staticSite
-				? {}
+				? { assets: { notFoundHandling: "single-page-application" } }
 				: {
 						entrypoint: "./dist/analog/server/index.mjs",
 						env: { ASSETS: { type: "assets" } },
@@ -81,34 +82,44 @@ function configureVite(
 							specifier.imported.name === "nitro")
 				)?.local?.name
 			: undefined;
-	const pluginName = standaloneNitro ? nitroPlugin : "analog";
+	const platformImport = config?.body.find(
+		(statement) =>
+			statement.type === "ImportDeclaration" &&
+			statement.source.value === "@analogjs/platform"
+	);
+	const platformPlugin =
+		(platformImport?.type === "ImportDeclaration"
+			? platformImport.specifiers.find(
+					(specifier) => specifier.type === "ImportDefaultSpecifier"
+				)?.local?.name
+			: undefined) ?? "analog";
+	const pluginName = standaloneNitro ? nitroPlugin : platformPlugin;
 	const pluginDescription = standaloneNitro
 		? "the @analogjs/vite-plugin-nitro plugin"
 		: "the Analog Vite plugin";
 	let configured = false;
-	let staticSite = false;
+	let platformOptions: recast.types.namedTypes.ObjectExpression | undefined;
+	let standaloneNitroOptions:
+		| recast.types.namedTypes.ObjectExpression
+		| undefined;
 	if (config && pluginName) {
 		recast.visit(config, {
 			visitCallExpression(call) {
 				const { callee, arguments: args } = call.node;
+				const pluginOptions = args[0];
+				if (callee.type === "Identifier" && callee.name === platformPlugin) {
+					platformOptions =
+						pluginOptions?.type === "ObjectExpression"
+							? pluginOptions
+							: undefined;
+				}
 				if (callee.type !== "Identifier" || callee.name !== pluginName) {
 					return this.traverse(call);
 				}
 
 				const builders = recast.types.builders;
-				const pluginOptions = args[0];
 				if (standaloneNitro && pluginOptions?.type === "ObjectExpression") {
-					staticSite = pluginOptions.properties.some(
-						(property) =>
-							property.type === "ObjectProperty" &&
-							((property.key.type === "Identifier" &&
-								!property.computed &&
-								property.key.name === "static") ||
-								(property.key.type === "StringLiteral" &&
-									property.key.value === "static")) &&
-							property.value.type === "BooleanLiteral" &&
-							property.value.value
-					);
+					standaloneNitroOptions = pluginOptions;
 				}
 				const nitroOptions = [
 					builders.objectProperty(
@@ -155,5 +166,8 @@ function configureVite(
 		updateStatus(`Updating configuration in ${blue(viteConfigPath)}`);
 		writeFileSync(viteConfigPath, recast.print(config).code);
 	}
-	return staticSite;
+	return (
+		standaloneNitro &&
+		isAnalogStaticSite(platformOptions, standaloneNitroOptions)
+	);
 }

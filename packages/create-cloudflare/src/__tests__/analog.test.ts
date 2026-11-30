@@ -36,8 +36,32 @@ describe("Analog Workers scaffolding", () => {
 			throw new Error("The Analog template must run a generator");
 		}
 		await analog.generate(ctx);
-		expect(runFrameworkGenerator).toHaveBeenCalledWith(ctx, expect.any(Array));
+		expect(runFrameworkGenerator).toHaveBeenCalledWith(
+			ctx,
+			expect.arrayContaining(["--template=latest"])
+		);
 	});
+
+	test.for([
+		["--template", "minimal"],
+		["--template=minimal"],
+		["-t", "minimal"],
+		["-t=minimal"],
+	])(
+		"does not override the forwarded template %j",
+		async (additionalArgs, { expect }) => {
+			const ctx = createTestContext();
+			ctx.args.additionalArgs = additionalArgs;
+			if (!analog.generate) {
+				throw new Error("The Analog template must run a generator");
+			}
+			await analog.generate(ctx);
+			expect(runFrameworkGenerator).toHaveBeenLastCalledWith(
+				ctx,
+				expect.not.arrayContaining(["--template=latest"])
+			);
+		}
+	);
 });
 
 async function configureAnalog(plugins: string) {
@@ -71,14 +95,32 @@ export default defineConfig(() => ({
 describe("Analog Workers configuration", () => {
 	runInTempDir();
 
-	test("deploys the Minimal starter without a Worker entrypoint", async ({
+	test.for([
+		"analog({ ssr: false }), angular(), nitro({ static: true })",
+		"nitro(), analog({ static: true }), angular()",
+		"analog(), angular(), nitro({ static: false, analog: { static: true } })",
+	])(
+		"configures assets and SPA routing for %s",
+		async (plugins, { expect }) => {
+			await configureAnalog(plugins);
+			expect(JSON.parse(readFileSync("wrangler.jsonc", "utf8"))).toEqual({
+				assets: {
+					directory: "dist/analog/public",
+					not_found_handling: "single-page-application",
+				},
+			});
+		}
+	);
+
+	test("keeps the Worker when nested Analog options turn off static mode", async ({
 		expect,
 	}) => {
 		await configureAnalog(
-			"analog({ ssr: false }), angular(), nitro({ static: true })"
+			"analog(), angular(), nitro({ static: true, analog: { static: false } })"
 		);
 		expect(JSON.parse(readFileSync("wrangler.jsonc", "utf8"))).toEqual({
-			assets: { directory: "dist/analog/public" },
+			main: "dist/analog/server/index.mjs",
+			assets: { binding: "ASSETS", directory: "dist/analog/public" },
 		});
 	});
 
