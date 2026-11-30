@@ -132,9 +132,19 @@ export class DevRegistry {
 				// re-attach — whether the watcher was retired by `dispose()` or by
 				// `updateRegistryPath()`.
 				ignored: () => !liveness.live,
-			}).on("all", () => {
-				this.refresh();
-			});
+			})
+				.on("all", () => {
+					this.refresh();
+				})
+				.on("error", (error) => {
+					// macOS FSEvents EMFILE (and similar watcher failures) would
+					// otherwise escape as an uncaught exception and kill the process.
+					this.log.warn(
+						`Dev registry watcher error (registry updates may stop): ${
+							error instanceof Error ? error.message : String(error)
+						}`
+					);
+				});
 			this.watcherLiveness = liveness;
 			this.watcher = watcher;
 			// Chokidar installs native watchers asynchronously during its initial

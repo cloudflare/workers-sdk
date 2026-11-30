@@ -40,6 +40,34 @@ describe("DevRegistry", { concurrent: false }, () => {
 		}
 	});
 
+	/**
+	 * @see https://github.com/cloudflare/workers-sdk/issues/17216
+	 */
+	test("logs watcher errors instead of crashing the process", async ({
+		expect,
+	}) => {
+		const unsafeDevRegistryPath = await useTmp();
+		const log = new TestLog();
+		const registry = new DevRegistry(unsafeDevRegistryPath, undefined, log);
+
+		try {
+			await registry.watch(
+				new Map([["worker", { classNames: new Set(), entrypoints: new Set() }]])
+			);
+			const watcher = (registry as unknown as { watcher?: { emit: Function } })
+				.watcher;
+			expect(watcher).toBeDefined();
+			watcher!.emit("error", new Error("EMFILE: too many open files, watch"));
+			expect(
+				log.logs.some(([, message]) =>
+					message.includes("Dev registry watcher error")
+				)
+			).toBe(true);
+		} finally {
+			await registry.dispose();
+		}
+	});
+
 	test("leaves no filesystem watcher behind with shared storage", async ({
 		expect,
 	}) => {
