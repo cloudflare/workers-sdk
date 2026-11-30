@@ -55,10 +55,12 @@ class OwnAssetsDirectoryFramework extends Framework {
 	}
 }
 
-class BuildCommandOverrideFramework extends Static {
-	configure(options: ConfigurationOptions): ConfigurationResults {
+/** A framework, not a static site, whose setup builds the project with its own command */
+class BuildCommandOverrideFramework extends Framework {
+	configure({ outputDir }: ConfigurationOptions): ConfigurationResults {
 		return {
-			...super.configure(options),
+			workerConfig: {},
+			buildConfig: { assetsDirectory: outputDir },
 			buildCommandOverride: "npx framework build",
 		};
 	}
@@ -420,6 +422,55 @@ describe("runAutoConfig()", () => {
 		expect(entries).not.toContain("node_modules/");
 	});
 
+	it("writes the build and the directory into the deploy script of a static site with a build", async ({
+		expect,
+	}) => {
+		await seed({
+			"hugo.toml": 'title = "Site"\n',
+			"package.json": JSON.stringify({ name: "hugo-site" }),
+		});
+		const context = createMockContext();
+		const details = await getDetailsForAutoConfig({ context });
+		const summary = await runAutoConfig(details, {
+			context,
+			skipConfirmations: true,
+			enableTargetCliInstallation: false,
+			runBuild: false,
+		});
+
+		expect(summary.buildCommand).toBe("hugo");
+		expect(summary.scripts).toMatchObject({
+			deploy: "hugo && cf deploy public",
+		});
+	});
+
+	it("includes the build in the hint for a directory chosen during setup", async ({
+		expect,
+	}) => {
+		await seed({
+			"hugo.toml": 'title = "Site"\n',
+			"package.json": JSON.stringify({ name: "hugo-site" }),
+		});
+		const context = createMockContext({
+			dialogs: {
+				confirm: vi.fn().mockResolvedValue(true),
+				prompt: vi
+					.fn()
+					.mockResolvedValueOnce("site")
+					.mockResolvedValueOnce("site")
+					.mockResolvedValueOnce("hugo"),
+				select: vi.fn().mockResolvedValue("hugo"),
+			},
+		});
+		const details = await getDetailsForAutoConfig({ context });
+
+		await runAutoConfig(details, { context, runBuild: false });
+
+		expect(context.logger.warn).toHaveBeenCalledWith(
+			"cf doesn't save the directory you chose. Without a directory, `cf build` and `cf deploy` detect one again, which may not be site. To deploy it, run `hugo && cf deploy site`."
+		);
+	});
+
 	it("previews the missing files without writing or installing anything", async ({
 		expect,
 	}) => {
@@ -508,7 +559,10 @@ describe("runAutoConfig()", () => {
 				devDependencies: vitePlus ? { "vite-plus": "1.4.0" } : {},
 			};
 			await seed({ "package.json": JSON.stringify(packageJson) });
-			const framework = getFrameworkClassInstance("static", "cf");
+			const framework = new BuildCommandOverrideFramework({
+				id: "test-framework",
+				name: "Test Framework",
+			});
 			vi.spyOn(framework, "configure").mockReturnValue({
 				buildTool: "wrangler",
 				workerConfig: {},
@@ -752,8 +806,8 @@ describe("runAutoConfig()", () => {
 			projectPath: process.cwd(),
 			workerName: "my-static-app",
 			framework: new BuildCommandOverrideFramework({
-				id: "static",
-				name: "Static",
+				id: "test-framework",
+				name: "Test Framework",
 			}),
 			buildCommand: "npm run build",
 			outputDir: "public",

@@ -2,6 +2,7 @@ import assert from "node:assert";
 import { Analog } from "./analog";
 import { Angular } from "./angular";
 import { Astro } from "./astro";
+import { Hugo } from "./hugo";
 import { NextJs } from "./next";
 import { Nuxt } from "./nuxt";
 import { Qwik } from "./qwik";
@@ -78,6 +79,20 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 			name: "Hono",
 			supported: false,
 		},
+		// Hugo builds a static site and has no npm package. Wrangler sets it up as a static site
+		// without listing it.
+		...(target === "cf"
+			? [
+					{
+						id: "hugo",
+						name: "Hugo",
+						class: Hugo,
+						frameworkPackageInfo: undefined,
+						supportsCf: true,
+						supported: true,
+					},
+				]
+			: []),
 		{
 			id: "next",
 			name: "Next.js",
@@ -267,23 +282,14 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 	] as const satisfies FrameworkInfo[];
 }
 
-/**
- * Type specific for the "static" framework.
- *
- * It is supported by autoconfig but, unlike all other frameworks, it doesn't have a package associated to it
- */
-type StaticFrameworkInfo = Omit<
-	Extract<FrameworkInfo, { supported: true }>,
-	"frameworkPackageInfo"
->;
-
 export const staticFramework = {
 	id: "static",
 	name: "Static",
 	class: Static,
+	frameworkPackageInfo: undefined,
 	supportsCf: true,
 	supported: true,
-} as const satisfies StaticFrameworkInfo;
+} as const satisfies FrameworkInfo;
 
 /**
  * Information for all the possible frameworks for a configuration target. This includes the "static" framework.
@@ -295,28 +301,24 @@ export function getAllFrameworksInfos(target: AutoConfigTarget) {
 	return [
 		staticFramework,
 		...getAllKnownFrameworks(target),
-	] as const satisfies (FrameworkInfo | StaticFrameworkInfo)[];
+	] as const satisfies FrameworkInfo[];
 }
 
 /**
  * Gets the package information for a given framework, erroring if the framework
  * could not be determined or is not supported.
  *
- * Returns `undefined` for the "static" framework, which has no associated package.
+ * Returns `undefined` for a framework without an npm package, such as the "static" framework.
  *
  * @param frameworkId The id of the target framework
  * @param target The configuration target
- * @returns The framework's target package info, or undefined if the framework is "static"
+ * @returns The framework's target package info, or undefined if it has no npm package
  */
 export function getFrameworkPackageInfo(
 	frameworkId: FrameworkInfo["id"],
 	target: AutoConfigTarget
 ): AutoConfigFrameworkPackageInfo | undefined {
-	if (frameworkId === staticFramework.id) {
-		// The "static" framework does not have an associated package
-		return undefined;
-	}
-	const targetedFramework = getAllKnownFrameworks(target).find(
+	const targetedFramework = getAllFrameworksInfos(target).find(
 		(framework) => framework.id === frameworkId
 	);
 	assert(

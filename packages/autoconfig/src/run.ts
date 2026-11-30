@@ -43,11 +43,12 @@ import {
 	type PackageJsonScriptsOverrides,
 	validateFrameworkTargetSupport,
 } from "./frameworks";
+import { getFrameworkPackageInfo } from "./frameworks/all-frameworks";
 import {
-	getFrameworkPackageInfo,
-	staticFramework,
-} from "./frameworks/all-frameworks";
-import { getStaticDeployCommand, Static } from "./frameworks/static";
+	configureStaticSite,
+	getStaticDeployCommand,
+	Static,
+} from "./frameworks/static";
 import {
 	CF_VITE_PLUGIN_VERSION_RANGE,
 	CF_VITE_VERSION_RANGE,
@@ -63,7 +64,10 @@ import type { AutoConfigContext, AutoConfigTarget } from "./context";
 import type { ViteRunner } from "./details/vite-commands";
 import type {
 	BuildConfig,
+	ConfigurationOptions,
 	ConfigurationResults,
+	Framework,
+	StaticSite,
 } from "./frameworks/framework-class";
 import type {
 	AutoConfigDetails,
@@ -116,14 +120,14 @@ export async function runAutoConfig(
 	// Nothing saves a static site's directory, and the one cf detects can change with the project
 	if (
 		target === "cf" &&
-		updatedAutoConfigDetails.framework?.id === staticFramework.id &&
+		updatedAutoConfigDetails.staticSite !== undefined &&
 		autoConfigDetails.outputDir !== undefined &&
 		updatedAutoConfigDetails.outputDir !== undefined &&
 		updatedAutoConfigDetails.outputDir !== autoConfigDetails.outputDir
 	) {
-		const outputDir = updatedAutoConfigDetails.outputDir;
+		const { outputDir, buildCommand } = updatedAutoConfigDetails;
 		context.logger.warn(
-			`cf doesn't save the directory you chose. Without a directory, \`cf build\` and \`cf deploy\` detect one again, which may not be ${outputDir}. To deploy it, run \`${getStaticDeployCommand(outputDir)}\`.`
+			`cf doesn't save the directory you chose. Without a directory, \`cf build\` and \`cf deploy\` detect one again, which may not be ${outputDir}. To deploy it, run \`${getStaticDeployCommand(outputDir, buildCommand)}\`.`
 		);
 	}
 
@@ -184,17 +188,20 @@ export async function runAutoConfig(
 		);
 	}
 
-	const dryRunConfigurationResults =
-		await autoConfigDetails.framework.configure({
+	const dryRunConfigurationResults = await configureFramework(
+		autoConfigDetails,
+		{
 			target,
 			outputDir: autoConfigDetails.outputDir,
 			projectPath: autoConfigDetails.projectPath,
 			workerName: autoConfigDetails.workerName,
+			buildCommand: autoConfigDetails.buildCommand,
 			isWorkspaceRoot,
 			dryRun: true,
 			packageManager,
 			context,
-		});
+		}
+	);
 	// cloudflare.config.ts is the only place cf saves the Worker name
 	const skipCloudflareConfig =
 		dryRunConfigurationResults.optionalCloudflareConfig === true &&
@@ -366,11 +373,12 @@ export async function runAutoConfig(
 		);
 	}
 
-	const configurationResults = await autoConfigDetails.framework.configure({
+	const configurationResults = await configureFramework(autoConfigDetails, {
 		target,
 		outputDir: autoConfigDetails.outputDir,
 		projectPath: autoConfigDetails.projectPath,
 		workerName: autoConfigDetails.workerName,
+		buildCommand: autoConfigDetails.buildCommand,
 		isWorkspaceRoot,
 		dryRun: false,
 		packageManager,
@@ -679,6 +687,39 @@ function getCfPackagesToInstall(
 		packages.push(`vite@${CF_VITE_VERSION_RANGE}`);
 	}
 	return packages;
+}
+
+/**
+ * Runs a framework's setup, or the shared static setup when the project uses it.
+ *
+ * @param details The project's framework, and the static site its settings build, if any
+ * @param options The setup options
+ * @returns The setup results
+ */
+function configureFramework(
+	details: { framework: Framework; staticSite?: StaticSite },
+	options: ConfigurationOptions
+): Promise<ConfigurationResults> | ConfigurationResults {
+	return usesStaticSetup(details, options.target)
+		? configureStaticSite(options)
+		: details.framework.configure(options);
+}
+
+/**
+ * Whether setup uses the shared static setup. On cf, that's any project whose settings build only
+ * static files. On Wrangler, frameworks keep their own setup, so only the static framework uses it.
+ *
+ * @param details The project's framework, and the static site its settings build, if any
+ * @param target The configuration target
+ * @returns Whether setup uses the shared static setup
+ */
+function usesStaticSetup(
+	{ framework, staticSite }: { framework: Framework; staticSite?: StaticSite },
+	target: AutoConfigTarget
+): boolean {
+	return target === "cf"
+		? staticSite !== undefined
+		: framework instanceof Static;
 }
 
 /**
@@ -1085,7 +1126,7 @@ export async function buildOperationsSummary(
 
 	if (
 		autoConfigDetails.framework &&
-		!(autoConfigDetails.framework instanceof Static) &&
+		!usesStaticSetup(autoConfigDetails, target) &&
 		!autoConfigDetails.framework.isConfigured(autoConfigDetails.projectPath, {
 			target,
 		})

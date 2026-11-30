@@ -104,6 +104,7 @@ describe("autoconfig details - confirmAutoConfigDetails()", () => {
 				    "type": "npm",
 				  },
 				  "projectPath": "<PROJECT_PATH>",
+				  "staticSite": {},
 				  "workerName": "new-name",
 				}
 			`);
@@ -158,6 +159,7 @@ describe("autoconfig details - confirmAutoConfigDetails()", () => {
 				    "type": "npm",
 				  },
 				  "projectPath": "<PROJECT_PATH>",
+				  "staticSite": undefined,
 				  "workerName": "my-astro-worker",
 				}
 			`);

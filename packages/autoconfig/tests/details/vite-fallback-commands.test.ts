@@ -139,6 +139,8 @@ export default { plugins: [cloudflare()] };`,
 			outputDir: "dist",
 			commandError: undefined,
 		});
+		// The static framework found first doesn't carry over to Vite
+		expect(details.staticSite).toBeUndefined();
 	});
 
 	it.for(["config", "cache", "functions"] as const)(

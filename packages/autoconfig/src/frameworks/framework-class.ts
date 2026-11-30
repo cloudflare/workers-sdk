@@ -7,6 +7,12 @@ import type { AutoConfigContext, AutoConfigTarget } from "../context";
 import type { WorkerConfig } from "@cloudflare/config";
 import type { PackageManager } from "@cloudflare/workers-utils";
 
+/** What a project's settings build when they build only static files */
+export type StaticSite = {
+	/** The directory the settings build into, relative to the project, or `undefined` for the detected one */
+	outputDir?: string;
+};
+
 export abstract class Framework {
 	readonly id: FrameworkInfo["id"];
 	readonly name: FrameworkInfo["name"];
@@ -37,6 +43,18 @@ export abstract class Framework {
 		} = {}
 	): boolean {
 		return false;
+	}
+
+	/**
+	 * Finds the static site that the project's settings build, so cf can deploy it without a
+	 * Worker. Frameworks read their settings without running the project's config. Detection
+	 * calls this once and reports the result as `staticSite` in the details.
+	 *
+	 * @param _projectPath The path of the project
+	 * @returns `undefined` unless the settings clearly build only static files
+	 */
+	findStaticSite(_projectPath: string): StaticSite | undefined {
+		return undefined;
 	}
 
 	abstract configure(
@@ -104,6 +122,8 @@ export type ConfigurationOptions = {
 	outputDir: string;
 	projectPath: string;
 	workerName: string;
+	/** The command that builds the project, if it has one */
+	buildCommand?: string;
 	dryRun: boolean;
 	packageManager: PackageManager;
 	isWorkspaceRoot: boolean;

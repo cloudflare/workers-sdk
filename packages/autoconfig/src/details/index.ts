@@ -217,12 +217,15 @@ export async function getDetailsForAutoConfig({
 		logger.debug("No package.json found when running autoconfig");
 	}
 
+	let staticSite = framework.findStaticSite(projectPath);
 	let outputDir =
 		!configured &&
 		requestedOutputDir !== undefined &&
 		framework.id === staticFramework.id
 			? normalizeOutputDir(projectPath, requestedOutputDir)
-			: (detectedFramework.dist ?? (await findAssetsDir(projectPath)));
+			: (staticSite?.outputDir ??
+				detectedFramework.dist ??
+				(await findAssetsDir(projectPath)));
 
 	// On Wrangler, unknown frameworks also use the static class. Validate its assets before
 	// a native Vite fallback can replace the framework and output directory.
@@ -257,6 +260,7 @@ export async function getDetailsForAutoConfig({
 	const fallbackCommands = useNativeCommands ? viteCommands : undefined;
 	if (fallbackCommands) {
 		framework = getFrameworkClassInstance("vite", target);
+		staticSite = framework.findStaticSite(projectPath);
 	}
 
 	if (fallbackCommands && detectedFramework.dist === undefined) {
@@ -266,6 +270,7 @@ export async function getDetailsForAutoConfig({
 	const baseDetails = {
 		projectPath,
 		framework,
+		staticSite,
 		packageJson,
 		packageManager,
 		nodeModulesPaths,
@@ -559,7 +564,10 @@ export async function confirmAutoConfigDetails(
 				description:
 					f.id === staticFramework.id
 						? "No framework at all, or a static framework such as Vite, React or Gatsby."
-						: `The ${f.name} JavaScript framework`,
+						: // A framework without an npm package, such as Hugo, isn't a JavaScript framework
+							f.supported && f.frameworkPackageInfo === undefined
+							? `The ${f.name} static site generator`
+							: `The ${f.name} JavaScript framework`,
 			})),
 			defaultOption: allFrameworksInfos.findIndex((framework) => {
 				if (!autoConfigDetails?.framework) {
@@ -576,6 +584,10 @@ export async function confirmAutoConfigDetails(
 		frameworkId,
 		target
 	);
+	updatedAutoConfigDetails.staticSite =
+		updatedAutoConfigDetails.framework.findStaticSite(
+			updatedAutoConfigDetails.projectPath
+		);
 
 	const outputDir = await dialogs.prompt(
 		"What directory contains your applications' output/asset files?",

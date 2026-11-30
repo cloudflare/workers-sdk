@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { NpmPackageManager } from "@cloudflare/workers-utils";
 import {
 	mockConsoleMethods,
@@ -103,6 +103,122 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			})
 		).resolves.toMatchObject({ configured: false });
 	});
+
+	it.for(["hugo.toml", "config.toml"])(
+		"reports a Hugo site with %s as Hugo on cf, built with its own command, and as static on Wrangler",
+		async (configFile, { expect }) => {
+			await seed({
+				[configFile]: 'title = "Site"\n',
+				"content/_index.md": "# Site\n",
+			});
+
+			await expect(
+				details.getDetailsForAutoConfig({ context })
+			).resolves.toMatchObject({
+				framework: { id: "hugo", name: "Hugo" },
+				buildCommand: "hugo",
+				devCommand: "hugo server -w",
+				outputDir: "public",
+			});
+			await expect(
+				details.getDetailsForAutoConfig({ context, target: "wrangler" })
+			).resolves.toMatchObject({ framework: { id: "static" } });
+		}
+	);
+
+	it.for([
+		{
+			label: "hugo.toml",
+			files: { "hugo.toml": 'publishDir = "docs"\n' },
+			outputDir: "docs",
+		},
+		{
+			label: "a lowercase name",
+			files: { "hugo.toml": 'publishdir = "dist"\n' },
+			outputDir: "dist",
+		},
+		{
+			label: "config.json",
+			files: { "config.json": '{ "publishDir": "site" }' },
+			outputDir: "site",
+		},
+		{
+			label: "config.yaml",
+			files: { "config.yaml": "publishDir: docs\n" },
+			outputDir: "docs",
+		},
+		{
+			label: "a YAML merge key",
+			files: {
+				"config.yaml":
+					"defaults: &defaults\n  publishDir: site\n<<: *defaults\n",
+			},
+			outputDir: "site",
+		},
+		{
+			label: "config/_default",
+			files: {
+				"hugo.toml": 'title = "Site"\n',
+				"config/_default/hugo.yaml": "publishDir: site\n",
+			},
+			outputDir: "site",
+		},
+		{
+			label: "config/production over the root and config/_default",
+			files: {
+				"hugo.toml": 'publishDir = "docs"\n',
+				"config/_default/hugo.toml": 'publishDir = "site"\n',
+				"config/production/hugo.toml": 'publishDir = "build"\n',
+			},
+			outputDir: "build",
+		},
+		{
+			label: "a folder outside the project",
+			files: { "hugo.toml": 'publishDir = "../site"\n' },
+			outputDir: "public",
+		},
+	])(
+		"reads Hugo's publishDir on cf from $label",
+		async ({ files, outputDir }, { expect }) => {
+			await seed({ ...files, "content/_index.md": "# Site\n" });
+
+			await expect(
+				details.getDetailsForAutoConfig({ context })
+			).resolves.toMatchObject({ framework: { id: "hugo" }, outputDir });
+			await expect(
+				details.getDetailsForAutoConfig({ context, target: "wrangler" })
+			).resolves.toMatchObject({ outputDir: "public" });
+		}
+	);
+
+	it.for([
+		{
+			files: {
+				"hugo.toml": 'title = "Site"\n',
+				"config.toml": 'title = "Site"\n',
+			},
+			message: "`hugo.toml`, `config.toml`",
+		},
+		{
+			files: {
+				"hugo.toml": 'title = "Site"\n',
+				"config/production/hugo.toml": 'publishDir = "build"\n',
+				"config/production/hugo.yaml": "publishDir: site\n",
+			},
+			message: "`config/production/hugo.toml`, `config/production/hugo.yaml`",
+		},
+	])(
+		"refuses a Hugo site with more than one config file in one place ($message)",
+		async ({ files, message }, { expect }) => {
+			await seed({ ...files, "content/_index.md": "# Site\n" });
+
+			await expect(
+				details.getDetailsForAutoConfig({ context })
+			).rejects.toThrow(
+				`This project has more than one Hugo config file in one place (${message.replaceAll("/", sep)}), so cf won't guess which one sets the output folder. Build the site, then run \`cf deploy <directory>\` with the folder Hugo writes to.`
+			);
+		}
+	);
 
 	it.for([
 		{
