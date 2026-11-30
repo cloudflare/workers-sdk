@@ -621,6 +621,8 @@ describe("runAutoConfig()", () => {
 				enableTargetCliInstallation: false,
 			});
 			expect(summary).toMatchObject({
+				frameworkId: "next",
+				staticSite: { outputDir: "site output" },
 				buildCommand: command,
 				buildConfig: { assetsDirectory: "site output" },
 				deployCommand: `${standalone} && npx cf deploy "site output"`,

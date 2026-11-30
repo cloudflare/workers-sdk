@@ -63,6 +63,14 @@ function getOptions(
 	};
 }
 
+describe("Next.js framework findStaticSite()", () => {
+	it("returns undefined when called with only a project path", ({ expect }) => {
+		const framework = new NextJs({ id: "next", name: "Next.js" });
+
+		expect(framework.findStaticSite("/project")).toBeUndefined();
+	});
+});
+
 describe("Next.js framework configure()", () => {
 	beforeEach(() => {
 		vi.mocked(runCommand).mockResolvedValue("");

@@ -113,6 +113,8 @@ export type AutoConfigSummary = {
 	frameworkConfiguration?: string;
 	outputDir: string;
 	frameworkId?: string;
+	/** The framework's static-site detection result, when setup uses it. */
+	staticSite?: StaticSite;
 	buildCommand?: string;
 	deployCommand?: string;
 	versionCommand?: string;

@@ -238,11 +238,12 @@ function hereStringOperandEnd(script: string, start: number): number {
 export class NextJs extends Framework {
 	override findStaticSite(
 		projectPath: string,
-		{ target, packageJson, configured }: StaticSiteDetectionOptions
+		options?: StaticSiteDetectionOptions
 	): StaticSite | undefined {
 		if (
-			target !== "cf" ||
-			getCfNextBuild(projectPath, packageJson, configured) !== "static-capable"
+			options?.target !== "cf" ||
+			getCfNextBuild(projectPath, options.packageJson, options.configured) !==
+				"static-capable"
 		) {
 			return;
 		}

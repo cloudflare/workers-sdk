@@ -624,7 +624,7 @@ export async function confirmAutoConfigDetails(
 	context: AutoConfigContext,
 	target: AutoConfigTarget = "cf"
 ): Promise<AutoConfigDetails> {
-	const { dialogs } = context;
+	const { dialogs, logger } = context;
 	const allFrameworksInfos = getAllFrameworksInfos(target);
 	const modifySettings = await dialogs.confirm(
 		"Do you want to modify these settings?",
@@ -637,6 +637,14 @@ export async function confirmAutoConfigDetails(
 
 	// Just spreading the object to shallow clone it to avoid some potential side effects
 	const { ...updatedAutoConfigDetails } = autoConfigDetails;
+	const isNextStaticExport =
+		autoConfigDetails.framework?.id === "next" &&
+		autoConfigDetails.staticSite !== undefined;
+	if (isNextStaticExport) {
+		logger.log(
+			"For Next.js static exports, setup uses the detected build command and output directory. You can only change the Worker name here."
+		);
+	}
 
 	const workerName = await dialogs.prompt(
 		"What do you want to name your Worker?",
@@ -653,10 +661,7 @@ export async function confirmAutoConfigDetails(
 	);
 
 	updatedAutoConfigDetails.workerName = workerName;
-	if (
-		autoConfigDetails.framework?.id === "next" &&
-		autoConfigDetails.staticSite
-	) {
+	if (isNextStaticExport) {
 		return updatedAutoConfigDetails;
 	}
 

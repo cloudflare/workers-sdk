@@ -984,6 +984,10 @@ export async function buildOperationsSummary(
 				}),
 		outputDir: autoConfigDetails.outputDir,
 		frameworkId: autoConfigDetails.framework.id,
+		...(autoConfigDetails.staticSite !== undefined &&
+			usesStaticSetup(autoConfigDetails, target) && {
+				staticSite: autoConfigDetails.staticSite,
+			}),
 		buildCommand: projectCommands.build,
 		deployCommand: projectCommands.deploy,
 		versionCommand: projectCommands.version,

@@ -64,7 +64,7 @@ export abstract class Framework {
 	 */
 	findStaticSite(
 		_projectPath: string,
-		_options: StaticSiteDetectionOptions
+		_options?: StaticSiteDetectionOptions
 	): StaticSite | undefined {
 		return undefined;
 	}
