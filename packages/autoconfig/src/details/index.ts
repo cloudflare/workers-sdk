@@ -278,8 +278,7 @@ export async function getDetailsForAutoConfig({
 	const fallbackCommands = useNativeCommands ? viteCommands : undefined;
 	if (fallbackCommands) {
 		framework = getFrameworkClassInstance("vite", target);
-		staticSite =
-			target === "cf" ? framework.findStaticSite(projectPath) : undefined;
+		staticSite = framework.findStaticSite(projectPath);
 	}
 
 	if (fallbackCommands && detectedFramework.dist === undefined) {

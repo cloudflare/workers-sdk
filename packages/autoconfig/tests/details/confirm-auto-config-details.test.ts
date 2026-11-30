@@ -55,6 +55,39 @@ describe("autoconfig details - confirmAutoConfigDetails()", () => {
 			`);
 		});
 
+		test("doesn't look for a static site when the framework is changed on Wrangler", async ({
+			expect,
+		}) => {
+			const findStaticSite = vi.spyOn(Static.prototype, "findStaticSite");
+			const modifyContext = createMockContext({
+				dialogs: {
+					confirm: vi.fn().mockResolvedValue(true),
+					prompt: vi
+						.fn()
+						.mockResolvedValueOnce("new-name")
+						.mockResolvedValueOnce("./_public_")
+						.mockResolvedValueOnce("npm run app:build"),
+					select: vi.fn().mockResolvedValue("static"),
+				},
+			});
+
+			await confirmAutoConfigDetails(
+				{
+					workerName: "worker-name",
+					projectPath: "<PROJECT_PATH>",
+					configured: false,
+					framework: new Static({ id: "static", name: "Static" }),
+					outputDir: "./public",
+					packageManager: NpmPackageManager,
+				},
+				modifyContext,
+				"wrangler"
+			);
+
+			// Only cf reads a framework's settings for a static site
+			expect(findStaticSite).not.toHaveBeenCalled();
+		});
+
 		test("settings can be updated in a plain static site without a framework nor a build script", async ({
 			expect,
 		}) => {
