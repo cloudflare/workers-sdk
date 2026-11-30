@@ -6,7 +6,7 @@
 
 Make local Workflow `create()` and `createBatch()` errors match production
 
-In local development, `create()` and `createBatch()` now reject the inputs that production rejects, with the same error codes. They reject with a plain `Error` whose message starts with the code, such as `(body)` or `(instance.invalid_id)`. Previously they threw a `WorkflowError`, which arrived as an `Error` whose message began with `WorkflowError: ` unless the Worker listed the `enhanced_error_serialization` compatibility flag explicitly.
+In local development, `create()` and `createBatch()` now reject invalid options, IDs and params as production does, with the same error codes. They reject with a plain `Error` whose message starts with the code, such as `(body)` or `(instance.invalid_id)`. Previously they threw a `WorkflowError`, which arrived as an `Error` whose message began with `WorkflowError: ` unless the Worker listed the `enhanced_error_serialization` compatibility flag explicitly.
 
 - Invalid options, such as a non-string `id`, an unparseable `retention` duration or an unknown `locationHint`, reject with `(body)` followed by each problem. `createBatch()` checks every entry's options before any ID, and accepts zero and negative `retention` durations, as `create()` and production do.
 - IDs that are too long, use unsupported characters, or are reserved (`batch`, `terminate`, `terminateAll`, or `cf_` followed by 64 lowercase hexadecimal characters) reject with `(instance.invalid_id)`.
