@@ -352,13 +352,23 @@ import * as workers from "@cloudflare/vite-plugin";
 export default defineConfig({});
 `;
 			await writeFile("vite.config.ts", source);
-			await expect(
-				new Vite({ id: "vite", name: "Vite" }).configure(BASE_OPTIONS)
-			).rejects.toThrow(
-				'Change the @cloudflare/vite-plugin import to `import { cloudflare } from "@cloudflare/vite-plugin"` and rerun setup.'
+			const framework = new Vite({ id: "vite", name: "Vite" });
+			await expect(framework.configure(BASE_OPTIONS)).rejects.toThrow(
+				'Add `import { cloudflare } from "@cloudflare/vite-plugin"` without removing any existing imports, then rerun setup.'
 			);
 			expect(cliPackages.installPackages).not.toHaveBeenCalled();
 			expect(readFileSync("vite.config.ts", "utf8")).toBe(source);
+
+			await writeFile(
+				"vite.config.ts",
+				`import { cloudflare } from "@cloudflare/vite-plugin";\n${source}`
+			);
+			await framework.configure(BASE_OPTIONS);
+			const result = readFileSync("vite.config.ts", "utf8");
+			expect(result).toContain(
+				'import * as workers from "@cloudflare/vite-plugin"'
+			);
+			expect(result).toContain("plugins: [cloudflare()]");
 		});
 
 		it("rejects reusing a static plugin import in a bundled CommonJS config before installing", async ({

@@ -403,6 +403,7 @@ interface ViteConfigTransformOptions {
 	viteEnvironmentName?: string;
 	incompatibleVitePlugins?: string[];
 }
+/** Adds the Cloudflare plugin while preserving the project's Vite config path and module type. */
 export function transformViteConfig(
 	projectPath: string,
 	options: ViteConfigTransformOptions = {}
@@ -628,7 +629,7 @@ function renderViteConfig(
 					);
 				if (!t.Identifier.check(existing?.local)) {
 					throw new UserError(
-						'Cannot automatically update your Vite config. Change the @cloudflare/vite-plugin import to `import { cloudflare } from "@cloudflare/vite-plugin"` and rerun setup.',
+						'Cannot automatically update your Vite config. Add `import { cloudflare } from "@cloudflare/vite-plugin"` without removing any existing imports, then rerun setup. If `cloudflare` is already in use, alias the import to an unused name.',
 						{ telemetryMessage: "autoconfig vite plugin import unsupported" }
 					);
 				}
