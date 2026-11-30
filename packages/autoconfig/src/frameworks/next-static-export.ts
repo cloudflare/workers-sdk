@@ -2,41 +2,35 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "recast/parsers/typescript";
-import { Static } from "./static";
 import type {
 	ConfigurationOptions,
 	ConfigurationResults,
 } from "./framework-class";
 
-export class NextStaticExport extends Static {
-	constructor() {
-		super({ id: "static", name: "Next.js static export" });
-	}
-
-	override configure({
-		outputDir,
-		packageManager,
-		buildCommand,
-	}: ConfigurationOptions): ConfigurationResults {
-		assert(
-			isNextExportDirectory(outputDir),
-			"Invalid Next.js static export directory"
-		);
-		const directoryArg = outputDir.includes(" ") ? `"${outputDir}"` : outputDir;
-		const { npx } = packageManager;
-		const scriptBuild = buildCommand ?? "next build";
-		const standaloneBuild =
-			scriptBuild === "next build" ? `${npx} next build` : scriptBuild;
-		return {
-			workerConfig: { assets: { notFoundHandling: "404-page" } },
-			buildConfig: { assetsDirectory: outputDir },
-			packageJsonScriptsOverrides: {
-				deploy: `${scriptBuild} && cf deploy ${directoryArg}`,
-			},
-			deployCommandOverride: `${standaloneBuild} && ${npx} cf deploy ${directoryArg}`,
-			versionCommandOverride: `${standaloneBuild} && ${npx} cf workers versions create ${directoryArg}`,
-		};
-	}
+/** Configures deployment of a Next.js export, including its generated 404 page. */
+export function configureNextStaticExport({
+	outputDir,
+	packageManager,
+	buildCommand,
+}: ConfigurationOptions): ConfigurationResults {
+	assert(
+		isNextExportDirectory(outputDir),
+		"Invalid Next.js static export directory"
+	);
+	const directoryArg = outputDir.includes(" ") ? `"${outputDir}"` : outputDir;
+	const { npx } = packageManager;
+	const scriptBuild = buildCommand ?? "next build";
+	const standaloneBuild =
+		scriptBuild === "next build" ? `${npx} next build` : scriptBuild;
+	return {
+		workerConfig: { assets: { notFoundHandling: "404-page" } },
+		buildConfig: { assetsDirectory: outputDir },
+		packageJsonScriptsOverrides: {
+			deploy: `${scriptBuild} && cf deploy ${directoryArg}`,
+		},
+		deployCommandOverride: `${standaloneBuild} && ${npx} cf deploy ${directoryArg}`,
+		versionCommandOverride: `${standaloneBuild} && ${npx} cf workers versions create ${directoryArg}`,
+	};
 }
 
 /** Detects literal Next.js export settings without loading the project's configuration. */
@@ -163,6 +157,11 @@ function parseExportDirectory(source: string): string | undefined {
 	}
 }
 
+/**
+ * Checks that the directory is project-relative, avoids build metadata, and can be
+ * written as a single argument in a package script. Require forward slashes: Windows
+ * accepts them, while POSIX treats a backslash as part of a filename.
+ */
 function isNextExportDirectory(directory: string): boolean {
 	const relative = directory.replace(/^\.\//, "");
 	const [topLevel] = relative.toLowerCase().split("/");

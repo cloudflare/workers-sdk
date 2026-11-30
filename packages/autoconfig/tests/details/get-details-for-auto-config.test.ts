@@ -321,6 +321,18 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		},
 		{
 			config: "next.config.js",
+			source: 'module.exports = { output: "export", distDir: "site/output" };',
+			next: "^15.0.0",
+			directory: "site/output",
+		},
+		{
+			config: "next.config.js",
+			source: String.raw`module.exports = { output: "export", distDir: "site\\output" };`,
+			next: "^15.0.0",
+			rejected: true,
+		},
+		{
+			config: "next.config.js",
 			source: 'module.exports = { output: "export", distDir: "out\\n" };',
 			next: "^15.0.0",
 			rejected: true,
@@ -355,14 +367,17 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 				target: fixture.target ?? "cf",
 				context,
 			});
-			expect(project.framework.id).toBe(fixture.directory ? "static" : "next");
+			expect(project.framework.id).toBe("next");
 			expect(Boolean(project.cfBuildError)).toBe(fixture.rejected ?? false);
 			if (fixture.directory) {
 				expect(project).toMatchObject({
 					buildCommand: fixture.build ? "next build" : "npm run build",
 					devCommand: "next dev",
 					outputDir: fixture.directory,
+					staticSite: { outputDir: fixture.directory },
 				});
+			} else {
+				expect(project.staticSite).toBeUndefined();
 			}
 			if (fixture.customBuild) {
 				expect(project).toMatchObject({

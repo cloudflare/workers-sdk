@@ -4,10 +4,15 @@ import semiver from "semiver";
 import { intersects, valid, validRange } from "semver";
 import { AutoConfigFrameworkConfigurationError } from "../errors";
 import { Framework } from "./framework-class";
-import { getNextExportDirectory } from "./next-static-export";
+import {
+	configureNextStaticExport,
+	getNextExportDirectory,
+} from "./next-static-export";
 import type {
 	ConfigurationOptions,
 	ConfigurationResults,
+	StaticSite,
+	StaticSiteDetectionOptions,
 } from "./framework-class";
 import type { PackageJSON } from "@cloudflare/workers-utils";
 
@@ -32,14 +37,14 @@ function supportsVinext(nextVersion: string): boolean {
 
 /**
  * Chooses the cf build route for a Next.js project.
- * @returns A custom build, a supported static export, or an unsupported OpenNext build.
+ * @returns A custom build or the OpenNext route, with or without static export support.
  * Returns undefined when normal framework routing should continue.
  */
 export function getCfNextBuild(
 	projectPath: string,
 	packageJson: PackageJSON | undefined,
 	configured: boolean
-): "unsupported" | "custom" | { exportDirectory: string } | undefined {
+): "unsupported" | "custom" | "static-capable" | undefined {
 	const dependencies = {
 		...packageJson?.devDependencies,
 		...packageJson?.dependencies,
@@ -77,10 +82,7 @@ export function getCfNextBuild(
 		dependencies.vinext === undefined &&
 		getInstalledPackageVersion("vinext", projectPath) === undefined
 	) {
-		const exportDirectory = getNextExportDirectory(projectPath);
-		if (exportDirectory) {
-			return { exportDirectory };
-		}
+		return "static-capable";
 	}
 	return needsOpenNext || configuredForOpenNext ? "unsupported" : undefined;
 }
@@ -234,6 +236,28 @@ function hereStringOperandEnd(script: string, start: number): number {
 }
 
 export class NextJs extends Framework {
+	override findStaticSite(
+		projectPath: string,
+		{ target, packageJson, configured }: StaticSiteDetectionOptions
+	): StaticSite | undefined {
+		if (
+			target !== "cf" ||
+			getCfNextBuild(projectPath, packageJson, configured) !== "static-capable"
+		) {
+			return;
+		}
+		const outputDir = getNextExportDirectory(projectPath);
+		if (outputDir) {
+			return { outputDir };
+		}
+	}
+
+	override configureStaticSite(
+		options: ConfigurationOptions
+	): ConfigurationResults {
+		return configureNextStaticExport(options);
+	}
+
 	async configure(
 		options: ConfigurationOptions
 	): Promise<ConfigurationResults> {

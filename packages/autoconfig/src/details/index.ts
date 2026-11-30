@@ -21,7 +21,6 @@ import {
 	staticFramework,
 } from "../frameworks/all-frameworks";
 import { getCfNextBuild, OPENNEXT_BUILD_ERROR } from "../frameworks/next";
-import { NextStaticExport } from "../frameworks/next-static-export";
 import { UnknownFramework } from "../frameworks/unknown";
 import {
 	getViteConfigPath,
@@ -239,7 +238,9 @@ export async function getDetailsForAutoConfig({
 		logger.debug("No package.json found when running autoconfig");
 	}
 
-	let staticSite = framework.findStaticSite(projectPath);
+	const staticSiteOptions = { target, packageJson, configured };
+	let staticSite = framework.findStaticSite(projectPath, staticSiteOptions);
+	const nextExport = framework.id === "next" && staticSite !== undefined;
 	let outputDir =
 		!configured &&
 		requestedOutputDir !== undefined &&
@@ -260,12 +261,14 @@ export async function getDetailsForAutoConfig({
 		);
 	}
 
-	const inspectViteProject = canInspectViteProject({
-		target,
-		useStaticAssets,
-		configured,
-		detectedFramework,
-	});
+	const inspectViteProject =
+		!nextExport &&
+		canInspectViteProject({
+			target,
+			useStaticAssets,
+			configured,
+			detectedFramework,
+		});
 	const useNativeCommands =
 		!detectedFramework.devCommand && !detectedFramework.buildCommand;
 	const viteCommands = inspectViteProject
@@ -282,7 +285,7 @@ export async function getDetailsForAutoConfig({
 	const fallbackCommands = useNativeCommands ? viteCommands : undefined;
 	if (fallbackCommands) {
 		framework = getFrameworkClassInstance("vite", target);
-		staticSite = framework.findStaticSite(projectPath);
+		staticSite = framework.findStaticSite(projectPath, staticSiteOptions);
 	}
 
 	if (fallbackCommands && detectedFramework.dist === undefined) {
@@ -290,7 +293,7 @@ export async function getDetailsForAutoConfig({
 	}
 
 	const nextBuild =
-		target === "cf" && !useStaticAssets && framework.id === "next"
+		target === "cf" && !nextExport && framework.id === "next"
 			? getCfNextBuild(projectPath, packageJson, configured)
 			: undefined;
 	const useNativeLoaderScripts =
@@ -308,12 +311,7 @@ export async function getDetailsForAutoConfig({
 			: useNativeLoaderScripts
 				? "build"
 				: undefined;
-	const nextExport = typeof nextBuild === "object" ? nextBuild : undefined;
 	const packageBuild = packageJson?.scripts?.build;
-	if (nextExport) {
-		framework = new NextStaticExport();
-		outputDir = nextExport.exportDirectory;
-	}
 	const baseDetails = {
 		projectPath,
 		framework,
@@ -322,8 +320,8 @@ export async function getDetailsForAutoConfig({
 		packageManager,
 		nodeModulesPaths,
 		workspaceRoot,
-		commandError: nextExport ? undefined : viteCommands?.error,
-		...(nextBuild === "unsupported"
+		commandError: viteCommands?.error,
+		...(nextBuild === "unsupported" || nextBuild === "static-capable"
 			? { cfBuildError: OPENNEXT_BUILD_ERROR }
 			: {}),
 		...(nextBuild === "custom" ? { usesCustomCfBuild: true } : {}),
@@ -346,7 +344,7 @@ export async function getDetailsForAutoConfig({
 				: nextExport
 					? typeof packageBuild === "string" &&
 						packageBuild.trim() === "next build"
-						? `${packageManager.type} run build`
+						? `${packageManagerName} run build`
 						: "next build"
 					: getProjectCommand(
 							detectedFramework.buildCommand ?? fallbackCommands?.buildCommand,
@@ -655,7 +653,10 @@ export async function confirmAutoConfigDetails(
 	);
 
 	updatedAutoConfigDetails.workerName = workerName;
-	if (autoConfigDetails.framework instanceof NextStaticExport) {
+	if (
+		autoConfigDetails.framework?.id === "next" &&
+		autoConfigDetails.staticSite
+	) {
 		return updatedAutoConfigDetails;
 	}
 
@@ -689,9 +690,16 @@ export async function confirmAutoConfigDetails(
 		target
 	);
 	updatedAutoConfigDetails.staticSite =
-		updatedAutoConfigDetails.framework.findStaticSite(
-			updatedAutoConfigDetails.projectPath
-		);
+		frameworkId === "next"
+			? undefined
+			: updatedAutoConfigDetails.framework.findStaticSite(
+					updatedAutoConfigDetails.projectPath,
+					{
+						target,
+						packageJson: updatedAutoConfigDetails.packageJson,
+						configured: false,
+					}
+				);
 
 	const outputDir = await dialogs.prompt(
 		"What directory contains your applications' output/asset files?",

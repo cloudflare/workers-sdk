@@ -46,7 +46,6 @@ import {
 	validateFrameworkTargetSupport,
 } from "./frameworks";
 import { getFrameworkPackageInfo } from "./frameworks/all-frameworks";
-import { NextStaticExport } from "./frameworks/next-static-export";
 import {
 	configureStaticSite,
 	getStaticDeployCommand,
@@ -174,12 +173,11 @@ export async function runAutoConfig(
 	const { packageManager } = autoConfigDetails;
 	const isWorkspaceRoot = autoConfigDetails.isWorkspaceRoot ?? false;
 
-	const frameworkPackageInfo = isKnownFramework(
-		autoConfigDetails.framework.id,
-		target
-	)
-		? getFrameworkPackageInfo(autoConfigDetails.framework.id, target)
-		: undefined;
+	const frameworkPackageInfo =
+		!isNextStaticExport(autoConfigDetails) &&
+		isKnownFramework(autoConfigDetails.framework.id, target)
+			? getFrameworkPackageInfo(autoConfigDetails.framework.id, target)
+			: undefined;
 	const workspaceVite = getWorkspaceVite(autoConfigDetails, target);
 	const validateViteAfterInstall = needsViteInstall(
 		autoConfigDetails,
@@ -525,7 +523,7 @@ export async function runAutoConfig(
 		await saveCloudflareConfig(
 			projectPath,
 			workerConfig,
-			!(autoConfigDetails.framework instanceof NextStaticExport)
+			!isNextStaticExport(autoConfigDetails)
 		);
 	}
 
@@ -624,6 +622,7 @@ function getCfProjectScaffold(
 		projectPath,
 		nodeModulesPaths,
 		framework,
+		staticSite,
 	}: AutoConfigDetailsForNonConfiguredProject,
 	{ workerConfig, createsCloudflareConfig, buildTool }: ConfigurationResults,
 	target: AutoConfigTarget,
@@ -655,7 +654,8 @@ function getCfProjectScaffold(
 	return {
 		createPackageJson,
 		createTsconfig:
-			framework instanceof NextStaticExport || usesTypescript(projectPath)
+			isNextStaticExport({ framework, staticSite }) ||
+			usesTypescript(projectPath)
 				? undefined
 				: workerConfig === null
 					? "fallback"
@@ -715,8 +715,16 @@ function configureFramework(
 	options: ConfigurationOptions
 ): Promise<ConfigurationResults> | ConfigurationResults {
 	return usesStaticSetup(details, options.target)
-		? configureStaticSite(options)
+		? (details.framework.configureStaticSite?.(options) ??
+				configureStaticSite(options))
 		: details.framework.configure(options);
+}
+
+function isNextStaticExport({
+	framework,
+	staticSite,
+}: Pick<AutoConfigDetails, "framework" | "staticSite">): boolean {
+	return framework?.id === "next" && staticSite !== undefined;
 }
 
 /**
@@ -1047,8 +1055,7 @@ export async function buildOperationsSummary(
 
 	if (hasPackageJson) {
 		const existingScripts = packageJson?.scripts ?? {};
-		const nextStaticExport =
-			autoConfigDetails.framework instanceof NextStaticExport;
+		const nextStaticExport = isNextStaticExport(autoConfigDetails);
 		const scriptOverrides = packageJsonScriptsOverrides;
 		const buildCommandPrefix =
 			target === "wrangler" && autoConfigDetails.buildCommand
@@ -1132,7 +1139,7 @@ export async function buildOperationsSummary(
 			indentFileContent(
 				renderCloudflareConfig(
 					workerConfig,
-					!(autoConfigDetails.framework instanceof NextStaticExport)
+					!isNextStaticExport(autoConfigDetails)
 				)
 			)
 		);

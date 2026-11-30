@@ -7,11 +7,18 @@ import type { AutoConfigContext, AutoConfigTarget } from "../context";
 import type { WranglerConfig } from "../types";
 import type { WorkerConfig } from "@cloudflare/config";
 import type { PackageManager } from "@cloudflare/workers-utils";
+import type { PackageJSON } from "@cloudflare/workers-utils";
 
 /** What a project's settings build when they build only static files */
 export type StaticSite = {
 	/** The directory the settings build into, relative to the project, or `undefined` for the detected one */
 	outputDir?: string;
+};
+
+export type StaticSiteDetectionOptions = {
+	target: AutoConfigTarget;
+	packageJson: PackageJSON | undefined;
+	configured: boolean;
 };
 
 export abstract class Framework {
@@ -52,15 +59,22 @@ export abstract class Framework {
 	 * calls this once and reports the result as `staticSite` in the details.
 	 *
 	 * @param _projectPath The path of the project
+	 * @param _options The target and project metadata used for detection
 	 * @returns `undefined` unless the settings clearly build only static files
 	 */
-	findStaticSite(_projectPath: string): StaticSite | undefined {
+	findStaticSite(
+		_projectPath: string,
+		_options: StaticSiteDetectionOptions
+	): StaticSite | undefined {
 		return undefined;
 	}
 
 	abstract configure(
 		options: ConfigurationOptions
 	): Promise<ConfigurationResults> | ConfigurationResults;
+
+	/** Overrides generic static setup for a site returned by `findStaticSite`. */
+	configureStaticSite?(options: ConfigurationOptions): ConfigurationResults;
 
 	configurationDescription?: string;
 
