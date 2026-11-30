@@ -2,6 +2,7 @@ import assert from "node:assert";
 import { Analog } from "./analog";
 import { Angular } from "./angular";
 import { Astro } from "./astro";
+import { Hono } from "./hono";
 import { Hugo } from "./hugo";
 import { NextJs } from "./next";
 import { Nuxt } from "./nuxt";
@@ -77,7 +78,15 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 		{
 			id: "hono",
 			name: "Hono",
-			supported: false,
+			class: Hono,
+			frameworkPackageInfo: {
+				name: "hono",
+				minimumVersion: "4.0.0",
+				maximumKnownMajorVersion: "4",
+			},
+			supportsCf: true,
+			// Only cf sets up Hono, by keeping the Worker that Wrangler already deploys
+			supported: target === "cf",
 		},
 		// Hugo builds a static site and has no npm package. Wrangler sets it up as a static site
 		// without listing it.
