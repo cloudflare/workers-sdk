@@ -107,6 +107,65 @@ export default { plugins: [cloudflare()] };`,
 		});
 	});
 
+	it.for([
+		{
+			name: "preserves native-loader scripts for plain Vite on Node 22.7",
+			vitePlus: false,
+			nodeVersion: "22.7.0",
+			usePackageScripts: true,
+		},
+		{
+			name: "uses fallback commands for plain Vite before Node 22.7",
+			vitePlus: false,
+			nodeVersion: "22.6.0",
+			usePackageScripts: false,
+		},
+		{
+			name: "keeps the Vite+ runner even when native-loader scripts are present",
+			vitePlus: true,
+			nodeVersion: "22.7.0",
+			usePackageScripts: false,
+		},
+	])(
+		"$name in a BOM-prefixed manifest",
+		async ({ vitePlus, nodeVersion, usePackageScripts }, { expect }) => {
+			const binary = await seedProject(vitePlus);
+			await seed({
+				"package.json":
+					"\uFEFF" +
+					JSON.stringify({
+						devDependencies: {
+							"@cloudflare/vite-plugin": "beta",
+							...(vitePlus ? { "vite-plus": "1.5.0" } : {}),
+						},
+						scripts: {
+							dev: "vite --configLoader native",
+							build: "vite build --configLoader native",
+						},
+					}),
+				"vite.config.js": "export default {};",
+			});
+			await omitFrameworkCommands();
+			const originalNodeVersion = process.versions.node;
+			Object.defineProperty(process.versions, "node", { value: nodeVersion });
+			try {
+				const details = await getDetailsForAutoConfig({ context });
+				expect(details).toMatchObject({
+					devCommand: usePackageScripts
+						? "npm run dev --"
+						: `${invocation(binary)} dev`,
+					buildCommand: usePackageScripts
+						? "npm run build --"
+						: `${invocation(binary)} build`,
+				});
+			} finally {
+				Object.defineProperty(process.versions, "node", {
+					value: originalNodeVersion,
+				});
+			}
+		}
+	);
+
 	it("uses native commands for a configured unsupported framework", async ({
 		expect,
 	}) => {
@@ -467,6 +526,35 @@ export default { plugins: [cloudflare()] };`,
 			expect(missing.commandError?.code).toBe("vite-plugin-not-installed");
 		}
 	);
+
+	it("keeps the workspace Vite+ runner instead of legacy native-loader scripts", async ({
+		expect,
+	}) => {
+		const binary = await seedProject(true);
+		await seed({
+			"package.json": JSON.stringify({
+				workspaces: ["apps/*"],
+				devDependencies: { "vite-plus": "*" },
+			}),
+			"apps/site/package.json": JSON.stringify({
+				name: "site",
+				devDependencies: { "@cloudflare/vite-plugin": "beta" },
+				scripts: {
+					dev: "vite --configLoader native",
+					build: "vite build --configLoader native",
+				},
+			}),
+			"apps/site/cloudflare.config.ts": "export default {};",
+			"apps/site/vite.config.js": "export default {};",
+		});
+		const projectPath = resolve("apps/site");
+		await omitFrameworkCommands(projectPath);
+		const details = await getDetailsForAutoConfig({ projectPath, context });
+		expect(details).toMatchObject({
+			devCommand: `${invocation(binary)} dev`,
+			buildCommand: `${invocation(binary)} build`,
+		});
+	});
 
 	it.for([false, true])(
 		"uses a custom config with an app plugin declaration and root tooling (Vite+: %s)",
