@@ -1,7 +1,7 @@
+import { generateASSETSBinding } from "@cloudflare/dev-helpers/pages-assets";
 import { runInTempDir, seed } from "@cloudflare/workers-utils/test-helpers";
 import { Request } from "miniflare";
 import { test, vi } from "vitest";
-import { generateASSETSBinding } from "../src/pages-assets";
 
 runInTempDir();
 
