@@ -225,16 +225,13 @@ describe("autoconfig run - buildOperationsSummary()", () => {
 				true,
 				"cf",
 				context,
-				{
-					deploy: "wrangler deploy",
-					preview: "wrangler dev",
-				}
+				{ deploy: "cf deploy dist" }
 			);
 
 			expect(summary.scripts).toEqual({
 				dev: "cf dev",
 				build: "cf build",
-				deploy: "cf deploy",
+				deploy: "cf deploy dist",
 			});
 			expect(std.out).toContain(
 				dedent`

@@ -43,8 +43,11 @@ import {
 	type PackageJsonScriptsOverrides,
 	validateFrameworkTargetSupport,
 } from "./frameworks";
-import { getFrameworkPackageInfo } from "./frameworks/all-frameworks";
-import { Static } from "./frameworks/static";
+import {
+	getFrameworkPackageInfo,
+	staticFramework,
+} from "./frameworks/all-frameworks";
+import { getStaticDeployCommand, Static } from "./frameworks/static";
 import {
 	CF_VITE_PLUGIN_VERSION_RANGE,
 	CF_VITE_VERSION_RANGE,
@@ -110,6 +113,19 @@ export async function runAutoConfig(
 			heading: "Updated Project Settings:",
 		});
 	}
+	// Nothing saves a static site's directory, and the one cf detects can change with the project
+	if (
+		target === "cf" &&
+		updatedAutoConfigDetails.framework?.id === staticFramework.id &&
+		autoConfigDetails.outputDir !== undefined &&
+		updatedAutoConfigDetails.outputDir !== undefined &&
+		updatedAutoConfigDetails.outputDir !== autoConfigDetails.outputDir
+	) {
+		const outputDir = updatedAutoConfigDetails.outputDir;
+		context.logger.warn(
+			`cf doesn't save the directory you chose. Without a directory, \`cf build\` and \`cf deploy\` detect one again, which may not be ${outputDir}. To deploy it, run \`${getStaticDeployCommand(outputDir)}\`.`
+		);
+	}
 
 	autoConfigDetails = updatedAutoConfigDetails;
 	assertNonConfigured(autoConfigDetails);
@@ -148,10 +164,12 @@ export async function runAutoConfig(
 	const { packageManager } = autoConfigDetails;
 	const isWorkspaceRoot = autoConfigDetails.isWorkspaceRoot ?? false;
 
-	const frameworkPackageInfo = getFrameworkPackageInfo(
+	const frameworkPackageInfo = isKnownFramework(
 		autoConfigDetails.framework.id,
 		target
-	);
+	)
+		? getFrameworkPackageInfo(autoConfigDetails.framework.id, target)
+		: undefined;
 	const workspaceVite = getWorkspaceVite(autoConfigDetails, target);
 	const validateViteAfterInstall = needsViteInstall(
 		autoConfigDetails,
@@ -177,6 +195,20 @@ export async function runAutoConfig(
 			packageManager,
 			context,
 		});
+	// cloudflare.config.ts is the only place cf saves the Worker name
+	const skipCloudflareConfig =
+		dryRunConfigurationResults.optionalCloudflareConfig === true &&
+		!skipConfirmations &&
+		!(await context.dialogs.confirm(
+			`Create cloudflare.config.ts to save the Worker name "${autoConfigDetails.workerName}"?`,
+			{ defaultValue: true, fallbackValue: true }
+		));
+	if (skipCloudflareConfig) {
+		dryRunConfigurationResults.workerConfig = null;
+		logger.log(
+			"Without cloudflare.config.ts, cf names the Worker from package.json, or the folder, on each deploy."
+		);
+	}
 	const dryRunWorkerConfig = mergeWorkerConfig(
 		defaultWorkerConfig,
 		dryRunConfigurationResults.workerConfig
@@ -346,7 +378,7 @@ export async function runAutoConfig(
 	});
 	const workerConfig = mergeWorkerConfig(
 		defaultWorkerConfig,
-		configurationResults.workerConfig
+		skipCloudflareConfig ? null : configurationResults.workerConfig
 	);
 
 	if (hasPackageJson) {
@@ -947,8 +979,7 @@ export async function buildOperationsSummary(
 
 	if (hasPackageJson) {
 		const existingScripts = packageJson?.scripts ?? {};
-		const scriptOverrides =
-			target === "wrangler" ? packageJsonScriptsOverrides : undefined;
+		const scriptOverrides = packageJsonScriptsOverrides;
 		const buildCommandPrefix =
 			target === "wrangler" && autoConfigDetails.buildCommand
 				? `${autoConfigDetails.buildCommand} && `

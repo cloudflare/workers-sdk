@@ -296,7 +296,7 @@ export default { plugins: [cloudflare()] };`,
 
 		expect(details).toMatchObject({
 			configured: false,
-			framework: { id: "static" },
+			framework: { id: "gatsby" },
 			devCommand: undefined,
 			buildCommand: undefined,
 		});

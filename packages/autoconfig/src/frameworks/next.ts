@@ -109,6 +109,7 @@ async function configureWithOpenNext({
 	dryRun,
 	projectPath,
 	packageManager,
+	target,
 }: ConfigurationOptions): Promise<ConfigurationResults> {
 	const { npx, dlx } = packageManager;
 
@@ -132,10 +133,16 @@ async function configureWithOpenNext({
 	return {
 		// `@opennextjs/cloudflare migrate` creates the wrangler config file
 		workerConfig: {},
-		packageJsonScriptsOverrides: {
-			preview: "opennextjs-cloudflare build && opennextjs-cloudflare preview",
-			deploy: "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
-		},
+		// These scripts deploy with Wrangler; cf writes its own
+		packageJsonScriptsOverrides:
+			target === "wrangler"
+				? {
+						preview:
+							"opennextjs-cloudflare build && opennextjs-cloudflare preview",
+						deploy:
+							"opennextjs-cloudflare build && opennextjs-cloudflare deploy",
+					}
+				: undefined,
 		buildCommandOverride: `${npx} opennextjs-cloudflare build`,
 		deployCommandOverride: `${npx} opennextjs-cloudflare deploy`,
 		versionCommandOverride: `${npx} opennextjs-cloudflare upload`,

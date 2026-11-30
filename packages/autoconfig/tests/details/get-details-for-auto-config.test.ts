@@ -104,6 +104,55 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		).resolves.toMatchObject({ configured: false });
 	});
 
+	it.for([
+		{
+			how: "npm package",
+			files: {
+				"package.json": JSON.stringify({ dependencies: { gatsby: "5" } }),
+				"package-lock.json": JSON.stringify({ lockfileVersion: 3 }),
+				"public/index.html": "<h1>Gatsby</h1>",
+			},
+			framework: { id: "gatsby", name: "Gatsby" },
+		},
+		{
+			how: "config file",
+			files: {
+				"_config.yml": "title: Site\n",
+				"index.html": "---\n---\n<h1>{{ site.title }}</h1>",
+			},
+			framework: { id: "jekyll", name: "Jekyll" },
+		},
+	])(
+		"reports a framework that autoconfig doesn't list, found through its $how, as itself on cf and as static on Wrangler",
+		async ({ files, framework }, { expect }) => {
+			await seed(files);
+
+			await expect(
+				details.getDetailsForAutoConfig({ context })
+			).resolves.toMatchObject({ framework });
+			await expect(
+				details.getDetailsForAutoConfig({ context, target: "wrangler" })
+			).resolves.toMatchObject({ framework: { id: "static" } });
+		}
+	);
+
+	it("reports the output directory of a static site that has a Cloudflare config", async ({
+		expect,
+	}) => {
+		await seed({
+			"cloudflare.config.ts": "export default {};",
+			"public/index.html": "<h1>Hello World</h1>",
+		});
+
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).resolves.toMatchObject({
+			configured: true,
+			framework: { id: "static" },
+			outputDir: "public",
+		});
+	});
+
 	it("should detect commands without using the package dev script when a Cloudflare config exists", async ({
 		expect,
 	}) => {
@@ -915,8 +964,8 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 					"functions/api/hello.js": pagesFunction,
 				});
 				// A framework detected with its output in the project root but missing
-				// from `allFrameworksInfos`, so it is handled as a static site and would
-				// deploy the project root as assets
+				// from `allFrameworksInfos`, so Wrangler handles it as a static site and
+				// would deploy the project root as assets
 				vi.mocked(detectFramework).mockResolvedValueOnce({
 					detectedFramework: {
 						framework: { id: "gatsby", name: "Gatsby" },
@@ -926,7 +975,10 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 				});
 
 				await expect(
-					details.getDetailsForAutoConfig({ context: nonInteractiveContext })
+					details.getDetailsForAutoConfig({
+						context: nonInteractiveContext,
+						target: "wrangler",
+					})
 				).rejects.toThrow(
 					"looks like a Cloudflare Pages project using Pages Functions"
 				);

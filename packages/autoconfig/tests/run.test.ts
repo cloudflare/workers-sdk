@@ -3,7 +3,7 @@ import { writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import * as cliPackages from "@cloudflare/cli-shared-helpers/packages";
-import { loadAndParseConfig, loadConfig } from "@cloudflare/config";
+import { loadAndParseConfig } from "@cloudflare/config";
 import {
 	NpmPackageManager,
 	PnpmPackageManager,
@@ -82,11 +82,6 @@ describe("runAutoConfig()", () => {
 			"package.json": JSON.stringify({ name: "static-site" }),
 			"legacy.js":
 				'module.exports = require("node:path").basename(__filename);',
-			"node_modules/wrangler/package.json": JSON.stringify({
-				exports: { "./experimental-config": "./experimental-config.mjs" },
-			}),
-			"node_modules/wrangler/experimental-config.mjs":
-				"export function defineWranglerConfig(config) { return config; }",
 		});
 		const context = createMockContext();
 		const details = await getDetailsForAutoConfig({
@@ -107,10 +102,7 @@ describe("runAutoConfig()", () => {
 			{ isPreview: false, mode: undefined }
 		);
 		expect(result.success).toBe(true);
-		const { config } = await loadConfig(
-			join(process.cwd(), "wrangler.config.ts")
-		);
-		expect(config).toEqual({ assetsDirectory: "." });
+		expect(existsSync("wrangler.config.ts")).toBe(false);
 		const requireFromProject = createRequire(
 			join(process.cwd(), "package.json")
 		);
@@ -215,14 +207,13 @@ describe("runAutoConfig()", () => {
 				isWorkspaceRoot: false,
 			}
 		);
-		expect(cliPackages.installWrangler).toHaveBeenCalledWith(
-			"pnpm",
-			false,
-			projectPath
-		);
+		expect(cliPackages.installWrangler).not.toHaveBeenCalled();
 		expect(
 			JSON.parse(readFileSync(join(projectPath, "package.json"), "utf8"))
-		).toMatchObject({ name: "static-app", scripts: { deploy: "cf deploy" } });
+		).toMatchObject({
+			name: "static-app",
+			scripts: { deploy: "cf deploy public" },
+		});
 		expect(existsSync("cloudflare.config.ts")).toBe(false);
 		expect(existsSync(join(projectPath, "cloudflare.config.ts"))).toBe(true);
 	});
@@ -239,6 +230,7 @@ describe("runAutoConfig()", () => {
 		const packageJsonPath = join(projectPath, "package.json");
 		vi.mocked(context.dialogs.confirm)
 			.mockResolvedValueOnce(false)
+			.mockResolvedValueOnce(true)
 			.mockImplementationOnce(async () => {
 				expect(existsSync(packageJsonPath)).toBe(false);
 				expect(existsSync(join(projectPath, "tsconfig.json"))).toBe(false);
@@ -267,6 +259,10 @@ describe("runAutoConfig()", () => {
 		});
 		const summary = await runAutoConfig(details, { context });
 
+		expect(context.dialogs.confirm).toHaveBeenCalledWith(
+			'Create cloudflare.config.ts to save the Worker name "site"?',
+			{ defaultValue: true, fallbackValue: true }
+		);
 		expect(context.dialogs.confirm).toHaveBeenLastCalledWith(
 			"Proceed with setup and create package.json and tsconfig.json?",
 			{ defaultValue: true, fallbackValue: true }
@@ -280,15 +276,11 @@ describe("runAutoConfig()", () => {
 				isWorkspaceRoot: false,
 			}
 		);
-		expect(cliPackages.installWrangler).toHaveBeenCalledWith(
-			"npm",
-			false,
-			projectPath
-		);
+		expect(cliPackages.installWrangler).not.toHaveBeenCalled();
 		expect(summary.scripts).toEqual({
 			dev: "cf dev",
 			build: "cf build",
-			deploy: "cf deploy",
+			deploy: "cf deploy .",
 		});
 		expect(JSON.parse(readFileSync(packageJsonPath, "utf8"))).toMatchObject({
 			type: "module",
@@ -327,7 +319,9 @@ describe("runAutoConfig()", () => {
 			"package.json": packageJson,
 		});
 		const context = createMockContext();
-		vi.mocked(context.dialogs.confirm).mockResolvedValue(false);
+		vi.mocked(context.dialogs.confirm).mockImplementation(async (text) =>
+			text.startsWith("Create cloudflare.config.ts")
+		);
 		const details = await getDetailsForAutoConfig({ context });
 
 		await expect(runAutoConfig(details, { context })).rejects.toThrow(
@@ -351,6 +345,44 @@ describe("runAutoConfig()", () => {
 		expect(cliPackages.installPackages).not.toHaveBeenCalled();
 		expect(cliPackages.installWrangler).not.toHaveBeenCalled();
 		expect(context.runCommand).not.toHaveBeenCalled();
+	});
+
+	it("sets up a static site without cloudflare.config.ts when the user declines it", async ({
+		expect,
+	}) => {
+		await seed({
+			"index.html": "<h1>Hello World</h1>",
+			"package.json": JSON.stringify({ name: "static-app" }),
+		});
+		const context = createMockContext();
+		vi.mocked(context.dialogs.confirm).mockImplementation(
+			async (text) => text === "Proceed with setup?"
+		);
+		const details = await getDetailsForAutoConfig({ context });
+		const summary = await runAutoConfig(details, { context });
+
+		expect(context.dialogs.confirm).toHaveBeenCalledWith(
+			'Create cloudflare.config.ts to save the Worker name "static-app"?',
+			{ defaultValue: true, fallbackValue: true }
+		);
+		expect(std.out).toContain(
+			"Without cloudflare.config.ts, cf names the Worker from package.json, or the folder, on each deploy."
+		);
+		expect(summary.scripts).toEqual({ deploy: "cf deploy ." });
+		expect(JSON.parse(readFileSync("package.json", "utf8"))).toMatchObject({
+			scripts: { deploy: "cf deploy ." },
+		});
+		expect(cliPackages.installPackages).toHaveBeenCalledWith(
+			"npm",
+			["cf@latest"],
+			{ cwd: process.cwd(), dev: true, isWorkspaceRoot: false }
+		);
+		for (const file of ["cloudflare.config.ts", "tsconfig.json"]) {
+			expect(existsSync(file)).toBe(false);
+		}
+		expect(await getDetailsForAutoConfig({ context })).toMatchObject({
+			configured: false,
+		});
 	});
 
 	it("creates the missing project files without asking for confirmation in CI", async ({
@@ -399,7 +431,7 @@ describe("runAutoConfig()", () => {
 		expect(summary.scripts).toEqual({
 			dev: "cf dev",
 			build: "cf build",
-			deploy: "cf deploy",
+			deploy: "cf deploy .",
 		});
 		expect(std.out).toContain("Create package.json");
 		expect(std.out).toContain("Create tsconfig.json");
@@ -538,6 +570,81 @@ describe("runAutoConfig()", () => {
 		}
 	);
 
+	it("warns that cf doesn't save a static site's directory chosen during setup", async ({
+		expect,
+	}) => {
+		await seed({
+			"docs/site/index.html": "<h1>Docs</h1>",
+			"public/index.html": "<h1>Old</h1>",
+		});
+		const context = createMockContext({
+			dialogs: {
+				confirm: vi.fn().mockResolvedValue(true),
+				prompt: vi
+					.fn()
+					.mockResolvedValueOnce("site")
+					.mockResolvedValueOnce("docs/site")
+					.mockResolvedValueOnce(""),
+				select: vi.fn().mockResolvedValue("static"),
+			},
+		});
+		const details = await getDetailsForAutoConfig({ context });
+
+		await runAutoConfig(details, { context, runBuild: false });
+
+		expect(context.logger.warn).toHaveBeenCalledWith(
+			"cf doesn't save the directory you chose. Without a directory, `cf build` and `cf deploy` detect one again, which may not be docs/site. To deploy it, run `cf deploy docs/site`."
+		);
+	});
+
+	it("quotes a directory with spaces in the deploy script and hint", async ({
+		expect,
+	}) => {
+		await seed({
+			"docs/my site/index.html": "<h1>Docs</h1>",
+			"public/index.html": "<h1>Old</h1>",
+		});
+		const context = createMockContext({
+			dialogs: {
+				confirm: vi.fn().mockResolvedValue(true),
+				prompt: vi
+					.fn()
+					.mockResolvedValueOnce("site")
+					.mockResolvedValueOnce("docs/my site")
+					.mockResolvedValueOnce(""),
+				select: vi.fn().mockResolvedValue("static"),
+			},
+		});
+		const details = await getDetailsForAutoConfig({ context });
+
+		await runAutoConfig(details, { context, runBuild: false });
+
+		expect(context.logger.warn).toHaveBeenCalledWith(
+			'cf doesn\'t save the directory you chose. Without a directory, `cf build` and `cf deploy` detect one again, which may not be docs/my site. To deploy it, run `cf deploy "docs/my site"`.'
+		);
+		expect(JSON.parse(readFileSync("package.json", "utf8"))).toMatchObject({
+			scripts: { deploy: 'cf deploy "docs/my site"' },
+		});
+	});
+
+	it("refuses a framework that autoconfig doesn't list on cf", async ({
+		expect,
+	}) => {
+		await seed({
+			"package.json": JSON.stringify({ dependencies: { gatsby: "5" } }),
+			"public/index.html": "<h1>Gatsby</h1>",
+		});
+		const context = createMockContext();
+		const details = await getDetailsForAutoConfig({ context });
+
+		await expect(
+			runAutoConfig(details, { context, dryRun: true })
+		).rejects.toThrow(
+			"cf can't set up Gatsby projects automatically yet. To deploy files you've already built, run `cf deploy <directory>`."
+		);
+		expect(existsSync("cloudflare.config.ts")).toBe(false);
+	});
+
 	it("rejects autoconfiguration for an unsupported framework", async ({
 		expect,
 	}) => {
@@ -674,15 +781,9 @@ describe("runAutoConfig()", () => {
 		expect(readFileSync("cloudflare.config.ts", "utf8")).toContain(
 			'import type { CloudflareConfig } from "cf/config";\n\nexport default {\n  worker: {\n    "name": "my-static-app"'
 		);
-		expect(readFileSync("wrangler.config.ts", "utf8")).toContain(
-			'import { defineWranglerConfig } from "wrangler/experimental-config";\n\nexport default defineWranglerConfig({\n  "assetsDirectory": "public"'
-		);
+		expect(existsSync("wrangler.config.ts")).toBe(false);
 		expect(existsSync("wrangler.jsonc")).toBe(false);
-		expect(cliPackages.installWrangler).toHaveBeenCalledWith(
-			"npm",
-			false,
-			process.cwd()
-		);
+		expect(cliPackages.installWrangler).not.toHaveBeenCalled();
 		expect(context.runCommand).toHaveBeenCalledWith(
 			"npx framework build",
 			process.cwd(),
@@ -694,7 +795,9 @@ describe("runAutoConfig()", () => {
 		);
 	});
 
-	it("installs cf and Wrangler for cf projects", async ({ expect }) => {
+	it("installs cf without Wrangler for a static cf project", async ({
+		expect,
+	}) => {
 		const packageJson = { name: "my-static-app" };
 		await seed({
 			"package.json": JSON.stringify(packageJson),
@@ -727,11 +830,7 @@ describe("runAutoConfig()", () => {
 				isWorkspaceRoot: false,
 			}
 		);
-		expect(cliPackages.installWrangler).toHaveBeenCalledWith(
-			"npm",
-			false,
-			process.cwd()
-		);
+		expect(cliPackages.installWrangler).not.toHaveBeenCalled();
 	});
 
 	it("does not reinstall existing cf or TypeScript dependencies", async ({
