@@ -858,7 +858,8 @@ describe("migrateWranglerConfig", () => {
 			message: "cf can't set up SvelteKit yet.",
 		};
 
-		const result = await migrate(path.join(cwd, "wrangler.json"), {
+		await migrateWranglerConfig(path.join(cwd, "wrangler.json"));
+		const result = await migrateBundler(path.join(cwd, "wrangler.json"), {
 			bundler: "wrangler",
 			followUps: [followUp],
 		});
