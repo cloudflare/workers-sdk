@@ -10,6 +10,7 @@ import {
 import { afterEach, describe, it, vi } from "vitest";
 import * as details from "../../src/details";
 import { detectFramework } from "../../src/details/framework-detection";
+import { Static } from "../../src/frameworks/static";
 import { createMockContext } from "../helpers/mock-context";
 import type { Config } from "@cloudflare/workers-utils/config";
 
@@ -249,13 +250,12 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 				outputDir: "public",
 				staticSite: { outputDir: undefined },
 			});
-			const wranglerDetails = await details.getDetailsForAutoConfig({
-				context,
-				target: "wrangler",
-			});
-			expect(wranglerDetails).toMatchObject({ framework: { id: "static" } });
 			// Only cf reads a framework's settings for a static site
-			expect(wranglerDetails.staticSite).toBeUndefined();
+			const findStaticSite = vi.spyOn(Static.prototype, "findStaticSite");
+			await expect(
+				details.getDetailsForAutoConfig({ context, target: "wrangler" })
+			).resolves.toMatchObject({ framework: { id: "static" } });
+			expect(findStaticSite).not.toHaveBeenCalled();
 		}
 	);
 
