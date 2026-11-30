@@ -1,7 +1,9 @@
+import path from "node:path";
 import { describe, it } from "vitest";
 import {
 	groupTestFiles,
 	platformExclusion,
+	readWorkspace,
 	runsConcurrently,
 	selectTestFiles,
 } from "../repeat-changed-tests";
@@ -51,6 +53,39 @@ describe("runsConcurrently", () => {
 		expect(runsConcurrently("packages/miniflare")).toBe(true);
 		expect(runsConcurrently("tools")).toBe(true);
 		expect(runsConcurrently("fixtures/workers-with-assets-spa")).toBe(false);
+	});
+});
+
+describe("readWorkspace", () => {
+	const workspace = readWorkspace(path.resolve(__dirname, "../../.."));
+
+	it("reads how each real package runs its tests", ({ expect }) => {
+		expect(workspace.get("packages/miniflare")).toEqual({
+			name: "miniflare",
+			usesVitest: true,
+			hasPretestCi: false,
+			hasCustomConfig: false,
+		});
+		expect(workspace.get("fixtures/workers-with-assets-spa")).toMatchObject({
+			usesVitest: true,
+			hasPretestCi: true,
+		});
+		expect(
+			workspace.get("fixtures/vitest-plugin-remote-bindings")
+		).toMatchObject({ usesVitest: true, hasCustomConfig: true });
+		expect(workspace.get("packages/lint-config-shared")).toMatchObject({
+			usesVitest: false,
+		});
+		// A package with both default and custom-named configs.
+		expect(workspace.get("packages/local-explorer-ui")).toMatchObject({
+			hasCustomConfig: true,
+		});
+	});
+
+	it("includes packages with non-ASCII directory names", ({ expect }) => {
+		expect(
+			workspace.has("packages/vite-plugin-cloudflare/playground/worker-♫")
+		).toBe(true);
 	});
 });
 
