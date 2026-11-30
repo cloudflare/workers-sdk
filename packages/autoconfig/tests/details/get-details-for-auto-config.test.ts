@@ -72,6 +72,131 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 	const std = mockConsoleMethods();
 	const context = createMockContext();
 
+	it.for([
+		{ configured: false, next: "^15.5.0", build: "next build", rejected: true },
+		{ configured: true, next: "^15.5.0", build: "next build", rejected: true },
+		{
+			configured: true,
+			next: "^16.0.0",
+			build: "opennextjs-cloudflare build",
+			rejected: true,
+		},
+		{
+			configured: false,
+			next: "^16.1.0",
+			build: "opennextjs-cloudflare build",
+			openNextDependency: true,
+			rejected: true,
+		},
+		...[
+			"npm run generate && opennextjs-cloudflare build",
+			"NODE_ENV=production opennextjs-cloudflare build",
+			"npm exec -- opennextjs-cloudflare build",
+			"npm exec --package=@opennextjs/cloudflare -- opennextjs-cloudflare build",
+			"npx -p @opennextjs/cloudflare opennextjs-cloudflare build",
+			"pnpm opennextjs-cloudflare build",
+			"yarn opennextjs-cloudflare build",
+			"bun opennextjs-cloudflare build",
+			"echo $(git rev-parse --short HEAD) && npx @opennextjs/cloudflare build",
+			"cat <<'EOF'\nrelease notes\nEOF\nopennextjs-cloudflare build",
+			"opennextjs-cloudflare build && cat <<-EOF\n\trelease notes\n\tEOF\n",
+			"case x in x) echo done ;; esac && opennextjs-cloudflare build",
+			"cat <<< 'notes'\nopennextjs-cloudflare build",
+			"<<< 'notes' opennextjs-cloudflare build",
+			"<<< $(echo notes) opennextjs-cloudflare build",
+			"echo $((1<<2))\nopennextjs-cloudflare build",
+		].map((build) => ({
+			configured: false,
+			next: "^16.1.0",
+			build,
+			rejected: true,
+		})),
+		...[
+			'echo "instead of bash; opennextjs-cloudflare build" && next build',
+			"cat <<'EOF'\nopennextjs-cloudflare build\nEOF\nnext build",
+			"printf '%s\\n' \\\n  opennextjs-cloudflare build && next build",
+			"case x in x|opennextjs-cloudflare) next build ;; esac",
+			"<<< ${BUILD_NOTE:-Use opennextjs-cloudflare for Wrangler} cat && next build",
+			"<<< $(echo notes)opennextjs-cloudflare cat && next build",
+		].map((build) => ({
+			configured: false,
+			next: "^16.0.0",
+			build,
+			rejected: false,
+		})),
+		{
+			configured: true,
+			next: "^15.5.0",
+			build: "next build && next-sitemap",
+			rejected: true,
+		},
+		{
+			configured: true,
+			next: "^15.5.0",
+			build: "opennextjs-cloudflare build",
+			customBuild: "npm run build && node scripts/emit-build-output.mjs",
+			rejected: false,
+		},
+		{
+			configured: true,
+			next: "^16.0.0",
+			build: "next build",
+			customBuild: "npm run build",
+			rejected: false,
+		},
+		{
+			configured: false,
+			next: "^16.0.0",
+			build: "next build # use opennextjs-cloudflare only for Wrangler",
+			openNextDependency: true,
+			rejected: false,
+		},
+		{
+			configured: false,
+			next: "16.1.0-canary.1",
+			build: "next build",
+			rejected: false,
+		},
+	])(
+		"checks the cf build path for $next ($build, configured=$configured)",
+		async (
+			{ configured, next, build, customBuild, openNextDependency, rejected },
+			{ expect }
+		) => {
+			await seed({
+				"package.json": JSON.stringify({
+					name: "next-app",
+					dependencies: {
+						next,
+						...(openNextDependency
+							? { "@opennextjs/cloudflare": "^1.0.0" }
+							: {}),
+					},
+					scripts: { build, "cf:build": customBuild },
+				}),
+				"package-lock.json": "{}",
+				...(configured ? { "cloudflare.config.ts": "export default {};" } : {}),
+			});
+
+			const project = await details.getDetailsForAutoConfig({
+				target: "cf",
+				context,
+			});
+			expect(project.configured).toBe(configured);
+			if (rejected) {
+				expect(() => details.assertCfBuildSupported(project)).toThrow(
+					"Use Wrangler with OpenNext"
+				);
+			} else {
+				expect(project.cfBuildError).toBeUndefined();
+				if (customBuild) {
+					expect(project.usesCustomCfBuild).toBe(true);
+					expect(project.buildCommand).toBe("npm run cf:build --");
+				}
+			}
+		}
+	);
+
 	afterEach(() => {
 		fileSystemErrors.readdir.clear();
 		fileSystemErrors.stat.clear();

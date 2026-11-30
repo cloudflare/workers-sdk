@@ -7,6 +7,7 @@ export type {
 
 export {
 	getDetailsForAutoConfig,
+	assertCfBuildSupported,
 	assertProjectCommandsAvailable,
 } from "./details";
 export { runAutoConfig, buildOperationsSummary } from "./run";

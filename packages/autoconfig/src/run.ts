@@ -25,6 +25,7 @@ import {
 import * as find from "empathic/find";
 import { getScaffoldedProjectAssetsIgnoreEntries } from "./assets-ignore";
 import {
+	assertCfBuildSupported,
 	assertNonConfigured,
 	assertProjectCommandsAvailable,
 	confirmAutoConfigDetails,
@@ -105,6 +106,9 @@ export async function runAutoConfig(
 		autoConfigOptions.enableTargetCliInstallation ?? true;
 
 	assertNonConfigured(autoConfigDetails);
+	if (target === "cf") {
+		assertCfBuildSupported(autoConfigDetails);
+	}
 
 	displayAutoConfigDetails(autoConfigDetails, context);
 

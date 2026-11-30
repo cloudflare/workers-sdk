@@ -176,24 +176,15 @@ describe("Next.js framework configure()", () => {
 	});
 
 	describe("with OpenNext", () => {
-		it("runs `@opennextjs/cloudflare migrate` for the cf target on Next.js versions older than 16", async ({
+		it("rejects OpenNext setup for the cf target on Next.js versions older than 16", async ({
 			expect,
 		}) => {
 			const framework = createNextJs("15.5.4");
 
-			const results = await framework.configure(getOptions("cf"));
-
-			expect(runCommand).toHaveBeenCalledWith(
-				["npx", "@opennextjs/cloudflare", "migrate", "--force-install"],
-				{ cwd: "/project" }
+			await expect(framework.configure(getOptions("cf"))).rejects.toThrow(
+				"Use Wrangler with OpenNext"
 			);
-			expect(results.buildCommandOverride).toBe(
-				"npx opennextjs-cloudflare build"
-			);
-			expect(results.packageJsonScriptsOverrides).toBeUndefined();
-			expect(framework.configurationDescription).toBe(
-				"Configuring project for Next.js with OpenNext by running `@opennextjs/cloudflare migrate`"
-			);
+			expect(runCommand).not.toHaveBeenCalled();
 		});
 
 		it("runs `@opennextjs/cloudflare migrate` for the wrangler target on Next.js 16", async ({
@@ -225,11 +216,10 @@ describe("Next.js framework configure()", () => {
 		}) => {
 			const framework = createNextJs("16.0.0-canary.1");
 
-			await framework.configure(getOptions("cf"));
-
-			expect(vi.mocked(runCommand).mock.calls[0]?.[0]).toContain(
-				"@opennextjs/cloudflare"
+			await expect(framework.configure(getOptions("cf"))).rejects.toThrow(
+				"Use Wrangler with OpenNext"
 			);
+			expect(runCommand).not.toHaveBeenCalled();
 		});
 	});
 });
