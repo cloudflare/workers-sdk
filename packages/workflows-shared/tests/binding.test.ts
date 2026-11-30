@@ -1335,6 +1335,37 @@ describe("WorkflowBinding", () => {
 				await waitUntilLogEvent(engineStub, InstanceEvent.WORKFLOW_SUCCESS);
 			}
 		});
+
+		it("should pass null params through, like the production binding", async ({
+			expect,
+		}) => {
+			const binding = createBinding();
+			setTestWorkflowCallback(async (event) => ({
+				payload: (event as WorkflowEvent<unknown>).payload,
+			}));
+
+			// Unlike create(), the production binding doesn't replace null batch
+			// params with {}.
+			const id = uniqueId("batch-null-params");
+			const { created: objectForm } = await binding.createBatch({
+				instances: [{ id, params: null }],
+			});
+			const { created: countForm } = await binding.createBatch({
+				count: 1,
+				params: null,
+			});
+			expect(objectForm).toEqual([{ id }]);
+			expect(countForm).toHaveLength(1);
+
+			for (const instance of [...objectForm, ...countForm]) {
+				await waitUntilLogEvent(
+					env.ENGINE.get(env.ENGINE.idFromName(instance.id)),
+					InstanceEvent.WORKFLOW_SUCCESS
+				);
+				const status = await (await binding.get(instance.id)).status();
+				expect(status.output).toEqual({ payload: null });
+			}
+		});
 	});
 
 	describe("deterministic id uniqueness", () => {
