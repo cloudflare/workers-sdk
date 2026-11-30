@@ -3,13 +3,14 @@ import {
 	readFileSync as fsReadFileSync,
 	writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { updateStatus } from "@cloudflare/cli-shared-helpers";
 import { blue, brandColor, dim } from "@cloudflare/cli-shared-helpers/colors";
 import { runCommand } from "@cloudflare/cli-shared-helpers/command";
 import { installPackages } from "@cloudflare/cli-shared-helpers/packages";
 import {
 	mergeObjectProperties,
+	parseFile,
 	transformFile,
 } from "@cloudflare/shared-ast-primitives";
 import { parseJSONC } from "@cloudflare/workers-utils";
@@ -21,11 +22,17 @@ import type { AutoConfigContext } from "../context";
 import type {
 	ConfigurationOptions,
 	ConfigurationResults,
+	StaticSite,
 } from "./framework-class";
 import type { PackageManager } from "@cloudflare/workers-utils";
+import type { Program } from "esprima";
 
 export class Astro extends Framework {
 	override readonly supportsMode = true;
+
+	override findStaticSite(projectPath: string): StaticSite | undefined {
+		return hasStaticAstroConfig(projectPath) ? {} : undefined;
+	}
 
 	async configure({
 		target,
@@ -95,7 +102,7 @@ export class Astro extends Framework {
 			throw new AutoConfigFrameworkConfigurationError(
 				`cf only supports Astro 7 or later, but this project uses Astro ${JSON.stringify(
 					astroVersion
-				)}. Please update Astro and try again, or continue using Wrangler if you are not ready to upgrade.`,
+				)}. Please update Astro and try again, or continue using Wrangler if you are not ready to upgrade. If every page is prerendered, you can deploy it as a static site instead: set \`output: "static"\` in your Astro config and remove any adapter.`,
 				{ telemetryMessage: "autoconfig framework version unsupported" }
 			);
 		}
@@ -144,15 +151,131 @@ export class Astro extends Framework {
  * @throws Error if no config file is found
  */
 function findAstroConfigFile(projectPath: string): string {
-	const extensions = ["mjs", "mts", "ts", "js"];
-	for (const ext of extensions) {
-		const configPath = join(projectPath, `astro.config.${ext}`);
-		if (existsSync(configPath)) {
-			return configPath;
-		}
+	const configPath = getAstroConfigPath(projectPath);
+	if (configPath === undefined) {
+		throw new Error(
+			"Could not find Astro config file (astro.config.mjs, astro.config.mts, astro.config.ts, or astro.config.js)"
+		);
 	}
-	throw new Error(
-		"Could not find Astro config file (astro.config.mjs, astro.config.mts, astro.config.ts, or astro.config.js)"
+	return configPath;
+}
+
+/**
+ * Gets the path of the Astro config file, checking astro.config.mjs, astro.config.mts,
+ * astro.config.ts, and astro.config.js in that order.
+ *
+ * @param projectPath The path of the project
+ * @returns The path to the Astro config file, or `undefined` if there is none
+ */
+function getAstroConfigPath(projectPath: string): string | undefined {
+	return getAstroConfigPaths(projectPath)[0];
+}
+
+/**
+ * Gets the paths of every Astro config file in the project directory.
+ *
+ * @param projectPath The path of the project
+ * @returns The paths, in the order that {@link getAstroConfigPath} checks them
+ */
+function getAstroConfigPaths(projectPath: string): string[] {
+	return ["mjs", "mts", "ts", "js"]
+		.map((ext) => join(projectPath, `astro.config.${ext}`))
+		.filter((configPath) => existsSync(configPath));
+}
+
+/**
+ * Whether the project's Astro config says it builds a static site: it sets `output: "static"` and
+ * sets up no adapter. A missing adapter alone doesn't make a site static, since Astro renders
+ * pages on demand without one in development.
+ *
+ * @param projectPath The path of the project
+ * @returns `false` if the config can't be found, or read without running it
+ * @throws {AutoConfigFrameworkConfigurationError} If the project has more than one Astro config file
+ */
+function hasStaticAstroConfig(projectPath: string): boolean {
+	const configPaths = getAstroConfigPaths(projectPath);
+	// Astro reads only one of them, so cf can't tell which settings apply
+	if (configPaths.length > 1) {
+		throw new AutoConfigFrameworkConfigurationError(
+			`This project has more than one Astro config file (${configPaths
+				.map((configPath) => `\`${basename(configPath)}\``)
+				.join(", ")}), so cf won't guess which one Astro reads.`,
+			{ telemetryMessage: "autoconfig astro multiple config files" }
+		);
+	}
+	// Without a config file here, Astro may be given one elsewhere with `--config`
+	const [configPath] = configPaths;
+	if (configPath === undefined) {
+		return false;
+	}
+
+	let program: Program | null = null;
+	try {
+		program = parseFile(configPath);
+	} catch {}
+	if (program === null) {
+		return false;
+	}
+
+	let config: recast.types.namedTypes.ObjectExpression | undefined;
+	recast.visit(program, {
+		visitExportDefaultDeclaration({ node }) {
+			let declaration = node.declaration;
+			if (
+				declaration.type === "TSAsExpression" ||
+				declaration.type === "TSSatisfiesExpression"
+			) {
+				declaration = declaration.expression;
+			}
+			// `defineConfig({ ... })`. Another call, such as a merge, can set more than its first argument
+			if (
+				declaration.type === "CallExpression" &&
+				declaration.callee.type === "Identifier" &&
+				declaration.callee.name === "defineConfig" &&
+				declaration.arguments.length === 1 &&
+				declaration.arguments[0]?.type === "ObjectExpression"
+			) {
+				declaration = declaration.arguments[0];
+			}
+			if (declaration.type === "ObjectExpression") {
+				config = declaration;
+			}
+			return false;
+		},
+	});
+
+	if (config === undefined) {
+		return false;
+	}
+	// A setting's name, whether it's written `output` or `"output"`. Spread or computed settings
+	// can't be read without running the config.
+	const settings = config.properties.map((property) =>
+		property.type === "ObjectProperty" && !property.computed
+			? {
+					name:
+						property.key.type === "Identifier"
+							? property.key.name
+							: property.key.type === "StringLiteral"
+								? property.key.value
+								: undefined,
+					isStatic:
+						property.value.type === "StringLiteral" &&
+						property.value.value === "static",
+				}
+			: undefined
+	);
+	// A custom `outDir` isn't the directory that detection reports
+	return (
+		settings.some(
+			(setting) => setting?.name === "output" && setting.isStatic
+		) &&
+		settings.every(
+			(setting) =>
+				setting?.name !== undefined &&
+				setting.name !== "adapter" &&
+				setting.name !== "outDir" &&
+				(setting.name !== "output" || setting.isStatic)
+		)
 	);
 }
 

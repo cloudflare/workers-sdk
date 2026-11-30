@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import * as cliCommand from "@cloudflare/cli-shared-helpers/command";
 import * as cliPackages from "@cloudflare/cli-shared-helpers/packages";
 import { loadAndParseConfig } from "@cloudflare/config";
 import {
@@ -469,6 +470,62 @@ describe("runAutoConfig()", () => {
 		expect(context.logger.warn).toHaveBeenCalledWith(
 			"cf doesn't save the directory you chose. Without a directory, `cf build` and `cf deploy` detect one again, which may not be site. To deploy it, run `hugo && cf deploy site`."
 		);
+	});
+
+	it("sets up an Astro site whose config sets up no adapter as a static site on cf, without changing its config", async ({
+		expect,
+	}) => {
+		const astroConfig =
+			'import { defineConfig } from "astro/config";\n\nexport default defineConfig({ output: "static" });\n';
+		await seed({
+			"package.json": JSON.stringify({ dependencies: { astro: "5.18.2" } }),
+			"package-lock.json": JSON.stringify({ lockfileVersion: 3 }),
+			"node_modules/astro/package.json": JSON.stringify({
+				name: "astro",
+				version: "5.18.2",
+			}),
+			"astro.config.mjs": astroConfig,
+		});
+		const runCommand = vi.spyOn(cliCommand, "runCommand");
+		const context = createMockContext();
+		const details = await getDetailsForAutoConfig({ context });
+		expect(details.framework).toMatchObject({ id: "astro", name: "Astro" });
+
+		const summary = await runAutoConfig(details, {
+			context,
+			skipConfirmations: true,
+			enableTargetCliInstallation: false,
+			runBuild: false,
+		});
+
+		expect(summary.buildCommand).toBe("astro build");
+		expect(summary.scripts).toMatchObject({
+			deploy: "astro build && cf deploy dist",
+		});
+		expect(summary.outputDir).toBe("dist");
+		expect(summary.workerConfig?.entrypoint).toBeUndefined();
+		expect(summary.frameworkConfiguration).toBeUndefined();
+		expect(runCommand).not.toHaveBeenCalled();
+		expect(readFileSync("astro.config.mjs", "utf8")).toBe(astroConfig);
+	});
+
+	it("previews the setup of a static Astro site before Astro is installed", async ({
+		expect,
+	}) => {
+		await seed({
+			"package.json": JSON.stringify({ dependencies: { astro: "5.18.2" } }),
+			"package-lock.json": JSON.stringify({ lockfileVersion: 3 }),
+			"astro.config.mjs":
+				'import { defineConfig } from "astro/config";\n\nexport default defineConfig({ output: "static" });\n',
+		});
+		const context = createMockContext();
+		const details = await getDetailsForAutoConfig({ context });
+
+		await expect(
+			runAutoConfig(details, { context, dryRun: true })
+		).resolves.toMatchObject({
+			scripts: { deploy: "astro build && cf deploy dist" },
+		});
 	});
 
 	it("previews the missing files without writing or installing anything", async ({

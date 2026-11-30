@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as cliCommand from "@cloudflare/cli-shared-helpers/command";
 import * as cliPackages from "@cloudflare/cli-shared-helpers/packages";
@@ -128,8 +128,113 @@ describe("Astro framework", () => {
 			AutoConfigFrameworkConfigurationError
 		);
 		await expect(configuration).rejects.toThrow(
-			'cf only supports Astro 7 or later, but this project uses Astro "6.0.0". Please update Astro and try again, or continue using Wrangler if you are not ready to upgrade.'
+			'cf only supports Astro 7 or later, but this project uses Astro "6.0.0". Please update Astro and try again, or continue using Wrangler if you are not ready to upgrade. If every page is prerendered, you can deploy it as a static site instead: set `output: "static"` in your Astro config and remove any adapter.'
 		);
 		expect(cliPackages.installPackages).not.toHaveBeenCalled();
+	});
+});
+
+describe("Astro.findStaticSite()", () => {
+	runInTempDir();
+
+	it.for([
+		{
+			file: "astro.config.mjs",
+			config:
+				'import { defineConfig } from "astro/config";\n\nexport default defineConfig({});',
+			isStatic: false,
+		},
+		{
+			file: "astro.config.mjs",
+			config:
+				'export default defineConfig({ site: "https://example.com", output: "static", integrations: [mdx()] });',
+			isStatic: true,
+		},
+		{
+			file: "astro.config.ts",
+			config: 'export default { output: "static" } satisfies AstroUserConfig;',
+			isStatic: true,
+		},
+		{
+			file: "astro.config.mjs",
+			config: 'export default defineConfig({ "output": "static" });',
+			isStatic: true,
+		},
+		{
+			file: "astro.config.mjs",
+			config:
+				'export default defineConfig({ "output": "static", "adapter": cloudflare() });',
+			isStatic: false,
+		},
+		{
+			file: "astro.config.mjs",
+			config:
+				'import cloudflare from "@astrojs/cloudflare";\n\nexport default defineConfig({ output: "static", adapter: cloudflare() });',
+			isStatic: false,
+		},
+		{
+			file: "astro.config.mjs",
+			config: 'export default defineConfig({ output: "server" });',
+			isStatic: false,
+		},
+		{
+			file: "astro.config.mjs",
+			config:
+				'const base = {};\n\nexport default defineConfig({ output: "static", ...base });',
+			isStatic: false,
+		},
+		{
+			file: "astro.config.mjs",
+			config: "const config = {};\n\nexport default config;",
+			isStatic: false,
+		},
+		{
+			file: "astro.config.mjs",
+			config:
+				'export default defineConfig({ output: "static", outDir: "build" });',
+			isStatic: false,
+		},
+		{
+			file: "astro.config.mjs",
+			config:
+				'export default mergeConfig({ output: "static" }, { output: "server" });',
+			isStatic: false,
+		},
+	])(
+		"reports a static site ($isStatic) for $config",
+		({ file, config, isStatic }, { expect }) => {
+			writeFileSync(file, config);
+
+			expect(
+				new Astro({ id: "astro", name: "Astro" }).findStaticSite(process.cwd())
+			).toEqual(isStatic ? {} : undefined);
+		}
+	);
+
+	it("refuses a project with more than one config file, since Astro reads only one", ({
+		expect,
+	}) => {
+		writeFileSync(
+			"astro.config.mjs",
+			'export default defineConfig({ output: "static" });'
+		);
+		writeFileSync(
+			"astro.config.ts",
+			'export default defineConfig({ output: "server" });'
+		);
+
+		expect(() =>
+			new Astro({ id: "astro", name: "Astro" }).findStaticSite(process.cwd())
+		).toThrow(
+			"This project has more than one Astro config file (`astro.config.mjs`, `astro.config.ts`), so cf won't guess which one Astro reads."
+		);
+	});
+
+	it("reports no static site without a config file, since Astro can be given one elsewhere", ({
+		expect,
+	}) => {
+		expect(
+			new Astro({ id: "astro", name: "Astro" }).findStaticSite(process.cwd())
+		).toBeUndefined();
 	});
 });
