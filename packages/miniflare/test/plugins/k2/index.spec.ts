@@ -185,6 +185,28 @@ describe("K2 producer binding", () => {
 		}
 	);
 
+	test("sends the first batch through a Node binding without blocking the remote proxy", async ({
+		expect,
+	}) => {
+		const producer = new Producer();
+		const { http: proxyUrl } = await useServer(
+			(_request, response) => {
+				response.statusCode = 500;
+				response.end("Expected RPC WebSocket");
+			},
+			(socket) => {
+				newWebSocketRpcSession(socket as unknown as WebSocket, producer);
+			}
+		);
+		const mf = new Miniflare({ workers: [producerWorker(proxyUrl, true)] });
+		useDispose(mf);
+		const env = await mf.getBindings<{ ORDERS: K2Producer }>();
+		await expect(
+			env.ORDERS.send([{ content: new Uint8Array([4, 5]).buffer }])
+		).resolves.toEqual({ success: true });
+		expect(producer.batches).toHaveLength(1);
+	});
+
 	test("does not use the proxy when remote is explicitly false", async ({
 		expect,
 	}) => {

@@ -249,7 +249,8 @@ export class ProxyServer implements DurableObject {
 			result = keyHeader === null ? target : target[keyHeader];
 
 			// Immediately resolve all RpcProperties
-			if (result?.constructor.name === "RpcProperty") {
+			const isRpcProperty = result?.constructor.name === "RpcProperty";
+			if (isRpcProperty) {
 				result = await result;
 			}
 
@@ -257,7 +258,12 @@ export class ProxyServer implements DurableObject {
 				// Calling functions-which-return-functions not yet supported
 				return new Response(null, {
 					status: 204,
-					headers: { [CoreHeaders.OP_RESULT_TYPE]: "Function" },
+					headers: {
+						[CoreHeaders.OP_RESULT_TYPE]:
+							isRpcProperty || result.constructor.name === "RpcStub"
+								? "AsyncFunction"
+								: "Function",
+					},
 				});
 			}
 		} else if (opHeader === ProxyOps.GET_OWN_DESCRIPTOR) {
