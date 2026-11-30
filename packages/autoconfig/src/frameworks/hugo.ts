@@ -35,7 +35,7 @@ function readPublishDir(projectPath: string): string | undefined {
 
 	let publishDir: string | undefined;
 	for (const path of configs) {
-		publishDir = readSetting(path, "publishdir") ?? publishDir;
+		publishDir = readSetting(path, "publishDir") ?? publishDir;
 	}
 	if (publishDir === undefined || publishDir === "") {
 		return undefined;
@@ -67,7 +67,7 @@ function findConfigFile(
 		throw new AutoConfigFrameworkConfigurationError(
 			`cf found more than one Hugo config file: ${paths
 				.map((path) => `\`${relative(projectPath, path)}\``)
-				.join(", ")}. Keep one, so that cf reads the same settings as Hugo.`,
+				.join(", ")}. Remove all but one.`,
 			{ telemetryMessage: "autoconfig hugo multiple config files" }
 		);
 	}
@@ -75,10 +75,11 @@ function findConfigFile(
 }
 
 /**
- * Reads a top-level string setting from a Hugo config file, ignoring case as Hugo does.
+ * Reads a top-level string setting from a Hugo config file. Hugo ignores the case of setting
+ * names, so this does too.
  *
  * @param path The config file
- * @param name The setting's name, in lower case
+ * @param name The setting's name, as Hugo documents it
  * @returns The setting, or `undefined` if the file doesn't set it or can't be read
  */
 function readSetting(path: string, name: string): string | undefined {
@@ -99,7 +100,7 @@ function readSetting(path: string, name: string): string | undefined {
 		return undefined;
 	}
 	const value = Object.entries(config).find(
-		([key]) => key.toLowerCase() === name
+		([key]) => key.toLowerCase() === name.toLowerCase()
 	)?.[1];
 	return typeof value === "string" ? value : undefined;
 }

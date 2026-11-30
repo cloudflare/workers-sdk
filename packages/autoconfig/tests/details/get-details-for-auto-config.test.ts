@@ -207,7 +207,7 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			await expect(
 				details.getDetailsForAutoConfig({ context })
 			).rejects.toThrow(
-				`cf found more than one Hugo config file: ${message}. Keep one, so that cf reads the same settings as Hugo.`
+				`cf found more than one Hugo config file: ${message}. Remove all but one.`
 			);
 		}
 	);
