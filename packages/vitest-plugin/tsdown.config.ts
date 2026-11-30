@@ -93,5 +93,27 @@ export default defineConfig(async () => {
 					JSON.stringify(builtinModules),
 			},
 		},
+		// `.cts` libs are `require()`d, so are built as CommonJS. Name each entry
+		// by its path under `src/worker`, so it lands where the pool expects it
+		// (e.g. `dist/worker/lib/cloudflare/empty-internal.cjs`).
+		{
+			...commonOptions,
+			format: "cjs" as const,
+			entry: Object.fromEntries(
+				libPaths
+					.filter((libPath) => libPath.endsWith(".cts"))
+					.map((libPath) => [
+						path
+							.relative(path.join(pkgRoot, "src", "worker"), libPath)
+							.replace(/\.cts$/, "")
+							.replaceAll("\\", "/"),
+						libPath,
+					])
+			),
+			outExtensions: () => ({ js: ".cjs" }),
+			outDir: path.join(pkgRoot, "dist", "worker"),
+			clean: false,
+			dts: false,
+		},
 	];
 });
