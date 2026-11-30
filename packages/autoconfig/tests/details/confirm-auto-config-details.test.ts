@@ -1,4 +1,5 @@
 import { NpmPackageManager } from "@cloudflare/workers-utils";
+import { mockConsoleMethods } from "@cloudflare/workers-utils/test-helpers";
 import { describe, test, vi } from "vitest";
 import { confirmAutoConfigDetails } from "../../src/details";
 import { Astro } from "../../src/frameworks/astro";
@@ -7,6 +8,8 @@ import { Static } from "../../src/frameworks/static";
 import { createMockContext } from "../helpers/mock-context";
 
 describe("autoconfig details - confirmAutoConfigDetails()", () => {
+	const std = mockConsoleMethods();
+
 	describe("interactive mode", () => {
 		test("no modifications applied", async ({ expect }) => {
 			const noModifyContext = createMockContext({
@@ -66,7 +69,6 @@ describe("autoconfig details - confirmAutoConfigDetails()", () => {
 					select: vi.fn(),
 				},
 			});
-			const log = vi.spyOn(context.logger, "log").mockImplementation(() => {});
 			const details = {
 				workerName: "my-worker",
 				buildCommand: "npm run build",
@@ -82,7 +84,7 @@ describe("autoconfig details - confirmAutoConfigDetails()", () => {
 				...details,
 				workerName: "new-name",
 			});
-			expect(log).toHaveBeenCalledWith(
+			expect(std.out).toContain(
 				"For Next.js static exports, setup uses the detected build command and output directory. You can only change the Worker name here."
 			);
 			expect(context.dialogs.prompt).toHaveBeenCalledTimes(1);
