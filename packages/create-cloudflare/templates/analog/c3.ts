@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { logRaw, updateStatus } from "@cloudflare/cli-shared-helpers";
 import { blue } from "@cloudflare/cli-shared-helpers/colors";
 import {
@@ -7,6 +8,7 @@ import {
 import { runFrameworkGenerator } from "frameworks/index";
 import { getWorkerdCompatibilityDate } from "helpers/compatDate";
 import { usesTypescript } from "helpers/files";
+import { readJSONWithComments, writeJSONWithComments } from "helpers/json";
 import { detectPackageManager } from "helpers/packageManagers";
 import * as recast from "recast";
 import type { TemplateConfig } from "../../src/templates";
@@ -50,6 +52,7 @@ const configure = async (ctx: C3Context) => {
 	updateStatus(`Updating configuration in ${blue(filePath)}`);
 
 	let configuredNitro = false;
+	let staticSite = false;
 	transformFile(filePath, {
 		visitCallExpression: function (call) {
 			const { callee, arguments: args } = call.node;
@@ -72,6 +75,17 @@ const configure = async (ctx: C3Context) => {
 			if (args.length === 0) {
 				args.push(builders.objectExpression(options));
 			} else if (args[0]?.type === "ObjectExpression") {
+				staticSite = args[0].properties.some(
+					(property) =>
+						property.type === "ObjectProperty" &&
+						((property.key.type === "Identifier" &&
+							!property.computed &&
+							property.key.name === "static") ||
+							(property.key.type === "StringLiteral" &&
+								property.key.value === "static")) &&
+						property.value.type === "BooleanLiteral" &&
+						property.value.value
+				);
 				mergeObjectProperties(args[0], options);
 			} else {
 				throw new Error(
@@ -87,6 +101,19 @@ const configure = async (ctx: C3Context) => {
 		throw new Error(
 			`Cannot configure Analog for Cloudflare Workers: no nitro() call found in ${filePath}.`
 		);
+	}
+	if (staticSite) {
+		const configPath = join(ctx.project.path, "wrangler.jsonc");
+		const config = readJSONWithComments(configPath);
+		delete config.main;
+		if (
+			config.assets &&
+			typeof config.assets === "object" &&
+			!Array.isArray(config.assets)
+		) {
+			delete config.assets.binding;
+		}
+		writeJSONWithComments(configPath, config);
 	}
 };
 

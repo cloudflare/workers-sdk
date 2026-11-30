@@ -45,6 +45,13 @@ async function configureAnalog(plugins: string) {
 	ctx.project.path = process.cwd();
 	writeFileSync("tsconfig.json", "{}");
 	writeFileSync(
+		"wrangler.jsonc",
+		JSON.stringify({
+			main: "dist/analog/server/index.mjs",
+			assets: { binding: "ASSETS", directory: "dist/analog/public" },
+		})
+	);
+	writeFileSync(
 		"vite.config.ts",
 		`import analog from '@analogjs/platform';
 import angular from '@analogjs/vite-plugin-angular';
@@ -63,6 +70,17 @@ export default defineConfig(() => ({
 
 describe("Analog Workers configuration", () => {
 	runInTempDir();
+
+	test("deploys the Minimal starter without a Worker entrypoint", async ({
+		expect,
+	}) => {
+		await configureAnalog(
+			"analog({ ssr: false }), angular(), nitro({ static: true })"
+		);
+		expect(JSON.parse(readFileSync("wrangler.jsonc", "utf8"))).toEqual({
+			assets: { directory: "dist/analog/public" },
+		});
+	});
 
 	test.for([
 		["nitro()", false],

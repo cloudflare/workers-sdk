@@ -53,13 +53,17 @@ export default { plugins: [analog({ nitro: { compressPublicAssets: true } })] };
 		expect(config).toContain(`compatibilityDate: "${DEFAULT_COMPAT_DATE}"`);
 	});
 
-	it.for(["nitro", "analogNitro"])(
-		"configures the standalone Analog 3 plugin imported as %s",
-		(pluginName, { expect }) => {
+	it.for([
+		["nitro", "nitro"],
+		["analogNitro", "analogNitro"],
+		["{ nitro as serverPlugin }", "serverPlugin"],
+	])(
+		"configures the standalone Analog 3 plugin with import %j",
+		([importClause, pluginName], { expect }) => {
 			writeFileSync(
 				"vite.config.ts",
 				`import analog from "@analogjs/platform";
-import ${pluginName} from "@analogjs/vite-plugin-nitro";
+import ${importClause} from "@analogjs/vite-plugin-nitro";
 export default { plugins: [analog(), ${pluginName}({ preset: "node-server", compressPublicAssets: true })] };`
 			);
 			const result = configureAnalog("3.0.0");
@@ -87,9 +91,31 @@ export default { plugins: [analog()] };`;
 		expect(readFileSync("vite.config.ts", "utf8")).toBe(config);
 	});
 
-	it("does not require a Vite config for dry runs", ({ expect }) => {
-		expect(configureAnalog("3.0.0", true).buildConfig?.assetsDirectory).toBe(
-			"./dist/analog/public"
+	it("uses assets-only config for the Minimal starter, including in dry runs", ({
+		expect,
+	}) => {
+		const config = `import analog from "@analogjs/platform";
+import angular from "@analogjs/vite-plugin-angular";
+import nitro from "@analogjs/vite-plugin-nitro";
+export default { plugins: [analog({ ssr: false, prerender: { routes: [] } }), angular(), nitro({ static: true })] };`;
+		writeFileSync("vite.config.ts", config);
+		const dryRun = configureAnalog("3.0.0", true);
+		expect(readFileSync("vite.config.ts", "utf8")).toBe(config);
+		expect(dryRun.workerConfig).toEqual({});
+		expect(dryRun.buildConfig?.assetsDirectory).toBe("./dist/analog/public");
+		expect(configureAnalog("3.0.0")).toEqual(dryRun);
+		expect(readFileSync("vite.config.ts", "utf8")).toContain("static: true");
+	});
+
+	it("explains how to configure native Nitro without writing its config", ({
+		expect,
+	}) => {
+		const config = `import { nitro } from "nitro/vite";
+export default { plugins: [nitro()] };`;
+		writeFileSync("vite.config.ts", config);
+		expect(() => configureAnalog("3.0.0")).toThrow(
+			"Wrangler setup cannot configure Analog's native Nitro 3 integration"
 		);
+		expect(readFileSync("vite.config.ts", "utf8")).toBe(config);
 	});
 });
