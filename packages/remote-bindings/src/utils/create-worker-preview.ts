@@ -10,7 +10,7 @@ import {
 	parseJSON,
 	UserError,
 } from "@cloudflare/workers-utils";
-import { fetch } from "undici";
+import { fetch } from "@cloudflare/workers-utils/http-transport";
 import { version as packageVersion } from "../../package.json";
 import { logger } from "../logger";
 import type { CfWorkerInitWithName } from "./remote";
