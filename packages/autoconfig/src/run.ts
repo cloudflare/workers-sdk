@@ -1137,7 +1137,12 @@ export async function buildOperationsSummary(
 		logger.log("");
 	}
 
-	if (target === "cf" && workerConfig) {
+	// Setup keeps an existing cloudflare.config.ts, such as one cf migrate just wrote
+	if (
+		target === "cf" &&
+		workerConfig &&
+		!existsSync(resolve(projectPath, "cloudflare.config.ts"))
+	) {
 		logger.log("📄 Create cloudflare.config.ts:");
 		logger.log(
 			indentFileContent(

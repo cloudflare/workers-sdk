@@ -1610,6 +1610,7 @@ describe("runAutoConfig()", () => {
 			);
 
 			expect(summary.buildTool).toBe("vite");
+			expect(std.out).not.toContain("Create cloudflare.config.ts");
 			expect(readFileSync("cloudflare.config.ts", "utf8")).toBe(existingConfig);
 		}
 	);
