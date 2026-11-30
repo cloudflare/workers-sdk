@@ -1,8 +1,14 @@
 import { existsSync, readFileSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { extname, isAbsolute, join, relative, resolve } from "node:path";
 import { parseTOML } from "@cloudflare/workers-utils";
+import { parse as parseYAML } from "yaml";
+import { AutoConfigFrameworkConfigurationError } from "../errors";
 import { Static } from "./static";
 import type { StaticSite } from "./framework-class";
+
+/** The config file names that Hugo reads */
+const CONFIG_NAMES = ["hugo", "config"];
+const CONFIG_EXTENSIONS = ["toml", "yaml", "yml", "json"];
 
 /** Hugo, a site generator whose build writes only static files */
 export class Hugo extends Static {
@@ -12,45 +18,26 @@ export class Hugo extends Static {
 }
 
 /**
- * Reads `publishDir` from the config file that Hugo uses: the first of `hugo` then `config`, each
- * with `.toml`, `.yaml`, `.yml` or `.json`. A YAML config isn't read.
+ * Reads `publishDir` the way a production `hugo` build does: from the root config file, then the
+ * `config/_default` and `config/production` directories, each overriding the one before.
  *
  * @param projectPath The path of the project
- * @returns The directory, relative to the project, or `undefined` if the config doesn't set one
- * that can be read
+ * @returns The directory, relative to the project, or `undefined` if no config sets one inside it
+ * @throws {AutoConfigFrameworkConfigurationError} If the project root or one of those directories
+ * has more than one config file
  */
 function readPublishDir(projectPath: string): string | undefined {
-	const configPath = ["hugo", "config"]
-		.flatMap((name) =>
-			["toml", "yaml", "yml", "json"].map((ext) =>
-				join(projectPath, `${name}.${ext}`)
-			)
-		)
-		.find((path) => existsSync(path));
-	if (configPath === undefined) {
-		return undefined;
-	}
+	const configs = [
+		projectPath,
+		join(projectPath, "config", "_default"),
+		join(projectPath, "config", "production"),
+	].flatMap((directory) => findConfigFile(projectPath, directory) ?? []);
 
-	let config: unknown;
-	try {
-		const text = readFileSync(configPath, "utf8");
-		if (configPath.endsWith(".toml")) {
-			config = parseTOML(text, configPath);
-		} else if (configPath.endsWith(".json")) {
-			config = JSON.parse(text);
-		}
-	} catch {
-		return undefined;
+	let publishDir: string | undefined;
+	for (const path of configs) {
+		publishDir = readSetting(path, "publishdir") ?? publishDir;
 	}
-	if (typeof config !== "object" || config === null) {
-		return undefined;
-	}
-
-	// Hugo reads its settings case-insensitively
-	const publishDir = Object.entries(config).find(
-		([key]) => key.toLowerCase() === "publishdir"
-	)?.[1];
-	if (typeof publishDir !== "string" || publishDir === "") {
+	if (publishDir === undefined || publishDir === "") {
 		return undefined;
 	}
 	const directory =
@@ -58,4 +45,61 @@ function readPublishDir(projectPath: string): string | undefined {
 	return directory.startsWith("..") || isAbsolute(directory)
 		? undefined
 		: directory;
+}
+
+/**
+ * Finds the one Hugo config file in a directory.
+ *
+ * @param projectPath The path of the project
+ * @param directory The directory to look in
+ * @returns The config file, or `undefined` if there is none
+ * @throws {AutoConfigFrameworkConfigurationError} If there's more than one, since which settings
+ * win would depend on Hugo's file order
+ */
+function findConfigFile(
+	projectPath: string,
+	directory: string
+): string | undefined {
+	const paths = CONFIG_NAMES.flatMap((name) =>
+		CONFIG_EXTENSIONS.map((ext) => join(directory, `${name}.${ext}`))
+	).filter((path) => existsSync(path));
+	if (paths.length > 1) {
+		throw new AutoConfigFrameworkConfigurationError(
+			`cf found more than one Hugo config file: ${paths
+				.map((path) => `\`${relative(projectPath, path)}\``)
+				.join(", ")}. Keep one, so that cf reads the same settings as Hugo.`,
+			{ telemetryMessage: "autoconfig hugo multiple config files" }
+		);
+	}
+	return paths[0];
+}
+
+/**
+ * Reads a top-level string setting from a Hugo config file, ignoring case as Hugo does.
+ *
+ * @param path The config file
+ * @param name The setting's name, in lower case
+ * @returns The setting, or `undefined` if the file doesn't set it or can't be read
+ */
+function readSetting(path: string, name: string): string | undefined {
+	let config: unknown;
+	try {
+		const text = readFileSync(path, "utf8");
+		const ext = extname(path);
+		config =
+			ext === ".toml"
+				? parseTOML(text, path)
+				: ext === ".json"
+					? JSON.parse(text)
+					: parseYAML(text);
+	} catch {
+		return undefined;
+	}
+	if (typeof config !== "object" || config === null) {
+		return undefined;
+	}
+	const value = Object.entries(config).find(
+		([key]) => key.toLowerCase() === name
+	)?.[1];
+	return typeof value === "string" ? value : undefined;
 }

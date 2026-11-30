@@ -564,7 +564,10 @@ export async function confirmAutoConfigDetails(
 				description:
 					f.id === staticFramework.id
 						? "No framework at all, or a static framework such as Vite, React or Gatsby."
-						: `The ${f.name} JavaScript framework`,
+						: // A framework without an npm package, such as Hugo, isn't a JavaScript framework
+							f.supported && f.frameworkPackageInfo === undefined
+							? `The ${f.name} static site generator`
+							: `The ${f.name} JavaScript framework`,
 			})),
 			defaultOption: allFrameworksInfos.findIndex((framework) => {
 				if (!autoConfigDetails?.framework) {
