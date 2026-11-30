@@ -164,6 +164,69 @@ defineConfig({
 	],
 });
 
+// Branches can use different members of a union. TypeScript adds the keys of
+// each branch to the others as `?: undefined`, which are not unknown properties.
+declare const isPreview: boolean;
+defineContainer({
+	name: "container",
+	image: isPreview
+		? { dockerfile: "./Dockerfile" }
+		: { reference: "registry.example.com/image" },
+});
+defineContainer((ctx) => ({
+	name: "container",
+	image: ctx.isPreview
+		? { dockerfile: "./Dockerfile" }
+		: { reference: "registry.example.com/image" },
+}));
+defineContainer(async (ctx) => ({
+	name: "container",
+	image: ctx.isPreview
+		? { dockerfile: "./Dockerfile" }
+		: { reference: "registry.example.com/image" },
+}));
+defineWorker({
+	...worker,
+	env: {
+		CONFIG: isPreview
+			? { type: "text", value: "preview" }
+			: { type: "kv", id: "production" },
+	},
+	exports: {
+		Entrypoint: isPreview
+			? { type: "worker", cache: { enabled: true } }
+			: { type: "durable-object", storage: "sqlite" },
+	},
+});
+defineWorker((ctx) => ({
+	...worker,
+	env: {
+		CONFIG: ctx.isPreview
+			? { type: "text", value: "preview" }
+			: { type: "kv", id: "production" },
+	},
+}));
+
+defineContainer({
+	name: "container",
+	image: {
+		dockerfile: "./Dockerfile",
+		// @ts-expect-error A key with an explicit `undefined` value is still unknown.
+		reference: undefined,
+	},
+});
+defineContainer({
+	name: "container",
+	// @ts-expect-error A branch's unknown properties are still rejected. As with
+	// other type errors in a ternary, the error is reported at the ternary.
+	image: isPreview
+		? {
+				dockerfile: "./Dockerfile",
+				unknownImageField: true,
+			}
+		: { reference: "registry.example.com/image" },
+});
+
 // Checking unknown properties does not hide other errors in factories. The
 // errors make the results fall back to `ConfigInput`, which may be a promise.
 // @ts-expect-error A factory's Worker still requires `compatibilityDate`.

@@ -26,9 +26,22 @@ export type ConfigInput<T> =
 /** Keys that typed binding helpers add to carry type parameters for inference. */
 type InferenceOnlyKeys = "__typeParams";
 
+/**
+ * Optional keys that can only be `undefined`. When TypeScript combines object
+ * literals into a union, such as the branches of a ternary, it adds the keys of
+ * each literal to the others in this form, so they are not unknown properties.
+ */
+type AbsentKeys<T> = {
+	[K in keyof T]-?: T extends Record<K, unknown>
+		? never
+		: [Exclude<T[K], undefined>] extends [never]
+			? K
+			: never;
+}[keyof T];
+
 type UnknownKeys<TInput, TConfig> = Exclude<
 	keyof TInput,
-	keyof TConfig | InferenceOnlyKeys
+	keyof TConfig | InferenceOnlyKeys | AbsentKeys<TInput>
 >;
 
 /**
