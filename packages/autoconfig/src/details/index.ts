@@ -26,7 +26,6 @@ import { readWranglerConfig } from "../wrangler-config/read";
 import { detectFramework } from "./framework-detection";
 import { getViteProjectCommands, usesVitePlus } from "./vite-commands";
 import type { AutoConfigContext, AutoConfigTarget } from "../context";
-import type { Framework, StaticSite } from "../frameworks/framework-class";
 import type {
 	AutoConfigDetails,
 	AutoConfigDetailsForNonConfiguredProject,
@@ -117,23 +116,6 @@ async function findAssetsDir(from: string): Promise<string | undefined> {
  */
 function normalizeOutputDir(projectPath: string, outputDir: string): string {
 	return relative(projectPath, resolve(projectPath, outputDir)) || ".";
-}
-
-/**
- * Finds the static site that the project's settings build, on cf only. On Wrangler, frameworks keep
- * their own setup, so their settings aren't read for one.
- *
- * @param framework The project's framework
- * @param projectPath The path of the project
- * @param target The configuration target
- * @returns The static site, or `undefined` if there's none or the target isn't cf
- */
-function findStaticSite(
-	framework: Framework,
-	projectPath: string,
-	target: AutoConfigTarget
-): StaticSite | undefined {
-	return target === "cf" ? framework.findStaticSite(projectPath) : undefined;
 }
 
 /**
@@ -251,7 +233,9 @@ export async function getDetailsForAutoConfig({
 		logger.debug("No package.json found when running autoconfig");
 	}
 
-	let staticSite = findStaticSite(framework, projectPath, target);
+	// Only cf's setup uses a static site
+	let staticSite =
+		target === "cf" ? framework.findStaticSite(projectPath) : undefined;
 	let outputDir =
 		!configured &&
 		requestedOutputDir !== undefined &&
@@ -294,7 +278,8 @@ export async function getDetailsForAutoConfig({
 	const fallbackCommands = useNativeCommands ? viteCommands : undefined;
 	if (fallbackCommands) {
 		framework = getFrameworkClassInstance("vite", target);
-		staticSite = findStaticSite(framework, projectPath, target);
+		staticSite =
+			target === "cf" ? framework.findStaticSite(projectPath) : undefined;
 	}
 
 	if (fallbackCommands && detectedFramework.dist === undefined) {
@@ -667,11 +652,12 @@ export async function confirmAutoConfigDetails(
 		frameworkId,
 		target
 	);
-	updatedAutoConfigDetails.staticSite = findStaticSite(
-		updatedAutoConfigDetails.framework,
-		updatedAutoConfigDetails.projectPath,
-		target
-	);
+	updatedAutoConfigDetails.staticSite =
+		target === "cf"
+			? updatedAutoConfigDetails.framework.findStaticSite(
+					updatedAutoConfigDetails.projectPath
+				)
+			: undefined;
 
 	const outputDir = await dialogs.prompt(
 		"What directory contains your applications' output/asset files?",
