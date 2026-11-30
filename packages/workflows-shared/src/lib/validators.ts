@@ -59,8 +59,8 @@ const RESERVED_GENERATED_WORKFLOW_INSTANCE_ID_REGEX = /^cf_[0-9a-f]{64}$/;
 
 /**
  * Checks for IDs that a new instance can't use even though they pass
- * `isValidWorkflowInstanceId()`. IDs that address existing instances are
- * checked with `isValidAddressableWorkflowInstanceId()` instead.
+ * `isValidWorkflowInstanceId()`. Only `create()` and `createBatch()` reject
+ * them.
  */
 export function isReservedWorkflowInstanceId(id: string): boolean {
 	return (
