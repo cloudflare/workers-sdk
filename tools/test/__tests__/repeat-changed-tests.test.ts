@@ -1,5 +1,11 @@
 import { describe, it } from "vitest";
-import { groupTestFiles, selectTestFiles } from "../repeat-changed-tests";
+import {
+	groupTestFiles,
+	platformExclusion,
+	runsConcurrently,
+	selectTestFiles,
+} from "../repeat-changed-tests";
+import type { WorkspacePackage } from "../repeat-changed-tests";
 
 describe("selectTestFiles", () => {
 	it("keeps Vitest test files in any extension Vitest runs", ({ expect }) => {
@@ -22,31 +28,59 @@ describe("selectTestFiles", () => {
 			"packages/wrangler/src/__tests__/deploy.test.ts",
 		]);
 	});
+});
 
-	it("leaves out end-to-end tests", ({ expect }) => {
+describe("platformExclusion", () => {
+	it("follows the test partitions' platform exclusions", ({ expect }) => {
+		expect(platformExclusion("fixtures/browser-run", "linux")).toBe(
+			"CI does not run this fixture on linux"
+		);
+		expect(platformExclusion("fixtures/browser-run", "darwin")).toBeUndefined();
+		expect(platformExclusion("packages/vitest-plugin", "win32")).toBe(
+			"CI does not run this package on win32"
+		);
 		expect(
-			selectTestFiles([
-				"packages/wrangler/e2e/deploy.test.ts",
-				"packages/vite-plugin-cloudflare/e2e/basic.test.ts",
-				"packages/wrangler/src/__tests__/e2e-helpers.test.ts",
-			])
-		).toEqual(["packages/wrangler/src/__tests__/e2e-helpers.test.ts"]);
+			platformExclusion("packages/vitest-plugin", "linux")
+		).toBeUndefined();
+		expect(platformExclusion("packages/miniflare", "win32")).toBeUndefined();
+	});
+});
+
+describe("runsConcurrently", () => {
+	it("runs fixtures one after another and packages at once", ({ expect }) => {
+		expect(runsConcurrently("packages/miniflare")).toBe(true);
+		expect(runsConcurrently("tools")).toBe(true);
+		expect(runsConcurrently("fixtures/workers-with-assets-spa")).toBe(false);
 	});
 });
 
 describe("groupTestFiles", () => {
-	const workspace = new Map([
-		["packages/miniflare", "miniflare"],
-		["packages/wrangler", "wrangler"],
-		["packages/workers-shared", "@cloudflare/workers-shared"],
-		["packages/create-cloudflare", "create-cloudflare"],
-		["tools", "@cloudflare/tools"],
+	const vitestPackage = (name: string): WorkspacePackage => ({
+		name,
+		usesVitest: true,
+		hasPretestCi: false,
+	});
+	const workspace = new Map<string, WorkspacePackage>([
+		["packages/miniflare", vitestPackage("miniflare")],
+		["packages/wrangler", vitestPackage("wrangler")],
+		["packages/workers-shared", vitestPackage("@cloudflare/workers-shared")],
+		["packages/create-cloudflare", vitestPackage("create-cloudflare")],
+		[
+			"fixtures/vitest-plugin-examples",
+			vitestPackage("vitest-plugin-examples"),
+		],
+		["fixtures/browser-run", vitestPackage("browser-run")],
+		[
+			"packages/lint-config-shared",
+			{ name: "lint-config-shared", usesVitest: false, hasPretestCi: false },
+		],
 	]);
 	const files = new Set([
 		"packages/miniflare/package.json",
 		"packages/miniflare/vitest.config.mts",
 		"packages/wrangler/package.json",
 		"packages/wrangler/vitest.config.mts",
+		"packages/wrangler/e2e/vitest.config.mts",
 		"packages/workers-shared/package.json",
 		"packages/workers-shared/asset-worker/vitest.config.mts",
 		"packages/workers-shared/router-worker/vitest.config.mts",
@@ -54,11 +88,15 @@ describe("groupTestFiles", () => {
 		"packages/create-cloudflare/vitest.config.mts",
 		"packages/create-cloudflare/templates/hello-world/package.json",
 		"packages/create-cloudflare/templates/hello-world/vitest.config.mts",
-		"tools/package.json",
+		"fixtures/vitest-plugin-examples/package.json",
+		"fixtures/vitest-plugin-examples/vitest.config.ts",
+		"fixtures/vitest-plugin-examples/durable-objects/vitest.config.ts",
+		"fixtures/browser-run/package.json",
+		"packages/lint-config-shared/package.json",
 	]);
 	const exists = (file: string) => files.has(file);
 
-	it("groups files by the closest Vitest config in their package", ({
+	it("runs each package's files from its root with its own config", ({
 		expect,
 	}) => {
 		const { groups, skipped } = groupTestFiles(
@@ -66,18 +104,19 @@ describe("groupTestFiles", () => {
 				"packages/miniflare/test/a.spec.ts",
 				"packages/miniflare/test/plugins/b.spec.ts",
 				"packages/wrangler/src/__tests__/c.test.ts",
-				"packages/workers-shared/asset-worker/tests/d.test.ts",
-				"packages/workers-shared/router-worker/tests/e.test.ts",
+				// The root config's projects decide whether this runs on the platform.
+				"fixtures/vitest-plugin-examples/durable-objects/test/d.test.ts",
 			],
 			workspace,
-			exists
+			exists,
+			"linux"
 		);
 		expect(skipped).toEqual([]);
 		expect(groups).toEqual([
 			{
 				packageDir: "packages/miniflare",
 				packageName: "miniflare",
-				config: "packages/miniflare/vitest.config.mts",
+				config: undefined,
 				files: [
 					"packages/miniflare/test/a.spec.ts",
 					"packages/miniflare/test/plugins/b.spec.ts",
@@ -86,45 +125,88 @@ describe("groupTestFiles", () => {
 			{
 				packageDir: "packages/wrangler",
 				packageName: "wrangler",
-				config: "packages/wrangler/vitest.config.mts",
+				config: undefined,
 				files: ["packages/wrangler/src/__tests__/c.test.ts"],
 			},
 			{
-				packageDir: "packages/workers-shared",
-				packageName: "@cloudflare/workers-shared",
-				config: "packages/workers-shared/asset-worker/vitest.config.mts",
-				files: ["packages/workers-shared/asset-worker/tests/d.test.ts"],
-			},
-			{
-				packageDir: "packages/workers-shared",
-				packageName: "@cloudflare/workers-shared",
-				config: "packages/workers-shared/router-worker/vitest.config.mts",
-				files: ["packages/workers-shared/router-worker/tests/e.test.ts"],
+				packageDir: "fixtures/vitest-plugin-examples",
+				packageName: "vitest-plugin-examples",
+				config: undefined,
+				files: [
+					"fixtures/vitest-plugin-examples/durable-objects/test/d.test.ts",
+				],
 			},
 		]);
 	});
 
-	it("skips template test files and files without a config", ({ expect }) => {
+	it("uses a subdirectory's config when the package root has none", ({
+		expect,
+	}) => {
 		const { groups, skipped } = groupTestFiles(
 			[
-				"packages/create-cloudflare/templates/hello-world/test/index.spec.ts",
-				"tools/test/__tests__/f.test.ts",
-				"scripts/g.test.ts",
+				"packages/workers-shared/asset-worker/tests/e.test.ts",
+				"packages/workers-shared/router-worker/tests/f.test.ts",
+				"packages/workers-shared/utils/tests/g.test.ts",
 			],
 			workspace,
-			exists
+			exists,
+			"linux"
+		);
+		expect(skipped).toEqual([]);
+		expect(groups).toEqual([
+			{
+				packageDir: "packages/workers-shared",
+				packageName: "@cloudflare/workers-shared",
+				config: "asset-worker/vitest.config.mts",
+				files: ["packages/workers-shared/asset-worker/tests/e.test.ts"],
+			},
+			{
+				packageDir: "packages/workers-shared",
+				packageName: "@cloudflare/workers-shared",
+				config: "router-worker/vitest.config.mts",
+				files: ["packages/workers-shared/router-worker/tests/f.test.ts"],
+			},
+			{
+				packageDir: "packages/workers-shared",
+				packageName: "@cloudflare/workers-shared",
+				config: undefined,
+				files: ["packages/workers-shared/utils/tests/g.test.ts"],
+			},
+		]);
+	});
+
+	it("skips files the test partitions don't run", ({ expect }) => {
+		const { groups, skipped } = groupTestFiles(
+			[
+				"packages/wrangler/e2e/deploy.test.ts",
+				"packages/create-cloudflare/templates/hello-world/test/index.spec.ts",
+				"packages/lint-config-shared/rules/__tests__/h.test.mjs",
+				"fixtures/browser-run/test/i.test.ts",
+				"scripts/j.test.ts",
+			],
+			workspace,
+			exists,
+			"linux"
 		);
 		expect(groups).toEqual([]);
 		expect(skipped).toEqual([
+			{
+				file: "packages/wrangler/e2e/deploy.test.ts",
+				reason: "end-to-end tests run in their own workflows",
+			},
 			{
 				file: "packages/create-cloudflare/templates/hello-world/test/index.spec.ts",
 				reason: "not in a workspace package",
 			},
 			{
-				file: "tools/test/__tests__/f.test.ts",
-				reason: "no Vitest config in tools",
+				file: "packages/lint-config-shared/rules/__tests__/h.test.mjs",
+				reason: "packages/lint-config-shared does not use Vitest",
 			},
-			{ file: "scripts/g.test.ts", reason: "not in a workspace package" },
+			{
+				file: "fixtures/browser-run/test/i.test.ts",
+				reason: "CI does not run this fixture on linux",
+			},
+			{ file: "scripts/j.test.ts", reason: "not in a workspace package" },
 		]);
 	});
 });

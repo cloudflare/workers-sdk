@@ -12,6 +12,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { globSync } from "tinyglobby";
+import { isFixtureSkippedOn } from "./fixture-shard.mts";
 
 /**
  * Runs every Vitest test file a change adds or edits several times at once,
@@ -32,14 +33,28 @@ const VITEST_CONFIG_NAMES = [
 	"vitest.config.cjs",
 ];
 
-/** Test files that one Vitest config runs, in one workspace package. */
+/** A workspace package, as far as running its Vitest tests is concerned. */
+export interface WorkspacePackage {
+	name: string;
+	/** Whether any of its scripts runs Vitest. */
+	usesVitest: boolean;
+	/** Whether it prepares its tests in a `pretest:ci` script, e.g. by installing a browser. */
+	hasPretestCi: boolean;
+}
+
+/** Test files that one Vitest invocation runs, in one workspace package. */
 export interface TestGroup {
 	/** Repository-relative directory of the package that owns the files. */
 	packageDir: string;
-	/** Package name, used to build the package and its dependencies. */
+	/** Package name, used to build and prepare the package. */
 	packageName: string;
-	/** Repository-relative path of the Vitest config that runs the files. */
-	config: string;
+	/**
+	 * Package-relative config of the subdirectory that holds the files, run as
+	 * `--config <config> --dir <its directory>` from the package root like
+	 * `workers-shared` does. Undefined to use the package's own config, or
+	 * Vitest's defaults if it has none.
+	 */
+	config?: string;
 	/** Repository-relative test file paths. */
 	files: string[];
 }
@@ -49,62 +64,125 @@ export interface Skipped {
 	reason: string;
 }
 
-/**
- * Pick the test files to repeat from the paths a change adds or edits.
- * End-to-end tests are left out: they run in their own workflows and need
- * credentials this job does not have.
- */
+/** Pick the test files from the paths a change adds or edits. */
 export function selectTestFiles(changed: string[]): string[] {
 	return changed
 		.map((file) => file.replaceAll("\\", "/"))
 		.filter((file) => TEST_FILE.test(file))
-		.filter((file) => !file.split("/").includes("e2e"))
 		.sort();
 }
 
 /**
- * Group test files by the workspace package and Vitest config that run them.
+ * Why the test partitions never run a package's tests on `platform`, if they
+ * don't. The repeated runs follow the same exclusions.
+ */
+export function platformExclusion(
+	packageDir: string,
+	platform: NodeJS.Platform
+): string | undefined {
+	const [parent, name] = packageDir.split("/");
+	if (parent === "fixtures" && isFixtureSkippedOn(name, platform)) {
+		return `CI does not run this fixture on ${platform}`;
+	}
+	// The integrations partition leaves this package out on Windows.
+	if (packageDir === "packages/vitest-plugin" && platform === "win32") {
+		return "CI does not run this package on win32";
+	}
+	return undefined;
+}
+
+/**
+ * Group test files by the workspace package and Vitest invocation that run
+ * them.
  *
- * The config is the closest default-named `vitest.config.*` between the file
- * and its package root. Files outside a workspace package, such as the test
- * files in project templates, are skipped, as are files with no config.
+ * Each file runs from its package root, as `test:ci` does. A package's own
+ * `vitest.config.*` applies when it has one, with any projects and platform
+ * exclusions it defines. Otherwise the closest config between the file and
+ * the package root applies, if any. Skipped are end-to-end tests, which run
+ * in their own workflows and need credentials, files outside workspace
+ * packages (such as project templates), packages that don't use Vitest, and
+ * packages CI never tests on `platform`.
  */
 export function groupTestFiles(
 	files: string[],
-	workspace: Map<string, string>,
-	exists: (file: string) => boolean
+	workspace: Map<string, WorkspacePackage>,
+	exists: (file: string) => boolean,
+	platform: NodeJS.Platform
 ): { groups: TestGroup[]; skipped: Skipped[] } {
 	const groups = new Map<string, TestGroup>();
 	const skipped: Skipped[] = [];
+	const findConfig = (dir: string) =>
+		VITEST_CONFIG_NAMES.map((name) => path.posix.join(dir, name)).find(exists);
 	for (const file of files) {
+		if (file.split("/").includes("e2e")) {
+			skipped.push({
+				file,
+				reason: "end-to-end tests run in their own workflows",
+			});
+			continue;
+		}
 		const packageDir = closestAncestor(file, (dir) =>
 			exists(path.posix.join(dir, "package.json"))
 		);
-		const packageName =
+		const workspacePackage =
 			packageDir === undefined ? undefined : workspace.get(packageDir);
-		if (packageDir === undefined || packageName === undefined) {
+		if (packageDir === undefined || workspacePackage === undefined) {
 			skipped.push({ file, reason: "not in a workspace package" });
 			continue;
 		}
-		let config: string | undefined;
-		closestAncestor(file, (dir) => {
-			config = VITEST_CONFIG_NAMES.map((name) =>
-				path.posix.join(dir, name)
-			).find(exists);
-			return config !== undefined || dir === packageDir;
-		});
-		if (config === undefined) {
-			skipped.push({ file, reason: `no Vitest config in ${packageDir}` });
+		if (!workspacePackage.usesVitest) {
+			skipped.push({ file, reason: `${packageDir} does not use Vitest` });
 			continue;
 		}
-		let group = groups.get(config);
+		const exclusion = platformExclusion(packageDir, platform);
+		if (exclusion !== undefined) {
+			skipped.push({ file, reason: exclusion });
+			continue;
+		}
+		let config: string | undefined;
+		if (findConfig(packageDir) === undefined) {
+			closestAncestor(file, (dir) => {
+				config = findConfig(dir);
+				return config !== undefined || dir === packageDir;
+			});
+		}
+		config &&= path.posix.relative(packageDir, config);
+		const key = `${packageDir}\0${config ?? ""}`;
+		let group = groups.get(key);
 		if (group === undefined) {
-			group = { packageDir, packageName, config, files: [] };
-			groups.set(config, group);
+			group = {
+				packageDir,
+				packageName: workspacePackage.name,
+				config,
+				files: [],
+			};
+			groups.set(key, group);
 		}
 		group.files.push(file);
 	}
 	return { groups: [...groups.values()], skipped };
+}
+
+/**
+ * Whether a package's runs can start together. Fixtures run `wrangler dev`
+ * against their own directory, so concurrent copies would share its
+ * `.wrangler/state` and register the same Workers in the dev registry, and
+ * fail where a single run doesn't. Their runs go one after another.
+ */
+export function runsConcurrently(packageDir: string): boolean {
+	return !packageDir.startsWith("fixtures/");
+}
+
+/** Describe a group's Vitest invocation in logs. */
+function describeGroup({ packageDir, config }: TestGroup): string {
+	return config === undefined ? packageDir : `${packageDir} (${config})`;
+}
+
+/** Vitest arguments that select a group's config, relative to its package root. */
+function configArgs({ config }: TestGroup): string[] {
+	return config === undefined
+		? []
+		: [`--config=${config}`, `--dir=${path.posix.dirname(config)}`];
 }
 
 /** Return the closest directory above `file` that matches, stopping at the root. */
@@ -124,8 +202,8 @@ function closestAncestor(
 	}
 }
 
-/** Map each workspace package directory to its package name. */
-function readWorkspace(root: string): Map<string, string> {
+/** Map each workspace package directory to the package. */
+function readWorkspace(root: string): Map<string, WorkspacePackage> {
 	const manifest = readFileSync(path.join(root, "pnpm-workspace.yaml"), "utf8");
 	const section = /^packages:\r?\n((?:[ \t]+-.*\n)+)/m.exec(manifest);
 	assert(section, "Expected a packages list in pnpm-workspace.yaml");
@@ -133,16 +211,22 @@ function readWorkspace(root: string): Map<string, string> {
 		section[1].matchAll(/-\s*["']?([^"'\n]+)["']?/g),
 		(match) => `${match[1].trim()}/package.json`
 	);
-	const workspace = new Map<string, string>();
+	const workspace = new Map<string, WorkspacePackage>();
 	for (const manifestPath of globSync(patterns, {
 		cwd: root,
 		ignore: ["**/node_modules/**"],
 	})) {
-		const { name } = JSON.parse(
+		const { name, scripts = {} } = JSON.parse(
 			readFileSync(path.join(root, manifestPath), "utf8")
-		) as { name?: string };
+		) as { name?: string; scripts?: Record<string, string> };
 		if (name !== undefined) {
-			workspace.set(path.posix.dirname(manifestPath), name);
+			workspace.set(path.posix.dirname(manifestPath), {
+				name,
+				usesVitest: Object.values(scripts).some((script) =>
+					/\bvitest\b/.test(script)
+				),
+				hasPretestCi: scripts["pretest:ci"] !== undefined,
+			});
 		}
 	}
 	return workspace;
@@ -150,15 +234,16 @@ function readWorkspace(root: string): Map<string, string> {
 
 /** List the files that differ between `base` and `HEAD`, excluding deletions. */
 function changedFiles(root: string, base: string): string[] {
+	// NUL-separated output leaves paths with non-ASCII characters unquoted.
 	const result = spawnSync(
 		"git",
-		["diff", "--name-only", "--diff-filter=AMR", base, "HEAD"],
+		["diff", "-z", "--name-only", "--diff-filter=AMR", base, "HEAD"],
 		{ cwd: root, encoding: "utf8" }
 	);
 	if (result.status !== 0) {
 		throw new Error(`git diff against ${base} failed: ${result.stderr}`);
 	}
-	return result.stdout.split("\n").filter(Boolean);
+	return result.stdout.split("\0").filter(Boolean);
 }
 
 /** Express a repository-relative file as a Vitest filter for `cwd`. */
@@ -198,11 +283,10 @@ function runVitest(
 	root: string,
 	vitest: string,
 	group: TestGroup,
-	files: string[],
 	run: number,
 	outDir: string
 ): Promise<RunResult> {
-	const cwd = path.join(root, path.posix.dirname(group.config));
+	const cwd = path.join(root, group.packageDir);
 	const report = path.join(outDir, `run-${run}.json`);
 	const logPath = path.join(outDir, `run-${run}.log`);
 	// Keep the saved logs plain text. Vitest colours output whenever FORCE_COLOR is set.
@@ -215,12 +299,14 @@ function runVitest(
 		[
 			vitest,
 			"run",
-			`--config=${path.basename(group.config)}`,
+			...configArgs(group),
 			"--retry=0",
+			// The config may not run every file on this platform.
+			"--passWithNoTests",
 			"--reporter=default",
 			"--reporter=json",
 			`--outputFile=${report}`,
-			...files.map((file) => relativeFilter(root, cwd, file)),
+			...group.files.map((file) => relativeFilter(root, cwd, file)),
 		],
 		{ cwd, env, stdio: ["ignore", "pipe", "pipe"] }
 	);
@@ -264,7 +350,7 @@ function printRuns(group: TestGroup, runs: RunResult[]) {
 	const github = process.env.GITHUB_ACTIONS === "true";
 	for (const run of runs) {
 		const outcome = run.exitCode === 0 ? "passed" : "failed";
-		const title = `${group.config}: run ${run.run}/${runs.length} ${outcome}`;
+		const title = `${describeGroup(group)}: run ${run.run}/${runs.length} ${outcome}`;
 		if (github && run.exitCode === 0) {
 			console.log(`::group::${title}\n${run.log}\n::endgroup::`);
 		} else {
@@ -301,13 +387,14 @@ function summarise(group: TestGroup, files: string[], runs: RunResult[]) {
 			`| \`${file}\` | ${passes}/${runs.length} | ${failedTests || "-"} |`
 		);
 	}
-	// A run can also fail outside any test, for example on an unhandled error.
+	// A run can also fail outside any test file, for example on an unhandled
+	// error or a config that fails to load.
 	for (const { run, exitCode, files: results } of runs) {
 		const testsPassed = files.every((file) => results.get(file)?.length === 0);
 		if (exitCode !== 0 && testsPassed) {
 			failed = true;
 			console.log(
-				`::error file=${group.config}::Run ${run}/${runs.length} exited with code ${exitCode} although its tests passed`
+				`::error::${describeGroup(group)}: run ${run}/${runs.length} exited with code ${exitCode} outside any failed test`
 			);
 		}
 	}
@@ -328,21 +415,23 @@ async function main() {
 		options: {
 			base: { type: "string", default: "HEAD^1" },
 			runs: { type: "string", default: "5" },
-			"out-dir": { type: "string", default: ".turbo/repeat-tests" },
 		},
 	});
 	const runCount = Number(values.runs);
 	assert(Number.isSafeInteger(runCount) && runCount > 0, "Invalid --runs");
 	const root = path.resolve(__dirname, "../..");
-	const outRoot = path.resolve(root, values["out-dir"]);
+	// The runner owns this directory, so clearing an earlier run's logs is safe.
+	const outRoot = path.join(root, ".turbo/repeat-tests");
 	// eslint-disable-next-line workers-sdk/no-direct-recursive-rm -- clear an earlier local run's logs without depending on a workspace build
 	rmSync(outRoot, { recursive: true, force: true, maxRetries: 3 });
 
+	const workspace = readWorkspace(root);
 	const files = selectTestFiles(changedFiles(root, values.base));
 	const { groups, skipped } = groupTestFiles(
 		files,
-		readWorkspace(root),
-		(file) => existsSync(path.join(root, file))
+		workspace,
+		(file) => existsSync(path.join(root, file)),
+		process.platform
 	);
 	const lines = [`## Changed test files, ${runCount} runs each`];
 	for (const { file, reason } of skipped) {
@@ -352,6 +441,11 @@ async function main() {
 		writeSummary([...lines, "", "No Vitest test files changed."].join("\n"));
 		return;
 	}
+
+	// Use pnpm's Node entry point rather than a shell or Windows .cmd shim.
+	// eslint-disable-next-line turbo/no-undeclared-env-vars -- pnpm provides this entry point to the root script, which runs outside Turbo
+	const pnpm = process.env.npm_execpath;
+	assert(pnpm, "Run this script with pnpm run test:ci:repeat-changed");
 
 	// Build the packages under test, and their dependencies, as `test:ci` does.
 	runNode(
@@ -363,6 +457,13 @@ async function main() {
 		],
 		root
 	);
+	// Run the hooks that prepare a package's tests, as `pnpm run test:ci` does.
+	const packages = new Map(groups.map((group) => [group.packageDir, group]));
+	for (const { packageDir, packageName } of packages.values()) {
+		if (workspace.get(packageDir)?.hasPretestCi) {
+			runNode([pnpm, `--filter=${packageName}`, "run", "pretest:ci"], root);
+		}
+	}
 
 	let failed = false;
 	const rows = [
@@ -370,7 +471,7 @@ async function main() {
 		"| ---- | ------------ | ------------ |",
 	];
 	for (const [index, group] of groups.entries()) {
-		const cwd = path.join(root, path.posix.dirname(group.config));
+		const cwd = path.join(root, group.packageDir);
 		const vitest = path.join(
 			path.dirname(
 				createRequire(path.join(cwd, "package.json")).resolve(
@@ -382,50 +483,42 @@ async function main() {
 		const outDir = path.join(outRoot, String(index));
 		mkdirSync(outDir, { recursive: true });
 
-		// Vitest filters are substrings; keep only files the config really runs.
-		const listPath = path.join(outDir, "list.json");
-		runNode(
-			[
-				vitest,
-				"list",
-				"--filesOnly",
-				`--json=${listPath}`,
-				`--config=${path.basename(group.config)}`,
-				...group.files.map((file) => relativeFilter(root, cwd, file)),
-			],
-			cwd
-		);
-		const listed = new Set(
-			(JSON.parse(readFileSync(listPath, "utf8")) as { file: string }[]).map(
-				({ file }) => path.relative(root, file).replaceAll("\\", "/")
-			)
-		);
-		const included = group.files.filter((file) => listed.has(file));
-		for (const unlisted of group.files.filter((file) => !listed.has(file))) {
-			lines.push(`- Skipped \`${unlisted}\`: not run by \`${group.config}\`.`);
-		}
-		if (included.length === 0) {
-			continue;
-		}
-
+		const concurrent = runsConcurrently(group.packageDir);
 		console.log(
-			`Running ${included.length} file(s) with ${group.config}, ${runCount} runs at once:\n${included.join("\n")}`
+			`Running ${group.files.length} file(s) in ${describeGroup(group)}, ${runCount} runs ${concurrent ? "at once" : "one after another"}:\n${group.files.join("\n")}`
 		);
-		const runs = await Promise.all(
-			Array.from({ length: runCount }, (_, run) =>
-				runVitest(root, vitest, group, included, run + 1, outDir)
-			)
-		);
+		const start = (run: number) => runVitest(root, vitest, group, run, outDir);
+		const runs: RunResult[] = [];
+		if (concurrent) {
+			runs.push(
+				...(await Promise.all(
+					Array.from({ length: runCount }, (_, run) => start(run + 1))
+				))
+			);
+		} else {
+			for (let run = 1; run <= runCount; run++) {
+				runs.push(await start(run));
+			}
+		}
 		printRuns(group, runs);
+		// A file no run reported is one the config doesn't run on this platform.
+		const included = group.files.filter((file) =>
+			runs.some((run) => run.files.has(file))
+		);
+		for (const unlisted of group.files.filter(
+			(file) => !included.includes(file)
+		)) {
+			lines.push(
+				`- Skipped \`${unlisted}\`: not run by ${describeGroup(group)}'s Vitest config on ${process.platform}.`
+			);
+		}
 		const result = summarise(group, included, runs);
 		failed ||= result.failed;
 		rows.push(...result.rows);
 	}
 
 	if (rows.length === 2) {
-		rows.push(
-			"| No changed test file is run by its package's Vitest config. | | |"
-		);
+		rows.push("| No changed test file runs on this platform. | | |");
 	}
 	writeSummary([...lines, "", ...rows].join("\n"));
 	if (failed) {

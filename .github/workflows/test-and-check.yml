@@ -704,7 +704,8 @@ jobs:
         if: github.event_name == 'pull_request'
         shell: bash
         run: |
-          if git diff --name-only --diff-filter=AMR HEAD^1 HEAD | grep -qE '\.(test|spec)\.[cm]?[jt]sx?$'; then
+          # Keep non-ASCII paths unquoted, so the extension still ends the line.
+          if git -c core.quotePath=false diff --name-only --diff-filter=AMR HEAD^1 HEAD | grep -qE '\.(test|spec)\.[cm]?[jt]sx?$'; then
             echo "tests=true" >> "$GITHUB_OUTPUT"
           else
             echo "No test files changed."
@@ -721,7 +722,7 @@ jobs:
 
       - name: Run changed test files 5 times
         if: steps.changes.outputs.tests == 'true'
-        run: node -r esbuild-register tools/test/repeat-changed-tests.ts --base=HEAD^1 --runs=5
+        run: pnpm run test:ci:repeat-changed --base=HEAD^1 --runs=5
         env:
           NODE_OPTIONS: "--max_old_space_size=8192"
           WRANGLER_LOG_PATH: ${{ runner.temp }}/wrangler-debug-logs/
