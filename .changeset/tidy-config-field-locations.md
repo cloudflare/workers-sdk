@@ -1,5 +1,6 @@
 ---
 "@cloudflare/config": patch
+"@cloudflare/vite-plugin": patch
 "@cloudflare/vitest-plugin": patch
 "wrangler": patch
 ---
