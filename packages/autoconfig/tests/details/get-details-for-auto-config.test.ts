@@ -964,6 +964,21 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		}
 	);
 
+	it("should use the name from the Wrangler config over the package.json one as the worker name", async ({
+		expect,
+	}) => {
+		await seed({
+			"package.json": JSON.stringify({ name: "name-from-package" }),
+			"wrangler.jsonc": JSON.stringify({ name: "name-from-wrangler" }),
+			"index.html": "<h1>Hello World</h1>",
+		});
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).resolves.toMatchObject({
+			workerName: "name-from-wrangler",
+		});
+	});
+
 	it("WRANGLER_CI_OVERRIDE_NAME, when set should override the worker name", async ({
 		expect,
 	}) => {
