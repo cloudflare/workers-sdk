@@ -178,8 +178,9 @@ describe("/cdn-cgi/image/ local transforms", () => {
 		expect(res.headers.get("cf-resized")).toBe("internal=ok/m");
 		expect(res.headers.get("content-type")).toBe("image/png");
 		expect(res.headers.get("content-security-policy")).toBe(
-			"default-src 'none'"
+			"default-src 'none'; navigate-to 'none'; form-action 'none'; img-src data:; style-src 'unsafe-inline';"
 		);
+		expect(res.headers.get("x-content-type-options")).toBe("nosniff");
 		const meta = await metadata(res);
 		expect(meta.width).toBe(50);
 		expect(meta.height).toBe(25);
@@ -702,8 +703,9 @@ describe("/cdn-cgi/image/ local transforms", () => {
 		expect(res.status).toBe(200);
 		expect(res.headers.get("content-type")).toBe("image/svg+xml");
 		expect(res.headers.get("content-security-policy")).toBe(
-			"default-src 'none'"
+			"default-src 'none'; navigate-to 'none'; form-action 'none'; img-src data:; style-src 'unsafe-inline';"
 		);
+		expect(res.headers.get("x-content-type-options")).toBe("nosniff");
 		expect(await res.text()).toBe(SVG);
 	});
 

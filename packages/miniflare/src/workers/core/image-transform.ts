@@ -127,7 +127,7 @@ export async function handleImageTransform(
 		return new Response(originResponse.body, {
 			headers: {
 				"content-type": contentType,
-				"content-security-policy": "default-src 'none'",
+				...IMAGE_SECURITY_HEADERS,
 			},
 		});
 	}
@@ -166,11 +166,24 @@ export async function handleImageTransform(
 		"Local `/cdn-cgi/image/` transforms are a low-fidelity mock; only resize, rotate, format conversion and a small set of options are applied. Deploy to preview the full transformation."
 	);
 	const response = new Response(transformed.body, transformed);
-	response.headers.set("content-security-policy", "default-src 'none'");
+	for (const [name, value] of Object.entries(IMAGE_SECURITY_HEADERS)) {
+		response.headers.set(name, value);
+	}
 	return response;
 }
 
 const MAX_REDIRECTS = 10;
+
+const IMAGE_SECURITY_HEADERS = {
+	"content-security-policy":
+		"default-src 'none'; navigate-to 'none'; form-action 'none'; img-src data:; style-src 'unsafe-inline';",
+	"x-content-type-options": "nosniff",
+};
+const ERROR_SECURITY_HEADERS = {
+	"content-security-policy":
+		"default-src 'none'; navigate-to 'none'; form-action 'none'",
+	"x-content-type-options": "nosniff",
+};
 
 type FetchSourceResult =
 	| { ok: true; response: Response; url: URL }
@@ -313,7 +326,7 @@ function notResized(
 ): Response {
 	const headers = new Headers({
 		"content-type": "text/plain;charset=UTF-8",
-		"content-security-policy": "default-src 'none'",
+		...ERROR_SECURITY_HEADERS,
 	});
 	if (onerror === "redirect" && sourceUrl.hostname === requestUrl.hostname) {
 		// A `/.` prefix stops a `//host/` path being read as another origin,

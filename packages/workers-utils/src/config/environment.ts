@@ -1590,7 +1590,8 @@ export interface EnvironmentNonInheritable {
 					 * Origins that images may be fetched from, e.g. `"images.example.com"`,
 					 * `"*.example.com"` or `"images.example.com/uploads/"`, without the protocol.
 					 * When set, only these origins are allowed; the Worker's own zone isn't implied.
-					 * Use `["*"]` to allow any origin. At most 10 entries.
+					 * Use `["*"]` to allow any origin, which is less secure as anyone can then
+					 * use this Worker to transform images from any site. At most 10 entries.
 					 */
 					allowed_origins?: string[];
 				};

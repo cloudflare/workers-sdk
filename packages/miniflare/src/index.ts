@@ -1708,9 +1708,7 @@ export class Miniflare {
 				);
 				const logLevel = level as LogLevel;
 				const onceKey = request.headers.get(SharedHeaders.LOG_ONCE);
-				if (onceKey !== null && this.#loggedOnce.has(onceKey)) {
-					response = new Response(null, { status: 204 });
-				} else {
+				if (onceKey === null || !this.#loggedOnce.has(onceKey)) {
 					if (onceKey !== null) {
 						this.#loggedOnce.add(onceKey);
 					}
@@ -1719,8 +1717,8 @@ export class Miniflare {
 						message = stripAnsi(message);
 					}
 					this.#log.logWithLevel(logLevel, message);
-					response = new Response(null, { status: 204 });
 				}
+				response = new Response(null, { status: 204 });
 			} else if (url.pathname === "/core/remote-bindings-access-warning") {
 				// Reported by the remote-bindings proxy CLIENT worker when it sees
 				// a 403 + "Cloudflare Access" body, or a redirect to the Access login
