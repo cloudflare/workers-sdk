@@ -65,9 +65,11 @@ function findConfigFile(
 	).filter((path) => existsSync(path));
 	if (paths.length > 1) {
 		throw new AutoConfigFrameworkConfigurationError(
-			`cf found more than one Hugo config file: ${paths
+			`This project has more than one Hugo config file in one place (${paths
 				.map((path) => `\`${relative(projectPath, path)}\``)
-				.join(", ")}. Remove all but one.`,
+				.join(
+					", "
+				)}), so cf won't guess which one sets the output folder. Build the site, then run \`cf deploy <directory>\` with the folder Hugo writes to.`,
 			{ telemetryMessage: "autoconfig hugo multiple config files" }
 		);
 	}
