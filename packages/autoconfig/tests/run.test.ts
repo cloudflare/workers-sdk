@@ -639,7 +639,9 @@ describe("runAutoConfig()", () => {
 
 		await expect(
 			runAutoConfig(details, { context, dryRun: true })
-		).rejects.toThrow("cf can't set up Gatsby projects automatically yet.");
+		).rejects.toThrow(
+			"cf can't set up Gatsby projects automatically yet. To deploy files you've already built, run `cf deploy <directory>`."
+		);
 		expect(existsSync("cloudflare.config.ts")).toBe(false);
 	});
 

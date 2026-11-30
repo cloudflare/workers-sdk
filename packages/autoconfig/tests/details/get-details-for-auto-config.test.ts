@@ -104,41 +104,37 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		).resolves.toMatchObject({ configured: false });
 	});
 
-	it("sets up a framework detected only from a config file as a static site with its output directory on cf", async ({
-		expect,
-	}) => {
-		await seed({
-			"_config.yml": "title: Site\n",
-			"index.html": "---\n---\n<h1>{{ site.title }}</h1>",
-			"_site/index.html": "<h1>Site</h1>",
-		});
-
-		await expect(
-			details.getDetailsForAutoConfig({ context })
-		).resolves.toMatchObject({
-			framework: { id: "static" },
-			outputDir: "_site",
-		});
-	});
-
-	it("reports a framework that autoconfig doesn't list as itself on cf, and as static on Wrangler", async ({
-		expect,
-	}) => {
-		await seed({
-			"package.json": JSON.stringify({ dependencies: { gatsby: "5" } }),
-			"package-lock.json": JSON.stringify({ lockfileVersion: 3 }),
-			"public/index.html": "<h1>Gatsby</h1>",
-		});
-
-		await expect(
-			details.getDetailsForAutoConfig({ context })
-		).resolves.toMatchObject({
+	it.for([
+		{
+			how: "npm package",
+			files: {
+				"package.json": JSON.stringify({ dependencies: { gatsby: "5" } }),
+				"package-lock.json": JSON.stringify({ lockfileVersion: 3 }),
+				"public/index.html": "<h1>Gatsby</h1>",
+			},
 			framework: { id: "gatsby", name: "Gatsby" },
-		});
-		await expect(
-			details.getDetailsForAutoConfig({ context, target: "wrangler" })
-		).resolves.toMatchObject({ framework: { id: "static" } });
-	});
+		},
+		{
+			how: "config file",
+			files: {
+				"_config.yml": "title: Site\n",
+				"index.html": "---\n---\n<h1>{{ site.title }}</h1>",
+			},
+			framework: { id: "jekyll", name: "Jekyll" },
+		},
+	])(
+		"reports a framework that autoconfig doesn't list, found through its $how, as itself on cf and as static on Wrangler",
+		async ({ files, framework }, { expect }) => {
+			await seed(files);
+
+			await expect(
+				details.getDetailsForAutoConfig({ context })
+			).resolves.toMatchObject({ framework });
+			await expect(
+				details.getDetailsForAutoConfig({ context, target: "wrangler" })
+			).resolves.toMatchObject({ framework: { id: "static" } });
+		}
+	);
 
 	it("reports the output directory of a static site that has a Cloudflare config", async ({
 		expect,
