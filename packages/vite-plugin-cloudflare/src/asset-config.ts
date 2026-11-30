@@ -2,6 +2,7 @@ import * as path from "node:path";
 import {
 	constructHeaders,
 	constructRedirects,
+	orderHeaderRulesForAssetWorker,
 } from "@cloudflare/workers-shared/utils/configuration/constructConfiguration";
 import { parseHeaders } from "@cloudflare/workers-shared/utils/configuration/parseHeaders";
 import { parseRedirects } from "@cloudflare/workers-shared/utils/configuration/parseRedirects";
@@ -130,6 +131,9 @@ export function getAssetsConfig(
 				logger,
 			}).headers
 		);
+	if (headers) {
+		headers.rules = orderHeaderRulesForAssetWorker(headers.rules);
+	}
 
 	return {
 		...config,

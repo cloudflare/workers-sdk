@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { relative } from "node:path";
 import {
 	HEADERS_VERSION,
@@ -91,6 +92,21 @@ export function constructRedirects({
 			rules: dynamicRedirects,
 		},
 	};
+}
+
+/**
+ * Match the Workers deploy pipeline's Go JSON encoding, which sorts path keys
+ * by UTF-8 bytes before the asset worker reads the rules in key order.
+ * Pages uses its own rule ordering and does not call this helper.
+ */
+export function orderHeaderRulesForAssetWorker(
+	rules: MetadataHeaders
+): MetadataHeaders {
+	return Object.fromEntries(
+		Object.entries(rules).sort(([left], [right]) =>
+			Buffer.compare(Buffer.from(left), Buffer.from(right))
+		)
+	);
 }
 
 export function constructHeaders({

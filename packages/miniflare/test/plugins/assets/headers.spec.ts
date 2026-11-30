@@ -107,6 +107,25 @@ test("_headers applies unsets before all assignments for a repeated path", async
 	expect(res.headers.has("content-type")).toBe(false);
 });
 
+test("_headers combines repeated Set-Cookie assignments like production", async ({
+	expect,
+}) => {
+	const res = await fetchWithHeadersFile(
+		[
+			"/*",
+			"  Set-Cookie: first=1; Path=/",
+			"",
+			"/*",
+			"  set-cookie: second=2; Path=/",
+			"",
+		].join("\n")
+	);
+
+	expect(res.headers.getSetCookie()).toEqual([
+		"first=1; Path=/, second=2; Path=/",
+	]);
+});
+
 test.for([
 	{ assetPath: "/", repeatedPath: "/*", interveningPath: "/" },
 	{ assetPath: "/foo.txt", repeatedPath: "/foo.txt", interveningPath: "/*" },
