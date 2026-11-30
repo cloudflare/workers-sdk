@@ -1,4 +1,4 @@
-import { fetchListResult, fetchResult } from "../cfetch";
+import { fetchListResult, fetchPagedListResult, fetchResult } from "../cfetch";
 import { requireAuth } from "../user";
 import type {
 	AiSearchInstance,
@@ -149,6 +149,21 @@ export async function listNamespaces(
 		baseNamespaceUrl(accountId),
 		{ method: "GET" },
 		queryParams
+	);
+}
+
+/**
+ * List every namespace on the account, following `result_info` pagination
+ * until all pages have been fetched.
+ */
+export async function listAllNamespaces(
+	config: Config
+): Promise<AiSearchNamespace[]> {
+	const accountId = await requireAuth(config);
+	return await fetchPagedListResult<AiSearchNamespace>(
+		config,
+		baseNamespaceUrl(accountId),
+		{ method: "GET" }
 	);
 }
 

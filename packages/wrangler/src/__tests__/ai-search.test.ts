@@ -486,6 +486,82 @@ describe("ai-search commands", () => {
 			expect(capturedNamespace).toBe("blog");
 		});
 
+		it("should list namespaces from every page in the picker", async ({
+			expect,
+		}) => {
+			const namespaces = Array.from({ length: 25 }, (_, i) => ({
+				name: `ns-${i + 1}`,
+				created_at: "2025-01-01T00:00:00Z",
+				description: `Namespace ${i + 1}`,
+			}));
+			const requestedPages: string[] = [];
+			msw.use(
+				http.get(
+					"*/accounts/:accountId/ai-search/namespaces",
+					({ request }) => {
+						const page = Number(new URL(request.url).searchParams.get("page"));
+						requestedPages.push(String(page));
+						const perPage = 20;
+						const pageItems = namespaces.slice(
+							(page - 1) * perPage,
+							page * perPage
+						);
+						return HttpResponse.json(
+							createFetchResult(pageItems, true, [], [], {
+								page,
+								per_page: perPage,
+								count: pageItems.length,
+								total_count: namespaces.length,
+							})
+						);
+					}
+				)
+			);
+			let capturedNamespace: string | undefined;
+			mockListTokens([MOCK_TOKEN]);
+			mockSelect({
+				text: "Select a namespace:",
+				options: {
+					choices: [
+						{ title: "default", value: "default" },
+						...namespaces.map((ns) => ({
+							title: ns.name,
+							description: ns.description,
+							value: ns.name,
+						})),
+						{
+							title: "Create new namespace",
+							description: "Provision a brand-new namespace for this instance",
+							value: "__create_new__",
+						},
+					],
+					defaultOption: 0,
+				},
+				result: "ns-25",
+			});
+			mockConfirm({
+				text: "Configure custom metadata fields? (optional)",
+				result: false,
+			});
+			msw.use(
+				http.post(
+					"*/accounts/:accountId/ai-search/namespaces/:namespace/instances",
+					({ params }) => {
+						capturedNamespace = params.namespace as string;
+						return HttpResponse.json(
+							createFetchResult({ ...MOCK_INSTANCE, namespace: "ns-25" }, true)
+						);
+					},
+					{ once: true }
+				)
+			);
+			await runWrangler(
+				"ai-search create my-instance --type r2 --source my-bucket"
+			);
+			expect(requestedPages).toEqual(["1", "2"]);
+			expect(capturedNamespace).toBe("ns-25");
+		});
+
 		it("should offer the 'default' namespace in the picker even when the list endpoint omits it", async ({
 			expect,
 		}) => {
