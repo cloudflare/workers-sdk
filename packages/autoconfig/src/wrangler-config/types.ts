@@ -11,8 +11,9 @@ export interface BundlerMigrationOptions {
 	dryRun?: boolean;
 	/**
 	 * The project's build output folder, relative to the Wrangler config, as detection reports it
-	 * (`outputDir`). Detection uses the framework's default folder, not the one in its config. With
-	 * Vite, a Wrangler assets directory that is this folder needs no follow-up.
+	 * (`outputDir`). With Vite, a Wrangler assets directory that is this folder needs no follow-up.
+	 * Detection doesn't read the Vite config, so this is the framework's default folder even when
+	 * `build.outDir` changes it. The follow-up's message allows for that.
 	 */
 	outputDir?: string;
 	/** Whether to install cf and install or upgrade Vite plugin and Wrangler dependencies when needed. Required dependency changes become blocking follow-ups when false. */
