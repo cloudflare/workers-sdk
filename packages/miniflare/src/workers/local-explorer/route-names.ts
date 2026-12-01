@@ -7,6 +7,7 @@ const ROUTE_PATTERNS: [RegExp, string][] = [
 	[/^\/storage\/kv\/namespaces\/[^/]+\/bulk\/get$/, "kv.bulk_get"],
 	[/^\/storage\/kv\/namespaces\/[^/]+\/bulk$/, "kv.bulk_write"],
 	[/^\/storage\/kv\/namespaces\/[^/]+\/values\/[^/]+$/, "kv.value"],
+	[/^\/storage\/kv\/namespaces\/[^/]+\/metadata\/[^/]+$/, "kv.metadata"],
 	[/^\/storage\/kv\/namespaces\/[^/]+\/keys$/, "kv.keys"],
 	[/^\/storage\/kv\/namespaces$/, "kv.namespaces"],
 	[/^\/d1\/database\/[^/]+\/raw$/, "d1.query"],

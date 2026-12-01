@@ -64,6 +64,7 @@ import {
 	bulkGetKVValues,
 	bulkWriteKVValues,
 	deleteKVValue,
+	getKVMetadata,
 	getKVValue,
 	listKVKeys,
 	listKVNamespaces,
@@ -275,6 +276,10 @@ app.get(
 
 app.get("/api/storage/kv/namespaces/:namespace_id/values/:key_name", (c) =>
 	getKVValue(c, c.req.param("namespace_id"), c.req.param("key_name"))
+);
+
+app.get("/api/storage/kv/namespaces/:namespace_id/metadata/:key_name", (c) =>
+	getKVMetadata(c, c.req.param("namespace_id"), c.req.param("key_name"))
 );
 
 app.put("/api/storage/kv/namespaces/:namespace_id/values/:key_name", (c) =>

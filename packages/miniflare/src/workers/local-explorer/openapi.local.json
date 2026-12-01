@@ -335,6 +335,66 @@
 				"tags": ["Workers KV Namespace"]
 			}
 		},
+		"/storage/kv/namespaces/{namespace_id}/metadata/{key_name}": {
+			"get": {
+				"operationId": "workers-kv-namespace-read-the-metadata-for-a-key",
+				"summary": "Get a key's metadata",
+				"description": "Returns the JSON metadata associated with the specified key in the Workers KV namespace, without retrieving its value. Use URL-encoding for special characters (for example, `:`, `!`, `%`) in the key name when constructing the request URL.",
+				"parameters": [
+					{
+						"name": "key_name",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"$ref": "#/components/schemas/workers-kv_key_name"
+						}
+					},
+					{
+						"name": "namespace_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"$ref": "#/components/schemas/workers-kv_namespace_identifier"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Read the metadata for a key response.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"allOf": [
+										{
+											"$ref": "#/components/schemas/workers-kv_api-response-common"
+										},
+										{
+											"properties": {
+												"result": {
+													"$ref": "#/components/schemas/workers-kv_list_metadata"
+												}
+											},
+											"type": "object"
+										}
+									]
+								}
+							}
+						}
+					},
+					"4XX": {
+						"description": "Read the metadata for a key response failure.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/workers-kv_api-response-common-failure"
+								}
+							}
+						}
+					}
+				},
+				"tags": ["Workers KV Namespace"]
+			}
+		},
 		"/storage/kv/namespaces/{namespace_id}/bulk": {
 			"put": {
 				"operationId": "workers-kv-namespace-write-multiple-key-value-pairs",

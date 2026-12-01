@@ -1077,6 +1077,25 @@ export const zWorkersKvNamespaceWriteKeyValuePairWithMetadataData = z.object({
 export const zWorkersKvNamespaceWriteKeyValuePairWithMetadataResponse =
 	zWorkersKvApiResponseCommonNoResult;
 
+export const zWorkersKvNamespaceReadTheMetadataForAKeyData = z.object({
+	body: z.never().optional(),
+	path: z.object({
+		key_name: zWorkersKvKeyName,
+		namespace_id: zWorkersKvNamespaceIdentifier,
+	}),
+	query: z.never().optional(),
+});
+
+/**
+ * Read the metadata for a key response.
+ */
+export const zWorkersKvNamespaceReadTheMetadataForAKeyResponse =
+	zWorkersKvApiResponseCommon.and(
+		z.object({
+			result: zWorkersKvListMetadata.optional(),
+		})
+	);
+
 export const zWorkersKvNamespaceWriteMultipleKeyValuePairsData = z.object({
 	body: zWorkersKvBulkWrite,
 	path: z.object({

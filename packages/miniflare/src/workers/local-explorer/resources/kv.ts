@@ -45,6 +45,12 @@ function getKVKeyUrl(keyName: string): URL {
 	return url;
 }
 
+function getKVKeyMetadataUrl(keyName: string): URL {
+	const url = new URL(`http://kv/${encodeURIComponent(keyName)}/metadata`);
+	url.searchParams.set(KVParams.URL_ENCODED, "true");
+	return url;
+}
+
 async function sendKVRequest(
 	c: AppContext,
 	namespaceId: string,
@@ -391,6 +397,35 @@ export async function getKVValue(
 	}
 	// This specific API doesn't wrap the response in the envelope.
 	return new Response(response.body);
+}
+
+/**
+ * Get metadata for a key without fetching its value
+ *
+ * @see https://developers.cloudflare.com/api/resources/kv/subresources/namespaces/subresources/metadata/methods/get/
+ */
+export async function getKVMetadata(
+	c: AppContext,
+	namespaceId: string,
+	keyName: string
+) {
+	const response = await sendKVRequest(
+		c,
+		namespaceId,
+		getKVKeyMetadataUrl(keyName)
+	);
+	if (!response.ok) {
+		return toKVErrorResponse(
+			response,
+			response.status === 404 ? KV_ERROR_KEY_NOT_FOUND : 10000
+		);
+	}
+	const rawMetadata = response.headers.get(KVHeaders.METADATA);
+	await response.arrayBuffer();
+	// The value header is absent when the key has no metadata
+	return c.json(
+		wrapResponse(rawMetadata === null ? null : JSON.parse(rawMetadata))
+	);
 }
 
 /**

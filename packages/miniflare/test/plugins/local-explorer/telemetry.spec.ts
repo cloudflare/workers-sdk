@@ -45,6 +45,11 @@ describe("getRouteName", () => {
 			)
 		).toBe("kv.bulk_delete");
 		expect(
+			getRouteName(
+				`/cdn-cgi/local/explorer/api/storage/kv/namespaces/test-id/metadata/test-key`
+			)
+		).toBe("kv.metadata");
+		expect(
 			getRouteName(`/cdn-cgi/local/explorer/api/local/email/routing/resend`)
 		).toBe("email.routing.resend");
 		expect(

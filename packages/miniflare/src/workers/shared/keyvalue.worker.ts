@@ -195,6 +195,25 @@ export class KeyValueStorage<Metadata = unknown> {
 		}
 	}
 
+	/**
+	 * Gets an entry's key, expiration and metadata without reading its value
+	 * from the blob store.
+	 */
+	async getMetadata(key: string): Promise<KeyEntry<Metadata> | null> {
+		const row = get(this.#stmts.getByKey(key));
+		if (row === undefined) {
+			return null;
+		}
+
+		if (this.#hasExpired(row)) {
+			drain(this.#stmts.deleteByKey({ key }));
+			this.#backgroundDelete(row.blob_id);
+			return null;
+		}
+
+		return rowEntry<Metadata>(row);
+	}
+
 	async put(
 		entry: KeyValueEntry<Awaitable<Metadata>> & { signal?: AbortSignal }
 	): Promise<void> {
