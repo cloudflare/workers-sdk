@@ -1,5 +1,5 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { EOL, tmpdir } from "node:os";
 import { join } from "node:path";
 import * as recast from "recast";
 import parser from "recast/parsers/babel";
@@ -9,6 +9,7 @@ import {
 	parseFile,
 	parseJs,
 	parseTs,
+	transformFile,
 } from "../src/index";
 
 const svelteConfigWithSpread = `import adapter from "@sveltejs/adapter-auto";
@@ -64,6 +65,17 @@ describe("parseFile", () => {
 			);
 		}
 	);
+});
+
+describe("transformFile", () => {
+	test("keeps the file's final newline", ({ expect }) => {
+		const file = join(mkdtempSync(join(tmpdir(), "transform-file-")), "a.ts");
+		writeFileSync(file, `export default config${EOL}`);
+
+		transformFile(file, {});
+
+		expect(readFileSync(file, "utf-8")).toBe(`export default config${EOL}`);
+	});
 });
 
 describe("mergeObjectProperties", () => {

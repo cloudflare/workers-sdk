@@ -66,6 +66,14 @@ export function parseTs(src: string): recast.types.namedTypes.File {
 // Parse a provided file with recast and return an ast
 // Selects the correct parser based on the file extension
 export function parseFile(filePath: string) {
+	return (parseSourceFile(filePath)?.program ?? null) as Program | null;
+}
+
+// Unlike `parseFile`, returns the File node: recast only reprints a file's
+// leading and trailing whitespace, such as its final newline, from the File node
+function parseSourceFile(
+	filePath: string
+): recast.types.namedTypes.File | null {
 	const lang = path.extname(filePath).slice(1);
 	// The TypeScript parser doesn't accept JSX, which `.jsx` and `.tsx` files can contain
 	const parser =
@@ -79,7 +87,7 @@ export function parseFile(filePath: string) {
 		const fileContents = readFileSync(path.resolve(filePath), "utf-8");
 
 		if (fileContents) {
-			return recast.parse(fileContents, { parser }).program as Program;
+			return recast.parse(fileContents, { parser });
 		}
 	} catch {
 		throw new Error(`Error parsing file: ${filePath}`);
@@ -90,7 +98,7 @@ export function parseFile(filePath: string) {
 
 // Transform a file with the provided transformer methods and write it back to disk
 export function transformFile(filePath: string, methods: recast.types.Visitor) {
-	const ast = parseFile(filePath);
+	const ast = parseSourceFile(filePath);
 
 	if (ast) {
 		recast.visit(ast, methods);

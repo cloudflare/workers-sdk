@@ -35,9 +35,7 @@ export default defineConfig({
 		expect(
 			readFileSync("vite.config.js", "utf8").replaceAll("\r\n", "\n")
 		).toBe(
-			source
-				.replace("@sveltejs/adapter-auto", "@sveltejs/adapter-cloudflare")
-				.trimEnd()
+			source.replace("@sveltejs/adapter-auto", "@sveltejs/adapter-cloudflare")
 		);
 	});
 });
