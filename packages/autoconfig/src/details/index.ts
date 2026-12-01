@@ -353,7 +353,9 @@ export async function getDetailsForAutoConfig({
 							target
 						),
 		env: framework.env,
-		workerName: getWorkerName(packageJson?.name, projectPath),
+		workerName: getWorkerName(packageJson?.name, projectPath, {
+			wranglerConfigName: wranglerConfig?.name,
+		}),
 		wranglerConfig,
 	};
 
@@ -651,6 +653,10 @@ export async function confirmAutoConfigDetails(
 		{
 			defaultValue: autoConfigDetails.workerName ?? "",
 			validate: (value: string) => {
+				// An existing Worker keeps its Wrangler name, even one a new name couldn't use
+				if (value && value === autoConfigDetails.wranglerConfig?.name) {
+					return true;
+				}
 				const validity = checkWorkerNameValidity(value);
 				if (validity.valid) {
 					return true;
