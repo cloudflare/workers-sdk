@@ -1,0 +1,6 @@
+{
+	"name": "static",
+	"compatibility_date": "2024-12-30",
+	"assets": {},
+	"images": { "url_transformations": { "enabled": true } },
+}

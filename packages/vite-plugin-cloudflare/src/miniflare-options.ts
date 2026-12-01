@@ -159,9 +159,20 @@ export async function getDevMiniflareOptions(
 		resolvedViteConfig
 	);
 
+	const imageUrlTransformations = (
+		resolvedPluginConfig.type === "assets-only"
+			? resolvedPluginConfig.config.images
+			: entryWorkerConfig?.images
+	)?.url_transformations;
+
 	const assetWorkers: Array<V4WorkerOptions> = [
 		{
 			name: ROUTER_WORKER_NAME,
+			// Requests are routed here, so Miniflare reads the image configuration here.
+			imageUrlTransformations: imageUrlTransformations && {
+				enabled: imageUrlTransformations.enabled,
+				allowedOrigins: imageUrlTransformations.allowed_origins,
+			},
 			access: entryWorkerConfig?.access?.dev,
 			unsafeRegisterWorker: false,
 			compatibilityDate: INTERNAL_WORKERS_COMPATIBILITY_DATE,
@@ -584,6 +595,8 @@ export async function getDevMiniflareOptions(
 	const v4MiniflareOptions: V4MiniflareOptions = {
 		log: logger,
 		publicUrl,
+		// Vite serves public/ files that Miniflare cannot see.
+		unsafeImageUrlTransformationsFetchViaPublicUrl: true,
 		unsafeProxySharedSecret: PROXY_SHARED_SECRET,
 		logRequests: false,
 		inspectorPort:
