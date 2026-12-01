@@ -109,19 +109,20 @@ function orderHeaderRulesForAssetWorker(
 }
 
 /**
- * Builds header metadata, preserving file order unless the caller opts into
- * Workers Static Assets production ordering with `sortRules`.
+ * Builds header metadata using the selected deployment's rules. Pages keeps
+ * the last valid block for each path and preserves the order in which paths
+ * first appeared. Workers Static Assets merges repeated blocks and sorts paths.
  */
 export function constructHeaders({
 	headers,
 	headersFile,
 	logger,
-	sortRules = false,
+	mode,
 }: {
 	headers?: ParsedHeaders;
 	headersFile?: string;
 	logger: Logger;
-	sortRules?: boolean;
+	mode: "pages" | "workers-static-assets";
 }): Pick<AssetConfig, "headers"> {
 	if (!headers) {
 		return {};
@@ -164,11 +165,8 @@ export function constructHeaders({
 
 	const rules: MetadataHeaders = {};
 	for (const rule of headers.rules) {
-		// The same path may start more than one block. Rules are keyed by path,
-		// so merge such blocks into one rule rather than letting the last block
-		// replace the earlier ones, combining a repeated header name as a single
-		// block does.
-		const configuredRule: MetadataHeaders[string] = rules[rule.path] ?? {};
+		const configuredRule: MetadataHeaders[string] =
+			(mode === "workers-static-assets" ? rules[rule.path] : undefined) ?? {};
 		const set = { ...configuredRule.set };
 
 		if (rule.unsetHeaders.length) {
@@ -192,7 +190,10 @@ export function constructHeaders({
 	return {
 		headers: {
 			version: HEADERS_VERSION,
-			rules: sortRules ? orderHeaderRulesForAssetWorker(rules) : rules,
+			rules:
+				mode === "workers-static-assets"
+					? orderHeaderRulesForAssetWorker(rules)
+					: rules,
 		},
 	};
 }

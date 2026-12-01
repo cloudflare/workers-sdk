@@ -196,7 +196,7 @@ export const ASSETS_PLUGIN: Plugin = {
 					headers,
 					headersFile,
 					logger: assetParserLogger,
-					sortRules: true,
+					mode: "workers-static-assets",
 				}).headers
 			);
 		}

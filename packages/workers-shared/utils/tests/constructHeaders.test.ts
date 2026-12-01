@@ -12,11 +12,14 @@ const logger: Logger = {
 };
 
 function constructRules(input: string) {
-	return constructHeaders({ headers: parseHeaders(input), logger }).headers
-		?.rules;
+	return constructHeaders({
+		headers: parseHeaders(input),
+		logger,
+		mode: "workers-static-assets",
+	}).headers?.rules;
 }
 
-test("constructHeaders optionally orders paths like Workers Static Assets production", ({
+test("constructHeaders applies each deployment's ordering and repeated-block behavior", ({
 	expect,
 }) => {
 	const headers = parseHeaders(`/z
@@ -25,14 +28,23 @@ test("constructHeaders optionally orders paths like Workers Static Assets produc
   X-Example: first
 /Z
   X-Example: middle
+/z
+  X-Example: replacement
 `);
-	const original = constructHeaders({ headers, logger }).headers?.rules;
-	const sorted = constructHeaders({ headers, logger, sortRules: true }).headers
+	const pages = constructHeaders({ headers, logger, mode: "pages" }).headers
 		?.rules;
+	const workers = constructHeaders({
+		headers,
+		logger,
+		mode: "workers-static-assets",
+	}).headers?.rules;
 
-	expect(Object.keys(original ?? {})).toEqual(["/z", "/*", "/Z"]);
-	expect(Object.keys(sorted ?? {})).toEqual(["/*", "/Z", "/z"]);
-	expect(sorted).toEqual(original);
+	expect(Object.keys(pages ?? {})).toEqual(["/z", "/*", "/Z"]);
+	expect(Object.keys(workers ?? {})).toEqual(["/*", "/Z", "/z"]);
+	expect(pages?.["/z"]).toEqual({ set: { "x-example": "replacement" } });
+	expect(workers?.["/z"]).toEqual({
+		set: { "x-example": "last, replacement" },
+	});
 });
 
 test("constructHeaders merges blocks that repeat a path", ({ expect }) => {
