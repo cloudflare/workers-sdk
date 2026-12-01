@@ -1,4 +1,4 @@
-import { fetchListResult, fetchResult } from "../cfetch";
+import { fetchListResult, fetchPagedListResult, fetchResult } from "../cfetch";
 import { requireAuth } from "../user";
 import type {
 	AiSearchInstance,
@@ -149,6 +149,26 @@ export async function listNamespaces(
 		baseNamespaceUrl(accountId),
 		{ method: "GET" },
 		queryParams
+	);
+}
+
+/**
+ * Lists every namespace on the account, following pagination to the last page.
+ *
+ * `listNamespaces` returns only the first page unless the caller passes `page` and
+ * `per_page`; the interactive `ai-search create` picker needs the full list.
+ *
+ * @param config - The Wrangler configuration
+ * @returns Every namespace on the account
+ */
+export async function listAllNamespaces(
+	config: Config
+): Promise<AiSearchNamespace[]> {
+	const accountId = await requireAuth(config);
+	return await fetchPagedListResult<AiSearchNamespace>(
+		config,
+		baseNamespaceUrl(accountId),
+		{ method: "GET" }
 	);
 }
 
