@@ -143,7 +143,8 @@ export const pagesDeploymentDeleteCommand = createCommand({
 		force: {
 			type: "boolean",
 			alias: "f",
-			description: "Delete even if the deployment has an active alias",
+			description:
+				"Delete even if the deployment has an active alias. Required in non-interactive mode.",
 			default: false,
 		},
 	},
