@@ -236,6 +236,47 @@ describe("WorkerConfigSchema", () => {
 			expect(result.success).toBe(false);
 		});
 
+		it("accepts Images URL transformations configuration", ({ expect }) => {
+			const result = WorkerConfigSchema.safeParse({
+				...baseConfig,
+				images: {
+					urlTransformations: {
+						enabled: true,
+						allowedOrigins: ["images.example.com/public", "*.example.org"],
+					},
+				},
+			});
+
+			expect(result.success).toBe(true);
+		});
+
+		it("rejects invalid Images URL transformations configuration", ({
+			expect,
+		}) => {
+			for (const images of [
+				{ urlTransformations: {} },
+				{ urlTransformations: { enabled: true, allowedOrigins: [] } },
+				{ urlTransformations: { enabled: true, allowedOrigins: ["a,b"] } },
+				{ urlTransformations: { enabled: true, allowedOrigins: ["*", "a"] } },
+				{
+					urlTransformations: {
+						enabled: true,
+						allowedOrigins: ["https://images.example.com"],
+					},
+				},
+				{
+					urlTransformations: {
+						enabled: true,
+						allowedOrigins: Array.from({ length: 11 }, (_, i) => `${i}.com`),
+					},
+				},
+				{ urlTransformations: { enabled: true }, binding: "IMAGES" },
+			]) {
+				const result = WorkerConfigSchema.safeParse({ ...baseConfig, images });
+				expect(result.success).toBe(false);
+			}
+		});
+
 		it("rejects remote at the binding root", ({ expect }) => {
 			const result = WorkerConfigSchema.safeParse({
 				...baseConfig,
@@ -1973,5 +2014,39 @@ describe("ExportSchema", () => {
 		}
 
 		expect(typeAssertions).toBeTypeOf("function");
+	});
+});
+
+describe("oidc-token bindings", () => {
+	it.for([
+		["a URL", "https://api.example.com"],
+		["a URI", "api://token-exchange"],
+		["2,048 characters", "a".repeat(2048)],
+	])("accepts an audience of %s", ([, audience], { expect }) => {
+		expect(
+			BindingSchema.safeParse({ type: "oidc-token", audience }).success
+		).toBe(true);
+	});
+
+	it.for([
+		["empty", ""],
+		["with a space", "has space"],
+		["with a tab", "tab\there"],
+		["of 2,049 characters", "a".repeat(2049)],
+		["with non-ASCII characters", "café"],
+	])("rejects an audience %s", ([, audience], { expect }) => {
+		expect(
+			BindingSchema.safeParse({ type: "oidc-token", audience }).success
+		).toBe(false);
+	});
+
+	it("rejects an alg other than ES256 or RS256", ({ expect }) => {
+		expect(
+			BindingSchema.safeParse({
+				type: "oidc-token",
+				audience: "https://api.example.com",
+				alg: "HS256",
+			}).success
+		).toBe(false);
 	});
 });

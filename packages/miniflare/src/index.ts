@@ -19,7 +19,7 @@ import {
 } from "@cloudflare/workflows-shared/src/introspection";
 import { $ as colors$, bold, dim, green, yellow } from "kleur/colors";
 import stoppable from "stoppable";
-import { getGlobalDispatcher, Pool } from "undici";
+import { Agent, getGlobalDispatcher, Pool } from "undici";
 import SCRIPT_DEV_REGISTRY_PROXY from "worker:core/dev-registry-proxy";
 import SCRIPT_MINIFLARE_SHARED from "worker:shared/index";
 import SCRIPT_MINIFLARE_ZOD from "worker:shared/zod";
@@ -193,8 +193,6 @@ import type {
 import type { WorkerDefinition } from "./shared/dev-registry-types";
 import type { Awaitable } from "./workers";
 import type { FlagshipAdmin } from "./workers/flagship/admin";
-import type { EvaluationDetails, FlagValue } from "./workers/flagship/evaluate";
-import type { Flag, FlagInput } from "./workers/flagship/flags";
 import type {
 	CacheStorage,
 	D1Database,
@@ -910,6 +908,9 @@ export class Miniflare {
 	publicUrl?: string;
 	#socketPorts?: SocketPorts;
 	#runtimeDispatcher?: Dispatcher;
+	// Fetches `/cdn-cgi/image/` sources from `publicUrl`, accepting the dev
+	// server's self-signed certificate
+	#imageSourceDispatcher?: Dispatcher;
 	#dispatchConnectTcpSockets = new Set<net.Socket>();
 	#dispatchConnectDatagramSockets = new Set<dgram.Socket>();
 	#proxyClient?: ProxyClient;
@@ -969,6 +970,10 @@ export class Miniflare {
 	// Artifacts namespace, so the warning appears once per instance rather
 	// than on every `setOptions()`.
 	#warnedArtifactsEventsWithoutLocalNamespace = false;
+
+	// Keys of `/core/log` messages sent with `MF-Log-Once` that have already
+	// been logged, so embedded workers can warn once per instance
+	#loggedOnce = new Set<string>();
 
 	constructor(opts: MiniflareOptions) {
 		// Split and validate options
@@ -1297,6 +1302,48 @@ export class Miniflare {
 			}
 			res.end(getErrorMessage(error));
 		}
+	}
+
+	/**
+	 * Fetches a same-host `/cdn-cgi/image/` source image from the public URL.
+	 * The request is made from Node so a dev server's self-signed certificate
+	 * can be accepted; only the public URL is ever fetched.
+	 *
+	 * @param url in format: /core/image-source?pathname&search
+	 */
+	async #handleLoopbackImageSourceRequest(
+		request: Request,
+		url: URL
+	): Promise<Response> {
+		const publicUrl = this.publicUrl ?? this.#runtimeEntryURL?.toString();
+		if (publicUrl === undefined) {
+			return new Response("Public URL is not available.", { status: 503 });
+		}
+		// Assign the path rather than resolving it against the public URL, so a
+		// path such as `//example.com/` can't change the host
+		const target = new URL(publicUrl);
+		target.pathname = url.searchParams.get("pathname") ?? "/";
+		target.search = url.searchParams.get("search") ?? "";
+
+		const headers = new Headers(request.headers);
+		headers.delete("host");
+		this.#imageSourceDispatcher ??= new Agent({
+			connect: { rejectUnauthorized: false },
+		});
+		const res = await fetch(target, {
+			headers,
+			redirect: "manual",
+			dispatcher: this.#imageSourceDispatcher,
+		});
+		// `fetch` decodes the body, so its encoding and length no longer apply
+		const resHeaders = new Headers(res.headers);
+		resHeaders.delete("content-encoding");
+		resHeaders.delete("content-length");
+		return new Response(res.body, {
+			status: res.status,
+			statusText: res.statusText,
+			headers: resHeaders,
+		});
 	}
 
 	/**
@@ -1660,11 +1707,17 @@ export class Miniflare {
 					`Expected ${SharedHeaders.LOG_LEVEL} header to be log level, got ${level}`
 				);
 				const logLevel = level as LogLevel;
-				let message = await request.text();
-				if (!colors$.enabled) {
-					message = stripAnsi(message);
+				const onceKey = request.headers.get(SharedHeaders.LOG_ONCE);
+				if (onceKey === null || !this.#loggedOnce.has(onceKey)) {
+					if (onceKey !== null) {
+						this.#loggedOnce.add(onceKey);
+					}
+					let message = await request.text();
+					if (!colors$.enabled) {
+						message = stripAnsi(message);
+					}
+					this.#log.logWithLevel(logLevel, message);
 				}
-				this.#log.logWithLevel(logLevel, message);
 				response = new Response(null, { status: 204 });
 			} else if (url.pathname === "/core/remote-bindings-access-warning") {
 				// Reported by the remote-bindings proxy CLIENT worker when it sees
@@ -1819,6 +1872,8 @@ export class Miniflare {
 							this.#devRegistry.instanceId,
 					},
 				});
+			} else if (url.pathname === "/core/image-source") {
+				response = await this.#handleLoopbackImageSourceRequest(request, url);
 			} else if (url.pathname === "/core/public-url") {
 				// Returns the public URL for this Miniflare instance. If a publicUrl
 				// has been set (e.g. the Vite dev server URL), use that; otherwise
@@ -2115,10 +2170,11 @@ export class Miniflare {
 		sharedOpts.cf = await setupCf(this.#log, sharedOpts.cf);
 		this.#cfObject = sharedOpts.cf;
 
+		// Bindings to Workers outside this instance go through the dev registry
+		// proxy, so a Worker that isn't running fails calls to it rather than
+		// stopping workerd from starting
 		const { workerOpts: allWorkerOpts, externalServices } =
-			this.#devRegistry.isEnabled()
-				? getExternalServiceEntrypoints(this.#workerOpts, sharedOpts)
-				: { workerOpts: this.#workerOpts, externalServices: null };
+			getExternalServiceEntrypoints(this.#workerOpts, sharedOpts);
 
 		const durableObjectClassNames = getDurableObjectClassNames(allWorkerOpts);
 		const workflowExporters = getWorkflowExporters(allWorkerOpts);
@@ -2459,20 +2515,20 @@ export class Miniflare {
 			}
 		}
 
-		if (
-			this.#devRegistry.isEnabled() &&
-			externalServices !== null &&
-			(externalServices.size > 0 ||
-				hasQueues ||
-				sharedOpts.unsafeEnableSharedStorage)
-		) {
+		if (this.#devRegistry.isEnabled()) {
 			await this.#devRegistry.watch(
 				externalServices,
 				hasQueues,
 				sharedOpts.unsafeEnableSharedStorage === true &&
 					sharedOpts.resourcePersistencePath !== undefined
 			);
+		}
 
+		if (
+			externalServices.size > 0 ||
+			hasQueues ||
+			sharedOpts.unsafeEnableSharedStorage
+		) {
 			const externalObjects = Array.from(externalServices).flatMap(
 				([scriptName, { classNames }]) =>
 					Array.from(classNames).map<[string, string]>((className) => [
@@ -2636,6 +2692,8 @@ export class Miniflare {
 		);
 		// A crash destroys the proxy server heap just like a config update.
 		this.#proxyClient?.poisonProxies();
+		// The crashed workerd released its Git sockets' ports.
+		this.#artifactsController.detachRuntime();
 		// The runtime behind this candidate is gone. Withdraw before restarting so
 		// peers can take ownership if recovery stalls; successful assembly registers
 		// this instance again with its new debug-port address.
@@ -2793,6 +2851,7 @@ export class Miniflare {
 		if (containerSession.ended !== undefined) {
 			// Names include the session, so the ended session's resources can be
 			// removed while the next workerd starts.
+			this.#artifactsController.detachRuntime();
 			await runtime.dispose();
 			this.#endContainerSession(containerSession.ended);
 		}
@@ -2817,13 +2876,18 @@ export class Miniflare {
 			this.#sharedOpts.unsafeEnableSharedStorage
 				? this.#sharedOpts.resourcePersistencePath
 				: undefined,
-			() =>
-				runtime.updateConfig(
+			() => {
+				// The new workerd's Git sockets get new ports, and the old ones are
+				// released as it stops. Detach only once the old one is sure to stop:
+				// every other path that stops workerd detaches before it, too.
+				this.#artifactsController.detachRuntime();
+				return runtime.updateConfig(
 					configBuffer,
 					runtimeOpts,
 					this.#workerOpts.map((w) => w.config.name),
 					this.#disposeController.signal
-				)
+				);
+			}
 		);
 		if (this.#disposeController.signal.aborted) {
 			return;
@@ -2843,7 +2907,7 @@ export class Miniflare {
 			}
 		}
 		this.#hyperdriveProxyController.commitUpdate(activeExternalAddresses);
-		await this.#artifactsController.commitUpdate();
+		await this.#artifactsController.commitUpdate(maybeSocketPorts);
 		// Note: `updateConfig()` doesn't resolve until ports for all required
 		// sockets have been recorded. At this point, `maybeSocketPorts` contains
 		// all of `requiredSockets` as keys.
@@ -3678,8 +3742,15 @@ export class Miniflare {
 		const control = await this.#getDevControl();
 		await control.evictDurableObject(scriptName, className, options);
 	}
+	/**
+	 * Lists the IDs of a Durable Object class's instances with persisted storage.
+	 *
+	 * @param className The Durable Object class, as the Worker exports it
+	 * @param workerName The Worker that exports it. Defaults to the first Worker.
+	 * @returns The IDs of the class's instances
+	 */
 	async listDurableObjectIds(
-		classNameOrBindingName: string,
+		className: string,
 		workerName?: string
 	): Promise<string[]> {
 		this.#checkDisposed();
@@ -3689,36 +3760,22 @@ export class Miniflare {
 		const workerOpts = this.#workerOpts[workerIndex];
 		const resolvedWorkerName = workerOpts.config.name;
 
-		// `classNameOrBindingName` may be either a namespace binding name (a
-		// `durable-object` entry in `config.env`) or a class name exported by this
-		// worker (a `durable-object` entry in `config.exports`).
-		let className: string | undefined;
-		let scriptName: string | undefined;
-		const binding = workerOpts.config.env?.[classNameOrBindingName];
-		if (binding?.type === "durable-object") {
-			className = binding.exportName;
-			scriptName = binding.worker;
-		} else if (
-			getExportsOfType(workerOpts.config, "durable-object").some(
-				([exportName]) => exportName === classNameOrBindingName
+		if (
+			!getExportsOfType(workerOpts.config, "durable-object").some(
+				([exportName]) => exportName === className
 			)
 		) {
-			className = classNameOrBindingName;
-			scriptName = resolvedWorkerName;
-		}
-
-		if (className === undefined) {
 			const friendlyWorkerName = resolvedWorkerName
 				? `${JSON.stringify(resolvedWorkerName)} worker`
 				: "the worker";
 			throw new TypeError(
-				`No Durable Object class or namespace binding named ${JSON.stringify(
-					classNameOrBindingName
+				`No Durable Object class named ${JSON.stringify(
+					className
 				)} found in ${friendlyWorkerName}.`
 			);
 		}
 
-		const serviceName = getUserServiceName(scriptName ?? resolvedWorkerName);
+		const serviceName = getUserServiceName(resolvedWorkerName);
 		const classConfig = getDurableObjectClassNames(this.#workerOpts)
 			.get(serviceName)
 			?.get(className);
@@ -3726,14 +3783,14 @@ export class Miniflare {
 
 		const namespaceKey = getDurableObjectUniqueKey(
 			className,
-			scriptName ?? resolvedWorkerName,
+			resolvedWorkerName,
 			unsafeUniqueKey
 		);
 
 		if (namespaceKey === undefined) {
 			throw new TypeError(
 				`Cannot list Durable Object ids for ${JSON.stringify(
-					classNameOrBindingName
+					className
 				)} because the namespace uses ephemeral local storage.`
 			);
 		}
@@ -3966,6 +4023,8 @@ export class Miniflare {
 		// cleanup so those hooks cannot delay or skip the termination request.
 		let runtimeDisposePromise: Promise<void>;
 		try {
+			// The Git listeners close only after other cleanup below.
+			this.#artifactsController.detachRuntime();
 			runtimeDisposePromise = Promise.resolve(this.#runtime?.dispose());
 		} catch (error) {
 			runtimeDisposePromise = Promise.reject(error);
@@ -4028,6 +4087,9 @@ export class Miniflare {
 		// Also close the dev-registry dispatcher (same issue as above).
 		try {
 			await this.#devRegistryDispatcher?.close();
+		} catch {}
+		try {
+			await this.#imageSourceDispatcher?.close();
 		} catch {}
 
 		await this.#stopLoopbackServer();

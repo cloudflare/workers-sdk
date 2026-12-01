@@ -1,4 +1,4 @@
-import { ChildProcess, spawn } from "node:child_process";
+import { ChildProcess, execFileSync, spawn } from "node:child_process";
 import {
 	mkdirSync,
 	mkdtempSync,
@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, it, vi } from "vitest";
+import { mockConsoleMethods } from "../../../packages/workers-utils/src/test-helpers/mock";
 import {
 	computeTiers,
 	createDistTagRunner,
@@ -19,6 +20,7 @@ import {
 	getDistTag,
 	publishAllPackages,
 	publishTier,
+	runPublishCommand,
 	waitForPropagation,
 } from "../publish-packages";
 import type {
@@ -31,10 +33,121 @@ import type {
 
 vi.mock("node:child_process", async (importOriginal) => ({
 	...(await importOriginal<typeof import("node:child_process")>()),
+	execFileSync: vi.fn(),
 	spawn: vi.fn(),
 }));
 
 const REGISTRY = "https://registry.example.com";
+
+describe("runPublishCommand()", () => {
+	const std = mockConsoleMethods();
+
+	afterEach(() => {
+		vi.mocked(execFileSync).mockReset();
+		vi.mocked(spawn).mockReset();
+		vi.unstubAllEnvs();
+		vi.restoreAllMocks();
+	});
+
+	it("should run the production build before checking the registry", async ({
+		expect,
+	}) => {
+		const buildError = new Error("Build failed");
+		const fetchSpy = vi
+			.spyOn(globalThis, "fetch")
+			.mockRejectedValue(new Error("Unexpected registry request"));
+		vi.mocked(execFileSync).mockImplementationOnce(() => {
+			throw buildError;
+		});
+
+		await expect(runPublishCommand([])).rejects.toBe(buildError);
+
+		expect(execFileSync).toHaveBeenCalledExactlyOnceWith(
+			"pnpm",
+			["run", "build"],
+			expect.objectContaining({
+				env: expect.objectContaining({ NODE_ENV: "production" }),
+			})
+		);
+		expect(fetchSpy).not.toHaveBeenCalled();
+	});
+
+	it("should skip the build and Git fetch in dry-run mode", async ({
+		expect,
+	}) => {
+		await runPublishCommand(["--dry-run", "--fetch-main"]);
+
+		expect(execFileSync).not.toHaveBeenCalled();
+		expect(spawn).not.toHaveBeenCalled();
+		expect(std.out).toContain("Dry run: nothing was published.");
+	});
+
+	it.for([
+		{
+			behavior: "fetch origin/main immediately before tagging",
+			fetchFails: false,
+		},
+		{
+			behavior: "warn and still tag if fetching origin/main fails",
+			fetchFails: true,
+		},
+	])("should $behavior", async ({ fetchFails }, { expect }) => {
+		const packages = findPublishablePackages(
+			resolve(__dirname, "../../../packages")
+		);
+		const registry = createFakeRegistry({
+			published: Object.fromEntries(
+				packages.map(({ name, version }) => [name, [version]])
+			),
+			distTags: Object.fromEntries(
+				packages.map(({ name, version }) => [name, { beta: version }])
+			),
+		});
+		vi.stubEnv("PUBLISH_REGISTRY", REGISTRY);
+		vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+			const response = await registry.fetchImpl(String(input));
+			return Response.json(await response.json(), { status: response.status });
+		});
+		if (fetchFails) {
+			vi.mocked(execFileSync)
+				.mockReturnValueOnce(Buffer.alloc(0))
+				.mockImplementationOnce(() => {
+					throw new Error("Git fetch failed");
+				});
+		}
+		vi.mocked(spawn).mockImplementationOnce(() => {
+			expect(execFileSync).toHaveBeenNthCalledWith(
+				2,
+				"git",
+				[
+					"fetch",
+					"--no-tags",
+					"origin",
+					"refs/heads/main:refs/remotes/origin/main",
+				],
+				{ stdio: ["ignore", 2, 2] }
+			);
+			const child = new ChildProcess();
+			queueMicrotask(() => child.emit("close", 0));
+			return child;
+		});
+
+		await runPublishCommand(["--fetch-main"]);
+
+		expect(spawn).toHaveBeenCalledExactlyOnceWith(
+			"pnpm",
+			["exec", "changeset", "tag"],
+			{ stdio: "inherit" }
+		);
+		const warning =
+			"::warning::Could not refresh origin/main; continuing with Git tag creation.";
+		if (fetchFails) {
+			expect(std.out).toContain(warning);
+		} else {
+			expect(std.out).not.toContain(warning);
+		}
+	});
+});
 
 function makePackage(
 	name: string,
@@ -312,6 +425,7 @@ describe("the real workspace", () => {
 			  [
 			    "@cloudflare/autoconfig",
 			    "@cloudflare/containers-shared",
+			    "@cloudflare/test-server",
 			    "@cloudflare/vite-plugin",
 			  ],
 			  [

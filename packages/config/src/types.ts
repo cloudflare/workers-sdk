@@ -28,10 +28,12 @@ import type {
 	LogfwdrBinding,
 	MediaBinding,
 	MtlsCertificateBinding,
+	OidcTokenBinding,
 	PipelineBinding,
 	QueueBinding,
 	R2Binding,
 	RateLimitBinding,
+	RealtimeKitBinding,
 	SecretBinding,
 	SecretsStoreSecretBinding,
 	SendEmailBinding,
@@ -114,6 +116,7 @@ type Binding =
 	| DispatchNamespaceBinding
 	| DurableObjectBinding
 	| FlagshipBinding
+	| RealtimeKitBinding
 	| HyperdriveBinding
 	| ImagesBinding
 	| JsonBinding
@@ -122,6 +125,7 @@ type Binding =
 	| LogfwdrBinding
 	| MediaBinding
 	| MtlsCertificateBinding
+	| OidcTokenBinding
 	| PipelineBinding
 	| QueueBinding
 	| R2Binding
@@ -598,6 +602,29 @@ export interface WorkerConfig {
 			aud: string;
 			/** Mock identity returned by `ctx.access.getIdentity()`. */
 			identity?: Record<string, unknown>;
+		};
+	};
+
+	/**
+	 * Cloudflare Images configuration for this Worker. The Images binding
+	 * itself is declared in `env`.
+	 */
+	images?: {
+		/** Configures `/cdn-cgi/image/...` URL transformations for this Worker. */
+		urlTransformations?: {
+			/**
+			 * Whether URL transformations are enabled. Set to `false` to disable
+			 * them, overriding any zone-level setting.
+			 */
+			enabled: boolean;
+			/**
+			 * Origins that images may be fetched from, e.g. `"images.example.com"`,
+			 * `"*.example.com"` or `"images.example.com/uploads/"`, without the protocol.
+			 * When set, only these origins are allowed; the Worker's own zone isn't implied.
+			 * Use `["*"]` to allow any origin, which is less secure as anyone can then
+			 * use this Worker to transform images from any site. At most 10 entries.
+			 */
+			allowedOrigins?: string[];
 		};
 	};
 

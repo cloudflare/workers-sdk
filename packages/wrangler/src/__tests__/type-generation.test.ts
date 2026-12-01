@@ -440,6 +440,13 @@ const bindingsConfigMock: Omit<
 			app_id: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
 		},
 	],
+	realtimekit: [
+		{
+			binding: "RTK",
+			app_id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+			remote: true,
+		},
+	],
 	services: [
 		{ binding: "SERVICE_BINDING", service: "service_name" },
 		{
@@ -483,6 +490,7 @@ const bindingsConfigMock: Omit<
 	mtls_certificates: [
 		{ binding: "MTLS_BINDING", certificate_id: "MTLS_CERTIFICATE_ID" },
 	],
+	oidc_tokens: [{ binding: "OIDC_TOKEN_BINDING", audience: "api://example" }],
 	browser: {
 		binding: "BROWSER_BINDING",
 	},
@@ -1097,9 +1105,11 @@ describe("generate types - CLI", () => {
 				MY_ARTIFACTS: Artifacts;
 				HELLO_WORLD: HelloWorldBinding;
 				FLAGS: Flagship;
+				RTK: RealtimeKitBinding;
 				RATE_LIMITER: RateLimit;
 				WORKER_LOADER_BINDING: WorkerLoader;
 				VPC_SERVICE_BINDING: Fetcher;
+				OIDC_TOKEN_BINDING: OidcTokenBinding;
 				AI_SEARCH_NS_BINDING: AiSearchNamespace;
 				AI_SEARCH_BINDING: AiSearchInstance;
 				AGENT_MEMORY_BINDING: AgentMemoryNamespace;
@@ -1227,9 +1237,11 @@ describe("generate types - CLI", () => {
 				MY_ARTIFACTS: Artifacts;
 				HELLO_WORLD: HelloWorldBinding;
 				FLAGS: Flagship;
+				RTK: RealtimeKitBinding;
 				RATE_LIMITER: RateLimit;
 				WORKER_LOADER_BINDING: WorkerLoader;
 				VPC_SERVICE_BINDING: Fetcher;
+				OIDC_TOKEN_BINDING: OidcTokenBinding;
 				AI_SEARCH_NS_BINDING: AiSearchNamespace;
 				AI_SEARCH_BINDING: AiSearchInstance;
 				AGENT_MEMORY_BINDING: AgentMemoryNamespace;
@@ -1420,9 +1432,11 @@ describe("generate types - CLI", () => {
 				MY_ARTIFACTS: Artifacts;
 				HELLO_WORLD: HelloWorldBinding;
 				FLAGS: Flagship;
+				RTK: RealtimeKitBinding;
 				RATE_LIMITER: RateLimit;
 				WORKER_LOADER_BINDING: WorkerLoader;
 				VPC_SERVICE_BINDING: Fetcher;
+				OIDC_TOKEN_BINDING: OidcTokenBinding;
 				AI_SEARCH_NS_BINDING: AiSearchNamespace;
 				AI_SEARCH_BINDING: AiSearchInstance;
 				AGENT_MEMORY_BINDING: AgentMemoryNamespace;
@@ -2329,6 +2343,48 @@ describe("generate types - CLI", () => {
 				SANDBOX: DurableObjectNamespace /* Sandbox */;
 			}
 		`);
+	});
+
+	it("should not generate an images binding for url_transformations alone", async ({
+		expect,
+	}) => {
+		fs.writeFileSync(
+			"./wrangler.jsonc",
+			JSON.stringify({
+				name: "test-name",
+				vars: { MY_VAR: "a" },
+				images: { url_transformations: { enabled: true } },
+			}),
+			"utf-8"
+		);
+
+		await runWrangler("types --include-runtime=false");
+
+		const generated = fs.readFileSync("worker-configuration.d.ts", "utf-8");
+		expect(generated).toContain(dedent`
+			interface __BaseEnv_Env {
+				MY_VAR: "a";
+			}
+		`);
+		expect(generated).not.toContain("ImagesBinding");
+	});
+
+	it("should throw for an images block with neither binding nor url_transformations in an inactive environment", async ({
+		expect,
+	}) => {
+		fs.writeFileSync(
+			"./wrangler.jsonc",
+			JSON.stringify({
+				name: "test-name",
+				vars: { MY_VAR: "a" },
+				env: { staging: { images: {} } },
+			}),
+			"utf-8"
+		);
+
+		await expect(runWrangler("types --include-runtime=false")).rejects.toThrow(
+			'"env.staging.images" bindings should have a string "binding" field but got {}.'
+		);
 	});
 
 	it("should override vars with secrets", async ({ expect }) => {
@@ -4085,6 +4141,56 @@ describe("generate types - CLI", () => {
 			interface __BaseEnv_Env {
 				VPC_API: Fetcher;
 				VPC_DATABASE: Fetcher;
+			}
+			declare namespace Cloudflare {
+				interface GlobalProps {
+					mainModule: typeof import("./index");
+				}
+				interface Env extends __BaseEnv_Env {}
+			}
+			interface Env extends __BaseEnv_Env {}
+
+			────────────────────────────────────────────────────────────
+			✨ Types written to worker-configuration.d.ts
+
+			📣 Remember to rerun 'wrangler types' after you change your wrangler.json file.
+			"
+		`);
+	});
+
+	it("should generate types for OIDC token bindings", async ({ expect }) => {
+		fs.writeFileSync(
+			"./index.ts",
+			`export default { async fetch(request, env) { return new Response(await env.API_TOKEN.getToken()); } };`
+		);
+		fs.writeFileSync(
+			"./wrangler.json",
+			JSON.stringify({
+				compatibility_date: "2022-01-12",
+				name: "test-oidc-tokens",
+				main: "./index.ts",
+				oidc_tokens: [
+					{ binding: "API_TOKEN", audience: "https://api.example.com" },
+					{
+						binding: "RSA_TOKEN",
+						audience: "api://token-exchange",
+						alg: "RS256",
+					},
+				],
+			}),
+			"utf-8"
+		);
+
+		await runWrangler("types --include-runtime=false");
+		expect(std.out).toMatchInlineSnapshot(`
+			"
+			 ⛅️ wrangler x.x.x
+			──────────────────
+			Generating project types...
+
+			interface __BaseEnv_Env {
+				API_TOKEN: OidcTokenBinding;
+				RSA_TOKEN: OidcTokenBinding;
 			}
 			declare namespace Cloudflare {
 				interface GlobalProps {

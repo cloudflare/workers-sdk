@@ -77,6 +77,8 @@ test("loads cloudflare.config.ts from the project root", async ({
 					entrypoint: "./index.ts",
 					env: {
 						MY_TEXT: { type: "text", value: "from the new config" },
+						// Assets bindings have no directory in \`cloudflare.config.ts\`
+						ASSETS: { type: "assets" },
 					},
 				},
 			};

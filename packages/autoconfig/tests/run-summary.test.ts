@@ -225,24 +225,27 @@ describe("autoconfig run - buildOperationsSummary()", () => {
 				true,
 				"cf",
 				context,
-				{
-					deploy: "wrangler deploy",
-					preview: "wrangler dev",
-				}
+				{ deploy: "cf deploy dist" }
 			);
 
 			expect(summary.scripts).toEqual({
-				deploy: "cf deploy",
+				dev: "cf dev",
+				build: "cf build",
+				deploy: "cf deploy dist",
 			});
 			expect(std.out).toContain(
 				dedent`
 				📦 Install packages:
 				 - cf (devDependency)
+				 - typescript (devDependency)
 				 - wrangler (devDependency)
 				`
 			);
-			expect(std.out).toContain('  import { defineConfig } from "cf/config";');
-			expect(std.out).toContain("  export default defineConfig({");
+			expect(std.out).toContain(
+				'  import type { CloudflareConfig } from "cf/config";'
+			);
+			expect(std.out).toContain("  export default {");
+			expect(std.out).toContain("  } satisfies CloudflareConfig;");
 			expect(std.out).toContain(
 				'  import { defineWranglerConfig } from "wrangler/experimental-config";'
 			);

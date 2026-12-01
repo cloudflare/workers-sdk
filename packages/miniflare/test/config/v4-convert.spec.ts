@@ -129,6 +129,32 @@ describe("convertV4MiniflareOptions", () => {
 		);
 	});
 
+	test("converts RealtimeKit app IDs to remote bindings", ({ expect }) => {
+		const remoteProxyConnectionString = new URL(
+			"http://127.0.0.1:8787"
+		) as RemoteProxyConnectionString;
+		const converted = convertV4MiniflareOptions({
+			name: "realtimekit",
+			script: "export default {};",
+			modules: true,
+			realtimekit: {
+				RTK: {
+					app_id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+					remoteProxyConnectionString,
+				},
+			},
+		});
+
+		expect(converted.workers[0].config.env?.RTK).toEqual({
+			type: "realtime-kit",
+			id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+			dev: { remote: true },
+		});
+		expect(converted.workers[0].dev?.remoteProxyConnectionString).toEqual(
+			remoteProxyConnectionString
+		);
+	});
+
 	test("converts local and remote Analytics Engine datasets", ({ expect }) => {
 		const remoteProxyConnectionString = new URL(
 			"http://127.0.0.1:8787"
@@ -264,6 +290,27 @@ describe("convertV4MiniflareOptions", () => {
 			},
 		});
 		expect(converted.workers[0].dev).not.toHaveProperty("access");
+	});
+
+	test("nests Images URL transformations in the Worker config", ({
+		expect,
+	}) => {
+		const converted = convertV4MiniflareOptions({
+			name: "worker",
+			script: "export default {};",
+			images: { binding: "IMAGES" },
+			imageUrlTransformations: {
+				enabled: true,
+				allowedOrigins: ["*.example.com"],
+			},
+		});
+
+		expect(converted.workers[0].config.images).toEqual({
+			urlTransformations: { enabled: true, allowedOrigins: ["*.example.com"] },
+		});
+		expect(converted.workers[0].config.env?.IMAGES).toMatchObject({
+			type: "images",
+		});
 	});
 
 	test("converts module source and representative bindings", ({ expect }) => {
