@@ -89,7 +89,34 @@ function getWorkerSourcemap(
 }
 
 test.for([
-	{ label: "by default", userConfig: {}, workerConfig: {}, expected: true },
+	{ label: "by default", userConfig: {}, workerConfig: {}, expected: false },
+	{
+		label: "by default when observability is enabled",
+		userConfig: {},
+		workerConfig: { observability: { enabled: true } },
+		expected: true,
+	},
+	{
+		label: "by default when only logs are enabled",
+		userConfig: {},
+		workerConfig: { observability: { logs: { enabled: true } } },
+		expected: true,
+	},
+	{
+		label: "by default when observability is disabled",
+		userConfig: {},
+		workerConfig: { observability: { enabled: false } },
+		expected: false,
+	},
+	{
+		label: "preferring `upload_source_maps` over observability",
+		userConfig: {},
+		workerConfig: {
+			upload_source_maps: false,
+			observability: { enabled: true },
+		},
+		expected: false,
+	},
 	{
 		label: "from the environment's `build.sourcemap`",
 		userConfig: { environments: { worker: { build: { sourcemap: false } } } },
