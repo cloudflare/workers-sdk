@@ -97,9 +97,8 @@ export function constructRedirects({
 /**
  * Match the Workers deploy pipeline's Go JSON encoding, which sorts path keys
  * by UTF-8 bytes before the asset worker reads the rules in key order.
- * Pages uses its own rule ordering and does not call this helper.
  */
-export function orderHeaderRulesForAssetWorker(
+function orderHeaderRulesForAssetWorker(
 	rules: MetadataHeaders
 ): MetadataHeaders {
 	return Object.fromEntries(
@@ -109,14 +108,20 @@ export function orderHeaderRulesForAssetWorker(
 	);
 }
 
+/**
+ * Builds header metadata, preserving file order unless the caller opts into
+ * Workers Static Assets production ordering with `sortRules`.
+ */
 export function constructHeaders({
 	headers,
 	headersFile,
 	logger,
+	sortRules = false,
 }: {
 	headers?: ParsedHeaders;
 	headersFile?: string;
 	logger: Logger;
+	sortRules?: boolean;
 }): Pick<AssetConfig, "headers"> {
 	if (!headers) {
 		return {};
@@ -187,7 +192,7 @@ export function constructHeaders({
 	return {
 		headers: {
 			version: HEADERS_VERSION,
-			rules,
+			rules: sortRules ? orderHeaderRulesForAssetWorker(rules) : rules,
 		},
 	};
 }

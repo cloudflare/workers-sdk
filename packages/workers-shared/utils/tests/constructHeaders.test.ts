@@ -16,6 +16,25 @@ function constructRules(input: string) {
 		?.rules;
 }
 
+test("constructHeaders optionally orders paths like Workers Static Assets production", ({
+	expect,
+}) => {
+	const headers = parseHeaders(`/z
+  X-Example: last
+/*
+  X-Example: first
+/Z
+  X-Example: middle
+`);
+	const original = constructHeaders({ headers, logger }).headers?.rules;
+	const sorted = constructHeaders({ headers, logger, sortRules: true }).headers
+		?.rules;
+
+	expect(Object.keys(original ?? {})).toEqual(["/z", "/*", "/Z"]);
+	expect(Object.keys(sorted ?? {})).toEqual(["/*", "/Z", "/z"]);
+	expect(sorted).toEqual(original);
+});
+
 test("constructHeaders merges blocks that repeat a path", ({ expect }) => {
 	const rules = constructRules(`/*
   X-Frame-Options: DENY

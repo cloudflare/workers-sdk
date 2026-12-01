@@ -15,7 +15,6 @@ import {
 import {
 	constructHeaders,
 	constructRedirects,
-	orderHeaderRulesForAssetWorker,
 } from "@cloudflare/workers-shared/utils/configuration/constructConfiguration";
 import { parseHeaders } from "@cloudflare/workers-shared/utils/configuration/parseHeaders";
 import { parseRedirects } from "@cloudflare/workers-shared/utils/configuration/parseRedirects";
@@ -197,13 +196,9 @@ export const ASSETS_PLUGIN: Plugin = {
 					headers,
 					headersFile,
 					logger: assetParserLogger,
+					sortRules: true,
 				}).headers
 			);
-			if (parsedHeaders) {
-				parsedHeaders.rules = orderHeaderRulesForAssetWorker(
-					parsedHeaders.rules
-				);
-			}
 		}
 
 		const routerConfig = resolveRouterConfig(options.config);
