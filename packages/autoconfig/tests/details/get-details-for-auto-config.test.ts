@@ -135,7 +135,7 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			next: "^15.5.0",
 			build: "opennextjs-cloudflare build",
 			customBuild: "npm run build && node scripts/emit-build-output.mjs",
-			rejected: false,
+			rejected: true,
 		},
 		{
 			configured: true,
@@ -185,15 +185,12 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			expect(project.configured).toBe(configured);
 			if (rejected) {
 				expect(() => details.assertCfBuildSupported(project)).toThrow(
-					"Use Wrangler with OpenNext"
+					"migrate this project to vinext"
 				);
 			} else {
 				expect(project.cfBuildError).toBeUndefined();
-				if (customBuild) {
-					expect(project.usesCustomCfBuild).toBe(true);
-					expect(project.buildCommand).toBe("npm run cf:build --");
-				}
 			}
+			expect(project.buildCommand ?? "").not.toContain("cf:build");
 		}
 	);
 
@@ -233,6 +230,7 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			next: "^15.0.0",
 			configured: true,
 			customBuild: "node custom-build.js",
+			directory: "out",
 		},
 		{
 			config: "next.config.js",
@@ -378,12 +376,6 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 				});
 			} else {
 				expect(project.staticSite).toBeUndefined();
-			}
-			if (fixture.customBuild) {
-				expect(project).toMatchObject({
-					usesCustomCfBuild: true,
-					buildCommand: "npm run cf:build --",
-				});
 			}
 		}
 	);

@@ -190,7 +190,7 @@ describe("Next.js framework configure()", () => {
 			const framework = createNextJs("15.5.4");
 
 			await expect(framework.configure(getOptions("cf"))).rejects.toThrow(
-				"Use Wrangler with OpenNext"
+				"migrate this project to vinext"
 			);
 			expect(runCommand).not.toHaveBeenCalled();
 		});
@@ -225,7 +225,7 @@ describe("Next.js framework configure()", () => {
 			const framework = createNextJs("16.0.0-canary.1");
 
 			await expect(framework.configure(getOptions("cf"))).rejects.toThrow(
-				"Use Wrangler with OpenNext"
+				"migrate this project to vinext"
 			);
 			expect(runCommand).not.toHaveBeenCalled();
 		});
