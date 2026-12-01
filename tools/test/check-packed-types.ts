@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, type ExecFileSyncOptions } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,9 +9,12 @@ const minimumTypeScript = "5.8.3";
 // eslint-disable-next-line turbo/no-undeclared-env-vars -- pnpm provides this entry point to the root script, which runs outside Turbo
 const pnpm = process.env.npm_execpath;
 assert(pnpm, "Run this check with pnpm run test:packed-types");
+const [pnpmCommand, ...pnpmArgs] = /\.[cm]?js$/i.test(pnpm)
+	? [process.execPath, pnpm]
+	: [pnpm];
 
-function runNode(args: string[], cwd: string): void {
-	execFileSync(process.execPath, args, { cwd, stdio: "inherit" });
+function runPnpm(args: string[], options: ExecFileSyncOptions): void {
+	execFileSync(pnpmCommand, [...pnpmArgs, ...args], options);
 }
 
 function writeJson(file: string, value: object): void {
@@ -31,14 +34,10 @@ try {
 		["workers-utils", "@cloudflare/workers-utils"],
 	]) {
 		const tarball = path.join(scratchRoot, `${directory}.tgz`);
-		execFileSync(
-			process.execPath,
-			[pnpm, "pack", "--config.ignore-scripts=true", "--out", tarball],
-			{
-				cwd: path.join(packagesRoot, directory),
-				stdio: ["ignore", "ignore", "inherit"],
-			}
-		);
+		runPnpm(["pack", "--config.ignore-scripts=true", "--out", tarball], {
+			cwd: path.join(packagesRoot, directory),
+			stdio: ["ignore", "ignore", "inherit"],
+		});
 		tarballs[name] = `file:../${directory}.tgz`;
 	}
 
@@ -79,7 +78,10 @@ export const options: GetPlatformProxyOptions = {};`,
 						)
 					: {},
 		});
-		runNode([pnpm, "install", "--ignore-scripts"], consumerRoot);
+		runPnpm(["install", "--ignore-scripts"], {
+			cwd: consumerRoot,
+			stdio: "inherit",
+		});
 		for (const extension of ["mts", "cts"]) {
 			writeFileSync(path.join(consumerRoot, `consumer.${extension}`), source);
 		}
@@ -118,7 +120,14 @@ export const options: GetPlatformProxyOptions = {};`,
 				console.log(
 					`Checking packed ${name} with TypeScript ${version} (${moduleResolution})`
 				);
-				runNode([compiler, "--project", "tsconfig.json"], consumerRoot);
+				execFileSync(
+					process.execPath,
+					[compiler, "--project", "tsconfig.json"],
+					{
+						cwd: consumerRoot,
+						stdio: "inherit",
+					}
+				);
 			}
 		}
 	}
