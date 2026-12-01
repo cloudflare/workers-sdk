@@ -1,5 +1,17 @@
 # @cloudflare/codemods
 
+## 0.11.1
+
+### Patch Changes
+
+- [#17284](https://github.com/cloudflare/workers-sdk/pull/17284) [`5b6e6bf`](https://github.com/cloudflare/workers-sdk/commit/5b6e6bf27a5f3e2d5e16c09b7185f906bc55e7b4) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-11-29
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17238](https://github.com/cloudflare/workers-sdk/pull/17238) [`8ffd9b3`](https://github.com/cloudflare/workers-sdk/commit/8ffd9b3de00260e8620eebfcbab586f5fb90a782) Thanks [@edmundhung](https://github.com/edmundhung)! - Only ask about a Wrangler assets directory that Vite won't deploy
+
+  Migrating to the Vite bundler always left a required TODO for `assets.directory`, although Vite deploys its build output and public folder. The TODO now only appears for another folder, and says how to make Vite deploy it.
+
 ## 0.11.0
 
 ### Minor Changes

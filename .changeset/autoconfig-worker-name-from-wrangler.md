@@ -1,7 +1,0 @@
----
-"@cloudflare/autoconfig": patch
----
-
-Use the Wrangler config's Worker name in detected project settings
-
-When a project has a Wrangler config with a `name`, `getDetailsForAutoConfig` now reports that name exactly as written, and the prompt to change it accepts it unchanged. Before, the detected settings showed the package.json name. `WRANGLER_CI_OVERRIDE_NAME` still takes precedence, and the package.json name and then the folder name are still used when the Wrangler config has no name.

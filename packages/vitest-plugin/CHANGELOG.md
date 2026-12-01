@@ -1,5 +1,28 @@
 # @cloudflare/vitest-plugin
 
+## 1.10.2
+
+### Patch Changes
+
+- [#17284](https://github.com/cloudflare/workers-sdk/pull/17284) [`5b6e6bf`](https://github.com/cloudflare/workers-sdk/commit/5b6e6bf27a5f3e2d5e16c09b7185f906bc55e7b4) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-11-29
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17211](https://github.com/cloudflare/workers-sdk/pull/17211) [`b91cef9`](https://github.com/cloudflare/workers-sdk/commit/b91cef97e6a7472839a1291569c32c353ccef18e) Thanks [@jamesopstad](https://github.com/jamesopstad)! - Keep remote bindings working after a failed change to the account or API token is reverted
+
+  Previously, changing the account ID or API token to credentials that failed to start a remote session (for example, a malformed account ID) disposed the existing session first. Reverting the change then reused that disposed session, so remote bindings stayed offline until the development server was restarted. The existing session is now disposed only once its replacement is ready, so it keeps working if the new credentials fail to start a session.
+
+- [#17244](https://github.com/cloudflare/workers-sdk/pull/17244) [`a332568`](https://github.com/cloudflare/workers-sdk/commit/a33256830dc008a2b20195d9c08c95a46fa60eb7) Thanks [@dario-piotrowicz](https://github.com/dario-piotrowicz)! - Explain where misplaced fields belong in `cloudflare.config.ts` validation errors
+
+  Errors for top-level fields such as `accountId` placed under `worker` now explain that they belong at the top level. Worker fields placed at the top level also include a hint to move them inside `worker`.
+
+- [#16888](https://github.com/cloudflare/workers-sdk/pull/16888) [`3d78112`](https://github.com/cloudflare/workers-sdk/commit/3d78112c0dd8a75235963e4d76424940db74cafd) Thanks [@smile-alive](https://github.com/smile-alive)! - Suppress `Aborting engine` uncaught exception noise when testing Workflow failure paths
+
+  When a Workflow step throws a `NonRetryableError`, or an instance is terminated, the Workflows engine aborts itself on purpose. workerd reports that abort as `broken.outputGateBroken; jsg.Error: Aborting engine: ...`, which was printed as an uncaught exception even though the tests were behaving correctly. These two messages are now filtered, like the existing `Instance dispose` one. Other engine aborts, such as a step returning a value that is not serialisable, are still printed.
+
+- Updated dependencies [[`7d57524`](https://github.com/cloudflare/workers-sdk/commit/7d57524dd15a711a4ad7ce24e631a61c6af2ba2a), [`5b6e6bf`](https://github.com/cloudflare/workers-sdk/commit/5b6e6bf27a5f3e2d5e16c09b7185f906bc55e7b4), [`5b6e6bf`](https://github.com/cloudflare/workers-sdk/commit/5b6e6bf27a5f3e2d5e16c09b7185f906bc55e7b4)]:
+  - miniflare@5.20261129.0-beta
+
 ## 1.10.1
 
 ### Patch Changes
