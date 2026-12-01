@@ -1,7 +1,7 @@
 ---
 "wrangler": minor
 "@cloudflare/vite-plugin": minor
-"@cloudflare/workers-utils": patch
+"@cloudflare/workers-utils": minor
 ---
 
 Include Worker source maps by default only when observability is enabled
