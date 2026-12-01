@@ -739,12 +739,22 @@ export const V4SharedOptionsSchema = z.object({
 		.optional(),
 });
 
+const V4WorkersOptionsSchema = z.object({
+	workers: z.array(V4WorkerOptionsSchema),
+});
+
 export const V4MiniflareOptionsSchema = V4SharedOptionsSchema.and(
-	z.union([
-		z.object({ workers: z.array(V4WorkerOptionsSchema) }),
-		V4WorkerOptionsSchema,
-	])
+	z.union([V4WorkersOptionsSchema, V4WorkerOptionsSchema])
 );
+
+/**
+ * Options with a `workers` array must be parsed with this schema rather than
+ * the union above. Otherwise, when a worker inside `workers` fails validation,
+ * the union falls back to parsing the top-level options as a single worker,
+ * dropping `workers` and the validation error.
+ */
+export const V4MultipleWorkersMiniflareOptionsSchema =
+	V4SharedOptionsSchema.and(V4WorkersOptionsSchema);
 
 export type V4ModuleRuleType =
 	| "ESModule"

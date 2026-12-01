@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { kCurrentWorker } from "./current-worker";
-import { V4MiniflareOptionsSchema } from "./v4-schema";
+import {
+	V4MiniflareOptionsSchema,
+	V4MultipleWorkersMiniflareOptionsSchema,
+} from "./v4-schema";
 import type { RemoteProxyConnectionString } from "../plugins/shared";
 import type {
 	DevConfig,
@@ -30,7 +33,10 @@ type TailConsumer = NonNullable<MiniflareWorkerConfig["tailConsumers"]>[number];
 export function convertV4MiniflareOptions(
 	options: V4MiniflareOptions
 ): MiniflareOptions {
-	const parsed = V4MiniflareOptionsSchema.parse(options);
+	const parsed: ParsedV4MiniflareOptions =
+		"workers" in options && options.workers !== undefined
+			? V4MultipleWorkersMiniflareOptionsSchema.parse(options)
+			: V4MiniflareOptionsSchema.parse(options);
 	const sharedRootPath = path.resolve(
 		"workers" in parsed ? (parsed.rootPath ?? ".") : "."
 	);
