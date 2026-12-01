@@ -20,6 +20,7 @@ import { Framework } from "../src/frameworks/framework-class";
 import { Static } from "../src/frameworks/static";
 import { Vite } from "../src/frameworks/vite";
 import { runAutoConfig } from "../src/run";
+import { migrateWranglerConfig } from "../src/wrangler-config/migrate";
 import { createMockContext } from "./helpers/mock-context";
 import type {
 	ConfigurationOptions,
@@ -1614,6 +1615,55 @@ describe("runAutoConfig()", () => {
 			expect(readFileSync("cloudflare.config.ts", "utf8")).toBe(existingConfig);
 		}
 	);
+
+	it("adds the framework's Worker settings that a migrated cloudflare.config.ts doesn't set", async ({
+		expect,
+	}) => {
+		const packageJson = { name: "my-vite-app" };
+		const rawConfig = {
+			name: "migrated",
+			compatibility_date: "2026-11-27",
+			previews: { vars: { MODE: "preview" } },
+			env: { staging: { main: "src/staging.ts" } },
+		};
+		await seed({
+			"package.json": JSON.stringify(packageJson),
+			"wrangler.jsonc": JSON.stringify(rawConfig),
+		});
+		await migrateWranglerConfig("wrangler.jsonc", { force: true });
+		const migratedConfig = readFileSync("cloudflare.config.ts", "utf8");
+
+		await runAutoConfig(
+			{
+				configured: false,
+				projectPath: process.cwd(),
+				workerName: "my-vite-app",
+				framework: new ViteBuildToolFramework({
+					id: "static",
+					name: "Static",
+				}),
+				outputDir: "dist",
+				packageJson,
+				packageManager: NpmPackageManager,
+				wranglerConfig: {
+					...rawConfig,
+					configPath: join(process.cwd(), "wrangler.jsonc"),
+				},
+			},
+			{
+				context: createMockContext(),
+				skipConfirmations: true,
+				runBuild: false,
+			}
+		);
+
+		// Only the default Worker and its preview lack the Wrangler config's own `main`
+		const config = readFileSync("cloudflare.config.ts", "utf8");
+		expect(config.match(/entrypoint: "src\/index\.ts"/g)).toHaveLength(2);
+		expect(config.replace(/\t+entrypoint: "src\/index\.ts",\n/g, "")).toBe(
+			migratedConfig
+		);
+	});
 
 	it("adds the cf-generated types to tsconfig.json", async ({ expect }) => {
 		const packageJson = { name: "my-vite-app" };

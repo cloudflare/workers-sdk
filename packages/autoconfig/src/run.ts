@@ -25,6 +25,7 @@ import {
 } from "@cloudflare/workers-utils";
 import * as find from "empathic/find";
 import { getScaffoldedProjectAssetsIgnoreEntries } from "./assets-ignore";
+import { renderCloudflareConfig as renderMigratedCloudflareConfig } from "./cloudflare-config/render";
 import {
 	assertCfBuildSupported,
 	assertNonConfigured,
@@ -62,6 +63,9 @@ import {
 	saveCloudflareTypesTsconfigUpdate,
 } from "./tsconfig";
 import { usesTypescript } from "./uses-typescript";
+import { convertWranglerSettings } from "./wrangler-config/convert";
+import { toOutputValue } from "./wrangler-config/helpers";
+import { findSecretFiles } from "./wrangler-config/read";
 import type { AutoConfigContext, AutoConfigTarget } from "./context";
 import type { ViteRunner } from "./details/vite-commands";
 import type {
@@ -76,6 +80,7 @@ import type {
 	AutoConfigDetailsForNonConfiguredProject,
 	AutoConfigOptions,
 	AutoConfigSummary,
+	WranglerConfig,
 } from "./types";
 import type { WorkerConfig } from "@cloudflare/config";
 import type { PackageJSON } from "@cloudflare/workers-utils";
@@ -523,7 +528,9 @@ export async function runAutoConfig(
 		await saveCloudflareConfig(
 			projectPath,
 			workerConfig,
-			!isNextStaticExport(autoConfigDetails)
+			!isNextStaticExport(autoConfigDetails),
+			autoConfigDetails.wranglerConfig,
+			configurationResults.workerConfig ?? {}
 		);
 	}
 
@@ -861,24 +868,63 @@ export async function saveWranglerJsonc(
 }
 
 /**
- * Writes the Worker configuration used by `cf`, unless the project already has one, such as
- * one migrated from a Wrangler config.
+ * Writes the Worker configuration used by `cf`. An existing one was migrated from the project's
+ * Wrangler config after detection, since detection would otherwise report the project as set up.
+ * It is migrated again with the framework's Worker settings that the Wrangler config doesn't set,
+ * in every environment and preview.
  *
  * @param projectPath The project directory
  * @param workerConfig The Worker configuration to write
  * @param typed Whether to reference cf's exported config type
+ * @param wranglerConfig The project's Wrangler config, if any
+ * @param frameworkWorkerConfig The framework's Worker settings
  */
 async function saveCloudflareConfig(
 	projectPath: string,
 	workerConfig: WorkerConfig,
-	typed: boolean
+	typed: boolean,
+	wranglerConfig: WranglerConfig | undefined,
+	frameworkWorkerConfig: Partial<WorkerConfig>
 ): Promise<void> {
 	const configPath = resolve(projectPath, "cloudflare.config.ts");
-	if (existsSync(configPath)) {
+	if (!existsSync(configPath)) {
+		await writeFile(configPath, renderCloudflareConfig(workerConfig, typed));
+		return;
+	}
+	if (wranglerConfig === undefined) {
 		return;
 	}
 
-	await writeFile(configPath, renderCloudflareConfig(workerConfig, typed));
+	const { configPath: _configPath, ...rawConfig } = wranglerConfig;
+	const migrated = convertWranglerSettings(
+		rawConfig,
+		await findSecretFiles(projectPath)
+	);
+	const workers = [migrated.base, ...migrated.environments.values()]
+		.flatMap(({ config, previewConfig }) => [config, previewConfig])
+		.map(
+			(config) => config?.properties.find(({ key }) => key === "worker")?.value
+		);
+	for (const worker of workers) {
+		if (
+			typeof worker !== "object" ||
+			worker === null ||
+			Array.isArray(worker) ||
+			worker.kind !== "object"
+		) {
+			continue;
+		}
+		for (const [key, value] of Object.entries(frameworkWorkerConfig)) {
+			const outputValue = toOutputValue(value);
+			if (
+				outputValue !== undefined &&
+				!worker.properties.some((property) => property.key === key)
+			) {
+				worker.properties.push({ key, value: outputValue });
+			}
+		}
+	}
+	await writeFile(configPath, renderMigratedCloudflareConfig(migrated));
 }
 
 /**
@@ -1137,7 +1183,7 @@ export async function buildOperationsSummary(
 		logger.log("");
 	}
 
-	// Setup keeps an existing cloudflare.config.ts, such as one cf migrate just wrote
+	// Setup doesn't create cloudflare.config.ts when one exists, such as one cf migrate just wrote
 	if (
 		target === "cf" &&
 		workerConfig &&
