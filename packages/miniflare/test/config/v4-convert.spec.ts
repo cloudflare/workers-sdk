@@ -534,6 +534,31 @@ describe("convertV4MiniflareOptions", () => {
 		});
 	});
 
+	// https://github.com/cloudflare/workers-sdk/issues/17328
+	test("throws when a worker in `workers` fails validation, rather than falling back to the top-level options", ({
+		expect,
+	}) => {
+		// The shape `getPlatformProxy()` passes: an empty top-level script, with
+		// the real worker in `workers`
+		expect(() =>
+			convertV4MiniflareOptions({
+				script: "",
+				modules: true,
+				workers: [
+					{
+						name: "worker",
+						script: "export default {};",
+						modules: true,
+						bindings: { FOO: "bar" },
+						hyperdrives: {
+							HYPERDRIVE: "postgres://postgres@127.0.0.1:5432/app",
+						},
+					},
+				],
+			})
+		).toThrow(/You must provide a password/);
+	});
+
 	test("preserves service-worker source paths separately from rootPath", ({
 		expect,
 	}) => {
