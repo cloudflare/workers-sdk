@@ -22,6 +22,7 @@ import {
 	createUnboundStorageExplorer,
 	expectValidResponse,
 } from "./helpers";
+import type { ExpectStatic } from "vitest";
 
 const BASE_URL = `http://localhost${CorePaths.EXPLORER}/api`;
 
@@ -294,6 +295,136 @@ describe("KV API", () => {
 
 			expect(response.status).toBe(200);
 			expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+		});
+	});
+
+	describe("GET /storage/kv/namespaces/:namespaceId/metadata/:keyName", () => {
+		// The CLI writes metadata with a multipart form body
+		async function putKeyWithMetadata(
+			expect: ExpectStatic,
+			key: string,
+			value: string,
+			metadata?: string
+		) {
+			const boundary = "----miniflare-test-boundary";
+			const parts = [
+				`--${boundary}`,
+				'Content-Disposition: form-data; name="value"',
+				"",
+				value,
+			];
+			if (metadata !== undefined) {
+				parts.push(
+					`--${boundary}`,
+					'Content-Disposition: form-data; name="metadata"',
+					"",
+					metadata
+				);
+			}
+			parts.push(`--${boundary}--`, "");
+			const response = await mf.dispatchFetch(
+				`${BASE_URL}/storage/kv/namespaces/test-kv-id/values/${encodeURIComponent(
+					key
+				)}`,
+				{
+					method: "PUT",
+					body: parts.join("\r\n"),
+					headers: {
+						"content-type": `multipart/form-data; boundary=${boundary}`,
+					},
+				}
+			);
+			expect(response.status).toBe(200);
+			await response.arrayBuffer();
+		}
+
+		test("returns metadata written with the value", async ({ expect }) => {
+			await putKeyWithMetadata(
+				expect,
+				"metadata-get-key",
+				"test-val",
+				JSON.stringify({ role: "admin" })
+			);
+
+			const response = await mf.dispatchFetch(
+				`${BASE_URL}/storage/kv/namespaces/test-kv-id/metadata/metadata-get-key`
+			);
+
+			expect(response.status).toBe(200);
+			expect(await response.json()).toMatchObject({
+				success: true,
+				result: { role: "admin" },
+			});
+		});
+
+		test("returns nested metadata unchanged", async ({ expect }) => {
+			await putKeyWithMetadata(
+				expect,
+				"nested-metadata-key",
+				"test-val",
+				JSON.stringify({ role: "admin", scope: { team: ["a", "b"] } })
+			);
+
+			const response = await mf.dispatchFetch(
+				`${BASE_URL}/storage/kv/namespaces/test-kv-id/metadata/nested-metadata-key`
+			);
+
+			expect(response.status).toBe(200);
+			expect(await response.json()).toMatchObject({
+				success: true,
+				result: { role: "admin", scope: { team: ["a", "b"] } },
+			});
+		});
+
+		test("returns null metadata for a key without metadata", async ({
+			expect,
+		}) => {
+			const kv = await mf.getKVNamespace("TEST_KV");
+			await kv.put("no-metadata-key", "test-val");
+
+			const response = await mf.dispatchFetch(
+				`${BASE_URL}/storage/kv/namespaces/test-kv-id/metadata/no-metadata-key`
+			);
+
+			expect(response.status).toBe(200);
+			expect(await response.json()).toMatchObject({
+				success: true,
+				result: null,
+			});
+		});
+
+		test("returns 404 for non-existent key", async ({ expect }) => {
+			const response = await mf.dispatchFetch(
+				`${BASE_URL}/storage/kv/namespaces/test-kv-id/metadata/non-existent-metadata-key`
+			);
+
+			expect(response.status).toBe(404);
+			expect(await response.json()).toMatchObject({
+				success: false,
+				errors: [expect.objectContaining({ code: 10009 })],
+			});
+		});
+
+		test("handles URL-encoded key names", async ({ expect }) => {
+			const specialKey = "key with:colons!";
+			await putKeyWithMetadata(
+				expect,
+				specialKey,
+				"special-value",
+				JSON.stringify({ special: true })
+			);
+
+			const response = await mf.dispatchFetch(
+				`${BASE_URL}/storage/kv/namespaces/test-kv-id/metadata/${encodeURIComponent(
+					specialKey
+				)}`
+			);
+
+			expect(response.status).toBe(200);
+			expect(await response.json()).toMatchObject({
+				success: true,
+				result: { special: true },
+			});
 		});
 	});
 
