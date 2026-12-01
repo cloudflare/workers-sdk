@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { EOL } from "node:os";
 import path from "node:path";
 import * as recast from "recast";
@@ -103,17 +103,15 @@ function parseSourceFile(
 
 /**
  * Transforms a file with the provided transformer methods, keeping its final
- * newline and line-ending style, and writes it back to disk.
+ * newline and line-ending style. It doesn't write the result to disk.
  *
  * @param filePath The file to transform.
  * @param methods The recast visitor that applies the transform.
- * @param options Pass `write: false` to only return the transformed source.
  * @returns The transformed source, or `null` for an empty file.
  */
 export function transformFile(
 	filePath: string,
-	methods: recast.types.Visitor,
-	{ write = true }: { write?: boolean } = {}
+	methods: recast.types.Visitor
 ): string | null {
 	const parsed = parseSourceFile(filePath);
 
@@ -125,11 +123,7 @@ export function transformFile(
 	// Use the file's first line ending rather than recast's default, the OS's.
 	// recast prints every line with one ending, so mixed endings are unified
 	const lineTerminator = /\r?\n/.exec(parsed.source)?.[0] ?? EOL;
-	const code = recast.print(parsed.file, { lineTerminator }).code;
-	if (write) {
-		writeFileSync(filePath, code);
-	}
-	return code;
+	return recast.print(parsed.file, { lineTerminator }).code;
 }
 
 /**

@@ -174,7 +174,7 @@ function updateAstroConfig(
 	// Track the adapter identifier name (either from existing import or the one we add)
 	let adapterIdentifier = "cloudflare";
 
-	transformFile(configPath, {
+	const code = transformFile(configPath, {
 		// First pass: check for existing cloudflare import and add if missing
 		visitProgram(path) {
 			const body = path.node.body;
@@ -273,6 +273,9 @@ function updateAstroConfig(
 			return false;
 		},
 	});
+	if (code !== null) {
+		writeFileSync(configPath, code);
+	}
 }
 
 /**

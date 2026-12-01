@@ -12,7 +12,7 @@ import type * as recast from "recast";
  */
 
 /**
- * This function mocks the `transformFile` API but outputs it to the console and writes it
+ * Runs `transformFile` on a snippet, then prints the result to the console and writes it
  * to a dedicated output file for easier testing.
  */
 export const testTransform = (
@@ -30,7 +30,7 @@ export const testTransform = (
 		throw new Error(`Input file must be under dev-snippets/. Got: ${filePath}`);
 	}
 
-	const code = transformFile(resolvedInput, methods, { write: false });
+	const code = transformFile(resolvedInput, methods);
 
 	if (code !== null) {
 		console.log(code);

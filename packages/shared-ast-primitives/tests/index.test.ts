@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as recast from "recast";
@@ -75,9 +75,7 @@ describe("transformFile", () => {
 			const source = `const config = {};${eol}export default config;${eol}`;
 			writeFileSync(file, source);
 
-			transformFile(file, {});
-
-			expect(readFileSync(file, "utf-8")).toBe(source);
+			expect(transformFile(file, {})).toBe(source);
 		}
 	);
 });

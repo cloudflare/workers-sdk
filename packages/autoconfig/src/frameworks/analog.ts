@@ -105,7 +105,7 @@ function configureVite(
 		| undefined;
 	let code: string | null = null;
 	if (config && pluginName) {
-		const visitor: recast.types.Visitor = {
+		code = transformFile(viteConfigPath, {
 			visitCallExpression(call) {
 				const { callee, arguments: args } = call.node;
 				const pluginOptions = args[0];
@@ -156,8 +156,7 @@ function configureVite(
 				configured = true;
 				return false;
 			},
-		};
-		code = transformFile(viteConfigPath, visitor, { write: false });
+		});
 	}
 	if (code === null || !configured) {
 		throw new AutoConfigFrameworkConfigurationError(

@@ -154,7 +154,7 @@ function transformReactRouterConfig(
 		throw new Error("Could not find React Router config file to modify");
 	}
 
-	transformFile(filePath, {
+	const code = transformFile(filePath, {
 		/**
 		 * Visit an export default declaration of the form:
 		 *
@@ -244,6 +244,9 @@ function transformReactRouterConfig(
 			return false;
 		},
 	});
+	if (code !== null) {
+		writeFileSync(filePath, code);
+	}
 }
 
 /**

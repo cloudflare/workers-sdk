@@ -571,7 +571,7 @@ function renderViteConfig(
 	let pluginName = "cloudflare";
 	let programScope: recast.types.NodePath["scope"];
 
-	const visitor: recast.types.Visitor = {
+	const code = transformFile(filePath, {
 		visitProgram(n) {
 			if (plainVite) {
 				programScope = n.scope;
@@ -853,8 +853,8 @@ function renderViteConfig(
 			});
 			return false;
 		},
-	};
-	return transformFile(filePath, visitor, { write: false }) ?? undefined;
+	});
+	return code ?? undefined;
 }
 
 function isModulePackage(projectPath: string): boolean {

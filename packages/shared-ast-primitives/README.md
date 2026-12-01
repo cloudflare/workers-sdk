@@ -38,7 +38,7 @@ Writing codemods often requires trial and error. The package ships a dedicated d
 
 ### `testTransform(filePath, methods)`
 
-Mirrors the production `transformFile()` API but instead of silently writing in place it:
+Runs your transform through the production `transformFile()`, then:
 
 - Prints the transformed source to the console
 - Writes the result to the corresponding path under `dev-snippets-outputs/`
