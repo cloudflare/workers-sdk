@@ -54,20 +54,18 @@ function formatDependencies(packages: string[]): string {
 	return `${formatted.slice(0, -1).join(", ")} and ${formatted.at(-1)}`;
 }
 
-/** The build step that C3 templates run before `wrangler deploy`. */
-const RUN_BUILD_SCRIPT = /^(?:npm|pnpm|yarn|bun|\$npm_execpath) run build$/;
-
 /**
- * Points the `dev` and `deploy` scripts that run Wrangler at cf. `cf deploy` builds the
- * project itself, so it also replaces a build step before `wrangler deploy`. Scripts with
- * Wrangler flags or other steps are left unchanged.
+ * Points the `dev` and `deploy` scripts that run Wrangler at cf, keeping any steps before
+ * `wrangler deploy`. Scripts with Wrangler flags are left unchanged.
  *
  * @param scripts The scripts in the project's package.json.
+ * @param usedVitePlugin Whether the project built with the Vite plugin before migration.
  *
  * @returns All scripts with the rewrites applied, or `undefined` if none apply.
  */
 function rewriteWranglerScripts(
-	scripts: Record<string, unknown>
+	scripts: Record<string, unknown>,
+	usedVitePlugin: boolean
 ): Record<string, unknown> | undefined {
 	const rewrites: Record<string, string> = {};
 	if (scripts.dev === "wrangler dev") {
@@ -75,16 +73,11 @@ function rewriteWranglerScripts(
 	}
 	const deploy =
 		typeof scripts.deploy === "string"
-			? /^(?:(.+) && )?wrangler deploy$/.exec(scripts.deploy)
+			? /^(.+ && )?wrangler deploy$/.exec(scripts.deploy)
 			: null;
-	const buildStep = deploy?.[1];
-	if (
-		deploy &&
-		(buildStep === undefined ||
-			buildStep === scripts.build ||
-			RUN_BUILD_SCRIPT.test(buildStep))
-	) {
-		rewrites.deploy = "cf deploy";
+	if (deploy) {
+		// With the Vite plugin, `wrangler deploy` deployed an existing build wherever it ran
+		rewrites.deploy = `${deploy[1] ?? ""}cf deploy${usedVitePlugin ? " --prebuilt" : ""}`;
 	}
 	return Object.keys(rewrites).length > 0
 		? { ...scripts, ...rewrites }
@@ -198,6 +191,7 @@ export async function migrateBundler(
 		dryRun = false,
 		installDependencies = true,
 		outputDir,
+		usedVitePlugin,
 	} = options;
 	if (bundler !== "vite" && bundler !== "wrangler") {
 		throw new Error(
@@ -340,7 +334,14 @@ export async function migrateBundler(
 			? (JSON.parse(await readFile(packageJsonPath, "utf8")) as PackageJSON)
 			: undefined;
 	const scripts =
-		packageJson?.scripts && rewriteWranglerScripts(packageJson.scripts);
+		packageJson?.scripts &&
+		rewriteWranglerScripts(
+			packageJson.scripts,
+			usedVitePlugin ??
+				(packageJson.dependencies?.["@cloudflare/vite-plugin"] ??
+					packageJson.devDependencies?.["@cloudflare/vite-plugin"]) !==
+					undefined
+		);
 	const changedFiles = [
 		...outputs.keys(),
 		...(followUps.some(({ blocking }) => blocking)

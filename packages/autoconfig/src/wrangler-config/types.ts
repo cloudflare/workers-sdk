@@ -17,6 +17,13 @@ export interface BundlerMigrationOptions {
 	outputDir?: string;
 	/** Whether to install cf and install or upgrade Vite plugin and Wrangler dependencies when needed. Required dependency changes become blocking follow-ups when false. */
 	installDependencies?: boolean;
+	/**
+	 * Whether the project built with `@cloudflare/vite-plugin` before migration. Its `wrangler deploy`
+	 * then deployed an existing build, so the script becomes `cf deploy --prebuilt` instead of `cf deploy`.
+	 * Pass the value from before any setup that adds the plugin. Defaults to whether the project's
+	 * package.json declares it.
+	 */
+	usedVitePlugin?: boolean;
 }
 
 export interface MigrationFollowUp {

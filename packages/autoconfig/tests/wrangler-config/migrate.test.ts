@@ -1802,6 +1802,8 @@ describe("migrateWranglerConfig", () => {
 
 	it.for([
 		{
+			name: "Wrangler-bundled Worker",
+			usedVitePlugin: false,
 			scripts: {
 				deploy: "wrangler deploy",
 				dev: "wrangler dev",
@@ -1810,6 +1812,7 @@ describe("migrateWranglerConfig", () => {
 			expected: { deploy: "cf deploy", dev: "cf dev", start: "wrangler dev" },
 		},
 		{
+			name: "Vite plugin build before deploy",
 			scripts: {
 				build: "react-router build",
 				deploy: "npm run build && wrangler deploy",
@@ -1817,28 +1820,25 @@ describe("migrateWranglerConfig", () => {
 			},
 			expected: {
 				build: "react-router build",
-				deploy: "cf deploy",
+				deploy: "npm run build && cf deploy --prebuilt",
 				preview: "npm run build && wrangler dev",
 			},
 		},
 		{
-			scripts: { deploy: "$npm_execpath run build && wrangler deploy" },
-			expected: { deploy: "cf deploy" },
+			name: "Vite plugin build in predeploy",
+			scripts: { predeploy: "npm run build", deploy: "wrangler deploy" },
+			expected: { predeploy: "npm run build", deploy: "cf deploy --prebuilt" },
 		},
 		{
-			scripts: {
-				build: "astro build",
-				deploy: "astro build && wrangler deploy",
-			},
-			expected: { build: "astro build", deploy: "cf deploy" },
-		},
-		{
+			name: "Wrangler flags",
+			usedVitePlugin: false,
 			scripts: { deploy: "wrangler deploy --minify", dev: "wrangler dev" },
 			expected: { deploy: "wrangler deploy --minify", dev: "cf dev" },
 		},
 	])(
-		"points Wrangler scripts at cf: $scripts.deploy",
-		async ({ scripts, expected }, { expect }) => {
+		"points Wrangler scripts at cf: $name",
+		async ({ usedVitePlugin, scripts, expected }, { expect }) => {
+			// Declares the Vite plugin, as framework setup may have done before this step
 			const packageJson = JSON.stringify({
 				devDependencies: {
 					"@cloudflare/vite-plugin": "^2.0.0-rc.0",
@@ -1856,6 +1856,7 @@ describe("migrateWranglerConfig", () => {
 
 			const preview = await migrate(path.join(cwd, "wrangler.json"), {
 				dryRun: true,
+				usedVitePlugin,
 			});
 			expect(preview.changedFiles).toEqual([
 				"cloudflare.config.ts",
@@ -1865,7 +1866,9 @@ describe("migrateWranglerConfig", () => {
 				packageJson
 			);
 
-			const result = await migrate(path.join(cwd, "wrangler.json"));
+			const result = await migrate(path.join(cwd, "wrangler.json"), {
+				usedVitePlugin,
+			});
 			expect(result.changedFiles).toEqual([
 				"cloudflare.config.ts",
 				"package.json",
