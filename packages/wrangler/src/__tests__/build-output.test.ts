@@ -521,13 +521,14 @@ describe("wrangler build --experimental-cf-build-output", () => {
 		expect(manifest.modules["index.js.map"]).toBeUndefined();
 	});
 
-	it("does not write source maps when `uploadSourceMaps` is disabled", async ({
+	it("does not write source maps when `uploadSourceMaps` is disabled, even with observability enabled", async ({
 		expect,
 	}) => {
 		await seed({
 			"cloudflare.config.ts": `export default { worker: {
 				name: "${WORKER_NAME}",
 				compatibilityDate: "2026-05-18",
+				observability: { enabled: true },
 				entrypoint: "./src/index.js",
 			} };`,
 			"wrangler.config.ts": `export default {

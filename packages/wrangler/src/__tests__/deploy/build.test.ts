@@ -1447,10 +1447,11 @@ export default { fetch() { return new Response(mod); } };`;
 			);
 		});
 
-		it("should not include source map with bundle when upload_source_maps = false", async () => {
+		it("should not include source map with bundle when upload_source_maps = false, even with observability enabled", async () => {
 			writeWranglerConfig({
 				main: "index.ts",
 				upload_source_maps: false,
+				observability: { enabled: true },
 			});
 			writeWorkerSource({ format: "ts" });
 
@@ -1547,11 +1548,12 @@ export default { fetch() { return new Response(mod); } };`;
 			await runWrangler("deploy");
 		});
 
-		it("should not include source maps emitted by custom build when upload_source_maps = false", async () => {
+		it("should not include source maps emitted by custom build when upload_source_maps = false, even with observability enabled", async () => {
 			writeWranglerConfig({
 				no_bundle: true,
 				main: "index.js",
 				upload_source_maps: false,
+				observability: { enabled: true },
 				build: {
 					command: `echo "custom build script"`,
 				},

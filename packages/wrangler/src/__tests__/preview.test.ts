@@ -6223,9 +6223,28 @@ describe("wrangler preview", () => {
 				observability: undefined,
 				included: false,
 			},
+			{
+				label:
+					"include source maps when only the Preview enables observability",
+				uploadSourceMaps: undefined,
+				observability: undefined,
+				previewObservability: { enabled: true },
+				included: true,
+			},
+			{
+				label:
+					"not include source maps when the Preview disables the Worker's observability",
+				uploadSourceMaps: undefined,
+				observability: { enabled: true },
+				previewObservability: { enabled: false },
+				included: false,
+			},
 		])(
 			"should $label",
-			async ({ uploadSourceMaps, observability, included }, { expect }) => {
+			async (
+				{ uploadSourceMaps, observability, previewObservability, included },
+				{ expect }
+			) => {
 				writeFileSync(
 					"wrangler.json",
 					JSON.stringify({
@@ -6234,7 +6253,7 @@ describe("wrangler preview", () => {
 						compatibility_date: "2025-01-01",
 						upload_source_maps: uploadSourceMaps,
 						observability,
-						previews: {},
+						previews: { observability: previewObservability },
 					})
 				);
 

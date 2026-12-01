@@ -1,12 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { isObservabilityEnabled } from "@cloudflare/workers-utils";
+import { isObservabilityEnabled } from "@cloudflare/workers-utils/config";
 import { logger } from "../logger";
-import type {
-	CfModule,
-	CfWorkerSourceMap,
-	ObservabilitySwitches,
-} from "@cloudflare/workers-utils";
+import type { CfModule, CfWorkerSourceMap } from "@cloudflare/workers-utils";
+import type { ObservabilitySwitches } from "@cloudflare/workers-utils/config";
 
 /**
  * Whether to include source maps when uploading a Worker.

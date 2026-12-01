@@ -44,6 +44,12 @@ export type BuildProps = {
 	 * Worker enables Workers Observability, and not uploaded otherwise.
 	 */
 	uploadSourceMaps: boolean | undefined;
+	/**
+	 * The `observability` settings the uploaded Worker runs with, which decide
+	 * whether source maps are uploaded when `uploadSourceMaps` is `undefined`.
+	 * A Preview's `previews.observability` overrides the Worker's.
+	 */
+	observability: Config["observability"];
 	/** Merged: --jsx-factory arg || config.jsx_factory. */
 	jsxFactory: string;
 	/** Merged: --jsx-fragment arg || config.jsx_fragment. */
@@ -100,6 +106,7 @@ export async function buildWorker(
 		noBundle,
 		destination,
 		uploadSourceMaps,
+		observability,
 		jsxFactory,
 		jsxFragment,
 		minify,
@@ -224,10 +231,7 @@ export async function buildWorker(
 		content,
 		type: bundleType,
 	};
-	const sourceMaps = shouldUploadSourceMaps(
-		uploadSourceMaps,
-		config.observability
-	)
+	const sourceMaps = shouldUploadSourceMaps(uploadSourceMaps, observability)
 		? loadSourceMaps(main, modules, bundle, {
 				strict: uploadSourceMaps === true,
 				sourceMapDirectory,

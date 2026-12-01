@@ -95,8 +95,6 @@ export { LOGGER_LEVELS } from "./logger";
 export type { Logger, LoggerLevel } from "./logger";
 
 export { isCI, isInteractive, isNonInteractiveOrCI } from "./is-interactive";
-export { isObservabilityEnabled } from "./config/observability";
-export type { ObservabilitySwitches } from "./config/observability";
 export { openInBrowser } from "./open-in-browser";
 export { clearOutputFilePath, writeOutput } from "./output";
 export type { OutputEntry } from "./output";

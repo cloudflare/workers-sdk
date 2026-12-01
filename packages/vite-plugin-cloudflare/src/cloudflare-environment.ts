@@ -1,6 +1,6 @@
 import assert from "node:assert";
 import { nonPrefixedNodeModules } from "@cloudflare/unenv-preset";
-import { isObservabilityEnabled } from "@cloudflare/workers-utils";
+import { isObservabilityEnabled } from "@cloudflare/workers-utils/config";
 import * as vite from "vite";
 import { nodeBuiltinsRE } from "./nodejs-compat";
 import { additionalModuleRE } from "./plugins/additional-modules";
