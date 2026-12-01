@@ -42,7 +42,7 @@ console.log(JSON.stringify([api.readFileSync.name, api.parseJSON.name, api.UserE
 	]);
 });
 
-it.for(["browser.mjs", "prometheus-metrics.mjs"])(
+it.for(["browser.mjs", "tail-events.mjs", "prometheus-metrics.mjs", "apply-d1-migrations.mjs"])(
 	"loads %s without Node.js builtins",
 	(entry, { expect }) => {
 		const output = execFileSync(
