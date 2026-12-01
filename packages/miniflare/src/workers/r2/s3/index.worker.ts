@@ -20,8 +20,9 @@
 //   rather than silently stored as STANDARD.
 // - Flexible checksums: CRC32 / CRC32C / SHA-1 / SHA-256 request headers are
 //   validated against the body (BadDigest on mismatch; SHA-1 / SHA-256 on
-//   UploadPart return NotImplemented, matching R2). CRC64NVME is still
-//   ignored. The local binding has no checksum surface beyond MD5, so
+//   UploadPart return NotImplemented, and more than one checksum returns
+//   InvalidRequest, matching R2). CRC64NVME, which R2 also verifies, is not
+//   checked. The local binding has no checksum surface beyond MD5, so
 //   verified digests are not stored or echoed on GET/HEAD. The aws-chunked
 //   content encoding SDKs use to stream trailing checksums is not decoded
 //   either; clients must send plain bodies.

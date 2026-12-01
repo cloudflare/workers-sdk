@@ -1,4 +1,5 @@
 import assert from "node:assert";
+import { crc32 } from "node:zlib";
 import { SyntaxValidator } from "fast-xml-validator";
 import { CorePaths } from "../../core/constants";
 import { R2S3Bindings } from "../constants";
@@ -320,37 +321,87 @@ const FLEXIBLE_CHECKSUMS = [
 		algorithm: "CRC32",
 		length: 4,
 		partUpload: true,
-		digest: (body: ArrayBuffer) => crcDigest(body, 0xedb88320),
+		digest: (body: ArrayBuffer) => crcBytes(crc32(new Uint8Array(body))),
 	},
 	{
 		header: "x-amz-checksum-crc32c",
 		algorithm: "CRC32C",
 		length: 4,
 		partUpload: true,
-		digest: (body: ArrayBuffer) => crcDigest(body, 0x82f63b78),
+		digest: (body: ArrayBuffer) => crcBytes(crc32c(new Uint8Array(body))),
 	},
 	{
 		header: "x-amz-checksum-sha1",
-		algorithm: "SHA1",
+		algorithm: "SHA-1",
 		length: 20,
 		partUpload: false,
 		digest: (body: ArrayBuffer) => crypto.subtle.digest("SHA-1", body),
 	},
 	{
 		header: "x-amz-checksum-sha256",
-		algorithm: "SHA256",
+		algorithm: "SHA-256",
 		length: 32,
 		partUpload: false,
 		digest: (body: ArrayBuffer) => crypto.subtle.digest("SHA-256", body),
 	},
 ] as const;
 
+const CRC_CHECKSUM_HEADERS = [
+	"x-amz-checksum-crc32",
+	"x-amz-checksum-crc32c",
+	"x-amz-checksum-crc64nvme",
+];
+
+/**
+ * A checksum header's value, or undefined if it is absent. As in R2, an empty
+ * CRC header counts as absent, while an empty Content-MD5 or SHA header is
+ * present and fails as an invalid digest.
+ */
+function checksumHeader(c: S3Context, name: string): string | undefined {
+	const value = c.req.header(name);
+	if (value === "" && CRC_CHECKSUM_HEADERS.includes(name)) {
+		return undefined;
+	}
+	return value;
+}
+
 function hasVerifiableBodyChecksum(c: S3Context): boolean {
 	if (c.req.header("Content-MD5") !== undefined) {
 		return true;
 	}
 	return FLEXIBLE_CHECKSUMS.some(
-		({ header }) => c.req.header(header) !== undefined
+		({ header }) => checksumHeader(c, header) !== undefined
+	);
+}
+
+/**
+ * The checksum headers R2 counts toward its limit of one checksum per
+ * request: on PutObject, Content-MD5 and every algorithm except CRC64NVME;
+ * on UploadPart, the CRC algorithms including CRC64NVME, but not
+ * Content-MD5. UploadPart rejects SHA-1 / SHA-256 separately.
+ */
+const COUNTED_CHECKSUM_HEADERS = {
+	putObject: ["Content-MD5", ...FLEXIBLE_CHECKSUMS.map(({ header }) => header)],
+	uploadPart: CRC_CHECKSUM_HEADERS,
+};
+
+function checksumLimitError(
+	c: S3Context,
+	partUpload: boolean
+): Response | undefined {
+	const counted = partUpload
+		? COUNTED_CHECKSUM_HEADERS.uploadPart
+		: COUNTED_CHECKSUM_HEADERS.putObject;
+	const provided = counted.filter(
+		(name) => checksumHeader(c, name) !== undefined
+	);
+	if (provided.length <= 1) {
+		return undefined;
+	}
+	return errorResponse(
+		400,
+		"InvalidRequest",
+		"You can only specify one non-default checksum at a time."
 	);
 }
 
@@ -362,6 +413,11 @@ async function verifiedRequestBody(
 	c: S3Context,
 	options: { partUpload?: boolean } = {}
 ): Promise<ReadableStream | ArrayBuffer | string | Response> {
+	const limitError = checksumLimitError(c, options.partUpload === true);
+	if (limitError !== undefined) {
+		return limitError;
+	}
+
 	if (options.partUpload === true) {
 		for (const { header, partUpload } of FLEXIBLE_CHECKSUMS) {
 			const value = c.req.header(header);
@@ -439,7 +495,7 @@ async function verifyFlexibleChecksums(
 	body: ArrayBuffer
 ): Promise<Response | undefined> {
 	for (const { header, algorithm, length, digest } of FLEXIBLE_CHECKSUMS) {
-		const value = c.req.header(header);
+		const value = checksumHeader(c, header);
 		if (value === undefined) {
 			continue;
 		}
@@ -455,20 +511,30 @@ async function verifyFlexibleChecksums(
 	return undefined;
 }
 
-/** IEEE CRC-32 / Castagnoli CRC-32C over `body`, as a 4-byte big-endian digest. */
-function crcDigest(body: ArrayBuffer, polynomial: number): ArrayBuffer {
-	const bytes = new Uint8Array(body);
+const CRC32C_TABLE = new Uint32Array(256).map((_, n) => {
+	let c = n;
+	for (let k = 0; k < 8; k++) {
+		c = c & 1 ? 0x82f63b78 ^ (c >>> 1) : c >>> 1;
+	}
+	return c >>> 0;
+});
+
+/**
+ * Castagnoli CRC-32C of `bytes`. Unlike CRC-32, which `node:zlib` provides
+ * natively, workerd has no CRC-32C, so this uses a lookup table.
+ */
+function crc32c(bytes: Uint8Array): number {
 	let crc = 0xffffffff;
 	for (let i = 0; i < bytes.length; i++) {
-		crc ^= bytes[i];
-		for (let bit = 0; bit < 8; bit++) {
-			crc = (crc >>> 1) ^ (polynomial & -(crc & 1));
-		}
+		crc = CRC32C_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
 	}
-	crc = (crc ^ 0xffffffff) >>> 0;
+	return (crc ^ 0xffffffff) >>> 0;
+}
+
+/** A CRC as the 4-byte big-endian digest that S3 checksum headers carry */
+function crcBytes(crc: number): ArrayBuffer {
 	const out = new ArrayBuffer(4);
-	const view = new DataView(out);
-	view.setUint32(0, crc, false);
+	new DataView(out).setUint32(0, crc, false);
 	return out;
 }
 
