@@ -274,6 +274,33 @@ describe("React Router framework configure()", () => {
 		});
 	});
 
+	describe("project outside the current folder", () => {
+		it("writes the Worker entry and installs isbot in the project", async ({
+			expect,
+		}) => {
+			await mkdir(resolve("site/app"), { recursive: true });
+			await writeFile(
+				resolve("site/react-router.config.ts"),
+				fixture("config-no-future.ts")
+			);
+
+			const framework = createFramework("7.16.0");
+			await framework.configure({
+				...getBaseOptions(),
+				projectPath: resolve("site"),
+			});
+
+			expect(existsSync(resolve("site/workers/app.ts"))).toBe(true);
+			expect(existsSync(resolve("site/app/entry.server.tsx"))).toBe(true);
+			expect(existsSync(resolve("workers"))).toBe(false);
+			expect(cliPackages.installPackages).toHaveBeenCalledWith(
+				"npm",
+				["isbot"],
+				expect.objectContaining({ cwd: resolve("site") })
+			);
+		});
+	});
+
 	describe("entry.server.tsx — existing file not overwritten", () => {
 		beforeEach(async () => {
 			await writeFile(

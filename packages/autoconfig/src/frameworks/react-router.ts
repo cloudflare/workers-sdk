@@ -296,12 +296,13 @@ function needsViteEnvAPIFutureFlag(reactRouterVersion: string): boolean {
  * Otherwise generates the traditional pattern with `AppLoadContext` module augmentation
  * and explicit `env`/`ctx` forwarding.
  *
+ * @param projectPath - Absolute path to the project root.
  * @param useMiddlewarePattern - Whether `v8_middleware` is enabled in the user's config.
  */
-function writeAppTs(useMiddlewarePattern: boolean) {
+function writeAppTs(projectPath: string, useMiddlewarePattern: boolean) {
 	if (useMiddlewarePattern) {
 		writeFileSync(
-			"workers/app.ts",
+			path.join(projectPath, "workers/app.ts"),
 			dedent /* javascript */ `
 				import { createRequestHandler } from "react-router";
 
@@ -321,7 +322,7 @@ function writeAppTs(useMiddlewarePattern: boolean) {
 	}
 
 	writeFileSync(
-		"workers/app.ts",
+		path.join(projectPath, "workers/app.ts"),
 		dedent /* javascript */ `
 				import { createRequestHandler } from "react-router";
 
@@ -357,14 +358,17 @@ function writeAppTs(useMiddlewarePattern: boolean) {
  *
  * If the file already exists on disk it is left untouched and a warning is logged.
  *
+ * @param projectPath - Absolute path to the project root.
  * @param useMiddlewarePattern - Whether `v8_middleware` is enabled in the user's config.
  * @param context - The autoconfig context providing logger and other dependencies.
  */
 function writeEntryServerTsx(
+	projectPath: string,
 	useMiddlewarePattern: boolean,
 	context: AutoConfigContext
 ) {
-	if (existsSync("app/entry.server.tsx")) {
+	const entryServerPath = path.join(projectPath, "app/entry.server.tsx");
+	if (existsSync(entryServerPath)) {
 		context.logger.warn(
 			"The file `app/entry.server.tsx` already exists on disk, and so we're not modifying it. This may lead to deployment failures if `app/entry.server.tsx` is not set up correctly."
 		);
@@ -373,7 +377,7 @@ function writeEntryServerTsx(
 
 	if (useMiddlewarePattern) {
 		writeFileSync(
-			`app/entry.server.tsx`,
+			entryServerPath,
 			dedent /* javascript */ `
 			import type { EntryContext } from "react-router";
 			import { ServerRouter } from "react-router";
@@ -423,7 +427,7 @@ function writeEntryServerTsx(
 	}
 
 	writeFileSync(
-		`app/entry.server.tsx`,
+		entryServerPath,
 		dedent /* javascript */ `
 			import type { AppLoadContext, EntryContext } from "react-router";
 			import { ServerRouter } from "react-router";
@@ -500,18 +504,19 @@ export class ReactRouter extends Framework {
 
 			// A Wrangler config's `main` is the project's own Worker entry, which already renders the app
 			if (wranglerConfig?.main === undefined) {
-				mkdirSync("workers");
+				mkdirSync(path.join(projectPath, "workers"));
 
-				writeAppTs(useMiddlewarePattern);
+				writeAppTs(projectPath, useMiddlewarePattern);
 
 				await installPackages(packageManager.type, ["isbot"], {
+					cwd: projectPath,
 					dev: true,
 					startText: "Installing the isbot package",
 					doneText: `${brandColor(`installed`)} ${dim("isbot")}`,
 					isWorkspaceRoot,
 				});
 
-				writeEntryServerTsx(useMiddlewarePattern, context);
+				writeEntryServerTsx(projectPath, useMiddlewarePattern, context);
 			}
 
 			transformViteConfig(projectPath, {
