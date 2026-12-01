@@ -1559,6 +1559,38 @@ export type WorkersKvNamespaceListANamespaceSKeysResponses = {
 export type WorkersKvNamespaceListANamespaceSKeysResponse =
 	WorkersKvNamespaceListANamespaceSKeysResponses[keyof WorkersKvNamespaceListANamespaceSKeysResponses];
 
+export type WorkersKvNamespaceReadTheMetadataForAKeyData = {
+	body?: never;
+	path: {
+		key_name: WorkersKvKeyName;
+		namespace_id: WorkersKvNamespaceIdentifier;
+	};
+	query?: never;
+	url: "/storage/kv/namespaces/{namespace_id}/metadata/{key_name}";
+};
+
+export type WorkersKvNamespaceReadTheMetadataForAKeyErrors = {
+	/**
+	 * Read the metadata for a key response failure.
+	 */
+	"4XX": WorkersKvApiResponseCommonFailure;
+};
+
+export type WorkersKvNamespaceReadTheMetadataForAKeyError =
+	WorkersKvNamespaceReadTheMetadataForAKeyErrors[keyof WorkersKvNamespaceReadTheMetadataForAKeyErrors];
+
+export type WorkersKvNamespaceReadTheMetadataForAKeyResponses = {
+	/**
+	 * Read the metadata for a key response.
+	 */
+	200: WorkersKvApiResponseCommon & {
+		result?: WorkersKvListMetadata;
+	};
+};
+
+export type WorkersKvNamespaceReadTheMetadataForAKeyResponse =
+	WorkersKvNamespaceReadTheMetadataForAKeyResponses[keyof WorkersKvNamespaceReadTheMetadataForAKeyResponses];
+
 export type WorkersKvNamespaceDeleteKeyValuePairData = {
 	body?: never;
 	path: {

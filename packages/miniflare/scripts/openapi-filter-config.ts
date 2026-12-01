@@ -16,6 +16,10 @@ const config = {
 			methods: ["get"],
 		},
 		{
+			path: "/accounts/{account_id}/storage/kv/namespaces/{namespace_id}/metadata/{key_name}",
+			methods: ["get"],
+		},
+		{
 			path: "/accounts/{account_id}/storage/kv/namespaces/{namespace_id}/values/{key_name}",
 			methods: ["get", "put", "delete"],
 		},

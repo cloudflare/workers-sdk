@@ -8,6 +8,7 @@ import {
 	zWorkersKvNamespaceGetMultipleKeyValuePairsResponse,
 	zWorkersKvNamespaceListANamespaceSKeysResponse,
 	zWorkersKvNamespaceListNamespacesResponse,
+	zWorkersKvNamespaceReadTheMetadataForAKeyResponse,
 	zWorkersKvNamespaceWriteKeyValuePairWithMetadataResponse,
 	zWorkersKvNamespaceWriteMultipleKeyValuePairsResponse,
 } from "../../../src/workers/local-explorer/generated/zod.gen";
@@ -294,6 +295,79 @@ describe("KV API", () => {
 
 			expect(response.status).toBe(200);
 			expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+		});
+	});
+
+	describe("GET /storage/kv/namespaces/:namespaceId/metadata/:keyName", () => {
+		test("returns metadata for an existing key", async ({ expect }) => {
+			const kv = await mf.getKVNamespace("TEST_KV");
+			const metadata = {
+				role: "admin",
+				flags: ["beta", "internal"],
+			};
+			await kv.put("metadata-test-key", "test-value", { metadata });
+
+			const response = await mf.dispatchFetch(
+				`${BASE_URL}/storage/kv/namespaces/test-kv-id/metadata/metadata-test-key`
+			);
+
+			const data = await expectValidResponse(
+				response,
+				zWorkersKvNamespaceReadTheMetadataForAKeyResponse,
+				expect
+			);
+			expect(data.success).toBe(true);
+			expect(data.result).toEqual(metadata);
+		});
+
+		test("returns null for a key without metadata", async ({ expect }) => {
+			const kv = await mf.getKVNamespace("TEST_KV");
+			await kv.put("metadata-less-key", "test-value");
+
+			const response = await mf.dispatchFetch(
+				`${BASE_URL}/storage/kv/namespaces/test-kv-id/metadata/metadata-less-key`
+			);
+
+			const data = await expectValidResponse(
+				response,
+				zWorkersKvNamespaceReadTheMetadataForAKeyResponse,
+				expect
+			);
+			expect(data.success).toBe(true);
+			expect(data.result).toBeNull();
+		});
+
+		test("returns 404 for a non-existent key", async ({ expect }) => {
+			const response = await mf.dispatchFetch(
+				`${BASE_URL}/storage/kv/namespaces/test-kv-id/metadata/non-existent-key-xyz`
+			);
+
+			expect(response.status).toBe(404);
+			expect(await response.json()).toMatchObject({
+				success: false,
+				errors: [expect.objectContaining({ code: 10009 })],
+			});
+		});
+
+		test("handles URL-encoded key names", async ({ expect }) => {
+			const kv = await mf.getKVNamespace("TEST_KV");
+			const specialKey = "metadata:key:with:colons";
+			const metadata = { label: "encoded" };
+			await kv.put(specialKey, "special-value", { metadata });
+
+			const response = await mf.dispatchFetch(
+				`${BASE_URL}/storage/kv/namespaces/test-kv-id/metadata/${encodeURIComponent(
+					specialKey
+				)}`
+			);
+
+			const data = await expectValidResponse(
+				response,
+				zWorkersKvNamespaceReadTheMetadataForAKeyResponse,
+				expect
+			);
+			expect(data.success).toBe(true);
+			expect(data.result).toEqual(metadata);
 		});
 	});
 
