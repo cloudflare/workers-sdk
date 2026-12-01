@@ -346,26 +346,27 @@ describe("deployment and GitHub release retries", () => {
 		};
 	}
 
-	it("finalizes 0.4.9 after 0.4.10 ships without redeploying 0.4.9", async ({
-		expect,
-	}) => {
-		const { older, newer, run, releases, releaseTargets, failNextRelease } =
-			setup();
-		failNextRelease();
-		await expect(run(older, "older")).rejects.toThrow("HTTP 500");
-		expect(releases).toEqual([]);
-		await run(newer, "newer");
-		await run(older, "newer");
-		expect(spawnSync).toHaveBeenCalledTimes(2);
-		expect(releases).toEqual([
-			`${newer.name}@${newer.version}`,
-			`${older.name}@${older.version}`,
-		]);
-		expect(releaseTargets.get(`${older.name}@${older.version}`)).toEqual({
-			sha: "older",
-			makeLatest: "false",
-		});
-	});
+	it.for(["older", "newer"])(
+		"finalizes 0.4.9 from the %s commit after 0.4.10 ships, without redeploying 0.4.9",
+		async (retrySha, { expect }) => {
+			const { older, newer, run, releases, releaseTargets, failNextRelease } =
+				setup();
+			failNextRelease();
+			await expect(run(older, "older")).rejects.toThrow("HTTP 500");
+			expect(releases).toEqual([]);
+			await run(newer, "newer");
+			await run(older, retrySha);
+			expect(spawnSync).toHaveBeenCalledTimes(2);
+			expect(releases).toEqual([
+				`${newer.name}@${newer.version}`,
+				`${older.name}@${older.version}`,
+			]);
+			expect(releaseTargets.get(`${older.name}@${older.version}`)).toEqual({
+				sha: "older",
+				makeLatest: "false",
+			});
+		}
+	);
 
 	it.for([false, true])(
 		"handles a failed confirmation write with a newer intervening attempt: %s",
