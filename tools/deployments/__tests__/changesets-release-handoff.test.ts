@@ -59,15 +59,18 @@ it("reports a tagged private package to the non-npm deployment step", ({
 			"Release snapshot",
 		]);
 		const output = join(cwd, "changesets.ndjson");
-		execFileSync(
-			process.execPath,
-			[join(root, "node_modules/@changesets/cli/bin.js"), "git-tag"],
-			{
-				cwd: workspace,
-				env: { ...process.env, CHANGESETS_OUTPUT: output },
-				stdio: ["ignore", "pipe", "pipe"],
-			}
-		);
+		function runGitTag(report: string) {
+			execFileSync(
+				process.execPath,
+				[join(root, "node_modules/@changesets/cli/bin.js"), "git-tag"],
+				{
+					cwd: workspace,
+					env: { ...process.env, CHANGESETS_OUTPUT: report },
+					stdio: ["ignore", "pipe", "pipe"],
+				}
+			);
+		}
+		runGitTag(output);
 		const events: { packageName: string; tag: string }[] = readFileSync(
 			output,
 			"utf8"
@@ -91,6 +94,14 @@ it("reports a tagged private package to the non-npm deployment step", ({
 		expect(
 			getUpdatedPackages().filter((pkg) => deployableNames.has(pkg.name))
 		).toEqual([{ name, version }]);
+
+		const releaseTag = `${name}@${version}`;
+		git(["push", "origin", `refs/tags/${releaseTag}`]);
+		git(["tag", "--delete", releaseTag]);
+		const retryOutput = join(cwd, "retry.ndjson");
+		writeFileSync(retryOutput, "");
+		runGitTag(retryOutput);
+		expect(readFileSync(retryOutput, "utf8").trim()).toBe("");
 	} finally {
 		vi.unstubAllEnvs();
 		removeDirSync(cwd);

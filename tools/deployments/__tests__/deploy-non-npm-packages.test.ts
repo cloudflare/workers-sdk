@@ -253,6 +253,7 @@ describe("deployment and GitHub release retries", () => {
 			{ sha: string; makeLatest?: string }
 		>();
 		let failRelease = false;
+		let failConfirmation = false;
 		const fetchImpl: typeof fetch = async (input, init) => {
 			const path = decodeURIComponent(new URL(String(input)).pathname).slice(
 				"/repos/cloudflare/workers-sdk/".length
@@ -281,6 +282,10 @@ describe("deployment and GitHub release retries", () => {
 				};
 				const ref =
 					body.ref?.slice("refs/".length) ?? path.slice("git/refs/".length);
+				if (failConfirmation && ref.includes("/versions/")) {
+					failConfirmation = false;
+					return new Response(null, { status: 500 });
+				}
 				refs.set(ref, body.sha);
 				return new Response(null, { status: 201 });
 			}
@@ -335,6 +340,9 @@ describe("deployment and GitHub release retries", () => {
 			failNextRelease: () => {
 				failRelease = true;
 			},
+			failNextConfirmation: () => {
+				failConfirmation = true;
+			},
 		};
 	}
 
@@ -347,7 +355,7 @@ describe("deployment and GitHub release retries", () => {
 		await expect(run(older, "older")).rejects.toThrow("HTTP 500");
 		expect(releases).toEqual([]);
 		await run(newer, "newer");
-		await run(older, "older");
+		await run(older, "newer");
 		expect(spawnSync).toHaveBeenCalledTimes(2);
 		expect(releases).toEqual([
 			`${newer.name}@${newer.version}`,
@@ -358,6 +366,24 @@ describe("deployment and GitHub release retries", () => {
 			makeLatest: "false",
 		});
 	});
+
+	it.for([false, true])(
+		"handles a failed confirmation write with a newer intervening attempt: %s",
+		async (newerAttempt, { expect }) => {
+			const { older, newer, run, releases, failNextConfirmation } = setup();
+			failNextConfirmation();
+			expect((await run(older, "older")).get(older.name)).toContain("HTTP 500");
+			expect(spawnSync).toHaveBeenCalledTimes(1);
+			expect(releases).toEqual([]);
+			if (newerAttempt) {
+				await run(newer, "newer");
+			}
+			await run(older, "older");
+			expect(spawnSync).toHaveBeenCalledTimes(2);
+			const released = newerAttempt ? newer : older;
+			expect(releases).toEqual([`${released.name}@${released.version}`]);
+		}
+	);
 
 	it("does not redeploy or release an unconfirmed older deployment after a newer attempt", async ({
 		expect,
