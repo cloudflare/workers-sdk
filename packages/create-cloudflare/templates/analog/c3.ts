@@ -8,7 +8,7 @@ import {
 } from "@cloudflare/shared-ast-primitives";
 import { runFrameworkGenerator } from "frameworks/index";
 import { getWorkerdCompatibilityDate } from "helpers/compatDate";
-import { usesTypescript } from "helpers/files";
+import { usesTypescript, writeFile } from "helpers/files";
 import { readJSONWithComments, writeJSONWithComments } from "helpers/json";
 import { detectPackageManager } from "helpers/packageManagers";
 import * as recast from "recast";
@@ -69,7 +69,7 @@ const configure = async (ctx: C3Context) => {
 	let configuredNitro = false;
 	let platformOptions: recast.types.namedTypes.ObjectExpression | undefined;
 	let nitroOptions: recast.types.namedTypes.ObjectExpression | undefined;
-	transformFile(filePath, {
+	const code = transformFile(filePath, {
 		visitCallExpression: function (call) {
 			const { callee, arguments: args } = call.node;
 			if (callee.type === "Identifier" && callee.name === "analog") {
@@ -107,6 +107,9 @@ const configure = async (ctx: C3Context) => {
 			return false;
 		},
 	});
+	if (code !== null) {
+		writeFile(filePath, code);
+	}
 	if (!configuredNitro) {
 		throw new Error(
 			`Cannot configure Analog for Cloudflare Workers: no nitro() call found in ${filePath}.`

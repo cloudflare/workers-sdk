@@ -9,6 +9,7 @@ import {
 	parseFile,
 	parseJs,
 	parseTs,
+	transformFile,
 } from "../src/index";
 
 const svelteConfigWithSpread = `import adapter from "@sveltejs/adapter-auto";
@@ -62,6 +63,19 @@ describe("parseFile", () => {
 			expect(parseFile(file)?.body.at(-1)?.type).toBe(
 				"ExportDefaultDeclaration"
 			);
+		}
+	);
+});
+
+describe("transformFile", () => {
+	test.for(["\n", "\r\n"])(
+		"keeps the file's %j line endings and final newline",
+		(eol, { expect }) => {
+			const file = join(mkdtempSync(join(tmpdir(), "transform-file-")), "a.ts");
+			const source = `const config = {};${eol}export default config;${eol}`;
+			writeFileSync(file, source);
+
+			expect(transformFile(file, {})).toBe(source);
 		}
 	);
 });

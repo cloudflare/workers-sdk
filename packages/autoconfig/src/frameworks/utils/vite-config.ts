@@ -1,6 +1,6 @@
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { parseFile } from "@cloudflare/shared-ast-primitives";
+import { parseFile, transformFile } from "@cloudflare/shared-ast-primitives";
 import {
 	parsePackageJSON,
 	readFileSync,
@@ -566,16 +566,12 @@ function renderViteConfig(
 		throw unsupportedCommonJsViteConfig();
 	}
 	let deferPluginImport = target === "cf" && bundleAsCommonJs;
-	const ast = parseFile(filePath);
-	if (!ast) {
-		return;
-	}
 	const removedIncompatiblePlugins = new Set<string>();
 	let exportedCall: types.namedTypes.CallExpression | undefined;
 	let pluginName = "cloudflare";
 	let programScope: recast.types.NodePath["scope"];
 
-	recast.visit(ast, {
+	const code = transformFile(filePath, {
 		visitProgram(n) {
 			if (plainVite) {
 				programScope = n.scope;
@@ -858,7 +854,7 @@ function renderViteConfig(
 			return false;
 		},
 	});
-	return recast.print(ast).code;
+	return code ?? undefined;
 }
 
 function isModulePackage(projectPath: string): boolean {
