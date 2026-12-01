@@ -189,6 +189,9 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 				);
 			} else {
 				expect(project.cfBuildError).toBeUndefined();
+				if (customBuild) {
+					expect(project.buildCommand).toBe("next build");
+				}
 			}
 			expect(project.buildCommand ?? "").not.toContain("cf:build");
 		}
