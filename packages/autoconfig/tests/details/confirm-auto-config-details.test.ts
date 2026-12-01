@@ -197,7 +197,7 @@ describe("autoconfig details - confirmAutoConfigDetails()", () => {
 			expect(updatedAutoConfigDetails.framework?.name).toBe("Nuxt");
 		});
 
-		test("the detected Worker name can be kept even if a new name couldn't use it", async ({
+		test("the Wrangler config's Worker name can be kept even if a new name couldn't use it", async ({
 			expect,
 		}) => {
 			const modifyContext = createMockContext({
@@ -211,6 +211,7 @@ describe("autoconfig details - confirmAutoConfigDetails()", () => {
 			await confirmAutoConfigDetails(
 				{
 					workerName: "store_api",
+					wranglerConfig: { name: "store_api" },
 					projectPath: "<PROJECT_PATH>",
 					configured: false,
 					framework: new Static({ id: "static", name: "Static" }),
