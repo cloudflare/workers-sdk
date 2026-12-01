@@ -5,6 +5,10 @@ on:
     branches:
       - main
 
+concurrency:
+  group: changesets-main
+  queue: max
+
 permissions:
   id-token: write
   contents: read
@@ -60,6 +64,8 @@ jobs:
         with:
           github-token: ${{ secrets.GH_ACCESS_TOKEN }}
           push-with-git-cli: false
+          push-git-tags: false
+          create-github-releases: false
           version-script: node -r esbuild-register tools/deployments/changeset-version.ts
           publish-script: node -r esbuild-register tools/deployments/publish-packages.ts
         env:
@@ -102,11 +108,20 @@ jobs:
           WORKERS_SHARED_SENTRY_ACCESS_SECRET: ${{ secrets.WORKERS_SHARED_SENTRY_ACCESS_SECRET }}
           WORKERS_SHARED_SENTRY_AUTH_TOKEN: ${{ secrets.WORKERS_SHARED_SENTRY_AUTH_TOKEN }}
 
+      - name: Create GitHub Tags and Releases
+        id: finalize
+        if: steps.changesets.outputs.published == 'true'
+        run: node -r esbuild-register tools/deployments/finalize-github-releases.ts
+        env:
+          GITHUB_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
+          PUBLISHED_PACKAGES: ${{ steps.changesets.outputs.published-packages }}
+
       - name: Send Alert
         if: always()
         run: node -r esbuild-register tools/deployments/alert-on-error.ts
         env:
           PUBLISH_STATUS: ${{ steps.changesets.outcome }}
+          RELEASE_STATUS: ${{ steps.finalize.outcome }}
           HAS_CHANGESETS: ${{ steps.changesets.outputs.has-changesets }}
           DEPLOYMENT_STATUS: ${{ steps.deploy.outputs.status }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

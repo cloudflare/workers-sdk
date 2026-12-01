@@ -145,6 +145,8 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
 
 ### Handle Changesets (changesets.yml)
 
+Runs are queued so Version PR updates cannot race on the action's temporary branch and publishing runs do not overlap.
+
 - Triggers
   - Commits merged to the `main` branch, on the Cloudflare fork.
 - Actions
@@ -163,7 +165,8 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
   - Between tiers it polls the registry until every version just published is resolvable _and_ its tarball is fetchable, then waits a further `PUBLISH_PROPAGATION_MIN_SECONDS` — a successful read only proves the release runner's own CDN edge is up to date. That settle time is unconditional rather than a floor on the total gate duration: other edges can only serve a version once it is retrievable from the origin, and the first successful read is the best available proxy for when that happened. If a version never appears within `PUBLISH_PROPAGATION_TIMEOUT_SECONDS`, the release fails instead of publishing a broken dependent.
   - Only `dependencies`/`peerDependencies`/`optionalDependencies` create ordering. `devDependencies` are excluded: consumers never install them, and including them would create cycles because packages like `wrangler` dev-depend on their own dependents.
   - Packages whose exact version is already on npm are skipped, so re-running a partially failed release picks up only what is still missing. That "is it already published?" check runs once per tier _during_ the release, so its reads are retried (`PUBLISH_READ_RETRY_ATTEMPTS`, with exponential backoff) — otherwise one transient 5xx while checking a later tier would abort a run that had already published earlier tiers. A 404 is not retried, since it legitimately means "not published yet".
-  - If any package in a tier fails, later tiers are not attempted and **no git tags are created**, so a re-run retries cleanly. At the end, `changeset git-tag` creates local tags and records them in `CHANGESETS_OUTPUT`. Changesets Action uses those records to create remote tags via the GitHub API (rather than `git push`), create GitHub releases, and populate `published-packages` for non-npm deployments.
+  - If any package in a tier fails, later tiers are not attempted and **no git tags are created**, so a re-run retries cleanly. At the end, `changeset git-tag` creates local tags and records them in `CHANGESETS_OUTPUT`. Changesets Action converts those records into `published-packages` for non-npm deployments and GitHub finalization, but does not push tags or create releases itself.
+  - After the non-npm deployment step, `finalize-github-releases.ts` creates GitHub releases with the workflow commit as `target_commitish`, or creates only a tag at that commit for packages without a matching changelog entry. It rejects existing tags on another commit, verifies the resulting tag targets, and surfaces API failures. Finalization is not atomic across packages.
   - Run `node -r esbuild-register tools/deployments/publish-packages.ts --dry-run` to print the computed tiers without publishing.
 
 ## C3 related actions

@@ -110,6 +110,9 @@ overrides:
   socks-proxy-agent>socks: 2.8.10
 
 patchedDependencies:
+  '@changesets/cli@3.0.3':
+    hash: c8652c609abf522c65faa979a05b0954025f91c2eed9270239ee1bd2fd2c4cf9
+    path: patches/@changesets__cli@3.0.3.patch
   '@cloudflare/component-listbox@1.10.6':
     hash: 67542a8abb29df36ad2c426409243d1167ca0080d2763f6ae3cce3c731c69107
     path: patches/@cloudflare__component-listbox@1.10.6.patch
@@ -138,7 +141,7 @@ importers:
         version: 1.0.1
       '@changesets/cli':
         specifier: ^3.0.3
-        version: 3.0.3
+        version: 3.0.3(patch_hash=c8652c609abf522c65faa979a05b0954025f91c2eed9270239ee1bd2fd2c4cf9)
       '@changesets/parse':
         specifier: ^1.0.0
         version: 1.0.0
@@ -17229,7 +17232,7 @@ snapshots:
       '@changesets/get-github-info': 1.0.1
       '@changesets/types': 7.0.0
 
-  '@changesets/cli@3.0.3':
+  '@changesets/cli@3.0.3(patch_hash=c8652c609abf522c65faa979a05b0954025f91c2eed9270239ee1bd2fd2c4cf9)':
     dependencies:
       '@changesets/apply-release-plan': 8.1.1
       '@changesets/assemble-release-plan': 7.0.0

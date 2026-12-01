@@ -31,8 +31,8 @@ import { gt, prerelease, valid } from "semver";
  *
  * Publishing here is deliberately split from tagging. Once every tier has been
  * published we hand off to `changeset git-tag`, which records the tags in
- * `CHANGESETS_OUTPUT`. `changesets/action` reads those records to create GitHub
- * releases and populate its `published-packages` output for non-npm deployments.
+ * `CHANGESETS_OUTPUT`. `changesets/action` turns those records into its
+ * `published-packages` output for non-npm deployments and GitHub finalization.
  */
 
 /** The registry we publish to, and check for propagation against. */

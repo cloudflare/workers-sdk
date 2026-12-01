@@ -16,6 +16,13 @@ if (require.main === module) {
 		});
 	}
 
+	if (process.env.RELEASE_STATUS === "failure") {
+		status.push({
+			label: "GitHub release",
+			details: "Failed to finalize GitHub tags or releases",
+		});
+	}
+
 	if (process.env.DEPLOYMENT_STATUS) {
 		try {
 			const deploymentStatus = JSON.parse(
