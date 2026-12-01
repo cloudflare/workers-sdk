@@ -1,11 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { afterEach, describe, it, vitest } from "vitest";
+import { afterEach, beforeEach, describe, it, vitest } from "vitest";
 import {
 	deployNonNpmPackages,
 	deployPackage,
 	findDeployablePackageNames,
 	getUpdatedPackages,
 } from "../deploy-non-npm-packages";
+import { createDeploymentJournal } from "../deployment-journal";
+import { finalizeGitHubReleases } from "../finalize-github-releases";
 import type { UpdatedPackage } from "../deploy-non-npm-packages";
 import type { Mock } from "vitest";
 
@@ -13,6 +15,29 @@ vitest.mock("node:child_process", async () => {
 	return {
 		spawnSync: vitest.fn(),
 	};
+});
+
+const successfulSpawn = {
+	status: 0,
+	signal: null,
+	pid: 1,
+	output: [],
+	stdout: "",
+	stderr: "",
+};
+const journal = {
+	prepare: vitest.fn(async () => ({ state: "deploy" as const })),
+	complete: vitest.fn(async () => {}),
+};
+
+beforeEach(() => {
+	vitest.clearAllMocks();
+	vitest.mocked(spawnSync).mockReturnValue(successfulSpawn);
+});
+
+afterEach(() => {
+	vitest.restoreAllMocks();
+	vitest.unstubAllEnvs();
 });
 
 describe("getUpdatedPackages()", () => {
@@ -115,27 +140,41 @@ describe("deployPackage", () => {
 	it("should run `pnpm deploy` for the given package via `spawnSync`", ({
 		expect,
 	}) => {
-		deployPackage("foo", new Map());
+		vitest.stubEnv("GITHUB_TOKEN", "test-token");
+		deployPackage("foo");
 		expect(spawnSync).toHaveBeenCalledWith(
 			"pnpm",
 			["-F", "foo", "run", "deploy"],
 			expect.any(Object)
 		);
+		expect(vitest.mocked(spawnSync).mock.calls[0]?.[2]?.env).not.toHaveProperty(
+			"GITHUB_TOKEN"
+		);
 	});
 
-	it("should ignore failures in `spawnSync`", ({ expect }) => {
-		(spawnSync as Mock).mockImplementationOnce(() => {
-			throw new Error("Bad deployment");
-		});
-		const logs: string[] = [];
-		vitest.spyOn(console, "error").mockImplementation((v) => logs.push(v));
-		deployPackage("foo", new Map());
-		expect(logs[0]).toMatchInlineSnapshot(`"::error::Failed to deploy "foo"."`);
-	});
+	it.for([
+		{ result: { status: 1 }, message: "exited with status 1" },
+		{
+			result: { signal: "SIGTERM" as const, status: null },
+			message: "terminated by SIGTERM",
+		},
+		{
+			result: { error: new Error("spawn failed"), status: null },
+			message: "spawn failed",
+		},
+	])(
+		"reports an unsuccessful deploy command (%o)",
+		({ result, message }, { expect }) => {
+			vitest
+				.mocked(spawnSync)
+				.mockReturnValueOnce({ ...successfulSpawn, ...result });
+			expect(() => deployPackage("foo")).toThrow(message);
+		}
+	);
 });
 
 describe("deployNonNpmPackages()", () => {
-	it("should run `pnpm deploy` on each deployable updated package", ({
+	it("should run `pnpm deploy` on each deployable updated package", async ({
 		expect,
 	}) => {
 		const updatedPackages: UpdatedPackage[] = [
@@ -146,7 +185,12 @@ describe("deployNonNpmPackages()", () => {
 		];
 		const deployablePackageNames = new Set(["a", "c", "e"]);
 		vitest.spyOn(console, "log").mockImplementation(() => {});
-		deployNonNpmPackages(updatedPackages, deployablePackageNames);
+		const result = await deployNonNpmPackages(
+			updatedPackages,
+			deployablePackageNames,
+			journal
+		);
+		expect(result.releasePackages).toEqual(updatedPackages);
 		expect((console.log as Mock).mock.calls.flat()).toMatchInlineSnapshot(`
 			[
 			  "Checking for non-npm packages to deploy...",
@@ -159,18 +203,190 @@ describe("deployNonNpmPackages()", () => {
 		`);
 	});
 
-	it("should run display an informative message if no packages to deploy", ({
+	it("displays an informative message if there are no packages to deploy", async ({
 		expect,
 	}) => {
 		const updatedPackages: UpdatedPackage[] = [];
 		const deployablePackageNames = new Set(["a", "c", "e"]);
 		vitest.spyOn(console, "log").mockImplementation(() => {});
-		deployNonNpmPackages(updatedPackages, deployablePackageNames);
+		await deployNonNpmPackages(
+			updatedPackages,
+			deployablePackageNames,
+			journal
+		);
 		expect((console.log as Mock).mock.calls.flat()).toMatchInlineSnapshot(`
 			[
 			  "Checking for non-npm packages to deploy...",
 			  "No non-npm packages to deploy.",
 			]
 		`);
+	});
+
+	it("omits a failed deployment from the release handoff without blocking other packages", async ({
+		expect,
+	}) => {
+		const failed = { name: "failed", version: "1.0.0" };
+		const deployed = { name: "deployed", version: "1.0.0" };
+		const published = { name: "published", version: "1.0.0" };
+		vitest
+			.mocked(spawnSync)
+			.mockReturnValueOnce({ ...successfulSpawn, status: 1 });
+		const { releasePackages, deploymentErrors } = await deployNonNpmPackages(
+			[failed, deployed, published],
+			new Set([failed.name, deployed.name]),
+			journal
+		);
+		expect(releasePackages).toEqual([deployed, published]);
+		expect(deploymentErrors.get(failed.name)).toContain("status 1");
+		expect(journal.complete).toHaveBeenCalledExactlyOnceWith(deployed);
+	});
+});
+
+describe("deployment and GitHub release retries", () => {
+	function setup() {
+		const older = { name: "@cloudflare/quick-edit", version: "0.4.9" };
+		const newer = { ...older, version: "0.4.10" };
+		const refs = new Map<string, string>();
+		const releases: string[] = [];
+		const releaseTargets = new Map<
+			string,
+			{ sha: string; makeLatest?: string }
+		>();
+		let failRelease = false;
+		const fetchImpl: typeof fetch = async (input, init) => {
+			const path = decodeURIComponent(new URL(String(input)).pathname).slice(
+				"/repos/cloudflare/workers-sdk/".length
+			);
+			if (path.startsWith("git/ref/")) {
+				const sha = refs.get(path.slice("git/ref/".length));
+				return sha
+					? Response.json({ object: { type: "commit", sha } })
+					: new Response(null, { status: 404 });
+			}
+			if (
+				path === "compare/older...newer" ||
+				path === "compare/newer...older"
+			) {
+				return Response.json({
+					status: path === "compare/older...newer" ? "ahead" : "behind",
+				});
+			}
+			if (
+				path === "git/refs" ||
+				(path.startsWith("git/refs/") && init?.method === "PATCH")
+			) {
+				const body = JSON.parse(String(init?.body)) as {
+					ref?: string;
+					sha: string;
+				};
+				const ref =
+					body.ref?.slice("refs/".length) ?? path.slice("git/refs/".length);
+				refs.set(ref, body.sha);
+				return new Response(null, { status: 201 });
+			}
+			if (path === "releases" && init?.method === "POST") {
+				if (failRelease) {
+					failRelease = false;
+					return new Response(null, { status: 500 });
+				}
+				const body = JSON.parse(String(init.body)) as {
+					tag_name: string;
+					target_commitish: string;
+					make_latest?: string;
+				};
+				refs.set(`tags/${body.tag_name}`, body.target_commitish);
+				releases.push(body.tag_name);
+				releaseTargets.set(body.tag_name, {
+					sha: body.target_commitish,
+					makeLatest: body.make_latest,
+				});
+				return new Response(null, { status: 201 });
+			}
+			throw new Error(`Unexpected request: ${init?.method} ${path}`);
+		};
+		async function run(pkg: UpdatedPackage, sha: string) {
+			const context = {
+				apiUrl: "https://api.github.test",
+				repository: "cloudflare/workers-sdk",
+				token: "test-token",
+				sha,
+				fetchImpl,
+			};
+			const { releasePackages, deploymentErrors } = await deployNonNpmPackages(
+				[pkg],
+				new Set([pkg.name]),
+				createDeploymentJournal(context)
+			);
+			await finalizeGitHubReleases(
+				releasePackages.map((candidate) => ({
+					...candidate,
+					notes: "Release notes",
+				})),
+				context
+			);
+			return deploymentErrors;
+		}
+		return {
+			older,
+			newer,
+			run,
+			releases,
+			releaseTargets,
+			failNextRelease: () => {
+				failRelease = true;
+			},
+		};
+	}
+
+	it("finalizes 0.4.9 after 0.4.10 ships without redeploying 0.4.9", async ({
+		expect,
+	}) => {
+		const { older, newer, run, releases, releaseTargets, failNextRelease } =
+			setup();
+		failNextRelease();
+		await expect(run(older, "older")).rejects.toThrow("HTTP 500");
+		expect(releases).toEqual([]);
+		await run(newer, "newer");
+		await run(older, "older");
+		expect(spawnSync).toHaveBeenCalledTimes(2);
+		expect(releases).toEqual([
+			`${newer.name}@${newer.version}`,
+			`${older.name}@${older.version}`,
+		]);
+		expect(releaseTargets.get(`${older.name}@${older.version}`)).toEqual({
+			sha: "older",
+			makeLatest: "false",
+		});
+	});
+
+	it("does not redeploy or release an unconfirmed older deployment after a newer attempt", async ({
+		expect,
+	}) => {
+		const { older, newer, run, releases } = setup();
+		vitest
+			.mocked(spawnSync)
+			.mockReturnValueOnce({ ...successfulSpawn, status: 1 });
+		expect((await run(older, "older")).get(older.name)).toContain("status 1");
+		vitest
+			.mocked(spawnSync)
+			.mockReturnValueOnce({ ...successfulSpawn, status: 1 });
+		expect((await run(newer, "newer")).get(newer.name)).toContain("status 1");
+		await run(older, "older");
+		expect(spawnSync).toHaveBeenCalledTimes(2);
+		expect(releases).toEqual([]);
+	});
+
+	it("allows a failed current deployment to retry and release", async ({
+		expect,
+	}) => {
+		const { older, run, releases } = setup();
+		vitest
+			.mocked(spawnSync)
+			.mockReturnValueOnce({ ...successfulSpawn, status: 1 });
+		await run(older, "older");
+		expect(releases).toEqual([]);
+		await run(older, "older");
+		expect(spawnSync).toHaveBeenCalledTimes(2);
+		expect(releases).toEqual([`${older.name}@${older.version}`]);
 	});
 });

@@ -41,6 +41,11 @@ if (require.main === module) {
 				details: `Failed to parse deployment status: ${e}. Received: "${process.env.DEPLOYMENT_STATUS}"`,
 			});
 		}
+	} else if (process.env.DEPLOY_STEP_STATUS === "failure") {
+		status.push({
+			label: "Deployment",
+			details: "Deployment step failed without reporting package results",
+		});
 	}
 
 	if (status.length > 0) {

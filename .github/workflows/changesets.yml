@@ -95,10 +95,10 @@ jobs:
 
       - name: Deploy non-NPM Packages
         id: deploy
-        run: |
-          node -r esbuild-register tools/deployments/deploy-non-npm-packages.ts
-          echo "status=$(cat deployment-status.json)" >> $GITHUB_OUTPUT;
+        if: steps.changesets.outputs.published == 'true'
+        run: node -r esbuild-register tools/deployments/deploy-non-npm-packages.ts
         env:
+          GITHUB_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
           PUBLISHED_PACKAGES: ${{ steps.changesets.outputs.published-packages }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           WORKERS_NEW_CLOUDFLARE_ACCOUNT_ID: ${{ secrets.WORKERS_NEW_CLOUDFLARE_ACCOUNT_ID }}
@@ -110,11 +110,11 @@ jobs:
 
       - name: Create GitHub Tags and Releases
         id: finalize
-        if: steps.changesets.outputs.published == 'true'
+        if: ${{ !cancelled() && steps.deploy.outputs.release-packages != '' && steps.deploy.outputs.release-packages != '[]' }}
         run: node -r esbuild-register tools/deployments/finalize-github-releases.ts
         env:
           GITHUB_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
-          PUBLISHED_PACKAGES: ${{ steps.changesets.outputs.published-packages }}
+          PUBLISHED_PACKAGES: ${{ steps.deploy.outputs.release-packages }}
 
       - name: Send Alert
         if: always()
@@ -124,5 +124,6 @@ jobs:
           RELEASE_STATUS: ${{ steps.finalize.outcome }}
           HAS_CHANGESETS: ${{ steps.changesets.outputs.has-changesets }}
           DEPLOYMENT_STATUS: ${{ steps.deploy.outputs.status }}
+          DEPLOY_STEP_STATUS: ${{ steps.deploy.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           TOKEN: ${{ secrets.STATUS_BOT_SECRET }}

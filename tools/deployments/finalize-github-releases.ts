@@ -1,10 +1,16 @@
-/* eslint-disable turbo/no-undeclared-env-vars -- this script reads CI environment variables */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getUpdatedPackages } from "./deploy-non-npm-packages";
+import {
+	createGitHubReleaseRequest,
+	encodeRef,
+	getGitHubReleaseContext,
+} from "./github-release-api";
+import type { ReleasePackage } from "./deploy-non-npm-packages";
+import type { GitHubReleaseContext } from "./github-release-api";
 
-type Release = { name: string; version: string; notes?: string };
+type Release = ReleasePackage & { notes?: string };
 
 /** Reads the matching release notes without treating headings in fenced code as versions. */
 export function getReleaseNotes(
@@ -37,45 +43,16 @@ export function getReleaseNotes(
 	return changelog.slice(start).trim();
 }
 
-/** Creates tags and releases at the workflow SHA, never at the default branch tip. */
+/** Creates tags and releases at the deployed or workflow SHA, never at the default branch tip. */
 export async function finalizeGitHubReleases(
 	releases: Release[],
-	{
-		apiUrl,
-		repository,
-		sha,
-		token,
-		fetchImpl = fetch,
-	}: {
-		apiUrl: string;
-		repository: string;
-		sha: string;
-		token: string;
-		fetchImpl?: typeof fetch;
-	}
+	context: GitHubReleaseContext
 ): Promise<void> {
-	async function request(path: string, body?: Record<string, unknown>) {
-		const response = await fetchImpl(`${apiUrl}/repos/${repository}/${path}`, {
-			method: body ? "POST" : "GET",
-			headers: {
-				Authorization: `Bearer ${token}`,
-				Accept: "application/vnd.github+json",
-				"Content-Type": "application/json",
-			},
-			body: body ? JSON.stringify(body) : undefined,
-			redirect: "error",
-		});
-		if (!response.ok && (body || response.status !== 404)) {
-			throw new Error(
-				`GitHub ${body ? "POST" : "GET"} ${path} failed: HTTP ${response.status}`
-			);
-		}
-		return response;
-	}
-
-	for (const { name, version, notes } of releases) {
+	const request = createGitHubReleaseRequest(context);
+	for (const { name, version, notes, deploymentSha, superseded } of releases) {
+		const sha = deploymentSha ?? context.sha;
 		const tag = `${name}@${version}`;
-		const encodedTag = tag.split("/").map(encodeURIComponent).join("/");
+		const encodedTag = encodeRef(tag);
 		async function tagExists() {
 			const response = await request(`git/ref/tags/${encodedTag}`);
 			if (response.status === 404) {
@@ -111,6 +88,7 @@ export async function finalizeGitHubReleases(
 				target_commitish: sha,
 				body: notes,
 				prerelease: version.includes("-"),
+				...(superseded ? { make_latest: "false" } : {}),
 			});
 		}
 		if (!(await tagExists())) {
@@ -120,20 +98,18 @@ export async function finalizeGitHubReleases(
 }
 
 async function main() {
-	const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_TOKEN } =
-		process.env;
-	if (!GITHUB_API_URL || !GITHUB_REPOSITORY || !GITHUB_SHA || !GITHUB_TOKEN) {
-		throw new Error(
-			"GitHub release finalization requires a GitHub Actions environment and token"
-		);
-	}
+	const context = getGitHubReleaseContext();
+	const env = { ...process.env };
+	delete env.GITHUB_TOKEN;
 	const packages: { name: string; path: string }[] = JSON.parse(
 		execFileSync("pnpm", ["--recursive", "list", "--depth", "-1", "--json"], {
 			encoding: "utf8",
+			env,
 		})
 	);
 	const paths = new Map(packages.map(({ name, path }) => [name, path]));
-	const releases = getUpdatedPackages().map(({ name, version }) => {
+	const releases = getUpdatedPackages().map((pkg) => {
+		const { name, version } = pkg;
 		const packageDir = paths.get(name);
 		if (!packageDir) {
 			throw new Error(`No workspace package found for ${name}`);
@@ -142,14 +118,9 @@ async function main() {
 		const notes = existsSync(changelog)
 			? getReleaseNotes(readFileSync(changelog, "utf8"), version)
 			: undefined;
-		return { name, version, notes };
+		return { ...pkg, notes };
 	});
-	await finalizeGitHubReleases(releases, {
-		apiUrl: GITHUB_API_URL,
-		repository: GITHUB_REPOSITORY,
-		sha: GITHUB_SHA,
-		token: GITHUB_TOKEN,
-	});
+	await finalizeGitHubReleases(releases, context);
 }
 
 if (require.main === module) {
