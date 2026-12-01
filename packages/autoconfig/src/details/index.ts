@@ -634,7 +634,7 @@ export async function confirmAutoConfigDetails(
 			defaultValue: autoConfigDetails.workerName ?? "",
 			validate: (value: string) => {
 				// An existing Worker keeps its Wrangler name, even one a new name couldn't use
-				if (value === autoConfigDetails.wranglerConfig?.name) {
+				if (value && value === autoConfigDetails.wranglerConfig?.name) {
 					return true;
 				}
 				const validity = checkWorkerNameValidity(value);
