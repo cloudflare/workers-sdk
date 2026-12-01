@@ -296,13 +296,20 @@ function needsViteEnvAPIFutureFlag(reactRouterVersion: string): boolean {
  * Otherwise generates the traditional pattern with `AppLoadContext` module augmentation
  * and explicit `env`/`ctx` forwarding.
  *
+ * An existing file is kept, since it's the project's own Worker entry.
+ *
  * @param projectPath - Absolute path to the project root.
  * @param useMiddlewarePattern - Whether `v8_middleware` is enabled in the user's config.
  */
 function writeAppTs(projectPath: string, useMiddlewarePattern: boolean) {
+	const appTsPath = path.join(projectPath, "workers/app.ts");
+	if (existsSync(appTsPath)) {
+		return;
+	}
+
 	if (useMiddlewarePattern) {
 		writeFileSync(
-			path.join(projectPath, "workers/app.ts"),
+			appTsPath,
 			dedent /* javascript */ `
 				import { createRequestHandler } from "react-router";
 
@@ -322,7 +329,7 @@ function writeAppTs(projectPath: string, useMiddlewarePattern: boolean) {
 	}
 
 	writeFileSync(
-		path.join(projectPath, "workers/app.ts"),
+		appTsPath,
 		dedent /* javascript */ `
 				import { createRequestHandler } from "react-router";
 
@@ -504,7 +511,7 @@ export class ReactRouter extends Framework {
 
 			// A Wrangler config's `main` is the project's own Worker entry, which already renders the app
 			if (wranglerConfig?.main === undefined) {
-				mkdirSync(path.join(projectPath, "workers"));
+				mkdirSync(path.join(projectPath, "workers"), { recursive: true });
 
 				writeAppTs(projectPath, useMiddlewarePattern);
 

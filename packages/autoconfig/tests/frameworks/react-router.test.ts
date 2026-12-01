@@ -279,6 +279,8 @@ describe("React Router framework configure()", () => {
 			expect,
 		}) => {
 			await mkdir(resolve("site/app"), { recursive: true });
+			await mkdir(resolve("site/workers"), { recursive: true });
+			await writeFile(resolve("site/workers/queue.ts"), "// another Worker");
 			await writeFile(
 				resolve("site/react-router.config.ts"),
 				fixture("config-no-future.ts")
@@ -291,6 +293,7 @@ describe("React Router framework configure()", () => {
 			});
 
 			expect(existsSync(resolve("site/workers/app.ts"))).toBe(true);
+			expect(existsSync(resolve("site/workers/queue.ts"))).toBe(true);
 			expect(existsSync(resolve("site/app/entry.server.tsx"))).toBe(true);
 			expect(existsSync(resolve("workers"))).toBe(false);
 			expect(cliPackages.installPackages).toHaveBeenCalledWith(
@@ -298,6 +301,27 @@ describe("React Router framework configure()", () => {
 				["isbot"],
 				expect.objectContaining({ cwd: resolve("site") })
 			);
+		});
+	});
+
+	describe("workers/app.ts — existing file not overwritten", () => {
+		beforeEach(async () => {
+			await writeFile(
+				resolve("react-router.config.ts"),
+				fixture("config-no-future.ts")
+			);
+		});
+
+		it("does not overwrite an existing workers/app.ts", async ({ expect }) => {
+			const existingContent = "// existing Worker entry";
+			await mkdir(resolve("workers"), { recursive: true });
+			await writeFile(resolve("workers/app.ts"), existingContent);
+
+			const framework = createFramework("7.16.0");
+			await framework.configure(getBaseOptions());
+
+			const content = readFileSync(resolve("workers/app.ts"), "utf-8");
+			expect(content).toBe(existingContent);
 		});
 	});
 
