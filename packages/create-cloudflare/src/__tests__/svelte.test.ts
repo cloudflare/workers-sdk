@@ -32,9 +32,7 @@ export default defineConfig({
 			);
 		}
 		await configure(ctx);
-		expect(
-			readFileSync("vite.config.js", "utf8").replaceAll("\r\n", "\n")
-		).toBe(
+		expect(readFileSync("vite.config.js", "utf8")).toBe(
 			source.replace("@sveltejs/adapter-auto", "@sveltejs/adapter-cloudflare")
 		);
 	});

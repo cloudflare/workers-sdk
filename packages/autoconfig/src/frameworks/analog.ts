@@ -6,6 +6,7 @@ import {
 	isAnalogStaticSite,
 	mergeObjectProperties,
 	parseFile,
+	transformFile,
 } from "@cloudflare/shared-ast-primitives";
 import { DEFAULT_COMPAT_DATE } from "@cloudflare/workers-utils";
 import * as recast from "recast";
@@ -102,8 +103,9 @@ function configureVite(
 	let standaloneNitroOptions:
 		| recast.types.namedTypes.ObjectExpression
 		| undefined;
+	let code: string | null = null;
 	if (config && pluginName) {
-		recast.visit(config, {
+		const visitor: recast.types.Visitor = {
 			visitCallExpression(call) {
 				const { callee, arguments: args } = call.node;
 				const pluginOptions = args[0];
@@ -154,9 +156,10 @@ function configureVite(
 				configured = true;
 				return false;
 			},
-		});
+		};
+		code = transformFile(viteConfigPath, visitor, { write: false });
 	}
-	if (!config || !configured) {
+	if (code === null || !configured) {
 		throw new AutoConfigFrameworkConfigurationError(
 			`Cannot configure Analog for Cloudflare Workers: no call to ${pluginDescription} found in ${viteConfigPath}.`,
 			{ telemetryMessage: "unexpected vite config" }
@@ -164,7 +167,7 @@ function configureVite(
 	}
 	if (!dryRun) {
 		updateStatus(`Updating configuration in ${blue(viteConfigPath)}`);
-		writeFileSync(viteConfigPath, recast.print(config).code);
+		writeFileSync(viteConfigPath, code);
 	}
 	return (
 		standaloneNitro &&

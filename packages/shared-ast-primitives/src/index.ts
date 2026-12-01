@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import { EOL } from "node:os";
 import path from "node:path";
 import * as recast from "recast";
 import * as babelParser from "recast/parsers/babel";
@@ -66,14 +67,15 @@ export function parseTs(src: string): recast.types.namedTypes.File {
 // Parse a provided file with recast and return an ast
 // Selects the correct parser based on the file extension
 export function parseFile(filePath: string) {
-	return (parseSourceFile(filePath)?.program ?? null) as Program | null;
+	return (parseSourceFile(filePath)?.file.program ?? null) as Program | null;
 }
 
 // Unlike `parseFile`, returns the File node: recast only reprints a file's
-// leading and trailing whitespace, such as its final newline, from the File node
+// leading and trailing whitespace, such as its final newline, from the File node.
+// Also returns the source, since recast doesn't record its line endings
 function parseSourceFile(
 	filePath: string
-): recast.types.namedTypes.File | null {
+): { file: recast.types.namedTypes.File; source: string } | null {
 	const lang = path.extname(filePath).slice(1);
 	// The TypeScript parser doesn't accept JSX, which `.jsx` and `.tsx` files can contain
 	const parser =
@@ -87,7 +89,10 @@ function parseSourceFile(
 		const fileContents = readFileSync(path.resolve(filePath), "utf-8");
 
 		if (fileContents) {
-			return recast.parse(fileContents, { parser });
+			return {
+				file: recast.parse(fileContents, { parser }),
+				source: fileContents,
+			};
 		}
 	} catch {
 		throw new Error(`Error parsing file: ${filePath}`);
@@ -96,14 +101,34 @@ function parseSourceFile(
 	return null;
 }
 
-// Transform a file with the provided transformer methods and write it back to disk
-export function transformFile(filePath: string, methods: recast.types.Visitor) {
-	const ast = parseSourceFile(filePath);
+/**
+ * Transforms a file with the provided transformer methods, keeping its final
+ * newline and line endings, and writes it back to disk.
+ *
+ * @param filePath The file to transform.
+ * @param methods The recast visitor that applies the transform.
+ * @param options Pass `write: false` to only return the transformed source.
+ * @returns The transformed source, or `null` for an empty file.
+ */
+export function transformFile(
+	filePath: string,
+	methods: recast.types.Visitor,
+	{ write = true }: { write?: boolean } = {}
+): string | null {
+	const parsed = parseSourceFile(filePath);
 
-	if (ast) {
-		recast.visit(ast, methods);
-		writeFileSync(filePath, recast.print(ast).code);
+	if (!parsed) {
+		return null;
 	}
+
+	recast.visit(parsed.file, methods);
+	// Keep the file's own line endings rather than recast's default, the OS's
+	const lineTerminator = /\r?\n/.exec(parsed.source)?.[0] ?? EOL;
+	const code = recast.print(parsed.file, { lineTerminator }).code;
+	if (write) {
+		writeFileSync(filePath, code);
+	}
+	return code;
 }
 
 /**

@@ -1,5 +1,5 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { EOL, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as recast from "recast";
 import parser from "recast/parsers/babel";
@@ -68,14 +68,18 @@ describe("parseFile", () => {
 });
 
 describe("transformFile", () => {
-	test("keeps the file's final newline", ({ expect }) => {
-		const file = join(mkdtempSync(join(tmpdir(), "transform-file-")), "a.ts");
-		writeFileSync(file, `export default config${EOL}`);
+	test.for(["\n", "\r\n"])(
+		"keeps the file's %j line endings and final newline",
+		(eol, { expect }) => {
+			const file = join(mkdtempSync(join(tmpdir(), "transform-file-")), "a.ts");
+			const source = `const config = {};${eol}export default config;${eol}`;
+			writeFileSync(file, source);
 
-		transformFile(file, {});
+			transformFile(file, {});
 
-		expect(readFileSync(file, "utf-8")).toBe(`export default config${EOL}`);
-	});
+			expect(readFileSync(file, "utf-8")).toBe(source);
+		}
+	);
 });
 
 describe("mergeObjectProperties", () => {
