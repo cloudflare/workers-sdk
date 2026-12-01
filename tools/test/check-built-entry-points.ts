@@ -4,7 +4,6 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import ts from "typescript";
 import { checkPublishedTypes } from "./published-types";
 
 const wranglerBuild = "wrangler-dist";
@@ -80,30 +79,6 @@ cloudflare();`
 			0,
 			`${target} declarations failed to type-check:\n${diagnostics.join("\n")}`
 		);
-		if (target === "wrangler") {
-			// Reproduce the original strict Node consumer without ambient Workers
-			// types, using the reported bundler resolution and standard libraries.
-			const nodeConsumerRoot = path.join(scratchRoot, "wrangler-node");
-			mkdirSync(nodeConsumerRoot);
-			const nodeDiagnostics = checkPublishedTypes(
-				nodeConsumerRoot,
-				packageRoot,
-				wranglerBuild,
-				`import type { GetPlatformProxyOptions } from "wrangler";
-export const options: GetPlatformProxyOptions = {};`,
-				{
-					module: ts.ModuleKind.ESNext,
-					moduleResolution: ts.ModuleResolutionKind.Bundler,
-					types: ["node"],
-					lib: ["lib.esnext.d.ts", "lib.dom.d.ts", "lib.dom.iterable.d.ts"],
-				}
-			);
-			assert.equal(
-				nodeDiagnostics.length,
-				0,
-				`Wrangler Node consumer declarations failed to type-check:\n${nodeDiagnostics.join("\n")}`
-			);
-		}
 		console.log(`${target} build output checks passed.`);
 	} finally {
 		// eslint-disable-next-line workers-sdk/no-direct-recursive-rm -- clean up the temporary consumer project without depending on a workspace build

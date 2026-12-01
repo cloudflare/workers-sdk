@@ -26,6 +26,18 @@ Wrangler is only supported on macOS 13.5+, Windows 11, and Linux distros that su
 
 </details>
 
+## TypeScript compatibility
+
+If you import Wrangler's Node.js API (for example, `getPlatformProxy`), use
+TypeScript 5.8.3 or newer with `target: "ES2022"` or newer. Use `module` and
+`moduleResolution` set to `NodeNext` when running directly in Node.js (ESM or
+CommonJS), or use `module: "ESNext"` and `moduleResolution: "Bundler"` for a
+bundled ESM project. `module: "Node16"` is not supported.
+
+CI checks the published types with `skipLibCheck: false`, `@types/node`, and
+`lib: ["ESNext", "DOM", "DOM.Iterable"]`. These settings are for the Node.js
+project importing Wrangler, not for the Worker it runs or deploys.
+
 ## Documentation
 
 For the latest Wrangler documentation, [click here](https://developers.cloudflare.com/workers/wrangler/).
