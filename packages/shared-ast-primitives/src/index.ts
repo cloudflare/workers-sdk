@@ -103,7 +103,7 @@ function parseSourceFile(
 
 /**
  * Transforms a file with the provided transformer methods, keeping its final
- * newline and line endings, and writes it back to disk.
+ * newline and line-ending style, and writes it back to disk.
  *
  * @param filePath The file to transform.
  * @param methods The recast visitor that applies the transform.
@@ -122,7 +122,8 @@ export function transformFile(
 	}
 
 	recast.visit(parsed.file, methods);
-	// Keep the file's own line endings rather than recast's default, the OS's
+	// Use the file's first line ending rather than recast's default, the OS's.
+	// recast prints every line with one ending, so mixed endings are unified
 	const lineTerminator = /\r?\n/.exec(parsed.source)?.[0] ?? EOL;
 	const code = recast.print(parsed.file, { lineTerminator }).code;
 	if (write) {
