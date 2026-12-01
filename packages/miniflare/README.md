@@ -32,6 +32,22 @@ console.log(await response.text()); // Hello Miniflare!
 await mf.dispose();
 ```
 
+## TypeScript compatibility
+
+Miniflare's published types are tested with TypeScript 5.8.3 (the minimum
+supported version) and the workspace's TypeScript version. The following
+settings are supported for Node.js projects targeting ES2022 or newer:
+
+| Consumer                  | `module`   | `moduleResolution` |
+| ------------------------- | ---------- | ------------------ |
+| Node.js (ESM or CommonJS) | `NodeNext` | `NodeNext`         |
+| Bundled (ESM)             | `ESNext`   | `Bundler`          |
+
+Install `@types/node` for your Node.js version. Miniflare's types do not require
+DOM or Worker globals, and the compatibility checks run with `skipLibCheck: false`.
+Use `NodeNext` rather than `Node16`, which does not model the module behavior of
+Miniflare's supported Node.js versions (22.12 and newer).
+
 ## API
 
 ### `type Awaitable<T>`
