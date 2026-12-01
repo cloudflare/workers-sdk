@@ -6203,11 +6203,29 @@ describe("wrangler preview", () => {
 		});
 
 		test.for([
-			{ label: "enabled", uploadSourceMaps: true },
-			{ label: "unset", uploadSourceMaps: undefined },
+			{
+				label: "include source maps when upload_source_maps is enabled",
+				uploadSourceMaps: true,
+				observability: undefined,
+				included: true,
+			},
+			{
+				label:
+					"include source maps when upload_source_maps is unset and observability is enabled",
+				uploadSourceMaps: undefined,
+				observability: { enabled: true },
+				included: true,
+			},
+			{
+				label:
+					"not include source maps when upload_source_maps and observability are unset",
+				uploadSourceMaps: undefined,
+				observability: undefined,
+				included: false,
+			},
 		])(
-			"should include source maps in deployment modules when upload_source_maps is $label",
-			async ({ uploadSourceMaps }, { expect }) => {
+			"should $label",
+			async ({ uploadSourceMaps, observability, included }, { expect }) => {
 				writeFileSync(
 					"wrangler.json",
 					JSON.stringify({
@@ -6215,6 +6233,7 @@ describe("wrangler preview", () => {
 						main: "src/index.ts",
 						compatibility_date: "2025-01-01",
 						upload_source_maps: uploadSourceMaps,
+						observability,
 						previews: {},
 					})
 				);
@@ -6287,6 +6306,11 @@ describe("wrangler preview", () => {
 					module.name.endsWith(".map")
 				);
 
+				if (!included) {
+					expect(deploymentRequestBody?.modules).toBeDefined();
+					expect(sourceMap).toBeUndefined();
+					return;
+				}
 				expect(sourceMap?.content_type).toBe("application/source-map");
 				expect(JSON.parse(decodeModuleContent(sourceMap))).toEqual(
 					expect.objectContaining({ version: 3 })

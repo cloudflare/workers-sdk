@@ -1,5 +1,6 @@
 import assert from "node:assert";
 import { nonPrefixedNodeModules } from "@cloudflare/unenv-preset";
+import { isObservabilityEnabled } from "@cloudflare/workers-utils";
 import * as vite from "vite";
 import { nodeBuiltinsRE } from "./nodejs-compat";
 import { additionalModuleRE } from "./plugins/additional-modules";
@@ -231,17 +232,19 @@ const resolveExtensions = [
 
 /**
  * Worker source maps are written to the Worker's build output rather than its
- * public assets, so emit them by default for readable stack traces. Users can
- * opt out with Vite's `build.sourcemap`.
+ * public assets. Stack traces are shown in Workers Observability, so emit them
+ * by default when the Worker enables it. Vite's `build.sourcemap` overrides the
+ * default.
  */
 function getWorkerSourcemap(
 	userConfig: vite.UserConfig,
-	environmentName: string
+	environmentName: string,
+	workerConfig: ResolvedWorkerConfig
 ): vite.BuildEnvironmentOptions["sourcemap"] {
 	return (
 		userConfig.environments?.[environmentName]?.build?.sourcemap ??
 		userConfig.build?.sourcemap ??
-		true
+		isObservabilityEnabled(workerConfig.observability)
 	);
 }
 
@@ -325,7 +328,7 @@ export function createCloudflareEnvironmentOptions({
 			cssTarget: getWorkerCssTarget(userConfig, environmentName),
 			emitAssets: true,
 			outDir: getOutputDirectory(userConfig, environmentName),
-			sourcemap: getWorkerSourcemap(userConfig, environmentName),
+			sourcemap: getWorkerSourcemap(userConfig, environmentName, workerConfig),
 			copyPublicDir: false,
 			ssr: true,
 			...(isRolldown

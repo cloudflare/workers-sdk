@@ -100,10 +100,10 @@ describe("wrangler build --experimental-cf-build-output", () => {
 		expect(manifest.type).toBe("complete");
 		expect(manifest.mainModule).toBe("index.js");
 		expect(manifest.modules["index.js"]).toEqual({ type: "esm" });
-		expect(manifest.modules["index.js.map"]).toEqual({ type: "sourcemap" });
+		expect(manifest.modules["index.js.map"]).toBeUndefined();
 
 		expect(fs.existsSync(bundlePath("index.js"))).toBe(true);
-		expect(fs.existsSync(bundlePath("index.js.map"))).toBe(true);
+		expect(fs.existsSync(bundlePath("index.js.map"))).toBe(false);
 		const generatedTypes = fs.readFileSync(
 			path.resolve(".cloudflare/types/index.d.ts"),
 			"utf8"
@@ -122,6 +122,7 @@ describe("wrangler build --experimental-cf-build-output", () => {
 			"cloudflare.config.ts": `export default { worker: {
 				name: "${WORKER_NAME}",
 				compatibilityDate: "2026-05-18",
+				observability: { enabled: true },
 				entrypoint: "./src/index.ts",
 			} };`,
 			"src/index.ts": `import { greet } from "./lib/greet";
@@ -155,6 +156,7 @@ describe("wrangler build --experimental-cf-build-output", () => {
 			"app/cloudflare.config.ts": `export default { worker: {
 				name: "${WORKER_NAME}",
 				compatibilityDate: "2026-05-18",
+				observability: { enabled: true },
 				entrypoint: "./src/index.js",
 			} };`,
 			"app/src/index.js": `import { greet } from "../../shared/greet.js";
@@ -181,6 +183,7 @@ describe("wrangler build --experimental-cf-build-output", () => {
 			"cloudflare.config.ts": `export default { worker: {
 				name: "${WORKER_NAME}",
 				compatibilityDate: "2026-05-18",
+				observability: { enabled: true },
 				entrypoint: "./dist/worker/index.js",
 			} };`,
 			"wrangler.config.ts": `export default {
@@ -234,6 +237,7 @@ describe("wrangler build --experimental-cf-build-output", () => {
 			"cloudflare.config.ts": `export default { worker: {
 				name: "${WORKER_NAME}",
 				compatibilityDate: "2026-05-18",
+				observability: { enabled: true },
 				entrypoint: "./dist/index.js",
 			} };`,
 			"wrangler.config.ts": `export default {
@@ -262,6 +266,7 @@ describe("wrangler build --experimental-cf-build-output", () => {
 			"app/cloudflare.config.ts": `export default { worker: {
 				name: "${WORKER_NAME}",
 				compatibilityDate: "2026-05-18",
+				observability: { enabled: true },
 				entrypoint: "./dist/index.js",
 			} };`,
 			"app/wrangler.config.ts": `export default {
@@ -493,6 +498,7 @@ describe("wrangler build --experimental-cf-build-output", () => {
 			"cloudflare.config.ts": `export default { worker: {
 				name: "${WORKER_NAME}",
 				compatibilityDate: "2026-05-18",
+				observability: { enabled: true },
 				entrypoint: "./src/index.js",
 			} };`,
 			"wrangler.config.ts": `export default {

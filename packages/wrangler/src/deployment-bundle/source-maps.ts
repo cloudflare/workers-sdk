@@ -1,7 +1,27 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isObservabilityEnabled } from "@cloudflare/workers-utils";
 import { logger } from "../logger";
-import type { CfModule, CfWorkerSourceMap } from "@cloudflare/workers-utils";
+import type {
+	CfModule,
+	CfWorkerSourceMap,
+	ObservabilitySwitches,
+} from "@cloudflare/workers-utils";
+
+/**
+ * Whether to include source maps when uploading a Worker.
+ *
+ * An explicit `upload_source_maps` setting or `--upload-source-maps` flag
+ * wins. Otherwise source maps are only useful where the Worker's stack traces
+ * are shown, so they are included when the Worker enables Workers
+ * Observability.
+ */
+export function shouldUploadSourceMaps(
+	uploadSourceMaps: boolean | undefined,
+	observability: ObservabilitySwitches | undefined
+): boolean {
+	return uploadSourceMaps ?? isObservabilityEnabled(observability);
+}
 
 interface SourceMapMetadata {
 	tmpDir: string;
