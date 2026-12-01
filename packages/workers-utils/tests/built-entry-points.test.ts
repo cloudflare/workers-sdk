@@ -42,24 +42,26 @@ console.log(JSON.stringify([api.readFileSync.name, api.parseJSON.name, api.UserE
 	]);
 });
 
-it.for(["browser.mjs", "tail-events.mjs", "prometheus-metrics.mjs", "apply-d1-migrations.mjs"])(
-	"loads %s without Node.js builtins",
-	(entry, { expect }) => {
-		const output = execFileSync(
-			process.execPath,
-			[
-				"--input-type=module",
-				"-e",
-				`import { isBuiltin, registerHooks } from "node:module";
+it.for([
+	"browser.mjs",
+	"tail-events.mjs",
+	"prometheus-metrics.mjs",
+	"apply-d1-migrations.mjs",
+])("loads %s without Node.js builtins", (entry, { expect }) => {
+	const output = execFileSync(
+		process.execPath,
+		[
+			"--input-type=module",
+			"-e",
+			`import { isBuiltin, registerHooks } from "node:module";
 registerHooks({ resolve(specifier, context, nextResolve) {
 	if (isBuiltin(specifier)) throw new Error("Unexpected Node.js builtin: " + specifier);
 	return nextResolve(specifier, context);
 } });
 const api = await import(${JSON.stringify(new URL(`dist/${entry}`, packageRoot).href)});
 console.log(Object.keys(api).length);`,
-			],
-			{ encoding: "utf8", timeout: 10_000 }
-		);
-		expect(Number(output.trim())).toBeGreaterThan(0);
-	}
-);
+		],
+		{ encoding: "utf8", timeout: 10_000 }
+	);
+	expect(Number(output.trim())).toBeGreaterThan(0);
+});
