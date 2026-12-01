@@ -6,7 +6,7 @@ import { isBuild, rootDir } from "../../../__test-utils__";
 test.runIf(isBuild)(
 	"emits source maps and sets `upload_source_maps` to `true` by default when observability is enabled",
 	({ expect }) => {
-		const outputDir = path.join(rootDir, "dist", "worker");
+		const outputDir = path.join(rootDir, "dist", "observability", "worker");
 		const wranglerConfig = JSON.parse(
 			fs.readFileSync(path.join(outputDir, "wrangler.json"), "utf-8")
 		);
