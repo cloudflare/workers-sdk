@@ -523,6 +523,7 @@ describe("ai-search commands", () => {
 			mockSelect({
 				text: "Select a namespace:",
 				options: {
+					defaultOption: 0,
 					choices: [
 						{ title: "default", value: "default" },
 						...[...pageOne, ...pageTwo].map((ns) => ({
