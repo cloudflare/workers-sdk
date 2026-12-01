@@ -1,5 +1,35 @@
 # @cloudflare/workers-utils
 
+## 0.60.0
+
+### Minor Changes
+
+- [#16678](https://github.com/cloudflare/workers-sdk/pull/16678) [`7d57524`](https://github.com/cloudflare/workers-sdk/commit/7d57524dd15a711a4ad7ce24e631a61c6af2ba2a) Thanks [@mglewis](https://github.com/mglewis)! - Add local development support for `/cdn-cgi/image/` URL transformations
+
+  When `images.url_transformations` (or `images.urlTransformations` in `cloudflare.config.ts`) is enabled, Miniflare now handles `/cdn-cgi/image/<options>/<source>` requests locally before they reach your Worker. Requests return a 404 when URL transformations aren't enabled for the Worker, and a 403 when the source image isn't allowed by `allowed_origins`. Transforms use the same low-fidelity Sharp-backed mock as `cf.image` fetches, so only resize, rotate, format conversion and a small set of options are applied.
+
+  This is a change in behaviour: previously `/cdn-cgi/image/` requests were passed through to the Worker during local development.
+
+  Requests made through `SELF` in `@cloudflare/vitest-plugin` bypass Miniflare's routing and are not intercepted.
+
+- [#17299](https://github.com/cloudflare/workers-sdk/pull/17299) [`2a10aff`](https://github.com/cloudflare/workers-sdk/commit/2a10aff2cd185bc8eaca6e15f555fe579f7747c1) Thanks [@edmundhung](https://github.com/edmundhung)! - Add a `wranglerConfigName` option to `getWorkerName`
+
+  `getWorkerName` now accepts the `name` from the project's Wrangler config and returns it as written, because it names an existing Worker. `WRANGLER_CI_OVERRIDE_NAME` still takes precedence, and the project and folder names it falls back to are still made valid.
+
+### Patch Changes
+
+- [#17284](https://github.com/cloudflare/workers-sdk/pull/17284) [`5b6e6bf`](https://github.com/cloudflare/workers-sdk/commit/5b6e6bf27a5f3e2d5e16c09b7185f906bc55e7b4) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-11-29
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#16678](https://github.com/cloudflare/workers-sdk/pull/16678) [`7d57524`](https://github.com/cloudflare/workers-sdk/commit/7d57524dd15a711a4ad7ce24e631a61c6af2ba2a) Thanks [@mglewis](https://github.com/mglewis)! - Clarify the `images.url_transformations.allowed_origins` documentation
+
+  When `allowed_origins` is set, only the listed origins are allowed. The Worker's own zone isn't included unless it's listed.
+
+- [#17217](https://github.com/cloudflare/workers-sdk/pull/17217) [`fd54492`](https://github.com/cloudflare/workers-sdk/commit/fd544927145d481921d4f48ebb6e69ab20bf6c12) Thanks [@irvinebroque](https://github.com/irvinebroque)! - Emit explicit removal warnings for removed `type` and `zone_id` configuration fields
+
+  Legacy Wrangler v3 `type` and `zone_id` fields now emit explicit removal warnings with migration guidance instead of being flagged as unexpected fields with a misleading "Try upgrading Wrangler" hint.
+
 ## 0.59.0
 
 ### Minor Changes
