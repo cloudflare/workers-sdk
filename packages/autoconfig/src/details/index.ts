@@ -361,7 +361,11 @@ export async function getDetailsForAutoConfig({
 		};
 	}
 
-	if (!outputDir) {
+	// A Wrangler project without a framework can be a Worker without static assets
+	if (
+		!outputDir &&
+		!(framework.id === staticFramework.id && wranglerConfig?.configPath)
+	) {
 		const errorMessage =
 			framework.id === "static" || framework.id === "cloudflare-pages"
 				? "Could not detect a directory containing static files (e.g. html, css and js) for the project"
