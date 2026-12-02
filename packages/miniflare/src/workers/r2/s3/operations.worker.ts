@@ -344,7 +344,13 @@ const FLEXIBLE_CHECKSUMS = [
 		partUpload: false,
 		digest: (body: ArrayBuffer) => crypto.subtle.digest("SHA-256", body),
 	},
-] as const;
+] as const satisfies {
+	header: string;
+	algorithm: string;
+	length: number;
+	partUpload: boolean;
+	digest: (body: ArrayBuffer) => ArrayBuffer | Promise<ArrayBuffer>;
+}[];
 
 const CRC_CHECKSUM_HEADERS = [
 	"x-amz-checksum-crc32",
