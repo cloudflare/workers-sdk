@@ -1,5 +1,13 @@
 # @cloudflare/vite-plugin
 
+## 1.71.0
+
+### Minor Changes
+
+- [`86813c9`](https://github.com/cloudflare/workers-sdk/commit/86813c968b8484e34ff45b4bfbdb8ede13c8d9d0) Thanks [@danlapid](https://github.com/danlapid)! - Emit Worker source maps by default only when observability is enabled
+
+  Source maps are only used to show readable stack traces, so the plugin now generates Worker source maps by default only when the Worker's config enables `observability` (logs, traces or Issues). Vite's `build.sourcemap` or the Worker's `upload_source_maps` still override the default, so set either to `true` to always emit source maps, for example to get source-mapped stack traces in `wrangler tail` or Tail Workers without enabling observability.
+
 ## 1.70.2
 
 ### Patch Changes
