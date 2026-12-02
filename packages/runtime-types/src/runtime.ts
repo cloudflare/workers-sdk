@@ -12,6 +12,19 @@ import {
 // directly (ESM) and when it is bundled into a consumer.
 const require = createRequire(import.meta.url);
 
+/** Options for {@link generateRuntimeTypes} and {@link appendRuntimeTypes}. */
+export interface RuntimeTypesOptions {
+	/** Compatibility date the runtime types are generated for. */
+	compatibilityDate: string;
+	/** Compatibility flags the runtime types are generated for. */
+	compatibilityFlags?: string[];
+	/**
+	 * Current contents of the generated `.d.ts` file, if it exists. Runtime types
+	 * are reused from it when its runtime header matches.
+	 */
+	existingContent?: string;
+}
+
 /**
  * Generates runtime types for a Workers project based on the provided compatibility settings.
  *
@@ -41,11 +54,7 @@ export async function generateRuntimeTypes({
 	compatibilityDate,
 	compatibilityFlags = [],
 	existingContent,
-}: {
-	compatibilityDate: string;
-	compatibilityFlags?: string[];
-	existingContent?: string;
-}): Promise<{
+}: RuntimeTypesOptions): Promise<{
 	runtimeHeader: string;
 	runtimeTypes: string;
 	isCached: boolean;
@@ -90,6 +99,38 @@ export async function generateRuntimeTypes({
 	});
 
 	return { runtimeHeader: header, runtimeTypes: types, isCached: false };
+}
+
+/**
+ * Appends the Workers runtime types to the content of a generated `.d.ts` file.
+ *
+ * The runtime header, the {@link RUNTIME_TYPES_MARKER} line and the runtime
+ * types are added after `content`. They must be the last thing in the file,
+ * because {@link generateRuntimeTypes} reads everything after the marker as
+ * the cached runtime types. Use this instead of assembling the section yourself.
+ *
+ * @example
+ * import { appendRuntimeTypes } from "@cloudflare/runtime-types";
+ *
+ * let content = generateTypes({ configPath, outputPath, packageName: "cf/config" });
+ * if (includeRuntime) {
+ *   content = await appendRuntimeTypes(content, {
+ *     compatibilityDate: "2024-11-06",
+ *     compatibilityFlags: ["nodejs_compat"],
+ *     existingContent,
+ *   });
+ * }
+ *
+ * @param content The generated types to append the runtime types to.
+ * @param options The compatibility settings and existing file content.
+ * @returns `content` followed by the runtime types section.
+ */
+export async function appendRuntimeTypes(
+	content: string,
+	options: RuntimeTypesOptions
+): Promise<string> {
+	const { runtimeHeader, runtimeTypes } = await generateRuntimeTypes(options);
+	return `${content}\n${runtimeHeader}\n${RUNTIME_TYPES_MARKER}\n${runtimeTypes}`;
 }
 
 /**

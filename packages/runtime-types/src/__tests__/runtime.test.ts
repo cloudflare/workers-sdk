@@ -1,6 +1,6 @@
 import { beforeEach, describe, it, vi } from "vitest";
 import { getRuntimeHeader, RUNTIME_TYPES_MARKER } from "../header";
-import { generateRuntimeTypes } from "../runtime";
+import { appendRuntimeTypes, generateRuntimeTypes } from "../runtime";
 
 const WORKERD_VERSION = "1.0.0-test";
 
@@ -184,5 +184,75 @@ describe("generateRuntimeTypes", () => {
 			})
 		).rejects.toThrow("boom");
 		expect(disposeMock).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("appendRuntimeTypes", () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		dispatchFetchMock.mockResolvedValue({
+			ok: true,
+			text: async () => "GENERATED",
+		});
+	});
+
+	it("appends the runtime header, marker and types after the content", async ({
+		expect,
+	}) => {
+		const result = await appendRuntimeTypes("CONFIG TYPES\n", {
+			compatibilityDate: "2024-11-06",
+			compatibilityFlags: ["flag_a"],
+		});
+
+		expect(result).toBe(
+			[
+				"CONFIG TYPES",
+				"",
+				getRuntimeHeader(WORKERD_VERSION, "2024-11-06", ["flag_a"]),
+				RUNTIME_TYPES_MARKER,
+				"GENERATED",
+			].join("\n")
+		);
+	});
+
+	it("reuses the runtime types from its own output", async ({ expect }) => {
+		const options = {
+			compatibilityDate: "2024-11-06",
+			compatibilityFlags: ["flag_a"],
+		};
+		const first = await appendRuntimeTypes("CONFIG TYPES\n", options);
+		vi.clearAllMocks();
+
+		const second = await appendRuntimeTypes("CONFIG TYPES\n", {
+			...options,
+			existingContent: first,
+		});
+
+		expect(second).toBe(first);
+		expect(MiniflareMock).not.toHaveBeenCalled();
+	});
+
+	it("regenerates the runtime types when the compatibility settings change", async ({
+		expect,
+	}) => {
+		const first = await appendRuntimeTypes("CONFIG TYPES\n", {
+			compatibilityDate: "2024-11-06",
+		});
+		vi.clearAllMocks();
+		dispatchFetchMock.mockResolvedValue({
+			ok: true,
+			text: async () => "REGENERATED",
+		});
+
+		const second = await appendRuntimeTypes("CONFIG TYPES\n", {
+			compatibilityDate: "2025-01-01",
+			existingContent: first,
+		});
+
+		expect(second).toContain(
+			getRuntimeHeader(WORKERD_VERSION, "2025-01-01", [])
+		);
+		expect(second.endsWith(`${RUNTIME_TYPES_MARKER}\nREGENERATED`)).toBe(true);
+		expect(MiniflareMock).toHaveBeenCalledTimes(1);
 	});
 });
