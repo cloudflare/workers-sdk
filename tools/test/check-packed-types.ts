@@ -50,9 +50,13 @@ export type Options = MiniflareOptions;`,
 		},
 		{
 			name: "wrangler",
-			lib: ["ESNext", "DOM", "DOM.Iterable"],
-			source: `import type { GetPlatformProxyOptions } from "wrangler";
-export const options: GetPlatformProxyOptions = {};`,
+			lib: ["ES2022", "DOM"],
+			source: `import { getPlatformProxy } from "wrangler";
+import type { GetPlatformProxyOptions } from "wrangler";
+export const options: GetPlatformProxyOptions = {};
+export const proxy = getPlatformProxy();
+export const typedProxy = getPlatformProxy<{ MY_VAR: string }>(options);
+export const customCfProxy = getPlatformProxy<{ MY_VAR: string }, { colo: string }>(options);`,
 		},
 	]) {
 		const consumerRoot = path.join(scratchRoot, name);
@@ -106,7 +110,9 @@ export const options: GetPlatformProxyOptions = {};`,
 					types: ["node"],
 					strict: true,
 					skipLibCheck: false,
-					noEmit: true,
+					declaration: true,
+					emitDeclarationOnly: true,
+					outDir: "types",
 				},
 				files,
 			});

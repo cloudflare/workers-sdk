@@ -34,9 +34,11 @@ TypeScript 5.8.3 or newer with `target: "ES2022"` or newer. Use `module` and
 CommonJS), or use `module: "ESNext"` and `moduleResolution: "Bundler"` for a
 bundled ESM project. `module: "Node16"` is not supported.
 
-CI checks the published types with `skipLibCheck: false`, `@types/node`, and
-`lib: ["ESNext", "DOM", "DOM.Iterable"]`. These settings are for the Node.js
-project importing Wrangler, not for the Worker it runs or deploys.
+With `skipLibCheck: false`, install `@types/node` and include the `DOM` library
+in your `tsconfig.json` (for example, `lib: ["ES2022", "DOM"]`). Wrangler's
+declarations reference web API types even when your project runs in Node.js.
+These settings apply to the project importing Wrangler, not to the Worker it
+runs or deploys.
 
 ## Documentation
 

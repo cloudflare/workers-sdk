@@ -128,12 +128,17 @@ export type GetPlatformProxyOptions = {
 const warnForArtifactsLocalDefault =
 	createArtifactsLocalDefaultWarner("wrangler");
 
+/** Cloudflare request metadata returned by `getPlatformProxy` by default. */
+export interface PlatformProxyCfProperties extends IncomingRequestCfProperties {
+	[key: string]: unknown;
+}
+
 /**
  * Result of the `getPlatformProxy` utility
  */
 export type PlatformProxy<
 	Env = Record<string, unknown>,
-	CfProperties extends Record<string, unknown> = IncomingRequestCfProperties,
+	CfProperties extends Record<string, unknown> = PlatformProxyCfProperties,
 > = {
 	/**
 	 * Environment object containing the various Cloudflare bindings
@@ -167,7 +172,7 @@ export type PlatformProxy<
  */
 export async function getPlatformProxy<
 	Env = Record<string, unknown>,
-	CfProperties extends Record<string, unknown> = IncomingRequestCfProperties,
+	CfProperties extends Record<string, unknown> = PlatformProxyCfProperties,
 >(
 	options: GetPlatformProxyOptions = {}
 ): Promise<PlatformProxy<Env, CfProperties>> {
