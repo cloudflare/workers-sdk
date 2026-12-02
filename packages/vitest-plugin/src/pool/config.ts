@@ -7,7 +7,6 @@ import {
 	formatZodError,
 	getCloudflareComplianceRegion,
 } from "@cloudflare/workers-utils";
-import { getComplianceRegionFallback } from "@cloudflare/workers-utils/compliance";
 import {
 	convertConfigToBindings,
 	DEFAULT_MODULE_RULES,
@@ -698,18 +697,14 @@ async function parseCustomPoolOptions(
 
 		const preExistingRemoteProxySessionData =
 			remoteProxySessionsDataMap.get(configPath);
-		// `CLOUDFLARE_COMPLIANCE_REGION` takes precedence over the configured
-		// region, as in cf
-		const complianceRegion = getComplianceRegionFallback(
-			settings.complianceRegion
-		);
 		const remoteProxySessionData = options.remoteBindings
 			? await maybeStartOrUpdateRemoteProxySession(
 					{
 						name: worker.name,
 						target: "cf",
 						env: worker.env,
-						complianceRegion,
+						// `CLOUDFLARE_COMPLIANCE_REGION` takes precedence over it, as in cf
+						complianceRegion: settings.complianceRegion,
 					},
 					preExistingRemoteProxySessionData ?? null,
 					// `cloudflare.config.ts` belongs to cf, so use cf's credentials
@@ -717,7 +712,6 @@ async function parseCustomPoolOptions(
 						target: "cf",
 						profileDir: path.dirname(configPath),
 						accountId: settings.accountId,
-						complianceRegion,
 						logger: remoteBindingsLogger,
 					}),
 					{ cliDisplayName: "cf", logger: remoteBindingsLogger }
@@ -792,7 +786,6 @@ async function parseCustomPoolOptions(
 						target: "wrangler",
 						profileDir: path.dirname(configPath),
 						accountId: config.account_id,
-						complianceRegion: config.compliance_region,
 						logger: remoteBindingsLogger,
 					}),
 					{ cliDisplayName: "Wrangler", logger: remoteBindingsLogger }

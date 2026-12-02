@@ -11,7 +11,6 @@ import { debuglog } from "./utils";
 import type { RemoteBindingsAuth } from "@cloudflare/remote-bindings";
 import type { CloudflareAuth } from "@cloudflare/workers-auth/cf";
 import type { Logger } from "@cloudflare/workers-utils";
-import type { ComplianceConfig } from "@cloudflare/workers-utils/compliance";
 import type * as vite from "vite";
 
 class AccountSelectionUnavailable extends Error {
@@ -98,9 +97,6 @@ export function createAuthForProfile(
  * @param options.profileDir - Directory used to resolve the cf auth profile.
  * @param options.accountId - The configured account ID, if any.
  * `CLOUDFLARE_ACCOUNT_ID` takes precedence over it.
- * @param options.complianceRegion - The configured compliance region from
- * `getComplianceRegionFallback`, so `undefined` when
- * `CLOUDFLARE_COMPLIANCE_REGION` is set.
  * @param options.getAuth - Returns the auth instance shared by this Vite project.
  * @returns A hook resolving the account ID and API token, with a key
  * identifying those credentials.
@@ -108,12 +104,10 @@ export function createAuthForProfile(
 export function getRemoteBindingsAuth({
 	profileDir,
 	accountId,
-	complianceRegion,
 	getAuth,
 }: {
 	profileDir: string;
 	accountId: string | undefined;
-	complianceRegion: ComplianceConfig["compliance_region"];
 	getAuth: () => CloudflareAuth;
 }): RemoteBindingsAuth {
 	const auth = getAuth();
@@ -121,7 +115,6 @@ export function getRemoteBindingsAuth({
 		profileDir,
 		profile: auth.getActiveProfile(),
 		accountId,
-		complianceRegion,
 		getAuth: () => auth,
 	});
 }

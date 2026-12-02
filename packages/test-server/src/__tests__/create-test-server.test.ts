@@ -537,13 +537,9 @@ describe("createTestServer", () => {
 		await server.close();
 	});
 
-	it("lets CLOUDFLARE_COMPLIANCE_REGION take precedence over the build's region", async ({
+	it("leaves the build's region for the remote bindings session to resolve", async ({
 		expect,
 	}) => {
-		onTestFinished(() => {
-			vi.unstubAllEnvs();
-		});
-		vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", "public");
 		await writeBuild({
 			projectDir: "app",
 			settings: { complianceRegion: "fedramp-high" },
@@ -562,9 +558,13 @@ describe("createTestServer", () => {
 
 		await server.listen();
 
-		// Left unset, so the API helpers read the environment variable
+		// remote-bindings gives the variable precedence over it, as in cf
 		expect(maybeStartOrUpdateRemoteProxySession).toHaveBeenCalledWith(
-			expect.objectContaining({ name: "app", complianceRegion: undefined }),
+			expect.objectContaining({
+				name: "app",
+				target: "cf",
+				complianceRegion: "fedramp-high",
+			}),
 			null,
 			expect.anything(),
 			expect.anything()

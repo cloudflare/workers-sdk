@@ -89,20 +89,13 @@ test("remote bindings auth uses the cf profile for the project", async ({
 }) => {
 	const logger = createLogger(createViteLogger("silent"));
 	const getAuth = () => createAuth("/project", logger);
-	const getRemoteAuth = (
-		options: Partial<Parameters<typeof getRemoteBindingsAuth>[0]> = {}
-	) =>
-		getRemoteBindingsAuth({
-			profileDir: "/project",
-			accountId: "account-id",
-			complianceRegion: undefined,
-			getAuth,
-			...options,
-		});
-	const auth = getRemoteAuth();
-	assert(typeof auth.hook === "function");
+	const auth = getRemoteBindingsAuth({
+		profileDir: "/project",
+		accountId: "account-id",
+		getAuth,
+	});
 
-	await expect(auth.hook()).resolves.toEqual({
+	await expect(auth.hook({ complianceRegion: undefined })).resolves.toEqual({
 		accountId: "cf-account-id",
 		apiToken: { apiToken: "cf-token" },
 	});
@@ -112,30 +105,20 @@ test("remote bindings auth uses the cf profile for the project", async ({
 		account_id: "account-id",
 	});
 	// The key identifies the credentials, so a rebuilt hook keeps the session
-	expect(getRemoteAuth().key).toBe(auth.key);
-	expect(getRemoteAuth({ accountId: "other-account" }).key).not.toBe(auth.key);
-	expect(getRemoteAuth({ complianceRegion: "fedramp_high" }).key).not.toBe(
-		auth.key
-	);
-});
-
-test("remote bindings auth authenticates in the configured compliance region", async ({
-	expect,
-}) => {
-	const logger = createLogger(createViteLogger("silent"));
-	const auth = getRemoteBindingsAuth({
-		profileDir: "/project",
-		accountId: undefined,
-		complianceRegion: "fedramp_high",
-		getAuth: () => createAuth("/project", logger),
-	});
-	assert(typeof auth.hook === "function");
-
-	await auth.hook();
-
-	expect(mocks.cfAuth.requireAuth).toHaveBeenLastCalledWith({
-		compliance_region: "fedramp_high",
-	});
+	expect(
+		getRemoteBindingsAuth({
+			profileDir: "/project",
+			accountId: "account-id",
+			getAuth,
+		}).key
+	).toBe(auth.key);
+	expect(
+		getRemoteBindingsAuth({
+			profileDir: "/project",
+			accountId: "other-account",
+			getAuth,
+		}).key
+	).not.toBe(auth.key);
 });
 
 test("account selection explains how to configure the account", async ({

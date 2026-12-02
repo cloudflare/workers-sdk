@@ -20,7 +20,6 @@ import {
 	getWorkerRouteHostname,
 	getWorkerZone,
 } from "@cloudflare/workers-utils";
-import { getComplianceRegionFallback } from "@cloudflare/workers-utils/compliance";
 import { createArtifactsLocalDefaultWarner } from "@cloudflare/workers-utils/config";
 import { getDockerPath } from "@cloudflare/workers-utils/docker-path";
 import {
@@ -490,9 +489,6 @@ export async function getDevMiniflareOptions(
 							const preExistingRemoteProxySession =
 								remoteProxySessionsDataMap.get(worker.config.name);
 							const settings = resolvedPluginConfig.settings;
-							const complianceRegion = getComplianceRegionFallback(
-								settings.complianceRegion
-							);
 
 							const remoteProxySessionData =
 								!resolvedPluginConfig.remoteBindings
@@ -503,13 +499,12 @@ export async function getDevMiniflareOptions(
 												name: worker.config.name,
 												target: "cf",
 												env: worker.config.env,
-												complianceRegion,
+												complianceRegion: settings.complianceRegion,
 											},
 											preExistingRemoteProxySession ?? null,
 											getRemoteBindingsAuth({
 												profileDir: resolvedViteConfig.root,
 												accountId: settings.accountId,
-												complianceRegion,
 												getAuth: () =>
 													ctx.getCloudflareAuth(
 														resolvedViteConfig.root,
@@ -828,9 +823,6 @@ export async function getPreviewMiniflareOptions(
 		containerPlansByWorkerName.size === 0
 			? undefined
 			: resolveDockerHost(getDockerPath());
-	const complianceRegion = getComplianceRegionFallback(
-		resolvedPluginConfig.settings.complianceRegion
-	);
 	const workers: WorkerOptions[] = await Promise.all(
 		resolvedPluginConfig.workers.map(async (previewWorker) => {
 			const workerConfig = previewWorker.config;
@@ -844,13 +836,12 @@ export async function getPreviewMiniflareOptions(
 							name: workerConfig.name,
 							target: "cf",
 							env: workerConfig.env,
-							complianceRegion,
+							complianceRegion: resolvedPluginConfig.settings.complianceRegion,
 						},
 						preExistingRemoteProxySessionData ?? null,
 						getRemoteBindingsAuth({
 							profileDir: resolvedViteConfig.root,
 							accountId: resolvedPluginConfig.settings.accountId,
-							complianceRegion,
 							getAuth: () =>
 								ctx.getCloudflareAuth(
 									resolvedViteConfig.root,

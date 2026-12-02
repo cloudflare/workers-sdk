@@ -598,10 +598,9 @@ describe("project Container environments", () => {
 				},
 			});
 
-			// Left unset, so the API helpers read the environment variable
 			expect(prepareContainerImagesForDev).toHaveBeenCalledWith(
 				expect.objectContaining({
-					complianceConfig: { compliance_region: undefined },
+					complianceConfig: { compliance_region: "public" },
 				})
 			);
 		});
@@ -609,6 +608,8 @@ describe("project Container environments", () => {
 		it("does not use Docker without Container-backed Durable Objects", async ({
 			expect,
 		}) => {
+			// Nor read the region, which is only needed for images
+			vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", "invalid");
 			await expect(
 				prepareCloudflareConfig({
 					settings: {},

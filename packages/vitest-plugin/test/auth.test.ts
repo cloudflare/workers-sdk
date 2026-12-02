@@ -65,32 +65,29 @@ test("remote bindings sessions share auth by profile directory and profile", asy
 		target: "cf",
 		profileDir: "/shared-project",
 		accountId: undefined,
-		complianceRegion: undefined,
 		logger,
 	});
 	const second = getRemoteBindingsAuth({
 		target: "cf",
 		profileDir: "/shared-project",
 		accountId: undefined,
-		complianceRegion: undefined,
 		logger,
 	});
-	assert(typeof first.hook === "function");
-	assert(typeof second.hook === "function");
 
 	expect(createCfAuth).not.toHaveBeenCalled();
-	await Promise.all([first.hook(), second.hook()]);
+	await Promise.all([
+		first.hook({ complianceRegion: undefined }),
+		second.hook({ complianceRegion: undefined }),
+	]);
 	expect(createCfAuth).toHaveBeenCalledOnce();
 
 	const other = getRemoteBindingsAuth({
 		target: "cf",
 		profileDir: "/other-project",
 		accountId: undefined,
-		complianceRegion: undefined,
 		logger,
 	});
-	assert(typeof other.hook === "function");
-	await other.hook();
+	await other.hook({ complianceRegion: undefined });
 	expect(createCfAuth).toHaveBeenCalledTimes(2);
 });
 
@@ -111,7 +108,6 @@ test("remote bindings sessions track the resolved profile", async ({
 		target: "cf",
 		profileDir: "/profile-project",
 		accountId: undefined,
-		complianceRegion: undefined,
 		logger,
 	});
 	mocks.resolveProfile.mockReturnValueOnce("personal");
@@ -119,15 +115,12 @@ test("remote bindings sessions track the resolved profile", async ({
 		target: "cf",
 		profileDir: "/profile-project",
 		accountId: undefined,
-		complianceRegion: undefined,
 		logger,
 	});
-	assert(typeof work.hook === "function");
-	assert(typeof personal.hook === "function");
 
 	expect(personal.key).not.toBe(work.key);
-	await work.hook();
-	await personal.hook();
+	await work.hook({ complianceRegion: undefined });
+	await personal.hook({ complianceRegion: undefined });
 	expect(createCfAuth).toHaveBeenCalledTimes(2);
 	expect(mocks.cfAuth.setProfile).toHaveBeenNthCalledWith(1, "work");
 	expect(mocks.cfAuth.setProfile).toHaveBeenNthCalledWith(2, "personal");
@@ -137,12 +130,10 @@ test("remote bindings sessions track the resolved profile", async ({
 		target: "cf",
 		profileDir: "/profile-project",
 		accountId: undefined,
-		complianceRegion: undefined,
 		logger,
 	});
-	assert(typeof workAgain.hook === "function");
 	expect(workAgain.key).toBe(work.key);
-	await workAgain.hook();
+	await workAgain.hook({ complianceRegion: undefined });
 	expect(createCfAuth).toHaveBeenCalledTimes(2);
 });
 
@@ -161,11 +152,9 @@ test("account selection explains how to configure the account", async ({
 		target: "cf",
 		profileDir: "/project",
 		accountId: undefined,
-		complianceRegion: undefined,
 		logger,
 	});
-	assert(typeof auth.hook === "function");
-	await auth.hook();
+	await auth.hook({ complianceRegion: undefined });
 	assert(mocks.authContext !== undefined);
 
 	await expect(
@@ -192,12 +181,10 @@ test("Wrangler configs use Wrangler credentials", async ({ expect }) => {
 		target: "wrangler",
 		profileDir: "/wrangler-project",
 		accountId: "configured-account",
-		complianceRegion: undefined,
 		logger,
 	});
-	assert(typeof auth.hook === "function");
 
-	await expect(auth.hook()).resolves.toEqual({
+	await expect(auth.hook({ complianceRegion: undefined })).resolves.toEqual({
 		accountId: "wrangler-account-id",
 		apiToken: { apiToken: "wrangler-token" },
 	});
@@ -219,36 +206,4 @@ test("Wrangler configs use Wrangler credentials", async ({ expect }) => {
 		choices: [{ title: "Account", value: "selected-account" }],
 	});
 	expect(logger.info).not.toHaveBeenCalled();
-});
-
-test("remote bindings sessions authenticate in the compliance region", async ({
-	expect,
-}) => {
-	const logger: Logger = {
-		debug: vi.fn(),
-		log: vi.fn(),
-		info: vi.fn(),
-		warn: vi.fn(),
-		error: vi.fn(),
-	};
-	const getAuth = (complianceRegion: "public" | "fedramp_high" | undefined) =>
-		getRemoteBindingsAuth({
-			target: "cf",
-			profileDir: "/region-project",
-			accountId: "configured-account",
-			complianceRegion,
-			logger,
-		});
-	const fedRampAuth = getAuth("fedramp_high");
-	assert(typeof fedRampAuth.hook === "function");
-
-	await fedRampAuth.hook();
-
-	expect(mocks.cfAuth.requireAuth).toHaveBeenLastCalledWith({
-		account_id: "configured-account",
-		compliance_region: "fedramp_high",
-	});
-	// A region change restarts the session
-	expect(getAuth(undefined).key).not.toBe(fedRampAuth.key);
-	expect(getAuth("fedramp_high").key).toBe(fedRampAuth.key);
 });

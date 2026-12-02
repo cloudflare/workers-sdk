@@ -95,7 +95,7 @@ describe("cf-wrangler dev configuration", () => {
 	);
 
 	it.for([
-		{ entrypoint: "cf-wrangler", complianceRegion: undefined },
+		{ entrypoint: "cf-wrangler", complianceRegion: "fedramp_high" },
 		{ entrypoint: "wrangler", complianceRegion: "public" },
 	] as const)(
 		"$entrypoint sets complianceRegion to $complianceRegion when CLOUDFLARE_COMPLIANCE_REGION differs from cloudflare.config.ts",
@@ -131,8 +131,8 @@ describe("cf-wrangler dev configuration", () => {
 				await startDev(options);
 			}
 
-			// cf-wrangler leaves the region unset, so the API helpers use the
-			// environment variable instead of failing because they differ
+			// cf-wrangler uses the variable's region, which the API helpers accept
+			// as the configured one rather than failing because they differ
 			expect(controller.latestConfig?.complianceRegion).toBe(complianceRegion);
 		}
 	);

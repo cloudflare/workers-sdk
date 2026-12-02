@@ -10,7 +10,6 @@ import type { ServerContext } from "./runtime";
 import type { RemoteBindingsAuth } from "@cloudflare/remote-bindings";
 import type { AuthContext, CloudflareAuth } from "@cloudflare/workers-auth/cf";
 import type { Logger } from "@cloudflare/workers-utils";
-import type { ComplianceConfig } from "@cloudflare/workers-utils/compliance";
 
 class AccountSelectionUnavailable extends Error {
 	constructor() {
@@ -80,9 +79,6 @@ function createAuthForProfile(profile: string, logger: Logger): CloudflareAuth {
  * @param options.profileDir Directory used to resolve the cf auth profile.
  * @param options.accountId The build's account ID, if any.
  * `CLOUDFLARE_ACCOUNT_ID` takes precedence over it.
- * @param options.complianceRegion The build's compliance region from
- * `getComplianceRegionFallback`, so `undefined` when
- * `CLOUDFLARE_COMPLIANCE_REGION` is set.
  * @returns A hook resolving the account ID and API token, with a key
  * identifying those credentials.
  */
@@ -90,12 +86,10 @@ export function getRemoteBindingsAuth({
 	ctx,
 	profileDir,
 	accountId,
-	complianceRegion,
 }: {
 	ctx: ServerContext;
 	profileDir: string;
 	accountId: string | undefined;
-	complianceRegion: ComplianceConfig["compliance_region"];
 }): RemoteBindingsAuth {
 	const profile = createCfProfileStore({ logger: ctx.logger }).resolve({
 		cwd: profileDir,
@@ -104,7 +98,6 @@ export function getRemoteBindingsAuth({
 		profileDir,
 		profile,
 		accountId,
-		complianceRegion,
 		getAuth: () => {
 			let auth = ctx.authByProfile.get(profile);
 			if (!auth) {

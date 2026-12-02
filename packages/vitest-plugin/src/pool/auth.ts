@@ -13,7 +13,6 @@ import { version as packageVersion } from "../../package.json";
 import type { RemoteBindingsAuth } from "@cloudflare/remote-bindings";
 import type { CloudflareAuth } from "@cloudflare/workers-auth/cf";
 import type { Logger } from "@cloudflare/workers-utils";
-import type { ComplianceConfig } from "@cloudflare/workers-utils/compliance";
 
 class AccountSelectionUnavailable extends Error {
 	constructor() {
@@ -115,9 +114,6 @@ function getAuth(
  * @param options.accountId The configured account ID, if any. With cf's
  * rules `CLOUDFLARE_ACCOUNT_ID` takes precedence over it; with Wrangler's, it
  * takes precedence over the variable.
- * @param options.complianceRegion The configured compliance region, if any.
- * For a `cloudflare.config.ts`, it's from `getComplianceRegionFallback`, so
- * `undefined` when `CLOUDFLARE_COMPLIANCE_REGION` is set.
  * @param options.logger Logger for the auth flow.
  * @returns A hook resolving the account ID and API token, with a key
  * identifying those credentials.
@@ -126,13 +122,11 @@ export function getRemoteBindingsAuth({
 	target,
 	profileDir,
 	accountId,
-	complianceRegion,
 	logger,
 }: {
 	target: AuthTarget;
 	profileDir: string;
 	accountId: string | undefined;
-	complianceRegion: ComplianceConfig["compliance_region"];
 	logger: Logger;
 }): RemoteBindingsAuth {
 	const profileStore =
@@ -144,7 +138,6 @@ export function getRemoteBindingsAuth({
 		profileDir,
 		profile,
 		accountId,
-		complianceRegion,
 		getAuth: () => getAuth(target, profileDir, profile, logger),
 	});
 }

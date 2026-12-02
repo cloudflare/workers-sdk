@@ -1,4 +1,3 @@
-import assert from "node:assert";
 import {
 	createCfProfileStore,
 	writeAuthConfigFile,
@@ -42,11 +41,11 @@ describe("remote bindings auth profiles", () => {
 			const workAuth = getRemoteBindingsAuth({
 				profileDir: process.cwd(),
 				accountId,
-				complianceRegion: undefined,
 				getAuth,
 			});
-			assert(typeof workAuth.hook === "function");
-			await expect(workAuth.hook()).resolves.toEqual({
+			await expect(
+				workAuth.hook({ complianceRegion: undefined })
+			).resolves.toEqual({
 				accountId,
 				apiToken: { apiToken: "work-token" },
 			});
@@ -55,12 +54,12 @@ describe("remote bindings auth profiles", () => {
 			const nextAuth = getRemoteBindingsAuth({
 				profileDir: process.cwd(),
 				accountId,
-				complianceRegion: undefined,
 				getAuth,
 			});
-			assert(typeof nextAuth.hook === "function");
 			expect(nextAuth.key).not.toBe(workAuth.key);
-			await expect(nextAuth.hook()).resolves.toEqual({
+			await expect(
+				nextAuth.hook({ complianceRegion: undefined })
+			).resolves.toEqual({
 				accountId,
 				apiToken: { apiToken: `${profile ?? "personal"}-token` },
 			});
@@ -68,7 +67,6 @@ describe("remote bindings auth profiles", () => {
 				getRemoteBindingsAuth({
 					profileDir: process.cwd(),
 					accountId,
-					complianceRegion: undefined,
 					getAuth,
 				}).key
 			).toBe(nextAuth.key);
@@ -82,26 +80,24 @@ describe("remote bindings auth profiles", () => {
 		const workAuth = getRemoteBindingsAuth({
 			profileDir: process.cwd(),
 			accountId,
-			complianceRegion: undefined,
 			getAuth,
 		});
 		vi.stubEnv("CLOUDFLARE_AUTH_PROFILE", "personal");
 		const personalAuth = getRemoteBindingsAuth({
 			profileDir: process.cwd(),
 			accountId,
-			complianceRegion: undefined,
 			getAuth,
 		});
-		assert(
-			typeof workAuth.hook === "function" &&
-				typeof personalAuth.hook === "function"
-		);
 
-		await expect(workAuth.hook()).resolves.toEqual({
+		await expect(
+			workAuth.hook({ complianceRegion: undefined })
+		).resolves.toEqual({
 			accountId,
 			apiToken: { apiToken: "work-token" },
 		});
-		await expect(personalAuth.hook()).resolves.toEqual({
+		await expect(
+			personalAuth.hook({ complianceRegion: undefined })
+		).resolves.toEqual({
 			accountId,
 			apiToken: { apiToken: "personal-token" },
 		});

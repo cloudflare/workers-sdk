@@ -154,6 +154,28 @@ export const getCloudflareComplianceRegion = (
 	);
 };
 
+/**
+ * Resolve the compliance region with cf's rule: `CLOUDFLARE_COMPLIANCE_REGION`
+ * takes precedence over the region in `cloudflare.config.ts`, which takes
+ * precedence over `public`. Wrangler's rule, in `getCloudflareComplianceRegion`,
+ * reports an error when they differ instead.
+ *
+ * Call it where a region is used, so an invalid variable only fails work that
+ * needs one. The result can be passed to the API helpers as the configured
+ * region: it's the variable's value whenever that's set, so they don't report
+ * a conflict.
+ *
+ * @param region The config's `complianceRegion`.
+ * @returns The region in `ComplianceConfig` form.
+ */
+export function resolveCfComplianceRegion(
+	region: "public" | "fedramp-high" | undefined
+): NonNullable<ComplianceConfig["compliance_region"]> {
+	// The variable and `cloudflare.config.ts` both accept `fedramp-high`
+	const resolved = getCloudflareComplianceRegionFromEnv() ?? region ?? "public";
+	return resolved === "fedramp-high" ? "fedramp_high" : resolved;
+}
+
 const getCloudflareApiBaseUrlFromEnv = getEnvironmentVariableFactory({
 	variableName: "CLOUDFLARE_API_BASE_URL",
 	deprecatedName: "CF_API_BASE_URL",

@@ -109,9 +109,6 @@ describe("prepareContainerImagesForCfConfig", () => {
 		vi.stubEnv("CLOUDFLARE_API_TOKEN", "my-token");
 		vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "abc123");
 		vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", undefined);
-		vi.stubEnv("CLOUDFLARE_API_BASE_URL", undefined);
-		vi.stubEnv("CF_API_BASE_URL", undefined);
-		vi.stubEnv("WRANGLER_API_ENVIRONMENT", undefined);
 	});
 
 	afterEach(() => {
@@ -207,7 +204,7 @@ describe("prepareContainerImagesForCfConfig", () => {
 				apiBase:
 					"https://api.cloudflare.com/client/v4/accounts/standard-account/containers",
 				image: "registry.cloudflare.com/standard-account/standard:latest",
-				complianceRegion: undefined,
+				complianceRegion: "public",
 			},
 			{
 				apiBase:
