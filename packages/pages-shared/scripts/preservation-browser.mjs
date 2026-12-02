@@ -1,4 +1,5 @@
 // Start a disposable local workerd instance; no account or deployment credentials.
+import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
 
@@ -6,10 +7,12 @@ const {
 	outputFiles: [worker],
 } = await build({
 	entryPoints: [
-		new URL(
-			"../__tests__/asset-server/fixtures/preservation-worker.js",
-			import.meta.url
-		).pathname,
+		fileURLToPath(
+			new URL(
+				"../__tests__/asset-server/fixtures/preservation-worker.js",
+				import.meta.url
+			)
+		),
 	],
 	write: false,
 	bundle: true,

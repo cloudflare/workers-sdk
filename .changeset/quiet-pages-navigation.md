@@ -2,4 +2,4 @@
 "@cloudflare/pages-shared": minor
 ---
 
-Skip preserved assets for document navigations while retaining preservation for subresources, fetch requests, and clients without Fetch Metadata headers. Report preservation request kind, cache entry age, and historical response outcome.
+Serve the current deployment when a visitor navigates directly to an asset that was removed in a later deployment. Already-open pages can still load the previous deployment's scripts and data, including clients that don't send Fetch Metadata headers.

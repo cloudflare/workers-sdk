@@ -571,6 +571,7 @@ export async function generateHandler<
 		);
 	}
 
+	let servedMissingPath = false;
 	const responseWithoutHeaders = await generateResponse();
 	if (responseWithoutHeaders.status >= 500) {
 		return responseWithoutHeaders;
@@ -585,6 +586,13 @@ export async function generateHandler<
 		}
 		// Add cache-control: no-store to prevent this from being cached on the responding zones.
 		responseWithHeaders.headers.append("cache-control", "no-store");
+	} else if (servedMissingPath) {
+		// Missing paths answer navigations and subresources differently, so
+		// shared caches must not replay one kind of response for the other.
+		responseWithHeaders.headers.append(
+			"vary",
+			"Sec-Fetch-Mode, Sec-Fetch-Dest"
+		);
 	}
 
 	return responseWithHeaders;
@@ -717,6 +725,8 @@ export async function generateHandler<
 	}
 
 	async function notFound(): Promise<Response> {
+		servedMissingPath = true;
+
 		// A new document visit must use the current deployment's fallback. Keep
 		// old subresources and fetch() data available to already-open applications.
 		if (isNavigation) {

@@ -975,6 +975,7 @@ describe("asset-server handler", () => {
 				"sec-fetch-mode": "cors",
 			});
 			expect(chunk.status).toBe(200);
+			expect(chunk.headers.get("vary")).toBe("Sec-Fetch-Mode, Sec-Fetch-Dest");
 			expect(await chunk.text()).toContain("old SPA still works");
 			const data = await serve("/data-v1.json", {
 				"sec-fetch-dest": "empty",
@@ -991,6 +992,9 @@ describe("asset-server handler", () => {
 				"if-none-match": '"lazy-v1"',
 			});
 			expect(newNavigation.status).toBe(200);
+			expect(newNavigation.headers.get("vary")).toBe(
+				"Sec-Fetch-Mode, Sec-Fetch-Dest"
+			);
 			expect(await newNavigation.text()).toContain("app-v2.js");
 			const currentRevalidation = await serve("/", {
 				"sec-fetch-mode": "navigate",
