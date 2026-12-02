@@ -26,6 +26,8 @@ import {
 } from "../utils";
 import { handleWebSocket } from "../websockets";
 import type { StaticRouting } from "@cloudflare/workers-shared/utils/types";
+import type { Request as MiniflareRequest } from "miniflare";
+import type { IncomingMessage } from "node:http";
 
 /**
  * Plugin to provide core development functionality
@@ -78,6 +80,30 @@ export const devPlugin = createPlugin("dev", (ctx) => {
 						});
 					}
 				});
+			}
+
+			async function dispatchFetch(
+				request: MiniflareRequest,
+				req: IncomingMessage
+			) {
+				const miniflare = ctx.miniflare;
+				const { localAddress, localPort } = req.socket;
+				if (
+					viteDevServer.config.server.middlewareMode &&
+					localAddress &&
+					localPort
+				) {
+					// The parent owns the listener in middleware mode. Use its socket,
+					// not request headers, to fetch Vite-served image sources locally.
+					// Wait for initialization so it cannot overwrite the parent's URL.
+					await miniflare.ready;
+					miniflare.publicUrl = buildPublicUrl({
+						hostname: localAddress,
+						port: localPort,
+						secure: "encrypted" in req.socket && !!req.socket.encrypted,
+					});
+				}
+				return miniflare.dispatchFetch(request, { redirect: "manual" });
 			}
 
 			if (ctx.resolvedPluginConfig.type === "workers") {
@@ -179,13 +205,13 @@ export const devPlugin = createPlugin("dev", (ctx) => {
 					const includeRulesMatcher = generateStaticRoutingRuleMatcher(
 						staticRouting.user_worker
 					);
-					const userWorkerHandler = createRequestHandler(async (request) => {
-						request.headers.set(CoreHeaders.ROUTE_OVERRIDE, entryWorkerName);
+					const userWorkerHandler = createRequestHandler(
+						async (request, req) => {
+							request.headers.set(CoreHeaders.ROUTE_OVERRIDE, entryWorkerName);
 
-						return ctx.miniflare.dispatchFetch(request, {
-							redirect: "manual",
-						});
-					});
+							return dispatchFetch(request, req);
+						}
+					);
 
 					viteDevServer.middlewares.use(
 						function cloudflarePreMiddleware(req, res, next) {
@@ -285,18 +311,14 @@ export const devPlugin = createPlugin("dev", (ctx) => {
 								ASSET_WORKER_NAME
 							);
 
-							return ctx.miniflare.dispatchFetch(request, {
-								redirect: "manual",
-							});
+							return dispatchFetch(request, req);
 						} else {
 							request.headers.set(
 								CoreHeaders.ROUTE_OVERRIDE,
 								ROUTER_WORKER_NAME
 							);
 
-							return ctx.miniflare.dispatchFetch(request, {
-								redirect: "manual",
-							});
+							return dispatchFetch(request, req);
 						}
 					})
 				);

@@ -1,12 +1,15 @@
 import assert from "node:assert";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
+import { createServer as createHttpServer, get } from "node:http";
 import { createServer as createNetServer } from "node:net";
+import { buffer } from "node:stream/consumers";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { runInTempDir, seed } from "@cloudflare/workers-utils/test-helpers";
 import { createServer } from "vite";
 import { describe, test } from "vitest";
 import type { RawConfig } from "@cloudflare/workers-utils/config";
+import type { IncomingMessage } from "node:http";
 
 const image = readFileSync(
 	new URL("../../playground/static/public/image.png", import.meta.url)
@@ -18,7 +21,8 @@ describe.each(["worker", "assets-only"] as const)(
 		runInTempDir();
 
 		async function createDevServer(
-			routeConfig: Pick<RawConfig, "route" | "routes"> = {}
+			routeConfig: Pick<RawConfig, "route" | "routes"> = {},
+			middlewareMode = false
 		) {
 			await seed({
 				"wrangler.json": JSON.stringify({
@@ -53,7 +57,12 @@ describe.each(["worker", "assets-only"] as const)(
 				root: process.cwd(),
 				configFile: false,
 				logLevel: "silent",
-				server: { host: "127.0.0.1", port: address.port, strictPort: true },
+				server: {
+					host: "127.0.0.1",
+					port: address.port,
+					strictPort: true,
+					middlewareMode,
+				},
 				plugins: [
 					cloudflare({
 						inspectorPort: false,
@@ -119,6 +128,58 @@ describe.each(["worker", "assets-only"] as const)(
 			const body = await response.arrayBuffer();
 			expect(response.status, new TextDecoder().decode(body)).toBe(200);
 			expect(response.headers.get("cf-resized")).toBe("internal=ok/m");
+		});
+
+		test("fetches middleware image sources from the parent listener regardless of request headers", async ({
+			expect,
+			onTestFinished,
+		}) => {
+			const vite = await createDevServer({ route: "app.example.com/*" }, true);
+			onTestFinished(() => vite.close());
+			let wrongServerRequests = 0;
+			const wrongServer = createHttpServer((_req, res) => {
+				wrongServerRequests++;
+				res.writeHead(418).end("Wrong image source server");
+			}).listen(vite.config.server.port, "127.0.0.1");
+			onTestFinished(
+				() => new Promise<void>((resolve) => wrongServer.close(() => resolve()))
+			);
+			await once(wrongServer, "listening");
+			const parent = createHttpServer(vite.middlewares).listen(0, "127.0.0.1");
+			onTestFinished(
+				() => new Promise<void>((resolve) => parent.close(() => resolve()))
+			);
+			await once(parent, "listening");
+			const address = parent.address();
+			assert(address && typeof address === "object");
+			expect(address.port).not.toBe(vite.config.server.port);
+			const url = `http://127.0.0.1:${address.port}`;
+			const source = await fetch(`${url}/allowed/image.png`);
+			expect(source.status).toBe(200);
+			expect(Buffer.from(await source.arrayBuffer())).toEqual(image);
+
+			for (const headers of [
+				{},
+				{
+					Host: `localhost:${vite.config.server.port}`,
+					"X-Forwarded-Host": `localhost:${vite.config.server.port}`,
+					"X-Forwarded-Proto": "https",
+				},
+			]) {
+				const response = await new Promise<IncomingMessage>(
+					(resolve, reject) => {
+						get(
+							`${url}/cdn-cgi/image/width=50/allowed/image.png`,
+							{ headers },
+							resolve
+						).on("error", reject);
+					}
+				);
+				const body = await buffer(response);
+				expect(response.statusCode, body.toString()).toBe(200);
+				expect(response.headers["cf-resized"]).toBe("internal=ok/m");
+			}
+			expect(wrongServerRequests).toBe(0);
 		});
 	}
 );

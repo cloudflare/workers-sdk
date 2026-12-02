@@ -1,3 +1,5 @@
+/// <reference lib="dom" />
+
 import { test } from "vitest";
 import { page, viteTestUrl } from "../../__test-utils__";
 
@@ -13,5 +15,14 @@ test("transforms images via /cdn-cgi/image/", async ({ expect }) => {
 	expect(response.status).toBe(200);
 	expect(response.headers.get("content-type")).toBe("image/webp");
 	expect(response.headers.get("cf-resized")).toBe("internal=ok/m");
-	await response.arrayBuffer();
+	const bytes = Array.from(new Uint8Array(await response.arrayBuffer()));
+	const width = await page.evaluate(async (imageBytes) => {
+		const image = await createImageBitmap(
+			new Blob([new Uint8Array(imageBytes)])
+		);
+		const imageWidth = image.width;
+		image.close();
+		return imageWidth;
+	}, bytes);
+	expect(width).toBe(100);
 });
