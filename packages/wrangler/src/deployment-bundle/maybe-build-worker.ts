@@ -10,7 +10,7 @@ import {
 	getWrangler1xLegacyModuleReferences,
 } from "./module-collection";
 import { noBundleWorker } from "./no-bundle-worker";
-import { loadSourceMaps } from "./source-maps";
+import { loadSourceMaps, shouldUploadSourceMaps } from "./source-maps";
 import type { WorkerBuildResult } from "@cloudflare/deploy-helpers";
 import type {
 	CfModule,
@@ -40,9 +40,16 @@ export type BuildProps = {
 	compatibilityFlags: string[];
 	/**
 	 * Merged: --upload-source-maps arg ?? config.upload_source_maps.
-	 * `undefined` means source maps are uploaded on a best-effort basis.
+	 * `undefined` means source maps are uploaded on a best-effort basis when the
+	 * Worker enables Workers Observability, and not uploaded otherwise.
 	 */
 	uploadSourceMaps: boolean | undefined;
+	/**
+	 * The `observability` settings the uploaded Worker runs with, which decide
+	 * whether source maps are uploaded when `uploadSourceMaps` is `undefined`.
+	 * A Preview's `previews.observability` overrides the Worker's.
+	 */
+	observability: Config["observability"];
 	/** Merged: --jsx-factory arg || config.jsx_factory. */
 	jsxFactory: string;
 	/** Merged: --jsx-fragment arg || config.jsx_fragment. */
@@ -99,6 +106,7 @@ export async function buildWorker(
 		noBundle,
 		destination,
 		uploadSourceMaps,
+		observability,
 		jsxFactory,
 		jsxFragment,
 		minify,
@@ -223,13 +231,12 @@ export async function buildWorker(
 		content,
 		type: bundleType,
 	};
-	const sourceMaps =
-		uploadSourceMaps === false
-			? undefined
-			: loadSourceMaps(main, modules, bundle, {
-					strict: uploadSourceMaps === true,
-					sourceMapDirectory,
-				});
+	const sourceMaps = shouldUploadSourceMaps(uploadSourceMaps, observability)
+		? loadSourceMaps(main, modules, bundle, {
+				strict: uploadSourceMaps === true,
+				sourceMapDirectory,
+			})
+		: undefined;
 
 	return {
 		modules,

@@ -1350,18 +1350,55 @@ export default { fetch() { return new Response(mod); } };`;
 			await runWrangler("deploy");
 		});
 
-		it("should include source map with bundle by default", async ({
-			expect,
-		}) => {
+		it("should not include source map with bundle by default", async () => {
 			writeWranglerConfig({ main: "index.ts" });
 			writeWorkerSource({ format: "ts" });
 			mockSubDomainRequest();
 			mockUploadWorkerRequest({
 				expectedMainModule: "index.js",
 				expectedModules: {
-					"index.js.map": expect.stringMatching(
-						/"sources":\["another.ts","index.ts"\],"sourceRoot":"".*"file":"index.js"/
-					),
+					"index.js.map": null,
+				},
+			});
+
+			await runWrangler("deploy");
+		});
+
+		it.for([
+			{ label: "observability", observability: { enabled: true } },
+			{ label: "logs", observability: { logs: { enabled: true } } },
+			{ label: "traces", observability: { traces: { enabled: true } } },
+			{ label: "Issues", observability: { issues: { enabled: true } } },
+		])(
+			"should include source map with bundle by default when $label is enabled",
+			async ({ observability }, { expect }) => {
+				writeWranglerConfig({ main: "index.ts", observability });
+				writeWorkerSource({ format: "ts" });
+				mockSubDomainRequest();
+				mockUploadWorkerRequest({
+					expectedMainModule: "index.js",
+					expectedModules: {
+						"index.js.map": expect.stringMatching(
+							/"sources":\["another.ts","index.ts"\],"sourceRoot":"".*"file":"index.js"/
+						),
+					},
+				});
+
+				await runWrangler("deploy");
+			}
+		);
+
+		it("should not include source map by default when observability is disabled", async () => {
+			writeWranglerConfig({
+				main: "index.ts",
+				observability: { enabled: false },
+			});
+			writeWorkerSource({ format: "ts" });
+			mockSubDomainRequest();
+			mockUploadWorkerRequest({
+				expectedMainModule: "index.js",
+				expectedModules: {
+					"index.js.map": null,
 				},
 			});
 
@@ -1369,7 +1406,11 @@ export default { fetch() { return new Response(mod); } };`;
 		});
 
 		it("should skip unresolvable source maps by default rather than failing", async () => {
-			writeWranglerConfig({ no_bundle: true, main: "index.js" });
+			writeWranglerConfig({
+				no_bundle: true,
+				main: "index.js",
+				observability: { enabled: true },
+			});
 			fs.writeFileSync(
 				"index.js",
 				`export default { fetch() { return new Response("Hello World"); } }\n` +
@@ -1406,10 +1447,11 @@ export default { fetch() { return new Response(mod); } };`;
 			);
 		});
 
-		it("should not include source map with bundle when upload_source_maps = false", async () => {
+		it("should not include source map with bundle when upload_source_maps = false, even with observability enabled", async () => {
 			writeWranglerConfig({
 				main: "index.ts",
 				upload_source_maps: false,
+				observability: { enabled: true },
 			});
 			writeWorkerSource({ format: "ts" });
 
@@ -1506,11 +1548,12 @@ export default { fetch() { return new Response(mod); } };`;
 			await runWrangler("deploy");
 		});
 
-		it("should not include source maps emitted by custom build when upload_source_maps = false", async () => {
+		it("should not include source maps emitted by custom build when upload_source_maps = false, even with observability enabled", async () => {
 			writeWranglerConfig({
 				no_bundle: true,
 				main: "index.js",
 				upload_source_maps: false,
+				observability: { enabled: true },
 				build: {
 					command: `echo "custom build script"`,
 				},
