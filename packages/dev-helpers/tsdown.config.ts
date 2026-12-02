@@ -34,6 +34,7 @@ export default defineConfig([
 			"miniflare-options": "src/miniflare-options.ts",
 			"pages-assets": "src/pages-assets-types.ts",
 		},
-		dts: { emitDtsOnly: true, resolver: "tsc" },
+		dtsOnly: true,
+		dts: { resolver: "tsc" },
 	},
 ]);
