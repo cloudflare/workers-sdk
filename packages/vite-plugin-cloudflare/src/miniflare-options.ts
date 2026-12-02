@@ -13,6 +13,7 @@ import {
 import { maybeStartOrUpdateRemoteProxySession } from "@cloudflare/remote-bindings";
 import {
 	getBrowserRenderingHeadfulFromEnv,
+	getHostnameFromRoute,
 	getLocalExplorerEnabledFromEnv,
 	getLocalObservabilityEnabledFromEnv,
 } from "@cloudflare/workers-utils";
@@ -159,16 +160,19 @@ export async function getDevMiniflareOptions(
 		resolvedViteConfig
 	);
 
-	const imageUrlTransformations = (
+	const entryConfig =
 		resolvedPluginConfig.type === "assets-only"
-			? resolvedPluginConfig.config.images
-			: entryWorkerConfig?.images
-	)?.url_transformations;
+			? resolvedPluginConfig.config
+			: entryWorkerConfig;
+	const imageUrlTransformations = entryConfig?.images?.url_transformations;
+	const firstRoute = entryConfig?.route ?? entryConfig?.routes?.[0];
 
 	const assetWorkers: Array<V4WorkerOptions> = [
 		{
 			name: ROUTER_WORKER_NAME,
 			// Requests are routed here, so Miniflare reads the image configuration here.
+			routeHostname:
+				firstRoute === undefined ? undefined : getHostnameFromRoute(firstRoute),
 			imageUrlTransformations: imageUrlTransformations && {
 				enabled: imageUrlTransformations.enabled,
 				allowedOrigins: imageUrlTransformations.allowed_origins,
