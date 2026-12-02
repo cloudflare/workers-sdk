@@ -887,6 +887,41 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		);
 	});
 
+	it("explains that a Rust Worker can't be set up yet", async ({ expect }) => {
+		await seed({
+			"Cargo.toml": `[package]\nname = "my-worker"\n\n[lib]\ncrate-type = ["cdylib"]\n\n[dependencies]\nworker = "0.9"\n`,
+			"src/lib.rs": "",
+		});
+
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).rejects.toThrowErrorMatchingInlineSnapshot(
+			`[Error: This looks like a Rust Worker, which automatic setup doesn't support yet. Use Wrangler to develop and deploy it: https://developers.cloudflare.com/workers/languages/rust/]`
+		);
+	});
+
+	it("explains that a Python Worker with assets can't be set up yet, unless it's already set up", async ({
+		expect,
+	}) => {
+		await seed({
+			"pyproject.toml": `[project]\nname = "my-worker"\nversion = "0.1.0"\ndependencies = []\n\n[dependency-groups]\ndev = ["workers-py", "workers-runtime-sdk"]\n`,
+			"src/entry.py": "",
+			"public/index.html": "<h1>Hello World</h1>",
+		});
+
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).rejects.toThrowErrorMatchingInlineSnapshot(
+			`[Error: This looks like a Python Worker, which automatic setup doesn't support yet. Use pywrangler to develop and deploy it: https://developers.cloudflare.com/workers/languages/python/]`
+		);
+
+		await writeFile("cloudflare.config.ts", "export default {};");
+
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).resolves.toMatchObject({ configured: true });
+	});
+
 	it("outputDir should be set to cwd if an index.html file exists", async ({
 		expect,
 	}) => {
