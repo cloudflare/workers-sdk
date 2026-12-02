@@ -59,6 +59,11 @@ port.addEventListener("message", async (event) => {
       dispatcherUrl = url;
       dispatcher = new Pool(new URL(url).origin, {
         connect: { rejectUnauthorized: false },
+        // Never reuse a connection: workerd closes an idle keep-alive
+        // connection without reading a request already written into it (e.g.
+        // after workerd was descheduled past its 5s idle deadline), which
+        // would fail this request with "fetch failed" / ECONNRESET.
+        pipelining: 0,
               // Disable timeouts for local dev — long-running responses (streaming,
       // slow uploads, long-polling) should not be killed by undici defaults.
       headersTimeout: 0,
