@@ -1,6 +1,6 @@
 {
 	"name": "@cloudflare/cli-shared-helpers",
-	"version": "0.3.4",
+	"version": "0.4.1",
 	"description": "Internal shared CLI helpers for workers-sdk. Not intended for external use — APIs may change without notice.",
 	"keywords": [
 		"cli",
@@ -43,6 +43,10 @@
 			"types": "./dist/error.d.mts",
 			"import": "./dist/error.mjs"
 		},
+		"./git": {
+			"types": "./dist/git.d.mts",
+			"import": "./dist/git.mjs"
+		},
 		"./gitignore": {
 			"types": "./dist/gitignore.d.mts",
 			"import": "./dist/gitignore.mjs"
@@ -78,9 +82,12 @@
 	"devDependencies": {
 		"@cloudflare/workers-tsconfig": "workspace:*",
 		"@types/cross-spawn": "^6.0.2",
-		"tsdown": "^0.15.9"
+		"tsdown": "catalog:default"
 	},
 	"volta": {
 		"extends": "../../package.json"
+	},
+	"workers-sdk": {
+		"prerelease": true
 	}
 }

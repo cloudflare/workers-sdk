@@ -37,6 +37,14 @@ describe("react-spa (with experimental support)", { concurrent: false }, () => {
 			expect(response.headers.get("X-Header")).toBe("Custom-Value!!!");
 		});
 
+		test("applies overlapping rules in Workers production order", async ({
+			expect,
+		}) => {
+			const response = await fetch(viteTestUrl);
+			expect(response.status).toBe(200);
+			expect(response.headers.get("X-Rule-Order")).toBe("wildcard");
+		});
+
 		// Since Vite will return static assets immediately without invoking the Worker at all
 		// such requests will not have _headers applied.
 		failsIf(!isBuild)(

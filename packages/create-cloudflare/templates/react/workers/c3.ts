@@ -7,7 +7,7 @@ import {
 } from "@cloudflare/cli-shared-helpers/interactive";
 import { transformFile } from "@cloudflare/shared-ast-primitives";
 import { runFrameworkGenerator } from "frameworks/index";
-import { readJSON, usesTypescript, writeJSON } from "helpers/files";
+import { readJSON, usesTypescript, writeFile, writeJSON } from "helpers/files";
 import { detectPackageManager } from "helpers/packageManagers";
 import { installPackages } from "helpers/packages";
 import * as recast from "recast";
@@ -50,7 +50,7 @@ const configure = async (ctx: C3Context) => {
 function transformViteConfig(ctx: C3Context) {
 	const filePath = `vite.config.${usesTypescript(ctx) ? "ts" : "js"}`;
 
-	transformFile(filePath, {
+	const code = transformFile(filePath, {
 		visitProgram(n) {
 			// Add an import of the @cloudflare/vite-plugin
 			// ```
@@ -90,6 +90,9 @@ function transformViteConfig(ctx: C3Context) {
 			return false;
 		},
 	});
+	if (code !== null) {
+		writeFile(filePath, code);
+	}
 }
 
 function isPluginsProp(

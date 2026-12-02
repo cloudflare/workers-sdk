@@ -1,21 +1,18 @@
 import assert from "node:assert";
-import { resolveBindingRemote } from "@cloudflare/workers-utils";
-import { getRemoteBindingsAuthHook } from "./auth";
-import {
-	getRemoteBindings,
-	warnForDefaultRemoteBindings,
-} from "./config-bindings";
+import { resolveBindingRemote } from "@cloudflare/workers-utils/config";
+import { getRemoteBindings } from "./config-bindings";
 import { startRemoteProxySession } from "./start-remote-proxy-session";
 import type { ConfigBindings } from "./config-bindings";
 import type { RemoteBindingsLogger } from "./logger";
 import type { RemoteProxySession } from "./start-remote-proxy-session";
+import type { RemoteBindingsCliDisplayName } from "./utils/remote";
 import type {
 	AsyncHook,
 	Binding,
 	CfAccount,
-	Config,
 	StartDevWorkerInput,
 } from "@cloudflare/workers-utils";
+import type { Config } from "@cloudflare/workers-utils/config";
 
 export function pickRemoteBindings(
 	bindings: Record<string, Binding>
@@ -35,10 +32,6 @@ export type WorkerConfigObject = {
 	name?: string;
 	/** If running in a non-public compliance region, set this here. */
 	complianceRegion?: Config["compliance_region"];
-	/** ID of the account owning the worker. */
-	account_id?: Config["account_id"];
-	/** Directory used to resolve the auth profile from directory bindings. */
-	profileDir?: string;
 } & (
 	| {
 			/** The format of the Worker's bindings. Defaults to Wrangler's. */
@@ -73,33 +66,31 @@ export type RemoteProxySessionData = {
 };
 
 export type RemoteBindingsContext = {
-	cliDisplayName: string;
+	cliDisplayName: RemoteBindingsCliDisplayName;
 	logger: RemoteBindingsLogger;
 };
 
-/** Potentially starts or updates a remote proxy session. */
+/**
+ * Potentially starts or updates a remote proxy session.
+ *
+ * When the credentials change, the existing session is disposed only once its
+ * replacement is ready, so it stays live if this throws.
+ */
 export async function maybeStartOrUpdateRemoteProxySession(
 	workerConfigObject: WorkerConfigObject,
 	preExistingRemoteProxySessionData: RemoteProxySessionData | null | undefined,
-	auth: RemoteBindingsAuth | AsyncHook<CfAccount> | undefined,
+	auth: RemoteBindingsAuth | AsyncHook<CfAccount>,
 	context: RemoteBindingsContext,
 	startSession: typeof startRemoteProxySession = startRemoteProxySession
 ): Promise<RemoteProxySessionData | null> {
 	// Wrangler passes its hook alone
-	const { hook, key }: Partial<RemoteBindingsAuth> =
-		auth !== undefined && "hook" in auth ? auth : { hook: auth };
+	const { hook, key }: RemoteBindingsAuth =
+		"hook" in auth ? auth : { hook: auth };
 	// The remote proxy Worker takes bindings in Wrangler's format.
 	const bindings =
 		workerConfigObject.target === "cf"
 			? getRemoteBindings({ env: workerConfigObject.env })
 			: workerConfigObject.bindings;
-	if (workerConfigObject.target === "cf") {
-		// Native-config consumers skip this function when remote bindings are
-		// disabled. Wrangler emits its warning when building Miniflare options.
-		warnForDefaultRemoteBindings(bindings, true, (message) =>
-			context.logger.warn(message)
-		);
-	}
 	const remoteBindings = pickRemoteBindings(bindings);
 	if (
 		Object.keys(remoteBindings).length === 0 &&
@@ -115,22 +106,29 @@ export async function maybeStartOrUpdateRemoteProxySession(
 	let remoteProxySession = preExistingRemoteProxySessionData?.session;
 
 	if (!authSameAsBefore) {
-		if (preExistingRemoteProxySessionData?.session) {
-			await preExistingRemoteProxySessionData.session.dispose();
-		}
-
-		remoteProxySession = await startSession(remoteBindings, {
+		// Start the replacement before disposing the existing session. Callers
+		// keep their session data when this throws (for example, when the new
+		// credentials fail), so that session must stay live for a later call with
+		// the original credentials to reuse.
+		const replacement = await startSession(remoteBindings, {
 			workerName: workerConfigObject.name,
 			complianceRegion: workerConfigObject.complianceRegion,
 			cliDisplayName: context.cliDisplayName,
-			auth: getRemoteBindingsAuthHook(
-				hook,
-				workerConfigObject.account_id,
-				workerConfigObject.profileDir,
-				context.logger
-			),
+			auth: hook,
 			logger: context.logger,
 		});
+		await replacement.ready;
+		try {
+			await preExistingRemoteProxySessionData?.session?.dispose();
+		} catch (error) {
+			// Throwing now would leak the replacement and leave the caller with the
+			// session it failed to dispose.
+			context.logger.debug(
+				"Failed to dispose the replaced remote proxy session:",
+				error
+			);
+		}
+		remoteProxySession = replacement;
 	} else {
 		const remoteBindingsAreSameAsBefore = deepStrictEqual(
 			remoteBindings,
@@ -144,12 +142,7 @@ export async function maybeStartOrUpdateRemoteProxySession(
 						workerName: workerConfigObject.name,
 						complianceRegion: workerConfigObject.complianceRegion,
 						cliDisplayName: context.cliDisplayName,
-						auth: getRemoteBindingsAuthHook(
-							hook,
-							workerConfigObject.account_id,
-							workerConfigObject.profileDir,
-							context.logger
-						),
+						auth: hook,
 						logger: context.logger,
 					});
 				}

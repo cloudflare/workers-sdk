@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { updateStatus } from "@cloudflare/cli-shared-helpers";
@@ -108,7 +108,7 @@ async function updateWakuConfig(projectPath: string) {
 
 	updateStatus(`Updating Waku configuration in ${blue(wakuConfigPath)}`);
 
-	transformFile(wakuConfigPath, {
+	const code = transformFile(wakuConfigPath, {
 		visitProgram(n) {
 			// Add an import of the @cloudflare/vite-plugin
 			// ```
@@ -190,6 +190,9 @@ async function updateWakuConfig(projectPath: string) {
 			this.traverse(n);
 		},
 	});
+	if (code !== null) {
+		writeFileSync(wakuConfigPath, code);
+	}
 }
 
 function isViteProp(

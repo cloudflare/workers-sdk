@@ -441,11 +441,6 @@ function getFrameworkTestConfig(pm: string): NamedFrameworkTestConfig[] {
 		},
 		{
 			name: "nuxt:pages",
-			// Quarantined: Nitro's Cloudflare preset adds `nodejs_compat` to the
-			// wrangler config it generates, but that flag is enabled by default —
-			// and therefore rejected by workerd — for compatibility dates from
-			// 2026-08-04, so the dev server never starts. See #15146.
-			quarantine: true,
 			promptHandlers: [
 				{
 					matcher: /Would you like to .* install .*modules\?/,
@@ -486,8 +481,6 @@ function getFrameworkTestConfig(pm: string): NamedFrameworkTestConfig[] {
 			argv: ["--platform", "workers"],
 			testCommitMessage: true,
 			timeout: LONG_TIMEOUT,
-			// Quarantined for the same reason as `nuxt:pages` above. See #15146.
-			quarantine: true,
 			// yarn: nitro requires youch which expects Node 20+, and yarn will fail hard since we run on Node 18.
 			// npm: nuxt project creation fails on npm with "Cannot read properties of null (reading 'edgesOut')".
 			unsupportedPms: ["yarn", "npm"],
@@ -508,8 +501,6 @@ function getFrameworkTestConfig(pm: string): NamedFrameworkTestConfig[] {
 		},
 		{
 			name: "nuxt:pages:minimal",
-			// Quarantined for the same reason as `nuxt:pages` above. See #15146.
-			quarantine: true,
 			promptHandlers: [
 				{
 					matcher: /Would you like to .* install .*modules\?/,
@@ -553,8 +544,6 @@ function getFrameworkTestConfig(pm: string): NamedFrameworkTestConfig[] {
 			argv: ["--platform", "workers"],
 			testCommitMessage: true,
 			timeout: LONG_TIMEOUT,
-			// Quarantined for the same reason as `nuxt:pages` above. See #15146.
-			quarantine: true,
 			// See notes on nuxt:pages:minimal above.
 			unsupportedPms: ["yarn", "npm"],
 			unsupportedOSs: ["win32"],
@@ -633,14 +622,7 @@ function getFrameworkTestConfig(pm: string): NamedFrameworkTestConfig[] {
 		},
 		{
 			name: "solid",
-			quarantine: true,
-			promptHandlers: [
-				{
-					matcher: /Which template would you like to use/,
-					input: [keys.enter],
-				},
-			],
-			flags: ["--ts"],
+			flags: ["--ts", "--v2", "--template", "basic"],
 			extraEnv: {
 				BEGIT_GH_API_KEY: process.env.GITHUB_TOKEN,
 			},
@@ -660,33 +642,7 @@ function getFrameworkTestConfig(pm: string): NamedFrameworkTestConfig[] {
 			nodeCompat: true,
 		},
 		{
-			name: "svelte:pages",
-			argv: ["--platform", "pages"],
-			flags: [
-				"--no-install",
-				"--no-add-ons",
-				"--template",
-				"minimal",
-				"--types",
-				"ts",
-			],
-			testCommitMessage: true,
-			unsupportedOSs: ["win32"],
-			unsupportedPms: ["npm"],
-			verifyDeploy: {
-				route: "/",
-				expectedText: "SvelteKit app",
-			},
-			verifyPreview: {
-				previewArgs: ["--inspector-port=0"],
-				route: "/test",
-				expectedText: "C3_TEST",
-			},
-			nodeCompat: false,
-		},
-		{
-			name: "svelte:workers",
-			argv: ["--platform", "workers"],
+			name: "svelte",
 			flags: [
 				"--no-install",
 				"--no-add-ons",
@@ -849,7 +805,7 @@ function getExperimentalFrameworkTestConfig(
 			nodeCompat: false,
 		},
 		{
-			name: "svelte:workers",
+			name: "svelte",
 			argv: ["--platform", "workers"],
 			flags: [
 				"--no-install",
@@ -977,9 +933,6 @@ function getExperimentalFrameworkTestConfig(
 			argv: ["--platform", "workers"],
 			testCommitMessage: true,
 			timeout: LONG_TIMEOUT,
-			// Quarantined for the same reason as `nuxt:pages` in
-			// getFrameworkTestConfig. See #15146.
-			quarantine: true,
 			unsupportedPms: ["yarn"], // Currently nitro requires youch which expects Node 20+, and yarn will fail hard since we run on Node 18
 			unsupportedOSs: ["win32"],
 			// See note on nuxt:pages above.
@@ -1008,9 +961,6 @@ function getExperimentalFrameworkTestConfig(
 			argv: ["--platform", "workers"],
 			testCommitMessage: true,
 			timeout: LONG_TIMEOUT,
-			// Quarantined for the same reason as `nuxt:pages` in
-			// getFrameworkTestConfig. See #15146.
-			quarantine: true,
 			// See notes on nuxt:pages:minimal in getFrameworkTestConfig.
 			unsupportedPms: ["yarn", "npm"],
 			unsupportedOSs: ["win32"],
@@ -1032,14 +982,7 @@ function getExperimentalFrameworkTestConfig(
 		},
 		{
 			name: "solid",
-			quarantine: true,
-			promptHandlers: [
-				{
-					matcher: /Which template would you like to use/,
-					input: [keys.enter],
-				},
-			],
-			flags: ["--ts"],
+			flags: ["--ts", "--v2", "--template", "basic"],
 			extraEnv: {
 				BEGIT_GH_API_KEY: process.env.GITHUB_TOKEN,
 			},

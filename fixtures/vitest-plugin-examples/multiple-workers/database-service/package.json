@@ -1,0 +1,10 @@
+{
+	"name": "@fixture/vitest-plugin-examples-multiple-workers-database-service",
+	"private": true,
+	"type": "module",
+	"devDependencies": {
+		"@cloudflare/vite-plugin": "workspace:*",
+		"cf": "catalog:default",
+		"vite": "catalog:default"
+	}
+}

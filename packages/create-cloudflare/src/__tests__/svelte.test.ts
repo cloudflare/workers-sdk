@@ -1,9 +1,42 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
-import { describe, test } from "vitest";
-import svelteWorkers from "../../templates/svelte/workers/c3";
+import { describe, test, vi } from "vitest";
+import svelteWorkers from "../../templates/svelte/c3";
 import { createTestContext } from "./helpers";
+
+vi.mock("helpers/packages", () => ({ installPackages: vi.fn() }));
+
+describe("SvelteKit configuration", () => {
+	runInTempDir();
+
+	test("updates the Workers adapter in a JavaScript configuration containing object spread", async ({
+		expect,
+	}) => {
+		const ctx = createTestContext();
+		ctx.project.path = process.cwd();
+		const source = `import adapter from "@sveltejs/adapter-auto";
+import { defineConfig } from "vite";
+
+const shared = { server: { port: 5173 } };
+export default defineConfig({
+	...shared,
+	plugins: [adapter()]
+});
+`;
+		writeFileSync("vite.config.js", source);
+		const configure = svelteWorkers.configure;
+		if (!configure) {
+			throw new Error(
+				"The SvelteKit template must configure the Cloudflare adapter"
+			);
+		}
+		await configure(ctx);
+		expect(readFileSync("vite.config.js", "utf8")).toBe(
+			source.replace("@sveltejs/adapter-auto", "@sveltejs/adapter-cloudflare")
+		);
+	});
+});
 
 describe("SvelteKit Workers scripts", () => {
 	runInTempDir();

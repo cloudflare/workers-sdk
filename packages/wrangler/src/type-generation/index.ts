@@ -4,12 +4,14 @@ import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { RUNTIME_TYPES_MARKER } from "@cloudflare/runtime-types";
 import {
 	CommandLineArgsError,
-	configFileName,
-	experimental_readRawConfig,
 	FatalError,
 	parseJSONC,
 	UserError,
 } from "@cloudflare/workers-utils";
+import {
+	configFileName,
+	experimental_readRawConfig,
+} from "@cloudflare/workers-utils/config";
 import { getNodeCompat } from "@cloudflare/workers-utils/node-compat";
 import chalk from "chalk";
 import * as find from "empathic/find";
@@ -36,13 +38,13 @@ import { K2_PRODUCER_TYPE } from "./k2";
 import { fetchPipelineTypes } from "./pipeline-schema";
 import { generateRuntimeTypes } from "./runtime";
 import { logRuntimeTypesMessage } from "./runtime/log-runtime-types-message";
+import type { Entry } from "@cloudflare/workers-utils";
 import type {
 	Config,
-	Entry,
 	RawConfig,
 	RawEnvironment,
 	Rule,
-} from "@cloudflare/workers-utils";
+} from "@cloudflare/workers-utils/config";
 
 export interface GenerateTypesOptions {
 	/**
@@ -2891,6 +2893,28 @@ function collectCoreBindings(
 			addBinding(flagshipBinding.binding, "Flagship", "flagship", envName);
 		}
 
+		for (const [index, realtimekitBinding] of (
+			env.realtimekit ?? []
+		).entries()) {
+			if (!realtimekitBinding.binding) {
+				throwMissingBindingError({
+					binding: realtimekitBinding,
+					bindingType: "realtimekit",
+					configPath: args.config,
+					envName,
+					fieldName: "binding",
+					index,
+				});
+			}
+
+			addBinding(
+				realtimekitBinding.binding,
+				"RealtimeKitBinding",
+				"realtimekit",
+				envName
+			);
+		}
+
 		for (const [index, ratelimit] of (env.ratelimits ?? []).entries()) {
 			if (!ratelimit.name) {
 				throwMissingBindingError({
@@ -2954,6 +2978,21 @@ function collectCoreBindings(
 			}
 
 			addBinding(vpcNetwork.binding, "Fetcher", "vpc_networks", envName);
+		}
+
+		for (const [index, oidcToken] of (env.oidc_tokens ?? []).entries()) {
+			if (!oidcToken.binding) {
+				throwMissingBindingError({
+					binding: oidcToken,
+					bindingType: "oidc_tokens",
+					configPath: args.config,
+					envName,
+					fieldName: "binding",
+					index,
+				});
+			}
+
+			addBinding(oidcToken.binding, "OidcTokenBinding", "oidc_tokens", envName);
 		}
 
 		for (const [index, aiSearchNamespace] of (
@@ -3067,7 +3106,9 @@ function collectCoreBindings(
 		}
 
 		if (env.images) {
-			if (!env.images.binding) {
+			if (env.images.binding) {
+				addBinding(env.images.binding, "ImagesBinding", "images", envName);
+			} else if (env.images.url_transformations === undefined) {
 				throwMissingBindingError({
 					binding: env.images,
 					bindingType: "images",
@@ -3075,8 +3116,6 @@ function collectCoreBindings(
 					envName,
 					fieldName: "binding",
 				});
-			} else {
-				addBinding(env.images.binding, "ImagesBinding", "images", envName);
 			}
 		}
 
@@ -3954,6 +3993,27 @@ function collectCoreBindingsPerEnvironment(
 			});
 		}
 
+		for (const [index, realtimekitBinding] of (
+			env.realtimekit ?? []
+		).entries()) {
+			if (!realtimekitBinding.binding) {
+				throwMissingBindingError({
+					binding: realtimekitBinding,
+					bindingType: "realtimekit",
+					configPath: args.config,
+					envName,
+					fieldName: "binding",
+					index,
+				});
+			}
+
+			bindings.push({
+				bindingCategory: "realtimekit",
+				name: realtimekitBinding.binding,
+				type: "RealtimeKitBinding",
+			});
+		}
+
 		for (const [index, ratelimit] of (env.ratelimits ?? []).entries()) {
 			if (!ratelimit.name) {
 				throwMissingBindingError({
@@ -4030,6 +4090,25 @@ function collectCoreBindingsPerEnvironment(
 			});
 		}
 
+		for (const [index, oidcToken] of (env.oidc_tokens ?? []).entries()) {
+			if (!oidcToken.binding) {
+				throwMissingBindingError({
+					binding: oidcToken,
+					bindingType: "oidc_tokens",
+					configPath: args.config,
+					envName,
+					fieldName: "binding",
+					index,
+				});
+			}
+
+			bindings.push({
+				bindingCategory: "oidc_tokens",
+				name: oidcToken.binding,
+				type: "OidcTokenBinding",
+			});
+		}
+
 		// Pipelines handled separately for async schema fetching
 
 		if (env.logfwdr?.bindings?.length) {
@@ -4095,19 +4174,19 @@ function collectCoreBindingsPerEnvironment(
 		}
 
 		if (env.images) {
-			if (!env.images.binding) {
+			if (env.images.binding) {
+				bindings.push({
+					bindingCategory: "images",
+					name: env.images.binding,
+					type: "ImagesBinding",
+				});
+			} else if (env.images.url_transformations === undefined) {
 				throwMissingBindingError({
 					binding: env.images,
 					bindingType: "images",
 					configPath: args.config,
 					envName,
 					fieldName: "binding",
-				});
-			} else {
-				bindings.push({
-					bindingCategory: "images",
-					name: env.images.binding,
-					type: "ImagesBinding",
 				});
 			}
 		}

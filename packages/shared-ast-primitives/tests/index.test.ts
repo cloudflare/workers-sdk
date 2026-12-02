@@ -1,7 +1,84 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import * as recast from "recast";
 import parser from "recast/parsers/babel";
 import { describe, test } from "vitest";
-import { mergeObjectProperties } from "../src/index";
+import {
+	mergeObjectProperties,
+	parseFile,
+	parseJs,
+	parseTs,
+	transformFile,
+} from "../src/index";
+
+const svelteConfigWithSpread = `import adapter from "@sveltejs/adapter-auto";
+
+const config = {
+	kit: {
+		adapter: adapter(),
+		typescript: {
+			config: (config) => ({
+				...config,
+				include: [...config.include, "../drizzle.config.ts"]
+			})
+		}
+	}
+};
+
+export default config;
+`;
+
+describe("Svelte configuration parsing", () => {
+	test.for([
+		["JavaScript", parseJs],
+		["TypeScript", parseTs],
+	] as const)(
+		"preserves a %s configuration containing object spread",
+		([, parse], { expect }) => {
+			expect(
+				recast.print(parse(svelteConfigWithSpread), { lineTerminator: "\n" })
+					.code
+			).toBe(svelteConfigWithSpread);
+		}
+	);
+});
+
+describe("parseFile", () => {
+	test.for([
+		["jsx", "const app = new App();"],
+		["tsx", "const app: App = new App();"],
+	] as const)(
+		"parses JSX in a .%s file",
+		([extension, declaration], { expect }) => {
+			const file = join(
+				mkdtempSync(join(tmpdir(), "parse-file-")),
+				`index.${extension}`
+			);
+			writeFileSync(
+				file,
+				`${declaration}\napp.get(() => <h1>Hello</h1>);\nexport default app;\n`
+			);
+
+			expect(parseFile(file)?.body.at(-1)?.type).toBe(
+				"ExportDefaultDeclaration"
+			);
+		}
+	);
+});
+
+describe("transformFile", () => {
+	test.for(["\n", "\r\n"])(
+		"keeps the file's %j line endings and final newline",
+		(eol, { expect }) => {
+			const file = join(mkdtempSync(join(tmpdir(), "transform-file-")), "a.ts");
+			const source = `const config = {};${eol}export default config;${eol}`;
+			writeFileSync(file, source);
+
+			expect(transformFile(file, {})).toBe(source);
+		}
+	);
+});
 
 describe("mergeObjectProperties", () => {
 	const tests = [

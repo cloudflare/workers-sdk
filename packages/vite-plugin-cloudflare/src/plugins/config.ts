@@ -1,11 +1,12 @@
+import { existsSync } from "node:fs";
 import * as path from "node:path";
 import {
 	cleanBuildOutputDir,
+	getContainersDir,
 	getWorkerAssetsDir,
 	getWorkerBundleDir,
 } from "@cloudflare/build-output-utils";
 import { normalizePath } from "vite";
-import { createBuildApp } from "../build";
 import {
 	applyWorkerEsbuildSupported,
 	cloudflareBuiltInModules,
@@ -71,11 +72,8 @@ export const configPlugin = createPlugin("config", (ctx) => {
 					},
 				},
 				environments: getEnvironmentsConfig(ctx, userConfig, env.mode),
-				builder: {
-					buildApp:
-						userConfig.builder?.buildApp ??
-						createBuildApp(ctx.resolvedPluginConfig),
-				},
+				// Opt in to Vite's environment builder when running `vite build`.
+				builder: {},
 			};
 		},
 		// Set the Build Output directories while Vite resolves the config, so that plugins reading
@@ -120,6 +118,12 @@ export const configPlugin = createPlugin("config", (ctx) => {
 			]);
 
 			if (ctx.resolvedViteConfig.command === "build") {
+				// Checked before cleaning, so that a project with no Containers, now
+				// or in the output being replaced, does not run Docker to look for
+				// stale image tags at the end of the build.
+				if (existsSync(getContainersDir(ctx.resolvedViteConfig.root))) {
+					ctx.setPreviousOutputHadContainers();
+				}
 				await cleanBuildOutputDir(ctx.resolvedViteConfig.root);
 			}
 		},
