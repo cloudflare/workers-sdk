@@ -2,6 +2,7 @@ import path from "node:path";
 import { dedent } from "ts-dedent";
 import { UserError } from "../errors";
 import { getGlobalConfigPath } from "../global-wrangler-config-path";
+import { getCloudflareComplianceRegionFromEnv } from "./compliance-region";
 import {
 	getBooleanEnvironmentVariableFactory,
 	getEnvironmentVariableFactory,
@@ -117,11 +118,6 @@ export const COMPLIANCE_REGION_CONFIG_UNKNOWN: ComplianceConfig = {
 	compliance_region: undefined,
 };
 
-const getCloudflareComplianceRegionFromEnv = getEnvironmentVariableFactory({
-	variableName: "CLOUDFLARE_COMPLIANCE_REGION",
-	choices: ["public", "fedramp_high", "fedramp-high"] as const,
-});
-
 /**
  * Set `CLOUDFLARE_COMPLIANCE_REGION` environment variable to "fedramp_high"
  * or "fedramp-high", or set the `compliance_region` property in the Wrangler
@@ -153,28 +149,6 @@ export const getCloudflareComplianceRegion = (
 		complianceRegionFromEnv || complianceConfig?.compliance_region || "public"
 	);
 };
-
-/**
- * Resolve the compliance region with cf's rule: `CLOUDFLARE_COMPLIANCE_REGION`
- * takes precedence over the region in `cloudflare.config.ts`, which takes
- * precedence over `public`. Wrangler's rule, in `getCloudflareComplianceRegion`,
- * reports an error when they differ instead.
- *
- * Call it where a region is used, so an invalid variable only fails work that
- * needs one. The result can be passed to the API helpers as the configured
- * region: it's the variable's value whenever that's set, so they don't report
- * a conflict.
- *
- * @param region The config's `complianceRegion`.
- * @returns The region in `ComplianceConfig` form.
- */
-export function resolveCfComplianceRegion(
-	region: "public" | "fedramp-high" | undefined
-): NonNullable<ComplianceConfig["compliance_region"]> {
-	// The variable and `cloudflare.config.ts` both accept `fedramp-high`
-	const resolved = getCloudflareComplianceRegionFromEnv() ?? region ?? "public";
-	return resolved === "fedramp-high" ? "fedramp_high" : resolved;
-}
 
 const getCloudflareApiBaseUrlFromEnv = getEnvironmentVariableFactory({
 	variableName: "CLOUDFLARE_API_BASE_URL",

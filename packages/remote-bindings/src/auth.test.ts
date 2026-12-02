@@ -80,7 +80,8 @@ describe("createRemoteBindingsAuth", () => {
 		}
 	);
 
-	// The session compares its region itself
+	// The region isn't part of the key: the hook gets it on each call, and
+	// `maybeStartOrUpdateRemoteProxySession` restarts the session when it changes
 	it("keeps its key when CLOUDFLARE_COMPLIANCE_REGION changes", ({
 		expect,
 		onTestFinished,

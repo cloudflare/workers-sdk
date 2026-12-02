@@ -7,6 +7,7 @@ import type { ConfigBindings } from "./config-bindings";
 import type { RemoteBindingsLogger } from "./logger";
 import type { RemoteProxySession } from "./start-remote-proxy-session";
 import type { RemoteBindingsCliDisplayName } from "./utils/remote";
+import type { Settings } from "@cloudflare/config";
 import type {
 	AsyncHook,
 	Binding,
@@ -50,10 +51,15 @@ export type WorkerConfigObject = {
 			/** The Worker's bindings, as declared in `cloudflare.config.ts`. */
 			env: ConfigBindings;
 			/**
-			 * The `complianceRegion` of `cloudflare.config.ts`, if any. As in `cf`,
-			 * `CLOUDFLARE_COMPLIANCE_REGION` takes precedence over it.
+			 * The `complianceRegion` of `cloudflare.config.ts`, if any.
+			 *
+			 * It isn't `Config["compliance_region"]`, as in the Wrangler half, for
+			 * two reasons: `cloudflare.config.ts` spells FedRAMP High
+			 * `fedramp-high` rather than `fedramp_high`, and, as in `cf`,
+			 * `CLOUDFLARE_COMPLIANCE_REGION` takes precedence over it rather than
+			 * having to match it.
 			 */
-			complianceRegion?: "public" | "fedramp-high";
+			complianceRegion?: Settings["complianceRegion"];
 	  }
 );
 
