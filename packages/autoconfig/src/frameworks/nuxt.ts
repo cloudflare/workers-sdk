@@ -4,7 +4,6 @@ import { brandColor, dim } from "@cloudflare/cli-shared-helpers/colors";
 import { installPackages } from "@cloudflare/cli-shared-helpers/packages";
 import {
 	mergeObjectProperties,
-	parseFile,
 	transformFile,
 } from "@cloudflare/shared-ast-primitives";
 import { parseJSONC } from "@cloudflare/workers-utils";
@@ -20,7 +19,6 @@ import type {
 	ConfigurationOptions,
 	ConfigurationResults,
 } from "./framework-class";
-import type { Program } from "esprima";
 
 const updateNuxtConfig = (projectPath: string) => {
 	const configFile = path.join(projectPath, "nuxt.config.ts");
@@ -90,35 +88,6 @@ function findNuxtConfigFile(projectPath: string): string {
 }
 
 /**
- * Checks whether autoconfig can edit the Nuxt config, which needs an object literal passed to
- * `defineNuxtConfig()`.
- *
- * @param configPath The path of the Nuxt config file
- * @returns Whether the config can be edited
- */
-function canEditNuxtConfig(configPath: string): boolean {
-	const ast = parseFile(configPath);
-	// An empty config has no `defineNuxtConfig()` call to edit
-	if (!ast) {
-		return false;
-	}
-
-	let editable = false;
-	recast.visit(ast, {
-		visitCallExpression(n) {
-			const callee = n.node.callee as recast.types.namedTypes.Identifier;
-			if (callee.name !== "defineNuxtConfig") {
-				return this.traverse(n);
-			}
-			editable = n.node.arguments[0]?.type === "ObjectExpression";
-			return false;
-		},
-	});
-
-	return editable;
-}
-
-/**
  * Checks whether the Nuxt config already lists `cloudflare()` in a literal `vite.plugins` array,
  * as the shared Vite config helper does before adding the plugin.
  *
@@ -157,12 +126,19 @@ function listsCloudflarePlugin(
 }
 
 /**
- * Sets up Nuxt's Vite server builder, whose `ssr` environment the Cloudflare Vite plugin runs.
+ * Sets up Nuxt's Vite server builder, whose `ssr` environment the Cloudflare Vite plugin runs,
+ * without writing the result.
  *
  * @param configPath The path of the Nuxt config file
+ * @returns The edited source and whether the config sets a literal `ssr: false`, in which case
+ * Nuxt builds a static single-page app and no server, or `null` when the config doesn't pass
+ * an object literal to `defineNuxtConfig()`
  */
-function updateNuxtConfigForCf(configPath: string): void {
+function renderNuxtConfigForCf(
+	configPath: string
+): { code: string; ssrDisabled: boolean } | null {
 	const b = recast.types.builders;
+	let config: recast.types.namedTypes.ObjectExpression | undefined;
 
 	const code = transformFile(configPath, {
 		visitProgram(n) {
@@ -189,9 +165,12 @@ function updateNuxtConfigForCf(configPath: string): void {
 		},
 		visitCallExpression(n) {
 			const callee = n.node.callee as recast.types.namedTypes.Identifier;
-			if (callee.name === "defineNuxtConfig") {
-				const config = n.node
-					.arguments[0] as recast.types.namedTypes.ObjectExpression;
+			const argument = n.node.arguments[0];
+			if (
+				callee.name === "defineNuxtConfig" &&
+				argument?.type === "ObjectExpression"
+			) {
+				config = argument;
 				mergeObjectProperties(config, [
 					...(listsCloudflarePlugin(config)
 						? []
@@ -223,9 +202,20 @@ function updateNuxtConfigForCf(configPath: string): void {
 			return this.traverse(n);
 		},
 	});
-	if (code !== null) {
-		writeFileSync(configPath, code);
+	if (code === null || !config) {
+		return null;
 	}
+
+	return {
+		code,
+		ssrDisabled: config.properties.some(
+			(prop) =>
+				prop.type === "ObjectProperty" &&
+				getStaticPropertyName(prop) === "ssr" &&
+				prop.value.type === "BooleanLiteral" &&
+				prop.value.value === false
+		),
+	};
 }
 
 /**
@@ -260,49 +250,6 @@ function removeServerTsconfigReference(projectPath: string): void {
 	}
 }
 
-/**
- * Checks whether the Nuxt config turns off server-side rendering with a literal `ssr: false`,
- * in which case Nuxt builds a static single-page app and no server.
- *
- * @param configPath The path of the Nuxt config file
- * @returns Whether the `defineNuxtConfig()` object sets `ssr: false`
- */
-function disablesSsr(configPath: string): boolean {
-	let ast: Program | null = null;
-	try {
-		ast = parseFile(configPath);
-	} catch {}
-
-	if (!ast) {
-		return false;
-	}
-
-	let ssrDisabled = false;
-	recast.visit(ast, {
-		visitCallExpression(n) {
-			const callee = n.node.callee as recast.types.namedTypes.Identifier;
-			const config = n.node.arguments[0];
-			if (
-				callee.name !== "defineNuxtConfig" ||
-				config?.type !== "ObjectExpression"
-			) {
-				return this.traverse(n);
-			}
-
-			ssrDisabled = config.properties.some(
-				(prop) =>
-					prop.type === "ObjectProperty" &&
-					getStaticPropertyName(prop) === "ssr" &&
-					prop.value.type === "BooleanLiteral" &&
-					prop.value.value === false
-			);
-			return false;
-		},
-	});
-
-	return ssrDisabled;
-}
-
 export class Nuxt extends Framework {
 	async configure({
 		dryRun,
@@ -327,7 +274,8 @@ export class Nuxt extends Framework {
 			}
 
 			const configPath = findNuxtConfigFile(projectPath);
-			if (!canEditNuxtConfig(configPath)) {
+			const nuxtConfig = renderNuxtConfigForCf(configPath);
+			if (!nuxtConfig) {
 				throw new AutoConfigFrameworkConfigurationError(
 					dedent`
 						Autoconfig can't edit ${path.basename(configPath)}, because it doesn't pass an object literal to \`defineNuxtConfig()\`. To set up Nuxt for cf by hand:
@@ -346,11 +294,11 @@ export class Nuxt extends Framework {
 					isWorkspaceRoot,
 					version: CF_VITE_PLUGIN_VERSION_RANGE,
 				});
-				updateNuxtConfigForCf(configPath);
+				writeFileSync(configPath, nuxtConfig.code);
 				removeServerTsconfigReference(projectPath);
 			}
 
-			if (disablesSsr(configPath)) {
+			if (nuxtConfig.ssrDisabled) {
 				return {
 					buildTool: "vite",
 					workerConfig: {
