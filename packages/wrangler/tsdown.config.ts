@@ -170,9 +170,6 @@ export default defineConfig((options): UserConfig[] => [
 			alwaysBundle: [/^@cloudflare\/workers-utils(?:\/|$)/],
 			dts: {
 				neverBundle: [/^@cloudflare\/workers-utils(?:\/|$)/],
-				alwaysBundle: [
-					/^@cloudflare\/(?!(?:workers-types|workers-utils)(?:\/|$))/,
-				],
 			},
 		},
 		dts: {
@@ -219,17 +216,6 @@ export default defineConfig((options): UserConfig[] => [
 					alias: cjsDts ? {} : MONOREPO_PACKAGE_ALIASES,
 					mainFields: ["module", "main"],
 				},
-				onwarn(warning, defaultHandler) {
-					// Suppress the warning for the intentional runtime dynamic `import()`
-					// in `@cloudflare/config`'s `loadConfig` (packages/config/src/load.ts).
-					// The import is unanalyzable by design: the specifier is computed at
-					// runtime and the `with: { cf: "no-cache" }` attribute is consumed by a
-					// Node `registerHooks` resolver.
-					if (warning.code === "IMPORT_ATTRIBUTE") {
-						return;
-					}
-					defaultHandler(warning);
-				},
 			};
 		},
 	},
@@ -242,6 +228,5 @@ export default defineConfig((options): UserConfig[] => [
 		clean: false,
 		tsconfig: "tsconfig.experimental-config.json",
 		dts: true,
-		deps: { dts: { alwaysBundle: ["@cloudflare/config"] } },
 	},
 ]);

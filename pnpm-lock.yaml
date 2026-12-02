@@ -2505,6 +2505,9 @@ importers:
 
   packages/miniflare:
     dependencies:
+      '@cloudflare/config':
+        specifier: workspace:*
+        version: link:../config
       '@cspotcode/source-map-support':
         specifier: 0.8.1
         version: 0.8.1
@@ -2526,6 +2529,9 @@ importers:
       youch:
         specifier: 4.1.0-beta.10
         version: 4.1.0-beta.10(patch_hash=3e73fc48581841f22ea1d2cf5a3560bde280fdba04940253073fb121a70a9269)
+      zod:
+        specifier: catalog:default
+        version: 4.6.6
     devDependencies:
       '@aws-crypto/sha256-js':
         specifier: ^5.2.0
@@ -2539,9 +2545,6 @@ importers:
       '@cloudflare/cli-shared-helpers':
         specifier: workspace:*
         version: link:../cli
-      '@cloudflare/config':
-        specifier: workspace:*
-        version: link:../config
       '@cloudflare/containers-shared':
         specifier: workspace:*
         version: link:../containers-shared
@@ -2695,9 +2698,6 @@ importers:
       which:
         specifier: ^2.0.2
         version: 2.0.2
-      zod:
-        specifier: catalog:default
-        version: 4.6.6
 
   packages/mock-npm-registry:
     devDependencies:
@@ -4801,6 +4801,9 @@ importers:
 
   packages/wrangler:
     dependencies:
+      '@cloudflare/config':
+        specifier: workspace:*
+        version: link:../config
       '@cloudflare/kv-asset-handler':
         specifier: workspace:*
         version: link:../kv-asset-handler
@@ -4840,6 +4843,9 @@ importers:
       workerd:
         specifier: catalog:default
         version: 1.20261201.1
+      zod:
+        specifier: catalog:default
+        version: 4.6.6
     devDependencies:
       '@aws-sdk/client-s3':
         specifier: ^3.721.0
@@ -4859,9 +4865,6 @@ importers:
       '@cloudflare/cli-shared-helpers':
         specifier: workspace:*
         version: link:../cli
-      '@cloudflare/config':
-        specifier: workspace:*
-        version: link:../config
       '@cloudflare/containers-shared':
         specifier: workspace:*
         version: link:../containers-shared
@@ -5123,9 +5126,6 @@ importers:
       yargs:
         specifier: ^17.7.2
         version: 17.7.2
-      zod:
-        specifier: catalog:default
-        version: 4.6.6
     optionalDependencies:
       fsevents:
         specifier: 2.3.3

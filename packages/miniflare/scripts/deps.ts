@@ -5,6 +5,16 @@
  * This list is validated by `tools/deployments/validate-package-dependencies.ts`.
  */
 export const EXTERNAL_DEPENDENCIES = [
+	// Miniflare's Worker options schema extends this package's schemas, and its
+	// public declarations import its types. Loading the installed copy keeps
+	// validation in step with the version the user imports in
+	// `cloudflare.config.ts`.
+	"@cloudflare/config",
+
+	// Installed once and shared with @cloudflare/config, whose schemas Miniflare
+	// composes into its own, instead of bundling another copy of Zod.
+	"zod",
+
 	// Must be external - uses require.resolve() and require.cache manipulation
 	// to load fresh instances of the module at runtime (see sourcemap.ts)
 	"@cspotcode/source-map-support",
