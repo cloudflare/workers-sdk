@@ -188,6 +188,22 @@ describe("Nuxt", () => {
 		expect(installCloudflareVitePlugin).not.toHaveBeenCalled();
 	});
 
+	it("doesn't count a defineNuxtConfig() call inside a config that isn't an object literal", async ({
+		expect,
+	}) => {
+		await seed({
+			"nuxt.config.ts": dedent`
+				import { sharedConfig } from "./shared-config";
+				export default defineNuxtConfig(process.env.USE_MOCKS ? defineNuxtConfig({}) : sharedConfig)
+			`,
+		});
+
+		await expect(configureForCf()).rejects.toThrow(
+			"Autoconfig can't edit nuxt.config.ts"
+		);
+		expect(installCloudflareVitePlugin).not.toHaveBeenCalled();
+	});
+
 	it("doesn't add the Cloudflare Vite plugin twice", async ({ expect }) => {
 		await seed({
 			"nuxt.config.ts": dedent`
@@ -226,7 +242,7 @@ describe("Nuxt", () => {
 		});
 
 		await expect(configureForCf()).rejects.toThrowErrorMatchingInlineSnapshot(
-			`[Error: This project has \`server/api\`, \`server/middleware\`, and \`server/plugins\`, but Nuxt's Vite server builder, which cf uses, doesn't support \`server/\` routes, middleware or plugins. Keep using Wrangler for this project until it does.]`
+			`[Error: This project has \`server/api\`, \`server/middleware\`, and \`server/plugins\`, but Nuxt's Vite server builder, which cf uses, doesn't support \`server/\` routes, middleware or plugins. Keep using Wrangler for this project.]`
 		);
 		expect(installCloudflareVitePlugin).not.toHaveBeenCalled();
 	});

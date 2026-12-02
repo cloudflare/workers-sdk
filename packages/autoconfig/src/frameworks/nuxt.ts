@@ -165,12 +165,13 @@ function renderNuxtConfigForCf(
 		},
 		visitCallExpression(n) {
 			const callee = n.node.callee as recast.types.namedTypes.Identifier;
+			if (callee.name !== "defineNuxtConfig") {
+				return this.traverse(n);
+			}
+
 			const argument = n.node.arguments[0];
-			if (
-				callee.name === "defineNuxtConfig" &&
-				argument?.type === "ObjectExpression"
-			) {
-				config = argument;
+			config = argument?.type === "ObjectExpression" ? argument : undefined;
+			if (config) {
 				mergeObjectProperties(config, [
 					...(listsCloudflarePlugin(config)
 						? []
@@ -199,7 +200,8 @@ function renderNuxtConfigForCf(
 				]);
 			}
 
-			return this.traverse(n);
+			// A `defineNuxtConfig()` call inside the config, such as in a spread or a condition, isn't the config
+			return false;
 		},
 	});
 	if (code === null || !config) {
@@ -268,7 +270,7 @@ export class Nuxt extends Framework {
 			// Nuxt's Vite server builder has no server runtime, so these would stop running after deploy
 			if (serverDirectories.length > 0) {
 				throw new AutoConfigFrameworkConfigurationError(
-					`This project has ${new Intl.ListFormat("en").format(serverDirectories.map((directory) => `\`${directory}\``))}, but Nuxt's Vite server builder, which cf uses, doesn't support \`server/\` routes, middleware or plugins. Keep using Wrangler for this project until it does.`,
+					`This project has ${new Intl.ListFormat("en").format(serverDirectories.map((directory) => `\`${directory}\``))}, but Nuxt's Vite server builder, which cf uses, doesn't support \`server/\` routes, middleware or plugins. Keep using Wrangler for this project.`,
 					{ telemetryMessage: "autoconfig nuxt server routes unsupported" }
 				);
 			}
