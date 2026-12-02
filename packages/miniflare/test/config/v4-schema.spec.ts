@@ -140,6 +140,44 @@ describe("V4MiniflareOptionsSchema", () => {
 		});
 	});
 
+	test("does not hide invalid worker Hyperdrive options", ({ expect }) => {
+		const result = V4MiniflareOptionsSchema.safeParse({
+			script: "",
+			modules: true,
+			workers: [
+				{
+					script: "export default {};",
+					modules: true,
+					name: "worker",
+					hyperdrives: {
+						HYPERDRIVE: "postgres://postgres@127.0.0.1:5432/app",
+					},
+				},
+			],
+		});
+
+		expect(result.success).toBe(false);
+		if (!result.success) {
+			expect(result.error.message).toContain("You must provide a password");
+		}
+	});
+
+	test("does not hide other invalid worker options", ({ expect }) => {
+		const result = V4MiniflareOptionsSchema.safeParse({
+			script: "",
+			modules: true,
+			workers: [
+				{
+					script: "export default {};",
+					modules: true,
+					modulesRules: [{ type: "Nope", include: ["**/*.txt"] }],
+				},
+			],
+		});
+
+		expect(result.success).toBe(false);
+	});
+
 	test("parses exact cron trigger strings", ({ expect }) => {
 		const parsed = V4MiniflareOptionsSchema.parse({
 			script: "export default {};",

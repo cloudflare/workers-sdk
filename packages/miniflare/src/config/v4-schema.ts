@@ -751,7 +751,7 @@ export const V4SharedOptionsSchema = z.object({
 export const V4MiniflareOptionsSchema = V4SharedOptionsSchema.and(
 	z.union([
 		z.object({ workers: z.array(V4WorkerOptionsSchema) }),
-		V4WorkerOptionsSchema,
+		V4WorkerOptionsSchema.and(z.object({ workers: z.never().optional() })),
 	])
 );
 

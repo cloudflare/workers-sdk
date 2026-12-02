@@ -90,7 +90,7 @@ function convertSharedOptions(options: ParsedV4MiniflareOptions) {
 function getV4Workers(
 	options: ParsedV4MiniflareOptions
 ): ParsedV4WorkerOptions[] {
-	if ("workers" in options) {
+	if (options.workers !== undefined) {
 		return options.workers;
 	}
 	return [options];
