@@ -68,13 +68,17 @@ export async function generateRuntimeTypes({
 
 	if (existingContent !== undefined) {
 		const lines = existingContent.split(/\r?\n/);
-		const existingHeader = lines.find((line) =>
+		const existingHeaderIndex = lines.findIndex((line) =>
 			line.startsWith(RUNTIME_HEADER_COMMENT_PREFIX)
 		);
-		const existingTypesStart = lines.findIndex(
-			(line) => line === RUNTIME_TYPES_MARKER
-		);
-		if (existingHeader === header && existingTypesStart !== -1) {
+		// Only a marker after the header starts the runtime types. An earlier
+		// marker line belongs to the content before them, and reading from it
+		// would duplicate that content on every regeneration.
+		const existingTypesStart =
+			existingHeaderIndex === -1
+				? -1
+				: lines.indexOf(RUNTIME_TYPES_MARKER, existingHeaderIndex + 1);
+		if (lines[existingHeaderIndex] === header && existingTypesStart !== -1) {
 			return {
 				runtimeHeader: header,
 				runtimeTypes: lines.slice(existingTypesStart + 1).join("\n"),
