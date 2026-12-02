@@ -40,8 +40,6 @@ type AutoConfigDetailsBase = {
 	commandError?: AutoConfigCommandError;
 	/** Why the detected build path cannot produce Build Output for cf. */
 	cfBuildError?: string;
-	/** Whether the build command comes from the project's explicit `cf:build` script. */
-	usesCustomCfBuild?: boolean;
 	/** Application and enclosing workspace node_modules directories, nearest first. */
 	nodeModulesPaths?: readonly string[];
 	/** Root of the validated enclosing workspace, if any. */
