@@ -228,8 +228,9 @@ const resolveExtensions = [
 
 /**
  * Worker source maps are written to the Worker's build output rather than its
- * public assets, so emit them by default for readable stack traces. Users can
- * opt out with Vite's `build.sourcemap` or the Worker's `upload_source_maps`.
+ * public assets. Stack traces are shown in Workers Observability, so emit them
+ * by default when the Worker enables it. Vite's `build.sourcemap` or the
+ * Worker's `upload_source_maps` overrides the default.
  */
 function getWorkerSourcemap(
 	userConfig: vite.UserConfig,
@@ -240,7 +241,22 @@ function getWorkerSourcemap(
 		userConfig.environments?.[environmentName]?.build?.sourcemap ??
 		userConfig.build?.sourcemap ??
 		workerConfig.upload_source_maps ??
-		true
+		isObservabilityEnabled(workerConfig.observability)
+	);
+}
+
+/**
+ * Whether a Worker's config turns on any Workers Observability feature: logs,
+ * traces or Issues. These are where a deployed Worker's stack traces are shown.
+ */
+function isObservabilityEnabled(
+	observability: ResolvedWorkerConfig["observability"]
+): boolean {
+	return (
+		observability?.enabled === true ||
+		observability?.logs?.enabled === true ||
+		observability?.traces?.enabled === true ||
+		observability?.issues?.enabled === true
 	);
 }
 
