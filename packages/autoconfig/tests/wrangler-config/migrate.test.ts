@@ -186,7 +186,12 @@ describe("migrateWranglerConfig", () => {
 				name: "example-worker",
 			}),
 		});
+		let buildApprovals: string | undefined;
 		vi.mocked(installPackages).mockImplementationOnce(async () => {
+			buildApprovals = await readFile(
+				path.join(cwd, "pnpm-workspace.yaml"),
+				"utf8"
+			);
 			await writeFile(
 				path.join(cwd, "package.json"),
 				JSON.stringify({
@@ -200,6 +205,9 @@ describe("migrateWranglerConfig", () => {
 
 		const result = await migrate(path.join(cwd, "wrangler.json"));
 
+		expect(buildApprovals).toBe(
+			"allowBuilds:\n  esbuild: true\n  workerd: true\n"
+		);
 		expect(vi.mocked(installPackages)).toHaveBeenCalledWith(
 			"pnpm",
 			["cf@latest", "@cloudflare/vite-plugin@^2.0.0"],
@@ -209,6 +217,7 @@ describe("migrateWranglerConfig", () => {
 			"cloudflare.config.ts",
 			"package.json",
 			"pnpm-lock.yaml",
+			"pnpm-workspace.yaml",
 		]);
 		expect(result.requiresInstall).toBe(false);
 	});
@@ -270,6 +279,7 @@ describe("migrateWranglerConfig", () => {
 				"cloudflare.config.ts",
 				"package.json",
 				lockFile,
+				...(packageManager === "pnpm" ? ["pnpm-workspace.yaml"] : []),
 			]);
 			expect(result.requiresInstall).toBe(false);
 		}
@@ -562,6 +572,7 @@ describe("migrateWranglerConfig", () => {
 			"cloudflare.config.ts",
 			"package.json",
 			"pnpm-lock.yaml",
+			"pnpm-workspace.yaml",
 		]);
 		expect(await readFile(path.join(cwd, "pnpm-lock.yaml"), "utf8")).toBe(
 			"unchanged lockfile"
@@ -625,7 +636,11 @@ describe("migrateWranglerConfig", () => {
 			"cloudflare.config.ts",
 			"package.json",
 			"pnpm-lock.yaml",
+			"pnpm-workspace.yaml",
 		]);
+		await expect(
+			readFile(path.join(cwd, "pnpm-workspace.yaml"))
+		).rejects.toMatchObject({ code: "ENOENT" });
 	});
 
 	it("reports the lockfile created by Bun", async ({ expect }) => {
@@ -1305,6 +1320,7 @@ describe("migrateWranglerConfig", () => {
 				"wrangler.config.ts",
 				"package.json",
 				lockFile,
+				...(manager === "pnpm" ? ["pnpm-workspace.yaml"] : []),
 			]);
 			expect(result.status).toBe("complete");
 		}
@@ -1353,6 +1369,7 @@ describe("migrateWranglerConfig", () => {
 			"wrangler.config.ts",
 			"package.json",
 			path.join("..", "pnpm-lock.yaml"),
+			"pnpm-workspace.yaml",
 		]);
 	});
 
@@ -1673,6 +1690,7 @@ describe("migrateWranglerConfig", () => {
 			"cloudflare.config.ts",
 			"wrangler.config.ts",
 			"pnpm-lock.yaml",
+			"pnpm-workspace.yaml",
 		]);
 	});
 
@@ -1735,6 +1753,7 @@ describe("migrateWranglerConfig", () => {
 			"wrangler.config.ts",
 			"package.json",
 			"pnpm-lock.yaml",
+			"pnpm-workspace.yaml",
 		]);
 		expect(await readFile(path.join(cwd, "package.json"), "utf8")).toBe(
 			manifest
