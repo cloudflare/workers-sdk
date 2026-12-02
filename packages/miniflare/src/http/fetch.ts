@@ -79,6 +79,13 @@ export async function fetch(
 		});
 		ws.once("unexpected-response", (_, req) => {
 			const headers = convertUndiciHeadersToStandard(req.headers);
+			// Nothing else uses this connection, and once the body is read it has no
+			// `error` listener left, so a reset from the runtime would throw.
+			const socket = req.socket;
+			const destroySocket = () => socket?.destroy();
+			req.once("end", destroySocket);
+			req.once("close", destroySocket);
+			req.once("error", destroySocket);
 			const response = new Response(req, {
 				status: req.statusCode,
 				headers,
