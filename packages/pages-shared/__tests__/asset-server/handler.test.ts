@@ -1010,6 +1010,27 @@ describe("asset-server handler", () => {
 			expect(await coldChunk.text()).toContain("app-v2.js");
 		});
 
+		test("a wildcard Vary from _headers stays alone on the SPA fallback", async ({
+			expect,
+		}) => {
+			const { response } = await getTestResponse({
+				request: new Request("https://spa.example.com/deleted", {
+					headers: { "sec-fetch-mode": "navigate" },
+				}),
+				metadata: createMetadataObject({
+					deploymentId: "spa-vary",
+					headers: {
+						invalid: [],
+						rules: [{ path: "/*", headers: { vary: "*" }, unsetHeaders: [] }],
+					},
+				}) as Metadata,
+				findAssetEntryForPath: async (path) =>
+					path === "/index.html" ? "index-vary" : null,
+			});
+			expect(response.status).toBe(200);
+			expect(response.headers.get("vary")).toBe("*");
+		});
+
 		test.for([
 			[{ "sec-fetch-dest": "script" }, "subresource"],
 			[{ "sec-fetch-dest": "style" }, "subresource"],
