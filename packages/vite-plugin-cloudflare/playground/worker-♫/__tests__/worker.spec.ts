@@ -119,15 +119,18 @@ test.runIf(!isBuild)(
 );
 
 test.runIf(isBuild)(
-	"emits source maps and sets `upload_source_maps` to `true` by default",
+	"does not emit source maps by default without observability",
 	({ expect }) => {
 		const outputDir = path.join(rootDir, "dist", "worker");
 		const wranglerConfig = JSON.parse(
 			fs.readFileSync(path.join(outputDir, "wrangler.json"), "utf-8")
 		);
-		expect(wranglerConfig.upload_source_maps).toBe(true);
+		expect(wranglerConfig.upload_source_maps).toBeUndefined();
+		// Other fixtures build into the same directory without emptying it, so
+		// check the entry chunk this build wrote rather than whether a map
+		// file exists.
 		expect(
-			fs.existsSync(path.join(outputDir, `${wranglerConfig.main}.map`))
-		).toBe(true);
+			fs.readFileSync(path.join(outputDir, wranglerConfig.main), "utf-8")
+		).not.toContain("sourceMappingURL");
 	}
 );
