@@ -586,7 +586,13 @@ export async function generateHandler<
 		}
 		// Add cache-control: no-store to prevent this from being cached on the responding zones.
 		responseWithHeaders.headers.append("cache-control", "no-store");
-	} else if (servedMissingPath) {
+	} else if (
+		servedMissingPath &&
+		!responseWithHeaders.headers
+			.get("vary")
+			?.split(",")
+			.some((field) => field.trim() === "*")
+	) {
 		// Missing paths answer navigations and subresources differently, so
 		// shared caches must not replay one kind of response for the other.
 		responseWithHeaders.headers.append(
