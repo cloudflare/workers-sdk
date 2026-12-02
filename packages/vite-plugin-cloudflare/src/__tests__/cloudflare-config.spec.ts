@@ -90,7 +90,7 @@ describe("cloudflare.config.ts", () => {
 
 		await expect(resolvePluginConfig({}, { root }, viteEnv)).rejects
 			.toThrowErrorMatchingInlineSnapshot(`
-			[Error: Invalid \`cloudflare.config.ts\`:
+			[ConfigValidationError: Invalid \`cloudflare.config.ts\`:
 			✖ Unrecognized key: "accountId". "accountId" belongs at the top level of the config, outside "worker".
 			  → at worker]
 		`);
@@ -112,7 +112,7 @@ describe("cloudflare.config.ts", () => {
 
 		await expect(resolvePluginConfig({}, { root }, viteEnv)).rejects
 			.toThrowErrorMatchingInlineSnapshot(`
-			[Error: Invalid \`cloudflare.config.ts\`:
+			[ConfigValidationError: Invalid \`cloudflare.config.ts\`:
 			✖ Unrecognized key: "unknownSetting"
 			  → at worker]
 		`);

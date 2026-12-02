@@ -18,7 +18,6 @@ import {
 import { parseStaticRouting } from "@cloudflare/workers-shared/utils/configuration/parseStaticRouting";
 import {
 	DEFAULT_COMPAT_DATE,
-	formatZodError,
 	getWorkerNameFromProject,
 } from "@cloudflare/workers-utils";
 import { loadDevVars, loadEnv } from "@cloudflare/workers-utils/local-env";
@@ -740,18 +739,14 @@ async function loadCloudflareConfig(options: {
 		return;
 	}
 
-	const { result, dependencies } = await loadAndParseConfig(configPath, {
+	// Throws a `ConfigValidationError`, with a message ready to show, if the
+	// config is invalid
+	const { config, dependencies } = await loadAndParseConfig(configPath, {
 		isPreview: isPreviewBuild(),
 		mode: options.mode,
 	});
 
-	if (!result.success) {
-		throw new Error(
-			`Invalid \`${CONFIG_FILENAME}\`:\n${formatZodError(result.error)}`
-		);
-	}
-
-	const worker = result.data.worker;
+	const worker = config.worker;
 	if (worker === undefined) {
 		throw new Error(
 			`\`${CONFIG_FILENAME}\` must define a Worker using the \`worker\` property.`
@@ -769,7 +764,7 @@ async function loadCloudflareConfig(options: {
 	}
 
 	return {
-		parsedConfig: { ...result.data, worker },
+		parsedConfig: { ...config, worker },
 		configPath,
 		dependencies,
 	};
