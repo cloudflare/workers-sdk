@@ -1,13 +1,14 @@
 import assert from "node:assert";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import { createServer as createHttpServer, get } from "node:http";
 import { createServer as createNetServer } from "node:net";
 import { buffer } from "node:stream/consumers";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { runInTempDir, seed } from "@cloudflare/workers-utils/test-helpers";
 import { createServer } from "vite";
-import { describe, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, test, vi } from "vitest";
 import type { RawConfig } from "@cloudflare/workers-utils/config";
 import type { IncomingMessage } from "node:http";
 
@@ -26,6 +27,15 @@ describe.each(["worker", "assets-only"] as const)(
 	"%s image URL transformations",
 	(type) => {
 		runInTempDir();
+		afterEach(() => vi.unstubAllEnvs());
+		beforeEach(async () => {
+			// Vite cannot load the Worker entry from Windows 8.3 short temp paths.
+			if (process.platform === "win32") {
+				const root = await realpath(process.cwd());
+				process.chdir(root);
+				vi.stubEnv("PWD", root);
+			}
+		});
 
 		async function createDevServer(
 			routeConfig: Pick<RawConfig, "env" | "route" | "routes"> = {},
@@ -102,9 +112,6 @@ describe.each(["worker", "assets-only"] as const)(
 			async ({ cloudflareEnv, routeConfig }, { expect, onTestFinished }) => {
 				if (cloudflareEnv) {
 					vi.stubEnv("CLOUDFLARE_ENV", cloudflareEnv);
-					onTestFinished(() => {
-						vi.unstubAllEnvs();
-					});
 				}
 				const server = await createDevServer(routeConfig);
 				onTestFinished(() => server.close());
