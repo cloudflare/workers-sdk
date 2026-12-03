@@ -197,7 +197,13 @@ export class DevRegistry {
 		this.watcher = undefined;
 		this.watcherReadyPromise = undefined;
 
-		return watcher?.close();
+		if (watcher === undefined) {
+			return;
+		}
+		const closing = watcher.close();
+		// In-flight filesystem requests can emit errors after close() removes listeners.
+		watcher.on("error", () => {});
+		return closing;
 	}
 
 	/**

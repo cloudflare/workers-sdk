@@ -1,3 +1,4 @@
+import assert from "node:assert";
 import fs from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
@@ -82,6 +83,68 @@ describe("DevRegistry", { concurrent: false }, () => {
 			);
 			await watching;
 			expect(watcher).toMatchObject({ closed: true });
+		}
+	);
+
+	test(
+		"ignores a second metadata error after retiring the watcher",
+		{ timeout: 5_000 },
+		async ({ expect }) => {
+			const unsafeDevRegistryPath = await useTmp();
+			const firstPath = path.join(unsafeDevRegistryPath, "first");
+			const secondPath = path.join(unsafeDevRegistryPath, "second");
+			await Promise.all([fs.mkdir(firstPath), fs.mkdir(secondPath)]);
+			const log = new TestLog();
+			const registry = new DevRegistry(unsafeDevRegistryPath, undefined, log);
+			onTestFinished(() => registry.dispose());
+
+			const first = new DeferredPromise<never>();
+			const second = new DeferredPromise<never>();
+			const originalRealpath = fs.realpath;
+			const realpath = vi
+				.spyOn(fs, "realpath")
+				.mockImplementation((file, options) => {
+					if (file === firstPath) {
+						return first;
+					}
+					if (file === secondPath) {
+						return second;
+					}
+					return originalRealpath(file, options);
+				});
+			syncBuiltinESMExports();
+			onTestFinished(() => {
+				realpath.mockRestore();
+				syncBuiltinESMExports();
+			});
+
+			const watching = registry.watch(new Map(), true);
+			const result = vi.mocked(watch).mock.results.at(-1);
+			assert(result?.type === "return");
+			const watcher = result.value;
+			const emit = vi.spyOn(watcher, "emit");
+			await vi.waitFor(() => {
+				expect(realpath.mock.calls.map(([file]) => file)).toEqual(
+					expect.arrayContaining([firstPath, secondPath])
+				);
+			});
+			const firstError = Object.assign(new Error("EIO reading first entry"), {
+				code: "EIO",
+			});
+			first.reject(firstError);
+			await watching;
+			expect(watcher.closed).toBe(true);
+
+			const secondError = Object.assign(new Error("EIO reading second entry"), {
+				code: "EIO",
+			});
+			second.reject(secondError);
+			await vi.waitFor(() => {
+				expect(emit).toHaveBeenCalledWith("error", secondError);
+			});
+			expect(log.logsAtLevel(LogLevel.WARN)).toEqual([
+				expect.stringContaining(firstError.message),
+			]);
 		}
 	);
 
