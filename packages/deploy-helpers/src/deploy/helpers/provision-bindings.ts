@@ -1592,12 +1592,7 @@ function explainResourceNameError(
 
 	const { inspect, setting, create } = recovery;
 	const resource = HANDLERS[item.resourceType].name;
-	const isBucket = item.resourceType === "r2_bucket";
-	const heading = `Couldn't provision ${isBucket ? "R2" : resource} binding "${item.binding}" for Worker "${scriptName}".`;
-	const retry =
-		cli === "cf"
-			? "Then rebuild and retry your command."
-			: "Then retry your command.";
+	const heading = `Couldn't provision ${resource} binding "${item.binding}" for Worker "${scriptName}".`;
 	const options = {
 		cause: error,
 		telemetryMessage: "deploy provision resource name error",
@@ -1611,28 +1606,27 @@ function explainResourceNameError(
 
 				If the namespace exists, inspect it with: ${inspect}
 
-				If this is the ${resource} you want, set '${setting}' to "${name}" on the "${item.binding}" binding in your project config. Otherwise, set an unused name that follows the namespace naming rules. ${retry}
+				If this is the ${resource} you want, set '${setting}' to "${name}" on the "${item.binding}" binding in your project config. Otherwise, set an unused name that follows the namespace naming rules. Then retry your command.
 			`,
 			options
 		);
 	}
 
-	const resourceName = isBucket ? "bucket" : resource;
 	const useExisting = create
 		? `If this is the resource you want, set '${setting}' on the "${item.binding}" binding in your project config to its ID.`
-		: `If this is the ${resourceName} you want, set '${setting}' to "${name}" on the "${item.binding}" binding in your project config.`;
+		: `If this is the ${resource} you want, set '${setting}' to "${name}" on the "${item.binding}" binding in your project config.`;
 	const useNew = create
 		? `To use a new resource, create one with an unused name using ${create} and set '${setting}' to the returned ID.`
-		: `Otherwise, set an unused ${isBucket ? "bucket name" : "name"}.`;
+		: "Otherwise, set an unused name.";
 
 	return new UserError(
 		dedent`
 			${heading}
-			The ${resourceName} "${name}" already exists. A previous deploy may have created it before the Worker upload failed.
+			The ${resource} "${name}" already exists. A previous deploy may have created it before the Worker upload failed.
 
 			Inspect it with: ${inspect}
 
-			${useExisting} ${useNew} ${retry}
+			${useExisting} ${useNew} Then retry your command.
 		`,
 		options
 	);
@@ -1646,28 +1640,22 @@ type ResourceNameErrorMatch = {
 
 const RESOURCE_NAME_ERRORS: Record<
 	PendingResource["resourceType"],
-	ResourceNameErrorMatch[]
+	ResourceNameErrorMatch | undefined
 > = {
-	kv_namespace: [{ status: 400, code: 10014 }],
+	kv_namespace: { status: 400, code: 10014 },
 	// D1 uses this code for other database failures as well.
-	d1: [
-		{
-			status: 500,
-			code: 7502,
-			note: /\bDatabase with name '.+' already exists\b/i,
-		},
-	],
-	r2_bucket: [
-		{ status: 409, code: 10004 },
-		// A duplicate can also be reported with R2's generic internal error code.
-		{ status: 500, code: 10001, note: /\bbucket\b.*\balready exists\b/i },
-	],
-	ai_search_namespace: [{ status: 409, code: 7064 }],
-	agent_memory: [{ status: 409, code: 10008 }],
-	queue: [{ status: 409, code: 11009 }],
+	d1: {
+		status: 500,
+		code: 7502,
+		note: /\bDatabase with name '.+' already exists\b/i,
+	},
+	r2_bucket: { status: 409, code: 10004 },
+	ai_search_namespace: { status: 409, code: 7064 },
+	agent_memory: { status: 409, code: 10008 },
+	queue: { status: 409, code: 11009 },
 	// Duplicate and invalid names share the same API response.
-	dispatch_namespace: [{ status: 400, code: 100120 }],
-	flagship: [],
+	dispatch_namespace: { status: 400, code: 100120 },
+	flagship: undefined,
 };
 
 function getResourceNameRecovery(
@@ -1676,13 +1664,16 @@ function getResourceNameRecovery(
 	name: string,
 	cli: "cf" | "wrangler"
 ): { inspect: string; setting: string; create?: string } | undefined {
-	const matchesNameError = RESOURCE_NAME_ERRORS[item.resourceType].some(
-		({ status, code, note }) =>
-			error.status === status &&
-			error.code === code &&
-			(!note || error.notes.some(({ text }) => note.test(text)))
-	);
-	if (!matchesNameError) {
+	const match = RESOURCE_NAME_ERRORS[item.resourceType];
+	if (!match) {
+		return;
+	}
+	const { status, code, note } = match;
+	if (
+		error.status !== status ||
+		error.code !== code ||
+		(note && !error.notes.some(({ text }) => note.test(text)))
+	) {
 		return;
 	}
 

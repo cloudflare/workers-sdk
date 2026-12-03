@@ -75,12 +75,12 @@ describe("provisioning name conflicts", () => {
 
 		await expect(provision({ type: "r2_bucket" }, true)).rejects
 			.toThrowErrorMatchingInlineSnapshot(`
-			[Error: Couldn't provision R2 binding "FILES" for Worker "test-worker".
-			The bucket "test-worker-files" already exists. A previous deploy may have created it before the Worker upload failed.
+			[Error: Couldn't provision R2 Bucket binding "FILES" for Worker "test-worker".
+			The R2 Bucket "test-worker-files" already exists. A previous deploy may have created it before the Worker upload failed.
 
 			Inspect it with: cf r2 buckets get test-worker-files
 
-			If this is the bucket you want, set 'name' to "test-worker-files" on the "FILES" binding in your project config. Otherwise, set an unused bucket name. Then rebuild and retry your command.]
+			If this is the R2 Bucket you want, set 'name' to "test-worker-files" on the "FILES" binding in your project config. Otherwise, set an unused name. Then retry your command.]
 		`);
 		expect(fetchResult).toHaveBeenLastCalledWith(
 			config,
@@ -111,21 +111,23 @@ describe("provisioning name conflicts", () => {
 		expect,
 	}) => {
 		fetchResult.mockResolvedValueOnce({ buckets: [] });
-		const cause = mockCreateError(500, 10001, "Bucket already exists.");
+		const cause = mockCreateError(409, 10004, "Bucket already exists.");
 
 		await expect(
 			provision({ type: "r2_bucket", jurisdiction: "eu" }, false)
 		).rejects.toMatchObject({
 			cause,
 			message: expect.stringContaining(
-				"Inspect it with: wrangler r2 bucket info test-worker-files --jurisdiction eu\n\nIf this is the bucket you want, set 'bucket_name' to \"test-worker-files\""
+				"Inspect it with: wrangler r2 bucket info test-worker-files --jurisdiction eu\n\nIf this is the R2 Bucket you want, set 'bucket_name' to \"test-worker-files\""
 			),
 		});
 	});
 
-	it("preserves an unrelated R2 internal error", async ({ expect }) => {
+	it("preserves an R2 internal error even when it mentions a duplicate", async ({
+		expect,
+	}) => {
 		fetchResult.mockResolvedValueOnce({ buckets: [] });
-		const error = mockCreateError(500, 10001, "Internal server error");
+		const error = mockCreateError(500, 10001, "Bucket already exists.");
 
 		await expect(provision({ type: "r2_bucket" }, true)).rejects.toBe(error);
 	});
@@ -251,6 +253,7 @@ describe("provisioning name conflicts", () => {
 				await expect(attempt).rejects.toThrow(
 					'binding "RESOURCE" for Worker "test-worker"'
 				);
+				await expect(attempt).rejects.toThrow("Then retry your command.");
 				for (const guidance of testCase[cli]) {
 					await expect(attempt).rejects.toThrow(guidance);
 				}
