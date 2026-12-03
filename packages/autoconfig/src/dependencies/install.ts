@@ -47,7 +47,7 @@ interface PackageJson {
 	workspaces?: unknown;
 }
 
-type CfDependencyInstallPlan =
+export type CfDependencyInstallPlan =
 	| {
 			action:
 				| "already-installed"

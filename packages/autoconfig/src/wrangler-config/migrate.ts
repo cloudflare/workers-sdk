@@ -24,9 +24,13 @@ import { fileExists } from "../file-exists";
 import { createFollowUp } from "../follow-ups";
 import { convertWranglerBuild, convertWranglerSettings } from "./convert";
 import { findSecretFiles, readWranglerConfig } from "./read";
-import type { DependencyToInstall } from "../dependencies/install";
+import type {
+	CfDependencyInstallPlan,
+	DependencyToInstall,
+} from "../dependencies/install";
 import type {
 	BundlerMigrationOptions,
+	MigrationBundler,
 	MigrationFollowUp,
 	MigrationResult,
 	WranglerConfigMigrationOptions,
@@ -89,6 +93,43 @@ async function addTodosToCloudflareConfig(
 			error
 		);
 	}
+}
+
+/**
+ * Explains how to install the migrated project's packages when it has no package.json that
+ * the migration may change.
+ *
+ * @param cfDepPlan Where cf would be installed.
+ * @param bundler The bundler the migrated project builds with.
+ * @returns The follow-ups, if the project has no such package.json.
+ */
+export function getMissingManifestFollowUps(
+	cfDepPlan: CfDependencyInstallPlan,
+	bundler: MigrationBundler
+): MigrationFollowUp[] {
+	const packages = formatDependencies([
+		"cf@latest",
+		...(bundler === "vite"
+			? [`@cloudflare/vite-plugin@${VITE_PLUGIN_VERSION_RANGE}`]
+			: []),
+	]);
+	if (cfDepPlan.action === "missing-manifest") {
+		return [
+			createFollowUp(
+				"cf-install-missing-manifest",
+				`No package.json was found. Create or locate the package that owns this Worker, then install ${packages} as dev dependencies before using the generated configuration.`
+			),
+		];
+	}
+	if (cfDepPlan.action === "skipped-ancestor-package") {
+		return [
+			createFollowUp(
+				"cf-install-skipped",
+				`An ancestor package.json was found, but it was not modified because it may belong to another project. Install ${packages} as dev dependencies in the package that owns this Worker.`
+			),
+		];
+	}
+	return [];
 }
 
 /**
@@ -205,22 +246,7 @@ export async function migrateBundler(
 			.filter(({ name }) => name !== "wrangler")
 			.map(({ name, version }) => `${name}@${version}`)
 	);
-	if (cfDepPlan.action === "missing-manifest") {
-		followUps.push(
-			createFollowUp(
-				"cf-install-missing-manifest",
-				`No package.json was found. Create or locate the package that owns this Worker, then install ${missingManifestPackages} as dev dependencies before using the generated configuration.`
-			)
-		);
-	}
-	if (cfDepPlan.action === "skipped-ancestor-package") {
-		followUps.push(
-			createFollowUp(
-				"cf-install-skipped",
-				`An ancestor package.json was found, but it was not modified because it may belong to another project. Install ${missingManifestPackages} as dev dependencies in the package that owns this Worker.`
-			)
-		);
-	}
+	followUps.push(...getMissingManifestFollowUps(cfDepPlan, bundler));
 	if (installDependencies && cfDepPlan.action === "unreadable-manifest") {
 		const reason = cfDepPlan.reason
 			? ` Package manifest error: ${cfDepPlan.reason}`

@@ -31,6 +31,7 @@ import {
 	renderCloudflareConfig as renderMigratedCloudflareConfig,
 	renderWranglerConfig,
 } from "./cloudflare-config/render";
+import { planCfDependencyInstallation } from "./dependencies/install";
 import {
 	assertCfBuildSupported,
 	assertNonConfigured,
@@ -74,6 +75,7 @@ import {
 	convertWranglerSettings,
 } from "./wrangler-config/convert";
 import { toOutputValue } from "./wrangler-config/helpers";
+import { getMissingManifestFollowUps } from "./wrangler-config/migrate";
 import { findSecretFiles, readWranglerConfig } from "./wrangler-config/read";
 import type { AutoConfigContext, AutoConfigTarget } from "./context";
 import type { ViteRunner } from "./details/vite-commands";
@@ -252,6 +254,12 @@ export async function runAutoConfig(
 		defaultWorkerConfig,
 		dryRunConfigurationResults.workerConfig
 	);
+	const scaffold = getCfProjectScaffold(
+		autoConfigDetails,
+		dryRunConfigurationResults,
+		target,
+		workspaceVite
+	);
 	const wranglerMigration =
 		wranglerConfigPath === undefined
 			? undefined
@@ -266,7 +274,9 @@ export async function runAutoConfig(
 						)
 							? "vite"
 							: "wrangler"),
-					outputDir
+					outputDir,
+					autoConfigDetails.packageJson !== undefined ||
+						scaffold?.createPackageJson === true
 				);
 	if (
 		target === "cf" &&
@@ -276,17 +286,11 @@ export async function runAutoConfig(
 		existsSync(resolve(autoConfigDetails.projectPath, "wrangler.config.ts"))
 	) {
 		throw new FatalError(
-			"Cannot generate wrangler.config.ts because the file already exists. Remove or rename the existing file, then run autoconfig again.",
+			"Cannot generate wrangler.config.ts because the file already exists. Remove or rename the existing file, then try again.",
 			{ telemetryMessage: "autoconfig wrangler config conflict" }
 		);
 	}
 
-	const scaffold = getCfProjectScaffold(
-		autoConfigDetails,
-		dryRunConfigurationResults,
-		target,
-		workspaceVite
-	);
 	const { npx } = packageManager;
 	let buildCommand =
 		dryRunConfigurationResults.buildCommandOverride ??
@@ -966,13 +970,15 @@ export async function saveWranglerJsonc(
  * @param frameworkWorkerConfig The Worker settings the framework's setup needs
  * @param bundler The bundler the project builds with after setup
  * @param outputDir The folder the build writes to, if known
+ * @param installsPackages Whether setup installs into a package.json in the project
  * @returns The rendered `cloudflare.config.ts` and `wrangler.config.ts`, and the migration result
  */
 async function planWranglerMigration(
 	configPath: string,
 	frameworkWorkerConfig: Partial<WorkerConfig>,
 	bundler: MigrationBundler,
-	outputDir: string | undefined
+	outputDir: string | undefined,
+	installsPackages: boolean
 ): Promise<{
 	configPath: string;
 	cloudflareConfig: string;
@@ -1010,13 +1016,23 @@ async function planWranglerMigration(
 	}
 
 	const build = convertWranglerBuild(rawConfig, bundler, outputDir);
-	const followUps = [...settings.followUps, ...build.followUps];
+	// Without a package.json for setup to install into, the user has to install cf themselves
+	const buildFollowUps = [
+		...build.followUps,
+		...(installsPackages
+			? []
+			: getMissingManifestFollowUps(
+					await planCfDependencyInstallation(dirname(configPath)),
+					bundler
+				)),
+	];
+	const followUps = [...settings.followUps, ...buildFollowUps];
 	const wranglerConfig = renderWranglerConfig(build);
 	return {
 		configPath,
 		cloudflareConfig: addMigrationTodos(
 			renderMigratedCloudflareConfig(settings),
-			build.followUps
+			buildFollowUps
 		),
 		wranglerConfig,
 		result: {

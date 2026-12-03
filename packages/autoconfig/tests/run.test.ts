@@ -1802,6 +1802,41 @@ describe("runAutoConfig()", () => {
 			expect(context.dialogs.confirm).not.toHaveBeenCalled();
 			expect(existsSync("cloudflare.config.ts")).toBe(true);
 		});
+
+		it("asks for cf to be installed when the project has no package.json", async ({
+			expect,
+		}) => {
+			await seed({
+				"wrangler.jsonc": JSON.stringify({
+					name: "worker",
+					main: "src/index.ts",
+				}),
+			});
+
+			const summary = await runAutoConfig(
+				{
+					configured: false,
+					projectPath: process.cwd(),
+					workerName: "worker",
+					framework: new Static({ id: "static", name: "Static" }),
+					packageManager: NpmPackageManager,
+					wranglerConfig: { configPath: wranglerConfigPath() },
+				},
+				{
+					context: createMockContext(),
+					skipConfirmations: true,
+					runBuild: false,
+				}
+			);
+
+			expect(summary.wranglerMigration?.status).toBe("needs-intervention");
+			expect(
+				summary.wranglerMigration?.followUps.map(({ code }) => code)
+			).toContain("cf-install-missing-manifest");
+			expect(readFileSync("cloudflare.config.ts", "utf8")).toContain(
+				"No package.json was found."
+			);
+		});
 	});
 
 	it("adds the cf-generated types to tsconfig.json", async ({ expect }) => {
