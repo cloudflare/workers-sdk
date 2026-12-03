@@ -129,15 +129,18 @@ export class DevRegistry {
 				// process never exits. `ignored` is a user option: `add()` does not
 				// clear it, and it is consulted on every rebuilt match list, so a
 				// predicate closing over this watcher's liveness refuses that late
-				// re-attach — whether the watcher was retired by `dispose()` or by
-				// `updateRegistryPath()`.
+				// re-attach — whether the watcher was retired by `dispose()`, by
+				// `updateRegistryPath()`, or after an initial scan error.
 				ignored: () => !liveness.live,
 			}).on("all", () => {
 				this.refresh();
 			});
 			this.watcherLiveness = liveness;
 			this.watcher = watcher;
-			// An initial scan error can prevent Chokidar from emitting "ready".
+			// Chokidar installs native watchers asynchronously during its initial
+			// scan. Wait until their closers are registered before allowing disposal.
+			// An initial scan error can prevent "ready", so stop waiting on the
+			// first error.
 			this.watcherReadyPromise = new Promise<boolean>((resolve) => {
 				watcher.once("ready", () => resolve(true));
 				let warned = false;
