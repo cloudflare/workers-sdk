@@ -3,7 +3,7 @@ import http from "node:http";
 import net from "node:net";
 import { buffer, text } from "node:stream/consumers";
 import { gunzipSync } from "node:zlib";
-import { DeferredPromise, Headers, Miniflare, Response } from "miniflare";
+import { DeferredPromise, Miniflare, Response } from "miniflare";
 import {
 	afterEach,
 	assert,
