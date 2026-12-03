@@ -57,7 +57,7 @@ export const emailRoutingRulesListCommand = createCommand({
 				`Catch-all rule: ${catchAll.enabled ? "enabled" : "disabled"}, action: ${actions}`
 			);
 			logger.log(
-				`  (use \`wrangler email routing rules get catch-all\` to view details)`
+				`  (use \`wrangler email routing rules get ${args.domain} catch-all\` to view details)`
 			);
 		}
 	},
