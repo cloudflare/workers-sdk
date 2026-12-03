@@ -261,7 +261,7 @@ describe("Astro.findStaticSite()", () => {
 				cf
 			)
 		).toThrow(
-			"This project has more than one Astro config file (`astro.config.mjs`, `astro.config.ts`), so cf won't guess which one Astro reads."
+			"cf can't determine which Astro config to migrate: `astro.config.mjs`, `astro.config.ts`."
 		);
 	});
 

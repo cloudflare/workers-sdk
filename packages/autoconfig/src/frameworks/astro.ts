@@ -195,9 +195,9 @@ function readStaticAstroConfig(projectPath: string): StaticSite | undefined {
 	// Astro reads only one of them, so cf can't tell which settings apply
 	if (configPaths.length > 1) {
 		throw new AutoConfigFrameworkConfigurationError(
-			`This project has more than one Astro config file (${configPaths
+			`cf can't determine which Astro config to migrate: ${configPaths
 				.map((configPath) => `\`${basename(configPath)}\``)
-				.join(", ")}), so cf won't guess which one Astro reads.`,
+				.join(", ")}.`,
 			{ telemetryMessage: "autoconfig astro multiple config files" }
 		);
 	}
