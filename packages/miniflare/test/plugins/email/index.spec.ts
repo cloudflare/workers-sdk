@@ -1666,6 +1666,51 @@ test("MessageBuilder with attachments", async ({ expect }) => {
 	expect(await readFile(attachmentFile, "utf-8")).toBe("base64content");
 });
 
+function messageBuilderWithAttachments(count: number) {
+	return {
+		from: "sender@example.com",
+		to: "recipient@example.com",
+		subject: "Attachment count",
+		text: "Fixture",
+		attachments: Array.from({ length: count }, (_, index) => ({
+			disposition: "attachment",
+			filename: `file-${index}.txt`,
+			type: "text/plain",
+			content: "QQ==",
+		})),
+	};
+}
+
+test("MessageBuilder accepts 32 attachments", async ({ expect }) => {
+	const mf = useMessageBuilderMiniflare({
+		workerScript: MESSAGE_BUILDER_RETURNS_RESULT_WORKER,
+	});
+
+	const res = await mf.dispatchFetch("http://localhost", {
+		method: "POST",
+		body: JSON.stringify(messageBuilderWithAttachments(32)),
+	});
+
+	expect(res.status).toBe(200);
+	const result = (await res.json()) as { messageId?: string };
+	expect(result.messageId).toEqual(expect.any(String));
+});
+
+test("MessageBuilder rejects more than 32 attachments", async ({ expect }) => {
+	const mf = useMessageBuilderMiniflare({
+		workerScript: MESSAGE_BUILDER_RETURNS_RESULT_WORKER,
+	});
+
+	const res = await mf.dispatchFetch("http://localhost", {
+		method: "POST",
+		body: JSON.stringify(messageBuilderWithAttachments(33)),
+	});
+
+	const body = await res.text();
+	expect(res.status, body).toBe(500);
+	expect(body).not.toContain("messageId");
+});
+
 test("MessageBuilder log output format snapshot", async ({ expect }) => {
 	const log = new TestLog();
 	const projectTmpPath = await useProjectTmpPath();
