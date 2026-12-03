@@ -1,6 +1,6 @@
 {
 	"name": "miniflare",
-	"version": "5.20261129.0-beta",
+	"version": "5.20261201.0-beta",
 	"description": "Fun, full-featured, fully-local simulator for Cloudflare Workers",
 	"keywords": [
 		"cloudflare",
