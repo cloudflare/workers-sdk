@@ -290,7 +290,10 @@ function readStaticAstroConfig(projectPath: string): StaticSite | undefined {
 		return undefined;
 	}
 
-	const outDir = settings.find((setting) => setting?.name === "outDir")?.value;
+	// As in any object literal, the last `outDir` is the one Astro reads
+	const outDir = settings.findLast(
+		(setting) => setting?.name === "outDir"
+	)?.value;
 	if (outDir === undefined) {
 		return {};
 	}

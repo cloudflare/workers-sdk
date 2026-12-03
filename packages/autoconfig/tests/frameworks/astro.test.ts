@@ -202,6 +202,12 @@ describe("Astro.findStaticSite()", () => {
 		{
 			file: "astro.config.mjs",
 			config:
+				'export default defineConfig({ output: "static", outDir: "first", outDir: "second" });',
+			expected: { outputDir: "second" },
+		},
+		{
+			file: "astro.config.mjs",
+			config:
 				'export default mergeConfig({ output: "static" }, { output: "server" });',
 			expected: undefined,
 		},
