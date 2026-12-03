@@ -1638,21 +1638,59 @@ function explainResourceNameError(
 	);
 }
 
+type ResourceNameErrorMatch = {
+	status: number;
+	code: number;
+	note?: RegExp;
+};
+
+const RESOURCE_NAME_ERRORS: Record<
+	PendingResource["resourceType"],
+	ResourceNameErrorMatch[]
+> = {
+	kv_namespace: [{ status: 400, code: 10014 }],
+	// D1 uses this code for other database failures as well.
+	d1: [
+		{
+			status: 500,
+			code: 7502,
+			note: /\bDatabase with name '.+' already exists\b/i,
+		},
+	],
+	r2_bucket: [
+		{ status: 409, code: 10004 },
+		// A duplicate can also be reported with R2's generic internal error code.
+		{ status: 500, code: 10001, note: /\bbucket\b.*\balready exists\b/i },
+	],
+	ai_search_namespace: [{ status: 409, code: 7064 }],
+	agent_memory: [{ status: 409, code: 10008 }],
+	queue: [{ status: 409, code: 11009 }],
+	// Duplicate and invalid names share the same API response.
+	dispatch_namespace: [{ status: 400, code: 100120 }],
+	flagship: [],
+};
+
 function getResourceNameRecovery(
 	error: APIError,
 	item: PendingResource,
 	name: string,
 	cli: "cf" | "wrangler"
 ): { inspect: string; setting: string; create?: string } | undefined {
-	const { status, code, notes } = error;
+	const matchesNameError = RESOURCE_NAME_ERRORS[item.resourceType].some(
+		({ status, code, note }) =>
+			error.status === status &&
+			error.code === code &&
+			(!note || error.notes.some(({ text }) => note.test(text)))
+	);
+	if (!matchesNameError) {
+		return;
+	}
+
 	const isCf = cli === "cf";
 	const target = quoteShellArgs([name]);
 
 	switch (item.resourceType) {
 		case "kv_namespace":
-			if (status !== 400 || code !== 10014) {
-				return;
-			}
 			return {
 				inspect: isCf ? "cf kv namespaces list" : "wrangler kv namespace list",
 				setting: "id",
@@ -1661,30 +1699,11 @@ function getResourceNameRecovery(
 					: "wrangler kv namespace create <new-title>",
 			};
 		case "d1":
-			// D1 uses this code for other database failures as well.
-			if (
-				status !== 500 ||
-				code !== 7502 ||
-				!notes.some(({ text }) =>
-					/\bDatabase with name '.+' already exists\b/i.test(text)
-				)
-			) {
-				return;
-			}
 			return {
 				inspect: isCf ? `cf d1 list --name ${target}` : "wrangler d1 list",
 				setting: isCf ? "name" : "database_name",
 			};
 		case "r2_bucket": {
-			const duplicateBucket = status === 409 && code === 10004;
-			const duplicateReportedAsInternalError =
-				status === 500 &&
-				code === 10001 &&
-				notes.some(({ text }) => /\bbucket\b.*\balready exists\b/i.test(text));
-			if (!duplicateBucket && !duplicateReportedAsInternalError) {
-				return;
-			}
-
 			assert(item.handler instanceof R2Handler);
 			const { jurisdiction } = item.handler.binding;
 			const inspect = isCf
@@ -1699,17 +1718,11 @@ function getResourceNameRecovery(
 			};
 		}
 		case "ai_search_namespace":
-			if (status !== 409 || code !== 7064) {
-				return;
-			}
 			return {
 				inspect: `${cli} ai-search namespace get ${target}`,
 				setting: "namespace",
 			};
 		case "agent_memory":
-			if (status !== 409 || code !== 10008) {
-				return;
-			}
 			return {
 				inspect: isCf
 					? `cf agent-memory get-namespace ${target}`
@@ -1717,18 +1730,11 @@ function getResourceNameRecovery(
 				setting: "namespace",
 			};
 		case "queue":
-			if (status !== 409 || code !== 11009) {
-				return;
-			}
 			return {
 				inspect: isCf ? "cf queues list" : `wrangler queues info ${target}`,
 				setting: isCf ? "name" : "queue",
 			};
 		case "dispatch_namespace":
-			// Duplicate and invalid names share the same API response.
-			if (status !== 400 || code !== 100120) {
-				return;
-			}
 			return {
 				inspect: isCf
 					? `cf workers-for-platforms dispatch-namespaces get ${target}`
