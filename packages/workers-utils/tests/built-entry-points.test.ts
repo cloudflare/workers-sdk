@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { it } from "vitest";
@@ -57,10 +58,8 @@ it.for([
 		undefined,
 		scenario.mode
 	);
-	expect(resolvedModule?.resolvedFileName).toBe(
-		ts.sys.resolvePath(
-			fileURLToPath(new URL(`dist/${scenario.declaration}`, packageRoot))
-		)
+	expect(normalize(resolvedModule?.resolvedFileName ?? "")).toBe(
+		fileURLToPath(new URL(`dist/${scenario.declaration}`, packageRoot))
 	);
 });
 
