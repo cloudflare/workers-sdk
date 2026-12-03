@@ -18,6 +18,7 @@ import * as recast from "recast";
 import semiver from "semiver";
 import { AutoConfigFrameworkConfigurationError } from "../errors";
 import { Framework } from "./framework-class";
+import { getStaticPropertyName } from "./utils/vite-config";
 import type { AutoConfigContext } from "../context";
 import type {
 	ConfigurationOptions,
@@ -203,10 +204,37 @@ function readStaticAstroConfig(projectPath: string): StaticSite | undefined {
 	}
 	// Without a config file here, Astro may be given one elsewhere with `--config`
 	const [configPath] = configPaths;
-	if (configPath === undefined) {
+	const config =
+		configPath === undefined ? undefined : readAstroConfig(configPath);
+	if (
+		config?.get("output") !== "static" ||
+		config.has("adapter") ||
+		// `root` moves the folders that Astro reads and writes
+		config.has("root")
+	) {
 		return undefined;
 	}
+	const outDir = config.get("outDir");
+	if (outDir === undefined) {
+		// An `outDir` that isn't a string can't be read without running the config
+		return config.has("outDir") ? undefined : {};
+	}
+	const directory = relative(projectPath, resolve(projectPath, outDir)) || ".";
+	return directory.startsWith("..") || isAbsolute(directory)
+		? undefined
+		: { outputDir: directory };
+}
 
+/**
+ * Reads the settings that an Astro config exports, without running it.
+ *
+ * @param configPath The path of the Astro config file
+ * @returns Each setting's value, or `undefined` for one that isn't a string. Returns `undefined`
+ * instead if the config can't be read without running it.
+ */
+function readAstroConfig(
+	configPath: string
+): Map<string, string | undefined> | undefined {
 	let program: Program | null = null;
 	try {
 		program = parseFile(configPath);
@@ -245,52 +273,23 @@ function readStaticAstroConfig(projectPath: string): StaticSite | undefined {
 	if (config === undefined) {
 		return undefined;
 	}
-	// A setting's name, whether it's written `output` or `"output"`. Spread or computed settings
-	// can't be read without running the config.
-	const settings = config.properties.map((property) =>
-		property.type === "ObjectProperty" && !property.computed
-			? {
-					name:
-						property.key.type === "Identifier"
-							? property.key.name
-							: property.key.type === "StringLiteral"
-								? property.key.value
-								: undefined,
-					value:
-						property.value.type === "StringLiteral"
-							? property.value.value
-							: undefined,
-				}
-			: undefined
-	);
-	if (
-		!settings.some(
-			(setting) => setting?.name === "output" && setting.value === "static"
-		) ||
-		settings.some(
-			(setting) =>
-				setting?.name === undefined ||
-				setting.name === "adapter" ||
-				// `root` moves the folders that Astro reads and writes
-				setting.name === "root" ||
-				(setting.name === "output" && setting.value !== "static") ||
-				(setting.name === "outDir" && setting.value === undefined)
-		)
-	) {
-		return undefined;
+	const settings = new Map<string, string | undefined>();
+	for (const property of config.properties) {
+		const name = getStaticPropertyName(property);
+		// A spread or computed setting can't be read without running the config
+		if (name === undefined) {
+			return undefined;
+		}
+		// As in any object literal, a repeated setting takes its last value
+		settings.set(
+			name,
+			property.type === "ObjectProperty" &&
+				property.value.type === "StringLiteral"
+				? property.value.value
+				: undefined
+		);
 	}
-
-	// As in any object literal, the last `outDir` is the one Astro reads
-	const outDir = settings.findLast(
-		(setting) => setting?.name === "outDir"
-	)?.value;
-	if (outDir === undefined) {
-		return {};
-	}
-	const directory = relative(projectPath, resolve(projectPath, outDir)) || ".";
-	return directory.startsWith("..") || isAbsolute(directory)
-		? undefined
-		: { outputDir: directory };
+	return settings;
 }
 
 /**
