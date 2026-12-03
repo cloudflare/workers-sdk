@@ -137,7 +137,11 @@ async function uploadWorkerVersion(
 	const assetsOptions = resolveAssetOptions(props, config);
 
 	// Any validation that does not require API calls should go in validateWorkerProps()
-	const { name } = validateWorkerProps(props, config);
+	const { name } = validateWorkerProps(
+		props,
+		config,
+		options.versionsUploadCommand
+	);
 
 	// any validation that DOES require API calls should go in preUploadApiChecks()
 	const { workerTag, tags, aborted } = await preUploadApiChecks(
