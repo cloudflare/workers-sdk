@@ -196,6 +196,11 @@ export class SendEmailBinding extends WorkerEntrypoint<SendEmailEnv> {
 		const toArray = Array.isArray(builder.to) ? builder.to : [builder.to];
 		const toEmails = toArray.map((addr) => extractEmailAddress(addr));
 		this.validateRecipients(toEmails);
+
+		// Email Sending rejects a message with no content.
+		if (builder.text === undefined && builder.html === undefined) {
+			throw new Error("email must have at least one of text or html");
+		}
 	}
 
 	async send(
