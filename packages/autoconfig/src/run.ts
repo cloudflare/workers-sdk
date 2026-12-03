@@ -40,6 +40,7 @@ import {
 	displayAutoConfigDetails,
 	getProjectCommand,
 	getDetailsForAutoConfig,
+	isWranglerWorker,
 } from "./details";
 import {
 	getViteRunner,
@@ -178,10 +179,9 @@ export async function runAutoConfig(
 	// nothing is written before the plan is confirmed, and the project's own settings win
 	const wranglerConfigPath =
 		target === "cf" ? autoConfigDetails.wranglerConfig?.configPath : undefined;
-	// A Wrangler project without a framework has nothing to set up beyond its config
+	// A Wrangler Worker without a framework has nothing to set up beyond its config
 	const setUpFramework =
-		wranglerConfigPath === undefined ||
-		autoConfigDetails.framework.id !== "static";
+		wranglerConfigPath === undefined || !isWranglerWorker(autoConfigDetails);
 	const { outputDir } = autoConfigDetails;
 	// An empty folder name is as missing as no folder at all
 	assert(
