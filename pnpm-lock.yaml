@@ -88,8 +88,8 @@ catalogs:
       specifier: 1.20261201.1
       version: 1.20261201.1
     ws:
-      specifier: 8.21.0
-      version: 8.21.0
+      specifier: 8.23.1
+      version: 8.23.1
     zod:
       specifier: 4.6.6
       version: 4.6.6
@@ -1985,7 +1985,7 @@ importers:
         version: 5.0.4(@opentelemetry/api@1.9.1)(@types/node@22.15.17)(@vitest/ui@5.0.4)(msw@2.14.6(@types/node@22.15.17)(typescript@6.0.3))(vite@8.3.4(@types/node@22.15.17)(esbuild@0.28.2)(jiti@2.6.1)(tsx@4.23.15)(yaml@2.9.0))
       ws:
         specifier: catalog:default
-        version: 8.21.0
+        version: 8.23.1
 
   packages/create-cloudflare:
     devDependencies:
@@ -2174,7 +2174,7 @@ importers:
         version: 7.30.2
       ws:
         specifier: catalog:default
-        version: 8.21.0
+        version: 8.23.1
     devDependencies:
       '@cloudflare/workers-shared':
         specifier: workspace:*
@@ -2522,7 +2522,7 @@ importers:
         version: 1.20261201.1
       ws:
         specifier: catalog:default
-        version: 8.21.0
+        version: 8.23.1
       youch:
         specifier: 4.1.0-beta.10
         version: 4.1.0-beta.10(patch_hash=3e73fc48581841f22ea1d2cf5a3560bde280fdba04940253073fb121a70a9269)
@@ -2899,7 +2899,7 @@ importers:
         version: 7.30.2
       ws:
         specifier: catalog:default
-        version: 8.21.0
+        version: 8.23.1
     devDependencies:
       '@cloudflare/config':
         specifier: workspace:*
@@ -3104,7 +3104,7 @@ importers:
         version: 2.0.0-rc.24
       ws:
         specifier: catalog:default
-        version: 8.21.0
+        version: 8.23.1
     devDependencies:
       '@cloudflare/cli-shared-helpers':
         specifier: workspace:*
@@ -5113,7 +5113,7 @@ importers:
         version: 0.4.0(vitest@5.0.4)
       ws:
         specifier: catalog:default
-        version: 8.21.0
+        version: 8.23.1
       xxhash-wasm:
         specifier: ^1.0.1
         version: 1.0.1
@@ -16247,6 +16247,18 @@ packages:
 
   ws@8.21.0:
     resolution: {integrity: sha512-Vsp28b7DRcimFQvrqu2Wek3z1iYxDCWqHYB8Qsnk/S4RfaCQzPGPyBNuVjJV3cd6UiKtUtp6sNM77gWvzcCH+g==}
+    engines: {node: '>=10.0.0'}
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: '>=5.0.2'
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+
+  ws@8.23.1:
+    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -27828,6 +27840,8 @@ snapshots:
   wrappy@1.0.2: {}
 
   ws@8.21.0: {}
+
+  ws@8.23.1: {}
 
   wsl-utils@0.3.1:
     dependencies:
