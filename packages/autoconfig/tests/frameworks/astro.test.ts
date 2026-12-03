@@ -128,7 +128,7 @@ describe("Astro framework", () => {
 			AutoConfigFrameworkConfigurationError
 		);
 		await expect(configuration).rejects.toThrow(
-			'cf only supports Astro 7 or later, but this project uses Astro "6.0.0". Please update Astro and try again, or continue using Wrangler if you are not ready to upgrade. If every page is prerendered, you can deploy it as a static site instead: set `output: "static"` in your Astro config and remove any adapter.'
+			'cf only supports Astro 7 or later, but this project uses Astro "6.0.0". Please update Astro and try again, or continue using Wrangler if you are not ready to upgrade.'
 		);
 		expect(cliPackages.installPackages).not.toHaveBeenCalled();
 	});

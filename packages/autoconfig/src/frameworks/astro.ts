@@ -109,7 +109,7 @@ export class Astro extends Framework {
 			throw new AutoConfigFrameworkConfigurationError(
 				`cf only supports Astro 7 or later, but this project uses Astro ${JSON.stringify(
 					astroVersion
-				)}. Please update Astro and try again, or continue using Wrangler if you are not ready to upgrade. If every page is prerendered, you can deploy it as a static site instead: set \`output: "static"\` in your Astro config and remove any adapter.`,
+				)}. Please update Astro and try again, or continue using Wrangler if you are not ready to upgrade.`,
 				{ telemetryMessage: "autoconfig framework version unsupported" }
 			);
 		}
