@@ -26,6 +26,7 @@ import {
 import { validateHttpsOptions } from "../../https-options";
 import { logger } from "../../logger";
 import { getSourceMappedStack } from "../../sourcemap";
+import { escapeTerminalControls } from "../../utils/escape-terminal-controls";
 import { BUN_UNSUPPORTED_MESSAGE, isBun } from "../../utils/is-bun";
 import { Controller } from "./BaseController";
 import { castErrorCause } from "./events";
@@ -531,8 +532,13 @@ export class ProxyController extends Controller {
 					return;
 				}
 
-				const stack = getSourceMappedStack(message.params.exceptionDetails);
-				logger.error(message.params.exceptionDetails.text, stack);
+				const { exceptionDetails } = message.params;
+				const { text } = exceptionDetails;
+				const stack = getSourceMappedStack(exceptionDetails);
+				logger.error(
+					escapeTerminalControls(text),
+					escapeTerminalControls(stack)
+				);
 				// Also surface the exception as a typed event so programmatic
 				// startWorker consumers can observe runtime errors without
 				// scraping logs (re-emitted externally by DevEnv, like
@@ -540,9 +546,9 @@ export class ProxyController extends Controller {
 				this.bus.dispatch({
 					type: "runtimeError",
 					source: "ProxyController",
-					text: message.params.exceptionDetails.text,
+					text,
 					stack,
-					exceptionDetails: message.params.exceptionDetails,
+					exceptionDetails,
 				});
 				break;
 			}
