@@ -36,6 +36,7 @@ describe("provisioning name conflicts", () => {
 
 	function provision(
 		binding: Binding,
+		command: string,
 		skipConfigWriteback: boolean,
 		bindingName = "FILES"
 	) {
@@ -46,6 +47,7 @@ describe("provisioning name conflicts", () => {
 			true,
 			config,
 			{
+				command,
 				skipConfigWriteback,
 				d1ListCommand: "d1 list",
 				d1DeleteCommand: "d1 delete",
@@ -73,7 +75,7 @@ describe("provisioning name conflicts", () => {
 		});
 		mockCreateError(409, 10004, "Bucket already exists.");
 
-		await expect(provision({ type: "r2_bucket" }, true)).rejects
+		await expect(provision({ type: "r2_bucket" }, "cf deploy", true)).rejects
 			.toThrowErrorMatchingInlineSnapshot(`
 			[Error: Couldn't provision R2 binding "FILES" for Worker "test-worker".
 			The bucket "test-worker-files" already exists. A previous deploy may have created it before the Worker upload failed.
@@ -97,6 +99,7 @@ describe("provisioning name conflicts", () => {
 			.mockResolvedValueOnce({ name: "test-worker-files" });
 		await provision(
 			{ type: "r2_bucket", bucket_name: "test-worker-files" },
+			"cf deploy",
 			true
 		);
 		expect(fetchResult).toHaveBeenCalledTimes(2);
@@ -114,7 +117,11 @@ describe("provisioning name conflicts", () => {
 		const cause = mockCreateError(500, 10001, "Bucket already exists.");
 
 		await expect(
-			provision({ type: "r2_bucket", jurisdiction: "eu" }, false)
+			provision(
+				{ type: "r2_bucket", jurisdiction: "eu" },
+				"wrangler versions upload",
+				true
+			)
 		).rejects.toMatchObject({
 			cause,
 			message: expect.stringContaining(
@@ -127,7 +134,9 @@ describe("provisioning name conflicts", () => {
 		fetchResult.mockResolvedValueOnce({ buckets: [] });
 		const error = mockCreateError(500, 10001, "Internal server error");
 
-		await expect(provision({ type: "r2_bucket" }, true)).rejects.toBe(error);
+		await expect(
+			provision({ type: "r2_bucket" }, "cf deploy", true)
+		).rejects.toBe(error);
 	});
 
 	const cases = [
@@ -241,7 +250,7 @@ describe("provisioning name conflicts", () => {
 
 	describe.for(["cf", "wrangler"] as const)("%s", (cli) => {
 		it.for(cases)(
-			"shows how to resolve a $binding.type name conflict",
+			"shows how to resolve a $binding.type name conflict with the writeback setting reversed",
 			async (testCase, { expect }) => {
 				const { binding, status, code, message } = testCase;
 				if (binding.type === "d1" || binding.type === "kv_namespace") {
@@ -259,7 +268,14 @@ describe("provisioning name conflicts", () => {
 					);
 				}
 				const cause = mockCreateError(status, code, message);
-				const attempt = provision(binding, cli === "cf", "RESOURCE");
+				const command =
+					cli === "cf" ? "cf workers versions create" : "wrangler deploy";
+				const attempt = provision(
+					binding,
+					command,
+					cli === "wrangler",
+					"RESOURCE"
+				);
 
 				await expect(attempt).rejects.toMatchObject({ cause });
 				await expect(attempt).rejects.toThrow(
@@ -278,6 +294,8 @@ describe("provisioning name conflicts", () => {
 			0,
 			"The queue was modified concurrently"
 		);
-		await expect(provision({ type: "queue" }, true)).rejects.toBe(error);
+		await expect(provision({ type: "queue" }, "cf deploy", true)).rejects.toBe(
+			error
+		);
 	});
 });

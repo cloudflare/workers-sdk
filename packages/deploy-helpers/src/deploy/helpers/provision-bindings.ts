@@ -1330,6 +1330,8 @@ export async function provisionBindings(
 	autoCreate: boolean,
 	config: Config,
 	options: {
+		/** CLI command used to select recovery guidance. */
+		command: string;
 		skipConfigWriteback?: boolean;
 		d1ListCommand: string;
 		d1DeleteCommand: string;
@@ -1371,6 +1373,7 @@ export async function provisionBindings(
 		logger.log();
 
 		const existingResources: Record<string, NormalisedResourceInfo[]> = {};
+		const isCf = options.command.startsWith("cf ");
 
 		for (const resource of pendingResources) {
 			try {
@@ -1396,7 +1399,7 @@ export async function provisionBindings(
 				existingResources[resource.resourceType],
 				scriptName,
 				autoCreate,
-				options.skipConfigWriteback
+				isCf
 			);
 			resolvedResources.push(resource);
 		}
@@ -1486,7 +1489,7 @@ async function runProvisioningFlow(
 	preExisting: NormalisedResourceInfo[],
 	scriptName: string,
 	autoCreate: boolean,
-	skipConfigWriteback = false
+	isCf: boolean
 ) {
 	const NEW_OPTION_VALUE = "__WRANGLER_INTERNAL_NEW";
 	const SEARCH_OPTION_VALUE = "__WRANGLER_INTERNAL_SEARCH";
@@ -1513,13 +1516,7 @@ async function runProvisioningFlow(
 				error instanceof APIError &&
 				isResourceNameConflict(item.resourceType, error)
 			) {
-				throw resourceNameConflictError(
-					item,
-					scriptName,
-					name,
-					skipConfigWriteback,
-					error
-				);
+				throw resourceNameConflictError(item, scriptName, name, isCf, error);
 			}
 			throw error;
 		}
@@ -1625,17 +1622,17 @@ function resourceNameConflictError(
 	item: PendingResource,
 	scriptName: string,
 	name: string,
-	usesBuildOutput: boolean,
+	isCf: boolean,
 	cause: APIError
 ): UserError {
 	const { inspect, setting, create } = getResourceConflictRecovery(
 		item,
 		name,
-		usesBuildOutput
+		isCf
 	);
 	const resource = HANDLERS[item.resourceType].name;
 	const resourceName = item.resourceType === "r2_bucket" ? "bucket" : resource;
-	const retry = usesBuildOutput
+	const retry = isCf
 		? "Then rebuild and retry your command."
 		: "Then retry your command.";
 	const chooseResource = create
@@ -1661,74 +1658,66 @@ function resourceNameConflictError(
 function getResourceConflictRecovery(
 	item: PendingResource,
 	name: string,
-	usesBuildOutput: boolean
+	isCf: boolean
 ): { inspect: string; setting: string; create?: string } {
 	const target = quoteShellArgs([name]);
 	switch (item.resourceType) {
 		case "kv_namespace":
 			return {
-				inspect: usesBuildOutput
-					? "cf kv namespaces list"
-					: "wrangler kv namespace list",
+				inspect: isCf ? "cf kv namespaces list" : "wrangler kv namespace list",
 				setting: "id",
-				create: usesBuildOutput
+				create: isCf
 					? "cf kv namespaces create --title <new-title>"
 					: "wrangler kv namespace create <new-title>",
 			};
 		case "d1":
 			return {
-				inspect: usesBuildOutput
-					? `cf d1 list --name ${target}`
-					: "wrangler d1 list",
-				setting: usesBuildOutput ? "name" : "database_name",
+				inspect: isCf ? `cf d1 list --name ${target}` : "wrangler d1 list",
+				setting: isCf ? "name" : "database_name",
 			};
 		case "r2_bucket": {
 			assert(item.handler instanceof R2Handler);
 			const { jurisdiction } = item.handler.binding;
-			const inspect = usesBuildOutput
+			const inspect = isCf
 				? `cf r2 buckets get ${target}`
 				: `wrangler r2 bucket info ${target}`;
-			const jurisdictionFlag = usesBuildOutput
-				? "--cf-r2-jurisdiction"
-				: "--jurisdiction";
+			const jurisdictionFlag = isCf ? "--cf-r2-jurisdiction" : "--jurisdiction";
 			return {
 				inspect: jurisdiction
 					? `${inspect} ${quoteShellArgs([jurisdictionFlag, jurisdiction])}`
 					: inspect,
-				setting: usesBuildOutput ? "name" : "bucket_name",
+				setting: isCf ? "name" : "bucket_name",
 			};
 		}
 		case "ai_search_namespace":
 			return {
-				inspect: `${usesBuildOutput ? "cf" : "wrangler"} ai-search namespace get ${target}`,
+				inspect: `${isCf ? "cf" : "wrangler"} ai-search namespace get ${target}`,
 				setting: "namespace",
 			};
 		case "agent_memory":
 			return {
-				inspect: usesBuildOutput
+				inspect: isCf
 					? `cf agent-memory get-namespace ${target}`
 					: `wrangler agent-memory namespace get ${target}`,
 				setting: "namespace",
 			};
 		case "queue":
 			return {
-				inspect: usesBuildOutput
-					? "cf queues list"
-					: `wrangler queues info ${target}`,
-				setting: usesBuildOutput ? "name" : "queue",
+				inspect: isCf ? "cf queues list" : `wrangler queues info ${target}`,
+				setting: isCf ? "name" : "queue",
 			};
 		case "dispatch_namespace":
 			return {
-				inspect: usesBuildOutput
+				inspect: isCf
 					? `cf workers-for-platforms dispatch-namespaces get ${target}`
 					: `wrangler dispatch-namespace get ${target}`,
 				setting: "namespace",
 			};
 		case "flagship":
 			return {
-				inspect: `${usesBuildOutput ? "cf" : "wrangler"} flagship apps list`,
-				setting: usesBuildOutput ? "id" : "app_id",
-				create: usesBuildOutput
+				inspect: `${isCf ? "cf" : "wrangler"} flagship apps list`,
+				setting: isCf ? "id" : "app_id",
+				create: isCf
 					? "cf flagship apps create --name <new-name>"
 					: "wrangler flagship apps create <new-name>",
 			};
