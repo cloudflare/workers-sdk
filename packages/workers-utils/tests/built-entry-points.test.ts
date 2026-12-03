@@ -45,7 +45,12 @@ it.for([
 		customConditions: ["browser"],
 		declaration: "browser.d.mts",
 	},
-])("resolves the built declarations for $name", (scenario, { expect }) => {
+] satisfies {
+	name: string;
+	mode: ts.ResolutionMode;
+	customConditions: string[];
+	declaration: string;
+}[])("resolves the built declarations for $name", (scenario, { expect }) => {
 	const { resolvedModule } = ts.resolveModuleName(
 		manifest.name,
 		fileURLToPath(new URL("consumer.ts", packageRoot)),
