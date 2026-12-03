@@ -1509,13 +1509,13 @@ async function runProvisioningFlow(
 		try {
 			await item.handler.provision(name);
 		} catch (error) {
-			if (error instanceof APIError && isResourceNameError(item, error)) {
-				throw resourceNameError(
+			if (error instanceof APIError) {
+				throw explainResourceNameError(
+					error,
 					item,
 					scriptName,
 					name,
-					skipConfigWriteback,
-					error
+					skipConfigWriteback ? "cf" : "wrangler"
 				);
 			}
 			throw error;
@@ -1578,164 +1578,165 @@ async function runProvisioningFlow(
 	printDivider();
 }
 
-type ResourceWithNameError = PendingResource & {
-	resourceType: Exclude<PendingResource["resourceType"], "flagship">;
-};
-
-function isResourceNameError(
+function explainResourceNameError(
+	error: APIError,
 	item: PendingResource,
-	error: APIError
-): item is ResourceWithNameError {
-	switch (item.resourceType) {
-		case "kv_namespace":
-			return error.status === 400 && error.code === 10014;
-		case "d1":
-			// D1 uses this code for other database failures as well.
-			return (
-				error.status === 500 &&
-				error.code === 7502 &&
-				error.notes.some(({ text }) =>
-					/\bDatabase with name '.+' already exists\b/i.test(text)
-				)
-			);
-		case "ai_search_namespace":
-			return error.status === 409 && error.code === 7064;
-		case "agent_memory":
-			return error.status === 409 && error.code === 10008;
-		case "queue":
-			return error.status === 409 && error.code === 11009;
-		case "dispatch_namespace":
-			// Duplicate and invalid names share the same API response.
-			return error.status === 400 && error.code === 100120;
-		case "r2_bucket":
-			return (
-				(error.status === 409 && error.code === 10004) ||
-				(error.status === 500 &&
-					error.code === 10001 &&
-					error.notes.some(({ text }) =>
-						/\bbucket\b.*\balready exists\b/i.test(text)
-					))
-			);
-		case "flagship":
-			return false;
-	}
-}
-
-function resourceNameError(
-	item: ResourceWithNameError,
 	scriptName: string,
 	name: string,
-	usesBuildOutput: boolean,
-	cause: APIError
-): UserError {
-	const { inspect, setting, create } = getResourceNameRecovery(
-		item,
-		name,
-		usesBuildOutput
-	);
+	cli: "cf" | "wrangler"
+): UserError | APIError {
+	const recovery = getResourceNameRecovery(error, item, name, cli);
+	if (!recovery) {
+		return error;
+	}
+
+	const { inspect, setting, create } = recovery;
 	const resource = HANDLERS[item.resourceType].name;
-	const resourceName = item.resourceType === "r2_bucket" ? "bucket" : resource;
-	const dispatchNamespace = item.resourceType === "dispatch_namespace";
-	const problem = dispatchNamespace
-		? `The dispatch namespace name "${name}" is invalid or already in use.`
-		: `The ${resourceName} "${name}" already exists. A previous deploy may have created it before the Worker upload failed.`;
-	const inspectResource = dispatchNamespace
-		? `If the namespace exists, inspect it with: ${inspect}`
-		: `Inspect it with: ${inspect}`;
-	const retry = usesBuildOutput
-		? "Then rebuild and retry your command."
-		: "Then retry your command.";
-	const unusedName = dispatchNamespace
-		? "name that follows the namespace naming rules"
-		: item.resourceType === "r2_bucket"
-			? "bucket name"
-			: "name";
-	const chooseResource = create
-		? `If this is the resource you want, set '${setting}' on the "${item.binding}" binding in your project config to its ID. To use a new resource, create one with an unused name using ${create} and set '${setting}' to the returned ID.`
-		: `If this is the ${resourceName} you want, set '${setting}' to "${name}" on the "${item.binding}" binding in your project config. Otherwise, set an unused ${unusedName}.`;
+	const isBucket = item.resourceType === "r2_bucket";
+	const heading = `Couldn't provision ${isBucket ? "R2" : resource} binding "${item.binding}" for Worker "${scriptName}".`;
+	const retry =
+		cli === "cf"
+			? "Then rebuild and retry your command."
+			: "Then retry your command.";
+	const options = {
+		cause: error,
+		telemetryMessage: "deploy provision resource name error",
+	};
+
+	if (item.resourceType === "dispatch_namespace") {
+		return new UserError(
+			dedent`
+				${heading}
+				The dispatch namespace name "${name}" is invalid or already in use.
+
+				If the namespace exists, inspect it with: ${inspect}
+
+				If this is the ${resource} you want, set '${setting}' to "${name}" on the "${item.binding}" binding in your project config. Otherwise, set an unused name that follows the namespace naming rules. ${retry}
+			`,
+			options
+		);
+	}
+
+	const resourceName = isBucket ? "bucket" : resource;
+	const useExisting = create
+		? `If this is the resource you want, set '${setting}' on the "${item.binding}" binding in your project config to its ID.`
+		: `If this is the ${resourceName} you want, set '${setting}' to "${name}" on the "${item.binding}" binding in your project config.`;
+	const useNew = create
+		? `To use a new resource, create one with an unused name using ${create} and set '${setting}' to the returned ID.`
+		: `Otherwise, set an unused ${isBucket ? "bucket name" : "name"}.`;
 
 	return new UserError(
 		dedent`
-			Couldn't provision ${item.resourceType === "r2_bucket" ? "R2" : resource} binding "${item.binding}" for Worker "${scriptName}".
-			${problem}
+			${heading}
+			The ${resourceName} "${name}" already exists. A previous deploy may have created it before the Worker upload failed.
 
-			${inspectResource}
+			Inspect it with: ${inspect}
 
-			${chooseResource} ${retry}
+			${useExisting} ${useNew} ${retry}
 		`,
-		{
-			cause,
-			telemetryMessage: "deploy provision resource name error",
-		}
+		options
 	);
 }
 
 function getResourceNameRecovery(
-	item: ResourceWithNameError,
+	error: APIError,
+	item: PendingResource,
 	name: string,
-	usesBuildOutput: boolean
-): { inspect: string; setting: string; create?: string } {
+	cli: "cf" | "wrangler"
+): { inspect: string; setting: string; create?: string } | undefined {
+	const { status, code, notes } = error;
+	const isCf = cli === "cf";
 	const target = quoteShellArgs([name]);
+
 	switch (item.resourceType) {
 		case "kv_namespace":
+			if (status !== 400 || code !== 10014) {
+				return;
+			}
 			return {
-				inspect: usesBuildOutput
-					? "cf kv namespaces list"
-					: "wrangler kv namespace list",
+				inspect: isCf ? "cf kv namespaces list" : "wrangler kv namespace list",
 				setting: "id",
-				create: usesBuildOutput
+				create: isCf
 					? "cf kv namespaces create --title <new-title>"
 					: "wrangler kv namespace create <new-title>",
 			};
 		case "d1":
+			// D1 uses this code for other database failures as well.
+			if (
+				status !== 500 ||
+				code !== 7502 ||
+				!notes.some(({ text }) =>
+					/\bDatabase with name '.+' already exists\b/i.test(text)
+				)
+			) {
+				return;
+			}
 			return {
-				inspect: usesBuildOutput
-					? `cf d1 list --name ${target}`
-					: "wrangler d1 list",
-				setting: usesBuildOutput ? "name" : "database_name",
+				inspect: isCf ? `cf d1 list --name ${target}` : "wrangler d1 list",
+				setting: isCf ? "name" : "database_name",
 			};
 		case "r2_bucket": {
+			const duplicateBucket = status === 409 && code === 10004;
+			const duplicateReportedAsInternalError =
+				status === 500 &&
+				code === 10001 &&
+				notes.some(({ text }) => /\bbucket\b.*\balready exists\b/i.test(text));
+			if (!duplicateBucket && !duplicateReportedAsInternalError) {
+				return;
+			}
+
 			assert(item.handler instanceof R2Handler);
 			const { jurisdiction } = item.handler.binding;
-			const inspect = usesBuildOutput
+			const inspect = isCf
 				? `cf r2 buckets get ${target}`
 				: `wrangler r2 bucket info ${target}`;
-			const jurisdictionFlag = usesBuildOutput
-				? "--cf-r2-jurisdiction"
-				: "--jurisdiction";
+			const jurisdictionFlag = isCf ? "--cf-r2-jurisdiction" : "--jurisdiction";
 			return {
 				inspect: jurisdiction
 					? `${inspect} ${quoteShellArgs([jurisdictionFlag, jurisdiction])}`
 					: inspect,
-				setting: usesBuildOutput ? "name" : "bucket_name",
+				setting: isCf ? "name" : "bucket_name",
 			};
 		}
 		case "ai_search_namespace":
+			if (status !== 409 || code !== 7064) {
+				return;
+			}
 			return {
-				inspect: `${usesBuildOutput ? "cf" : "wrangler"} ai-search namespace get ${target}`,
+				inspect: `${cli} ai-search namespace get ${target}`,
 				setting: "namespace",
 			};
 		case "agent_memory":
+			if (status !== 409 || code !== 10008) {
+				return;
+			}
 			return {
-				inspect: usesBuildOutput
+				inspect: isCf
 					? `cf agent-memory get-namespace ${target}`
 					: `wrangler agent-memory namespace get ${target}`,
 				setting: "namespace",
 			};
 		case "queue":
+			if (status !== 409 || code !== 11009) {
+				return;
+			}
 			return {
-				inspect: usesBuildOutput
-					? "cf queues list"
-					: `wrangler queues info ${target}`,
-				setting: usesBuildOutput ? "name" : "queue",
+				inspect: isCf ? "cf queues list" : `wrangler queues info ${target}`,
+				setting: isCf ? "name" : "queue",
 			};
 		case "dispatch_namespace":
+			// Duplicate and invalid names share the same API response.
+			if (status !== 400 || code !== 100120) {
+				return;
+			}
 			return {
-				inspect: usesBuildOutput
+				inspect: isCf
 					? `cf workers-for-platforms dispatch-namespaces get ${target}`
 					: `wrangler dispatch-namespace get ${target}`,
 				setting: "namespace",
 			};
+		case "flagship":
+			return;
 	}
 }
 
