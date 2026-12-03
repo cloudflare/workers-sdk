@@ -1,4 +1,5 @@
 import assert from "node:assert";
+import { quoteShellArgs } from "@cloudflare/cli-shared-helpers/command";
 import {
 	APIError,
 	INHERIT_SYMBOL,
@@ -1393,7 +1394,6 @@ export async function provisionBindings(
 			await runProvisioningFlow(
 				resource,
 				existingResources[resource.resourceType],
-				HANDLERS[resource.resourceType].name,
 				scriptName,
 				autoCreate,
 				options.skipConfigWriteback
@@ -1484,7 +1484,6 @@ type NormalisedResourceInfo = {
 async function runProvisioningFlow(
 	item: PendingResource,
 	preExisting: NormalisedResourceInfo[],
-	friendlyBindingName: string,
 	scriptName: string,
 	autoCreate: boolean,
 	skipConfigWriteback = false
@@ -1502,30 +1501,35 @@ async function runProvisioningFlow(
 	}
 
 	const defaultName = autoProvisionedResourceName(scriptName, item.binding);
+	const friendlyBindingName = HANDLERS[item.resourceType].name;
 	logger.log("Provisioning", item.binding, `(${friendlyBindingName})...`);
 
-	if (item.handler.name) {
-		logger.log("Resource name found in config:", item.handler.name);
-		logger.log(
-			`🌀 Creating new ${friendlyBindingName} "${item.handler.name}"...`
-		);
-		await item.handler.provision(item.handler.name);
-	} else if (autoCreate) {
-		logger.log(`🌀 Creating new ${friendlyBindingName} "${defaultName}"...`);
+	async function provision(name: string) {
+		logger.log(`🌀 Creating new ${friendlyBindingName} "${name}"...`);
 		try {
-			await item.handler.provision(defaultName);
+			await item.handler.provision(name);
 		} catch (error) {
-			if (item.handler instanceof R2Handler && isR2BucketNameConflict(error)) {
-				throw r2BucketNameConflictError(
-					error,
-					item.handler,
+			if (
+				error instanceof APIError &&
+				isResourceNameConflict(item.resourceType, error)
+			) {
+				throw resourceNameConflictError(
+					item,
 					scriptName,
-					defaultName,
-					skipConfigWriteback
+					name,
+					skipConfigWriteback,
+					error
 				);
 			}
 			throw error;
 		}
+	}
+
+	if (item.handler.name) {
+		logger.log("Resource name found in config:", item.handler.name);
+		await provision(item.handler.name);
+	} else if (autoCreate) {
+		await provision(defaultName);
 	} else {
 		let action: string = NEW_OPTION_VALUE;
 
@@ -1549,8 +1553,7 @@ async function runProvisioningFlow(
 					defaultValue: defaultName,
 				}
 			);
-			logger.log(`🌀 Creating new ${friendlyBindingName} "${name}"...`);
-			await item.handler.provision(name);
+			await provision(name);
 		} else if (action === SEARCH_OPTION_VALUE) {
 			// Search through pre-existing resources that weren't listed.
 			let foundResource: NormalisedResourceInfo | undefined;
@@ -1578,53 +1581,158 @@ async function runProvisioningFlow(
 	printDivider();
 }
 
-function isR2BucketNameConflict(error: unknown): error is APIError {
-	if (!(error instanceof APIError)) {
-		return false;
+function isResourceNameConflict(
+	type: PendingResource["resourceType"],
+	error: APIError
+): boolean {
+	switch (type) {
+		case "kv_namespace":
+			return error.code === 10014;
+		case "d1":
+			return error.code === 7502;
+		case "ai_search_namespace":
+			return error.code === 7064;
+		case "agent_memory":
+			if (error.status === 409 && error.code === 1002) {
+				return true;
+			}
+			break;
+		case "r2_bucket":
+			if (error.status === 409 && error.code === 10004) {
+				return true;
+			}
+			break;
 	}
+
+	// The create endpoints do not all use a dedicated code for duplicate names.
+	// R2 can also report a duplicate with its generic internal error code.
+	const couldBeNameConflict =
+		error.status === 400 ||
+		error.status === 409 ||
+		error.status === 422 ||
+		(type === "r2_bucket" && error.status === 500 && error.code === 10001);
 	return (
-		(error.status === 409 && error.code === 10004) ||
-		// R2 can also report duplicate names with a generic internal error code.
-		(error.status === 500 &&
-			error.code === 10001 &&
-			error.notes.some(({ text }) => /\balready exists\b/i.test(text)))
+		couldBeNameConflict &&
+		error.notes.some(({ text }) =>
+			/\b(?:already exists?|already in use|already taken|duplicate (?:name|title))\b/i.test(
+				text.replaceAll("_", " ")
+			)
+		)
 	);
 }
 
-function r2BucketNameConflictError(
-	cause: APIError,
-	handler: R2Handler,
+function resourceNameConflictError(
+	item: PendingResource,
 	scriptName: string,
-	bucketName: string,
-	skipConfigWriteback: boolean
+	name: string,
+	usesBuildOutput: boolean,
+	cause: APIError
 ): UserError {
-	const { jurisdiction } = handler.binding;
-	const jurisdictionFlag = skipConfigWriteback
-		? "--cf-r2-jurisdiction"
-		: "--jurisdiction";
-	const inspectCommand = skipConfigWriteback
-		? "cf r2 buckets get"
-		: "wrangler r2 bucket info";
-	const inspect = `${inspectCommand} ${bucketName}${jurisdiction ? ` ${jurisdictionFlag} ${jurisdiction}` : ""}`;
-	const setting = skipConfigWriteback ? "name" : "bucket_name";
-	const retry = skipConfigWriteback
+	const { inspect, setting, create } = getResourceConflictRecovery(
+		item,
+		name,
+		usesBuildOutput
+	);
+	const resource = HANDLERS[item.resourceType].name;
+	const resourceName = item.resourceType === "r2_bucket" ? "bucket" : resource;
+	const retry = usesBuildOutput
 		? "Then rebuild and retry your command."
 		: "Then retry your command.";
+	const chooseResource = create
+		? `If this is the resource you want, set '${setting}' on the "${item.binding}" binding in your project config to its ID. To use a new resource, create one with an unused name using ${create} and set '${setting}' to the returned ID.`
+		: `If this is the ${resourceName} you want, set '${setting}' to "${name}" on the "${item.binding}" binding in your project config. Otherwise, set an unused ${item.resourceType === "r2_bucket" ? "bucket " : ""}name.`;
 
 	return new UserError(
 		dedent`
-			Couldn't provision R2 binding "${handler.bindingName}" for Worker "${scriptName}".
-			The bucket "${bucketName}" already exists. A previous deploy may have created it before the Worker upload failed.
+			Couldn't provision ${item.resourceType === "r2_bucket" ? "R2" : resource} binding "${item.binding}" for Worker "${scriptName}".
+			The ${resourceName} "${name}" already exists. A previous deploy may have created it before the Worker upload failed.
 
 			Inspect it with: ${inspect}
 
-			If this is the bucket you want, set '${setting}' to "${bucketName}" on the "${handler.bindingName}" binding in your project config. Otherwise, set an unused bucket name. ${retry}
+			${chooseResource} ${retry}
 		`,
 		{
 			cause,
-			telemetryMessage: "deploy r2 auto-provisioned bucket name conflict",
+			telemetryMessage: "deploy provision resource name conflict",
 		}
 	);
+}
+
+function getResourceConflictRecovery(
+	item: PendingResource,
+	name: string,
+	usesBuildOutput: boolean
+): { inspect: string; setting: string; create?: string } {
+	const target = quoteShellArgs([name]);
+	switch (item.resourceType) {
+		case "kv_namespace":
+			return {
+				inspect: usesBuildOutput
+					? "cf kv namespaces list"
+					: "wrangler kv namespace list",
+				setting: "id",
+				create: usesBuildOutput
+					? "cf kv namespaces create --title <new-title>"
+					: "wrangler kv namespace create <new-title>",
+			};
+		case "d1":
+			return {
+				inspect: usesBuildOutput
+					? `cf d1 list --name ${target}`
+					: "wrangler d1 list",
+				setting: usesBuildOutput ? "name" : "database_name",
+			};
+		case "r2_bucket": {
+			assert(item.handler instanceof R2Handler);
+			const { jurisdiction } = item.handler.binding;
+			const inspect = usesBuildOutput
+				? `cf r2 buckets get ${target}`
+				: `wrangler r2 bucket info ${target}`;
+			const jurisdictionFlag = usesBuildOutput
+				? "--cf-r2-jurisdiction"
+				: "--jurisdiction";
+			return {
+				inspect: jurisdiction
+					? `${inspect} ${quoteShellArgs([jurisdictionFlag, jurisdiction])}`
+					: inspect,
+				setting: usesBuildOutput ? "name" : "bucket_name",
+			};
+		}
+		case "ai_search_namespace":
+			return {
+				inspect: `${usesBuildOutput ? "cf" : "wrangler"} ai-search namespace get ${target}`,
+				setting: "namespace",
+			};
+		case "agent_memory":
+			return {
+				inspect: usesBuildOutput
+					? `cf agent-memory get-namespace ${target}`
+					: `wrangler agent-memory namespace get ${target}`,
+				setting: "namespace",
+			};
+		case "queue":
+			return {
+				inspect: usesBuildOutput
+					? "cf queues list"
+					: `wrangler queues info ${target}`,
+				setting: usesBuildOutput ? "name" : "queue",
+			};
+		case "dispatch_namespace":
+			return {
+				inspect: usesBuildOutput
+					? `cf workers-for-platforms dispatch-namespaces get ${target}`
+					: `wrangler dispatch-namespace get ${target}`,
+				setting: "namespace",
+			};
+		case "flagship":
+			return {
+				inspect: `${usesBuildOutput ? "cf" : "wrangler"} flagship apps list`,
+				setting: usesBuildOutput ? "id" : "app_id",
+				create: usesBuildOutput
+					? "cf flagship apps create --name <new-name>"
+					: "wrangler flagship apps create <new-name>",
+			};
+	}
 }
 
 /**
@@ -1719,7 +1827,7 @@ async function listFlagshipApps(
 	);
 }
 
-// Keep the D1 error copy below in sync with the CLI copy in
+// Keep the D1 limit error copy below in sync with the CLI copy in
 // packages/wrangler/src/d1/create.ts.
 async function createD1Database(
 	complianceConfig: ComplianceConfig,
@@ -1746,12 +1854,6 @@ async function createD1Database(
 		);
 	} catch (e) {
 		const errorCode = (e as { code: number }).code;
-
-		if (errorCode === 7502) {
-			throw new UserError("A database with that name already exists", {
-				telemetryMessage: "d1 create database already exists",
-			});
-		}
 
 		if (errorCode === 7406) {
 			throw new UserError(
