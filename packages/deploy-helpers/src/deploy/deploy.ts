@@ -571,7 +571,6 @@ async function deployWorker(
 				props.experimentalAutoCreate,
 				config,
 				{
-					command: options.deployCommand,
 					skipConfigWriteback: props.skipProvisioningConfigWriteback,
 					d1ListCommand: options.d1ListCommand,
 					d1DeleteCommand: options.d1DeleteCommand,
