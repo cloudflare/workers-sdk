@@ -158,7 +158,7 @@ export class Astro extends Framework {
  * @throws Error if no config file is found
  */
 function findAstroConfigFile(projectPath: string): string {
-	const configPath = getAstroConfigPath(projectPath);
+	const [configPath] = getAstroConfigPaths(projectPath);
 	if (configPath === undefined) {
 		throw new Error(
 			"Could not find Astro config file (astro.config.mjs, astro.config.mts, astro.config.ts, or astro.config.js)"
@@ -168,21 +168,11 @@ function findAstroConfigFile(projectPath: string): string {
 }
 
 /**
- * Gets the path of the Astro config file, checking astro.config.mjs, astro.config.mts,
- * astro.config.ts, and astro.config.js in that order.
- *
- * @param projectPath The path of the project
- * @returns The path to the Astro config file, or `undefined` if there is none
- */
-function getAstroConfigPath(projectPath: string): string | undefined {
-	return getAstroConfigPaths(projectPath)[0];
-}
-
-/**
  * Gets the paths of every Astro config file in the project directory.
  *
  * @param projectPath The path of the project
- * @returns The paths, in the order that {@link getAstroConfigPath} checks them
+ * @returns The paths, checking astro.config.mjs, astro.config.mts, astro.config.ts, and
+ * astro.config.js in that order
  */
 function getAstroConfigPaths(projectPath: string): string[] {
 	return ["mjs", "mts", "ts", "js"]
