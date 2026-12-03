@@ -24,17 +24,29 @@ export function findUnsupportedWorkerLanguage(
 ): UnsupportedWorkerLanguage | undefined {
 	const cargo = readTOMLFile(projectPath, "Cargo.toml", logger);
 	const crateTypes = isRecord(cargo?.lib) ? cargo.lib["crate-type"] : undefined;
-	const cargoDependencies = cargo?.dependencies;
+	const cargoTargets = cargo?.target;
+	const cargoDependencyTables = [
+		cargo?.dependencies,
+		// Workers often declare `worker` only for wasm32, in `[target.'cfg(…)'.dependencies]`
+		...(isRecord(cargoTargets)
+			? Object.values(cargoTargets).map((target) =>
+					isRecord(target) ? target.dependencies : undefined
+				)
+			: []),
+	];
 	// A workers-rs Worker is a `cdylib` crate that depends on the `worker` crate, which it may rename
 	if (
 		Array.isArray(crateTypes) &&
 		crateTypes.includes("cdylib") &&
-		isRecord(cargoDependencies) &&
-		Object.entries(cargoDependencies).some(
-			([name, dependency]) =>
-				(isRecord(dependency) && typeof dependency.package === "string"
-					? dependency.package
-					: name) === "worker"
+		cargoDependencyTables.some(
+			(dependencies) =>
+				isRecord(dependencies) &&
+				Object.entries(dependencies).some(
+					([name, dependency]) =>
+						(isRecord(dependency) && typeof dependency.package === "string"
+							? dependency.package
+							: name) === "worker"
+				)
 		)
 	) {
 		return {

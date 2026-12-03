@@ -887,11 +887,24 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		);
 	});
 
-	it.for([`worker = "0.9"`, `cf = { package = "worker", version = "0.9" }`])(
-		"explains that a Rust Worker with `%s` can't be set up yet",
-		async (dependency, { expect }) => {
+	it.for([
+		{
+			form: "the worker crate",
+			dependencies: `[dependencies]\nworker = "0.9"`,
+		},
+		{
+			form: "a renamed worker crate",
+			dependencies: `[dependencies]\ncf = { package = "worker", version = "0.9" }`,
+		},
+		{
+			form: "the worker crate for wasm32 only",
+			dependencies: `[target.'cfg(target_arch = "wasm32")'.dependencies]\nworker = "0.9"`,
+		},
+	])(
+		"explains that a Rust Worker with $form can't be set up yet",
+		async ({ dependencies }, { expect }) => {
 			await seed({
-				"Cargo.toml": `[package]\nname = "my-worker"\n\n[lib]\ncrate-type = ["cdylib"]\n\n[dependencies]\n${dependency}\n`,
+				"Cargo.toml": `[package]\nname = "my-worker"\n\n[lib]\ncrate-type = ["cdylib"]\n\n${dependencies}\n`,
 				"src/lib.rs": "",
 			});
 
@@ -902,6 +915,19 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			);
 		}
 	);
+
+	it("sets up a static site in a Rust crate that uses the worker crate but isn't a cdylib", async ({
+		expect,
+	}) => {
+		await seed({
+			"Cargo.toml": `[package]\nname = "my-crate"\n\n[dependencies]\nworker = "0.9"\n`,
+			"public/index.html": "<h1>Hello World</h1>",
+		});
+
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).resolves.toMatchObject({ outputDir: "public" });
+	});
 
 	it("sets up a static site whose pyproject.toml can't be parsed", async ({
 		expect,
