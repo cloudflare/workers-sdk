@@ -1395,7 +1395,8 @@ export async function provisionBindings(
 				existingResources[resource.resourceType],
 				HANDLERS[resource.resourceType].name,
 				scriptName,
-				autoCreate
+				autoCreate,
+				options.skipConfigWriteback
 			);
 			resolvedResources.push(resource);
 		}
@@ -1485,7 +1486,8 @@ async function runProvisioningFlow(
 	preExisting: NormalisedResourceInfo[],
 	friendlyBindingName: string,
 	scriptName: string,
-	autoCreate: boolean
+	autoCreate: boolean,
+	skipConfigWriteback = false
 ) {
 	const NEW_OPTION_VALUE = "__WRANGLER_INTERNAL_NEW";
 	const SEARCH_OPTION_VALUE = "__WRANGLER_INTERNAL_SEARCH";
@@ -1510,7 +1512,20 @@ async function runProvisioningFlow(
 		await item.handler.provision(item.handler.name);
 	} else if (autoCreate) {
 		logger.log(`🌀 Creating new ${friendlyBindingName} "${defaultName}"...`);
-		await item.handler.provision(defaultName);
+		try {
+			await item.handler.provision(defaultName);
+		} catch (error) {
+			if (item.handler instanceof R2Handler && isR2BucketNameConflict(error)) {
+				throw r2BucketNameConflictError(
+					error,
+					item.handler,
+					scriptName,
+					defaultName,
+					skipConfigWriteback
+				);
+			}
+			throw error;
+		}
 	} else {
 		let action: string = NEW_OPTION_VALUE;
 
@@ -1561,6 +1576,55 @@ async function runProvisioningFlow(
 
 	logger.log(`✨ ${item.binding} provisioned 🎉`);
 	printDivider();
+}
+
+function isR2BucketNameConflict(error: unknown): error is APIError {
+	if (!(error instanceof APIError)) {
+		return false;
+	}
+	return (
+		(error.status === 409 && error.code === 10004) ||
+		// R2 can also report duplicate names with a generic internal error code.
+		(error.status === 500 &&
+			error.code === 10001 &&
+			error.notes.some(({ text }) => /\balready exists\b/i.test(text)))
+	);
+}
+
+function r2BucketNameConflictError(
+	cause: APIError,
+	handler: R2Handler,
+	scriptName: string,
+	bucketName: string,
+	skipConfigWriteback: boolean
+): UserError {
+	const { jurisdiction } = handler.binding;
+	const jurisdictionFlag = skipConfigWriteback
+		? "--cf-r2-jurisdiction"
+		: "--jurisdiction";
+	const inspectCommand = skipConfigWriteback
+		? "cf r2 buckets get"
+		: "wrangler r2 bucket info";
+	const inspect = `${inspectCommand} ${bucketName}${jurisdiction ? ` ${jurisdictionFlag} ${jurisdiction}` : ""}`;
+	const setting = skipConfigWriteback ? "name" : "bucket_name";
+	const retry = skipConfigWriteback
+		? "Then rebuild and retry your command."
+		: "Then retry your command.";
+
+	return new UserError(
+		dedent`
+			Couldn't provision R2 binding "${handler.bindingName}" for Worker "${scriptName}".
+			The bucket "${bucketName}" already exists. A previous deploy may have created it before the Worker upload failed.
+
+			Inspect it with: ${inspect}
+
+			If this is the bucket you want, set '${setting}' to "${bucketName}" on the "${handler.bindingName}" binding in your project config. Otherwise, set an unused bucket name. ${retry}
+		`,
+		{
+			cause,
+			telemetryMessage: "deploy r2 auto-provisioned bucket name conflict",
+		}
+	);
 }
 
 /**
