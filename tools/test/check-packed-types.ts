@@ -70,6 +70,8 @@ export const customCfProxy = getPlatformProxy<{ MY_VAR: string }, { colo: string
 			},
 		});
 		writeJson(path.join(consumerRoot, "pnpm-workspace.yaml"), {
+			autoInstallPeers: false,
+			hoist: false,
 			overrides:
 				name === "wrangler"
 					? Object.fromEntries(

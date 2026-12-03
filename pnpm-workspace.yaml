@@ -180,8 +180,8 @@ catalog:
   "@cloudflare/vitest-plugin": "1.4.3"
 
 # Keep the default Workers Types range for consumers of peer dependencies.
-# Miniflare publishes direct type references and must install the exact version
-# its declarations were built against.
+# Miniflare and Wrangler publish direct type references and must install the
+# exact version their declarations were built against.
 catalogs:
   workers-types-pinned:
     "@cloudflare/workers-types": "5.20261202.1"

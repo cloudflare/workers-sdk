@@ -1,5 +1,5 @@
 ---
-"wrangler": patch
+"wrangler": minor
 ---
 
-Fix TypeScript declaration emit for inferred `getPlatformProxy()` results when using Wrangler without a direct dependency on `@cloudflare/workers-types`.
+Export `PlatformProxyCfProperties`, the default Cloudflare request metadata type for `getPlatformProxy()`. Inferred proxy results now emit portable TypeScript declarations, including in projects that do not install `@cloudflare/workers-types` themselves.

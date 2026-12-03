@@ -4811,6 +4811,9 @@ importers:
       '@cloudflare/unenv-preset':
         specifier: workspace:*
         version: link:../unenv-preset
+      '@cloudflare/workers-types':
+        specifier: catalog:workers-types-pinned
+        version: 5.20261202.1
       '@cloudflare/workers-utils':
         specifier: workspace:*
         version: link:../workers-utils
@@ -4899,9 +4902,6 @@ importers:
       '@cloudflare/workers-tsconfig':
         specifier: workspace:*
         version: link:../workers-tsconfig
-      '@cloudflare/workers-types':
-        specifier: catalog:default
-        version: 5.20261202.1
       '@cloudflare/workflows-shared':
         specifier: workspace:*
         version: link:../workflows-shared
