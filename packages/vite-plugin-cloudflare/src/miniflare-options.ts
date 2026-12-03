@@ -13,6 +13,7 @@ import {
 import { maybeStartOrUpdateRemoteProxySession } from "@cloudflare/remote-bindings";
 import {
 	getBrowserRenderingHeadfulFromEnv,
+	getHostnameFromRoute,
 	getLocalExplorerEnabledFromEnv,
 	getLocalObservabilityEnabledFromEnv,
 } from "@cloudflare/workers-utils";
@@ -159,9 +160,27 @@ export async function getDevMiniflareOptions(
 		resolvedViteConfig
 	);
 
+	const entryConfig =
+		resolvedPluginConfig.type === "assets-only"
+			? resolvedPluginConfig.config
+			: entryWorkerConfig;
+	const imageUrlTransformations = entryConfig?.images?.url_transformations;
+	// Match Wrangler: `routes` wins when defined, even if a top-level `route` is inherited.
+	const firstRoute =
+		entryConfig?.routes === undefined
+			? entryConfig?.route
+			: entryConfig.routes[0];
+
 	const assetWorkers: Array<V4WorkerOptions> = [
 		{
 			name: ROUTER_WORKER_NAME,
+			// Requests are routed here, so Miniflare reads the image configuration here.
+			routeHostname:
+				firstRoute === undefined ? undefined : getHostnameFromRoute(firstRoute),
+			imageUrlTransformations: imageUrlTransformations && {
+				enabled: imageUrlTransformations.enabled,
+				allowedOrigins: imageUrlTransformations.allowed_origins,
+			},
 			access: entryWorkerConfig?.access?.dev,
 			unsafeRegisterWorker: false,
 			compatibilityDate: INTERNAL_WORKERS_COMPATIBILITY_DATE,
@@ -584,6 +603,8 @@ export async function getDevMiniflareOptions(
 	const v4MiniflareOptions: V4MiniflareOptions = {
 		log: logger,
 		publicUrl,
+		// Vite serves public/ files that Miniflare cannot see.
+		unsafeImageUrlTransformationsFetchViaPublicUrl: true,
 		unsafeProxySharedSecret: PROXY_SHARED_SECRET,
 		logRequests: false,
 		inspectorPort:
