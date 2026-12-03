@@ -82,6 +82,7 @@
 		"type:tests": "tsc -p ./src/__tests__/tsconfig.json && tsc -p ./e2e/tsconfig.json"
 	},
 	"dependencies": {
+		"@cloudflare/config": "workspace:*",
 		"@cloudflare/kv-asset-handler": "workspace:*",
 		"@cloudflare/unenv-preset": "workspace:*",
 		"@cloudflare/workers-utils": "workspace:*",
@@ -94,7 +95,8 @@
 		"path-to-regexp": "6.3.0",
 		"undici": "catalog:default",
 		"unenv": "2.0.0-rc.24",
-		"workerd": "catalog:default"
+		"workerd": "catalog:default",
+		"zod": "catalog:default"
 	},
 	"devDependencies": {
 		"@aws-sdk/client-s3": "^3.721.0",
@@ -103,7 +105,6 @@
 		"@cloudflare/autoconfig": "workspace:*",
 		"@cloudflare/build-output-utils": "workspace:*",
 		"@cloudflare/cli-shared-helpers": "workspace:*",
-		"@cloudflare/config": "workspace:*",
 		"@cloudflare/containers-shared": "workspace:*",
 		"@cloudflare/deploy-helpers": "workspace:*",
 		"@cloudflare/dev-helpers": "workspace:*",
@@ -190,8 +191,7 @@
 		"ws": "catalog:default",
 		"xxhash-wasm": "^1.0.1",
 		"yaml": "^2.8.3",
-		"yargs": "^17.7.2",
-		"zod": "catalog:default"
+		"yargs": "^17.7.2"
 	},
 	"peerDependencies": {
 		"@cloudflare/workers-types": "catalog:default"

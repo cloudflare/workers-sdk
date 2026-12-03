@@ -6,6 +6,14 @@ export const EXTERNAL_DEPENDENCIES = [
 	// stays bundled because Wrangler is CommonJS and workers-utils is ESM-only.
 	"@cloudflare/workers-utils",
 
+	// Users import this package in `cloudflare.config.ts`. Loading the installed
+	// copy keeps validation in step with the version they installed and lets the
+	// public declarations import its types instead of inlining them.
+	"@cloudflare/config",
+	// Installed once and shared with @cloudflare/config and Miniflare, whose Zod
+	// errors Wrangler formats, instead of inlining another copy into the CLI.
+	"zod",
+
 	// The public API exposes SDK and protocol types. Keep these packages installed
 	// so consumers can resolve their declarations without bundling their namespaces.
 	"cloudflare",

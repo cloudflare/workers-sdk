@@ -45,19 +45,20 @@
 		"types:build": "node scripts/types.mjs tsconfig.json --bundle && node scripts/types.mjs src/workers/tsconfig.json"
 	},
 	"dependencies": {
+		"@cloudflare/config": "workspace:*",
 		"@cspotcode/source-map-support": "0.8.1",
 		"sharp": "0.35.5",
 		"undici": "catalog:default",
 		"workerd": "catalog:default",
 		"ws": "catalog:default",
-		"youch": "4.1.0-beta.10"
+		"youch": "4.1.0-beta.10",
+		"zod": "catalog:default"
 	},
 	"devDependencies": {
 		"@aws-crypto/sha256-js": "^5.2.0",
 		"@aws-sdk/client-s3": "^3.721.0",
 		"@aws-sdk/s3-request-presigner": "^3.721.0",
 		"@cloudflare/cli-shared-helpers": "workspace:*",
-		"@cloudflare/config": "workspace:*",
 		"@cloudflare/containers-shared": "workspace:*",
 		"@cloudflare/kv-asset-handler": "workspace:*",
 		"@cloudflare/local-explorer-ui": "workspace:*",
@@ -108,8 +109,7 @@
 		"ts-dedent": "^2.2.0",
 		"typescript": "catalog:default",
 		"vitest": "catalog:default",
-		"which": "^2.0.2",
-		"zod": "catalog:default"
+		"which": "^2.0.2"
 	},
 	"peerDependencies": {
 		"kerberos": "^2.0.0"
