@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { it } from "vitest";
 
 const packageRoot = new URL("../", import.meta.url);
@@ -21,6 +23,45 @@ it.for(
 		{ cwd: packageRoot, encoding: "utf8", timeout: 10_000 }
 	);
 	expect(Number(output.trim())).toBeGreaterThan(0);
+});
+
+it.for([
+	{
+		name: "Node ESM",
+		mode: ts.ModuleKind.ESNext,
+		customConditions: [],
+		declaration: "index.d.mts",
+	},
+	{
+		name: "Node CommonJS",
+		mode: ts.ModuleKind.CommonJS,
+		customConditions: [],
+		declaration: "index.d.mts",
+	},
+	{
+		name: "browser ESM",
+		mode: ts.ModuleKind.ESNext,
+		customConditions: ["browser"],
+		declaration: "browser.d.mts",
+	},
+])("resolves the built declarations for $name", (scenario, { expect }) => {
+	const { resolvedModule } = ts.resolveModuleName(
+		manifest.name,
+		fileURLToPath(new URL("consumer.ts", packageRoot)),
+		{
+			moduleResolution: ts.ModuleResolutionKind.NodeNext,
+			customConditions: scenario.customConditions,
+		},
+		ts.sys,
+		undefined,
+		undefined,
+		scenario.mode
+	);
+	expect(resolvedModule?.resolvedFileName).toBe(
+		ts.sys.resolvePath(
+			fileURLToPath(new URL(`dist/${scenario.declaration}`, packageRoot))
+		)
+	);
 });
 
 it("preserves function and class names in the built output", ({ expect }) => {
