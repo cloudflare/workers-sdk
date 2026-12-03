@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parsePackageJSON, readFileSync } from "@cloudflare/workers-utils";
 import semiver from "semiver";
@@ -11,6 +11,8 @@ type ProjectPackageJSON = PackageJSON & {
 	peerDependencies?: Record<string, unknown>;
 	optionalDependencies?: Record<string, unknown>;
 };
+
+export type ViteRunner = "vite" | "vite-plus";
 
 /** Whether the project uses Vite+ as its Vite command runner. */
 export function usesVitePlus(packageJson?: PackageJSON): boolean {
@@ -51,6 +53,7 @@ export function getViteProjectCommands({
 	| {
 			devCommand?: string;
 			buildCommand?: string;
+			runner: "vite" | "vite-plus";
 			error?: AutoConfigCommandError;
 	  }
 	| undefined {
@@ -63,7 +66,7 @@ export function getViteProjectCommands({
 		("@cloudflare/vite-plugin" in projectDependencies ||
 			projectRunner ||
 			hasViteConfig(projectPath))
-			? readPackage(join(workspaceRoot, "package.json"))
+			? readWorkspacePackage(workspaceRoot)
 			: undefined;
 	const dependencies = {
 		...getDeclaredDependencies(workspacePackageJson),
@@ -89,6 +92,7 @@ export function getViteProjectCommands({
 	);
 	if (!plugin) {
 		return {
+			runner: packageName,
 			error: {
 				code: "vite-plugin-not-installed",
 				message: `@cloudflare/vite-plugin is declared in package.json but is not installed. ${requirement} Run ${install}.`,
@@ -101,6 +105,7 @@ export function getViteProjectCommands({
 		semiver(version.split("+")[0], "2.0.0-beta.v.13") < 0
 	) {
 		return {
+			runner: packageName,
 			error: {
 				code: "vite-plugin-incompatible",
 				message: `@cloudflare/vite-plugin@${plugin.packageJson.version ?? "unknown"} is installed, but it is not compatible with cf's local runtime. ${requirement} Run ${install}.`,
@@ -108,19 +113,14 @@ export function getViteProjectCommands({
 		};
 	}
 	if (!resolveCommands) {
-		return {};
+		return { runner: packageName };
 	}
 
 	const commandName = packageName === "vite-plus" ? "vp" : "vite";
-	const tool = readProjectPackage(nodeModulesPaths, packageName);
-	const bin = tool?.packageJson.bin;
-	const relativeBinary = typeof bin === "string" ? bin : bin?.[commandName];
-	const binary =
-		tool && relativeBinary
-			? resolve(tool.directory, relativeBinary)
-			: undefined;
-	if (!binary || !existsSync(binary)) {
+	const binary = resolveViteRunnerExecutable(nodeModulesPaths, packageName);
+	if (!binary) {
 		return {
+			runner: packageName,
 			error: {
 				code: "vite-tool-not-installed",
 				message: `@cloudflare/vite-plugin is installed, but the project's ${commandName} executable could not be found. ${requirement} Run ${install}.`,
@@ -135,15 +135,37 @@ export function getViteProjectCommands({
 			? `"${process.execPath}" "${binary}"`
 			: `'${binary.replaceAll("'", "'\\''")}'`;
 	return {
+		runner: packageName,
 		devCommand: `${executable} dev`,
 		buildCommand: `${executable} build`,
 	};
 }
 
-/** Peer and optional declarations alone do not select a project's command runner. */
-function getViteRunner(
+/** Finds the installed executable for the selected runner, not just its Vite core dependency. */
+export function resolveViteRunnerExecutable(
+	nodeModulesPaths: readonly string[],
+	runner: ViteRunner
+): string | undefined {
+	const tool = readProjectPackage(nodeModulesPaths, runner);
+	const commandName = runner === "vite-plus" ? "vp" : "vite";
+	const bin = tool?.packageJson.bin;
+	const relativeBinary = typeof bin === "string" ? bin : bin?.[commandName];
+	if (tool && relativeBinary) {
+		const binary = resolve(tool.directory, relativeBinary);
+		try {
+			if (statSync(binary).isFile()) {
+				return binary;
+			}
+		} catch {
+			return;
+		}
+	}
+}
+
+/** Selects the Vite runner declared in a manifest, ignoring peer and optional dependencies. */
+export function getViteRunner(
 	packageJson?: PackageJSON
-): "vite" | "vite-plus" | undefined {
+): ViteRunner | undefined {
 	if (usesVitePlus(packageJson)) {
 		return "vite-plus";
 	}
@@ -161,9 +183,13 @@ function getDeclaredDependencies(packageJson?: ProjectPackageJSON) {
 	};
 }
 
-function readPackage(path: string): ProjectPackageJSON | undefined {
+/** Reads the manifest of a validated workspace root, if one exists. */
+export function readWorkspacePackage(
+	workspaceRoot: string
+): ProjectPackageJSON | undefined {
+	const packageJsonPath = join(workspaceRoot, "package.json");
 	try {
-		return parsePackageJSON(readFileSync(path), path);
+		return parsePackageJSON(readFileSync(packageJsonPath), packageJsonPath);
 	} catch {
 		return;
 	}

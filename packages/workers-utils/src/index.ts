@@ -22,6 +22,7 @@ export {
 } from "./parse";
 
 export * from "./errors";
+export { createAssetsCopyFilter } from "./assets-copy-filter";
 export { assertNever } from "./assert-never";
 
 export {
@@ -103,6 +104,8 @@ export { formatTime } from "./format-time";
 export {
 	getHostFromRoute,
 	getHostFromUrl,
+	getHostnameFromRoute,
+	getWorkerRouteHostname,
 	getWorkerZone,
 	getZoneFromRoute,
 } from "./route-utils";

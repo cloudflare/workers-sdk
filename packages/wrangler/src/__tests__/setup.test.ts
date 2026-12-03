@@ -182,6 +182,7 @@ describe("wrangler setup", () => {
 			    "deploy": "wrangler deploy",
 			    "preview": "wrangler dev",
 			  },
+			  "staticSite": {},
 			  "versionCommand": "npx wrangler versions upload",
 			  "wranglerConfig": {
 			    "$schema": "node_modules/wrangler/config-schema.json",

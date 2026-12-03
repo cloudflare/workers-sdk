@@ -37,7 +37,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 
 test.for(["dev", "preview"] as const)(
-	"preserves shared remote sessions when bindings are disabled in %s",
+	"preserves shared remote sessions when remote bindings are disabled in %s",
 	async (mode, { expect }) => {
 		const sessionData: RemoteProxySessionData = {
 			session: {
@@ -115,8 +115,13 @@ test.for(["dev", "preview"] as const)(
 		expect(sessionData.session.dispose).not.toHaveBeenCalled();
 
 		resolvedPluginConfig.remoteBindings = true;
-		await getOptions();
+		const enabled = await getOptions();
 		expect(startSession).toHaveBeenCalledTimes(2);
 		expect(startSession.mock.calls[1]?.[1]).toBe(sessionData);
+		expect(
+			enabled.miniflareOptions.workers.find(
+				(candidate) => candidate.config.name === worker.config.name
+			)?.dev?.remoteProxyConnectionString
+		).toBe(sessionData.session.remoteProxyConnectionString);
 	}
 );

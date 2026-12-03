@@ -10,26 +10,35 @@ import {
 	parsePackageJSON,
 	readFileSync,
 } from "@cloudflare/workers-utils";
+import { isPagesConfig } from "@cloudflare/workers-utils/config";
 import {
 	AutoConfigDetectionError,
 	AutoConfigFrameworkConfigurationError,
 } from "../errors";
-import { getFrameworkClassInstance } from "../frameworks";
+import { getFrameworkClassInstance, isKnownFramework } from "../frameworks";
 import {
 	getAllFrameworksInfos,
 	staticFramework,
 } from "../frameworks/all-frameworks";
+import { getCfNextBuild, OPENNEXT_BUILD_ERROR } from "../frameworks/next";
+import { UnknownFramework } from "../frameworks/unknown";
+import {
+	getViteConfigPath,
+	hasViteConfig,
+	usesNativeJsViteConfig,
+} from "../frameworks/utils/vite-config";
+import { readWranglerConfig } from "../wrangler-config/read";
 import { detectFramework } from "./framework-detection";
 import { getViteProjectCommands, usesVitePlus } from "./vite-commands";
 import type { AutoConfigContext, AutoConfigTarget } from "../context";
 import type {
 	AutoConfigDetails,
 	AutoConfigDetailsForNonConfiguredProject,
+	WranglerConfig,
 } from "../types";
 import type { DetectedFramework } from "./framework-detection";
 import type { PackageManager } from "@cloudflare/workers-utils";
 import type { PackageJSON } from "@cloudflare/workers-utils";
-import type { Config } from "@cloudflare/workers-utils/config";
 
 const CLOUDFLARE_CONFIG_FILE = "cloudflare.config.ts";
 
@@ -137,15 +146,22 @@ function normalizeOutputDir(projectPath: string, outputDir: string): string {
  */
 export async function getDetailsForAutoConfig({
 	projectPath = process.cwd(),
-	wranglerConfig,
+	wranglerConfig: providedWranglerConfig,
+	wranglerConfigPath,
 	target = "cf",
 	outputDir: requestedOutputDir,
 	context,
 }: {
 	/** The path to the project, defaults to cwd. */
 	projectPath?: string;
-	/** The parsed wrangler configuration for the project (if any). */
-	wranglerConfig?: Config;
+	/** The project's Wrangler configuration, if the caller has already read it. */
+	wranglerConfig?: WranglerConfig;
+	/**
+	 * The project's Wrangler configuration file, for example one with a custom name. Without a
+	 * `wranglerConfig`, detection reads this file, or else the one in the project folder, if any.
+	 * Relative paths are resolved against `projectPath`.
+	 */
+	wranglerConfigPath?: string;
 	/** The configuration target, defaults to cf. */
 	target?: AutoConfigTarget;
 	/**
@@ -167,13 +183,18 @@ export async function getDetailsForAutoConfig({
 
 	const hasCloudflareConfig =
 		target === "cf" && existsSync(resolve(projectPath, CLOUDFLARE_CONFIG_FILE));
+	const wranglerConfig =
+		providedWranglerConfig ??
+		(wranglerConfigPath === undefined
+			? readProjectWranglerConfig(projectPath)
+			: readWranglerConfigFile(resolve(projectPath, wranglerConfigPath)));
 
 	if (
 		target === "wrangler" &&
 		// If a real Wrangler config has been found the project is already configured for Workers
 		wranglerConfig?.configPath &&
 		// Unless `pages_build_output_dir` is set, since that indicates that the project is a Pages one instead
-		!wranglerConfig.pages_build_output_dir
+		!isPagesConfig(wranglerConfig)
 	) {
 		return {
 			configured: true,
@@ -181,6 +202,7 @@ export async function getDetailsForAutoConfig({
 			workerName: getWorkerName(wranglerConfig.name, projectPath),
 			// Fall back to npm when already configured since we don't need to run package manager commands
 			packageManager: NpmPackageManager,
+			wranglerConfig,
 		};
 	}
 
@@ -188,10 +210,11 @@ export async function getDetailsForAutoConfig({
 		await detectFramework(projectPath, context, { wranglerConfig, target });
 	const nodeModulesPaths = getNodeModulesPaths(projectPath, workspaceRoot);
 
-	const detectedFrameworkInstance = getFrameworkClassInstance(
-		detectedFramework.framework.id,
-		target
-	);
+	// On cf, a framework that autoconfig doesn't list is reported as itself, not as a static site
+	const detectedFrameworkInstance =
+		target === "cf" && !isKnownFramework(detectedFramework.framework.id, target)
+			? new UnknownFramework(detectedFramework.framework)
+			: getFrameworkClassInstance(detectedFramework.framework.id, target);
 	const configured =
 		hasCloudflareConfig ||
 		detectedFrameworkInstance.isConfigured(projectPath, { target });
@@ -215,13 +238,19 @@ export async function getDetailsForAutoConfig({
 		logger.debug("No package.json found when running autoconfig");
 	}
 
-	let outputDir = configured
-		? undefined
-		: requestedOutputDir !== undefined && framework.id === staticFramework.id
+	const staticSiteOptions = { target, packageJson, configured };
+	let staticSite = framework.findStaticSite(projectPath, staticSiteOptions);
+	const nextExport = framework.id === "next" && staticSite !== undefined;
+	let outputDir =
+		!configured &&
+		requestedOutputDir !== undefined &&
+		framework.id === staticFramework.id
 			? normalizeOutputDir(projectPath, requestedOutputDir)
-			: (detectedFramework.dist ?? (await findAssetsDir(projectPath)));
+			: (staticSite?.outputDir ??
+				detectedFramework.dist ??
+				(await findAssetsDir(projectPath)));
 
-	// Unknown frameworks also use the static class. Validate its assets before
+	// On Wrangler, unknown frameworks also use the static class. Validate its assets before
 	// a native Vite fallback can replace the framework and output directory.
 	if (!configured && framework.id === staticFramework.id) {
 		await assertNoPagesFunctionsWithRootAssets(
@@ -232,12 +261,14 @@ export async function getDetailsForAutoConfig({
 		);
 	}
 
-	const inspectViteProject = canInspectViteProject({
-		target,
-		useStaticAssets,
-		configured,
-		detectedFramework,
-	});
+	const inspectViteProject =
+		!nextExport &&
+		canInspectViteProject({
+			target,
+			useStaticAssets,
+			configured,
+			detectedFramework,
+		});
 	const useNativeCommands =
 		!detectedFramework.devCommand && !detectedFramework.buildCommand;
 	const viteCommands = inspectViteProject
@@ -254,42 +285,77 @@ export async function getDetailsForAutoConfig({
 	const fallbackCommands = useNativeCommands ? viteCommands : undefined;
 	if (fallbackCommands) {
 		framework = getFrameworkClassInstance("vite", target);
+		staticSite = framework.findStaticSite(projectPath, staticSiteOptions);
 	}
 
 	if (fallbackCommands && detectedFramework.dist === undefined) {
 		outputDir = "dist";
 	}
 
+	const nextBuild =
+		target === "cf" && !nextExport && framework.id === "next"
+			? getCfNextBuild(projectPath, packageJson, configured)
+			: undefined;
+	const useNativeLoaderScripts =
+		target === "cf" &&
+		framework.id === "vite" &&
+		packageJson !== undefined &&
+		viteCommands?.runner !== "vite-plus" &&
+		hasViteConfig(projectPath) &&
+		getViteConfigPath(projectPath).endsWith(".js") &&
+		usesNativeJsViteConfig(projectPath);
+	const { type: packageManagerName } = packageManager;
+	const packageBuild = packageJson?.scripts?.build;
 	const baseDetails = {
 		projectPath,
 		framework,
+		staticSite,
 		packageJson,
 		packageManager,
 		nodeModulesPaths,
+		workspaceRoot,
 		commandError: viteCommands?.error,
+		...(nextBuild === "unsupported" || nextBuild === "static-capable"
+			? { cfBuildError: OPENNEXT_BUILD_ERROR }
+			: {}),
 		devCommand: useStaticAssets
 			? undefined
-			: getProjectCommand(
-					detectedFramework.devCommand ?? fallbackCommands?.devCommand,
-					packageManager,
-					packageJson,
-					target
-				),
+			: nextExport
+				? "next dev"
+				: useNativeLoaderScripts
+					? `${packageManagerName} run dev${packageManagerName === "npm" ? " --" : ""}`
+					: getProjectCommand(
+							detectedFramework.devCommand ?? fallbackCommands?.devCommand,
+							packageManager,
+							packageJson,
+							target
+						),
 		buildCommand: useStaticAssets
 			? undefined
-			: getProjectCommand(
-					detectedFramework.buildCommand ?? fallbackCommands?.buildCommand,
-					packageManager,
-					packageJson,
-					target
-				),
+			: useNativeLoaderScripts
+				? `${packageManagerName} run build${packageManagerName === "npm" ? " --" : ""}`
+				: nextExport
+					? typeof packageBuild === "string" &&
+						packageBuild.trim() === "next build"
+						? `${packageManagerName} run build`
+						: "next build"
+					: getProjectCommand(
+							detectedFramework.buildCommand ?? fallbackCommands?.buildCommand,
+							packageManager,
+							packageJson,
+							target
+						),
 		env: framework.env,
-		workerName: getWorkerName(packageJson?.name, projectPath),
+		workerName: getWorkerName(packageJson?.name, projectPath, {
+			wranglerConfigName: wranglerConfig?.name,
+		}),
+		wranglerConfig,
 	};
 
 	if (configured) {
 		return {
 			...baseDetails,
+			outputDir,
 			configured: true,
 			isWorkspaceRoot,
 		};
@@ -314,6 +380,35 @@ export async function getDetailsForAutoConfig({
 		configured: false,
 		isWorkspaceRoot,
 	};
+}
+
+/**
+ * Reads a Wrangler configuration file, keeping its path.
+ *
+ * @param configPath The Wrangler configuration file
+ * @returns The Wrangler configuration with its file's path
+ */
+function readWranglerConfigFile(configPath: string): WranglerConfig {
+	return { ...readWranglerConfig(configPath), configPath };
+}
+
+/**
+ * Reads the Wrangler configuration file in the project folder itself, not one in a parent
+ * folder such as the workspace root.
+ *
+ * @param projectPath The project folder
+ * @returns The Wrangler configuration with its file's path, if the project has one
+ */
+function readProjectWranglerConfig(
+	projectPath: string
+): WranglerConfig | undefined {
+	const configPath = ["wrangler.json", "wrangler.jsonc", "wrangler.toml"]
+		.map((fileName) => resolve(projectPath, fileName))
+		.find((filePath) => existsSync(filePath));
+
+	return configPath === undefined
+		? undefined
+		: readWranglerConfigFile(configPath);
 }
 
 /**
@@ -403,6 +498,15 @@ export function assertProjectCommandsAvailable(
 				telemetryMessage: "autoconfig vite command unavailable",
 			}
 		);
+	}
+}
+
+/** Rejects a known incompatible cf build path before setup or build; does not validate emitted artifacts. */
+export function assertCfBuildSupported(details: AutoConfigDetails): void {
+	if (details.cfBuildError) {
+		throw new AutoConfigFrameworkConfigurationError(details.cfBuildError, {
+			telemetryMessage: "autoconfig cf build unsupported",
+		});
 	}
 }
 
@@ -515,7 +619,7 @@ export async function confirmAutoConfigDetails(
 	context: AutoConfigContext,
 	target: AutoConfigTarget = "cf"
 ): Promise<AutoConfigDetails> {
-	const { dialogs } = context;
+	const { dialogs, logger } = context;
 	const allFrameworksInfos = getAllFrameworksInfos(target);
 	const modifySettings = await dialogs.confirm(
 		"Do you want to modify these settings?",
@@ -528,12 +632,24 @@ export async function confirmAutoConfigDetails(
 
 	// Just spreading the object to shallow clone it to avoid some potential side effects
 	const { ...updatedAutoConfigDetails } = autoConfigDetails;
+	const isNextStaticExport =
+		autoConfigDetails.framework?.id === "next" &&
+		autoConfigDetails.staticSite !== undefined;
+	if (isNextStaticExport) {
+		logger.log(
+			"For Next.js static exports, setup uses the detected build command and output directory. You can only change the Worker name here."
+		);
+	}
 
 	const workerName = await dialogs.prompt(
 		"What do you want to name your Worker?",
 		{
 			defaultValue: autoConfigDetails.workerName ?? "",
 			validate: (value: string) => {
+				// An existing Worker keeps its Wrangler name, even one a new name couldn't use
+				if (value && value === autoConfigDetails.wranglerConfig?.name) {
+					return true;
+				}
 				const validity = checkWorkerNameValidity(value);
 				if (validity.valid) {
 					return true;
@@ -544,6 +660,9 @@ export async function confirmAutoConfigDetails(
 	);
 
 	updatedAutoConfigDetails.workerName = workerName;
+	if (isNextStaticExport) {
+		return updatedAutoConfigDetails;
+	}
 
 	const frameworkId = await dialogs.select(
 		"What framework is your application using?",
@@ -554,7 +673,10 @@ export async function confirmAutoConfigDetails(
 				description:
 					f.id === staticFramework.id
 						? "No framework at all, or a static framework such as Vite, React or Gatsby."
-						: `The ${f.name} JavaScript framework`,
+						: // A framework without an npm package, such as Hugo, isn't a JavaScript framework
+							f.supported && f.frameworkPackageInfo === undefined
+							? `The ${f.name} static site generator`
+							: `The ${f.name} JavaScript framework`,
 			})),
 			defaultOption: allFrameworksInfos.findIndex((framework) => {
 				if (!autoConfigDetails?.framework) {
@@ -571,6 +693,17 @@ export async function confirmAutoConfigDetails(
 		frameworkId,
 		target
 	);
+	updatedAutoConfigDetails.staticSite =
+		frameworkId === "next"
+			? undefined
+			: updatedAutoConfigDetails.framework.findStaticSite(
+					updatedAutoConfigDetails.projectPath,
+					{
+						target,
+						packageJson: updatedAutoConfigDetails.packageJson,
+						configured: false,
+					}
+				);
 
 	const outputDir = await dialogs.prompt(
 		"What directory contains your applications' output/asset files?",

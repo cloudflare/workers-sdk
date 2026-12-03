@@ -3,6 +3,9 @@ packages:
   - "packages/vite-plugin-cloudflare/playground/*"
   - "packages/vite-plugin-cloudflare/playground"
   - "fixtures/*"
+  - "fixtures/vitest-plugin-examples/basics-integration-auxiliary/auxiliary-worker"
+  - "fixtures/vitest-plugin-examples/context-exports/auxiliary-worker"
+  - "fixtures/vitest-plugin-examples/multiple-workers/*-service"
   - "tools"
 
 # We update various dependencies on an infrequent recurring basis.
@@ -140,7 +143,7 @@ patchedDependencies:
 # ──────────────────────────────────────────────────────────────────────────────
 
 catalog:
-  cf: "1.0.0-beta.17"
+  cf: "1.0.0-rc.6"
   chalk: "5.3.0"
   command-exists: "1.2.9"
   dotenv: "16.3.1"
@@ -160,8 +163,8 @@ catalog:
   tsdown: "0.22.14"
   "@playwright/test": "1.61.0"
   playwright-chromium: "1.61.0"
-  "@cloudflare/workers-types": "^5.20261125.1"
-  workerd: "1.20261125.1"
+  "@cloudflare/workers-types": "^5.20261201.1"
+  workerd: "1.20261201.1"
   jsonc-parser: "3.2.0"
   smol-toml: "1.9.0"
   msw: "2.14.6"

@@ -119,9 +119,10 @@ describe("remote proxy session disposal", () => {
 					remoteBindings: false,
 				});
 
-				expect(
-					options.projectWorkers?.[0].dev?.remoteProxyConnectionString
-				).toBeUndefined();
+				expect(options.resolvedConfig?.workerName).toBe("shared-worker");
+				const [worker] = options.projectWorkers ?? [];
+				expect(worker).toBeDefined();
+				expect(worker?.dev?.remoteProxyConnectionString).toBeUndefined();
 				expect(remoteProxySessionsDataMap.get(configPath)).toBe(sessionData);
 				expect(dispose).not.toHaveBeenCalled();
 

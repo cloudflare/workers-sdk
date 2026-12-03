@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { brandColor, dim } from "@cloudflare/cli-shared-helpers/colors";
 import { installPackages } from "@cloudflare/cli-shared-helpers/packages";
@@ -42,7 +43,7 @@ const updateNuxtConfig = (projectPath: string) => {
 		b.arrayExpression([b.stringLiteral("nitro-cloudflare-dev")])
 	);
 
-	transformFile(configFile, {
+	const code = transformFile(configFile, {
 		visitCallExpression: function (n) {
 			const callee = n.node.callee as recast.types.namedTypes.Identifier;
 			if (callee.name === "defineNuxtConfig") {
@@ -55,6 +56,9 @@ const updateNuxtConfig = (projectPath: string) => {
 			return this.traverse(n);
 		},
 	});
+	if (code !== null) {
+		writeFileSync(configFile, code);
+	}
 };
 
 export class Nuxt extends Framework {
