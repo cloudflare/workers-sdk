@@ -1,5 +1,13 @@
 # @cloudflare/chrome-devtools-patches
 
+## 0.1.6
+
+### Patch Changes
+
+- [#14573](https://github.com/cloudflare/workers-sdk/pull/14573) [`e4119e4`](https://github.com/cloudflare/workers-sdk/commit/e4119e49fbf10ceb47041f93a0dbb5e8ce5abe60) Thanks [@petebacondarwin](https://github.com/petebacondarwin)! - Update Chrome DevTools to Chrome 150 (M150)
+
+  The DevTools frontend used by `wrangler dev` and the Cloudflare Vite plugin now uses Chrome 150. Existing inspector URLs, including IPv6 loopback and secure WebSocket tunnels, remain supported.
+
 ## 0.1.5
 
 ### Patch Changes
