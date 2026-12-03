@@ -624,7 +624,11 @@ export async function runAutoConfig(
 		await saveCloudflareConfig(
 			projectPath,
 			workerConfig,
-			!isNextStaticExport(autoConfigDetails)
+			getCloudflareConfigForm(
+				autoConfigDetails,
+				scaffold,
+				enableTargetCliInstallation
+			)
 		);
 	}
 
@@ -1055,19 +1059,19 @@ async function planWranglerMigration(
  *
  * @param projectPath The project directory
  * @param workerConfig The Worker configuration to write
- * @param typed Whether to reference cf's exported config type
+ * @param form How the file imports from cf
  */
 async function saveCloudflareConfig(
 	projectPath: string,
 	workerConfig: WorkerConfig,
-	typed: boolean
+	form: CloudflareConfigForm
 ): Promise<void> {
 	const configPath = resolve(projectPath, "cloudflare.config.ts");
 	if (existsSync(configPath)) {
 		return;
 	}
 
-	await writeFile(configPath, renderCloudflareConfig(workerConfig, typed));
+	await writeFile(configPath, renderCloudflareConfig(workerConfig, form));
 }
 
 /**
@@ -1087,19 +1091,69 @@ async function saveWranglerConfigTs(
 }
 
 /**
+ * How `cloudflare.config.ts` imports from cf:
+ * - `defineConfig`: cf's helpers, in the same form as a migrated Wrangler config, which needs
+ *   cf installed in the project;
+ * - `typed`: only cf's types, so the file loads without a local cf;
+ * - `plain`: no import at all.
+ */
+type CloudflareConfigForm = "defineConfig" | "typed" | "plain";
+
+/**
+ * Chooses how setup's `cloudflare.config.ts` imports from cf. A project that has, or gets,
+ * cf as a dependency can import cf's helpers at runtime; any other, such as a folder of static
+ * files without a package.json, only references cf's types.
+ *
+ * @param autoConfigDetails The project being set up
+ * @param scaffold The project files setup creates, if any
+ * @param enableTargetCliInstallation Whether setup installs cf
+ * @returns The form to render the file in
+ */
+function getCloudflareConfigForm(
+	autoConfigDetails: AutoConfigDetailsForNonConfiguredProject,
+	scaffold: CfProjectScaffold | undefined,
+	enableTargetCliInstallation: boolean
+): CloudflareConfigForm {
+	if (isNextStaticExport(autoConfigDetails)) {
+		return "plain";
+	}
+	const { packageJson } = autoConfigDetails;
+	const hasPackageJson =
+		packageJson !== undefined || scaffold?.createPackageJson === true;
+	return hasProjectDependency(packageJson, "cf") ||
+		(hasPackageJson && enableTargetCliInstallation)
+		? "defineConfig"
+		: "typed";
+}
+
+/**
  * Renders a Worker configuration as a `cloudflare.config.ts` module.
  *
  * @param workerConfig The Worker configuration to render
- * @param typed Whether to reference cf's exported config type
+ * @param form How the file imports from cf
  * @returns The configuration module source
  */
 function renderCloudflareConfig(
 	workerConfig: WorkerConfig,
-	typed: boolean
+	form: CloudflareConfigForm
 ): string {
-	// Static directories may have no package.json or local cf installation.
+	if (form === "defineConfig") {
+		const worker = toOutputValue(workerConfig);
+		return renderMigratedCloudflareConfig({
+			base: {
+				config: {
+					kind: "object",
+					properties:
+						worker === undefined ? [] : [{ key: "worker", value: worker }],
+				},
+			},
+			environments: new Map(),
+			followUps: [],
+			imports: new Set(),
+		});
+	}
 	const declaration = `export default {\n  worker: ${JSON.stringify(workerConfig, null, 2).replaceAll("\n", "\n  ")}\n}`;
-	return typed
+	return form === "typed"
 		? `import type { CloudflareConfig } from "cf/config";\n\n${declaration} satisfies CloudflareConfig;\n`
 		: `${declaration};\n`;
 }
@@ -1367,7 +1421,11 @@ export async function buildOperationsSummary(
 			indentFileContent(
 				renderCloudflareConfig(
 					workerConfig,
-					!isNextStaticExport(autoConfigDetails)
+					getCloudflareConfigForm(
+						autoConfigDetails,
+						scaffold,
+						enableTargetCliInstallation
+					)
 				)
 			)
 		);

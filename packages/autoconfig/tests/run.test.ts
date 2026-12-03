@@ -105,6 +105,10 @@ describe("runAutoConfig()", () => {
 			{ isPreview: false, mode: undefined }
 		);
 		expect(result.success).toBe(true);
+		// Without cf installed, the file only references cf's types, so it loads without cf
+		expect(readFileSync("cloudflare.config.ts", "utf8")).toMatch(
+			/^import type \{ CloudflareConfig \} from "cf\/config";/
+		);
 		expect(existsSync("wrangler.config.ts")).toBe(false);
 		const requireFromProject = createRequire(
 			join(process.cwd(), "package.json")
