@@ -426,7 +426,33 @@ describe("email routing commands", () => {
 
 			expect(std.out).toContain("rule-id-1");
 			expect(std.out).toContain("Catch-all rule:");
-			expect(std.out).toContain("wrangler email routing rules get catch-all");
+			expect(std.out).toContain("wrangler email routing rules get");
+		});
+
+		it("should print a catch-all follow-up command that includes the domain", async ({
+			expect,
+		}) => {
+			mockListRules([
+				{
+					id: "catch-all-id",
+					actions: [{ type: "forward", value: ["catchall@example.com"] }],
+					enabled: true,
+					matchers: [{ type: "all", field: "", value: "" }],
+					name: "catch-all",
+					tag: "catch-all-tag",
+					priority: 0,
+				},
+			]);
+
+			await runWrangler(
+				"email routing rules list example.com --zone-id zone-id-1"
+			);
+
+			// The printed command must be runnable as-is: `rules get` needs both
+			// the domain and the rule ID.
+			expect(std.out).toContain(
+				"wrangler email routing rules get example.com catch-all"
+			);
 		});
 	});
 
