@@ -330,13 +330,18 @@ export class DevRegistry {
 				unlinkSync(definitionPath);
 			} catch {}
 		} else if (stats && oldDefinition?.instanceId !== this.instanceId) {
-			// Debug rather than warn: a non-graceful exit leaves an entry behind, so
-			// this fires routinely on restart. Registration is rescheduled for when
-			// that entry expires, and keeps retrying while another process holds the
-			// name.
-			this.log.debug(
-				`Skipping registration of Worker ${name} as a Worker with this name is already registered in the dev registry by another process`
-			);
+			// Warn when the other entry is fresh (another live process is holding
+			// the name) so service bindings don't silently reach its checkout.
+			// Stay at debug for an aging entry: that is the routine aftermath of a
+			// non-graceful exit, and registration retries when it expires.
+			// See: https://github.com/cloudflare/workers-sdk/issues/17333
+			const ageMs = Date.now() - stats.mtime.getTime();
+			const message = `Skipping registration of Worker ${name} as a Worker with this name is already registered in the dev registry by another process${ageMs < 30_000 ? " (still active: service bindings for this name will reach that process)" : ""}`;
+			if (ageMs < 30_000) {
+				this.log.warn(message);
+			} else {
+				this.log.debug(message);
+			}
 			const retryDelay = Math.max(
 				1,
 				stats.mtime.getTime() + staleMs - Date.now()

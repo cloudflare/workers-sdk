@@ -315,6 +315,47 @@ describe("DevRegistry", { concurrent: false }, () => {
 		}
 	});
 
+	/**
+	 * @see https://github.com/cloudflare/workers-sdk/issues/17333
+	 */
+	test("warns when an active entry from another process holds the Worker name", async ({
+		expect,
+	}) => {
+		const unsafeDevRegistryPath = await useTmp();
+		const definitionPath = path.join(unsafeDevRegistryPath, "worker");
+		const definition: WorkerDefinition = {
+			debugPortAddress: "127.0.0.1:1234",
+			defaultEntrypointService: "core:user:worker",
+			userWorkerService: "core:user:worker",
+		};
+
+		const log = new TestLog();
+		const registry = new DevRegistry(unsafeDevRegistryPath, undefined, log);
+		try {
+			registry.register({ worker: definition });
+			expect(
+				JSON.parse(await fs.readFile(definitionPath, "utf8")).instanceId
+			).toBe(registry.instanceId);
+
+			// Another live process claims the same name with a fresh entry.
+			await fs.writeFile(
+				definitionPath,
+				JSON.stringify({ ...definition, instanceId: "another-instance" })
+			);
+			registry.register({ worker: definition });
+
+			expect(
+				log.logs.some(([, message]) =>
+					message.includes(
+						"still active: service bindings for this name will reach that process"
+					)
+				)
+			).toBe(true);
+		} finally {
+			await registry.dispose();
+		}
+	});
+
 	test("registers workers by default unless opted out", async ({ expect }) => {
 		const unsafeDevRegistryPath = await useTmp();
 		const worker = {
