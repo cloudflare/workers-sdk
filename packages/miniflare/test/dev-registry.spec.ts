@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import { FSWatcher, watch } from "chokidar";
 import {
@@ -47,9 +48,44 @@ describe("DevRegistry", { concurrent: false }, () => {
 		}
 	});
 
-	test("warns once when the filesystem watcher emits errors", async ({
-		expect,
-	}) => {
+	test(
+		"finishes startup when the initial registry scan fails",
+		{ timeout: 5_000 },
+		async ({ expect }) => {
+			const unsafeDevRegistryPath = await useTmp();
+			const log = new TestLog();
+			const registry = new DevRegistry(unsafeDevRegistryPath, undefined, log);
+			onTestFinished(() => registry.dispose());
+
+			const read = vi.spyOn(fs, "readdir").mockRejectedValueOnce(
+				Object.assign(new Error("EMFILE: too many open files, scandir"), {
+					code: "EMFILE",
+				})
+			);
+			// Readdirp imports readdir as a named ESM export.
+			syncBuiltinESMExports();
+			onTestFinished(() => {
+				read.mockRestore();
+				syncBuiltinESMExports();
+			});
+
+			const watching = registry.watch(new Map(), true);
+			const watcher = vi.mocked(watch).mock.results.at(-1)?.value;
+			await vi.waitFor(() => {
+				expect(log.logsAtLevel(LogLevel.WARN)).toEqual([
+					expect.stringContaining("EMFILE: too many open files, scandir"),
+				]);
+			});
+			expect(read).toHaveBeenCalledWith(
+				unsafeDevRegistryPath,
+				expect.anything()
+			);
+			await watching;
+			expect(watcher).toMatchObject({ closed: true });
+		}
+	);
+
+	test("warns once and keeps watching after readiness", async ({ expect }) => {
 		const log = new TestLog();
 		const registry = new DevRegistry(await useTmp(), undefined, log);
 		onTestFinished(() => registry.dispose());
@@ -69,10 +105,11 @@ describe("DevRegistry", { concurrent: false }, () => {
 				code: "EMFILE",
 			}
 		);
-		expect(() => watcher.emit("error", error)).not.toThrow();
 		watcher.emit("ready");
 		await watching;
 		expect(() => watcher.emit("error", error)).not.toThrow();
+		expect(() => watcher.emit("error", error)).not.toThrow();
+		expect(watcher.closed).toBe(false);
 		expect(log.logsAtLevel(LogLevel.WARN)).toEqual([
 			expect.stringContaining(
 				"Cross-process service bindings may miss registry changes."

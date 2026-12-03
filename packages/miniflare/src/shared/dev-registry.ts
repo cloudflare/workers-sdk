@@ -135,21 +135,25 @@ export class DevRegistry {
 			}).on("all", () => {
 				this.refresh();
 			});
-			let warned = false;
-			watcher.on("error", (error: Error) => {
-				if (!warned) {
-					warned = true;
-					this.log.warn(
-						`Dev registry watcher error (${error.message}). Cross-process service bindings may miss registry changes.`
-					);
-				}
-			});
 			this.watcherLiveness = liveness;
 			this.watcher = watcher;
-			// Chokidar installs native watchers asynchronously during its initial
-			// scan. Wait until their closers are registered before allowing disposal.
-			this.watcherReadyPromise = new Promise((resolve) => {
-				watcher.once("ready", resolve);
+			// An initial scan error can prevent Chokidar from emitting "ready".
+			this.watcherReadyPromise = new Promise<boolean>((resolve) => {
+				watcher.once("ready", () => resolve(true));
+				let warned = false;
+				watcher.on("error", (error: Error) => {
+					if (!warned) {
+						warned = true;
+						this.log.warn(
+							`Dev registry watcher error (${error.message}). Cross-process service bindings may miss registry changes.`
+						);
+					}
+					resolve(false);
+				});
+			}).then(async (ready) => {
+				if (!ready && liveness.live) {
+					await this.retireWatcher();
+				}
 			});
 		}
 
