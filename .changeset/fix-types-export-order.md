@@ -8,4 +8,4 @@
 
 Put the `types` condition first in package exports
 
-Conditional exports are order-sensitive. Putting `types` first lets TypeScript select the declaration entry before another condition matches, without changing runtime entry points.
+Conditional exports are order-sensitive. Putting `types` first lets TypeScript select the declaration entry before another condition matches. The `@cloudflare/workers-utils` root export keeps separate declarations for browser and Node consumers without changing either runtime entry point.
