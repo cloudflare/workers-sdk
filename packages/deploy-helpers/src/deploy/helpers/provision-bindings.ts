@@ -1590,31 +1590,26 @@ function explainResourceNameError(
 		return error;
 	}
 
-	const { inspect, setting, createCommand } = recovery;
 	const resource = HANDLERS[item.resourceType].name;
-	const isDispatchNamespace = item.resourceType === "dispatch_namespace";
-	const problem = isDispatchNamespace
-		? `The dispatch namespace name "${name}" is invalid or already in use.`
-		: `The ${resource} "${name}" already exists. A previous deploy may have created it before the Worker upload failed.`;
-	const inspectPrompt = isDispatchNamespace
-		? "If the namespace exists, inspect it with"
-		: "Inspect it with";
-	const unusedName = isDispatchNamespace
-		? "an unused name that follows the namespace naming rules"
-		: "an unused name";
+	const {
+		inspect,
+		setting,
+		createCommand,
+		problem = `The ${resource} "${name}" already exists. A previous deploy may have created it before the Worker upload failed.`,
+	} = recovery;
 
 	const recoverySteps = createCommand
 		? `If this is the resource you want, set '${setting}' on the "${item.binding}" binding in your project config to its ID. ` +
 			`To use a new resource, create one with an unused name using ${createCommand} and set '${setting}' to the returned ID.`
 		: `If this is the ${resource} you want, set '${setting}' to "${name}" on the "${item.binding}" binding in your project config. ` +
-			`Otherwise, set ${unusedName}.`;
+			"Otherwise, set a valid, unused name.";
 
 	return new UserError(
 		dedent`
 			Couldn't provision ${resource} binding "${item.binding}" for Worker "${scriptName}".
 			${problem}
 
-			${inspectPrompt}: ${inspect}
+			Look for it with ${inspect}
 
 			${recoverySteps} Then retry your command.
 		`,
@@ -1651,12 +1646,19 @@ const RESOURCE_NAME_ERRORS: Record<
 	flagship: undefined,
 };
 
+type ResourceNameRecovery = {
+	inspect: string;
+	setting: string;
+	createCommand?: string;
+	problem?: string;
+};
+
 function getResourceNameRecovery(
 	error: APIError,
 	item: PendingResource,
 	name: string,
 	cli: "cf" | "wrangler"
-): { inspect: string; setting: string; createCommand?: string } | undefined {
+): ResourceNameRecovery | undefined {
 	const match = RESOURCE_NAME_ERRORS[item.resourceType];
 	if (!match) {
 		return;
@@ -1724,6 +1726,7 @@ function getResourceNameRecovery(
 					? `cf workers-for-platforms dispatch-namespaces get ${target}`
 					: `wrangler dispatch-namespace get ${target}`,
 				setting: "namespace",
+				problem: `The dispatch namespace name "${name}" is invalid or already in use.`,
 			};
 		case "flagship":
 			return;

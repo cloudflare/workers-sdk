@@ -78,9 +78,9 @@ describe("provisioning name conflicts", () => {
 			[Error: Couldn't provision R2 Bucket binding "FILES" for Worker "test-worker".
 			The R2 Bucket "test-worker-files" already exists. A previous deploy may have created it before the Worker upload failed.
 
-			Inspect it with: cf r2 buckets get test-worker-files
+			Look for it with cf r2 buckets get test-worker-files
 
-			If this is the R2 Bucket you want, set 'name' to "test-worker-files" on the "FILES" binding in your project config. Otherwise, set an unused name. Then retry your command.]
+			If this is the R2 Bucket you want, set 'name' to "test-worker-files" on the "FILES" binding in your project config. Otherwise, set a valid, unused name. Then retry your command.]
 		`);
 		expect(fetchResult).toHaveBeenLastCalledWith(
 			config,
@@ -118,7 +118,7 @@ describe("provisioning name conflicts", () => {
 		).rejects.toMatchObject({
 			cause,
 			message: expect.stringContaining(
-				"Inspect it with: wrangler r2 bucket info test-worker-files --jurisdiction eu\n\nIf this is the R2 Bucket you want, set 'bucket_name' to \"test-worker-files\""
+				"Look for it with wrangler r2 bucket info test-worker-files --jurisdiction eu\n\nIf this is the R2 Bucket you want, set 'bucket_name' to \"test-worker-files\""
 			),
 		});
 	});
@@ -181,12 +181,12 @@ describe("provisioning name conflicts", () => {
 			message: "Invalid dispatch namespace name.",
 			cf: [
 				'The dispatch namespace name "test-worker-resource" is invalid or already in use.',
-				"If the namespace exists, inspect it with: cf workers-for-platforms dispatch-namespaces get test-worker-resource",
+				"Look for it with cf workers-for-platforms dispatch-namespaces get test-worker-resource",
 				"set 'namespace' to \"test-worker-resource\"",
 			],
 			wrangler: [
 				'The dispatch namespace name "test-worker-resource" is invalid or already in use.',
-				"If the namespace exists, inspect it with: wrangler dispatch-namespace get test-worker-resource",
+				"Look for it with wrangler dispatch-namespace get test-worker-resource",
 				"set 'namespace' to \"test-worker-resource\"",
 			],
 		},
