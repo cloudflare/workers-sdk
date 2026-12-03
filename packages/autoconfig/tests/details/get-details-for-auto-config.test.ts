@@ -887,17 +887,33 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		);
 	});
 
-	it("explains that a Rust Worker can't be set up yet", async ({ expect }) => {
+	it.for([`worker = "0.9"`, `cf = { package = "worker", version = "0.9" }`])(
+		"explains that a Rust Worker with `%s` can't be set up yet",
+		async (dependency, { expect }) => {
+			await seed({
+				"Cargo.toml": `[package]\nname = "my-worker"\n\n[lib]\ncrate-type = ["cdylib"]\n\n[dependencies]\n${dependency}\n`,
+				"src/lib.rs": "",
+			});
+
+			await expect(
+				details.getDetailsForAutoConfig({ context })
+			).rejects.toThrowErrorMatchingInlineSnapshot(
+				`[Error: This looks like a Rust Worker, which automatic setup doesn't support yet. Use Wrangler to develop and deploy it: https://developers.cloudflare.com/workers/languages/rust/]`
+			);
+		}
+	);
+
+	it("sets up a static site whose pyproject.toml can't be parsed", async ({
+		expect,
+	}) => {
 		await seed({
-			"Cargo.toml": `[package]\nname = "my-worker"\n\n[lib]\ncrate-type = ["cdylib"]\n\n[dependencies]\nworker = "0.9"\n`,
-			"src/lib.rs": "",
+			"pyproject.toml": `[project]\ndependencies = [`,
+			"public/index.html": "<h1>Hello World</h1>",
 		});
 
 		await expect(
 			details.getDetailsForAutoConfig({ context })
-		).rejects.toThrowErrorMatchingInlineSnapshot(
-			`[Error: This looks like a Rust Worker, which automatic setup doesn't support yet. Use Wrangler to develop and deploy it: https://developers.cloudflare.com/workers/languages/rust/]`
-		);
+		).resolves.toMatchObject({ outputDir: "public" });
 	});
 
 	it("explains that a Python Worker with assets can't be set up yet, unless it's already set up", async ({

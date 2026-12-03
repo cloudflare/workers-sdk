@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseTOML, readFileSync } from "@cloudflare/workers-utils";
 import { isRecord } from "../wrangler-config/helpers";
+import type { AutoConfigLogger } from "../context";
 
 /** Why automatic setup refuses a project, and what to record for telemetry. */
 interface UnsupportedWorkerLanguage {
@@ -14,17 +15,28 @@ interface UnsupportedWorkerLanguage {
  * tools build them: `worker-build` for Rust and pywrangler for Python.
  *
  * @param projectPath The project folder
+ * @param logger Receives why a manifest that can't be parsed was skipped
  * @returns The refusal, or `undefined` if the project isn't a Rust or Python Worker
  */
 export function findUnsupportedWorkerLanguage(
-	projectPath: string
+	projectPath: string,
+	logger: AutoConfigLogger
 ): UnsupportedWorkerLanguage | undefined {
-	const cargoDependencies = readTOMLFile(
-		projectPath,
-		"Cargo.toml"
-	)?.dependencies;
-	// `worker` is the workers-rs crate
-	if (isRecord(cargoDependencies) && "worker" in cargoDependencies) {
+	const cargo = readTOMLFile(projectPath, "Cargo.toml", logger);
+	const crateTypes = isRecord(cargo?.lib) ? cargo.lib["crate-type"] : undefined;
+	const cargoDependencies = cargo?.dependencies;
+	// A workers-rs Worker is a `cdylib` crate that depends on the `worker` crate, which it may rename
+	if (
+		Array.isArray(crateTypes) &&
+		crateTypes.includes("cdylib") &&
+		isRecord(cargoDependencies) &&
+		Object.entries(cargoDependencies).some(
+			([name, dependency]) =>
+				(isRecord(dependency) && typeof dependency.package === "string"
+					? dependency.package
+					: name) === "worker"
+		)
+	) {
 		return {
 			message:
 				"This looks like a Rust Worker, which automatic setup doesn't support yet. Use Wrangler to develop and deploy it: https://developers.cloudflare.com/workers/languages/rust/",
@@ -32,7 +44,7 @@ export function findUnsupportedWorkerLanguage(
 		};
 	}
 
-	const pyproject = readTOMLFile(projectPath, "pyproject.toml");
+	const pyproject = readTOMLFile(projectPath, "pyproject.toml", logger);
 	const project = pyproject?.project;
 	const dependencyGroups = pyproject?.["dependency-groups"];
 	const requirements = [
@@ -59,12 +71,20 @@ export function findUnsupportedWorkerLanguage(
 
 function readTOMLFile(
 	projectPath: string,
-	fileName: string
+	fileName: string,
+	logger: AutoConfigLogger
 ): Record<string, unknown> | undefined {
 	const filePath = join(projectPath, fileName);
 	if (!existsSync(filePath)) {
 		return undefined;
 	}
-	const contents = parseTOML(readFileSync(filePath), filePath);
-	return isRecord(contents) ? contents : undefined;
+	try {
+		const contents = parseTOML(readFileSync(filePath), filePath);
+		return isRecord(contents) ? contents : undefined;
+	} catch (error) {
+		// A manifest that can't be parsed says nothing about the Worker, and it mustn't stop the
+		// project from being detected as something else, such as a static site
+		logger.debug(`Skipping ${fileName}, which can't be parsed:`, error);
+		return undefined;
+	}
 }

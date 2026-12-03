@@ -258,7 +258,7 @@ export async function getDetailsForAutoConfig({
 		// static site without its Worker
 		const unsupportedWorkerLanguage =
 			requestedOutputDir === undefined
-				? findUnsupportedWorkerLanguage(projectPath)
+				? findUnsupportedWorkerLanguage(projectPath, logger)
 				: undefined;
 		if (unsupportedWorkerLanguage) {
 			throw new AutoConfigFrameworkConfigurationError(
