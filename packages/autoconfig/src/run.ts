@@ -183,8 +183,9 @@ export async function runAutoConfig(
 		wranglerConfigPath === undefined ||
 		autoConfigDetails.framework.id !== "static";
 	const { outputDir } = autoConfigDetails;
+	// An empty folder name is as missing as no folder at all
 	assert(
-		outputDir !== undefined || !setUpFramework,
+		Boolean(outputDir) || !setUpFramework,
 		"The Output Directory is unexpectedly missing"
 	);
 
