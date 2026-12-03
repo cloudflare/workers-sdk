@@ -539,6 +539,24 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		}
 	);
 
+	it("builds a Nuxt app that sets ssr: false with nuxt generate on cf", async ({
+		expect,
+	}) => {
+		await seed({
+			"package.json": JSON.stringify({ dependencies: { nuxt: "^4.7.0" } }),
+			"package-lock.json": JSON.stringify({ lockfileVersion: 3 }),
+			"nuxt.config.ts": "export default defineNuxtConfig({ ssr: false });",
+		});
+
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).resolves.toMatchObject({
+			framework: { id: "nuxt" },
+			buildCommand: "nuxt generate",
+			outputDir: ".output/public",
+		});
+	});
+
 	it.for([
 		{
 			how: "npm package",

@@ -110,7 +110,7 @@ describe("Nuxt", () => {
 		`);
 	});
 
-	it("serves the app from static assets when nuxt.config.ts sets ssr: false", async ({
+	it("deploys an app that sets ssr: false as a single-page app from static assets on cf", async ({
 		expect,
 	}) => {
 		await seed({
@@ -120,16 +120,74 @@ describe("Nuxt", () => {
 				})
 			`,
 		});
+		const nuxt = new Nuxt({ id: "nuxt", name: "Nuxt" });
 
-		const result = await configureForCf();
+		const staticSite = nuxt.findStaticSite(process.cwd(), {
+			target: "cf",
+			packageJson: undefined,
+			configured: false,
+		});
 
-		expect(result).toEqual({
-			buildTool: "vite",
+		expect(staticSite).toEqual({
+			outputDir: ".output/public",
+			buildCommand: "nuxt generate",
+		});
+		expect(
+			nuxt.configureStaticSite({
+				target: "cf",
+				projectPath: process.cwd(),
+				outputDir: ".output/public",
+				buildCommand: "nuxt generate",
+				workerName: "my-nuxt-app",
+				dryRun: false,
+				packageManager: NpmPackageManager,
+				isWorkspaceRoot: false,
+				context: createMockContext(),
+			})
+		).toEqual({
+			buildTool: undefined,
 			workerConfig: {
 				assets: { notFoundHandling: "single-page-application" },
 			},
+			buildConfig: { assetsDirectory: ".output/public" },
+			optionalCloudflareConfig: false,
+			packageJsonScriptsOverrides: {
+				deploy: "nuxt generate && cf deploy .output/public",
+			},
 		});
 	});
+
+	it.for([
+		{ label: "on Wrangler", target: "wrangler", files: {} },
+		{
+			label: "with server routes",
+			target: "cf",
+			files: {
+				"server/api/hello.ts":
+					"export default defineEventHandler(() => 'hello')",
+			},
+		},
+	] as const)(
+		"doesn't deploy an app that sets ssr: false as a static site $label",
+		async ({ target, files }, { expect }) => {
+			await seed({
+				"nuxt.config.ts": dedent`
+					export default defineNuxtConfig({
+					  ssr: false,
+					})
+				`,
+				...files,
+			});
+
+			expect(
+				new Nuxt({ id: "nuxt", name: "Nuxt" }).findStaticSite(process.cwd(), {
+					target,
+					packageJson: undefined,
+					configured: false,
+				})
+			).toBeUndefined();
+		}
+	);
 
 	it("edits a JavaScript Nuxt config when configuring for cf", async ({
 		expect,
@@ -137,7 +195,7 @@ describe("Nuxt", () => {
 		await seed({
 			"nuxt.config.mjs": dedent`
 				export default defineNuxtConfig({
-				  ssr: false,
+				  devtools: { enabled: true },
 				})
 			`,
 		});
@@ -146,14 +204,12 @@ describe("Nuxt", () => {
 
 		expect(result).toEqual({
 			buildTool: "vite",
-			workerConfig: {
-				assets: { notFoundHandling: "single-page-application" },
-			},
+			workerConfig: { entrypoint: "#server-entry" },
 		});
 		expect(readFileSync("nuxt.config.mjs", "utf8")).toMatchInlineSnapshot(`
 			"import { cloudflare } from "@cloudflare/vite-plugin";
 			export default defineNuxtConfig({
-			  ssr: false,
+			  devtools: { enabled: true },
 
 			  vite: {
 			    plugins: [cloudflare()]
