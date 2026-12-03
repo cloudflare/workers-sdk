@@ -57,7 +57,7 @@ catalog:
   msw: 2.14.6
   tree-kill: 1.2.2
   chalk: 5.3.0
-  ws: 8.21.0
+  ws: 8.23.1
   capnweb: 0.12.0
   "@cloudflare/vitest-plugin": 1.4.3
   zod: 4.6.6

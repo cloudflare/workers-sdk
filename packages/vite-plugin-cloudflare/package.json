@@ -49,7 +49,7 @@
 		"miniflare": "5.20261201.0-beta",
 		"unenv": "2.0.0-rc.24",
 		"wrangler": "4.171.0",
-		"ws": "8.22.0"
+		"ws": "8.23.1"
 	},
 	"devDependencies": {
 		"@cloudflare/containers-shared": "0.28.3",
