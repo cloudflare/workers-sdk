@@ -84,7 +84,7 @@
 	"dependencies": {
 		"@cloudflare/kv-asset-handler": "workspace:*",
 		"@cloudflare/unenv-preset": "workspace:*",
-		"@cloudflare/workers-types": "catalog:workers-types-pinned",
+		"@cloudflare/workers-types": "catalog:default",
 		"@cloudflare/workers-utils": "workspace:*",
 		"@cspotcode/source-map-support": "0.8.1",
 		"@types/yargs": "17.0.24",

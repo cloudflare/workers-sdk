@@ -163,7 +163,7 @@ catalog:
   tsdown: "0.22.14"
   "@playwright/test": "1.61.0"
   playwright-chromium: "1.61.0"
-  "@cloudflare/workers-types": "^5.20261202.1"
+  "@cloudflare/workers-types": "5.20261202.1"
   workerd: "1.20261202.1"
   jsonc-parser: "3.2.0"
   smol-toml: "1.9.0"
@@ -178,10 +178,3 @@ catalog:
   "signal-exit": "4.1.0"
   # Use a published plugin for packages bundled into Wrangler to avoid a workspace cycle.
   "@cloudflare/vitest-plugin": "1.4.3"
-
-# Keep the default Workers Types range for consumers of peer dependencies.
-# Miniflare and Wrangler publish direct type references and must install the
-# exact version their declarations were built against.
-catalogs:
-  workers-types-pinned:
-    "@cloudflare/workers-types": "5.20261202.1"

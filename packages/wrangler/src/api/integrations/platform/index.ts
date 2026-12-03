@@ -129,9 +129,7 @@ const warnForArtifactsLocalDefault =
 	createArtifactsLocalDefaultWarner("wrangler");
 
 /** Cloudflare request metadata returned by `getPlatformProxy` by default. */
-export interface PlatformProxyCfProperties extends IncomingRequestCfProperties {
-	[key: string]: unknown;
-}
+export type PlatformProxyCfProperties = IncomingRequestCfProperties;
 
 /**
  * Result of the `getPlatformProxy` utility

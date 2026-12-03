@@ -53,15 +53,6 @@ const NON_LITERAL_PREFIXES = [
 	"file:",
 ];
 
-/**
- * Catalog entries that are deliberately left as ranges.
- *
- * `@cloudflare/workers-types` is consumed as an (optional) peerDependency via
- * `catalog:default`. A range is intentional there so consumers aren't forced
- * onto a single exact version of the types package.
- */
-export const CATALOG_PIN_EXCEPTIONS = new Set(["@cloudflare/workers-types"]);
-
 export function isPinnedVersion(version: string): boolean {
 	return PINNED_VERSION_RE.test(version);
 }
@@ -71,19 +62,12 @@ function isNonLiteralSpecifier(version: string): boolean {
 }
 
 /**
- * Validates that every catalog entry is pinned to an exact version (except
- * deliberately-ranged entries in the exceptions allowlist).
+ * Validates that every default catalog entry is pinned to an exact version.
  */
-export function validateCatalogPins(
-	catalog: Map<string, string>,
-	exceptions: Set<string> = CATALOG_PIN_EXCEPTIONS
-): string[] {
+export function validateCatalogPins(catalog: Map<string, string>): string[] {
 	const errors: string[] = [];
 
 	for (const [name, version] of catalog) {
-		if (exceptions.has(name)) {
-			continue;
-		}
 		if (!isPinnedVersion(version)) {
 			errors.push(
 				`Catalog entry "${name}" uses "${version}" but must be pinned to an exact ` +
