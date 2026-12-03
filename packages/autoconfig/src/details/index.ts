@@ -361,7 +361,9 @@ export async function getDetailsForAutoConfig({
 		};
 	}
 
-	// A Wrangler project without a framework can be a Worker without static assets
+	// A Wrangler project without a framework, such as a plain Worker with no static assets, has
+	// no output directory. Setup still needs its details, because it migrates the Wrangler config
+	// in the same pass; otherwise a plain Worker couldn't be migrated at all
 	if (
 		!outputDir &&
 		!(framework.id === staticFramework.id && wranglerConfig?.configPath)
