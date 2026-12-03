@@ -1,6 +1,7 @@
 ---
 "miniflare": patch
 "wrangler": patch
+"@cloudflare/containers-shared": patch
 "@cloudflare/vite-plugin": patch
 "@cloudflare/deploy-helpers": patch
 ---
