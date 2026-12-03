@@ -133,9 +133,9 @@ describe("provisioning name conflicts", () => {
 	const cases = [
 		{
 			binding: { type: "d1" },
-			status: 400,
+			status: 500,
 			code: 7502,
-			message: "Database name is unavailable",
+			message: "Database with name 'test-worker-resource' already exists",
 			cf: [
 				"cf d1 list --name test-worker-resource",
 				"set 'name' to \"test-worker-resource\"",
@@ -164,8 +164,8 @@ describe("provisioning name conflicts", () => {
 		{
 			binding: { type: "queue" },
 			status: 409,
-			code: 0,
-			message: "A queue with that name already exists",
+			code: 11009,
+			message: "Queue name 'test-worker-resource' is already taken.",
 			cf: ["cf queues list", "set 'name' to \"test-worker-resource\""],
 			wrangler: [
 				"wrangler queues info test-worker-resource",
@@ -174,32 +174,18 @@ describe("provisioning name conflicts", () => {
 		},
 		{
 			binding: { type: "dispatch_namespace" },
-			status: 409,
-			code: 0,
-			message: "Dispatch namespace already exists",
+			status: 400,
+			code: 100120,
+			message: "Invalid dispatch namespace name.",
 			cf: [
+				'The dispatch namespace name "test-worker-resource" is invalid or already in use.',
 				"cf workers-for-platforms dispatch-namespaces get test-worker-resource",
 				"set 'namespace' to \"test-worker-resource\"",
 			],
 			wrangler: [
+				'The dispatch namespace name "test-worker-resource" is invalid or already in use.',
 				"wrangler dispatch-namespace get test-worker-resource",
 				"set 'namespace' to \"test-worker-resource\"",
-			],
-		},
-		{
-			binding: { type: "flagship" },
-			status: 409,
-			code: 0,
-			message: "App with this name already exists",
-			cf: [
-				"cf flagship apps list",
-				"set 'id'",
-				"cf flagship apps create --name <new-name>",
-			],
-			wrangler: [
-				"wrangler flagship apps list",
-				"set 'app_id'",
-				"wrangler flagship apps create <new-name>",
 			],
 		},
 		{
@@ -219,7 +205,7 @@ describe("provisioning name conflicts", () => {
 		{
 			binding: { type: "agent_memory", namespace: "configured-memory" },
 			status: 409,
-			code: 1002,
+			code: 10008,
 			message: "Namespace already exists",
 			cf: [
 				"cf agent-memory get-namespace configured-memory",
@@ -276,8 +262,21 @@ describe("provisioning name conflicts", () => {
 		const error = mockCreateError(
 			409,
 			0,
-			"The queue was modified concurrently"
+			"A consumer with that name already exists"
 		);
 		await expect(provision({ type: "queue" }, true)).rejects.toBe(error);
+	});
+
+	it("preserves a D1 database error without a duplicate-name message", async ({
+		expect,
+	}) => {
+		fetchResult.mockResolvedValueOnce([]);
+		const error = mockCreateError(500, 7502, "Database connection failed");
+		await expect(provision({ type: "d1" }, true)).rejects.toBe(error);
+	});
+
+	it("preserves a Flagship app creation error", async ({ expect }) => {
+		const error = mockCreateError(409, 0, "App already exists");
+		await expect(provision({ type: "flagship" }, true)).rejects.toBe(error);
 	});
 });

@@ -1509,11 +1509,8 @@ async function runProvisioningFlow(
 		try {
 			await item.handler.provision(name);
 		} catch (error) {
-			if (
-				error instanceof APIError &&
-				isResourceNameConflict(item.resourceType, error)
-			) {
-				throw resourceNameConflictError(
+			if (error instanceof APIError && isResourceNameError(item, error)) {
+				throw resourceNameError(
 					item,
 					scriptName,
 					name,
@@ -1581,85 +1578,100 @@ async function runProvisioningFlow(
 	printDivider();
 }
 
-function isResourceNameConflict(
-	type: PendingResource["resourceType"],
-	error: APIError
-): boolean {
-	switch (type) {
-		case "kv_namespace":
-			return error.code === 10014;
-		case "d1":
-			return error.code === 7502;
-		case "ai_search_namespace":
-			return error.code === 7064;
-		case "agent_memory":
-			if (error.status === 409 && error.code === 1002) {
-				return true;
-			}
-			break;
-		case "r2_bucket":
-			if (error.status === 409 && error.code === 10004) {
-				return true;
-			}
-			break;
-	}
+type ResourceWithNameError = PendingResource & {
+	resourceType: Exclude<PendingResource["resourceType"], "flagship">;
+};
 
-	// The create endpoints do not all use a dedicated code for duplicate names.
-	// R2 can also report a duplicate with its generic internal error code.
-	const couldBeNameConflict =
-		error.status === 400 ||
-		error.status === 409 ||
-		error.status === 422 ||
-		(type === "r2_bucket" && error.status === 500 && error.code === 10001);
-	return (
-		couldBeNameConflict &&
-		error.notes.some(({ text }) =>
-			/\b(?:already exists?|already in use|already taken|duplicate (?:name|title))\b/i.test(
-				text.replaceAll("_", " ")
-			)
-		)
-	);
+function isResourceNameError(
+	item: PendingResource,
+	error: APIError
+): item is ResourceWithNameError {
+	switch (item.resourceType) {
+		case "kv_namespace":
+			return error.status === 400 && error.code === 10014;
+		case "d1":
+			// D1 uses this code for other database failures as well.
+			return (
+				error.status === 500 &&
+				error.code === 7502 &&
+				error.notes.some(({ text }) =>
+					/\bDatabase with name '.+' already exists\b/i.test(text)
+				)
+			);
+		case "ai_search_namespace":
+			return error.status === 409 && error.code === 7064;
+		case "agent_memory":
+			return error.status === 409 && error.code === 10008;
+		case "queue":
+			return error.status === 409 && error.code === 11009;
+		case "dispatch_namespace":
+			// Duplicate and invalid names share the same API response.
+			return error.status === 400 && error.code === 100120;
+		case "r2_bucket":
+			return (
+				(error.status === 409 && error.code === 10004) ||
+				(error.status === 500 &&
+					error.code === 10001 &&
+					error.notes.some(({ text }) =>
+						/\bbucket\b.*\balready exists\b/i.test(text)
+					))
+			);
+		case "flagship":
+			return false;
+	}
 }
 
-function resourceNameConflictError(
-	item: PendingResource,
+function resourceNameError(
+	item: ResourceWithNameError,
 	scriptName: string,
 	name: string,
 	usesBuildOutput: boolean,
 	cause: APIError
 ): UserError {
-	const { inspect, setting, create } = getResourceConflictRecovery(
+	const { inspect, setting, create } = getResourceNameRecovery(
 		item,
 		name,
 		usesBuildOutput
 	);
 	const resource = HANDLERS[item.resourceType].name;
 	const resourceName = item.resourceType === "r2_bucket" ? "bucket" : resource;
+	const dispatchNamespace = item.resourceType === "dispatch_namespace";
+	const problem = dispatchNamespace
+		? `The dispatch namespace name "${name}" is invalid or already in use.`
+		: `The ${resourceName} "${name}" already exists. A previous deploy may have created it before the Worker upload failed.`;
+	const inspectResource = dispatchNamespace
+		? `If the namespace exists, inspect it with: ${inspect}`
+		: `Inspect it with: ${inspect}`;
 	const retry = usesBuildOutput
 		? "Then rebuild and retry your command."
 		: "Then retry your command.";
+	const unusedName = dispatchNamespace
+		? "name that follows the namespace naming rules"
+		: item.resourceType === "r2_bucket"
+			? "bucket name"
+			: "name";
 	const chooseResource = create
 		? `If this is the resource you want, set '${setting}' on the "${item.binding}" binding in your project config to its ID. To use a new resource, create one with an unused name using ${create} and set '${setting}' to the returned ID.`
-		: `If this is the ${resourceName} you want, set '${setting}' to "${name}" on the "${item.binding}" binding in your project config. Otherwise, set an unused ${item.resourceType === "r2_bucket" ? "bucket " : ""}name.`;
+		: `If this is the ${resourceName} you want, set '${setting}' to "${name}" on the "${item.binding}" binding in your project config. Otherwise, set an unused ${unusedName}.`;
 
 	return new UserError(
 		dedent`
 			Couldn't provision ${item.resourceType === "r2_bucket" ? "R2" : resource} binding "${item.binding}" for Worker "${scriptName}".
-			The ${resourceName} "${name}" already exists. A previous deploy may have created it before the Worker upload failed.
+			${problem}
 
-			Inspect it with: ${inspect}
+			${inspectResource}
 
 			${chooseResource} ${retry}
 		`,
 		{
 			cause,
-			telemetryMessage: "deploy provision resource name conflict",
+			telemetryMessage: "deploy provision resource name error",
 		}
 	);
 }
 
-function getResourceConflictRecovery(
-	item: PendingResource,
+function getResourceNameRecovery(
+	item: ResourceWithNameError,
 	name: string,
 	usesBuildOutput: boolean
 ): { inspect: string; setting: string; create?: string } {
@@ -1723,14 +1735,6 @@ function getResourceConflictRecovery(
 					? `cf workers-for-platforms dispatch-namespaces get ${target}`
 					: `wrangler dispatch-namespace get ${target}`,
 				setting: "namespace",
-			};
-		case "flagship":
-			return {
-				inspect: `${usesBuildOutput ? "cf" : "wrangler"} flagship apps list`,
-				setting: usesBuildOutput ? "id" : "app_id",
-				create: usesBuildOutput
-					? "cf flagship apps create --name <new-name>"
-					: "wrangler flagship apps create <new-name>",
 			};
 	}
 }
