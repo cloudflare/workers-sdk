@@ -32,14 +32,53 @@ import type { Program } from "esprima";
 export class Astro extends Framework {
 	override readonly supportsMode = true;
 
+	/**
+	 * Finds the static site that the project's Astro config builds: the config sets
+	 * `output: "static"` and sets up no adapter. A missing adapter alone doesn't make a site
+	 * static, since Astro renders pages on demand without one in development.
+	 *
+	 * @throws {AutoConfigFrameworkConfigurationError} If the project has more than one Astro config file
+	 */
 	override findStaticSite(
 		projectPath: string,
 		options?: StaticSiteDetectionOptions
 	): StaticSite | undefined {
 		// Only cf sets up a static Astro site, so Wrangler doesn't read the config for one
-		return options?.target === "cf"
-			? readStaticAstroConfig(projectPath)
-			: undefined;
+		if (options?.target !== "cf") {
+			return undefined;
+		}
+		const configPaths = getAstroConfigPaths(projectPath);
+		// Astro reads only one of them, so cf can't tell which settings apply
+		if (configPaths.length > 1) {
+			throw new AutoConfigFrameworkConfigurationError(
+				`cf can't determine which Astro config to migrate: ${configPaths
+					.map((configPath) => `\`${basename(configPath)}\``)
+					.join(", ")}.`,
+				{ telemetryMessage: "autoconfig astro multiple config files" }
+			);
+		}
+		// Without a config file here, Astro may be given one elsewhere with `--config`
+		const [configPath] = configPaths;
+		const config =
+			configPath === undefined ? undefined : readAstroConfig(configPath);
+		if (
+			config?.get("output") !== "static" ||
+			config.has("adapter") ||
+			// `root` moves the folders that Astro reads and writes
+			config.has("root")
+		) {
+			return undefined;
+		}
+		const outDir = config.get("outDir");
+		if (outDir === undefined) {
+			// An `outDir` that isn't a string can't be read without running the config
+			return config.has("outDir") ? undefined : {};
+		}
+		const directory =
+			relative(projectPath, resolve(projectPath, outDir)) || ".";
+		return directory.startsWith("..") || isAbsolute(directory)
+			? undefined
+			: { outputDir: directory };
 	}
 
 	async configure({
@@ -179,50 +218,6 @@ function getAstroConfigPaths(projectPath: string): string[] {
 	return ["mjs", "mts", "ts", "js"]
 		.map((ext) => join(projectPath, `astro.config.${ext}`))
 		.filter((configPath) => existsSync(configPath));
-}
-
-/**
- * Reads the static site that the project's Astro config builds: the config sets `output: "static"`
- * and sets up no adapter. A missing adapter alone doesn't make a site static, since Astro renders
- * pages on demand without one in development.
- *
- * @param projectPath The path of the project
- * @returns The static site, with the `outDir` the config sets, or `undefined` if the config doesn't
- * build one, or can't be found or read without running it
- * @throws {AutoConfigFrameworkConfigurationError} If the project has more than one Astro config file
- */
-function readStaticAstroConfig(projectPath: string): StaticSite | undefined {
-	const configPaths = getAstroConfigPaths(projectPath);
-	// Astro reads only one of them, so cf can't tell which settings apply
-	if (configPaths.length > 1) {
-		throw new AutoConfigFrameworkConfigurationError(
-			`cf can't determine which Astro config to migrate: ${configPaths
-				.map((configPath) => `\`${basename(configPath)}\``)
-				.join(", ")}.`,
-			{ telemetryMessage: "autoconfig astro multiple config files" }
-		);
-	}
-	// Without a config file here, Astro may be given one elsewhere with `--config`
-	const [configPath] = configPaths;
-	const config =
-		configPath === undefined ? undefined : readAstroConfig(configPath);
-	if (
-		config?.get("output") !== "static" ||
-		config.has("adapter") ||
-		// `root` moves the folders that Astro reads and writes
-		config.has("root")
-	) {
-		return undefined;
-	}
-	const outDir = config.get("outDir");
-	if (outDir === undefined) {
-		// An `outDir` that isn't a string can't be read without running the config
-		return config.has("outDir") ? undefined : {};
-	}
-	const directory = relative(projectPath, resolve(projectPath, outDir)) || ".";
-	return directory.startsWith("..") || isAbsolute(directory)
-		? undefined
-		: { outputDir: directory };
 }
 
 /**
