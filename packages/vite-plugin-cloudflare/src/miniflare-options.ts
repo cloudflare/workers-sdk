@@ -165,7 +165,11 @@ export async function getDevMiniflareOptions(
 			? resolvedPluginConfig.config
 			: entryWorkerConfig;
 	const imageUrlTransformations = entryConfig?.images?.url_transformations;
-	const firstRoute = entryConfig?.route ?? entryConfig?.routes?.[0];
+	// Match Wrangler: `routes` wins when defined, even if a top-level `route` is inherited.
+	const firstRoute =
+		entryConfig?.routes === undefined
+			? entryConfig?.route
+			: entryConfig.routes[0];
 
 	const assetWorkers: Array<V4WorkerOptions> = [
 		{

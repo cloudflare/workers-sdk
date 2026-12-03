@@ -7,7 +7,7 @@ import { buffer } from "node:stream/consumers";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { runInTempDir, seed } from "@cloudflare/workers-utils/test-helpers";
 import { createServer } from "vite";
-import { describe, test } from "vitest";
+import { describe, test, vi } from "vitest";
 import type { RawConfig } from "@cloudflare/workers-utils/config";
 import type { IncomingMessage } from "node:http";
 
@@ -15,13 +15,20 @@ const image = readFileSync(
 	new URL("../../playground/static/public/image.png", import.meta.url)
 );
 
+const images = {
+	url_transformations: {
+		enabled: true,
+		allowed_origins: ["app.example.com/allowed"],
+	},
+};
+
 describe.each(["worker", "assets-only"] as const)(
 	"%s image URL transformations",
 	(type) => {
 		runInTempDir();
 
 		async function createDevServer(
-			routeConfig: Pick<RawConfig, "route" | "routes"> = {},
+			routeConfig: Pick<RawConfig, "env" | "route" | "routes"> = {},
 			middlewareMode = false
 		) {
 			await seed({
@@ -30,12 +37,7 @@ describe.each(["worker", "assets-only"] as const)(
 					...(type === "worker" && { main: "worker.js" }),
 					compatibility_date: "2025-05-01",
 					assets: {},
-					images: {
-						url_transformations: {
-							enabled: true,
-							allowed_origins: ["app.example.com/allowed"],
-						},
-					},
+					images,
 					...routeConfig,
 				}),
 				"worker.js": `export default {
@@ -87,9 +89,23 @@ describe.each(["worker", "assets-only"] as const)(
 					],
 				},
 			},
+			{
+				name: "an environment's routes over an inherited route",
+				routeConfig: {
+					route: "other.example.com/*",
+					env: { staging: { images, routes: ["app.example.com/*"] } },
+				},
+				cloudflareEnv: "staging",
+			},
 		])(
 			"checks local sources against allowed origins using $name",
-			async ({ routeConfig }, { expect, onTestFinished }) => {
+			async ({ cloudflareEnv, routeConfig }, { expect, onTestFinished }) => {
+				if (cloudflareEnv) {
+					vi.stubEnv("CLOUDFLARE_ENV", cloudflareEnv);
+					onTestFinished(() => {
+						vi.unstubAllEnvs();
+					});
+				}
 				const server = await createDevServer(routeConfig);
 				onTestFinished(() => server.close());
 				await server.listen();
