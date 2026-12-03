@@ -32,6 +32,10 @@ $.enabled = true;
 // filesystem's name-length limit.
 const MAX_ATTACHMENT_EXTENSION_LENGTH = 32;
 
+// The Email Sending API rejects structured messages with more attachments
+// than this with `E_TOO_MANY_ATTACHMENTS`.
+const MAX_ATTACHMENTS = 32;
+
 function getAttachmentExtension(filename: string): string {
 	const extension = filename.match(/\.([^.]+)$/u)?.[1];
 	return extension !== undefined &&
@@ -196,6 +200,13 @@ export class SendEmailBinding extends WorkerEntrypoint<SendEmailEnv> {
 		const toArray = Array.isArray(builder.to) ? builder.to : [builder.to];
 		const toEmails = toArray.map((addr) => extractEmailAddress(addr));
 		this.validateRecipients(toEmails);
+
+		const attachmentCount = builder.attachments?.length ?? 0;
+		if (attachmentCount > MAX_ATTACHMENTS) {
+			throw new Error(
+				`too many attachments: ${attachmentCount} exceeds the limit of ${MAX_ATTACHMENTS}`
+			);
+		}
 	}
 
 	async send(
