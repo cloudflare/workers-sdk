@@ -181,12 +181,12 @@ describe("provisioning name conflicts", () => {
 			message: "Invalid dispatch namespace name.",
 			cf: [
 				'The dispatch namespace name "test-worker-resource" is invalid or already in use.',
-				"cf workers-for-platforms dispatch-namespaces get test-worker-resource",
+				"If the namespace exists, inspect it with: cf workers-for-platforms dispatch-namespaces get test-worker-resource",
 				"set 'namespace' to \"test-worker-resource\"",
 			],
 			wrangler: [
 				'The dispatch namespace name "test-worker-resource" is invalid or already in use.',
-				"wrangler dispatch-namespace get test-worker-resource",
+				"If the namespace exists, inspect it with: wrangler dispatch-namespace get test-worker-resource",
 				"set 'namespace' to \"test-worker-resource\"",
 			],
 		},

@@ -1590,45 +1590,38 @@ function explainResourceNameError(
 		return error;
 	}
 
-	const { inspect, setting, create } = recovery;
+	const { inspect, setting, createCommand } = recovery;
 	const resource = HANDLERS[item.resourceType].name;
-	const heading = `Couldn't provision ${resource} binding "${item.binding}" for Worker "${scriptName}".`;
-	const options = {
-		cause: error,
-		telemetryMessage: "deploy provision resource name error",
-	};
+	const isDispatchNamespace = item.resourceType === "dispatch_namespace";
+	const problem = isDispatchNamespace
+		? `The dispatch namespace name "${name}" is invalid or already in use.`
+		: `The ${resource} "${name}" already exists. A previous deploy may have created it before the Worker upload failed.`;
+	const inspectPrompt = isDispatchNamespace
+		? "If the namespace exists, inspect it with"
+		: "Inspect it with";
+	const unusedName = isDispatchNamespace
+		? "an unused name that follows the namespace naming rules"
+		: "an unused name";
 
-	if (item.resourceType === "dispatch_namespace") {
-		return new UserError(
-			dedent`
-				${heading}
-				The dispatch namespace name "${name}" is invalid or already in use.
-
-				If the namespace exists, inspect it with: ${inspect}
-
-				If this is the ${resource} you want, set '${setting}' to "${name}" on the "${item.binding}" binding in your project config. Otherwise, set an unused name that follows the namespace naming rules. Then retry your command.
-			`,
-			options
-		);
-	}
-
-	const useExisting = create
-		? `If this is the resource you want, set '${setting}' on the "${item.binding}" binding in your project config to its ID.`
-		: `If this is the ${resource} you want, set '${setting}' to "${name}" on the "${item.binding}" binding in your project config.`;
-	const useNew = create
-		? `To use a new resource, create one with an unused name using ${create} and set '${setting}' to the returned ID.`
-		: "Otherwise, set an unused name.";
+	const recoverySteps = createCommand
+		? `If this is the resource you want, set '${setting}' on the "${item.binding}" binding in your project config to its ID. ` +
+			`To use a new resource, create one with an unused name using ${createCommand} and set '${setting}' to the returned ID.`
+		: `If this is the ${resource} you want, set '${setting}' to "${name}" on the "${item.binding}" binding in your project config. ` +
+			`Otherwise, set ${unusedName}.`;
 
 	return new UserError(
 		dedent`
-			${heading}
-			The ${resource} "${name}" already exists. A previous deploy may have created it before the Worker upload failed.
+			Couldn't provision ${resource} binding "${item.binding}" for Worker "${scriptName}".
+			${problem}
 
-			Inspect it with: ${inspect}
+			${inspectPrompt}: ${inspect}
 
-			${useExisting} ${useNew} Then retry your command.
+			${recoverySteps} Then retry your command.
 		`,
-		options
+		{
+			cause: error,
+			telemetryMessage: "deploy provision resource name error",
+		}
 	);
 }
 
@@ -1663,7 +1656,7 @@ function getResourceNameRecovery(
 	item: PendingResource,
 	name: string,
 	cli: "cf" | "wrangler"
-): { inspect: string; setting: string; create?: string } | undefined {
+): { inspect: string; setting: string; createCommand?: string } | undefined {
 	const match = RESOURCE_NAME_ERRORS[item.resourceType];
 	if (!match) {
 		return;
@@ -1685,7 +1678,7 @@ function getResourceNameRecovery(
 			return {
 				inspect: isCf ? "cf kv namespaces list" : "wrangler kv namespace list",
 				setting: "id",
-				create: isCf
+				createCommand: isCf
 					? "cf kv namespaces create --title <new-title>"
 					: "wrangler kv namespace create <new-title>",
 			};
