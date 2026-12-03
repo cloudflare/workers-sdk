@@ -2,7 +2,7 @@ import assert from "node:assert";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, relative, resolve } from "node:path";
-import { ensureCleanGitWorktree } from "@cloudflare/cli-shared-helpers/git";
+import { getUncommittedChanges } from "@cloudflare/cli-shared-helpers/git";
 import {
 	maybeAppendWranglerToGitIgnoreLikeFile,
 	maybeAppendWranglerToGitIgnore,
@@ -185,9 +185,6 @@ export async function runAutoConfig(
 		outputDir !== undefined || !setUpFramework,
 		"The Output Directory is unexpectedly missing"
 	);
-	if (autoConfigOptions.requireCleanGitWorktree && !dryRun) {
-		await ensureCleanGitWorktree(autoConfigDetails.projectPath, false);
-	}
 
 	const compatibilityDate = DEFAULT_COMPAT_DATE;
 
@@ -340,6 +337,20 @@ export async function runAutoConfig(
 		autoConfigSummary.wranglerMigration = wranglerMigration.result;
 	}
 
+	// A migration rewrites files the project already has, so setup names any uncommitted
+	// changes as part of its question, rather than refusing to run
+	const uncommittedChanges =
+		wranglerMigration === undefined
+			? undefined
+			: await getUncommittedChanges(autoConfigDetails.projectPath);
+	const uncommittedChangesNotice = uncommittedChanges?.length
+		? `The Git worktree has uncommitted changes: ${formatPaths(uncommittedChanges)}.`
+		: undefined;
+	if (uncommittedChangesNotice && skipConfirmations) {
+		logger.warn(uncommittedChangesNotice);
+		logger.log("");
+	}
+
 	if (dryRun) {
 		logger.log(`✋  ${"Autoconfig process run in dry-run mode, exiting now."}`);
 		logger.log("");
@@ -355,13 +366,16 @@ export async function runAutoConfig(
 				: scaffold?.createTsconfig === "fallback" &&
 					"tsconfig.json (if the framework doesn't create one)",
 		].filter(Boolean);
+		const notice = uncommittedChangesNotice
+			? `${uncommittedChangesNotice} `
+			: "";
 		const confirmed =
 			newProjectFiles.length > 0
 				? await context.dialogs.confirm(
-						`Proceed with setup and create ${newProjectFiles.join(" and ")}${scaffold?.createTsconfig === "fallback" ? " and install TypeScript if needed" : ""}?`,
+						`${notice}Proceed with setup and create ${newProjectFiles.join(" and ")}${scaffold?.createTsconfig === "fallback" ? " and install TypeScript if needed" : ""}?`,
 						{ defaultValue: true, fallbackValue: true }
 					)
-				: await context.dialogs.confirm("Proceed with setup?");
+				: await context.dialogs.confirm(`${notice}Proceed with setup?`);
 		if (!confirmed) {
 			throw new FatalError("Setup cancelled", {
 				telemetryMessage: "autoconfig run setup cancelled",
@@ -1082,6 +1096,17 @@ function renderCloudflareConfig(
  */
 function renderWranglerConfigTs(buildConfig: BuildConfig): string {
 	return `import { defineWranglerConfig } from "wrangler/experimental-config";\n\nexport default defineWranglerConfig(${JSON.stringify(buildConfig, null, 2)});\n`;
+}
+
+/**
+ * Lists paths for a one-line message, naming the first three.
+ *
+ * @param paths The paths to list
+ * @returns The paths, comma-separated, with a count of any others
+ */
+function formatPaths(paths: string[]): string {
+	const shown = paths.slice(0, 3).join(", ");
+	return paths.length > 3 ? `${shown} and ${paths.length - 3} more` : shown;
 }
 
 /**

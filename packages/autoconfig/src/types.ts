@@ -109,8 +109,6 @@ export type AutoConfigOptions = {
 	enableTargetCliInstallation?: boolean;
 	/** The bundler for a migrated Wrangler project whose framework setup doesn't require one. */
 	bundler?: MigrationBundler;
-	/** Whether setup requires a clean Git worktree before changing anything (default: false) */
-	requireCleanGitWorktree?: boolean;
 };
 
 export type AutoConfigSummary = {

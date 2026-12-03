@@ -112,6 +112,30 @@ async function getGitStatus(cwd: string): Promise<string | undefined> {
 }
 
 /**
+ * Lists the uncommitted changes in a Git worktree, so a caller can mention them
+ * before it changes files.
+ *
+ * @param cwd The directory to check.
+ *
+ * @returns The changed paths, an empty list for a clean worktree, or `undefined`
+ * when the directory is outside Git or Git can't report its status.
+ */
+export async function getUncommittedChanges(
+	cwd: string
+): Promise<string[] | undefined> {
+	try {
+		const status = await getGitStatus(cwd);
+		return status
+			?.split("\n")
+			.filter((line) => line.length > 0)
+			.map((line) => line.slice(3));
+	} catch {
+		// Callers only warn about these changes, and a warning mustn't stop their work
+		return undefined;
+	}
+}
+
+/**
  * Ensures that a directory about to be modified is either outside Git or in a
  * clean Git worktree. The check is skipped when the safety override is enabled.
  *
