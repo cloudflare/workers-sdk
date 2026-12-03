@@ -1629,6 +1629,28 @@ test("MessageBuilder with both text and HTML", async ({ expect }) => {
 	expect(res.status).toBe(200);
 });
 
+test("MessageBuilder with neither text nor HTML is rejected", async ({
+	expect,
+}) => {
+	// https://github.com/cloudflare/workers-sdk/issues/17366
+	// Email Sending rejects a message with no content (E_VALIDATION_ERROR),
+	// so the local simulation should not resolve with a message ID.
+	const mf = useMessageBuilderMiniflare();
+
+	const res = await mf.dispatchFetch("http://localhost", {
+		method: "POST",
+		body: JSON.stringify({
+			from: "sender@example.com",
+			to: "recipient@example.com",
+			subject: "No message body",
+		}),
+	});
+
+	const body = await res.text();
+	expect(body).not.toBe("ok");
+	expect(res.status).toBe(500);
+});
+
 test("MessageBuilder with attachments", async ({ expect }) => {
 	const log = new TestLog();
 	const projectTmpPath = await useProjectTmpPath();
