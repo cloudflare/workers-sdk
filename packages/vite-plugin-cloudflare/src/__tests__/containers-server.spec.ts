@@ -268,8 +268,9 @@ export default { fetch() { return new Response("ready"); } };`
 			onTestFinished(() => server.close());
 			expect(prepareContainerImagesForDev).toHaveBeenCalledExactlyOnceWith(
 				expect.objectContaining({
-					configFileName:
-						mode === "dev" ? "Vite plugin configuration" : "wrangler.json",
+					dockerUnavailableHint: expect.stringContaining(
+						mode === "dev" ? "Vite plugin configuration" : "wrangler.json"
+					),
 				})
 			);
 		});
@@ -352,8 +353,9 @@ export default { fetch() { return new Response("ready"); } };`
 					expect(prepareContainerImagesForDev).toHaveBeenCalledTimes(1);
 					expect(prepareContainerImagesForDev).toHaveBeenCalledWith(
 						expect.objectContaining({
-							configFileName:
-								mode === "dev" ? "wrangler.jsonc" : "wrangler.json",
+							dockerUnavailableHint: expect.stringContaining(
+								mode === "dev" ? "wrangler.jsonc" : "wrangler.json"
+							),
 							registryConfigureCommand:
 								"wrangler containers registries configure",
 						})
