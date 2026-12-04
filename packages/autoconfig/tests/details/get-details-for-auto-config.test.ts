@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { writeFile } from "node:fs/promises";
+import { readdir, writeFile } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { NpmPackageManager } from "@cloudflare/workers-utils";
 import {
@@ -10,6 +10,7 @@ import {
 import { afterEach, describe, it, vi } from "vitest";
 import * as details from "../../src/details";
 import { detectFramework } from "../../src/details/framework-detection";
+import { runAutoConfig } from "../../src/run";
 import { createMockContext } from "../helpers/mock-context";
 import type { Config } from "@cloudflare/workers-utils/config";
 
@@ -71,6 +72,138 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 	runInTempDir();
 	const std = mockConsoleMethods();
 	const context = createMockContext();
+
+	it.for([
+		{ main: ".open-next/worker.js", openNext: true, rejected: true },
+		{ main: "./.open-next/worker.js", openNext: true, rejected: true },
+		{ main: ".open-next\\worker.js", openNext: true, rejected: true },
+		{ main: ".open-next/worker.js", openNext: false, rejected: false },
+		{ main: "src/worker.ts", openNext: true, rejected: false },
+		{
+			main: ".open-next/worker.js",
+			openNext: true,
+			vinext: "^1.4.6",
+			rejected: false,
+		},
+	])(
+		"checks the Next.js 16 template with Wrangler main $main (OpenNext: $openNext, Vinext: $vinext)",
+		async ({ main, openNext, vinext, rejected }, { expect }) => {
+			await seed({
+				"package.json": JSON.stringify({
+					name: "next-app",
+					dependencies: {
+						next: "16.4.5",
+						...(openNext && { "@opennextjs/cloudflare": "^1.20.3" }),
+						vinext,
+					},
+					scripts: { build: "next build" },
+				}),
+				"package-lock.json": "{}",
+				"wrangler.jsonc": JSON.stringify({ name: "next-app", main }),
+			});
+
+			const project = await details.getDetailsForAutoConfig({
+				target: "cf",
+				context,
+			});
+			expect(project.framework.id).toBe("next");
+			expect(project.configured).toBe(false);
+			const wranglerProject = await details.getDetailsForAutoConfig({
+				target: "wrangler",
+				context,
+			});
+			expect(wranglerProject.configured).toBe(true);
+			expect(wranglerProject.cfBuildError).toBeUndefined();
+			if (rejected) {
+				const files = (await readdir(project.projectPath)).sort();
+				expect(() => details.assertCfBuildSupported(project)).toThrow(
+					"migrate this project to vinext"
+				);
+				await expect(
+					runAutoConfig(project, { target: "cf", context })
+				).rejects.toThrow("migrate this project to vinext");
+				expect((await readdir(project.projectPath)).sort()).toEqual(files);
+			} else {
+				expect(project.cfBuildError).toBeUndefined();
+			}
+		}
+	);
+
+	it.for([
+		{ build: "next build", route: "reject" },
+		{ build: "next build", staticExport: true, route: "static" },
+		{ build: "vinext build", route: "vinext" },
+		{ build: "vinext build", installVinext: false, route: "reject" },
+		{ build: "npm exec -- vinext build", route: "vinext" },
+		{ build: "vinext check && next build", route: "reject" },
+		{ build: "echo vinext build && next build", route: "reject" },
+		{ build: "vinext build && opennextjs-cloudflare build", route: "reject" },
+		{
+			build: "vinext build && opennextjs-cloudflare build",
+			staticExport: true,
+			route: "static",
+		},
+	])(
+		"routes $build to $route with workspace Vinext",
+		async (
+			{ build, staticExport, installVinext = true, route },
+			{ expect }
+		) => {
+			await seed({
+				"package.json": JSON.stringify({
+					name: "mixed-workspace",
+					private: true,
+					workspaces: ["apps/*"],
+				}),
+				"package-lock.json": "{}",
+				"apps/docs/package.json": JSON.stringify({
+					name: "docs",
+					dependencies: { next: "16.4.5", vinext: "^1.4.6" },
+				}),
+				...(installVinext && {
+					"node_modules/vinext/package.json":
+						'{"name":"vinext","version":"1.4.6"}',
+				}),
+				"apps/shop/package.json": JSON.stringify({
+					name: "shop",
+					dependencies: { next: "16.4.5", "@opennextjs/cloudflare": "^1.20.3" },
+					scripts: { build },
+				}),
+				"apps/shop/wrangler.jsonc":
+					'{"name":"shop","main":".open-next/worker.js"}',
+				...(staticExport && {
+					"apps/shop/next.config.js": 'module.exports = { output: "export" };',
+				}),
+			});
+
+			const projectPath = join(process.cwd(), "apps", "shop");
+			const project = await details.getDetailsForAutoConfig({
+				projectPath,
+				target: "cf",
+				context,
+			});
+			expect(project.framework.id).toBe("next");
+			if (route === "reject") {
+				expect(() => details.assertCfBuildSupported(project)).toThrow(
+					"migrate this project to vinext"
+				);
+				await expect(
+					runAutoConfig(project, { target: "cf", context })
+				).rejects.toThrow("migrate this project to vinext");
+			} else {
+				expect(project.cfBuildError).toBeUndefined();
+				if (route === "static") {
+					expect(project).toMatchObject({
+						buildCommand:
+							build === "next build" ? "npm run build" : "next build",
+						staticSite: { outputDir: "out" },
+					});
+				} else {
+					expect(project.staticSite).toBeUndefined();
+				}
+			}
+		}
+	);
 
 	it.for([
 		{ configured: false, next: "^15.5.0", build: "next build", rejected: true },
@@ -264,6 +397,14 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			source: 'module.exports = { output: "export" };',
 			next: "^16.0.0",
 			openNext: true,
+			wranglerMain: ".open-next/worker.js",
+			directory: "out",
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export" };',
+			next: "^16.0.0",
+			openNext: true,
 		},
 		{
 			config: "next.config.js",
@@ -358,6 +499,9 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 				[fixture.config]: fixture.source,
 				...(fixture.configured && {
 					"cloudflare.config.ts": "export default {};",
+				}),
+				...(fixture.wranglerMain && {
+					"wrangler.jsonc": JSON.stringify({ main: fixture.wranglerMain }),
 				}),
 				...(fixture.vinext === "installed" && {
 					"node_modules/vinext/package.json":
