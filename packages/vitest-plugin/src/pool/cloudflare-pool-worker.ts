@@ -36,11 +36,18 @@ import type {
 	WorkerResponse,
 } from "vitest/node";
 
+// Newer Vitest versions append a module's source map to the temporary file
+// after this marker, as JSON without line breaks. Its worker splits the map off
+// into `sourceMap` when it reads the file.
+const SOURCE_MAP_SEPARATOR = "\n//# vitestSourceMap=";
+
 /**
  * On a filesystem-cache hit, Vitest sends `{ cached: true, tmp }` instead of
  * transformed `code`. Its worker then reads `tmp`, but workerd cannot access
  * that host path. Read it in Node and remove `cached` and `tmp` so Vitest uses
- * the supplied `code` instead of trying to read the file again.
+ * the supplied `code` instead of trying to read the file again. Where the file
+ * carries the module's source map after a marker, send it as `sourceMap`, as
+ * Vitest's worker would, so stack traces in workerd map back to the source.
  */
 function inlineCachedModule(
 	module: unknown,
@@ -63,7 +70,16 @@ function inlineCachedModule(
 		code = fs.readFileSync(tmp, "utf8");
 		cacheContents.set(tmp, code);
 	}
-	return { ...result, code };
+	const separatorIndex = code.lastIndexOf(SOURCE_MAP_SEPARATOR);
+	if (separatorIndex === -1) {
+		return { ...result, code };
+	}
+	return {
+		...result,
+		code: code.slice(0, separatorIndex),
+		sourceMap:
+			code.slice(separatorIndex + SOURCE_MAP_SEPARATOR.length) || undefined,
+	};
 }
 
 /**
