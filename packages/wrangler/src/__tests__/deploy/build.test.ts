@@ -833,6 +833,33 @@ export default { fetch() { return new Response(foo); } }`
 				`import path from "node:path";`
 			);
 		});
+
+		// Node.js 26 removed `_stream_wrap`, but workerd still provides it natively.
+		// Externals must not depend on the built-ins of the Node.js version running Wrangler.
+		it(`when present, should support "external" native modules that the host Node.js does not provide`, async ({
+			expect,
+		}) => {
+			writeWranglerConfig({
+				compatibility_date: "2026-01-29",
+			});
+			fs.writeFileSync(
+				"index.js",
+				`
+      import prefixed from 'node:_stream_wrap';
+      import nonPrefixed from '_stream_wrap';
+      console.log(prefixed, nonPrefixed);
+      export default {}
+      `
+			);
+
+			await runWrangler(
+				"deploy index.js --dry-run --outdir=dist --compatibility-flag=nodejs_compat"
+			);
+
+			const output = fs.readFileSync("dist/index.js", { encoding: "utf-8" });
+			expect(output).toContain(`import prefixed from "node:_stream_wrap";`);
+			expect(output).toContain(`import nonPrefixed from "_stream_wrap";`);
+		});
 	});
 	describe("bundle reporter", () => {
 		it("should print the bundle size", async ({ expect }) => {

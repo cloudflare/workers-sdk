@@ -147,6 +147,12 @@ function handleUnenvAliasedPackages(
 	// esbuild expects alias paths to be absolute
 	const aliasAbsolute: Record<string, string> = {};
 	for (const [module, unresolvedAlias] of Object.entries(alias)) {
+		// External modules are provided by workerd at runtime, so they must not be resolved
+		// against the host Node.js, which may not provide them (e.g. `_stream_wrap` in Node.js 26).
+		if (external.includes(unresolvedAlias)) {
+			aliasAbsolute[module] = unresolvedAlias;
+			continue;
+		}
 		try {
 			aliasAbsolute[module] = require.resolve(unresolvedAlias);
 		} catch {
