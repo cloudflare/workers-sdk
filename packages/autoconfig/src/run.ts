@@ -47,6 +47,7 @@ import {
 	readWorkspacePackage,
 	resolveViteRunnerExecutable,
 } from "./details/vite-commands";
+import { createFollowUp } from "./follow-ups";
 import {
 	isFrameworkSupported,
 	isKnownFramework,
@@ -76,7 +77,6 @@ import {
 	convertWranglerSettings,
 } from "./wrangler-config/convert";
 import { toOutputValue } from "./wrangler-config/helpers";
-import { getMissingManifestFollowUps } from "./wrangler-config/migrate";
 import { findSecretFiles, readWranglerConfig } from "./wrangler-config/read";
 import type { AutoConfigContext, AutoConfigTarget } from "./context";
 import type { ViteRunner } from "./details/vite-commands";
@@ -1021,16 +1021,31 @@ async function planWranglerMigration(
 	}
 
 	const build = convertWranglerBuild(rawConfig, bundler, outputDir);
+	const buildFollowUps = [...build.followUps];
 	// Without a package.json for setup to install into, the user has to install cf themselves
-	const buildFollowUps = [
-		...build.followUps,
-		...(installsPackages
-			? []
-			: getMissingManifestFollowUps(
-					await planCfDependencyInstallation(dirname(configPath)),
-					bundler
-				)),
-	];
+	if (!installsPackages) {
+		const packages =
+			bundler === "vite"
+				? `\`cf@latest\` and \`@cloudflare/vite-plugin@${CF_VITE_PLUGIN_VERSION_RANGE}\``
+				: "`cf@latest`";
+		const { action } = await planCfDependencyInstallation(dirname(configPath));
+		if (action === "missing-manifest") {
+			buildFollowUps.push(
+				createFollowUp(
+					"cf-install-missing-manifest",
+					`No package.json was found. Create or locate the package that owns this Worker, then install ${packages} as dev dependencies before using the generated configuration.`
+				)
+			);
+		}
+		if (action === "skipped-ancestor-package") {
+			buildFollowUps.push(
+				createFollowUp(
+					"cf-install-skipped",
+					`An ancestor package.json was found, but it was not modified because it may belong to another project. Install ${packages} as dev dependencies in the package that owns this Worker.`
+				)
+			);
+		}
+	}
 	const followUps = [...settings.followUps, ...buildFollowUps];
 	const wranglerConfig = renderWranglerConfig(build);
 	return {
