@@ -32,18 +32,11 @@ import type { Program } from "esprima";
 export class Astro extends Framework {
 	override readonly supportsMode = true;
 
-	/**
-	 * Finds the static site that the project's Astro config builds: the config sets
-	 * `output: "static"` and sets up no adapter. A missing adapter alone doesn't make a site
-	 * static, since Astro renders pages on demand without one in development.
-	 *
-	 * @throws {AutoConfigFrameworkConfigurationError} If the project has more than one Astro config file
-	 */
 	override findStaticSite(
 		projectPath: string,
 		options?: StaticSiteDetectionOptions
 	): StaticSite | undefined {
-		// Only cf sets up a static Astro site, so Wrangler doesn't read the config for one
+		// Wrangler always sets up Astro with the adapter, so only cf reads the config for a static site
 		if (options?.target !== "cf") {
 			return undefined;
 		}
@@ -57,12 +50,12 @@ export class Astro extends Framework {
 				{ telemetryMessage: "autoconfig astro multiple config files" }
 			);
 		}
-		// Without a config file here, Astro may be given one elsewhere with `--config`
 		const [configPath] = configPaths;
 		const config =
 			configPath === undefined ? undefined : readAstroConfig(configPath);
 		if (
-			config?.get("output") !== "static" ||
+			config === undefined ||
+			config.get("output") !== "static" ||
 			config.has("adapter") ||
 			// `root` moves the folders that Astro reads and writes
 			config.has("root")
