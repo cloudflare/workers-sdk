@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { request as httpRequest } from "node:http";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
@@ -29,6 +30,7 @@ import {
 	vi,
 } from "vitest";
 import { createTestServer } from "../index";
+import { usageTracking } from "../usage-tracking";
 import type {
 	WriteContainerConfigOptions,
 	WriteRootConfigOptions,
@@ -1716,6 +1718,268 @@ describe("createTestServer", () => {
 				}),
 			})
 		).resolves.toMatchObject({ outcome: "ok" });
+	});
+
+	it("counts usage: what each Worker does", async ({ expect }) => {
+		await writeBuild({
+			projectDir: ".",
+			workers: {
+				default: {
+					config: {
+						name: "api-worker",
+						env: { CACHE: bindings.kv() },
+					},
+					script: `
+					export default {
+						async fetch(request, env) {
+							await env.CACHE.put("key", "value");
+							return new Response(await env.CACHE.get("key"));
+						}
+					};
+				`,
+				},
+			},
+		});
+
+		const server = createTestServer({
+			workers: [{ projectDir: "." }],
+			trackUsage: true,
+		});
+		onTestFinished(server.close);
+		await server.listen();
+
+		const first = await server.fetch("/");
+		await expect(first.text()).resolves.toBe("value");
+		await server.fetch("/");
+		expect(await server.getUsage()).toEqual({
+			"api-worker": {
+				"workers.requests": 2,
+				"kv.put": 2,
+				"kv.get": 2,
+				"kv.keys_read": 2,
+			},
+		});
+
+		await server.clearUsage();
+		expect(await server.getUsage({ quietMs: 0 })).toEqual({});
+		await server.fetch("/");
+		expect(await server.getUsage()).toEqual({
+			"api-worker": {
+				"workers.requests": 1,
+				"kv.put": 1,
+				"kv.get": 1,
+				"kv.keys_read": 1,
+			},
+		});
+
+		// Usage outlives a reset, so it can be read after an afterEach reset
+		await server.reset();
+		expect(await server.getUsage({ quietMs: 0 })).toEqual({
+			"api-worker": {
+				"workers.requests": 1,
+				"kv.put": 1,
+				"kv.get": 1,
+				"kv.keys_read": 1,
+			},
+		});
+	});
+
+	it("waits for usage still arriving before a reset", async ({ expect }) => {
+		await writeBuild({
+			projectDir: ".",
+			workers: {
+				default: {
+					config: { name: "api-worker", env: { CACHE: bindings.kv() } },
+					// The KV read happens after the response, so its usage arrives late
+					script: `
+					export default {
+						fetch(request, env, ctx) {
+							ctx.waitUntil(
+								new Promise((resolve) => setTimeout(resolve, 100)).then(() =>
+									env.CACHE.get("key")
+								)
+							);
+							return new Response("ok");
+						}
+					};
+				`,
+				},
+			},
+		});
+		const server = createTestServer({
+			workers: [{ projectDir: "." }],
+			trackUsage: true,
+		});
+		onTestFinished(server.close);
+		await server.listen();
+
+		await server.fetch("/");
+		// The new runtime counts from zero, so the reset keeps what the old one
+		// counted once the request's usage has arrived.
+		await server.reset();
+		await server.fetch("/");
+		expect(await server.getUsage()).toEqual({
+			"api-worker": {
+				"workers.requests": 2,
+				"kv.get": 2,
+				"kv.keys_read": 2,
+			},
+		});
+	});
+
+	it("keeps counting usage across an update", async ({ expect }) => {
+		await writeBuild({
+			projectDir: ".",
+			workers: {
+				default: {
+					config: { name: "api-worker" },
+					script: `export default { fetch() { return new Response("ok"); } };`,
+				},
+			},
+		});
+		const server = createTestServer({
+			workers: [{ projectDir: "." }],
+			trackUsage: true,
+		});
+		onTestFinished(server.close);
+		await server.listen();
+
+		await server.fetch("/");
+		expect(await server.getUsage()).toEqual({
+			"api-worker": { "workers.requests": 1 },
+		});
+		await server.update((options) => ({ ...options }));
+		await server.fetch("/");
+		expect(await server.getUsage()).toEqual({
+			"api-worker": { "workers.requests": 2 },
+		});
+	});
+
+	it("reads usage while the test uses fake timers", async ({ expect }) => {
+		await writeBuild({
+			projectDir: ".",
+			workers: {
+				default: {
+					config: { name: "api-worker" },
+					script: `export default { fetch() { return new Response("ok"); } };`,
+				},
+			},
+		});
+		const server = createTestServer({
+			workers: [{ projectDir: "." }],
+			trackUsage: true,
+		});
+		onTestFinished(server.close);
+		await server.listen();
+		await server.fetch("/");
+
+		vi.useFakeTimers();
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		expect(await server.getUsage()).toEqual({
+			"api-worker": { "workers.requests": 1 },
+		});
+	});
+
+	it("follows tracking changes from update()", async ({ expect }) => {
+		await writeBuild({
+			projectDir: ".",
+			workers: {
+				default: {
+					config: { name: "api-worker" },
+					script: `export default { fetch() { return new Response("ok"); } };`,
+				},
+			},
+		});
+		const server = createTestServer({
+			workers: [{ projectDir: "." }],
+			trackUsage: true,
+		});
+		onTestFinished(server.close);
+		const { servers } = usageTracking();
+		const others = servers.size;
+		await server.listen();
+		await server.fetch("/");
+		expect(await server.getUsage()).toEqual({
+			"api-worker": { "workers.requests": 1 },
+		});
+		expect(servers.size).toBe(others + 1);
+
+		// The Vitest plugin leaves out servers that don't track usage
+		await server.update((options) => ({ ...options, trackUsage: false }));
+		expect(servers.size).toBe(others);
+
+		// Usage counts from when tracking is turned on again
+		await server.update((options) => ({ ...options, trackUsage: true }));
+		expect(servers.size).toBe(others + 1);
+		await server.fetch("/");
+		expect(await server.getUsage()).toEqual({
+			"api-worker": { "workers.requests": 1 },
+		});
+	});
+
+	it("serves usage only to pages on this machine", async ({ expect }) => {
+		await writeBuild({
+			projectDir: ".",
+			workers: {
+				default: {
+					config: { name: "api-worker" },
+					script: `export default { fetch() { return new Response("ok"); } };`,
+				},
+			},
+		});
+		const server = createTestServer({
+			workers: [{ projectDir: "." }],
+			trackUsage: true,
+		});
+		onTestFinished(server.close);
+		const { url } = await server.listen();
+		const query = new URL(
+			"/cdn-cgi/local/explorer/api/local/observability/query",
+			url
+		);
+		// Sent with node:http, which sends the Host header as given
+		const status = (headers: Record<string, string>) =>
+			new Promise<number | undefined>((resolve, reject) => {
+				const request = httpRequest(
+					query,
+					{
+						method: "POST",
+						headers: { "Content-Type": "application/json", ...headers },
+					},
+					(response) => {
+						response.resume();
+						resolve(response.statusCode);
+					}
+				);
+				request.on("error", reject);
+				request.end(JSON.stringify({ sql: "SELECT * FROM usage" }));
+			});
+
+		expect(await status({})).toBe(200);
+		expect(await status({ Origin: "http://localhost:3000" })).toBe(200);
+		// Other sites, and other names rebound to this machine, are refused
+		expect(await status({ Origin: "https://example.com" })).toBe(403);
+		expect(await status({ Host: "example.com" })).toBe(403);
+	});
+
+	it("requires trackUsage to count usage", async ({ expect }) => {
+		await writeBuild({
+			projectDir: ".",
+			workers: {
+				default: {
+					config: { name: "worker" },
+					script: `export default { fetch() { return new Response("ok"); } };`,
+				},
+			},
+		});
+		const server = createTestServer({ workers: [{ projectDir: "." }] });
+		onTestFinished(server.close);
+		await server.listen();
+
+		await expect(server.getUsage()).rejects.toThrow(/trackUsage: true/);
+		await expect(server.clearUsage()).rejects.toThrow(/trackUsage: true/);
 	});
 
 	it("captures runtime logs and prints debug timelines", async ({ expect }) => {

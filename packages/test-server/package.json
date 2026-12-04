@@ -21,6 +21,10 @@
 		".": {
 			"types": "./dist/index.d.mts",
 			"import": "./dist/index.mjs"
+		},
+		"./vitest": {
+			"types": "./dist/vitest.d.mts",
+			"import": "./dist/vitest.mjs"
 		}
 	},
 	"scripts": {
@@ -50,10 +54,14 @@
 		"vitest": "catalog:default"
 	},
 	"peerDependencies": {
-		"@cloudflare/workers-types": "catalog:default"
+		"@cloudflare/workers-types": "catalog:default",
+		"vitest": "^4.1.0 || ^5.0.0"
 	},
 	"peerDependenciesMeta": {
 		"@cloudflare/workers-types": {
+			"optional": true
+		},
+		"vitest": {
 			"optional": true
 		}
 	},

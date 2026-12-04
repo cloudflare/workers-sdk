@@ -9,7 +9,15 @@ import {
 	disposeRemoteProxySessions,
 	resolveWorkerInputs,
 } from "./runtime";
+import {
+	addUsage,
+	readSettledUsageCounters,
+	readUsageCounters,
+	subtractUsage,
+} from "./usage";
+import { usageTracking } from "./usage-tracking";
 import type { ResolvedWorker } from "./runtime";
+import type { TrackedServer } from "./usage-tracking";
 import type { ResolvedOutputWorkerConfig } from "@cloudflare/build-output-utils";
 import type {
 	InferEnv,
@@ -52,6 +60,30 @@ export type TestServerOptions = {
 	 * Workers to run in this server. The first worker is the primary worker.
 	 */
 	workers: WorkerInput[];
+	/**
+	 * Count what every invocation does, such as Workers requests, KV calls
+	 * or Durable Object SQLite rows written, for `server.getUsage()`.
+	 * Defaults to true in Vitest projects that use the `trackUsage()`
+	 * plugin from `@cloudflare/test-server/vitest`. Experimental.
+	 */
+	trackUsage?: boolean | undefined;
+};
+
+/**
+ * Usage per Worker name, then per meter, such as
+ * `{ api: { "workers.requests": 2, "kv.get": 4 } }`. Meter names are the ones
+ * in the Local Explorer's `usage` table.
+ */
+export type TestServerUsage = Record<string, Record<string, number>>;
+
+export type GetUsageOptions = {
+	/**
+	 * Usage arrives shortly after the invocation that caused it. Wait until
+	 * none has arrived for this long. Defaults to 250 ms.
+	 */
+	quietMs?: number;
+	/** Stop waiting after this long, even if usage keeps arriving. Defaults to 5 s. */
+	timeoutMs?: number;
 };
 
 export type ExportName<Module, Type> = string extends keyof Module
@@ -388,6 +420,27 @@ export type TestServer = {
 	 */
 	clearLogs(): void;
 	/**
+	 * Returns the usage counted since the server started or `clearUsage()`
+	 * was last called, once usage has stopped arriving. `reset()` keeps it,
+	 * so a test's usage can be read after an `afterEach()` reset. Requires
+	 * `trackUsage: true`.
+	 *
+	 * @example
+	 * ```ts
+	 * await server.clearUsage();
+	 * await server.fetch("/release", { method: "POST" });
+	 * const usage = await server.getUsage();
+	 * expect(usage.api?.["durable_objects.sql_rows_written"] ?? 0).toBeLessThan(50);
+	 * ```
+	 */
+	getUsage(options?: GetUsageOptions): Promise<TestServerUsage>;
+	/**
+	 * Counts usage from zero again. Usage of earlier requests that has not
+	 * arrived yet still counts; await `getUsage()` first to wait for it.
+	 * Requires `trackUsage: true`.
+	 */
+	clearUsage(): Promise<void>;
+	/**
 	 * Prints a diagnostic timeline for this test server.
 	 *
 	 * Use this to trace the sequence of server events and Workers runtime logs
@@ -457,6 +510,7 @@ type WorkerBinding = NonNullable<ResolvedOutputWorkerConfig["env"]>[string];
 type ServerSession = {
 	miniflare?: Miniflare;
 	workers: ResolvedWorker[];
+	trackUsage: boolean;
 };
 
 type DebugLog = {
@@ -490,6 +544,12 @@ export function createTestServer(options?: TestServerOptions): TestServer {
 	let startPromise: Promise<ServerSession> | undefined;
 	let workerdLogs: WorkerdStructuredLog[] = [];
 	let debugLogs: DebugLog[] = [];
+	// Usage is `usageCarried`, what earlier sessions counted since the last
+	// `clearUsage()`, plus what the current session counted since
+	// `usageBaseline`. Each session counts in its own runtime, which starts
+	// from zero: test servers never persist state.
+	let usageCarried: TestServerUsage = {};
+	let usageBaseline: TestServerUsage = {};
 
 	function debugLog(message: string, worker?: string) {
 		debugLogs.push({
@@ -517,7 +577,10 @@ export function createTestServer(options?: TestServerOptions): TestServer {
 		return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 	}
 
-	function getMiniflareOptions(workers: ResolvedWorker[]): MiniflareOptions {
+	function getMiniflareOptions(
+		workers: ResolvedWorker[],
+		trackUsage: boolean
+	): MiniflareOptions {
 		const hasContainers = workers.some((worker) =>
 			Object.values(worker.options.config.exports ?? {}).some(
 				(workerExport) =>
@@ -536,6 +599,9 @@ export function createTestServer(options?: TestServerOptions): TestServer {
 				: undefined,
 			handleStructuredLogs: (log: WorkerdStructuredLog) =>
 				captureStructuredLog(log),
+			// Usage is counted in local observability, and read from the Local Explorer
+			unsafeObservability: trackUsage,
+			unsafeLocalExplorer: trackUsage,
 			workers: workers.map((worker) => ({
 				...worker.options,
 				dev: {
@@ -564,11 +630,16 @@ export function createTestServer(options?: TestServerOptions): TestServer {
 	async function createSession(
 		serverOptions: TestServerOptions
 	): Promise<ServerSession> {
-		const session: ServerSession = { workers: [] };
+		const session: ServerSession = {
+			workers: [],
+			trackUsage: shouldTrackUsage(serverOptions),
+		};
 		try {
 			debugLog("startup - started");
 			session.workers = await resolveWorkerInputs(ctx, serverOptions);
-			session.miniflare = new Miniflare(getMiniflareOptions(session.workers));
+			session.miniflare = new Miniflare(
+				getMiniflareOptions(session.workers, session.trackUsage)
+			);
 			await session.miniflare.ready;
 			debugLog("startup - completed");
 			return session;
@@ -602,7 +673,45 @@ export function createTestServer(options?: TestServerOptions): TestServer {
 				(worker) => !workerNamesWithSessions.has(worker.options.config.name)
 			)
 		);
-		await miniflare.setOptions(getMiniflareOptions(session.workers));
+		const wasTracking = session.trackUsage;
+		const tracks = shouldTrackUsage(serverOptions);
+		if (wasTracking && !tracks) {
+			await handOverUsage();
+		}
+		session.trackUsage = tracks;
+		await miniflare.setOptions(getMiniflareOptions(session.workers, tracks));
+		if (tracks && !wasTracking) {
+			// Usage counts from when tracking is turned on
+			usageCarried = {};
+			usageBaseline = await readUsageCounters(miniflare);
+		}
+		registerUsageTracking(session);
+	}
+
+	/**
+	 * Before the server stops tracking usage, by closing or by an update, hands
+	 * what it counted to the Vitest plugin, which records it with the current
+	 * test.
+	 */
+	async function handOverUsage() {
+		const tracking = usageTracking();
+		try {
+			if (tracking.servers.delete(tracked) && tracking.recording) {
+				tracking.handedOver.push(await server.getUsage(tracking.settle));
+			}
+		} finally {
+			usageCarried = {};
+		}
+	}
+
+	/** Lets the Vitest plugin see the server while it tracks usage. */
+	function registerUsageTracking(session: ServerSession) {
+		const { servers } = usageTracking();
+		if (session.trackUsage) {
+			servers.add(tracked);
+		} else {
+			servers.delete(tracked);
+		}
 	}
 
 	async function resolveSession() {
@@ -697,6 +806,8 @@ export function createTestServer(options?: TestServerOptions): TestServer {
 			startPromise = createSession(initialOptions)
 				.then((session) => {
 					serverSession = session;
+					usageBaseline = {};
+					registerUsageTracking(session);
 					return session;
 				})
 				.finally(() => {
@@ -781,7 +892,7 @@ export function createTestServer(options?: TestServerOptions): TestServer {
 		}
 	}
 
-	return {
+	const server: TestServer = {
 		async listen() {
 			const session = serverSession ?? (await startServerSession());
 			const miniflare = await getRuntimeMiniflare(session);
@@ -1010,6 +1121,16 @@ export function createTestServer(options?: TestServerOptions): TestServer {
 		clearLogs() {
 			workerdLogs = [];
 		},
+		async getUsage(usageOptions) {
+			const miniflare = await getUsageMiniflare();
+			const counters = await readSettledUsageCounters(miniflare, usageOptions);
+			return addUsage(usageCarried, subtractUsage(counters, usageBaseline));
+		},
+		async clearUsage() {
+			const miniflare = await getUsageMiniflare();
+			usageBaseline = await readUsageCounters(miniflare);
+			usageCarried = {};
+		},
 		debug() {
 			let message = "-------------- No debug log --------------";
 
@@ -1074,6 +1195,11 @@ export function createTestServer(options?: TestServerOptions): TestServer {
 				"Test server has not been started. Start it with server.listen() before calling this method."
 			);
 
+			// The next session counts from zero, so keep what this one counted,
+			// once usage still arriving has settled.
+			if (session.trackUsage) {
+				usageCarried = await server.getUsage(usageTracking().settle);
+			}
 			await teardownSession(session);
 			currentOptions = initialOptions;
 
@@ -1085,9 +1211,33 @@ export function createTestServer(options?: TestServerOptions): TestServer {
 				// ignoring any errors since we're closing the server anyway
 				await startPromise.catch(() => undefined);
 			}
-			if (serverSession) {
-				await teardownSession(serverSession);
+			try {
+				await handOverUsage();
+			} finally {
+				if (serverSession) {
+					await teardownSession(serverSession);
+				}
 			}
 		},
 	};
+
+	async function getUsageMiniflare() {
+		const session = await resolveSession();
+		assert(
+			session.trackUsage,
+			"Usage is not tracked. Pass `trackUsage: true` to createTestServer(), or add the `trackUsage()` plugin from `@cloudflare/test-server/vitest`, to count usage."
+		);
+		return await getRuntimeMiniflare(session);
+	}
+
+	const tracked: TrackedServer = {
+		isTracking: () => serverSession?.trackUsage === true,
+		clearUsage: () => server.clearUsage(),
+		getUsage: (usageOptions) => server.getUsage(usageOptions),
+	};
+	return server;
+}
+
+function shouldTrackUsage(options: TestServerOptions): boolean {
+	return options.trackUsage ?? usageTracking().recording;
 }
