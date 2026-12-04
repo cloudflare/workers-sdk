@@ -98,6 +98,7 @@ import type {
 } from "../shared/types";
 import type { AssetUploadStats } from "./helpers/assets";
 import type { ConfirmTrafficSplitReplacement } from "./helpers/confirm-latest-deployment-overwrite";
+import type { ProvisioningRecovery } from "./helpers/provision-bindings";
 import type { RetrieveSourceMapFunction } from "./helpers/sourcemap";
 import type {
 	ApiDeployment,
@@ -125,6 +126,7 @@ export type DeployOptions = {
 	confirmTrafficSplitReplacement?: ConfirmTrafficSplitReplacement;
 	d1ListCommand: string;
 	d1DeleteCommand: string;
+	provisioningRecovery?: ProvisioningRecovery;
 	queueCreateCommand: (queueName: string) => string;
 	secretPutCommand: string;
 	workersDevConfigFieldName: string;
@@ -574,6 +576,7 @@ async function deployWorker(
 					skipConfigWriteback: props.skipProvisioningConfigWriteback,
 					d1ListCommand: options.d1ListCommand,
 					d1DeleteCommand: options.d1DeleteCommand,
+					provisioningRecovery: options.provisioningRecovery,
 				}
 			);
 		}

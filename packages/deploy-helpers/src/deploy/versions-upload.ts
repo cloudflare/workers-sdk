@@ -64,6 +64,7 @@ import type {
 	WorkerBuildResult,
 } from "../shared/types";
 import type { AssetUploadStats } from "./helpers/assets";
+import type { ProvisioningRecovery } from "./helpers/provision-bindings";
 import type { RetrieveSourceMapFunction } from "./helpers/sourcemap";
 import type { CfWorkerInit } from "@cloudflare/workers-utils";
 import type { FormData } from "undici";
@@ -75,6 +76,7 @@ export type VersionsUploadOptions = {
 	triggersDeployCommand: string;
 	d1ListCommand: string;
 	d1DeleteCommand: string;
+	provisioningRecovery?: ProvisioningRecovery;
 	queueCreateCommand: (queueName: string) => string;
 	versionsSecretPutCommand: string;
 	/**
@@ -340,6 +342,7 @@ async function uploadWorkerVersion(
 					skipConfigWriteback: props.skipProvisioningConfigWriteback,
 					d1ListCommand: options.d1ListCommand,
 					d1DeleteCommand: options.d1DeleteCommand,
+					provisioningRecovery: options.provisioningRecovery,
 				}
 			);
 		}

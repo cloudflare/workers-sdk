@@ -258,6 +258,36 @@ describe("resource provisioning", () => {
 		);
 	});
 
+	it.for(["deploy", "versions upload"])(
+		"shows how to recover from an R2 bucket name conflict during %s",
+		async (command, { expect }) => {
+			writeWranglerConfig({
+				main: "index.js",
+				r2_buckets: [{ binding: "R2", jurisdiction: "eu" }],
+			});
+			mockGetSettings();
+			msw.use(
+				http.get("*/accounts/:accountId/r2/buckets", () =>
+					HttpResponse.json(createFetchResult({ buckets: [] }))
+				),
+				http.post("*/accounts/:accountId/r2/buckets", () =>
+					HttpResponse.json(
+						createFetchResult(null, false, [
+							{ code: 10004, message: "Bucket already exists." },
+						]),
+						{ status: 409 }
+					)
+				)
+			);
+
+			await expect(
+				runWrangler(`${command} --x-provision --x-auto-create`)
+			).rejects.toThrow(
+				"Look for it with `wrangler r2 bucket info test-name-r2 --jurisdiction eu`\n\nIf this is the R2 Bucket you want, set 'bucket_name' to \"test-name-r2\""
+			);
+		}
+	);
+
 	it("warns after a successful deploy when every provisionable binding skipped provisioning", async ({
 		expect,
 	}) => {

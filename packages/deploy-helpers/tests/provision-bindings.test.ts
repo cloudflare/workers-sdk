@@ -3,7 +3,32 @@ import { normalizeAndValidateConfig } from "@cloudflare/workers-utils/config";
 import { beforeEach, describe, it, vi } from "vitest";
 import { provisionBindings } from "../src/deploy/helpers/provision-bindings";
 import { initDeployHelpersContext } from "../src/shared/context";
+import type { ProvisioningRecovery } from "../src/deploy/helpers/provision-bindings";
 import type { Binding, FetchResultFetcher } from "@cloudflare/workers-utils";
+
+const nameBasedRecovery = {
+	inspectCommand: (name: string) => `cli resource get ${name}`,
+	setting: "name",
+};
+const provisioningRecovery: ProvisioningRecovery = {
+	d1: nameBasedRecovery,
+	kv_namespace: {
+		inspectCommand: () => "cli kv list",
+		createCommand: "cli kv create <new-title>",
+		setting: "id",
+	},
+	r2_bucket: {
+		inspectCommand: (name, jurisdiction) =>
+			jurisdiction
+				? `cli bucket get ${name} --region ${jurisdiction}`
+				: `cli bucket get ${name}`,
+		setting: "bucket",
+	},
+	queue: nameBasedRecovery,
+	dispatch_namespace: nameBasedRecovery,
+	ai_search_namespace: nameBasedRecovery,
+	agent_memory: nameBasedRecovery,
+};
 
 describe("provisioning name conflicts", () => {
 	const fetchResult = vi.fn<FetchResultFetcher>();
@@ -49,6 +74,7 @@ describe("provisioning name conflicts", () => {
 				skipConfigWriteback,
 				d1ListCommand: "d1 list",
 				d1DeleteCommand: "d1 delete",
+				provisioningRecovery,
 			}
 		);
 	}
@@ -78,9 +104,9 @@ describe("provisioning name conflicts", () => {
 			[Error: Couldn't provision R2 Bucket binding "FILES" for Worker "test-worker".
 			The R2 Bucket "test-worker-files" already exists. A previous deploy may have created it before the Worker upload failed.
 
-			Look for it with cf r2 buckets get test-worker-files
+			Look for it with \`cli bucket get test-worker-files\`
 
-			If this is the R2 Bucket you want, set 'name' to "test-worker-files" on the "FILES" binding in your project config. Otherwise, set a valid, unused name. Then retry your command.]
+			If this is the R2 Bucket you want, set 'bucket' to "test-worker-files" on the "FILES" binding in your project config. Otherwise, set a valid, unused name. Then retry your command.]
 		`);
 		expect(fetchResult).toHaveBeenLastCalledWith(
 			config,
@@ -107,7 +133,7 @@ describe("provisioning name conflicts", () => {
 		);
 	});
 
-	it("includes Wrangler's setting and the bucket jurisdiction in the guidance", async ({
+	it("passes the bucket jurisdiction to the configured command", async ({
 		expect,
 	}) => {
 		fetchResult.mockResolvedValueOnce({ buckets: [] });
@@ -118,7 +144,7 @@ describe("provisioning name conflicts", () => {
 		).rejects.toMatchObject({
 			cause,
 			message: expect.stringContaining(
-				"Look for it with wrangler r2 bucket info test-worker-files --jurisdiction eu\n\nIf this is the R2 Bucket you want, set 'bucket_name' to \"test-worker-files\""
+				"Look for it with `cli bucket get test-worker-files --region eu`"
 			),
 		});
 	});
@@ -138,13 +164,9 @@ describe("provisioning name conflicts", () => {
 			status: 400,
 			code: 7502,
 			message: "Database with name: 'test-worker-resource' already exists",
-			cf: [
-				"cf d1 list --name test-worker-resource",
+			guidance: [
+				"Look for it with `cli resource get test-worker-resource`",
 				"set 'name' to \"test-worker-resource\"",
-			],
-			wrangler: [
-				"wrangler d1 list",
-				"set 'database_name' to \"test-worker-resource\"",
 			],
 		},
 		{
@@ -152,15 +174,10 @@ describe("provisioning name conflicts", () => {
 			status: 400,
 			code: 10014,
 			message: "A namespace with this account ID and title already exists",
-			cf: [
-				"cf kv namespaces list",
+			guidance: [
+				"Look for it with `cli kv list`",
 				"set 'id'",
-				"cf kv namespaces create --title <new-title>",
-			],
-			wrangler: [
-				"wrangler kv namespace list",
-				"set 'id'",
-				"wrangler kv namespace create <new-title>",
+				"using `cli kv create <new-title>`",
 			],
 		},
 		{
@@ -168,26 +185,16 @@ describe("provisioning name conflicts", () => {
 			status: 409,
 			code: 11009,
 			message: "Queue name 'test-worker-resource' is already taken.",
-			cf: ["cf queues list", "set 'name' to \"test-worker-resource\""],
-			wrangler: [
-				"wrangler queues info test-worker-resource",
-				"set 'queue' to \"test-worker-resource\"",
-			],
+			guidance: ["Look for it with `cli resource get test-worker-resource`"],
 		},
 		{
 			binding: { type: "dispatch_namespace" },
 			status: 400,
 			code: 100120,
 			message: "Invalid dispatch namespace name.",
-			cf: [
+			guidance: [
 				'The dispatch namespace name "test-worker-resource" is invalid or already in use.',
-				"Look for it with cf workers-for-platforms dispatch-namespaces get test-worker-resource",
-				"set 'namespace' to \"test-worker-resource\"",
-			],
-			wrangler: [
-				'The dispatch namespace name "test-worker-resource" is invalid or already in use.',
-				"Look for it with wrangler dispatch-namespace get test-worker-resource",
-				"set 'namespace' to \"test-worker-resource\"",
+				"Look for it with `cli resource get test-worker-resource`",
 			],
 		},
 		{
@@ -195,71 +202,53 @@ describe("provisioning name conflicts", () => {
 			status: 409,
 			code: 7064,
 			message: "namespace_already_exists",
-			cf: [
-				"cf ai-search namespace get configured-search",
-				"set 'namespace' to \"configured-search\"",
-			],
-			wrangler: [
-				"wrangler ai-search namespace get configured-search",
-				"set 'namespace' to \"configured-search\"",
-			],
+			guidance: ["Look for it with `cli resource get configured-search`"],
 		},
 		{
 			binding: { type: "agent_memory", namespace: "configured-memory" },
 			status: 409,
 			code: 10008,
 			message: "Namespace already exists",
-			cf: [
-				"cf agent-memory get-namespace configured-memory",
-				"set 'namespace' to \"configured-memory\"",
-			],
-			wrangler: [
-				"wrangler agent-memory namespace get configured-memory",
-				"set 'namespace' to \"configured-memory\"",
-			],
+			guidance: ["Look for it with `cli resource get configured-memory`"],
 		},
 	] satisfies {
 		binding: Binding;
 		status: number;
 		code: number;
 		message: string;
-		cf: string[];
-		wrangler: string[];
+		guidance: string[];
 	}[];
 
-	describe.for(["cf", "wrangler"] as const)("%s", (cli) => {
-		it.for(cases)(
-			"shows how to resolve a $binding.type name conflict",
-			async (testCase, { expect }) => {
-				const { binding, status, code, message } = testCase;
-				if (binding.type === "d1" || binding.type === "kv_namespace") {
-					fetchResult.mockResolvedValueOnce([]);
-				} else if (
-					binding.type === "agent_memory" ||
-					binding.type === "ai_search_namespace"
-				) {
-					fetchResult.mockRejectedValueOnce(
-						new APIError({
-							text: "Namespace not found",
-							status: 404,
-							telemetryMessage: false,
-						})
-					);
-				}
-				const cause = mockCreateError(status, code, message);
-				const attempt = provision(binding, cli === "cf", "RESOURCE");
-
-				await expect(attempt).rejects.toMatchObject({ cause });
-				await expect(attempt).rejects.toThrow(
-					'binding "RESOURCE" for Worker "test-worker"'
+	it.for(cases)(
+		"shows how to resolve a $binding.type name conflict",
+		async ({ binding, status, code, message, guidance }, { expect }) => {
+			if (binding.type === "d1" || binding.type === "kv_namespace") {
+				fetchResult.mockResolvedValueOnce([]);
+			} else if (
+				binding.type === "agent_memory" ||
+				binding.type === "ai_search_namespace"
+			) {
+				fetchResult.mockRejectedValueOnce(
+					new APIError({
+						text: "Namespace not found",
+						status: 404,
+						telemetryMessage: false,
+					})
 				);
-				await expect(attempt).rejects.toThrow("Then retry your command.");
-				for (const guidance of testCase[cli]) {
-					await expect(attempt).rejects.toThrow(guidance);
-				}
 			}
-		);
-	});
+			const cause = mockCreateError(status, code, message);
+			const attempt = provision(binding, false, "RESOURCE");
+
+			await expect(attempt).rejects.toMatchObject({ cause });
+			await expect(attempt).rejects.toThrow(
+				'binding "RESOURCE" for Worker "test-worker"'
+			);
+			await expect(attempt).rejects.toThrow("Then retry your command.");
+			for (const line of guidance) {
+				await expect(attempt).rejects.toThrow(line);
+			}
+		}
+	);
 
 	it("preserves an unrelated create conflict", async ({ expect }) => {
 		const error = mockCreateError(

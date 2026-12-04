@@ -1,5 +1,4 @@
 import assert from "node:assert";
-import { quoteShellArgs } from "@cloudflare/cli-shared-helpers/command";
 import {
 	APIError,
 	INHERIT_SYMBOL,
@@ -1333,6 +1332,7 @@ export async function provisionBindings(
 		skipConfigWriteback?: boolean;
 		d1ListCommand: string;
 		d1DeleteCommand: string;
+		provisioningRecovery?: ProvisioningRecovery;
 	}
 ): Promise<ProvisionBindingsResult> {
 	const configPath = config.userConfigPath ?? config.configPath;
@@ -1396,7 +1396,7 @@ export async function provisionBindings(
 				existingResources[resource.resourceType],
 				scriptName,
 				autoCreate,
-				options.skipConfigWriteback
+				options.provisioningRecovery
 			);
 			resolvedResources.push(resource);
 		}
@@ -1486,7 +1486,7 @@ async function runProvisioningFlow(
 	preExisting: NormalisedResourceInfo[],
 	scriptName: string,
 	autoCreate: boolean,
-	skipConfigWriteback = false
+	provisioningRecovery: ProvisioningRecovery | undefined
 ) {
 	const NEW_OPTION_VALUE = "__WRANGLER_INTERNAL_NEW";
 	const SEARCH_OPTION_VALUE = "__WRANGLER_INTERNAL_SEARCH";
@@ -1515,7 +1515,7 @@ async function runProvisioningFlow(
 					item,
 					scriptName,
 					name,
-					skipConfigWriteback ? "cf" : "wrangler"
+					provisioningRecovery
 				);
 			}
 			throw error;
@@ -1578,51 +1578,24 @@ async function runProvisioningFlow(
 	printDivider();
 }
 
-function explainResourceNameError(
-	error: APIError,
-	item: PendingResource,
-	scriptName: string,
-	name: string,
-	cli: "cf" | "wrangler"
-): UserError | APIError {
-	const recovery = getResourceNameRecovery(error, item, name, cli);
-	if (!recovery) {
-		return error;
+type ResourceWithNameError = Exclude<
+	PendingResource["resourceType"],
+	"flagship"
+>;
+
+/** CLI commands and config fields to show for resource name errors. */
+export type ProvisioningRecovery = Record<
+	ResourceWithNameError,
+	{
+		inspectCommand: (name: string, jurisdiction?: string) => string;
+		setting: string;
+		createCommand?: string;
 	}
-
-	const resource = HANDLERS[item.resourceType].name;
-	const {
-		inspect,
-		setting,
-		createCommand,
-		problem = `The ${resource} "${name}" already exists. A previous deploy may have created it before the Worker upload failed.`,
-	} = recovery;
-
-	const recoverySteps = createCommand
-		? `If this is the resource you want, set '${setting}' on the "${item.binding}" binding in your project config to its ID. ` +
-			`To use a new resource, create one with an unused name using ${createCommand} and set '${setting}' to the returned ID.`
-		: `If this is the ${resource} you want, set '${setting}' to "${name}" on the "${item.binding}" binding in your project config. ` +
-			"Otherwise, set a valid, unused name.";
-
-	return new UserError(
-		dedent`
-			Couldn't provision ${resource} binding "${item.binding}" for Worker "${scriptName}".
-			${problem}
-
-			Look for it with ${inspect}
-
-			${recoverySteps} Then retry your command.
-		`,
-		{
-			cause: error,
-			telemetryMessage: "deploy provision resource name error",
-		}
-	);
-}
+>;
 
 const RESOURCE_NAME_ERRORS: Record<
-	PendingResource["resourceType"],
-	{ status: number; code: number } | undefined
+	ResourceWithNameError,
+	{ status: number; code: number; problem?: (name: string) => string }
 > = {
 	kv_namespace: { status: 400, code: 10014 },
 	d1: { status: 400, code: 7502 },
@@ -1631,87 +1604,60 @@ const RESOURCE_NAME_ERRORS: Record<
 	agent_memory: { status: 409, code: 10008 },
 	queue: { status: 409, code: 11009 },
 	// Duplicate and invalid names share the same API response.
-	dispatch_namespace: { status: 400, code: 100120 },
-	flagship: undefined,
+	dispatch_namespace: {
+		status: 400,
+		code: 100120,
+		problem: (name) =>
+			`The dispatch namespace name "${name}" is invalid or already in use.`,
+	},
 };
 
-type ResourceNameRecovery = {
-	inspect: string;
-	setting: string;
-	createCommand?: string;
-	problem?: string;
-};
-
-function getResourceNameRecovery(
+function explainResourceNameError(
 	error: APIError,
 	item: PendingResource,
+	scriptName: string,
 	name: string,
-	cli: "cf" | "wrangler"
-): ResourceNameRecovery | undefined {
-	const match = RESOURCE_NAME_ERRORS[item.resourceType];
-	if (!match || error.status !== match.status || error.code !== match.code) {
-		return;
+	provisioningRecovery: ProvisioningRecovery | undefined
+): UserError | APIError {
+	const { resourceType, handler } = item;
+	if (!provisioningRecovery || resourceType === "flagship") {
+		return error;
 	}
 
-	const isCf = cli === "cf";
-	const target = quoteShellArgs([name]);
+	const match = RESOURCE_NAME_ERRORS[resourceType];
+	if (error.status !== match.status || error.code !== match.code) {
+		return error;
+	}
 
-	switch (item.resourceType) {
-		case "kv_namespace":
-			return {
-				inspect: isCf ? "cf kv namespaces list" : "wrangler kv namespace list",
-				setting: "id",
-				createCommand: isCf
-					? "cf kv namespaces create --title <new-title>"
-					: "wrangler kv namespace create <new-title>",
-			};
-		case "d1":
-			return {
-				inspect: isCf ? `cf d1 list --name ${target}` : "wrangler d1 list",
-				setting: isCf ? "name" : "database_name",
-			};
-		case "r2_bucket": {
-			assert(item.handler instanceof R2Handler);
-			const { jurisdiction } = item.handler.binding;
-			const inspect = isCf
-				? `cf r2 buckets get ${target}`
-				: `wrangler r2 bucket info ${target}`;
-			const jurisdictionFlag = isCf ? "--cf-r2-jurisdiction" : "--jurisdiction";
-			return {
-				inspect: jurisdiction
-					? `${inspect} ${quoteShellArgs([jurisdictionFlag, jurisdiction])}`
-					: inspect,
-				setting: isCf ? "name" : "bucket_name",
-			};
+	const resource = HANDLERS[resourceType].name;
+	const { inspectCommand, setting, createCommand } =
+		provisioningRecovery[resourceType];
+	const jurisdiction =
+		handler instanceof R2Handler ? handler.binding.jurisdiction : undefined;
+	const problem =
+		match.problem?.(name) ??
+		`The ${resource} "${name}" already exists. A previous deploy may have created it before the Worker upload failed.`;
+
+	const recoverySteps = createCommand
+		? `If this is the resource you want, set '${setting}' on the "${item.binding}" binding in your project config to its ID. ` +
+			`To use a new resource, create one with an unused name using \`${createCommand}\` and set '${setting}' to the returned ID.`
+		: `If this is the ${resource} you want, set '${setting}' to "${name}" on the "${item.binding}" binding in your project config. ` +
+			"Otherwise, set a valid, unused name.";
+
+	return new UserError(
+		dedent`
+			Couldn't provision ${resource} binding "${item.binding}" for Worker "${scriptName}".
+			${problem}
+
+			Look for it with \`${inspectCommand(name, jurisdiction)}\`
+
+			${recoverySteps} Then retry your command.
+		`,
+		{
+			cause: error,
+			telemetryMessage: "deploy provision resource name error",
 		}
-		case "ai_search_namespace":
-			return {
-				inspect: `${cli} ai-search namespace get ${target}`,
-				setting: "namespace",
-			};
-		case "agent_memory":
-			return {
-				inspect: isCf
-					? `cf agent-memory get-namespace ${target}`
-					: `wrangler agent-memory namespace get ${target}`,
-				setting: "namespace",
-			};
-		case "queue":
-			return {
-				inspect: isCf ? "cf queues list" : `wrangler queues info ${target}`,
-				setting: isCf ? "name" : "queue",
-			};
-		case "dispatch_namespace":
-			return {
-				inspect: isCf
-					? `cf workers-for-platforms dispatch-namespaces get ${target}`
-					: `wrangler dispatch-namespace get ${target}`,
-				setting: "namespace",
-				problem: `The dispatch namespace name "${name}" is invalid or already in use.`,
-			};
-		case "flagship":
-			return;
-	}
+	);
 }
 
 /**
