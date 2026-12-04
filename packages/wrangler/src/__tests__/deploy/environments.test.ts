@@ -261,6 +261,7 @@ describe("deploy", () => {
 		it.for([
 			{ code: 10092, message: "workers.api.error.environment_not_found" },
 			{ code: 10007, message: "This Worker does not exist on your account." },
+			{ code: 10090, message: "workers.api.error.service_not_found" },
 		])(
 			"should upload a new Worker to dispatch namespace when the API reports it missing with code $code",
 			async ({ code, message }, { expect }) => {
