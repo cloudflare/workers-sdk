@@ -135,9 +135,9 @@ describe("provisioning name conflicts", () => {
 	const cases = [
 		{
 			binding: { type: "d1" },
-			status: 500,
+			status: 400,
 			code: 7502,
-			message: "Database with name 'test-worker-resource' already exists",
+			message: "Database with name: 'test-worker-resource' already exists",
 			cf: [
 				"cf d1 list --name test-worker-resource",
 				"set 'name' to \"test-worker-resource\"",
@@ -270,7 +270,7 @@ describe("provisioning name conflicts", () => {
 		await expect(provision({ type: "queue" }, true)).rejects.toBe(error);
 	});
 
-	it("preserves a D1 database error without a duplicate-name message", async ({
+	it("preserves a D1 server error with the same API code", async ({
 		expect,
 	}) => {
 		fetchResult.mockResolvedValueOnce([]);

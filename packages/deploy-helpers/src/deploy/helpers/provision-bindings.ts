@@ -1620,23 +1620,12 @@ function explainResourceNameError(
 	);
 }
 
-type ResourceNameErrorMatch = {
-	status: number;
-	code: number;
-	note?: RegExp;
-};
-
 const RESOURCE_NAME_ERRORS: Record<
 	PendingResource["resourceType"],
-	ResourceNameErrorMatch | undefined
+	{ status: number; code: number } | undefined
 > = {
 	kv_namespace: { status: 400, code: 10014 },
-	// D1 uses this code for other database failures as well.
-	d1: {
-		status: 500,
-		code: 7502,
-		note: /\bDatabase with name '.+' already exists\b/i,
-	},
+	d1: { status: 400, code: 7502 },
 	r2_bucket: { status: 409, code: 10004 },
 	ai_search_namespace: { status: 409, code: 7064 },
 	agent_memory: { status: 409, code: 10008 },
@@ -1660,15 +1649,7 @@ function getResourceNameRecovery(
 	cli: "cf" | "wrangler"
 ): ResourceNameRecovery | undefined {
 	const match = RESOURCE_NAME_ERRORS[item.resourceType];
-	if (!match) {
-		return;
-	}
-	const { status, code, note } = match;
-	if (
-		error.status !== status ||
-		error.code !== code ||
-		(note && !error.notes.some(({ text }) => note.test(text)))
-	) {
+	if (!match || error.status !== match.status || error.code !== match.code) {
 		return;
 	}
 
