@@ -1,6 +1,10 @@
 import * as cli from "@cloudflare/cli-shared-helpers";
 import { spinnerWhile } from "@cloudflare/cli-shared-helpers/interactive";
-import { APIError, UserError } from "@cloudflare/workers-utils";
+import {
+	APIError,
+	isNonInteractiveOrCI,
+	UserError,
+} from "@cloudflare/workers-utils";
 import { createCommand } from "../../core/create-command";
 import { confirm, prompt } from "../../dialogs";
 import { logger } from "../../logger";
@@ -36,7 +40,8 @@ export const versionsRollbackCommand = createCommand({
 		},
 		yes: {
 			alias: "y",
-			describe: "Automatically accept defaults to prompts",
+			describe:
+				"Automatically accept prompts, including confirming rollback when secrets have changed",
 			type: "boolean",
 			default: false,
 		},
@@ -73,12 +78,14 @@ export const versionsRollbackCommand = createCommand({
 				endMessage: "",
 			}));
 
-		const message = await prompt(
-			"Please provide an optional message for this rollback (120 characters max)",
-			{
-				defaultValue: args.message ?? "Rollback",
-			}
-		);
+		const message = args.yes
+			? (args.message ?? "Rollback")
+			: await prompt(
+					"Please provide an optional message for this rollback (120 characters max)",
+					{
+						defaultValue: args.message ?? "Rollback",
+					}
+				);
 
 		const version = await fetchVersion(
 			config,
@@ -93,10 +100,12 @@ export const versionsRollbackCommand = createCommand({
 		const rollbackTraffic = new Map([[versionId, 100]]);
 		printVersions([version], rollbackTraffic);
 
-		const confirmed = await confirm(
-			"Are you sure you want to deploy this Worker Version to 100% of traffic?",
-			{ defaultValue: true }
-		);
+		const confirmed =
+			args.yes ||
+			(await confirm(
+				"Are you sure you want to deploy this Worker Version to 100% of traffic?",
+				{ defaultValue: true }
+			));
 		if (!confirmed) {
 			cli.cancel("Aborting rollback...");
 			return;
@@ -122,20 +131,47 @@ export const versionsRollbackCommand = createCommand({
 				e.code === CANNOT_ROLLBACK_WITH_MODIFIED_SECERT_CODE
 			) {
 				// This is not great but is the best way I could think to handle for now
-				const errorMsg = e.notes[0].text.replace(
+				const errorMsg = (e.notes[0]?.text ?? "").replace(
 					` [code: ${CANNOT_ROLLBACK_WITH_MODIFIED_SECERT_CODE}]`,
 					""
 				);
 				const targetString = "The following secrets have changed:";
-				const changedSecrets = errorMsg
-					.substring(errorMsg.indexOf(targetString) + targetString.length + 1)
-					.split(", ");
+				const targetIndex = errorMsg.indexOf(targetString);
+				const changedSecrets =
+					targetIndex === -1
+						? []
+						: errorMsg
+								.substring(targetIndex + targetString.length + 1)
+								.split(", ")
+								.map((secret) => secret.trim())
+								.filter(Boolean);
 
-				const secretConfirmation = await confirm(
-					`The following secrets have changed since version ${versionId} was deployed. ` +
-						`Please confirm you wish to continue with the rollback\n` +
-						changedSecrets.map((secret) => `  * ${secret}`).join("\n")
-				);
+				const secretsHeader =
+					changedSecrets.length > 0
+						? `The following secrets have changed since version ${versionId} was deployed:\n` +
+							`${changedSecrets.map((secret) => `  * ${secret}`).join("\n")}\n`
+						: `One or more secrets have changed since version ${versionId} was deployed.\n`;
+				const secretsWarning = `Rolling back will restore the previous values of these secrets, and any values set since version ${versionId} was deployed will no longer be used.`;
+
+				let secretConfirmation: boolean;
+				if (args.yes) {
+					secretConfirmation = true;
+				} else if (isNonInteractiveOrCI()) {
+					throw new UserError(
+						`${secretsHeader}${secretsWarning}\n` +
+							`Re-run with \`--yes\` (\`-y\`) to confirm and continue with the rollback.`,
+						{
+							telemetryMessage:
+								"versions rollback modified secrets requires confirmation",
+						}
+					);
+				} else {
+					secretConfirmation = await confirm(
+						`${secretsHeader}${secretsWarning} ` +
+							`Are you sure you want to continue with the rollback?`,
+						{ defaultValue: false, fallbackValue: false }
+					);
+				}
 
 				if (secretConfirmation) {
 					await createDeployment(
