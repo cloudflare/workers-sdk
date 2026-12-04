@@ -98,6 +98,10 @@
 		"./asset-hash": {
 			"types": "./dist/asset-hash.d.mts",
 			"import": "./dist/asset-hash.mjs"
+		},
+		"./http-transport": {
+			"types": "./dist/http-transport.d.mts",
+			"import": "./dist/http-transport.mjs"
 		}
 	},
 	"scripts": {
@@ -151,6 +155,9 @@
 		"vitest": {
 			"optional": true
 		}
+	},
+	"engines": {
+		"node": ">=22.19.0"
 	},
 	"volta": {
 		"extends": "../../package.json"

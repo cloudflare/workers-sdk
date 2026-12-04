@@ -58,6 +58,7 @@ port.addEventListener("message", async (event) => {
     if (dispatcherUrl !== url) {
       dispatcherUrl = url;
       dispatcher = new Pool(new URL(url).origin, {
+        allowH2: false,
         connect: { rejectUnauthorized: false },
               // Disable timeouts for local dev — long-running responses (streaming,
       // slow uploads, long-polling) should not be killed by undici defaults.
