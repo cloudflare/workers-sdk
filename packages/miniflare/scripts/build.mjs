@@ -446,7 +446,11 @@ async function buildPackage() {
 			// Mark runtime dependencies as external (they'll be installed by npm).
 			// devDependencies are intentionally NOT listed here — small/single-use
 			// devDependencies are inlined into the bundle to reduce install size.
-			...getPackageDependencies(pkg),
+			// These installed dependencies provide public declaration types;
+			// preserve the existing bundled runtime implementations.
+			...getPackageDependencies(pkg).filter(
+				(name) => name !== "@puppeteer/browsers" && name !== "zod"
+			),
 			// esbuild is used by test fixtures at runtime
 			"esbuild",
 		],
