@@ -34,7 +34,7 @@
 		"@cloudflare/cli-shared-helpers": "0.4.1",
 		"@cloudflare/deploy-helpers": "0.32.1",
 		"@cloudflare/workers-auth": "0.19.2",
-		"@cloudflare/workers-utils": "0.60.0",
+		"@cloudflare/workers-utils": "0.62.0",
 		"chalk": "catalog:default",
 		"miniflare": "5.20261202.0-beta",
 		"undici": "catalog:default",
