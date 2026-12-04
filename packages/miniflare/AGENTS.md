@@ -12,6 +12,7 @@ Local dev simulator for Cloudflare Workers, powered by workerd runtime. Main cla
 - `src/workers/d1/database.worker.ts` — local D1 SQLite execution, transactions, metadata, and export; protocol schemas shared with the entrypoint live in `src/workers/d1/schemas.ts`
 - `src/workers/d1/export.ts` — shared local export pragma recognition and dedicated RPC export adaptation; keeps the legacy export response separate from ordinary query contracts
 - `src/workers/shared/` — Shared utilities across embedded workers
+- `src/workers/observability/usage.ts` — maps each invocation's tail events and binding spans to usage meters (`<product>.<operation>`), which the observability collector adds to the trace store's `usage` table; meter names are a contract with the Local Explorer's readers: add meters, never rename them
 - `src/workers/core/dev-registry-proxy.worker.ts` — Proxy worker for cross-process service bindings via debug port RPC
 - `src/workers/core/dev-registry-proxy-shared.worker.ts` — Shared proxy logic (registry Map, DO proxy class). Tail event serializers live in `@cloudflare/workers-utils/tail-events`
 - `src/plugins/browser-rendering/quick-actions/` — Browser Run `quickAction()` support; the binding Worker forwards calls to the loopback, where puppeteer drives a dedicated Chrome from Node.js
