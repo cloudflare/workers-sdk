@@ -26744,7 +26744,7 @@ snapshots:
   string-width@7.2.0:
     dependencies:
       emoji-regex: 10.3.0
-      get-east-asian-width: 1.7.0
+      get-east-asian-width: 1.2.0
       strip-ansi: 7.2.0
 
   string-width@8.3.0:
