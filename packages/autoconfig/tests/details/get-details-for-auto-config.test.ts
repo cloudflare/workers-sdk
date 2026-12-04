@@ -138,6 +138,11 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		{ build: "vinext check && next build", route: "reject" },
 		{ build: "echo vinext build && next build", route: "reject" },
 		{ build: "vinext build && opennextjs-cloudflare build", route: "reject" },
+		{
+			build: "vinext build && opennextjs-cloudflare build",
+			staticExport: true,
+			route: "static",
+		},
 	])(
 		"routes $build to $route with workspace Vinext",
 		async (
@@ -188,7 +193,11 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			} else {
 				expect(project.cfBuildError).toBeUndefined();
 				if (route === "static") {
-					expect(project.staticSite).toEqual({ outputDir: "out" });
+					expect(project).toMatchObject({
+						buildCommand:
+							build === "next build" ? "npm run build" : "next build",
+						staticSite: { outputDir: "out" },
+					});
 				} else {
 					expect(project.staticSite).toBeUndefined();
 				}

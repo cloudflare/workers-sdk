@@ -61,24 +61,27 @@ export function getCfNextBuild(
 				includePrerelease: true,
 			});
 	const buildScript = packageJson?.scripts?.build;
-	const usesVinext =
-		dependencies.vinext !== undefined ||
-		(typeof buildScript === "string" &&
-			invokesBuildTool(buildScript, /^vinext(?:\.cmd)?$/, "build") &&
-			getInstalledPackageVersion("vinext", projectPath) !== undefined);
+	const explicitlyBuildsWithOpenNext =
+		typeof buildScript === "string" &&
+		invokesBuildTool(
+			buildScript,
+			/^(?:opennextjs-cloudflare(?:\.cmd)?|@opennextjs\/cloudflare(?:@[^\s]+)?)$/
+		);
+	const declaresVinext = dependencies.vinext !== undefined;
 	const configuredForOpenNext =
-		(typeof buildScript === "string" &&
-			invokesBuildTool(
-				buildScript,
-				/^(?:opennextjs-cloudflare(?:\.cmd)?|@opennextjs\/cloudflare(?:@[^\s]+)?)$/
-			)) ||
-		(!usesVinext &&
+		explicitlyBuildsWithOpenNext ||
+		(!declaresVinext &&
 			dependencies["@opennextjs/cloudflare"] !== undefined &&
 			(configured ||
 				(typeof wranglerMain === "string" &&
 					posix
 						.normalize(wranglerMain.replaceAll("\\", "/"))
-						.startsWith(".open-next/"))));
+						.startsWith(".open-next/"))) &&
+			!(
+				typeof buildScript === "string" &&
+				invokesBuildTool(buildScript, /^vinext(?:\.cmd)?$/, "build") &&
+				getInstalledPackageVersion("vinext", projectPath) !== undefined
+			));
 	const supportsStaticExport = exactVersion
 		? semiver(exactVersion, STATIC_EXPORT_MINIMUM_NEXT_VERSION) >= 0
 		: typeof declaredRange === "string" &&
@@ -89,7 +92,7 @@ export function getCfNextBuild(
 	if (
 		supportsStaticExport &&
 		(needsOpenNext || configuredForOpenNext) &&
-		!usesVinext &&
+		!declaresVinext &&
 		(configuredForOpenNext ||
 			getInstalledPackageVersion("vinext", projectPath) === undefined)
 	) {
