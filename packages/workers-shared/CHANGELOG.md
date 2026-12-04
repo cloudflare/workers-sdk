@@ -1,5 +1,15 @@
 # @cloudflare/workers-shared
 
+## 0.20.2
+
+### Patch Changes
+
+- [#17380](https://github.com/cloudflare/workers-sdk/pull/17380) [`f51bd35`](https://github.com/cloudflare/workers-sdk/commit/f51bd3575486d139f8bc135fbc1f352f6ac47a8a) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Apply the headers of every `_headers` block for a repeated Workers Static Assets path
+
+  Workers Static Assets local development now merges repeated path blocks like production: repeated header names are combined in file order, and `!` unsets are applied before all assignments for that path, even when the unset appears in a later block.
+
+  When multiple distinct paths match a request, local development now applies those rules in sorted path-key order rather than file order, matching the production deploy pipeline. This also applies to the experimental `_headers` support in Vite dev, so it agrees with Vite preview.
+
 ## 0.20.1
 
 ### Patch Changes
