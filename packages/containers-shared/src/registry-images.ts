@@ -156,17 +156,21 @@ async function listReposWithTags(
 			}
 			repositories.set(repository, merged);
 		}
-		const cursor = nextCatalogCursor(response.headers.get("Link"), nextUrl);
-		if (cursor === undefined) {
+		const query = nextCatalogQuery(response.headers.get("Link"), nextUrl);
+		if (query === undefined) {
 			break;
 		}
-		if (seenCursors.has(cursor)) {
+		// Reuse only the link's query, keeping credentials on the configured
+		// registry. All of it: besides `last`, the registry can send a
+		// `page_token` that lets it resume a page without re-scanning.
+		const next = new URL(catalogUrl);
+		for (const [name, value] of query) {
+			next.searchParams.set(name, value);
+		}
+		if (seenCursors.has(next.search)) {
 			throw new Error("Registry catalog pagination repeated a cursor.");
 		}
-		seenCursors.add(cursor);
-		// Only reuse the cursor, keeping credentials on the configured registry.
-		const next = new URL(catalogUrl);
-		next.searchParams.set("last", cursor);
+		seenCursors.add(next.search);
 		nextUrl = next.href;
 	}
 	return Object.fromEntries(
@@ -175,10 +179,10 @@ async function listReposWithTags(
 }
 
 // Accept standard Link headers and the managed registry's bare-URL variant.
-function nextCatalogCursor(
+function nextCatalogQuery(
 	header: string | null,
 	baseUrl: string
-): string | undefined {
+): URLSearchParams | undefined {
 	if (!header) {
 		return undefined;
 	}
@@ -196,11 +200,11 @@ function nextCatalogCursor(
 		if (!target) {
 			throw new Error("Registry catalog next-page link is missing a URL.");
 		}
-		const cursor = new URL(target, baseUrl).searchParams.get("last");
-		if (!cursor) {
+		const query = new URL(target, baseUrl).searchParams;
+		if (!query.get("last") && !query.get("page_token")) {
 			throw new Error("Registry catalog next-page link is missing a cursor.");
 		}
-		return cursor;
+		return query;
 	}
 	return undefined;
 }
