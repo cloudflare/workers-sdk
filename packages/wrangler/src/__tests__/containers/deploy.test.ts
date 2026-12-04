@@ -4926,7 +4926,7 @@ describe("wrangler deploy with containers and dispatch namespace", () => {
 		msw.use(...mswListNewDeploymentsLatestFull);
 		msw.use(
 			http.get(
-				`*/accounts/:accountId/workers/scripts/:scriptName/secrets`,
+				`*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/secrets`,
 				() => HttpResponse.json(createFetchResult([])),
 				{ once: false }
 			)

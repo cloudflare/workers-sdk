@@ -5,9 +5,12 @@ import type { Config } from "@cloudflare/workers-utils/config";
 export async function fetchSecrets(
 	config: Config,
 	scriptName: string,
-	accountId: string
+	accountId: string,
+	dispatchNamespace?: string
 ): Promise<{ name: string; type: string }[]> {
-	const url = `/accounts/${accountId}/workers/scripts/${scriptName}/secrets`;
+	const url = dispatchNamespace
+		? `/accounts/${accountId}/workers/dispatch/namespaces/${dispatchNamespace}/scripts/${scriptName}/secrets`
+		: `/accounts/${accountId}/workers/scripts/${scriptName}/secrets`;
 
 	return fetchResult<{ name: string; type: string }[]>(config, url);
 }
@@ -15,7 +18,8 @@ export async function fetchSecrets(
 export async function checkRemoteSecretsOverride(
 	config: Config,
 	scriptName: string,
-	accountId: string
+	accountId: string,
+	dispatchNamespace?: string
 ): Promise<
 	| {
 			override: false;
@@ -32,7 +36,12 @@ export async function checkRemoteSecretsOverride(
 		const secretNames = new Set<string>();
 
 		try {
-			const secrets = await fetchSecrets(config, scriptName, accountId);
+			const secrets = await fetchSecrets(
+				config,
+				scriptName,
+				accountId,
+				dispatchNamespace
+			);
 
 			for (const secret of secrets) {
 				secretNames.add(secret.name);

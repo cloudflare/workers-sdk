@@ -360,7 +360,8 @@ export async function preUploadApiChecks(
 	const remoteSecretsCheck = await checkRemoteSecretsOverride(
 		config,
 		name,
-		accountId
+		accountId,
+		props.command === "deploy" ? props.dispatchNamespace : undefined
 	);
 
 	if (remoteSecretsCheck?.override) {

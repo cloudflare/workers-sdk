@@ -1,5 +1,6 @@
 import { rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { getSettings } from "@cloudflare/deploy-helpers";
 import {
 	readWranglerConfig,
 	runInTempDir,
@@ -2729,3 +2730,39 @@ function mockCreateAgentMemoryNamespace(
 		)
 	);
 }
+
+describe("getSettings", () => {
+	mockAccountId();
+	mockApiToken();
+
+	it("should fetch settings from the dispatch namespace when one is given", async ({
+		expect,
+	}) => {
+		msw.use(
+			http.get(
+				"*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/settings",
+				({ params }) => {
+					expect(params.namespace).toBe("my-namespace");
+					expect(params.scriptName).toBe("test-name");
+					return HttpResponse.json(
+						createFetchResult({
+							bindings: [
+								{ type: "kv_namespace", name: "KV", namespace_id: "kv-id" },
+							],
+						})
+					);
+				}
+			)
+		);
+
+		const settings = await getSettings(
+			{},
+			"some-account-id",
+			"test-name",
+			"my-namespace"
+		);
+		expect(settings.bindings).toEqual([
+			{ type: "kv_namespace", name: "KV", namespace_id: "kv-id" },
+		]);
+	});
+});
