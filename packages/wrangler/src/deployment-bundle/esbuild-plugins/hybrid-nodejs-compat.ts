@@ -153,6 +153,8 @@ function handleUnenvAliasedPackages(
 ) {
 	// esbuild expects alias paths to be absolute
 	const aliasAbsolute: Record<string, string> = {};
+	// Aliases to native modules that workerd provides, left as external imports
+	const nativeAliases = new Set<string>();
 	for (const [module, unresolvedAlias] of Object.entries(alias)) {
 		// Native Node.js modules are provided by workerd at runtime, so they must not be resolved
 		// against the host Node.js, which may not provide them (e.g. `_stream_wrap` in Node.js 26).
@@ -162,6 +164,7 @@ function handleUnenvAliasedPackages(
 			nonPrefixedNodeModules.includes(unresolvedAlias);
 		if (isNodeBuiltin && external.includes(unresolvedAlias)) {
 			aliasAbsolute[module] = unresolvedAlias;
+			nativeAliases.add(module);
 			continue;
 		}
 		try {
@@ -190,10 +193,10 @@ function handleUnenvAliasedPackages(
 			};
 		}
 
-		// Resolve the alias to its absolute path and potentially mark it as external
+		// Resolve the alias to its absolute path, or keep native modules as external imports
 		return {
 			path: aliasAbsolute[args.path],
-			external: external.includes(unresolvedAlias),
+			external: nativeAliases.has(args.path),
 		};
 	});
 
