@@ -50,7 +50,12 @@ export function nodejsHybridPlugin({
 
 			errorOnServiceWorkerFormat(build, nodeJsModuleRegexp);
 			handleRequireCallsToNodeJSBuiltins(build, nodeJsModuleRegexp);
-			handleUnenvAliasedPackages(build, alias, external);
+			handleUnenvAliasedPackages(
+				build,
+				alias,
+				external,
+				nonPrefixedNodeModules
+			);
 			handleNodeJSGlobals(build, inject, polyfill);
 		},
 	};
@@ -138,18 +143,24 @@ function handleRequireCallsToNodeJSBuiltins(
  * @param build ESBuild PluginBuild.
  * @param alias Aliases resolved to absolute paths.
  * @param external external modules.
+ * @param nonPrefixedNodeModules Node.js built-in modules importable without the `node:` prefix.
  */
 function handleUnenvAliasedPackages(
 	build: PluginBuild,
 	alias: Record<string, string>,
-	external: readonly string[]
+	external: readonly string[],
+	nonPrefixedNodeModules: readonly string[]
 ) {
 	// esbuild expects alias paths to be absolute
 	const aliasAbsolute: Record<string, string> = {};
 	for (const [module, unresolvedAlias] of Object.entries(alias)) {
-		// External modules are provided by workerd at runtime, so they must not be resolved
+		// Native Node.js modules are provided by workerd at runtime, so they must not be resolved
 		// against the host Node.js, which may not provide them (e.g. `_stream_wrap` in Node.js 26).
-		if (external.includes(unresolvedAlias)) {
+		// Bare names outside `nonPrefixedNodeModules` (e.g. `sqlite`) are npm packages, not built-ins.
+		const isNodeBuiltin =
+			unresolvedAlias.startsWith("node:") ||
+			nonPrefixedNodeModules.includes(unresolvedAlias);
+		if (isNodeBuiltin && external.includes(unresolvedAlias)) {
 			aliasAbsolute[module] = unresolvedAlias;
 			continue;
 		}
