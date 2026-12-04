@@ -1,5 +1,27 @@
 # @cloudflare/config
 
+## 1.0.0-rc.8
+
+### Minor Changes
+
+- [#17343](https://github.com/cloudflare/workers-sdk/pull/17343) [`13ea184`](https://github.com/cloudflare/workers-sdk/commit/13ea184589d4138f33e1d64fc0843ce84f2cfeec) Thanks [@jamesopstad](https://github.com/jamesopstad)! - Throw a formatted `ConfigValidationError` from `loadAndParseConfig` and `loadAndParseConfigSettings`
+
+  This is a breaking change to the release candidate API. The load functions no longer return a Zod safe-parse result. They return the parsed value with the imported files, as `{ config, dependencies }` or `{ settings, dependencies }`, and throw a `ConfigValidationError` when the config is invalid. Its `message` is ready to show to users, so every tool reports an invalid config the same way without a copy of Zod to format it:
+
+  ```text
+  Invalid `cloudflare.config.ts`:
+  ✖ Invalid input: expected string, received number
+    → at worker.compatibilityDate
+  ```
+
+  The error also has `configPath` and `issues`, the plain list of Zod issues, for structured output. Like `ZodError`'s `issues`, they are not enumerable, so logging the error shows only its message. Detect it with `instanceof ConfigValidationError`. Errors loading the file, such as a missing default export, are thrown as before. `resolveAndParseConfig` and `resolveAndParseConfigSettings`, which validate a value that is already loaded, still return a safe-parse result.
+
+### Patch Changes
+
+- [#17377](https://github.com/cloudflare/workers-sdk/pull/17377) [`ce261ba`](https://github.com/cloudflare/workers-sdk/commit/ce261ba7aa4a615e92368d780ef5dc9f021d6a6e) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-02
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
 ## 1.0.0-rc.7
 
 ### Patch Changes
