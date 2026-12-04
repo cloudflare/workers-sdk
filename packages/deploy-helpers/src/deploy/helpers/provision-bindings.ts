@@ -1262,7 +1262,8 @@ async function collectPendingResources(
 	scriptName: string,
 	bindings: StartDevWorkerInput["bindings"],
 	d1ListCommand: string,
-	d1DeleteCommand: string
+	d1DeleteCommand: string,
+	dispatchNamespace?: string
 ): Promise<{
 	pendingResources: PendingResource[];
 	resolvedResources: PendingResource[];
@@ -1271,7 +1272,12 @@ async function collectPendingResources(
 	let settings: Settings | undefined;
 
 	try {
-		settings = await getSettings(complianceConfig, accountId, scriptName);
+		settings = await getSettings(
+			complianceConfig,
+			accountId,
+			scriptName,
+			dispatchNamespace
+		);
 	} catch {
 		logger.debug("No settings found");
 	}
@@ -1343,6 +1349,7 @@ export async function provisionBindings(
 		d1ListCommand: string;
 		d1DeleteCommand: string;
 		provisioningRecovery?: ProvisioningRecovery;
+		dispatchNamespace?: string;
 	}
 ): Promise<ProvisionBindingsResult> {
 	const configPath = config.userConfigPath ?? config.configPath;
@@ -1353,7 +1360,8 @@ export async function provisionBindings(
 			scriptName,
 			bindings,
 			options.d1ListCommand,
-			options.d1DeleteCommand
+			options.d1DeleteCommand,
+			options.dispatchNamespace
 		);
 
 	if (pendingResources.length > 0) {
@@ -1472,11 +1480,14 @@ export async function provisionBindings(
 export function getSettings(
 	complianceConfig: ComplianceConfig,
 	accountId: string,
-	scriptName: string
+	scriptName: string,
+	dispatchNamespace?: string
 ) {
 	return fetchResult<Settings>(
 		complianceConfig,
-		`/accounts/${accountId}/workers/scripts/${scriptName}/settings`
+		dispatchNamespace
+			? `/accounts/${accountId}/workers/dispatch/namespaces/${dispatchNamespace}/scripts/${scriptName}/settings`
+			: `/accounts/${accountId}/workers/scripts/${scriptName}/settings`
 	);
 }
 
