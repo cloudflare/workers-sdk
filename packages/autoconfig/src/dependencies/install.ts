@@ -12,6 +12,7 @@ import {
 import { satisfies, subset, valid, validRange } from "semver";
 import { glob } from "tinyglobby";
 import { fileExists } from "../file-exists";
+import { writePnpmBuildApprovals } from "../pnpm-build-approvals";
 import { getWranglerUpgradeSpec, isVersionSupported } from "./wrangler-version";
 import type { MigrationBundler } from "../wrangler-config/types";
 import type { PackageManager } from "@cloudflare/workers-utils";
@@ -695,7 +696,8 @@ export async function planWranglerDependencyUpgrade(
 }
 
 /**
- * Installs planned project dependencies with the detected package manager.
+ * Installs planned project dependencies with the detected package manager. With pnpm, it
+ * first approves the build scripts of the native dependencies those packages bring in.
  *
  * @param packageDirectory Directory containing the project's package.json.
  * @param dependencies Packages to install in their dependency sections.
@@ -728,9 +730,14 @@ export async function installProjectDependencies(
 		: getLockFiles(packageManager).map((lockFile) =>
 				path.join(lockFileDirectory, lockFile)
 			);
+	const buildApprovals =
+		packageManager.type === "pnpm"
+			? await writePnpmBuildApprovals(packageDirectory, { dryRun: true })
+			: undefined;
 	const packageFilePaths = [
 		path.join(packageDirectory, "package.json"),
 		...lockFilePaths,
+		...(buildApprovals ? [buildApprovals.workspacePath] : []),
 	];
 	if (options.dryRun) {
 		return {
@@ -740,6 +747,9 @@ export async function installProjectDependencies(
 	}
 
 	const before = await readFiles(packageFilePaths);
+	if (buildApprovals) {
+		await writePnpmBuildApprovals(packageDirectory);
+	}
 
 	for (const dev of [true, false]) {
 		const packages = dependencies
