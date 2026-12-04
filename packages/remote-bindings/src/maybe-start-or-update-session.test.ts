@@ -190,6 +190,7 @@ describe("maybeStartOrUpdateRemoteProxySession", () => {
 					accountId: "account",
 					apiToken: { apiToken: "token" },
 				}),
+				key: "account",
 			},
 			{ cliDisplayName: "Wrangler", logger: createTestLogger() },
 			startSession
@@ -198,6 +199,170 @@ describe("maybeStartOrUpdateRemoteProxySession", () => {
 		expect(startSession).toHaveBeenCalledWith(
 			{ AI: { type: "ai", remote: true } },
 			expect.anything()
+		);
+	});
+
+	it.for<{
+		name: string;
+		variable: string | undefined;
+		configured: "public" | "fedramp-high" | undefined;
+		region: string;
+	}>([
+		{
+			name: "public without a region",
+			variable: undefined,
+			configured: undefined,
+			region: "public",
+		},
+		{
+			name: "the configured region",
+			variable: undefined,
+			configured: "fedramp-high",
+			region: "fedramp_high",
+		},
+		{
+			name: "CLOUDFLARE_COMPLIANCE_REGION over the configured region",
+			variable: "public",
+			configured: "fedramp-high",
+			region: "public",
+		},
+	])(
+		"uses $name for a cloudflare.config.ts session and its credentials",
+		async ({ variable, configured, region }, { expect, onTestFinished }) => {
+			onTestFinished(() => {
+				vi.unstubAllEnvs();
+			});
+			vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", variable);
+			const startSession = vi.fn<typeof startRemoteProxySession>(async () =>
+				createTestSession()
+			);
+			const hook = vi.fn(testAuth);
+
+			const result = await maybeStartOrUpdateRemoteProxySession(
+				{
+					target: "cf",
+					env: { AI: { type: "ai", dev: { remote: true } } },
+					complianceRegion: configured,
+				},
+				undefined,
+				{ hook, key: "account" },
+				{ cliDisplayName: "cf", logger: createTestLogger() },
+				startSession
+			);
+
+			expect(startSession).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ complianceRegion: region })
+			);
+			expect(result?.complianceRegion).toBe(region);
+			// The session resolves its credentials through the hook it's given
+			const sessionAuth = startSession.mock.calls[0]?.[1].auth;
+			expect(typeof sessionAuth).toBe("function");
+			await (sessionAuth as () => Promise<unknown>)();
+			expect(hook).toHaveBeenCalledWith({ complianceRegion: region });
+		}
+	);
+
+	it("passes the configured region of a Wrangler configuration as is", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		// Wrangler's helpers resolve it, reporting an error when they differ
+		vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", "fedramp_high");
+		const startSession = vi.fn<typeof startRemoteProxySession>(async () =>
+			createTestSession()
+		);
+
+		await maybeStartOrUpdateRemoteProxySession(
+			{ bindings: { AI: { type: "ai", remote: true } } },
+			undefined,
+			testAuth,
+			{ cliDisplayName: "Wrangler", logger: createTestLogger() },
+			startSession
+		);
+
+		expect(startSession).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ complianceRegion: undefined, auth: testAuth })
+		);
+	});
+
+	it("doesn't read CLOUDFLARE_COMPLIANCE_REGION when no session is needed", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", "invalid");
+
+		await expect(
+			maybeStartOrUpdateRemoteProxySession(
+				{ target: "cf", env: { KV: { type: "kv", id: "local-only" } } },
+				undefined,
+				{ hook: testAuth, key: "account" },
+				{ cliDisplayName: "cf", logger: createTestLogger() },
+				vi.fn<typeof startRemoteProxySession>()
+			)
+		).resolves.toBeNull();
+	});
+
+	it("restarts a session when its compliance region changes", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		const startSession = vi.fn<typeof startRemoteProxySession>(async () =>
+			createTestSession()
+		);
+		const workerConfig = {
+			target: "cf" as const,
+			env: { AI: { type: "ai" as const, dev: { remote: true } } },
+			complianceRegion: "fedramp-high" as const,
+		};
+		const auth = { hook: testAuth, key: "account" };
+		const context: RemoteBindingsContext = {
+			cliDisplayName: "cf",
+			logger: createTestLogger(),
+		};
+
+		const first = await maybeStartOrUpdateRemoteProxySession(
+			workerConfig,
+			undefined,
+			auth,
+			context,
+			startSession
+		);
+		// The same effective region keeps the session
+		vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", "fedramp_high");
+		const second = await maybeStartOrUpdateRemoteProxySession(
+			workerConfig,
+			first,
+			auth,
+			context,
+			startSession
+		);
+		expect(second?.session).toBe(first?.session);
+
+		vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", "public");
+		const third = await maybeStartOrUpdateRemoteProxySession(
+			workerConfig,
+			second,
+			auth,
+			context,
+			startSession
+		);
+
+		expect(first?.session.dispose).toHaveBeenCalled();
+		expect(third?.session).not.toBe(first?.session);
+		expect(startSession).toHaveBeenLastCalledWith(
+			expect.anything(),
+			expect.objectContaining({ complianceRegion: "public" })
 		);
 	});
 

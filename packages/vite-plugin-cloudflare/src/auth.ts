@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
 import { format } from "node:util";
 import { inputPrompt } from "@cloudflare/cli-shared-helpers/interactive";
+import { createRemoteBindingsAuth } from "@cloudflare/remote-bindings/auth";
 import {
 	createCfAuth,
 	createCfProfileStore,
@@ -91,44 +91,32 @@ export function createAuthForProfile(
 /**
  * Get the cf credentials for remote bindings sessions.
  *
- * The key includes the resolved profile, `CLOUDFLARE_ACCOUNT_ID` and
- * `CLOUDFLARE_API_TOKEN`, so a change to any of them restarts the session with
- * the new credentials. The variables can change when Vite restarts after an
- * edit to a `.env` file. The key is hashed so it holds no secret.
+ * The variables in the key can change when Vite restarts after an edit to a
+ * `.env` file, which restarts the session with the new credentials.
  *
- * @param profileDir - Directory used to resolve the cf auth profile.
- * @param accountId - The configured account ID, if any.
- * @param getAuth - Returns the auth instance shared by this Vite project.
+ * @param options.profileDir - Directory used to resolve the cf auth profile.
+ * @param options.accountId - The configured account ID, if any.
+ * `CLOUDFLARE_ACCOUNT_ID` takes precedence over it.
+ * @param options.getAuth - Returns the auth instance shared by this Vite project.
  * @returns A hook resolving the account ID and API token, with a key
  * identifying those credentials.
  */
-export function getRemoteBindingsAuth(
-	profileDir: string,
-	accountId: string | undefined,
-	getAuth: () => CloudflareAuth
-): RemoteBindingsAuth {
+export function getRemoteBindingsAuth({
+	profileDir,
+	accountId,
+	getAuth,
+}: {
+	profileDir: string;
+	accountId: string | undefined;
+	getAuth: () => CloudflareAuth;
+}): RemoteBindingsAuth {
 	const auth = getAuth();
-	return {
-		hook: async () => {
-			return {
-				accountId: await auth.requireAuth(
-					accountId ? { account_id: accountId } : {}
-				),
-				apiToken: auth.requireApiToken(),
-			};
-		},
-		key: createHash("sha256")
-			.update(
-				JSON.stringify([
-					profileDir,
-					accountId,
-					process.env.CLOUDFLARE_ACCOUNT_ID,
-					process.env.CLOUDFLARE_API_TOKEN,
-					auth.getActiveProfile(),
-				])
-			)
-			.digest("hex"),
-	};
+	return createRemoteBindingsAuth({
+		profileDir,
+		profile: auth.getActiveProfile(),
+		accountId,
+		getAuth: () => auth,
+	});
 }
 
 /** Adapt Vite's logger to the shared Cloudflare API logger interface. */
