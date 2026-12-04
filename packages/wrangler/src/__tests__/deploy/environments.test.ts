@@ -258,6 +258,44 @@ describe("deploy", () => {
 			`);
 		});
 
+		it.for([
+			{ code: 10092, message: "workers.api.error.environment_not_found" },
+			{ code: 10007, message: "This Worker does not exist on your account." },
+		])(
+			"should upload a new Worker to dispatch namespace when the API reports it missing with code $code",
+			async ({ code, message }, { expect }) => {
+				writeWranglerConfig();
+				fs.writeFileSync(
+					"index.js",
+					`export default { fetch() { return new Response("Hello, World!"); } }`
+				);
+				mockUploadWorkerRequest({
+					expectedMainModule: "index.js",
+					expectedDispatchNamespace: "test-dispatch-namespace",
+				});
+				msw.use(
+					http.get(
+						"*/accounts/:accountId/workers/dispatch/namespaces/:dispatchNamespace/scripts/:scriptName",
+						() =>
+							HttpResponse.json({
+								success: false,
+								errors: [{ code, message }],
+								messages: [],
+								result: null,
+							})
+					)
+				);
+
+				await runWrangler(
+					"deploy --dispatch-namespace test-dispatch-namespace index.js"
+				);
+				expect(std.out).toContain("Uploaded test-name (TIMINGS)");
+				expect(std.out).toContain(
+					"Dispatch Namespace: test-dispatch-namespace"
+				);
+			}
+		);
+
 		it("should warn when crons are configured alongside --dispatch-namespace", async ({
 			expect,
 		}) => {
