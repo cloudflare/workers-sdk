@@ -1,7 +1,8 @@
 import assert from "node:assert";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
-import { relative, resolve } from "node:path";
+import { basename, dirname, relative, resolve } from "node:path";
+import { getUncommittedChanges } from "@cloudflare/cli-shared-helpers/git";
 import {
 	maybeAppendWranglerToGitIgnoreLikeFile,
 	maybeAppendWranglerToGitIgnore,
@@ -26,6 +27,12 @@ import {
 import * as find from "empathic/find";
 import { getScaffoldedProjectAssetsIgnoreEntries } from "./assets-ignore";
 import {
+	addMigrationTodos,
+	renderCloudflareConfig as renderMigratedCloudflareConfig,
+	renderWranglerConfig,
+} from "./cloudflare-config/render";
+import { planCfDependencyInstallation } from "./dependencies/install";
+import {
 	assertCfBuildSupported,
 	assertNonConfigured,
 	assertProjectCommandsAvailable,
@@ -33,12 +40,14 @@ import {
 	displayAutoConfigDetails,
 	getProjectCommand,
 	getDetailsForAutoConfig,
+	isWranglerWorker,
 } from "./details";
 import {
 	getViteRunner,
 	readWorkspacePackage,
 	resolveViteRunnerExecutable,
 } from "./details/vite-commands";
+import { createFollowUp } from "./follow-ups";
 import {
 	isFrameworkSupported,
 	isKnownFramework,
@@ -63,6 +72,12 @@ import {
 	saveCloudflareTypesTsconfigUpdate,
 } from "./tsconfig";
 import { usesTypescript } from "./uses-typescript";
+import {
+	convertWranglerBuild,
+	convertWranglerSettings,
+} from "./wrangler-config/convert";
+import { toOutputValue } from "./wrangler-config/helpers";
+import { findSecretFiles, readWranglerConfig } from "./wrangler-config/read";
 import type { AutoConfigContext, AutoConfigTarget } from "./context";
 import type { ViteRunner } from "./details/vite-commands";
 import type {
@@ -78,6 +93,11 @@ import type {
 	AutoConfigOptions,
 	AutoConfigSummary,
 } from "./types";
+import type {
+	MigrationBundler,
+	MigrationResult,
+	OutputObject,
+} from "./wrangler-config/types";
 import type { WorkerConfig } from "@cloudflare/config";
 import type { PackageJSON } from "@cloudflare/workers-utils";
 import type { RawConfig } from "@cloudflare/workers-utils/config";
@@ -156,8 +176,14 @@ export async function runAutoConfig(
 		}
 	}
 
+	const wranglerConfigPath = autoConfigDetails.wranglerConfig?.configPath;
+	// On cf, a Wrangler Worker without a framework has nothing to set up beyond its config
+	const setUpFramework =
+		target !== "cf" || !isWranglerWorker(autoConfigDetails);
+	const { outputDir } = autoConfigDetails;
+	// An empty folder name is as missing as no folder at all
 	assert(
-		autoConfigDetails.outputDir,
+		Boolean(outputDir) || !setUpFramework,
 		"The Output Directory is unexpectedly missing"
 	);
 
@@ -193,23 +219,24 @@ export async function runAutoConfig(
 		);
 	}
 
-	const dryRunConfigurationResults = await configureFramework(
-		autoConfigDetails,
-		{
-			target,
-			outputDir: autoConfigDetails.outputDir,
-			projectPath: autoConfigDetails.projectPath,
-			workerName: autoConfigDetails.workerName,
-			buildCommand: autoConfigDetails.buildCommand,
-			isWorkspaceRoot,
-			dryRun: true,
-			packageManager,
-			context,
-			wranglerConfig: autoConfigDetails.wranglerConfig,
-		}
-	);
+	const dryRunConfigurationResults =
+		setUpFramework && outputDir !== undefined
+			? await configureFramework(autoConfigDetails, {
+					target,
+					outputDir,
+					projectPath: autoConfigDetails.projectPath,
+					workerName: autoConfigDetails.workerName,
+					buildCommand: autoConfigDetails.buildCommand,
+					isWorkspaceRoot,
+					dryRun: true,
+					packageManager,
+					context,
+					wranglerConfig: autoConfigDetails.wranglerConfig,
+				})
+			: { workerConfig: null };
 	// cloudflare.config.ts is the only place cf saves the Worker name
 	const skipCloudflareConfig =
+		wranglerConfigPath === undefined &&
 		dryRunConfigurationResults.optionalCloudflareConfig === true &&
 		!skipConfirmations &&
 		!(await context.dialogs.confirm(
@@ -226,24 +253,51 @@ export async function runAutoConfig(
 		defaultWorkerConfig,
 		dryRunConfigurationResults.workerConfig
 	);
-	if (
-		target === "cf" &&
-		dryRunConfigurationResults.buildTool === "wrangler" &&
-		dryRunConfigurationResults.buildConfig &&
-		existsSync(resolve(autoConfigDetails.projectPath, "wrangler.config.ts"))
-	) {
-		throw new FatalError(
-			"Cannot generate wrangler.config.ts because the file already exists. Remove or rename the existing file, then run autoconfig again.",
-			{ telemetryMessage: "autoconfig wrangler config conflict" }
-		);
-	}
-
 	const scaffold = getCfProjectScaffold(
 		autoConfigDetails,
 		dryRunConfigurationResults,
 		target,
 		workspaceVite
 	);
+	// On cf, a Wrangler config is migrated to `cloudflare.config.ts` in this same pass, so
+	// nothing is written before the plan is confirmed, and the project's own settings win
+	const wranglerMigration =
+		target === "cf" && wranglerConfigPath
+			? await planWranglerMigration(wranglerConfigPath, {
+					workerName: autoConfigDetails.workerName,
+					workerConfig: dryRunConfigurationResults.workerConfig ?? {},
+					buildConfig:
+						dryRunConfigurationResults.buildTool === "wrangler"
+							? dryRunConfigurationResults.buildConfig
+							: undefined,
+					bundler:
+						dryRunConfigurationResults.buildTool ??
+						autoConfigOptions.bundler ??
+						(hasProjectDependency(
+							autoConfigDetails.packageJson,
+							"@cloudflare/vite-plugin"
+						)
+							? "vite"
+							: "wrangler"),
+					outputDir,
+					installsPackages:
+						autoConfigDetails.packageJson !== undefined ||
+						scaffold?.createPackageJson === true,
+				})
+			: undefined;
+	if (
+		target === "cf" &&
+		((dryRunConfigurationResults.buildTool === "wrangler" &&
+			dryRunConfigurationResults.buildConfig) ||
+			wranglerMigration?.wranglerConfig) &&
+		existsSync(resolve(autoConfigDetails.projectPath, "wrangler.config.ts"))
+	) {
+		throw new FatalError(
+			"Cannot generate wrangler.config.ts because the file already exists. Remove or rename the existing file, then try again.",
+			{ telemetryMessage: "autoconfig wrangler config conflict" }
+		);
+	}
+
 	const { npx } = packageManager;
 	let buildCommand =
 		dryRunConfigurationResults.buildCommandOverride ??
@@ -262,7 +316,7 @@ export async function runAutoConfig(
 	}
 
 	const autoConfigSummary = await buildOperationsSummary(
-		{ ...autoConfigDetails, outputDir: autoConfigDetails.outputDir },
+		autoConfigDetails,
 		dryRunWorkerConfig,
 		dryRunConfigurationResults,
 		{
@@ -280,6 +334,34 @@ export async function runAutoConfig(
 		dryRunConfigurationResults.packageJsonScriptsOverrides
 	);
 
+	if (wranglerMigration !== undefined) {
+		logger.log(
+			`📄 Migrate ${basename(wranglerMigration.configPath)} to cloudflare.config.ts:`
+		);
+		logger.log(indentFileContent(wranglerMigration.cloudflareConfig));
+		logger.log("");
+		if (wranglerMigration.wranglerConfig) {
+			logger.log("📄 Create wrangler.config.ts:");
+			logger.log(indentFileContent(wranglerMigration.wranglerConfig));
+			logger.log("");
+		}
+		autoConfigSummary.wranglerMigration = wranglerMigration.result;
+	}
+
+	// A migration rewrites files the project already has, so setup names any uncommitted
+	// changes as part of its question, rather than refusing to run
+	const uncommittedChanges =
+		wranglerMigration === undefined
+			? undefined
+			: await getUncommittedChanges(autoConfigDetails.projectPath);
+	const uncommittedChangesNotice = uncommittedChanges?.length
+		? `The Git worktree has uncommitted changes: ${formatPaths(uncommittedChanges)}.`
+		: undefined;
+	if (uncommittedChangesNotice && skipConfirmations) {
+		logger.warn(uncommittedChangesNotice);
+		logger.log("");
+	}
+
 	if (dryRun) {
 		logger.log(`✋  ${"Autoconfig process run in dry-run mode, exiting now."}`);
 		logger.log("");
@@ -295,13 +377,16 @@ export async function runAutoConfig(
 				: scaffold?.createTsconfig === "fallback" &&
 					"tsconfig.json (if the framework doesn't create one)",
 		].filter(Boolean);
+		const notice = uncommittedChangesNotice
+			? `${uncommittedChangesNotice} `
+			: "";
 		const confirmed =
 			newProjectFiles.length > 0
 				? await context.dialogs.confirm(
-						`Proceed with setup and create ${newProjectFiles.join(" and ")}${scaffold?.createTsconfig === "fallback" ? " and install TypeScript if needed" : ""}?`,
+						`${notice}Proceed with setup and create ${newProjectFiles.join(" and ")}${scaffold?.createTsconfig === "fallback" ? " and install TypeScript if needed" : ""}?`,
 						{ defaultValue: true, fallbackValue: true }
 					)
-				: await context.dialogs.confirm("Proceed with setup?");
+				: await context.dialogs.confirm(`${notice}Proceed with setup?`);
 		if (!confirmed) {
 			throw new FatalError("Setup cancelled", {
 				telemetryMessage: "autoconfig run setup cancelled",
@@ -363,7 +448,10 @@ export async function runAutoConfig(
 					cwd: workspaceViteRoot,
 				});
 			}
-			if (dryRunConfigurationResults.buildTool === "wrangler") {
+			if (
+				dryRunConfigurationResults.buildTool === "wrangler" ||
+				wranglerMigration?.wranglerConfig
+			) {
 				await installWrangler(
 					packageManager.type,
 					isWorkspaceRoot,
@@ -383,18 +471,21 @@ export async function runAutoConfig(
 		);
 	}
 
-	const configurationResults = await configureFramework(autoConfigDetails, {
-		target,
-		outputDir: autoConfigDetails.outputDir,
-		projectPath: autoConfigDetails.projectPath,
-		workerName: autoConfigDetails.workerName,
-		buildCommand: autoConfigDetails.buildCommand,
-		isWorkspaceRoot,
-		dryRun: false,
-		packageManager,
-		context,
-		wranglerConfig: autoConfigDetails.wranglerConfig,
-	});
+	const configurationResults =
+		setUpFramework && outputDir !== undefined
+			? await configureFramework(autoConfigDetails, {
+					target,
+					outputDir,
+					projectPath: autoConfigDetails.projectPath,
+					workerName: autoConfigDetails.workerName,
+					buildCommand: autoConfigDetails.buildCommand,
+					isWorkspaceRoot,
+					dryRun: false,
+					packageManager,
+					context,
+					wranglerConfig: autoConfigDetails.wranglerConfig,
+				})
+			: { workerConfig: null };
 	const workerConfig = mergeWorkerConfig(
 		defaultWorkerConfig,
 		skipCloudflareConfig ? null : configurationResults.workerConfig
@@ -462,10 +553,19 @@ export async function runAutoConfig(
 				projectPath,
 				Boolean(workerConfig?.entrypoint)
 			);
-		} else if (workerConfig?.entrypoint) {
+		} else if (
+			workerConfig?.entrypoint ||
+			(wranglerMigration && autoConfigDetails.wranglerConfig?.main)
+		) {
 			await saveCloudflareTypesTsconfigUpdate(projectPath, context);
 		}
-		if (
+		if (wranglerMigration?.wranglerConfig) {
+			await writeFile(
+				resolve(projectPath, "wrangler.config.ts"),
+				wranglerMigration.wranglerConfig
+			);
+		} else if (
+			wranglerMigration === undefined &&
 			configurationResults.buildTool === "wrangler" &&
 			configurationResults.buildConfig
 		) {
@@ -524,17 +624,30 @@ export async function runAutoConfig(
 		}
 	}
 
-	if (target === "cf" && workerConfig !== null) {
+	if (wranglerMigration !== undefined) {
+		// Replaces any config the framework's own tool scaffolded, such as `astro add`
+		await writeFile(
+			resolve(projectPath, "cloudflare.config.ts"),
+			wranglerMigration.cloudflareConfig
+		);
+	} else if (target === "cf" && workerConfig !== null) {
 		await saveCloudflareConfig(
 			projectPath,
 			workerConfig,
-			!isNextStaticExport(autoConfigDetails)
+			getCloudflareConfigForm(
+				autoConfigDetails,
+				scaffold,
+				enableTargetCliInstallation
+			)
 		);
 	}
 
 	// Setup can install missing packages or activate the plugin. Recheck command
 	// readiness after those changes, only when a build will actually be executed.
-	if (target === "cf" && runBuild && autoConfigDetails.commandError) {
+	// A migration that needs manual work leaves a config that throws until its TODOs are resolved
+	const buildsProject =
+		runBuild && wranglerMigration?.result.status !== "needs-intervention";
+	if (target === "cf" && buildsProject && autoConfigDetails.commandError) {
 		const configuredDetails = await getDetailsForAutoConfig({
 			projectPath: autoConfigDetails.projectPath,
 			target,
@@ -558,7 +671,7 @@ export async function runAutoConfig(
 		}
 		autoConfigSummary.buildCommand = buildCommand;
 	}
-	if (buildCommand && runBuild) {
+	if (buildCommand && buildsProject) {
 		await context.runCommand(
 			buildCommand,
 			autoConfigDetails.projectPath,
@@ -866,24 +979,180 @@ export async function saveWranglerJsonc(
 }
 
 /**
+ * Adds the settings an output object doesn't set yet, so the object's own values win.
+ *
+ * @param object The output object to add to
+ * @param settings The settings to add where missing
+ */
+function addMissingSettings(object: OutputObject, settings: object): void {
+	for (const [key, value] of Object.entries(settings)) {
+		const outputValue = toOutputValue(value);
+		if (
+			outputValue !== undefined &&
+			!object.properties.some((property) => property.key === key)
+		) {
+			object.properties.push({ key, value: outputValue });
+		}
+	}
+}
+
+/**
+ * Converts the project's Wrangler config for cf: its Worker settings, with the framework's
+ * settings that it doesn't set in every environment and preview, and its build settings for
+ * the bundler, with the framework's build settings that it doesn't set. A Wrangler project is
+ * already set up for its framework, so its own values win.
+ *
+ * @param configPath The project's Wrangler config file
+ * @param setup What setup decided for the project
+ * @param setup.workerName The Worker name confirmed in setup
+ * @param setup.workerConfig The Worker settings the framework's setup needs
+ * @param setup.buildConfig The build settings the framework's setup needs, if it builds with Wrangler
+ * @param setup.bundler The bundler the project builds with after setup
+ * @param setup.outputDir The folder the build writes to, if known
+ * @param setup.installsPackages Whether setup installs into a package.json in the project
+ * @returns The rendered `cloudflare.config.ts` and `wrangler.config.ts`, and the migration result
+ */
+async function planWranglerMigration(
+	configPath: string,
+	setup: {
+		workerName: string;
+		workerConfig: Partial<WorkerConfig>;
+		buildConfig?: BuildConfig;
+		bundler: MigrationBundler;
+		outputDir: string | undefined;
+		installsPackages: boolean;
+	}
+): Promise<{
+	configPath: string;
+	cloudflareConfig: string;
+	wranglerConfig: string | null;
+	result: MigrationResult;
+}> {
+	const rawConfig = readWranglerConfig(configPath);
+	const settings = convertWranglerSettings(
+		rawConfig,
+		await findSecretFiles(dirname(configPath))
+	);
+	const getWorker = (config: OutputObject | undefined) => {
+		const worker = config?.properties.find(
+			({ key }) => key === "worker"
+		)?.value;
+		return typeof worker === "object" &&
+			worker !== null &&
+			!Array.isArray(worker) &&
+			worker.kind === "object"
+			? worker
+			: undefined;
+	};
+	// A name changed in setup renames the default Worker; environments keep their own names
+	if (
+		typeof rawConfig.name === "string" &&
+		rawConfig.name !== setup.workerName
+	) {
+		for (const config of [settings.base.config, settings.base.previewConfig]) {
+			const name = getWorker(config)?.properties.find(
+				({ key }) => key === "name"
+			);
+			if (name) {
+				name.value = setup.workerName;
+			}
+		}
+	}
+	for (const { config, previewConfig } of [
+		settings.base,
+		...settings.environments.values(),
+	]) {
+		for (const worker of [getWorker(config), getWorker(previewConfig)]) {
+			if (worker) {
+				addMissingSettings(worker, setup.workerConfig);
+			}
+		}
+	}
+
+	const build = convertWranglerBuild(rawConfig, setup.bundler, setup.outputDir);
+	const { buildConfig } = setup;
+	if (buildConfig) {
+		build.toolingBase ??= { config: { kind: "object", properties: [] } };
+		for (const { config, previewConfig } of [
+			build.toolingBase,
+			...build.toolingEnvironments.values(),
+		]) {
+			for (const tooling of [config, previewConfig]) {
+				if (tooling) {
+					addMissingSettings(tooling, buildConfig);
+				}
+			}
+		}
+	}
+	const buildFollowUps = [...build.followUps];
+	// Without a package.json for setup to install into, the user has to install cf themselves
+	if (!setup.installsPackages) {
+		const packages =
+			setup.bundler === "vite"
+				? `\`cf@latest\` and \`@cloudflare/vite-plugin@${CF_VITE_PLUGIN_VERSION_RANGE}\``
+				: "`cf@latest`";
+		const { action } = await planCfDependencyInstallation(dirname(configPath));
+		if (action === "missing-manifest") {
+			buildFollowUps.push(
+				createFollowUp(
+					"cf-install-missing-manifest",
+					`No package.json was found. Create or locate the package that owns this Worker, then install ${packages} as dev dependencies before using the generated configuration.`
+				)
+			);
+		}
+		// The ancestor's packages may already provide cf, so this doesn't stop the config loading
+		if (action === "skipped-ancestor-package") {
+			buildFollowUps.push(
+				createFollowUp(
+					"cf-install-skipped",
+					`An ancestor package.json was found, but it was not modified because it may belong to another project. If the package that owns this Worker doesn't have them yet, install ${packages} as dev dependencies there.`,
+					{ blocking: false }
+				)
+			);
+		}
+	}
+	const followUps = [...settings.followUps, ...buildFollowUps];
+	const wranglerConfig = renderWranglerConfig(build);
+	return {
+		configPath,
+		cloudflareConfig: addMigrationTodos(
+			renderMigratedCloudflareConfig(settings),
+			buildFollowUps
+		),
+		wranglerConfig,
+		result: {
+			changedFiles: [
+				"cloudflare.config.ts",
+				...(wranglerConfig ? ["wrangler.config.ts"] : []),
+			],
+			followUps,
+			requiresInstall: false,
+			status: followUps.some(({ blocking }) => blocking)
+				? "needs-intervention"
+				: "complete",
+		},
+	};
+}
+
+/**
  * Writes the Worker configuration used by `cf`, unless the project already has one, such as
  * one migrated from a Wrangler config.
  *
  * @param projectPath The project directory
  * @param workerConfig The Worker configuration to write
- * @param typed Whether to reference cf's exported config type
+ * @param form How the file imports from cf
  */
 async function saveCloudflareConfig(
 	projectPath: string,
 	workerConfig: WorkerConfig,
-	typed: boolean
+	form: CloudflareConfigForm
 ): Promise<void> {
 	const configPath = resolve(projectPath, "cloudflare.config.ts");
 	if (existsSync(configPath)) {
 		return;
 	}
 
-	await writeFile(configPath, renderCloudflareConfig(workerConfig, typed));
+	await writeFile(configPath, renderCloudflareConfig(workerConfig, form));
 }
 
 /**
@@ -903,19 +1172,69 @@ async function saveWranglerConfigTs(
 }
 
 /**
+ * How `cloudflare.config.ts` imports from cf:
+ * - `defineConfig`: cf's helpers, in the same form as a migrated Wrangler config, which needs
+ *   cf installed in the project;
+ * - `typed`: only cf's types, so the file loads without a local cf;
+ * - `plain`: no import at all.
+ */
+type CloudflareConfigForm = "defineConfig" | "typed" | "plain";
+
+/**
+ * Chooses how setup's `cloudflare.config.ts` imports from cf. A project that has, or gets,
+ * cf as a dependency can import cf's helpers at runtime; any other, such as a folder of static
+ * files without a package.json, only references cf's types.
+ *
+ * @param autoConfigDetails The project being set up
+ * @param scaffold The project files setup creates, if any
+ * @param enableTargetCliInstallation Whether setup installs cf
+ * @returns The form to render the file in
+ */
+function getCloudflareConfigForm(
+	autoConfigDetails: AutoConfigDetailsForNonConfiguredProject,
+	scaffold: CfProjectScaffold | undefined,
+	enableTargetCliInstallation: boolean
+): CloudflareConfigForm {
+	if (isNextStaticExport(autoConfigDetails)) {
+		return "plain";
+	}
+	const { packageJson } = autoConfigDetails;
+	const hasPackageJson =
+		packageJson !== undefined || scaffold?.createPackageJson === true;
+	return hasProjectDependency(packageJson, "cf") ||
+		(hasPackageJson && enableTargetCliInstallation)
+		? "defineConfig"
+		: "typed";
+}
+
+/**
  * Renders a Worker configuration as a `cloudflare.config.ts` module.
  *
  * @param workerConfig The Worker configuration to render
- * @param typed Whether to reference cf's exported config type
+ * @param form How the file imports from cf
  * @returns The configuration module source
  */
 function renderCloudflareConfig(
 	workerConfig: WorkerConfig,
-	typed: boolean
+	form: CloudflareConfigForm
 ): string {
-	// Static directories may have no package.json or local cf installation.
+	if (form === "defineConfig") {
+		const worker = toOutputValue(workerConfig);
+		return renderMigratedCloudflareConfig({
+			base: {
+				config: {
+					kind: "object",
+					properties:
+						worker === undefined ? [] : [{ key: "worker", value: worker }],
+				},
+			},
+			environments: new Map(),
+			followUps: [],
+			imports: new Set(),
+		});
+	}
 	const declaration = `export default {\n  worker: ${JSON.stringify(workerConfig, null, 2).replaceAll("\n", "\n  ")}\n}`;
-	return typed
+	return form === "typed"
 		? `import type { CloudflareConfig } from "cf/config";\n\n${declaration} satisfies CloudflareConfig;\n`
 		: `${declaration};\n`;
 }
@@ -928,6 +1247,17 @@ function renderCloudflareConfig(
  */
 function renderWranglerConfigTs(buildConfig: BuildConfig): string {
 	return `import { defineWranglerConfig } from "wrangler/experimental-config";\n\nexport default defineWranglerConfig(${JSON.stringify(buildConfig, null, 2)});\n`;
+}
+
+/**
+ * Lists paths for a one-line message, naming the first three.
+ *
+ * @param paths The paths to list
+ * @returns The paths, comma-separated, with a count of any others
+ */
+function formatPaths(paths: string[]): string {
+	const shown = paths.slice(0, 3).join(", ");
+	return paths.length > 3 ? `${shown} and ${paths.length - 3} more` : shown;
 }
 
 /**
@@ -956,9 +1286,7 @@ function indentFileContent(content: string): string {
  * @returns A summary object describing all planned operations.
  */
 export async function buildOperationsSummary(
-	autoConfigDetails: AutoConfigDetailsForNonConfiguredProject & {
-		outputDir: NonNullable<AutoConfigDetails["outputDir"]>;
-	},
+	autoConfigDetails: AutoConfigDetailsForNonConfiguredProject,
 	workerConfig: WorkerConfig | null,
 	configurationResults: ConfigurationResults,
 	projectCommands: {
@@ -973,6 +1301,13 @@ export async function buildOperationsSummary(
 ): Promise<AutoConfigSummary> {
 	const { logger } = context;
 	logger.log("");
+	// runAutoConfig shows the migrated configs instead
+	const migratesWranglerConfig =
+		target === "cf" && Boolean(autoConfigDetails.wranglerConfig?.configPath);
+	// A migrated Worker's entrypoint comes from its Wrangler config
+	const hasWorkerCode =
+		Boolean(workerConfig?.entrypoint) ||
+		(migratesWranglerConfig && Boolean(autoConfigDetails.wranglerConfig?.main));
 	const wranglerConfig =
 		target === "wrangler"
 			? getWranglerConfig(workerConfig, configurationResults)
@@ -1109,13 +1444,9 @@ export async function buildOperationsSummary(
 			}
 		}
 
-		const containsServerSideCode =
-			// If there is an entrypoint then we know that there is server side code
-			!!workerConfig?.entrypoint;
-
 		if (
 			// If there is no server side code, then there is no need to add the cf-typegen script
-			containsServerSideCode &&
+			hasWorkerCode &&
 			(scaffold?.createTsconfig || usesTypescript(projectPath)) &&
 			!("cf-typegen" in existingScripts)
 		) {
@@ -1136,7 +1467,7 @@ export async function buildOperationsSummary(
 	// Projects with Worker code (an entrypoint) get the `cf-typegen` script. Its output in
 	// `.cloudflare/types` needs its own `include` entry, since patterns like `**/*` skip dot-directories
 	const tsconfigUpdate =
-		target === "cf" && workerConfig?.entrypoint
+		target === "cf" && hasWorkerCode
 			? getCloudflareTypesTsconfigUpdate(autoConfigDetails.projectPath)
 			: undefined;
 	if (scaffold?.createTsconfig === "required") {
@@ -1162,6 +1493,7 @@ export async function buildOperationsSummary(
 	if (
 		target === "cf" &&
 		workerConfig &&
+		!migratesWranglerConfig &&
 		!existsSync(resolve(projectPath, "cloudflare.config.ts"))
 	) {
 		logger.log("📄 Create cloudflare.config.ts:");
@@ -1169,7 +1501,11 @@ export async function buildOperationsSummary(
 			indentFileContent(
 				renderCloudflareConfig(
 					workerConfig,
-					!isNextStaticExport(autoConfigDetails)
+					getCloudflareConfigForm(
+						autoConfigDetails,
+						scaffold,
+						enableTargetCliInstallation
+					)
 				)
 			)
 		);
@@ -1178,6 +1514,7 @@ export async function buildOperationsSummary(
 
 	if (
 		target === "cf" &&
+		!migratesWranglerConfig &&
 		configurationResults.buildTool === "wrangler" &&
 		configurationResults.buildConfig
 	) {
