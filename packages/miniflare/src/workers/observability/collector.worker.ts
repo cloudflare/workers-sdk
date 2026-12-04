@@ -9,6 +9,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { TailToStoreHandler } from "./tail-to-store";
 import { TraceStore } from "./trace-store";
 import { TraceWriter } from "./trace-writer";
+import type { TailSource } from "./trace-types";
 
 // Re-export so the embedded worker registers the DO class under its namespace.
 export { TraceStore };
@@ -30,13 +31,13 @@ export default class LocalObservabilityCollector extends WorkerEntrypoint<Env> {
 		// Miniflare core passes the source worker's name in binding props (workerd
 		// doesn't surface it on the tail onset locally), so captured spans can be
 		// attributed to the right worker.
-		const worker = (this.ctx.props as { worker?: string } | undefined)?.worker;
-		return new TailToStoreHandler(writer, store, onset, worker);
+		const source = (this.ctx.props ?? {}) as TailSource;
+		return new TailToStoreHandler(writer, store, onset, source);
 	}
 
 	/**
 	 * Reads from the trace store. A single `POST /query` runs read-only SQL against
-	 * the `spans` and `logs` tables. The Local Explorer's Observability API
+	 * the `spans`, `logs` and `usage` tables. The Local Explorer's Observability API
 	 * forwards requests here, so the UI's built-in views and any coding agent all
 	 * go through this one endpoint. The query validation lives in
 	 * `TraceStore.query`.

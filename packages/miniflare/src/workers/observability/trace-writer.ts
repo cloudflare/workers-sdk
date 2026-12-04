@@ -1,4 +1,4 @@
-import type { LogInput, SpanInput } from "./trace-types";
+import type { LogInput, SpanInput, UsageInput } from "./trace-types";
 
 export const TRACE_BATCH_CAPACITY = 20_480;
 const TRACE_BATCH_CAPACITY_ENV = "X_LOCAL_OBSERVABILITY_BATCH_SIZE";
@@ -18,7 +18,11 @@ export function parseTraceBatchCapacity(value: string | null): number {
 
 /** The batched-write subset of the TraceStore used over RPC. */
 export interface BatchStore {
-	persist(spans: SpanInput[], logs: LogInput[]): void | Promise<void>;
+	persist(
+		spans: SpanInput[],
+		logs: LogInput[],
+		usage: UsageInput[]
+	): void | Promise<void>;
 }
 
 export interface ClearableBatchStore extends BatchStore {
@@ -42,6 +46,12 @@ interface QueuedLog {
 interface Batch {
 	spans: Map<string, QueuedSpan>;
 	logs: QueuedLog[];
+	/**
+	 * Usage to add, merged per Worker and meter. Its size is bounded by the
+	 * number of meters, not by the number of invocations, so usage is never
+	 * dropped, even when the batch is too full for more spans or logs.
+	 */
+	usage: Map<string, UsageInput>;
 	ownerVersions: Map<TraceWriterOwner, number>;
 }
 
@@ -119,8 +129,34 @@ export class TraceWriter {
 		return true;
 	}
 
+	/**
+	 * Add an invocation's usage to its Worker's counters. Never refused: see
+	 * `Batch.usage`.
+	 */
+	addUsage(
+		owner: TraceWriterOwner,
+		worker: string,
+		usage: Record<string, number>
+	): void {
+		const meters = Object.entries(usage);
+		if (meters.length === 0) {
+			return;
+		}
+		const version = this.#nextVersion(owner);
+		for (const [meter, quantity] of meters) {
+			const key = rowKey(worker, meter);
+			const row = this.#active.usage.get(key);
+			if (row === undefined) {
+				this.#active.usage.set(key, { worker, meter, quantity });
+			} else {
+				row.quantity += quantity;
+			}
+		}
+		this.#recordOwnerVersion(owner, version);
+	}
+
 	flush(owner: TraceWriterOwner): void {
-		if (this.#active.spans.size === 0 && this.#active.logs.length === 0) {
+		if (isEmpty(this.#active)) {
 			return;
 		}
 		this.#flushRequested = true;
@@ -165,17 +201,14 @@ export class TraceWriter {
 		if (this.#inFlight !== undefined) {
 			await this.#inFlight;
 		}
-		if (batch.spans.size > 0 || batch.logs.length > 0) {
+		if (!isEmpty(batch)) {
 			await this.#persistBatch(batch, store);
 		}
 		await store.clear();
 	}
 
 	#pump(owner: TraceWriterOwner): void {
-		if (
-			!this.#flushRequested ||
-			(this.#active.spans.size === 0 && this.#active.logs.length === 0)
-		) {
+		if (!this.#flushRequested || isEmpty(this.#active)) {
 			return;
 		}
 		if (!this.#active.ownerVersions.has(owner)) {
@@ -220,7 +253,7 @@ export class TraceWriter {
 		if (
 			this.#clearInFlight !== undefined ||
 			!this.#flushRequested ||
-			(this.#active.spans.size === 0 && this.#active.logs.length === 0)
+			isEmpty(this.#active)
 		) {
 			return;
 		}
@@ -233,9 +266,10 @@ export class TraceWriter {
 	#persistBatch(batch: Batch, store: BatchStore): Promise<void> {
 		const spans = Array.from(batch.spans.values(), ({ row }) => row);
 		const logs = batch.logs.map(({ row }) => row);
+		const usage = Array.from(batch.usage.values());
 		let operation: void | Promise<void>;
 		try {
-			operation = store.persist(spans, logs);
+			operation = store.persist(spans, logs, usage);
 		} catch (error) {
 			this.#finishBatch(batch, error);
 			return Promise.resolve();
@@ -323,8 +357,15 @@ function emptyBatch(): Batch {
 	return {
 		spans: new Map(),
 		logs: [],
+		usage: new Map(),
 		ownerVersions: new Map(),
 	};
+}
+
+function isEmpty(batch: Batch): boolean {
+	return (
+		batch.spans.size === 0 && batch.logs.length === 0 && batch.usage.size === 0
+	);
 }
 
 function cloneSpan(row: SpanInput): SpanInput {
@@ -342,6 +383,6 @@ function cloneSpan(row: SpanInput): SpanInput {
 	};
 }
 
-function rowKey(traceId: string, spanId: string): string {
-	return `${traceId}\u0000${spanId}`;
+function rowKey(first: string, second: string): string {
+	return `${first}\u0000${second}`;
 }

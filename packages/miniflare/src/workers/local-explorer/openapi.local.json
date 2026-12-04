@@ -4283,7 +4283,7 @@
 		},
 		"/local/observability/query": {
 			"post": {
-				"description": "Runs a single read-only SQL query against the local trace store and returns { columns, rows }.\n\nOnly one SELECT/WITH statement is allowed; writes, DDL, PRAGMA, ATTACH, and multiple statements are rejected, and at most 10000 rows are returned.\nBind values with `params` rather than string-interpolating them.\n`attributes` is stored as JSONB — wrap it with `json(attributes)` to read it back as JSON.\n\nSchema (the query contract):\n\nCREATE TABLE spans (\n  trace_id TEXT NOT NULL, span_id TEXT NOT NULL, parent_id TEXT, -- parent_id IS NULL on a root (invocation) span\n  service TEXT,        -- owning worker name (multi-worker attribution)\n  name TEXT, kind TEXT,\n  start_ms INTEGER,    -- absolute epoch ms\n  duration_ms INTEGER, -- whole ms; NULL while the span is still running\n  outcome TEXT, error TEXT,\n  attributes BLOB,     -- JSONB; read via json(attributes)\n  created_at TEXT,\n  PRIMARY KEY (trace_id, span_id)\n);\n-- index spans_roots ON spans (start_ms) WHERE parent_id IS NULL\n\nCREATE TABLE logs (\n  trace_id TEXT NOT NULL, span_id TEXT,\n  seq INTEGER NOT NULL, -- order within the trace\n  ts_ms INTEGER, level TEXT, message TEXT, -- message is a JSON-encoded console arg array\n  operation TEXT, created_at TEXT,\n  PRIMARY KEY (trace_id, seq)\n);",
+				"description": "Runs a single read-only SQL query against the local trace store and returns { columns, rows }.\n\nOnly one SELECT/WITH statement is allowed; writes, DDL, PRAGMA, ATTACH, and multiple statements are rejected, and at most 10000 rows are returned.\nBind values with `params` rather than string-interpolating them.\n`attributes` is stored as JSONB — wrap it with `json(attributes)` to read it back as JSON.\n\nSchema (the query contract):\n\nCREATE TABLE spans (\n  trace_id TEXT NOT NULL, span_id TEXT NOT NULL, parent_id TEXT, -- parent_id IS NULL on a root (invocation) span\n  service TEXT,        -- owning worker name (multi-worker attribution)\n  name TEXT, kind TEXT,\n  start_ms INTEGER,    -- absolute epoch ms\n  duration_ms INTEGER, -- whole ms; NULL while the span is still running\n  outcome TEXT, error TEXT,\n  attributes BLOB,     -- JSONB; read via json(attributes)\n  created_at TEXT,\n  PRIMARY KEY (trace_id, span_id)\n);\n-- index spans_roots ON spans (start_ms) WHERE parent_id IS NULL\n\nCREATE TABLE logs (\n  trace_id TEXT NOT NULL, span_id TEXT,\n  seq INTEGER NOT NULL, -- order within the trace\n  ts_ms INTEGER, level TEXT, message TEXT, -- message is a JSON-encoded console arg array\n  operation TEXT, created_at TEXT,\n  PRIMARY KEY (trace_id, seq)\n);\n\nCREATE TABLE usage (\n  worker TEXT NOT NULL,      -- owning worker name\n  meter TEXT NOT NULL,       -- <product>.<operation>, e.g. kv.get\n  quantity INTEGER NOT NULL, -- total since the store was last cleared\n  PRIMARY KEY (worker, meter)\n);\n\n`usage` counts what each Worker did: requests, binding calls, rows, keys and messages. It is counted for every invocation, even when its spans were dropped. For usage over an interval, read it twice and subtract.\nMeters (new ones may be added; existing ones are never renamed):\n  workers.requests, workers.service_binding_calls, workers.cpu_ms\n  kv.get, kv.keys_read, kv.put, kv.delete, kv.list\n  r2.get, r2.head, r2.put, r2.list, r2.delete, r2.create_multipart_upload, r2.upload_part, r2.complete_multipart_upload, r2.abort_multipart_upload\n  d1.rows_read, d1.rows_written\n  durable_objects.requests, durable_objects.websocket_messages, durable_objects.wall_ms, durable_objects.sql_exec, durable_objects.sql_rows_read, durable_objects.sql_rows_written, durable_objects.storage_get, durable_objects.storage_put, durable_objects.storage_delete, durable_objects.storage_delete_all, durable_objects.storage_list\n  queues.send, queues.messages_delivered",
 				"operationId": "observability-query",
 				"parameters": [],
 				"requestBody": {
@@ -4295,7 +4295,7 @@
 								"properties": {
 									"sql": {
 										"type": "string",
-										"description": "A single read-only SELECT/WITH query against the spans/logs schema above."
+										"description": "A single read-only SELECT/WITH query against the spans/logs/usage schema above."
 									},
 									"params": {
 										"type": "array",
@@ -4348,7 +4348,7 @@
 		},
 		"/local/observability/clear": {
 			"post": {
-				"description": "Deletes all captured spans and logs from the local trace store.",
+				"description": "Deletes all captured spans, logs and usage from the local trace store.",
 				"operationId": "observability-clear",
 				"parameters": [],
 				"responses": {

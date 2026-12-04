@@ -33,3 +33,29 @@ export interface LogInput {
 	message: string;
 	operation: string | null;
 }
+
+/**
+ * Usage to add to a Worker's counter for one meter, such as `kv.get`. The
+ * store keeps one monotonic counter per Worker and meter (see `usage.ts`).
+ */
+export interface UsageInput {
+	/** Owning worker name; empty for an unnamed worker. */
+	worker: string;
+	meter: string;
+	quantity: number;
+}
+
+/**
+ * Where an invocation's tail events come from, as Miniflare core and plugins
+ * pass it in the collector's props.
+ */
+export interface TailSource {
+	/** Owning worker name, for multi-worker attribution. */
+	worker?: string;
+	/**
+	 * False for Miniflare's own services, such as the Workflows engine: their
+	 * spans are recorded, but what they do is not the user's usage. Defaults
+	 * to true.
+	 */
+	countUsage?: boolean;
+}

@@ -10,11 +10,13 @@ import {
 import type {
 	LogInput,
 	SpanInput,
+	UsageInput,
 } from "../../src/workers/observability/trace-types";
 
 interface StoreCall {
 	spans: SpanInput[];
 	logs: LogInput[];
+	usage: UsageInput[];
 	resolve: () => void;
 	reject: (reason: unknown) => void;
 }
@@ -30,7 +32,11 @@ class DeferredStore implements BatchStore, ClearableBatchStore {
 	inFlight = 0;
 	maxInFlight = 0;
 
-	persist(spans: SpanInput[], logs: LogInput[]): Promise<void> {
+	persist(
+		spans: SpanInput[],
+		logs: LogInput[],
+		usage: UsageInput[]
+	): Promise<void> {
 		this.inFlight++;
 		this.maxInFlight = Math.max(this.maxInFlight, this.inFlight);
 		let resolvePromise!: () => void;
@@ -42,6 +48,7 @@ class DeferredStore implements BatchStore, ClearableBatchStore {
 		this.calls.push({
 			spans,
 			logs,
+			usage,
 			resolve: () => {
 				this.inFlight--;
 				resolvePromise();
@@ -317,6 +324,86 @@ test("serialises concurrent clears", async ({ expect }) => {
 		expect.objectContaining({ message: "after second clear" }),
 	]);
 
+	store.calls[1].resolve();
+	await drained;
+});
+
+test("merges usage per Worker and meter into the next persist", async ({
+	expect,
+}) => {
+	const store = new DeferredStore();
+	const writer = new TraceWriter();
+	const first = writer.createOwner(store);
+	const second = writer.createOwner(store);
+
+	writer.addUsage(first, "api", { "workers.requests": 1, "kv.get": 2 });
+	writer.addUsage(second, "api", { "workers.requests": 1 });
+	writer.addUsage(second, "web", { "workers.requests": 1 });
+	writer.addUsage(second, "web", {});
+	const drained = Promise.all([writer.drain(first), writer.drain(second)]);
+
+	expect(store.calls).toHaveLength(1);
+	expect(store.calls[0].usage).toEqual([
+		{ worker: "api", meter: "workers.requests", quantity: 2 },
+		{ worker: "api", meter: "kv.get", quantity: 2 },
+		{ worker: "web", meter: "workers.requests", quantity: 1 },
+	]);
+	store.calls[0].resolve();
+	await drained;
+});
+
+test("keeps usage when the batch has no room for spans", async ({ expect }) => {
+	const store = new DeferredStore();
+	const writer = new TraceWriter(1);
+	const owner = writer.createOwner(store);
+
+	expect(writer.enqueueCompletedSpan(owner, span("persisting", 1))).toBe(true);
+	expect(writer.enqueueCompletedSpan(owner, span("active", 1))).toBe(true);
+	expect(writer.enqueueCompletedSpan(owner, span("dropped", 1))).toBe(false);
+	writer.addUsage(owner, "api", { "workers.requests": 1 });
+	writer.addUsage(owner, "api", { "workers.requests": 1 });
+	const drained = writer.drain(owner);
+
+	store.calls[0].resolve();
+	await setImmediate();
+	expect(store.calls).toHaveLength(2);
+	expect(store.calls[1].spans).toEqual([
+		expect.objectContaining({ spanId: "active" }),
+	]);
+	expect(store.calls[1].usage).toEqual([
+		{ worker: "api", meter: "workers.requests", quantity: 2 },
+	]);
+	store.calls[1].resolve();
+	await drained;
+});
+
+test("clears usage accepted before a clear", async ({ expect }) => {
+	const store = new DeferredStore();
+	const writer = new TraceWriter();
+	const owner = writer.createOwner(store);
+
+	writer.addUsage(owner, "api", { "kv.get": 1 });
+	const clearing = writer.clear(store);
+	writer.addUsage(owner, "api", { "kv.get": 2 });
+	const drained = writer.drain(owner);
+
+	// What was accepted before the clear is written, then cleared…
+	expect(store.calls).toHaveLength(1);
+	expect(store.calls[0].usage).toEqual([
+		{ worker: "api", meter: "kv.get", quantity: 1 },
+	]);
+	store.calls[0].resolve();
+	await setImmediate();
+	expect(store.clearCalls).toHaveLength(1);
+	store.clearCalls[0].resolve();
+	await clearing;
+	await setImmediate();
+
+	// …and only what was accepted after it is written again.
+	expect(store.calls).toHaveLength(2);
+	expect(store.calls[1].usage).toEqual([
+		{ worker: "api", meter: "kv.get", quantity: 2 },
+	]);
 	store.calls[1].resolve();
 	await drained;
 });

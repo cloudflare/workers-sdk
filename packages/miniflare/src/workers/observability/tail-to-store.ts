@@ -11,7 +11,8 @@
  * `cloudflare.outcome`, `cpu_time_ms`, …) and skip the SDK and wire format. The
  * URLs and headers belong to the developer, so nothing is redacted.
  */
-import type { LogInput, SpanInput } from "./trace-types";
+import { InvocationUsage } from "./usage";
+import type { LogInput, SpanInput, TailSource } from "./trace-types";
 import type { BatchStore, TraceWriter, TraceWriterOwner } from "./trace-writer";
 
 /** A tail event's `timestamp` is a `Date` (or ms number); normalise to epoch ms. */
@@ -178,16 +179,29 @@ export class TailToStoreHandler implements TailStream.TailEventHandlerObject {
 	#invocationBody: string | null = null;
 	#rows = new Map<string, SpanInput>();
 	#owner: TraceWriterOwner;
+	/** Owning worker name, for multi-worker attribution. */
+	private readonly worker: string | undefined;
+	/** What this invocation did, counted from the same events as its spans. */
+	#usage: InvocationUsage | undefined;
 
 	constructor(
 		private readonly writer: TraceWriter,
 		store: BatchStore,
 		onset: TailStream.TailEvent<TailStream.Onset>,
-		/** Owning worker name (from miniflare core), for multi-worker attribution. */
-		private readonly worker?: string
+		source: TailSource = {}
 	) {
+		this.worker = source.worker;
+		this.#usage =
+			source.countUsage === false ? undefined : new InvocationUsage();
 		this.#owner = this.writer.createOwner(store);
 		const { traceId, spanId, parentId } = ids(onset);
+		this.#usage?.start({
+			executionModel: onset.event.executionModel,
+			entrypoint: onset.event.entrypoint,
+			// A call from another invocation, e.g. over a service binding.
+			hasParent: parentId !== undefined,
+			info: onset.event.info,
+		});
 		if (!spanId) {
 			return;
 		}
@@ -281,6 +295,13 @@ export class TailToStoreHandler implements TailStream.TailEventHandlerObject {
 		const { traceId, spanId } = ids(event);
 		const pending = spanId ? this.#spans.get(spanId) : undefined;
 		if (spanId && pending) {
+			// Count the binding call from everything the span carried.
+			if (pending.name !== null) {
+				this.#usage?.span(
+					pending.name,
+					this.#rows.get(rowKey(traceId, spanId))?.attributes ?? {}
+				);
+			}
 			// A span can close with a failure outcome (exception, exceededCpu, …).
 			// Fold it in so the span isn't recorded as "ok". A preceding exception
 			// event already set a richer outcome/error, so don't overwrite that.
@@ -357,6 +378,16 @@ export class TailToStoreHandler implements TailStream.TailEventHandlerObject {
 	}
 
 	async outcome(event: TailStream.TailEvent<TailStream.Outcome>) {
+		// Counted first: the invocation log appended below starts a store write,
+		// which then carries the usage too.
+		if (this.#usage !== undefined) {
+			this.#usage.end({
+				cpuTimeMs: event.event.cpuTime,
+				wallTimeMs: event.event.wallTime,
+			});
+			this.writer.addUsage(this.#owner, this.worker ?? "", this.#usage.usage);
+		}
+
 		const endMs = toMs(event.timestamp);
 		const traceId = this.#traceId ?? event.spanContext.traceId;
 		const root = this.#rootSpanId
