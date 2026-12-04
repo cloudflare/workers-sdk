@@ -68,7 +68,7 @@ describe("loadAndParseConfig", () => {
 		expect(error).toBeInstanceOf(ConfigValidationError);
 		expect(error).toMatchObject({
 			name: "ConfigValidationError",
-			configPath,
+			configPath: path.resolve(configPath),
 			issues: [
 				expect.objectContaining({ path: ["worker", "compatibilityDate"] }),
 			],
@@ -171,7 +171,7 @@ describe("loadAndParseConfigSettings", () => {
 
 		expect(error).toBeInstanceOf(ConfigValidationError);
 		expect(error).toMatchObject({
-			configPath,
+			configPath: path.resolve(configPath),
 			issues: [expect.objectContaining({ path: ["accountId"] })],
 		});
 		expect((error as Error).message).toMatchInlineSnapshot(`
