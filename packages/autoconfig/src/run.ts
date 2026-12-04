@@ -1,7 +1,7 @@
 import assert from "node:assert";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
-import { basename, dirname, relative, resolve } from "node:path";
+import { basename, relative, resolve } from "node:path";
 import { getUncommittedChanges } from "@cloudflare/cli-shared-helpers/git";
 import {
 	maybeAppendWranglerToGitIgnoreLikeFile,
@@ -26,12 +26,7 @@ import {
 } from "@cloudflare/workers-utils";
 import * as find from "empathic/find";
 import { getScaffoldedProjectAssetsIgnoreEntries } from "./assets-ignore";
-import {
-	addMigrationTodos,
-	renderCloudflareConfig as renderMigratedCloudflareConfig,
-	renderWranglerConfig,
-} from "./cloudflare-config/render";
-import { planCfDependencyInstallation } from "./dependencies/install";
+import { renderCloudflareConfig as renderMigratedCloudflareConfig } from "./cloudflare-config/render";
 import {
 	assertCfBuildSupported,
 	assertNonConfigured,
@@ -71,13 +66,8 @@ import {
 	saveCloudflareTypesTsconfigUpdate,
 } from "./tsconfig";
 import { usesTypescript } from "./uses-typescript";
-import {
-	convertWranglerBuild,
-	convertWranglerSettings,
-} from "./wrangler-config/convert";
 import { toOutputValue } from "./wrangler-config/helpers";
-import { getMissingManifestFollowUps } from "./wrangler-config/migrate";
-import { findSecretFiles, readWranglerConfig } from "./wrangler-config/read";
+import { planWranglerMigration } from "./wrangler-config/migrate";
 import type { AutoConfigContext, AutoConfigTarget } from "./context";
 import type { ViteRunner } from "./details/vite-commands";
 import type {
@@ -93,10 +83,6 @@ import type {
 	AutoConfigOptions,
 	AutoConfigSummary,
 } from "./types";
-import type {
-	MigrationBundler,
-	MigrationResult,
-} from "./wrangler-config/types";
 import type { WorkerConfig } from "@cloudflare/config";
 import type { PackageJSON } from "@cloudflare/workers-utils";
 import type { RawConfig } from "@cloudflare/workers-utils/config";
@@ -964,94 +950,6 @@ export async function saveWranglerJsonc(
 		resolve(projectPath, "wrangler.jsonc"),
 		JSON.stringify(mergedWranglerConfig, null, 2) + "\n"
 	);
-}
-
-/**
- * Converts the project's Wrangler config for cf: its Worker settings, with the framework's
- * settings that it doesn't set in every environment and preview, and its build settings for
- * the bundler. A Wrangler project is already set up for its framework, so its own values win.
- *
- * @param configPath The project's Wrangler config file
- * @param frameworkWorkerConfig The Worker settings the framework's setup needs
- * @param bundler The bundler the project builds with after setup
- * @param outputDir The folder the build writes to, if known
- * @param installsPackages Whether setup installs into a package.json in the project
- * @returns The rendered `cloudflare.config.ts` and `wrangler.config.ts`, and the migration result
- */
-async function planWranglerMigration(
-	configPath: string,
-	frameworkWorkerConfig: Partial<WorkerConfig>,
-	bundler: MigrationBundler,
-	outputDir: string | undefined,
-	installsPackages: boolean
-): Promise<{
-	configPath: string;
-	cloudflareConfig: string;
-	wranglerConfig: string | null;
-	result: MigrationResult;
-}> {
-	const rawConfig = readWranglerConfig(configPath);
-	const settings = convertWranglerSettings(
-		rawConfig,
-		await findSecretFiles(dirname(configPath))
-	);
-	const workers = [settings.base, ...settings.environments.values()]
-		.flatMap(({ config, previewConfig }) => [config, previewConfig])
-		.map(
-			(config) => config?.properties.find(({ key }) => key === "worker")?.value
-		);
-	for (const worker of workers) {
-		if (
-			typeof worker !== "object" ||
-			worker === null ||
-			Array.isArray(worker) ||
-			worker.kind !== "object"
-		) {
-			continue;
-		}
-		for (const [key, value] of Object.entries(frameworkWorkerConfig)) {
-			const outputValue = toOutputValue(value);
-			if (
-				outputValue !== undefined &&
-				!worker.properties.some((property) => property.key === key)
-			) {
-				worker.properties.push({ key, value: outputValue });
-			}
-		}
-	}
-
-	const build = convertWranglerBuild(rawConfig, bundler, outputDir);
-	// Without a package.json for setup to install into, the user has to install cf themselves
-	const buildFollowUps = [
-		...build.followUps,
-		...(installsPackages
-			? []
-			: getMissingManifestFollowUps(
-					await planCfDependencyInstallation(dirname(configPath)),
-					bundler
-				)),
-	];
-	const followUps = [...settings.followUps, ...buildFollowUps];
-	const wranglerConfig = renderWranglerConfig(build);
-	return {
-		configPath,
-		cloudflareConfig: addMigrationTodos(
-			renderMigratedCloudflareConfig(settings),
-			buildFollowUps
-		),
-		wranglerConfig,
-		result: {
-			changedFiles: [
-				"cloudflare.config.ts",
-				...(wranglerConfig ? ["wrangler.config.ts"] : []),
-			],
-			followUps,
-			requiresInstall: false,
-			status: followUps.some(({ blocking }) => blocking)
-				? "needs-intervention"
-				: "complete",
-		},
-	};
 }
 
 /**

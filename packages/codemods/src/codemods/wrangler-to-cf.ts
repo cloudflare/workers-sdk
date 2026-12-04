@@ -1,48 +1,104 @@
+import assert from "node:assert";
 import path from "node:path";
-import { migrateBundler, migrateWranglerConfig } from "@cloudflare/autoconfig";
+import { getDetailsForAutoConfig, runAutoConfig } from "@cloudflare/autoconfig";
 import { fileExists, filterByFileRestrictions } from "../files";
 import type { Codemod, CodemodContext } from "../types";
 import type {
-	BundlerMigrationOptions,
+	AutoConfigContext,
+	AutoConfigOptions,
 	MigrationResult,
 } from "@cloudflare/autoconfig";
 
 export type { MigrationFollowUp } from "@cloudflare/autoconfig";
 export type WranglerToCfMigrationResult = MigrationResult;
 
-export interface WranglerToCfMigrationOptions extends BundlerMigrationOptions {
-	/** Whether to migrate even if the Git worktree is not clean */
-	force?: boolean;
+export interface WranglerToCfMigrationOptions {
+	/**
+	 * The bundler for a Worker whose framework setup doesn't require one. Defaults to Vite when
+	 * the project declares `@cloudflare/vite-plugin`, otherwise Wrangler.
+	 */
+	bundler?: AutoConfigOptions["bundler"];
+	/** Whether to report the changes without writing them */
+	dryRun?: boolean;
+	/** Whether to install the packages the migrated project needs and run project setup */
+	installDependencies?: boolean;
 }
 
 /**
- * Migrates one exact Wrangler configuration file to the new cf configuration.
+ * Runs setup without a terminal, as `cf migrate` does in CI: each question takes its
+ * non-interactive answer, and output goes to stderr.
+ *
+ * @returns The context for autoconfig
+ */
+function createAutoConfigContext(): AutoConfigContext {
+	return {
+		logger: {
+			log: console.error,
+			info: console.error,
+			warn: console.error,
+			error: console.error,
+			debug: () => {},
+		},
+		dialogs: {
+			confirm: async (_text, options) =>
+				options?.fallbackValue ?? options?.defaultValue ?? true,
+			prompt: async () => {
+				throw new Error("The wrangler-to-cf codemod cannot ask for input.");
+			},
+			select: async () => {
+				throw new Error("The wrangler-to-cf codemod cannot ask for input.");
+			},
+		},
+		runCommand: async () => {
+			throw new Error(
+				"The wrangler-to-cf codemod doesn't run project commands."
+			);
+		},
+		isNonInteractiveOrCI: () => true,
+	};
+}
+
+/**
+ * Migrates one exact Wrangler configuration file to the new cf configuration, by setting up
+ * its project for cf the same way `cf migrate` does.
  *
  * @param configPath Path to a Wrangler JSON, JSONC, or TOML configuration file.
- * @param options Optional bundler selection and write-safety controls.
+ * @param options Optional bundler, dry-run and installation choices.
  *
- * @returns Generated file paths and any follow-up work left for the caller.
+ * @returns The migrated files and any follow-up work left for the caller.
  */
 export async function migrateWranglerToCf(
 	configPath: string,
 	options: WranglerToCfMigrationOptions = {}
 ): Promise<WranglerToCfMigrationResult> {
-	const { force, ...migrationOptions } = options;
-	const absoluteConfigPath = path.resolve(configPath);
-	const settings = await migrateWranglerConfig(absoluteConfigPath, {
-		dryRun: migrationOptions.dryRun,
-		force,
+	const wranglerConfigPath = path.resolve(configPath);
+	const projectPath = path.dirname(wranglerConfigPath);
+	const context = createAutoConfigContext();
+	const details = await getDetailsForAutoConfig({
+		projectPath,
+		wranglerConfigPath,
+		target: "cf",
+		context,
 	});
-	const build = await migrateBundler(absoluteConfigPath, migrationOptions);
+	if (details.configured) {
+		throw new Error(
+			`Cannot migrate because ${path.join(projectPath, "cloudflare.config.ts")} already exists. Inspect and finish the existing migration; it will not be overwritten.`
+		);
+	}
 
-	return {
-		...build,
-		changedFiles: [
-			...new Set([...settings.changedFiles, ...build.changedFiles]),
-		],
-		followUps: [...settings.followUps, ...build.followUps],
-		status: settings.status === "complete" ? build.status : settings.status,
-	};
+	const { wranglerMigration } = await runAutoConfig(details, {
+		target: "cf",
+		context,
+		dryRun: options.dryRun,
+		runBuild: false,
+		bundler: options.bundler,
+		enableTargetCliInstallation: options.installDependencies,
+	});
+	assert(
+		wranglerMigration,
+		"Setup unexpectedly didn't migrate the Wrangler config"
+	);
+	return wranglerMigration;
 }
 
 const DEFAULT_CONFIG_FILES = [
@@ -108,7 +164,6 @@ export const wranglerToCfCodemod: Codemod = {
 		const result = await migrateWranglerToCf(includedConfigPath, {
 			bundler: context.bundler,
 			dryRun: context.dryRun,
-			force: context.force,
 			installDependencies: context.installDependencies,
 		});
 

@@ -10,8 +10,8 @@ npx @cloudflare/codemods vitest:v3-to-v4
 
 Available codemods:
 
-- `wrangler-to-cf` - migrate a Wrangler configuration to the new `cf`
-  configuration format
+- `wrangler-to-cf` - set up a Wrangler project for `cf`, the same way
+  `cf migrate` does
 - `vitest:v3-to-v4` — migrate `@cloudflare/vitest-pool-workers` configuration from
   Vitest v3 to v4
 - `vitest:pool-workers-to-vitest-plugin` — rename `@cloudflare/vitest-pool-workers`
@@ -19,16 +19,17 @@ Available codemods:
 
 Use `--dry-run` to list changes without writing them, `--cwd <path>` to target
 another project, or repeat `--files <glob>` to restrict the files considered.
-When the target is inside a Git worktree, the worktree must be clean. Use
+When the target is inside a Git worktree, the worktree must be clean, except for
+`wrangler-to-cf`, which names uncommitted changes in a warning instead. Use
 `--force` to bypass this safety check.
 
-To migrate a Wrangler project with the default Vite bundler:
+To migrate a Wrangler project:
 
 ```sh
 npx @cloudflare/codemods wrangler-to-cf --cwd ./path/to/project
 ```
 
-The CLI detects a single root `wrangler.json`, `wrangler.jsonc`, or `wrangler.toml`. Pass `--config <path>` to select another file, or pass `--bundler wrangler` to retain Wrangler-specific tooling configuration. For this codemod, `--files` filters the selected Wrangler config and skips the migration when it does not match.
+The codemod runs the same setup as `cf migrate` without a terminal: it migrates the Wrangler config to `cloudflare.config.ts`, sets up the project's framework, installs the packages the project needs, and adds the cf scripts its `package.json` is missing, without asking first. The CLI detects a single root `wrangler.json`, `wrangler.jsonc`, or `wrangler.toml`. Pass `--config <path>` to select another file. `--bundler` chooses the bundler when the framework's setup doesn't require one; otherwise the codemod uses Vite when the project declares `@cloudflare/vite-plugin`, and Wrangler when it doesn't. For this codemod, `--files` filters the selected Wrangler config and skips the migration when it does not match.
 
 ## Programmatic usage
 
@@ -57,7 +58,7 @@ const result = await migrateWranglerToCf("./wrangler.jsonc", {
 });
 ```
 
-The options object and all of its fields are optional. The defaults are the Vite bundler, writes enabled, dirty-worktree protection enabled, and automatic dependency installation enabled. The migration installs `cf` when missing, installs `@cloudflare/vite-plugin@^2.0.0-rc.0` when Vite is selected and the plugin is missing or older than the v2 release candidate, and upgrades Wrangler when generated Wrangler tooling requires a newer version. Dist tags such as `beta` count as incompatible, because they can stop pointing at a compatible release. Project-managed Vite plugin specifiers such as `workspace:` and `catalog:` are preserved; incompatible or unverified versions require a manual update. Set `installDependencies` to `false` to prevent dependency changes; required dependencies are then returned as blocking follow-ups. The migration always creates `cloudflare.config.ts`; selecting the Wrangler bundler also creates `wrangler.config.ts` when Wrangler-specific tooling config exists. Existing target files are never overwritten. Inspect `result.followUps` when `result.status` is `needs-intervention`.
+The options object and all of its fields are optional. `bundler` works like the CLI flag, `dryRun` reports the changes without making them, and `installDependencies: false` skips installation, like `cf migrate --no-install`. The migration always creates `cloudflare.config.ts`, and creates `wrangler.config.ts` when the project builds with Wrangler and its Wrangler config has Wrangler-specific tooling settings. A project that already has `cloudflare.config.ts` is refused, so an earlier migration is never overwritten. Inspect `result.followUps` when `result.status` is `needs-intervention`.
 
 ### Convert Wrangler config in memory
 

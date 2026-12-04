@@ -90,7 +90,7 @@ describe("codemod runner", () => {
 			 * This migration needs manual work. Resolve every TODO in this file, then remove the error below.
 			 */
 			/**
-			 * TODO(@cloudflare): cf migrate: No package.json was found. Create or locate the package that owns this Worker, then install \`cf@latest\` and \`@cloudflare/vite-plugin@^2.0.0-rc.0\` as dev dependencies before using the generated configuration.
+			 * TODO(@cloudflare): cf migrate: No package.json was found. Create or locate the package that owns this Worker, then install \`cf@latest\` as dev dependencies before using the generated configuration.
 			 */
 			throw new Error("Migration incomplete. Resolve every cf migrate TODO in \`cloudflare.config.ts\`.");
 
@@ -137,7 +137,7 @@ describe("codemod runner", () => {
 		expect(includedResult.changedFiles).toEqual(["cloudflare.config.ts"]);
 	});
 
-	it("skips an excluded Wrangler config in a dirty worktree", async ({
+	it("migrates only an included Wrangler config in a dirty worktree", async ({
 		expect,
 	}) => {
 		const cwd = await createProject({
@@ -161,13 +161,13 @@ describe("codemod runner", () => {
 			message: "wrangler.jsonc does not match any --files pattern.",
 			status: "skipped",
 		});
-		await expect(
-			runCodemod("wrangler-to-cf", {
-				cwd,
-				dryRun: false,
-				files: ["wrangler.jsonc"],
-			})
-		).rejects.toThrow("Git worktree is not clean");
+		// Like cf migrate, the migration names uncommitted changes instead of refusing to run
+		const includedResult = await runCodemod("wrangler-to-cf", {
+			cwd,
+			dryRun: false,
+			files: ["wrangler.jsonc"],
+		});
+		expect(includedResult.changedFiles).toEqual(["cloudflare.config.ts"]);
 	});
 
 	it("accepts an exact Wrangler config and bundler", async ({ expect }) => {
@@ -409,27 +409,6 @@ export default defineWorkersProject({
 		).toMatchInlineSnapshot(
 			`"import { cloudflareTest } from "@cloudflare/vitest-plugin";"`
 		);
-	});
-
-	it("migrates a Wrangler config in a dirty worktree when forced", async ({
-		expect,
-	}) => {
-		const cwd = await createProject({
-			"wrangler.jsonc": JSON.stringify({
-				compatibility_date: "2026-09-24",
-				main: "src/index.ts",
-				name: "runner-test",
-			}),
-		});
-		await execFileAsync("git", ["init", "--quiet"], { cwd });
-
-		const result = await runCodemod("wrangler-to-cf", {
-			cwd,
-			dryRun: false,
-			force: true,
-		});
-
-		expect(result.changedFiles).toEqual(["cloudflare.config.ts"]);
 	});
 
 	it("renames the package in package.json outside dependency groups", async ({

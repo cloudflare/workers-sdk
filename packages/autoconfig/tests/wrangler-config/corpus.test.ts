@@ -3,7 +3,7 @@ import path from "node:path";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { globSync } from "tinyglobby";
 import { describe, it } from "vitest";
-import { migrate } from "./migrate-helpers";
+import { planWranglerMigration } from "../../src/wrangler-config/migrate";
 import { getSyntaxErrors } from "./test-helpers";
 import type { ExpectStatic } from "vitest";
 
@@ -25,12 +25,7 @@ const WRANGLER_CONFIG_PATHS = globSync(
 const BUNDLERS = ["vite", "wrangler"] as const satisfies string[];
 const MIGRATION_GUARD = `throw new Error("Migration incomplete. Resolve every cf migrate TODO in \`cloudflare.config.ts\`.");`;
 
-async function assertGeneratedConfig(
-	filePath: string,
-	expect: ExpectStatic
-): Promise<void> {
-	const source = await readFile(filePath, "utf8");
-
+function assertGeneratedConfig(source: string, expect: ExpectStatic): void {
 	expect(getSyntaxErrors(source)).toEqual([]);
 	expect(source).not.toContain("[object Object]");
 }
@@ -50,48 +45,34 @@ describe("Wrangler configuration corpus", () => {
 
 			for (const bundler of BUNDLERS) {
 				const projectDirectory = path.join(process.cwd(), bundler);
-				const wranglerPackageDirectory = path.join(
-					projectDirectory,
-					"node_modules",
-					"wrangler"
-				);
 				const targetConfigPath = path.join(
 					projectDirectory,
 					path.basename(configPath)
 				);
-				await mkdir(wranglerPackageDirectory, { recursive: true });
-				await writeFile(
-					path.join(wranglerPackageDirectory, "package.json"),
-					JSON.stringify({ name: "wrangler", version: "4.136.0" })
-				);
+				await mkdir(projectDirectory, { recursive: true });
 				await writeFile(targetConfigPath, source);
 
-				const result = await migrate(targetConfigPath, {
-					bundler,
-				});
-				const cloudflareConfigPath = path.join(
-					projectDirectory,
-					"cloudflare.config.ts"
-				);
-				const cloudflareConfig = await readFile(cloudflareConfigPath, "utf8");
+				const { cloudflareConfig, wranglerConfig, result } =
+					await planWranglerMigration(
+						targetConfigPath,
+						{},
+						bundler,
+						undefined,
+						true
+					);
 				const hasBlockingFollowUp = result.followUps.some(
 					({ blocking }) => blocking
 				);
 
-				expect(result.changedFiles).toContain("cloudflare.config.ts");
 				expect(result.status).toBe(
 					hasBlockingFollowUp ? "needs-intervention" : "complete"
 				);
 				expect(cloudflareConfig.includes(MIGRATION_GUARD)).toBe(
 					hasBlockingFollowUp
 				);
-				await assertGeneratedConfig(cloudflareConfigPath, expect);
-
-				if (result.changedFiles.includes("wrangler.config.ts")) {
-					await assertGeneratedConfig(
-						path.join(projectDirectory, "wrangler.config.ts"),
-						expect
-					);
+				assertGeneratedConfig(cloudflareConfig, expect);
+				if (wranglerConfig !== null) {
+					assertGeneratedConfig(wranglerConfig, expect);
 				}
 			}
 		}
