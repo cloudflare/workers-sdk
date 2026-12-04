@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import { runCommand } from "@cloudflare/cli-shared-helpers/command";
 import { getInstalledPackageVersion } from "@cloudflare/workers-utils";
 import semiver from "semiver";
@@ -14,7 +15,6 @@ import type {
 	StaticSite,
 	StaticSiteDetectionOptions,
 } from "./framework-class";
-import type { PackageJSON } from "@cloudflare/workers-utils";
 
 // cf uses vinext starting with Next.js 16. Wrangler continues to support OpenNext.
 const VINEXT_MINIMUM_NEXT_VERSION = "16.0.0";
@@ -42,8 +42,7 @@ function supportsVinext(nextVersion: string): boolean {
  */
 export function getCfNextBuild(
 	projectPath: string,
-	packageJson: PackageJSON | undefined,
-	configured: boolean
+	{ packageJson, configured, wranglerMain }: StaticSiteDetectionOptions
 ): "unsupported" | "static-capable" | undefined {
 	const dependencies = {
 		...packageJson?.devDependencies,
@@ -62,9 +61,18 @@ export function getCfNextBuild(
 				includePrerelease: true,
 			});
 	const buildScript = packageJson?.scripts?.build;
+	const usesVinext =
+		dependencies.vinext !== undefined ||
+		getInstalledPackageVersion("vinext", projectPath) !== undefined;
 	const configuredForOpenNext =
 		(typeof buildScript === "string" && invokesOpenNext(buildScript)) ||
-		(configured && dependencies["@opennextjs/cloudflare"] !== undefined);
+		(!usesVinext &&
+			dependencies["@opennextjs/cloudflare"] !== undefined &&
+			(configured ||
+				(typeof wranglerMain === "string" &&
+					posix
+						.normalize(wranglerMain.replaceAll("\\", "/"))
+						.startsWith(".open-next/"))));
 	const supportsStaticExport = exactVersion
 		? semiver(exactVersion, STATIC_EXPORT_MINIMUM_NEXT_VERSION) >= 0
 		: typeof declaredRange === "string" &&
@@ -75,8 +83,7 @@ export function getCfNextBuild(
 	if (
 		supportsStaticExport &&
 		(needsOpenNext || configuredForOpenNext) &&
-		dependencies.vinext === undefined &&
-		getInstalledPackageVersion("vinext", projectPath) === undefined
+		!usesVinext
 	) {
 		return "static-capable";
 	}
@@ -238,8 +245,7 @@ export class NextJs extends Framework {
 	): StaticSite | undefined {
 		if (
 			options?.target !== "cf" ||
-			getCfNextBuild(projectPath, options.packageJson, options.configured) !==
-				"static-capable"
+			getCfNextBuild(projectPath, options) !== "static-capable"
 		) {
 			return;
 		}

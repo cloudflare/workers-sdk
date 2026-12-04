@@ -238,7 +238,12 @@ export async function getDetailsForAutoConfig({
 		logger.debug("No package.json found when running autoconfig");
 	}
 
-	const staticSiteOptions = { target, packageJson, configured };
+	const staticSiteOptions = {
+		target,
+		packageJson,
+		configured,
+		wranglerMain: wranglerConfig?.main,
+	};
 	let staticSite = framework.findStaticSite(projectPath, staticSiteOptions);
 	const nextExport = framework.id === "next" && staticSite !== undefined;
 	let outputDir =
@@ -294,7 +299,7 @@ export async function getDetailsForAutoConfig({
 
 	const nextBuild =
 		target === "cf" && !nextExport && framework.id === "next"
-			? getCfNextBuild(projectPath, packageJson, configured)
+			? getCfNextBuild(projectPath, staticSiteOptions)
 			: undefined;
 	const useNativeLoaderScripts =
 		target === "cf" &&
