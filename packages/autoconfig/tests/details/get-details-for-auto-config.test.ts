@@ -1031,6 +1031,83 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		);
 	});
 
+	it.for([
+		{
+			form: "the worker crate",
+			dependencies: `[dependencies]\nworker = "0.9"`,
+		},
+		{
+			form: "a renamed worker crate",
+			dependencies: `[dependencies]\ncf = { package = "worker", version = "0.9" }`,
+		},
+		{
+			form: "the worker crate for wasm32 only",
+			dependencies: `[target.'cfg(target_arch = "wasm32")'.dependencies]\nworker = "0.9"`,
+		},
+	])(
+		"explains that a Rust Worker with $form can't be set up yet",
+		async ({ dependencies }, { expect }) => {
+			await seed({
+				"Cargo.toml": `[package]\nname = "my-worker"\n\n[lib]\ncrate-type = ["cdylib"]\n\n${dependencies}\n`,
+				"src/lib.rs": "",
+			});
+
+			await expect(
+				details.getDetailsForAutoConfig({ context })
+			).rejects.toThrowErrorMatchingInlineSnapshot(
+				`[Error: This looks like a Rust Worker, which automatic setup doesn't support yet. Use Wrangler to develop and deploy it: https://developers.cloudflare.com/workers/languages/rust/]`
+			);
+		}
+	);
+
+	it("sets up a static site in a Rust crate that uses the worker crate but isn't a cdylib", async ({
+		expect,
+	}) => {
+		await seed({
+			"Cargo.toml": `[package]\nname = "my-crate"\n\n[dependencies]\nworker = "0.9"\n`,
+			"public/index.html": "<h1>Hello World</h1>",
+		});
+
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).resolves.toMatchObject({ outputDir: "public" });
+	});
+
+	it("sets up a static site whose pyproject.toml can't be parsed", async ({
+		expect,
+	}) => {
+		await seed({
+			"pyproject.toml": `[project]\ndependencies = [`,
+			"public/index.html": "<h1>Hello World</h1>",
+		});
+
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).resolves.toMatchObject({ outputDir: "public" });
+	});
+
+	it("explains that a Python Worker with assets can't be set up yet, unless it's already set up", async ({
+		expect,
+	}) => {
+		await seed({
+			"pyproject.toml": `[project]\nname = "my-worker"\nversion = "0.1.0"\ndependencies = []\n\n[dependency-groups]\ndev = ["workers-py", "workers-runtime-sdk"]\n`,
+			"src/entry.py": "",
+			"public/index.html": "<h1>Hello World</h1>",
+		});
+
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).rejects.toThrowErrorMatchingInlineSnapshot(
+			`[Error: This looks like a Python Worker, which automatic setup doesn't support yet. Use pywrangler to develop and deploy it: https://developers.cloudflare.com/workers/languages/python/]`
+		);
+
+		await writeFile("cloudflare.config.ts", "export default {};");
+
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).resolves.toMatchObject({ configured: true });
+	});
+
 	it("outputDir should be set to cwd if an index.html file exists", async ({
 		expect,
 	}) => {
