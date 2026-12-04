@@ -7,6 +7,7 @@ export default defineConfig([
 		// export, and the modules bundled into Workers without nodejs_compat.
 		entry: [
 			"src/browser.ts",
+			"src/tail-events.ts",
 			"src/prometheus-metrics.ts",
 			"src/apply-d1-migrations.ts",
 		],
