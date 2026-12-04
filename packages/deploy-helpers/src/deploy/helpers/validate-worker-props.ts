@@ -228,11 +228,10 @@ export async function preUploadApiChecks(
 				`/accounts/${accountId}/workers/dispatch/namespaces/${props.dispatchNamespace}/scripts/${name}`
 			);
 		} catch (e) {
+			// The API has reported a missing dispatch namespace script with both codes
 			if (
-				typeof e === "object" &&
-				e !== null &&
-				"code" in e &&
-				e.code === 10092
+				isWorkerNotFoundError(e) ||
+				(typeof e === "object" && e !== null && "code" in e && e.code === 10092)
 			) {
 				workerExists = false;
 			} else {
