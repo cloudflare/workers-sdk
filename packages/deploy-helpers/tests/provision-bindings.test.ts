@@ -102,7 +102,7 @@ describe("provisioning name conflicts", () => {
 		mockCreateError(409, 10004, "Bucket already exists.");
 
 		await expect(provision({ type: "r2_bucket" }, true)).rejects
-			.toThrowErrorMatchingInlineSnapshot(`
+			.toMatchInlineSnapshot(`
 			[Error: Couldn't provision R2 Bucket binding "FILES" for Worker "test-worker".
 			The R2 Bucket "test-worker-files" already exists. A previous deploy may have created it before the Worker upload failed.
 
@@ -141,14 +141,16 @@ describe("provisioning name conflicts", () => {
 		fetchResult.mockResolvedValueOnce({ buckets: [] });
 		const cause = mockCreateError(409, 10004, "Bucket already exists.");
 
-		await expect(
-			provision({ type: "r2_bucket", jurisdiction: "eu" }, false)
-		).rejects.toMatchObject({
-			cause,
-			message: expect.stringContaining(
-				"Look for it with `cli bucket get test-worker-files --region eu`"
-			),
-		});
+		const attempt = provision({ type: "r2_bucket", jurisdiction: "eu" }, false);
+		await expect(attempt).rejects.toMatchObject({ cause });
+		await expect(attempt).rejects.toMatchInlineSnapshot(`
+			[Error: Couldn't provision R2 Bucket binding "FILES" for Worker "test-worker".
+			The R2 Bucket "test-worker-files" already exists. A previous deploy may have created it before the Worker upload failed.
+
+			Look for it with \`cli bucket get test-worker-files --region eu\`
+
+			If this is the R2 Bucket you want, set 'bucket' to "test-worker-files" on the "FILES" binding in your project config. Otherwise, set a valid, unused name. Then retry your command.]
+		`);
 	});
 
 	it("preserves an R2 internal error even when it mentions a duplicate", async ({
@@ -160,128 +162,54 @@ describe("provisioning name conflicts", () => {
 		await expect(provision({ type: "r2_bucket" }, true)).rejects.toBe(error);
 	});
 
-	const cases = [
-		{
-			binding: { type: "d1" },
-			status: 409,
-			code: 7502,
-			message: "Database with name: 'test-worker-resource' already exists",
-			listedResources: [
-				{ name: "test-worker-resource", uuid: "existing-db-id" },
-			],
-			guidance: [
-				"Existing resource ID: `existing-db-id`",
-				"Look for it with `cli resource get test-worker-resource`",
-				"set 'name' to \"test-worker-resource\"",
-			],
-		},
-		{
-			binding: { type: "kv_namespace" },
-			status: 400,
-			code: 10014,
-			message: "A namespace with this account ID and title already exists",
-			listedResources: [
-				{ title: "another-namespace", id: "another-kv-id" },
-				{ title: "test-worker-resource", id: "existing-kv-id" },
-			],
-			guidance: [
-				"Existing resource ID: `existing-kv-id`",
-				"Look for it with `cli kv list`",
-				"set 'id' on the \"RESOURCE\" binding in your project config to the ID above",
-				"using `cli kv create <new-title>`",
-			],
-		},
-		{
-			binding: { type: "queue" },
-			status: 409,
-			code: 11009,
-			message: "Queue name 'test-worker-resource' is already taken.",
-			listedResources: [
-				{ queue_name: "test-worker-resource", queue_id: "existing-queue-id" },
-			],
-			guidance: [
-				"Existing resource ID: `existing-queue-id`",
-				"Look for it with `cli resource get test-worker-resource`",
-			],
-		},
-		{
-			binding: { type: "dispatch_namespace" },
-			status: 400,
-			code: 100120,
-			message: "Invalid dispatch namespace name.",
-			listedResources: [
-				{
-					namespace_name: "test-worker-resource",
-					namespace_id: "existing-dispatch-id",
-				},
-			],
-			guidance: [
-				'The dispatch namespace name "test-worker-resource" is invalid or already in use.',
-				"Existing resource ID: `existing-dispatch-id`",
-				"Look for it with `cli resource get test-worker-resource`",
-			],
-		},
-		{
-			binding: { type: "ai_search_namespace", namespace: "configured-search" },
-			status: 409,
-			code: 7064,
-			message: "namespace_already_exists",
-			guidance: ["Look for it with `cli resource get configured-search`"],
-		},
-		{
-			binding: { type: "agent_memory", namespace: "configured-memory" },
-			status: 409,
-			code: 10008,
-			message: "Namespace already exists",
-			guidance: ["Look for it with `cli resource get configured-memory`"],
-		},
-	] satisfies {
-		binding: Binding;
-		status: number;
-		code: number;
-		message: string;
-		listedResources?: Record<string, string>[];
-		guidance: string[];
-	}[];
+	it("shows the D1 database ID in the recovery message", async ({ expect }) => {
+		fetchResult.mockResolvedValueOnce([
+			{ name: "test-worker-db", uuid: "existing-db-id" },
+		]);
+		const cause = mockCreateError(
+			409,
+			7502,
+			"Database with name: 'test-worker-db' already exists"
+		);
 
-	it.for(cases)(
-		"shows how to resolve a $binding.type name conflict",
-		async (
-			{ binding, status, code, message, listedResources, guidance },
-			{ expect }
-		) => {
-			if (binding.type === "d1" || binding.type === "kv_namespace") {
-				fetchResult.mockResolvedValueOnce(listedResources);
-			} else if (
-				binding.type === "queue" ||
-				binding.type === "dispatch_namespace"
-			) {
-				fetchPagedListResult.mockResolvedValueOnce(listedResources);
-			} else if (
-				binding.type === "agent_memory" ||
-				binding.type === "ai_search_namespace"
-			) {
-				fetchResult.mockRejectedValueOnce(
-					new APIError({
-						text: "Namespace not found",
-						status: 404,
-						telemetryMessage: false,
-					})
-				);
-			}
-			const cause = mockCreateError(status, code, message);
-			const attempt = provision(binding, false, "RESOURCE");
+		const attempt = provision({ type: "d1" }, false, "DB");
+		await expect(attempt).rejects.toMatchObject({ cause });
+		await expect(attempt).rejects.toMatchInlineSnapshot(`
+			[Error: Couldn't provision D1 Database binding "DB" for Worker "test-worker".
+			The D1 Database "test-worker-db" already exists. A previous deploy may have created it before the Worker upload failed.
+			Existing resource ID: \`existing-db-id\`
 
-			await expect(attempt).rejects.toMatchObject({ cause });
-			await expect(attempt).rejects.toThrow(
-				'binding "RESOURCE" for Worker "test-worker"'
-			);
-			await expect(attempt).rejects.toThrow("Then retry your command.");
-			for (const line of guidance) {
-				await expect(attempt).rejects.toThrow(line);
-			}
-		}
-	);
+			Look for it with \`cli resource get test-worker-db\`
+
+			If this is the D1 Database you want, set 'name' to "test-worker-db" on the "DB" binding in your project config. Otherwise, set a valid, unused name. Then retry your command.]
+		`);
+	});
+
+	it("shows which KV namespace ID to copy when the listing has a match", async ({
+		expect,
+	}) => {
+		fetchResult.mockResolvedValueOnce([
+			{ title: "another-namespace", id: "another-kv-id" },
+			{ title: "test-worker-state", id: "existing-kv-id" },
+		]);
+		const cause = mockCreateError(
+			400,
+			10014,
+			"A namespace with this account ID and title already exists"
+		);
+
+		const attempt = provision({ type: "kv_namespace" }, false, "STATE");
+		await expect(attempt).rejects.toMatchObject({ cause });
+		await expect(attempt).rejects.toMatchInlineSnapshot(`
+			[Error: Couldn't provision KV Namespace binding "STATE" for Worker "test-worker".
+			The KV Namespace "test-worker-state" already exists. A previous deploy may have created it before the Worker upload failed.
+			Existing resource ID: \`existing-kv-id\`
+
+			Look for it with \`cli kv list\`
+
+			If this is the resource you want, set 'id' on the "STATE" binding in your project config to the ID above. To use a new resource, create one with an unused name using \`cli kv create <new-title>\` and set 'id' to the returned ID. Then retry your command.]
+		`);
+	});
 
 	it("explains how to find the KV ID when the listing has no match", async ({
 		expect,
@@ -291,11 +219,125 @@ describe("provisioning name conflicts", () => {
 		]);
 		mockCreateError(400, 10014, "A namespace with this title already exists");
 
-		const attempt = provision({ type: "kv_namespace" }, true);
-		await expect(attempt).rejects.toThrow("Look for it with `cli kv list`");
-		await expect(attempt).rejects.toThrow("in your project config to its ID");
-		await expect(attempt).rejects.not.toThrow("Existing resource ID:");
+		await expect(provision({ type: "kv_namespace" }, true, "STATE")).rejects
+			.toMatchInlineSnapshot(`
+			[Error: Couldn't provision KV Namespace binding "STATE" for Worker "test-worker".
+			The KV Namespace "test-worker-state" already exists. A previous deploy may have created it before the Worker upload failed.
+
+			Look for it with \`cli kv list\`
+
+			If this is the resource you want, set 'id' on the "STATE" binding in your project config to its ID. To use a new resource, create one with an unused name using \`cli kv create <new-title>\` and set 'id' to the returned ID. Then retry your command.]
+		`);
 		expect(fetchResult).toHaveBeenCalledTimes(3);
+	});
+
+	it("shows the Queue ID in the recovery message", async ({ expect }) => {
+		fetchPagedListResult.mockResolvedValueOnce([
+			{ queue_name: "test-worker-jobs", queue_id: "existing-queue-id" },
+		]);
+		const cause = mockCreateError(
+			409,
+			11009,
+			"Queue name 'test-worker-jobs' is already taken."
+		);
+
+		const attempt = provision({ type: "queue" }, false, "JOBS");
+		await expect(attempt).rejects.toMatchObject({ cause });
+		await expect(attempt).rejects.toMatchInlineSnapshot(`
+			[Error: Couldn't provision Queue binding "JOBS" for Worker "test-worker".
+			The Queue "test-worker-jobs" already exists. A previous deploy may have created it before the Worker upload failed.
+			Existing resource ID: \`existing-queue-id\`
+
+			Look for it with \`cli resource get test-worker-jobs\`
+
+			If this is the Queue you want, set 'name' to "test-worker-jobs" on the "JOBS" binding in your project config. Otherwise, set a valid, unused name. Then retry your command.]
+		`);
+	});
+
+	it("explains invalid or already used dispatch namespace names", async ({
+		expect,
+	}) => {
+		fetchPagedListResult.mockResolvedValueOnce([
+			{
+				namespace_name: "test-worker-dispatch",
+				namespace_id: "existing-dispatch-id",
+			},
+		]);
+		const cause = mockCreateError(
+			400,
+			100120,
+			"Invalid dispatch namespace name."
+		);
+
+		const attempt = provision(
+			{ type: "dispatch_namespace" },
+			false,
+			"DISPATCH"
+		);
+		await expect(attempt).rejects.toMatchObject({ cause });
+		await expect(attempt).rejects.toMatchInlineSnapshot(`
+			[Error: Couldn't provision Dispatch Namespace binding "DISPATCH" for Worker "test-worker".
+			The dispatch namespace name "test-worker-dispatch" is invalid or already in use.
+			Existing resource ID: \`existing-dispatch-id\`
+
+			Look for it with \`cli resource get test-worker-dispatch\`
+
+			If this is the Dispatch Namespace you want, set 'name' to "test-worker-dispatch" on the "DISPATCH" binding in your project config. Otherwise, set a valid, unused name. Then retry your command.]
+		`);
+	});
+
+	function mockNamespaceNotFound() {
+		fetchResult.mockRejectedValueOnce(
+			new APIError({
+				text: "Namespace not found",
+				status: 404,
+				telemetryMessage: false,
+			})
+		);
+	}
+
+	it("shows the configured AI Search namespace in the recovery message", async ({
+		expect,
+	}) => {
+		mockNamespaceNotFound();
+		const cause = mockCreateError(409, 7064, "namespace_already_exists");
+
+		const attempt = provision(
+			{ type: "ai_search_namespace", namespace: "configured-search" },
+			false,
+			"SEARCH"
+		);
+		await expect(attempt).rejects.toMatchObject({ cause });
+		await expect(attempt).rejects.toMatchInlineSnapshot(`
+			[Error: Couldn't provision AI Search Namespace binding "SEARCH" for Worker "test-worker".
+			The AI Search Namespace "configured-search" already exists. A previous deploy may have created it before the Worker upload failed.
+
+			Look for it with \`cli resource get configured-search\`
+
+			If this is the AI Search Namespace you want, set 'name' to "configured-search" on the "SEARCH" binding in your project config. Otherwise, set a valid, unused name. Then retry your command.]
+		`);
+	});
+
+	it("shows the configured Agent Memory namespace in the recovery message", async ({
+		expect,
+	}) => {
+		mockNamespaceNotFound();
+		const cause = mockCreateError(409, 10008, "Namespace already exists");
+
+		const attempt = provision(
+			{ type: "agent_memory", namespace: "configured-memory" },
+			false,
+			"MEMORY"
+		);
+		await expect(attempt).rejects.toMatchObject({ cause });
+		await expect(attempt).rejects.toMatchInlineSnapshot(`
+			[Error: Couldn't provision Agent Memory binding "MEMORY" for Worker "test-worker".
+			The Agent Memory "configured-memory" already exists. A previous deploy may have created it before the Worker upload failed.
+
+			Look for it with \`cli resource get configured-memory\`
+
+			If this is the Agent Memory you want, set 'name' to "configured-memory" on the "MEMORY" binding in your project config. Otherwise, set a valid, unused name. Then retry your command.]
+		`);
 	});
 
 	it("preserves an unrelated create conflict", async ({ expect }) => {
