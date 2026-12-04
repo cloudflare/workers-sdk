@@ -3614,7 +3614,7 @@ export type WorkflowsSendInstanceEventResponse =
 export type ObservabilityQueryData = {
 	body: {
 		/**
-		 * A single read-only SELECT/WITH query against the spans/logs schema above.
+		 * A single read-only SELECT/WITH query against the spans/logs/usage schema above.
 		 */
 		sql: string;
 		/**

@@ -16,6 +16,7 @@ import {
 	SERVICE_DEV_REGISTRY_PROXY,
 } from "../shared";
 import type { Service, ServiceDesignator } from "../../runtime";
+import type { TailSource } from "../../workers/observability/trace-types";
 import type { ParsedWorkerOptions, Plugin, WorkflowExporters } from "../shared";
 
 export const WORKFLOWS_PLUGIN_NAME = "workflows";
@@ -196,7 +197,9 @@ export const WORKFLOWS_PLUGIN: Plugin = {
 			);
 		}
 		// Mirrors core's designator shape (prefixed name, JSON props); `worker`
-		// is the name invocations are attributed to.
+		// is the name invocations are attributed to. The engine simulates the
+		// Workflows service: its spans show in traces, but its own Durable Object
+		// requests and SQL are not the user's usage.
 		const getStreamingTails = (
 			worker: string
 		): { streamingTails?: ServiceDesignator[] } =>
@@ -205,7 +208,12 @@ export const WORKFLOWS_PLUGIN: Plugin = {
 						streamingTails: [
 							{
 								name: getUserServiceName(OBSERVABILITY_COLLECTOR_SERVICE_NAME),
-								props: { json: JSON.stringify({ worker }) },
+								props: {
+									json: JSON.stringify({
+										worker,
+										countUsage: false,
+									} satisfies TailSource),
+								},
 							},
 						],
 					}
