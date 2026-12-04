@@ -117,7 +117,8 @@ async function getGitStatus(cwd: string): Promise<string | undefined> {
  *
  * @param cwd The directory to check.
  *
- * @returns The changed paths, an empty list for a clean worktree, or `undefined`
+ * @returns The changes as `git status` lists them, for display: a path, or
+ * `old -> new` for a rename. An empty list for a clean worktree, or `undefined`
  * when the directory is outside Git or Git can't report its status.
  */
 export async function getUncommittedChanges(

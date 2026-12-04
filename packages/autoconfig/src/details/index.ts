@@ -72,8 +72,7 @@ export function isWranglerWorker({
 	"framework" | "wranglerConfig"
 >): boolean {
 	return (
-		framework.id === staticFramework.id &&
-		wranglerConfig?.configPath !== undefined
+		framework.id === staticFramework.id && Boolean(wranglerConfig?.configPath)
 	);
 }
 
@@ -180,7 +179,9 @@ export async function getDetailsForAutoConfig({
 	/**
 	 * The project's Wrangler configuration file, for example one with a custom name. Without a
 	 * `wranglerConfig`, detection reads this file, or else the one in the project folder, if any.
-	 * Relative paths are resolved against `projectPath`.
+	 * Relative paths are resolved against `projectPath`. On cf, setup migrates the file to
+	 * `cloudflare.config.ts` in the project folder, keeping its relative paths, so it must be in
+	 * that folder too.
 	 */
 	wranglerConfigPath?: string;
 	/** The configuration target, defaults to cf. */

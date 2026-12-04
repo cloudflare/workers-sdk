@@ -1841,6 +1841,187 @@ describe("runAutoConfig()", () => {
 				"No package.json was found."
 			);
 		});
+
+		it("doesn't build a migrated config that needs manual work", async ({
+			expect,
+		}) => {
+			await seed({
+				"wrangler.jsonc": JSON.stringify({
+					name: "worker",
+					main: "src/index.ts",
+				}),
+			});
+			const context = createMockContext();
+
+			const summary = await runAutoConfig(
+				{
+					configured: false,
+					projectPath: process.cwd(),
+					workerName: "worker",
+					framework: new Static({ id: "static", name: "Static" }),
+					buildCommand: "npm run build",
+					packageManager: NpmPackageManager,
+					wranglerConfig: { configPath: wranglerConfigPath() },
+				},
+				{ context, skipConfirmations: true }
+			);
+
+			expect(summary.wranglerMigration?.status).toBe("needs-intervention");
+			expect(context.runCommand).not.toHaveBeenCalled();
+		});
+
+		it("only notes cf for a Worker whose package.json is in a parent folder", async ({
+			expect,
+		}) => {
+			await seed({
+				"package.json": JSON.stringify(packageJson),
+				"worker/wrangler.jsonc": JSON.stringify({
+					name: "worker",
+					main: "src/index.ts",
+					compatibility_date: "2025-01-01",
+				}),
+			});
+
+			const summary = await runAutoConfig(
+				{
+					configured: false,
+					projectPath: join(process.cwd(), "worker"),
+					workerName: "worker",
+					framework: new Static({ id: "static", name: "Static" }),
+					packageManager: NpmPackageManager,
+					wranglerConfig: {
+						configPath: join(process.cwd(), "worker/wrangler.jsonc"),
+					},
+				},
+				{
+					context: createMockContext(),
+					skipConfirmations: true,
+					runBuild: false,
+				}
+			);
+
+			expect(summary.wranglerMigration?.status).toBe("complete");
+			expect(summary.wranglerMigration?.followUps).toContainEqual(
+				expect.objectContaining({ code: "cf-install-skipped", blocking: false })
+			);
+			expect(readFileSync("worker/cloudflare.config.ts", "utf8")).not.toContain(
+				"Migration incomplete"
+			);
+		});
+
+		it("renames the default Worker to the name confirmed in setup", async ({
+			expect,
+		}) => {
+			await seed({
+				"package.json": JSON.stringify(packageJson),
+				"wrangler.jsonc": JSON.stringify({
+					name: "production-api",
+					main: "src/index.ts",
+					env: { staging: { name: "staging-api" } },
+				}),
+			});
+
+			await runAutoConfig(
+				{
+					configured: false,
+					projectPath: process.cwd(),
+					workerName: "test-api",
+					framework: new Static({ id: "static", name: "Static" }),
+					packageJson,
+					packageManager: NpmPackageManager,
+					wranglerConfig: { configPath: wranglerConfigPath() },
+				},
+				{
+					context: createMockContext(),
+					skipConfirmations: true,
+					runBuild: false,
+				}
+			);
+
+			const config = readFileSync("cloudflare.config.ts", "utf8");
+			expect(config).toContain('name: "test-api"');
+			expect(config).toContain('name: "staging-api"');
+			expect(config).not.toContain('name: "production-api"');
+		});
+
+		it("adds the framework's build settings that the Wrangler config doesn't set", async ({
+			expect,
+		}) => {
+			await seed({
+				"package.json": JSON.stringify(packageJson),
+				"wrangler.jsonc": JSON.stringify({
+					name: "worker",
+					compatibility_date: "2025-01-01",
+					assets: { binding: "ASSETS" },
+				}),
+			});
+
+			const summary = await runAutoConfig(
+				{
+					configured: false,
+					projectPath: process.cwd(),
+					workerName: "worker",
+					framework: new OwnAssetsDirectoryFramework({
+						id: "my-framework",
+						name: "My Framework",
+					}),
+					outputDir: ".output/public",
+					packageJson,
+					packageManager: NpmPackageManager,
+					wranglerConfig: { configPath: wranglerConfigPath() },
+				},
+				{
+					context: createMockContext(),
+					skipConfirmations: true,
+					runBuild: false,
+				}
+			);
+
+			expect(summary.wranglerMigration?.changedFiles).toContain(
+				"wrangler.config.ts"
+			);
+			expect(readFileSync("wrangler.config.ts", "utf8")).toContain(
+				'assetsDirectory: "./.output/public/"'
+			);
+		});
+
+		it("adds the cf-generated types for a migrated Worker", async ({
+			expect,
+		}) => {
+			await seed({
+				"package.json": JSON.stringify(packageJson),
+				"tsconfig.json": JSON.stringify({ include: ["src"] }),
+				"wrangler.jsonc": JSON.stringify({
+					name: "worker",
+					main: "src/index.ts",
+				}),
+			});
+
+			const summary = await runAutoConfig(
+				{
+					configured: false,
+					projectPath: process.cwd(),
+					workerName: "worker",
+					framework: new Static({ id: "static", name: "Static" }),
+					packageJson,
+					packageManager: NpmPackageManager,
+					wranglerConfig: {
+						configPath: wranglerConfigPath(),
+						main: "src/index.ts",
+					},
+				},
+				{
+					context: createMockContext(),
+					skipConfirmations: true,
+					runBuild: false,
+				}
+			);
+
+			expect(summary.scripts["cf-typegen"]).toBe("cf workers types");
+			expect(JSON.parse(readFileSync("tsconfig.json", "utf8"))).toEqual({
+				include: ["src", ".cloudflare/types"],
+			});
+		});
 	});
 
 	it("adds the cf-generated types to tsconfig.json", async ({ expect }) => {
