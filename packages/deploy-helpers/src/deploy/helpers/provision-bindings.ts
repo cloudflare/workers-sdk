@@ -1349,6 +1349,7 @@ export async function provisionBindings(
 		d1ListCommand: string;
 		d1DeleteCommand: string;
 		provisioningRecovery?: ProvisioningRecovery;
+		/** The dispatch namespace that contains the Worker, or undefined for an account-level Worker. */
 		dispatchNamespace?: string;
 	}
 ): Promise<ProvisionBindingsResult> {
@@ -1477,6 +1478,15 @@ export async function provisionBindings(
 	};
 }
 
+/**
+ * Fetches a Worker's settings, including its current bindings.
+ *
+ * @param complianceConfig The compliance region configuration
+ * @param accountId The account that owns the Worker
+ * @param scriptName The name of the Worker
+ * @param dispatchNamespace The dispatch namespace that contains the Worker, or undefined for an account-level Worker
+ * @returns The Worker's settings
+ */
 export function getSettings(
 	complianceConfig: ComplianceConfig,
 	accountId: string,

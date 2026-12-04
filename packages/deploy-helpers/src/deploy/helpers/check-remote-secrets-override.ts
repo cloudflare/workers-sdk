@@ -2,6 +2,15 @@ import { fetchResult } from "../../shared/context";
 import { isWorkerNotFoundError } from "./worker-not-found-error";
 import type { Config } from "@cloudflare/workers-utils/config";
 
+/**
+ * Fetches the names and types of a Worker's secrets.
+ *
+ * @param config The Wrangler configuration
+ * @param scriptName The name of the Worker
+ * @param accountId The account that owns the Worker
+ * @param dispatchNamespace The dispatch namespace that contains the Worker, or undefined for an account-level Worker
+ * @returns The Worker's secrets
+ */
 export async function fetchSecrets(
 	config: Config,
 	scriptName: string,
@@ -15,6 +24,15 @@ export async function fetchSecrets(
 	return fetchResult<{ name: string; type: string }[]>(config, url);
 }
 
+/**
+ * Checks whether the configured vars or bindings would replace any of the Worker's remote secrets.
+ *
+ * @param config The Wrangler configuration
+ * @param scriptName The name of the Worker
+ * @param accountId The account that owns the Worker
+ * @param dispatchNamespace The dispatch namespace that contains the Worker, or undefined for an account-level Worker
+ * @returns Whether secrets would be replaced, with a message describing them
+ */
 export async function checkRemoteSecretsOverride(
 	config: Config,
 	scriptName: string,

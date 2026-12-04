@@ -173,28 +173,19 @@ describe("resource provisioning", () => {
 			expect(std.out).toContain("env.KV (inherited)");
 		});
 
-		it("should deploy a new Worker when the dispatch namespace secrets lookup returns 10007", async ({
+		it("should not fetch secrets for a new Worker in a dispatch namespace", async ({
 			expect,
 		}) => {
 			writeWranglerConfig({ main: "index.js", vars: { MY_VAR: "value" } });
 			mockServiceScriptData({ dispatchNamespace: "my-namespace" });
+			let secretsFetched = false;
 			msw.use(
 				http.get(
 					"*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/secrets",
-					() =>
-						HttpResponse.json(
-							createFetchResult(null, false, [
-								{
-									code: 10007,
-									message: "This Worker does not exist on your account.",
-								},
-							]),
-							{ status: 404 }
-						)
-				),
-				http.get(
-					"*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/settings",
-					() => new Response(null, { status: 404 })
+					() => {
+						secretsFetched = true;
+						return HttpResponse.json(createFetchResult([]));
+					}
 				)
 			);
 			mockUploadWorkerRequest({
@@ -204,6 +195,7 @@ describe("resource provisioning", () => {
 
 			await runWrangler("deploy --dispatch-namespace my-namespace");
 			expect(std.out).toContain("Uploaded test-name");
+			expect(secretsFetched).toBe(false);
 		});
 	});
 
