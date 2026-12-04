@@ -125,6 +125,88 @@ describe("resource provisioning", () => {
 		expect(std.warn).toMatchInlineSnapshot(`""`);
 	});
 
+	describe("with --dispatch-namespace", () => {
+		beforeEach(() => {
+			writeWranglerConfig({
+				main: "index.js",
+				vars: { MY_VAR: "value" },
+				kv_namespaces: [{ binding: "KV" }],
+			});
+		});
+
+		it("should inherit bindings from the dispatch namespace Worker's settings", async ({
+			expect,
+		}) => {
+			mockServiceScriptData({
+				dispatchNamespace: "my-namespace",
+				script: { id: "test-name" },
+			});
+			msw.use(
+				http.get(
+					"*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/secrets",
+					() => HttpResponse.json(createFetchResult([]))
+				),
+				http.get(
+					"*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/settings",
+					() =>
+						HttpResponse.json(
+							createFetchResult({
+								bindings: [
+									{ type: "kv_namespace", name: "KV", namespace_id: "kv-id" },
+								],
+							})
+						)
+				)
+			);
+			mockUploadWorkerRequest({
+				useOldUploadApi: true,
+				expectedDispatchNamespace: "my-namespace",
+				expectedBindings: [
+					{ name: "MY_VAR", type: "plain_text", text: "value" },
+					{ name: "KV", type: "inherit" },
+				],
+			});
+
+			await runWrangler(
+				"deploy --dispatch-namespace my-namespace --x-auto-create=false"
+			);
+			expect(std.out).toContain("env.KV (inherited)");
+		});
+
+		it("should deploy a new Worker when the dispatch namespace secrets lookup returns 10007", async ({
+			expect,
+		}) => {
+			writeWranglerConfig({ main: "index.js", vars: { MY_VAR: "value" } });
+			mockServiceScriptData({ dispatchNamespace: "my-namespace" });
+			msw.use(
+				http.get(
+					"*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/secrets",
+					() =>
+						HttpResponse.json(
+							createFetchResult(null, false, [
+								{
+									code: 10007,
+									message: "This Worker does not exist on your account.",
+								},
+							]),
+							{ status: 404 }
+						)
+				),
+				http.get(
+					"*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/settings",
+					() => new Response(null, { status: 404 })
+				)
+			);
+			mockUploadWorkerRequest({
+				useOldUploadApi: true,
+				expectedDispatchNamespace: "my-namespace",
+			});
+
+			await runWrangler("deploy --dispatch-namespace my-namespace");
+			expect(std.out).toContain("Uploaded test-name");
+		});
+	});
+
 	it("auto-provisions Queue, Dispatch Namespace, and Flagship bindings", async ({
 		expect,
 	}) => {
