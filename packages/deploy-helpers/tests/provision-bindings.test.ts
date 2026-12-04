@@ -32,6 +32,7 @@ const provisioningRecovery: ProvisioningRecovery = {
 
 describe("provisioning name conflicts", () => {
 	const fetchResult = vi.fn<FetchResultFetcher>();
+	const fetchPagedListResult = vi.fn();
 	const { config } = normalizeAndValidateConfig(
 		{ name: "test-worker", compatibility_date: "2026-01-01" },
 		"wrangler.json",
@@ -43,7 +44,7 @@ describe("provisioning name conflicts", () => {
 		initDeployHelpersContext({
 			fetchResult: fetchResult as FetchResultFetcher,
 			fetchListResult: vi.fn().mockResolvedValue([]),
-			fetchPagedListResult: vi.fn().mockResolvedValue([]),
+			fetchPagedListResult,
 			fetchKVGetValue: vi.fn(),
 			confirm: vi.fn(),
 			prompt: vi.fn(),
@@ -57,6 +58,7 @@ describe("provisioning name conflicts", () => {
 			},
 		});
 		fetchResult.mockResolvedValueOnce({ bindings: [] });
+		fetchPagedListResult.mockResolvedValue([]);
 	});
 
 	function provision(
@@ -164,7 +166,11 @@ describe("provisioning name conflicts", () => {
 			status: 409,
 			code: 7502,
 			message: "Database with name: 'test-worker-resource' already exists",
+			listedResources: [
+				{ name: "test-worker-resource", uuid: "existing-db-id" },
+			],
 			guidance: [
+				"Existing resource ID: `existing-db-id`",
 				"Look for it with `cli resource get test-worker-resource`",
 				"set 'name' to \"test-worker-resource\"",
 			],
@@ -174,9 +180,14 @@ describe("provisioning name conflicts", () => {
 			status: 400,
 			code: 10014,
 			message: "A namespace with this account ID and title already exists",
+			listedResources: [
+				{ title: "another-namespace", id: "another-kv-id" },
+				{ title: "test-worker-resource", id: "existing-kv-id" },
+			],
 			guidance: [
+				"Existing resource ID: `existing-kv-id`",
 				"Look for it with `cli kv list`",
-				"set 'id'",
+				"set 'id' on the \"RESOURCE\" binding in your project config to the ID above",
 				"using `cli kv create <new-title>`",
 			],
 		},
@@ -185,15 +196,28 @@ describe("provisioning name conflicts", () => {
 			status: 409,
 			code: 11009,
 			message: "Queue name 'test-worker-resource' is already taken.",
-			guidance: ["Look for it with `cli resource get test-worker-resource`"],
+			listedResources: [
+				{ queue_name: "test-worker-resource", queue_id: "existing-queue-id" },
+			],
+			guidance: [
+				"Existing resource ID: `existing-queue-id`",
+				"Look for it with `cli resource get test-worker-resource`",
+			],
 		},
 		{
 			binding: { type: "dispatch_namespace" },
 			status: 400,
 			code: 100120,
 			message: "Invalid dispatch namespace name.",
+			listedResources: [
+				{
+					namespace_name: "test-worker-resource",
+					namespace_id: "existing-dispatch-id",
+				},
+			],
 			guidance: [
 				'The dispatch namespace name "test-worker-resource" is invalid or already in use.',
+				"Existing resource ID: `existing-dispatch-id`",
 				"Look for it with `cli resource get test-worker-resource`",
 			],
 		},
@@ -216,14 +240,23 @@ describe("provisioning name conflicts", () => {
 		status: number;
 		code: number;
 		message: string;
+		listedResources?: Record<string, string>[];
 		guidance: string[];
 	}[];
 
 	it.for(cases)(
 		"shows how to resolve a $binding.type name conflict",
-		async ({ binding, status, code, message, guidance }, { expect }) => {
+		async (
+			{ binding, status, code, message, listedResources, guidance },
+			{ expect }
+		) => {
 			if (binding.type === "d1" || binding.type === "kv_namespace") {
-				fetchResult.mockResolvedValueOnce([]);
+				fetchResult.mockResolvedValueOnce(listedResources);
+			} else if (
+				binding.type === "queue" ||
+				binding.type === "dispatch_namespace"
+			) {
+				fetchPagedListResult.mockResolvedValueOnce(listedResources);
 			} else if (
 				binding.type === "agent_memory" ||
 				binding.type === "ai_search_namespace"
@@ -249,6 +282,21 @@ describe("provisioning name conflicts", () => {
 			}
 		}
 	);
+
+	it("explains how to find the KV ID when the listing has no match", async ({
+		expect,
+	}) => {
+		fetchResult.mockResolvedValueOnce([
+			{ title: "another-namespace", id: "another-kv-id" },
+		]);
+		mockCreateError(400, 10014, "A namespace with this title already exists");
+
+		const attempt = provision({ type: "kv_namespace" }, true);
+		await expect(attempt).rejects.toThrow("Look for it with `cli kv list`");
+		await expect(attempt).rejects.toThrow("in your project config to its ID");
+		await expect(attempt).rejects.not.toThrow("Existing resource ID:");
+		expect(fetchResult).toHaveBeenCalledTimes(3);
+	});
 
 	it("preserves an unrelated create conflict", async ({ expect }) => {
 		const error = mockCreateError(

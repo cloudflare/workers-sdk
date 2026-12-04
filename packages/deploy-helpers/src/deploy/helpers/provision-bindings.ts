@@ -763,7 +763,11 @@ const HANDLERS = {
 				accountId,
 				true
 			);
-			return preExistingKV.map((ns) => ({ title: ns.title, value: ns.id }));
+			return preExistingKV.map((ns) => ({
+				title: ns.title,
+				value: ns.id,
+				id: ns.id,
+			}));
 		},
 		toConfig: (
 			bindingName: string,
@@ -789,7 +793,11 @@ const HANDLERS = {
 				true,
 				1000
 			);
-			return preExisting.map((db) => ({ title: db.name, value: db.uuid }));
+			return preExisting.map((db) => ({
+				title: db.name,
+				value: db.uuid,
+				id: db.uuid,
+			}));
 		},
 		toConfig: (
 			bindingName: string,
@@ -891,6 +899,7 @@ const HANDLERS = {
 			return queues.map((queue) => ({
 				title: queue.queue_name,
 				value: queue.queue_name,
+				id: queue.queue_id,
 			}));
 		},
 		toConfig: (
@@ -918,6 +927,7 @@ const HANDLERS = {
 			return namespaces.map((namespace) => ({
 				title: namespace.namespace_name,
 				value: namespace.namespace_name,
+				id: namespace.namespace_id,
 			}));
 		},
 		toConfig: (
@@ -1477,8 +1487,10 @@ function printDivider() {
 type NormalisedResourceInfo = {
 	/** The name of the resource */
 	title: string;
-	/** The id of the resource */
+	/** The ID or name used to connect this resource. */
 	value: string;
+	/** The resource's separate ID, when returned by the listing. */
+	id?: string;
 };
 
 async function runProvisioningFlow(
@@ -1515,6 +1527,7 @@ async function runProvisioningFlow(
 					item,
 					scriptName,
 					name,
+					preExisting,
 					provisioningRecovery
 				);
 			}
@@ -1617,6 +1630,7 @@ function explainResourceNameError(
 	item: PendingResource,
 	scriptName: string,
 	name: string,
+	preExisting: NormalisedResourceInfo[],
 	provisioningRecovery: ProvisioningRecovery | undefined
 ): UserError | APIError {
 	const { resourceType, handler } = item;
@@ -1637,9 +1651,11 @@ function explainResourceNameError(
 	const problem =
 		match.problem?.(name) ??
 		`The ${resource} "${name}" already exists. A previous deploy may have created it before the Worker upload failed.`;
+	const existingId = preExisting.find((entry) => entry.title === name)?.id;
+	const idLine = existingId ? `\nExisting resource ID: \`${existingId}\`` : "";
 
 	const recoverySteps = createCommand
-		? `If this is the resource you want, set '${setting}' on the "${item.binding}" binding in your project config to its ID. ` +
+		? `If this is the resource you want, set '${setting}' on the "${item.binding}" binding in your project config to ${existingId ? "the ID above" : "its ID"}. ` +
 			`To use a new resource, create one with an unused name using \`${createCommand}\` and set '${setting}' to the returned ID.`
 		: `If this is the ${resource} you want, set '${setting}' to "${name}" on the "${item.binding}" binding in your project config. ` +
 			"Otherwise, set a valid, unused name.";
@@ -1647,7 +1663,7 @@ function explainResourceNameError(
 	return new UserError(
 		dedent`
 			Couldn't provision ${resource} binding "${item.binding}" for Worker "${scriptName}".
-			${problem}
+			${problem}${idLine}
 
 			Look for it with \`${inspectCommand(name, jurisdiction)}\`
 
