@@ -17,12 +17,12 @@
 	"types": "dist/index.d.ts",
 	"exports": {
 		".": {
-			"import": "./dist/index.js",
-			"types": "./dist/index.d.ts"
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
 		},
 		"./wrangler-to-cf": {
-			"import": "./dist/wrangler-to-cf.js",
-			"types": "./dist/wrangler-to-cf.d.ts"
+			"types": "./dist/wrangler-to-cf.d.ts",
+			"import": "./dist/wrangler-to-cf.js"
 		}
 	},
 	"scripts": {
