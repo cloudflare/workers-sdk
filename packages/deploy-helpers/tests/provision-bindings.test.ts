@@ -161,7 +161,7 @@ describe("provisioning name conflicts", () => {
 	const cases = [
 		{
 			binding: { type: "d1" },
-			status: 400,
+			status: 409,
 			code: 7502,
 			message: "Database with name: 'test-worker-resource' already exists",
 			guidance: [
@@ -259,13 +259,18 @@ describe("provisioning name conflicts", () => {
 		await expect(provision({ type: "queue" }, true)).rejects.toBe(error);
 	});
 
-	it("preserves a D1 server error with the same API code", async ({
-		expect,
-	}) => {
-		fetchResult.mockResolvedValueOnce([]);
-		const error = mockCreateError(500, 7502, "Database connection failed");
-		await expect(provision({ type: "d1" }, true)).rejects.toBe(error);
-	});
+	it.for([400, 500])(
+		"preserves a D1 HTTP %s error with code 7502",
+		async (status, { expect }) => {
+			fetchResult.mockResolvedValueOnce([]);
+			const error = mockCreateError(
+				status,
+				7502,
+				"Database with name: 'test-worker-files' already exists"
+			);
+			await expect(provision({ type: "d1" }, true)).rejects.toBe(error);
+		}
+	);
 
 	it("preserves a Flagship app creation error", async ({ expect }) => {
 		const error = mockCreateError(409, 0, "App already exists");

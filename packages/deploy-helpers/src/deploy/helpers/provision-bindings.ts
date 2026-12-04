@@ -1598,7 +1598,7 @@ const RESOURCE_NAME_ERRORS: Record<
 	{ status: number; code: number; problem?: (name: string) => string }
 > = {
 	kv_namespace: { status: 400, code: 10014 },
-	d1: { status: 400, code: 7502 },
+	d1: { status: 409, code: 7502 },
 	r2_bucket: { status: 409, code: 10004 },
 	ai_search_namespace: { status: 409, code: 7064 },
 	agent_memory: { status: 409, code: 10008 },
