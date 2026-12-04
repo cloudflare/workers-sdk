@@ -1,5 +1,30 @@
 # @cloudflare/deploy-helpers
 
+## 0.33.0
+
+### Minor Changes
+
+- [#16694](https://github.com/cloudflare/workers-sdk/pull/16694) [`ae8bcf3`](https://github.com/cloudflare/workers-sdk/commit/ae8bcf3f2e975edca2ab75603abcf7e2aa371f30) Thanks [@skepticfx](https://github.com/skepticfx)! - Warn when deploying Containers with the deprecated default scheduling policy
+
+  Deploying a Worker or uploading a new version now displays a nonblocking deprecation warning for Container applications configured with the `default` scheduling policy, including when the policy is omitted. The warning identifies affected applications and links to migration instructions for Durable Object scheduling. Existing applications require code changes and a replacement application; changing the policy setting alone does not migrate them.
+
+### Patch Changes
+
+- [#17346](https://github.com/cloudflare/workers-sdk/pull/17346) [`8a8df5c`](https://github.com/cloudflare/workers-sdk/commit/8a8df5cef5b970d6299ba147e63fe09df5117f92) Thanks [@DEY-code-007](https://github.com/DEY-code-007)! - Bump `ws` from 8.21.0 to 8.23.1 to address GHSA-37g9-w4hg-h9qr
+
+  [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr) (high severity) reports a memory-exhaustion DoS in `ws@>=8.0.0 <8.23.0`: a malicious peer can flood the other side with ping frames while not reading, forcing it to buffer the automatic pong replies until the process runs out of memory. The fix shipped in [ws@8.23.0](https://github.com/websockets/ws/releases/tag/8.23.0) (commit `ace7248f`, which also adds the `maxPendingAutoPongs` option); this bumps the workspace catalog entry to the latest patch release, 8.23.1, so that `miniflare`, `wrangler`, `@cloudflare/vite-plugin` and `@cloudflare/deploy-helpers` all pick up the patched version. Because `miniflare` pins `ws` exactly, downstream projects cannot clear the `npm audit` finding with a lockfile update alone.
+
+- [#17334](https://github.com/cloudflare/workers-sdk/pull/17334) [`265616b`](https://github.com/cloudflare/workers-sdk/commit/265616b3d5df034f0ee53faa7a8cb6279e349f6e) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-01
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- Updated dependencies [[`8a8df5c`](https://github.com/cloudflare/workers-sdk/commit/8a8df5cef5b970d6299ba147e63fe09df5117f92), [`265616b`](https://github.com/cloudflare/workers-sdk/commit/265616b3d5df034f0ee53faa7a8cb6279e349f6e), [`265616b`](https://github.com/cloudflare/workers-sdk/commit/265616b3d5df034f0ee53faa7a8cb6279e349f6e), [`77a77a1`](https://github.com/cloudflare/workers-sdk/commit/77a77a1200a53127f49ac37aaa5cd95f9f15cd36), [`1f95502`](https://github.com/cloudflare/workers-sdk/commit/1f955020e26e3ec7934d49587b8df21c0544bd62), [`2e19c17`](https://github.com/cloudflare/workers-sdk/commit/2e19c17f9f2a160ff19b698b4a06b79aea3a2b00), [`1f95502`](https://github.com/cloudflare/workers-sdk/commit/1f955020e26e3ec7934d49587b8df21c0544bd62), [`9df88dc`](https://github.com/cloudflare/workers-sdk/commit/9df88dc2d2ef5351070b5b0cedb06f5c0121bb13)]:
+  - miniflare@5.20261201.0-beta
+  - @cloudflare/containers-shared@0.28.3
+  - @cloudflare/workers-utils@0.61.0
+  - @cloudflare/cli-shared-helpers@0.4.2
+  - @cloudflare/config@1.0.0-rc.7
+
 ## 0.32.1
 
 ### Patch Changes

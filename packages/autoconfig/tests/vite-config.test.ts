@@ -225,8 +225,8 @@ export default defineConfig({ plugins: [] });
 				transformViteConfig(".", { target: "cf" });
 
 				const result = readFileSync("vite.config.ts", "utf8");
-				expect(result.replaceAll("\r\n", "\n").trimEnd()).toBe(
-					config.replace("plugins: []", "plugins: [cloudflare()]").trimEnd()
+				expect(result).toBe(
+					config.replace("plugins: []", "plugins: [cloudflare()]")
 				);
 				transformViteConfig(".", { target: "cf" });
 				expect(readFileSync("vite.config.ts", "utf8")).toBe(result);

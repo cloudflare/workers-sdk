@@ -11,6 +11,7 @@ import { logger } from "../../logger";
 import { getMetricsConfig } from "../../metrics";
 import { getSourceMappedString } from "../../sourcemap";
 import { updateCheck } from "../../update-check";
+import { escapeTerminalControls } from "../../utils/escape-terminal-controls";
 import {
 	buildAssetOptions,
 	buildImageUrlTransformationsOptions,
@@ -326,12 +327,17 @@ export async function buildMiniflareOptions(
  * @param structuredLog log to print
  */
 export function handleStructuredLogs({ level, message }: WorkerdStructuredLog) {
+	const displayMessage = escapeTerminalControls(
+		level === "warn" || level === "info" || level === "debug"
+			? message
+			: getSourceMappedString(message)
+	);
 	if (level === "warn") {
-		return logger.warn(message);
+		return logger.warn(displayMessage);
 	}
 
 	if (level === "info") {
-		return logger.info(message);
+		return logger.info(displayMessage);
 	}
 
 	if (level === "debug") {
@@ -343,12 +349,12 @@ export function handleStructuredLogs({ level, message }: WorkerdStructuredLog) {
 		// TODO: for the next major release we do want the debug logs to be logged at the debug level instead,
 		//       we should also introduce some mechanism to allows users to get their worker debug logs without
 		//       also getting all the wrangler debug logs
-		return logger.info(message);
+		return logger.info(displayMessage);
 	}
 
 	if (level === "error") {
-		return logger.error(getSourceMappedString(message));
+		return logger.error(displayMessage);
 	}
 
-	return logger.log(getSourceMappedString(message));
+	return logger.log(displayMessage);
 }

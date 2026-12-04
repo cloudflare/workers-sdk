@@ -29,7 +29,7 @@ const VINEXT_CONFIGURATION_DESCRIPTION =
 	"Configuring project for Next.js with vinext by running `vinext init`";
 
 export const OPENNEXT_BUILD_ERROR =
-	"OpenNext builds are not supported by cf. Use Wrangler with OpenNext to set up and deploy this project: https://developers.cloudflare.com/workers/framework-guides/web-apps/opennext/";
+	"OpenNext builds are not supported by cf. To use cf, migrate this project to vinext: https://vinext.dev/docs/getting-started/migrating-from-opennext";
 
 function supportsVinext(nextVersion: string): boolean {
 	return semiver(nextVersion, VINEXT_MINIMUM_NEXT_VERSION) >= 0;
@@ -37,14 +37,14 @@ function supportsVinext(nextVersion: string): boolean {
 
 /**
  * Chooses the cf build route for a Next.js project.
- * @returns A custom build or the OpenNext route, with or without static export support.
+ * @returns The OpenNext route, with or without static export support.
  * Returns undefined when normal framework routing should continue.
  */
 export function getCfNextBuild(
 	projectPath: string,
 	packageJson: PackageJSON | undefined,
 	configured: boolean
-): "unsupported" | "custom" | "static-capable" | undefined {
+): "unsupported" | "static-capable" | undefined {
 	const dependencies = {
 		...packageJson?.devDependencies,
 		...packageJson?.dependencies,
@@ -61,10 +61,6 @@ export function getCfNextBuild(
 			!intersects(declaredRange, `>=${VINEXT_MINIMUM_NEXT_VERSION}`, {
 				includePrerelease: true,
 			});
-	const customBuild = packageJson?.scripts?.["cf:build"];
-	if (configured && typeof customBuild === "string" && customBuild.trim()) {
-		return "custom";
-	}
 	const buildScript = packageJson?.scripts?.build;
 	const configuredForOpenNext =
 		(typeof buildScript === "string" && invokesOpenNext(buildScript)) ||

@@ -305,12 +305,6 @@ export async function getDetailsForAutoConfig({
 		getViteConfigPath(projectPath).endsWith(".js") &&
 		usesNativeJsViteConfig(projectPath);
 	const { type: packageManagerName } = packageManager;
-	const buildScript =
-		nextBuild === "custom"
-			? "cf:build"
-			: useNativeLoaderScripts
-				? "build"
-				: undefined;
 	const packageBuild = packageJson?.scripts?.build;
 	const baseDetails = {
 		projectPath,
@@ -324,7 +318,6 @@ export async function getDetailsForAutoConfig({
 		...(nextBuild === "unsupported" || nextBuild === "static-capable"
 			? { cfBuildError: OPENNEXT_BUILD_ERROR }
 			: {}),
-		...(nextBuild === "custom" ? { usesCustomCfBuild: true } : {}),
 		devCommand: useStaticAssets
 			? undefined
 			: nextExport
@@ -339,8 +332,8 @@ export async function getDetailsForAutoConfig({
 						),
 		buildCommand: useStaticAssets
 			? undefined
-			: buildScript
-				? `${packageManagerName} run ${buildScript}${packageManagerName === "npm" ? " --" : ""}`
+			: useNativeLoaderScripts
+				? `${packageManagerName} run build${packageManagerName === "npm" ? " --" : ""}`
 				: nextExport
 					? typeof packageBuild === "string" &&
 						packageBuild.trim() === "next build"

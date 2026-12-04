@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { endSection } from "@cloudflare/cli-shared-helpers";
 import { brandColor } from "@cloudflare/cli-shared-helpers/colors";
 import {
@@ -86,7 +87,7 @@ function addBindingsProxy(projectPath: string) {
 		).program as Program
 	).body;
 
-	transformFile("vite.config.ts", {
+	const code = transformFile("vite.config.ts", {
 		// Insert the env declaration after the last import (but before the rest of the body)
 		visitProgram: function (n) {
 			const lastImportIndex = n.node.body.findLastIndex(
@@ -131,6 +132,9 @@ function addBindingsProxy(projectPath: string) {
 			return false;
 		},
 	});
+	if (code !== null) {
+		writeFileSync("vite.config.ts", code);
+	}
 
 	s.stop(`${brandColor("updated")} \`vite.config.ts\``);
 }

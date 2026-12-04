@@ -1,7 +1,7 @@
 import assert from "node:assert";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 import {
 	maybeAppendWranglerToGitIgnoreLikeFile,
 	maybeAppendWranglerToGitIgnore,
@@ -55,6 +55,7 @@ import {
 	CF_VITE_PLUGIN_VERSION_RANGE,
 	CF_VITE_VERSION_RANGE,
 } from "./frameworks/utils/vite-plugin-version";
+import { writePnpmBuildApprovals } from "./pnpm-build-approvals";
 import {
 	CLOUDFLARE_TYPES_INCLUDE,
 	getCloudflareTypesTsconfigUpdate,
@@ -332,6 +333,10 @@ export async function runAutoConfig(
 
 	const hasPackageJson =
 		packageJson !== undefined || scaffold?.createPackageJson;
+	if (hasPackageJson && packageManager.type === "pnpm") {
+		await writePnpmBuildApprovals(projectPath);
+	}
+
 	if (hasPackageJson) {
 		if (target === "cf") {
 			const packages = getCfPackagesToInstall(
@@ -1055,6 +1060,22 @@ export async function buildOperationsSummary(
 				: "📦 Install workspace dependencies"
 		);
 		logger.log("");
+	}
+
+	if (hasPackageJson && autoConfigDetails.packageManager.type === "pnpm") {
+		const approvals = await writePnpmBuildApprovals(
+			autoConfigDetails.projectPath,
+			{ dryRun: true }
+		);
+		if (approvals) {
+			logger.log(
+				`🔨 Allow dependency build scripts in ${relative(autoConfigDetails.projectPath, approvals.workspacePath)}:`
+			);
+			for (const name of approvals.packages) {
+				logger.log(` - ${name}`);
+			}
+			logger.log("");
+		}
 	}
 
 	if (hasPackageJson) {
