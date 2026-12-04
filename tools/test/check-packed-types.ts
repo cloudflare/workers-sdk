@@ -72,6 +72,8 @@ export const customCfProxy = getPlatformProxy<{ MY_VAR: string }, { colo: string
 		writeJson(path.join(consumerRoot, "pnpm-workspace.yaml"), {
 			autoInstallPeers: false,
 			hoist: false,
+			minimumReleaseAge: 1440,
+			minimumReleaseAgeExclude: ["@cloudflare/*", "workerd"],
 			overrides:
 				name === "wrangler"
 					? Object.fromEntries(
