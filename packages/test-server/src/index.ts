@@ -3,4 +3,6 @@ export type {
 	TestServerOptions,
 	WorkerHandle,
 	TestServer,
+	TestServerUsage,
+	GetUsageOptions,
 } from "./test-server";
