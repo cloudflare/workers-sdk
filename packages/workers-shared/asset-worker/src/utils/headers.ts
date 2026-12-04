@@ -6,9 +6,10 @@ import {
 import { CACHE_CONTROL_BROWSER } from "../constants";
 import { HEADERS_VERSION } from "../handler";
 import { generateRulesMatcher, replacer } from "./rules-engine";
-import type { AssetConfig, JaegerTracing } from "../../../utils/types";
+import type { JaegerTracing } from "../../../utils/types";
 import type { AssetIntentWithResolver } from "../handler";
-import type { Env } from "../worker";
+import type { NormalizedAssetConfig } from "../types";
+import type { SharedBindings } from "../worker";
 
 /**
  * Returns a Headers object that contains additional headers (to those
@@ -21,7 +22,7 @@ export function getAssetHeaders(
 	contentType: string | undefined,
 	cacheStatus: string,
 	request: Request,
-	configuration: Required<AssetConfig>
+	configuration: NormalizedAssetConfig
 ) {
 	const headers = new Headers({
 		ETag: `"${eTag}"`,
@@ -63,8 +64,8 @@ function isCacheable(request: Request) {
 export function attachCustomHeaders(
 	request: Request,
 	response: Response,
-	configuration: Required<AssetConfig>,
-	env: Env
+	configuration: NormalizedAssetConfig,
+	env: SharedBindings
 ) {
 	const jaeger: JaegerTracing = env.JAEGER ?? mockJaegerBinding();
 	return jaeger.enterSpan("add_headers", (span) => {

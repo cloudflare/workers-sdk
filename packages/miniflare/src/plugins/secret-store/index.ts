@@ -1,4 +1,3 @@
-import fs from "node:fs/promises";
 import SCRIPT_KV_NAMESPACE_OBJECT from "worker:kv/namespace";
 import SCRIPT_SECRETS_STORE_SECRET from "worker:secrets-store/secret";
 import { SharedBindings } from "../../workers";
@@ -8,11 +7,13 @@ import {
 	getEnvBindingsOfType,
 	getMiniflareObjectBindings,
 	getPersistPath,
+	getStorageService,
 	getUserBindingServiceName,
 	objectEntryWorker,
 	ProxyNodeBinding,
 	SERVICE_LOOPBACK,
 } from "../shared";
+import { ensureSecretsStoreDirectory } from "./persistence";
 import type { Service, Worker_Binding } from "../../runtime";
 import type { Plugin } from "../shared";
 
@@ -53,17 +54,17 @@ export const SECRET_STORE_PLUGIN: Plugin = {
 			"secrets-store-secret"
 		).map(([, binding]) => binding);
 
-		if (configs.length === 0) {
+		if (configs.length === 0 && !sharedOptions.unsafeEnableSharedStorage) {
 			return [];
 		}
 
-		const persistPath = getPersistPath(
-			SECRET_STORE_PLUGIN_NAME,
-			tmpPath,
-			sharedOptions.resourcePersistencePath
+		const persistPath = await ensureSecretsStoreDirectory(
+			getPersistPath(
+				SECRET_STORE_PLUGIN_NAME,
+				tmpPath,
+				sharedOptions.resourcePersistencePath
+			)
 		);
-
-		await fs.mkdir(persistPath, { recursive: true });
 
 		const storageService = {
 			name: `${SECRET_STORE_PLUGIN_NAME}:storage`,
@@ -126,10 +127,11 @@ export const SECRET_STORE_PLUGIN: Plugin = {
 				bindings: [
 					{
 						name: "store",
-						kvNamespace: {
-							name: SECRET_STORE_LOCAL_ENTRY_SERVICE_NAME,
-							props: buildObjectEntryProps(config.storeId),
-						},
+						kvNamespace: getStorageService(
+							SECRET_STORE_LOCAL_ENTRY_SERVICE_NAME,
+							buildObjectEntryProps(config.storeId),
+							sharedOptions
+						),
 					},
 					{
 						name: "secret_name",

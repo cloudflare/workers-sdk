@@ -8,7 +8,9 @@
 		"experimentalDecorators": true,
 		"skipLibCheck": true,
 		"types": ["node"],
-		"noUncheckedIndexedAccess": true
+		"noUncheckedIndexedAccess": true,
+		"tsBuildInfoFile": ".tsbuildinfo",
+		"allowImportingTsExtensions": true
 	},
 	"include": ["src/**/*", "index.ts"],
 	"exclude": ["dist", "node_modules"]

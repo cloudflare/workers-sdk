@@ -84,14 +84,56 @@ export const structuredSerializableReducers: ReducersRevivers = {
 	Error(value) {
 		for (const ctor of ALLOWED_ERROR_CONSTRUCTORS) {
 			if (value instanceof ctor && value.name === ctor.name) {
-				return [value.name, value.message, value.stack, value.cause];
+				return serializeError(value, value.name);
 			}
 		}
 		if (value instanceof Error) {
-			return ["Error", value.message, value.stack, value.cause];
+			return serializeError(value, "Error");
 		}
 	},
 };
+
+const RESERVED_ERROR_KEYS = new Set(["name", "message", "stack", "cause"]);
+
+function isPrimitiveErrorProperty(
+	value: unknown
+): value is string | number | boolean | null {
+	return (
+		value === null ||
+		typeof value === "string" ||
+		typeof value === "number" ||
+		typeof value === "boolean"
+	);
+}
+
+// Errors from bindings carry machine-readable properties such as Artifacts'
+// `code` and `numericCode`, and custom names such as `ArtifactsError`. Preserve
+// primitive own properties and the original name so Node callers can branch on
+// them. Like workerd's `enhanced_error_serialization`, this includes
+// non-enumerable properties. Non-primitive properties are skipped so they
+// cannot make an error unserialisable.
+function serializeError(error: Error, constructorName: string): unknown[] {
+	const properties: Record<string, string | number | boolean | null> = {};
+	for (const key of Object.getOwnPropertyNames(error)) {
+		const property = (error as unknown as Record<string, unknown>)[key];
+		if (!RESERVED_ERROR_KEYS.has(key) && isPrimitiveErrorProperty(property)) {
+			properties[key] = property;
+		}
+	}
+	if (typeof error.name === "string" && error.name !== constructorName) {
+		properties.name = error.name;
+	}
+	const serialized: unknown[] = [
+		constructorName,
+		error.message,
+		error.stack,
+		error.cause,
+	];
+	if (Object.keys(properties).length > 0) {
+		serialized.push(properties);
+	}
+	return serialized;
+}
 export const structuredSerializableRevivers: ReducersRevivers = {
 	ArrayBuffer(value) {
 		assert(Array.isArray(value));
@@ -115,7 +157,9 @@ export const structuredSerializableRevivers: ReducersRevivers = {
 		] as (typeof ALLOWED_ARRAY_BUFFER_VIEW_CONSTRUCTORS)[number];
 		assert(ALLOWED_ARRAY_BUFFER_VIEW_CONSTRUCTORS.includes(ctor));
 		let length = byteLength;
-		if ("BYTES_PER_ELEMENT" in ctor) length /= ctor.BYTES_PER_ELEMENT;
+		if ("BYTES_PER_ELEMENT" in ctor) {
+			length /= ctor.BYTES_PER_ELEMENT;
+		}
 		return new ctor(buffer as ArrayBuffer, byteOffset, length);
 	},
 	RegExp(value) {
@@ -128,7 +172,7 @@ export const structuredSerializableRevivers: ReducersRevivers = {
 	},
 	Error(value) {
 		assert(Array.isArray(value));
-		const [name, message, stack, cause] = value as unknown[];
+		const [name, message, stack, cause, properties] = value as unknown[];
 		assert(typeof name === "string");
 		assert(typeof message === "string");
 		assert(stack === undefined || typeof stack === "string");
@@ -138,6 +182,22 @@ export const structuredSerializableRevivers: ReducersRevivers = {
 		assert(ALLOWED_ERROR_CONSTRUCTORS.includes(ctor));
 		const error = new ctor(message, { cause });
 		error.stack = stack;
+		if (properties !== undefined) {
+			assert(typeof properties === "object" && properties !== null);
+			for (const [key, property] of Object.entries(properties)) {
+				if (
+					(key === "name" || !RESERVED_ERROR_KEYS.has(key)) &&
+					isPrimitiveErrorProperty(property)
+				) {
+					Object.defineProperty(error, key, {
+						value: property,
+						writable: true,
+						enumerable: key !== "name",
+						configurable: true,
+					});
+				}
+			}
+		}
 		return error;
 	},
 };
@@ -158,20 +218,66 @@ export interface PlatformImpl<RS> {
 	unbufferReadableStream(buffer: ArrayBuffer): RS;
 }
 
+// `instanceof` checks against a specific `Headers`/`Request`/`Response`
+// implementation fail for values created against a *different* copy of that
+// class. This happens more often than you'd expect: for example, Node's
+// built-in global `Headers` is backed by an internal copy of `undici` that
+// isn't `instanceof` the `undici` package Miniflare imports, so a `Headers`
+// instance created with `new Headers()` in user code (e.g. inside Next.js,
+// Astro, or SvelteKit) would previously fail to serialise across the proxy
+// with a confusing `DevalueError: Cannot stringify arbitrary non-POJOs`.
+// All spec-compliant implementations set `Symbol.toStringTag` though, so use
+// that as a realm-independent fallback discriminator.
+function hasStringTag(value: unknown, tag: string): boolean {
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		(value as { [Symbol.toStringTag]?: unknown })[Symbol.toStringTag] === tag
+	);
+}
+// Beyond the tag, also check for a couple of members the real class always
+// has: `Symbol.toStringTag` is otherwise just an own/inherited property, so
+// an unrelated object could set it to force its way through these reducers,
+// and then have devalue invoke its (possibly side-effecting) getters/methods
+// while walking the "entries"/"headers"/"body" shape below.
+export function isHeadersLike(value: unknown): value is WorkerHeaders {
+	return (
+		hasStringTag(value, "Headers") &&
+		typeof (value as WorkerHeaders).entries === "function" &&
+		typeof (value as WorkerHeaders).get === "function"
+	);
+}
+function isRequestLike(value: unknown): value is WorkerRequest {
+	return (
+		hasStringTag(value, "Request") &&
+		typeof (value as WorkerRequest).method === "string" &&
+		isHeadersLike((value as WorkerRequest).headers)
+	);
+}
+function isResponseLike(value: unknown): value is WorkerResponse {
+	return (
+		hasStringTag(value, "Response") &&
+		typeof (value as WorkerResponse).status === "number" &&
+		isHeadersLike((value as WorkerResponse).headers)
+	);
+}
+
 export function createHTTPReducers(
 	impl: PlatformImpl<unknown>
 ): ReducersRevivers {
 	return {
 		Headers(val) {
-			if (val instanceof impl.Headers) return [...val.entries()];
+			if (val instanceof impl.Headers || isHeadersLike(val)) {
+				return [...val.entries()];
+			}
 		},
 		Request(val) {
-			if (val instanceof impl.Request) {
+			if (val instanceof impl.Request || isRequestLike(val)) {
 				return [val.method, val.url, val.headers, val.cf, val.body];
 			}
 		},
 		Response(val) {
-			if (val instanceof impl.Response) {
+			if (val instanceof impl.Response || isResponseLike(val)) {
 				return [val.status, val.statusText, val.headers, val.cf, val.body];
 			}
 		},
@@ -316,7 +422,9 @@ export class __MiniflareFunctionWrapper {
 	) {
 		return new Proxy(this, {
 			get: (_, key) => {
-				if (key === "__miniflareWrappedFunction") return fnWithProps;
+				if (key === "__miniflareWrappedFunction") {
+					return fnWithProps;
+				}
 				return fnWithProps[key];
 			},
 		});
@@ -345,7 +453,9 @@ export function parseWithReadableStreams<RS>(
 				assert(buffer instanceof ArrayBuffer);
 				assert(typeof type === "string");
 				const opts: WorkerBlobOptions = {};
-				if (type !== "") opts.type = type;
+				if (type !== "") {
+					opts.type = type;
+				}
 				return new impl.Blob([buffer], opts);
 			} else {
 				// File
@@ -356,7 +466,9 @@ export function parseWithReadableStreams<RS>(
 				assert(typeof name === "string");
 				assert(typeof lastModified === "number");
 				const opts: WorkerFileOptions = { lastModified };
-				if (type !== "") opts.type = type;
+				if (type !== "") {
+					opts.type = type;
+				}
 				return new impl.File([buffer], name, opts);
 			}
 		},

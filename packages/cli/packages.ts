@@ -7,6 +7,7 @@ import { brandColor, dim } from "./colors";
 import { runCommand } from "./command";
 
 type InstallConfig = {
+	cwd?: string;
 	startText?: string;
 	doneText?: string;
 	dev?: boolean;
@@ -19,6 +20,7 @@ type InstallConfig = {
  *
  * @param packageManager - The package manager to use for installation
  * @param packages - An array of package specifiers to be installed
+ * @param config.cwd - Directory in which to install the packages
  * @param config.dev - Add packages as `devDependencies`
  * @param config.startText - Spinner start text
  * @param config.doneText - Spinner done text
@@ -29,7 +31,7 @@ export const installPackages = async (
 	packages: string[],
 	config: InstallConfig = {}
 ) => {
-	const { force, dev, startText, doneText } = config;
+	const { cwd = process.cwd(), force, dev, startText, doneText } = config;
 	const isWorkspaceRoot = config.isWorkspaceRoot ?? false;
 
 	if (packages.length === 0) {
@@ -57,7 +59,7 @@ export const installPackages = async (
 				...getWorkspaceInstallRootFlag(packageManager, isWorkspaceRoot),
 			],
 			{
-				cwd: process.cwd(),
+				cwd,
 				startText,
 				doneText,
 				silent: true,
@@ -95,6 +97,7 @@ export const installPackages = async (
 			...getWorkspaceInstallRootFlag(packageManager, isWorkspaceRoot),
 		],
 		{
+			cwd,
 			startText,
 			doneText,
 			silent: true,
@@ -105,7 +108,7 @@ export const installPackages = async (
 		// Npm install will update the package.json with a caret-range rather than the exact version/range we asked for.
 		// We can't use `npm install --save-exact` because that always pins to an exact version, and we want to allow ranges too.
 		// So let's just fix that up now by rewriting the package.json.
-		const pkgJsonPath = path.join(process.cwd(), "package.json");
+		const pkgJsonPath = path.join(cwd, "package.json");
 		const pkgJson = parsePackageJSON(readFileSync(pkgJsonPath), pkgJsonPath);
 		const deps = config.dev ? pkgJson.devDependencies : pkgJson.dependencies;
 		assert(deps, "dependencies should be defined");
@@ -155,18 +158,24 @@ function getWorkspaceInstallRootFlag(
 
 /**
  *  Installs the latest version of wrangler in the project directory if it isn't already.
+ *
+ * @param packageManager - The package manager to use for installation
+ * @param isWorkspaceRoot - Whether the project is the root of a workspace
+ * @param cwd - The project directory, defaults to the current working directory
  */
 export async function installWrangler(
 	packageManager: "npm" | "pnpm" | "yarn" | "bun" | "nub",
-	isWorkspaceRoot: boolean
+	isWorkspaceRoot: boolean,
+	cwd = process.cwd()
 ) {
 	const packages = [`wrangler@latest`] satisfies string[];
-	if (hasDependency("@cloudflare/workers-types")) {
+	if (hasDependency("@cloudflare/workers-types", cwd)) {
 		packages.push("@cloudflare/workers-types@latest");
 	}
 
 	// Even if Wrangler is already installed, make sure we install the latest version, as some framework CLIs are pinned to an older version
 	await installPackages(packageManager, packages, {
+		cwd,
 		dev: true,
 		isWorkspaceRoot,
 		startText: `Installing wrangler ${dim(
@@ -178,8 +187,8 @@ export async function installWrangler(
 	});
 }
 
-function hasDependency(packageName: string): boolean {
-	const pkgJsonPath = path.join(process.cwd(), "package.json");
+function hasDependency(packageName: string, projectPath: string): boolean {
+	const pkgJsonPath = path.join(projectPath, "package.json");
 	if (!existsSync(pkgJsonPath)) {
 		return false;
 	}

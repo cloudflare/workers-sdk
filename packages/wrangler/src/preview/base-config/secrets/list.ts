@@ -6,7 +6,7 @@ import {
 	resolveWorkerName,
 	visibleLength,
 } from "@cloudflare/deploy-helpers";
-import { getBindingTypeFriendlyName } from "@cloudflare/workers-utils";
+import { getBindingTypeFriendlyName } from "@cloudflare/workers-utils/config";
 import chalk from "chalk";
 import { createCommand } from "../../../core/create-command";
 import { logger } from "../../../logger";
@@ -74,7 +74,7 @@ export const previewBaseConfigSecretListCommand = createCommand({
 		description: "List all secrets on the Preview base config",
 		owner: "Workers: Deploy and Config",
 		category: "Compute & AI",
-		status: "private beta",
+		status: "open beta",
 	},
 	args: {
 		"worker-name": {

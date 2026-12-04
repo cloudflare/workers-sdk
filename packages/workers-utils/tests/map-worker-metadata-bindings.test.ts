@@ -382,12 +382,17 @@ describe("mapWorkerMetadataBindings", () => {
 	});
 
 	describe("send_email", () => {
-		it("maps send_email binding", ({ expect }) => {
+		it("maps send_email bindings", ({ expect }) => {
 			const bindings: WorkerMetadataBinding[] = [
 				{
 					type: "send_email",
-					name: "EMAIL",
+					name: "EMAIL_DESTINATION",
 					destination_address: "test@example.com",
+					allowed_sender_addresses: ["sender@example.com"],
+				},
+				{
+					type: "send_email",
+					name: "EMAIL_ALLOWLIST",
 					allowed_destination_addresses: ["a@b.com", "c@d.com"],
 					allowed_sender_addresses: ["sender@example.com"],
 				},
@@ -395,8 +400,12 @@ describe("mapWorkerMetadataBindings", () => {
 			const result = mapWorkerMetadataBindings(bindings);
 			expect(result.send_email).toEqual([
 				{
-					name: "EMAIL",
+					name: "EMAIL_DESTINATION",
 					destination_address: "test@example.com",
+					allowed_sender_addresses: ["sender@example.com"],
+				},
+				{
+					name: "EMAIL_ALLOWLIST",
 					allowed_destination_addresses: ["a@b.com", "c@d.com"],
 					allowed_sender_addresses: ["sender@example.com"],
 				},
@@ -485,6 +494,22 @@ describe("mapWorkerMetadataBindings", () => {
 			const result = mapWorkerMetadataBindings(bindings);
 			expect(result.flagship).toEqual([
 				{ binding: "FLAGS", app_id: "app-123" },
+			]);
+		});
+	});
+
+	describe("realtimekit", () => {
+		it("maps realtimekit binding", ({ expect }) => {
+			const bindings: WorkerMetadataBinding[] = [
+				{
+					type: "realtimekit",
+					name: "RTK",
+					app_id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+				},
+			];
+			const result = mapWorkerMetadataBindings(bindings);
+			expect(result.realtimekit).toEqual([
+				{ binding: "RTK", app_id: "2da1c5c6-8e8f-4119-b89e-18558e051486" },
 			]);
 		});
 	});
@@ -595,6 +620,33 @@ describe("mapWorkerMetadataBindings", () => {
 			const result = mapWorkerMetadataBindings(bindings);
 			expect(result.vpc_services).toEqual([
 				{ binding: "VPC", service_id: "svc-123" },
+			]);
+		});
+	});
+
+	describe("oidc_tokens", () => {
+		it("maps oidc_token bindings, with alg only when set", ({ expect }) => {
+			const bindings: WorkerMetadataBinding[] = [
+				{
+					type: "oidc_token",
+					name: "API_TOKEN",
+					audience: "https://api.example.com",
+				},
+				{
+					type: "oidc_token",
+					name: "RSA_TOKEN",
+					audience: "api://token-exchange",
+					alg: "RS256",
+				},
+			];
+			const result = mapWorkerMetadataBindings(bindings);
+			expect(result.oidc_tokens).toEqual([
+				{ binding: "API_TOKEN", audience: "https://api.example.com" },
+				{
+					binding: "RSA_TOKEN",
+					audience: "api://token-exchange",
+					alg: "RS256",
+				},
 			]);
 		});
 	});

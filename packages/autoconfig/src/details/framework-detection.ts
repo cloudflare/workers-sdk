@@ -1,5 +1,5 @@
 import { existsSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
 	BunPackageManager,
 	FatalError,
@@ -9,15 +9,19 @@ import {
 	UserError,
 	YarnPackageManager,
 } from "@cloudflare/workers-utils";
+import { isPagesConfig } from "@cloudflare/workers-utils/config";
 import { Project } from "@netlify/build-info";
 import { NodeFS } from "@netlify/build-info/node";
 import chalk from "chalk";
+import * as find from "empathic/find";
+import * as walk from "empathic/walk";
 import dedent from "ts-dedent";
-import { isKnownFramework } from "../frameworks";
+import { isFrameworkSupported, isKnownFramework } from "../frameworks";
 import { staticFramework } from "../frameworks/all-frameworks";
-import type { AutoConfigContext } from "../context";
+import type { AutoConfigContext, AutoConfigTarget } from "../context";
+import type { WranglerConfig } from "../types";
 import type { PackageManager } from "@cloudflare/workers-utils";
-import type { Config, TelemetryMessage } from "@cloudflare/workers-utils";
+import type { TelemetryMessage } from "@cloudflare/workers-utils";
 import type { Settings } from "@netlify/build-info";
 
 /**
@@ -30,10 +34,11 @@ import type { Settings } from "@netlify/build-info";
  * returns early with a synthetic "Cloudflare Pages" framework entry.
  *
  * @param projectPath Path to the project root
- * @param wranglerConfig Optional parsed wrangler config for the project
+ * @param context Autoconfig context used for logging and user interaction
+ * @param options Detection options
  * @returns An object containing:
- *   - `detectedFramework`: The matched framework together with its build
- *     command and output directory.
+ *   - `detectedFramework`: The matched framework, its build and development
+ *     commands, and its output directory.
  *   - `packageManager`: The package manager detected in the project.
  *   - `isWorkspaceRoot`: `true` when the project path is the root of a
  *     monorepo workspace (only present when relevant).
@@ -46,11 +51,18 @@ import type { Settings } from "@netlify/build-info";
 export async function detectFramework(
 	projectPath: string,
 	context: AutoConfigContext,
-	wranglerConfig?: Config
+	{
+		wranglerConfig,
+		target = "cf",
+	}: {
+		wranglerConfig?: WranglerConfig;
+		target?: AutoConfigTarget;
+	} = {}
 ): Promise<{
 	detectedFramework: DetectedFramework;
 	packageManager: PackageManager;
 	isWorkspaceRoot?: boolean;
+	workspaceRoot?: string;
 }> {
 	const fs = new NodeFS();
 
@@ -59,6 +71,13 @@ export async function detectFramework(
 	const project = new Project(fs, projectPath, projectPath)
 		.setEnvironment(process.env)
 		.setNodeVersion(process.version);
+	const workspaceProject =
+		target === "cf"
+			? await detectEnclosingWorkspace(projectPath, context)
+			: undefined;
+	if (workspaceProject) {
+		project.packageManager = workspaceProject.packageManager;
+	}
 
 	const buildSettings = await project.getBuildSettings();
 
@@ -85,17 +104,50 @@ export async function detectFramework(
 	// This is populated after getBuildSettings() runs, which triggers the full detection chain.
 	const packageManager = convertDetectedPackageManager(
 		project.packageManager,
-		projectPath
+		projectPath,
+		workspaceProject?.workspace?.rootDir
 	);
 
-	const lockFileExists = packageManager.lockFiles.some((lockFile) =>
-		existsSync(join(projectPath, lockFile))
-	);
+	const workspaceRoot = workspaceProject?.workspace?.rootDir;
+	const lockFileExists =
+		packageManager.lockFiles.some((lockFile) =>
+			existsSync(join(projectPath, lockFile))
+		) ||
+		(workspaceRoot !== undefined &&
+			packageManager.lockFiles.some((lockFile) =>
+				existsSync(join(workspaceRoot, lockFile))
+			));
 
 	const maybeDetectedFramework = maybeFindDetectedFramework(
 		buildSettings,
-		context
+		context,
+		target
 	);
+	if (maybeDetectedFramework && target === "cf") {
+		const frameworkId = maybeDetectedFramework.framework.id;
+		const frameworkIsSupported =
+			isKnownFramework(frameworkId, target) &&
+			isFrameworkSupported(frameworkId, target);
+
+		// @netlify/build-info prefers package.json scripts over the framework's
+		// built-in commands. cf needs direct commands for supported frameworks, but
+		// delegates unsupported frameworks to an installed Cloudflare dev server and
+		// must not execute their generic package scripts.
+		const detectedFrameworkSettings = frameworkIsSupported
+			? project.frameworks
+					.get(maybeDetectedFramework.baseDirectory ?? "")
+					?.find(({ id }) => id === frameworkId)
+			: undefined;
+		const buildCommand = detectedFrameworkSettings?.build?.command;
+		maybeDetectedFramework.devCommand = detectedFrameworkSettings?.dev?.command;
+		// A framework without a build command of its own, such as Hono, gets the generic
+		// `<package manager> run build` script from @netlify/build-info, which cf must not run either
+		maybeDetectedFramework.buildCommand =
+			buildCommand ===
+			`${project.packageManager?.runCommand ?? "npm run"} build`
+				? undefined
+				: buildCommand;
+	}
 
 	if (
 		await isPagesProject(
@@ -114,6 +166,7 @@ export async function detectFramework(
 				dist: wranglerConfig?.pages_build_output_dir,
 			},
 			packageManager,
+			workspaceRoot,
 		};
 	}
 
@@ -141,7 +194,50 @@ export async function detectFramework(
 		detectedFramework,
 		packageManager,
 		isWorkspaceRoot,
+		workspaceRoot,
 	};
+}
+
+/**
+ * Finds workspace metadata without applying workspace-root-relative framework
+ * commands or output directories to an application. Stops at a repository
+ * boundary and only accepts workspaces that include the application.
+ *
+ * @param projectPath Path to the application
+ * @param context Autoconfig logging context
+ * @returns The enclosing workspace project, if one includes the application
+ */
+async function detectEnclosingWorkspace(
+	projectPath: string,
+	context: AutoConfigContext
+): Promise<Project | undefined> {
+	const fs = new NodeFS();
+	fs.logger = context.logger;
+	const repositoryPath = find.up(".git", { cwd: projectPath });
+	const last = repositoryPath ? dirname(repositoryPath) : undefined;
+	// walk.up() starts with the application directory, we skip it (via `slice(1)`)
+	// so that we only consider workspace roots that contain the application
+	const ancestorDirectories = walk.up(projectPath, { last }).slice(1);
+	for (const directory of ancestorDirectories) {
+		const packageJsonPath = join(directory, "package.json");
+		const packageJson = existsSync(packageJsonPath)
+			? await fs.readJSON<{ workspaces?: unknown }>(packageJsonPath)
+			: undefined;
+		if (
+			!packageJson?.workspaces &&
+			!existsSync(join(directory, "pnpm-workspace.yaml"))
+		) {
+			continue;
+		}
+		const project = new Project(fs, projectPath, directory)
+			.setEnvironment(process.env)
+			.setNodeVersion(process.version);
+		const workspace = await project.detectWorkspaces();
+		if (workspace && !workspace.isRoot) {
+			return project;
+		}
+	}
+	return undefined;
 }
 
 /**
@@ -150,16 +246,21 @@ export async function detectFramework(
  *
  * @param pkgManager The package manager detected by @netlify/build-info (from project.packageManager)
  * @param projectPath Path to the project root, used to detect nub via its lock file
+ * @param workspaceRoot Path to the enclosing workspace, if detected
  * @returns A PackageManager object compatible with wrangler's package manager utilities
  */
 function convertDetectedPackageManager(
 	pkgManager: { name: string } | null,
-	projectPath: string
+	projectPath: string,
+	workspaceRoot?: string
 ): PackageManager {
 	// TODO: Remove this nub.lock check once netlify/build#7124 is merged and
 	// released, after which @netlify/build-info recognises nub directly.
 	// https://github.com/netlify/build/pull/7124
-	if (existsSync(join(projectPath, "nub.lock"))) {
+	if (
+		existsSync(join(projectPath, "nub.lock")) ||
+		(workspaceRoot && existsSync(join(workspaceRoot, "nub.lock")))
+	) {
 		return NubPackageManager;
 	}
 
@@ -215,11 +316,14 @@ function throwMultipleFrameworksNonInteractiveError(
 	);
 }
 
-type DetectedFramework = {
+/** Framework metadata, commands, and output directory found during detection. */
+export type DetectedFramework = {
+	baseDirectory?: string;
 	framework: {
 		name: string;
 		id: string;
 	};
+	devCommand?: string | undefined;
 	buildCommand?: string | undefined;
 	dist?: string;
 };
@@ -227,10 +331,10 @@ type DetectedFramework = {
 async function isPagesProject(
 	projectPath: string,
 	context: AutoConfigContext,
-	wranglerConfig: Config | undefined,
+	wranglerConfig: WranglerConfig | undefined,
 	detectedFramework?: DetectedFramework | undefined
 ): Promise<boolean> {
-	if (wranglerConfig?.pages_build_output_dir) {
+	if (wranglerConfig && isPagesConfig(wranglerConfig)) {
 		// The `pages_build_output_dir` is set only for Pages projects
 		return true;
 	}
@@ -276,13 +380,16 @@ async function isPagesProject(
  * change the detected framework) an error is instead thrown.
  *
  * @param settings The array of framework settings
+ * @param context The autoconfig context
+ * @param target The configuration target
  * @returns The selected framework settings, or `undefined` if none provided
  * @throws {MultipleFrameworksCIError} In CI environments when multiple known frameworks
  *         are detected and no clear winner can be determined
  */
 function maybeFindDetectedFramework(
 	settings: Settings[],
-	context: AutoConfigContext
+	context: AutoConfigContext,
+	target: AutoConfigTarget
 ): DetectedFramework | undefined {
 	if (settings.length === 0) {
 		return undefined;
@@ -293,7 +400,7 @@ function maybeFindDetectedFramework(
 	}
 
 	const settingsForOnlyKnownFrameworks = settings.filter(({ framework }) =>
-		isKnownFramework(framework.id)
+		isKnownFramework(framework.id, target)
 	);
 
 	if (settingsForOnlyKnownFrameworks.length === 0) {

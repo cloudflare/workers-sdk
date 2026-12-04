@@ -1,6 +1,6 @@
 import { fetchPagedListResult, fetchResult } from "../cfetch";
 import { requireAuth } from "../user";
-import type { Config } from "@cloudflare/workers-utils";
+import type { Config } from "@cloudflare/workers-utils/config";
 
 export type HyperdriveConfig = {
 	id: string;
@@ -175,6 +175,28 @@ export async function patchConfig(
 		{
 			method: "PATCH",
 			body: JSON.stringify(body),
+		}
+	);
+}
+
+// Printed as JSON for the user to pipe into the partner's own CLI, which uses
+// it to authorize a Cloudflare-billed database creation.
+export type CreateDatabaseSignature = {
+	account_id: string;
+	timestamp: string;
+	signature: string;
+};
+
+export async function createDatabaseSignature(
+	config: Config,
+	integration: string
+): Promise<CreateDatabaseSignature> {
+	const accountId = await requireAuth(config);
+	return await fetchResult(
+		config,
+		`/accounts/${accountId}/hyperdrive/integrationsOperations/${integration}/createDatabaseSignature`,
+		{
+			method: "POST",
 		}
 	);
 }

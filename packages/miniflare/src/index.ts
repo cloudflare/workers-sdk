@@ -1,7 +1,8 @@
 import assert from "node:assert";
 import crypto from "node:crypto";
+import dgram from "node:dgram";
+import { lookup } from "node:dns/promises";
 import fs from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
 import http from "node:http";
 import net from "node:net";
 import os from "node:os";
@@ -10,18 +11,25 @@ import { ReadableStream } from "node:stream/web";
 import util from "node:util";
 import zlib from "node:zlib";
 import { checkMacOSVersion } from "@cloudflare/cli-shared-helpers";
-import { removeDir, removeDirSync } from "@cloudflare/workers-utils";
-import { formatZodError } from "@cloudflare/workers-utils";
+import { removeDir, removeDirSync } from "@cloudflare/workers-utils/fs-helpers";
+import { formatZodError } from "@cloudflare/workers-utils/zod-format";
+import {
+	WorkflowInstanceIntrospectorHandle,
+	WorkflowIntrospectorHandle,
+} from "@cloudflare/workflows-shared/src/introspection";
 import { $ as colors$, bold, dim, green, yellow } from "kleur/colors";
 import stoppable from "stoppable";
-import { getGlobalDispatcher, Pool } from "undici";
+import { Agent, getGlobalDispatcher, Pool } from "undici";
 import SCRIPT_DEV_REGISTRY_PROXY from "worker:core/dev-registry-proxy";
 import SCRIPT_MINIFLARE_SHARED from "worker:shared/index";
 import SCRIPT_MINIFLARE_ZOD from "worker:shared/zod";
 import { WebSocketServer } from "ws";
 import { z } from "zod";
 import { fallbackCf, setupCf } from "./cf";
-import { MiniflareOptionsSchema } from "./config/schema";
+import {
+	isMiniflareUnsafeBinding,
+	MiniflareOptionsSchema,
+} from "./config/schema";
 import { exitHook } from "./exit-hook";
 import {
 	coupleWebSocket,
@@ -37,6 +45,7 @@ import {
 	D1_PLUGIN_NAME,
 	DURABLE_OBJECTS_PLUGIN_NAME,
 	FLAGSHIP_PLUGIN_NAME,
+	getConnectSocketName,
 	getDirectSocketName,
 	getDurableObjectUniqueKey,
 	getEmailPathsToClean,
@@ -44,8 +53,10 @@ import {
 	getExportsOfType,
 	getGlobalServices,
 	getPersistPath,
-	getRemoteProxyConnectionString,
+	getStorageScope,
 	getTriggersOfType,
+	getWorkflowBindingServiceName,
+	getWorkflowExporters,
 	HELLO_WORLD_PLUGIN_NAME,
 	HOST_CAPNP_CONNECT,
 	IMAGES_PLUGIN_NAME,
@@ -58,6 +69,7 @@ import {
 	QUEUES_PLUGIN_NAME,
 	QueuesError,
 	R2_PLUGIN_NAME,
+	RATELIMIT_PLUGIN_NAME,
 	SECRET_STORE_PLUGIN_NAME,
 	SERVICE_DEV_REGISTRY_PROXY,
 	SERVICE_ENTRY,
@@ -66,21 +78,29 @@ import {
 	SOCKET_ENTRY,
 	SOCKET_ENTRY_LOCAL,
 	STREAM_PLUGIN_NAME,
+	WORKER_BINDING_SERVICE_LOOPBACK,
 	WORKFLOWS_PLUGIN_NAME,
 } from "./plugins";
+import { getLocalArtifactsNamespaceNames } from "./plugins/artifacts";
+import { ArtifactsController } from "./plugins/artifacts/controller";
+import { getArtifactsEventSubscriptions } from "./plugins/artifacts/events";
 import { RPC_PROXY_SERVICE_NAME } from "./plugins/assets/constants";
 import { BROWSER_VERSION } from "./plugins/browser-rendering/browser-version";
 import { closeBrowserProcess } from "./plugins/browser-rendering/process";
 import {
 	CUSTOM_SERVICE_KNOWN_OUTBOUND,
 	CustomServiceKind,
+	getContainerEngine,
 	getUserServiceName,
 	handlePrettyErrorRequest,
 	JsonErrorSchema,
+	OBSERVABILITY_COLLECTOR_SERVICE_NAME,
 	reviveError,
 } from "./plugins/core";
+import { ContainerPrivilegesCache } from "./plugins/core/container";
 import { InspectorProxyController } from "./plugins/core/inspector-proxy";
 import { isModuleFallbackRequest } from "./plugins/core/module-fallback";
+import { writeTempFile } from "./plugins/core/temp-file";
 import { HyperdriveProxyController } from "./plugins/hyperdrive/hyperdrive-proxy";
 import {
 	cfImageLocalFetcher,
@@ -94,18 +114,32 @@ import {
 	serializeConfig,
 } from "./runtime";
 import {
+	assignContainerSession,
+	removeContainerSession,
+	removeContainerSessionDetached,
+} from "./runtime/container-session";
+import {
 	isFileNotFoundError,
 	MiniflareCoreError,
 	NoOpLog,
 	stripAnsi,
 } from "./shared";
+import { selectConnectTrigger } from "./shared/connect";
 import { createDurableObjectStorageHandle } from "./shared/dev-control";
-import { DevRegistry, getWorkerRegistry } from "./shared/dev-registry";
+import {
+	DevRegistry,
+	getStorageCandidateName,
+	getWorkerRegistry,
+} from "./shared/dev-registry";
 import {
 	getOutboundDoProxyClassName,
 	normaliseServiceDesignator,
 } from "./shared/external-service";
 import { isCompressedByCloudflareFL } from "./shared/mime-types";
+import {
+	canonicalisePersistRoot,
+	withPersistRootStartupLock,
+} from "./shared/persist-root-lock";
 import {
 	CacheHeaders,
 	CoreBindings,
@@ -113,16 +147,19 @@ import {
 	decodeErrorPayload,
 	LogLevel,
 	Mutex,
+	sanitisePath,
 	SharedHeaders,
 	SiteBindings,
 } from "./workers";
+import { isQuickActionName } from "./workers/browser-rendering/quick-action-names";
+import { ADMIN_API as FLAGSHIP_ADMIN_API } from "./workers/flagship/constants";
 import { ADMIN_API } from "./workers/secrets-store/constants";
 import type {
 	MiniflareOptions,
 	ParsedInstanceOptions,
 	ParsedWorkerOptions,
 } from "./config/schema";
-import type { DispatchFetch, RequestInit } from "./http";
+import type { DispatchFetch } from "./http";
 import type {
 	DurableObjectClassNames,
 	MiniflareFetcherBinding,
@@ -132,6 +169,7 @@ import type {
 	QueueProducers,
 	ReplaceWorkersTypes,
 } from "./plugins";
+import type { QuickActionBrowser } from "./plugins/browser-rendering/quick-actions";
 import type {
 	Config,
 	Extension,
@@ -144,6 +182,7 @@ import type {
 	Worker_DurableObjectNamespace,
 	Worker_Module,
 } from "./runtime";
+import type { ContainerSession } from "./runtime/container-session";
 import type { Log } from "./shared";
 import type {
 	DevControl,
@@ -153,6 +192,7 @@ import type {
 } from "./shared/dev-control";
 import type { WorkerDefinition } from "./shared/dev-registry-types";
 import type { Awaitable } from "./workers";
+import type { FlagshipAdmin } from "./workers/flagship/admin";
 import type {
 	CacheStorage,
 	D1Database,
@@ -166,6 +206,11 @@ import type {
 	R2Bucket,
 	StreamBinding,
 } from "@cloudflare/workers-types/experimental";
+import type {
+	WorkflowBinding,
+	WorkflowInstanceIntrospector,
+	WorkflowIntrospector,
+} from "@cloudflare/workflows-shared/src/types";
 import type { Process } from "@puppeteer/browsers";
 import type { Abortable } from "node:events";
 import type { Duplex, Transform, Writable } from "node:stream";
@@ -183,11 +228,15 @@ function resolveLocalhost(host: string) {
 function maybeGetLocallyAccessibleHost(
 	h: string
 ): "localhost" | "127.0.0.1" | "[::1]" | undefined {
-	if (h === "localhost") return "localhost";
+	if (h === "localhost") {
+		return "localhost";
+	}
 	if (h === "127.0.0.1" || h === "*" || h === "0.0.0.0" || h === "::") {
 		return "127.0.0.1";
 	}
-	if (h === "::1") return "[::1]";
+	if (h === "::1") {
+		return "[::1]";
+	}
 }
 
 /**
@@ -236,7 +285,7 @@ function validateOptions(
 		if (e instanceof z.ZodError) {
 			let formatted: string | undefined;
 			try {
-				formatted = formatZodError(e, opts);
+				formatted = formatZodError(e);
 			} catch (formatError) {
 				// If formatting failed for some reason, we'd like to know, so log a
 				// bunch of debugging information, including the full validation error
@@ -349,12 +398,19 @@ function getDurableObjectClassNames(
 }
 
 /**
- * Collects all external service bindings from all workers and overrides
- * them to point to the dev registry proxy worker's ExternalServiceProxy
- * entrypoint. Returns a map of external service names to the entrypoints
- * and DO classes that are referenced.
+ * Collects all external service bindings from all workers and returns copies
+ * of the worker options with those bindings pointed at the dev registry proxy
+ * worker's ExternalServiceProxy entrypoint, along with a map of external
+ * service names to the entrypoints and DO classes that are referenced.
+ *
+ * The given options are left untouched: restarting `workerd` after a crash
+ * assembles a new config from the same options, and rerouting an already
+ * rerouted binding would point it at the proxy worker itself.
  */
-function getExternalServiceEntrypoints(allWorkerOpts: ParsedWorkerOptions[]) {
+function getExternalServiceEntrypoints(
+	allWorkerOpts: ParsedWorkerOptions[],
+	sharedOpts: ParsedInstanceOptions
+) {
 	const externalServices = new Map<
 		string,
 		{
@@ -363,6 +419,10 @@ function getExternalServiceEntrypoints(allWorkerOpts: ParsedWorkerOptions[]) {
 		}
 	>();
 	const allWorkerNames = allWorkerOpts.map((opts) => opts.config.name);
+	if (sharedOpts.unsafeObservability) {
+		// Core creates this local service outside the user Worker configuration.
+		allWorkerNames.push(OBSERVABILITY_COLLECTOR_SERVICE_NAME);
+	}
 	const getEntrypoints = (name: string) => {
 		let externalService = externalServices.get(name);
 
@@ -377,8 +437,27 @@ function getExternalServiceEntrypoints(allWorkerOpts: ParsedWorkerOptions[]) {
 		return externalService;
 	};
 
+	const reroutedWorkerOpts: ParsedWorkerOptions[] = [];
 	for (const workerOpts of allWorkerOpts) {
-		const { config, dev } = workerOpts;
+		const { config: originalConfig, dev } = workerOpts;
+		const config = {
+			...originalConfig,
+			env:
+				originalConfig.env === undefined
+					? undefined
+					: { ...originalConfig.env },
+			tailConsumers: originalConfig.tailConsumers?.slice(),
+			experimental:
+				originalConfig.experimental === undefined
+					? undefined
+					: {
+							...originalConfig.experimental,
+							streamingTailConsumers:
+								originalConfig.experimental.streamingTailConsumers?.slice(),
+						},
+		};
+		const { env } = config;
+		reroutedWorkerOpts.push({ ...workerOpts, config });
 
 		// Tail consumers targeting a worker outside this instance. Reroute them
 		// through the dev-registry proxy worker (`ExternalServiceProxy`), mirroring
@@ -386,16 +465,20 @@ function getExternalServiceEntrypoints(allWorkerOpts: ParsedWorkerOptions[]) {
 		// binds its tail to a non-existent local service `core:user:<workerName>`
 		// and workerd refuses to start. Handled before the `env` guard since a
 		// worker may declare tail consumers without any `env` bindings.
-		const tailConsumers = config.tailConsumers;
-		if (tailConsumers !== undefined) {
+		for (const tailConsumers of [
+			config.tailConsumers,
+			config.experimental?.streamingTailConsumers,
+		]) {
+			if (tailConsumers === undefined) {
+				continue;
+			}
 			for (let i = 0; i < tailConsumers.length; i++) {
 				const consumer = tailConsumers[i];
-				const serviceName = consumer.workerName;
+				const serviceName = consumer.worker;
 				if (serviceName && !allWorkerNames.includes(serviceName)) {
 					getEntrypoints(serviceName).entrypoints.add(consumer.entrypoint);
 					tailConsumers[i] = {
-						workerName: SERVICE_DEV_REGISTRY_PROXY,
-						streaming: consumer.streaming,
+						worker: SERVICE_DEV_REGISTRY_PROXY,
 						entrypoint: "ExternalServiceProxy",
 						// User-supplied `props` are preserved in `userProps` so the proxy
 						// can forward them to the remote entrypoint via the debug port.
@@ -409,7 +492,6 @@ function getExternalServiceEntrypoints(allWorkerOpts: ParsedWorkerOptions[]) {
 			}
 		}
 
-		const env = config.env;
 		if (env === undefined) {
 			continue;
 		}
@@ -433,7 +515,7 @@ function getExternalServiceEntrypoints(allWorkerOpts: ParsedWorkerOptions[]) {
 				// remote entrypoint via the debug port.
 				env[name] = {
 					type: "worker",
-					workerName: SERVICE_DEV_REGISTRY_PROXY,
+					worker: SERVICE_DEV_REGISTRY_PROXY,
 					exportName: "ExternalServiceProxy",
 					props: {
 						service: serviceName,
@@ -449,37 +531,34 @@ function getExternalServiceEntrypoints(allWorkerOpts: ParsedWorkerOptions[]) {
 			config,
 			"durable-object"
 		)) {
-			const { workerName, exportName } = binding;
-			if (!allWorkerNames.includes(workerName)) {
+			const { worker, exportName } = binding;
+			if (!allWorkerNames.includes(worker)) {
 				// Point it at the outbound DO proxy class on the dev-registry proxy
 				// worker. The proxy worker registers the namespace (with a matching
 				// unique key) itself, so no extra config is needed on the binding.
 				env[bindingName] = {
 					type: "durable-object",
-					workerName: SERVICE_DEV_REGISTRY_PROXY,
-					exportName: getOutboundDoProxyClassName(workerName, exportName),
+					worker: SERVICE_DEV_REGISTRY_PROXY,
+					exportName: getOutboundDoProxyClassName(worker, exportName),
 				};
-				getEntrypoints(workerName).classNames.add(exportName);
+				getEntrypoints(worker).classNames.add(exportName);
 			}
 		}
 
-		// Cross-worker workflow bindings: when `workerName` refers to a worker
+		// Cross-worker workflow bindings: when `worker` refers to a worker
 		// outside this Miniflare instance (registered in the dev registry), record
 		// its entrypoint so the dev-registry proxy exposes it. The workflows plugin
 		// reroutes the engine's USER_WORKFLOW binding through the proxy itself; here
 		// we only register the external entrypoint. Mirrors the DO block above.
 		for (const [, binding] of getEnvBindingsOfType(config, "workflow")) {
-			const { workerName, exportName } = binding;
-			if (
-				getRemoteProxyConnectionString(binding, dev) === undefined &&
-				!allWorkerNames.includes(workerName)
-			) {
-				getEntrypoints(workerName).entrypoints.add(exportName);
+			const { worker, exportName } = binding;
+			if (!allWorkerNames.includes(worker)) {
+				getEntrypoints(worker).entrypoints.add(exportName);
 			}
 		}
 	}
 
-	return externalServices;
+	return { workerOpts: reroutedWorkerOpts, externalServices };
 }
 
 function getQueueProducers(
@@ -572,6 +651,21 @@ function getProxyBindingName(plugin: string, worker: string, binding: string) {
 		binding,
 	].join(":");
 }
+/**
+ * @param worker The name of the Worker that exports the Workflow
+ * @param className The Workflow's class name
+ * @returns The name of the `ProxyServer` binding to the Workflow
+ */
+function getExportedWorkflowProxyBindingName(
+	worker: string,
+	className: string
+) {
+	return getProxyBindingName(
+		`${WORKFLOWS_PLUGIN_NAME}-export`,
+		worker,
+		className
+	);
+}
 // Get whether a binding will need a proxy to be supported in Node (i.e. is
 // the implementation of this binding in `workerd`?). If this returns `false`,
 // there's no need to bind the binding to the `ProxyServer`.
@@ -609,7 +703,9 @@ function getInternalDurableObjectProxyBindings(
 	plugin: string,
 	service: Service
 ): Worker_Binding[] | undefined {
-	if (!("worker" in service)) return;
+	if (!("worker" in service)) {
+		return;
+	}
 	assert(service.worker !== undefined);
 	const serviceName = service.name;
 	assert(serviceName !== undefined);
@@ -643,9 +739,13 @@ export function _transformsForContentEncodingAndContentType(
 	type: string | undefined | null
 ): Transform[] {
 	const encoders: Transform[] = [];
-	if (!encoding) return encoders;
+	if (!encoding) {
+		return encoders;
+	}
 	// if cloudflare's FL does not compress this mime-type, then don't compress locally either
-	if (!isCompressedByCloudflareFL(type)) return encoders;
+	if (!isCompressedByCloudflareFL(type)) {
+		return encoders;
+	}
 
 	// Reverse of https://github.com/nodejs/undici/blob/48d9578f431cbbd6e74f77455ba92184f57096cf/lib/fetch/index.js#L1660
 	const codings = encoding
@@ -735,6 +835,50 @@ export function _initialiseInstanceRegistry() {
 	return (maybeInstanceRegistry = new Map());
 }
 
+/** Selects the Worker TCP trigger used by `Miniflare#dispatchConnect()`. */
+export interface DispatchConnectOptions {
+	/** Defaults to the entrypoint Worker. */
+	workerName?: string;
+	/** The configured trigger port, including `0` for an OS-assigned port. */
+	port?: number;
+	/** Defaults to TCP. */
+	protocol?: "tcp";
+}
+
+/** Selects the Worker UDP trigger used by `Miniflare#dispatchConnect()`. */
+export interface DispatchUdpConnectOptions {
+	/** Defaults to the entrypoint Worker. */
+	workerName?: string;
+	/** The configured trigger port, including `0` for an OS-assigned port. */
+	port?: number;
+	protocol: "udp";
+}
+
+export interface DispatchConnect {
+	(options?: DispatchConnectOptions): Promise<net.Socket>;
+	(options: DispatchUdpConnectOptions): Promise<dgram.Socket>;
+}
+
+type DispatchConnectProtocolOptions =
+	| DispatchConnectOptions
+	| DispatchUdpConnectOptions;
+
+function closeDatagramSocket(socket: dgram.Socket): void {
+	try {
+		socket.close();
+	} catch (error) {
+		if (
+			!(error instanceof Error) ||
+			!("code" in error) ||
+			(error as NodeJS.ErrnoException).code !== "ERR_SOCKET_DGRAM_NOT_RUNNING"
+		) {
+			throw error;
+		}
+	}
+}
+
+const WORKFLOW_STORAGE_EXTENSIONS = [".sqlite", ".sqlite-shm", ".sqlite-wal"];
+
 export class Miniflare {
 	#previousSharedOpts?: ParsedInstanceOptions;
 	#previousWorkerOpts?: ParsedWorkerOptions[];
@@ -754,12 +898,21 @@ export class Miniflare {
 		{ browserProcess: Process; wsEndpoint: string }
 	> = new Map();
 
+	// Quick actions share one Chrome, launched on first use. It isn't a
+	// session, so it's kept out of `#browserProcesses`.
+	#quickActionBrowser?: Promise<QuickActionBrowser>;
+
 	readonly #runtime?: Runtime;
 	readonly #removeExitHook?: () => void;
 	#runtimeEntryURL?: URL;
 	publicUrl?: string;
 	#socketPorts?: SocketPorts;
 	#runtimeDispatcher?: Dispatcher;
+	// Fetches `/cdn-cgi/image/` sources from `publicUrl`, accepting the dev
+	// server's self-signed certificate
+	#imageSourceDispatcher?: Dispatcher;
+	#dispatchConnectTcpSockets = new Set<net.Socket>();
+	#dispatchConnectDatagramSockets = new Set<dgram.Socket>();
 	#proxyClient?: ProxyClient;
 	#runtimeRestartError?: MiniflareCoreError;
 	// Number of times workerd has crashed and been restarted for this instance.
@@ -785,7 +938,7 @@ export class Miniflare {
 	readonly #initPromise: Promise<void>;
 
 	// Aborted when dispose() is called
-	readonly #disposeController: AbortController;
+	readonly #disposeController = new AbortController();
 	#loopbackServer?: StoppableServer;
 	#loopbackHost?: string;
 	readonly #webSocketServer: WebSocketServer;
@@ -795,13 +948,32 @@ export class Miniflare {
 	#maybeInspectorProxyController?: InspectorProxyController;
 	#previousRuntimeInspectorPort?: number;
 
+	#artifactsController = new ArtifactsController(() => this.#log);
+	#containerPrivilegesCache = new ContainerPrivilegesCache();
+	// Session of the running workerd's Containers; see `ContainerSession`.
+	#containerSession?: ContainerSession;
+	// Ended sessions whose Docker resources are still being removed.
+	readonly #endingContainerSessions = new Map<
+		ContainerSession,
+		Promise<void>
+	>();
 	#hyperdriveProxyController: HyperdriveProxyController =
-		new HyperdriveProxyController();
+		new HyperdriveProxyController(this.#disposeController.signal);
 
 	// Set the first time the remote-bindings proxy CLIENT worker reports a
-	// Cloudflare Access 403 block on a request to the remote-bindings proxy
-	// server. Used to dedupe the user-facing warning to once per session.
+	// Cloudflare Access block (403 or login redirect) on a request to the
+	// remote-bindings proxy server. Used to dedupe the user-facing warning to
+	// once per session.
 	#warnedRemoteBindingsAccessBlock = false;
+
+	// Set the first time Workflow events are declared without a local
+	// Artifacts namespace, so the warning appears once per instance rather
+	// than on every `setOptions()`.
+	#warnedArtifactsEventsWithoutLocalNamespace = false;
+
+	// Keys of `/core/log` messages sent with `MF-Log-Once` that have already
+	// been logged, so embedded workers can warn once per instance
+	#loggedOnce = new Set<string>();
 
 	constructor(opts: MiniflareOptions) {
 		// Split and validate options
@@ -880,7 +1052,7 @@ export class Miniflare {
 		this.#devRegistry = new DevRegistry(
 			this.#sharedOpts.unsafeDevRegistryPath,
 			(registry) => {
-				void this.#pushRegistryUpdate();
+				void this.#queueRegistryUpdate();
 				this.#sharedOpts.unsafeHandleDevRegistryUpdate?.(registry);
 			},
 			this.#log
@@ -898,6 +1070,14 @@ export class Miniflare {
 		this.#runtime = new Runtime();
 		this.#removeExitHook = exitHook(() => {
 			void this.#runtime?.dispose();
+			for (const session of [
+				this.#containerSession,
+				...this.#endingContainerSessions.keys(),
+			]) {
+				if (session !== undefined) {
+					removeContainerSessionDetached(session);
+				}
+			}
 			// This exit hook is synchronous — the event loop will never run again
 			// after it returns, so any operation that schedules a microtask (like
 			// fs.promises.rm) will never even be executed, let alone completed.
@@ -933,10 +1113,22 @@ export class Miniflare {
 			this.#devRegistry.dispose();
 		});
 
-		this.#disposeController = new AbortController();
 		this.#runtimeMutex = new Mutex();
 		this.#initPromise = this.#runtimeMutex
-			.runWith(() => this.#assembleAndUpdateConfig())
+			.runWith(async () => {
+				if (
+					this.#sharedOpts.unsafeEnableSharedStorage &&
+					this.#sharedOpts.resourcePersistencePath !== undefined
+				) {
+					this.#sharedOpts = {
+						...this.#sharedOpts,
+						resourcePersistencePath: await canonicalisePersistRoot(
+							this.#sharedOpts.resourcePersistencePath
+						),
+					};
+				}
+				await this.#assembleAndUpdateConfig();
+			})
 			.catch((e) => {
 				// If initialisation failed, attempting to `dispose()` this instance
 				// will too. Therefore, remove from the instance registry now, so we
@@ -969,9 +1161,23 @@ export class Miniflare {
 	 */
 	#devRegistryDispatcher?: Dispatcher;
 	#devRegistryPort?: number;
+	// Control-plane credentials belong to one instance and never enter the registry.
+	readonly #devRegistrySecret = crypto.randomBytes(32);
+	readonly #loopbackSecret = crypto.randomBytes(32).toString("hex");
+	#registryPushPromise: Promise<void> = Promise.resolve();
+
+	#queueRegistryUpdate(): Promise<void> {
+		this.#registryPushPromise = this.#registryPushPromise.then(
+			() => this.#pushRegistryUpdate(),
+			() => this.#pushRegistryUpdate()
+		);
+		return this.#registryPushPromise;
+	}
 
 	async #pushRegistryUpdate(retries = 3): Promise<void> {
-		if (this.#disposeController.signal.aborted) return;
+		if (this.#disposeController.signal.aborted) {
+			return;
+		}
 		if (!this.#devRegistryDispatcher) {
 			return;
 		}
@@ -985,7 +1191,11 @@ export class Miniflare {
 				origin: "http://127.0.0.1",
 				path: "/",
 				method: "POST",
-				headers: { "Content-Type": "application/json" },
+				headers: {
+					"Content-Type": "application/json",
+					[CoreHeaders.DEV_REGISTRY_SECRET]:
+						this.#devRegistrySecret.toString("hex"),
+				},
 				body: JSON.stringify(registry),
 				signal: AbortSignal.timeout(2000),
 			});
@@ -1095,6 +1305,120 @@ export class Miniflare {
 	}
 
 	/**
+	 * Fetches a same-host `/cdn-cgi/image/` source image from the public URL.
+	 * The request is made from Node so a dev server's self-signed certificate
+	 * can be accepted; only the public URL is ever fetched.
+	 *
+	 * @param url in format: /core/image-source?pathname&search
+	 */
+	async #handleLoopbackImageSourceRequest(
+		request: Request,
+		url: URL
+	): Promise<Response> {
+		const publicUrl = this.publicUrl ?? this.#runtimeEntryURL?.toString();
+		if (publicUrl === undefined) {
+			return new Response("Public URL is not available.", { status: 503 });
+		}
+		// Assign the path rather than resolving it against the public URL, so a
+		// path such as `//example.com/` can't change the host
+		const target = new URL(publicUrl);
+		target.pathname = url.searchParams.get("pathname") ?? "/";
+		target.search = url.searchParams.get("search") ?? "";
+
+		const headers = new Headers(request.headers);
+		headers.delete("host");
+		this.#imageSourceDispatcher ??= new Agent({
+			connect: { rejectUnauthorized: false },
+		});
+		const res = await fetch(target, {
+			headers,
+			redirect: "manual",
+			dispatcher: this.#imageSourceDispatcher,
+		});
+		// `fetch` decodes the body, so its encoding and length no longer apply
+		const resHeaders = new Headers(res.headers);
+		resHeaders.delete("content-encoding");
+		resHeaders.delete("content-length");
+		return new Response(res.body, {
+			status: res.status,
+			statusText: res.statusText,
+			headers: resHeaders,
+		});
+	}
+
+	/**
+	 * Writes a request body to a temp file and responds with its on-disk path.
+	 *
+	 * By default the file is written to a single random path under this
+	 * instance's temp directory. Callers use the reserved `email/` prefix namespace
+	 * to select email destinations, which group files by session and mirror them
+	 * into the project directory.
+	 *
+	 * @param url in format: /core/store-temp-file?prefix&extension[&id]
+	 */
+	async #handleLoopbackStoreTempFileRequest(
+		request: Request,
+		url: URL
+	): Promise<Response> {
+		const extension = url.searchParams.get("extension") ?? "txt";
+		const rawPrefix = url.searchParams.get("prefix");
+		const emailPrefix =
+			rawPrefix !== null && rawPrefix.startsWith("email/")
+				? rawPrefix.slice("email/".length)
+				: undefined;
+		const prefix =
+			emailPrefix !== undefined
+				? `email/${emailPrefix}`
+				: rawPrefix
+					? `files/${rawPrefix}`
+					: "files";
+		if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(extension)) {
+			return new Response("Invalid temporary-file extension", { status: 400 });
+		}
+		const prefixParts = prefix.split("/");
+		if (
+			prefixParts.some(
+				(part) =>
+					part.length === 0 ||
+					part === "." ||
+					part === ".." ||
+					!/^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(part)
+			)
+		) {
+			return new Response("Invalid temporary-file prefix", { status: 400 });
+		}
+
+		const rawId = url.searchParams.get("id");
+		const id = rawId === null ? crypto.randomUUID() : sanitisePath(rawId);
+		const fileName = `${id}.${extension}`;
+		const contents = new Uint8Array(await request.arrayBuffer());
+		const filePath = await writeTempFile({
+			tmpPath: this.#tmpPath,
+			prefix,
+			fileName,
+			contents,
+		});
+		if (emailPrefix !== undefined) {
+			const emailPaths = getEmailPathsToClean(
+				this.#sharedOpts.resourceTmpPath,
+				this.#tmpPath
+			);
+			if (emailPaths) {
+				return new Response(
+					await writeTempFile({
+						tmpPath: emailPaths.sessionDir,
+						prefix: emailPrefix,
+						fileName,
+						contents,
+					}),
+					{ status: 200 }
+				);
+			}
+		}
+		return new Response(filePath, { status: 200 });
+	}
+
+	/**
 	 * Gets DO object IDs by checking filenames in the DO persistence directory.
 	 *
 	 * @param url in format: /core/do-storage/<namespaceId>
@@ -1107,11 +1431,10 @@ export class Miniflare {
 		);
 		assert(namespaceId, "Namespace ID is required");
 
-		const coreSharedOpts = this.#sharedOpts;
 		const doPersistPath = getPersistPath(
 			DURABLE_OBJECTS_PLUGIN_NAME,
 			this.#tmpPath,
-			coreSharedOpts.resourcePersistencePath
+			this.#sharedOpts.isolatedResourcePersistencePath
 		);
 
 		const namespacePath = path.join(doPersistPath, namespaceId);
@@ -1154,11 +1477,10 @@ export class Miniflare {
 		);
 		assert(workflowName, "Workflow name is required");
 
-		const coreSharedOpts = this.#sharedOpts;
 		const workflowsPersistPath = getPersistPath(
 			WORKFLOWS_PLUGIN_NAME,
 			this.#tmpPath,
-			coreSharedOpts.resourcePersistencePath
+			this.#sharedOpts.isolatedResourcePersistencePath
 		);
 
 		// Engine DOs are stored under: <persistPath>/miniflare-workflows-<name>/<hexId>.sqlite
@@ -1210,34 +1532,23 @@ export class Miniflare {
 	}
 
 	/**
-	 * Deletes a Workflow Engine DO instance by removing its .sqlite file
+	 * Deletes Workflow Engine DO instances by removing their .sqlite files
 	 * (and any associated -shm/-wal files) from the persistence directory.
 	 *
-	 * @param url in format: /core/workflow-storage/<workflowName>/<hexId>
+	 * @param url in format: /core/workflow-storage/<workflowName>
 	 */
 	async #handleLoopbackWorkflowStorageDeleteRequest(
 		url: URL
 	): Promise<Response> {
-		const pathAfterPrefix = url.pathname.slice(
-			"/core/workflow-storage/".length
-		);
-		const slashIndex = pathAfterPrefix.indexOf("/");
-
 		const workflowName = decodeURIComponent(
-			slashIndex === -1 ? pathAfterPrefix : pathAfterPrefix.slice(0, slashIndex)
+			url.pathname.slice("/core/workflow-storage/".length)
 		);
-		const hexId =
-			slashIndex === -1
-				? null
-				: decodeURIComponent(pathAfterPrefix.slice(slashIndex + 1));
-
 		assert(workflowName, "Workflow name is required");
 
-		const coreSharedOpts = this.#sharedOpts;
 		const workflowsPersistPath = getPersistPath(
 			WORKFLOWS_PLUGIN_NAME,
 			this.#tmpPath,
-			coreSharedOpts.resourcePersistencePath
+			this.#sharedOpts.isolatedResourcePersistencePath
 		);
 
 		const uniqueKey = `miniflare-workflows-${workflowName}`;
@@ -1250,45 +1561,21 @@ export class Miniflare {
 			return new Response("Invalid workflow name", { status: 400 });
 		}
 
-		const extensions = [".sqlite", ".sqlite-shm", ".sqlite-wal"];
-
-		if (hexId) {
-			// Delete a single instance
-			let deleted = false;
-			for (const ext of extensions) {
-				const filePath = path.join(namespacePath, `${hexId}${ext}`);
-				if (!filePath.startsWith(namespacePath + path.sep)) {
-					return new Response("Invalid instance ID", { status: 400 });
-				}
-				try {
-					await fs.promises.unlink(filePath);
-					if (ext === ".sqlite") {
-						deleted = true;
-					}
-				} catch (e) {
-					if (!isFileNotFoundError(e)) {
-						throw e;
-					}
-				}
-			}
-			if (!deleted) {
-				return new Response("Not Found", { status: 404 });
-			}
-		} else {
-			// Delete ALL instances in the workflow
-			try {
-				const dirEntries = await fs.promises.readdir(namespacePath);
-				await Promise.all(
-					dirEntries
-						.filter((name) => extensions.some((ext) => name.endsWith(ext)))
-						.map((name) =>
-							fs.promises.unlink(path.join(namespacePath, name)).catch(() => {})
-						)
-				);
-			} catch (e) {
-				if (!isFileNotFoundError(e)) {
-					throw e;
-				}
+		// Delete ALL instances in the workflow
+		try {
+			const dirEntries = await fs.promises.readdir(namespacePath);
+			await Promise.all(
+				dirEntries
+					.filter((name) =>
+						WORKFLOW_STORAGE_EXTENSIONS.some((ext) => name.endsWith(ext))
+					)
+					.map((name) =>
+						fs.promises.unlink(path.join(namespacePath, name)).catch(() => {})
+					)
+			);
+		} catch (e) {
+			if (!isFileNotFoundError(e)) {
+				throw e;
 			}
 		}
 
@@ -1299,6 +1586,54 @@ export class Miniflare {
 		req: http.IncomingMessage,
 		res?: http.ServerResponse
 	): Promise<Response | undefined> => {
+		const supplied = req.headers[CoreHeaders.LOOPBACK_SECRET.toLowerCase()];
+		const actual = Buffer.from(typeof supplied === "string" ? supplied : "");
+		const expected = Buffer.from(this.#loopbackSecret);
+		if (
+			actual.byteLength !== expected.byteLength ||
+			!crypto.timingSafeEqual(actual, expected)
+		) {
+			let response = new Response("Forbidden", { status: 403 });
+			// workerd's module-fallback protocol cannot supply custom headers.
+			// Keep it confined to its root route, without internal dispatch headers.
+			const url = new URL(req.url ?? "/", "http://localhost");
+			if (
+				this.#sharedOpts.unsafeModuleFallbackService !== undefined &&
+				url.pathname === "/" &&
+				req.headers.origin === undefined &&
+				req.headers[CoreHeaders.ORIGINAL_URL.toLowerCase()] === undefined
+			) {
+				const noBody = req.method === "GET" || req.method === "HEAD";
+				const resolveMethod = req.headers["x-resolve-method"];
+				const request = new Request(url, {
+					method: req.method,
+					headers:
+						typeof resolveMethod === "string"
+							? { "X-Resolve-Method": resolveMethod }
+							: {},
+					body: noBody ? undefined : safeReadableStreamFrom(req),
+					duplex: "half",
+				});
+				if (isModuleFallbackRequest(request)) {
+					try {
+						response = await this.#sharedOpts.unsafeModuleFallbackService(
+							request,
+							this
+						);
+					} catch (error) {
+						this.#log.error(
+							error instanceof Error ? error : new Error(String(error))
+						);
+						response = new Response("Module fallback failed", { status: 500 });
+					}
+				}
+			}
+			if (res !== undefined) {
+				await this.#writeResponse(response, res);
+			}
+			return response;
+		}
+		delete req.headers[CoreHeaders.LOOPBACK_SECRET.toLowerCase()];
 		const customNodeService =
 			req.headers[CoreHeaders.CUSTOM_NODE_SERVICE.toLowerCase()];
 		if (typeof customNodeService === "string") {
@@ -1312,9 +1647,13 @@ export class Miniflare {
 			// These headers are unsupported in undici fetch requests, they're added
 			// automatically. For custom service bindings, we may pass this request
 			// straight through to another fetch so strip them now.
-			if (restrictedUndiciHeaders.includes(name)) continue;
+			if (restrictedUndiciHeaders.includes(name)) {
+				continue;
+			}
 			if (Array.isArray(values)) {
-				for (const value of values) headers.append(name, value);
+				for (const value of values) {
+					headers.append(name, value);
+				}
 			} else if (values !== undefined) {
 				headers.append(name, values);
 			}
@@ -1368,34 +1707,64 @@ export class Miniflare {
 					`Expected ${SharedHeaders.LOG_LEVEL} header to be log level, got ${level}`
 				);
 				const logLevel = level as LogLevel;
-				let message = await request.text();
-				if (!colors$.enabled) message = stripAnsi(message);
-				this.#log.logWithLevel(logLevel, message);
+				const onceKey = request.headers.get(SharedHeaders.LOG_ONCE);
+				if (onceKey === null || !this.#loggedOnce.has(onceKey)) {
+					if (onceKey !== null) {
+						this.#loggedOnce.add(onceKey);
+					}
+					let message = await request.text();
+					if (!colors$.enabled) {
+						message = stripAnsi(message);
+					}
+					this.#log.logWithLevel(logLevel, message);
+				}
 				response = new Response(null, { status: 204 });
 			} else if (url.pathname === "/core/remote-bindings-access-warning") {
 				// Reported by the remote-bindings proxy CLIENT worker when it sees
-				// a 403 + "Cloudflare Access" body from the remote-bindings proxy
-				// server. Surfaced once per Miniflare instance so users with many
-				// remote bindings don't get a wall of repeated warnings.
+				// a 403 + "Cloudflare Access" body, or a redirect to the Access login
+				// page, from the remote-bindings proxy server. Surfaced once per
+				// Miniflare instance so users with many remote bindings don't get a
+				// wall of repeated warnings.
 				if (!this.#warnedRemoteBindingsAccessBlock) {
 					this.#warnedRemoteBindingsAccessBlock = true;
 					const bindingName = request.headers.get("MF-Binding") ?? "<unknown>";
 					const proxyUrl = request.headers.get("MF-Proxy-URL") ?? "<unknown>";
+					const isLoginRedirect =
+						request.headers.get("MF-Access-Block-Reason") === "login-redirect";
 					// Visually striking format so the warning isn't lost in the
 					// noise of binding error stack traces that follow it.
 					const separator = dim("━".repeat(76));
 					this.#log.warn(
 						`\n${separator}\n` +
-							`${bold(yellow("Cloudflare Access blocked a remote bindings request"))}\n` +
+							`${bold(
+								yellow("Cloudflare Access blocked a remote bindings request")
+							)}\n` +
 							`${separator}\n` +
 							`\n` +
-							`Remote binding "${bold(bindingName)}": request to ${proxyUrl} was blocked.\n` +
-							`\n` +
-							`If your Cloudflare account protects workers.dev with Access, set the\n` +
-							`${bold("CLOUDFLARE_ACCESS_CLIENT_ID")} and ${bold("CLOUDFLARE_ACCESS_CLIENT_SECRET")}\n` +
-							`environment variables (Service Token credentials), or run\n` +
-							`  ${bold("cloudflared access login <your-workers.dev-host>")}\n` +
-							`for interactive authentication.\n` +
+							(isLoginRedirect
+								? `Remote binding "${bold(
+										bindingName
+									)}": request to ${proxyUrl} was redirected to the Cloudflare Access login page.\n` +
+									`\n` +
+									`Restart your dev server to sign in to Access again, and make sure Wrangler\n` +
+									`or the Cloudflare Vite plugin is up to date. In non-interactive environments,\n` +
+									`set the ${bold("CLOUDFLARE_ACCESS_CLIENT_ID")} and ${bold(
+										"CLOUDFLARE_ACCESS_CLIENT_SECRET"
+									)}\n` +
+									`environment variables (Service Token credentials).\n`
+								: `Remote binding "${bold(
+										bindingName
+									)}": request to ${proxyUrl} was blocked.\n` +
+									`\n` +
+									`If your Cloudflare account protects workers.dev with Access, set the\n` +
+									`${bold("CLOUDFLARE_ACCESS_CLIENT_ID")} and ${bold(
+										"CLOUDFLARE_ACCESS_CLIENT_SECRET"
+									)}\n` +
+									`environment variables (Service Token credentials), or run\n` +
+									`  ${bold(
+										"cloudflared access login <your-workers.dev-host>"
+									)}\n` +
+									`for interactive authentication.\n`) +
 							`\n` +
 							`See https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/\n` +
 							separator
@@ -1444,20 +1813,46 @@ export class Miniflare {
 					});
 					response = new Response(null, { status: 200 });
 				}
+			} else if (url.pathname === "/browser/quick-action") {
+				const { action, options } = (await request.json()) as {
+					action: string;
+					options: Record<string, unknown>;
+				};
+				assert(isQuickActionName(action), `Unknown quick action: ${action}`);
+				// Puppeteer is only loaded once a Worker uses quick actions
+				const { runQuickAction, startQuickActionBrowser } =
+					await import("./plugins/browser-rendering/quick-actions");
+				response = await runQuickAction({
+					action,
+					options,
+					getBrowser: async () => {
+						if (this.#quickActionBrowser === undefined) {
+							const launching = startQuickActionBrowser({
+								browserVersion: BROWSER_VERSION,
+								log: this.#log,
+								tmpPath: this.#tmpPath,
+							});
+							this.#quickActionBrowser = launching;
+							// Launch a fresh Chrome on the next call if this one fails or crashes
+							const forget = () => {
+								if (this.#quickActionBrowser === launching) {
+									this.#quickActionBrowser = undefined;
+								}
+							};
+							launching.then(
+								({ browser }) => browser.once("disconnected", forget),
+								forget
+							);
+						}
+						return (await this.#quickActionBrowser).browser;
+					},
+					log: this.#log,
+				});
 			} else if (url.pathname === "/browser/sessionIds") {
 				const sessionIds = this.#browserProcesses.keys();
 				response = Response.json(Array.from(sessionIds));
 			} else if (url.pathname === "/core/store-temp-file") {
-				const prefix = url.searchParams.get("prefix");
-				const folder = prefix ? `files/${prefix}` : "files";
-				await mkdir(path.join(this.#tmpPath, folder), { recursive: true });
-				const filePath = path.join(
-					this.#tmpPath,
-					folder,
-					`${crypto.randomUUID()}.${url.searchParams.get("extension") ?? "txt"}`
-				);
-				await writeFile(filePath, await request.text());
-				response = new Response(filePath, { status: 200 });
+				response = await this.#handleLoopbackStoreTempFileRequest(request, url);
 			} else if (url.pathname.startsWith("/core/do-storage/")) {
 				response = await this.#handleLoopbackDOStorageRequest(url);
 			} else if (url.pathname.startsWith("/core/workflow-storage/")) {
@@ -1471,7 +1866,14 @@ export class Miniflare {
 				// Used by the local explorer to aggregate resources across instances
 				const registryPath = this.#devRegistry.getRegistryPath();
 				const registry = registryPath ? getWorkerRegistry(registryPath) : {};
-				response = Response.json(registry);
+				response = Response.json(registry, {
+					headers: {
+						"X-Miniflare-Dev-Registry-Instance-Id":
+							this.#devRegistry.instanceId,
+					},
+				});
+			} else if (url.pathname === "/core/image-source") {
+				response = await this.#handleLoopbackImageSourceRequest(request, url);
 			} else if (url.pathname === "/core/public-url") {
 				// Returns the public URL for this Miniflare instance. If a publicUrl
 				// has been set (e.g. the Vite dev server URL), use that; otherwise
@@ -1605,7 +2007,9 @@ export class Miniflare {
 		if (response.body) {
 			try {
 				for await (const chunk of response.body) {
-					if (chunk) initialStream.write(chunk);
+					if (chunk) {
+						initialStream.write(chunk);
+					}
 				}
 			} catch (error) {
 				this.#log.debug(
@@ -1639,9 +2043,11 @@ export class Miniflare {
 	}
 
 	#startLoopbackServer(hostname: string): Promise<StoppableServer> {
-		if (hostname === "*") hostname = "::";
+		if (hostname === "*") {
+			hostname = "::";
+		}
 
-		return new Promise((resolve) => {
+		return new Promise((resolve, reject) => {
 			const server = stoppable(
 				http.createServer(this.#handleLoopback),
 				/* grace */ 0
@@ -1655,14 +2061,35 @@ export class Miniflare {
 			// already disable their timeouts.
 			server.keepAliveTimeout = 0;
 			server.on("upgrade", this.#handleLoopbackUpgrade);
-			server.listen(0, hostname, () => resolve(server));
+			const onError = (error: Error) => {
+				server.close();
+				reject(error);
+			};
+			server.once("error", onError);
+			server.listen(0, hostname, () => {
+				server.off("error", onError);
+				// Startup has settled, so report operational errors through the logger
+				server.on("error", (error) => this.#log.error(error));
+				resolve(server);
+			});
 		});
 	}
 
 	#stopLoopbackServer(): Promise<void> {
+		const loopbackServer = this.#loopbackServer;
+		if (loopbackServer === undefined) {
+			return Promise.resolve();
+		}
 		return new Promise((resolve, reject) => {
-			assert(this.#loopbackServer !== undefined);
-			this.#loopbackServer.stop((err) => (err ? reject(err) : resolve()));
+			loopbackServer.stop((err) => {
+				if (err) {
+					reject(err);
+					return;
+				}
+				this.#loopbackServer = undefined;
+				this.#loopbackHost = undefined;
+				resolve();
+			});
 		});
 	}
 
@@ -1700,7 +2127,7 @@ export class Miniflare {
 		// carry the plugin reference under `dev.plugin`.
 		for (const worker of workers) {
 			for (const binding of Object.values(worker.config.env ?? {})) {
-				if ("dev" in binding && binding.dev?.plugin) {
+				if (isMiniflareUnsafeBinding(binding) && binding.dev?.plugin) {
 					requestedExternalPlugins.set(
 						binding.dev.plugin.name,
 						binding.dev.plugin.package
@@ -1733,25 +2160,44 @@ export class Miniflare {
 	async #assembleConfig(
 		loopbackHost: string,
 		loopbackPort: number,
-		devRegistryEnabled: boolean,
 		reusePorts: boolean
 	): Promise<Config> {
 		const allPreviousWorkerOpts = this.#previousWorkerOpts;
-		const allWorkerOpts = this.#workerOpts;
 		const sharedOpts = this.#sharedOpts;
 
-		await this.#loadExternalPlugins(allWorkerOpts);
+		await this.#loadExternalPlugins(this.#workerOpts);
 
 		sharedOpts.cf = await setupCf(this.#log, sharedOpts.cf);
 		this.#cfObject = sharedOpts.cf;
 
-		const externalServices = devRegistryEnabled
-			? getExternalServiceEntrypoints(allWorkerOpts)
-			: null;
+		// Bindings to Workers outside this instance go through the dev registry
+		// proxy, so a Worker that isn't running fails calls to it rather than
+		// stopping workerd from starting
+		const { workerOpts: allWorkerOpts, externalServices } =
+			getExternalServiceEntrypoints(this.#workerOpts, sharedOpts);
 
 		const durableObjectClassNames = getDurableObjectClassNames(allWorkerOpts);
+		const workflowExporters = getWorkflowExporters(allWorkerOpts);
 		const queueProducers = getQueueProducers(allWorkerOpts);
 		const queueConsumers = getQueueConsumers(allWorkerOpts);
+		const artifactsEventSubscriptions =
+			getArtifactsEventSubscriptions(allWorkerOpts);
+		if (
+			!this.#warnedArtifactsEventsWithoutLocalNamespace &&
+			artifactsEventSubscriptions.length > 0 &&
+			!allWorkerOpts.some(
+				({ config, dev }) =>
+					getLocalArtifactsNamespaceNames(
+						getEnvBindingsOfType(config, "artifacts"),
+						dev
+					).size > 0
+			)
+		) {
+			this.#warnedArtifactsEventsWithoutLocalNamespace = true;
+			this.#log.warn(
+				"Workflow events are only published by local Artifacts namespaces, and this instance has none."
+			);
+		}
 		// When the dev registry is enabled, queue brokers bind to the dev-registry
 		// proxy so they can deliver to consumers in other `wrangler dev` processes
 		// (see `ExternalQueueProxy`), so the proxy worker must exist whenever
@@ -1811,9 +2257,13 @@ export class Miniflare {
 			}
 		}
 
-		for (let i = 0; i < allWorkerOpts.length; i++) {
-			const previousWorkerOpts = allPreviousWorkerOpts?.[i];
-			const workerOpts = allWorkerOpts[i];
+		for (
+			let workerIndex = 0;
+			workerIndex < allWorkerOpts.length;
+			workerIndex++
+		) {
+			const previousWorkerOpts = allPreviousWorkerOpts?.[workerIndex];
+			const workerOpts = allWorkerOpts[workerIndex];
 			const workerName = workerOpts.config.name;
 			// Service-worker format workers provide a raw script; everything else is
 			// a modules worker.
@@ -1825,7 +2275,11 @@ export class Miniflare {
 			const additionalModules: Worker_Module[] = [];
 
 			for (const [key, plugin] of this.#mergedPluginEntries) {
-				const pluginBindings = await plugin.getBindings(workerOpts, i);
+				const pluginBindings = await plugin.getBindings(
+					workerOpts,
+					sharedOpts,
+					workerIndex
+				);
 				if (pluginBindings !== undefined) {
 					for (const binding of pluginBindings) {
 						// If this is the Workers Sites manifest, we need to add it as a
@@ -1875,6 +2329,28 @@ export class Miniflare {
 				}
 			}
 
+			// An exported Workflow may have no `env` binding to proxy
+			for (const [className, workflow] of getExportsOfType(
+				workerOpts.config,
+				"workflow"
+			)) {
+				proxyBindings.push({
+					name: getExportedWorkflowProxyBindingName(workerName, className),
+					wrapped: {
+						moduleName: `${WORKFLOWS_PLUGIN_NAME}:local-wrapped-binding`,
+						innerBindings: [
+							{
+								name: "binding",
+								service: {
+									name: getWorkflowBindingServiceName(workflow.name),
+									entrypoint: "WorkflowBinding",
+								},
+							},
+						],
+					},
+				});
+			}
+
 			// Collect all services required by this worker
 			const unsafeEphemeralDurableObjects =
 				workerOpts.dev?.unsafeEphemeralDurableObjects ?? false;
@@ -1885,11 +2361,11 @@ export class Miniflare {
 
 			const pluginServicesOptionsBase: Omit<
 				PluginServicesOptions,
-				"options" | "sharedOptions"
+				"options" | "sharedOptions" | "devRegistryEnabled"
 			> = {
 				log: this.#log,
 				workerBindings,
-				workerIndex: i,
+				workerIndex,
 				additionalModules,
 				tmpPath: this.#tmpPath,
 				workerNames,
@@ -1897,16 +2373,20 @@ export class Miniflare {
 				loopbackPort,
 				durableObjectClassNames,
 				unsafeEphemeralDurableObjects,
+				workflowExporters,
 				queueProducers,
 				queueConsumers,
-				devRegistryEnabled,
+				containerPrivilegesCache: this.#containerPrivilegesCache,
 				hyperdriveProxyController: this.#hyperdriveProxyController,
+				artifactsController: this.#artifactsController,
+				artifactsEventSubscriptions,
 			};
 			for (const [key, plugin] of this.#mergedPluginEntries) {
 				const pluginServicesExtensions = await plugin.getServices({
 					...pluginServicesOptionsBase,
 					options: workerOpts,
 					sharedOptions: sharedOpts,
+					devRegistryEnabled: this.#devRegistry.isEnabled(),
 				});
 				if (pluginServicesExtensions !== undefined) {
 					let pluginServices: Service[];
@@ -1915,6 +2395,11 @@ export class Miniflare {
 					} else {
 						pluginServices = pluginServicesExtensions.services;
 						extensions.push(...pluginServicesExtensions.extensions);
+						for (const socket of pluginServicesExtensions.sockets ?? []) {
+							if (!sockets.some((existing) => existing.name === socket.name)) {
+								sockets.push(socket);
+							}
+						}
 					}
 
 					for (const service of pluginServices) {
@@ -1939,12 +2424,12 @@ export class Miniflare {
 			const previousDirectSockets =
 				previousWorkerOpts?.dev?.unsafeDirectSockets ?? [];
 			const directSockets = workerOpts.dev?.unsafeDirectSockets ?? [];
-			for (let j = 0; j < directSockets.length; j++) {
-				const previousDirectSocket = previousDirectSockets[j];
-				const directSocket = directSockets[j];
+			for (let i = 0; i < directSockets.length; i++) {
+				const previousDirectSocket = previousDirectSockets[i];
+				const directSocket = directSockets[i];
 				const serviceName = directSocket.serviceName ?? workerName;
 				const entrypoint = directSocket.entrypoint ?? "default";
-				const name = getDirectSocketName(i, entrypoint);
+				const name = getDirectSocketName(workerIndex, entrypoint);
 				const address = this.#getSocketAddress(
 					name,
 					previousDirectSocket?.port,
@@ -1975,15 +2460,75 @@ export class Miniflare {
 					},
 				});
 			}
+
+			// Open raw listening sockets that deliver incoming connections
+			// to this Worker's `connect()`.
+			const connectHandlers = getTriggersOfType(workerOpts.config, "connect");
+			for (let j = 0; j < connectHandlers.length; j++) {
+				const connectHandler = connectHandlers[j];
+				// The socket's name already encodes the configured protocol/port, so
+				// we can pass `connectHandler.port` as both the current and
+				// "previous" port: `#getSocketAddress()` only compares these to
+				// detect the `port: 0` (OS-assigned) case, in which case it looks up
+				// the actual previously-assigned random port by this same `name`.
+				const name = getConnectSocketName(
+					workerIndex,
+					connectHandler.protocol,
+					connectHandler.port
+				);
+				const address = this.#getSocketAddress(
+					name,
+					connectHandler.port,
+					connectHandler.address,
+					connectHandler.port,
+					reusePorts
+				);
+				const protocolName = connectHandler.protocol;
+				let protocol;
+				switch (protocolName) {
+					case "tcp":
+						protocol = { tcp: {} };
+						break;
+					case "udp":
+						protocol = {
+							udp: {
+								idleTimeoutMs: connectHandler.idleTimeoutMs,
+								maxPendingBytes: connectHandler.maxPendingBytes,
+							},
+						};
+						break;
+					default: {
+						// Config validation should make this unreachable.
+						const unsupportedProtocol: never = protocolName;
+						throw new TypeError(
+							`Unsupported connect protocol: ${JSON.stringify(unsupportedProtocol)}`
+						);
+					}
+				}
+
+				sockets.push({
+					name,
+					address,
+					service: { name: getUserServiceName(workerName) },
+					...protocol,
+				});
+			}
+		}
+
+		if (this.#devRegistry.isEnabled()) {
+			await this.#devRegistry.watch(
+				externalServices,
+				hasQueues,
+				sharedOpts.unsafeEnableSharedStorage === true &&
+					sharedOpts.resourcePersistencePath !== undefined
+			);
 		}
 
 		if (
-			this.#devRegistry.isEnabled() &&
-			externalServices &&
-			(externalServices.size > 0 || hasQueues)
+			externalServices.size > 0 ||
+			hasQueues ||
+			sharedOpts.unsafeEnableSharedStorage
 		) {
-			await this.#devRegistry.watch(externalServices, hasQueues);
-
 			const externalObjects = Array.from(externalServices).flatMap(
 				([scriptName, { classNames }]) =>
 					Array.from(classNames).map<[string, string]>((className) => [
@@ -1999,16 +2544,7 @@ export class Miniflare {
 				`import { ExternalQueueProxy, ExternalServiceProxy, setRegistry, createProxyDurableObjectClass } from "./dev-registry-proxy.worker.js";`,
 				`export { ExternalQueueProxy, ExternalServiceProxy };`,
 				`setRegistry(${JSON.stringify(initialRegistry)});`,
-				`export default {`,
-				`  async fetch(request, env) {`,
-				`    if (request.method === "POST") {`,
-				`      const data = await request.json();`,
-				`      setRegistry(data);`,
-				`      return new Response("ok");`,
-				`    }`,
-				`    return new Response("not found", { status: 404 });`,
-				`  }`,
-				`};`,
+				`export { default } from "./dev-registry-proxy.worker.js";`,
 				...externalObjects.map(
 					([scriptName, className]) =>
 						`export const ${getOutboundDoProxyClassName(
@@ -2037,10 +2573,21 @@ export class Miniflare {
 					],
 					bindings: [
 						{
+							name: CoreBindings.DATA_DEV_REGISTRY_SECRET,
+							data: new TextEncoder().encode(
+								this.#devRegistrySecret.toString("hex")
+							),
+						},
+						{
 							name: CoreBindings.DEV_REGISTRY_DEBUG_PORT,
 							// workerdDebugPort bindings don't have any additional configuration
 							workerdDebugPort: kVoid,
 						},
+						{
+							name: CoreBindings.DEV_REGISTRY_INSTANCE_ID,
+							text: this.#devRegistry.instanceId,
+						},
+						WORKER_BINDING_SERVICE_LOOPBACK,
 					],
 					durableObjectStorage: { inMemory: kVoid },
 					// uniqueKey must match the target session's key for identical DO IDs.
@@ -2068,6 +2615,7 @@ export class Miniflare {
 
 		const globalServices = getGlobalServices({
 			sharedOptions: sharedOpts,
+			loopbackSecret: this.#loopbackSecret,
 			allWorkerRoutes,
 			/*
 			 * - if Workers + Assets project but NOT Vitest, the fallback Worker (see
@@ -2075,18 +2623,21 @@ export class Miniflare {
 			 * - if Vitest with assets, the fallback Worker should point to the Vitest
 			 *   runner Worker, while the SELF binding on the test runner will point to
 			 *   the (assets) RPC Proxy Worker
+			 *
+			 * The prefix below must stay in sync with `WORKER_NAME_PREFIX` in
+			 * `@cloudflare/vitest-plugin` (`src/pool/helpers.ts`), which names runner
+			 * Workers `${WORKER_NAME_PREFIX}runner-<project>`.
 			 */
 			fallbackWorkerName:
 				this.#workerOpts[0].config.assets &&
-				!this.#workerOpts[0].config.name.startsWith(
-					"vitest-pool-workers-runner-"
-				)
+				!this.#workerOpts[0].config.name.startsWith("vitest-plugin-runner-")
 					? `${RPC_PROXY_SERVICE_NAME}:${this.#workerOpts[0].config.name}`
 					: getUserServiceName(this.#workerOpts[0].config.name),
 			tmpPath: this.#tmpPath,
 			log: this.#log,
 			proxyBindings,
 			durableObjectClassNames,
+			workflowExporters,
 			allWorkerOpts,
 		});
 		for (const service of globalServices) {
@@ -2114,17 +2665,39 @@ export class Miniflare {
 		};
 	}
 
+	/**
+	 * Removes the Docker resources of a session whose workerd processes have
+	 * all exited. Until removal settles, the exit hook removes them instead.
+	 * Removal logs its failures instead of rejecting, so callers need not wait
+	 * for it; `dispose()` waits for removals still in progress.
+	 *
+	 * @param session Session to remove.
+	 */
+	#endContainerSession(session: ContainerSession): void {
+		const removal = removeContainerSession(session, this.#log).finally(() =>
+			this.#endingContainerSessions.delete(session)
+		);
+		this.#endingContainerSessions.set(session, removal);
+	}
+
 	#handleWorkerdCrash(): void {
 		this.#workerdCrashCount++;
 		// Recovery used to be entirely silent, which made a crash look like an
 		// unexplained dev server restart. Always say something: any crash is a
 		// bug worth reporting, and the count distinguishes a one-off from a loop.
 		this.#log.warn(
-			`The Workers runtime crashed unexpectedly and is being restarted (crash #${this.#workerdCrashCount}). ` +
-				"Any additional runtime output above may indicate the cause."
+			`The Workers runtime crashed unexpectedly and is being restarted (crash #${
+				this.#workerdCrashCount
+			}). ` + "Any additional runtime output above may indicate the cause."
 		);
 		// A crash destroys the proxy server heap just like a config update.
 		this.#proxyClient?.poisonProxies();
+		// The crashed workerd released its Git sockets' ports.
+		this.#artifactsController.detachRuntime();
+		// The runtime behind this candidate is gone. Withdraw before restarting so
+		// peers can take ownership if recovery stalls; successful assembly registers
+		// this instance again with its new debug-port address.
+		this.#devRegistry.unregisterWorkers();
 		void this.#runtimeMutex
 			.runWith(async () => {
 				try {
@@ -2174,11 +2747,33 @@ export class Miniflare {
 	}
 
 	async #assembleAndUpdateConfig(reusePorts = false) {
+		this.#hyperdriveProxyController.beginUpdate();
+		this.#artifactsController.beginUpdate();
+		try {
+			await this.#assembleAndUpdateConfigInternal(reusePorts);
+		} catch (error) {
+			if (
+				!this.#disposeController.signal.aborted ||
+				!(error instanceof Error) ||
+				error.name !== "AbortError"
+			) {
+				throw error;
+			}
+		} finally {
+			// A failed update retains listeners used by the previous runtime and
+			// closes only candidates started during this attempt.
+			await this.#artifactsController.abortUpdate();
+			this.#hyperdriveProxyController.abortUpdate();
+		}
+	}
+
+	async #assembleAndUpdateConfigInternal(reusePorts = false) {
 		await this.#closeBrowserProcesses();
 
 		// This function must be run with `#runtimeMutex` held
 		const initial = !this.#runtimeEntryURL;
 		assert(this.#runtime !== undefined);
+		const runtime = this.#runtime;
 		const configuredHost = this.#sharedOpts.host ?? DEFAULT_HOST;
 		// For internal loopback communication with workerd, always use 127.0.0.1
 		// when localhost is configured. This prevents IPv6/IPv4 mismatch issues
@@ -2192,8 +2787,13 @@ export class Miniflare {
 		const config = await this.#assembleConfig(
 			loopbackHost,
 			loopbackPort,
-			this.#devRegistry.isEnabled(),
 			reusePorts
+		);
+		const containerSession = assignContainerSession(
+			config,
+			getContainerEngine(this.#sharedOpts.containerEngine).localDocker
+				.socketPath,
+			this.#containerSession
 		);
 		const configBuffer = serializeConfig(config);
 
@@ -2248,6 +2848,16 @@ export class Miniflare {
 			this.#previousRuntimeInspectorPort = runtimeInspectorPort;
 		}
 		const loopbackAddress = `${loopbackHost}:${loopbackPort}`;
+		if (containerSession.ended !== undefined) {
+			// Names include the session, so the ended session's resources can be
+			// removed while the next workerd starts.
+			this.#artifactsController.detachRuntime();
+			await runtime.dispose();
+			this.#endContainerSession(containerSession.ended);
+		}
+		// Switch sessions only once the old workerd has stopped, so that a
+		// failure above leaves the running process's session tracked.
+		this.#containerSession = containerSession.session;
 		const runtimeOpts: Abortable & RuntimeOptions = {
 			signal: this.#disposeController.signal,
 			entryAddress,
@@ -2262,13 +2872,26 @@ export class Miniflare {
 			onWorkerdCrashRestart: () => this.#handleWorkerdCrash(),
 			runtimeEnv: this.#sharedOpts.unsafeRuntimeEnv,
 		};
-		const maybeSocketPorts = await this.#runtime.updateConfig(
-			configBuffer,
-			runtimeOpts,
-			this.#workerOpts.map((w) => w.config.name),
-			this.#disposeController.signal
+		const maybeSocketPorts = await withPersistRootStartupLock(
+			this.#sharedOpts.unsafeEnableSharedStorage
+				? this.#sharedOpts.resourcePersistencePath
+				: undefined,
+			() => {
+				// The new workerd's Git sockets get new ports, and the old ones are
+				// released as it stops. Detach only once the old one is sure to stop:
+				// every other path that stops workerd detaches before it, too.
+				this.#artifactsController.detachRuntime();
+				return runtime.updateConfig(
+					configBuffer,
+					runtimeOpts,
+					this.#workerOpts.map((w) => w.config.name),
+					this.#disposeController.signal
+				);
+			}
 		);
-		if (this.#disposeController.signal.aborted) return;
+		if (this.#disposeController.signal.aborted) {
+			return;
+		}
 		if (maybeSocketPorts === undefined) {
 			throw new MiniflareCoreError(
 				"ERR_RUNTIME_FAILURE",
@@ -2276,6 +2899,15 @@ export class Miniflare {
 					"There is likely additional logging output above."
 			);
 		}
+		// Use the assembled services: duplicate binding names may have been dropped.
+		const activeExternalAddresses = new Set<string>();
+		for (const service of config.services ?? []) {
+			if ("external" in service && service.external?.address !== undefined) {
+				activeExternalAddresses.add(service.external.address);
+			}
+		}
+		this.#hyperdriveProxyController.commitUpdate(activeExternalAddresses);
+		await this.#artifactsController.commitUpdate(maybeSocketPorts);
 		// Note: `updateConfig()` doesn't resolve until ports for all required
 		// sockets have been recorded. At this point, `maybeSocketPorts` contains
 		// all of `requiredSockets` as keys.
@@ -2327,6 +2959,9 @@ export class Miniflare {
 			void this.#runtimeDispatcher?.close().catch(() => {});
 			this.#runtimeDispatcher = new Pool(this.#runtimeEntryURL, {
 				connect: { rejectUnauthorized: false },
+				// Close idle client sockets before workerd's 5s idle timeout
+				keepAliveTimeout: 1_000,
+				keepAliveMaxTimeout: 1_000,
 				// Disable timeouts for local dev — long-running responses (streaming,
 				// slow uploads, long-polling) should not be killed by undici defaults.
 				headersTimeout: 0,
@@ -2365,7 +3000,7 @@ export class Miniflare {
 
 		// Catch any registry updates that occurred while workerd was booting.
 		if (this.#devRegistry.isEnabled()) {
-			await this.#pushRegistryUpdate();
+			await this.#queueRegistryUpdate();
 		}
 
 		if (!this.#runtimeMutex.hasWaiting) {
@@ -2434,7 +3069,9 @@ export class Miniflare {
 		// If we called `dispose()`, we may not have a `#runtimeEntryURL` if we
 		// `dispose()`d synchronously, immediately after constructing a `Miniflare`
 		// instance. In this case, return a discard URL which we'll ignore.
-		if (disposing) return new URL("http://[100::]/");
+		if (disposing) {
+			return new URL("http://[100::]/");
+		}
 		// if there is an inspector proxy let's wait for it to be ready
 		await this.#maybeInspectorProxyController?.ready;
 		// Make sure `dispose()` wasn't called in the time we've been waiting
@@ -2470,6 +3107,20 @@ export class Miniflare {
 		);
 
 		const entries: [string, WorkerDefinition][] = [];
+		const storageScope = this.#sharedOpts.unsafeEnableSharedStorage
+			? getStorageScope(this.#sharedOpts.resourcePersistencePath)
+			: undefined;
+		if (storageScope !== undefined) {
+			entries.push([
+				getStorageCandidateName(this.#devRegistry.instanceId),
+				{
+					debugPortAddress,
+					defaultEntrypointService: "",
+					userWorkerService: "",
+					storageScope,
+				},
+			]);
+		}
 		for (const workerOpts of this.#workerOpts) {
 			const workerName = workerOpts.config.name;
 			if (!workerName || !workerOpts.dev?.unsafeRegisterWorker) {
@@ -2596,7 +3247,19 @@ export class Miniflare {
 		// This function must be run with `#runtimeMutex` held
 
 		// Split and validate options
-		const [sharedOpts, workerOpts] = validateOptions(opts);
+		const [initialSharedOpts, workerOpts] = validateOptions(opts);
+		let sharedOpts = initialSharedOpts;
+		if (
+			sharedOpts.unsafeEnableSharedStorage &&
+			sharedOpts.resourcePersistencePath !== undefined
+		) {
+			sharedOpts = {
+				...sharedOpts,
+				resourcePersistencePath: await canonicalisePersistRoot(
+					sharedOpts.resourcePersistencePath
+				),
+			};
+		}
 		this.#previousSharedOpts = this.#sharedOpts;
 		this.#previousWorkerOpts = this.#workerOpts;
 		this.#sharedOpts = sharedOpts;
@@ -2608,7 +3271,7 @@ export class Miniflare {
 		await this.#devRegistry.updateRegistryPath(
 			sharedOpts.unsafeDevRegistryPath,
 			(registry) => {
-				void this.#pushRegistryUpdate();
+				void this.#queueRegistryUpdate();
 				newExternalOnUpdate?.(registry);
 			}
 		);
@@ -2644,13 +3307,8 @@ export class Miniflare {
 		assert(this.#runtimeDispatcher !== undefined);
 
 		const forward = new Request(input, init);
-		const url = new URL(forward.url);
 		const actualRuntimeOrigin = this.#runtimeEntryURL.origin;
-		const userRuntimeOrigin = url.origin;
-
-		// Rewrite URL for WebSocket requests which won't use `DispatchFetchDispatcher`
-		url.protocol = this.#runtimeEntryURL.protocol;
-		url.host = this.#runtimeEntryURL.host;
+		const userRuntimeOrigin = new URL(forward.url).origin;
 
 		// Remove `Content-Length: 0` headers from requests when a body is set to
 		// avoid `RequestContentLengthMismatch` errors
@@ -2670,9 +3328,10 @@ export class Miniflare {
 			cfBlob
 		);
 
-		const forwardInit = forward as RequestInit;
-		forwardInit.dispatcher = dispatcher;
-		const response = await fetch(url, forwardInit);
+		// Pass `forward` as the input, not `init`, so its body keeps a known length.
+		// As `init`, only the body stream is copied and it's sent chunked, which
+		// APIs like `R2Bucket#put()` reject. `dispatcher` routes it to the runtime.
+		const response = await fetch(forward, { dispatcher });
 
 		// If the Worker threw an uncaught exception, propagate it to the caller
 		const stack = response.headers.get(CoreHeaders.ERROR_STACK);
@@ -2694,10 +3353,18 @@ export class Miniflare {
 		// on the Content-Encoding header rather than trying to infer it from the body.
 		// Technically, at this point, this a malformed response so let's remove the header
 		// Retain it as MF-Content-Encoding so we can tell the body was actually compressed.
-		const contentEncoding = response.headers.get("Content-Encoding");
-		if (contentEncoding)
-			response.headers.set("MF-Content-Encoding", contentEncoding);
-		response.headers.delete("Content-Encoding");
+		// Rejected WebSocket upgrades keep it: `ws` doesn't decompress their body.
+		const isRejectedWebSocketUpgrade =
+			forward.method === "GET" &&
+			forward.headers.get("Upgrade") === "websocket" &&
+			!response.webSocket;
+		if (!isRejectedWebSocketUpgrade) {
+			const contentEncoding = response.headers.get("Content-Encoding");
+			if (contentEncoding) {
+				response.headers.set("MF-Content-Encoding", contentEncoding);
+			}
+			response.headers.delete("Content-Encoding");
+		}
 
 		if (
 			process.env.MINIFLARE_ASSERT_BODIES_CONSUMED === "true" &&
@@ -2714,18 +3381,142 @@ export class Miniflare {
 			);
 			Error.stackTraceLimit = originalLimit;
 			setImmediate(() => {
-				if (!response.bodyUsed) throw error;
+				if (!response.bodyUsed) {
+					throw error;
+				}
 			});
 		}
 
 		return response;
 	};
 
+	/**
+	 * Opens a connection to a Worker's connect trigger.
+	 *
+	 * @param options Worker and trigger selection options
+	 * @returns A connected Node.js socket
+	 */
+	dispatchConnect = (async (
+		options: DispatchConnectProtocolOptions = {}
+	): Promise<net.Socket | dgram.Socket> => {
+		this.#checkDisposed();
+		await this.ready;
+
+		const protocol = options.protocol ?? "tcp";
+		const workerIndex = this.#findAndAssertWorkerIndex(options.workerName);
+		const workerOpts = this.#workerOpts[workerIndex];
+		const trigger = selectConnectTrigger(
+			getTriggersOfType(workerOpts.config, "connect"),
+			options
+		);
+
+		assert(this.#socketPorts !== undefined);
+		const socketName = getConnectSocketName(
+			workerIndex,
+			trigger.protocol,
+			trigger.port
+		);
+		const port = this.#socketPorts.get(socketName);
+		assert(port !== undefined);
+
+		const configuredHost = trigger.address ?? DEFAULT_HOST;
+		const host =
+			resolveLocalhost(configuredHost) ??
+			(configuredHost === "*" ||
+			configuredHost === "0.0.0.0" ||
+			configuredHost === "::"
+				? DEFAULT_HOST
+				: configuredHost);
+		if (protocol === "udp") {
+			const { address, family } = await lookup(host);
+			this.#checkDisposed();
+			const socket = dgram.createSocket(family === 6 ? "udp6" : "udp4");
+			this.#dispatchConnectDatagramSockets.add(socket);
+			socket.once("close", () =>
+				this.#dispatchConnectDatagramSockets.delete(socket)
+			);
+
+			try {
+				await new Promise<void>((resolve, reject) => {
+					function cleanup() {
+						socket.off("error", onError);
+						socket.off("close", onClose);
+					}
+					function onError(error: Error) {
+						cleanup();
+						reject(error);
+					}
+					function onClose() {
+						cleanup();
+						reject(new Error("Socket closed before connecting"));
+					}
+
+					socket.once("error", onError);
+					socket.once("close", onClose);
+					socket.connect(port, address, () => {
+						cleanup();
+						resolve();
+					});
+				});
+			} catch (error) {
+				closeDatagramSocket(socket);
+				throw error;
+			}
+
+			return socket;
+		} else if (protocol === "tcp") {
+			const socket = net.connect({ host, port });
+			this.#dispatchConnectTcpSockets.add(socket);
+			socket.once("close", () =>
+				this.#dispatchConnectTcpSockets.delete(socket)
+			);
+
+			try {
+				await new Promise<void>((resolve, reject) => {
+					function cleanup() {
+						socket.off("connect", onConnect);
+						socket.off("error", onError);
+						socket.off("close", onClose);
+					}
+					function onConnect() {
+						cleanup();
+						resolve();
+					}
+					function onError(error: Error) {
+						cleanup();
+						reject(error);
+					}
+					function onClose() {
+						cleanup();
+						reject(new Error("Socket closed before connecting"));
+					}
+
+					socket.once("connect", onConnect);
+					socket.once("error", onError);
+					socket.once("close", onClose);
+				});
+			} catch (error) {
+				socket.destroy();
+				throw error;
+			}
+
+			return socket;
+		}
+
+		throw new TypeError(`Unsupported connect protocol: ${protocol}`);
+	}) as DispatchConnect;
+
 	/** @internal */
 	async _getProxyClient(): Promise<ProxyClient> {
 		this.#checkDisposed();
 		await this.ready;
 		assert(this.#proxyClient !== undefined);
+		// Proxies make synchronous calls, which would otherwise block the main
+		// thread, and every other request it serves, while that worker starts
+		await this.#proxyClient.warm();
+		// dispose() may have terminated that worker while we waited, and a
+		// synchronous call to it would then block forever
+		this.#checkDisposed();
 		return this.#proxyClient;
 	}
 
@@ -2756,7 +3547,10 @@ export class Miniflare {
 
 		// Populate bindings from each plugin
 		for (const [key, plugin] of this.#mergedPluginEntries) {
-			const pluginBindings = await plugin.getNodeBindings(workerOpts);
+			const pluginBindings = await plugin.getNodeBindings(workerOpts, {
+				hyperdriveProxyController: this.#hyperdriveProxyController,
+				workerIndex,
+			});
 			for (const [name, binding] of Object.entries(pluginBindings)) {
 				if (binding instanceof ProxyNodeBinding) {
 					const proxyBindingName = getProxyBindingName(key, workerName, name);
@@ -2795,7 +3589,9 @@ export class Miniflare {
 		// corresponding route service binding.
 		assert(
 			fetcher !== undefined,
-			`Expected ${bindingName} service binding for worker ${JSON.stringify(workerName)}`
+			`Expected ${bindingName} service binding for worker ${JSON.stringify(
+				workerName
+			)}`
 		);
 		return fetcher as ReplaceWorkersTypes<Fetcher>;
 	}
@@ -2825,7 +3621,9 @@ export class Miniflare {
 				? `${bindingTypeDescription} binding`
 				: "binding";
 			throw new TypeError(
-				`No ${bindingType} named ${JSON.stringify(bindingName)} found in ${friendlyWorkerName}.`
+				`No ${bindingType} named ${JSON.stringify(
+					bindingName
+				)} found in ${friendlyWorkerName}.`
 			);
 		}
 		return proxy as T;
@@ -2942,15 +3740,24 @@ export class Miniflare {
 
 		if (!durableObjectExists) {
 			throw new TypeError(
-				`No Durable Object class named ${JSON.stringify(className)} found in ${JSON.stringify(scriptName)} worker.`
+				`No Durable Object class named ${JSON.stringify(
+					className
+				)} found in ${JSON.stringify(scriptName)} worker.`
 			);
 		}
 
 		const control = await this.#getDevControl();
 		await control.evictDurableObject(scriptName, className, options);
 	}
+	/**
+	 * Lists the IDs of a Durable Object class's instances with persisted storage.
+	 *
+	 * @param className The Durable Object class, as the Worker exports it
+	 * @param workerName The Worker that exports it. Defaults to the first Worker.
+	 * @returns The IDs of the class's instances
+	 */
 	async listDurableObjectIds(
-		classNameOrBindingName: string,
+		className: string,
 		workerName?: string
 	): Promise<string[]> {
 		this.#checkDisposed();
@@ -2960,34 +3767,22 @@ export class Miniflare {
 		const workerOpts = this.#workerOpts[workerIndex];
 		const resolvedWorkerName = workerOpts.config.name;
 
-		// `classNameOrBindingName` may be either a namespace binding name (a
-		// `durable-object` entry in `config.env`) or a class name exported by this
-		// worker (a `durable-object` entry in `config.exports`).
-		let className: string | undefined;
-		let scriptName: string | undefined;
-		const binding = workerOpts.config.env?.[classNameOrBindingName];
-		if (binding?.type === "durable-object") {
-			className = binding.exportName;
-			scriptName = binding.workerName;
-		} else if (
-			getExportsOfType(workerOpts.config, "durable-object").some(
-				([exportName]) => exportName === classNameOrBindingName
+		if (
+			!getExportsOfType(workerOpts.config, "durable-object").some(
+				([exportName]) => exportName === className
 			)
 		) {
-			className = classNameOrBindingName;
-			scriptName = resolvedWorkerName;
-		}
-
-		if (className === undefined) {
 			const friendlyWorkerName = resolvedWorkerName
 				? `${JSON.stringify(resolvedWorkerName)} worker`
 				: "the worker";
 			throw new TypeError(
-				`No Durable Object class or namespace binding named ${JSON.stringify(classNameOrBindingName)} found in ${friendlyWorkerName}.`
+				`No Durable Object class named ${JSON.stringify(
+					className
+				)} found in ${friendlyWorkerName}.`
 			);
 		}
 
-		const serviceName = getUserServiceName(scriptName ?? resolvedWorkerName);
+		const serviceName = getUserServiceName(resolvedWorkerName);
 		const classConfig = getDurableObjectClassNames(this.#workerOpts)
 			.get(serviceName)
 			?.get(className);
@@ -2995,20 +3790,22 @@ export class Miniflare {
 
 		const namespaceKey = getDurableObjectUniqueKey(
 			className,
-			scriptName ?? resolvedWorkerName,
+			resolvedWorkerName,
 			unsafeUniqueKey
 		);
 
 		if (namespaceKey === undefined) {
 			throw new TypeError(
-				`Cannot list Durable Object ids for ${JSON.stringify(classNameOrBindingName)} because the namespace uses ephemeral local storage.`
+				`Cannot list Durable Object ids for ${JSON.stringify(
+					className
+				)} because the namespace uses ephemeral local storage.`
 			);
 		}
 
 		const durableObjectsPersistPath = getPersistPath(
 			DURABLE_OBJECTS_PLUGIN_NAME,
 			this.#tmpPath,
-			this.#sharedOpts.resourcePersistencePath
+			this.#sharedOpts.isolatedResourcePersistencePath
 		);
 
 		try {
@@ -3037,6 +3834,66 @@ export class Miniflare {
 
 			throw error;
 		}
+	}
+	/**
+	 * Starts introspecting a Workflow that a Worker exports. The introspector
+	 * covers every instance created while it's active, whether through an `env`
+	 * binding or `ctx.exports`.
+	 *
+	 * @param workerName The name of the Worker that exports the Workflow
+	 * @param className The Workflow's class name
+	 * @returns The Workflow's introspector
+	 */
+	async unsafeIntrospectWorkflow(
+		workerName: string,
+		className: string
+	): Promise<WorkflowIntrospector> {
+		const introspector = new WorkflowIntrospectorHandle(
+			await this.#getExportedWorkflow(workerName, className)
+		);
+		await introspector.start();
+		return introspector;
+	}
+	/**
+	 * Introspects an instance of a Workflow that a Worker exports.
+	 *
+	 * @param workerName The name of the Worker that exports the Workflow
+	 * @param className The Workflow's class name
+	 * @param instanceId The instance's ID
+	 * @returns The instance's introspector
+	 */
+	async unsafeIntrospectWorkflowInstance(
+		workerName: string,
+		className: string,
+		instanceId: string
+	): Promise<WorkflowInstanceIntrospector> {
+		return new WorkflowInstanceIntrospectorHandle(
+			await this.#getExportedWorkflow(workerName, className),
+			instanceId
+		);
+	}
+	async #getExportedWorkflow(
+		workerName: string,
+		className: string
+	): Promise<WorkflowBinding> {
+		const proxyClient = await this._getProxyClient();
+		const workerOpts =
+			this.#workerOpts[this.#findAndAssertWorkerIndex(workerName)];
+		if (
+			!getExportsOfType(workerOpts.config, "workflow").some(
+				([exportName]) => exportName === className
+			)
+		) {
+			throw new TypeError(
+				`No Workflow class named ${JSON.stringify(
+					className
+				)} found in ${JSON.stringify(workerName)} worker.`
+			);
+		}
+
+		return proxyClient.env[
+			getExportedWorkflowProxyBindingName(workerName, className)
+		] as WorkflowBinding;
 	}
 	getKVNamespace(
 		bindingName: string,
@@ -3096,6 +3953,17 @@ export class Miniflare {
 	): Promise<Flagship> {
 		return this.#getProxy(FLAGSHIP_PLUGIN_NAME, bindingName, workerName);
 	}
+	getFlagshipBindingAPI(
+		bindingName: string,
+		workerName?: string
+	): Promise<() => FlagshipAdmin> {
+		return this.#getProxy(FLAGSHIP_PLUGIN_NAME, bindingName, workerName).then(
+			(binding) => {
+				// @ts-expect-error We exposed an admin API on this key
+				return binding[FLAGSHIP_ADMIN_API];
+			}
+		);
+	}
 	getStreamBinding(
 		bindingName: string,
 		workerName?: string
@@ -3104,11 +3972,27 @@ export class Miniflare {
 	}
 
 	/** @internal */
-	_getInternalDurableObjectNamespace(
+	async _getInternalDurableObjectNamespace(
 		pluginName: string,
 		serviceName: string,
 		className: string
 	): Promise<ReplaceWorkersTypes<DurableObjectNamespace>> {
+		if (
+			this.#sharedOpts.unsafeEnableSharedStorage &&
+			[
+				D1_PLUGIN_NAME,
+				IMAGES_PLUGIN_NAME,
+				KV_PLUGIN_NAME,
+				R2_PLUGIN_NAME,
+				RATELIMIT_PLUGIN_NAME,
+				SECRET_STORE_PLUGIN_NAME,
+				STREAM_PLUGIN_NAME,
+			].includes(pluginName)
+		) {
+			throw new TypeError(
+				"Direct internal storage access is unavailable while shared storage is enabled"
+			);
+		}
 		return this.#getProxy(`${pluginName}-internal`, className, serviceName);
 	}
 
@@ -3118,79 +4002,188 @@ export class Miniflare {
 
 	async dispose(): Promise<void> {
 		this.#disposeController.abort();
+		for (const socket of this.#dispatchConnectTcpSockets) {
+			socket.destroy();
+		}
+		this.#dispatchConnectTcpSockets.clear();
+		for (const socket of this.#dispatchConnectDatagramSockets) {
+			closeDatagramSocket(socket);
+		}
+		this.#dispatchConnectDatagramSockets.clear();
 		// The `ProxyServer` "heap" will be destroyed when `workerd` shuts down,
 		// invalidating all existing native references. Mark all proxies as invalid.
 		// Note `dispose()`ing the `#proxyClient` implicitly poison's proxies, but
 		// we'd like them to be poisoned synchronously here.
 		this.#proxyClient?.poisonProxies();
+		// Preserve a readiness failure without allowing it to skip teardown.
+		let waitForReadyFailed = false;
+		let waitForReadyError: unknown;
 		try {
 			await this.#waitForReady(/* disposing */ true);
-		} finally {
+		} catch (error) {
+			waitForReadyFailed = true;
+			waitForReadyError = error;
+		}
+
+		// Runtime.dispose() requests workerd termination synchronously before
+		// returning its child-exit promise. Start it before awaiting independent
+		// cleanup so those hooks cannot delay or skip the termination request.
+		let runtimeDisposePromise: Promise<void>;
+		try {
+			// The Git listeners close only after other cleanup below.
+			this.#artifactsController.detachRuntime();
+			runtimeDisposePromise = Promise.resolve(this.#runtime?.dispose());
+		} catch (error) {
+			runtimeDisposePromise = Promise.reject(error);
+		}
+		// Attach a rejection handler immediately so a fast runtime failure cannot
+		// become unhandled while independent cleanup is still pending.
+		const runtimeDisposeOutcome = runtimeDisposePromise.then(
+			() => ({ ok: true as const }),
+			(error: unknown) => ({ ok: false as const, error })
+		);
+
+		// Preserve the existing first cleanup error, while still waiting for the
+		// already-started runtime exit before the outer disposal settles.
+		let independentCleanupFailed = false;
+		let independentCleanupError: unknown;
+		try {
+			// Cleanup as much as possible even if `#init()` threw.
 			await this.#closeBrowserProcesses();
-
-			// Remove exit hook, we're cleaning up what they would've cleaned up now
-			this.#removeExitHook?.();
-
-			// Cleanup as much as possible even if `#init()` threw
-			await this.#proxyClient?.dispose();
-			await this.#runtime?.dispose();
-			// Close the undici Pool used for dispatching fetch requests to the
-			// runtime. This must happen after the runtime is disposed, so that
-			// in-flight connections are broken and close immediately. Without this,
-			// lingering sockets in the Pool can keep the Node.js event loop alive.
-			// The Pool may already be destroyed (e.g., if workerd was SIGKILL'd and
-			// all connections broke), so ignore ClientDestroyedError.
-			try {
-				await this.#runtimeDispatcher?.close();
-			} catch {}
-			// Also close the dev-registry dispatcher (same issue as above).
-			try {
-				await this.#devRegistryDispatcher?.close();
-			} catch {}
-
-			await this.#stopLoopbackServer();
-			// Close the WebSocket server so any connected clients are disconnected
-			// and their sockets don't keep the event loop alive. It uses
-			// `noServer: true` so it doesn't own an HTTP server, but connected
-			// WebSocket clients still hold open sockets.
-			this.#webSocketServer.close();
-			// Best-effort cleanup: on Windows, workerd may not release file handles
-			// immediately after disposal, causing EBUSY errors. The temp directory
-			// lives in os.tmpdir() so the OS will clean it up eventually.
-			removeDir(this.#tmpPath, { fireAndForget: true });
-			// Clean up email session directories in the project temp path. When no
-			// project temp path is supplied, these live inside `#tmpPath` and are
-			// already removed above.
-			const emailPaths = getEmailPathsToClean(
-				this.#sharedOpts.resourceTmpPath,
-				this.#tmpPath
+			// Unlike browser sessions, the quick-action Chrome outlives reloads
+			const quickActionBrowser = await this.#quickActionBrowser?.catch(
+				() => undefined
 			);
-			if (emailPaths) {
-				try {
-					await removeDir(emailPaths.sessionDir);
-				} catch (e) {
-					this.#log.debug(
-						`Unable to remove email session directory: ${String(e)}`
-					);
-				}
+			await quickActionBrowser?.close();
+
+			await this.#proxyClient?.dispose();
+		} catch (error) {
+			independentCleanupFailed = true;
+			independentCleanupError = error;
+		}
+
+		const runtimeCleanupOutcome = await runtimeDisposeOutcome;
+		try {
+			await this.#artifactsController.dispose();
+		} catch (error) {
+			if (!independentCleanupFailed) {
+				independentCleanupFailed = true;
+				independentCleanupError = error;
 			}
+		}
+		// workerd has exited, so nothing creates resources for its session any
+		// more. The exit hook stays registered until they are removed.
+		const containerSession = this.#containerSession;
+		this.#containerSession = undefined;
+		if (containerSession !== undefined) {
+			this.#endContainerSession(containerSession);
+		}
+		await Promise.all(this.#endingContainerSessions.values());
+		// Remove exit hook, we're cleaning up what they would've cleaned up now
+		this.#removeExitHook?.();
+		this.#devRegistry.unregisterWorkers();
+		// Close the undici Pool used for dispatching fetch requests to the
+		// runtime. This must happen after the runtime is disposed, so that
+		// in-flight connections are broken and close immediately. Without this,
+		// lingering sockets in the Pool can keep the Node.js event loop alive.
+		// The Pool may already be destroyed (e.g., if workerd was SIGKILL'd and
+		// all connections broke), so ignore ClientDestroyedError.
+		try {
+			await this.#runtimeDispatcher?.close();
+		} catch {}
+		// Also close the dev-registry dispatcher (same issue as above).
+		try {
+			await this.#devRegistryDispatcher?.close();
+		} catch {}
+		try {
+			await this.#imageSourceDispatcher?.close();
+		} catch {}
 
-			// Close the inspector proxy server if there is one
+		await this.#stopLoopbackServer();
+		// Close the WebSocket server so any connected clients are disconnected
+		// and their sockets don't keep the Node.js event loop alive. It uses
+		// `noServer: true` so it doesn't own an HTTP server, but connected
+		// WebSocket clients still hold open sockets.
+		this.#webSocketServer.close();
+		// Best-effort cleanup: on Windows, workerd may not release file handles
+		// immediately after disposal, causing EBUSY errors. The temp directory
+		// lives in os.tmpdir() so the OS will clean it up eventually.
+		try {
+			await removeDir(this.#tmpPath);
+		} catch (e) {
+			this.#log.debug(`Unable to remove temporary directory: ${String(e)}`);
+		}
+		// Clean up email session directories in the project temp path. When no
+		// project temp path is supplied, these live inside `#tmpPath` and are
+		// already removed above.
+		const emailPaths = getEmailPathsToClean(
+			this.#sharedOpts.resourceTmpPath,
+			this.#tmpPath
+		);
+		if (emailPaths) {
+			try {
+				await removeDir(emailPaths.sessionDir);
+			} catch (e) {
+				this.#log.debug(
+					`Unable to remove email session directory: ${String(e)}`
+				);
+			}
+		}
+
+		// Close the inspector proxy server if there is one
+		try {
 			await this.#maybeInspectorProxyController?.dispose();
-			// Unregister workers from dev registry and stop the file watcher
-			await this.#devRegistry.dispose();
+		} catch (error) {
+			if (!independentCleanupFailed) {
+				independentCleanupFailed = true;
+				independentCleanupError = error;
+			}
+		}
+		// Unregister workers from dev registry and stop the file watcher
+		await this.#devRegistry.dispose();
 
-			// shutdown hyperdrive proxies if any exist
-			await this.#hyperdriveProxyController.dispose();
+		this.#hyperdriveProxyController.dispose();
 
-			// Remove from instance registry as last step in `finally`, to make sure
-			// all dispose steps complete
-			maybeInstanceRegistry?.delete(this);
+		// Remove from instance registry as last step in disposal, preserving the
+		// existing behavior when an earlier cleanup operation fails.
+		maybeInstanceRegistry?.delete(this);
+
+		if (independentCleanupFailed) {
+			throw independentCleanupError;
+		}
+		if (!runtimeCleanupOutcome.ok) {
+			throw runtimeCleanupOutcome.error;
+		}
+		if (waitForReadyFailed) {
+			throw waitForReadyError;
 		}
 	}
 }
 
 export type { WorkerdStructuredLog } from "./plugins/core";
+
+export type { FlagshipAdmin } from "./workers/flagship/admin";
+
+export type {
+	BaseCondition,
+	Condition,
+	ErrorCode,
+	LogicalCondition,
+	EvaluationContext,
+	EvaluationDetails,
+	EvaluationReason,
+	FlagValue,
+	Operator,
+	Rollout,
+} from "./workers/flagship/evaluate";
+export type {
+	Flag,
+	FlagChanges,
+	FlagInput,
+	FlagMetadata,
+	FlagType,
+	Rule,
+} from "./workers/flagship/flags";
 
 export interface SecretsStoreSecretAdmin {
 	create(value: string): Promise<string>;
@@ -3220,6 +4213,7 @@ export type {
 export {
 	getDefaultDevRegistryPath,
 	getWorkerRegistry,
+	resolveDevRegistryPath,
 } from "./shared/dev-registry";
 export { parseModuleFallbackRequest } from "./plugins/core/module-fallback";
 export type {
@@ -3243,6 +4237,8 @@ export {
 	V4WorkerOptionsSchema,
 } from "./config/v4-schema";
 export { convertV4MiniflareOptions } from "./config/v4-convert";
+export { resolveLocalBindings } from "./config/local-bindings";
+export type { ResolveLocalBindingsOptions } from "./config/local-bindings";
 export type {
 	MiniflareOptions,
 	WorkerOptions,

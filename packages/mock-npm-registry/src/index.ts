@@ -8,15 +8,32 @@ import getPort from "get-port";
 import treeKill from "tree-kill";
 import { dedent } from "ts-dedent";
 import { ConfigBuilder } from "verdaccio";
+import { getLocalVersion } from "./local-versions.js";
+import { publishPackage, restoreLatestTag } from "./publish-package.js";
+import type { LocalVersion } from "./local-versions.js";
+
+export { overrideConfigEnv } from "./config-env.js";
 
 const debugLog = util.debuglog("mock-npm-registry");
 const repoRoot = path.resolve(__dirname, "../../..");
+
+/**
+ * How long to wait for Verdaccio to actually exit after it has been killed,
+ * before giving up and letting teardown continue regardless.
+ */
+const EXIT_TIMEOUT = 10_000;
 
 /**
  * Start a mock local npm registry (using verdaccio) to host local copies of packages under test.
  *
  * The `targetPackages` will be published to the local npm repository along with any of their local dependencies.
  * Any non-local dependencies will continue to be pulled from the public npm registry.
+ *
+ * The target packages keep their real versions, so tests can install them by version or dist-tag.
+ * Their local dependencies are published under `0.0.0-local.<version>` versions (see `getLocalVersion()`),
+ * which the local packages depend on exactly. A public package that depends on the same version as
+ * a local package, such as a published `cf` pinning `@cloudflare/config`, therefore gets the public
+ * copy rather than unreleased local changes.
  *
  * @param targetPackages a list of primary packages to publish to the local registry.
  * @returns a function that stops and deletes the registry
@@ -32,6 +49,7 @@ export async function startMockNpmRegistry(...targetPackages: string[]) {
 
 	// The packages to publish to the local npm repository.
 	const pkgs = await getPackagesToPublish(targetPackages);
+	const localVersions = await getLocalVersions(pkgs, new Set(targetPackages));
 
 	const configPath = await writeVerdaccioConfig(
 		registryPath,
@@ -45,7 +63,10 @@ export async function startMockNpmRegistry(...targetPackages: string[]) {
 	);
 
 	for (const [pkg, pkgPath] of pkgs.entries()) {
-		console.log(` - ${pkg} (${pkgPath})`);
+		const localVersion = localVersions.get(pkg);
+		console.log(
+			` - ${pkg}${localVersion ? `@${localVersion.to}` : ""} (${pkgPath})`
+		);
 	}
 
 	let stopServer = await startVerdaccioServer(configPath);
@@ -59,28 +80,28 @@ export async function startMockNpmRegistry(...targetPackages: string[]) {
 	`
 	);
 
-	// pnpm reads array settings such as `minimumReleaseAgeExclude` only from a
-	// config *file* (never from an env var), and the file differs by pnpm major:
-	// pnpm 10 reads the global `<configDir>/rc` (npmrc/INI), while pnpm 11 reads
-	// the global `<configDir>/config.yaml`. `<configDir>` resolves to
-	// `$XDG_CONFIG_HOME/pnpm` on all platforms when XDG_CONFIG_HOME is set, so we
-	// write both files into an isolated config dir and point pnpm at it below.
 	// Freshly-published first-party packages carry a "now" timestamp, so the
-	// inherited `minimumReleaseAge` cooldown (leaked from the workspace via the
-	// `npm_config_minimum_release_age` env var) would otherwise reject them.
-	// Excluding them by name installs their local versions while the cooldown
-	// still applies to third-party deps pulled via the npm uplink.
+	// `minimumReleaseAge` cooldown that `pnpm run` exports from the workspace
+	// would reject them. Excluding them by name installs their local versions
+	// while the cooldown still applies to third-party deps pulled via the npm
+	// uplink. (To change the cooldown itself, use `overrideConfigEnv`.)
+	//
+	// The exclusion is an array, and pnpm only reads those from a config file,
+	// which differs by pnpm major: pnpm 10 reads the global `<configDir>/rc`
+	// (npmrc/INI), pnpm 11 the global `<configDir>/config.yaml`. `<configDir>`
+	// is `$XDG_CONFIG_HOME/pnpm` on all platforms when that is set, so we write
+	// both files into an isolated config dir and point pnpm at it.
 	const configHome = path.join(registryPath, "config");
 	const pnpmConfigDir = path.join(configHome, "pnpm");
 	await fs.mkdir(pnpmConfigDir, { recursive: true });
 	const minimumReleaseAgeExclude = [
 		...pkgs.keys(),
-		// workerd and @cloudflare/workers-types are pulled in transitively (e.g.
-		// via miniflare) and may have been bumped same-day. Keep this list in sync
-		// with `minimumReleaseAgeExclude` in the root pnpm-workspace.yaml.
+		// First-party packages pulled from npm may have been bumped same-day. Keep
+		// this list in sync with `minimumReleaseAgeExclude` in the root
+		// pnpm-workspace.yaml.
+		"@cloudflare/*",
+		"cf",
 		"workerd",
-		"@cloudflare/workerd-*",
-		"@cloudflare/workers-types",
 	];
 	// pnpm 10 reads this from the npmrc/INI-format global `rc` file.
 	await writeFile(
@@ -120,8 +141,7 @@ export async function startMockNpmRegistry(...targetPackages: string[]) {
 	// `minimumReleaseAgeExclude` list is honored. The scalar
 	// `npm_config_minimum_release_age` inherited from the parent `pnpm run`
 	// still applies to third-party deps; the two settings merge because they are
-	// different keys. (An array cannot be passed via a single env var, and pnpm
-	// only reads this setting from config files — hence the redirect.)
+	// different keys.
 	const revert_XDG_CONFIG_HOME = overrideProcessEnv(
 		"XDG_CONFIG_HOME",
 		configHome
@@ -132,12 +152,19 @@ export async function startMockNpmRegistry(...targetPackages: string[]) {
 		debugLog(execSync("pnpm config list", { encoding: "utf8" }));
 	}
 
+	// Packages published under a dist-tag other than `latest`. Verdaccio would
+	// otherwise point their `latest` tag at the local version (see
+	// `restoreLatestTag()`).
+	const nonLatestPackages: string[] = [];
 	for (const [pkgName, pkgPath] of pkgs) {
 		debugLog("Publishing package " + pkgName);
-		execSync("pnpm publish --tag latest", {
-			cwd: path.join(repoRoot, pkgPath),
+		const { tag } = await publishPackage(path.join(repoRoot, pkgPath), {
 			stdio: debugLog.enabled ? "inherit" : "ignore",
+			localVersions,
 		});
+		if (tag !== "latest") {
+			nonLatestPackages.push(pkgName);
+		}
 	}
 
 	// Rewrite the config to turn on uplinks for doing installs
@@ -147,6 +174,9 @@ export async function startMockNpmRegistry(...targetPackages: string[]) {
 	});
 	await stopServer();
 	stopServer = await startVerdaccioServer(configPath);
+	for (const name of nonLatestPackages) {
+		await restoreLatestTag(name, `http://localhost:${registryPort}/`);
+	}
 
 	return async function stop() {
 		console.log("Stopping local npm registry");
@@ -165,6 +195,36 @@ export async function startMockNpmRegistry(...targetPackages: string[]) {
 }
 
 type PackageInfo = { name: string; path: string };
+
+/**
+ * Work out the versions to publish local dependency packages under.
+ *
+ * Target packages keep their real versions. Every other package gets a local
+ * version, so that it can't be mistaken for the public npm release.
+ *
+ * @param pkgs A map (name => path) of the packages to publish.
+ * @param targetPackages The names of the entry-point packages.
+ * @returns A map (name => versions) of the packages to rename.
+ */
+async function getLocalVersions(
+	pkgs: Map<string, string>,
+	targetPackages: Set<string>
+) {
+	const localVersions = new Map<string, LocalVersion>();
+	for (const [name, pkgPath] of pkgs) {
+		if (targetPackages.has(name)) {
+			continue;
+		}
+		const { version } = JSON.parse(
+			await fs.readFile(path.join(repoRoot, pkgPath, "package.json"), "utf8")
+		) as { version: string };
+		localVersions.set(name, {
+			from: version,
+			to: getLocalVersion(version),
+		});
+	}
+	return localVersions;
+}
 
 /**
  * Generate a map (name => path) of local packages that need to be published to the mock npm registry
@@ -288,6 +348,13 @@ async function startVerdaccioServer(configPath: string) {
 			require.resolve("verdaccio/bin/verdaccio"),
 			["-c", configPath]
 		);
+
+		// Attached before anything can stop the server, so the event can never
+		// be missed by a listener registered too late to see it.
+		const exited = new Promise<void>((res) => {
+			server.once("exit", () => res());
+		});
+
 		server.on("error", reject);
 		server.on("disconnect", reject);
 
@@ -301,14 +368,46 @@ async function startVerdaccioServer(configPath: string) {
 			}
 		});
 
-		function stop() {
-			return new Promise<void>((res) => {
-				if (server?.pid) {
-					treeKill(server.pid, () => res());
-				} else {
-					res();
-				}
+		/**
+		 * Stop the server, resolving only once it has really exited.
+		 *
+		 * `treeKill`'s callback fires once the signals have been *delivered*,
+		 * not once the process tree has finished exiting. Callers remove the
+		 * registry's storage directory immediately afterwards and may restart
+		 * on the same port, both of which race a Verdaccio that is still
+		 * shutting down — producing `ENOTEMPTY`/`EBUSY` on directory removal
+		 * (particularly on Windows, where an open file blocks deletion) and
+		 * `EADDRINUSE` on restart. So wait for the real `exit` event.
+		 *
+		 * Bounded, because a process wedged in an uninterruptible state must
+		 * not hang test teardown forever: after `EXIT_TIMEOUT` we proceed and
+		 * let the caller's own error handling deal with the consequences,
+		 * which is still strictly better than not waiting at all.
+		 */
+		async function stop() {
+			const pid = server.pid;
+			if (pid === undefined) {
+				return;
+			}
+			await new Promise<void>((res) => {
+				// Errors are ignored: the usual one is "no such process",
+				// meaning it has already exited, which is what we want anyway.
+				treeKill(pid, () => res());
 			});
+			let timer: NodeJS.Timeout | undefined;
+			try {
+				await Promise.race([
+					exited,
+					new Promise<void>((res) => {
+						timer = setTimeout(res, EXIT_TIMEOUT);
+						// Don't hold the event loop open just to await a
+						// timeout we may never need.
+						timer.unref();
+					}),
+				]);
+			} finally {
+				clearTimeout(timer);
+			}
 		}
 	});
 }

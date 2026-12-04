@@ -1,0 +1,64 @@
+{
+	"name": "@cloudflare/codemods",
+	"version": "0.11.2",
+	"description": "Codemods for upgrading Cloudflare developer projects",
+	"keywords": [
+		"cloudflare",
+		"codemod",
+		"migration",
+		"workers"
+	],
+	"homepage": "https://github.com/cloudflare/workers-sdk/tree/main/packages/codemods#readme",
+	"bugs": {
+		"url": "https://github.com/cloudflare/workers-sdk/issues"
+	},
+	"license": "MIT OR Apache-2.0",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/cloudflare/workers-sdk.git",
+		"directory": "packages/codemods"
+	},
+	"bin": {
+		"cloudflare-codemods": "./dist/bin.mjs"
+	},
+	"files": [
+		"dist"
+	],
+	"type": "module",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.mjs"
+		}
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"scripts": {
+		"build": "tsdown",
+		"check:type": "tsc -p ./tsconfig.json",
+		"deploy": "echo 'no deploy'",
+		"test": "vitest",
+		"test:ci": "vitest run",
+		"type:tests": "tsc -p ./test/tsconfig.json"
+	},
+	"devDependencies": {
+		"@cloudflare/autoconfig": "workspace:*",
+		"@cloudflare/cli-shared-helpers": "workspace:*",
+		"@cloudflare/shared-ast-primitives": "workspace:*",
+		"@cloudflare/workers-tsconfig": "workspace:*",
+		"@cloudflare/workers-utils": "workspace:*",
+		"@types/node": "catalog:default",
+		"esbuild": "catalog:default",
+		"tinyglobby": "catalog:default",
+		"tsdown": "catalog:default",
+		"typescript": "catalog:default",
+		"vitest": "catalog:default"
+	},
+	"volta": {
+		"extends": "../../package.json"
+	},
+	"workers-sdk": {
+		"prerelease": true
+	}
+}

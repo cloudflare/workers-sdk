@@ -1,5 +1,6 @@
 import type {
 	CacheOptions,
+	DurableObjectCodeUpdateStrategy,
 	Exports,
 	LocalS3Credentials,
 	Observability,
@@ -7,7 +8,10 @@ import type {
 } from "./config/environment";
 import type { INHERIT_SYMBOL } from "./constants";
 import type { Json, WorkerMetadata } from "./types";
-import type { AssetConfig, RouterConfig } from "@cloudflare/workers-shared";
+import type {
+	AssetConfig,
+	RouterConfig,
+} from "@cloudflare/workers-shared/utils/types";
 
 /**
  * The type of Worker
@@ -94,10 +98,20 @@ export interface CfKvNamespace {
 export type CfSendEmailBindings = {
 	name: string;
 	remote?: boolean;
+	allowed_sender_addresses?: string[];
 } & (
-	| { destination_address?: string }
-	| { allowed_destination_addresses?: string[] }
-	| { allowed_sender_addresses?: string[] }
+	| {
+			destination_address: string;
+			allowed_destination_addresses?: never;
+	  }
+	| {
+			destination_address?: never;
+			allowed_destination_addresses: string[];
+	  }
+	| {
+			destination_address?: never;
+			allowed_destination_addresses?: never;
+	  }
 );
 
 /**
@@ -123,6 +137,12 @@ export interface CfTextBlobBindings {
 export interface CfBrowserBinding {
 	binding: string;
 	raw?: boolean;
+	remote?: boolean;
+}
+
+/** A binding to Analytics SQL. */
+export interface CfAnalyticsSQLBinding {
+	binding: string;
 	remote?: boolean;
 }
 
@@ -193,10 +213,12 @@ export interface CfWorkflow {
 	class_name: string;
 	binding: string;
 	script_name?: string;
-	remote?: boolean;
 	raw?: boolean;
 	limits?: {
 		steps?: number;
+	};
+	concurrency?: {
+		limit?: number;
 	};
 	schedules?: string | string[];
 }
@@ -227,6 +249,7 @@ export interface CfD1Database {
 	binding: string;
 	database_id?: string | typeof INHERIT_SYMBOL;
 	database_name?: string;
+	jurisdiction?: string;
 	preview_database_id?: string;
 	database_internal_env?: string;
 	migrations_table?: string;
@@ -252,11 +275,6 @@ export interface CfAISearchNamespace {
 export interface CfAISearch {
 	binding: string;
 	instance_name: string;
-	remote?: boolean;
-}
-
-export interface CfWebSearch {
-	binding: string;
 	remote?: boolean;
 }
 
@@ -289,6 +307,12 @@ export interface CfFlagship {
 	remote?: boolean;
 }
 
+export interface CfRealtimeKit {
+	binding: string;
+	app_id: string;
+	remote?: boolean;
+}
+
 export interface CfWorkerLoader {
 	binding: string;
 }
@@ -306,6 +330,11 @@ export interface CfHyperdrive {
 	binding: string;
 	id: string;
 	localConnectionString?: string;
+	/**
+	 * Connect to the deployed Hyperdrive configuration during local development
+	 * instead of a local database.
+	 */
+	remote?: boolean;
 }
 
 export interface CfDevPluginCfg {
@@ -352,9 +381,17 @@ export interface CfVpcNetwork {
 	remote?: boolean;
 }
 
+/** A binding that issues OIDC tokens for the Worker's identity, for one audience. */
+export interface CfOidcToken {
+	binding: string;
+	audience: string;
+	alg?: "ES256" | "RS256";
+}
+
 export interface CfAnalyticsEngineDataset {
 	binding: string;
 	dataset?: string;
+	remote?: boolean;
 }
 
 export interface CfDispatchNamespace {
@@ -394,6 +431,12 @@ export interface CfPipeline {
 	remote?: boolean;
 }
 
+export interface CfK2Binding {
+	binding: string;
+	stream: string;
+	remote?: boolean;
+}
+
 export interface CfUnsafeBinding {
 	name: string;
 	type: string;
@@ -429,6 +472,11 @@ export interface CfDurableObjectMigrations {
 		new_sqlite_classes?: string[];
 		renamed_classes?: {
 			from: string;
+			to: string;
+		}[];
+		transferred_classes?: {
+			from: string;
+			from_script: string;
 			to: string;
 		}[];
 		deleted_classes?: string[];
@@ -479,9 +527,20 @@ export interface CfWorkerInit {
 	 */
 	sourceMaps: CfWorkerSourceMap[] | undefined;
 
-	containers: { class_name: string }[] | undefined;
+	/**
+	 * A container is linked to its Durable Object either by `class_name`, or by
+	 * the Durable Object's `exports` entry naming the container by `name`.
+	 */
+	containers:
+		| {
+				name?: string;
+				class_name?: string;
+				images?: Record<string, string>;
+		  }[]
+		| undefined;
 
 	migrations: CfDurableObjectMigrations | undefined;
+	code_update_strategy?: DurableObjectCodeUpdateStrategy;
 	/**
 	 * Declarative exports configuration. Durable Object entries are sent instead
 	 * of `migrations`.

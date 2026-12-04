@@ -18,10 +18,14 @@ export const CorePaths = {
 	STREAM_VIDEO: "/__cf_local/stream",
 	/** Local image delivery endpoint (outside /cdn-cgi/ for tunnel access) */
 	IMAGE_DELIVERY: "/__cf_local/imagedelivery",
+	/** Local Direct Creator Upload completion endpoint (outside /cdn-cgi/ for tunnel access) */
+	IMAGE_UPLOAD: "/__cf_local/imageupload",
 	/** Public R2 bucket object serving endpoint */
 	R2_PUBLIC: "/cdn-cgi/local/r2/public",
 	/** S3-compatible API endpoint for local R2 buckets */
 	R2_S3: "/cdn-cgi/local/r2/s3",
+	/** Image transformations via URL, mirroring the production path */
+	IMAGE_TRANSFORM: "/cdn-cgi/image",
 } as const;
 
 export const CoreHeaders = {
@@ -36,6 +40,8 @@ export const CoreHeaders = {
 	 */
 	ORIGINAL_HOSTNAME: "MF-Original-Hostname",
 	PROXY_SHARED_SECRET: "MF-Proxy-Shared-Secret",
+	DEV_REGISTRY_SECRET: "MF-Dev-Registry-Secret",
+	LOOPBACK_SECRET: "MF-Loopback-Secret",
 	DISABLE_PRETTY_ERROR: "MF-Disable-Pretty-Error",
 	ERROR_STACK: "MF-Experimental-Error-Stack",
 	/**
@@ -47,6 +53,7 @@ export const CoreHeaders = {
 	ERROR_STACK_PAYLOAD: "MF-Experimental-Error-Stack-Payload",
 	ROUTE_OVERRIDE: "MF-Route-Override",
 	CF_BLOB: "MF-CF-Blob",
+	ACCESS_BLOB: "MF-Access-Blob",
 	/** Used by the Vite plugin to pass through the original `sec-fetch-mode` header */
 	SEC_FETCH_MODE: "MF-Sec-Fetch-Mode",
 
@@ -57,6 +64,7 @@ export const CoreHeaders = {
 	OP_KEY: "MF-Op-Key",
 	OP_SYNC: "MF-Op-Sync",
 	OP_STRINGIFIED_SIZE: "MF-Op-Stringified-Size",
+	OP_STREAM_SIZE: "MF-Op-Stream-Size",
 	OP_RESULT_TYPE: "MF-Op-Result-Type",
 	OP_ORIGINAL_URL: "MF-Op-Original-URL",
 } as const;
@@ -73,10 +81,12 @@ export const CoreBindings = {
 	TEXT_UPSTREAM_URL: "MINIFLARE_UPSTREAM_URL",
 	JSON_CF_BLOB: "CF_BLOB",
 	JSON_ROUTES: "MINIFLARE_ROUTES",
+	JSON_CDN_CGI_ALLOWED_HOSTS: "MINIFLARE_CDN_CGI_ALLOWED_HOSTS",
 	JSON_LOG_LEVEL: "MINIFLARE_LOG_LEVEL",
 	DURABLE_OBJECT_NAMESPACE_PROXY: "MINIFLARE_PROXY",
 	DATA_PROXY_SECRET: "MINIFLARE_PROXY_SECRET",
 	DATA_PROXY_SHARED_SECRET: "MINIFLARE_PROXY_SHARED_SECRET",
+	DATA_DEV_REGISTRY_SECRET: "MINIFLARE_DEV_REGISTRY_SECRET",
 	TRIGGER_HANDLERS: "TRIGGER_HANDLERS",
 	LOG_REQUESTS: "LOG_REQUESTS",
 	STRIP_DISABLE_PRETTY_ERROR: "STRIP_DISABLE_PRETTY_ERROR",
@@ -90,11 +100,27 @@ export const CoreBindings = {
 	SERVICE_DEV_REGISTRY_PROXY: "MINIFLARE_DEV_REGISTRY_PROXY",
 	JSON_TELEMETRY_CONFIG: "MINIFLARE_TELEMETRY_CONFIG",
 	DEV_REGISTRY_DEBUG_PORT: "DEV_REGISTRY_DEBUG_PORT",
+	DEV_REGISTRY_INSTANCE_ID: "DEV_REGISTRY_INSTANCE_ID",
 	SERVICE_STREAM: "MINIFLARE_STREAM",
 	SERVICE_IMAGES_DELIVERY: "MINIFLARE_IMAGES_DELIVERY",
+	SERVICE_D1: "MINIFLARE_D1",
+	SERVICE_FLAGSHIP: "MINIFLARE_FLAGSHIP",
+	SERVICE_KV: "MINIFLARE_KV",
+	SERVICE_R2: "MINIFLARE_R2",
 	SERVICE_R2_PUBLIC: "MINIFLARE_R2_PUBLIC",
 	SERVICE_R2_S3: "MINIFLARE_R2_S3",
 	SERVICE_OBSERVABILITY_COLLECTOR: "MINIFLARE_OBSERVABILITY_COLLECTOR",
+	JSON_ACCESS_BLOB_PREFIX: "MINIFLARE_ACCESS_BLOB_",
+	JSON_IMAGE_URL_TRANSFORMATIONS_PREFIX: "MINIFLARE_IMAGE_URL_TRANSFORMATIONS_",
+	IMAGE_URL_TRANSFORMATIONS_PASSTHROUGH:
+		"MINIFLARE_IMAGE_URL_TRANSFORMATIONS_PASSTHROUGH",
+	IMAGE_URL_TRANSFORMATIONS_FETCH_VIA_PUBLIC_URL:
+		"MINIFLARE_IMAGE_URL_TRANSFORMATIONS_FETCH_VIA_PUBLIC_URL",
+	TEXT_FALLBACK_WORKER_NAME: "MINIFLARE_FALLBACK_WORKER_NAME",
+	SERVICE_EMAIL_STORE: "MINIFLARE_EMAIL_STORE",
+	// Prefix for the local explorer's direct service bindings to each user
+	// worker in this instance to invoke handlers (e.g email()).
+	SERVICE_EXPLORER_USER_WORKER_PREFIX: "MINIFLARE_EXPLORER_USER_WORKER_",
 } as const;
 
 export const ProxyOps = {
@@ -152,6 +178,16 @@ export function isFetcherFetch(targetName: string, key: string) {
 			targetName === "DurableObject" ||
 			targetName === "WorkerRpc") &&
 		key === "fetch"
+	);
+}
+// `DevControl` RPC calls wait on Durable Object work (e.g. eviction waits for
+// `waitUntil()` promises), which may in turn be waiting on Node.js (service
+// bindings, outbound handlers). They must be async: blocking the Node.js event
+// loop with `Atomics.wait()` would deadlock until workerd times out.
+export function isDevControlCall(targetName: string, key: string) {
+	return (
+		targetName === "Fetcher" &&
+		(key === "evictDurableObject" || key === "execDurableObjectSql")
 	);
 }
 // `R2Object#writeHttpMetadata()` is one of the few functions that mutates its

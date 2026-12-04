@@ -216,9 +216,35 @@ describe("multiworker", () => {
 			);
 		});
 
-		it("can fetch named entrypoint on b through a and do RPC", async ({
+		it("can call and prefix logs from a named-only RPC entrypoint", async ({
 			expect,
 		}) => {
+			await baseSeed(b, {
+				"src/index.ts": dedent /* javascript */ `
+					import { WorkerEntrypoint, RpcTarget } from "cloudflare:workers";
+
+					class Counter extends RpcTarget {
+						#value = 0;
+
+						increment(amount) {
+							this.#value += amount;
+							console.log("incremented counter", this.#value);
+							return this.#value;
+						}
+
+						get value() {
+							return this.#value;
+						}
+					}
+
+					export class CounterService extends WorkerEntrypoint {
+						async newCounter() {
+							return new Counter();
+						}
+					}
+				`,
+			});
+
 			const workerA = helper.runLongLived(
 				`wrangler dev -c wrangler.toml -c ${b}/wrangler.toml`,
 				{ cwd: a }
@@ -228,6 +254,12 @@ describe("multiworker", () => {
 			await waitForLong(
 				async () => await expect(fetchText(`${url}/count`)).resolves.toBe("6")
 			);
+			await waitFor(() => {
+				const logLine = workerA.currentOutput
+					.split("\n")
+					.find((line) => line.includes("incremented counter 6"));
+				expect(logLine).toContain(`[${workerName2}]`);
+			});
 		});
 
 		it("can access service props through a binding", async ({ expect }) => {
@@ -668,5 +700,84 @@ describe("multiworker", () => {
 				expect(worker.currentOutput).not.toContain("undefined");
 			});
 		});
+	});
+});
+
+describe("multiworker email local dev", () => {
+	it("filters captured emails by the selected worker", async ({ expect }) => {
+		const helper = new WranglerE2ETestHelper();
+		const workerAName = generateResourceName("worker");
+		const workerBName = generateResourceName("worker");
+		const script = dedent /* javascript */ `
+			export default {
+				async email(message) {
+					await message.forward("forwarded@example.com");
+				},
+			};
+		`;
+		const rootA = await makeRoot();
+		await baseSeed(rootA, {
+			"wrangler.toml": dedent`
+					name = "${workerAName}"
+					main = "src/index.ts"
+					compatibility_date = "2025-03-17"
+			`,
+			"src/index.ts": script,
+		});
+
+		const rootB = await makeRoot();
+		await baseSeed(rootB, {
+			"wrangler.toml": dedent`
+					name = "${workerBName}"
+					main = "src/index.ts"
+					compatibility_date = "2025-03-17"
+			`,
+			"src/index.ts": script,
+		});
+
+		const worker = helper.runLongLived(
+			`wrangler dev -c wrangler.toml -c ${rootB}/wrangler.toml`,
+			{ cwd: rootA }
+		);
+		const { url } = await worker.waitForReady(30_000);
+		const messageId = "<multiworker-received@example.com>";
+		const response = await fetch(
+			`${url}/cdn-cgi/local/explorer/api/local/email/routing/send?worker=${workerBName}`,
+			{
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					from: "sender@example.com",
+					to: ["recipient@example.com"],
+					subject: "Multi-worker email",
+					text: "Captured by worker B",
+					headers: { "Message-ID": messageId },
+				}),
+			}
+		);
+		expect(response.status).toBe(200);
+
+		const apiUrl = `${url}/cdn-cgi/local/explorer/api`;
+		const workerAEmails = await fetchJson<{
+			result: Array<{ messageId: string }>;
+		}>(`${apiUrl}/local/email/routing?worker=${workerAName}`);
+		const workerBEmails = await fetchJson<{
+			result: Array<{ messageId: string; worker: string }>;
+		}>(`${apiUrl}/local/email/routing?worker=${workerBName}`);
+
+		expect(
+			workerAEmails.result.some((email) => email.messageId === messageId)
+		).toBe(false);
+		expect(workerBEmails.result).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					messageId: expect.stringMatching(/^<[A-Za-z0-9]{36}@example\.com>$/),
+					worker: workerBName,
+				}),
+			])
+		);
+		expect(
+			workerBEmails.result.some((email) => email.messageId === messageId)
+		).toBe(false);
 	});
 });

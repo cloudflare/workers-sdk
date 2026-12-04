@@ -1,23 +1,29 @@
 import type {
+	BuiltContainerImage,
+	BuiltImage,
+	ContainerNormalizedConfig,
+} from "@cloudflare/containers-shared";
+import type {
 	ValidatedAssetsOptions,
 	LegacyAssetPaths,
 	CfModule,
 	CfModuleType,
 	CfWorkerSourceMap,
-	Config,
 	FetchKVGetValueFetcher,
 	FetchResultFetcher,
 	FetchListResultFetcher,
 	FetchPagedListResultFetcher,
 	Logger,
-	Route,
 	Entry,
 } from "@cloudflare/workers-utils";
+import type {
+	Config,
+	Route,
+	ContainerApp,
+	DurableObjectCodeUpdateStrategy,
+} from "@cloudflare/workers-utils/config";
 
-/**
- * client needs to handle logger and fetch/auth implementation
- * these are passed into this package to handle any API requests/logs
- */
+/** API, logging, and prompt implementations supplied by the consumer. */
 export type DeployHelpersContext = {
 	fetchResult: FetchResultFetcher;
 	fetchListResult: FetchListResultFetcher;
@@ -44,6 +50,28 @@ export type DeployHelpersContext = {
 			fallbackOption?: number;
 		}
 	) => Promise<Values>;
+};
+
+export type ContainerlessConfig = Omit<Config, "containers">;
+
+export type BuiltDurableObjectContainerImage = BuiltImage & {
+	className: string;
+	imageName: string;
+};
+
+export type ContainerDeployConfig = {
+	/** Original resolved container configuration. */
+	source: ContainerApp[] | undefined;
+	standard: {
+		/** Normalized non-Durable-Object container applications. */
+		normalized: ContainerNormalizedConfig[];
+		/** Locally built images awaiting deployment or cleanup. */
+		builtImages: BuiltContainerImage[];
+	};
+	durableObjects: {
+		/** Locally built named images awaiting upload or cleanup. */
+		builtImages: BuiltDurableObjectContainerImage[];
+	};
 };
 
 /**
@@ -104,6 +132,12 @@ export type SharedDeployVersionsProps = {
 	skipProvisioningConfigWriteback: boolean;
 	/** From --strict arg. In strict mode, conflicting pre-upload checks abort instead of auto-continuing. */
 	strict: boolean;
+	/** Optional consumer-specific message shown when strict mode aborts in a non-interactive session. */
+	strictModeAbortMessage?: string;
+	/** Container configuration and locally built image state. */
+	containers: ContainerDeployConfig;
+	/** Whether the resolved Worker name differs from the pre-merge config/args name. */
+	workerNameOverridden?: boolean;
 };
 
 export type DeployProps = SharedDeployVersionsProps & {
@@ -125,6 +159,8 @@ export type DeployProps = SharedDeployVersionsProps & {
 	oldAssetTtl: number | undefined;
 	/** From --containers-rollout arg. Deploy-only. */
 	containersRollout: "immediate" | "gradual" | "none" | undefined;
+	/** Controls how Durable Object code updates are applied. */
+	durableObjectsCodeUpdateStrategy?: DurableObjectCodeUpdateStrategy;
 	/**
 	 * When true, an existing Worker with the same name aborts the deploy instead
 	 * of updating it, because this run cannot confirm the local project owns the
@@ -156,6 +192,7 @@ export type WorkerBuildResult = {
 
 export interface TriggerDeployment {
 	targets: string[];
+	changed?: boolean;
 	category?: string;
 	resource?: string;
 	error?: Error;
@@ -163,11 +200,18 @@ export interface TriggerDeployment {
 
 export type TriggerProps = {
 	config: Config;
-	accountId: string;
+	accountId: string | undefined;
 	scriptName: string;
 	workerTag?: string | null;
-	env: string | undefined;
 	crons: string[] | undefined;
 	routes: Route[];
 	firstDeploy: boolean;
+	dryRun: boolean;
+	showDiff?: boolean;
+	validated: boolean;
+	queueCreateCommand: (queueName: string) => string;
+	workersDevConfigFieldName: string;
+	workersDevConfigAssignment: (value: boolean) => string;
+	previewUrlsConfigFieldName: string;
+	previewUrlsConfigAssignment: (value: boolean) => string;
 };

@@ -1,17 +1,25 @@
-import { NpmPackageManager } from "@cloudflare/workers-utils";
-import { mockConsoleMethods } from "@cloudflare/workers-utils/test-helpers";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+	NpmPackageManager,
+	PnpmPackageManager,
+} from "@cloudflare/workers-utils";
+import {
+	mockConsoleMethods,
+	runInTempDir,
+	seed,
+} from "@cloudflare/workers-utils/test-helpers";
 import { dedent } from "ts-dedent";
 import { describe, test } from "vitest";
 import { Astro } from "../src/frameworks/astro";
 import { Static } from "../src/frameworks/static";
 import { buildOperationsSummary } from "../src/run";
 import { createMockContext } from "./helpers/mock-context";
-import type { RawConfig } from "@cloudflare/workers-utils";
+import type { WorkerConfig } from "@cloudflare/config";
 
-const testRawConfig: RawConfig = {
-	$schema: "node_modules/wrangler/config-schema.json",
+const testWorkerConfig: WorkerConfig = {
 	name: "worker-name",
-	compatibility_date: "2025-01-01",
+	compatibilityDate: "2026-08-04",
 	observability: {
 		enabled: true,
 	},
@@ -20,6 +28,51 @@ const testRawConfig: RawConfig = {
 describe("autoconfig run - buildOperationsSummary()", () => {
 	const std = mockConsoleMethods();
 	const context = createMockContext();
+
+	describe("pnpm build approval preview", () => {
+		runInTempDir();
+		test("shows the workspace path and only pending approvals without writing", async ({
+			expect,
+		}) => {
+			const original = "packages: ['apps/*']\nallowBuilds: {esbuild: false}\n";
+			await seed({
+				"pnpm-workspace.yaml": original,
+				"apps/web/package.json": "{}",
+			});
+			await buildOperationsSummary(
+				{
+					workerName: "worker-name",
+					projectPath: resolve("apps/web"),
+					configured: false,
+					outputDir: "public",
+					framework: new Static({ id: "static", name: "Static" }),
+					packageJson: {},
+					packageManager: PnpmPackageManager,
+				},
+				null,
+				{},
+				{ deploy: "pnpm exec wrangler deploy" },
+				true,
+				"wrangler",
+				context
+			);
+			expect(std.out).toMatchInlineSnapshot(`
+				"
+				📦 Install packages:
+				 - wrangler (devDependency)
+
+				🔨 Allow dependency build scripts in ../../pnpm-workspace.yaml:
+				 - workerd
+
+				📝 Update package.json scripts:
+				 - "deploy": "wrangler deploy"
+				 - "preview": "wrangler dev"
+				"
+			`);
+			expect(readFileSync("pnpm-workspace.yaml", "utf8")).toBe(original);
+			expect(existsSync("apps/web/pnpm-workspace.yaml")).toBe(false);
+		});
+	});
 
 	describe("interactive mode", () => {
 		test("presents a summary for a simple project where only a wrangler.jsonc file needs to be created", async ({
@@ -34,12 +87,15 @@ describe("autoconfig run - buildOperationsSummary()", () => {
 					framework: new Static({ id: "static", name: "Static" }),
 					packageManager: NpmPackageManager,
 				},
-				testRawConfig,
+				testWorkerConfig,
+				{ workerConfig: testWorkerConfig },
 				{
 					build: "npm run build",
 					deploy: "npx wrangler deploy",
 					version: "npx wrangler versions upload",
 				},
+				false,
+				"wrangler",
 				context
 			);
 
@@ -49,7 +105,7 @@ describe("autoconfig run - buildOperationsSummary()", () => {
 				  {
 				    "$schema": "node_modules/wrangler/config-schema.json",
 				    "name": "worker-name",
-				    "compatibility_date": "2025-01-01",
+				    "compatibility_date": "2026-08-04",
 				    "observability": {
 				      "enabled": true
 				    }
@@ -67,13 +123,12 @@ describe("autoconfig run - buildOperationsSummary()", () => {
 				  "versionCommand": "npx wrangler versions upload",
 				  "wranglerConfig": {
 				    "$schema": "node_modules/wrangler/config-schema.json",
-				    "compatibility_date": "2025-01-01",
+				    "compatibility_date": "2026-08-04",
 				    "name": "worker-name",
 				    "observability": {
 				      "enabled": true,
 				    },
 				  },
-				  "wranglerInstall": false,
 				}
 			`);
 		});
@@ -94,12 +149,15 @@ describe("autoconfig run - buildOperationsSummary()", () => {
 					framework: new Static({ id: "static", name: "Static" }),
 					packageManager: NpmPackageManager,
 				},
-				testRawConfig,
+				testWorkerConfig,
+				{ workerConfig: testWorkerConfig },
 				{
 					build: "npm run build",
 					deploy: "npx wrangler deploy",
 					version: "npx wrangler versions upload",
 				},
+				true,
+				"wrangler",
 				context
 			);
 
@@ -123,13 +181,12 @@ describe("autoconfig run - buildOperationsSummary()", () => {
 				  "versionCommand": "npx wrangler versions upload",
 				  "wranglerConfig": {
 				    "$schema": "node_modules/wrangler/config-schema.json",
-				    "compatibility_date": "2025-01-01",
+				    "compatibility_date": "2026-08-04",
 				    "name": "worker-name",
 				    "observability": {
 				      "enabled": true,
 				    },
 				  },
-				  "wranglerInstall": true,
 				}
 			`);
 		});
@@ -152,12 +209,15 @@ describe("autoconfig run - buildOperationsSummary()", () => {
 					framework: new Static({ id: "static", name: "Static" }),
 					packageManager: NpmPackageManager,
 				},
-				testRawConfig,
+				testWorkerConfig,
+				{ workerConfig: testWorkerConfig },
 				{
 					build: "npm run build",
 					deploy: "npx wrangler deploy",
 					version: "npx wrangler versions upload",
 				},
+				true,
+				"wrangler",
 				context
 			);
 
@@ -181,16 +241,98 @@ describe("autoconfig run - buildOperationsSummary()", () => {
 				  "versionCommand": "npx wrangler versions upload",
 				  "wranglerConfig": {
 				    "$schema": "node_modules/wrangler/config-schema.json",
-				    "compatibility_date": "2025-01-01",
+				    "compatibility_date": "2026-08-04",
 				    "name": "worker-name",
 				    "observability": {
 				      "enabled": true,
 				    },
 				  },
-				  "wranglerInstall": true,
 				}
 			`);
 		});
+
+		test("uses cf scripts and previews package installation and generated config files", async ({
+			expect,
+		}) => {
+			const buildConfig = { assetsDirectory: "dist" };
+			const summary = await buildOperationsSummary(
+				{
+					workerName: "worker-name",
+					projectPath: "<PROJECT_PATH>",
+					packageJson: { name: "my-project" },
+					configured: false,
+					outputDir: "dist",
+					buildCommand: "npm run build",
+					framework: new Static({ id: "static", name: "Static" }),
+					packageManager: NpmPackageManager,
+				},
+				testWorkerConfig,
+				{
+					buildTool: "wrangler",
+					workerConfig: testWorkerConfig,
+					buildConfig,
+				},
+				{
+					build: "npm run build",
+					deploy: "cf deploy",
+				},
+				true,
+				"cf",
+				context,
+				{ deploy: "cf deploy dist" }
+			);
+
+			expect(summary.scripts).toEqual({
+				dev: "cf dev",
+				build: "cf build",
+				deploy: "cf deploy dist",
+			});
+			expect(std.out).toContain(
+				dedent`
+				📦 Install packages:
+				 - cf (devDependency)
+				 - typescript (devDependency)
+				 - wrangler (devDependency)
+				`
+			);
+			expect(std.out).toContain(
+				'  import type { CloudflareConfig } from "cf/config";'
+			);
+			expect(std.out).toContain("  export default {");
+			expect(std.out).toContain("  } satisfies CloudflareConfig;");
+			expect(std.out).toContain(
+				'  import { defineWranglerConfig } from "wrangler/experimental-config";'
+			);
+			expect(std.out).toContain("  export default defineWranglerConfig({");
+		});
+
+		test.for([
+			{ target: "cf", plugin: "@cloudflare/vite-plugin@^2.0.0-rc.0" },
+			{ target: "wrangler", plugin: "@cloudflare/vite-plugin" },
+		] as const)(
+			"shows that $plugin will be installed for $target",
+			async ({ target, plugin }, { expect }) => {
+				await buildOperationsSummary(
+					{
+						workerName: "worker-name",
+						projectPath: "<PROJECT_PATH>",
+						packageJson: { name: "my-project" },
+						configured: false,
+						outputDir: "dist",
+						framework: new Static({ id: "static", name: "Static" }),
+						packageManager: NpmPackageManager,
+					},
+					testWorkerConfig,
+					{ buildTool: "vite", workerConfig: testWorkerConfig },
+					{ build: "npm run build", deploy: `${target} deploy` },
+					false,
+					target,
+					context
+				);
+
+				expect(std.out).toContain(` - ${plugin} (devDependency)`);
+			}
+		);
 
 		test("shows that when needed a framework specific configuration will be run", async ({
 			expect,
@@ -204,11 +346,14 @@ describe("autoconfig run - buildOperationsSummary()", () => {
 					outputDir: "dist",
 					packageManager: NpmPackageManager,
 				},
-				testRawConfig,
+				testWorkerConfig,
+				{ workerConfig: testWorkerConfig },
 				{
 					build: "npm run build",
 					deploy: "npx wrangler deploy",
 				},
+				false,
+				"wrangler",
 				context
 			);
 
@@ -235,11 +380,14 @@ describe("autoconfig run - buildOperationsSummary()", () => {
 					outputDir: "public",
 					packageManager: NpmPackageManager,
 				},
-				testRawConfig,
+				testWorkerConfig,
+				{ workerConfig: testWorkerConfig },
 				{
 					build: "npm run build",
 					deploy: "npx wrangler deploy",
 				},
+				false,
+				"wrangler",
 				context
 			);
 

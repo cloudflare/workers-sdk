@@ -7,7 +7,8 @@ import { errorResponse, wrapResponse } from "../common";
 import type { AppContext } from "../common";
 import type { Env } from "../explorer.worker";
 import type {
-	WorkflowsChangeInstanceStatusData,
+	WorChangeStatusWorkflowInstanceData,
+	WorkflowsBatchDeleteInstancesData,
 	WorkflowsWorkflow,
 } from "../generated";
 import type { zWorkflowsListInstancesData } from "../generated/zod.gen";
@@ -22,6 +23,7 @@ import type { z } from "zod";
 // ============================================================================
 
 const WORKFLOW_ERROR_NOT_FOUND = 10501;
+const WORKFLOW_ERROR_INVALID_DATE_RANGE = 10502;
 
 // ============================================================================
 // Types
@@ -31,6 +33,10 @@ interface DirectoryEntry {
 	name: string;
 	type: "file" | "directory";
 	birthtimeMs: number;
+}
+
+interface WorkflowBinding extends Workflow {
+	unsafeDeletePersistedInstance(hexId: string): Promise<boolean>;
 }
 
 /** Methods on a WorkflowInstance handle (from workflow.get()). */
@@ -176,12 +182,15 @@ function getEngineNamespace(
  * Get the Workflow proxy binding for a workflow.
  * Used for operations that go through the standard Workflow interface (create).
  */
-function getWorkflowBinding(env: Env, workflowName: string): Workflow | null {
+function getWorkflowBinding(
+	env: Env,
+	workflowName: string
+): WorkflowBinding | null {
 	const info = env.LOCAL_EXPLORER_BINDING_MAP.workflows[workflowName];
 	if (!info) {
 		return null;
 	}
-	return env[info.binding] as Workflow;
+	return env[info.binding] as WorkflowBinding;
 }
 
 function getLocalWorkflows(env: Env): WorkflowsWorkflow[] {
@@ -209,7 +218,9 @@ async function findWorkflowOwner(
 		return cached.url;
 	}
 
-	const peerUrls = await getPeerUrlsIfAggregating(c);
+	const peerUrls = await getPeerUrlsIfAggregating(c, {
+		sharedStorageOnly: true,
+	});
 	if (peerUrls.length === 0) {
 		return null;
 	}
@@ -245,7 +256,8 @@ export async function listWorkflows(c: AppContext): Promise<Response> {
 	const aggregatedWorkflows = await aggregateListResults(
 		c,
 		localWorkflows,
-		"/workflows"
+		"/workflows",
+		{ getKey: (wf) => wf.name, sharedStorageOnly: true }
 	);
 
 	// Deduplicate by name — first occurrence wins (local takes priority)
@@ -385,7 +397,23 @@ export async function listWorkflowInstances(
 	workflowName: string,
 	query: ListInstancesQuery
 ): Promise<Response> {
-	const { page = 1, per_page: perPage = 25, status: statusFilter } = query;
+	const {
+		page = 1,
+		per_page: perPage = 25,
+		status: statusFilter,
+		date_start: dateStart,
+		date_end: dateEnd,
+	} = query;
+
+	if (dateStart !== undefined && dateEnd !== undefined) {
+		if (Date.parse(dateStart) > Date.parse(dateEnd)) {
+			return errorResponse(
+				400,
+				WORKFLOW_ERROR_INVALID_DATE_RANGE,
+				"'date_start' must not be after 'date_end'. Update 'date_start' or 'date_end' so 'date_start' is before or equal to 'date_end'."
+			);
+		}
+	}
 
 	const workflowExists =
 		c.env.LOCAL_EXPLORER_BINDING_MAP.workflows[workflowName];
@@ -395,6 +423,8 @@ export async function listWorkflowInstances(
 			page,
 			perPage,
 			statusFilter,
+			dateStart,
+			dateEnd,
 		});
 	}
 
@@ -405,6 +435,12 @@ export async function listWorkflowInstances(
 		params.set("per_page", String(perPage));
 		if (statusFilter) {
 			params.set("status", statusFilter);
+		}
+		if (dateStart !== undefined) {
+			params.set("date_start", dateStart);
+		}
+		if (dateEnd !== undefined) {
+			params.set("date_end", dateEnd);
 		}
 		const peerPath = `/workflows/${encodeURIComponent(workflowName)}/instances?${params.toString()}`;
 		const response = await fetchFromPeer(ownerMiniflare, peerPath);
@@ -421,6 +457,26 @@ export async function listWorkflowInstances(
 }
 
 /**
+ * Bounds are inclusive and an unbounded range matches everything. A missing or
+ * unparseable creation time is excluded rather than reported as a match.
+ */
+function isWithinDateRange(
+	createdOn: string | undefined,
+	startMs: number | undefined,
+	endMs: number | undefined
+): boolean {
+	if (startMs === undefined && endMs === undefined) {
+		return true;
+	}
+	const createdMs = Date.parse(createdOn ?? "");
+	return (
+		!Number.isNaN(createdMs) &&
+		createdMs >= (startMs ?? -Infinity) &&
+		createdMs <= (endMs ?? Infinity)
+	);
+}
+
+/**
  * List workflow instances with server-side pagination.
  *
  * 1. Loopback returns all .sqlite files with birthtimeMs (cheap fs.stat)
@@ -431,9 +487,15 @@ export async function listWorkflowInstances(
 async function executeListWorkflowInstances(
 	c: AppContext,
 	workflowName: string,
-	options: { page: number; perPage: number; statusFilter?: string }
+	options: {
+		page: number;
+		perPage: number;
+		statusFilter?: string;
+		dateStart?: string;
+		dateEnd?: string;
+	}
 ): Promise<Response> {
-	const { page, perPage, statusFilter } = options;
+	const { page, perPage, statusFilter, dateStart, dateEnd } = options;
 
 	if (c.env.MINIFLARE_LOOPBACK === undefined) {
 		return errorResponse(500, 10001, "Loopback service not available");
@@ -511,10 +573,20 @@ async function executeListWorkflowInstances(
 	let instances: Array<{ id: string; status?: string; created_on?: string }>;
 	let totalCount: number;
 
-	if (statusFilter) {
-		// Status filter requires resolving ALL instances to filter server-side
+	const dateStartMs =
+		dateStart !== undefined ? Date.parse(dateStart) : undefined;
+	const dateEndMs = dateEnd !== undefined ? Date.parse(dateEnd) : undefined;
+	const hasDateFilter = dateStartMs !== undefined || dateEndMs !== undefined;
+
+	if (statusFilter || hasDateFilter) {
+		// Neither status nor creation date is known from the filesystem, so
+		// filtering has to resolve ALL instances server-side
 		const allResolved = await Promise.all(sqliteFiles.map(resolveInstance));
-		const filtered = allResolved.filter((inst) => inst.status === statusFilter);
+		const filtered = allResolved.filter(
+			(instance) =>
+				(statusFilter === undefined || instance.status === statusFilter) &&
+				isWithinDateRange(instance.created_on, dateStartMs, dateEndMs)
+		);
 		totalCount = filtered.length;
 		const offset = (page - 1) * perPage;
 		instances = filtered.slice(offset, offset + perPage);
@@ -850,7 +922,7 @@ export async function changeWorkflowInstanceStatus(
 	c: AppContext,
 	workflowName: string,
 	instanceId: string,
-	body: WorkflowsChangeInstanceStatusData["body"]
+	body: WorChangeStatusWorkflowInstanceData["body"]
 ): Promise<Response> {
 	const workflow = getWorkflowBinding(c.env, workflowName);
 
@@ -879,27 +951,11 @@ export async function changeWorkflowInstanceStatus(
 	}
 
 	try {
-		const { action } = body;
-
-		if (!["pause", "resume", "restart", "terminate"].includes(action)) {
-			return errorResponse(
-				400,
-				10001,
-				`Invalid action '${action}'. Must be one of: pause, resume, restart, terminate.`
-			);
-		}
-
-		if (body.rollback !== undefined && action !== "terminate") {
-			return errorResponse(
-				400,
-				10001,
-				"'rollback' is only valid when terminating."
-			);
-		}
+		const { status } = body;
 
 		const handle = await workflow.get(instanceId);
 
-		switch (action) {
+		switch (status) {
 			case "pause":
 				await handle.pause();
 				break;
@@ -907,13 +963,6 @@ export async function changeWorkflowInstanceStatus(
 				await handle.resume();
 				break;
 			case "restart": {
-				if (body.from && !body.from.name) {
-					return errorResponse(
-						400,
-						10001,
-						"'from.name' is required when restarting from a specific step."
-					);
-				}
 				const opts = body.from ? { from: body.from } : undefined;
 				// TODO(vaish): remove cast once @cloudflare/workers-types ships restart options
 				await (handle as unknown as WorkflowHandle).restart(opts);
@@ -928,7 +977,13 @@ export async function changeWorkflowInstanceStatus(
 		}
 
 		statusCountsCache.delete(workflowName);
-		return c.json(wrapResponse({ success: true }));
+		const instanceStatus = await handle.status();
+		return c.json(
+			wrapResponse({
+				status: instanceStatus.status,
+				timestamp: new Date().toISOString(),
+			})
+		);
 	} catch (error) {
 		const message =
 			error instanceof Error ? error.message : "Failed to change status";
@@ -940,7 +995,55 @@ export async function changeWorkflowInstanceStatus(
 				`Workflow instance '${instanceId}' not found.`
 			);
 		}
+		if (message.includes("instance.cannot_restart")) {
+			return errorResponse(409, 10001, message);
+		}
 
+		return errorResponse(500, 10001, message);
+	}
+}
+
+/**
+ * Delete multiple workflow instances through the local Workflow binding.
+ */
+export async function deleteWorkflowInstances(
+	c: AppContext,
+	workflowName: string,
+	body: WorkflowsBatchDeleteInstancesData["body"]
+): Promise<Response> {
+	const workflow = getWorkflowBinding(c.env, workflowName);
+
+	if (!workflow) {
+		const ownerMiniflare = await findWorkflowOwner(c, workflowName);
+		if (ownerMiniflare) {
+			const response = await fetchFromPeer(
+				ownerMiniflare,
+				`/workflows/${encodeURIComponent(workflowName)}/instances/batch/delete`,
+				{
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(body),
+				}
+			);
+			if (response) {
+				return response;
+			}
+		}
+
+		return errorResponse(
+			404,
+			WORKFLOW_ERROR_NOT_FOUND,
+			`Workflow '${workflowName}' not found.`
+		);
+	}
+
+	try {
+		const result = await workflow.deleteBatch(body.instances);
+		statusCountsCache.delete(workflowName);
+		return c.json(wrapResponse(result));
+	} catch (error) {
+		const message =
+			error instanceof Error ? error.message : "Failed to delete instances";
 		return errorResponse(500, 10001, message);
 	}
 }
@@ -948,8 +1051,7 @@ export async function changeWorkflowInstanceStatus(
 /**
  * Delete a workflow instance by removing its .sqlite persistence files.
  *
- * Converts the instance ID to a hex DO ID via idFromName(), then calls the
- * loopback to delete the .sqlite (and -shm/-wal) files from disk.
+ * Uses the binding's cleanup queue so deletion cannot race instance recreation.
  */
 export async function deleteWorkflowInstance(
 	c: AppContext,
@@ -978,8 +1080,9 @@ export async function deleteWorkflowInstance(
 		);
 	}
 
-	if (c.env.MINIFLARE_LOOPBACK === undefined) {
-		return errorResponse(500, 10001, "Loopback service not available");
+	const workflow = getWorkflowBinding(c.env, workflowName);
+	if (workflow === null) {
+		return errorResponse(500, 10001, "Workflow binding not available");
 	}
 
 	// Convert instance ID to hex DO ID.
@@ -990,22 +1093,15 @@ export async function deleteWorkflowInstance(
 		? instanceId
 		: engineNamespace.idFromName(instanceId).toString();
 
-	const encodedName = encodeURIComponent(workflowName);
-	const encodedHexId = encodeURIComponent(hexId);
-	const loopbackUrl = `http://localhost/core/workflow-storage/${encodedName}/${encodedHexId}`;
-
-	const response = await c.env.MINIFLARE_LOOPBACK.fetch(loopbackUrl, {
-		method: "DELETE",
-	});
-
-	if (!response.ok) {
-		if (response.status === 404) {
+	try {
+		if (!(await workflow.unsafeDeletePersistedInstance(hexId))) {
 			return errorResponse(
 				404,
 				WORKFLOW_ERROR_NOT_FOUND,
 				`Workflow instance '${instanceId}' not found.`
 			);
 		}
+	} catch {
 		return errorResponse(500, 10001, "Failed to delete instance");
 	}
 

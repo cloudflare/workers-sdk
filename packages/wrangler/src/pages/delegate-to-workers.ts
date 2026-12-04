@@ -8,7 +8,8 @@
  * platform) without disrupting humans or existing Pages projects.
  *
  * The delegation is intentionally conservative: it only triggers for agents,
- * never for accounts that already have Pages projects, and never for projects
+ * only for a new Pages project (never an existing project's deploy — but the
+ * account is free to already have other Pages projects), and never for projects
  * that use any Pages feature we can't carry across to Workers (Pages Functions,
  * advanced-mode `_worker.js`, or `_routes.json`).
  *
@@ -32,17 +33,26 @@ export interface MaybeDelegatePagesToWorkersOptions {
 	/** The static-assets directory the user asked to deploy (pages deploy only) */
 	assetsDirectory?: string;
 	/**
-	 * Resolves whether the account already has any Cloudflare Pages projects.
-	 * When it resolves true we never delegate: an account that already uses Pages
-	 * keeps using Pages, whatever command or project name was targeted.
+	 * Whether the specific project should be treated as an established Pages
+	 * target. When it resolves true we never delegate: the command is updating an
+	 * existing Pages project, targets a project recorded in the account-scoped
+	 * Pages cache, or (for `pages project create`) clashes with an existing name.
 	 *
-	 * A lazy callback rather than a boolean so the (paginated) list-projects API
-	 * call only runs for agent sessions that have already passed every cheaper,
-	 * local skip check. Non-agents, `--force` opt-outs, unsupported args, and
-	 * unsupported Pages features all short-circuit before it is invoked, so they
-	 * never pay for the extra request.
+	 * This is deliberately per-project, not per-account: an account that already
+	 * has other Pages projects is still delegated when the targeted project is
+	 * new.
+	 *
+	 * A boolean when the caller already knows (e.g. `pages deploy` combines its
+	 * remote lookup with its account-scoped cache), or a lazy resolver when it
+	 * does not (e.g. `pages project create`), so the lookup only runs for agent
+	 * sessions that have passed every cheaper, local skip check — humans and
+	 * opted-out agents never pay for it. If the resolver throws we leave the
+	 * command on Pages rather than risk delegating a project that may already
+	 * exist. When omitted, the target's status is unknown, so we also leave the
+	 * command on Pages: delegation requires positive confirmation that the project
+	 * is new.
 	 */
-	accountHasPagesProjects?: () => Promise<boolean>;
+	projectExists?: boolean | (() => Promise<boolean>);
 	/** When true, the user explicitly forced a direct Pages deployment (`--force`), so we never delegate. */
 	force?: boolean;
 	/** Project/worker name to carry across to the Workers deploy. */
@@ -66,8 +76,8 @@ export type PagesToWorkersDelegateResult =
 			delegate: false;
 			/**
 			 * True when the caller passed `--force` to opt this command out of
-			 * delegation. The caller uses it to emit the one-time `--force` notice
-			 * on the command's success path.
+			 * an otherwise eligible delegation. The caller uses it to emit the
+			 * one-time `--force` notice on the command's success path.
 			 */
 			forcedOptOut?: boolean;
 	  }
@@ -76,10 +86,29 @@ export type PagesToWorkersDelegateResult =
 			command: PagesDelegateCommand;
 			agentId: string | null;
 			deployArgs: PagesToWorkersDeployArgs;
+			/**
+			 * The static-assets directory the user asked to deploy (`pages deploy`
+			 * only). The Workers deploy must upload exactly this directory and
+			 * nothing outside it. See `runPagesToWorkersDeploy`.
+			 */
+			assetsDirectory?: string;
 	  };
 
 /** The outcome recorded against the `delegate pages to workers` metrics event. */
-type DelegateResult = "delegated" | "success" | "failure" | "forced";
+type DelegateResult =
+	| "delegated"
+	| "success"
+	| "failure"
+	| "eligible_forced"
+	| "ineligible";
+
+/** Stable reason recorded when an agent-driven Pages command cannot be delegated. */
+type DelegateIneligibleReason =
+	| "unsupported_args"
+	| "unsupported_feature"
+	| "project_existence_unknown"
+	| "project_existence_lookup_failed"
+	| "project_exists";
 
 /**
  * Status line emitted at the top of the deploy flow, before the Workers deploy
@@ -157,8 +186,8 @@ export function logPagesToWorkersForceOptOutNotice(
  *
  * Returns `{ delegate: true }` once we commit to the delegation and the caller
  * should NOT run the original Pages command. Returns `{ delegate: false }` when
- * we deliberately did not delegate (not an agent, `--force`, an account that
- * already has Pages projects, Pages-only CLI args, or an unsupported Pages
+ * we deliberately did not delegate (not an agent, `--force`, a Pages project
+ * that already exists, Pages-only CLI args, or an unsupported Pages
  * feature) so the caller proceeds with the original Pages command. If the
  * Workers deploy fails after the caller runs it, the caller must re-throw
  * rather than falling back to Pages.
@@ -175,19 +204,13 @@ export async function maybeDelegatePagesToWorkers(
 		return { delegate: false };
 	}
 
-	// The agent explicitly opted out with `--force`. The only callers who should
-	// reach for `--force` are agents we previously delegated, so this is a
-	// strong signal of dissatisfaction with the delegation — record it. We flag
-	// `forcedOptOut` so the caller emits the one-time `--force` notice once the
-	// direct Pages command succeeds (see `logPagesToWorkersForceOptOutNotice`).
-	if (options.force) {
-		recordDelegate("forced", options, agent.id);
-		logger.debug("Pages-to-Workers delegation skipped: --force opt-out");
-		return { delegate: false, forcedOptOut: true };
-	}
-
 	if (options.unsupportedArgs && options.unsupportedArgs.length > 0) {
-		skipDelegate(`unsupported args: ${options.unsupportedArgs.join(", ")}`);
+		recordIneligible(
+			"unsupported_args",
+			`unsupported args: ${options.unsupportedArgs.join(", ")}`,
+			options,
+			agent.id
+		);
 		return { delegate: false };
 	}
 
@@ -198,32 +221,74 @@ export async function maybeDelegatePagesToWorkers(
 		options.assetsDirectory
 	);
 	if (unsupportedFeature) {
-		skipDelegate(unsupportedFeature);
+		recordIneligible(
+			"unsupported_feature",
+			unsupportedFeature,
+			options,
+			agent.id
+		);
 		return { delegate: false };
 	}
 
-	// An account that already has Pages projects keeps using Pages — we only
-	// steer brand-new accounts onto Workers. Checked last because it is the only
-	// network call here: every cheaper, local skip reason above avoids it. If the
-	// lookup itself fails we skip delegation rather than risk disrupting a Pages
-	// user.
-	if (options.accountHasPagesProjects) {
-		let hasPagesProjects: boolean;
-		try {
-			hasPagesProjects = await options.accountHasPagesProjects();
-		} catch (e) {
-			logger.debug(
-				`Pages-to-Workers delegation: could not list account Pages projects (${
-					e instanceof Error ? e.message : String(e)
-				})`
-			);
-			skipDelegate("account pages projects lookup failed");
-			return { delegate: false };
-		}
-		if (hasPagesProjects) {
-			skipDelegate("account has pages projects");
-			return { delegate: false };
-		}
+	// An established Pages target is not a new project, so we leave it on Pages.
+	// This includes a project recorded in the account-scoped Pages cache even when
+	// it is missing remotely: the cache records Pages intent, and the direct Pages
+	// flow owns reporting or recreating it. This is per-project, not per-account:
+	// an account with other Pages projects is still delegated when this project is
+	// new. Resolved last because the resolver may make a network call: every
+	// cheaper, local skip reason above avoids it. If the lookup fails we skip
+	// delegation rather than risk delegating a project that may already exist.
+	if (options.projectExists === undefined) {
+		recordIneligible(
+			"project_existence_unknown",
+			"target project existence is unknown",
+			options,
+			agent.id
+		);
+		return { delegate: false };
+	}
+
+	let projectExists: boolean;
+	try {
+		projectExists =
+			typeof options.projectExists === "function"
+				? await options.projectExists()
+				: options.projectExists;
+	} catch (e) {
+		logger.debug(
+			`Pages-to-Workers delegation: could not determine whether the target Pages project exists (${
+				e instanceof Error ? e.message : String(e)
+			})`
+		);
+		recordIneligible(
+			"project_existence_lookup_failed",
+			"target project existence lookup failed",
+			options,
+			agent.id
+		);
+		return { delegate: false };
+	}
+	if (projectExists) {
+		recordIneligible(
+			"project_exists",
+			"target is an established pages project",
+			options,
+			agent.id
+		);
+		return { delegate: false };
+	}
+
+	// Only treat `--force` as an opt-out after confirming that the command would
+	// otherwise be delegated. The former `forced` result was emitted before the
+	// eligibility checks and therefore also counted established or unsupported
+	// Pages projects. Use a new result value so historical polluted data cannot be
+	// mistaken for this narrower signal.
+	if (options.force) {
+		recordDelegate("eligible_forced", options, agent.id);
+		logger.debug(
+			"Pages-to-Workers delegation skipped: eligible --force opt-out"
+		);
+		return { delegate: false, forcedOptOut: true };
 	}
 
 	// Eligible: commit to the Workers deploy. From here the caller owns the
@@ -235,6 +300,9 @@ export async function maybeDelegatePagesToWorkers(
 		command: options.command,
 		agentId: agent.id,
 		deployArgs: buildWorkersDeployArgs(options),
+		...(options.assetsDirectory !== undefined
+			? { assetsDirectory: options.assetsDirectory }
+			: {}),
 	};
 }
 
@@ -271,15 +339,14 @@ export function recordPagesToWorkersDelegateFailure(
 /**
  * Builds the `wrangler deploy` args for the delegation.
  *
- * We deliberately pass no positional path and no `--assets`, even though
- * `pages deploy` knows the assets directory. Passing `--assets` would disable
- * autoconfig (it only runs when no assets/path/config is supplied), and
- * autoconfig is what makes the delegated deploy viable: it detects the static
- * directory and writes a Workers config with a compatibility date. Without it,
- * a non-interactive agent deploy has no compatibility date and fails
- * validation. So we let autoconfig detect and configure the deploy, and only
- * carry across the agent's explicit, deliberate inputs (name, compatibility
- * date/flags), which take precedence on the deploy.
+ * Keep the assets directory separate so unconfigured projects can run
+ * autoconfig before receiving an `--assets` override, which would disable
+ * autoconfig. The delegate pins autoconfig to that directory or passes
+ * `--assets` (`--site` for Workers Sites) when a Workers config already exists.
+ * If autoconfig leaves no Wrangler config, the deploy handler supplies the
+ * assets directory and a default compatibility date for that invocation
+ * without writing a config. The agent's explicit name, compatibility date,
+ * and flags take precedence on the deploy.
  */
 function buildWorkersDeployArgs(
 	options: MaybeDelegatePagesToWorkersOptions
@@ -296,16 +363,29 @@ function buildWorkersDeployArgs(
 }
 
 /**
- * Logs (at debug level, for local visibility) why a delegation was skipped.
+ * Records and logs why an agent-driven Pages command was ineligible for
+ * delegation.
  *
- * Skips are deliberately not sent to telemetry: they are deterministic, expected
- * non-cases (not an agent's brand-new static project — e.g. the account already
- * has Pages projects, or the project uses an unsupported Pages feature), so the
- * volume carries no signal. The number of skipped commands is derivable from the
- * Pages command's own telemetry, so a dedicated event is not needed.
+ * `forceUsed` preserves visibility into agents that pass `--force` habitually,
+ * without conflating those ineligible commands with genuine opt-outs from an
+ * otherwise eligible delegation.
+ *
+ * @param reason - Stable analytics reason for the ineligibility.
+ * @param debugReason - More specific, locally logged explanation.
+ * @param options - The Pages command inputs considered for delegation.
+ * @param agentId - The detected agent identifier used for analytics.
  */
-function skipDelegate(reason: string): void {
-	logger.debug(`Pages-to-Workers delegation skipped: ${reason}`);
+function recordIneligible(
+	reason: DelegateIneligibleReason,
+	debugReason: string,
+	options: MaybeDelegatePagesToWorkersOptions,
+	agentId: string | null
+): void {
+	recordDelegate("ineligible", options, agentId, {
+		reason,
+		forceUsed: options.force === true,
+	});
+	logger.debug(`Pages-to-Workers delegation skipped: ${debugReason}`);
 }
 
 /** Sends a `delegate pages to workers` metrics event for the given outcome. */
@@ -313,7 +393,7 @@ function recordDelegate(
 	result: DelegateResult,
 	options: MaybeDelegatePagesToWorkersOptions,
 	agentId: string | null,
-	extra: Record<string, string> = {}
+	extra: Record<string, string | boolean> = {}
 ): void {
 	sendMetricsEvent(
 		"delegate pages to workers",
@@ -329,12 +409,12 @@ function recordDelegate(
 
 /**
  * A Pages feature that cannot be carried across to a Workers static-assets
- * deploy. The `reason` doubles as the telemetry/log label.
+ * deploy. The `reason` is used for local debug logging.
  */
 interface UnsupportedPagesFeature {
 	/** File or directory name to look for. */
 	marker: string;
-	/** Stable label used for logging and telemetry. */
+	/** Stable label used for local debug logging. */
 	reason: string;
 	/** When true, the marker only counts if it is a directory. */
 	directoryOnly?: boolean;

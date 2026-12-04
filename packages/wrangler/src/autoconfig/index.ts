@@ -13,7 +13,7 @@ import type {
 	AutoConfigOptions,
 	AutoConfigSummary,
 } from "@cloudflare/autoconfig";
-import type { Config } from "@cloudflare/workers-utils";
+import type { Config } from "@cloudflare/workers-utils/config";
 
 export type { AutoConfigWranglerTriggerCommand } from "./telemetry-utils";
 export {
@@ -30,6 +30,7 @@ export {
  *
  * @param options.command - The Wrangler command that initiated autoconfig
  * @param options.wranglerConfig - The parsed wrangler configuration (if any)
+ * @param options.outputDir - An output directory the caller has already chosen, used instead of detecting one
  * @param options.context - The autoconfig context providing logger, dialogs, etc.
  * @returns The detected project details from {@link getDetailsForAutoConfig}
  * @throws Re-throws any error from {@link getDetailsForAutoConfig} after recording telemetry
@@ -37,10 +38,12 @@ export {
 export async function runAutoConfigDetection({
 	command,
 	wranglerConfig,
+	outputDir,
 	context,
 }: {
 	command: NonNullable<AutoConfigWranglerTriggerCommand>;
 	wranglerConfig: Config;
+	outputDir?: string;
 	context: AutoConfigContext;
 }): Promise<AutoConfigDetails> {
 	sendMetricsEvent(
@@ -52,6 +55,8 @@ export async function runAutoConfigDetection({
 	try {
 		const details = await getDetailsForAutoConfig({
 			wranglerConfig,
+			target: "wrangler",
+			outputDir,
 			context,
 		});
 
@@ -114,7 +119,10 @@ export async function runAutoConfigLogic(
 	);
 
 	try {
-		const summary = await runAutoConfig(details, options);
+		const summary = await runAutoConfig(details, {
+			...options,
+			target: "wrangler",
+		});
 
 		sendMetricsEvent(
 			"autoconfig_configuration_completed",

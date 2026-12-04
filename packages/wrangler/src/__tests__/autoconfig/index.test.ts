@@ -16,7 +16,7 @@ import type {
 	AutoConfigDetails,
 	AutoConfigSummary,
 } from "@cloudflare/autoconfig";
-import type { Config } from "@cloudflare/workers-utils";
+import type { Config } from "@cloudflare/workers-utils/config";
 
 vi.mock("@cloudflare/autoconfig", async (importOriginal) => ({
 	...(await importOriginal()),
@@ -47,7 +47,6 @@ const mockDetails = {
 /** Minimal mock satisfying {@link AutoConfigSummary}. */
 const mockSummary = {
 	scripts: {},
-	wranglerInstall: false,
 	outputDir: "dist",
 } as unknown as AutoConfigSummary;
 
@@ -84,6 +83,7 @@ describe("autoconfig wrappers", () => {
 			expect(getDetailsForAutoConfig).toHaveBeenCalledOnce();
 			expect(getDetailsForAutoConfig).toHaveBeenCalledWith({
 				wranglerConfig: mockConfig,
+				target: "wrangler",
 				context: mockContext,
 			});
 			expect(result).toBe(mockDetails);
@@ -196,7 +196,10 @@ describe("autoconfig wrappers", () => {
 			const result = await runAutoConfigLogic(mockDetails, options);
 
 			expect(runAutoConfig).toHaveBeenCalledOnce();
-			expect(runAutoConfig).toHaveBeenCalledWith(mockDetails, options);
+			expect(runAutoConfig).toHaveBeenCalledWith(mockDetails, {
+				...options,
+				target: "wrangler",
+			});
 			expect(result).toBe(mockSummary);
 		});
 

@@ -1,13 +1,12 @@
-import assert from "node:assert";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { isDeepStrictEqual } from "node:util";
+import { prepareContainerImagesForDev } from "@cloudflare/containers-shared";
+import { getDockerPath, getHostnameFromRoute } from "@cloudflare/workers-utils";
 import {
-	cleanupContainers,
-	getDevContainerImageName,
-	prepareContainerImagesForDev,
-	runDockerCmdWithOutput,
-} from "@cloudflare/containers-shared";
-import { getDockerPath } from "@cloudflare/workers-utils";
+	configFileName,
+	createArtifactsLocalDefaultWarner,
+} from "@cloudflare/workers-utils/config";
 import chalk from "chalk";
 import {
 	buildPublicUrl,
@@ -111,6 +110,24 @@ function getZoneForCfWorkerHeader(
 	return config.dev?.origin?.hostname;
 }
 
+function getRouteHostname(config: StartDevWorkerOptions): string | undefined {
+	const firstRouteTrigger = config.triggers?.find(
+		(t): t is Extract<Trigger, { type: "route" }> => t.type === "route"
+	);
+	if (firstRouteTrigger === undefined) {
+		return undefined;
+	}
+	// Keep `zone_name`, the only hostname a route such as `*/*` has
+	return getHostnameFromRoute(
+		"zone_name" in firstRouteTrigger
+			? {
+					pattern: firstRouteTrigger.pattern,
+					zone_name: firstRouteTrigger.zone_name,
+				}
+			: firstRouteTrigger.pattern
+	);
+}
+
 export async function convertToConfigBundle(
 	event: BundleCompleteEvent
 ): Promise<MF.ConfigBundle> {
@@ -119,6 +136,8 @@ export async function convertToConfigBundle(
 	const crons = [];
 	const routes = [];
 	const queueConsumers = [];
+	const connectHandlers = [];
+	const artifactsEvents = [];
 	for (const trigger of event.config.triggers ?? []) {
 		if (trigger.type === "cron") {
 			crons.push(trigger.cron);
@@ -127,6 +146,11 @@ export async function convertToConfigBundle(
 		} else if (trigger.type === "queue-consumer") {
 			const { type: _, ...consumer } = trigger;
 			queueConsumers.push(consumer);
+		} else if (trigger.type === "connect") {
+			const { type: _, ...connectHandler } = trigger;
+			connectHandlers.push(connectHandler);
+		} else if (trigger.type === "artifacts-event") {
+			artifactsEvents.push(trigger.event);
 		}
 	}
 	if (event.bundle.entry.format === "service-worker") {
@@ -202,6 +226,8 @@ export async function convertToConfigBundle(
 		crons,
 		routes: event.config.dev.routeRequestsByRoutes ? routes : undefined,
 		queueConsumers,
+		connectHandlers,
+		artifactsEvents,
 		outboundService: event.config.dev.outboundService,
 		localProtocol: event.config.dev?.server?.secure ? "https" : "http",
 		localUpstream: event.config.dev?.origin?.hostname,
@@ -209,13 +235,14 @@ export async function convertToConfigBundle(
 		testScheduled: !!event.config.dev.testScheduled,
 		tails: event.config.tailConsumers,
 		streamingTails: event.config.streamingTailConsumers,
-		containerDOClassNames: new Set(
-			event.config.containers?.map((c) => c.class_name)
-		),
-		containerBuildId: event.config.dev?.containerBuildId,
+		containerRuntimeOptions:
+			event.config.containerDevPlan?.containerRuntimeOptions,
 		containerEngine: event.config.dev.containerEngine,
 		enableContainers: event.config.dev.enableContainers ?? true,
 		zone: getZoneForCfWorkerHeader(event.config),
+		routeHostname: getRouteHostname(event.config),
+		access: event.config.access,
+		imageUrlTransformations: event.config.imageUrlTransformations,
 		sendMetrics: event.config.sendMetrics,
 		publicUrl: event.config.dev?.server?.port
 			? buildPublicUrl({
@@ -227,6 +254,14 @@ export async function convertToConfigBundle(
 		structuredLogsHandler: event.config.dev.structuredLogsHandler,
 	};
 }
+
+export type ContainerImagePreparationState = {
+	dockerPath: string;
+	configFileName: string;
+	complianceRegion: StartDevWorkerOptions["complianceRegion"];
+	hasContainers: boolean;
+	containerOptions: ContainerDevOptions[];
+};
 
 export class LocalRuntimeController extends RuntimeController {
 	#log = MF.buildLog();
@@ -257,14 +292,10 @@ export class LocalRuntimeController extends RuntimeController {
 		auth?: AsyncHook<CfAccount> | undefined;
 	} | null = null;
 
-	// Set of container images that have been seen in the current dev session.
-	// This is used to clean up containers at the end of the dev session.
-	containerImageTagsSeen: Set<string> = new Set();
-	// Stored here, so it can be used in `cleanupContainers()`
-	dockerPath: string | undefined;
-	// If this doesn't match what is in config, trigger a rebuild.
-	// Used for the rebuild hotkey
-	#currentContainerBuildId: string | undefined;
+	#containerImagePreparationState?: ContainerImagePreparationState;
+
+	// Warns once per dev session, not on every config reload.
+	#warnForArtifactsLocalDefault = createArtifactsLocalDefaultWarner("wrangler");
 
 	// Used to store the information and abort handle for the
 	// current container that is being built
@@ -274,11 +305,7 @@ export class LocalRuntimeController extends RuntimeController {
 		abortRequested: boolean;
 	};
 
-	onBundleStart(_: BundleStartEvent) {
-		// Remove any existing listener, then add a new one.
-		process.off("exit", this.cleanupContainers);
-		process.on("exit", this.cleanupContainers);
-	}
+	onBundleStart(_: BundleStartEvent) {}
 
 	/**
 	 * Surfaces uncaught Worker exceptions as typed `runtimeError` events
@@ -297,6 +324,61 @@ export class LocalRuntimeController extends RuntimeController {
 		});
 	};
 
+	protected async prepareContainerImages(
+		data: BundleCompleteEvent,
+		previousState?: ContainerImagePreparationState
+	): Promise<ContainerImagePreparationState | undefined> {
+		const nextState: ContainerImagePreparationState = {
+			dockerPath: data.config.dev.dockerPath ?? getDockerPath(),
+			configFileName: configFileName(data.config.config),
+			complianceRegion: data.config.complianceRegion,
+			hasContainers: Boolean(
+				data.config.dev.enableContainers &&
+				data.config.containerDevPlan !== undefined
+			),
+			containerOptions: data.config.dev.enableContainers
+				? (data.config.containerDevPlan?.containerOptions ?? [])
+				: [],
+		};
+
+		if (
+			isDeepStrictEqual(previousState, nextState) ||
+			!nextState.hasContainers
+		) {
+			return nextState;
+		}
+
+		logger.log(chalk.dim("⎔ Preparing container image(s)..."));
+		const { aborted } = await prepareContainerImagesForDev({
+			dockerPath: nextState.dockerPath,
+			containerOptions: nextState.containerOptions,
+			onContainerImagePreparationStart: (buildStartEvent) => {
+				this.containerBeingBuilt = {
+					...buildStartEvent,
+					abortRequested: false,
+				};
+			},
+			onContainerImagePreparationEnd: () => {
+				this.containerBeingBuilt = undefined;
+			},
+			logger,
+			complianceConfig: {
+				compliance_region: nextState.complianceRegion,
+			},
+			dockerUnavailableHint: `To suppress this error if you do not intend on triggering any container instances, set dev.enable_containers to false in your ${nextState.configFileName} or pass --enable-containers=false.`,
+			registryConfigureCommand: "wrangler containers registries configure",
+		});
+		if (this.containerBeingBuilt) {
+			this.containerBeingBuilt.abortRequested = false;
+		}
+		if (aborted) {
+			return previousState;
+		}
+		logger.log(chalk.dim("⎔ Container image(s) ready"));
+
+		return nextState;
+	}
+
 	async #onBundleComplete(data: BundleCompleteEvent, id: number) {
 		try {
 			// A newer bundle has already been queued — skip this stale one
@@ -308,6 +390,19 @@ export class LocalRuntimeController extends RuntimeController {
 			const configBundle = await convertToConfigBundle(data);
 
 			if (data.config.dev?.remote !== false) {
+				this.#warnForArtifactsLocalDefault(
+					{
+						id: data.config.config ?? data.config.name ?? "",
+						bindings: Object.entries(configBundle.bindings ?? {}).flatMap(
+							([name, binding]) =>
+								binding.type === "artifacts"
+									? [{ name, remote: binding.remote }]
+									: []
+						),
+					},
+					(message) => logger.warn(message)
+				);
+
 				// note: remote bindings use (transitively) LocalRuntimeController, so we need to import
 				// from the module lazily in order to avoid circular dependency issues
 				const { maybeStartOrUpdateRemoteProxySession, pickRemoteBindings } =
@@ -324,8 +419,9 @@ export class LocalRuntimeController extends RuntimeController {
 						},
 						this.#remoteProxySessionData ?? null,
 						Object.keys(remoteBindings).length === 0
-							? // If there are no remote bindings (this is a local only session) there's no need to get auth data
-								undefined
+							? // Without remote bindings, keep the session's own hook. A new one,
+								// or none, would restart the session with no remote bindings.
+								this.#remoteProxySessionData?.auth
 							: data.config.dev.auth
 					);
 			}
@@ -336,60 +432,10 @@ export class LocalRuntimeController extends RuntimeController {
 				return;
 			}
 
-			// Assemble container options and build if necessary
-
-			if (
-				data.config.containers?.length &&
-				data.config.dev.enableContainers &&
-				this.#currentContainerBuildId !== data.config.dev.containerBuildId
-			) {
-				this.dockerPath = data.config.dev?.dockerPath ?? getDockerPath();
-				assert(
-					data.config.dev.containerBuildId,
-					"Build ID should be set if containers are enabled and defined"
-				);
-				const containerDevOptions = await getContainerDevOptions(
-					data.config.containers,
-					data.config.dev.containerBuildId
-				);
-
-				for (const container of containerDevOptions) {
-					// if this was triggered by the rebuild hotkey, delete the old image
-					if (this.#currentContainerBuildId !== undefined) {
-						runDockerCmdWithOutput(this.dockerPath, [
-							"rmi",
-							getDevContainerImageName(
-								container.class_name,
-								this.#currentContainerBuildId
-							),
-						]);
-					}
-					this.containerImageTagsSeen.add(container.image_tag);
-				}
-				logger.log(chalk.dim("⎔ Preparing container image(s)..."));
-				await prepareContainerImagesForDev({
-					dockerPath: this.dockerPath,
-					containerOptions: containerDevOptions,
-					onContainerImagePreparationStart: (buildStartEvent) => {
-						this.containerBeingBuilt = {
-							...buildStartEvent,
-							abortRequested: false,
-						};
-					},
-					onContainerImagePreparationEnd: () => {
-						this.containerBeingBuilt = undefined;
-					},
-					logger: logger,
-				});
-				if (this.containerBeingBuilt) {
-					this.containerBeingBuilt.abortRequested = false;
-				}
-
-				this.#currentContainerBuildId = data.config.dev.containerBuildId;
-				// Miniflare will have logged 'Ready on...' before the containers are built, but that is actually the proxy server :/
-				// The actual user worker's miniflare instance is blocked until the containers are built
-				logger.log(chalk.dim("⎔ Container image(s) ready"));
-			}
+			this.#containerImagePreparationState = await this.prepareContainerImages(
+				data,
+				this.#containerImagePreparationState
+			);
 
 			// Bail out if a newer bundle arrived while we were building
 			// container images.
@@ -522,22 +568,8 @@ export class LocalRuntimeController extends RuntimeController {
 		// Ignored in local runtime
 	}
 
-	cleanupContainers = () => {
-		if (!this.containerImageTagsSeen.size) {
-			return;
-		}
-
-		assert(
-			this.dockerPath,
-			"Docker path should have been set if containers are enabled"
-		);
-		cleanupContainers(this.dockerPath, this.containerImageTagsSeen);
-	};
-
 	#teardown = async (): Promise<void> => {
 		logger.debug("LocalRuntimeController teardown beginning...");
-		process.off("exit", this.cleanupContainers);
-		this.cleanupContainers();
 
 		if (this.#mf) {
 			logger.log(chalk.dim("⎔ Shutting down local server..."));
@@ -573,40 +605,4 @@ export class LocalRuntimeController extends RuntimeController {
 	emitDevRegistryUpdateEvent(data: DevRegistryUpdateEvent): void {
 		this.bus.dispatch(data);
 	}
-}
-
-/**
- * @returns Container options suitable for building or pulling images,
- * with image tag set to well-known dev format.
- * Undefined if containers are not enabled or not configured.
- */
-export async function getContainerDevOptions(
-	containersConfig: NonNullable<BundleCompleteEvent["config"]["containers"]>,
-	containerBuildId: string
-) {
-	const containers: ContainerDevOptions[] = [];
-	for (const container of containersConfig) {
-		if ("image_uri" in container) {
-			containers.push({
-				image_uri: container.image_uri,
-				class_name: container.class_name,
-				image_tag: getDevContainerImageName(
-					container.class_name,
-					containerBuildId
-				),
-			});
-		} else {
-			containers.push({
-				dockerfile: container.dockerfile,
-				image_build_context: container.image_build_context,
-				image_vars: container.image_vars,
-				class_name: container.class_name,
-				image_tag: getDevContainerImageName(
-					container.class_name,
-					containerBuildId
-				),
-			});
-		}
-	}
-	return containers;
 }

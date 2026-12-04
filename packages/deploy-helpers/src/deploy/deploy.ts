@@ -3,35 +3,64 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { URLSearchParams } from "node:url";
 import { cancel } from "@cloudflare/cli-shared-helpers";
-import { verifyDockerInstalled } from "@cloudflare/containers-shared";
+import {
+	deployContainers,
+	initContainersSharedContext,
+	pushBuiltContainerImage,
+} from "@cloudflare/containers-shared";
 import {
 	APIError,
 	formatTime,
 	getDockerPath,
-	hasDurableObjectExports,
 	parseNonHyphenedUuid,
+	printBindings,
 	retryOnAPIFailure,
 	UserError,
+	writeOutput,
 } from "@cloudflare/workers-utils";
+import {
+	getBindings,
+	getDurableObjectContainerApps,
+	hasDurableObjectExports,
+} from "@cloudflare/workers-utils/config";
+import { parseAndExpandDotEnv } from "@cloudflare/workers-utils/local-env";
 import { Response } from "undici";
-import { fetchResult, logger } from "../shared/context";
+import { fetchPagedListResult, fetchResult, logger } from "../shared/context";
 import { triggersDeploy } from "../triggers/deploy";
 import {
 	buildAssetManifest,
 	resolveAssetOptions,
 	syncAssets,
 } from "./helpers/assets";
-import { getBindings } from "./helpers/binding-utils";
-import { printBundleSize } from "./helpers/bundle-reporter";
-import { confirmLatestDeploymentOverwrite } from "./helpers/confirm-latest-deployment-overwrite";
+import {
+	getSize,
+	printBundleSize,
+	type BundleSize,
+} from "./helpers/bundle-reporter";
+import {
+	confirmLatestDeploymentOverwriteAndGetLatest,
+	getActiveTrafficSplit,
+	getLatestDeploymentForOverwrite,
+} from "./helpers/confirm-latest-deployment-overwrite";
+import {
+	getContainerMetadata,
+	getContainerMetadataForRolloutSkip,
+} from "./helpers/container-metadata";
 import { createWorkerUploadForm } from "./helpers/create-worker-upload-form";
 import { deployWfpUserWorker } from "./helpers/deploy-wfp";
+import {
+	deployDurableObjectContainerApplications,
+	prepareDurableObjectContainerApplications,
+} from "./helpers/durable-object-container-applications";
 import {
 	applyServiceAndEnvironmentTags,
 	tagsAreEqual,
 	warnOnErrorUpdatingServiceAndEnvironmentTags,
 } from "./helpers/environments";
-import { EXPORTS_RECONCILIATION_ERROR_CODE } from "./helpers/error-codes";
+import {
+	EXPORTS_RECONCILIATION_ERROR_CODE,
+	WORKFLOW_CRON_REQUIRES_PAID_PLAN_CODE,
+} from "./helpers/error-codes";
 import { resolveExportsUploadPayload } from "./helpers/exports";
 import {
 	isExportsReconciliationErrorDetails,
@@ -39,10 +68,11 @@ import {
 	renderExportsReconciliationSuccess,
 } from "./helpers/exports-reconciliation";
 import { helpIfErrorIsSizeOrScriptStartup } from "./helpers/friendly-validator-errors";
+import { applyImagesUrlTransformations } from "./helpers/images-url-transformations";
+import { printOidcTokenIdentity } from "./helpers/oidc-tokens";
 import { collectPackageDependencies } from "./helpers/package-dependencies";
 import { parseBulkInputToObject } from "./helpers/parse-bulk-input";
 import { parseConfigPlacement } from "./helpers/placement";
-import { printBindings } from "./helpers/print-bindings";
 import { provisionBindings } from "./helpers/provision-bindings";
 import {
 	addRequiredSecretsInheritBindings,
@@ -61,34 +91,49 @@ import {
 	patchNonVersionedScriptSettings,
 } from "./helpers/versions-api";
 import { addWorkersSitesBindings } from "./helpers/workers-sites-bindings";
-import type { DeployProps, WorkerBuildResult } from "../shared/types";
+import type {
+	ContainerlessConfig,
+	DeployProps,
+	WorkerBuildResult,
+} from "../shared/types";
 import type { AssetUploadStats } from "./helpers/assets";
+import type { ConfirmTrafficSplitReplacement } from "./helpers/confirm-latest-deployment-overwrite";
 import type { RetrieveSourceMapFunction } from "./helpers/sourcemap";
 import type {
+	ApiDeployment,
 	ApiVersion,
 	Percentage,
 	VersionId,
 } from "./helpers/versions-types";
-import type {
-	ContainerNormalizedConfig,
-	ImageURIConfig,
-} from "@cloudflare/containers-shared";
+import type { ResolvedContainerDeployment } from "@cloudflare/containers-shared";
 import type {
 	CfModule,
 	CfWorkerInit,
 	ComplianceConfig,
-	Config,
 	ExportsReconciliationResult,
 	LegacyAssetPaths,
 } from "@cloudflare/workers-utils";
 import type { FormData } from "undici";
 
 /**
- * Wrangler-specific functions injected into `deploy()`. These remain in
- * wrangler because they depend on wrangler-only systems (account selection,
- * metrics, the dev-mode worker registry, container orchestration, etc.).
+ * Consumer-specific values and integrations injected into `deploy()`.
  */
-export type DeployCallbacks = {
+export type DeployOptions = {
+	deployCommand: string;
+	versionsDeployCommand: string;
+	/** Opt in to deciding whether to replace an active traffic split before deploy side effects. */
+	confirmTrafficSplitReplacement?: ConfirmTrafficSplitReplacement;
+	d1ListCommand: string;
+	d1DeleteCommand: string;
+	queueCreateCommand: (queueName: string) => string;
+	secretPutCommand: string;
+	workersDevConfigFieldName: string;
+	workersDevConfigAssignment: (value: boolean) => string;
+	previewUrlsConfigFieldName: string;
+	previewUrlsConfigAssignment: (value: boolean) => string;
+	configFileName: string;
+	observabilityTargetPercentageField: string;
+	observabilityTargetCountField: string;
 	syncWorkersSite:
 		| ((
 				complianceConfig: ComplianceConfig,
@@ -103,60 +148,107 @@ export type DeployCallbacks = {
 				namespace: string | undefined;
 		  }>)
 		| undefined;
-	getNormalizedContainerOptions:
-		| ((
-				config: Config,
-				args: {
-					containersRollout?: "gradual" | "immediate" | "none";
-					dryRun?: boolean;
-				}
-		  ) => Promise<ContainerNormalizedConfig[]>)
-		| undefined;
-	buildContainer:
-		| ((
-				containerConfig: Exclude<ContainerNormalizedConfig, ImageURIConfig>,
-				imageTag: string,
-				dryRun: boolean,
-				pathToDocker: string,
-				verifyDockerIsRunning: boolean
-		  ) => Promise<unknown>)
-		| undefined;
-	deployContainers:
-		| ((
-				config: Config,
-				normalisedContainerConfig: ContainerNormalizedConfig[],
-				args: { versionId: string; accountId: string; scriptName: string }
-		  ) => Promise<void>)
-		| undefined;
-	analyseBundle:
-		| ((workerBundle: string | FormData) => Promise<Record<string, unknown>>)
-		| undefined;
+	/**
+	 * @deprecated Startup profiling is provided by deploy-helpers automatically.
+	 */
+	analyseBundle?: (
+		workerBundle: string | FormData
+	) => Promise<Record<string, unknown>>;
+};
+
+type DeployResult = {
+	sourceMapSize?: number;
+	versionId: string | null;
+	workerTag: string | null;
+	trafficSplitReplacementDeclined?: true;
+	assetUploadStats?: AssetUploadStats;
+	targets?: string[];
+	bundleSize?: BundleSize;
 };
 
 export default async function deploy(
 	props: DeployProps,
-	config: Config,
+	config: ContainerlessConfig,
 	buildResult: WorkerBuildResult,
-	callbacks: DeployCallbacks
-): Promise<{
-	sourceMapSize?: number;
-	versionId: string | null;
-	workerTag: string | null;
-	assetUploadStats?: AssetUploadStats;
-	targets?: string[];
-}> {
+	options: DeployOptions
+): Promise<DeployResult> {
+	// DO NOT put anything in this function, this is just a thin wrapper to call writeOutput at the end
+
+	const result = await deployWorker(props, config, buildResult, options);
+	if (result.trafficSplitReplacementDeclined) {
+		return result;
+	}
+
+	writeOutput({
+		type: "deploy",
+		version: 1,
+		worker_name: props.name ?? null,
+		worker_tag: result.workerTag,
+		version_id: result.versionId,
+		targets: result.targets,
+		wrangler_environment: props.env,
+		worker_name_overridden: props.workerNameOverridden ?? false,
+		bundle_size: result.bundleSize
+			? {
+					raw_bytes: result.bundleSize.size,
+					gzip_bytes: result.bundleSize.gzipSize,
+				}
+			: undefined,
+	});
+
+	return result;
+}
+
+async function deployWorker(
+	props: DeployProps,
+	config: ContainerlessConfig,
+	buildResult: WorkerBuildResult,
+	options: DeployOptions
+): Promise<DeployResult> {
 	const { entry, compatibilityDate, compatibilityFlags, keepVars, accountId } =
 		props;
 
 	const assetsOptions = resolveAssetOptions(props, config);
 
 	// Any validation that does not require API calls should go in validateWorkerProps()
-	const { name } = validateWorkerProps({ ...props, assetsOptions }, config);
+	const { name } = validateWorkerProps(
+		{ ...props, assetsOptions },
+		config,
+		options.deployCommand
+	);
+	const scriptName = name;
+	let latestDeployment: ApiDeployment | undefined;
+
+	if (
+		options.confirmTrafficSplitReplacement &&
+		!props.dryRun &&
+		!props.dispatchNamespace &&
+		accountId &&
+		scriptName
+	) {
+		const confirmation = await confirmLatestDeploymentOverwriteAndGetLatest(
+			config,
+			accountId,
+			scriptName,
+			options.deployCommand,
+			options.versionsDeployCommand,
+			options.confirmTrafficSplitReplacement
+		);
+		latestDeployment = confirmation.latestDeployment;
+		if (!confirmation.confirmed) {
+			return {
+				versionId: null,
+				workerTag: null,
+				trafficSplitReplacementDeclined: true,
+			};
+		}
+	}
 
 	// any validation that DOES require API calls should go in preUploadApiChecks()
 	const { workerTag, tags, workerExists, aborted } = await preUploadApiChecks(
 		props,
-		config
+		config,
+		options.queueCreateCommand
 	);
 
 	if (aborted) {
@@ -164,7 +256,8 @@ export default async function deploy(
 	}
 
 	let versionId: string | null = null;
-	const scriptName = name;
+	// A Worker's first upload creates its tag, so the upload response has it.
+	let uploadedWorkerTag = workerTag;
 
 	const start = Date.now();
 	const workerName = scriptName;
@@ -175,13 +268,21 @@ export default async function deploy(
 	const { format } = entry;
 	const { projectRoot } = entry;
 
-	if (!props.dispatchNamespace && accountId && scriptName) {
-		const yes = await confirmLatestDeploymentOverwrite(
+	if (
+		!options.confirmTrafficSplitReplacement &&
+		!props.dispatchNamespace &&
+		accountId &&
+		scriptName
+	) {
+		const confirmation = await confirmLatestDeploymentOverwriteAndGetLatest(
 			config,
 			accountId,
-			scriptName
+			scriptName,
+			options.deployCommand,
+			options.versionsDeployCommand
 		);
-		if (!yes) {
+		latestDeployment = confirmation.latestDeployment;
+		if (!confirmation.confirmed) {
 			cancel("Aborting deploy...");
 			return { versionId, workerTag };
 		}
@@ -189,9 +290,13 @@ export default async function deploy(
 
 	const isDryRun = props.dryRun;
 
-	const normalisedContainerConfig = callbacks.getNormalizedContainerOptions
-		? await callbacks.getNormalizedContainerOptions(config, props)
-		: [];
+	const normalisedContainerConfig = props.containers.standard.normalized;
+	const builtContainerImages = props.containers.standard.builtImages;
+	const durableObjectContainerConfig = getDurableObjectContainerApps(
+		props.containers.source
+	);
+	const shouldDeployContainers =
+		normalisedContainerConfig.length > 0 && props.containersRollout !== "none";
 	const {
 		modules,
 		dependencies,
@@ -200,9 +305,46 @@ export default async function deploy(
 		content,
 		sourceMaps,
 	} = buildResult;
+	const skipContainerChanges = props.containersRollout === "none";
+	const preparedContainerImages = skipContainerChanges
+		? undefined
+		: await prepareDurableObjectContainerApplications(
+				config,
+				durableObjectContainerConfig,
+				props.containers.durableObjects.builtImages,
+				{
+					accountId,
+					dryRun: Boolean(isDryRun),
+					scriptName,
+					dispatchNamespace: props.dispatchNamespace,
+				}
+			);
+	const rolloutSkipContainerState = skipContainerChanges
+		? await getContainerMetadataForRolloutSkip(
+				config,
+				props.containers.source,
+				{
+					accountId,
+					scriptName,
+					dispatchNamespace: props.dispatchNamespace,
+					workerExists,
+					latestDeployment,
+					dryRun: isDryRun,
+				}
+			)
+		: undefined;
+	const containerMetadata = rolloutSkipContainerState
+		? rolloutSkipContainerState.containers
+		: getContainerMetadata(props.containers.source, preparedContainerImages, {
+				exports: config.exports,
+			});
 	// Durable Object lifecycle is expressed through either legacy `migrations`
 	// or the declarative `exports` map. Only one is sent on each upload.
-	const { migrations, exports } = await resolveExportsUploadPayload({
+	const {
+		migrations,
+		exports,
+		headers: exportsHeaders,
+	} = await resolveExportsUploadPayload({
 		scriptName,
 		isDryRun,
 		accountId,
@@ -229,8 +371,8 @@ export default async function deploy(
 		await buildAssetManifest(assetsOptions.directory);
 	}
 
-	const workersSitesAssets = callbacks.syncWorkersSite
-		? await callbacks.syncWorkersSite(
+	const workersSitesAssets = options.syncWorkersSite
+		? await options.syncWorkersSite(
 				config,
 				accountId,
 				scriptName,
@@ -253,7 +395,11 @@ export default async function deploy(
 	}
 
 	if (props.secretsFile) {
-		const secretsResult = await parseBulkInputToObject(props.secretsFile);
+		const secretsResult = await parseBulkInputToObject(
+			props.secretsFile,
+			false,
+			parseAndExpandDotEnv
+		);
 		if (secretsResult) {
 			for (const [secretName, secretValue] of Object.entries(
 				secretsResult.content
@@ -269,6 +415,8 @@ export default async function deploy(
 	addRequiredSecretsInheritBindings(config, bindings, {
 		type: "deploy",
 		workerExists,
+		secretPutCommand: options.secretPutCommand,
+		uploadCommand: options.deployCommand,
 	});
 
 	if (workersSitesAssets.manifest) {
@@ -280,7 +428,7 @@ export default async function deploy(
 		});
 	}
 
-	const placement = parseConfigPlacement(config);
+	const placement = parseConfigPlacement(config.placement);
 
 	const entryPointName = path.basename(resolvedEntryPointPath);
 	const main: CfModule = {
@@ -295,12 +443,14 @@ export default async function deploy(
 		migrations,
 		exports,
 		modules,
-		containers: config.containers,
+		containers: containerMetadata,
 		sourceMaps,
 		compatibility_date: compatibilityDate,
 		compatibility_flags: compatibilityFlags,
 		keepVars,
-		keepSecrets: keepVars || !!props.secretsFile,
+		// Never delete secret bindings when deploying. Inherit unchanged secrets
+		// from the previous Worker Version, including secrets absent from config.
+		keepSecrets: true,
 		logpush: props.logpush,
 		placement,
 		tail_consumers: config.tail_consumers,
@@ -340,10 +490,8 @@ export default async function deploy(
 		0
 	);
 
-	await printBundleSize(
-		{ name: path.basename(resolvedEntryPointPath), content: content },
-		modules
-	);
+	const bundleSize = await getSize([...modules, { content }]);
+	printBundleSize(bundleSize);
 
 	// We can use the new versions/deployments APIs if we:
 	// * are uploading a worker that already exists
@@ -360,52 +508,17 @@ export default async function deploy(
 		migrations === undefined &&
 		!hasDurableObjectExports(config.exports) &&
 		!config.first_party_worker &&
-		config.containers === undefined;
+		props.containers.source === undefined &&
+		// Rollout skip can recover Container metadata absent from local config.
+		containerMetadata === undefined;
+	if (!canUseNewVersionsDeploymentsApi) {
+		worker.code_update_strategy = props.durableObjectsCodeUpdateStrategy;
+	}
 
 	let workerBundle: FormData;
 	const dockerPath = getDockerPath();
 
-	// lets fail earlier in the case where docker isn't installed
-	// and we have containers so that we don't get into a
-	// disjointed state where the worker updates but the container
-	// fails.
-	if (normalisedContainerConfig.length && props.containersRollout !== "none") {
-		// if you have a registry url specified, you don't need docker
-		const containersWithDockerfile = normalisedContainerConfig.filter(
-			(container) => "dockerfile" in container
-		);
-		if (containersWithDockerfile.length > 0) {
-			await verifyDockerInstalled({
-				dockerPath,
-				operation: `deploying${isDryRun ? " (even in dry-run mode)" : ""}`,
-				imageNoun:
-					containersWithDockerfile.length !== 1
-						? "the configured images"
-						: "the configured image",
-				hint: "If you cannot run Docker locally, you can still deploy your Worker by passing --containers-rollout=none. This will not deploy or update your Container.",
-			});
-		}
-	}
-
 	if (isDryRun) {
-		if (normalisedContainerConfig.length) {
-			for (const container of normalisedContainerConfig) {
-				if (
-					"dockerfile" in container &&
-					props.containersRollout !== "none" &&
-					callbacks.buildContainer
-				) {
-					await callbacks.buildContainer(
-						container,
-						workerTag ?? "worker-tag",
-						isDryRun,
-						dockerPath,
-						false
-					);
-				}
-			}
-		}
-
 		workerBundle = createWorkerUploadForm(
 			worker,
 			addWorkersSitesBindings(
@@ -420,20 +533,42 @@ export default async function deploy(
 			}
 		);
 
-		printBindings(
-			bindings,
-			config.tail_consumers,
-			config.streaming_tail_consumers,
-			config.containers,
-			{ warnIfNoBindings: true, unsafeMetadata: config.unsafe?.metadata }
-		);
+		printBindings(bindings, {
+			log: logger.log,
+			tailConsumers: config.tail_consumers,
+			streamingTailConsumers: config.streaming_tail_consumers,
+			containers: props.containers.source,
+			warnIfNoBindings: true,
+			unsafeMetadata: config.unsafe?.metadata,
+		});
 	} else {
 		assert(accountId, "Missing accountId");
+		async function verifyTrafficSplitHasNotChanged(targetAccountId: string) {
+			const currentDeployment = await getLatestDeploymentForOverwrite(
+				config,
+				targetAccountId,
+				scriptName
+			);
+			if (
+				getActiveTrafficSplit(currentDeployment) &&
+				currentDeployment?.id !== latestDeployment?.id
+			) {
+				throw new UserError(
+					`A different traffic split became active while deploying. No traffic was changed by this deploy. Rerun \`${options.deployCommand}\` to review the current rollout.`,
+					{ telemetryMessage: "deploy active traffic split changed" }
+				);
+			}
+		}
+		const shouldRecheckTrafficSplit =
+			options.confirmTrafficSplitReplacement && !props.dispatchNamespace;
+		let provisionBindingsResult:
+			| Awaited<ReturnType<typeof provisionBindings>>
+			| undefined;
 
 		if (assetsOptions?.routerConfig.has_user_worker === false) {
 			logger.debug("skipping provisioning on assets-only project");
 		} else if (props.resourcesProvision) {
-			await provisionBindings(
+			provisionBindingsResult = await provisionBindings(
 				bindings ?? {},
 				accountId,
 				scriptName,
@@ -441,6 +576,8 @@ export default async function deploy(
 				config,
 				{
 					skipConfigWriteback: props.skipProvisioningConfigWriteback,
+					d1ListCommand: options.d1ListCommand,
+					d1DeleteCommand: options.d1DeleteCommand,
 				}
 			);
 		}
@@ -482,9 +619,10 @@ export default async function deploy(
 							{
 								method: "POST",
 								body: workerBundle,
-								headers: props.sendMetrics
-									? { metricsEnabled: "true" }
-									: undefined,
+								headers: {
+									...exportsHeaders,
+									...(props.sendMetrics && { metricsEnabled: "true" }),
+								},
 							},
 							new URLSearchParams({ bindings_inherit: "strict" })
 						),
@@ -494,13 +632,23 @@ export default async function deploy(
 				// Deploy new version to 100%
 				const versionMap = new Map<VersionId, Percentage>();
 				versionMap.set(versionResult.id, 100);
+				const unsafeMetadata = config.unsafe?.metadata;
+				const codeUpdateStrategy =
+					unsafeMetadata !== undefined &&
+					"code_update_strategy" in unsafeMetadata
+						? unsafeMetadata.code_update_strategy
+						: props.durableObjectsCodeUpdateStrategy;
+				if (shouldRecheckTrafficSplit) {
+					await verifyTrafficSplitHasNotChanged(accountId);
+				}
 				await createDeployment(
 					config,
 					accountId,
 					scriptName,
 					versionMap,
 					props.message,
-					undefined
+					undefined,
+					codeUpdateStrategy
 				);
 
 				// Update service and environment tags when using environments
@@ -530,36 +678,40 @@ export default async function deploy(
 					startup_time_ms: versionResult.startup_time_ms,
 				};
 			} else {
-				const uploadResult = await retryOnAPIFailure(
-					async () =>
-						fetchResult<{
-							id: string | null;
-							etag: string | null;
-							pipeline_hash: string | null;
-							mutable_pipeline_id: string | null;
-							deployment_id: string | null;
-							startup_time_ms: number;
-							exports_reconciliation?: ExportsReconciliationResult;
-						}>(
-							config,
-							workerUrl,
-							{
-								method: "PUT",
-								body: workerBundle,
-								headers: props.sendMetrics
-									? { metricsEnabled: "true" }
-									: undefined,
+				const uploadResult = await retryOnAPIFailure(async () => {
+					if (shouldRecheckTrafficSplit) {
+						await verifyTrafficSplitHasNotChanged(accountId);
+					}
+					return fetchResult<{
+						id: string | null;
+						etag: string | null;
+						pipeline_hash: string | null;
+						mutable_pipeline_id: string | null;
+						deployment_id: string | null;
+						startup_time_ms: number;
+						tag?: string;
+						exports_reconciliation?: ExportsReconciliationResult;
+					}>(
+						config,
+						workerUrl,
+						{
+							method: "PUT",
+							body: workerBundle,
+							headers: {
+								...exportsHeaders,
+								...(props.sendMetrics && { metricsEnabled: "true" }),
 							},
-							new URLSearchParams({
-								// pass excludeScript so the whole body of the
-								// script doesn't get included in the response
-								excludeScript: "true",
-								bindings_inherit: "strict",
-							})
-						),
-					logger
-				);
+						},
+						new URLSearchParams({
+							// pass excludeScript so the whole body of the
+							// script doesn't get included in the response
+							excludeScript: "true",
+							bindings_inherit: "strict",
+						})
+					);
+				}, logger);
 				result = uploadResult;
+				uploadedWorkerTag ??= uploadResult.tag ?? null;
 				if (uploadResult.exports_reconciliation) {
 					renderExportsReconciliationSuccess(
 						uploadResult.exports_reconciliation
@@ -589,13 +741,14 @@ export default async function deploy(
 			}
 			bindingsPrinted = true;
 
-			printBindings(
-				bindings,
-				config.tail_consumers,
-				config.streaming_tail_consumers,
-				config.containers,
-				{ unsafeMetadata: config.unsafe?.metadata }
-			);
+			printBindings(bindings, {
+				log: logger.log,
+				tailConsumers: config.tail_consumers,
+				streamingTailConsumers: config.streaming_tail_consumers,
+				containers: props.containers.source,
+				unsafeMetadata: config.unsafe?.metadata,
+			});
+			provisionBindingsResult?.warnOnSkippedProvisioning();
 
 			versionId = parseNonHyphenedUuid(result.deployment_id);
 
@@ -621,13 +774,13 @@ export default async function deploy(
 			}
 		} catch (err) {
 			if (!bindingsPrinted) {
-				printBindings(
-					bindings,
-					config.tail_consumers,
-					config.streaming_tail_consumers,
-					config.containers,
-					{ unsafeMetadata: config.unsafe?.metadata }
-				);
+				printBindings(bindings, {
+					log: logger.log,
+					tailConsumers: config.tail_consumers,
+					streamingTailConsumers: config.streaming_tail_consumers,
+					containers: props.containers.source,
+					unsafeMetadata: config.unsafe?.metadata,
+				});
 			}
 
 			// Reconciliation errors include structured per-class details.
@@ -643,12 +796,29 @@ export default async function deploy(
 				);
 			}
 
+			// Workflow exports are provisioned on deploy, so this can come back here
+			// as well as from `triggers deploy`.
+			if (
+				err instanceof APIError &&
+				err.code === WORKFLOW_CRON_REQUIRES_PAID_PLAN_CODE
+			) {
+				err.preventReport();
+				throw new UserError(
+					`A Workflow has "schedules" configured, but scheduled Workflows require a paid Workers plan.`,
+					{
+						cause: err,
+						telemetryMessage: "deploy workflow cron requires paid plan",
+					}
+				);
+			}
+
 			const message = await helpIfErrorIsSizeOrScriptStartup(
 				err,
 				dependencies,
 				workerBundle,
 				projectRoot,
-				callbacks.analyseBundle
+				// eslint-disable-next-line @typescript-eslint/no-deprecated -- compatibility callback for existing deploy-helpers consumers
+				options.analyseBundle
 			);
 			if (message !== null) {
 				logger.error(message);
@@ -657,6 +827,8 @@ export default async function deploy(
 			handleMissingSecretsError(err, config, {
 				type: "deploy",
 				workerExists,
+				secretPutCommand: options.secretPutCommand,
+				uploadCommand: options.deployCommand,
 			});
 
 			// Apply source mapping to validation startup errors if possible
@@ -673,7 +845,7 @@ export default async function deploy(
 					"binding DB of type d1 must have a valid `id` specified [code: 10021]"
 				) {
 					throw new UserError(
-						"You must use a real database in the database_id configuration. You can find your databases using 'wrangler d1 list', or read how to develop locally with D1 here: https://developers.cloudflare.com/d1/configuration/local-development",
+						`You must use a real database in the database_id configuration. You can find your databases using '${options.d1ListCommand}', or read how to develop locally with D1 here: https://developers.cloudflare.com/d1/configuration/local-development`,
 						{ telemetryMessage: "deploy d1 database binding invalid id" }
 					);
 				}
@@ -719,30 +891,97 @@ export default async function deploy(
 
 	if (isDryRun) {
 		logger.log(`--dry-run: exiting now.`);
-		return { versionId, workerTag };
+		return { versionId, workerTag, bundleSize };
 	}
 
 	const uploadMs = Date.now() - start;
 
 	logger.log("Uploaded", workerName, formatTime(uploadMs));
 
-	if (
-		normalisedContainerConfig.length &&
-		props.containersRollout !== "none" &&
-		callbacks.deployContainers
-	) {
+	if (shouldDeployContainers) {
 		assert(versionId && accountId);
-		await callbacks.deployContainers(config, normalisedContainerConfig, {
-			versionId,
-			accountId,
-			scriptName,
+		initContainersSharedContext({
+			logger,
+			fetchPagedListResult,
+			fetchResult,
 		});
+		const containerDeployments: ResolvedContainerDeployment[] = [];
+		for (const container of normalisedContainerConfig) {
+			if ("dockerfile" in container) {
+				const builtImage = builtContainerImages.find(
+					(image) => image.container === container
+				);
+				assert(
+					builtImage,
+					"Expected container image to be built before upload"
+				);
+				containerDeployments.push({
+					container,
+					imageRef: await pushBuiltContainerImage(
+						builtImage,
+						versionId,
+						dockerPath,
+						accountId,
+						config
+					),
+				});
+			} else {
+				containerDeployments.push({
+					container,
+					imageRef: { newTag: container.image_uri },
+				});
+			}
+		}
+		await deployContainers(
+			{ ...config, containers: props.containers.source },
+			containerDeployments,
+			{
+				versionId,
+				accountId,
+				scriptName,
+				dispatchNamespace: props.dispatchNamespace,
+				configFileName: options.configFileName,
+				observabilityTargetPercentageField:
+					options.observabilityTargetPercentageField,
+				observabilityTargetCountField: options.observabilityTargetCountField,
+			}
+		);
+	}
+	if (!skipContainerChanges && durableObjectContainerConfig.length > 0) {
+		assert(versionId && accountId);
+		try {
+			await deployDurableObjectContainerApplications(
+				config,
+				durableObjectContainerConfig,
+				{
+					versionId,
+					accountId,
+					scriptName,
+					dispatchNamespace: props.dispatchNamespace,
+				}
+			);
+		} catch (error) {
+			throw new UserError(
+				`The Worker version was deployed, but its Durable Object-managed Container application settings were not fully applied. Re-run the same \`${options.deployCommand}\` command to retry and finish deployment.`,
+				{
+					telemetryMessage:
+						"deploy durable object container application creation failed after deployment",
+					cause: error,
+				}
+			);
+		}
 	}
 
 	// Early exit for WfP since it doesn't need the below code
 	if (props.dispatchNamespace !== undefined) {
+		if (props.triggers?.length) {
+			logger.warn(
+				"Cron triggers are not supported with --dispatch-namespace and will be ignored."
+			);
+		}
 		deployWfpUserWorker(props.dispatchNamespace, versionId);
-		return { versionId, workerTag, assetUploadStats };
+		printOidcTokenIdentity(bindings, accountId, uploadedWorkerTag);
+		return { versionId, workerTag, assetUploadStats, bundleSize };
 	}
 	assert(accountId);
 	// deploy triggers
@@ -751,11 +990,27 @@ export default async function deploy(
 		accountId,
 		scriptName,
 		workerTag,
-		env: props.env,
 		crons: props.triggers,
 		firstDeploy: !workerExists,
 		routes: props.routes,
+		validated: true,
+		dryRun: false,
+		queueCreateCommand: options.queueCreateCommand,
+		workersDevConfigFieldName: options.workersDevConfigFieldName,
+		workersDevConfigAssignment: options.workersDevConfigAssignment,
+		previewUrlsConfigFieldName: options.previewUrlsConfigFieldName,
+		previewUrlsConfigAssignment: options.previewUrlsConfigAssignment,
 	});
+
+	// Before the Images update, which can throw after the Worker is deployed.
+	printOidcTokenIdentity(bindings, accountId, uploadedWorkerTag);
+
+	await applyImagesUrlTransformations(
+		config,
+		accountId,
+		scriptName,
+		options.deployCommand
+	);
 
 	logger.log("Current Version ID:", versionId);
 
@@ -765,5 +1020,6 @@ export default async function deploy(
 		workerTag,
 		assetUploadStats,
 		targets: targets ?? [],
+		bundleSize,
 	};
 }

@@ -3,12 +3,14 @@ import { join } from "node:path";
 import { warn } from "@cloudflare/cli-shared-helpers";
 import { brandColor, dim } from "@cloudflare/cli-shared-helpers/colors";
 import { runCommand } from "@cloudflare/cli-shared-helpers/command";
+import { resolveNodejsCompat } from "@cloudflare/workers-utils";
 import { getLatestTypesEntrypoint } from "helpers/compatDate";
 import { readFile, readJSON, usesTypescript, writeFile } from "helpers/files";
 import { detectPackageManager } from "helpers/packageManagers";
 import { installPackages } from "helpers/packages";
 import * as jsonc from "jsonc-parser";
-import TOML from "smol-toml";
+import * as TOML from "smol-toml";
+import { CF_TYPES_PATH, usesCfCli } from "./cf/config";
 import {
 	readWranglerJsonOrJsonc,
 	readWranglerToml,
@@ -33,6 +35,21 @@ export async function addTypes(ctx: C3Context) {
 }
 
 /**
+ * Gets the path that the project's types are generated to.
+ *
+ * `cf` always generates types to the same file, so this takes precedence over
+ * the template's configured path for projects that use it.
+ *
+ * @param ctx The C3 context.
+ * @returns The path to the generated types file.
+ */
+function getTypesPath(ctx: C3Context): string {
+	return usesCfCli(ctx.project.path)
+		? CF_TYPES_PATH
+		: (ctx.template.typesPath ?? "./worker-configuration.d.ts");
+}
+
+/**
  * Generate types using the `cf-typegen` script and update tsconfig
  */
 async function generateWorkersTypes(ctx: C3Context, npm: string) {
@@ -51,7 +68,7 @@ async function generateWorkersTypes(ctx: C3Context, npm: string) {
 		cwd: ctx.project.path,
 		silent: true,
 		startText: "Generating types for your application",
-		doneText: `${brandColor("generated")} ${dim(`to \`${ctx.template.typesPath}\` via \`${typesCmd.join(" ")}\``)}`,
+		doneText: `${brandColor("generated")} ${dim(`to \`${getTypesPath(ctx)}\` via \`${typesCmd.join(" ")}\``)}`,
 	});
 
 	if (packageManifest["devDependencies"]?.["@cloudflare/workers-types"]) {
@@ -69,14 +86,22 @@ const maybeInstallNodeTypes = async (ctx: C3Context, npm: string) => {
 		parsedConfig = TOML.parse(wranglerTomlStr);
 	}
 
-	const compatibilityFlags = Array.isArray(parsedConfig["compatibility_flags"])
+	const compatibilityFlags: string[] = Array.isArray(
+		parsedConfig["compatibility_flags"]
+	)
 		? parsedConfig["compatibility_flags"]
 		: [];
+	const compatibilityDate =
+		typeof parsedConfig["compatibility_date"] === "string"
+			? parsedConfig["compatibility_date"]
+			: "";
 
-	if (
-		compatibilityFlags.includes("nodejs_compat") ||
-		compatibilityFlags.includes("nodejs_compat_v2")
-	) {
+	// The flags alone are not enough to tell: a recent enough compatibility date
+	// enables Node.js compatibility without them being present at all.
+	const { isNodejsCompatEnabled, isNodejsCompatV2Enabled } =
+		resolveNodejsCompat(compatibilityDate, compatibilityFlags);
+
+	if (isNodejsCompatEnabled || isNodejsCompatV2Enabled) {
 		await installPackages(["@types/node"], {
 			dev: true,
 			startText: "Installing @types/node",
@@ -91,7 +116,8 @@ const maybeInstallNodeTypes = async (ctx: C3Context, npm: string) => {
  * update `types` in tsconfig:
  * - set workers-types to latest entrypoint if installed
  * - remove workers-types if runtime types have been generated
- * - add generated types file if types were generated
+ * - add generated types file if types were generated (except for `cf` projects)
+ * - preserve SvelteKit generated types when required
  * - add node if node compat
  */
 export async function updateTsConfig(
@@ -114,6 +140,9 @@ export async function updateTsConfig(
 
 		const currentTypes: string[] = config.compilerOptions?.types ?? [];
 		let newTypes = new Set(currentTypes);
+		if (config.extends === "$app/tsconfig") {
+			newTypes.add("$app/types");
+		}
 		if (ctx.template.workersTypes === "installed") {
 			const entrypointVersion = getLatestTypesEntrypoint(ctx);
 			const explicitEntrypoint = currentTypes.some((t) =>
@@ -143,12 +172,15 @@ export async function updateTsConfig(
 				}
 			}
 		} else if (ctx.template.workersTypes === "generated") {
-			newTypes.add(ctx.template.typesPath ?? "./worker-configuration.d.ts");
+			// `cf` generates types into a gitignored directory that projects reference
+			// through the tsconfig `include` list. Listing the file in `types` would
+			// break type-checking until the types have been generated.
+			if (!usesCfCli(ctx.project.path)) {
+				newTypes.add(getTypesPath(ctx));
+			}
 
 			// if generated types include runtime types, remove @cloudflare/workers-types
-			const typegen = readFile(
-				ctx.template.typesPath ?? "./worker-configuration.d.ts"
-			).split("\n");
+			const typegen = readFile(getTypesPath(ctx)).split("\n");
 			if (
 				typegen.some((line) =>
 					line.includes("// Runtime types generated with workerd")
@@ -164,6 +196,12 @@ export async function updateTsConfig(
 		// add node types if nodejs_compat is enabled
 		if (usesNodeCompat) {
 			newTypes.add("node");
+		}
+
+		// An empty `types` list would stop TypeScript from automatically including
+		// the installed `@types/*` packages
+		if (newTypes.size === 0 && config.compilerOptions?.types === undefined) {
+			return;
 		}
 
 		// If we detect any tabs, use tabs, otherwise use spaces.

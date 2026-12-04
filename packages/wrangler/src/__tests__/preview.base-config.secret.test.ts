@@ -21,9 +21,6 @@ type PreviewBaseConfigWorkerResult = {
 	previews_base_config?: {
 		env?: Record<string, { type: string; text: string }>;
 	};
-	preview_defaults?: {
-		env?: Record<string, { type: string; text: string }>;
-	};
 };
 
 function mockPatchWorker(
@@ -112,19 +109,19 @@ describe("wrangler preview", () => {
 			{ command: "put API_KEY", flag: "--name my-preview" },
 			{ command: "put API_KEY", flag: '--message "add secret"' },
 			{ command: "put API_KEY", flag: "--tag v1" },
-			{ command: "put API_KEY", flag: "--ignore-defaults" },
+			{ command: "put API_KEY", flag: "--ignore-base-config" },
 			{ command: "delete REMOVE_ME", flag: "--name my-preview" },
 			{ command: "delete REMOVE_ME", flag: '--message "delete secret"' },
 			{ command: "delete REMOVE_ME", flag: "--tag v1" },
-			{ command: "delete REMOVE_ME", flag: "--ignore-defaults" },
+			{ command: "delete REMOVE_ME", flag: "--ignore-base-config" },
 			{ command: "list", flag: "--name my-preview" },
 			{ command: "list", flag: '--message "list secrets"' },
 			{ command: "list", flag: "--tag v1" },
-			{ command: "list", flag: "--ignore-defaults" },
+			{ command: "list", flag: "--ignore-base-config" },
 			{ command: "bulk", flag: "--name my-preview" },
 			{ command: "bulk", flag: '--message "bulk secrets"' },
 			{ command: "bulk", flag: "--tag v1" },
-			{ command: "bulk", flag: "--ignore-defaults" },
+			{ command: "bulk", flag: "--ignore-base-config" },
 		])(
 			"rejects Preview deployment flag $flag for $command",
 			async ({ command, flag }, { expect }) => {
@@ -142,6 +139,20 @@ describe("wrangler preview", () => {
 				expect(requested).toBe(false);
 			}
 		);
+
+		test("does not inherit the preview script positional", async ({
+			expect,
+		}) => {
+			await expect(
+				runWrangler("preview base-config secret put")
+			).rejects.toThrow(/Not enough non-option arguments/);
+			expect(std.out).toContain(
+				"wrangler preview base-config secret put <key>"
+			);
+			expect(std.out).not.toContain(
+				"script  The path to an entry point for your Worker"
+			);
+		});
 
 		describe("put", () => {
 			const mockStdIn = useMockStdin({ isTTY: false });
@@ -445,27 +456,6 @@ describe("wrangler preview", () => {
 				await runWrangler("preview base-config secret list");
 
 				expect(std.out).toContain("(none)");
-			});
-
-			test("does not fall back to preview defaults when base config is missing", async ({
-				expect,
-			}) => {
-				mockGetWorkerResult({
-					preview_defaults: {
-						env: {
-							DEFAULT_SECRET: {
-								type: "secret_text",
-								text: "preview-default-secret",
-							},
-						},
-					},
-				});
-
-				await runWrangler("preview base-config secret list");
-
-				expect(std.out).toContain("(none)");
-				expect(std.out).not.toContain("DEFAULT_SECRET");
-				expect(std.out).not.toContain("preview-default-secret");
 			});
 
 			test("respects env-specific worker name when listing secrets", async ({

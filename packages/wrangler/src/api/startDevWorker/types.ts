@@ -1,7 +1,10 @@
 import type { EsbuildBundle } from "../../dev/use-esbuild";
 import type { ConfigController } from "./ConfigController";
 import type { DevEnv } from "./DevEnv";
-import type { ContainerNormalizedConfig } from "@cloudflare/containers-shared";
+import type {
+	ContainerDevPlan,
+	ContainerNormalizedConfig,
+} from "@cloudflare/containers-shared";
 import type {
 	AsyncHook,
 	AssetsOptions,
@@ -10,17 +13,16 @@ import type {
 	CfAccount,
 	CfModule,
 	CfScriptFormat,
-	Config,
 	File,
 	Hook,
 	HookValues,
 	LogLevel,
 	NodeJSCompatMode,
-	Rule,
 	ServiceFetch,
 	StartDevWorkerInput,
 	Trigger,
 } from "@cloudflare/workers-utils";
+import type { Config, Rule } from "@cloudflare/workers-utils/config";
 import type { DispatchFetch, Miniflare, WorkerdStructuredLog } from "miniflare";
 import type * as undici from "undici";
 
@@ -86,6 +88,7 @@ export type StartDevWorkerOptions = Omit<
 	entrypoint: string;
 	assets?: AssetsOptions;
 	containers?: ContainerNormalizedConfig[];
+	containerDevPlan?: ContainerDevPlan;
 	name: string;
 	complianceRegion: Config["compliance_region"];
 };

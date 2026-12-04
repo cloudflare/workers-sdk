@@ -1,12 +1,28 @@
 import assert from "node:assert";
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	writeFileSync,
+} from "node:fs";
 import path from "node:path";
-import { extractBindingsOfType } from "@cloudflare/deploy-helpers";
-import { getWranglerTmpDir } from "@cloudflare/workers-utils";
+import {
+	CF_ASSETS_IGNORE_FILENAME,
+	HEADERS_FILENAME,
+	REDIRECTS_FILENAME,
+} from "@cloudflare/workers-shared/utils/constants";
+import { createAssetsIgnoreFunction } from "@cloudflare/workers-shared/utils/helpers";
+import {
+	getWranglerHiddenDirPath,
+	getWranglerTmpDir,
+} from "@cloudflare/workers-utils";
+import { extractBindingsOfType } from "@cloudflare/workers-utils/config";
 import { watch } from "chokidar";
 import { BuildFailure } from "../../deployment-bundle/build-failures";
 import { bundleWorker, shouldCheckFetch } from "../../deployment-bundle/bundle";
 import { getBundleType } from "../../deployment-bundle/bundle-type";
+import { guessWorkerFormat } from "../../deployment-bundle/guess-worker-format";
 import {
 	createModuleCollector,
 	getWrangler1xLegacyModuleReferences,
@@ -26,11 +42,13 @@ import type { EsbuildBundle } from "../../dev/use-esbuild";
 import type { ConfigUpdateEvent } from "./events";
 import type { StartDevWorkerOptions } from "./types";
 import type { EphemeralDirectory, Entry } from "@cloudflare/workers-utils";
+import type { MatchFunction } from "chokidar";
 
 type PendingCustomBuild = {
 	config: StartDevWorkerOptions;
 	filePath: string;
 	buildAborter: AbortController;
+	runBuildCommand: boolean;
 };
 
 export class BundlerController extends Controller {
@@ -64,11 +82,18 @@ export class BundlerController extends Controller {
 	 * builds write to the same output files at once, and the user's build command
 	 * is unlikely to expect that.
 	 *
+	 * @param runBuildCommand Whether to run the user's build command. This is
+	 * `false` when (re)watching after a config update, since `getEntry()`
+	 * already ran the build command for the current config immediately before
+	 * `BundlerController` saw it (see `onConfigUpdate()`); only the resulting
+	 * output still needs to be bundled. Real file-change events must always
+	 * run the build command to reflect the change.
 	 * @returns a promise that resolves once the queue has been drained.
 	 */
 	#scheduleCustomBuild(
 		config: StartDevWorkerOptions,
-		filePath: string
+		filePath: string,
+		runBuildCommand = true
 	): Promise<void> {
 		// Watcher events can still be delivered between `teardown()` aborting the
 		// in-flight build and the watcher finishing closing, and a build must never
@@ -86,6 +111,7 @@ export class BundlerController extends Controller {
 			config,
 			filePath,
 			buildAborter: this.#customBuildAborter,
+			runBuildCommand,
 		};
 		if (this.#customBuildDrain === undefined) {
 			const drain = this.#drainCustomBuilds();
@@ -114,7 +140,8 @@ export class BundlerController extends Controller {
 				await this.#runCustomBuild(
 					next.config,
 					next.filePath,
-					next.buildAborter
+					next.buildAborter,
+					next.runBuildCommand
 				);
 			}
 		} finally {
@@ -125,25 +152,44 @@ export class BundlerController extends Controller {
 	async #runCustomBuild(
 		config: StartDevWorkerOptions,
 		filePath: string,
-		buildAborter: AbortController
+		buildAborter: AbortController,
+		runBuildCommand = true
 	) {
-		const relativeFile =
-			path.relative(config.projectRoot, config.entrypoint) || ".";
-		logger.log(`The file ${filePath} changed, restarting build...`);
 		this.emitBundleStartEvent(config);
 		try {
-			await runCustomBuild(
-				config.entrypoint,
-				relativeFile,
-				{
-					cwd: config.build?.custom?.workingDirectory,
-					command: config.build?.custom?.command,
-				},
-				config.config,
-				{ wranglerCommand: "dev", signal: buildAborter.signal }
-			);
-			if (buildAborter.signal.aborted) {
-				return;
+			let exports = config.build.exports;
+			if (runBuildCommand) {
+				const relativeFile =
+					path.relative(config.projectRoot, config.entrypoint) || ".";
+				logger.log(`The file ${filePath} changed, restarting build...`);
+				await runCustomBuild(
+					config.entrypoint,
+					relativeFile,
+					{
+						cwd: config.build?.custom?.workingDirectory,
+						command: config.build?.custom?.command,
+					},
+					config.config,
+					{ wranglerCommand: "dev", signal: buildAborter.signal }
+				);
+				if (buildAborter.signal.aborted) {
+					return;
+				}
+				// `config.build.exports` describes the output of the initial build. The
+				// command may now have produced different exports, which determine both
+				// whether the middleware facade applies and the runtime's entrypoints.
+				if (config.build.format === "modules") {
+					exports = (
+						await guessWorkerFormat(
+							config.entrypoint,
+							config.projectRoot,
+							config.build.tsconfig
+						)
+					).exports;
+					if (buildAborter.signal.aborted) {
+						return;
+					}
+				}
 			}
 			assert(this.#tmpDir);
 			if (!config.build?.bundle) {
@@ -161,7 +207,7 @@ export class BundlerController extends Controller {
 				configPath: config.config,
 				format: config.build.format,
 				moduleRoot: config.build.moduleRoot,
-				exports: config.build.exports,
+				exports,
 			};
 
 			const entryDirectory = path.dirname(config.entrypoint);
@@ -297,17 +343,41 @@ export class BundlerController extends Controller {
 		assert(pathsToWatch, "config.build.custom.watch");
 
 		if (config.dev.watch === false) {
-			await this.#scheduleCustomBuild(config, String(pathsToWatch));
+			// `getEntry()` already ran the build command for this config; just
+			// bundle its output (see `#scheduleCustomBuild()`'s `runBuildCommand`).
+			await this.#scheduleCustomBuild(
+				config,
+				String(pathsToWatch),
+				/* runBuildCommand */ false
+			);
 			return;
 		}
 
 		this.#customBuildWatcher = watch(pathsToWatch, {
 			persistent: true,
-			// The initial custom build is always done in getEntry()
+			// The initial custom build command is always run by `getEntry()`, so
+			// files that already exist when we start watching must not be
+			// reported as changes.
 			ignoreInitial: true,
 		});
+		// A real change can be detected (and start a real rebuild) before the
+		// watcher's initial scan finishes: `ignoreInitial` only suppresses `add`
+		// events for pre-existing files, not `change` events picked up mid-scan.
+		// Track that so `ready`'s bundle-only pass below doesn't supersede (and
+		// discard the result of) a rebuild that's already reflecting a real edit.
+		let realChangeSeenBeforeReady = false;
 		this.#customBuildWatcher.on("ready", () => {
-			void this.#scheduleCustomBuild(config, String(pathsToWatch));
+			if (realChangeSeenBeforeReady) {
+				return;
+			}
+			// Bundle the output `getEntry()` already produced; don't re-run the
+			// build command a second time (see `#scheduleCustomBuild()`'s
+			// `runBuildCommand`).
+			void this.#scheduleCustomBuild(
+				config,
+				String(pathsToWatch),
+				/* runBuildCommand */ false
+			);
 		});
 
 		// A single logical change (a `git pull`, a "save all", a framework writing
@@ -321,6 +391,7 @@ export class BundlerController extends Controller {
 		this.#debouncedCustomBuild = debouncedCustomBuild;
 
 		this.#customBuildWatcher.on("all", (_event, filePath) => {
+			realChangeSeenBeforeReady = true;
 			lastChangedPath = filePath;
 			debouncedCustomBuild();
 		});
@@ -345,6 +416,7 @@ export class BundlerController extends Controller {
 
 		// Since `this.#customBuildAborter` will change as new builds are scheduled, store the specific AbortController that will be used for this build
 		const buildAborter = this.#bundleBuildAborter;
+		let restartingForExportShape = false;
 
 		if (config.build?.custom?.command) {
 			return;
@@ -415,6 +487,32 @@ export class BundlerController extends Controller {
 						});
 					}
 				},
+				onExportShapeChange: (exports) => {
+					if (
+						restartingForExportShape ||
+						buildAborter.signal.aborted ||
+						this.tearingDown
+					) {
+						return;
+					}
+					restartingForExportShape = true;
+					// The export-shape plugin runs before the output plugin. Abort this
+					// generation now so the stale build is neither emitted nor reported as
+					// a failure while its watch context is being replaced.
+					buildAborter.abort();
+					void this.#startBundle({
+						...config,
+						build: { ...config.build, exports },
+					}).catch((err) => {
+						this.emitErrorEvent({
+							type: "error",
+							reason: "Failed to restart bundler after exports changed",
+							cause: castErrorCause(err),
+							source: "BundlerController",
+							data: { config },
+						});
+					});
+				},
 				checkFetch: shouldCheckFetch(
 					config.compatibilityDate,
 					config.compatibilityFlags
@@ -448,10 +546,31 @@ export class BundlerController extends Controller {
 	}
 
 	#assetsWatcher?: ReturnType<typeof watch>;
+	#assetsWatcherVersion = 0;
 	#debouncedRefreshBundle?: ReturnType<typeof debounce>;
 
+	#watchAssets(config: StartDevWorkerOptions) {
+		void this.#ensureWatchingAssets(config).catch((err) => {
+			this.emitErrorEvent({
+				type: "error",
+				reason: "Failed to watch assets",
+				cause: castErrorCause(err),
+				source: "BundlerController",
+				data: { config },
+			});
+		});
+	}
+
 	async #ensureWatchingAssets(config: StartDevWorkerOptions) {
+		const version = ++this.#assetsWatcherVersion;
+		const isCurrent = () =>
+			!this.tearingDown && version === this.#assetsWatcherVersion;
 		await this.#assetsWatcher?.close();
+		// Closing the watcher suspends this method. Don't replace a watcher
+		// belonging to a newer config or create one after teardown.
+		if (!isCurrent()) {
+			return;
+		}
 		this.#assetsWatcher = undefined;
 		// The watcher has closed, so no further events can arm the previous refresh.
 		// Discard any that is still pending: it captured the config it was created
@@ -459,35 +578,42 @@ export class BundlerController extends Controller {
 		this.#debouncedRefreshBundle?.cancel();
 		this.#debouncedRefreshBundle = undefined;
 
-		// Closing the previous watcher suspends this method, so `teardown()` may
-		// have run to completion in the meantime. It reads `#assetsWatcher` once,
-		// so a watcher created below would never be closed and would keep the
-		// process alive.
-		if (this.tearingDown) {
-			return;
-		}
-
-		const debouncedRefreshBundle = debounce(() => {
-			// The watcher can deliver events while it is closing, so a refresh can be
-			// armed after dev has stopped.
-			if (this.tearingDown) {
+		if (config.dev.watch !== false && config.assets?.directory) {
+			const assetsDir = path.resolve(config.assets.directory);
+			const { ignoreAsset, getAssetMetadataFilename } =
+				await createAssetsWatchMatcher(assetsDir);
+			if (!isCurrent()) {
 				return;
 			}
-			if (this.#currentBundle) {
-				this.emitBundleCompleteEvent(config, this.#currentBundle);
-			}
-		});
-		this.#debouncedRefreshBundle = debouncedRefreshBundle;
 
-		if (config.dev.watch !== false && config.assets?.directory) {
-			const assetsDir = config.assets.directory;
+			let assetsIgnoreChanged = false;
+			const debouncedRefreshBundle = debounce(() => {
+				if (!isCurrent()) {
+					return;
+				}
+				if (assetsIgnoreChanged) {
+					this.#watchAssets(config);
+				}
+				if (this.#currentBundle) {
+					this.emitBundleCompleteEvent(config, this.#currentBundle);
+				}
+			});
+			this.#debouncedRefreshBundle = debouncedRefreshBundle;
+
+			const ignoredDirs = getDevSessionWriteDirs(config).filter(
+				(dir) => path.resolve(dir) !== assetsDir
+			);
 			const watcher = watch(assetsDir, {
 				persistent: true,
 				ignoreInitial: true,
+				ignored: [...ignoredDirs, ignoreAsset],
 			})
-				.on("all", async (eventName, filePath) => {
+				.on("all", (eventName, filePath) => {
 					const message = getAssetChangeMessage(eventName, filePath);
 					logger.debug(`🌀 ${message}...`);
+					assetsIgnoreChanged ||=
+						getAssetMetadataFilename(path.relative(assetsDir, filePath)) ===
+						CF_ASSETS_IGNORE_FILENAME;
 					debouncedRefreshBundle();
 				})
 				.on("error", (err) => {
@@ -560,15 +686,7 @@ export class BundlerController extends Controller {
 				data: { config: event.config },
 			});
 		});
-		void this.#ensureWatchingAssets(event.config).catch((err) => {
-			this.emitErrorEvent({
-				type: "error",
-				reason: "Failed to watch assets",
-				cause: castErrorCause(err),
-				source: "BundlerController",
-				data: { config: event.config },
-			});
-		});
+		this.#watchAssets(event.config);
 	}
 
 	override async teardown() {
@@ -613,4 +731,87 @@ export class BundlerController extends Controller {
 	) {
 		this.bus.dispatch({ type: "bundleComplete", config, bundle });
 	}
+}
+
+/**
+ * Match the asset scanner's ignore rules without filtering out metadata that
+ * needs to trigger reloads. Let the asset scanner report unreadable ignore
+ * files so the watcher stays up and detects when the file is fixed.
+ */
+async function createAssetsWatchMatcher(assetsDir: string) {
+	const ignore = await createAssetsIgnoreFunction(assetsDir).catch(
+		() => undefined
+	);
+	const metadataAliases = new Set<string>();
+
+	/**
+	 * Match differently cased entries only when the loaders' lowercase lookup
+	 * reaches them, not when two distinct files coexist. Remember matches so
+	 * the watcher also reports their removal after the path stops resolving.
+	 */
+	function getAssetMetadataFilename(relativePath: string) {
+		const filename = relativePath.toLowerCase();
+		if (
+			filename !== CF_ASSETS_IGNORE_FILENAME &&
+			filename !== HEADERS_FILENAME &&
+			filename !== REDIRECTS_FILENAME
+		) {
+			return undefined;
+		}
+		if (relativePath === filename || metadataAliases.has(relativePath)) {
+			return filename;
+		}
+		if (!existsSync(path.join(assetsDir, filename))) {
+			return undefined;
+		}
+		try {
+			const entries = readdirSync(assetsDir);
+			if (!entries.includes(relativePath) || entries.includes(filename)) {
+				return undefined;
+			}
+		} catch {
+			return undefined;
+		}
+		metadataAliases.add(relativePath);
+		return filename;
+	}
+
+	const ignoreAsset: MatchFunction = (filePath, stats) => {
+		const relativePath = path
+			.relative(assetsDir, filePath)
+			.split(path.sep)
+			.join("/");
+		if (
+			relativePath === "" ||
+			relativePath === ".." ||
+			relativePath.startsWith("../") ||
+			path.isAbsolute(relativePath) ||
+			getAssetMetadataFilename(relativePath) !== undefined ||
+			!ignore
+		) {
+			return false;
+		}
+		if (stats === undefined) {
+			return (
+				ignore.assetsIgnoreFunction(relativePath) &&
+				ignore.assetsIgnoreFunction(`${relativePath}/`)
+			);
+		}
+		return ignore.assetsIgnoreFunction(
+			stats.isDirectory() ? `${relativePath}/` : relativePath
+		);
+	};
+	return { ignoreAsset, getAssetMetadataFilename };
+}
+
+/**
+ * Directories this dev session writes. `.wrangler` holds tmp, cache, and the
+ * default state dir. `dev.persist` is that default, or a `--persist-to` path.
+ */
+function getDevSessionWriteDirs(config: StartDevWorkerOptions): string[] {
+	const dirs = [getWranglerHiddenDirPath(config.projectRoot)];
+	if (config.dev.persist !== false) {
+		dirs.push(path.resolve(config.dev.persist));
+	}
+	return dirs;
 }

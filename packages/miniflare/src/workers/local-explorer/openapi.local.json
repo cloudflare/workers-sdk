@@ -14,32 +14,34 @@
 	"paths": {
 		"/storage/kv/namespaces": {
 			"get": {
-				"description": "Returns the namespaces owned by an account.",
 				"operationId": "workers-kv-namespace-list-namespaces",
+				"summary": "List namespaces",
+				"description": "Lists Workers KV namespaces owned by the specified account. Use `page` and `per_page` to select a page of results, and `order` and `direction` to control sorting.",
 				"parameters": [
 					{
-						"in": "query",
 						"name": "order",
+						"in": "query",
 						"schema": {
-							"description": "Field to order results by.",
-							"enum": ["id", "title"],
+							"description": "Namespace field to sort by (`id` or `title`).",
+							"type": "string",
 							"example": "id",
-							"type": "string"
+							"enum": ["id", "title"]
 						}
 					},
 					{
-						"in": "query",
 						"name": "direction",
+						"in": "query",
 						"schema": {
-							"description": "Direction to order namespaces.",
-							"enum": ["asc", "desc"],
+							"description": "Sort namespaces in ascending (`asc`) or descending (`desc`) order.",
+							"type": "string",
 							"example": "asc",
-							"type": "string"
+							"enum": ["asc", "desc"]
 						}
 					}
 				],
 				"responses": {
 					"200": {
+						"description": "List Namespaces response.",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -50,10 +52,10 @@
 										{
 											"properties": {
 												"result": {
+													"type": "array",
 													"items": {
 														"$ref": "#/components/schemas/workers-kv_namespace"
-													},
-													"type": "array"
+													}
 												}
 											},
 											"type": "object"
@@ -61,69 +63,69 @@
 									]
 								}
 							}
-						},
-						"description": "List Namespaces response."
+						}
 					},
 					"4XX": {
+						"description": "List Namespaces response failure.",
 						"content": {
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/workers-kv_api-response-common-failure"
 								}
 							}
-						},
-						"description": "List Namespaces response failure."
+						}
 					}
 				},
-				"summary": "List Namespaces",
 				"tags": ["Workers KV Namespace"]
 			}
 		},
 		"/storage/kv/namespaces/{namespace_id}/keys": {
 			"get": {
-				"description": "Lists a namespace's keys.",
 				"operationId": "workers-kv-namespace-list-a-namespace'-s-keys",
+				"summary": "List keys in a namespace",
+				"description": "Lists key names in the specified Workers KV namespace, with expiration times and metadata when present. Use `prefix` to filter names and `cursor` to request the next page. Values are not included.",
 				"parameters": [
 					{
-						"in": "path",
 						"name": "namespace_id",
+						"in": "path",
 						"required": true,
 						"schema": {
 							"$ref": "#/components/schemas/workers-kv_namespace_identifier"
 						}
 					},
 					{
-						"in": "query",
 						"name": "limit",
+						"in": "query",
 						"schema": {
+							"description": "Maximum number of keys to return in one response. Pass `result_info.cursor` from the response as `cursor` to request the next page.",
+							"type": "number",
 							"default": 1000,
-							"description": "Limits the number of keys returned in the response. The cursor attribute may be used to iterate over the next batch of keys if there are more than the limit.",
 							"maximum": 1000,
-							"minimum": 10,
-							"type": "number"
+							"minimum": 10
 						}
 					},
 					{
-						"in": "query",
 						"name": "prefix",
+						"in": "query",
 						"schema": {
 							"description": "Filters returned keys by a name prefix. Exact matches and any key names that begin with the prefix will be returned.",
-							"example": "My-Prefix",
-							"type": "string"
+							"type": "string",
+							"example": "My-Prefix"
 						}
 					},
 					{
-						"in": "query",
 						"name": "cursor",
+						"in": "query",
 						"schema": {
-							"description": "Opaque token indicating the position from which to continue when requesting the next set of records if the amount of list results was limited by the limit parameter. A valid value for the cursor can be obtained from the `cursors` object in the `result_info` structure.",
-							"example": "6Ck1la0VxJ0djhidm1MdX2FyDGxLKVeeHZZmORS_8XeSuhz9SjIJRaSa2lnsF01tQOHrfTGAP3R5X1Kv5iVUuMbNKhWNAXHOl6ePB0TUL8nw",
-							"type": "string"
+							"description": "Opaque pagination token from `result_info.cursor` in the previous response. Pass it unchanged to request the next page of keys.",
+							"type": "string",
+							"example": "6Ck1la0VxJ0djhidm1MdX2FyDGxLKVeeHZZmORS_8XeSuhz9SjIJRaSa2lnsF01tQOHrfTGAP3R5X1Kv5iVUuMbNKhWNAXHOl6ePB0TUL8nw"
 						}
 					}
 				],
 				"responses": {
 					"200": {
+						"description": "List a Namespace's Keys response.",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -134,10 +136,10 @@
 										{
 											"properties": {
 												"result": {
+													"type": "array",
 													"items": {
 														"$ref": "#/components/schemas/workers-kv_key"
-													},
-													"type": "array"
+													}
 												},
 												"result_info": {
 													"$ref": "#/components/schemas/workers-kv_cursor_result_info"
@@ -148,40 +150,39 @@
 									]
 								}
 							}
-						},
-						"description": "List a Namespace's Keys response."
+						}
 					},
 					"4XX": {
+						"description": "List a Namespace's Keys response failure.",
 						"content": {
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/workers-kv_api-response-common-failure"
 								}
 							}
-						},
-						"description": "List a Namespace's Keys response failure."
+						}
 					}
 				},
-				"summary": "List a Namespace's Keys",
 				"tags": ["Workers KV Namespace"]
 			}
 		},
 		"/storage/kv/namespaces/{namespace_id}/values/{key_name}": {
 			"get": {
-				"description": "Returns the value associated with the given key in the given namespace. Use URL-encoding to use special characters (for example, `:`, `!`, `%`) in the key name. If the KV-pair is set to expire at some point, the expiration time as measured in seconds since the UNIX epoch will be returned in the `expiration` response header.",
 				"operationId": "workers-kv-namespace-read-key-value-pair",
+				"summary": "Get a key's value",
+				"description": "Returns the value stored under the specified key in the Workers KV namespace as raw bytes. Use URL-encoding for special characters (for example, `:`, `!`, `%`) in the key name when constructing the request URL. If the key-value pair expires, the `expiration` response header contains its expiration time in seconds since the UNIX epoch.",
 				"parameters": [
 					{
-						"in": "path",
 						"name": "key_name",
+						"in": "path",
 						"required": true,
 						"schema": {
 							"$ref": "#/components/schemas/workers-kv_key_name"
 						}
 					},
 					{
-						"in": "path",
 						"name": "namespace_id",
+						"in": "path",
 						"required": true,
 						"schema": {
 							"$ref": "#/components/schemas/workers-kv_namespace_identifier"
@@ -190,44 +191,44 @@
 				],
 				"responses": {
 					"200": {
+						"description": "Read key-value pair response.",
 						"content": {
 							"application/octet-stream": {
 								"schema": {
 									"$ref": "#/components/schemas/workers-kv_value"
 								}
 							}
-						},
-						"description": "Read key-value pair response."
+						}
 					},
 					"4XX": {
+						"description": "Read key-value pair response failure.",
 						"content": {
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/workers-kv_api-response-common-failure"
 								}
 							}
-						},
-						"description": "Read key-value pair response failure."
+						}
 					}
 				},
-				"summary": "Read key-value pair",
 				"tags": ["Workers KV Namespace"]
 			},
 			"put": {
-				"description": "Write a value identified by a key. Use URL-encoding to use special characters (for example, `:`, `!`, `%`) in the key name. Body should be the value to be stored. If JSON metadata to be associated with the key/value pair is needed, use `multipart/form-data` content type for your PUT request (see dropdown below in `REQUEST BODY SCHEMA`). Existing values, expirations, and metadata will be overwritten. If neither `expiration` nor `expiration_ttl` is specified, the key-value pair will never expire. If both are set, `expiration_ttl` is used and `expiration` is ignored.",
 				"operationId": "workers-kv-namespace-write-key-value-pair-with-metadata",
+				"summary": "Write a key-value pair with optional metadata",
+				"description": "Writes a value under the specified key in the Workers KV namespace, creating the key-value pair or replacing its existing value, expiration, and metadata. Send the value as an `application/octet-stream` request body, or use `multipart/form-data` with a `value` part and an optional JSON `metadata` part. Use URL-encoding for special characters (for example, `:`, `!`, `%`) in the key name when constructing the request URL. If neither `expiration` nor `expiration_ttl` is specified, the key-value pair will not expire. If both are set, `expiration_ttl` takes precedence.",
 				"parameters": [
 					{
-						"in": "path",
 						"name": "key_name",
+						"in": "path",
 						"required": true,
 						"schema": {
 							"$ref": "#/components/schemas/workers-kv_key_name"
 						}
 					},
 					{
-						"in": "path",
 						"name": "namespace_id",
+						"in": "path",
 						"required": true,
 						"schema": {
 							"$ref": "#/components/schemas/workers-kv_namespace_identifier"
@@ -235,6 +236,7 @@
 					}
 				],
 				"requestBody": {
+					"required": true,
 					"content": {
 						"application/octet-stream": {
 							"schema": {
@@ -248,6 +250,7 @@
 								}
 							},
 							"schema": {
+								"type": "object",
 								"properties": {
 									"metadata": {
 										"$ref": "#/components/schemas/workers-kv_metadata"
@@ -256,99 +259,91 @@
 										"$ref": "#/components/schemas/workers-kv_value"
 									}
 								},
-								"required": ["value"],
-								"type": "object"
+								"required": ["value"]
 							}
 						}
-					},
-					"required": true
+					}
 				},
 				"responses": {
 					"200": {
+						"description": "Write key-value pair with metadata response.",
 						"content": {
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/workers-kv_api-response-common-no-result"
 								}
 							}
-						},
-						"description": "Write key-value pair with metadata response."
+						}
 					},
 					"4XX": {
+						"description": "Write key-value pair with metadata response failure.",
 						"content": {
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/workers-kv_api-response-common-failure"
 								}
 							}
-						},
-						"description": "Write key-value pair with metadata response failure."
+						}
 					}
 				},
-				"summary": "Write key-value pair with optional metadata",
 				"tags": ["Workers KV Namespace"]
 			},
 			"delete": {
-				"description": "Remove a KV pair from the namespace. Use URL-encoding to use special characters (for example, `:`, `!`, `%`) in the key name.",
 				"operationId": "workers-kv-namespace-delete-key-value-pair",
+				"summary": "Delete a key-value pair",
+				"description": "Deletes the specified key and its value from the Workers KV namespace. Use URL-encoding for special characters (for example, `:`, `!`, `%`) in the key name when constructing the request URL.",
 				"parameters": [
 					{
-						"in": "path",
 						"name": "key_name",
+						"in": "path",
 						"required": true,
 						"schema": {
 							"$ref": "#/components/schemas/workers-kv_key_name"
 						}
 					},
 					{
-						"in": "path",
 						"name": "namespace_id",
+						"in": "path",
 						"required": true,
 						"schema": {
 							"$ref": "#/components/schemas/workers-kv_namespace_identifier"
 						}
 					}
 				],
-				"requestBody": {
-					"content": {
-						"application/json": {}
-					},
-					"required": true
-				},
 				"responses": {
 					"200": {
+						"description": "Delete key-value pair response.",
 						"content": {
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/workers-kv_api-response-common-no-result"
 								}
 							}
-						},
-						"description": "Delete key-value pair response."
+						}
 					},
 					"4XX": {
+						"description": "Delete key-value pair response failure.",
 						"content": {
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/workers-kv_api-response-common-failure"
 								}
 							}
-						},
-						"description": "Delete key-value pair response failure."
+						}
 					}
 				},
-				"summary": "Delete key-value pair",
 				"tags": ["Workers KV Namespace"]
 			}
 		},
-		"/storage/kv/namespaces/{namespace_id}/bulk/get": {
-			"post": {
-				"description": "Retrieve up to 100 KV pairs from the namespace. Keys must contain text-based values. JSON values can optionally be parsed instead of being returned as a string value. Metadata can be included if `withMetadata` is true.",
-				"operationId": "workers-kv-namespace-get-multiple-key-value-pairs",
+		"/storage/kv/namespaces/{namespace_id}/bulk": {
+			"put": {
+				"operationId": "workers-kv-namespace-write-multiple-key-value-pairs",
+				"summary": "Write multiple key-value pairs",
+				"description": "Writes up to 10,000 key-value pairs to the specified Workers KV namespace from a JSON array, with optional metadata and expiration settings for each pair. Existing values and expirations are overwritten. If neither `expiration` nor `expiration_ttl` is specified, the key-value pair will not expire. If both are set, `expiration_ttl` takes precedence. The entire request must be 100 megabytes or less. The result reports the number of successful writes and any keys that failed and should be retried.",
 				"parameters": [
 					{
-						"in": "path",
 						"name": "namespace_id",
+						"in": "path",
 						"required": true,
 						"schema": {
 							"$ref": "#/components/schemas/workers-kv_namespace_identifier"
@@ -356,28 +351,188 @@
 					}
 				],
 				"requestBody": {
+					"required": true,
 					"content": {
 						"application/json": {
 							"schema": {
-								"properties": {
-									"keys": {
-										"description": "Array of keys to retrieve (maximum of 100).",
-										"items": {
-											"$ref": "#/components/schemas/workers-kv_key_name_bulk"
-										},
-										"maxItems": 100,
-										"type": "array"
-									}
-								},
-								"required": ["keys"],
-								"type": "object"
+								"$ref": "#/components/schemas/workers-kv_bulk_write"
 							}
 						}
-					},
-					"required": true
+					}
 				},
 				"responses": {
 					"200": {
+						"description": "Write multiple key-value pairs response.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"allOf": [
+										{
+											"$ref": "#/components/schemas/workers-kv_api-response-common-no-result"
+										},
+										{
+											"properties": {
+												"result": {
+													"$ref": "#/components/schemas/workers-kv_bulk-result"
+												}
+											},
+											"type": "object"
+										}
+									]
+								}
+							}
+						}
+					},
+					"4XX": {
+						"description": "Write multiple key-value pairs response failure.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"allOf": [
+										{
+											"$ref": "#/components/schemas/workers-kv_api-response-common-no-result"
+										},
+										{
+											"properties": {
+												"result": {
+													"$ref": "#/components/schemas/workers-kv_bulk-result"
+												}
+											},
+											"type": "object"
+										}
+									]
+								}
+							}
+						}
+					}
+				},
+				"tags": ["Workers KV Namespace"]
+			}
+		},
+		"/storage/kv/namespaces/{namespace_id}/bulk/delete": {
+			"post": {
+				"operationId": "workers-kv-namespace-delete-multiple-key-value-pairs",
+				"summary": "Delete multiple key-value pairs",
+				"description": "Deletes up to 10,000 key-value pairs from the specified Workers KV namespace. Send a JSON array of the key names to delete. The result reports the number of successful deletions and any keys that failed and should be retried.",
+				"parameters": [
+					{
+						"name": "namespace_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"$ref": "#/components/schemas/workers-kv_namespace_identifier"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/workers-kv_bulk_delete"
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Delete multiple key-value pairs response.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"allOf": [
+										{
+											"$ref": "#/components/schemas/workers-kv_api-response-common-no-result"
+										},
+										{
+											"properties": {
+												"result": {
+													"$ref": "#/components/schemas/workers-kv_bulk-result"
+												}
+											},
+											"type": "object"
+										}
+									]
+								}
+							}
+						}
+					},
+					"4XX": {
+						"description": "Delete multiple key-value pairs response failure.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"allOf": [
+										{
+											"$ref": "#/components/schemas/workers-kv_api-response-common-no-result"
+										},
+										{
+											"properties": {
+												"result": {
+													"$ref": "#/components/schemas/workers-kv_bulk-result"
+												}
+											},
+											"type": "object"
+										}
+									]
+								}
+							}
+						}
+					}
+				},
+				"tags": ["Workers KV Namespace"]
+			}
+		},
+		"/storage/kv/namespaces/{namespace_id}/bulk/get": {
+			"post": {
+				"operationId": "workers-kv-namespace-get-multiple-key-value-pairs",
+				"summary": "Get multiple key-value pairs",
+				"description": "Retrieves the text-based values of up to 100 keys from the specified Workers KV namespace. The result maps each requested key to its value. Set `type` to `json` to parse JSON values instead of returning strings, and set `withMetadata` to `true` to include metadata with each value. Binary values are not supported by this operation.",
+				"parameters": [
+					{
+						"name": "namespace_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"$ref": "#/components/schemas/workers-kv_namespace_identifier"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"keys": {
+										"description": "Array of keys to retrieve (maximum of 100).",
+										"type": "array",
+										"items": {
+											"$ref": "#/components/schemas/workers-kv_key_name_bulk"
+										},
+										"maxItems": 100
+									},
+									"type": {
+										"description": "Return values as strings with `text`, or parse stored JSON values with `json`.",
+										"type": "string",
+										"default": "text",
+										"enum": ["text", "json"]
+									},
+									"withMetadata": {
+										"description": "Whether to include metadata in the response.",
+										"type": "boolean",
+										"default": false
+									}
+								},
+								"required": ["keys"]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Get multiple key-value pairs response.",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -403,32 +558,31 @@
 									]
 								}
 							}
-						},
-						"description": "Get multiple key-value pairs response."
+						}
 					},
 					"4XX": {
+						"description": "Get multiple key-value pairs response failure.",
 						"content": {
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/workers-kv_api-response-common-failure"
 								}
 							}
-						},
-						"description": "Get multiple key-value pairs response failure."
+						}
 					}
 				},
-				"summary": "Get multiple key-value pairs",
 				"tags": ["Workers KV Namespace"]
 			}
 		},
 		"/d1/database": {
 			"get": {
-				"description": "Returns a list of D1 databases.",
 				"operationId": "d1-list-databases",
+				"summary": "List D1 Databases",
+				"description": "List D1 databases in your account.",
 				"parameters": [
 					{
-						"in": "query",
 						"name": "name",
+						"in": "query",
 						"schema": {
 							"description": "a database name to search for.",
 							"type": "string"
@@ -437,6 +591,7 @@
 				],
 				"responses": {
 					"200": {
+						"description": "List D1 databases response",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -447,52 +602,52 @@
 										{
 											"properties": {
 												"result": {
+													"type": "array",
 													"items": {
 														"$ref": "#/components/schemas/d1_database-response"
-													},
-													"type": "array"
+													}
 												},
 												"result_info": {
+													"type": "object",
 													"properties": {
 														"count": {
 															"description": "Total number of results for the requested service",
-															"example": 1,
-															"type": "number"
+															"type": "number",
+															"example": 1
 														}
-													},
-													"type": "object"
+													}
 												}
-											}
+											},
+											"type": "object"
 										}
 									]
 								}
 							}
-						},
-						"description": "List D1 databases response"
+						}
 					},
 					"4XX": {
+						"description": "List D1 databases response failure",
 						"content": {
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/d1_api-response-common-failure"
 								}
 							}
-						},
-						"description": "List D1 databases response failure"
+						}
 					}
 				},
-				"summary": "List D1 Databases",
 				"tags": ["D1"]
 			}
 		},
 		"/d1/database/{database_id}/raw": {
 			"post": {
-				"description": "Returns the query result rows as arrays rather than objects. This is a performance-optimized version of the /query endpoint.",
 				"operationId": "d1-raw-database-query",
+				"summary": "Raw D1 Database query",
+				"description": "Execute a SQL query against a D1 database and return result rows as arrays rather than objects. This is a performance-optimized version of the /query endpoint.",
 				"parameters": [
 					{
-						"in": "path",
 						"name": "database_id",
+						"in": "path",
 						"required": true,
 						"schema": {
 							"$ref": "#/components/schemas/d1_database-identifier"
@@ -500,17 +655,18 @@
 					}
 				],
 				"requestBody": {
+					"required": true,
 					"content": {
 						"application/json": {
 							"schema": {
 								"$ref": "#/components/schemas/d1_batch-query"
 							}
 						}
-					},
-					"required": true
+					}
 				},
 				"responses": {
 					"200": {
+						"description": "Raw query response",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -521,41 +677,379 @@
 										{
 											"properties": {
 												"result": {
+													"type": "array",
 													"items": {
 														"$ref": "#/components/schemas/d1_raw-result-response"
-													},
-													"type": "array"
+													}
 												}
-											}
+											},
+											"type": "object"
 										}
 									]
 								}
 							}
-						},
-						"description": "Raw query response"
+						}
 					},
 					"4XX": {
+						"description": "Query response failure",
 						"content": {
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/d1_api-response-common-failure"
 								}
 							}
-						},
-						"description": "Query response failure"
+						}
 					}
 				},
-				"summary": "Raw D1 Database query",
 				"tags": ["D1"]
+			}
+		},
+		"/workflows/{workflow_name}/instances/{instance_id}/status": {
+			"patch": {
+				"operationId": "wor-change-status-workflow-instance",
+				"summary": "Change status of instance",
+				"description": "Changes the execution status of a workflow instance (e.g., pause, resume, terminate).",
+				"parameters": [
+					{
+						"name": "workflow_name",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"maxLength": 64,
+							"minLength": 1,
+							"pattern": "^[a-zA-Z0-9_][a-zA-Z0-9-_]*$"
+						}
+					},
+					{
+						"name": "instance_id",
+						"in": "path",
+						"description": "Instance identifier. User-created instances match `^[a-zA-Z0-9_][a-zA-Z0-9-_]*$` (max 100 characters); cron-triggered instances can use a longer, system-generated id derived from the cron expression.",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"maxLength": 271,
+							"minLength": 1
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"oneOf": [
+									{
+										"properties": {
+											"status": {
+												"type": "string",
+												"enum": ["pause"]
+											}
+										},
+										"required": ["status"],
+										"type": "object"
+									},
+									{
+										"properties": {
+											"status": {
+												"type": "string",
+												"enum": ["resume"]
+											}
+										},
+										"required": ["status"],
+										"type": "object"
+									},
+									{
+										"properties": {
+											"rollback": {
+												"description": "Run rollback before terminating.",
+												"type": "boolean"
+											},
+											"status": {
+												"type": "string",
+												"enum": ["terminate"]
+											}
+										},
+										"required": ["status"],
+										"type": "object"
+									},
+									{
+										"properties": {
+											"from": {
+												"description": "Step to restart from.",
+												"type": "object",
+												"properties": {
+													"count": {
+														"type": "integer",
+														"exclusiveMinimum": true,
+														"maximum": 9007199254740991,
+														"minimum": 0
+													},
+													"name": {
+														"type": "string",
+														"maxLength": 256,
+														"minLength": 1
+													},
+													"type": {
+														"type": "string",
+														"enum": ["do", "sleep", "waitForEvent"]
+													}
+												},
+												"required": ["name"]
+											},
+											"status": {
+												"type": "string",
+												"enum": ["restart"]
+											}
+										},
+										"required": ["status"],
+										"type": "object"
+									}
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Change status of instance - it can be paused, resumed or terminated.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"errors": {
+											"type": "array",
+											"items": {
+												"properties": {
+													"code": {
+														"type": "number"
+													},
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["code", "message"],
+												"type": "object"
+											},
+											"maxItems": 0
+										},
+										"messages": {
+											"type": "array",
+											"items": {
+												"properties": {
+													"code": {
+														"type": "number"
+													},
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["code", "message"],
+												"type": "object"
+											}
+										},
+										"result": {
+											"type": "object",
+											"properties": {
+												"status": {
+													"type": "string",
+													"enum": [
+														"queued",
+														"running",
+														"paused",
+														"errored",
+														"terminated",
+														"complete",
+														"waitingForPause",
+														"waiting",
+														"rollingBack"
+													]
+												},
+												"timestamp": {
+													"description": "Accepts ISO 8601 with no timezone offsets and in UTC.",
+													"type": "string",
+													"format": "date-time"
+												}
+											},
+											"required": ["status", "timestamp"]
+										},
+										"result_info": {
+											"type": "object",
+											"properties": {
+												"count": {
+													"type": "number"
+												},
+												"cursor": {
+													"type": "string"
+												},
+												"page": {
+													"type": "number"
+												},
+												"per_page": {
+													"type": "number"
+												},
+												"total_count": {
+													"type": "number"
+												},
+												"total_pages": {
+													"type": "number"
+												}
+											},
+											"required": ["per_page", "count", "total_count"]
+										},
+										"success": {
+											"type": "boolean",
+											"enum": [true]
+										}
+									},
+									"required": ["success", "errors", "result", "messages"]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Bad Request.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"errors": {
+											"type": "array",
+											"items": {
+												"properties": {
+													"code": {
+														"type": "number"
+													},
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["code", "message"],
+												"type": "object"
+											}
+										},
+										"messages": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											}
+										},
+										"result": {
+											"type": "object",
+											"enum": [null],
+											"nullable": true
+										},
+										"success": {
+											"type": "boolean",
+											"enum": [false]
+										}
+									},
+									"required": ["success", "messages", "errors", "result"]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Instance not found.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"errors": {
+											"type": "array",
+											"items": {
+												"properties": {
+													"code": {
+														"type": "number"
+													},
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["code", "message"],
+												"type": "object"
+											}
+										},
+										"messages": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											}
+										},
+										"result": {
+											"type": "object",
+											"enum": [null],
+											"nullable": true
+										},
+										"success": {
+											"type": "boolean",
+											"enum": [false]
+										}
+									},
+									"required": ["success", "messages", "errors", "result"]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Instance not in a restartable state.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"errors": {
+											"type": "array",
+											"items": {
+												"properties": {
+													"code": {
+														"type": "number"
+													},
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["code", "message"],
+												"type": "object"
+											}
+										},
+										"messages": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											}
+										},
+										"result": {
+											"type": "object",
+											"enum": [null],
+											"nullable": true
+										},
+										"success": {
+											"type": "boolean",
+											"enum": [false]
+										}
+									},
+									"required": ["success", "messages", "errors", "result"]
+								}
+							}
+						}
+					}
+				},
+				"tags": ["Workflows"]
 			}
 		},
 		"/workers/durable_objects/namespaces": {
 			"get": {
-				"description": "Returns the Durable Object namespaces owned by an account.",
 				"operationId": "durable-objects-namespace-list-namespaces",
+				"summary": "List Durable Object Namespaces",
+				"description": "Returns the Durable Object namespaces owned by an account.",
 				"parameters": [],
 				"responses": {
 					"200": {
+						"description": "List Namespaces response.",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -566,10 +1060,10 @@
 										{
 											"properties": {
 												"result": {
+													"type": "array",
 													"items": {
 														"$ref": "#/components/schemas/workers_namespace"
-													},
-													"type": "array"
+													}
 												}
 											},
 											"type": "object"
@@ -577,10 +1071,10 @@
 									]
 								}
 							}
-						},
-						"description": "List Namespaces response."
+						}
 					},
 					"4XX": {
+						"description": "List Namespaces response failure.",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -593,10 +1087,10 @@
 												{
 													"properties": {
 														"result": {
+															"type": "array",
 															"items": {
 																"$ref": "#/components/schemas/workers_namespace"
-															},
-															"type": "array"
+															}
 														}
 													},
 													"type": "object"
@@ -609,50 +1103,50 @@
 									]
 								}
 							}
-						},
-						"description": "List Namespaces response failure."
+						}
 					}
 				},
-				"summary": "List Namespaces",
 				"tags": ["Durable Objects Namespace"]
 			}
 		},
 		"/workers/durable_objects/namespaces/{id}/objects": {
 			"get": {
-				"description": "Returns the Durable Objects in a given namespace.",
 				"operationId": "durable-objects-namespace-list-objects",
+				"summary": "List Objects in a Durable Object namespace",
+				"description": "Returns the Durable Objects in a given Durable Object namespace.",
 				"parameters": [
 					{
-						"in": "path",
 						"name": "id",
+						"in": "path",
 						"required": true,
 						"schema": {
 							"$ref": "#/components/schemas/workers_schemas-id"
 						}
 					},
 					{
-						"in": "query",
 						"name": "limit",
+						"in": "query",
 						"schema": {
-							"default": 1000,
 							"description": "The number of objects to return. The cursor attribute may be used to iterate over the next batch of objects if there are more than the limit.",
+							"type": "number",
+							"default": 1000,
 							"maximum": 10000,
-							"minimum": 10,
-							"type": "number"
+							"minimum": 10
 						}
 					},
 					{
-						"in": "query",
 						"name": "cursor",
+						"in": "query",
 						"schema": {
 							"description": "Opaque token indicating the position from which to continue when requesting the next set of records. A valid value for the cursor can be obtained from the cursors object in the result_info structure.",
-							"example": "AAAAANuhDN7SjacTnSVsDu3WW1Lvst6dxJGTjRY5BhxPXdf6L6uTcpd_NVtjhn11OUYRsVEykxoUwF-JQU4dn6QylZSKTOJuG0indrdn_MlHpMRtsxgXjs-RPdHYIVm3odE_uvEQ_dTQGFm8oikZMohns34DLBgrQpc",
-							"type": "string"
+							"type": "string",
+							"example": "AAAAANuhDN7SjacTnSVsDu3WW1Lvst6dxJGTjRY5BhxPXdf6L6uTcpd_NVtjhn11OUYRsVEykxoUwF-JQU4dn6QylZSKTOJuG0indrdn_MlHpMRtsxgXjs-RPdHYIVm3odE_uvEQ_dTQGFm8oikZMohns34DLBgrQpc"
 						}
 					}
 				],
 				"responses": {
 					"200": {
+						"description": "List Objects response.",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -663,23 +1157,23 @@
 										{
 											"properties": {
 												"result": {
+													"type": "array",
 													"items": {
 														"$ref": "#/components/schemas/workers_object"
-													},
-													"type": "array"
+													}
 												},
 												"result_info": {
+													"type": "object",
 													"properties": {
 														"count": {
 															"description": "Total results returned based on your list parameters.",
-															"example": 1,
-															"type": "number"
+															"type": "number",
+															"example": 1
 														},
 														"cursor": {
 															"$ref": "#/components/schemas/workers_cursor"
 														}
-													},
-													"type": "object"
+													}
 												}
 											},
 											"type": "object"
@@ -687,10 +1181,10 @@
 									]
 								}
 							}
-						},
-						"description": "List Objects response."
+						}
 					},
 					"4XX": {
+						"description": "List Objects response failure.",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -703,23 +1197,23 @@
 												{
 													"properties": {
 														"result": {
+															"type": "array",
 															"items": {
 																"$ref": "#/components/schemas/workers_object"
-															},
-															"type": "array"
+															}
 														},
 														"result_info": {
+															"type": "object",
 															"properties": {
 																"count": {
 																	"description": "Total results returned based on your list parameters.",
-																	"example": 1,
-																	"type": "number"
+																	"type": "number",
+																	"example": 1
 																},
 																"cursor": {
 																	"$ref": "#/components/schemas/workers_cursor"
 																}
-															},
-															"type": "object"
+															}
 														}
 													},
 													"type": "object"
@@ -732,21 +1226,25 @@
 									]
 								}
 							}
-						},
-						"description": "List Objects response failure."
+						}
 					}
 				},
-				"summary": "List Objects",
 				"tags": ["Durable Objects Namespace"]
 			}
 		},
 		"/r2/buckets": {
 			"get": {
-				"description": "Lists all R2 buckets on your account.",
 				"operationId": "r2-list-buckets",
-				"parameters": [],
+				"summary": "List Buckets",
+				"description": "Lists a page of R2 buckets in the account and selected jurisdiction. Use the returned cursor to retrieve the next page.",
+				"parameters": [
+					{
+						"$ref": "#/components/parameters/r2_cf-r2-jurisdiction"
+					}
+				],
 				"responses": {
 					"200": {
+						"description": "List Buckets response.",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -757,15 +1255,16 @@
 										{
 											"properties": {
 												"result": {
+													"type": "object",
 													"properties": {
 														"buckets": {
+															"type": "array",
 															"items": {
 																"$ref": "#/components/schemas/r2_bucket"
-															},
-															"type": "array"
+															}
 														}
 													},
-													"type": "object"
+													"required": ["buckets"]
 												}
 											},
 											"type": "object"
@@ -773,40 +1272,43 @@
 									]
 								}
 							}
-						},
-						"description": "List Buckets response."
+						}
 					},
 					"4XX": {
+						"description": "List Buckets response failure.",
 						"content": {
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/r2_v4_response_failure"
 								}
 							}
-						},
-						"description": "List Buckets response failure."
+						}
 					}
 				},
-				"summary": "List Buckets",
 				"tags": ["R2 Bucket"]
 			}
 		},
 		"/r2/buckets/{bucket_name}": {
 			"get": {
-				"description": "Gets properties of an existing R2 bucket.",
 				"operationId": "r2-get-bucket",
+				"summary": "Get Bucket",
+				"description": "Gets properties of an existing R2 bucket.",
 				"parameters": [
 					{
-						"in": "path",
 						"name": "bucket_name",
+						"in": "path",
 						"required": true,
 						"schema": {
 							"$ref": "#/components/schemas/r2_bucket_name"
 						}
+					},
+					{
+						"$ref": "#/components/parameters/r2_cf-r2-jurisdiction"
 					}
 				],
 				"responses": {
 					"200": {
+						"description": "Get Bucket response.",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -825,22 +1327,1270 @@
 									]
 								}
 							}
-						},
-						"description": "Get Bucket response."
+						}
 					},
 					"4XX": {
+						"description": "Get Bucket response failure.",
 						"content": {
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/r2_v4_response_failure"
 								}
 							}
-						},
-						"description": "Get Bucket response failure."
+						}
 					}
 				},
-				"summary": "Get Bucket",
 				"tags": ["R2 Bucket"]
+			}
+		},
+		"/flagship/apps/{app_id}/flags": {
+			"get": {
+				"operationId": "flagship_list_flags",
+				"summary": "List flags",
+				"description": "Lists an app's flags ordered by key. Pass `cursor` from `result_info` to page forward; a null cursor indicates the last page.",
+				"parameters": [
+					{
+						"name": "app_id",
+						"in": "path",
+						"description": "Flagship app ID returned when the app was created.",
+						"required": true,
+						"schema": {
+							"description": "Flagship app ID returned when the app was created.",
+							"type": "string"
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"description": "Max items to return (1–200).",
+						"schema": {
+							"description": "Max items to return (1–200).",
+							"type": "integer",
+							"maximum": 200,
+							"minimum": 1
+						}
+					},
+					{
+						"name": "cursor",
+						"in": "query",
+						"description": "Pagination cursor from a previous response.",
+						"schema": {
+							"description": "Pagination cursor from a previous response.",
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Paginated list of flags.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"errors": {
+											"type": "array",
+											"items": {
+												"properties": {
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["message"],
+												"type": "object"
+											}
+										},
+										"messages": {
+											"type": "array",
+											"items": {
+												"properties": {
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["message"],
+												"type": "object"
+											}
+										},
+										"result": {
+											"$ref": "#/components/schemas/flagship_FlagsPage"
+										},
+										"result_info": {
+											"$ref": "#/components/schemas/flagship_ResultInfo"
+										},
+										"success": {
+											"type": "boolean"
+										}
+									},
+									"required": [
+										"success",
+										"result",
+										"result_info",
+										"errors",
+										"messages"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Bad request.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Unauthorized.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Forbidden.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Not found.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Too many requests.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					}
+				},
+				"tags": ["Flags"]
+			},
+			"post": {
+				"operationId": "flagship_create_flag",
+				"summary": "Create flag",
+				"description": "Creates a flag. Returns 409 if the key already exists. `type` is always inferred from variation values; legacy request-side values are ignored. Optional `metadata` can be attached at creation.",
+				"parameters": [
+					{
+						"name": "app_id",
+						"in": "path",
+						"description": "Flagship app ID returned when the app was created.",
+						"required": true,
+						"schema": {
+							"description": "Flagship app ID returned when the app was created.",
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"default_variation": {
+										"description": "Variation the API serves when the flag is off, or when it's on but no rule matches the context. Must be a key in `variations`.",
+										"type": "string",
+										"minLength": 1
+									},
+									"description": {
+										"description": "Optional operator-facing description. It does not affect flag evaluation.",
+										"type": "string",
+										"maxLength": 512,
+										"nullable": true
+									},
+									"enabled": {
+										"description": "When false, the flag bypasses all rules and always serves `default_variation`.",
+										"type": "boolean"
+									},
+									"key": {
+										"description": "Unique identifier for the flag within an app. Used in all evaluation and SDK calls.",
+										"type": "string",
+										"maxLength": 64,
+										"minLength": 1,
+										"pattern": "^[a-zA-Z0-9_-]+$"
+									},
+									"metadata": {
+										"description": "Key-value metadata associated with the flag. `null` or an empty object clears existing metadata; omission semantics depend on the endpoint (PUT clears it, PATCH preserves it).",
+										"type": "object",
+										"additionalProperties": {
+											"anyOf": [
+												{
+													"type": "boolean"
+												},
+												{
+													"type": "string"
+												},
+												{
+													"type": "number"
+												}
+											]
+										},
+										"maxProperties": 32,
+										"nullable": true
+									},
+									"rules": {
+										"description": "Targeting rules evaluated in ascending `priority`; the first matching rule wins. An empty array means the flag always serves `default_variation`.",
+										"type": "array",
+										"items": {
+											"$ref": "#/components/schemas/flagship_Rule"
+										}
+									},
+									"type": {
+										"description": "Deprecated compatibility field. Omit it; the API ignores this value and infers the type from the flag's variations.",
+										"type": "string",
+										"enum": ["boolean", "string", "number", "json"],
+										"deprecated": true
+									},
+									"variations": {
+										"description": "Map of variation name to value. All values share the same type (boolean, string, number, or JSON object/array), and each serialized value stays within 10KB.",
+										"type": "object",
+										"additionalProperties": {
+											"$ref": "#/components/schemas/flagship_JsonValue"
+										}
+									}
+								},
+								"additionalProperties": false,
+								"required": [
+									"key",
+									"default_variation",
+									"variations",
+									"rules",
+									"enabled"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"201": {
+						"description": "Flag created.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"errors": {
+											"type": "array",
+											"items": {
+												"properties": {
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["message"],
+												"type": "object"
+											}
+										},
+										"messages": {
+											"type": "array",
+											"items": {
+												"properties": {
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["message"],
+												"type": "object"
+											}
+										},
+										"result": {
+											"$ref": "#/components/schemas/flagship_Flag"
+										},
+										"success": {
+											"type": "boolean"
+										}
+									},
+									"required": ["success", "result", "errors", "messages"]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Bad request.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Unauthorized.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Forbidden.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Not found.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Too many requests.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					}
+				},
+				"tags": ["Flags"]
+			}
+		},
+		"/flagship/apps/{app_id}/flags/{flag_key}": {
+			"get": {
+				"operationId": "flagship_get_flag",
+				"summary": "Get flag",
+				"description": "Returns the full flag definition including rules, variations, metadata, and audit fields.",
+				"parameters": [
+					{
+						"name": "app_id",
+						"in": "path",
+						"description": "Flagship app ID returned when the app was created.",
+						"required": true,
+						"schema": {
+							"description": "Flagship app ID returned when the app was created.",
+							"type": "string"
+						}
+					},
+					{
+						"name": "flag_key",
+						"in": "path",
+						"description": "Case-sensitive key identifying the flag within the app.",
+						"required": true,
+						"schema": {
+							"description": "Case-sensitive key identifying the flag within the app.",
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Flag details.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"errors": {
+											"type": "array",
+											"items": {
+												"properties": {
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["message"],
+												"type": "object"
+											}
+										},
+										"messages": {
+											"type": "array",
+											"items": {
+												"properties": {
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["message"],
+												"type": "object"
+											}
+										},
+										"result": {
+											"$ref": "#/components/schemas/flagship_Flag"
+										},
+										"success": {
+											"type": "boolean"
+										}
+									},
+									"required": ["success", "result", "errors", "messages"]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Bad request.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Unauthorized.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Forbidden.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Not found.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Too many requests.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					}
+				},
+				"tags": ["Flags"]
+			},
+			"put": {
+				"operationId": "flagship_update_flag",
+				"summary": "Update flag",
+				"description": "Replaces the entire flag definition. Omitted fields are cleared, not preserved — read before writing. The path key identifies the flag and cannot be renamed by changing the body `key`. A changelog entry is appended when the flag content actually changes; identical updates are no-ops.",
+				"parameters": [
+					{
+						"name": "app_id",
+						"in": "path",
+						"description": "Flagship app ID returned when the app was created.",
+						"required": true,
+						"schema": {
+							"description": "Flagship app ID returned when the app was created.",
+							"type": "string"
+						}
+					},
+					{
+						"name": "flag_key",
+						"in": "path",
+						"description": "Case-sensitive key identifying the flag within the app.",
+						"required": true,
+						"schema": {
+							"description": "Case-sensitive key identifying the flag within the app.",
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"default_variation": {
+										"description": "Variation the API serves when the flag is off, or when it's on but no rule matches the context. Must be a key in `variations`.",
+										"type": "string",
+										"minLength": 1
+									},
+									"description": {
+										"description": "Optional operator-facing description. It does not affect flag evaluation.",
+										"type": "string",
+										"maxLength": 512,
+										"nullable": true
+									},
+									"enabled": {
+										"description": "When false, the flag bypasses all rules and always serves `default_variation`.",
+										"type": "boolean"
+									},
+									"key": {
+										"description": "Unique identifier for the flag within an app. Used in all evaluation and SDK calls.",
+										"type": "string",
+										"maxLength": 64,
+										"minLength": 1,
+										"pattern": "^[a-zA-Z0-9_-]+$"
+									},
+									"metadata": {
+										"description": "Key-value metadata associated with the flag. `null` or an empty object clears existing metadata; omission semantics depend on the endpoint (PUT clears it, PATCH preserves it).",
+										"type": "object",
+										"additionalProperties": {
+											"anyOf": [
+												{
+													"type": "boolean"
+												},
+												{
+													"type": "string"
+												},
+												{
+													"type": "number"
+												}
+											]
+										},
+										"maxProperties": 32,
+										"nullable": true
+									},
+									"rules": {
+										"description": "Targeting rules evaluated in ascending `priority`; the first matching rule wins. An empty array means the flag always serves `default_variation`.",
+										"type": "array",
+										"items": {
+											"$ref": "#/components/schemas/flagship_Rule"
+										}
+									},
+									"type": {
+										"description": "Deprecated compatibility field. Omit it; the API ignores this value and infers the type from the flag's variations.",
+										"type": "string",
+										"enum": ["boolean", "string", "number", "json"],
+										"deprecated": true
+									},
+									"variations": {
+										"description": "Map of variation name to value. All values share the same type (boolean, string, number, or JSON object/array), and each serialized value stays within 10KB.",
+										"type": "object",
+										"additionalProperties": {
+											"$ref": "#/components/schemas/flagship_JsonValue"
+										}
+									}
+								},
+								"additionalProperties": false,
+								"required": [
+									"key",
+									"default_variation",
+									"variations",
+									"rules",
+									"enabled"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Updated flag.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"errors": {
+											"type": "array",
+											"items": {
+												"properties": {
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["message"],
+												"type": "object"
+											}
+										},
+										"messages": {
+											"type": "array",
+											"items": {
+												"properties": {
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["message"],
+												"type": "object"
+											}
+										},
+										"result": {
+											"$ref": "#/components/schemas/flagship_Flag"
+										},
+										"success": {
+											"type": "boolean"
+										}
+									},
+									"required": ["success", "result", "errors", "messages"]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Bad request.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Unauthorized.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Forbidden.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Not found.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Too many requests.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					}
+				},
+				"tags": ["Flags"]
+			},
+			"patch": {
+				"operationId": "flagship_patch_flag",
+				"summary": "Partially update flag",
+				"description": "Applies a partial update to lightweight flag fields: `enabled`, `description`, `metadata`, and `default_variation`. Only fields present in the request body are modified; omitted fields are preserved. `metadata: null` or an empty object clears metadata. `default_variation` must exist in the current `variations`. Structural changes to `variations` and `rules` use PUT. A changelog entry is appended when the flag content actually changes.",
+				"parameters": [
+					{
+						"name": "app_id",
+						"in": "path",
+						"description": "Flagship app ID returned when the app was created.",
+						"required": true,
+						"schema": {
+							"description": "Flagship app ID returned when the app was created.",
+							"type": "string"
+						}
+					},
+					{
+						"name": "flag_key",
+						"in": "path",
+						"description": "Case-sensitive key identifying the flag within the app.",
+						"required": true,
+						"schema": {
+							"description": "Case-sensitive key identifying the flag within the app.",
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"default_variation": {
+										"description": "Variation the API serves when the flag is off, or when it's on but no rule matches the context. Must be a key in `variations`.",
+										"type": "string",
+										"minLength": 1
+									},
+									"description": {
+										"description": "Optional operator-facing description. It does not affect flag evaluation.",
+										"type": "string",
+										"maxLength": 512,
+										"nullable": true
+									},
+									"enabled": {
+										"description": "When false, the flag bypasses all rules and always serves `default_variation`.",
+										"type": "boolean"
+									},
+									"metadata": {
+										"description": "Key-value metadata associated with the flag. `null` or an empty object clears existing metadata; omission semantics depend on the endpoint (PUT clears it, PATCH preserves it).",
+										"type": "object",
+										"additionalProperties": {
+											"anyOf": [
+												{
+													"type": "boolean"
+												},
+												{
+													"type": "string"
+												},
+												{
+													"type": "number"
+												}
+											]
+										},
+										"maxProperties": 32,
+										"nullable": true
+									}
+								},
+								"additionalProperties": false
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Updated flag.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"errors": {
+											"type": "array",
+											"items": {
+												"properties": {
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["message"],
+												"type": "object"
+											}
+										},
+										"messages": {
+											"type": "array",
+											"items": {
+												"properties": {
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["message"],
+												"type": "object"
+											}
+										},
+										"result": {
+											"$ref": "#/components/schemas/flagship_Flag"
+										},
+										"success": {
+											"type": "boolean"
+										}
+									},
+									"required": ["success", "result", "errors", "messages"]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Bad request.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Unauthorized.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Forbidden.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Not found.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Too many requests.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					}
+				},
+				"tags": ["Flags"]
+			},
+			"delete": {
+				"operationId": "flagship_delete_flag",
+				"summary": "Delete flag",
+				"description": "Deletes a flag permanently. After deletion propagates, direct evaluations return not found; typed binding accessors may return the caller-supplied default. Cannot be undone.",
+				"parameters": [
+					{
+						"name": "app_id",
+						"in": "path",
+						"description": "Flagship app ID returned when the app was created.",
+						"required": true,
+						"schema": {
+							"description": "Flagship app ID returned when the app was created.",
+							"type": "string"
+						}
+					},
+					{
+						"name": "flag_key",
+						"in": "path",
+						"description": "Case-sensitive key identifying the flag within the app.",
+						"required": true,
+						"schema": {
+							"description": "Case-sensitive key identifying the flag within the app.",
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Flag deleted.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"errors": {
+											"type": "array",
+											"items": {
+												"properties": {
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["message"],
+												"type": "object"
+											}
+										},
+										"messages": {
+											"type": "array",
+											"items": {
+												"properties": {
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["message"],
+												"type": "object"
+											}
+										},
+										"result": {
+											"$ref": "#/components/schemas/flagship_DeleteFlagResult"
+										},
+										"success": {
+											"type": "boolean"
+										}
+									},
+									"required": ["success", "result", "errors", "messages"]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Bad request.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Unauthorized.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Forbidden.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Not found.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Too many requests.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					}
+				},
+				"tags": ["Flags"]
+			}
+		},
+		"/flagship/apps/{app_id}/evaluate": {
+			"get": {
+				"operationId": "flagship_evaluate_flag",
+				"summary": "Evaluate flag from query context",
+				"description": "Evaluates a flag against the provided context. Pass context attributes as query parameters; values are coerced to numbers or booleans where unambiguous. For low-latency in-Worker evaluation, prefer the Flagship binding over this endpoint.",
+				"parameters": [
+					{
+						"name": "app_id",
+						"in": "path",
+						"description": "Flagship app ID returned when the app was created.",
+						"required": true,
+						"schema": {
+							"description": "Flagship app ID returned when the app was created.",
+							"type": "string"
+						}
+					},
+					{
+						"name": "flagKey",
+						"in": "query",
+						"description": "The flag key to evaluate.",
+						"required": true,
+						"schema": {
+							"description": "The flag key to evaluate.",
+							"type": "string"
+						}
+					},
+					{
+						"name": "targetingKey",
+						"in": "query",
+						"description": "Context targeting key (per OpenFeature spec); used for percentage rollout bucketing.",
+						"schema": {
+							"description": "Context targeting key (per OpenFeature spec); used for percentage rollout bucketing.",
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Flag evaluation result.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_EvaluationResult"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Missing or invalid flagKey.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_EvaluationError"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Unauthorized.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Forbidden.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Flag or app not found.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_EvaluationError"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Evaluation error.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_EvaluationError"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Flag store temporarily unavailable.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_EvaluationError"
+								}
+							}
+						}
+					}
+				},
+				"tags": ["Evaluation"]
+			},
+			"post": {
+				"operationId": "flagship_evaluate_flag_post",
+				"summary": "Evaluate flag with JSON context",
+				"description": "Evaluates a flag against the provided context, passed as a JSON request body (OFREP-shaped) rather than query parameters. Returns the same response shape as the GET variant.",
+				"parameters": [
+					{
+						"name": "app_id",
+						"in": "path",
+						"description": "Flagship app ID returned when the app was created.",
+						"required": true,
+						"schema": {
+							"description": "Flagship app ID returned when the app was created.",
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"context": {
+										"description": "Evaluation attributes keyed by name. Values may be any JSON value; the context supports up to 100 entries, nesting depth of 10, 10,000 values, and 32 KB.",
+										"type": "object",
+										"default": {},
+										"additionalProperties": {
+											"$ref": "#/components/schemas/flagship_JsonValue"
+										}
+									},
+									"flagKey": {
+										"description": "Key of the flag to evaluate within the app.",
+										"type": "string",
+										"maxLength": 64,
+										"minLength": 1,
+										"pattern": "^[a-zA-Z0-9_-]+$"
+									}
+								},
+								"additionalProperties": false,
+								"required": ["flagKey"]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Flag evaluation result.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_EvaluationResult"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Missing or invalid flagKey, or malformed context.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_EvaluationError"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Unauthorized.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Forbidden.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_Error"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Flag or app not found.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_EvaluationError"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Evaluation error.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_EvaluationError"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Flag store temporarily unavailable.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/flagship_EvaluationError"
+								}
+							}
+						}
+					}
+				},
+				"tags": ["Evaluation"]
 			}
 		},
 		"/r2/buckets/{bucket_name}/objects": {
@@ -879,6 +2629,14 @@
 							"type": "string"
 						},
 						"description": "Pagination cursor from previous response"
+					},
+					{
+						"in": "query",
+						"name": "start_after",
+						"schema": {
+							"type": "string"
+						},
+						"description": "Only return objects with keys lexicographically after this key"
 					},
 					{
 						"in": "query",
@@ -1007,6 +2765,69 @@
 			}
 		},
 		"/r2/buckets/{bucket_name}/objects/{object_key}": {
+			"delete": {
+				"description": "Delete an object from an R2 bucket.",
+				"operationId": "r2-bucket-delete-object",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "bucket_name",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"in": "path",
+						"name": "object_key",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"allOf": [
+										{
+											"$ref": "#/components/schemas/workers_api-response-common"
+										},
+										{
+											"type": "object",
+											"properties": {
+												"result": {
+													"type": "object",
+													"properties": {
+														"key": {
+															"type": "string"
+														}
+													}
+												}
+											}
+										}
+									]
+								}
+							}
+						},
+						"description": "Delete object response."
+					},
+					"4XX": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/workers_api-response-common-failure"
+								}
+							}
+						},
+						"description": "Delete object failure."
+					}
+				},
+				"summary": "Delete Object from R2 Bucket",
+				"tags": ["R2 Bucket"]
+			},
 			"get": {
 				"description": "Get an object from an R2 bucket. Use cf-metadata-only header for HEAD-like behavior.",
 				"operationId": "r2-bucket-get-object",
@@ -1282,6 +3103,518 @@
 				"tags": ["Local Explorer"]
 			}
 		},
+		"/local/scheduled": {
+			"post": {
+				"description": "Dispatches one scheduled invocation to the exact Worker available to Local Explorer under the requested name.",
+				"operationId": "local-explorer-dispatch-scheduled",
+				"parameters": [
+					{
+						"in": "query",
+						"name": "worker",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						},
+						"description": "Exact Worker name available to Local Explorer."
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/local-explorer_scheduled-request"
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"allOf": [
+										{
+											"$ref": "#/components/schemas/workers_api-response-common"
+										},
+										{
+											"type": "object",
+											"required": ["result"],
+											"properties": {
+												"result": {
+													"$ref": "#/components/schemas/local-explorer_scheduled-result"
+												}
+											}
+										}
+									]
+								}
+							}
+						},
+						"description": "Scheduled invocation result."
+					},
+					"4XX": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/workers_api-response-common-failure"
+								}
+							}
+						},
+						"description": "Scheduled invocation request failure."
+					}
+				},
+				"summary": "Dispatch Scheduled Invocation",
+				"tags": ["Local Explorer"]
+			}
+		},
+		"/local/email/routing": {
+			"get": {
+				"description": "Lists emails received by any email() handler during this dev session. Use `capture_id` with `worker` for canonical exact-capture details, or `email_id` for compatibility Message-ID lookup. The two identifiers are mutually exclusive.",
+				"operationId": "email-list-routing",
+				"parameters": [
+					{
+						"in": "query",
+						"name": "worker",
+						"schema": {
+							"type": "string"
+						},
+						"description": "Only return emails received by this worker's email() handler."
+					},
+					{
+						"in": "query",
+						"name": "email_id",
+						"schema": {
+							"type": "string"
+						},
+						"description": "Compatibility lookup by RFC Message-ID. Returns the newest match and accepts bracketed or bracket-stripped values."
+					},
+					{
+						"in": "query",
+						"name": "capture_id",
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Canonical identifier for one captured delivery. Requires `worker` and never falls back to Message-ID lookup."
+					},
+					{
+						"in": "query",
+						"name": "cursor",
+						"schema": {
+							"type": "string"
+						},
+						"description": "Opaque cursor for the next page of emails."
+					},
+					{
+						"in": "query",
+						"name": "per_page",
+						"schema": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 100,
+							"default": 25
+						},
+						"description": "Number of emails per page."
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"allOf": [
+										{
+											"$ref": "#/components/schemas/workers_api-response-common"
+										},
+										{
+											"properties": {
+												"result": {
+													"oneOf": [
+														{
+															"items": {
+																"$ref": "#/components/schemas/email_routing-item"
+															},
+															"type": "array"
+														},
+														{
+															"$ref": "#/components/schemas/email_routing-detail"
+														}
+													]
+												},
+												"result_info": {
+													"type": "object",
+													"properties": {
+														"count": {
+															"type": "number"
+														},
+														"cursor": {
+															"type": "string"
+														},
+														"per_page": {
+															"type": "integer"
+														},
+														"has_more": {
+															"type": "boolean"
+														}
+													}
+												}
+											},
+											"type": "object"
+										}
+									]
+								}
+							}
+						},
+						"description": "List received emails response."
+					},
+					"4XX": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/workers_api-response-common-failure"
+								}
+							}
+						},
+						"description": "List received emails failure."
+					}
+				},
+				"summary": "List Received Emails",
+				"tags": ["Email"]
+			}
+		},
+		"/local/email/routing/resend": {
+			"post": {
+				"description": "Replays the stored bytes of one exact Routing capture to the same Worker's email() handler with a new Message-ID.",
+				"operationId": "email-resend-routing",
+				"parameters": [
+					{
+						"in": "query",
+						"name": "worker",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						},
+						"description": "Worker that owns the exact Routing capture."
+					},
+					{
+						"in": "query",
+						"name": "capture_id",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Opaque identifier for the exact captured delivery."
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"allOf": [
+										{
+											"$ref": "#/components/schemas/workers_api-response-common"
+										},
+										{
+											"type": "object",
+											"properties": {
+												"result": {
+													"type": "object",
+													"properties": {
+														"messageId": {
+															"type": "string"
+														},
+														"outcome": {
+															"type": "string",
+															"enum": ["ok", "exception"]
+														},
+														"rejectReason": {
+															"type": "string"
+														},
+														"capturedPortion": {
+															"type": "boolean"
+														}
+													},
+													"required": [
+														"messageId",
+														"outcome",
+														"capturedPortion"
+													]
+												}
+											}
+										}
+									]
+								}
+							}
+						},
+						"description": "Email resend result."
+					},
+					"4XX": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/workers_api-response-common-failure"
+								}
+							}
+						},
+						"description": "Email resend failure."
+					}
+				},
+				"summary": "Resend Received Email",
+				"tags": ["Email"]
+			}
+		},
+		"/local/email/routing/resend/draft": {
+			"get": {
+				"description": "Projects one complete composer-originated Routing capture back into structured composer fields.",
+				"operationId": "email-resend-draft-routing",
+				"parameters": [
+					{
+						"in": "query",
+						"name": "worker",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						},
+						"description": "Worker that owns the exact Routing capture."
+					},
+					{
+						"in": "query",
+						"name": "capture_id",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "Opaque identifier for the exact captured delivery."
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"allOf": [
+										{
+											"$ref": "#/components/schemas/workers_api-response-common"
+										},
+										{
+											"type": "object",
+											"properties": {
+												"result": {
+													"$ref": "#/components/schemas/email_send-request"
+												}
+											}
+										}
+									]
+								}
+							}
+						},
+						"description": "Composer projection response."
+					},
+					"4XX": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/workers_api-response-common-failure"
+								}
+							}
+						},
+						"description": "Composer projection failure."
+					}
+				},
+				"summary": "Get Received Email Resend Draft",
+				"tags": ["Email"]
+			}
+		},
+		"/local/email/routing/send": {
+			"post": {
+				"description": "Sends a test email to trigger the worker's email() handler. Only the first `to` address is used as the envelope recipient; any additional to and cc addresses appear only in the composed MIME headers. bcc addresses are accepted but, by convention, are not written into the composed message.",
+				"operationId": "email-send-routing",
+				"parameters": [
+					{
+						"in": "query",
+						"name": "worker",
+						"required": true,
+						"schema": {
+							"type": "string"
+						},
+						"description": "Deliver the test email directly to this worker's email() handler. Required because a single dev port can serve multiple workers, so the target cannot be inferred from the recipient address."
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/email_send-request"
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"allOf": [
+										{
+											"$ref": "#/components/schemas/workers_api-response-common"
+										},
+										{
+											"properties": {
+												"result": {
+													"type": "object",
+													"properties": {
+														"messageId": {
+															"type": "string",
+															"description": "RFC Message-ID header value of the delivered test email."
+														},
+														"outcome": {
+															"type": "string",
+															"enum": ["ok", "exception"],
+															"description": "Whether the handler ran to completion or threw."
+														},
+														"rejectReason": {
+															"type": "string",
+															"description": "Reason passed to setReject(), if the handler rejected the message."
+														}
+													}
+												}
+											},
+											"type": "object"
+										}
+									]
+								}
+							}
+						},
+						"description": "Send test email response."
+					},
+					"4XX": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/workers_api-response-common-failure"
+								}
+							}
+						},
+						"description": "Send test email failure."
+					}
+				},
+				"summary": "Send Test Email",
+				"tags": ["Email"]
+			}
+		},
+		"/local/email/sending": {
+			"get": {
+				"description": "Lists emails sent through send_email bindings during this dev session, or returns one email's details when `email_id` is provided.",
+				"operationId": "email-list-sending",
+				"parameters": [
+					{
+						"in": "query",
+						"name": "worker",
+						"schema": {
+							"type": "string"
+						},
+						"description": "Only return emails sent through this worker's send_email bindings."
+					},
+					{
+						"in": "query",
+						"name": "email_id",
+						"schema": {
+							"type": "string"
+						},
+						"description": "Return the details for this email instead of a paginated list."
+					},
+					{
+						"in": "query",
+						"name": "cursor",
+						"schema": {
+							"type": "string"
+						},
+						"description": "Opaque cursor for the next page of emails."
+					},
+					{
+						"in": "query",
+						"name": "per_page",
+						"schema": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 100,
+							"default": 25
+						},
+						"description": "Number of emails per page."
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"allOf": [
+										{
+											"$ref": "#/components/schemas/workers_api-response-common"
+										},
+										{
+											"properties": {
+												"result": {
+													"oneOf": [
+														{
+															"items": {
+																"$ref": "#/components/schemas/email_sending-item"
+															},
+															"type": "array"
+														},
+														{
+															"$ref": "#/components/schemas/email_sending-detail"
+														}
+													]
+												},
+												"result_info": {
+													"type": "object",
+													"properties": {
+														"count": {
+															"type": "number"
+														},
+														"cursor": {
+															"type": "string"
+														},
+														"per_page": {
+															"type": "integer"
+														},
+														"has_more": {
+															"type": "boolean"
+														}
+													}
+												}
+											},
+											"type": "object"
+										}
+									]
+								}
+							}
+						},
+						"description": "List sent emails response."
+					},
+					"4XX": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/workers_api-response-common-failure"
+								}
+							}
+						},
+						"description": "List sent emails failure."
+					}
+				},
+				"summary": "List Sent Emails",
+				"tags": ["Email"]
+			}
+		},
 		"/workflows": {
 			"get": {
 				"description": "Returns the workflows configured for local development.",
@@ -1497,6 +3830,24 @@
 							],
 							"description": "Filter instances by status."
 						}
+					},
+					{
+						"in": "query",
+						"name": "date_start",
+						"schema": {
+							"type": "string",
+							"format": "date-time",
+							"description": "Only return instances created at or after this time. Accepts ISO 8601 with no timezone offsets and in UTC."
+						}
+					},
+					{
+						"in": "query",
+						"name": "date_end",
+						"schema": {
+							"type": "string",
+							"format": "date-time",
+							"description": "Only return instances created at or before this time. Accepts ISO 8601 with no timezone offsets and in UTC."
+						}
 					}
 				],
 				"responses": {
@@ -1632,6 +3983,115 @@
 				"tags": ["Workflows"]
 			}
 		},
+		"/workflows/{workflow_name}/instances/batch/delete": {
+			"post": {
+				"description": "Deletes multiple workflow instances.",
+				"operationId": "workflows-batch-delete-instances",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "workflow_name",
+						"required": true,
+						"schema": {
+							"$ref": "#/components/schemas/workflows_workflow-name"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"instances": {
+										"type": "array",
+										"minItems": 1,
+										"maxItems": 100,
+										"items": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 271,
+											"pattern": "^[a-zA-Z0-9, */#_-]+$"
+										}
+									}
+								},
+								"required": ["instances"]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"allOf": [
+										{
+											"$ref": "#/components/schemas/workers_api-response-common"
+										},
+										{
+											"type": "object",
+											"properties": {
+												"result": {
+													"type": "object",
+													"properties": {
+														"deleted": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string"
+																	}
+																},
+																"required": ["id"]
+															}
+														},
+														"errors": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"id": {
+																		"type": "string"
+																	},
+																	"code": {
+																		"type": "number"
+																	},
+																	"message": {
+																		"type": "string"
+																	}
+																},
+																"required": ["id", "code", "message"]
+															}
+														}
+													},
+													"required": ["deleted", "errors"]
+												}
+											}
+										}
+									]
+								}
+							}
+						},
+						"description": "Batch delete Workflow Instances response."
+					},
+					"4XX": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/workers_api-response-common-failure"
+								}
+							}
+						},
+						"description": "Batch delete Workflow Instances response failure."
+					}
+				},
+				"summary": "Batch Delete Workflow Instances",
+				"tags": ["Workflows"]
+			}
+		},
 		"/workflows/{workflow_name}/instances/{instance_id}": {
 			"get": {
 				"description": "Returns the status details of a workflow instance.",
@@ -1752,114 +4212,6 @@
 					}
 				},
 				"summary": "Delete Workflow Instance",
-				"tags": ["Workflows"]
-			}
-		},
-		"/workflows/{workflow_name}/instances/{instance_id}/status": {
-			"patch": {
-				"description": "Changes the status of a workflow instance (pause, resume, restart, terminate).",
-				"operationId": "workflows-change-instance-status",
-				"parameters": [
-					{
-						"in": "path",
-						"name": "workflow_name",
-						"required": true,
-						"schema": {
-							"$ref": "#/components/schemas/workflows_workflow-name"
-						}
-					},
-					{
-						"in": "path",
-						"name": "instance_id",
-						"required": true,
-						"schema": {
-							"$ref": "#/components/schemas/workflows_instance-id"
-						}
-					}
-				],
-				"requestBody": {
-					"required": true,
-					"content": {
-						"application/json": {
-							"schema": {
-								"type": "object",
-								"required": ["action"],
-								"properties": {
-									"action": {
-										"type": "string",
-										"enum": ["pause", "resume", "restart", "terminate"],
-										"description": "The action to perform on the workflow instance."
-									},
-									"from": {
-										"type": "object",
-										"description": "The step to restart the instance from. Only valid when action is restart.",
-										"required": ["name"],
-										"properties": {
-											"name": {
-												"type": "string",
-												"description": "The name of the step."
-											},
-											"count": {
-												"type": "integer",
-												"minimum": 1,
-												"description": "The 1-based index of the step when multiple steps share the same name and type. Defaults to 1."
-											},
-											"type": {
-												"type": "string",
-												"enum": ["do", "sleep", "waitForEvent"],
-												"description": "The step type. Defaults to do."
-											}
-										}
-									},
-									"rollback": {
-										"type": "boolean",
-										"description": "The option to trigger rollbacks when terminating the workflow instance."
-									}
-								}
-							}
-						}
-					}
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"allOf": [
-										{
-											"$ref": "#/components/schemas/workers_api-response-common"
-										},
-										{
-											"properties": {
-												"result": {
-													"type": "object",
-													"properties": {
-														"success": {
-															"type": "boolean"
-														}
-													}
-												}
-											},
-											"type": "object"
-										}
-									]
-								}
-							}
-						},
-						"description": "Change Workflow Instance Status response."
-					},
-					"4XX": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/workers_api-response-common-failure"
-								}
-							}
-						},
-						"description": "Change Workflow Instance Status response failure."
-					}
-				},
-				"summary": "Change Workflow Instance Status",
 				"tags": ["Workflows"]
 			}
 		},
@@ -2024,11 +4376,518 @@
 				"summary": "Clear Observability Store",
 				"tags": ["Observability"]
 			}
+		},
+		"/flagship/apps": {
+			"get": {
+				"description": "Returns the Flagship apps bound for local development.",
+				"operationId": "flagship-list-apps",
+				"parameters": [],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"allOf": [
+										{
+											"$ref": "#/components/schemas/workers_api-response-common"
+										},
+										{
+											"properties": {
+												"result": {
+													"items": {
+														"$ref": "#/components/schemas/flagship_app"
+													},
+													"type": "array"
+												}
+											},
+											"type": "object"
+										}
+									]
+								}
+							}
+						},
+						"description": "List Flagship Apps response."
+					},
+					"4XX": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/workers_api-response-common-failure"
+								}
+							}
+						},
+						"description": "List Flagship Apps response failure."
+					}
+				},
+				"summary": "List Flagship Apps",
+				"tags": ["Flagship"]
+			}
 		}
 	},
 	"components": {
 		"schemas": {
+			"flagship_EvaluationError": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/flagship_Error"
+					},
+					{
+						"properties": {
+							"errorCode": {
+								"description": "OpenFeature error code for the failed evaluation.",
+								"type": "string",
+								"enum": [
+									"PROVIDER_NOT_READY",
+									"FLAG_NOT_FOUND",
+									"PARSE_ERROR",
+									"TYPE_MISMATCH",
+									"TARGETING_KEY_MISSING",
+									"INVALID_CONTEXT",
+									"GENERAL"
+								]
+							}
+						},
+						"required": ["errorCode"],
+						"type": "object"
+					}
+				]
+			},
+			"flagship_Error": {
+				"type": "object",
+				"properties": {
+					"errors": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/flagship_ApiMessage"
+						}
+					},
+					"messages": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/flagship_ApiMessage"
+						}
+					},
+					"result": {
+						"type": "object",
+						"enum": [null],
+						"nullable": true
+					},
+					"success": {
+						"type": "boolean"
+					}
+				},
+				"required": ["success", "result", "errors", "messages"]
+			},
+			"flagship_ApiMessage": {
+				"type": "object",
+				"properties": {
+					"message": {
+						"type": "string"
+					}
+				},
+				"required": ["message"]
+			},
+			"flagship_EvaluationResult": {
+				"type": "object",
+				"properties": {
+					"flagKey": {
+						"description": "Key of the evaluated flag.",
+						"type": "string"
+					},
+					"metadata": {
+						"description": "Key-value metadata associated with the flag. Returned only when the flag has metadata.",
+						"type": "object",
+						"additionalProperties": {
+							"anyOf": [
+								{
+									"type": "boolean"
+								},
+								{
+									"type": "string"
+								},
+								{
+									"type": "number"
+								}
+							]
+						},
+						"maxProperties": 32
+					},
+					"reason": {
+						"description": "Reason the evaluator selected this variation.",
+						"type": "string",
+						"enum": [
+							"STATIC",
+							"TARGETING_MATCH",
+							"DEFAULT",
+							"DISABLED",
+							"SPLIT"
+						]
+					},
+					"value": {
+						"$ref": "#/components/schemas/flagship_JsonValue"
+					},
+					"variant": {
+						"description": "Name of the variation that supplied the resolved value.",
+						"type": "string"
+					}
+				},
+				"required": ["flagKey", "variant", "reason"]
+			},
+			"flagship_JsonValue": {
+				"oneOf": [
+					{
+						"nullable": true,
+						"type": "string"
+					},
+					{
+						"type": "number"
+					},
+					{
+						"type": "boolean"
+					},
+					{
+						"additionalProperties": {
+							"$ref": "#/components/schemas/flagship_JsonValue"
+						},
+						"type": "object"
+					},
+					{
+						"items": {
+							"$ref": "#/components/schemas/flagship_JsonValue"
+						},
+						"type": "array"
+					}
+				]
+			},
+			"flagship_DeleteFlagResult": {
+				"type": "object",
+				"properties": {
+					"key": {
+						"type": "string"
+					}
+				},
+				"required": ["key"]
+			},
+			"flagship_Flag": {
+				"type": "object",
+				"properties": {
+					"default_variation": {
+						"description": "Variation the API serves when the flag is off, or when it's on but no rule matches the context. Must be a key in `variations`.",
+						"type": "string",
+						"minLength": 1
+					},
+					"description": {
+						"description": "Optional operator-facing description. It does not affect flag evaluation.",
+						"type": "string",
+						"maxLength": 512,
+						"nullable": true
+					},
+					"enabled": {
+						"description": "When false, the flag bypasses all rules and always serves `default_variation`.",
+						"type": "boolean"
+					},
+					"key": {
+						"description": "Unique identifier for the flag within an app. Used in all evaluation and SDK calls.",
+						"type": "string",
+						"maxLength": 64,
+						"minLength": 1,
+						"pattern": "^[a-zA-Z0-9_-]+$"
+					},
+					"metadata": {
+						"description": "Key-value metadata associated with the flag. Returned only when the flag has metadata.",
+						"type": "object",
+						"additionalProperties": {
+							"anyOf": [
+								{
+									"type": "boolean"
+								},
+								{
+									"type": "string"
+								},
+								{
+									"type": "number"
+								}
+							]
+						},
+						"maxProperties": 32
+					},
+					"rules": {
+						"description": "Targeting rules evaluated in ascending `priority`; the first matching rule wins. An empty array means the flag always serves `default_variation`.",
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/flagship_Rule"
+						}
+					},
+					"type": {
+						"description": "Server-inferred value type shared by all of the flag's variations.",
+						"type": "string",
+						"enum": ["boolean", "string", "number", "json"]
+					},
+					"updated_at": {
+						"type": "string"
+					},
+					"updated_by": {
+						"type": "string"
+					},
+					"variations": {
+						"description": "Map of variation name to value. All values share the same type (boolean, string, number, or JSON object/array), and each serialized value stays within 10KB.",
+						"type": "object",
+						"additionalProperties": {
+							"$ref": "#/components/schemas/flagship_JsonValue"
+						}
+					}
+				},
+				"additionalProperties": false,
+				"required": [
+					"key",
+					"type",
+					"default_variation",
+					"variations",
+					"rules",
+					"enabled"
+				]
+			},
+			"flagship_Rule": {
+				"type": "object",
+				"properties": {
+					"conditions": {
+						"description": "Conditions the context must satisfy for this rule to match. An empty array matches all contexts.",
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/flagship_Condition"
+						}
+					},
+					"priority": {
+						"description": "Evaluation order: the API evaluates rules with lower numbers first. Must be unique across the flag's rules.",
+						"type": "integer",
+						"minimum": 1
+					},
+					"rollout": {
+						"type": "object",
+						"additionalProperties": false,
+						"properties": {
+							"attribute": {
+								"description": "Context attribute used for sticky bucketing. Defaults to `targetingKey`. If absent at evaluation time, bucketing is random per request.",
+								"type": "string",
+								"maxLength": 64,
+								"minLength": 1
+							},
+							"percentage": {
+								"description": "Percentage of matching traffic (0–100, up to 2 decimal places) served this variation. For multi-way splits, use cumulative upper bounds across rules (e.g. 30, 70, 100).",
+								"type": "number",
+								"maximum": 100,
+								"minimum": 0,
+								"multipleOf": 0.01
+							}
+						},
+						"required": ["percentage"]
+					},
+					"serve_variation": {
+						"description": "Variation the API serves when this rule matches. Must be a key in `variations`.",
+						"type": "string",
+						"minLength": 1
+					}
+				},
+				"additionalProperties": false,
+				"required": ["priority", "conditions", "serve_variation"]
+			},
+			"flagship_Condition": {
+				"anyOf": [
+					{
+						"$ref": "#/components/schemas/flagship_BaseCondition"
+					},
+					{
+						"$ref": "#/components/schemas/flagship_LogicalCondition"
+					}
+				]
+			},
+			"flagship_LogicalCondition": {
+				"type": "object",
+				"properties": {
+					"clauses": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/flagship_Condition1"
+						},
+						"minItems": 1
+					},
+					"logical_operator": {
+						"type": "string",
+						"enum": ["AND", "OR"]
+					}
+				},
+				"additionalProperties": false,
+				"required": ["logical_operator", "clauses"]
+			},
+			"flagship_Condition1": {
+				"anyOf": [
+					{
+						"$ref": "#/components/schemas/flagship_BaseCondition"
+					},
+					{
+						"$ref": "#/components/schemas/flagship_LogicalCondition1"
+					}
+				]
+			},
+			"flagship_LogicalCondition1": {
+				"type": "object",
+				"properties": {
+					"clauses": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/flagship_Condition2"
+						},
+						"minItems": 1
+					},
+					"logical_operator": {
+						"type": "string",
+						"enum": ["AND", "OR"]
+					}
+				},
+				"additionalProperties": false,
+				"required": ["logical_operator", "clauses"]
+			},
+			"flagship_Condition2": {
+				"anyOf": [
+					{
+						"$ref": "#/components/schemas/flagship_BaseCondition"
+					},
+					{
+						"$ref": "#/components/schemas/flagship_LogicalCondition2"
+					}
+				]
+			},
+			"flagship_LogicalCondition2": {
+				"type": "object",
+				"properties": {
+					"clauses": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/flagship_Condition3"
+						},
+						"minItems": 1
+					},
+					"logical_operator": {
+						"type": "string",
+						"enum": ["AND", "OR"]
+					}
+				},
+				"additionalProperties": false,
+				"required": ["logical_operator", "clauses"]
+			},
+			"flagship_Condition3": {
+				"anyOf": [
+					{
+						"$ref": "#/components/schemas/flagship_BaseCondition"
+					},
+					{
+						"$ref": "#/components/schemas/flagship_LogicalCondition3"
+					}
+				]
+			},
+			"flagship_LogicalCondition3": {
+				"type": "object",
+				"properties": {
+					"clauses": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/flagship_Condition4"
+						},
+						"minItems": 1
+					},
+					"logical_operator": {
+						"type": "string",
+						"enum": ["AND", "OR"]
+					}
+				},
+				"additionalProperties": false,
+				"required": ["logical_operator", "clauses"]
+			},
+			"flagship_Condition4": {
+				"anyOf": [
+					{
+						"$ref": "#/components/schemas/flagship_BaseCondition"
+					},
+					{
+						"$ref": "#/components/schemas/flagship_LogicalCondition4"
+					}
+				]
+			},
+			"flagship_LogicalCondition4": {
+				"type": "object",
+				"properties": {
+					"clauses": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/flagship_BaseCondition"
+						},
+						"minItems": 1
+					},
+					"logical_operator": {
+						"type": "string",
+						"enum": ["AND", "OR"]
+					}
+				},
+				"additionalProperties": false,
+				"required": ["logical_operator", "clauses"]
+			},
+			"flagship_BaseCondition": {
+				"type": "object",
+				"properties": {
+					"attribute": {
+						"type": "string",
+						"maxLength": 64,
+						"minLength": 1
+					},
+					"operator": {
+						"type": "string",
+						"enum": [
+							"equals",
+							"not_equals",
+							"greater_than",
+							"less_than",
+							"greater_than_or_equals",
+							"less_than_or_equals",
+							"contains",
+							"starts_with",
+							"ends_with",
+							"in",
+							"not_in",
+							"has",
+							"not_has"
+						]
+					},
+					"value": {
+						"$ref": "#/components/schemas/flagship_JsonValue"
+					}
+				},
+				"additionalProperties": false,
+				"required": ["attribute", "operator", "value"]
+			},
+			"flagship_ResultInfo": {
+				"type": "object",
+				"properties": {
+					"count": {
+						"description": "Number of items returned in this page.",
+						"type": "integer",
+						"minimum": 0
+					},
+					"cursor": {
+						"description": "Cursor to pass back to fetch the next page, or null when this is the last page.",
+						"type": "string",
+						"nullable": true
+					}
+				},
+				"required": ["count", "cursor"]
+			},
+			"flagship_FlagsPage": {
+				"type": "array",
+				"items": {
+					"$ref": "#/components/schemas/flagship_Flag"
+				}
+			},
 			"r2_v4_response": {
+				"type": "object",
 				"properties": {
 					"errors": {
 						"$ref": "#/components/schemas/r2_errors"
@@ -2041,25 +4900,25 @@
 					},
 					"success": {
 						"description": "Whether the API call was successful.",
-						"enum": [true],
-						"type": "boolean"
+						"type": "boolean",
+						"enum": [true]
 					}
 				},
-				"required": ["success", "errors", "messages", "result"],
-				"type": "object"
+				"required": ["success", "errors", "messages", "result"]
 			},
 			"r2_messages": {
+				"type": "array",
 				"items": {
 					"type": "string"
-				},
-				"type": "array"
+				}
 			},
 			"r2_errors": {
+				"type": "array",
 				"items": {
 					"properties": {
 						"code": {
-							"minimum": 1000,
-							"type": "integer"
+							"type": "integer",
+							"minimum": 1000
 						},
 						"message": {
 							"type": "string"
@@ -2068,18 +4927,18 @@
 					"required": ["code", "message"],
 					"type": "object",
 					"uniqueItems": true
-				},
-				"type": "array"
+				}
 			},
 			"r2_bucket_name": {
 				"description": "Name of the bucket.",
+				"type": "string",
 				"example": "example-bucket",
 				"maxLength": 64,
 				"minLength": 3,
-				"pattern": "^[a-z0-9][a-z0-9-]*[a-z0-9]",
-				"type": "string"
+				"pattern": "^[a-z0-9][a-z0-9-]*[a-z0-9]"
 			},
 			"r2_v4_response_failure": {
+				"type": "object",
 				"properties": {
 					"errors": {
 						"$ref": "#/components/schemas/r2_errors"
@@ -2088,22 +4947,22 @@
 						"$ref": "#/components/schemas/r2_messages"
 					},
 					"result": {
+						"type": "object",
 						"enum": [null],
-						"nullable": true,
-						"type": "object"
+						"nullable": true
 					},
 					"success": {
 						"description": "Whether the API call was successful.",
-						"enum": [false],
+						"type": "boolean",
 						"example": false,
-						"type": "boolean"
+						"enum": [false]
 					}
 				},
-				"required": ["success", "errors", "messages", "result"],
-				"type": "object"
+				"required": ["success", "errors", "messages", "result"]
 			},
 			"r2_bucket": {
 				"description": "A single R2 bucket.",
+				"type": "object",
 				"properties": {
 					"creation_date": {
 						"description": "Creation timestamp.",
@@ -2112,8 +4971,7 @@
 					"name": {
 						"$ref": "#/components/schemas/r2_bucket_name"
 					}
-				},
-				"type": "object"
+				}
 			},
 			"r2_v4_response_list": {
 				"allOf": [
@@ -2126,92 +4984,101 @@
 								"$ref": "#/components/schemas/r2_result_info"
 							}
 						},
+						"required": ["result_info"],
 						"type": "object"
 					}
 				]
 			},
 			"r2_result_info": {
-				"properties": {},
-				"type": "object"
+				"type": "object",
+				"properties": {
+					"total_count": {
+						"description": "Total number of active buckets in the requested jurisdiction. This count is not affected by filtering or pagination and is eventually consistent for accounts with elevated bucket limits.",
+						"type": "integer",
+						"example": 42,
+						"minimum": 0
+					}
+				},
+				"required": ["total_count"]
 			},
 			"workers_cursor": {
 				"description": "Opaque token indicating the position from which to continue when requesting the next set of records. A valid value for the cursor can be obtained from the cursors object in the result_info structure.",
-				"example": "AAAAANuhDN7SjacTnSVsDu3WW1Lvst6dxJGTjRY5BhxPXdf6L6uTcpd_NVtjhn11OUYRsVEykxoUwF-JQU4dn6QylZSKTOJuG0indrdn_MlHpMRtsxgXjs-RPdHYIVm3odE_uvEQ_dTQGFm8oikZMohns34DLBgrQpc",
-				"type": "string"
+				"type": "string",
+				"example": "AAAAANuhDN7SjacTnSVsDu3WW1Lvst6dxJGTjRY5BhxPXdf6L6uTcpd_NVtjhn11OUYRsVEykxoUwF-JQU4dn6QylZSKTOJuG0indrdn_MlHpMRtsxgXjs-RPdHYIVm3odE_uvEQ_dTQGFm8oikZMohns34DLBgrQpc"
 			},
 			"workers_object": {
+				"type": "object",
 				"properties": {
 					"hasStoredData": {
 						"description": "Whether the Durable Object has stored data.",
+						"type": "boolean",
 						"example": true,
-						"readOnly": true,
-						"type": "boolean"
+						"readOnly": true
 					},
 					"id": {
 						"description": "ID of the Durable Object.",
+						"type": "string",
 						"example": "fe7803fc55b964e09d94666545aab688d360c6bda69ba349ced1e5f28d2fc2c8",
-						"readOnly": true,
-						"type": "string"
+						"readOnly": true
 					},
 					"name": {
 						"type": "string",
 						"description": "Name of the Durable Object instance, if created via idFromName().",
 						"readOnly": true
 					}
-				},
-				"type": "object"
+				}
 			},
 			"workers_schemas-id": {
 				"description": "ID of the namespace.",
-				"example": "5fd1cafff895419c8bcc647fc64ab8f0",
-				"type": "string"
+				"type": "string",
+				"example": "5fd1cafff895419c8bcc647fc64ab8f0"
 			},
 			"workers_api-response-common-failure": {
+				"type": "object",
 				"properties": {
 					"errors": {
-						"allOf": [
-							{
-								"$ref": "#/components/schemas/workers_messages"
-							}
-						],
 						"example": [
 							{
 								"code": 7003,
 								"message": "No route for the URI"
 							}
 						],
-						"minLength": 1
-					},
-					"messages": {
 						"allOf": [
 							{
 								"$ref": "#/components/schemas/workers_messages"
 							}
 						],
-						"example": []
+						"minLength": 1
+					},
+					"messages": {
+						"example": [],
+						"allOf": [
+							{
+								"$ref": "#/components/schemas/workers_messages"
+							}
+						]
 					},
 					"result": {
+						"type": "object",
 						"enum": [null],
-						"nullable": true,
-						"type": "object"
+						"nullable": true
 					},
 					"success": {
 						"description": "Whether the API call was successful.",
-						"enum": [false],
+						"type": "boolean",
 						"example": false,
-						"type": "boolean"
+						"enum": [false]
 					}
 				},
-				"required": ["success", "errors", "messages", "result"],
-				"type": "object"
+				"required": ["success", "errors", "messages", "result"]
 			},
 			"workers_messages": {
-				"example": [],
+				"type": "array",
 				"items": {
 					"properties": {
 						"code": {
-							"minimum": 1000,
-							"type": "integer"
+							"type": "integer",
+							"minimum": 1000
 						},
 						"documentation_url": {
 							"type": "string"
@@ -2220,28 +5087,29 @@
 							"type": "string"
 						},
 						"source": {
+							"type": "object",
 							"properties": {
 								"pointer": {
 									"type": "string"
 								}
-							},
-							"type": "object"
+							}
 						}
 					},
 					"required": ["code", "message"],
 					"type": "object",
 					"uniqueItems": true
 				},
-				"type": "array"
+				"example": []
 			},
 			"workers_namespace": {
+				"type": "object",
 				"properties": {
 					"class": {
 						"type": "string"
 					},
 					"id": {
-						"readOnly": true,
-						"type": "string"
+						"type": "string",
+						"readOnly": true
 					},
 					"name": {
 						"type": "string"
@@ -2252,10 +5120,10 @@
 					"use_sqlite": {
 						"type": "boolean"
 					}
-				},
-				"type": "object"
+				}
 			},
 			"workers_api-response-collection": {
+				"type": "object",
 				"allOf": [
 					{
 						"$ref": "#/components/schemas/workers_api-response-common"
@@ -2263,42 +5131,42 @@
 					{
 						"properties": {
 							"result_info": {
+								"type": "object",
 								"properties": {
 									"count": {
 										"description": "Total number of results for the requested service.",
-										"example": 1,
-										"type": "number"
+										"type": "number",
+										"example": 1
 									},
 									"page": {
 										"description": "Current page within paginated list of results.",
-										"example": 1,
-										"type": "number"
+										"type": "number",
+										"example": 1
 									},
 									"per_page": {
 										"description": "Number of results per page of results.",
-										"example": 20,
-										"type": "number"
+										"type": "number",
+										"example": 20
 									},
 									"total_count": {
 										"description": "Total results available without any search parameters.",
-										"example": 2000,
-										"type": "number"
+										"type": "number",
+										"example": 2000
 									},
 									"total_pages": {
 										"description": "The number of total pages in the entire result set.",
-										"example": 100,
-										"type": "number"
+										"type": "number",
+										"example": 100
 									}
-								},
-								"type": "object"
+								}
 							}
 						},
 						"type": "object"
 					}
-				],
-				"type": "object"
+				]
 			},
 			"workers_api-response-common": {
+				"type": "object",
 				"properties": {
 					"errors": {
 						"$ref": "#/components/schemas/workers_messages"
@@ -2308,28 +5176,30 @@
 					},
 					"success": {
 						"description": "Whether the API call was successful.",
-						"enum": [true],
+						"type": "boolean",
 						"example": true,
-						"type": "boolean"
+						"enum": [true]
 					}
 				},
-				"required": ["success", "errors", "messages"],
-				"type": "object"
+				"required": ["success", "errors", "messages"]
 			},
 			"d1_raw-result-response": {
+				"type": "object",
 				"properties": {
 					"meta": {
 						"$ref": "#/components/schemas/d1_query-meta"
 					},
 					"results": {
+						"type": "object",
 						"properties": {
 							"columns": {
+								"type": "array",
 								"items": {
 									"type": "string"
-								},
-								"type": "array"
+								}
 							},
 							"rows": {
+								"type": "array",
 								"items": {
 									"items": {
 										"anyOf": [
@@ -2345,19 +5215,17 @@
 										]
 									},
 									"type": "array"
-								},
-								"type": "array"
+								}
 							}
-						},
-						"type": "object"
+						}
 					},
 					"success": {
 						"type": "boolean"
 					}
-				},
-				"type": "object"
+				}
 			},
 			"d1_query-meta": {
+				"type": "object",
 				"properties": {
 					"changed_db": {
 						"description": "Denotes if the database has been altered in some way, like deleting rows.",
@@ -2389,16 +5257,15 @@
 					},
 					"timings": {
 						"description": "Various durations for the query.",
+						"type": "object",
 						"properties": {
 							"sql_duration_ms": {
 								"description": "The duration of the SQL query execution inside the database. Does not include any network communication.",
 								"type": "number"
 							}
-						},
-						"type": "object"
+						}
 					}
-				},
-				"type": "object"
+				}
 			},
 			"d1_batch-query": {
 				"description": "A single query object or a batch query object",
@@ -2409,10 +5276,10 @@
 					{
 						"properties": {
 							"batch": {
+								"type": "array",
 								"items": {
 									"$ref": "#/components/schemas/d1_single-query"
-								},
-								"type": "array"
+								}
 							}
 						},
 						"required": ["batch"],
@@ -2423,6 +5290,7 @@
 			},
 			"d1_single-query": {
 				"description": "A single query with or without parameters",
+				"type": "object",
 				"properties": {
 					"params": {
 						"$ref": "#/components/schemas/d1_params"
@@ -2432,73 +5300,72 @@
 					}
 				},
 				"required": ["sql"],
-				"title": "single query",
-				"type": "object"
+				"title": "single query"
 			},
 			"d1_sql": {
 				"description": "Your SQL query. Supports multiple statements, joined by semicolons, which will be executed as a batch.",
-				"example": "SELECT * FROM myTable WHERE field = ? OR field = ?;",
-				"type": "string"
+				"type": "string",
+				"example": "SELECT * FROM myTable WHERE field = ? OR field = ?;"
 			},
 			"d1_params": {
-				"example": ["firstParam", "secondParam"],
+				"type": "array",
 				"items": {
 					"type": "string"
 				},
-				"type": "array"
+				"example": ["firstParam", "secondParam"]
 			},
 			"d1_database-identifier": {
 				"description": "D1 database identifier (UUID).",
+				"type": "string",
 				"example": "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
-				"readOnly": true,
-				"type": "string"
+				"readOnly": true
 			},
 			"d1_api-response-common-failure": {
+				"type": "object",
 				"properties": {
 					"errors": {
-						"allOf": [
-							{
-								"$ref": "#/components/schemas/d1_messages"
-							}
-						],
 						"example": [
 							{
 								"code": 7003,
 								"message": "No route for the URI"
 							}
 						],
-						"minLength": 1
-					},
-					"messages": {
 						"allOf": [
 							{
 								"$ref": "#/components/schemas/d1_messages"
 							}
 						],
-						"example": []
+						"minLength": 1
+					},
+					"messages": {
+						"example": [],
+						"allOf": [
+							{
+								"$ref": "#/components/schemas/d1_messages"
+							}
+						]
 					},
 					"result": {
+						"type": "object",
 						"enum": [null],
-						"nullable": true,
-						"type": "object"
+						"nullable": true
 					},
 					"success": {
 						"description": "Whether the API call was successful",
-						"enum": [false],
+						"type": "boolean",
 						"example": false,
-						"type": "boolean"
+						"enum": [false]
 					}
 				},
-				"required": ["success", "errors", "messages", "result"],
-				"type": "object"
+				"required": ["success", "errors", "messages", "result"]
 			},
 			"d1_messages": {
-				"example": [],
+				"type": "array",
 				"items": {
 					"properties": {
 						"code": {
-							"minimum": 1000,
-							"type": "integer"
+							"type": "integer",
+							"minimum": 1000
 						},
 						"message": {
 							"type": "string"
@@ -2508,9 +5375,10 @@
 					"type": "object",
 					"uniqueItems": true
 				},
-				"type": "array"
+				"example": []
 			},
 			"d1_database-response": {
+				"type": "object",
 				"properties": {
 					"jurisdiction": {
 						"$ref": "#/components/schemas/d1_jurisdiction-nullable"
@@ -2524,28 +5392,28 @@
 					"version": {
 						"$ref": "#/components/schemas/d1_database-version"
 					}
-				},
-				"type": "object"
+				}
 			},
 			"d1_database-version": {
+				"type": "string",
 				"example": "production",
-				"pattern": "^(alpha|beta|production)$",
-				"type": "string"
+				"pattern": "^(alpha|beta|production)$"
 			},
 			"d1_database-name": {
 				"description": "D1 database name.",
+				"type": "string",
 				"example": "my-database",
-				"pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$",
-				"type": "string"
+				"pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
 			},
 			"d1_jurisdiction-nullable": {
 				"description": "Specify the location to restrict the D1 database to run and store data. If this option is present, the location hint is ignored.",
-				"enum": ["eu", "fedramp"],
+				"type": "string",
 				"example": "eu",
-				"nullable": true,
-				"type": "string"
+				"enum": ["eu", "fedramp", "us"],
+				"nullable": true
 			},
 			"d1_api-response-common": {
+				"type": "object",
 				"properties": {
 					"errors": {
 						"$ref": "#/components/schemas/d1_messages"
@@ -2553,53 +5421,21 @@
 					"messages": {
 						"$ref": "#/components/schemas/d1_messages"
 					},
-					"result": {
-						"type": "object"
-					},
 					"success": {
 						"description": "Whether the API call was successful",
-						"enum": [true],
+						"type": "boolean",
 						"example": true,
-						"type": "boolean"
+						"enum": [true]
 					}
 				},
-				"required": ["success", "errors", "messages", "result"],
-				"type": "object"
+				"required": ["success", "errors", "messages", "result"]
 			},
 			"workers-kv_bulk-get-result-with-metadata": {
+				"type": "object",
 				"properties": {
 					"values": {
-						"additionalProperties": {
-							"nullable": true,
-							"properties": {
-								"expiration": {
-									"$ref": "#/components/schemas/workers-kv_expiration"
-								},
-								"metadata": {
-									"allOf": [
-										{
-											"$ref": "#/components/schemas/workers-kv_any"
-										},
-										{
-											"description": "The metadata associated with the key."
-										}
-									]
-								},
-								"value": {
-									"allOf": [
-										{
-											"$ref": "#/components/schemas/workers-kv_any"
-										},
-										{
-											"description": "The value associated with the key."
-										}
-									]
-								}
-							},
-							"required": ["value", "metadata"],
-							"type": "object"
-						},
 						"description": "Requested keys are paired with their values and metadata in an object.",
+						"type": "object",
 						"example": {
 							"key1": {
 								"expiration": 1577836800,
@@ -2615,10 +5451,34 @@
 								"value": "value2"
 							}
 						},
-						"type": "object"
+						"additionalProperties": {
+							"nullable": true,
+							"properties": {
+								"expiration": {
+									"$ref": "#/components/schemas/workers-kv_expiration"
+								},
+								"metadata": {
+									"description": "The metadata associated with the key.",
+									"allOf": [
+										{
+											"$ref": "#/components/schemas/workers-kv_any"
+										}
+									]
+								},
+								"value": {
+									"description": "The value associated with the key.",
+									"allOf": [
+										{
+											"$ref": "#/components/schemas/workers-kv_any"
+										}
+									]
+								}
+							},
+							"required": ["value", "metadata"],
+							"type": "object"
+						}
 					}
-				},
-				"type": "object"
+				}
 			},
 			"workers-kv_any": {
 				"anyOf": [
@@ -2649,12 +5509,19 @@
 			},
 			"workers-kv_expiration": {
 				"description": "Expires the key at a certain time, measured in number of seconds since the UNIX epoch.",
-				"example": 1578435000,
-				"type": "number"
+				"type": "number",
+				"example": 1578435000
 			},
 			"workers-kv_bulk-get-result": {
+				"type": "object",
 				"properties": {
 					"values": {
+						"description": "Requested keys are paired with their values in an object.",
+						"type": "object",
+						"example": {
+							"key1": "value1",
+							"key2": "value2"
+						},
 						"additionalProperties": {
 							"description": "The value associated with the key.",
 							"oneOf": [
@@ -2673,22 +5540,89 @@
 								}
 							],
 							"nullable": true
-						},
-						"description": "Requested keys are paired with their values in an object.",
-						"example": {
-							"key1": "value1",
-							"key2": "value2"
-						},
-						"type": "object"
+						}
 					}
-				},
-				"type": "object"
+				}
 			},
 			"workers-kv_key_name_bulk": {
 				"description": "A key's name. The name may be at most 512 bytes. All printable, non-whitespace characters are valid.",
+				"type": "string",
 				"example": "My-Key",
-				"maxLength": 512,
-				"type": "string"
+				"maxLength": 512
+			},
+			"workers-kv_bulk_delete": {
+				"type": "array",
+				"items": {
+					"$ref": "#/components/schemas/workers-kv_key_name_bulk"
+				},
+				"maxItems": 10000
+			},
+			"workers-kv_bulk-result": {
+				"type": "object",
+				"properties": {
+					"successful_key_count": {
+						"description": "Number of keys successfully written or deleted by the bulk operation.",
+						"type": "number",
+						"example": 100
+					},
+					"unsuccessful_keys": {
+						"description": "Names of keys that failed to be written or deleted. Retry the operation for these keys.",
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					}
+				}
+			},
+			"workers-kv_bulk_write": {
+				"type": "array",
+				"items": {
+					"properties": {
+						"base64": {
+							"description": "Indicates whether or not the server should base64 decode the value before storing it. Useful for writing values that wouldn't otherwise be valid JSON strings, such as images.",
+							"type": "boolean",
+							"default": false
+						},
+						"expiration": {
+							"$ref": "#/components/schemas/workers-kv_expiration"
+						},
+						"expiration_ttl": {
+							"$ref": "#/components/schemas/workers-kv_expiration_ttl"
+						},
+						"key": {
+							"$ref": "#/components/schemas/workers-kv_key_name_bulk"
+						},
+						"metadata": {
+							"$ref": "#/components/schemas/workers-kv_list_metadata"
+						},
+						"value": {
+							"description": "A UTF-8 encoded string to be stored, up to 25 MiB in length.",
+							"type": "string",
+							"example": "Some string",
+							"maxLength": 26214400
+						}
+					},
+					"required": ["key", "value"],
+					"type": "object"
+				},
+				"maxItems": 10000
+			},
+			"workers-kv_list_metadata": {
+				"description": "Arbitrary JSON that is associated with a key.",
+				"example": {
+					"someMetadataKey": "someMetadataValue"
+				},
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/workers-kv_any"
+					}
+				]
+			},
+			"workers-kv_expiration_ttl": {
+				"description": "Number of seconds until the key expires. Must be at least 60. Takes precedence over `expiration` when both are specified.",
+				"type": "number",
+				"example": 300,
+				"minimum": 60
 			},
 			"workers-kv_api-response-common-no-result": {
 				"allOf": [
@@ -2698,8 +5632,8 @@
 					{
 						"properties": {
 							"result": {
-								"nullable": true,
-								"type": "object"
+								"type": "object",
+								"nullable": true
 							}
 						},
 						"type": "object"
@@ -2707,6 +5641,7 @@
 				]
 			},
 			"workers-kv_api-response-common": {
+				"type": "object",
 				"properties": {
 					"errors": {
 						"$ref": "#/components/schemas/workers-kv_messages"
@@ -2716,21 +5651,20 @@
 					},
 					"success": {
 						"description": "Whether the API call was successful.",
-						"enum": [true],
+						"type": "boolean",
 						"example": true,
-						"type": "boolean"
+						"enum": [true]
 					}
 				},
-				"required": ["success", "errors", "messages"],
-				"type": "object"
+				"required": ["success", "errors", "messages"]
 			},
 			"workers-kv_messages": {
-				"example": [],
+				"type": "array",
 				"items": {
 					"properties": {
 						"code": {
-							"minimum": 1000,
-							"type": "integer"
+							"type": "integer",
+							"minimum": 1000
 						},
 						"message": {
 							"type": "string"
@@ -2739,23 +5673,23 @@
 					"required": ["code", "message"],
 					"type": "object"
 				},
-				"type": "array",
+				"example": [],
 				"uniqueItems": true
 			},
 			"workers-kv_metadata": {
+				"description": "Associates arbitrary JSON data with a key/value pair.",
+				"example": {
+					"someMetadataKey": "someMetadataValue"
+				},
 				"allOf": [
 					{
 						"$ref": "#/components/schemas/workers-kv_any"
-					},
-					{
-						"description": "Associates arbitrary JSON data with a key/value pair.",
-						"example": {
-							"someMetadataKey": "someMetadataValue"
-						}
 					}
 				]
 			},
 			"workers-kv_value": {
+				"description": "A byte sequence to be stored, up to 25 MiB in length.",
+				"example": "Some Value",
 				"anyOf": [
 					{
 						"type": "string"
@@ -2764,41 +5698,40 @@
 						"format": "binary",
 						"type": "string"
 					}
-				],
-				"description": "A byte sequence to be stored, up to 25 MiB in length.",
-				"example": "Some Value"
+				]
 			},
 			"workers-kv_key_name": {
 				"description": "A key's name. The name may be at most 512 bytes. All printable, non-whitespace characters are valid. Use percent-encoding to define key names as part of a URL.",
+				"type": "string",
 				"example": "My-Key",
-				"maxLength": 512,
-				"type": "string"
+				"maxLength": 512
 			},
 			"workers-kv_cursor_result_info": {
+				"type": "object",
 				"properties": {
 					"count": {
 						"description": "Total results returned based on your list parameters.",
-						"example": 1,
-						"type": "number"
+						"type": "number",
+						"example": 1
 					},
 					"cursor": {
 						"$ref": "#/components/schemas/workers-kv_cursor"
 					}
-				},
-				"type": "object"
+				}
 			},
 			"workers-kv_cursor": {
-				"description": "Opaque token indicating the position from which to continue when requesting the next set of records if the amount of list results was limited by the limit parameter. A valid value for the cursor can be obtained from the cursors object in the result_info structure.",
-				"example": "6Ck1la0VxJ0djhidm1MdX2FyDGxLKVeeHZZmORS_8XeSuhz9SjIJRaSa2lnsF01tQOHrfTGAP3R5X1Kv5iVUuMbNKhWNAXHOl6ePB0TUL8nw",
-				"type": "string"
+				"description": "Opaque pagination token returned in `result_info.cursor`. Pass it unchanged as the `cursor` query parameter to request the next page of keys.",
+				"type": "string",
+				"example": "6Ck1la0VxJ0djhidm1MdX2FyDGxLKVeeHZZmORS_8XeSuhz9SjIJRaSa2lnsF01tQOHrfTGAP3R5X1Kv5iVUuMbNKhWNAXHOl6ePB0TUL8nw"
 			},
 			"workers-kv_key": {
 				"description": "A name for a value. A value stored under a given key may be retrieved via the same key.",
+				"type": "object",
 				"properties": {
 					"expiration": {
 						"description": "The time, measured in number of seconds since the UNIX epoch, at which the key will expire. This property is omitted for keys that will not expire.",
-						"example": 1577836800,
-						"type": "number"
+						"type": "number",
+						"example": 1577836800
 					},
 					"metadata": {
 						"$ref": "#/components/schemas/workers-kv_list_metadata"
@@ -2807,86 +5740,82 @@
 						"$ref": "#/components/schemas/workers-kv_key_name"
 					}
 				},
-				"required": ["name"],
-				"type": "object"
-			},
-			"workers-kv_list_metadata": {
-				"allOf": [
-					{
-						"$ref": "#/components/schemas/workers-kv_any"
-					},
-					{
-						"description": "Arbitrary JSON that is associated with a key.",
-						"example": {
-							"someMetadataKey": "someMetadataValue"
-						}
-					}
-				]
+				"required": ["name"]
 			},
 			"workers-kv_namespace_identifier": {
-				"description": "Namespace identifier tag.",
+				"description": "ID of the Workers KV namespace.",
+				"type": "string",
 				"example": "0f2ac74b498b48028cb68387c421e279",
 				"maxLength": 32,
-				"readOnly": true,
-				"type": "string"
+				"readOnly": true
 			},
 			"workers-kv_api-response-common-failure": {
+				"type": "object",
 				"properties": {
 					"errors": {
-						"allOf": [
-							{
-								"$ref": "#/components/schemas/workers-kv_messages"
-							}
-						],
 						"example": [
 							{
 								"code": 7003,
 								"message": "No route for the URI"
 							}
 						],
-						"minLength": 1
-					},
-					"messages": {
 						"allOf": [
 							{
 								"$ref": "#/components/schemas/workers-kv_messages"
 							}
 						],
-						"example": []
+						"minLength": 1
+					},
+					"messages": {
+						"example": [],
+						"allOf": [
+							{
+								"$ref": "#/components/schemas/workers-kv_messages"
+							}
+						]
 					},
 					"result": {
-						"nullable": true,
-						"type": "object"
+						"type": "object",
+						"nullable": true
 					},
 					"success": {
 						"description": "Whether the API call was successful.",
-						"enum": [false],
+						"type": "boolean",
 						"example": false,
-						"type": "boolean"
+						"enum": [false]
 					}
 				},
-				"required": ["success", "errors", "messages", "result"],
-				"type": "object"
+				"required": ["success", "errors", "messages", "result"]
 			},
 			"workers-kv_namespace": {
+				"type": "object",
 				"properties": {
 					"id": {
 						"$ref": "#/components/schemas/workers-kv_namespace_identifier"
+					},
+					"mode": {
+						"$ref": "#/components/schemas/workers-kv_namespace_mode"
 					},
 					"title": {
 						"$ref": "#/components/schemas/workers-kv_namespace_title"
 					}
 				},
-				"required": ["id", "title"],
-				"type": "object"
+				"required": ["id", "title"]
 			},
 			"workers-kv_namespace_title": {
-				"description": "A human-readable string name for a Namespace.",
+				"description": "Human-readable string name for a Workers KV namespace.",
+				"type": "string",
 				"example": "My Own Namespace",
-				"maxLength": 512,
-				"type": "string"
+				"maxLength": 512
+			},
+			"workers-kv_namespace_mode": {
+				"description": "The mode of the Workers KV namespace. Specify `instant` when creating a namespace to create a KV Instant namespace. Omit this field when creating a namespace to create a classic namespace. Currently, `instant` is the only supported explicit value.",
+				"type": "string",
+				"example": "instant",
+				"enum": ["instant"]
 			},
 			"workers-kv_api-response-collection": {
+				"type": "object",
 				"allOf": [
 					{
 						"$ref": "#/components/schemas/workers-kv_api-response-common"
@@ -2899,18 +5828,63 @@
 						},
 						"type": "object"
 					}
-				],
-				"type": "object"
+				]
 			},
 			"workers-kv_result_info": {
+				"type": "object",
 				"properties": {
 					"count": {
 						"description": "Total number of results for the requested service.",
-						"example": 1,
-						"type": "number"
+						"type": "number",
+						"example": 1
 					}
-				},
-				"type": "object"
+				}
+			},
+			"local-explorer_scheduled-request": {
+				"type": "object",
+				"required": ["cron"],
+				"properties": {
+					"cron": {
+						"type": "string",
+						"pattern": ".*\\S.*"
+					},
+					"scheduled_time": {
+						"type": "integer",
+						"minimum": -9223372036854,
+						"maximum": 9223372036854,
+						"description": "Epoch milliseconds within workerd's signed 64-bit nanosecond range."
+					}
+				}
+			},
+			"local-explorer_scheduled-result": {
+				"type": "object",
+				"required": ["outcome", "noRetry"],
+				"additionalProperties": true,
+				"properties": {
+					"outcome": {
+						"type": "string"
+					},
+					"noRetry": {
+						"type": "boolean"
+					}
+				}
+			},
+			"flagship_app": {
+				"type": "object",
+				"required": ["id", "bindings"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"description": "The Flagship app id the bindings point at"
+					},
+					"bindings": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Binding names in this instance using the app"
+					}
+				}
 			},
 			"r2_object": {
 				"type": "object",
@@ -3121,9 +6095,31 @@
 						"type": "string",
 						"description": "Worker name from the dev registry"
 					},
+					"persistenceScope": {
+						"type": "string",
+						"description": "Opaque stable identifier for the worker's local project, used to scope browser persistence without exposing its filesystem path"
+					},
 					"bindings": {
 						"$ref": "#/components/schemas/local-explorer_worker-bindings",
 						"description": "Resource bindings for this worker"
+					},
+					"triggers": {
+						"$ref": "#/components/schemas/local-explorer_worker-triggers",
+						"description": "Configured triggers for this worker"
+					}
+				}
+			},
+			"local-explorer_worker-triggers": {
+				"type": "object",
+				"description": "Trigger metadata for a worker",
+				"required": ["crons"],
+				"properties": {
+					"crons": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Exact configured Cron Trigger expressions"
 					}
 				}
 			},
@@ -3165,6 +6161,30 @@
 							"$ref": "#/components/schemas/local-explorer_workflow-binding"
 						},
 						"description": "Workflow bindings"
+					},
+					"sendEmail": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/local-explorer_named-binding"
+						},
+						"description": "Send Email bindings"
+					},
+					"flagship": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/local-explorer_resource-binding"
+						},
+						"description": "Flagship app bindings"
+					}
+				}
+			},
+			"local-explorer_named-binding": {
+				"type": "object",
+				"required": ["bindingName"],
+				"properties": {
+					"bindingName": {
+						"type": "string",
+						"description": "Name of the binding in the worker's env"
 					}
 				}
 			},
@@ -3400,6 +6420,662 @@
 					}
 				},
 				"required": ["columns", "rows"]
+			},
+			"email_handler-event": {
+				"oneOf": [
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["received", "reject", "unhandled"]
+							},
+							"timestamp": {
+								"type": "string",
+								"description": "ISO 8601 timestamp of when the event occurred."
+							}
+						},
+						"required": ["type", "timestamp"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["forward", "reply"]
+							},
+							"timestamp": {
+								"type": "string",
+								"description": "ISO 8601 timestamp of when the event occurred."
+							},
+							"messageId": {
+								"type": "string",
+								"description": "Correlates with the matching `forwards`/`replies` entry."
+							}
+						},
+						"required": ["type", "timestamp", "messageId"],
+						"additionalProperties": false
+					}
+				],
+				"description": "One entry in the ordered lifecycle of what the handler did to the message. `received` is first for any message actually delivered to an `email()` handler. The exception is `unhandled`: when the Worker exports no `email()` handler the message never reaches one, so the timeline is a single `unhandled` event with no preceding `received`. `forward`/`reply` events carry a `messageId` correlating with the matching `forwards`/`replies` entry."
+			},
+			"email_handler-forward": {
+				"type": "object",
+				"properties": {
+					"messageId": {
+						"type": "string"
+					},
+					"recipient": {
+						"type": "string",
+						"description": "Envelope recipient the message was forwarded to."
+					},
+					"headers": {
+						"type": "array",
+						"items": {
+							"type": "array",
+							"items": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "string"
+									}
+								]
+							},
+							"minItems": 2,
+							"maxItems": 2
+						},
+						"description": "Headers added to the forwarded message."
+					}
+				},
+				"required": ["messageId", "recipient", "headers"],
+				"additionalProperties": false
+			},
+			"email_handler-reply": {
+				"type": "object",
+				"properties": {
+					"messageId": {
+						"type": "string"
+					},
+					"sender": {
+						"type": "string",
+						"description": "Address the reply was sent from."
+					},
+					"raw": {
+						"type": "string",
+						"description": "Raw MIME content of the reply. Omitted from the routing list; present on the detail response."
+					},
+					"rawBase64": {
+						"type": "string",
+						"description": "Lossless base64 representation of the reply MIME."
+					}
+				},
+				"required": ["messageId", "sender"],
+				"additionalProperties": false
+			},
+			"email_base": {
+				"type": "object",
+				"properties": {
+					"worker": {
+						"type": "string",
+						"description": "Worker associated with the email, if known."
+					},
+					"from": {
+						"type": "string",
+						"description": "Envelope MAIL FROM address."
+					},
+					"subject": {
+						"type": "string"
+					},
+					"messageId": {
+						"type": "string",
+						"description": "RFC Message-ID header value carried by the email."
+					},
+					"attachments": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/email_attachment"
+						},
+						"description": "Metadata for attachments parsed out of the email. The content itself is only available in the raw MIME."
+					}
+				},
+				"required": ["from", "subject", "messageId", "attachments"],
+				"additionalProperties": false
+			},
+			"email_routing-item": {
+				"type": "object",
+				"properties": {
+					"worker": {
+						"type": "string",
+						"description": "Worker that handled this captured delivery."
+					},
+					"from": {
+						"type": "string",
+						"description": "Envelope MAIL FROM address."
+					},
+					"subject": {
+						"type": "string"
+					},
+					"messageId": {
+						"type": "string",
+						"description": "RFC Message-ID header value. This is message content and compatibility lookup material; captureId identifies the Routing record."
+					},
+					"attachments": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/email_attachment"
+						},
+						"description": "Metadata for attachments parsed out of the email. The content itself is only available in the raw MIME."
+					},
+					"captureId": {
+						"type": "string",
+						"format": "uuid",
+						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+						"description": "Opaque identifier for this exact captured delivery."
+					},
+					"editAndResendAvailable": {
+						"type": "boolean",
+						"description": "Whether this capture can be projected into the email composer."
+					},
+					"editAndResendUnavailableReason": {
+						"type": "string"
+					},
+					"capturedPortion": {
+						"type": "boolean",
+						"description": "Whether this capture contains only a portion of the original message."
+					},
+					"to": {
+						"type": "string",
+						"description": "Envelope RCPT TO address."
+					},
+					"cc": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"headers": {
+						"type": "object",
+						"additionalProperties": {
+							"type": "string"
+						}
+					},
+					"headerEntries": {
+						"type": "array",
+						"items": {
+							"type": "array",
+							"items": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "string"
+									}
+								]
+							},
+							"minItems": 2,
+							"maxItems": 2
+						},
+						"description": "Email headers as ordered name/value pairs, including duplicates."
+					},
+					"receivedAt": {
+						"type": "string"
+					},
+					"rawSize": {
+						"type": "number"
+					},
+					"outcome": {
+						"type": "string",
+						"enum": ["ok", "exception"],
+						"description": "Whether the handler ran to completion or threw."
+					},
+					"rejectReason": {
+						"type": "string",
+						"description": "Reason passed to setReject(), if the handler rejected the message."
+					},
+					"forwards": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/email_handler-forward"
+						}
+					},
+					"replies": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/email_handler-reply"
+						}
+					},
+					"events": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/email_handler-event"
+						}
+					}
+				},
+				"required": [
+					"from",
+					"subject",
+					"messageId",
+					"attachments",
+					"to",
+					"receivedAt",
+					"rawSize",
+					"outcome",
+					"forwards",
+					"replies",
+					"events"
+				],
+				"additionalProperties": false
+			},
+			"email_routing-detail": {
+				"type": "object",
+				"properties": {
+					"worker": {
+						"type": "string"
+					},
+					"from": {
+						"type": "string",
+						"description": "Envelope MAIL FROM address."
+					},
+					"subject": {
+						"type": "string"
+					},
+					"messageId": {
+						"type": "string",
+						"description": "RFC Message-ID header value. This is message content and compatibility lookup material; captureId identifies the Routing record."
+					},
+					"attachments": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/email_attachment"
+						},
+						"description": "Metadata for attachments parsed out of the email. The content itself is only available in the raw MIME."
+					},
+					"captureId": {
+						"type": "string",
+						"format": "uuid",
+						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+					},
+					"editAndResendAvailable": {
+						"type": "boolean"
+					},
+					"editAndResendUnavailableReason": {
+						"type": "string"
+					},
+					"capturedPortion": {
+						"type": "boolean"
+					},
+					"to": {
+						"type": "string",
+						"description": "Envelope RCPT TO address."
+					},
+					"cc": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"headers": {
+						"type": "object",
+						"additionalProperties": {
+							"type": "string"
+						}
+					},
+					"headerEntries": {
+						"type": "array",
+						"items": {
+							"type": "array",
+							"items": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "string"
+									}
+								]
+							},
+							"minItems": 2,
+							"maxItems": 2
+						},
+						"description": "Email headers as ordered name/value pairs, including duplicates."
+					},
+					"receivedAt": {
+						"type": "string"
+					},
+					"rawSize": {
+						"type": "number"
+					},
+					"outcome": {
+						"type": "string",
+						"enum": ["ok", "exception"],
+						"description": "Whether the handler ran to completion or threw."
+					},
+					"rejectReason": {
+						"type": "string",
+						"description": "Reason passed to setReject(), if the handler rejected the message."
+					},
+					"forwards": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/email_handler-forward"
+						}
+					},
+					"replies": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/email_handler-reply"
+						}
+					},
+					"events": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/email_handler-event"
+						}
+					},
+					"text": {
+						"type": "string",
+						"description": "Parsed plain text body, when present."
+					},
+					"html": {
+						"type": "string",
+						"description": "Parsed HTML body, when present."
+					},
+					"raw": {
+						"type": "string",
+						"description": "Raw MIME content of the received email."
+					},
+					"rawBase64": {
+						"type": "string",
+						"description": "Lossless base64 representation of the received MIME."
+					}
+				},
+				"required": [
+					"worker",
+					"from",
+					"subject",
+					"messageId",
+					"attachments",
+					"captureId",
+					"editAndResendAvailable",
+					"capturedPortion",
+					"to",
+					"receivedAt",
+					"rawSize",
+					"outcome",
+					"forwards",
+					"replies",
+					"events",
+					"raw"
+				],
+				"additionalProperties": false
+			},
+			"email_send-request": {
+				"type": "object",
+				"properties": {
+					"from": {
+						"type": "string",
+						"description": "Sender address."
+					},
+					"to": {
+						"minItems": 1,
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Recipient addresses."
+					},
+					"cc": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"bcc": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"replyTo": {
+						"type": "string"
+					},
+					"subject": {
+						"type": "string"
+					},
+					"text": {
+						"type": "string",
+						"description": "Plain text body."
+					},
+					"html": {
+						"type": "string",
+						"description": "HTML body."
+					},
+					"headers": {
+						"type": "object",
+						"additionalProperties": {
+							"type": "string"
+						},
+						"description": "Custom headers to include on the message."
+					},
+					"attachments": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"filename": {
+									"type": "string",
+									"description": "Name the attachment is presented under."
+								},
+								"type": {
+									"type": "string",
+									"description": "MIME type of the attachment, e.g. 'application/pdf'."
+								},
+								"content": {
+									"type": "string",
+									"description": "Attachment content, base64-encoded. MessageBuilder takes raw bytes here, but this endpoint accepts JSON so the bytes must be base64-encoded."
+								},
+								"contentId": {
+									"type": "string",
+									"description": "Content-ID for an inline attachment."
+								},
+								"disposition": {
+									"type": "string",
+									"enum": ["inline", "attachment"],
+									"description": "How the attachment is presented. Defaults to 'attachment'."
+								}
+							},
+							"required": ["filename", "type", "content"],
+							"additionalProperties": false
+						},
+						"description": "Attachments to include on the message, mirroring the MessageBuilder `attachments` entries accepted by a send_email binding. Adding any attachment composes the message as multipart/mixed."
+					}
+				},
+				"required": ["from", "to", "subject"],
+				"additionalProperties": false,
+				"description": "Fields for composing a test email, mirroring MessageBuilder."
+			},
+			"email_attachment": {
+				"type": "object",
+				"properties": {
+					"filename": {
+						"type": "string"
+					},
+					"contentType": {
+						"type": "string"
+					},
+					"disposition": {
+						"type": "string",
+						"enum": ["inline", "attachment"]
+					},
+					"size": {
+						"type": "number"
+					}
+				},
+				"required": ["filename", "contentType", "disposition", "size"],
+				"additionalProperties": false,
+				"description": "Metadata describing an attachment on a captured email, without its content."
+			},
+			"email_sending-item": {
+				"type": "object",
+				"properties": {
+					"worker": {
+						"type": "string",
+						"description": "Worker associated with the email, if known."
+					},
+					"from": {
+						"type": "string",
+						"description": "Envelope MAIL FROM address."
+					},
+					"subject": {
+						"type": "string"
+					},
+					"messageId": {
+						"type": "string",
+						"description": "RFC Message-ID header value that identifies this Sending record for detail lookup."
+					},
+					"attachments": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/email_attachment"
+						},
+						"description": "Metadata for attachments parsed out of the email. The content itself is only available in the raw MIME."
+					},
+					"to": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"cc": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"bcc": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"replyTo": {
+						"type": "string"
+					},
+					"sentAt": {
+						"type": "string"
+					},
+					"headers": {
+						"type": "object",
+						"additionalProperties": {
+							"type": "string"
+						}
+					}
+				},
+				"required": [
+					"from",
+					"subject",
+					"messageId",
+					"attachments",
+					"to",
+					"sentAt"
+				],
+				"additionalProperties": false
+			},
+			"email_sending-detail": {
+				"type": "object",
+				"properties": {
+					"worker": {
+						"type": "string",
+						"description": "Worker associated with the email, if known."
+					},
+					"from": {
+						"type": "string",
+						"description": "Envelope MAIL FROM address."
+					},
+					"subject": {
+						"type": "string"
+					},
+					"messageId": {
+						"type": "string",
+						"description": "RFC Message-ID header value that identifies this Sending record for detail lookup."
+					},
+					"attachments": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/email_attachment"
+						},
+						"description": "Metadata for attachments parsed out of the email. The content itself is only available in the raw MIME."
+					},
+					"to": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"cc": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"bcc": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"replyTo": {
+						"type": "string"
+					},
+					"sentAt": {
+						"type": "string"
+					},
+					"headers": {
+						"type": "object",
+						"additionalProperties": {
+							"type": "string"
+						}
+					},
+					"text": {
+						"type": "string"
+					},
+					"html": {
+						"type": "string"
+					},
+					"raw": {
+						"type": "string",
+						"description": "Raw MIME content, present when sent via the EmailMessage API."
+					},
+					"rawBase64": {
+						"type": "string",
+						"description": "Lossless base64 representation of sent MIME."
+					}
+				},
+				"required": [
+					"from",
+					"subject",
+					"messageId",
+					"attachments",
+					"to",
+					"sentAt"
+				],
+				"additionalProperties": false
+			}
+		},
+		"parameters": {
+			"r2_cf-r2-jurisdiction": {
+				"description": "Jurisdiction where objects in this bucket are guaranteed to be stored.",
+				"in": "header",
+				"name": "cf-r2-jurisdiction",
+				"schema": {
+					"type": "string",
+					"default": "default",
+					"enum": ["default", "eu", "us", "fedramp", "fedramp-high"]
+				}
 			}
 		}
 	}

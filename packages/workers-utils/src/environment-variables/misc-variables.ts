@@ -2,6 +2,7 @@ import path from "node:path";
 import { dedent } from "ts-dedent";
 import { UserError } from "../errors";
 import { getGlobalConfigPath } from "../global-wrangler-config-path";
+import { getCloudflareComplianceRegionFromEnv } from "./compliance-region";
 import {
 	getBooleanEnvironmentVariableFactory,
 	getEnvironmentVariableFactory,
@@ -65,6 +66,17 @@ export function getWranglerSendMetricsFromEnv(): boolean | undefined {
 }
 
 /**
+ * `WRANGLER_NO_SKILLS_UPDATE_PROMPTS` suppresses the prompt that offers to
+ * update Cloudflare agent skills when they are out of date.
+ *
+ * Set to `"true"` to never be prompted for skills updates.
+ */
+export const getNoSkillsUpdatePromptsFromEnv =
+	getBooleanEnvironmentVariableFactory({
+		variableName: "WRANGLER_NO_SKILLS_UPDATE_PROMPTS",
+	});
+
+/**
  * `WRANGLER_SEND_ERROR_REPORTS` controls whether we attempt to send error reports to Sentry.
  *
  * Defaults to `false` to avoid noisy false-positive reports. Users can opt in
@@ -106,20 +118,19 @@ export const COMPLIANCE_REGION_CONFIG_UNKNOWN: ComplianceConfig = {
 	compliance_region: undefined,
 };
 
-const getCloudflareComplianceRegionFromEnv = getEnvironmentVariableFactory({
-	variableName: "CLOUDFLARE_COMPLIANCE_REGION",
-	choices: ["public", "fedramp_high"] as const,
-});
-
 /**
  * Set `CLOUDFLARE_COMPLIANCE_REGION` environment variable to "fedramp_high"
- * or set the `compliance_region` property in the Wrangler configuration
- * to tell Wrangler to run in FedRAMP High compliance region mode, rather than "public" mode.
+ * or "fedramp-high", or set the `compliance_region` property in the Wrangler
+ * configuration to tell Wrangler to run in FedRAMP High compliance region mode,
+ * rather than "public" mode.
  */
 export const getCloudflareComplianceRegion = (
 	complianceConfig: ComplianceConfig
 ) => {
-	const complianceRegionFromEnv = getCloudflareComplianceRegionFromEnv();
+	const regionFromEnv = getCloudflareComplianceRegionFromEnv();
+	// `cloudflare.config.ts` writes the region as `fedramp-high`.
+	const complianceRegionFromEnv =
+		regionFromEnv === "fedramp-high" ? "fedramp_high" : regionFromEnv;
 	if (
 		complianceRegionFromEnv !== undefined &&
 		complianceConfig?.compliance_region !== undefined &&
@@ -128,7 +139,7 @@ export const getCloudflareComplianceRegion = (
 		throw new UserError(
 			dedent`
 			The compliance region has been set to different values in two places:
-			 - \`CLOUDFLARE_COMPLIANCE_REGION\` environment variable: \`${complianceRegionFromEnv}\`
+			 - \`CLOUDFLARE_COMPLIANCE_REGION\` environment variable: \`${regionFromEnv}\`
 			 - \`compliance_region\` configuration property: \`${complianceConfig.compliance_region}\`
 			`,
 			{ telemetryMessage: false }
@@ -163,6 +174,27 @@ export function getComplianceRegionSubdomain(
 	return getCloudflareComplianceRegion(complianceConfig) === "fedramp_high"
 		? ".fed"
 		: "";
+}
+
+/**
+ * Returns the managed container registry for the configured API environment and compliance region.
+ *
+ * @param complianceConfig - Compliance configuration used to select the public or FedRAMP registry.
+ * @returns The managed registry hostname, respecting `CLOUDFLARE_CONTAINER_REGISTRY` and `WRANGLER_API_ENVIRONMENT`.
+ */
+export function getCloudflareContainerRegistry(
+	complianceConfig: ComplianceConfig = COMPLIANCE_REGION_CONFIG_UNKNOWN
+): string {
+	if (process.env.CLOUDFLARE_CONTAINER_REGISTRY) {
+		return process.env.CLOUDFLARE_CONTAINER_REGISTRY;
+	}
+
+	const environmentPrefix =
+		process.env.WRANGLER_API_ENVIRONMENT === "staging" ? "staging." : "";
+	const complianceRegionSubdomain =
+		getComplianceRegionSubdomain(complianceConfig);
+
+	return `${environmentPrefix}registry${complianceRegionSubdomain}.cloudflare.com`;
 }
 
 /**
@@ -299,12 +331,7 @@ export const getD1ExtraLocationChoices: () => string | undefined =
  *
  * By default it's `docker`.
  */
-export const getDockerPath = getEnvironmentVariableFactory({
-	variableName: "WRANGLER_DOCKER_BIN",
-	defaultValue() {
-		return "docker";
-	},
-});
+export { getDockerPath } from "../docker-path";
 
 export const getSubdomainMixedStateCheckDisabled =
 	getBooleanEnvironmentVariableFactory({
@@ -370,6 +397,19 @@ export const getLocalExplorerEnabledFromEnv =
 	getBooleanEnvironmentVariableFactory({
 		variableName: "X_LOCAL_EXPLORER",
 		defaultValue: true,
+	});
+
+/**
+ * Experimental opt-in to extend Miniflare's `/cdn-cgi/` Host and Origin allowlist
+ * with Vite's resolved `server.allowedHosts` or `preview.allowedHosts`.
+ *
+ * Defaults to `false`. Enable only when every listed host should have access to
+ * Local Explorer APIs. Vite's `allowedHosts: true` retains the default allowlist.
+ */
+export const getLocalExplorerUseViteAllowedHostsFromEnv =
+	getBooleanEnvironmentVariableFactory({
+		variableName: "X_LOCAL_EXPLORER_USE_VITE_ALLOWED_HOSTS",
+		defaultValue: false,
 	});
 
 /**

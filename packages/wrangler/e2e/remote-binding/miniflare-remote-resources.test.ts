@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import dedent from "ts-dedent";
-import { afterAll, assert, beforeAll, describe, it } from "vitest";
+import { fetch } from "undici";
+import { afterAll, assert, beforeAll, describe, it, vi } from "vitest";
 import { CLOUDFLARE_ACCOUNT_ID } from "../helpers/account-id";
 import {
 	importMiniflare,
@@ -10,7 +12,7 @@ import {
 } from "../helpers/e2e-wrangler-test";
 import { generateResourceName } from "../helpers/generate-resource-name";
 import type { RemoteProxySession, StartDevWorkerInput } from "../../src/api";
-import type { RawConfig } from "@cloudflare/workers-utils";
+import type { RawConfig } from "@cloudflare/workers-utils/config";
 import type {
 	Awaitable,
 	MiniflareOptions,
@@ -111,7 +113,7 @@ const testCases: TestCase[] = [
 				},
 			},
 			miniflareConfig: (connection) => ({
-				AI: { type: "ai", remote: remote(connection) },
+				AI: { type: "ai", dev: { remote: remote(connection) } },
 			}),
 		}),
 		getExpectFetchToMatch: (expect) => [
@@ -132,7 +134,7 @@ const testCases: TestCase[] = [
 			miniflareConfig: (connection) => ({
 				BROWSER: {
 					type: "browser",
-					remote: remote(connection),
+					dev: { remote: remote(connection) },
 				},
 			}),
 		}),
@@ -185,14 +187,14 @@ const testCases: TestCase[] = [
 				miniflareConfig: (connection) => ({
 					SERVICE: {
 						type: "worker",
-						workerName: targetWorkerName,
-						remote: remote(connection),
+						worker: targetWorkerName,
+						dev: { remote: remote(connection) },
 					},
 					SERVICE_WITH_ENTRYPOINT: {
 						type: "worker",
-						workerName: targetWorkerName,
+						worker: targetWorkerName,
 						exportName: "CustomEntrypoint",
-						remote: remote(connection),
+						dev: { remote: remote(connection) },
 					},
 				}),
 			};
@@ -228,7 +230,7 @@ const testCases: TestCase[] = [
 					KV_BINDING: {
 						type: "kv",
 						id: ns,
-						remote: remote(connection),
+						dev: { remote: remote(connection) },
 					},
 				}),
 			};
@@ -264,7 +266,7 @@ const testCases: TestCase[] = [
 					R2_BINDING: {
 						type: "r2",
 						name,
-						remote: remote(connection),
+						dev: { remote: remote(connection) },
 					},
 				}),
 			};
@@ -300,7 +302,7 @@ const testCases: TestCase[] = [
 					DB: {
 						type: "d1",
 						id,
-						remote: remote(connection),
+						dev: { remote: remote(connection) },
 					},
 				}),
 			};
@@ -331,7 +333,7 @@ const testCases: TestCase[] = [
 					VECTORIZE_BINDING: {
 						type: "vectorize",
 						name,
-						remote: remote(connection),
+						dev: { remote: remote(connection) },
 					},
 				}),
 			};
@@ -354,7 +356,7 @@ const testCases: TestCase[] = [
 				},
 			},
 			miniflareConfig: (connection) => ({
-				IMAGES: { type: "images", remote: remote(connection) },
+				IMAGES: { type: "images", dev: { remote: remote(connection) } },
 			}),
 		}),
 		getExpectFetchToMatch: (expect) => [expect.stringContaining(`image/avif`)],
@@ -371,7 +373,7 @@ const testCases: TestCase[] = [
 				},
 			},
 			miniflareConfig: (connection) => ({
-				MEDIA: { type: "media", remote: remote(connection) },
+				MEDIA: { type: "media", dev: { remote: remote(connection) } },
 			}),
 		}),
 		getExpectFetchToMatch: (expect) => [expect.stringContaining(`image/jpeg`)],
@@ -414,7 +416,7 @@ const testCases: TestCase[] = [
 					DISPATCH: {
 						type: "dispatch-namespace",
 						namespace,
-						remote: remote(connection),
+						dev: { remote: remote(connection) },
 					},
 				}),
 			};
@@ -450,7 +452,7 @@ const testCases: TestCase[] = [
 					AI_SEARCH_NS: {
 						type: "ai-search-namespace",
 						namespace: "default",
-						remote: remote(connection),
+						dev: { remote: remote(connection) },
 					},
 					R2_BUCKET_NAME: { type: "text", value: bucketName },
 				}),
@@ -480,7 +482,7 @@ const testCases: TestCase[] = [
 					AI_SEARCH_INST: {
 						type: "ai-search",
 						name: instanceId,
-						remote: remote(connection),
+						dev: { remote: remote(connection) },
 					},
 				}),
 			};
@@ -507,7 +509,7 @@ const testCases: TestCase[] = [
 					MEMORY: {
 						type: "agent-memory",
 						namespace,
-						remote: remote(connection),
+						dev: { remote: remote(connection) },
 					},
 				}),
 			};
@@ -529,8 +531,8 @@ const testCases: TestCase[] = [
 			miniflareConfig: (connection) => ({
 				PIPELINE: {
 					type: "pipeline",
-					name: "preserve-e2e-pipelines",
-					remote: remote(connection),
+					streamId: "preserve-e2e-pipelines",
+					dev: { remote: remote(connection) },
 				},
 			}),
 		}),
@@ -551,7 +553,7 @@ const testCases: TestCase[] = [
 				},
 			},
 			miniflareConfig: (connection) => ({
-				EMAIL: { type: "send-email", remote: remote(connection) },
+				EMAIL: { type: "send-email", dev: { remote: remote(connection) } },
 			}),
 		}),
 		getExpectFetchToMatch: (expect) => [
@@ -589,12 +591,12 @@ const testCases: TestCase[] = [
 					VPC_NETWORK_TUNNEL: {
 						type: "vpc-network",
 						tunnelId,
-						remote: remote(connection),
+						dev: { remote: remote(connection) },
 					},
 					VPC_NETWORK_MESH: {
 						type: "vpc-network",
 						networkId: "cf1:network",
-						remote: remote(connection),
+						dev: { remote: remote(connection) },
 					},
 				}),
 			};
@@ -609,6 +611,9 @@ const testCases: TestCase[] = [
 	{
 		name: "VPC Service",
 		scriptPath: "vpc-service.js",
+		// Currently this test starts failing whenever the VPC worker is doing a deployment
+		// Re-enable when EW-10563 is resolved
+		skip: true,
 		setup: async (helper) => {
 			const serviceName = generateResourceName();
 
@@ -646,7 +651,7 @@ const testCases: TestCase[] = [
 					VPC_SERVICE: {
 						type: "vpc-service",
 						id: serviceId,
-						remote: remote(connection),
+						dev: { remote: remote(connection) },
 					},
 				}),
 			};
@@ -702,7 +707,6 @@ if (!CLOUDFLARE_ACCOUNT_ID) {
 				workers: [
 					{
 						config: {
-							type: "worker",
 							name: "",
 							compatibilityDate: "2025-09-06",
 							manifest: createManifest(helper.tmpPath, [
@@ -741,6 +745,150 @@ if (!CLOUDFLARE_ACCOUNT_ID) {
 				45_000
 			);
 		}
+
+		it("queries remote Hyperdrive before and after a Miniflare reload", async ({
+			expect,
+		}) => {
+			const { id } = await helper.hyperdrive(false, "mysql");
+			const session = await startRemoteProxySession({
+				HYPERDRIVE_BINDING: { type: "hyperdrive", id },
+			});
+			try {
+				await helper.seed({
+					"hyperdrive-query.jsonc": JSON.stringify({
+						name: "hyperdrive-query",
+						compatibility_date: "2026-09-01",
+						compatibility_flags: ["nodejs_compat"],
+						alias: { "mysql2/promise": require.resolve("mysql2/promise") },
+					}),
+				});
+				await helper.run(
+					"wrangler deploy hyperdrive-query.js --config hyperdrive-query.jsonc --dry-run --outdir hyperdrive-query-output"
+				);
+				const queryOptions: MiniflareOptions = {
+					workers: [
+						{
+							config: {
+								name: "hyperdrive-query",
+								compatibilityDate: "2026-09-01",
+								compatibilityFlags: ["nodejs_compat"],
+								manifest: createManifest(helper.tmpPath, [
+									"hyperdrive-query-output/hyperdrive-query.js",
+								]),
+								env: {
+									HYPERDRIVE_BINDING: {
+										type: "hyperdrive",
+										id,
+										dev: { remote: true },
+									},
+								},
+							},
+							dev: {
+								remoteProxyConnectionString:
+									session.remoteProxyConnectionString,
+							},
+						},
+					],
+				};
+				const queryMf = new Miniflare(queryOptions);
+				try {
+					for (const reload of [false, true]) {
+						if (reload) {
+							await queryMf.setOptions(queryOptions);
+						}
+						const response = await queryMf.dispatchFetch("http://localhost/");
+						expect(response.status).toBe(200);
+						expect(await response.json()).toEqual([
+							{ remote_hyperdrive_probe: 1 },
+						]);
+					}
+				} finally {
+					await queryMf.dispose();
+				}
+			} finally {
+				await session.dispose();
+			}
+		});
+	});
+
+	// Separate describe block for Analytics Engine because `writeDataPoint()`
+	// returns nothing, so the only way to check the write reached the real
+	// dataset is to query it back through the SQL API.
+	describe("Remote bindings (Analytics Engine)", () => {
+		it("writes data points to the remote dataset", async ({ expect }) => {
+			const apiToken = process.env.CLOUDFLARE_API_TOKEN;
+			assert(apiToken, "CLOUDFLARE_API_TOKEN environment variable is required");
+
+			const helper = new WranglerE2ETestHelper();
+			await helper.seed(path.resolve(__dirname, "./workers"));
+
+			// Datasets are created on first write and can't be deleted, so reuse one
+			// and tell runs apart with a unique marker.
+			const dataset = "wrangler_e2e_remote_bindings";
+			const marker = randomUUID();
+
+			const remoteProxySession = await startRemoteProxySession({
+				ANALYTICS_ENGINE: { type: "analytics_engine", dataset },
+			});
+			const mf = new Miniflare({
+				workers: [
+					{
+						config: {
+							name: "",
+							compatibilityDate: "2025-09-06",
+							manifest: createManifest(helper.tmpPath, ["analytics-engine.js"]),
+							env: {
+								ANALYTICS_ENGINE: {
+									type: "analytics-engine-dataset",
+									name: dataset,
+									dev: { remote: true },
+								},
+							},
+						},
+						dev: {
+							remoteProxyConnectionString:
+								remoteProxySession.remoteProxyConnectionString,
+						},
+					},
+				],
+			});
+
+			try {
+				const resp = await mf.dispatchFetch(
+					`http://example.com/?marker=${marker}`
+				);
+				expect(await resp.text()).toBe(
+					"Data point written to env.ANALYTICS_ENGINE"
+				);
+
+				// Data points take a little while to become queryable. The SQL API
+				// returns raw query results rather than the usual v4 API envelope,
+				// so this can't use Wrangler's `fetchResult()`.
+				await vi.waitFor(
+					async () => {
+						const response = await fetch(
+							`https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/analytics_engine/sql`,
+							{
+								method: "POST",
+								headers: { Authorization: `Bearer ${apiToken}` },
+								body: `SELECT count() AS count FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '1' HOUR AND blob1 = '${marker}' FORMAT JSON`,
+							}
+						);
+						const body = await response.text();
+						expect(response.status, body).toBe(200);
+
+						const result = JSON.parse(body) as {
+							data: { count: string | number }[];
+						};
+						expect(Number(result.data[0]?.count)).toBe(1);
+					},
+					{ interval: 5_000, timeout: 120_000 }
+				);
+			} finally {
+				await mf.dispose();
+				await remoteProxySession.dispose();
+			}
+		}, 180_000);
 	});
 
 	// Separate describe block for mTLS because it needs a custom remote-binding
@@ -794,7 +942,6 @@ if (!CLOUDFLARE_ACCOUNT_ID) {
 				workers: [
 					{
 						config: {
-							type: "worker",
 							name: "",
 							compatibilityDate: "2025-09-06",
 							manifest: createManifest(helper.tmpPath, ["mtls.js"]),
@@ -802,7 +949,7 @@ if (!CLOUDFLARE_ACCOUNT_ID) {
 								MTLS: {
 									type: "mtls-certificate",
 									id: certificateId,
-									remote: true,
+									dev: { remote: true },
 								},
 							},
 						},
@@ -823,6 +970,96 @@ if (!CLOUDFLARE_ACCOUNT_ID) {
 			expect(respText).toEqual(
 				expect.not.stringMatching(/No required SSL certificate was sent/)
 			);
+		});
+	});
+
+	// Separate describe block because oidc_tokens is enabled per account, so a
+	// failed deploy must not fail the shared setup of the other test cases. The
+	// binding isn't available in remote dev, so this deploys a Worker with one
+	// and calls it through a remote service binding.
+	describe("Remote bindings (oidc_tokens)", () => {
+		it("issues tokens for the identity that wrangler deploy printed", async ({
+			expect,
+		}) => {
+			const helper = new WranglerE2ETestHelper();
+			await helper.seed(path.resolve(__dirname, "./workers"));
+
+			const workerName = generateResourceName();
+			const audience = "https://wrangler-e2e.example.com";
+			const wranglerConfig: RawConfig = {
+				name: workerName,
+				main: "oidc-worker.js",
+				oidc_tokens: [{ binding: "OIDC", audience }],
+			};
+			await helper.seed({
+				"oidc-worker.js": dedent /* javascript */ `
+					export default {
+						async fetch(request, env) {
+							const token = await env.OIDC.getToken();
+							const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+							const claims = JSON.parse(atob(payload));
+							// The token is a bearer credential, so only its identity claims leave this Worker.
+							return Response.json({ iss: claims.iss, sub: claims.sub, aud: claims.aud });
+						},
+					};
+				`,
+				"oidc-wrangler.json": JSON.stringify(wranglerConfig, null, 2),
+			});
+			const { stdout } = await helper.worker({
+				workerName,
+				configPath: "oidc-wrangler.json",
+			});
+			// Verifiers' trust policies are written from this output.
+			const issuer = stdout.match(/Issuer:\s+(?<value>\S+)/)?.groups?.value;
+			const subject = stdout.match(/Subject:\s+(?<value>\S+)/)?.groups?.value;
+			assert(issuer && subject, `Cannot find the OIDC identity in ${stdout}`);
+
+			const remoteProxySession = await startRemoteProxySession({
+				OIDC_WORKER: { type: "service", service: workerName },
+			});
+			helper.onTeardown(() => remoteProxySession.dispose());
+			const mf = new Miniflare({
+				workers: [
+					{
+						config: {
+							name: "",
+							compatibilityDate: "2025-09-06",
+							manifest: createManifest(helper.tmpPath, ["oidc-token.js"]),
+							env: {
+								OIDC_WORKER: {
+									type: "worker",
+									worker: workerName,
+									dev: { remote: true },
+								},
+							},
+						},
+						dev: {
+							remoteProxyConnectionString:
+								remoteProxySession.remoteProxyConnectionString,
+						},
+					},
+				],
+			});
+			helper.onTeardown(() => mf.dispose());
+
+			const text = await vi.waitFor(
+				async () => {
+					const body = await (
+						await mf.dispatchFetch("http://example.com/")
+					).text();
+					// A newly deployed Worker can take a few seconds to reach the service binding.
+					if (body === "Worker not found.") {
+						throw new Error(body);
+					}
+					return body;
+				},
+				{ interval: 2_000, timeout: 30_000 }
+			);
+			expect(JSON.parse(text)).toEqual({
+				iss: issuer,
+				sub: subject,
+				aud: audience,
+			});
 		});
 	});
 }
@@ -851,7 +1088,6 @@ describe("Remote bindings (remote proxy session disabled)", () => {
 			workers: [
 				{
 					config: {
-						type: "worker",
 						name: "",
 						compatibilityDate: "2025-09-06",
 						manifest: createManifest(helper.tmpPath, [

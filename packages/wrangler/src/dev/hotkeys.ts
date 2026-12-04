@@ -69,7 +69,8 @@ export default function registerDevHotKeys(
 					return devEnvs.every(
 						(devEnv) =>
 							!devEnv.config.latestConfig?.dev?.enableContainers ||
-							!devEnv.config.latestConfig?.containers?.length
+							!devEnv.config.latestConfig?.containerDevPlan?.containerOptions
+								.length
 					);
 				},
 				handler: debounce(async () => {
@@ -84,14 +85,6 @@ export default function registerDevHotKeys(
 								}
 							}
 						});
-						// cleanup any existing containers
-
-						devEnv.runtimes.map((runtime) => {
-							if (runtime instanceof LocalRuntimeController) {
-								runtime.cleanupContainers();
-							}
-						});
-
 						const newContainerBuildId = generateContainerBuildId();
 
 						// updating the build ID will trigger a rebuild of the containers

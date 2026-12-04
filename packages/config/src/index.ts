@@ -1,9 +1,12 @@
 export * from "./public";
 export {
+	ArtifactsEventTypeSchema,
+	ArtifactsEventSubscriptionSchema,
+	AnalyticsEngineDatasetBindingSchema,
+	AnalyticsSqlBindingSchema,
 	AssetsSchema,
 	BindingSchema,
 	BrowserBindingSchema,
-	ConfigExportsSchema,
 	D1BindingSchema,
 	DurableObjectCreatedExportSchema,
 	DurableObjectDeletedExportSchema,
@@ -11,33 +14,56 @@ export {
 	DurableObjectRenamedExportSchema,
 	DurableObjectTransferredExportSchema,
 	ExportSchema,
-	InputWorkerSchema,
+	ExperimentalSchema,
+	CloudflareConfigSchema,
+	ContainerConfigSchema,
+	SettingsSchema,
+	WorkerConfigSchema,
 	KnownBindingSchema,
-	KVBindingSchema,
-	OutputWorkerSchema,
+	KvBindingSchema,
+	BuildOutputContainerConfigSchema,
+	BuildOutputProducerSchema,
+	BuildOutputRootConfigSchema,
+	BuildOutputWorkerConfigSchema,
 	ModuleTypeSchema,
 	QueueBindingSchema,
 	R2BindingSchema,
+	SINGLETON_BINDING_TYPES,
 	FlagshipBindingSchema,
+	RealtimeKitBindingSchema,
 	HyperdriveBindingSchema,
-	SettingsSchema,
 	TailConsumerSchema,
 	UnsafeBindingSchema,
 	validateSingletonBindings,
 	WorkerBindingSchema,
 	WorkerEntrypointExportSchema,
+	WorkflowBindingSchema,
+	WorkflowExportSchema,
 } from "./schema";
 export { generateTypes } from "./generate";
 export { convertToWranglerConfig } from "./convert";
 export { loadConfig, registerConfigHooks } from "./load";
-export { loadAndValidateConfig } from "./config-loader";
-export { resolveExportDefinition } from "./definition";
+export {
+	loadAndParseConfig,
+	loadAndParseConfigSettings,
+	resolveAndParseConfig,
+	resolveAndParseConfigSettings,
+} from "./config-loader";
 export type { LoadConfigResult } from "./load";
-export type { LoadAndValidateConfigResult } from "./config-loader";
 export type {
-	ParsedConfigExports,
-	ParsedInputWorkerConfig,
-	ParsedOutputWorkerConfig,
-	ParsedSettingsConfig,
+	ConfigParseResult,
+	ConfigSettingsParseResult,
+	LoadAndParseConfigSettingsResult,
+	LoadAndParseConfigResult,
+} from "./config-loader";
+export type {
+	ParsedCloudflareConfig,
+	ParsedContainerConfig,
+	ParsedSettings,
+	ParsedWorkerConfig,
+	ParsedBuildOutputContainerConfig,
+	ParsedBuildOutputProducer,
+	ParsedBuildOutputRootConfig,
+	ParsedBuildOutputWorkerConfig,
 	ModuleType,
 } from "./schema";

@@ -12,13 +12,11 @@ import {
 	findAdditionalModuleWatchDirs,
 } from "./find-additional-modules";
 import { isJavaScriptModuleRule, parseRules } from "./rules";
+import type { Entry, CfModule, CfModuleType } from "@cloudflare/workers-utils";
 import type {
-	Entry,
-	CfModule,
-	CfModuleType,
 	Config,
 	ConfigModuleRuleType,
-} from "@cloudflare/workers-utils";
+} from "@cloudflare/workers-utils/config";
 import type esbuild from "esbuild";
 
 export function flipObject<
@@ -50,6 +48,27 @@ export const ModuleTypeToRuleType = flipObject(RuleTypeToModuleType);
 function stripQueryString(modulePath: string): string {
 	const queryIndex = modulePath.indexOf("?");
 	return queryIndex !== -1 ? modulePath.slice(0, queryIndex) : modulePath;
+}
+
+/**
+ * Name used for a collected module in the bundle and the multipart upload.
+ * An absolute specifier is machine-local, so preserving it verbatim produces a
+ * bundle that only fails at upload. Under `preserve_file_names` we keep the
+ * basename and place it under a content hash, matching how the hashed branch
+ * already produces portable, unique names.
+ */
+function collectedModuleName(
+	cleanedPath: string,
+	fileHash: string,
+	preserveFileNames?: boolean
+): string {
+	if (!preserveFileNames) {
+		return `./${fileHash}-${path.basename(cleanedPath)}`;
+	}
+	if (path.isAbsolute(cleanedPath)) {
+		return `./${fileHash}/${path.basename(cleanedPath)}`;
+	}
+	return cleanedPath;
 }
 
 // This is a combination of an esbuild plugin and a mutable array
@@ -223,9 +242,11 @@ export function createModuleCollector(props: {
 								.createHash("sha1")
 								.update(fileContent)
 								.digest("hex");
-							const fileName = props.preserveFileNames
-								? cleanedPath
-								: `./${fileHash}-${path.basename(cleanedPath)}`;
+							const fileName = collectedModuleName(
+								cleanedPath,
+								fileHash,
+								props.preserveFileNames
+							);
 
 							const { rule } =
 								rulesMatchers.find(({ regex }) => regex.test(fileName)) || {};
@@ -326,9 +347,11 @@ export function createModuleCollector(props: {
 									.createHash("sha1")
 									.update(fileContent)
 									.digest("hex");
-								const fileName = props.preserveFileNames
-									? cleanedPath
-									: `./${fileHash}-${path.basename(cleanedPath)}`;
+								const fileName = collectedModuleName(
+									cleanedPath,
+									fileHash,
+									props.preserveFileNames
+								);
 
 								// add the module to the array
 								modules.push({

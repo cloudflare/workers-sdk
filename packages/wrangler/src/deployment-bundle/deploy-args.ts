@@ -1,5 +1,5 @@
 import { statSync } from "node:fs";
-import { UserError } from "@cloudflare/workers-utils";
+import { DEFAULT_COMPAT_DATE, UserError } from "@cloudflare/workers-utils";
 import { logger } from "../logger";
 import type { NamedArgDefinitions } from "../core/types";
 
@@ -70,7 +70,8 @@ export const sharedDeployVersionsArgs = {
 		array: true,
 	},
 	latest: {
-		describe: "Use the latest version of the Workers runtime",
+		describe:
+			"Use the latest compatibility date supported by this version of Wrangler",
 		type: "boolean",
 		default: false,
 	},
@@ -142,7 +143,8 @@ export const sharedDeployVersionsArgs = {
 		type: "boolean",
 	},
 	"upload-source-maps": {
-		describe: "Include source maps when uploading this Worker",
+		describe:
+			"Include source maps when uploading this Worker (defaults to true when observability is enabled)",
 		type: "boolean",
 	},
 	"node-compat": {
@@ -158,7 +160,7 @@ export const sharedDeployVersionsArgs = {
 	},
 	"secrets-file": {
 		describe:
-			"Path to a file containing secrets to upload with the version (JSON or .env format). Applies additively with secrets from previous deployments - omitted secrets will not be deleted.",
+			"Path to a file containing secrets to upload with the version (JSON or .env format). Dotenv values expand $VAR and ${VAR}; process environment values override file values. Only use trusted dotenv secrets files; they can read and upload any process environment value. Escape literal dollar signs with \\$ or use JSON. Applies additively with secrets from previous deployments - omitted secrets will not be deleted.",
 		type: "string",
 		requiresArg: true,
 	},
@@ -267,7 +269,7 @@ export function validateDeployVersionsArgs(
 
 	if (args.latest) {
 		logger.warn(
-			`Using the latest version of the Workers runtime. To silence this warning, please choose a specific version of the runtime with --compatibility-date, or add a compatibility_date to your configuration file.`
+			`Using the latest compatibility date supported by this version of Wrangler (${DEFAULT_COMPAT_DATE}). To silence this warning, please choose a specific version of the runtime with --compatibility-date, or add a compatibility_date to your configuration file.`
 		);
 	}
 }

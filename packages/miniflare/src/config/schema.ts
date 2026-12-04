@@ -1,33 +1,40 @@
 import path from "node:path";
 import {
+	AnalyticsEngineDatasetBindingSchema,
 	AssetsSchema as RawAssetsConfigSchema,
 	BrowserBindingSchema,
+	D1BindingSchema,
 	DurableObjectCreatedExportSchema,
 	DurableObjectDeletedExportSchema,
 	DurableObjectExpectingTransferExportSchema,
 	DurableObjectRenamedExportSchema,
 	DurableObjectTransferredExportSchema,
+	ExperimentalSchema,
+	FlagshipBindingSchema,
+	HyperdriveBindingSchema,
 	KnownBindingSchema,
+	KvBindingSchema,
 	ModuleTypeSchema,
-	OutputWorkerSchema,
+	BuildOutputWorkerConfigSchema,
+	QueueBindingSchema,
+	R2BindingSchema,
 	UnsafeBindingSchema,
 	WorkerBindingSchema,
 	WorkerEntrypointExportSchema,
-	D1BindingSchema,
-	FlagshipBindingSchema,
-	KVBindingSchema,
-	QueueBindingSchema,
-	R2BindingSchema,
+	WorkflowBindingSchema,
+	WorkflowExportSchema,
+	ArtifactsEventSubscriptionSchema,
 	TailConsumerSchema,
-	HyperdriveBindingSchema,
 	validateSingletonBindings,
 } from "@cloudflare/config";
 import { z } from "zod";
+import { DOContainerOptionsSchema } from "../plugins/do/options";
 import { HOST_CAPNP_CONNECT } from "../plugins/shared/constants";
 import {
 	HttpOptions_Style,
 	TlsOptions_Version,
 } from "../runtime/config/workerd";
+import { resolveDevRegistryPath } from "../shared/dev-registry";
 import { kCurrentWorker } from "./current-worker";
 import type { Request, Response } from "../http";
 import type {
@@ -35,12 +42,10 @@ import type {
 	RemoteProxyConnectionString,
 	WorkerdStructuredLog,
 } from "../index";
-import type { DOContainerOptions } from "../plugins/do";
 import type { UnsafeUniqueKey } from "../plugins/shared/constants";
 import type { Log } from "../shared";
 import type { WorkerRegistry } from "../shared/dev-registry-types";
 import type { Awaitable } from "../workers";
-import type { S3Credentials } from "../workers/r2/constants";
 import type * as http from "node:http";
 
 const AbsolutePathSchema = z
@@ -180,32 +185,30 @@ const MiniflareBrowserBindingSchema = BrowserBindingSchema.extend({
 });
 
 /**
- * `s3Credentials` is a local-dev-only field (used to expose the bucket via the
- * S3-compatible endpoint), so it lives here rather than in the shared config
- * schema. The credentials shape is inlined (rather than a named schema) to keep
- * it out of the bundled public API surface; consumers derive the type from the
- * R2 binding via `Extract<MiniflareBinding, { type: "r2" }>`.
+ * Remote Hyperdrive bindings get their connection string from the proxy session.
  */
-const MiniflareR2BindingSchema = R2BindingSchema.extend({
-	s3Credentials: z
-		// Allow internal source metadata used when checking duplicate credentials.
-		.object({
-			accessKeyId: z.string(),
-			secretAccessKey: z.string(),
-		})
-		.optional() satisfies z.ZodType<S3Credentials | undefined>,
+const MiniflareHyperdriveBindingSchema = HyperdriveBindingSchema.extend({
+	dev: z.strictObject({
+		connectionString: z.string().optional(),
+		remote: z.boolean().optional(),
+	}),
+}).superRefine((value, ctx) => {
+	if (!value.dev.remote && value.dev.connectionString === undefined) {
+		ctx.addIssue({
+			code: "custom",
+			path: ["dev", "connectionString"],
+			message:
+				"A Hyperdrive binding requires a connection string unless it sets 'remote': true.",
+		});
+	}
 });
 
-const MiniflareHyperdriveBindingSchema = HyperdriveBindingSchema.omit({
-	localConnectionString: true,
-}).extend({ localConnectionString: z.string() });
-
 /**
- * Extended worker (service) binding. `workerName` may be `kCurrentWorker`
+ * Extended worker (service) binding. `worker` may be `kCurrentWorker`
  * (the SELF marker) in addition to a plain worker name.
  */
 const MiniflareWorkerBindingSchema = WorkerBindingSchema.extend({
-	workerName: z.union([
+	worker: z.union([
 		z.string(),
 		z.custom<typeof kCurrentWorker>((v) => v === kCurrentWorker),
 	]),
@@ -220,13 +223,15 @@ const HelloWorldBindingSchema = z.strictObject({
 	enable_timer: z.boolean().optional(),
 });
 
-const MiniflareWorkflowBindingSchema = z.strictObject({
-	type: z.literal("workflow"),
-	name: z.string(),
-	workerName: z.string(),
-	exportName: z.string(),
-	limits: z.strictObject({ steps: z.number().optional() }).optional(),
-	remote: z.boolean().optional(),
+const MiniflareWorkflowBindingSchema = WorkflowBindingSchema.extend({
+	// Wrangler's legacy config puts Workflow settings on bindings. New config
+	// should declare them on exports instead.
+	unsafeConfig: z
+		.strictObject({
+			limits: z.strictObject({ steps: z.number().optional() }).optional(),
+			events: z.array(ArtifactsEventSubscriptionSchema).optional(),
+		})
+		.optional(),
 });
 
 // The miniflare-extended schemas below replace these base `@cloudflare/config`
@@ -235,8 +240,8 @@ const MiniflareWorkflowBindingSchema = z.strictObject({
 const OVERRIDDEN_BASE_BINDING_SCHEMAS = [
 	BrowserBindingSchema,
 	WorkerBindingSchema,
-	R2BindingSchema,
 	HyperdriveBindingSchema,
+	WorkflowBindingSchema,
 ] as const;
 
 // `Array.prototype.filter` removes the overridden base schemas at runtime, but
@@ -252,7 +257,6 @@ const PassthroughBindingSchemas = KnownBindingSchema.options.filter(
 
 const MiniflareKnownBindingSchema = z.discriminatedUnion("type", [
 	MiniflareBrowserBindingSchema,
-	MiniflareR2BindingSchema,
 	MiniflareHyperdriveBindingSchema,
 	MiniflareWorkerBindingSchema,
 	FetcherBindingSchema,
@@ -265,7 +269,7 @@ const MiniflareKnownBindingSchema = z.discriminatedUnion("type", [
 	...PassthroughBindingSchemas,
 ]);
 
-const ParsedMiniflareKVBindingSchema = KVBindingSchema.omit({
+const ParsedMiniflareKvBindingSchema = KvBindingSchema.omit({
 	id: true,
 }).extend({
 	id: z.string(),
@@ -283,11 +287,18 @@ const ParsedMiniflareFlagshipBindingSchema = FlagshipBindingSchema.omit({
 	id: z.string(),
 });
 
-const ParsedMiniflareR2BindingSchema = MiniflareR2BindingSchema.omit({
+const ParsedMiniflareR2BindingSchema = R2BindingSchema.omit({
 	name: true,
 }).extend({
 	name: z.string(),
 });
+
+const ParsedMiniflareAnalyticsEngineDatasetBindingSchema =
+	AnalyticsEngineDatasetBindingSchema.omit({
+		name: true,
+	}).extend({
+		name: z.string(),
+	});
 
 const ParsedMiniflareQueueBindingSchema = QueueBindingSchema.omit({
 	name: true,
@@ -296,10 +307,11 @@ const ParsedMiniflareQueueBindingSchema = QueueBindingSchema.omit({
 });
 
 const OVERRIDDEN_PARSED_BINDING_SCHEMAS = [
-	KVBindingSchema,
+	KvBindingSchema,
 	D1BindingSchema,
 	FlagshipBindingSchema,
-	MiniflareR2BindingSchema,
+	R2BindingSchema,
+	AnalyticsEngineDatasetBindingSchema,
 	QueueBindingSchema,
 ] as const;
 
@@ -315,10 +327,11 @@ const ParsedPassthroughBindingSchemas =
 	>[];
 
 export const ParsedMiniflareKnownBindingSchema = z.discriminatedUnion("type", [
-	ParsedMiniflareKVBindingSchema,
+	ParsedMiniflareKvBindingSchema,
 	ParsedMiniflareD1BindingSchema,
 	ParsedMiniflareFlagshipBindingSchema,
 	ParsedMiniflareR2BindingSchema,
+	ParsedMiniflareAnalyticsEngineDatasetBindingSchema,
 	ParsedMiniflareQueueBindingSchema,
 	...ParsedPassthroughBindingSchemas,
 ]);
@@ -366,20 +379,14 @@ export const MiniflareDurableObjectExportSchema =
 	DurableObjectCreatedExportSchema.extend({
 		unsafeUniqueKey: z.custom<UnsafeUniqueKey>().optional(),
 		unsafePreventEviction: z.boolean().optional(),
-		container: z.custom<DOContainerOptions>().optional(),
+		container: DOContainerOptionsSchema.optional(),
 	});
 export const MiniflareDurableObjectExpectingTransferExportSchema =
 	DurableObjectExpectingTransferExportSchema.extend({
 		unsafeUniqueKey: z.custom<UnsafeUniqueKey>().optional(),
 		unsafePreventEviction: z.boolean().optional(),
-		container: z.custom<DOContainerOptions>().optional(),
+		container: DOContainerOptionsSchema.optional(),
 	});
-
-// const MiniflareWorkflowExportSchema = z.strictObject({
-// 	type: z.literal("workflow"),
-// 	name: z.string(),
-// 	limits: z.strictObject({ steps: z.number().optional() }).optional(),
-// });
 
 // Compose the unions explicitly (rather than filtering `ExportSchema.options`)
 // so the inferred type is precise: the miniflare-extended "created" variant
@@ -389,7 +396,7 @@ const MiniflareLiveExportSchema = z.union([
 	MiniflareDurableObjectExportSchema,
 	MiniflareDurableObjectExpectingTransferExportSchema,
 	WorkerEntrypointExportSchema,
-	// MiniflareWorkflowExportSchema,
+	WorkflowExportSchema,
 ]);
 const MiniflareAcceptedExportSchema = z.union([
 	MiniflareDurableObjectExportSchema,
@@ -398,7 +405,7 @@ const MiniflareAcceptedExportSchema = z.union([
 	DurableObjectTransferredExportSchema,
 	MiniflareDurableObjectExpectingTransferExportSchema,
 	WorkerEntrypointExportSchema,
-	// MiniflareWorkflowExportSchema,
+	WorkflowExportSchema,
 ]);
 
 const MiniflareExportsSchema = z
@@ -440,8 +447,16 @@ const MiniflareTailConsumerSchema = TailConsumerSchema.extend({
 	props: z.record(z.string(), z.unknown()).optional(),
 });
 
+/**
+ * Extends the config `experimental` table so streaming tail consumers accept
+ * the same miniflare-internal fields as regular tail consumers.
+ */
+const MiniflareExperimentalSchema = ExperimentalSchema.extend({
+	streamingTailConsumers: z.array(MiniflareTailConsumerSchema).optional(),
+});
+
 // ---------------------------------------------------------------------------
-// Worker config schema (extends OutputWorkerSchema)
+// Worker config schema (extends BuildOutputWorkerConfigSchema)
 // ---------------------------------------------------------------------------
 
 /** A single parsed `config.env` binding (known, miniflare-extended, or unsafe). */
@@ -449,22 +464,32 @@ export type MiniflareBinding =
 	| z.output<typeof ParsedMiniflareKnownBindingSchema>
 	| z.output<typeof UnsafeBindingSchema>;
 
-export const MiniflareWorkerConfigBaseSchema = OutputWorkerSchema.omit({
-	manifest: true,
-	env: true,
-	exports: true,
-	assets: true,
-	tailConsumers: true,
-}).extend({
-	manifest: MiniflareManifestSchema.optional(),
-	env: z
-		.record(z.string(), MiniflareBindingSchema)
-		.superRefine(validateSingletonBindings)
-		.optional(),
-	exports: MiniflareExportsSchema.optional(),
-	assets: MiniflareAssetsSchema.optional(),
-	tailConsumers: z.array(MiniflareTailConsumerSchema).optional(),
-});
+/** Returns whether a parsed Miniflare binding is an unsafe plugin binding. */
+export function isMiniflareUnsafeBinding(
+	binding: MiniflareBinding
+): binding is z.output<typeof UnsafeBindingSchema> {
+	return binding.type.startsWith("unsafe:");
+}
+
+export const MiniflareWorkerConfigBaseSchema =
+	BuildOutputWorkerConfigSchema.omit({
+		manifest: true,
+		env: true,
+		exports: true,
+		assets: true,
+		tailConsumers: true,
+		experimental: true,
+	}).extend({
+		manifest: MiniflareManifestSchema.optional(),
+		env: z
+			.record(z.string(), MiniflareBindingSchema)
+			.superRefine(validateSingletonBindings)
+			.optional(),
+		exports: MiniflareExportsSchema.optional(),
+		assets: MiniflareAssetsSchema.optional(),
+		tailConsumers: z.array(MiniflareTailConsumerSchema).optional(),
+		experimental: MiniflareExperimentalSchema.optional(),
+	});
 
 export type ParsedMiniflareWorkerConfig = Omit<
 	z.output<typeof MiniflareWorkerConfigBaseSchema>,
@@ -501,6 +526,7 @@ function defaultBindingIdentifiers(
 						{ ...binding, id: binding.id ?? defaultIdentifier },
 					];
 				case "r2":
+				case "analytics-engine-dataset":
 				case "queue":
 					return [
 						bindingName,
@@ -612,7 +638,6 @@ export const DevConfigSchema = z.strictObject({
 	/** Whether this Worker is 'public' - whether should be advertised in the dev registry
 	 * and whether it should be included in local obs capture. Defaults to `true`. */
 	unsafeRegisterWorker: z.boolean().default(true),
-	hasAssetsAndIsVitest: z.boolean().optional(),
 	// TODO(soon): remove in favour of per-object `unsafeUniqueKey: kEphemeralUniqueKey`
 	unsafeEphemeralDurableObjects: z.boolean().optional(),
 	// Strip the CF-Connecting-IP header from outbound fetches
@@ -620,6 +645,9 @@ export const DevConfigSchema = z.strictObject({
 	// Zone to use for the CF-Worker header in outbound fetches. If not
 	// specified, defaults to `${worker-name}.example.com`
 	zone: z.string().optional(),
+	// Hostname of the Worker's first route. Same-host `/cdn-cgi/image/` sources
+	// are checked against `allowedOrigins` as if they came from it.
+	routeHostname: z.string().optional(),
 });
 
 export type DevConfig = z.input<typeof DevConfigSchema>;
@@ -702,12 +730,44 @@ export const InstanceOptionsSchema = z.strictObject({
 	// Logging
 	logRequests: z.boolean().default(true),
 	stripDisablePrettyError: z.boolean().default(true),
+	/**
+	 * Pass `/cdn-cgi/image/` requests through to the routed Worker rather than
+	 * handling them in Miniflare. For instances that only proxy to another
+	 * Miniflare instance or to the edge, which handles them instead.
+	 */
+	unsafeImageUrlTransformationsPassthrough: z.boolean().optional(),
+	/**
+	 * Fetch same-host `/cdn-cgi/image/` source images from `publicUrl` rather
+	 * than routing them within Miniflare. For dev servers, such as Vite, that
+	 * serve files Miniflare can't see.
+	 */
+	unsafeImageUrlTransformationsFetchViaPublicUrl: z.boolean().optional(),
 
 	// Persistence
-	/** Root directory for persisted local resource state; relative to cwd if not absolute. */
+	/**
+	 * Root directory for persisted local resource state; relative to cwd if not
+	 * absolute. When `unsafeEnableSharedStorage` is set this is canonicalised to
+	 * an absolute real path before use, so every instance sharing the directory
+	 * derives the same ownership scope.
+	 */
 	resourcePersistencePath: z.string().optional(),
+	/**
+	 * Root for resources that cannot participate in shared storage. Belongs at
+	 * the project level -- each project keeps its own copy of this state rather
+	 * than partitioning it under the shared resource root.
+	 *
+	 * Required when `unsafeEnableSharedStorage` is set. Parsing resolves this to
+	 * the effective isolated root, falling back to `resourcePersistencePath`
+	 * when shared storage is off, so readers never need to decide themselves.
+	 */
+	isolatedResourcePersistencePath: z.string().optional(),
 	/** Project temp directory for plugin files; relative to cwd if not absolute. */
 	resourceTmpPath: z.string().optional(),
+
+	unsafeEnableSharedStorage: z.boolean().optional(),
+
+	/** Enable cross-process Worker discovery and shared storage coordination. */
+	enableDevRegistry: z.boolean().default(true),
 
 	containerEngine: z
 		.union([
@@ -732,7 +792,11 @@ export const InstanceOptionsSchema = z.strictObject({
 
 	// Internal
 	publicUrl: z.url().optional(),
-	/** Dev registry filesystem path; relative to cwd if not absolute. */
+	/**
+	 * Dev registry filesystem path; relative to cwd if not absolute. Overridden
+	 * by `CLOUDFLARE_DEV_REGISTRY_PATH`; defaults to Miniflare's global registry.
+	 * Use `enableDevRegistry: false` to disable the registry.
+	 */
 	unsafeDevRegistryPath: z.string().optional(),
 	unsafeHandleDevRegistryUpdate: z
 		.custom<(registry: WorkerRegistry) => void>()
@@ -750,6 +814,13 @@ export const InstanceOptionsSchema = z.strictObject({
 		.optional(),
 	unsafeTriggerHandlers: z.boolean().optional(),
 	unsafeRuntimeEnv: z.record(z.string(), z.string()).optional(),
+	/**
+	 * Additional trusted Host and Origin hostnames for /cdn-cgi/* requests.
+	 * A leading dot also allows subdomains (e.g. ".example.com" allows both
+	 * "example.com" and "app.example.com"). Localhost, routes, and upstream
+	 * hostnames remain allowed.
+	 */
+	unsafeCdnCgiAllowedHosts: z.array(z.string()).optional(),
 	unsafeLocalExplorer: z.boolean().optional(),
 	// Turn on local-dev observability: attach the trace collector to the
 	// user's worker(s) so it receives their tail events.
@@ -772,7 +843,50 @@ export type ParsedLegacyConfig = NonNullable<ParsedWorkerOptions["legacy"]>;
 
 export const MiniflareOptionsSchema = InstanceOptionsSchema.extend({
 	workers: z.array(WorkerOptionsSchema),
-});
+})
+	.superRefine((options, ctx) => {
+		if (!options.unsafeEnableSharedStorage) {
+			return;
+		}
+		if (!options.resourcePersistencePath?.trim()) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["resourcePersistencePath"],
+				message:
+					"Shared storage requires `resourcePersistencePath` to be set to the directory instances should share.",
+			});
+		}
+		if (!options.isolatedResourcePersistencePath?.trim()) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["isolatedResourcePersistencePath"],
+				message:
+					"Shared storage requires `isolatedResourcePersistencePath` to be set to a per-project directory, for resources that cannot be shared.",
+			});
+		}
+		if (!options.enableDevRegistry) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["enableDevRegistry"],
+				message:
+					"Shared storage requires `enableDevRegistry` to be enabled, as instances elect a storage owner through the dev registry.",
+			});
+		}
+	})
+	.transform((options) => ({
+		...options,
+		unsafeDevRegistryPath: options.enableDevRegistry
+			? resolveDevRegistryPath(options.unsafeDevRegistryPath)
+			: undefined,
+		// Resolve the effective isolated root once, here, so that everything
+		// downstream reads a single field that is always the path to persist to.
+		// Without shared storage nothing is shared, so every resource is isolated
+		// and the configured resource root is the isolated root. Validation above
+		// has already required an explicit isolated root when sharing is enabled.
+		isolatedResourcePersistencePath: options.unsafeEnableSharedStorage
+			? options.isolatedResourcePersistencePath
+			: options.resourcePersistencePath,
+	}));
 
 export type MiniflareOptions = z.input<typeof MiniflareOptionsSchema>;
 
@@ -820,14 +934,14 @@ export function getTriggersOfType<T extends string>(
 
 /**
  * Resolves the remote proxy connection string for a binding. A binding is
- * proxied remotely iff `binding.remote === true` _and_
+ * proxied remotely iff `binding.dev.remote === true` _and_
  * `dev.remoteProxyConnectionString` is set (mirroring wrangler's model).
  */
 export function getRemoteProxyConnectionString(
-	binding: { remote?: boolean },
+	binding: { dev?: { remote?: boolean } },
 	dev: ParsedDevConfig | undefined
 ): RemoteProxyConnectionString | undefined {
-	return binding.remote && dev?.remoteProxyConnectionString
+	return binding.dev?.remote && dev?.remoteProxyConnectionString
 		? dev.remoteProxyConnectionString
 		: undefined;
 }

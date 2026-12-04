@@ -1,7 +1,5 @@
-import {
-	CommandLineArgsError,
-	formatConfigSnippet,
-} from "@cloudflare/workers-utils";
+import { CommandLineArgsError } from "@cloudflare/workers-utils";
+import { formatConfigSnippet } from "@cloudflare/workers-utils/config";
 import dedent from "ts-dedent";
 import { createCommand } from "../../../core/create-command";
 import { logger } from "../../../logger";
@@ -15,6 +13,7 @@ import {
 } from "../../constants";
 import { handleFetchError } from "../../utils";
 import type { PostQueueBody } from "../../client";
+import type { QueueJurisdiction } from "@cloudflare/deploy-helpers";
 
 export const queuesCreateCommand = createCommand({
 	metadata: {
@@ -28,6 +27,11 @@ export const queuesCreateCommand = createCommand({
 			type: "string",
 			demandOption: true,
 			description: "The name of the queue",
+		},
+		jurisdiction: {
+			type: "string",
+			describe: "The jurisdiction of the queue",
+			choices: ["eu", "us", "fedramp"],
 		},
 		"delivery-delay-secs": {
 			type: "number",
@@ -86,6 +90,7 @@ export const queuesCreateCommand = createCommand({
 function createBody(args: typeof queuesCreateCommand.args): PostQueueBody {
 	const body: PostQueueBody = {
 		queue_name: args.name,
+		jurisdiction: args.jurisdiction as QueueJurisdiction,
 	};
 
 	body.settings = {};

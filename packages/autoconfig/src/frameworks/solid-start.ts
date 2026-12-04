@@ -1,11 +1,24 @@
+import { writeFileSync } from "node:fs";
 import { updateStatus } from "@cloudflare/cli-shared-helpers";
 import { blue } from "@cloudflare/cli-shared-helpers/colors";
-import { mergeObjectProperties, transformFile } from "@cloudflare/codemod";
-import { getTodaysCompatDate } from "@cloudflare/workers-utils";
+import {
+	mergeObjectProperties,
+	transformFile,
+} from "@cloudflare/shared-ast-primitives";
+import { DEFAULT_COMPAT_DATE } from "@cloudflare/workers-utils";
 import * as recast from "recast";
 import semiver from "semiver";
 import { usesTypescript } from "../uses-typescript";
 import { Framework } from "./framework-class";
+import {
+	extractConfigObject,
+	getStaticPropertyName,
+	getViteConfigPath,
+	transformViteConfig,
+} from "./utils/vite-config";
+import { installCloudflareVitePlugin } from "./utils/vite-plugin";
+import { CF_VITE_PLUGIN_VERSION_RANGE } from "./utils/vite-plugin-version";
+import type { AutoConfigContext } from "../context";
 import type {
 	ConfigurationOptions,
 	ConfigurationResults,
@@ -15,7 +28,37 @@ export class SolidStart extends Framework {
 	async configure({
 		projectPath,
 		dryRun,
+		target,
+		packageManager,
+		isWorkspaceRoot,
+		context,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
+		if (target === "cf") {
+			// SolidStart 2 runs on Vite environments, so its `ssr` environment can run on the
+			// Cloudflare Vite plugin instead of Nitro, as SolidStart's deployment guide describes
+			if (!dryRun) {
+				await installCloudflareVitePlugin({
+					packageManager: packageManager.type,
+					isWorkspaceRoot,
+					projectPath,
+					version: CF_VITE_PLUGIN_VERSION_RANGE,
+				});
+				transformViteConfig(projectPath, { target });
+				// SolidStart 2.2.3 and later add this exclude themselves
+				if (semiver(this.frameworkVersion, "2.2.3") < 0) {
+					excludeSolidStartFromServerPrebundling(projectPath, context);
+				}
+			}
+
+			return {
+				buildTool: "vite",
+				workerConfig: {
+					// SolidStart resolves this alias to its server entry, wherever `appRoot` puts it
+					entrypoint: "@solidjs/start/server/entry",
+				},
+			};
+		}
+
 		if (!dryRun) {
 			const solidStartVersion = this.frameworkVersion;
 
@@ -27,14 +70,83 @@ export class SolidStart extends Framework {
 		}
 
 		return {
-			wranglerConfig: {
-				main: "./.output/server/index.mjs",
-				assets: {
-					binding: "ASSETS",
-					directory: "./.output/public",
+			buildTool: "wrangler",
+			workerConfig: {
+				entrypoint: "./.output/server/index.mjs",
+				env: {
+					ASSETS: { type: "assets" },
 				},
 			},
+			buildConfig: { assetsDirectory: "./.output/public" },
 		};
+	}
+}
+
+/**
+ * Keeps `@solidjs/start` out of the `ssr` environment's pre-bundled dependencies.
+ *
+ * The Cloudflare Vite plugin pre-bundles server dependencies in dev, which loads a second copy
+ * of SolidStart's server function registry, so calling a server function fails with
+ * "invalid server function". Excluding the package keeps a single copy.
+ * Remove this once cf's minimum SolidStart version includes
+ * https://github.com/solidjs/solid-start/pull/2380.
+ *
+ * @param projectPath The path of the project
+ * @param context The autoconfig context providing the logger
+ */
+function excludeSolidStartFromServerPrebundling(
+	projectPath: string,
+	context: AutoConfigContext
+): void {
+	const b = recast.types.builders;
+
+	const filePath = getViteConfigPath(projectPath);
+	const code = transformFile(filePath, {
+		visitCallExpression: function (n) {
+			const callee = n.node.callee as recast.types.namedTypes.Identifier;
+			if (callee.name !== "defineConfig") {
+				return this.traverse(n);
+			}
+
+			const configObject = extractConfigObject(n.node.arguments[0]);
+			// Merging would replace existing values that aren't literals, such as `ssr: sharedSsr`,
+			// and a spread may already set `environments`, so ask the user instead
+			const mayHaveEnvironments = configObject?.properties.some((prop) => {
+				const name = getStaticPropertyName(prop);
+				return name === undefined || name === "environments";
+			});
+			if (mayHaveEnvironments) {
+				context.logger.warn(
+					'Add "@solidjs/start" to `environments.ssr.optimizeDeps.exclude` in your Vite config so that server functions work in dev with the Cloudflare Vite plugin.'
+				);
+			} else if (configObject) {
+				const optimizeDeps = b.objectProperty(
+					b.identifier("optimizeDeps"),
+					b.objectExpression([
+						b.objectProperty(
+							b.identifier("exclude"),
+							b.arrayExpression([b.stringLiteral("@solidjs/start")])
+						),
+					])
+				);
+				configObject.properties.push(
+					b.objectProperty(
+						b.identifier("environments"),
+						b.objectExpression([
+							b.objectProperty(
+								b.identifier("ssr"),
+								b.objectExpression([optimizeDeps])
+							),
+						])
+					)
+				);
+			}
+
+			return false;
+		},
+	});
+	if (code !== null) {
+		writeFileSync(filePath, code);
 	}
 }
 
@@ -49,7 +161,7 @@ export class SolidStart extends Framework {
 function updateViteConfigFile(projectPath: string): void {
 	const filePath = `vite.config.${usesTypescript(projectPath) ? "ts" : "js"}`;
 
-	transformFile(filePath, {
+	const code = transformFile(filePath, {
 		visitCallExpression: function (n) {
 			const callee = n.node.callee as recast.types.namedTypes.Identifier;
 			if (callee.name !== "nitro") {
@@ -74,6 +186,9 @@ function updateViteConfigFile(projectPath: string): void {
 			return false;
 		},
 	});
+	if (code !== null) {
+		writeFileSync(filePath, code);
+	}
 }
 
 /**
@@ -89,11 +204,11 @@ function updateViteConfigFile(projectPath: string): void {
 function updateAppConfigFile(projectPath: string): void {
 	const filePath = `app.config.${usesTypescript(projectPath) ? "ts" : "js"}`;
 
-	const compatDate = getTodaysCompatDate();
+	const compatDate = DEFAULT_COMPAT_DATE;
 
 	updateStatus(`Updating configuration in ${blue(filePath)}`);
 
-	transformFile(filePath, {
+	const code = transformFile(filePath, {
 		visitCallExpression: function (n) {
 			const callee = n.node.callee as recast.types.namedTypes.Identifier;
 			if (callee.name !== "defineConfig") {
@@ -124,4 +239,7 @@ function updateAppConfigFile(projectPath: string): void {
 			return false;
 		},
 	});
+	if (code !== null) {
+		writeFileSync(filePath, code);
+	}
 }

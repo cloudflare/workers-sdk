@@ -6,11 +6,8 @@ import {
 	resolveWorkerName,
 	visibleLength,
 } from "@cloudflare/deploy-helpers";
-import {
-	APIError,
-	getBindingTypeFriendlyName,
-	UserError,
-} from "@cloudflare/workers-utils";
+import { APIError, UserError } from "@cloudflare/workers-utils";
+import { getBindingTypeFriendlyName } from "@cloudflare/workers-utils/config";
 import chalk from "chalk";
 import { createCommand } from "../../core/create-command";
 import { logger } from "../../logger";
@@ -86,7 +83,7 @@ export const previewSecretListCommand = createCommand({
 		description: "List all secrets on a Worker Preview's latest deployment",
 		owner: "Workers: Deploy and Config",
 		category: "Compute & AI",
-		status: "private beta",
+		status: "open beta",
 	},
 	args: {
 		name: {

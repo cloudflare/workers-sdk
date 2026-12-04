@@ -11,22 +11,89 @@ import type {
 	VersionCache,
 	VersionId,
 } from "./versions-types";
-import type { Config } from "@cloudflare/workers-utils";
+import type { Config } from "@cloudflare/workers-utils/config";
 
 const BLANK_INPUT = "-";
 
-export async function confirmLatestDeploymentOverwrite(
+export type ConfirmTrafficSplitReplacement = (
+	versions: ReadonlyArray<Readonly<ApiDeployment["versions"][number]>>
+) => Promise<boolean>;
+
+/** Return the versions actually serving traffic, if traffic is split. */
+export function getActiveTrafficSplit(deployment: ApiDeployment | undefined) {
+	const versions = deployment?.versions.filter(
+		({ percentage }) => percentage > 0
+	);
+	return versions && versions.length >= 2 ? versions : undefined;
+}
+
+/** Read the current deployment, treating only a missing Worker as undeployed. */
+export async function getLatestDeploymentForOverwrite(
 	config: Config,
 	accountId: string,
 	scriptName: string
 ) {
 	try {
-		const latest = await fetchLatestDeployment(config, accountId, scriptName);
+		return await fetchLatestDeployment(config, accountId, scriptName);
+	} catch (error) {
+		if (!isWorkerNotFoundError(error)) {
+			throw error;
+		}
+		return undefined;
+	}
+}
+
+/** Confirm replacement of the current deployment, preserving the public boolean API. */
+export async function confirmLatestDeploymentOverwrite(
+	config: Config,
+	accountId: string,
+	scriptName: string,
+	deployCommand: string,
+	versionsDeployCommand: string
+): Promise<boolean> {
+	return (
+		await confirmLatestDeploymentOverwriteAndGetLatest(
+			config,
+			accountId,
+			scriptName,
+			deployCommand,
+			versionsDeployCommand
+		)
+	).confirmed;
+}
+
+/** Internal deployment flow that also reuses the fetched deployment metadata. */
+export async function confirmLatestDeploymentOverwriteAndGetLatest(
+	config: Config,
+	accountId: string,
+	scriptName: string,
+	deployCommand: string,
+	versionsDeployCommand: string,
+	confirmTrafficSplitReplacement?: ConfirmTrafficSplitReplacement
+): Promise<{
+	confirmed: boolean;
+	latestDeployment: ApiDeployment | undefined;
+}> {
+	const latest = await getLatestDeploymentForOverwrite(
+		config,
+		accountId,
+		scriptName
+	);
+	if (confirmTrafficSplitReplacement) {
+		const activeVersions = getActiveTrafficSplit(latest);
+		return {
+			confirmed:
+				!activeVersions ||
+				(await confirmTrafficSplitReplacement(activeVersions)),
+			latestDeployment: latest,
+		};
+	}
+	try {
 		if (latest && latest.versions.length >= 2) {
 			const versionCache: VersionCache = new Map();
 
 			cli.warn(
-				`Your last deployment has multiple versions. To progress that deployment use "wrangler versions deploy" instead.`,
+				`Your last deployment has multiple versions. To progress that deployment use "${versionsDeployCommand}" instead.`,
 				{ shape: cli.shapes.corners.tl, newlineBefore: false }
 			);
 			cli.newline();
@@ -39,20 +106,22 @@ export async function confirmLatestDeploymentOverwrite(
 				versionCache
 			);
 
-			return inputPrompt<boolean>({
+			const confirmed = await inputPrompt<boolean>({
 				type: "confirm",
-				question: `"wrangler deploy" will upload a new version and deploy it globally immediately.\nAre you sure you want to continue?`,
+				question: `"${deployCommand}" will upload a new version and deploy it globally immediately.\nAre you sure you want to continue?`,
 				label: "",
 				defaultValue: isNonInteractiveOrCI(),
 				acceptDefault: isNonInteractiveOrCI(),
 			});
+			return { confirmed, latestDeployment: latest };
 		}
+		return { confirmed: true, latestDeployment: latest };
 	} catch (e) {
 		if (!isWorkerNotFoundError(e)) {
 			throw e;
 		}
 	}
-	return true;
+	return { confirmed: true, latestDeployment: undefined };
 }
 
 async function printDeployment(

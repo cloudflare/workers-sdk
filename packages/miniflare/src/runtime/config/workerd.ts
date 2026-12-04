@@ -28,11 +28,25 @@ export type Socket = {
 	name?: string;
 	address?: string;
 	service?: ServiceDesignator;
-} & ({ http?: HttpOptions } | { https?: Socket_Https });
+} & (
+	| { http?: HttpOptions }
+	| { https?: Socket_Https }
+	| { tcp?: Socket_Tcp }
+	| { udp?: Socket_Udp }
+);
 
 export interface Socket_Https {
 	options?: HttpOptions;
 	tlsOptions?: TlsOptions;
+}
+
+export interface Socket_Tcp {
+	tlsOptions?: TlsOptions;
+}
+
+export interface Socket_Udp {
+	idleTimeoutMs?: number;
+	maxPendingBytes?: number;
 }
 
 export type Service = {
@@ -53,6 +67,7 @@ export interface ServiceDesignator {
 export type Worker_DockerConfiguration = {
 	socketPath: string;
 	containerEgressInterceptorImage?: string;
+	sessionId?: string;
 };
 
 export type Worker_ContainerEngine = {
@@ -76,7 +91,21 @@ export type Worker = (
 	tails?: ServiceDesignator[];
 	streamingTails?: ServiceDesignator[];
 	containerEngine?: Worker_ContainerEngine;
+	accessBlobHeader?: string;
+	accessBindingService?: ServiceDesignator;
+	workflowsEngine?: WorkflowsEngine;
 };
+
+export interface WorkflowsEngine {
+	actorClass?: ServiceDesignator;
+	workflows?: WorkflowsEngine_Workflow[];
+}
+
+export interface WorkflowsEngine_Workflow {
+	className?: string;
+	name?: string;
+	bindingService?: ServiceDesignator;
+}
 
 export type Worker_DurableObjectStorage =
 	| { none?: Void }
@@ -195,7 +224,31 @@ export type Worker_DurableObjectNamespace = {
 	className?: string;
 	preventEviction?: boolean;
 	enableSql?: boolean;
+	container?: Worker_DurableObjectNamespace_ContainerOptions;
 } & ({ uniqueKey?: string } | { ephemeralLocal?: Void });
+
+export interface Worker_DurableObjectNamespace_ContainerOptions {
+	imageName?: string;
+	privileges?: Worker_DurableObjectNamespace_ContainerOptions_ContainerPrivileges;
+	images?: Worker_DurableObjectNamespace_ContainerOptions_NamedImage[];
+}
+
+export interface Worker_DurableObjectNamespace_ContainerOptions_NamedImage {
+	name?: string;
+	image?: string;
+}
+
+export interface Worker_DurableObjectNamespace_ContainerOptions_ContainerPrivileges {
+	capabilities?: string[];
+	devices?: Worker_DurableObjectNamespace_ContainerOptions_ContainerPrivileges_Device[];
+	securityOpt?: string[];
+}
+
+export interface Worker_DurableObjectNamespace_ContainerOptions_ContainerPrivileges_Device {
+	pathOnHost?: string;
+	pathInContainer?: string;
+	cgroupPermissions?: string;
+}
 
 export type ExternalServer = { address?: string } & (
 	| { http: HttpOptions }

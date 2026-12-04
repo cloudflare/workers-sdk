@@ -1,17 +1,23 @@
 import assert from "node:assert";
 import path from "node:path";
-import { resolveDockerHost } from "@cloudflare/containers-shared";
-import { extractBindingsOfType } from "@cloudflare/deploy-helpers";
 import {
-	configFileName,
-	formatConfigSnippet,
-	getTodaysCompatDate,
+	createContainerDevPlan,
+	resolveDockerHost,
+} from "@cloudflare/containers-shared";
+import {
+	DEFAULT_COMPAT_DATE,
 	getDisableConfigWatching,
 	getDockerPath,
 	UserError,
 } from "@cloudflare/workers-utils";
+import { resolveCfComplianceRegion } from "@cloudflare/workers-utils/compliance";
+import {
+	configFileName,
+	extractBindingsOfType,
+	formatConfigSnippet,
+} from "@cloudflare/workers-utils/config";
 import { watch } from "chokidar";
-import { getWorkerRegistry } from "miniflare";
+import { getWorkerRegistry, resolveDevRegistryPath } from "miniflare";
 import { getAssetsOptions, validateAssetsArgsAndConfig } from "../../assets";
 import { fillOpenAPIConfiguration } from "../../cloudchamber/common";
 import { readConfig, readNewConfig } from "../../config";
@@ -27,6 +33,7 @@ import { logger, runWithLogLevel } from "../../logger";
 import { checkTypesDiff } from "../../type-generation/helpers";
 import { regenerateNewConfigTypes } from "../../type-generation/new-config";
 import {
+	isCfAuthActive,
 	loginOrRefreshIfRequired,
 	requireApiToken,
 	requireAuth,
@@ -52,7 +59,8 @@ import type {
 	WranglerStartDevWorkerInput,
 } from "./types";
 import type { LoginOrRefreshFailureReason } from "@cloudflare/workers-auth";
-import type { CfUnsafe, Config } from "@cloudflare/workers-utils";
+import type { CfUnsafe } from "@cloudflare/workers-utils";
+import type { Config } from "@cloudflare/workers-utils/config";
 import type { WorkerRegistry } from "miniflare";
 
 const getInspectorPort = memoizeGetPort(DEFAULT_INSPECTOR_PORT, "127.0.0.1");
@@ -158,9 +166,13 @@ async function resolveDevConfig(
 		origin: {
 			secure:
 				input.dev?.origin?.secure ?? config.dev.upstream_protocol === "https",
+			// Full and minimal remote preview sessions use the origin hostname
+			// as their host, so both ignore the local-mode opt-out.
 			hostname:
 				host ??
-				((input.dev?.inferOriginFromRoutes ?? true)
+				((input.dev?.inferOriginFromRoutes ?? true) ||
+				input.dev?.remote === true ||
+				input.dev?.remote === "minimal"
 					? getInferredHost(routes, config.configPath)
 					: undefined),
 		},
@@ -232,6 +244,11 @@ function getLoginOrRefreshFailureErrorMessage(
 			" Your auth token has expired and could not be refreshed, and the login attempt was unsuccessful.\n" +
 			"Either:\n" +
 			` - Run \`wrangler login\` to try again${localFallback}${whoamiTip}`,
+		"token-refresh-unreachable":
+			" Your auth token has expired and could not be refreshed because the Cloudflare auth server could not be reached. Your stored credentials were left unchanged.\n" +
+			"Either:\n" +
+			" - Check your network connection (connectivity, proxy, or IPv6) and try again; `WRANGLER_LOG=debug` shows the underlying error" +
+			`${localFallback}${whoamiTip}`,
 	};
 	const errorMessageBody = errorMessageBodies[failureReason];
 	const errorMessage = errorMessagePrefix + errorMessageBody;
@@ -257,19 +274,18 @@ async function resolveBindings(
 
 	// Create a print function that captures the current bindings context
 	const printCurrentBindings = (registry: WorkerRegistry | null) => {
-		printBindings(
-			bindings,
-			input.tailConsumers ?? config.tail_consumers,
-			input.streamingTailConsumers ?? config.streaming_tail_consumers,
-			config.containers,
-			{
-				registry,
-				local: !input.dev?.remote,
-				isMultiWorker: getFlag("MULTIWORKER"),
-				remoteBindingsDisabled: input.dev?.remote === false,
-				name: config.name,
-			}
-		);
+		printBindings(bindings, {
+			log: logger.log,
+			tailConsumers: input.tailConsumers ?? config.tail_consumers,
+			streamingTailConsumers:
+				input.streamingTailConsumers ?? config.streaming_tail_consumers,
+			containers: config.containers,
+			registry,
+			local: !input.dev?.remote,
+			isMultiWorker: getFlag("MULTIWORKER"),
+			remoteBindingsDisabled: input.dev?.remote === false,
+			name: config.name,
+		});
 	};
 
 	// Print the initial bindings table
@@ -329,7 +345,32 @@ async function resolveTriggers(
 			type: "cron",
 		})) ?? [];
 
-	return [...devRoutes, ...queueConsumers, ...crons];
+	const connectHandlers =
+		config.connect?.map<Extract<Trigger, { type: "connect" }>>((c) => ({
+			type: "connect",
+			protocol: c.protocol,
+			port: c.port,
+			address: c.address,
+			...(c.protocol === "udp"
+				? {
+						idleTimeoutMs: c.idle_timeout_ms,
+						maxPendingBytes: c.max_pending_bytes,
+					}
+				: {}),
+		})) ?? [];
+
+	const artifactsEvents =
+		config.triggers.events?.map<Extract<Trigger, { type: "artifacts-event" }>>(
+			(event) => ({ type: "artifacts-event", event })
+		) ?? [];
+
+	return [
+		...devRoutes,
+		...queueConsumers,
+		...crons,
+		...connectHandlers,
+		...artifactsEvents,
+	];
 }
 
 async function resolveConfig(
@@ -342,6 +383,17 @@ async function resolveConfig(
 	config: StartDevWorkerOptions;
 	printCurrentBindings: (registry: WorkerRegistry | null) => void;
 }> {
+	// Keep registry readers and runtime registration on the same effective path.
+	// An absent or empty registry still explicitly disables discovery in Wrangler.
+	if (input.dev?.registry) {
+		input = {
+			...input,
+			dev: {
+				...input.dev,
+				registry: resolveDevRegistryPath(input.dev.registry),
+			},
+		};
+	}
 	if (
 		config.pages_build_output_dir &&
 		input.dev?.multiworkerPrimary === false
@@ -353,6 +405,18 @@ async function resolveConfig(
 	}
 	const legacySite = unwrapHook(input.legacy?.site, config);
 
+	// A programmatic `input.build.custom` override takes precedence over the
+	// config file, same as the `build.custom` merge below.
+	const customBuildCommand =
+		input.build?.custom?.command ?? config.build?.command;
+	const customWatchDir = input.build?.custom?.watch ?? config.build?.watch_dir;
+	const customWorkingDirectory =
+		input.build?.custom?.workingDirectory ?? config.build?.cwd;
+
+	// `getEntry()` runs the custom build command once, before `BundlerController`
+	// ever sees this config; it must run the *effective* command above, not just
+	// what's in the config file. Otherwise a purely-programmatic custom build
+	// would never run on startup.
 	const entry = await getEntry(
 		{
 			script: input.entrypoint,
@@ -362,7 +426,15 @@ async function resolveConfig(
 			// the entire Assets object is fine.
 			assets: input?.assets,
 		},
-		config,
+		{
+			...config,
+			build: {
+				...config.build,
+				command: customBuildCommand,
+				watch_dir: customWatchDir,
+				cwd: customWorkingDirectory,
+			},
+		},
 		"dev"
 	);
 
@@ -394,6 +466,43 @@ async function resolveConfig(
 		},
 		config,
 	});
+	// getNormalizedContainerOptions() validates scheduler-backed and Durable
+	// Object-managed Containers and resolves account-qualified image URIs for
+	// scheduler-backed registry images. createContainerDevPlan() owns local image
+	// preparation, so scheduler-backed entries use those normalized URIs.
+	const normalizedContainers = await getNormalizedContainerOptions(config, {});
+	const dev = await resolveDevConfig(config, input);
+	const containerPlan =
+		dev.enableContainers && !dev.remote
+			? createContainerDevPlan({
+					containers: config.containers,
+					exports: config.exports,
+					containerBuildId: dev.containerBuildId,
+					configPath: config.configPath,
+				})
+			: undefined;
+	const normalizedSchedulerImageUris = new Map(
+		normalizedContainers.flatMap((container) =>
+			"image_uri" in container
+				? [[container.class_name, container.image_uri] as const]
+				: []
+		)
+	);
+	const containerDevPlan = containerPlan
+		? {
+				...containerPlan,
+				containerOptions: containerPlan.containerOptions.map((container) => {
+					const normalizedImageUri = normalizedSchedulerImageUris.get(
+						container.class_name
+					);
+					return container.image_name === undefined &&
+						"image_uri" in container &&
+						normalizedImageUri !== undefined
+						? { ...container, image_uri: normalizedImageUri }
+						: container;
+				}),
+			}
+		: undefined;
 
 	const resolved = {
 		name:
@@ -401,11 +510,7 @@ async function resolveConfig(
 			previousName ??
 			crypto.randomUUID(),
 		config: config.configPath,
-		compatibilityDate: getDevCompatibilityDate(
-			entry.projectRoot,
-			config,
-			input.compatibilityDate
-		),
+		compatibilityDate: getDevCompatibilityDate(config, input.compatibilityDate),
 		compatibilityFlags: input.compatibilityFlags ?? config.compatibility_flags,
 		complianceRegion: input.complianceRegion ?? config.compliance_region,
 		pythonModules: {
@@ -434,10 +539,9 @@ async function resolveConfig(
 			keepNames: input.build?.keepNames ?? config.keep_names,
 			define: { ...config.define, ...input.build?.define },
 			custom: {
-				command: input.build?.custom?.command ?? config.build?.command,
-				watch: input.build?.custom?.watch ?? config.build?.watch_dir,
-				workingDirectory:
-					input.build?.custom?.workingDirectory ?? config.build?.cwd,
+				command: customBuildCommand,
+				watch: customWatchDir,
+				workingDirectory: customWorkingDirectory,
 			},
 			format: entry.format,
 			nodejsCompatMode: nodejsCompatMode ?? null,
@@ -446,8 +550,9 @@ async function resolveConfig(
 			tsconfig: input.build?.tsconfig ?? config.tsconfig,
 			exports: entry.exports,
 		},
-		containers: await getNormalizedContainerOptions(config, {}),
-		dev: await resolveDevConfig(config, input),
+		containers: normalizedContainers,
+		containerDevPlan,
+		dev,
 		legacy: {
 			site: legacySite,
 		},
@@ -459,6 +564,9 @@ async function resolveConfig(
 		tailConsumers: config.tail_consumers ?? [],
 		experimental: {},
 		streamingTailConsumers: config.streaming_tail_consumers ?? [],
+		access: input.access ?? config.access,
+		imageUrlTransformations:
+			input.imageUrlTransformations ?? config.images?.url_transformations,
 	} satisfies StartDevWorkerOptions;
 
 	if (
@@ -498,7 +606,7 @@ async function resolveConfig(
 	// for pulling containers, we need to make sure the OpenAPI config for the
 	// container API client is properly set so that we can get the correct permissions
 	// from the cloudchamber API to pull from the repository.
-	const needsPulling = resolved.containers.some(
+	const needsPulling = resolved.containerDevPlan?.containerOptions.some(
 		(c) => "image_uri" in c && c.image_uri
 	);
 	if (needsPulling && !resolved.dev.remote) {
@@ -520,11 +628,7 @@ async function resolveConfig(
 	if (resolved.dev.remote) {
 		// We're in remote mode (`--remote`)
 
-		if (
-			resolved.dev.enableContainers &&
-			resolved.containers &&
-			resolved.containers.length > 0
-		) {
+		if (resolved.dev.enableContainers && config.containers?.length) {
 			logger.once.warn(
 				"Containers are only supported in local mode, to suppress this warning set `dev.enable_containers` to `false` or pass `--enable-containers=false` to the `wrangler dev` command"
 			);
@@ -559,28 +663,26 @@ async function resolveConfig(
 /**
  * Returns the compatibility date to use in development.
  *
- * When no compatibility date is configured, uses today's date.
+ * When no compatibility date is configured, uses the default compatibility date
+ * for this version of Wrangler.
  *
  * @param config wrangler configuration
  * @param compatibilityDate configured compatibility date
  * @returns the compatibility date to use in development
  */
 function getDevCompatibilityDate(
-	projectPath: string,
 	config: Config | undefined,
 	compatibilityDate = config?.compatibility_date
 ): string {
-	const todaysDate = getTodaysCompatDate();
-
 	if (config?.configPath && compatibilityDate === undefined) {
 		logger.warn(
-			`No compatibility_date was specified. Using today's date: ${todaysDate}.\n` +
-				`❯❯ Add one to your ${configFileName(config.configPath)} file: ${formatConfigSnippet({ compatibility_date: todaysDate }, config.configPath, false).trim()}, or\n` +
-				`❯❯ Pass it in your terminal: wrangler dev [<SCRIPT>] --compatibility-date=${todaysDate}\n\n` +
+			`No compatibility_date was specified. Using the default compatibility date: ${DEFAULT_COMPAT_DATE}.\n` +
+				`❯❯ Add one to your ${configFileName(config.configPath)} file: ${formatConfigSnippet({ compatibility_date: DEFAULT_COMPAT_DATE }, config.configPath, false).trim()}, or\n` +
+				`❯❯ Pass it in your terminal: wrangler dev [<SCRIPT>] --compatibility-date=${DEFAULT_COMPAT_DATE}\n\n` +
 				"See https://developers.cloudflare.com/workers/platform/compatibility-dates/ for more information."
 		);
 	}
-	return compatibilityDate ?? todaysDate;
+	return compatibilityDate ?? DEFAULT_COMPAT_DATE;
 }
 
 export class ConfigController extends Controller {
@@ -590,22 +692,59 @@ export class ConfigController extends Controller {
 	#printCurrentBindings?: (registry: WorkerRegistry | null) => void;
 
 	#configWatcher?: ReturnType<typeof watch>;
+	// Sorted, so that the same set of paths always compares equal.
+	#configWatcherPaths: string[] = [];
+	#configWatcherReady?: Promise<void>;
 	#abortController?: AbortController;
 
-	async #ensureWatchingConfig(configPaths: string | string[] | undefined) {
-		await this.#configWatcher?.close();
-		if (configPaths === undefined) {
-			return;
+	// Resolves once every path in `configPaths` is being watched, so that any
+	// change made afterwards emits a `change` event. A change made before a
+	// path's watcher is ready goes unnoticed, which is why an unchanged set of
+	// paths keeps its existing watcher rather than getting a new one.
+	async #ensureWatchingConfig(configPaths: string[], signal: AbortSignal) {
+		const paths = [...configPaths].sort();
+		const unchanged =
+			paths.length === this.#configWatcherPaths.length &&
+			paths.every((p, i) => p === this.#configWatcherPaths[i]);
+		if (!unchanged) {
+			// Update all the state before awaiting anything, so that a concurrent
+			// update sees the new watcher rather than creating another one.
+			const previousWatcher = this.#configWatcher;
+			this.#configWatcher = undefined;
+			this.#configWatcherReady = undefined;
+			this.#configWatcherPaths = paths;
+			if (paths.length > 0) {
+				const watcher = this.#watchConfig(paths);
+				this.#configWatcher = watcher;
+				this.#configWatcherReady = new Promise((resolve) =>
+					watcher.once("ready", () => resolve())
+				);
+			}
+			await previousWatcher?.close();
 		}
-		const paths = typeof configPaths === "string" ? [configPaths] : configPaths;
-		if (paths.length === 0) {
-			return;
+		const ready = this.#configWatcherReady;
+		if (ready !== undefined && !signal.aborted) {
+			// A superseding update or teardown aborts `signal`, possibly by closing
+			// the watcher before it is ready, so stop waiting then.
+			await new Promise<void>((resolve) => {
+				signal.addEventListener("abort", () => resolve());
+				void ready.then(resolve);
+			});
 		}
-		this.#configWatcher = watch(paths, {
+	}
+
+	#watchConfig(paths: string[]) {
+		const watcher = watch(paths, {
 			persistent: true,
 			ignoreInitial: true,
-		}).on("change", async (changedPath) => {
-			if (this.#configWatcher?.closed) {
+			// Without this, chokidar drops a path's `change` event if it comes
+			// within 50 ms of the previous one, losing a write made just after a
+			// reload. Waiting for writes to finish skips that throttle, and also
+			// avoids reading a partly written file.
+			awaitWriteFinish: { stabilityThreshold: 50, pollInterval: 10 },
+		});
+		return watcher.on("change", async (changedPath) => {
+			if (watcher.closed) {
 				return;
 			}
 			logger.debug(`${path.basename(changedPath)} changed...`);
@@ -697,27 +836,39 @@ export class ConfigController extends Controller {
 					});
 				}
 			}
+			// `cf dev` gives `CLOUDFLARE_COMPLIANCE_REGION` precedence over the
+			// region in `cloudflare.config.ts`, as other cf commands do, rather
+			// than failing when they differ as Wrangler does. Wrangler's helpers
+			// accept the region resolved from the variable as the configured one.
+			if (isCfAuthActive() && newConfig) {
+				fileConfig = {
+					...fileConfig,
+					compliance_region: resolveCfComplianceRegion(
+						newConfig.parsedConfig.complianceRegion
+					),
+				};
+			}
 
+			let watchPaths: string[] = [];
 			if (!getDisableConfigWatching() && input.dev?.watch !== false) {
 				// Under `--experimental-new-config`, watch the transitive deps of both
 				// `cloudflare.config.ts` and `wrangler.config.ts` (deduped, with
 				// `node_modules` excluded by `@cloudflare/config`'s loader).
 				// Otherwise fall back to the legacy single-file watch.
-				const watchPaths = newConfig
-					? Array.from(newConfig.dependencies)
-					: fileConfig.configPath;
-				await this.#ensureWatchingConfig(watchPaths);
-			} else {
-				await this.#configWatcher?.close();
-				this.#configWatcher = undefined;
+				if (newConfig) {
+					watchPaths = Array.from(newConfig.dependencies);
+				} else if (fileConfig.configPath !== undefined) {
+					watchPaths = [fileConfig.configPath];
+				}
 			}
+			await this.#ensureWatchingConfig(watchPaths, signal);
 
 			// Under `--experimental-new-config`, run the new-config type-gen path
 			// instead of the legacy `checkTypesDiff`.
-			if (newConfig && fileConfig.configPath) {
+			if (newConfig) {
 				await regenerateNewConfigTypes({
-					cloudflareConfigPath: fileConfig.configPath,
-					workerConfig: newConfig.parsedWorkerConfig,
+					cloudflareConfigPath: newConfig.cloudflareConfigPath,
+					workerConfig: newConfig.parsedConfig.worker,
 					types: newConfig.types,
 				});
 			}
@@ -777,6 +928,9 @@ export class ConfigController extends Controller {
 		await super.teardown();
 		this.#abortController?.abort();
 		await this.#configWatcher?.close();
+		this.#configWatcher = undefined;
+		this.#configWatcherReady = undefined;
+		this.#configWatcherPaths = [];
 		logger.debug("ConfigController teardown complete");
 	}
 

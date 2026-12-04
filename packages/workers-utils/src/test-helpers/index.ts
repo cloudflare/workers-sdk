@@ -1,5 +1,10 @@
 export { mockConsoleMethods, createDeferred } from "./mock";
 export {
+	EMAIL_HEADER_NAME_CASES,
+	EMAIL_HEADER_VALUE_CASES,
+	MANAGED_EMAIL_HEADER_CASES,
+} from "./email-header-validation";
+export {
 	normalizeString,
 	mockCreateDate,
 	mockEndDate,
@@ -7,6 +12,7 @@ export {
 	mockQueuedDate,
 	mockStartDate,
 } from "./normalize";
+export { pushGitFixture } from "./git";
 export { runInTempDir } from "./run-in-tmp";
 export { seed } from "./seed";
 export {

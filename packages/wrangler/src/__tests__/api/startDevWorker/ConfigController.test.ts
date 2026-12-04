@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { runInTempDir, seed } from "@cloudflare/workers-utils/test-helpers";
 import dedent from "ts-dedent";
@@ -10,6 +11,26 @@ import { mockAccountId, mockApiToken } from "../../helpers/mock-account-id";
 import { mockConsoleMethods } from "../../helpers/mock-console";
 import { runWrangler } from "../../helpers/run-wrangler";
 import type * as StartDevWorkerApi from "../../../api/startDevWorker";
+
+// Lets a test simulate a slow initial scan: a config watcher created while
+// `initialScanDelayMs` is set only starts watching, and only becomes ready,
+// that long after it is created.
+const chokidarMock = vi.hoisted(() => ({ initialScanDelayMs: 0 }));
+vi.mock("chokidar", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("chokidar")>();
+	return {
+		...actual,
+		watch: (...[paths, options]: Parameters<typeof actual.watch>) => {
+			const delay = chokidarMock.initialScanDelayMs;
+			if (delay === 0) {
+				return actual.watch(paths, options);
+			}
+			const watcher = new actual.FSWatcher(options);
+			setTimeout(() => watcher.add(paths), delay);
+			return watcher;
+		},
+	};
+});
 
 // Declaration-level pins for the exported input chain: a fresh object
 // literal gets excess-property checking, which fails to compile if any of
@@ -59,7 +80,59 @@ describe("ConfigController", () => {
 		await controller.teardown();
 		logger.debug("teardown complete");
 		logger.resetLoggerLevel();
+		chokidarMock.initialScanDelayMs = 0;
 	});
+
+	it("uses the effective registry for runtime config and the initial bindings display", async ({
+		expect,
+	}) => {
+		vi.stubEnv("CLOUDFLARE_DEV_REGISTRY_PATH", "shared-registry");
+		await seed({
+			"src/index.ts": "export default {}",
+			"shared-registry/api-worker": JSON.stringify({
+				debugPortAddress: "127.0.0.1:9229",
+			}),
+		});
+
+		const config = await controller.set(
+			{
+				entrypoint: "src/index.ts",
+				bindings: { SERVICE: { type: "service", service: "api-worker" } },
+				dev: { registry: "legacy-registry", watch: false },
+			},
+			true
+		);
+
+		expect(config?.dev.registry).toBe(path.resolve("shared-registry"));
+		expect(std.out).toMatch(/env\.SERVICE \(api-worker\).*local \[connected\]/);
+		expect(controller.latestInput?.dev?.registry).toBe("legacy-registry");
+	});
+
+	it.for([undefined, ""])(
+		"preserves a disabled registry with an environment override: %s",
+		async (registry, { expect }) => {
+			vi.stubEnv("CLOUDFLARE_DEV_REGISTRY_PATH", "shared-registry");
+			await seed({
+				"src/index.ts": "export default {}",
+				"shared-registry/api-worker": JSON.stringify({
+					debugPortAddress: "127.0.0.1:9229",
+				}),
+			});
+
+			const config = await controller.set(
+				{
+					entrypoint: "src/index.ts",
+					bindings: { SERVICE: { type: "service", service: "api-worker" } },
+					dev: { registry, watch: false },
+				},
+				true
+			);
+
+			expect(config?.dev.registry).toBe(registry);
+			expect(std.out).not.toContain("[connected]");
+			expect(std.out).not.toContain("[not connected]");
+		}
+	);
 
 	it("should prompt user to update types if they're out of date", async ({
 		expect,
@@ -164,6 +237,201 @@ describe("ConfigController", () => {
 		});
 	});
 
+	it.for([
+		{ remote: undefined, hostname: undefined },
+		{ remote: false, hostname: undefined },
+		{ remote: true, hostname: "route.example.com" },
+		{ remote: "minimal", hostname: "route.example.com" },
+	] as const)(
+		"should resolve the origin with inference disabled and remote=$remote",
+		async ({ remote, hostname }, { expect }) => {
+			await seed({
+				"src/index.ts": "export default {}",
+				"wrangler.json": JSON.stringify({
+					name: "my-worker",
+					main: "src/index.ts",
+					compatibility_date: "2024-06-01",
+					routes: [{ pattern: "route.example.com/*", zone_id: "some-zone-id" }],
+				}),
+			});
+
+			const config = await controller.set(
+				{
+					config: "./wrangler.json",
+					dev: { remote, inferOriginFromRoutes: false },
+				},
+				true
+			);
+
+			expect(config).toMatchObject({
+				dev: { origin: { hostname } },
+			});
+		}
+	);
+
+	it("should map UDP connect options for the local runtime", async ({
+		expect,
+	}) => {
+		const event = bus.waitFor("configUpdate");
+		await seed({
+			"src/index.ts": "export default {}",
+			"wrangler.json": JSON.stringify({
+				name: "udp-worker",
+				main: "src/index.ts",
+				compatibility_date: "2026-09-21",
+				connect: [
+					{
+						protocol: "udp",
+						port: 8080,
+						idle_timeout_ms: 1_000,
+						max_pending_bytes: 65_536,
+					},
+				],
+			}),
+		});
+
+		await controller.set({ config: "./wrangler.json" });
+
+		await expect(event).resolves.toMatchObject({
+			config: {
+				triggers: [
+					{
+						type: "connect",
+						protocol: "udp",
+						port: 8080,
+						idleTimeoutMs: 1_000,
+						maxPendingBytes: 65_536,
+					},
+				],
+			},
+		});
+	});
+
+	it("should plan named Container images for local runtime", async ({
+		expect,
+	}) => {
+		const event = bus.waitFor("configUpdate");
+		await seed({
+			"src/index.ts": "export class ManagedDO {}\nexport default {}",
+			Dockerfile: "FROM scratch",
+			"wrangler.json": JSON.stringify({
+				name: "named-images-worker",
+				main: "src/index.ts",
+				compatibility_date: "2026-09-05",
+				containers: [
+					{
+						name: "managed-container",
+						class_name: "ManagedDO",
+						scheduling_policy: "durable_object",
+						images: { app: { dockerfile: "./Dockerfile" } },
+					},
+				],
+				durable_objects: {
+					bindings: [{ name: "MANAGED", class_name: "ManagedDO" }],
+				},
+				migrations: [{ tag: "v1", new_sqlite_classes: ["ManagedDO"] }],
+			}),
+		});
+
+		await controller.set({
+			config: "./wrangler.json",
+			dev: {
+				containerBuildId: "build-id",
+				containerEngine: "unix:///tmp/docker.sock",
+			},
+		});
+
+		const { config } = await event;
+		const containerOptions = config.containerDevPlan?.containerOptions;
+		const appTag = containerOptions?.[0]?.image_tag;
+		expect(config.containers).toEqual([]);
+		expect(containerOptions).toEqual([
+			expect.objectContaining({
+				class_name: "ManagedDO",
+				image_name: "app",
+				image_tag: expect.stringMatching(
+					/^cloudflare-dev\/manageddo-app-[a-f0-9]{12}:build-id$/
+				),
+			}),
+		]);
+		expect(
+			config.containerDevPlan?.containerRuntimeOptions.get("ManagedDO")
+		).toEqual({
+			images: [{ name: "app", image: appTag }],
+		});
+	});
+
+	it("should not plan named Container images in remote mode", async ({
+		expect,
+	}) => {
+		await seed({
+			"src/index.ts": "export class ManagedDO {}\nexport default {}",
+			Dockerfile: "FROM scratch",
+			"wrangler.json": JSON.stringify({
+				name: "remote-named-images-worker",
+				main: "src/index.ts",
+				compatibility_date: "2026-09-05",
+				containers: [
+					{
+						name: "managed-container",
+						class_name: "ManagedDO",
+						scheduling_policy: "durable_object",
+						images: { app: { dockerfile: "./Dockerfile" } },
+					},
+				],
+				durable_objects: {
+					bindings: [{ name: "MANAGED", class_name: "ManagedDO" }],
+				},
+				migrations: [{ tag: "v1", new_sqlite_classes: ["ManagedDO"] }],
+			}),
+		});
+
+		const config = await controller.set(
+			{
+				config: "./wrangler.json",
+				dev: { remote: true, watch: false },
+			},
+			true
+		);
+
+		expect(config?.containerDevPlan).toBeUndefined();
+		expect(std.warn).toContain("Containers are only supported in local mode");
+	});
+
+	it("should not plan Container images when Containers are disabled", async ({
+		expect,
+	}) => {
+		const event = bus.waitFor("configUpdate");
+		await seed({
+			"src/index.ts": "export class ManagedDO {}\nexport default {}",
+			Dockerfile: "FROM scratch",
+			"wrangler.json": JSON.stringify({
+				name: "disabled-containers-worker",
+				main: "src/index.ts",
+				compatibility_date: "2026-09-05",
+				dev: { enable_containers: false },
+				containers: [
+					{
+						name: "managed-container",
+						class_name: "ManagedDO",
+						scheduling_policy: "durable_object",
+						images: { app: { dockerfile: "./Dockerfile" } },
+					},
+				],
+				durable_objects: {
+					bindings: [{ name: "MANAGED", class_name: "ManagedDO" }],
+				},
+				migrations: [{ tag: "v1", new_sqlite_classes: ["ManagedDO"] }],
+			}),
+		});
+
+		await controller.set({ config: "./wrangler.json" }, true);
+
+		const { config } = await event;
+		expect(config.dev.enableContainers).toBe(false);
+		expect(config.containerDevPlan).toBeUndefined();
+	});
+
 	it("should accept wrangler-specific dev fields through the public input", async ({
 		expect,
 	}) => {
@@ -189,6 +457,34 @@ describe("ConfigController", () => {
 
 		const { config } = await event;
 		expect(config.dev?.structuredLogsHandler).toBe(structuredLogsHandler);
+	});
+
+	it("runs a programmatic custom build command supplied only through input.build.custom", async ({
+		expect,
+	}) => {
+		// `BundlerController` assumes `getEntry()` already ran the effective
+		// custom build command for the current config before it sees a
+		// `configUpdate` event, and skips running it again itself. That's only
+		// true if `getEntry()` runs the *merged* command (config file `[build]`
+		// overridden by a programmatic `input.build.custom`), not just the
+		// config file's own `command` (which is absent here).
+		await seed({
+			"build.mjs": dedent /* javascript */ `
+				import { writeFileSync } from "node:fs";
+				writeFileSync("out.ts", 'export default { fetch() { return new Response("from custom build") } };');
+			`,
+		});
+
+		const event = bus.waitFor("configUpdate");
+		await controller.set({
+			entrypoint: "out.ts",
+			build: {
+				custom: { command: "node build.mjs" },
+			},
+		});
+		await event;
+
+		expect(existsSync("out.ts")).toBe(true);
 	});
 
 	it("should derive nodejsCompatMode from the config like the CLI", async ({
@@ -421,5 +717,44 @@ describe("ConfigController", () => {
 			).length;
 
 		expect(warningCount).toBe(1);
+	});
+
+	it("should notice config changes made as soon as the previous one is applied", async ({
+		expect,
+	}) => {
+		vi.stubEnv("WRANGLER_CI_DISABLE_CONFIG_WATCHING", "false");
+		chokidarMock.initialScanDelayMs = 500;
+		const writeConfig = (edit: string) =>
+			seed({
+				"wrangler.toml": dedent /* toml */ `
+					name = "my-worker"
+					main = "src/index.js"
+					compatibility_date = "2024-06-01"
+
+					[vars]
+					EDIT = "${edit}"
+				`,
+			});
+		const configUpdateFor = (edit: string) =>
+			bus.waitFor(
+				"configUpdate",
+				(e) =>
+					e.config.bindings?.EDIT?.type === "plain_text" &&
+					e.config.bindings.EDIT.value === edit
+			);
+		await seed({ "src/index.js": "export default {}" });
+		await writeConfig("0");
+
+		const initial = configUpdateFor("0");
+		await controller.set({ config: "./wrangler.toml" });
+		await initial;
+
+		// Each write lands right after the previous one has been applied, so it
+		// is only noticed if the config file is being watched by then.
+		for (const edit of ["1", "2", "3"]) {
+			const update = configUpdateFor(edit);
+			await writeConfig(edit);
+			await expect(update).resolves.toBeDefined();
+		}
 	});
 });

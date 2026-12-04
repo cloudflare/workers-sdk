@@ -1,4 +1,5 @@
-import { existsSync, readdirSync } from "node:fs";
+import assert from "node:assert";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import {
@@ -6,13 +7,21 @@ import {
 	runInTempDir,
 	seed,
 } from "@cloudflare/workers-utils/test-helpers";
+import * as chokidar from "chokidar";
 import * as esbuild from "esbuild";
 import dedent from "ts-dedent";
 import { afterEach, beforeEach, describe, test, vi } from "vitest";
 import { BundlerController } from "../../../api/startDevWorker/BundlerController";
+import * as additionalModules from "../../../deployment-bundle/find-additional-modules";
+import { runCustomBuild } from "../../../deployment-bundle/run-custom-build";
 import { FakeBus } from "../../helpers/fake-bus";
 import { mockConsoleMethods } from "../../helpers/mock-console";
 import type { StartDevWorkerOptions } from "../../../api";
+
+vi.mock("chokidar", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("chokidar")>();
+	return { ...actual, watch: vi.fn(actual.watch) };
+});
 
 // Find the bundled result of a particular source file
 function findSourceFile(source: string, name: string): string {
@@ -28,6 +37,25 @@ function findSourceFile(source: string, name: string): string {
 function wranglerTmpDirs(): string[] {
 	const tmpRoot = path.resolve(".wrangler/tmp");
 	return existsSync(tmpRoot) ? readdirSync(tmpRoot) : [];
+}
+
+/**
+ * Runs a config's custom build command once, standing in for the call
+ * `getEntry()` makes before `BundlerController` ever sees the config (see
+ * `ConfigController`'s `resolveConfig()`). `BundlerController` relies on this
+ * having already happened, so it never re-runs the build command itself for
+ * the current config: it only does so in response to later file changes.
+ */
+async function runInitialCustomBuild(config: StartDevWorkerOptions) {
+	await runCustomBuild(
+		config.entrypoint,
+		path.relative(config.projectRoot, config.entrypoint) || ".",
+		{
+			cwd: config.build?.custom?.workingDirectory,
+			command: config.build?.custom?.command,
+		},
+		config.config
+	);
 }
 
 function configDefaults(
@@ -67,7 +95,7 @@ function configDefaults(
 }
 
 describe("BundleController", { retry: 5, timeout: 10_000 }, () => {
-	mockConsoleMethods();
+	const std = mockConsoleMethods();
 	runInTempDir();
 
 	// We are not using `test.extend` or `onTestFinished` helpers here to create and tear down
@@ -159,6 +187,161 @@ describe("BundleController", { retry: 5, timeout: 10_000 }, () => {
 					};
 					"
 				`);
+		});
+
+		test.for([
+			{
+				name: "default to named-only",
+				initialExports: ["default"],
+				initialSource: dedent /* javascript */ `
+					export default { fetch() { return new Response("default") } }
+				`,
+				updatedExports: ["Api"],
+				updatedSource: "export class Api {}",
+			},
+			{
+				name: "named-only to default",
+				initialExports: ["Api"],
+				initialSource: "export class Api {}",
+				updatedExports: ["default"],
+				updatedSource: dedent /* javascript */ `
+					export default { fetch() { return new Response("default") } }
+				`,
+			},
+		])(
+			"reconfigures the middleware facade when exports change ($name)",
+			async (
+				{ initialExports, initialSource, updatedExports, updatedSource },
+				{ expect }
+			) => {
+				await seed({ "src/index.ts": initialSource });
+				const config = configDefaults({
+					entrypoint: path.resolve("src/index.ts"),
+					projectRoot: path.resolve("src"),
+					build: { exports: initialExports },
+				});
+
+				const initialBuild = bus.waitFor("bundleComplete");
+				controller.onConfigUpdate({ type: "configUpdate", config });
+				const initialBundle = (await initialBuild).bundle;
+				expect(initialBundle.entry.exports).toEqual(initialExports);
+				expect(initialBundle.entrypointSource).toContain(
+					initialExports.includes("default")
+						? "middleware_loader_entry_default"
+						: "var Api = class"
+				);
+
+				const eventCountBeforeEdit = bus.events.length;
+				const rebuilt = bus.waitFor("bundleComplete");
+				await seed({ "src/index.ts": updatedSource });
+				const updatedBundle = (await rebuilt).bundle;
+				const rebuildEvents = bus.events.slice(eventCountBeforeEdit);
+				expect(rebuildEvents.filter(({ type }) => type === "error")).toEqual(
+					[]
+				);
+				expect(
+					rebuildEvents.filter(({ type }) => type === "bundleComplete")
+				).toHaveLength(1);
+				expect(updatedBundle.entry.exports).toEqual(updatedExports);
+				if (updatedExports.includes("default")) {
+					expect(updatedBundle.entrypointSource).toContain(
+						"middleware_loader_entry_default"
+					);
+				} else {
+					expect(updatedBundle.entrypointSource).not.toContain(
+						"middleware_loader_entry_default"
+					);
+					expect(updatedBundle.entrypointSource).toContain("var Api = class");
+				}
+			}
+		);
+
+		test.for([
+			{ name: "bundled", build: {} },
+			{ name: "unbundled", build: { bundle: false } },
+		])(
+			"publishes renamed named entrypoints ($name)",
+			async ({ build }, { expect }) => {
+				await seed({ "src/index.ts": "export class Api {}" });
+				const config = configDefaults({
+					entrypoint: path.resolve("src/index.ts"),
+					projectRoot: path.resolve("src"),
+					build: { ...build, exports: ["Api"] },
+				});
+
+				const initialBuild = bus.waitFor("bundleComplete");
+				controller.onConfigUpdate({ type: "configUpdate", config });
+				expect((await initialBuild).bundle.entry.exports).toEqual(["Api"]);
+
+				// The initial bundle can be emitted before the unbundled file watcher
+				// has finished its initial scan, so repeat the edit until a rebuild
+				// observes it. Poll recorded events rather than registering a waiter
+				// per attempt, because timed-out waiters would consume later events.
+				// Check before editing so a successful poll doesn't start another
+				// rebuild that can outlive teardown and access the removed directory.
+				let attempt = 0;
+				await vi.waitUntil(
+					async () => {
+						const renamed = bus.events.some(
+							(event) =>
+								event.type === "bundleComplete" &&
+								event.bundle.entry.exports.includes("Admin")
+						);
+						if (renamed) {
+							return true;
+						}
+						await seed({
+							"src/index.ts": `export class Admin {} // ${attempt++}`,
+						});
+						return false;
+					},
+					{ timeout: 8_000, interval: 500 }
+				);
+				const bundles = bus.events.filter(
+					(event) => event.type === "bundleComplete"
+				);
+				expect(bundles.at(-1)?.bundle.entry.exports).toEqual(["Admin"]);
+			}
+		);
+
+		test("teardown waits for an in-flight unbundled module scan", async ({
+			expect,
+		}) => {
+			await seed({ "src/index.ts": "export class Api {}" });
+			const watch = vi.spyOn(chokidar, "watch");
+			const initialBuild = bus.waitFor("bundleComplete");
+			controller.onConfigUpdate({
+				type: "configUpdate",
+				config: configDefaults({ build: { bundle: false } }),
+			});
+			await initialBuild;
+			const watcher = watch.mock.results.at(-1)?.value;
+			assert(watcher);
+
+			const started = Promise.withResolvers<void>();
+			const resume = Promise.withResolvers<void>();
+			const findModules = additionalModules.findAdditionalModules;
+			const scan = vi
+				.spyOn(additionalModules, "findAdditionalModules")
+				.mockImplementationOnce(async (...args) => {
+					started.resolve();
+					await resume.promise;
+					return findModules(...args);
+				});
+			watcher.emit("change", path.resolve("src/index.ts"));
+			await started.promise;
+			const finished = vi.fn();
+			const teardown = controller.teardown().then(finished);
+			try {
+				await watcher.close();
+				await setTimeout(0);
+				expect(finished).not.toHaveBeenCalled();
+			} finally {
+				resume.resolve();
+				await teardown;
+				scan.mockRestore();
+				watch.mockRestore();
+			}
 		});
 
 		test("a watch-mode rebuild failure emits an error event and recovers", async ({
@@ -297,6 +480,7 @@ describe("BundleController", { retry: 5, timeout: 10_000 }, () => {
 				},
 			});
 
+			await runInitialCustomBuild(config);
 			let ev = bus.waitFor("bundleComplete");
 			controller.onConfigUpdate({ type: "configUpdate", config });
 			expect(findSourceFile((await ev).bundle.entrypointSource, "out.ts"))
@@ -345,6 +529,123 @@ describe("BundleController", { retry: 5, timeout: 10_000 }, () => {
 				},
 				{ timeout: 5_000, interval: 500 }
 			);
+		});
+
+		test.for([
+			{
+				name: "default to named-only",
+				initialExports: ["default"],
+				initialSource: dedent /* javascript */ `
+					export default { fetch() { return new Response("default") } }
+				`,
+				updatedExports: ["Api"],
+				updatedSource: "export class Api {}",
+			},
+			{
+				name: "named-only to default",
+				initialExports: ["Api"],
+				initialSource: "export class Api {}",
+				updatedExports: ["default"],
+				updatedSource: dedent /* javascript */ `
+					export default { fetch() { return new Response("default") } }
+				`,
+			},
+		])(
+			"custom build refreshes exports when its output changes ($name)",
+			async (
+				{ initialExports, initialSource, updatedExports, updatedSource },
+				{ expect }
+			) => {
+				await seed({ "custom_build_dir/index.ts": initialSource });
+				const config = configDefaults({
+					entrypoint: path.resolve("out.ts"),
+					projectRoot: path.resolve("."),
+					build: {
+						custom: {
+							command: `node -e "fs.cpSync('custom_build_dir/index.ts', 'out.ts')"`,
+							watch: "custom_build_dir",
+						},
+						moduleRoot: path.resolve("."),
+						exports: initialExports,
+					},
+				});
+
+				await runInitialCustomBuild(config);
+				const initialBuild = bus.waitFor("bundleComplete");
+				controller.onConfigUpdate({ type: "configUpdate", config });
+				expect((await initialBuild).bundle.entry.exports).toEqual(
+					initialExports
+				);
+
+				await vi.waitFor(
+					async () => {
+						const rebuilt = bus.waitFor("bundleComplete");
+						await seed({ "custom_build_dir/index.ts": updatedSource });
+						const updatedBundle = (await rebuilt).bundle;
+						expect(updatedBundle.entry.exports).toEqual(updatedExports);
+						if (updatedExports.includes("default")) {
+							expect(updatedBundle.entrypointSource).toContain(
+								"middleware_loader_entry_default"
+							);
+						} else {
+							expect(updatedBundle.entrypointSource).not.toContain(
+								"middleware_loader_entry_default"
+							);
+							expect(updatedBundle.entrypointSource).toContain(
+								"var Api = class"
+							);
+						}
+					},
+					{ timeout: 5_000, interval: 500 }
+				);
+			}
+		);
+
+		test("does not run the custom build command again for a config it has already been run for", async ({
+			expect,
+		}) => {
+			// Regression test for https://github.com/cloudflare/workers-sdk/issues/7934:
+			// `getEntry()` always runs the custom build command once before
+			// `BundlerController` sees a config (simulated below via
+			// `runInitialCustomBuild`). `BundlerController` must bundle that
+			// output, not run the build command a second time.
+			await seed({
+				"build.js": dedent /* javascript */ `
+					const fs = require("node:fs");
+					const count = fs.existsSync("build-count.txt")
+						? Number(fs.readFileSync("build-count.txt", "utf8")) + 1
+						: 1;
+					fs.writeFileSync("build-count.txt", String(count));
+					fs.cpSync("custom_build_dir/index.ts", "out.ts");
+				`,
+				"custom_build_dir/index.ts": dedent /* javascript */ `
+					export default {
+						fetch() {
+							return new Response("hello custom build")
+						}
+					} satisfies ExportedHandler
+				`,
+			});
+			const config = configDefaults({
+				entrypoint: path.resolve("out.ts"),
+				projectRoot: path.resolve("."),
+				build: {
+					custom: {
+						command: "node build.js",
+						watch: "custom_build_dir",
+					},
+					moduleRoot: path.resolve("."),
+				},
+			});
+
+			await runInitialCustomBuild(config);
+			expect(readFileSync("build-count.txt", "utf8")).toBe("1");
+
+			const ev = bus.waitFor("bundleComplete");
+			controller.onConfigUpdate({ type: "configUpdate", config });
+			await ev;
+
+			expect(readFileSync("build-count.txt", "utf8")).toBe("1");
 		});
 
 		test("a burst of watched file changes does not run custom builds concurrently", async ({
@@ -400,6 +701,7 @@ describe("BundleController", { retry: 5, timeout: 10_000 }, () => {
 				},
 			});
 
+			await runInitialCustomBuild(config);
 			const firstBuild = bus.waitFor("bundleComplete");
 			controller.onConfigUpdate({ type: "configUpdate", config });
 			await firstBuild;
@@ -457,6 +759,11 @@ describe("BundleController", { retry: 5, timeout: 10_000 }, () => {
 			expect,
 		}) => {
 			await seed({
+				// `getEntry()` already ran the custom build once before
+				// `BundlerController` saw this config (simulated below via
+				// `runInitialCustomBuild`), so `out.ts` exists from the start.
+				"out.ts":
+					"export default { fetch() { return new Response('initial') } };",
 				"build.js": dedent /* javascript */ `
 					const fs = require("node:fs");
 					fs.writeFileSync("out.ts", "export default { fetch() { return new Response('done') } };");
@@ -492,11 +799,32 @@ describe("BundleController", { retry: 5, timeout: 10_000 }, () => {
 			});
 
 			controller.onConfigUpdate({ type: "configUpdate", config });
+			// Wait for the initial pass, which only bundles the already-built
+			// `out.ts` above, to settle before triggering a real (slow) build.
 			await vi.waitFor(() => {
-				const buildStartedEvents = bus.events.filter(
-					(event) => event.type === "bundleStart"
-				);
-				expect(buildStartedEvents).toHaveLength(1);
+				expect(
+					bus.events.filter((event) => event.type === "bundleComplete")
+				).toHaveLength(1);
+			});
+
+			// A real file change runs `node build.js` for real, which this test
+			// needs in-flight when `teardown()` is called below.
+			await seed({
+				"custom_build_dir/index.ts": dedent /* javascript */ `
+					export default {
+						fetch() {
+							return new Response("changed")
+						}
+					}
+				`,
+			});
+			// Wait for the process to log that it has started, rather than for the
+			// `bundleStart` event (which fires before the process is spawned): by
+			// the time "custom build started" is logged, `build.js` has already
+			// registered its `SIGTERM` handler on the very next line, so `teardown()`
+			// below is guaranteed to reach a process that can act on the signal.
+			await vi.waitFor(() => {
+				expect(std.out).toContain("custom build started");
 			});
 
 			await controller.teardown();
@@ -697,6 +1025,7 @@ describe("BundleController", { retry: 5, timeout: 10_000 }, () => {
 					},
 				});
 
+				await runInitialCustomBuild(configCustom);
 				const evCustom = bus.waitFor("bundleComplete", undefined, 500000);
 				controller.onConfigUpdate({
 					type: "configUpdate",
@@ -783,6 +1112,7 @@ describe("BundleController", { retry: 5, timeout: 10_000 }, () => {
 				},
 			});
 
+			await runInitialCustomBuild(configCustom);
 			const evCustom = bus.waitFor("bundleComplete");
 			await controller.onConfigUpdate({
 				type: "configUpdate",

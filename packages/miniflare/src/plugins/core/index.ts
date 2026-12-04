@@ -13,7 +13,12 @@ import path from "node:path";
 import tls from "node:tls";
 import { TextEncoder } from "node:util";
 import { DEFAULT_CONTAINER_EGRESS_INTERCEPTOR_IMAGE } from "@cloudflare/containers-shared";
-import { getTodaysCompatDate, removeDirSync } from "@cloudflare/workers-utils";
+import {
+	getTodaysCompatDate,
+	stripRedundantNodejsCompatFlags,
+} from "@cloudflare/workers-utils/compatibility-date";
+import { removeDirSync } from "@cloudflare/workers-utils/fs-helpers";
+import SCRIPT_ACCESS_IDENTITY from "worker:access/access-identity";
 import SCRIPT_DEV_CONTROL from "worker:core/dev-control";
 import SCRIPT_ENTRY from "worker:core/entry";
 import OUTBOUND_WORKER from "worker:core/outbound";
@@ -24,11 +29,10 @@ import { MiniflareCoreError, type Log } from "../../shared";
 import { getDevControlDurableObjectBindingName } from "../../shared/dev-control";
 import { CoreBindings, CoreHeaders, viewToBuffer } from "../../workers";
 import { getCacheServiceName } from "../cache";
-import {
-	DURABLE_OBJECTS_STORAGE_SERVICE_NAME,
-	getDurableObjectUniqueKey,
-} from "../do";
-import { IMAGES_PLUGIN_NAME } from "../images";
+import { DURABLE_OBJECTS_STORAGE_SERVICE_NAME } from "../do";
+import { getDurableObjectNamespaces } from "../do/namespaces";
+import { getEmailStoreServices } from "../email/store";
+import { getImagesBindingServiceName } from "../images";
 import {
 	getR2PublicService,
 	getR2S3Service,
@@ -37,7 +41,7 @@ import {
 } from "../r2";
 import {
 	buildRemoteProxyProps,
-	getUserBindingServiceName,
+	getRouteHostname,
 	parseRoutes,
 	ProxyNodeBinding,
 	remoteProxyClientWorker,
@@ -49,10 +53,15 @@ import {
 	getExportsOfType,
 	getRemoteProxyConnectionString,
 } from "../shared";
-import { STREAM_PLUGIN_NAME } from "../stream";
+import { getStreamService } from "../stream";
+import {
+	getWorkflowBindingServiceName,
+	getWorkflowsEngineServiceName,
+} from "../workflows";
 import {
 	CUSTOM_SERVICE_KNOWN_OUTBOUND,
 	CustomServiceKind,
+	EMAIL_STORE_SERVICE_NAME,
 	getBuiltinServiceName,
 	getCustomFetchServiceName,
 	getCustomNodeServiceName,
@@ -81,7 +90,6 @@ import type {
 	ServiceDesignator,
 	Worker_Binding,
 	Worker_ContainerEngine,
-	Worker_DurableObjectNamespace,
 	Worker_Module,
 } from "../../runtime";
 import type { Awaitable } from "../../workers";
@@ -93,6 +101,7 @@ import type {
 	ParsedMiniflareWorkerConfig,
 	ParsedWorkerOptions,
 	Plugin,
+	WorkflowExporters,
 	WorkflowOption,
 } from "../shared";
 import type { BindingIdMap } from "./types";
@@ -183,14 +192,14 @@ function getCustomServiceDesignator(
 			serviceName = `${CORE_PLUGIN_NAME}:remote-proxy-service:${workerIndex}:${name}`;
 			// Remote config travels via props to a generic proxy worker.
 			props = buildRemoteProxyProps(remoteProxyConnectionString, name);
-		} else if (service.workerName === kCurrentWorker) {
+		} else if (service.worker === kCurrentWorker) {
 			serviceName = getUserServiceName(refererName);
 			entrypoint = service.exportName;
 			if (service.props) {
 				props = { json: JSON.stringify(service.props) };
 			}
 		} else {
-			serviceName = getUserServiceName(service.workerName);
+			serviceName = getUserServiceName(service.worker);
 			entrypoint = service.exportName;
 			if (service.props) {
 				props = { json: JSON.stringify(service.props) };
@@ -304,6 +313,10 @@ function getDevControlBindings(
 	return Array.from(bindings.values());
 }
 
+function getAccessIdentityServiceName(workerIndex: number) {
+	return `access-identity:${workerIndex}`;
+}
+
 function getOutboundInterceptorName(workerIndex: number) {
 	return `outbound:${workerIndex}`;
 }
@@ -326,12 +339,12 @@ function getGlobalOutbound(
 }
 
 function getTailServiceDesignator(consumer: {
-	workerName: string;
+	worker: string;
 	entrypoint?: string;
 	props?: Record<string, unknown>;
 }): ServiceDesignator {
 	return {
-		name: getUserServiceName(consumer.workerName),
+		name: getUserServiceName(consumer.worker),
 		entrypoint: consumer.entrypoint,
 		props:
 			consumer.props !== undefined
@@ -354,7 +367,7 @@ function getServiceBindings(
 }
 
 export const CORE_PLUGIN: Plugin = {
-	getBindings(options, workerIndex) {
+	getBindings(options, _sharedOptions, workerIndex) {
 		const { config, legacy, dev } = options;
 		const bindings: Awaitable<Worker_Binding>[] = [];
 
@@ -474,6 +487,7 @@ export const CORE_PLUGIN: Plugin = {
 		workerBindings,
 		workerIndex,
 		durableObjectClassNames,
+		containerPrivilegesCache,
 		additionalModules,
 		loopbackHost,
 		loopbackPort,
@@ -514,6 +528,15 @@ export const CORE_PLUGIN: Plugin = {
 		const serviceName = getUserServiceName(config.name);
 		const classNames = durableObjectClassNames.get(serviceName);
 		const classNamesEntries = Array.from(classNames ?? []);
+		const containerEngine = getContainerEngine(sharedOptions.containerEngine);
+		containerPrivilegesCache.setEngine(containerEngine);
+		const hasContainers = classNamesEntries.some(
+			([, { container }]) => container !== undefined
+		);
+		const containerPrivileges = hasContainers
+			? await containerPrivilegesCache.get(containerEngine)
+			: undefined;
+		const exportedWorkflows = getExportsOfType(config, "workflow");
 
 		// Wrap Durable Object classes for the local explorer
 		// This injects a method onto user defined DO classes to allow
@@ -549,24 +572,35 @@ export const CORE_PLUGIN: Plugin = {
 		const observabilityEnabled =
 			sharedOptions.unsafeObservability === true &&
 			dev?.unsafeRegisterWorker !== false;
-		const tailConsumers = observabilityEnabled
+		const streamingTailConsumers = observabilityEnabled
 			? [
-					...(config.tailConsumers ?? []),
+					...(config.experimental?.streamingTailConsumers ?? []),
 					// Pass the worker's name to the collector via binding props. workerd
 					// doesn't populate the tail onset's `scriptName` locally, so this is
 					// how the collector attributes each captured invocation to its worker
 					// (each worker streams to the collector with its own props).
 					{
-						workerName: OBSERVABILITY_COLLECTOR_SERVICE_NAME,
-						streaming: true,
+						worker: OBSERVABILITY_COLLECTOR_SERVICE_NAME,
 						props: { worker: config.name },
 					},
 				]
-			: (config.tailConsumers ?? []);
+			: (config.experimental?.streamingTailConsumers ?? []);
+		// workerd rejects a compatibility flag that the compatibility date already
+		// enables by default ("does not need to be specified anymore"), which
+		// would stop the worker starting up. Strip them per service rather than on
+		// the shared worker config: the Workflows plugin copies these flags into
+		// its engine worker, which pairs them with an older hardcoded compatibility
+		// date that still needs the flag.
+		const userFlags = config.compatibilityFlags
+			? stripRedundantNodejsCompatFlags(
+					compatibilityDate,
+					config.compatibilityFlags
+				)
+			: undefined;
 		// Only add the flags the worker doesn't already declare. A worker that sets
 		// e.g. `streaming_tail_worker` itself (some do) would otherwise have it
 		// listed twice, which workerd rejects ("specified multiple times").
-		const existingFlags = config.compatibilityFlags ?? [];
+		const existingFlags = userFlags ?? [];
 		const compatibilityFlags = observabilityEnabled
 			? [
 					...existingFlags,
@@ -574,7 +608,7 @@ export const CORE_PLUGIN: Plugin = {
 						(flag) => !existingFlags.includes(flag)
 					),
 				]
-			: config.compatibilityFlags;
+			: userFlags;
 
 		services.push({
 			name: serviceName,
@@ -583,40 +617,11 @@ export const CORE_PLUGIN: Plugin = {
 				compatibilityDate,
 				compatibilityFlags,
 				bindings: workerBindings,
-				durableObjectNamespaces:
-					classNamesEntries.map<Worker_DurableObjectNamespace>(
-						([
-							className,
-							{
-								enableSql,
-								unsafeUniqueKey,
-								unsafePreventEviction: preventEviction,
-								container,
-							},
-						]) => {
-							const uniqueKey = getDurableObjectUniqueKey(
-								className,
-								config.name,
-								unsafeUniqueKey
-							);
-
-							return uniqueKey === undefined
-								? {
-										className,
-										enableSql,
-										ephemeralLocal: kVoid,
-										preventEviction,
-										container,
-									}
-								: {
-										className,
-										enableSql,
-										uniqueKey,
-										preventEviction,
-										container,
-									};
-						}
-					),
+				durableObjectNamespaces: getDurableObjectNamespaces(
+					classNames,
+					config.name,
+					containerPrivileges
+				),
 				durableObjectStorage:
 					classNamesEntries.length === 0
 						? undefined
@@ -630,13 +635,38 @@ export const CORE_PLUGIN: Plugin = {
 					sharedOptions.unsafeModuleFallbackService !== undefined
 						? `${loopbackHost}:${loopbackPort}`
 						: undefined,
-				tails: tailConsumers
-					.filter((consumer) => !consumer.streaming)
-					.map<ServiceDesignator>(getTailServiceDesignator),
-				streamingTails: tailConsumers
-					.filter((consumer) => consumer.streaming)
-					.map<ServiceDesignator>(getTailServiceDesignator),
-				containerEngine: getContainerEngine(sharedOptions.containerEngine),
+				tails: (config.tailConsumers ?? []).map<ServiceDesignator>(
+					getTailServiceDesignator
+				),
+				streamingTails: streamingTailConsumers.map<ServiceDesignator>(
+					getTailServiceDesignator
+				),
+				containerEngine,
+				...(config.access?.dev
+					? {
+							accessBlobHeader: CoreHeaders.ACCESS_BLOB,
+							accessBindingService: {
+								name: getAccessIdentityServiceName(workerIndex),
+							},
+						}
+					: {}),
+				workflowsEngine:
+					exportedWorkflows.length === 0
+						? undefined
+						: {
+								actorClass: {
+									name: getWorkflowsEngineServiceName(config.name),
+									entrypoint: "Engine",
+								},
+								workflows: exportedWorkflows.map(([className, workflow]) => ({
+									className,
+									name: workflow.name,
+									bindingService: {
+										name: getWorkflowBindingServiceName(workflow.name),
+										entrypoint: "WorkflowBinding",
+									},
+								})),
+							},
 			},
 		});
 
@@ -649,7 +679,9 @@ export const CORE_PLUGIN: Plugin = {
 				service,
 				dev
 			);
-			if (maybeService !== undefined) services.push(maybeService);
+			if (maybeService !== undefined) {
+				services.push(maybeService);
+			}
 		}
 
 		if (dev?.outboundService !== undefined) {
@@ -660,7 +692,9 @@ export const CORE_PLUGIN: Plugin = {
 				dev.outboundService,
 				dev
 			);
-			if (maybeService !== undefined) services.push(maybeService);
+			if (maybeService !== undefined) {
+				services.push(maybeService);
+			}
 		}
 
 		{
@@ -694,12 +728,34 @@ export const CORE_PLUGIN: Plugin = {
 			});
 		}
 
+		// Access identity binding worker for ctx.access.getIdentity()
+		if (config.access?.dev) {
+			services.push({
+				name: getAccessIdentityServiceName(workerIndex),
+				worker: {
+					modules: [
+						{
+							name: "index.js",
+							esModule: SCRIPT_ACCESS_IDENTITY(),
+						},
+					],
+					compatibilityDate: "2025-01-01",
+					compatibilityFlags: [
+						"experimental",
+						"service_binding_extra_handlers",
+					],
+				},
+			});
+		}
+
 		return { services, extensions };
 	},
 };
 
 export interface GlobalServicesOptions {
 	sharedOptions: ParsedInstanceOptions;
+	/** Per-instance credential for internal loopback requests. */
+	loopbackSecret: string;
 	allWorkerRoutes: Map<string, string[]>;
 	fallbackWorkerName: string | undefined;
 	tmpPath: string;
@@ -708,17 +764,27 @@ export interface GlobalServicesOptions {
 	proxyBindings: Worker_Binding[];
 	/** Pass Durable Object configuration for the explorer worker (has more info than proxyBindings)*/
 	durableObjectClassNames: DurableObjectClassNames;
+	workflowExporters: WorkflowExporters;
 	/** All worker options for building per-worker resource bindings */
 	allWorkerOpts?: ParsedWorkerOptions[];
 }
+function getFirstRouteHostname(
+	routes: string[] | undefined
+): string | undefined {
+	const route = routes?.[0];
+	return route === undefined ? undefined : getRouteHostname(route);
+}
+
 export function getGlobalServices({
 	sharedOptions,
+	loopbackSecret,
 	allWorkerRoutes,
 	fallbackWorkerName,
 	tmpPath,
 	log,
 	proxyBindings,
 	durableObjectClassNames,
+	workflowExporters,
 	allWorkerOpts,
 }: GlobalServicesOptions): Service[] {
 	// Collect list of workers we could route to, then parse and sort all routes
@@ -729,6 +795,10 @@ export function getGlobalServices({
 	const serviceEntryBindings: Worker_Binding[] = [
 		WORKER_BINDING_SERVICE_LOOPBACK, // For converting stack-traces to pretty-error pages
 		{ name: CoreBindings.JSON_ROUTES, json: JSON.stringify(routes) },
+		{
+			name: CoreBindings.JSON_CDN_CGI_ALLOWED_HOSTS,
+			json: JSON.stringify(sharedOptions.unsafeCdnCgiAllowedHosts ?? []),
+		},
 		{
 			name: CoreBindings.TRIGGER_HANDLERS,
 			json: JSON.stringify(!!sharedOptions.unsafeTriggerHandlers),
@@ -759,6 +829,18 @@ export function getGlobalServices({
 			name: CoreBindings.STRIP_DISABLE_PRETTY_ERROR,
 			json: JSON.stringify(sharedOptions.stripDisablePrettyError),
 		},
+		{
+			name: CoreBindings.IMAGE_URL_TRANSFORMATIONS_PASSTHROUGH,
+			json: JSON.stringify(
+				!!sharedOptions.unsafeImageUrlTransformationsPassthrough
+			),
+		},
+		{
+			name: CoreBindings.IMAGE_URL_TRANSFORMATIONS_FETCH_VIA_PUBLIC_URL,
+			json: JSON.stringify(
+				!!sharedOptions.unsafeImageUrlTransformationsFetchViaPublicUrl
+			),
+		},
 		// Add `proxyBindings` here, they'll be added to the `ProxyServer` `env`
 		...proxyBindings,
 		// Add cache service binding for purgeCache() API
@@ -769,6 +851,10 @@ export function getGlobalServices({
 		{
 			name: CoreBindings.SERVICE_DEV_CONTROL,
 			service: { name: CoreBindings.SERVICE_DEV_CONTROL },
+		},
+		{
+			name: CoreBindings.SERVICE_EMAIL_STORE,
+			service: { name: EMAIL_STORE_SERVICE_NAME },
 		},
 	];
 	if (sharedOptions.unsafeLocalExplorer) {
@@ -788,20 +874,20 @@ export function getGlobalServices({
 	if (streamServiceEnabled) {
 		serviceEntryBindings.push({
 			name: CoreBindings.SERVICE_STREAM,
-			service: {
-				name: getUserBindingServiceName(STREAM_PLUGIN_NAME, "service"),
-				entrypoint: "StreamBinding",
-			},
+			service: getStreamService(sharedOptions),
 		});
 	}
-	const r2PublicService = getR2PublicService(allWorkerOpts ?? []);
+	const r2PublicService = getR2PublicService(
+		allWorkerOpts ?? [],
+		sharedOptions
+	);
 	if (r2PublicService !== undefined) {
 		serviceEntryBindings.push({
 			name: CoreBindings.SERVICE_R2_PUBLIC,
 			service: { name: R2_PUBLIC_SERVICE_NAME },
 		});
 	}
-	const r2S3Service = getR2S3Service(allWorkerOpts ?? []);
+	const r2S3Service = getR2S3Service(allWorkerOpts ?? [], sharedOptions);
 	if (r2S3Service !== undefined) {
 		serviceEntryBindings.push({
 			name: CoreBindings.SERVICE_R2_S3,
@@ -815,7 +901,7 @@ export function getGlobalServices({
 			"images"
 		)) {
 			if (getRemoteProxyConnectionString(binding, worker.dev) === undefined) {
-				imagesServiceName = getUserBindingServiceName(IMAGES_PLUGIN_NAME, name);
+				imagesServiceName = getImagesBindingServiceName(name);
 				break;
 			}
 		}
@@ -841,17 +927,73 @@ export function getGlobalServices({
 			data: encoder.encode(sharedOptions.unsafeProxySharedSecret),
 		});
 	}
+	// Inject per-worker Cloudflare Access blob bindings into the entry worker.
+	// Each worker with config.access.dev gets its own blob keyed by worker name so
+	// the entry worker can pick the correct one after routing.
+	for (const workerOpt of allWorkerOpts ?? []) {
+		const accessOpts = workerOpt.config.access?.dev;
+		if (accessOpts) {
+			const accessBlob: {
+				app_aud: string;
+				jwt_claims?: Record<string, unknown>;
+			} = { app_aud: accessOpts.aud };
+			if (accessOpts.identity) {
+				accessBlob.jwt_claims = accessOpts.identity;
+			}
+			serviceEntryBindings.push({
+				name: CoreBindings.JSON_ACCESS_BLOB_PREFIX + workerOpt.config.name,
+				json: JSON.stringify(accessBlob),
+			});
+		}
+	}
+	// Per-worker `/cdn-cgi/image/` config, keyed by worker name so the entry
+	// worker can pick the correct one after routing.
+	for (const workerOpt of allWorkerOpts ?? []) {
+		const urlTransformations = workerOpt.config.images?.urlTransformations;
+		if (urlTransformations !== undefined) {
+			serviceEntryBindings.push({
+				name:
+					CoreBindings.JSON_IMAGE_URL_TRANSFORMATIONS_PREFIX +
+					workerOpt.config.name,
+				json: JSON.stringify({
+					...urlTransformations,
+					routeHostname:
+						workerOpt.dev?.routeHostname ??
+						getFirstRouteHostname(allWorkerRoutes.get(workerOpt.config.name)),
+				}),
+			});
+		}
+	}
+	// Pass the first worker's raw name so the entry worker can look up its
+	// access blob when no route matches (the fallback is always the first worker).
+	serviceEntryBindings.push({
+		name: CoreBindings.TEXT_FALLBACK_WORKER_NAME,
+		text: workerNames[0] ?? "",
+	});
 	const services: Service[] = [
 		{
 			name: SERVICE_LOOPBACK,
-			external: { http: { cfBlobHeader: CoreHeaders.CF_BLOB } },
+			external: {
+				http: {
+					cfBlobHeader: CoreHeaders.CF_BLOB,
+					injectRequestHeaders: [
+						{ name: CoreHeaders.LOOPBACK_SECRET, value: loopbackSecret },
+					],
+				},
+			},
 		},
 		{
 			name: SERVICE_ENTRY,
 			worker: {
 				modules: [{ name: "entry.worker.js", esModule: SCRIPT_ENTRY() }],
 				compatibilityDate: "2025-03-17",
-				compatibilityFlags: ["nodejs_compat", "service_binding_extra_handlers"],
+				compatibilityFlags: [
+					"nodejs_compat",
+					"service_binding_extra_handlers",
+					// Keep custom error names and properties (for example Artifacts
+					// `code`) when binding errors reach `ProxyServer` for Node callers.
+					"enhanced_error_serialization",
+				],
 				bindings: serviceEntryBindings,
 				durableObjectNamespaces: [
 					{
@@ -906,6 +1048,8 @@ export function getGlobalServices({
 		services.push(r2S3Service);
 	}
 
+	services.push(...getEmailStoreServices(tmpPath));
+
 	if (sharedOptions.unsafeLocalExplorer) {
 		const localExplorerUiPath = resolveLocalExplorerUi(tmpPath);
 		const workflowOptions = new Map<string, WorkflowOption>();
@@ -917,13 +1061,15 @@ export function getGlobalServices({
 				workflowOptions.set(binding.name, {
 					name: binding.name,
 					className: binding.exportName,
-					scriptName: binding.workerName,
+					scriptName: binding.worker,
 				});
 			}
 		}
 		const IDToBindingMap: BindingIdMap = constructExplorerBindingMap(
+			allWorkerOpts ?? [],
 			proxyBindings,
 			durableObjectClassNames,
+			workflowExporters,
 			workflowOptions
 		);
 		const hasDurableObjects = Object.keys(IDToBindingMap.do).length > 0;
@@ -940,8 +1086,10 @@ export function getGlobalServices({
 				hasDurableObjects,
 				workerNames,
 				explorerWorkerOpts,
+				workflowExporters,
 				telemetry: sharedOptions.telemetry,
 				observabilityEnabled: sharedOptions.unsafeObservability === true,
+				sharedOptions,
 			})
 		);
 	}
@@ -952,7 +1100,8 @@ export function getGlobalServices({
 		services.push(
 			...getObservabilityServices(
 				tmpPath,
-				sharedOptions.resourcePersistencePath
+				sharedOptions.isolatedResourcePersistencePath,
+				sharedOptions.unsafeRuntimeEnv
 			)
 		);
 	}
@@ -1113,7 +1262,7 @@ function getContainerEgressInterceptorImage(): string {
  * @param engineOrSocketPath Either a full engine config or a unix socket
  * @returns The container engine, defaulting to the default docker socket located on linux/macOS at `unix:///var/run/docker.sock`
  */
-function getContainerEngine(
+export function getContainerEngine(
 	engineOrSocketPath: Worker_ContainerEngine | string | undefined
 ): Worker_ContainerEngine {
 	if (!engineOrSocketPath) {
@@ -1153,4 +1302,3 @@ export * from "./proxy";
 export * from "./constants";
 export * from "./modules";
 export { kCurrentWorker } from "../../config/schema";
-export * from "./node-compat";

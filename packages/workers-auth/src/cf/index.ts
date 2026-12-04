@@ -68,16 +68,19 @@ export type { UserPreferences } from "../core/preferences";
 export const CF_CLI: CliDescriptor = {
 	cliName: CF_CLI_NAME,
 	displayName: CF_DISPLAY_NAME,
+	temporaryAccountFlag: "--temporary-account",
 	commands: {
 		login: "cf auth login",
+		logout: "cf auth logout",
 		whoami: "cf auth whoami",
 		createProfile: "cf auth create",
-		deviceLogin: "cf auth login --device",
+		deviceLogin: "cf auth login",
 	},
 	keyringServiceName: CF_KEYRING_SERVICE_NAME,
 	clientId: getClientIdFromEnv,
 	consent: CF_CONSENT_PAGES,
 	redirectUri: CF_OAUTH_CALLBACK_URL,
+	useDeviceFlowByDefault: true,
 	// cf only supports the scoped `CLOUDFLARE_API_TOKEN` env var, not the global
 	// API key + email pair, so the global-key resolution is disabled.
 	allowGlobalAuthKey: false,
@@ -88,9 +91,8 @@ export const CF_CLI: CliDescriptor = {
 	// cf gets its own cache dir (`.cache/cloudflare` / `.cloudflare/cache`) so
 	// `cf auth login`/`logout` never purges wrangler's shared cache.
 	cacheNamespace: "cloudflare",
-	// cf persists its default account in `config.json` (`defaults.accountId`);
-	// this label is surfaced in the "set account_id in your <file>" hint.
-	getConfigFileLabel: () => "cf config",
+	// This label is surfaced in shared account configuration hints.
+	getConfigFileLabel: () => "cloudflare.config.ts",
 	getDefaultScopeKeys: () => DefaultScopeKeys,
 };
 
@@ -140,3 +142,5 @@ export function setKeyringPreference(
 ): SetKeyringPreferenceResult {
 	return cfKeyringPreference.setKeyringPreference(enabled, ctx);
 }
+
+export { AuthenticationError } from "../core/authentication-error";

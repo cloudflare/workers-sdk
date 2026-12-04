@@ -21,10 +21,10 @@ import type {
 	CustomDomainChangeset,
 } from "@cloudflare/deploy-helpers";
 import type {
-	Config,
 	ServiceMetadataRes,
 	WorkerMetadataBinding,
 } from "@cloudflare/workers-utils";
+import type { Config } from "@cloudflare/workers-utils/config";
 import type { FormData } from "undici";
 
 /** Write mock assets to the file system so they can be uploaded. */
@@ -66,6 +66,37 @@ export function mockPublishSchedulesRequest({
 				const body = (await request.json()) as [{ cron: string }];
 				expect(body).toEqual(crons.map((cron) => ({ cron })));
 				return HttpResponse.json(createFetchResult(null));
+			},
+			{ once: true }
+		)
+	);
+}
+
+export function mockPutImageTransformationsRequest({
+	expectedBody,
+	env = undefined,
+	status = 200,
+	errors = [{ code: 10000, message: "Authentication error" }],
+}: {
+	expectedBody: unknown;
+	env?: string | undefined;
+	status?: number;
+	errors?: { code: number; message: string }[];
+}) {
+	msw.use(
+		http.put(
+			`*/accounts/:accountId/settings/transformations/workers/:scriptName`,
+			async ({ request, params }) => {
+				expect(params.accountId).toEqual("some-account-id");
+				expect(params.scriptName).toEqual(
+					env ? `test-name-${env}` : "test-name"
+				);
+				expect(await request.json()).toEqual(expectedBody);
+				return status === 200
+					? HttpResponse.json(createFetchResult(null))
+					: HttpResponse.json(createFetchResult(null, false, errors), {
+							status,
+						});
 			},
 			{ once: true }
 		)
@@ -154,13 +185,15 @@ export function mockCustomDomainLookup(origin: CustomDomain) {
 }
 
 export function mockCustomDomainsChangesetRequest({
-	originConflicts = [],
+	updatedDomains = [],
 	dnsRecordConflicts = [],
 	env = undefined,
+	changeset = {},
 }: {
-	originConflicts?: Array<CustomDomain>;
+	updatedDomains?: Array<CustomDomain>;
 	dnsRecordConflicts?: Array<CustomDomain>;
 	env?: string | undefined;
+	changeset?: Partial<CustomDomainChangeset>;
 }) {
 	msw.use(
 		http.post<{ accountId: string; scriptName: string; envName: string }>(
@@ -172,10 +205,14 @@ export function mockCustomDomainsChangesetRequest({
 				);
 
 				const domains = (await request.json()) as Array<
-					{ hostname: string } & ({ zone_id?: string } | { zone_name?: string })
+					{
+						hostname: string;
+						enabled?: boolean;
+						previews_enabled?: boolean;
+					} & ({ zone_id?: string } | { zone_name?: string })
 				>;
 
-				const changeset: CustomDomainChangeset = {
+				const responseChangeset: CustomDomainChangeset = {
 					added: domains.map((domain) => {
 						return {
 							...domain,
@@ -184,22 +221,23 @@ export function mockCustomDomainsChangesetRequest({
 							environment: env ?? "",
 							zone_name: "",
 							zone_id: "",
-							enabled: true,
-							previews_enabled: false,
+							enabled: domain.enabled ?? true,
+							previews_enabled: domain.previews_enabled ?? false,
 						};
 					}),
 					removed: [],
 					updated:
-						originConflicts?.map((domain) => {
+						updatedDomains.map((domain) => {
 							return {
 								...domain,
 								modified: true,
 							};
 						}) ?? [],
 					conflicting: dnsRecordConflicts,
+					...changeset,
 				};
 
-				return HttpResponse.json(createFetchResult(changeset));
+				return HttpResponse.json(createFetchResult(responseChangeset));
 			},
 			{ once: true }
 		)
@@ -364,12 +402,13 @@ export function mockServiceScriptData(options: {
 							messages: [],
 							result: null,
 						});
-					},
-					{ once: true }
+					}
 				)
 			);
 			return;
 		}
+		// Dispatch script data may be fetched by both pre-upload checks and the
+		// Durable Object migrations flow during one deploy.
 		msw.use(
 			http.get(
 				"*/accounts/:accountId/workers/dispatch/namespaces/:dispatchNamespace/scripts/:scriptName",
@@ -383,8 +422,7 @@ export function mockServiceScriptData(options: {
 						messages: [],
 						result: { script },
 					});
-				},
-				{ once: true }
+				}
 			)
 		);
 	} else {
@@ -845,17 +883,17 @@ expect.extend({
 	},
 });
 
-interface CustomMatchers {
+interface CustomMatchers<R = unknown> {
 	toBeAFileWhichMatches: (expected: {
 		fileBits: string[];
 		name: string;
 		type: string;
-	}) => unknown;
+	}) => R;
 }
 
 declare module "vitest" {
 	/* eslint-disable @typescript-eslint/no-empty-object-type -- Type augmentation interfaces intentionally left empty */
-	interface Assertion extends CustomMatchers {}
+	interface Matchers<R> extends CustomMatchers<R> {}
 	interface AsymmetricMatchersContaining extends CustomMatchers {}
 	/* eslint-enable @typescript-eslint/no-empty-object-type */
 }

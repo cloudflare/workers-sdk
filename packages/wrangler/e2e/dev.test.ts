@@ -26,6 +26,7 @@ import {
 	E2E_ACCOUNT_WORKERS_DEV_DOMAIN,
 } from "./helpers/account-id";
 import { WranglerE2ETestHelper } from "./helpers/e2e-wrangler-test";
+import { fetchJson } from "./helpers/fetch-json";
 import { fetchText } from "./helpers/fetch-text";
 import { fetchWithETag } from "./helpers/fetch-with-etag";
 import { generateResourceName } from "./helpers/generate-resource-name";
@@ -63,17 +64,21 @@ const HYPERDRIVE_DATABASES = [
  * when multiple PRs have jobs running at the same time (or the same PR has the tests run across multiple OSes).
  */
 const workerName = generateResourceName();
+const GENERATED_MESSAGE_ID_HEADER =
+	/^Message-ID: <[A-Za-z0-9]{36}@example\.com>$/m;
 
-describe.each([
-	{ cmd: "wrangler dev --port=0 --inspector-port=0" },
-	...(CLOUDFLARE_ACCOUNT_ID
-		? [{ cmd: "wrangler dev --remote --port=0 --inspector-port=0" }]
-		: []),
-])("basic js dev: $cmd", ({ cmd }) => {
-	it(`can modify Worker during ${cmd}`, async ({ expect }) => {
-		const helper = new WranglerE2ETestHelper();
-		await helper.seed({
-			"wrangler.toml": dedent`
+// Register skipped remote tests with full names so Vitest preserves their snapshots.
+for (const cmd of [
+	"wrangler dev --port=0 --inspector-port=0",
+	"wrangler dev --remote --port=0 --inspector-port=0",
+]) {
+	describe.skipIf(cmd.includes("--remote") && !CLOUDFLARE_ACCOUNT_ID)(
+		`basic js dev: '${cmd}'`,
+		() => {
+			it(`can modify Worker during ${cmd}`, async ({ expect }) => {
+				const helper = new WranglerE2ETestHelper();
+				await helper.seed({
+					"wrangler.toml": dedent`
 							name = "${workerName}"
 							main = "src/index.ts"
 							compatibility_date = "2023-01-01"
@@ -82,50 +87,54 @@ describe.each([
 							[vars]
 							KEY = "value"
 					`,
-			"src/index.ts": dedent`
+					"src/index.ts": dedent`
 							export default {
 								fetch(request) {
 									return new Response("Hello World!")
 								}
 							}`,
-			"package.json": dedent`
+					"package.json": dedent`
 							{
 								"name": "worker",
 								"version": "0.0.0",
 								"private": true
 							}
 							`,
-		});
-		const worker = helper.runLongLived(cmd);
+				});
+				const worker = helper.runLongLived(cmd);
 
-		const { url } = await worker.waitForReady();
+				const { url } = await worker.waitForReady();
 
-		await expect(fetch(url).then((r) => r.text())).resolves.toMatchSnapshot();
+				await expect(
+					fetch(url).then((r) => r.text())
+				).resolves.toMatchSnapshot();
 
-		await helper.seed({
-			"src/index.ts": dedent`
+				await helper.seed({
+					"src/index.ts": dedent`
 						export default {
 							fetch(request, env) {
 								return new Response("Updated Worker! " + env.KEY)
 							}
 						}`,
-		});
+				});
 
-		await worker.waitForReload();
+				await worker.waitForReload();
 
-		// Regression test for issue where multiple request logs were being logged per request
-		expect(
-			[...worker.currentOutput.matchAll(/\[wrangler:info\] GET /g)].length
-		).toBe(1);
+				// Regression test for issue where multiple request logs were being logged per request
+				expect(
+					[...worker.currentOutput.matchAll(/\[wrangler:info\] GET /g)].length
+				).toBe(1);
 
-		await waitForLong(() => expect(fetchText(url)).resolves.toMatchSnapshot());
-	});
+				await waitForLong(() =>
+					expect(fetchText(url)).resolves.toMatchSnapshot()
+				);
+			});
 
-	it("works with basic service worker", async ({ expect }) => {
-		const helper = new WranglerE2ETestHelper();
-		const isLocal = cmd.includes("--remote") ? false : true;
-		await helper.seed({
-			"wrangler.toml": dedent`
+			it("works with basic service worker", async ({ expect }) => {
+				const helper = new WranglerE2ETestHelper();
+				const isLocal = cmd.includes("--remote") ? false : true;
+				await helper.seed({
+					"wrangler.toml": dedent`
 				name = "${workerName}"
 				main = "src/index.ts"
 				compatibility_date = "2023-01-01"
@@ -133,7 +142,7 @@ describe.each([
 				#       Remove the below line when MR:7727 is merged
 				version_metadata = { binding = "METADATA" }
 			`,
-			"src/index.ts": dedent`
+					"src/index.ts": dedent`
 				addEventListener("fetch", (event) => {
 					const { pathname } = new URL(event.request.url);
 					if (pathname === "/") {
@@ -145,30 +154,30 @@ describe.each([
 					}
 				});
 			`,
-		});
-		const worker = helper.runLongLived(cmd);
-		const { url } = await worker.waitForReady();
-		let res = await fetch(url);
-		expect(await res.text()).toBe("service worker");
+				});
+				const worker = helper.runLongLived(cmd);
+				const { url } = await worker.waitForReady();
+				let res = await fetch(url);
+				expect(await res.text()).toBe("service worker");
 
-		res = await fetch(new URL("/error", url), {
-			headers: { Accept: "text/plain" },
-		});
-		const text = await res.text();
-		if (isLocal) {
-			expect(text).toContain("Error: monkey");
-			expect(text).toContain("src/index.ts:6:9");
-		}
-		await worker.readUntil(/monkey/, 30_000);
-		if (isLocal) {
-			await worker.readUntil(/src\/index\.ts:6:9/, 30_000);
-		}
-	});
+				res = await fetch(new URL("/error", url), {
+					headers: { Accept: "text/plain" },
+				});
+				const text = await res.text();
+				if (isLocal) {
+					expect(text).toContain("Error: monkey");
+					expect(text).toContain("src/index.ts:6:9");
+				}
+				await worker.readUntil(/monkey/, 30_000);
+				if (isLocal) {
+					await worker.readUntil(/src\/index\.ts:6:9/, 30_000);
+				}
+			});
 
-	it(`hotkeys can be disabled with ${cmd}`, async ({ expect }) => {
-		const helper = new WranglerE2ETestHelper();
-		await helper.seed({
-			"wrangler.toml": dedent`
+			it(`hotkeys can be disabled with ${cmd}`, async ({ expect }) => {
+				const helper = new WranglerE2ETestHelper();
+				await helper.seed({
+					"wrangler.toml": dedent`
 							name = "${workerName}"
 							main = "src/index.ts"
 							compatibility_date = "2023-01-01"
@@ -177,110 +186,110 @@ describe.each([
 							[vars]
 							KEY = "value"
 					`,
-			"src/index.ts": dedent`
+					"src/index.ts": dedent`
 							export default {
 								fetch(request) {
 									return new Response("Hello World!")
 								}
 							}`,
-			"package.json": dedent`
+					"package.json": dedent`
 							{
 								"name": "worker",
 								"version": "0.0.0",
 								"private": true
 							}
 							`,
-		});
-		const worker = helper.runLongLived(
-			`${cmd} --show-interactive-dev-session=false`
-		);
+				});
+				const worker = helper.runLongLived(
+					`${cmd} --show-interactive-dev-session=false`
+				);
 
-		const { url } = await worker.waitForReady();
+				const { url } = await worker.waitForReady();
 
-		await waitForLong(() =>
-			expect(fetch(url).then((r) => r.text())).resolves.toMatchSnapshot()
-		);
+				await waitForLong(() =>
+					expect(fetch(url).then((r) => r.text())).resolves.toMatchSnapshot()
+				);
 
-		expect(worker.currentOutput).not.toContain("[b] open a browser");
-	});
+				expect(worker.currentOutput).not.toContain("[b] open a browser");
+			});
 
-	describe(`--test-scheduled works with ${cmd}`, async () => {
-		it("custom build", async ({ expect }) => {
-			const helper = new WranglerE2ETestHelper();
-			await helper.seed({
-				"wrangler.toml": dedent`
+			describe(`--test-scheduled works with ${cmd}`, async () => {
+				it("custom build", async ({ expect }) => {
+					const helper = new WranglerE2ETestHelper();
+					await helper.seed({
+						"wrangler.toml": dedent`
 								name = "${workerName}"
 								main = "src/index.ts"
 								compatibility_date = "2023-01-01"
 								[build]
 								command = "true"
 						`,
-				"src/index.ts": dedent`
+						"src/index.ts": dedent`
 								export default {
 									scheduled(event) {
 										console.log("Event triggered")
 									}
 								}`,
-				"package.json": dedent`
+						"package.json": dedent`
 								{
 									"name": "worker",
 									"version": "0.0.0",
 									"private": true
 								}
 								`,
-			});
-			const worker = helper.runLongLived(`${cmd} --test-scheduled`);
+					});
+					const worker = helper.runLongLived(`${cmd} --test-scheduled`);
 
-			const { url } = await worker.waitForReady();
+					const { url } = await worker.waitForReady();
 
-			await expect(
-				fetch(`${url}/__scheduled`).then((r) => r.text())
-			).resolves.toMatchSnapshot();
+					await expect(
+						fetch(`${url}/__scheduled`).then((r) => r.text())
+					).resolves.toMatchSnapshot();
 
-			await worker.readUntil(/Event triggered/);
-		});
+					await worker.readUntil(/Event triggered/);
+				});
 
-		it("no custom build", async ({ expect }) => {
-			const helper = new WranglerE2ETestHelper();
-			await helper.seed({
-				"wrangler.toml": dedent`
+				it("no custom build", async ({ expect }) => {
+					const helper = new WranglerE2ETestHelper();
+					await helper.seed({
+						"wrangler.toml": dedent`
 								name = "${workerName}"
 								main = "src/index.ts"
 								compatibility_date = "2023-01-01"
 						`,
-				"src/index.ts": dedent`
+						"src/index.ts": dedent`
 								export default {
 									scheduled(event) {
 										console.log("Event triggered")
 									}
 								}`,
-				"package.json": dedent`
+						"package.json": dedent`
 								{
 									"name": "worker",
 									"version": "0.0.0",
 									"private": true
 								}
 								`,
+					});
+					const worker = helper.runLongLived(`${cmd} --test-scheduled`);
+
+					const { url } = await worker.waitForReady();
+
+					await expect(
+						fetch(`${url}/__scheduled`).then((r) => r.text())
+					).resolves.toMatchSnapshot();
+
+					await worker.readUntil(/Event triggered/);
+				});
 			});
-			const worker = helper.runLongLived(`${cmd} --test-scheduled`);
 
-			const { url } = await worker.waitForReady();
-
-			await expect(
-				fetch(`${url}/__scheduled`).then((r) => r.text())
-			).resolves.toMatchSnapshot();
-
-			await worker.readUntil(/Event triggered/);
-		});
-	});
-
-	describe(`scheduled worker warning with ${cmd}`, () => {
-		it("shows warning with correct port when cron trigger is configured", async ({
-			expect,
-		}) => {
-			const helper = new WranglerE2ETestHelper();
-			await helper.seed({
-				"wrangler.toml": dedent`
+			describe(`scheduled worker warning with ${cmd}`, () => {
+				it("shows warning with correct port when cron trigger is configured", async ({
+					expect,
+				}) => {
+					const helper = new WranglerE2ETestHelper();
+					await helper.seed({
+						"wrangler.toml": dedent`
 								name = "${workerName}"
 								main = "src/index.ts"
 								compatibility_date = "2023-01-01"
@@ -288,7 +297,7 @@ describe.each([
 								[triggers]
 								crons = ["* * * * *"]
 						`,
-				"src/index.ts": dedent`
+						"src/index.ts": dedent`
 								export default {
 									fetch(request) {
 										return new Response("Hello World!")
@@ -297,37 +306,37 @@ describe.each([
 										console.log("Scheduled event triggered");
 									}
 								}`,
-				"package.json": dedent`
+						"package.json": dedent`
 								{
 									"name": "worker",
 									"version": "0.0.0",
 									"private": true
 								}
 								`,
-			});
-			const worker = helper.runLongLived(cmd);
+					});
+					const worker = helper.runLongLived(cmd);
 
-			const { url } = await worker.waitForReady();
-			const { hostname, port } = new URL(url);
+					const { url } = await worker.waitForReady();
+					const { hostname, port } = new URL(url);
 
-			// The warning should contain the actual port, not "undefined"
-			await waitFor(() => {
-				expect(worker.currentOutput).toContain(
-					"Scheduled Workers are not automatically triggered"
-				);
-				expect(worker.currentOutput).toContain(
-					`curl "http://${hostname}:${port}/cdn-cgi/local/scheduled"`
-				);
-				expect(worker.currentOutput).not.toContain("undefined");
-			});
-		});
+					// The warning should contain the actual port, not "undefined"
+					await waitFor(() => {
+						expect(worker.currentOutput).toContain(
+							"Scheduled Workers are not automatically triggered"
+						);
+						expect(worker.currentOutput).toContain(
+							`curl "http://${hostname}:${port}/cdn-cgi/local/scheduled"`
+						);
+						expect(worker.currentOutput).not.toContain("undefined");
+					});
+				});
 
-		it("does not show warning when --test-scheduled is enabled", async ({
-			expect,
-		}) => {
-			const helper = new WranglerE2ETestHelper();
-			await helper.seed({
-				"wrangler.toml": dedent`
+				it("does not show warning when --test-scheduled is enabled", async ({
+					expect,
+				}) => {
+					const helper = new WranglerE2ETestHelper();
+					await helper.seed({
+						"wrangler.toml": dedent`
 								name = "${workerName}"
 								main = "src/index.ts"
 								compatibility_date = "2023-01-01"
@@ -335,7 +344,7 @@ describe.each([
 								[triggers]
 								crons = ["* * * * *"]
 						`,
-				"src/index.ts": dedent`
+						"src/index.ts": dedent`
 								export default {
 									fetch(request) {
 										return new Response("Hello World!")
@@ -344,30 +353,30 @@ describe.each([
 										console.log("Scheduled event triggered");
 									}
 								}`,
-				"package.json": dedent`
+						"package.json": dedent`
 								{
 									"name": "worker",
 									"version": "0.0.0",
 									"private": true
 								}
 								`,
+					});
+					const worker = helper.runLongLived(`${cmd} --test-scheduled`);
+
+					await worker.waitForReady();
+
+					// The warning should NOT appear when testScheduled is enabled
+					expect(worker.currentOutput).not.toContain(
+						"Scheduled Workers are not automatically triggered"
+					);
+				});
 			});
-			const worker = helper.runLongLived(`${cmd} --test-scheduled`);
 
-			await worker.waitForReady();
-
-			// The warning should NOT appear when testScheduled is enabled
-			expect(worker.currentOutput).not.toContain(
-				"Scheduled Workers are not automatically triggered"
-			);
-		});
-	});
-
-	describe("Workers + Assets", () => {
-		it(`can modify User Worker during ${cmd}`, async ({ expect }) => {
-			const helper = new WranglerE2ETestHelper();
-			await helper.seed({
-				"wrangler.toml": dedent`
+			describe("Workers + Assets", () => {
+				it(`can modify User Worker during ${cmd}`, async ({ expect }) => {
+					const helper = new WranglerE2ETestHelper();
+					await helper.seed({
+						"wrangler.toml": dedent`
 								name = "${workerName}"
 								main = "src/index.ts"
 								compatibility_date = "2023-01-01"
@@ -376,48 +385,50 @@ describe.each([
 								[assets]
 								directory = "public"
 						`,
-				"src/index.ts": dedent`
+						"src/index.ts": dedent`
 								export default {
 									fetch(request) {
 										return new Response("Hello World!")
 									}
 								}`,
-				"public/readme.md": dedent`
+						"public/readme.md": dedent`
 								Welcome to Workers + Assets readme!`,
-				"package.json": dedent`
+						"package.json": dedent`
 								{
 									"name": "worker",
 									"version": "0.0.0",
 									"private": true
 								}
 								`,
-			});
-			const worker = helper.runLongLived(cmd);
+					});
+					const worker = helper.runLongLived(cmd);
 
-			// Remote mode with assets involves session creation + asset upload +
-			// bundle upload to edge-preview, which can be slow on Windows CI.
-			const { url } = await worker.waitForReady(30_000);
+					// Remote mode with assets involves session creation + asset upload +
+					// bundle upload to edge-preview, which can be slow on Windows CI.
+					const { url } = await worker.waitForReady(30_000);
 
-			await expect(fetch(url).then((r) => r.text())).resolves.toMatchSnapshot();
+					await expect(
+						fetch(url).then((r) => r.text())
+					).resolves.toMatchSnapshot();
 
-			await helper.seed({
-				"src/index.ts": dedent`
+					await helper.seed({
+						"src/index.ts": dedent`
 							export default {
 								fetch(request, env) {
 									return new Response("Updated Worker!")
 								}
 							}`,
-			});
+					});
 
-			await worker.waitForReload(30_000);
+					await worker.waitForReload(30_000);
 
-			await expect(fetchText(url)).resolves.toMatchSnapshot();
-		});
+					await expect(fetchText(url)).resolves.toMatchSnapshot();
+				});
 
-		it(`can modify assets during ${cmd}`, async ({ expect }) => {
-			const helper = new WranglerE2ETestHelper();
-			await helper.seed({
-				"wrangler.toml": dedent`
+				it(`can modify assets during ${cmd}`, async ({ expect }) => {
+					const helper = new WranglerE2ETestHelper();
+					await helper.seed({
+						"wrangler.toml": dedent`
 								name = "${workerName}"
 								main = "src/index.ts"
 								compatibility_date = "2023-01-01"
@@ -426,39 +437,43 @@ describe.each([
 								[assets]
 								directory = "public"
 						`,
-				"src/index.ts": dedent`
+						"src/index.ts": dedent`
 								export default {
 									fetch(request) {
 										return new Response("Hello World!")
 									}
 								}`,
-				"public/readme.md": dedent`
+						"public/readme.md": dedent`
 								Welcome to Workers + Assets readme!`,
-				"package.json": dedent`
+						"package.json": dedent`
 								{
 									"name": "worker",
 									"version": "0.0.0",
 									"private": true
 								}
 								`,
-			});
-			const worker = helper.runLongLived(cmd);
+					});
+					const worker = helper.runLongLived(cmd);
 
-			const { url } = await worker.waitForReady(30_000);
+					const { url } = await worker.waitForReady(30_000);
 
-			await expect(fetch(url).then((r) => r.text())).resolves.toMatchSnapshot();
+					await expect(
+						fetch(url).then((r) => r.text())
+					).resolves.toMatchSnapshot();
 
-			await helper.seed({
-				"public/readme.md": dedent`
+					await helper.seed({
+						"public/readme.md": dedent`
 								Welcome to updated Workers + Assets readme!`,
+					});
+
+					await worker.waitForReload(30_000);
+
+					await expect(fetchText(url)).resolves.toMatchSnapshot();
+				});
 			});
-
-			await worker.waitForReload(30_000);
-
-			await expect(fetchText(url)).resolves.toMatchSnapshot();
-		});
-	});
-});
+		}
+	);
+}
 
 // This fails on Windows because of https://github.com/cloudflare/workerd/issues/1664
 it.runIf(process.platform !== "win32")(
@@ -1452,16 +1467,14 @@ describe("custom builds", () => {
 		});
 		const worker = helper.runLongLived("wrangler dev");
 
-		// first build on startup
-		await worker.readUntil(/\[custom build\] Running/, 5_000);
-		// second build for first watcher notification (can be optimised away, leaving as-is for now)
+		// build on startup
 		await worker.readUntil(/\[custom build\] Running/, 5_000);
 
 		// Need to get the url in this order because waitForReady calls readUntil
 		// which keeps track of where it's read up to so far,
 		// so the expect(waitUntil).reject assertion below
 		// will eat up the "Ready on http://localhost:8787" message if called before.
-		// This could cause a flake if eg the 2nd custom build starts after ready.
+		// This could cause a flake if eg another custom build starts after ready.
 		const { url } = await worker.waitForReady();
 
 		// assert no more custom builds happen
@@ -2444,12 +2457,22 @@ This is a random email body.
 			{ interval: 100, timeout: 5000 }
 		);
 
-		expect(await readFile(maybeReplyPath, "utf-8")).toMatchInlineSnapshot(`
+		const reply = await readFile(maybeReplyPath, "utf-8");
+		expect(reply).toMatch(GENERATED_MESSAGE_ID_HEADER);
+		expect(reply).not.toContain(
+			"Message-ID: <im-another-random-message-id@example.com>"
+		);
+		expect(
+			reply.replace(
+				GENERATED_MESSAGE_ID_HEADER,
+				"Message-ID: <generated@example.com>"
+			)
+		).toMatchInlineSnapshot(`
 			"References: <im-a-random-message-id@example.com>
 			From: someone else <someone-else@example.com>
 			To: someone <someone@example.com>
 			In-Reply-To: <im-a-random-message-id@example.com>
-			Message-ID: <im-another-random-message-id@example.com>
+			Message-ID: <generated@example.com>
 			MIME-Version: 1.0
 			Content-Type: text/plain
 
@@ -2620,16 +2643,249 @@ This is a random email body.
 			{ interval: 100, timeout: 5000 }
 		);
 
-		expect(await readFile(maybeReplyPath, "utf-8")).toMatchInlineSnapshot(`
+		const capturedEmail = await readFile(maybeReplyPath, "utf-8");
+		expect(capturedEmail).toMatch(GENERATED_MESSAGE_ID_HEADER);
+		expect(capturedEmail).not.toContain(
+			"Message-ID: <im-a-random-message-id@example.com>"
+		);
+		expect(
+			capturedEmail.replace(
+				GENERATED_MESSAGE_ID_HEADER,
+				"Message-ID: <generated@example.com>"
+			)
+		).toMatchInlineSnapshot(`
 			"From: someone <someone@example.com>
 			To: someone else <someone-else@example.com>
-			Message-ID: <im-a-random-message-id@example.com>
+			Message-ID: <generated@example.com>
 			MIME-Version: 1.0
 			Content-Type: text/plain
 
 			This is a random email body.
 			"
 		`);
+	});
+
+	it("should expose captured emails through the local explorer API", async ({
+		expect,
+	}) => {
+		const helper = new WranglerE2ETestHelper();
+		await helper.seed({
+			"wrangler.toml": dedent`
+					name = "${workerName}"
+					main = "src/index.ts"
+					compatibility_date = "2025-03-17"
+					send_email = [{ name = "SEND_EMAIL" }]
+			`,
+			"src/index.ts": dedent`
+				export default {
+					async fetch(request, env) {
+						const url = new URL(request.url);
+						if (url.pathname === "/send") {
+							return Response.json(
+								await env.SEND_EMAIL.send(await request.json())
+							);
+						}
+						return new Response("ok");
+					},
+					async email(message) {
+						if (message.headers.get("x-test-mode") === "forward") {
+							await message.forward(
+								"forwarded@example.com",
+								new Headers({ "X-Forwarded-Test": "ok" })
+							);
+						}
+					},
+				};
+			`,
+		});
+
+		const worker = helper.runLongLived("wrangler dev");
+		const { url } = await worker.waitForReady();
+		const apiUrl = `${url}/cdn-cgi/local/explorer/api`;
+		const sentText = "x".repeat(2 * 1024 * 1024);
+
+		const sentResponse = await fetch(`${url}/send`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				from: "sender@example.com",
+				to: "recipient@example.com",
+				subject: "Explorer sent email",
+				text: sentText,
+			}),
+		});
+		expect(sentResponse.status).toBe(200);
+		const sentResult = (await sentResponse.json()) as { messageId: string };
+		expect(sentResult).toEqual({
+			messageId: expect.stringMatching(/^<[A-Za-z0-9]+@example\.com>$/),
+		});
+
+		const sentList = await fetchJson<{
+			result: Array<{
+				worker: string;
+				messageId: string;
+				subject: string;
+				text?: string;
+			}>;
+			result_info: {
+				count: number;
+				per_page: number;
+				has_more: boolean;
+				cursor?: string;
+			};
+		}>(`${apiUrl}/local/email/sending?worker=${workerName}`);
+		expect(sentList.result).toEqual([
+			expect.objectContaining({
+				worker: workerName,
+				messageId: sentResult.messageId,
+				subject: "Explorer sent email",
+			}),
+		]);
+		expect(sentList.result[0]).not.toHaveProperty("text");
+		expect(sentList.result_info).toMatchObject({
+			count: 1,
+			per_page: 25,
+			has_more: false,
+		});
+		expect(sentList.result_info).not.toHaveProperty("cursor");
+
+		const sentDetail = await fetchJson<{
+			result: {
+				worker: string;
+				messageId: string;
+				subject: string;
+				text?: string;
+			};
+			messages: Array<{ code: number; message: string }>;
+		}>(
+			`${apiUrl}/local/email/sending?email_id=${encodeURIComponent(sentResult.messageId)}`
+		);
+		expect(sentDetail.result).toMatchObject({
+			worker: workerName,
+			messageId: sentResult.messageId,
+			subject: "Explorer sent email",
+		});
+		expect(sentDetail.result.text).not.toBe(sentText);
+		expect(sentDetail.messages).toEqual([
+			{
+				code: 10604,
+				message:
+					"Displayed sent email content was truncated during local capture. The complete email is available in the local filesystem; see the development log for its path.",
+			},
+		]);
+
+		const receivedRaw = dedent`
+			From: sender@example.com
+			To: recipient@example.com
+			Message-ID: <e2e-received@example.com>
+			X-Test-Mode: forward
+			Subject: Explorer received email
+			MIME-Version: 1.0
+			Content-Type: text/plain
+
+			Received through Wrangler dev.
+		`;
+		const receivedResponse = await fetch(
+			`${url}/cdn-cgi/local/email?` +
+				new URLSearchParams({
+					from: "sender@example.com",
+					to: "recipient@example.com",
+					format: "json",
+				}).toString(),
+			{
+				method: "POST",
+				body: receivedRaw,
+			}
+		);
+		expect(receivedResponse.status).toBe(200);
+		expect(await receivedResponse.json()).toMatchObject({
+			outcome: "ok",
+			forwards: [
+				{
+					recipient: "forwarded@example.com",
+					headers: [["x-forwarded-test", "ok"]],
+				},
+			],
+			events: [{ type: "received" }, { type: "forward" }],
+		});
+
+		const receivedList = await fetchJson<{
+			result: Array<{
+				worker: string;
+				messageId: string;
+				subject: string;
+				raw?: string;
+				forwards: Array<{
+					recipient: string;
+					headers: Array<[string, string]>;
+				}>;
+				events: Array<{ type: string }>;
+			}>;
+			result_info: {
+				count: number;
+				per_page: number;
+				has_more: boolean;
+				cursor?: string;
+			};
+		}>(`${apiUrl}/local/email/routing?worker=${workerName}`);
+		expect(receivedList.result).toEqual([
+			expect.objectContaining({
+				worker: workerName,
+				messageId: "<e2e-received@example.com>",
+				subject: "Explorer received email",
+				forwards: [
+					expect.objectContaining({
+						recipient: "forwarded@example.com",
+						headers: [["x-forwarded-test", "ok"]],
+					}),
+				],
+				events: [
+					expect.objectContaining({ type: "received" }),
+					expect.objectContaining({ type: "forward" }),
+				],
+			}),
+		]);
+		expect(receivedList.result[0]).not.toHaveProperty("raw");
+		expect(receivedList.result_info).toMatchObject({
+			count: 1,
+			per_page: 25,
+			has_more: false,
+		});
+		expect(receivedList.result_info).not.toHaveProperty("cursor");
+
+		const receivedDetail = await fetchJson<{
+			result: {
+				worker: string;
+				messageId: string;
+				raw: string;
+				rawBase64?: string;
+				forwards: Array<{
+					recipient: string;
+					headers: Array<[string, string]>;
+				}>;
+				events: Array<{ type: string }>;
+			};
+			messages: Array<{ code: number; message: string }>;
+		}>(
+			`${apiUrl}/local/email/routing?email_id=${encodeURIComponent("<e2e-received@example.com>")}`
+		);
+		expect(receivedDetail.result).toMatchObject({
+			worker: workerName,
+			messageId: "<e2e-received@example.com>",
+			raw: receivedRaw,
+			rawBase64: Buffer.from(receivedRaw).toString("base64"),
+			forwards: [
+				expect.objectContaining({
+					recipient: "forwarded@example.com",
+					headers: [["x-forwarded-test", "ok"]],
+				}),
+			],
+			events: [
+				expect.objectContaining({ type: "received" }),
+				expect.objectContaining({ type: "forward" }),
+			],
+		});
+		expect(receivedDetail.messages).toEqual([]);
 	});
 });
 

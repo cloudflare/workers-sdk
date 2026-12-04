@@ -1,4 +1,6 @@
+import { join } from "node:path";
 import { stripAnsi } from "@cloudflare/cli-shared-helpers";
+import { overrideConfigEnv } from "@cloudflare/mock-npm-registry/config-env";
 import { spawn } from "cross-spawn";
 import treeKill from "tree-kill";
 import type {
@@ -7,6 +9,36 @@ import type {
 	SpawnOptionsWithoutStdio,
 } from "node:child_process";
 import type { Writable } from "node:stream";
+
+const packageManagerCaches = new WeakMap<Writable, string>();
+
+/**
+ * Keep each attempt's package cache outside the project C3 commits to Git.
+ * @param logStream The attempt's shared log stream.
+ * @param projectPath Absolute path of the scaffolded project.
+ */
+export function registerPackageManagerCache(
+	logStream: Writable,
+	projectPath: string
+) {
+	packageManagerCaches.set(logStream, `${projectPath}-package-cache`);
+}
+
+function getSpawnEnv(logStream: Writable, env: NodeJS.ProcessEnv | undefined) {
+	const inherited = { ...testEnv, ...env };
+	const cache = packageManagerCaches.get(logStream);
+	if (cache === undefined) {
+		return inherited;
+	}
+	return {
+		...overrideConfigEnv(inherited, {
+			cache: join(cache, "npm"),
+			"store-dir": join(cache, "pnpm", "store"),
+		}).env,
+		PNPM_HOME: join(cache, "pnpm"),
+		YARN_CACHE_FOLDER: join(cache, "yarn"),
+	};
+}
 
 /**
  * Spawn a child process and attach a handler that will log any output from
@@ -25,20 +57,27 @@ export const spawnWithLogging = (
 ) => {
 	const [cmd, ...argv] = args;
 
+	if (overriddenConfigEnv.length > 0) {
+		logStream.write(
+			`\nInherited package manager config overridden: ${overriddenConfigEnv.join(", ")}\n`
+		);
+	}
+
 	logStream.write(`\nRunning command: ${[cmd, ...argv].join(" ")}\n\n`);
 
 	const proc = spawn(cmd, argv, {
 		...opts,
-		env: {
-			...testEnv,
-			...opts.env,
-		},
+		env: getSpawnEnv(logStream, opts.env),
 	});
 
 	proc.stdout.on("data", (data) => {
+		// A timed-out attempt can close its log before the child stops emitting.
+		if (logStream.writableEnded || logStream.destroyed) {
+			return;
+		}
 		const lines: string[] = data.toString().split("\n");
 
-		lines.forEach(async (line) => {
+		lines.forEach((line) => {
 			const stripped = stripAnsi(line).trim();
 			if (stripped.length > 0) {
 				logStream.write(`${stripped}\n`);
@@ -47,7 +86,9 @@ export const spawnWithLogging = (
 	});
 
 	proc.stderr.on("data", (data) => {
-		logStream.write(data);
+		if (!logStream.writableEnded && !logStream.destroyed) {
+			logStream.write(data);
+		}
 	});
 
 	return proc;
@@ -111,8 +152,23 @@ export const waitForExit = async (
 	};
 };
 
+// Settings that would otherwise be inherited from the workers-sdk workspace,
+// where they are wrong for the throwaway projects these tests scaffold.
+// `overrideConfigEnv` is used rather than assignment because an inherited
+// variable spelled differently to the override would still win, unpredictably,
+// on Windows.
+const configEnv = overrideConfigEnv(process.env, {
+	// Scaffolded projects intentionally test the latest framework releases.
+	"minimum-release-age": "0",
+	// Give each project its own cache, so parallel installs don't race.
+	cache: "./.npm/cache",
+});
+
+/** Inherited variables dropped above, logged with each test as a breadcrumb. */
+const overriddenConfigEnv = configEnv.removed;
+
 export const testEnv = {
-	...process.env,
+	...configEnv.env,
 	// Strip secrets that should never be accessible to spawned processes.
 	// These tests scaffold third-party framework projects and run their code
 	// (npm install, postinstall scripts, dev servers, etc.) which we do not control.
@@ -128,10 +184,6 @@ export const testEnv = {
 	YARN_CACHE_FOLDER: "./.yarn/cache",
 	YARN_ENABLE_GLOBAL_CACHE: "false",
 	PNPM_HOME: "./.pnpm",
-	npm_config_cache: "./.npm/cache",
-	// Scaffolded projects intentionally test the latest framework releases.
-	npm_config_minimum_release_age: "0",
-	pnpm_config_minimum_release_age: "0",
 	// unset the VITEST env variable as this causes e2e issues with some frameworks
 	VITEST: undefined,
 };

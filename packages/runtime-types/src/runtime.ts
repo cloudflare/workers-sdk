@@ -1,7 +1,6 @@
 import * as fsp from "node:fs/promises";
 import { createRequire } from "node:module";
-import { convertV4MiniflareOptions, Miniflare } from "miniflare";
-import { version } from "workerd";
+import { isNodejsCompatDefaultOn } from "@cloudflare/workers-utils/compatibility-date";
 import {
 	getRuntimeHeader,
 	RUNTIME_HEADER_COMMENT_PREFIX,
@@ -51,6 +50,7 @@ export async function generateRuntimeTypes({
 	runtimeTypes: string;
 	isCached: boolean;
 }> {
+	const { version } = await import("workerd");
 	const header = getRuntimeHeader(
 		version,
 		compatibilityDate,
@@ -58,7 +58,7 @@ export async function generateRuntimeTypes({
 	);
 
 	if (existingContent !== undefined) {
-		const lines = existingContent.split("\n");
+		const lines = existingContent.split(/\r?\n/);
 		const existingHeader = lines.find((line) =>
 			line.startsWith(RUNTIME_HEADER_COMMENT_PREFIX)
 		);
@@ -74,12 +74,19 @@ export async function generateRuntimeTypes({
 		}
 	}
 
+	const runtimeCompatibilityFlags = compatibilityFlags.filter(
+		(flag) => !flag.includes("nodejs_compat")
+	);
+	if (isNodejsCompatDefaultOn(compatibilityDate)) {
+		runtimeCompatibilityFlags.push("no_nodejs_compat", "no_nodejs_compat_v2");
+	}
+
 	const types = await generate({
 		compatibilityDate,
-		// Ignore nodejs compat flags as there is currently no mechanism to generate these dynamically.
-		compatibilityFlags: compatibilityFlags.filter(
-			(flag) => !flag.includes("nodejs_compat")
-		),
+		// Ignore Node.js compatibility as there is currently no mechanism to
+		// generate these types dynamically. Explicit opt-outs are needed once the
+		// compatibility date enables Node.js compatibility by default.
+		compatibilityFlags: runtimeCompatibilityFlags,
 	});
 
 	return { runtimeHeader: header, runtimeTypes: types, isCached: false };
@@ -96,6 +103,7 @@ async function generate({
 	compatibilityDate: string;
 	compatibilityFlags?: string[];
 }) {
+	const { convertV4MiniflareOptions, Miniflare } = await import("miniflare");
 	const worker = (
 		await fsp.readFile(require.resolve("workerd/worker.mjs"))
 	).toString();
@@ -115,7 +123,7 @@ async function generate({
 		? `+${compatibilityFlags.join("+")}`
 		: "";
 
-	const path = `http://dummy.com/${compatibilityDate}${flagsString}`;
+	const path = `http://dummy.invalid/${compatibilityDate}${flagsString}`;
 
 	try {
 		const res = await mf.dispatchFetch(path);

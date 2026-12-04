@@ -2,11 +2,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { getCloudflareContainerRegistry } from "@cloudflare/containers-shared";
 import { UserError } from "@cloudflare/workers-utils";
+import { defaultWranglerConfig } from "@cloudflare/workers-utils/config";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { beforeEach, describe, it, vi } from "vitest";
 import { getNormalizedContainerOptions } from "../../containers/config";
 import { mockAccountId, mockApiToken } from "../helpers/mock-account-id";
-import type { Config } from "@cloudflare/workers-utils";
+import type { Config } from "@cloudflare/workers-utils/config";
 
 describe("getNormalizedContainerOptions", () => {
 	mockApiToken();
@@ -81,7 +82,142 @@ describe("getNormalizedContainerOptions", () => {
 		);
 	});
 
-	it("should throw error when durable object has script_name defined", async ({
+	it("should throw early when a Durable Object-managed container class is missing", async ({
+		expect,
+	}) => {
+		const config = {
+			name: "test-worker",
+			configPath: "/test/wrangler.toml",
+			userConfigPath: "/test/wrangler.toml",
+			topLevelName: "test-worker",
+			containers: [
+				{
+					class_name: "MissingContainer",
+					name: "missing-container",
+					scheduling_policy: "durable_object",
+					images: {},
+				},
+			],
+			durable_objects: {
+				bindings: [],
+			},
+			migrations: [],
+		} as Partial<Config> as Config;
+
+		await expect(
+			getNormalizedContainerOptions(config, {})
+		).rejects.toThrowErrorMatchingInlineSnapshot(
+			`[Error: The container class_name MissingContainer does not match any durable object class_name defined in your Wrangler config file. Note that the durable object must be defined in the same script as the container.]`
+		);
+	});
+
+	it("should resolve class_name from a durable object export that references the container by name", async ({
+		expect,
+	}) => {
+		const config = {
+			name: "test-worker",
+			configPath: "/test/wrangler.toml",
+			userConfigPath: "/test/wrangler.toml",
+			topLevelName: "test-worker",
+			containers: [
+				{
+					image: "registry.cloudflare.com/hello:world",
+					name: "my-container",
+				},
+			],
+			exports: {
+				MyContainerDO: {
+					type: "durable-object",
+					storage: "sqlite",
+					container: "my-container",
+				},
+			},
+			durable_objects: {
+				bindings: [],
+			},
+		} as Partial<Config> as Config;
+
+		const result = await getNormalizedContainerOptions(config, {
+			dryRun: true,
+		});
+		expect(result).toHaveLength(1);
+		expect(result[0]).toMatchObject({
+			name: "my-container",
+			class_name: "MyContainerDO",
+		});
+	});
+
+	it("should throw error when a container is not linked to any durable object", async ({
+		expect,
+	}) => {
+		const config = {
+			name: "test-worker",
+			configPath: "/test/wrangler.toml",
+			userConfigPath: "/test/wrangler.toml",
+			topLevelName: "test-worker",
+			containers: [
+				{
+					image: "registry.cloudflare.com/hello:world",
+					name: "my-container",
+				},
+			],
+			exports: {
+				MyContainerDO: { type: "durable-object", storage: "sqlite" },
+			},
+			durable_objects: {
+				bindings: [],
+			},
+		} as Partial<Config> as Config;
+
+		await expect(
+			getNormalizedContainerOptions(config, { dryRun: true })
+		).rejects.toThrowErrorMatchingInlineSnapshot(
+			`[Error: The container "my-container" is not linked to a Durable Object. Either set "containers.class_name", or reference this container from a Durable Object's \`exports\` entry via its "container" field.]`
+		);
+	});
+
+	it.for(["default", "durable_object"] as const)(
+		"accepts a self-named Durable Object binding for %s containers",
+		async (schedulingPolicy, { expect }) => {
+			const config: Config = {
+				...defaultWranglerConfig,
+				name: "test-worker",
+				containers: [
+					{
+						name: "test-container",
+						class_name: "TestContainer",
+						scheduling_policy: schedulingPolicy,
+						image: "docker.io/httpd:1",
+					},
+				],
+				durable_objects: {
+					bindings: [
+						{
+							name: "TEST_DO",
+							class_name: "TestContainer",
+							script_name: "test-worker",
+						},
+					],
+				},
+				exports: {
+					TestContainer: { type: "durable-object", storage: "sqlite" },
+				},
+			};
+
+			await expect(
+				getNormalizedContainerOptions(config, { dryRun: true })
+			).resolves.toEqual(
+				schedulingPolicy === "durable_object"
+					? []
+					: [expect.objectContaining({ class_name: "TestContainer" })]
+			);
+			expect(config.durable_objects.bindings[0].script_name).toBe(
+				"test-worker"
+			);
+		}
+	);
+
+	it("should throw error when durable object targets another Worker", async ({
 		expect,
 	}) => {
 		const config: Config = {
@@ -115,6 +251,75 @@ describe("getNormalizedContainerOptions", () => {
 			getNormalizedContainerOptions(config, {})
 		).rejects.toThrowErrorMatchingInlineSnapshot(
 			`[Error: The container test-container is referencing the durable object TestContainer, which appears to be defined on the other-script Worker instead (via the 'script_name' field). You cannot configure a container on a Durable Object that is defined in another Worker.]`
+		);
+	});
+
+	it("should throw early when a Durable Object-managed container uses an external class", async ({
+		expect,
+	}) => {
+		const config = {
+			name: "test-worker",
+			configPath: "/test/wrangler.toml",
+			userConfigPath: "/test/wrangler.toml",
+			topLevelName: "test-worker",
+			containers: [
+				{
+					class_name: "ExternalContainer",
+					name: "external-container",
+					scheduling_policy: "durable_object",
+					images: {},
+				},
+			],
+			durable_objects: {
+				bindings: [
+					{
+						name: "EXTERNAL_DO",
+						class_name: "ExternalContainer",
+						script_name: "other-worker",
+					},
+				],
+			},
+			migrations: [],
+		} as Partial<Config> as Config;
+
+		await expect(
+			getNormalizedContainerOptions(config, {})
+		).rejects.toThrowErrorMatchingInlineSnapshot(
+			`[Error: The container external-container is referencing the durable object ExternalContainer, which appears to be defined on the other-worker Worker instead (via the 'script_name' field). You cannot configure a container on a Durable Object that is defined in another Worker.]`
+		);
+	});
+
+	it("should throw early when a Durable Object-managed container uses legacy storage", async ({
+		expect,
+	}) => {
+		const config = {
+			name: "test-worker",
+			configPath: "/test/wrangler.toml",
+			userConfigPath: "/test/wrangler.toml",
+			topLevelName: "test-worker",
+			containers: [
+				{
+					class_name: "LegacyContainer",
+					name: "legacy-container",
+					scheduling_policy: "durable_object",
+					images: {},
+				},
+			],
+			durable_objects: {
+				bindings: [
+					{
+						name: "LEGACY_DO",
+						class_name: "LegacyContainer",
+					},
+				],
+			},
+			migrations: [{ tag: "v1", new_classes: ["LegacyContainer"] }],
+		} as Partial<Config> as Config;
+
+		await expect(
+			getNormalizedContainerOptions(config, {})
+		).rejects.toThrowErrorMatchingInlineSnapshot(
+			`[Error: The container legacy-container references Durable Object class LegacyContainer, which uses the legacy KV storage backend. Durable Object-managed Containers require SQLite-backed Durable Objects.]`
 		);
 	});
 
@@ -212,19 +417,18 @@ describe("getNormalizedContainerOptions", () => {
 		});
 	});
 
-	it("should default max_instances and rollout_step_percentage accordingly", async ({
+	it("should use the FedRAMP High registry from Wrangler config", async ({
 		expect,
 	}) => {
-		writeFileSync("Dockerfile", "FROM scratch");
-
 		const config: Config = {
 			name: "test-worker",
-			configPath: "./wrangler.toml",
+			configPath: "/test/wrangler.jsonc",
 			topLevelName: "test-worker",
+			compliance_region: "fedramp_high",
 			containers: [
 				{
 					class_name: "TestContainer",
-					image: path.resolve("./Dockerfile"),
+					image: "test-image/test:latest",
 					name: "test-container",
 				},
 			],
@@ -241,14 +445,73 @@ describe("getNormalizedContainerOptions", () => {
 
 		const result = await getNormalizedContainerOptions(config, {});
 
-		expect(result).toHaveLength(1);
 		expect(result[0]).toMatchObject({
-			name: "test-container",
-			class_name: "TestContainer",
-			max_instances: 20,
-			rollout_step_percentage: 100,
+			image_uri:
+				"registry.fed.cloudflare.com/some-account-id/test-image/test:latest",
 		});
 	});
+
+	it.for([
+		{
+			maxInstances: undefined,
+			expected: { max_instances: 20, rollout_step_percentage: [10, 100] },
+		},
+		{
+			maxInstances: 0,
+			expected: { max_instances: 0, rollout_step_percentage: 100 },
+		},
+		{
+			maxInstances: 1,
+			expected: { max_instances: 1, rollout_step_percentage: 100 },
+		},
+		{
+			maxInstances: 2,
+			expected: { max_instances: 2, rollout_step_percentage: [10, 100] },
+		},
+		{
+			maxInstances: 20,
+			expected: { max_instances: 20, rollout_step_percentage: [10, 100] },
+		},
+	])(
+		"should default rollout_step_percentage when max_instances is $maxInstances",
+		async ({ maxInstances, expected }, { expect }) => {
+			writeFileSync("Dockerfile", "FROM scratch");
+
+			const config: Config = {
+				name: "test-worker",
+				configPath: "./wrangler.toml",
+				topLevelName: "test-worker",
+				containers: [
+					{
+						class_name: "TestContainer",
+						image: path.resolve("./Dockerfile"),
+						name: "test-container",
+						...(maxInstances === undefined
+							? {}
+							: { max_instances: maxInstances }),
+					},
+				],
+				durable_objects: {
+					bindings: [
+						{
+							name: "TEST_DO",
+							class_name: "TestContainer",
+						},
+					],
+				},
+				migrations: [{ tag: "v1", new_sqlite_classes: ["TestContainer"] }],
+			} as Partial<Config> as Config;
+
+			const result = await getNormalizedContainerOptions(config, {});
+
+			expect(result).toHaveLength(1);
+			expect(result[0]).toMatchObject({
+				name: "test-container",
+				class_name: "TestContainer",
+				...expected,
+			});
+		}
+	);
 
 	it("should handle custom limit configuration", async ({ expect }) => {
 		// deprecated path for setting custom limits
@@ -502,6 +765,124 @@ describe("getNormalizedContainerOptions", () => {
 			observability: {
 				logs_enabled: true,
 			},
+		});
+	});
+
+	it("should let container observability override root observability", async ({
+		expect,
+	}) => {
+		const config: Config = {
+			name: "test-worker",
+			configPath: "/test/wrangler.toml",
+			userConfigPath: "/test/wrangler.toml",
+			topLevelName: "test-worker",
+			observability: {
+				enabled: true,
+			},
+			containers: [
+				{
+					name: "custom-name",
+					class_name: "TestContainer",
+					image: "registry.cloudflare.com/test:latest",
+					observability: {
+						enabled: false,
+					},
+				},
+			],
+			durable_objects: {
+				bindings: [
+					{
+						name: "TEST_DO",
+						class_name: "TestContainer",
+					},
+				],
+			},
+			migrations: [{ tag: "v1", new_sqlite_classes: ["TestContainer"] }],
+		} as Partial<Config> as Config;
+
+		const result = await getNormalizedContainerOptions(config, {});
+
+		expect(result[0].observability).toEqual({
+			logs_enabled: false,
+		});
+	});
+
+	it("should normalize container observability targeting fields", async ({
+		expect,
+	}) => {
+		const config: Config = {
+			name: "test-worker",
+			configPath: "/test/wrangler.toml",
+			userConfigPath: "/test/wrangler.toml",
+			topLevelName: "test-worker",
+			containers: [
+				{
+					name: "custom-name",
+					class_name: "TestContainer",
+					image: "registry.cloudflare.com/test:latest",
+					observability: {
+						logs: {
+							enabled: true,
+						},
+						target_instance_percentage: 25,
+					},
+				},
+			],
+			durable_objects: {
+				bindings: [
+					{
+						name: "TEST_DO",
+						class_name: "TestContainer",
+					},
+				],
+			},
+			migrations: [{ tag: "v1", new_sqlite_classes: ["TestContainer"] }],
+		} as Partial<Config> as Config;
+
+		const result = await getNormalizedContainerOptions(config, {});
+
+		expect(result[0].observability).toEqual({
+			logs_enabled: true,
+			target_instance_percentage: 25,
+		});
+	});
+
+	it("should let root observability override enabled for logs fallback", async ({
+		expect,
+	}) => {
+		const config: Config = {
+			name: "test-worker",
+			configPath: "/test/wrangler.toml",
+			userConfigPath: "/test/wrangler.toml",
+			topLevelName: "test-worker",
+			observability: {
+				enabled: true,
+				logs: {
+					enabled: false,
+				},
+			},
+			containers: [
+				{
+					name: "custom-name",
+					class_name: "TestContainer",
+					image: "registry.cloudflare.com/test:latest",
+				},
+			],
+			durable_objects: {
+				bindings: [
+					{
+						name: "TEST_DO",
+						class_name: "TestContainer",
+					},
+				],
+			},
+			migrations: [{ tag: "v1", new_sqlite_classes: ["TestContainer"] }],
+		} as Partial<Config> as Config;
+
+		const result = await getNormalizedContainerOptions(config, {});
+
+		expect(result[0].observability).toEqual({
+			logs_enabled: false,
 		});
 	});
 

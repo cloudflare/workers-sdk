@@ -33,7 +33,25 @@ describe("installCloudflareVitePlugin", () => {
 			expect(installSpy).toHaveBeenCalledWith(
 				"npm",
 				["@cloudflare/vite-plugin"],
-				expect.objectContaining({ dev: true })
+				expect.objectContaining({ dev: true, cwd: "/test/project" })
+			);
+		});
+
+		it("installs a requested plugin version or tag", async ({ expect }) => {
+			await installCloudflareVitePlugin({
+				packageManager: "npm",
+				projectPath: "/test/project",
+				isWorkspaceRoot: false,
+				version: "beta",
+			});
+
+			expect(installSpy).toHaveBeenCalledWith(
+				"npm",
+				["@cloudflare/vite-plugin@beta"],
+				expect.objectContaining({
+					dev: true,
+					doneText: expect.stringContaining("@cloudflare/vite-plugin@beta"),
+				})
 			);
 		});
 

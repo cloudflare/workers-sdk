@@ -1,8 +1,8 @@
 import { generatePreviewAlias } from "@cloudflare/deploy-helpers";
 import {
+	DEFAULT_COMPAT_DATE,
 	getCIGeneratePreviewAlias,
 	getCIOverrideName,
-	getTodaysCompatDate,
 	getWranglerTmpDir,
 	UserError,
 } from "@cloudflare/workers-utils";
@@ -11,6 +11,7 @@ import {
 	validateAssetsArgsAndConfig,
 	validateAssetsOptions,
 } from "../assets";
+import { getNormalizedContainerOptions } from "../containers/config";
 import { getFlag } from "../experimental-flags";
 import { logger } from "../logger";
 import { getMetricsUsageHeaders } from "../metrics";
@@ -18,7 +19,9 @@ import { getSiteAssetPaths } from "../sites";
 import { requireAuth } from "../user";
 import { collectKeyValues } from "../utils/collectKeyValues";
 import { getScriptName } from "../utils/getScriptName";
+import { resolveDurableObjectsCodeUpdateStrategy } from "../versions/deployment-args";
 import { getEntry } from "./entry";
+import { applyZoneArgsToRoutes } from "./route-zone-args";
 import type { HandlerArgs } from "../core/types";
 import type { DeployArgs } from "../deploy/index";
 import type { VersionsUploadArgs } from "../versions/upload";
@@ -31,7 +34,7 @@ import type {
 } from "@cloudflare/deploy-helpers";
 import type { AssetsOptions } from "@cloudflare/workers-utils";
 import type { EphemeralDirectory } from "@cloudflare/workers-utils";
-import type { Config } from "@cloudflare/workers-utils";
+import type { Config } from "@cloudflare/workers-utils/config";
 
 type SharedArgs = HandlerArgs<typeof sharedDeployVersionsArgs>;
 
@@ -57,7 +60,7 @@ async function mergeSharedConfigArgs(
 	}
 
 	const compatibilityDate = args.latest
-		? getTodaysCompatDate()
+		? DEFAULT_COMPAT_DATE
 		: (args.compatibilityDate ?? config.compatibility_date);
 
 	const compatibilityFlags =
@@ -95,6 +98,11 @@ async function mergeSharedConfigArgs(
 		resourcesProvision: getFlag("RESOURCES_PROVISION") ?? false,
 		skipProvisioningConfigWriteback: false,
 		strict: args.strict ?? false,
+		containers: {
+			source: config.containers,
+			standard: { normalized: [], builtImages: [] },
+			durableObjects: { builtImages: [] },
+		},
 	};
 
 	const buildProps: BuildProps = {
@@ -103,6 +111,7 @@ async function mergeSharedConfigArgs(
 		compatibilityDate,
 		compatibilityFlags,
 		uploadSourceMaps,
+		observability: config.observability,
 		jsxFactory: args.jsxFactory || config.jsx_factory,
 		jsxFragment: args.jsxFragment || config.jsx_fragment,
 		tsconfig: args.tsconfig ?? config.tsconfig,
@@ -135,8 +144,16 @@ export async function mergeDeployConfigArgs(
 		pattern: domain,
 		custom_domain: true as const,
 	}));
-	const routes =
-		args.routes ?? config.routes ?? (config.route ? [config.route] : []);
+	const routes = args.routes
+		? applyZoneArgsToRoutes(args.routes, args)
+		: (config.routes ?? (config.route ? [config.route] : []));
+	const normalizedContainerConfig = await getNormalizedContainerOptions(
+		{ ...config, name: shared.name },
+		{
+			containersRollout: args.containersRollout,
+			dryRun: shared.dryRun,
+		}
+	);
 
 	return {
 		props: {
@@ -154,6 +171,17 @@ export async function mergeDeployConfigArgs(
 			dispatchNamespace: args.dispatchNamespace,
 			oldAssetTtl: args.oldAssetTtl,
 			containersRollout: args.containersRollout,
+			durableObjectsCodeUpdateStrategy: resolveDurableObjectsCodeUpdateStrategy(
+				args.durableObjectsCodeUpdateMode,
+				config.durable_objects.code_update_strategy
+			),
+			containers: {
+				...shared.containers,
+				standard: {
+					normalized: normalizedContainerConfig,
+					builtImages: [],
+				},
+			},
 		},
 		buildProps: { ...buildProps, metafile: args.metafile },
 	};
@@ -227,6 +255,7 @@ export async function mergeBuildOutputProps(config: Config): Promise<{
 		compatibilityDate: config.compatibility_date,
 		compatibilityFlags: config.compatibility_flags,
 		uploadSourceMaps: config.upload_source_maps,
+		observability: config.observability,
 		jsxFactory: config.jsx_factory,
 		jsxFragment: config.jsx_fragment,
 		tsconfig: config.tsconfig,

@@ -1,5 +1,6 @@
 import assert from "node:assert";
-import { XMLValidator } from "fast-xml-parser";
+import { crc32 } from "node:zlib";
+import { SyntaxValidator } from "fast-xml-validator";
 import { CorePaths } from "../../core/constants";
 import { R2S3Bindings } from "../constants";
 import { parseRangeHeader, serveR2Object } from "../serve.worker";
@@ -80,6 +81,12 @@ const BINDING_ERRORS: Partial<Record<number, S3Error>> = {
 		message:
 			"Your proposed upload is smaller than the minimum allowed object size.",
 	},
+	// METADATA_TOO_LARGE
+	10012: {
+		status: 400,
+		code: "MetadataTooLarge",
+		message: "Your metadata headers exceed the maximum allowed metadata size.",
+	},
 	// NO_SUCH_UPLOAD
 	10024: NO_SUCH_UPLOAD,
 	// INVALID_PART
@@ -104,7 +111,7 @@ const BINDING_ERRORS: Partial<Record<number, S3Error>> = {
  * R2Error type is disabled (r2-rpc.c++, "all we can send back to the user
  * is a message").
  */
-function bindingError(e: unknown): Response {
+export function bindingError(e: unknown): Response {
 	const message = e instanceof Error ? e.message : String(e);
 	const v4Code = /\((\d+)\)$/.exec(message);
 	const known = v4Code === null ? undefined : BINDING_ERRORS[Number(v4Code[1])];
@@ -303,19 +310,171 @@ const CONDITIONAL_HEADERS = [
 ];
 
 /**
+ * Flexible checksum headers real R2 verifies against the request body.
+ * SHA-1 / SHA-256 are rejected with NotImplemented on UploadPart (matching
+ * R2); CRC32 / CRC32C are verified on both PutObject and UploadPart.
+ * CRC64NVME is still ignored (see gaps in index.worker.ts).
+ */
+const FLEXIBLE_CHECKSUMS = [
+	{
+		header: "x-amz-checksum-crc32",
+		algorithm: "CRC32",
+		length: 4,
+		partUpload: true,
+		digest: (body: ArrayBuffer) => crcBytes(crc32(new Uint8Array(body))),
+	},
+	{
+		header: "x-amz-checksum-crc32c",
+		algorithm: "CRC32C",
+		length: 4,
+		partUpload: true,
+		digest: (body: ArrayBuffer) => crcBytes(crc32c(new Uint8Array(body))),
+	},
+	{
+		header: "x-amz-checksum-sha1",
+		algorithm: "SHA-1",
+		length: 20,
+		partUpload: false,
+		digest: (body: ArrayBuffer) => crypto.subtle.digest("SHA-1", body),
+	},
+	{
+		header: "x-amz-checksum-sha256",
+		algorithm: "SHA-256",
+		length: 32,
+		partUpload: false,
+		digest: (body: ArrayBuffer) => crypto.subtle.digest("SHA-256", body),
+	},
+] as const satisfies {
+	header: string;
+	algorithm: string;
+	length: number;
+	partUpload: boolean;
+	digest: (body: ArrayBuffer) => ArrayBuffer | Promise<ArrayBuffer>;
+}[];
+
+const CRC_CHECKSUM_HEADERS = [
+	"x-amz-checksum-crc32",
+	"x-amz-checksum-crc32c",
+	"x-amz-checksum-crc64nvme",
+];
+
+/**
+ * A checksum header's value, or undefined if it is absent. As in R2, an empty
+ * CRC header counts as absent, while an empty Content-MD5 or SHA header is
+ * present and fails as an invalid digest.
+ */
+function checksumHeader(c: S3Context, name: string): string | undefined {
+	const value = c.req.header(name);
+	if (value === "" && CRC_CHECKSUM_HEADERS.includes(name)) {
+		return undefined;
+	}
+	return value;
+}
+
+function hasVerifiableBodyChecksum(c: S3Context): boolean {
+	if (c.req.header("Content-MD5") !== undefined) {
+		return true;
+	}
+	return FLEXIBLE_CHECKSUMS.some(
+		({ header }) => checksumHeader(c, header) !== undefined
+	);
+}
+
+/**
+ * The checksum headers R2 counts toward its limit of one checksum per
+ * request: on PutObject, Content-MD5 and every algorithm except CRC64NVME;
+ * on UploadPart, the CRC algorithms including CRC64NVME, but not
+ * Content-MD5. UploadPart rejects SHA-1 / SHA-256 separately.
+ */
+const COUNTED_CHECKSUM_HEADERS = {
+	putObject: ["Content-MD5", ...FLEXIBLE_CHECKSUMS.map(({ header }) => header)],
+	uploadPart: CRC_CHECKSUM_HEADERS,
+};
+
+function checksumLimitError(
+	c: S3Context,
+	partUpload: boolean
+): Response | undefined {
+	const counted = partUpload
+		? COUNTED_CHECKSUM_HEADERS.uploadPart
+		: COUNTED_CHECKSUM_HEADERS.putObject;
+	const provided = counted.filter(
+		(name) => checksumHeader(c, name) !== undefined
+	);
+	if (provided.length <= 1) {
+		return undefined;
+	}
+	return errorResponse(
+		400,
+		"InvalidRequest",
+		"You can only specify one non-default checksum at a time."
+	);
+}
+
+/**
  * The request body for a write: streamed through untouched unless
- * Content-MD5 verification requires buffering it.
+ * Content-MD5 or a verifiable x-amz-checksum-* header requires buffering.
  */
 async function verifiedRequestBody(
-	c: S3Context
+	c: S3Context,
+	options: { partUpload?: boolean } = {}
 ): Promise<ReadableStream | ArrayBuffer | string | Response> {
-	if (c.req.header("Content-MD5") === undefined) {
+	const limitError = checksumLimitError(c, options.partUpload === true);
+	if (limitError !== undefined) {
+		return limitError;
+	}
+
+	if (options.partUpload === true) {
+		for (const { header, partUpload } of FLEXIBLE_CHECKSUMS) {
+			const value = c.req.header(header);
+			if (value !== undefined && !partUpload) {
+				return notImplementedHeader(header, value);
+			}
+		}
+	}
+
+	if (!hasVerifiableBodyChecksum(c)) {
 		return c.req.raw.body ?? "";
 	}
 
 	const buffered = await c.req.raw.arrayBuffer();
-	const digestError = await verifyContentMD5(c, buffered);
-	return digestError ?? buffered;
+	const md5Error = await verifyContentMD5(c, buffered);
+	if (md5Error !== undefined) {
+		return md5Error;
+	}
+	const checksumError = await verifyFlexibleChecksums(c, buffered);
+	return checksumError ?? buffered;
+}
+
+function decodeChecksumHeader(
+	value: string,
+	expectedLength: number
+): Uint8Array | Response {
+	try {
+		const provided = Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
+		if (provided.length !== expectedLength) {
+			throw new Error("bad length");
+		}
+		return provided;
+	} catch {
+		return errorResponse(
+			400,
+			"InvalidDigest",
+			"The checksum or Content-MD5 you specified is not valid."
+		);
+	}
+}
+
+function badDigestResponse(
+	algorithm: string,
+	provided: Uint8Array,
+	computed: string
+): Response {
+	return errorResponse(
+		400,
+		"BadDigest",
+		`The ${algorithm} checksum you specified did not match what we received.\nYou provided a ${algorithm} checksum with value: ${hex(provided)}\nActual ${algorithm} was: ${computed}`
+	);
 }
 
 async function verifyContentMD5(
@@ -326,28 +485,63 @@ async function verifyContentMD5(
 	if (contentMd5 === undefined) {
 		return undefined;
 	}
-	let provided: Uint8Array;
-	try {
-		provided = Uint8Array.from(atob(contentMd5), (char) => char.charCodeAt(0));
-		if (provided.length !== 16) {
-			throw new Error("bad length");
-		}
-	} catch {
-		return errorResponse(
-			400,
-			"InvalidDigest",
-			"The checksum or Content-MD5 you specified is not valid."
-		);
+	const provided = decodeChecksumHeader(contentMd5, 16);
+	if (provided instanceof Response) {
+		return provided;
 	}
 	const computed = hex(await crypto.subtle.digest("MD5", body));
 	if (hex(provided) !== computed) {
-		return errorResponse(
-			400,
-			"BadDigest",
-			`The MD5 checksum you specified did not match what we received.\nYou provided a MD5 checksum with value: ${hex(provided)}\nActual MD5 was: ${computed}`
-		);
+		return badDigestResponse("MD5", provided, computed);
 	}
 	return undefined;
+}
+
+async function verifyFlexibleChecksums(
+	c: S3Context,
+	body: ArrayBuffer
+): Promise<Response | undefined> {
+	for (const { header, algorithm, length, digest } of FLEXIBLE_CHECKSUMS) {
+		const value = checksumHeader(c, header);
+		if (value === undefined) {
+			continue;
+		}
+		const provided = decodeChecksumHeader(value, length);
+		if (provided instanceof Response) {
+			return provided;
+		}
+		const computed = hex(await digest(body));
+		if (hex(provided) !== computed) {
+			return badDigestResponse(algorithm, provided, computed);
+		}
+	}
+	return undefined;
+}
+
+const CRC32C_TABLE = new Uint32Array(256).map((_, n) => {
+	let c = n;
+	for (let k = 0; k < 8; k++) {
+		c = c & 1 ? 0x82f63b78 ^ (c >>> 1) : c >>> 1;
+	}
+	return c >>> 0;
+});
+
+/**
+ * Castagnoli CRC-32C of `bytes`. Unlike CRC-32, which `node:zlib` provides
+ * natively, workerd has no CRC-32C, so this uses a lookup table.
+ */
+function crc32c(bytes: Uint8Array): number {
+	let crc = 0xffffffff;
+	for (let i = 0; i < bytes.length; i++) {
+		crc = CRC32C_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+	}
+	return (crc ^ 0xffffffff) >>> 0;
+}
+
+/** A CRC as the 4-byte big-endian digest that S3 checksum headers carry */
+function crcBytes(crc: number): ArrayBuffer {
+	const out = new ArrayBuffer(4);
+	new DataView(out).setUint32(0, crc, false);
+	return out;
 }
 
 /** Returns the R2 storage class for x-amz-storage-class, or an error */
@@ -769,7 +963,7 @@ export const MULTIPART_OPERATIONS: Record<
 				return partNumber;
 			}
 
-			const body = await verifiedRequestBody(c);
+			const body = await verifiedRequestBody(c, { partUpload: true });
 			if (body instanceof Response) {
 				return body;
 			}
@@ -852,7 +1046,9 @@ export const MULTIPART_OPERATIONS: Record<
 		unsupportedHeaders: BUCKET_OWNER,
 		async handle({ c, bucket, bucketId, key, uploadId }) {
 			const text = await c.req.raw.text();
-			if (XMLValidator.validate(text) !== true) {
+			try {
+				SyntaxValidator.validate(text, { multipleRoots: false });
+			} catch {
 				return malformedXml();
 			}
 
@@ -1028,7 +1224,9 @@ export const BUCKET_OPERATIONS: Record<
 			}
 
 			const text = new TextDecoder().decode(body);
-			if (XMLValidator.validate(text) !== true) {
+			try {
+				SyntaxValidator.validate(text, { multipleRoots: false });
+			} catch {
 				return malformedXml();
 			}
 

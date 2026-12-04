@@ -1,25 +1,24 @@
 import assert from "node:assert";
 import path from "node:path";
+import { FatalError, UserError } from "@cloudflare/workers-utils";
 import {
 	configFileName,
 	experimental_readRawConfig,
-	FatalError,
 	isPagesConfig,
 	normalizeAndValidateConfig,
-	UserError,
+	readConfig as sharedReadConfig,
 	validatePagesConfig,
-} from "@cloudflare/workers-utils";
+} from "@cloudflare/workers-utils/config";
 import dedent from "ts-dedent";
 import { version as wranglerVersion } from "../../package.json";
 import { loadNewConfig } from "../experimental-config/load";
 import { logger } from "../logger";
 import { EXIT_CODE_INVALID_PAGES_CONFIG } from "../pages/errors";
 import { updateCheck } from "../update-check";
-import type { NormalizedTypes } from "../experimental-config/load";
 import type {
-	ParsedInputWorkerConfig,
-	ParsedSettingsConfig,
-} from "@cloudflare/config";
+	NormalizedTypes,
+	ParsedProjectConfig,
+} from "../experimental-config/load";
 import type {
 	Config,
 	ConfigBindingOptions,
@@ -27,7 +26,7 @@ import type {
 	NormalizeAndValidateConfigArgs,
 	RawConfig,
 	ResolveConfigPathOptions,
-} from "@cloudflare/workers-utils";
+} from "@cloudflare/workers-utils/config";
 
 export type ReadConfigCommandArgs = NormalizeAndValidateConfigArgs & {
 	config?: string;
@@ -36,6 +35,7 @@ export type ReadConfigCommandArgs = NormalizeAndValidateConfigArgs & {
 
 export type ReadConfigOptions = ResolveConfigPathOptions & {
 	hideWarnings?: boolean;
+	isPreview?: boolean;
 	// Used by the Vite plugin
 	// If set to `true`, the `main` field is not converted to an absolute path
 	preserveOriginalMain?: boolean;
@@ -74,8 +74,15 @@ async function logWarningsWithUpgradeHint(
  */
 export interface NewConfig {
 	config: Config;
-	parsedWorkerConfig: ParsedInputWorkerConfig;
-	parsedSettingsConfig: ParsedSettingsConfig | undefined;
+	/** Validated project configuration grouped by resource type. */
+	parsedConfig: ParsedProjectConfig;
+	/** Absolute path to the loaded `cloudflare.config.ts`. */
+	cloudflareConfigPath: string;
+	/**
+	 * The mode the config was resolved in, from `--mode`/`--env` or
+	 * `CLOUDFLARE_ENV`. `undefined` when no mode was selected.
+	 */
+	mode: string | undefined;
 	dependencies: Set<string>;
 	types: NormalizedTypes;
 }
@@ -104,7 +111,11 @@ export async function readNewConfig(
 	}
 
 	const cwd = process.cwd();
-	const loaded = await loadNewConfig({ cwd, args });
+	const loaded = await loadNewConfig({
+		cwd,
+		args,
+		isPreview: options.isPreview,
+	});
 
 	// Construct a fresh `NormalizeAndValidateConfigArgs` with `env: undefined`.
 	// `args.env` is consumed only by `loadNewConfig` (to compute `ctx.mode`);
@@ -131,8 +142,9 @@ export async function readNewConfig(
 
 	return {
 		config,
-		parsedWorkerConfig: loaded.parsedWorkerConfig,
-		parsedSettingsConfig: loaded.parsedSettingsConfig,
+		parsedConfig: loaded.parsedConfig,
+		cloudflareConfigPath: loaded.cloudflareConfigPath,
+		mode: loaded.mode,
 		dependencies: loaded.dependencies,
 		types: loaded.types,
 	};
@@ -145,43 +157,12 @@ export function readConfig(
 	args: ReadConfigCommandArgs,
 	options: ReadConfigOptions = {}
 ): Config {
-	const {
-		rawConfig,
-		configPath,
-		userConfigPath,
-		deployConfigPath,
-		redirected,
-	} = experimental_readRawConfig(args, options);
-	if (redirected) {
-		assert(configPath, "Redirected config found without a configPath");
-		assert(
-			deployConfigPath,
-			"Redirected config found without a deployConfigPath"
-		);
-		logger.info(dedent`
-				Using redirected Wrangler configuration.
-				 - Configuration being used: "${path.relative(".", configPath)}"
-				 - Original user's configuration: "${userConfigPath ? path.relative(".", userConfigPath) : "<no user config found>"}"
-				 - Deploy configuration file: "${path.relative(".", deployConfigPath)}"
-			`);
-	}
-
-	const { config, diagnostics } = normalizeAndValidateConfig(
-		rawConfig,
-		configPath,
-		userConfigPath,
-		args,
-		options.preserveOriginalMain
-	);
-
-	void logWarningsWithUpgradeHint(diagnostics, options?.hideWarnings);
-	if (diagnostics.hasErrors()) {
-		throw new UserError(diagnostics.renderErrors(), {
-			telemetryMessage: "config wrangler validation failed",
-		});
-	}
-
-	return config;
+	return sharedReadConfig(args, {
+		...options,
+		logger,
+		logWarnings: (diagnostics) =>
+			void logWarningsWithUpgradeHint(diagnostics, options.hideWarnings),
+	});
 }
 
 export function readPagesConfig(

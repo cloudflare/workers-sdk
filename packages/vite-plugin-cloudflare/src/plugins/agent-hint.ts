@@ -1,27 +1,7 @@
 import { getLocalExplorerEnabledFromEnv } from "@cloudflare/workers-utils";
 import { CorePaths } from "miniflare";
 import { isAgentSession } from "../detect-agent";
-import { createPlugin } from "../utils";
 import type * as vite from "vite";
-
-/**
- * Plugin that prints the Local Explorer API URL and useful routes when
- * the dev server is started by a headless AI agent. This allows agents
- * to discover and call the Local Explorer API programmatically.
- *
- * The hint is printed by patching `server.bindCLIShortcuts` so it
- * appears after both the server URLs and the keyboard shortcut hints.
- */
-export const agentHintPlugin = createPlugin("agent-hint", () => {
-	return {
-		configureServer(viteDevServer) {
-			maybeAddAgentHint(viteDevServer, "dev");
-		},
-		configurePreviewServer(vitePreviewServer) {
-			maybeAddAgentHint(vitePreviewServer, "preview");
-		},
-	};
-});
 
 /**
  * If the session is a headless AI agent with Local Explorer enabled,
@@ -56,8 +36,9 @@ export function maybeAddAgentHint(
  * Prints the Local Explorer API URL and useful routes to stdout so that
  * headless AI agents can discover and call them programmatically.
  *
- * Keep the message in sync with the wrangler copy in
- * packages/wrangler/src/dev/start-dev.ts.
+ * Keep the message in sync with:
+ * - packages/wrangler/src/dev/start-dev.ts (printLocalExplorerAgentHint)
+ * - packages/create-cloudflare/src/agents-md.ts (Local Explorer section)
  *
  * @param server - The Vite dev or preview server (must have `resolvedUrls` populated)
  * @param mode - Whether this is a "dev" or "preview" session
@@ -80,6 +61,7 @@ function printLocalExplorerAgentHint(
 			`The Local Explorer API is available at ${explorerApiUrl}`,
 			`Useful routes:`,
 			`  GET ${explorerApiUrl}/local/workers - local Workers and bindings`,
+			`  POST ${explorerApiUrl}/local/scheduled?worker=<name> - invoke a Worker's scheduled handler; cron is required (see the OpenAPI schema for the full request)`,
 			`  GET ${explorerApiUrl}/storage/kv/namespaces - KV namespaces`,
 			`  GET ${explorerApiUrl}/d1/database - D1 databases`,
 			`  GET ${explorerApiUrl}/r2/buckets - R2 buckets`,
@@ -87,6 +69,7 @@ function printLocalExplorerAgentHint(
 			`  GET ${explorerApiUrl}/workflows - Workflows`,
 			`  POST ${explorerApiUrl}/local/observability/query - run a read-only SQL query (SELECT/WITH only) over captured request traces and console logs. Tables: spans, logs (read attributes via json(attributes)). Example:`,
 			`    curl -X POST ${explorerApiUrl}/local/observability/query -H 'Content-Type: application/json' -d '{"sql":"SELECT service, name, outcome, duration_ms FROM spans WHERE parent_id IS NULL LIMIT 20"}'`,
+			`  POST ${explorerApiUrl}/local/observability/clear - clear all captured traces and logs`,
 			`If the routes above don't cover what you need, fetch the full OpenAPI schema (large - use only as a last resort):`,
 			`  GET ${explorerApiUrl} - OpenAPI schema`,
 			"",

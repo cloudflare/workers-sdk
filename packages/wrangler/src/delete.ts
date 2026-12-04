@@ -1,14 +1,29 @@
 import assert from "node:assert";
-import { configFileName, UserError } from "@cloudflare/workers-utils";
+import {
+	APIError,
+	isNonInteractiveOrCI,
+	UserError,
+} from "@cloudflare/workers-utils";
+import { configFileName } from "@cloudflare/workers-utils/config";
 import { fetchResult } from "./cfetch";
+import {
+	deleteContainerApplication,
+	findWorkerContainerApplications,
+	type WorkerContainerApplication,
+} from "./containers/worker-applications";
 import { createCommand } from "./core/create-command";
 import { confirm } from "./dialogs";
-import { deleteKVNamespace, listKVNamespaces } from "./kv/helpers";
+import {
+	deleteKVNamespace,
+	listKVNamespaces,
+	type KVNamespaceInfo,
+} from "./kv/helpers";
 import { logger } from "./logger";
 import * as metrics from "./metrics";
 import { requireAuth } from "./user";
 import { getScriptName } from "./utils/getScriptName";
 import type { ComplianceConfig } from "@cloudflare/workers-utils";
+import type { Config } from "@cloudflare/workers-utils/config";
 
 // Types returned by the /script/{name}/references API
 type ServiceReference = {
@@ -147,6 +162,14 @@ export const deleteCommand = createCommand({
 				return;
 			}
 
+			// Resolved before the Worker is deleted, because the Durable Object
+			// namespaces that identify these applications go away with it.
+			const containerApplications = await tryFindWorkerContainerApplications(
+				config,
+				accountId,
+				scriptName
+			);
+
 			await fetchResult(
 				config,
 				`/accounts/${accountId}/workers/services/${scriptName}`,
@@ -154,12 +177,115 @@ export const deleteCommand = createCommand({
 				new URLSearchParams({ force: needsForceDelete.toString() })
 			);
 
-			await deleteSiteNamespaceIfExisting(config, scriptName, accountId);
+			try {
+				await deleteSiteNamespaceIfExisting(config, scriptName, accountId);
 
-			logger.log("Successfully deleted", scriptName);
+				logger.log("Successfully deleted", scriptName);
+			} finally {
+				// The Worker is already gone, so its Container applications must still
+				// be handled even if the Workers Sites cleanup fails.
+				await handleContainerApplications(
+					scriptName,
+					containerApplications,
+					Boolean(args.force)
+				);
+			}
 		}
 	},
 });
+
+/**
+ * Look up the Worker's Container applications without ever failing the delete.
+ *
+ * A Worker without Durable Objects stops after listing namespaces and never
+ * reaches the Containers API. When the lookup itself is not permitted we say so
+ * rather than leaving the user to discover the leftovers by another route.
+ */
+async function tryFindWorkerContainerApplications(
+	config: Config,
+	accountId: string,
+	scriptName: string
+): Promise<WorkerContainerApplication[]> {
+	try {
+		return await findWorkerContainerApplications(config, accountId, scriptName);
+	} catch (error) {
+		logger.warn(
+			`Could not check whether "${scriptName}" owns any Cloudflare Container applications: ${
+				error instanceof Error ? error.message : String(error)
+			}\nIf it deployed any, they will keep running and billing after this delete.`
+		);
+		return [];
+	}
+}
+
+/**
+ * Remove the Container applications that `wrangler deploy` created alongside the
+ * Worker. Deleting the Worker leaves them running and billing, so either offer to
+ * delete them or, when that isn't possible or `--force` skips prompts, name what
+ * is still running.
+ *
+ * Failures here are reported rather than thrown: the Worker is already gone at
+ * this point, so aborting would only hide the rest of the cleanup.
+ */
+async function handleContainerApplications(
+	scriptName: string,
+	applications: WorkerContainerApplication[],
+	force: boolean
+): Promise<void> {
+	if (applications.length === 0) {
+		return;
+	}
+
+	const count = applications.length;
+	const noun = count === 1 ? "application" : "applications";
+	const pronoun = count === 1 ? "it" : "them";
+	const verb = count === 1 ? "keeps" : "keep";
+	const summary = applications
+		.map((application) => `- ${application.name} (${application.id})`)
+		.join("\n");
+
+	if (force || isNonInteractiveOrCI()) {
+		logger.warn(
+			`${scriptName} owned ${count} Cloudflare Container ${noun}, which ${verb} running and billing now that the Worker is gone:\n${summary}\n\nDelete ${pronoun} with: wrangler containers delete <id>`
+		);
+		return;
+	}
+
+	const alsoDelete = await confirm(
+		`${scriptName} also created ${count} Cloudflare Container ${noun}, which will keep running and billing after the Worker is deleted:\n${summary}\n\nDelete ${pronoun} as well?`,
+		{ defaultValue: false }
+	);
+	if (!alsoDelete) {
+		logger.warn(
+			`Left ${count} Container ${noun} running. Delete ${pronoun} with: wrangler containers delete <id>`
+		);
+		return;
+	}
+
+	let deleted = 0;
+	for (const application of applications) {
+		try {
+			await deleteContainerApplication(application.id);
+			deleted++;
+			logger.log(`🗑️ Deleted Container application "${application.name}"`);
+		} catch (error) {
+			// One failure must not hide the remaining applications, and the Worker
+			// is already gone, so report and carry on.
+			logger.warn(
+				`Could not delete Container application "${application.name}" (${application.id}): ${
+					error instanceof Error ? error.message : String(error)
+				}`
+			);
+		}
+	}
+	if (deleted > 0) {
+		logger.log(
+			deleted === 1
+				? "Deleted 1 Container application. Its instances may take a while to shut down."
+				: `Deleted ${deleted} Container applications. Their instances may take a while to shut down.`
+		);
+	}
+}
 
 async function deleteSiteNamespaceIfExisting(
 	complianceConfig: ComplianceConfig,
@@ -168,14 +294,39 @@ async function deleteSiteNamespaceIfExisting(
 ): Promise<void> {
 	const title = `__${scriptName}-workers_sites_assets`;
 	const previewTitle = `__${scriptName}-workers_sites_assets_preview`;
-	const allNamespaces = await listKVNamespaces(complianceConfig, accountId);
+	let allNamespaces: KVNamespaceInfo[];
+	try {
+		allNamespaces = await listKVNamespaces(complianceConfig, accountId);
+	} catch (error) {
+		if (isPermissionDeniedAPIError(error)) {
+			logger.warn(
+				`Skipping cleanup of legacy Workers Sites asset namespaces for "${scriptName}" because Wrangler does not have permission to list KV namespaces.`
+			);
+			return;
+		}
+		throw error;
+	}
 	const namespacesToDelete = allNamespaces.filter(
 		(ns) => ns.title === title || ns.title === previewTitle
 	);
 	for (const ns of namespacesToDelete) {
-		await deleteKVNamespace(complianceConfig, accountId, ns.id);
+		try {
+			await deleteKVNamespace(complianceConfig, accountId, ns.id);
+		} catch (error) {
+			if (isPermissionDeniedAPIError(error)) {
+				logger.warn(
+					`Skipping cleanup of legacy Workers Sites asset namespace "${ns.title}" because Wrangler does not have permission to delete KV namespaces.`
+				);
+				continue;
+			}
+			throw error;
+		}
 		logger.log(`🌀 Deleted asset namespace for Workers Site "${ns.title}"`);
 	}
+}
+
+function isPermissionDeniedAPIError(error: unknown): error is APIError {
+	return error instanceof APIError && error.status === 403;
 }
 
 type ScriptDetails =
@@ -230,14 +381,26 @@ async function checkAndConfirmForceDeleteIfNecessary(
 	scriptName: string,
 	accountId: string
 ): Promise<boolean | null> {
-	const references = await fetchResult<ServiceReferenceResponse>(
-		complianceConfig,
-		`/accounts/${accountId}/workers/scripts/${scriptName}/references`
-	);
-	const tailProducers = await fetchResult<Tail[]>(
-		complianceConfig,
-		`/accounts/${accountId}/workers/tails/by-consumer/${scriptName}`
-	);
+	let references: ServiceReferenceResponse;
+	let tailProducers: Tail[];
+	try {
+		references = await fetchResult<ServiceReferenceResponse>(
+			complianceConfig,
+			`/accounts/${accountId}/workers/scripts/${scriptName}/references`
+		);
+		tailProducers = await fetchResult<Tail[]>(
+			complianceConfig,
+			`/accounts/${accountId}/workers/tails/by-consumer/${scriptName}`
+		);
+	} catch (error) {
+		if (isPermissionDeniedAPIError(error)) {
+			logger.warn(
+				`Skipping dependency checks before deleting "${scriptName}" because Wrangler does not have permission to inspect Worker dependencies. The delete will continue, but may fail later if this Worker is still in use.`
+			);
+			return false;
+		}
+		throw error;
+	}
 	const isDependentService =
 		isUsedAsServiceBinding(references) ||
 		isUsedByPagesFunction(references) ||

@@ -17,6 +17,7 @@ import * as jsonc from "jsonc-parser";
 import semver from "semver";
 import { fetch } from "undici";
 import { version } from "../../package.json";
+import { CF_TYPES_PATH, usesCfCli } from "../../src/cf/config";
 import { getFrameworkMap } from "../../src/templates";
 import {
 	CLOUDFLARE_ACCOUNT_ID,
@@ -35,7 +36,9 @@ import type { ExpectStatic } from "vitest";
 
 export type FrameworkTestConfig = RunnerConfig & {
 	testCommitMessage: boolean;
+	expectFrameworkCli?: boolean;
 	nodeCompat: boolean;
+	typesPath?: string;
 	unsupportedPms?: string[];
 	unsupportedOSs?: string[];
 	/**
@@ -72,6 +75,7 @@ export async function runC3ForFrameworkTest(
 		`${runDeployTests}`,
 		"--no-open",
 		"--no-auto-update",
+		"--no-agents",
 		...argv,
 	];
 
@@ -133,11 +137,17 @@ export function updateWranglerConfig(
  *
  * This is rather than having a wrangler configuration file in the e2e test's fixture folder,
  * which overwrites any that comes from the framework's template.
+ * Also isolate the inspector port for concurrent local sessions.
  */
 export async function addTestVarsToWranglerToml(projectPath: string) {
 	updateWranglerConfig(projectPath, (config) => {
 		return {
 			...config,
+			// Concurrent preview sessions must not race for the default inspector port.
+			dev: {
+				...(config.dev as Record<string, unknown> | undefined),
+				inspector_port: 0,
+			},
 			vars: {
 				...(config.vars as Record<string, unknown>),
 				TEST: "C3_TEST",
@@ -326,11 +336,15 @@ export async function verifyPreviewScript(
 
 export async function verifyTypes(
 	expect: ExpectStatic,
-	{ nodeCompat, verifyTypes: verify }: FrameworkTestConfig,
+	{
+		nodeCompat,
+		typesPath: configuredTypesPath,
+		verifyTypes: verify,
+	}: FrameworkTestConfig,
 	{
 		workersTypes,
-		typesPath = "./worker-configuration.d.ts",
-		envInterfaceName = "Env",
+		typesPath: templateTypesPath = "./worker-configuration.d.ts",
+		envInterfaceName: templateEnvInterfaceName = "Env",
 	}: TemplateConfig,
 	projectPath: string
 ) {
@@ -338,6 +352,12 @@ export async function verifyTypes(
 		return;
 	}
 
+	// `cf` always generates types to the same file, with an `Env` interface
+	const usesCf = usesCfCli(projectPath);
+	const typesPath = usesCf
+		? CF_TYPES_PATH
+		: (configuredTypesPath ?? templateTypesPath);
+	const envInterfaceName = usesCf ? "Env" : templateEnvInterfaceName;
 	const outputFileContent = readFile(join(projectPath, typesPath)).split("\n");
 
 	const hasEnvInterface = outputFileContent.some(
@@ -353,8 +373,14 @@ export async function verifyTypes(
 
 	// if the runtime types were installed, they wont be in this file
 	if (workersTypes === "generated") {
-		expect(outputFileContent[2]).match(
-			/\/\/ Runtime types generated with workerd@1\.\d{8}\.\d \d{4}-\d{2}-\d{2} ([a-z_]+,?)*/
+		// `cf` writes the runtime types after its own preamble
+		const runtimeTypesLine = usesCf
+			? outputFileContent.find((line) =>
+					line.startsWith("// Runtime types generated with")
+				)
+			: outputFileContent[2];
+		expect(runtimeTypesLine).match(
+			/^\/\/ Runtime types generated with workerd@1\.\d{8}\.\d \d{4}-\d{2}-\d{2}(?: [a-z_]+(?:,[a-z_]+)*)?$/
 		);
 	}
 
@@ -369,7 +395,12 @@ export async function verifyTypes(
 
 	const tsconfigTypes: string[] = tsconfig.compilerOptions?.types ?? [];
 	if (workersTypes === "generated") {
-		expect(tsconfigTypes).toContain(typesPath);
+		if (usesCf) {
+			expect(tsconfig.include).toContain(".cloudflare/types");
+			expect(tsconfigTypes).not.toContain(CF_TYPES_PATH);
+		} else {
+			expect(tsconfigTypes).toContain(typesPath);
+		}
 	}
 	if (workersTypes === "installed") {
 		expect(
@@ -456,7 +487,16 @@ export function getFrameworkConfig(frameworkKey: string) {
 	const frameworkMap = getFrameworkMap({
 		experimental: isExperimental,
 	});
-	const [frameworkId, platformVariant] = frameworkKey.split(":");
+	// Test keys may include optional labels after the framework id, e.g.
+	//   "next" | "next:vinext" | "nuxt:pages" | "nuxt:pages:minimal"
+	// Only "pages" / "workers" are treated as platform variants; any other
+	// trailing segment is a disambiguating label ignored here.
+	const [frameworkId, second, third] = frameworkKey.split(":");
+	const platformVariant =
+		second === "pages" || second === "workers" ? second : undefined;
+	const _label = platformVariant ? third : second; // reserved for callers
+	void _label;
+
 	if ("platformVariants" in frameworkMap[frameworkId]) {
 		assert(
 			platformVariant === "pages" || platformVariant === "workers",
@@ -483,7 +523,8 @@ export async function testGitCommitMessage(
 	expect: ExpectStatic,
 	projectName: string,
 	framework: string,
-	projectPath: string
+	projectPath: string,
+	expectFrameworkCli = true
 ) {
 	const commitMessage = await runCommand(["git", "log", "-1"], {
 		silent: true,
@@ -496,6 +537,11 @@ export async function testGitCommitMessage(
 	expect(commitMessage).toContain(`C3 = create-cloudflare@${version}`);
 	expect(commitMessage).toContain(`project name = ${projectName}`);
 	expect(commitMessage).toContain(`framework = ${framework}`);
+	if (expectFrameworkCli) {
+		expect(commitMessage).toContain("framework cli =");
+	} else {
+		expect(commitMessage).not.toContain("framework cli =");
+	}
 }
 
 /**

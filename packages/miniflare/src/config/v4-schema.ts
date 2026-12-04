@@ -1,3 +1,4 @@
+import { ArtifactsEventSubscriptionSchema } from "@cloudflare/config";
 import {
 	AssetConfigSchema,
 	RouterConfigSchema,
@@ -15,6 +16,7 @@ import type { RemoteProxyConnectionString } from "../plugins/shared";
 import type { Json } from "../shared";
 import type { WorkerRegistry } from "../shared/dev-registry-types";
 import type { Awaitable } from "../workers";
+import type { ArtifactsEventSubscription } from "@cloudflare/config";
 import type { AssetConfig, RouterConfig } from "@cloudflare/workers-shared";
 import type * as http from "node:http";
 
@@ -197,6 +199,21 @@ const V4UnsafeDirectSocketSchema = z.object({
 	proxy: z.boolean().optional(),
 });
 
+const V4ConnectHandlerSchema = z.discriminatedUnion("protocol", [
+	z.strictObject({
+		protocol: z.literal("tcp"),
+		port: z.number(),
+		address: z.string().optional(),
+	}),
+	z.strictObject({
+		protocol: z.literal("udp"),
+		port: z.number(),
+		address: z.string().optional(),
+		idleTimeoutMs: z.number().int().min(0).max(0xffffffff).optional(),
+		maxPendingBytes: z.number().int().min(0).max(0xffffffff).optional(),
+	}),
+]);
+
 const V4IdEntrySchema = z.object({
 	id: z.string(),
 	remoteProxyConnectionString: RemoteProxyConnectionStringSchema.optional(),
@@ -239,7 +256,14 @@ const V4DurableObjectSchema = z.object({
 		.optional(),
 	unsafePreventEviction: z.boolean().optional(),
 	remoteProxyConnectionString: RemoteProxyConnectionStringSchema.optional(),
-	container: z.object({ imageName: z.string() }).optional(),
+	container: z
+		.object({
+			imageName: z.string().optional(),
+			images: z
+				.array(z.object({ name: z.string(), image: z.string() }))
+				.optional(),
+		})
+		.optional(),
 });
 
 const V4QueueMessageDelaySchema = z.number().int().min(0).max(86400).optional();
@@ -256,7 +280,7 @@ const V4QueueConsumerOptionsSchema = z.object({
 	retryDelay: V4QueueMessageDelaySchema,
 });
 
-const V4HyperdriveSchema = z
+const V4HyperdriveConnectionSchema = z
 	.union([z.url(), z.instanceof(URL)])
 	.superRefine((value, ctx) => {
 		const url = typeof value === "string" ? new URL(value) : value;
@@ -301,6 +325,14 @@ const V4HyperdriveSchema = z
 		}
 	});
 
+const V4HyperdriveSchema = z.union([
+	V4HyperdriveConnectionSchema,
+	z.object({
+		id: z.string().optional(),
+		remoteProxyConnectionString: RemoteProxyConnectionStringSchema,
+	}),
+]);
+
 const V4PipelineSchema = z.union([
 	z.string(),
 	z.object({
@@ -332,10 +364,6 @@ const V4EmailBindingOptionsSchema = z
 		])
 	);
 
-const V4RemoteBindingSchema = z.object({
-	remoteProxyConnectionString: RemoteProxyConnectionStringSchema.optional(),
-});
-
 const V4RemoteBindingWithNameSchema = z.object({
 	binding: z.string(),
 	remoteProxyConnectionString: RemoteProxyConnectionStringSchema.optional(),
@@ -349,6 +377,7 @@ const V4WorkerOptionsShapeSchema = z.object({
 	compatibilityFlags: z.array(z.string()).optional(),
 	unsafeInspectorProxy: z.boolean().optional(),
 	routes: z.array(z.string()).optional(),
+	cronTriggers: z.array(z.string()).optional(),
 	bindings: z.record(z.string(), JsonSchema).optional(),
 	/** WASM binding file paths; string values are relative to `rootPath` if not absolute. */
 	wasmBindings: z
@@ -364,15 +393,29 @@ const V4WorkerOptionsShapeSchema = z.object({
 	outboundService: V4ServiceDesignatorSchema.optional(),
 	unsafeEphemeralDurableObjects: z.boolean().optional(),
 	unsafeDirectSockets: z.array(V4UnsafeDirectSocketSchema).optional(),
+	connectHandlers: z.array(V4ConnectHandlerSchema).optional(),
 	unsafeOverrideFetchWorker: z.string().optional(),
 	unsafeEvalBinding: z.string().optional(),
 	unsafeUseModuleFallbackService: z.boolean().optional(),
 	unsafeRegisterWorker: z.boolean().optional(),
-	hasAssetsAndIsVitest: z.boolean().optional(),
 	tails: z.array(V4ServiceDesignatorSchema).optional(),
 	streamingTails: z.array(V4ServiceDesignatorSchema).optional(),
 	stripCfConnectingIp: z.boolean().default(true),
 	zone: z.string().optional(),
+	routeHostname: z.string().optional(),
+	/** Cloudflare Access authentication metadata exposed as `ctx.access` */
+	access: z
+		.object({
+			aud: z.string(),
+			identity: z.record(z.string(), z.unknown()).optional(),
+		})
+		.optional(),
+	imageUrlTransformations: z
+		.object({
+			enabled: z.boolean(),
+			allowedOrigins: z.array(z.string()).optional(),
+		})
+		.optional(),
 	unsafeBindings: z
 		.array(
 			z.object({
@@ -442,16 +485,35 @@ const V4WorkerOptionsShapeSchema = z.object({
 			z.object({
 				name: z.string(),
 				className: z.string(),
+				events: z.array(ArtifactsEventSubscriptionSchema).optional(),
 				scriptName: z.string().optional(),
 				external: z.boolean().optional(),
-				remoteProxyConnectionString:
-					RemoteProxyConnectionStringSchema.optional(),
+				stepLimit: z.number().int().min(1).optional(),
+			})
+		)
+		.optional(),
+	workflowExports: z
+		.record(
+			z.string(),
+			z.object({
+				name: z.string(),
+				events: z.array(ArtifactsEventSubscriptionSchema).optional(),
 				stepLimit: z.number().int().min(1).optional(),
 			})
 		)
 		.optional(),
 	pipelines: z
 		.union([z.record(z.string(), V4PipelineSchema), z.array(z.string())])
+		.optional(),
+	k2: z
+		.record(
+			z.string(),
+			z.object({
+				stream: z.string(),
+				remoteProxyConnectionString:
+					RemoteProxyConnectionStringSchema.optional(),
+			})
+		)
 		.optional(),
 	secretsStoreSecrets: z
 		.record(
@@ -463,9 +525,17 @@ const V4WorkerOptionsShapeSchema = z.object({
 		.object({ send_email: z.array(V4EmailBindingOptionsSchema).optional() })
 		.optional(),
 	analyticsEngineDatasets: z
-		.record(z.string(), z.object({ dataset: z.string() }))
+		.record(
+			z.string(),
+			z.object({
+				dataset: z.string(),
+				remoteProxyConnectionString:
+					RemoteProxyConnectionStringSchema.optional(),
+			})
+		)
 		.optional(),
 	ai: V4RemoteBindingWithNameSchema.optional(),
+	analyticsSql: V4RemoteBindingWithNameSchema.optional(),
 	agentMemory: z
 		.record(
 			z.string(),
@@ -498,7 +568,6 @@ const V4WorkerOptionsShapeSchema = z.object({
 			})
 		)
 		.optional(),
-	websearch: z.record(z.string(), V4RemoteBindingSchema).optional(),
 	browserRendering: z
 		.object({
 			binding: z.string(),
@@ -578,6 +647,16 @@ const V4WorkerOptionsShapeSchema = z.object({
 			})
 		)
 		.optional(),
+	realtimekit: z
+		.record(
+			z.string(),
+			z.object({
+				app_id: z.string(),
+				remoteProxyConnectionString:
+					RemoteProxyConnectionStringSchema.optional(),
+			})
+		)
+		.optional(),
 	artifacts: z
 		.record(
 			z.string(),
@@ -641,9 +720,13 @@ export const V4SharedOptionsSchema = z.object({
 	logRequests: z.boolean().default(true),
 	/** Root directory for persisted local resource state; relative to cwd if not absolute. */
 	resourcePersistencePath: z.string().optional(),
+	/** Per-instance root for resources that cannot participate in shared storage. */
+	isolatedResourcePersistencePath: z.string().optional(),
 	/** Project temp directory for plugin files; relative to cwd if not absolute. */
 	resourceTmpPath: z.string().optional(),
 	stripDisablePrettyError: z.boolean().default(true),
+	unsafeImageUrlTransformationsPassthrough: z.boolean().optional(),
+	unsafeImageUrlTransformationsFetchViaPublicUrl: z.boolean().optional(),
 	telemetry: z
 		.object({
 			enabled: z.boolean().default(false),
@@ -731,7 +814,10 @@ export type V4DurableObject = {
 	unsafeUniqueKey?: string | symbol;
 	unsafePreventEviction?: boolean;
 	remoteProxyConnectionString?: RemoteProxyConnectionString;
-	container?: { imageName: string };
+	container?: {
+		imageName?: string;
+		images?: { name: string; image: string }[];
+	};
 };
 export type V4QueueProducerOptions = {
 	queueName: string;
@@ -757,6 +843,7 @@ export type V4WorkerOptionsShape = {
 	compatibilityFlags?: string[];
 	unsafeInspectorProxy?: boolean;
 	routes?: string[];
+	cronTriggers?: string[];
 	bindings?: Record<string, Json>;
 	wasmBindings?: Record<string, string | Uint8Array>;
 	textBlobBindings?: Record<string, string>;
@@ -771,15 +858,27 @@ export type V4WorkerOptionsShape = {
 		entrypoint?: string;
 		proxy?: boolean;
 	}>;
+	connectHandlers?: Array<
+		| { protocol: "tcp"; port: number; address?: string }
+		| {
+				protocol: "udp";
+				port: number;
+				address?: string;
+				idleTimeoutMs?: number;
+				maxPendingBytes?: number;
+		  }
+	>;
 	unsafeOverrideFetchWorker?: string;
 	unsafeEvalBinding?: string;
 	unsafeUseModuleFallbackService?: boolean;
 	unsafeRegisterWorker?: boolean;
-	hasAssetsAndIsVitest?: boolean;
 	tails?: V4ServiceDesignator[];
 	streamingTails?: V4ServiceDesignator[];
 	stripCfConnectingIp?: boolean;
 	zone?: string;
+	routeHostname?: string;
+	access?: { aud: string; identity?: Record<string, unknown> };
+	imageUrlTransformations?: { enabled: boolean; allowedOrigins?: string[] };
 	unsafeBindings?: Array<{
 		name: string;
 		type: string;
@@ -808,7 +907,15 @@ export type V4WorkerOptionsShape = {
 				  })
 		  >
 		| string[];
-	hyperdrives?: Record<string, string | URL>;
+	hyperdrives?: Record<
+		string,
+		| string
+		| URL
+		| {
+				id?: string;
+				remoteProxyConnectionString: RemoteProxyConnectionString;
+		  }
+	>;
 	ratelimits?: Record<
 		string,
 		{ namespace_id: string; simple: { limit: number; period?: 10 | 60 } }
@@ -831,7 +938,15 @@ export type V4WorkerOptionsShape = {
 			className: string;
 			scriptName?: string;
 			external?: boolean;
-			remoteProxyConnectionString?: RemoteProxyConnectionString;
+			events?: ArtifactsEventSubscription[];
+			stepLimit?: number;
+		}
+	>;
+	workflowExports?: Record<
+		string,
+		{
+			name: string;
+			events?: ArtifactsEventSubscription[];
 			stepLimit?: number;
 		}
 	>;
@@ -843,6 +958,7 @@ export type V4WorkerOptionsShape = {
 				| ({ pipeline: string } & V4RemoteBinding)
 		  >
 		| string[];
+	k2?: Record<string, { stream: string } & V4RemoteBinding>;
 	secretsStoreSecrets?: Record<
 		string,
 		{ store_id: string; secret_name: string }
@@ -865,8 +981,12 @@ export type V4WorkerOptionsShape = {
 			)
 		>;
 	};
-	analyticsEngineDatasets?: Record<string, { dataset: string }>;
+	analyticsEngineDatasets?: Record<
+		string,
+		{ dataset: string } & V4RemoteBinding
+	>;
 	ai?: V4RemoteBindingWithName;
+	analyticsSql?: V4RemoteBindingWithName;
 	agentMemory?: Record<string, { namespace: string } & V4RemoteBinding>;
 	aiSearchNamespaces?: Record<
 		string,
@@ -876,7 +996,6 @@ export type V4WorkerOptionsShape = {
 		string,
 		{ namespace?: string; instance_name?: string } & V4RemoteBinding
 	>;
-	websearch?: Record<string, V4RemoteBinding>;
 	browserRendering?: V4RemoteBindingWithName & { headful?: boolean };
 	dispatchNamespaces?: Record<string, { namespace: string } & V4RemoteBinding>;
 	images?: V4RemoteBindingWithName;
@@ -893,6 +1012,7 @@ export type V4WorkerOptionsShape = {
 	>;
 	helloWorld?: Record<string, { enable_timer?: boolean }>;
 	flagship?: Record<string, { app_id: string } & V4RemoteBinding>;
+	realtimekit?: Record<string, { app_id: string } & V4RemoteBinding>;
 	artifacts?: Record<string, { namespace: string } & V4RemoteBinding>;
 	workerLoaders?: Record<string, Record<string, never>>;
 	media?: V4RemoteBindingWithName;
@@ -928,8 +1048,11 @@ export type V4SharedOptions = {
 	unsafeInspectDurableObjects?: boolean;
 	logRequests?: boolean;
 	resourcePersistencePath?: string;
+	isolatedResourcePersistencePath?: string;
 	resourceTmpPath?: string;
 	stripDisablePrettyError?: boolean;
+	unsafeImageUrlTransformationsPassthrough?: boolean;
+	unsafeImageUrlTransformationsFetchViaPublicUrl?: boolean;
 	telemetry?: { enabled?: boolean; deviceId?: string };
 	publicUrl?: string;
 	containerEngine?:

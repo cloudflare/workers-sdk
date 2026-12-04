@@ -1,39 +1,41 @@
 import path from "node:path";
-import { extractBindingsOfType } from "@cloudflare/deploy-helpers";
 import {
+	DEFAULT_COMPAT_DATE,
 	getRegistryPath,
-	getTodaysCompatDate,
 } from "@cloudflare/workers-utils";
+import {
+	createArtifactsLocalDefaultWarner,
+	extractBindingsOfType,
+} from "@cloudflare/workers-utils/config";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { getAssetsOptions } from "../../../assets";
 import { readConfig } from "../../../config";
 import { partitionDurableObjectBindings } from "../../../deployment-bundle/entry";
-import { DEFAULT_MODULE_RULES } from "../../../deployment-bundle/rules";
 import { getBindings } from "../../../dev";
 import { getDurableObjectClassNameToUseSQLiteMap } from "../../../dev/class-names-sqlite";
+import { getVarsForDev } from "../../../dev/dev-vars";
 import {
 	buildAssetOptions,
 	buildMiniflareBindingOptions,
-	buildSitesOptions,
 	getDefaultProjectTmpPath,
 } from "../../../dev/miniflare";
+import {
+	getMiniflareWorkerOptions,
+	getZoneFromConfig,
+} from "../../../dev/miniflare-options";
 import { logger } from "../../../logger";
-import { getSiteAssetPaths } from "../../../sites";
 import { dedent } from "../../../utils/dedent";
-import { getZoneFromRoute } from "../../../zones";
 import { maybeStartOrUpdateRemoteProxySession } from "../../remoteBindings";
 import { CacheStorage } from "./caches";
 import { ExecutionContext } from "./executionContext";
-// TODO: import from `@cloudflare/workers-utils` after migrating to `tsdown`
-// This is a temporary fix to ensure that the types are included in the build output
+import type { RemoteProxySession } from "../../remoteBindings";
+import type { IncomingRequestCfProperties } from "@cloudflare/workers-types/experimental";
+import type { AssetsOptions, Binding } from "@cloudflare/workers-utils";
 import type {
-	AssetsOptions,
 	Config,
 	RawConfig,
 	RawEnvironment,
-} from "../../../../../workers-utils/src";
-import type { RemoteProxySession } from "../../remoteBindings";
-import type { IncomingRequestCfProperties } from "@cloudflare/workers-types/experimental";
+} from "@cloudflare/workers-utils/config";
 import type {
 	RemoteProxyConnectionString,
 	V4MiniflareOptions,
@@ -41,40 +43,32 @@ import type {
 	V4WorkerOptions,
 } from "miniflare";
 
-export { getVarsForDev as unstable_getVarsForDev } from "../../../dev/dev-vars";
+/**
+ * Resolve local variable bindings from a Wrangler config and development env files.
+ *
+ * This wrapper keeps the bundled helper out of Wrangler's published type imports.
+ */
+export function unstable_getVarsForDev(
+	configPath: string | undefined,
+	envFiles: string[] | undefined,
+	vars: Config["vars"],
+	env: string | undefined,
+	silent = false,
+	secrets?: Config["secrets"]
+): Record<
+	string,
+	Extract<Binding, { type: "plain_text" | "json" | "secret_text" }>
+> {
+	return getVarsForDev(configPath, envFiles, vars, env, silent, secrets);
+}
 export { readConfig as unstable_readConfig };
 export { getDurableObjectClassNameToUseSQLiteMap as unstable_getDurableObjectClassNameToUseSQLiteMap };
 
 /**
- * @deprecated Use today's date as the compatibility date instead.
+ * @deprecated Set a compatibility date explicitly instead.
  */
 export function unstable_getDevCompatibilityDate() {
-	return getTodaysCompatDate();
-}
-
-/**
- * Derive the zone value used for the outbound `CF-Worker` header from a
- * normalized Wrangler config, for callers outside of `wrangler dev`
- * (`getPlatformProxy`, `unstable_getMiniflareWorkerOptions`).
- *
- * Falls back to the zone of the first configured route (via
- * {@link getZoneFromRoute}, which prefers the route's `zone_name` field
- * when present and otherwise falls back to the pattern's hostname), or
- * `undefined` if no routes are set — in which case Miniflare keeps its
- * default of `${workerName}.example.com`.
- *
- * `dev.host` is intentionally NOT consulted here: the `dev` config block is
- * specific to `wrangler dev` and should not influence behaviour under
- * `@cloudflare/vite-plugin`, `@cloudflare/vitest-pool-workers`, or
- * `getPlatformProxy`. Users who need a custom `CF-Worker` host in those
- * environments should configure a `route` instead.
- */
-function getZoneFromConfig(config: Config): string | undefined {
-	const firstRoute = config.route ?? config.routes?.[0];
-	if (firstRoute) {
-		return getZoneFromRoute(firstRoute);
-	}
-	return undefined;
+	return DEFAULT_COMPAT_DATE;
 }
 
 export type {
@@ -129,6 +123,11 @@ export type GetPlatformProxyOptions = {
 	remoteBindings?: boolean;
 };
 
+// Remembers warnings per config file, so a framework that calls
+// `getPlatformProxy()` again after a config change doesn't repeat them.
+const warnForArtifactsLocalDefault =
+	createArtifactsLocalDefaultWarner("wrangler");
+
 /**
  * Result of the `getPlatformProxy` utility
  */
@@ -178,6 +177,20 @@ export async function getPlatformProxy<
 		config: options.configPath,
 		env,
 	});
+
+	if (options.remoteBindings !== false) {
+		warnForArtifactsLocalDefault(
+			{
+				// A relative path names a different file after a directory change.
+				id: config.configPath ? path.resolve(config.configPath) : process.cwd(),
+				bindings: config.artifacts.map(({ binding, remote }) => ({
+					name: binding,
+					remote,
+				})),
+			},
+			(message) => logger.warn(message)
+		);
+	}
 
 	let remoteProxySession: RemoteProxySession | undefined = undefined;
 	if (config.configPath && options.remoteBindings !== false) {
@@ -288,14 +301,19 @@ async function getMiniflareOptionsFromConfig(args: {
 			bindings,
 			queueConsumers: undefined,
 			migrations: config.migrations,
-			exports: config.exports,
+			// The platform proxy doesn't run the Worker's code, so it can't run the
+			// Workflows the Worker exports.
+			exports:
+				config.exports &&
+				Object.fromEntries(
+					Object.entries(config.exports).filter(
+						([, exported]) => exported.type !== "workflow"
+					)
+				),
 			tails: [],
 			streamingTails: [],
-			containerDOClassNames: new Set(
-				config.containers?.map((c) => c.class_name)
-			),
-			containerBuildId: undefined,
-			enableContainers: config.dev.enable_containers,
+			// Platform proxy does not prepare local Container images.
+			enableContainers: false,
 		},
 		remoteProxyConnectionString
 	);
@@ -329,7 +347,9 @@ async function getMiniflareOptionsFromConfig(args: {
 		rootPath: projectRoot,
 		workers: [
 			{
-				script: "",
+				script:
+					// Asset misses still route to this placeholder Worker, so terminate them instead of letting workerd's default handler forward back to this instance.
+					"export default { fetch() { return new Response(null, { status: 404 }); } };",
 				modules: true,
 				name: config.name,
 				zone: getZoneFromConfig(config),
@@ -431,95 +451,11 @@ export function unstable_getMiniflareWorkerOptions(
 		containerBuildId?: string;
 	}
 ): Unstable_MiniflareWorkerOptions {
-	const config =
+	return getMiniflareWorkerOptions(
 		typeof configOrConfigPath === "string"
 			? readConfig({ config: configOrConfigPath, env })
-			: configOrConfigPath;
-
-	const modulesRules: V4ModuleRule[] = config.rules
-		.concat(DEFAULT_MODULE_RULES)
-		.map((rule) => ({
-			type: rule.type,
-			include: rule.globs,
-			fallthrough: rule.fallthrough,
-		}));
-
-	const containerDOClassNames = new Set(
-		config.containers?.map((c) => c.class_name)
-	);
-	const bindings = getBindings(
-		config,
+			: configOrConfigPath,
 		env,
-		options?.envFiles,
-		true,
-		undefined,
-		undefined
+		options
 	);
-
-	const enableContainers =
-		options?.overrides?.enableContainers !== undefined
-			? options?.overrides?.enableContainers
-			: config.dev.enable_containers;
-
-	const { bindingOptions, externalWorkers } = buildMiniflareBindingOptions(
-		{
-			name: config.name,
-			complianceRegion: config.compliance_region,
-			bindings,
-			queueConsumers: config.queues.consumers,
-			migrations: config.migrations,
-			exports: config.exports,
-			tails: config.tail_consumers,
-			streamingTails: config.streaming_tail_consumers,
-			containerDOClassNames,
-			containerBuildId: options?.containerBuildId,
-			enableContainers,
-		},
-		options?.remoteProxyConnectionString
-	);
-
-	const sitesAssetPaths = getSiteAssetPaths(config);
-	const sitesOptions = buildSitesOptions({ legacyAssetPaths: sitesAssetPaths });
-	const projectRoot = config.userConfigPath
-		? path.dirname(config.userConfigPath)
-		: process.cwd();
-	// Only resolve assets if a directory is available (from config or overrides).
-	// When assets are configured without a directory (e.g. when using
-	// @cloudflare/vite-plugin, which handles asset serving independently),
-	// there's nothing for Miniflare to serve, so skip asset setup entirely.
-	const hasAssetsDirectory =
-		config.assets?.directory || options?.overrides?.assets?.directory;
-	const processedAssetOptions = hasAssetsDirectory
-		? getAssetsOptions({
-				args: {
-					assets: undefined,
-				},
-				config,
-				// For getPlatformProxy we don't need to validate the directory's existence
-				validateDirectoryExistence: false,
-				overrides: options?.overrides?.assets,
-			})
-		: undefined;
-	const assetOptions = processedAssetOptions
-		? buildAssetOptions({ assets: processedAssetOptions })
-		: {};
-
-	const workerOptions: SourcelessWorkerOptions = {
-		rootPath: projectRoot,
-		compatibilityDate: config.compatibility_date,
-		compatibilityFlags: config.compatibility_flags,
-		modulesRules,
-		zone: getZoneFromConfig(config),
-
-		...bindingOptions,
-		...sitesOptions,
-		...assetOptions,
-	};
-
-	return {
-		workerOptions,
-		define: config.define,
-		main: config.main,
-		externalWorkers,
-	};
 }

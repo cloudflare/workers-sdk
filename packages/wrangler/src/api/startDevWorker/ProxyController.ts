@@ -26,6 +26,8 @@ import {
 import { validateHttpsOptions } from "../../https-options";
 import { logger } from "../../logger";
 import { getSourceMappedStack } from "../../sourcemap";
+import { escapeTerminalControls } from "../../utils/escape-terminal-controls";
+import { BUN_UNSUPPORTED_MESSAGE, isBun } from "../../utils/is-bun";
 import { Controller } from "./BaseController";
 import { castErrorCause } from "./events";
 import { createDeferred } from "./utils";
@@ -88,6 +90,9 @@ export class ProxyController extends Controller {
 			httpsKey: cert?.key,
 			stripDisablePrettyError: false,
 			unsafeLocalExplorer: false,
+			// The user Worker's Miniflare instance (or the edge, in remote mode)
+			// handles `/cdn-cgi/image/`
+			unsafeImageUrlTransformationsPassthrough: true,
 			workers: [
 				{
 					name: "ProxyWorker",
@@ -116,6 +121,12 @@ export class ProxyController extends Controller {
 					},
 					bindings: {
 						PROXY_CONTROLLER_AUTH_SECRET: this.secret,
+						// Bun's `fetch()` ignores the undici `dispatcher` that carries
+						// control messages here, so the ProxyWorker would queue every
+						// request forever waiting for a `play` message.
+						...(isBun() && {
+							UNSUPPORTED_RUNTIME_MESSAGE: BUN_UNSUPPORTED_MESSAGE,
+						}),
 					},
 
 					// no need to use file-system, so don't
@@ -521,8 +532,13 @@ export class ProxyController extends Controller {
 					return;
 				}
 
-				const stack = getSourceMappedStack(message.params.exceptionDetails);
-				logger.error(message.params.exceptionDetails.text, stack);
+				const { exceptionDetails } = message.params;
+				const { text } = exceptionDetails;
+				const stack = getSourceMappedStack(exceptionDetails);
+				logger.error(
+					escapeTerminalControls(text),
+					escapeTerminalControls(stack)
+				);
 				// Also surface the exception as a typed event so programmatic
 				// startWorker consumers can observe runtime errors without
 				// scraping logs (re-emitted externally by DevEnv, like
@@ -530,9 +546,9 @@ export class ProxyController extends Controller {
 				this.bus.dispatch({
 					type: "runtimeError",
 					source: "ProxyController",
-					text: message.params.exceptionDetails.text,
+					text,
 					stack,
-					exceptionDetails: message.params.exceptionDetails,
+					exceptionDetails,
 				});
 				break;
 			}

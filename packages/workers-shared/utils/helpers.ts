@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { isAbsolute, resolve, sep } from "node:path";
+import { TextDecoder } from "node:util";
 import ignore from "ignore";
 import mime from "mime";
 import {
@@ -62,13 +64,50 @@ export function maybeGetFile(filePath: PathOrFileDescriptor) {
 	}
 }
 
+/** An ignore file whose encoding cannot be used to match asset paths. */
+export class InvalidAssetsIgnoreError extends Error {
+	constructor(filePath: string) {
+		super(
+			`The .assetsignore file at "${filePath}" must be UTF-8 encoded and must not contain null characters. Save the file as UTF-8 and try again.`
+		);
+		this.name = "InvalidAssetsIgnoreError";
+	}
+}
+
+/** Read ignore patterns without silently replacing undecodable characters. */
+function readAssetsIgnoreFile(filePath: string): string | undefined {
+	let contents: Buffer;
+	try {
+		contents = readFileSync(filePath);
+	} catch (error) {
+		if (thrownIsDoesNotExistError(error)) {
+			return;
+		}
+		throw error;
+	}
+
+	try {
+		const text = new TextDecoder("utf-8", { fatal: true }).decode(contents);
+		// BOM-less UTF-16 can be valid UTF-8 bytes but cannot form usable patterns.
+		if (text.includes("\0")) {
+			throw new Error("Ignore patterns contain a null character.");
+		}
+		return text;
+	} catch {
+		throw new InvalidAssetsIgnoreError(filePath);
+	}
+}
+
 /**
  * Create a function for filtering out ignored assets.
  *
- * The generated function takes an asset path, relative to the asset directory,
- * and returns true if the asset should not be ignored.
+ * The generated filter returns true if a path relative to the asset directory
+ * should be ignored.
  */
-export async function createAssetsIgnoreFunction(dir: string) {
+export async function createAssetsIgnoreFunction(
+	dir: string,
+	fallbackPatterns: readonly string[] = []
+) {
 	const cfAssetIgnorePath = resolve(dir, CF_ASSETS_IGNORE_FILENAME);
 
 	const ignorePatterns = [
@@ -80,14 +119,45 @@ export async function createAssetsIgnoreFunction(dir: string) {
 	];
 
 	let assetsIgnoreFilePresent = false;
-	const assetsIgnore = maybeGetFile(cfAssetIgnorePath);
+	const assetsIgnore = readAssetsIgnoreFile(cfAssetIgnorePath);
 	if (assetsIgnore !== undefined) {
 		assetsIgnoreFilePresent = true;
-		ignorePatterns.push(...assetsIgnore.split("\n"));
+		ignorePatterns.push(...assetsIgnore.split(/\r?\n/));
+	} else {
+		ignorePatterns.push(...fallbackPatterns);
 	}
 
 	return {
 		assetsIgnoreFunction: createPatternMatcher(ignorePatterns, true),
 		assetsIgnoreFilePresent,
+	};
+}
+
+/** Create a copy filter that honors `.assetsignore` and preserves root asset metadata. */
+export async function createAssetsCopyFilter(
+	dir: string,
+	fallbackPatterns?: readonly string[]
+) {
+	const { assetsIgnoreFunction } = await createAssetsIgnoreFunction(
+		dir,
+		fallbackPatterns
+	);
+	return async (relativePath: string): Promise<boolean> => {
+		if (
+			[
+				CF_ASSETS_IGNORE_FILENAME,
+				HEADERS_FILENAME,
+				REDIRECTS_FILENAME,
+			].includes(relativePath)
+		) {
+			return true;
+		}
+		const ignoredAsFile = assetsIgnoreFunction(relativePath);
+		const ignoredAsDirectory = assetsIgnoreFunction(`${relativePath}/`);
+		if (ignoredAsFile === ignoredAsDirectory) {
+			return !ignoredAsFile;
+		}
+		const stats = await stat(resolve(dir, relativePath));
+		return !(stats.isDirectory() ? ignoredAsDirectory : ignoredAsFile);
 	};
 }

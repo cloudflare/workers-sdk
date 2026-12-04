@@ -15,6 +15,8 @@ export interface AutoConfigLogger {
 	error(...args: unknown[]): void;
 }
 
+export type AutoConfigTarget = "cf" | "wrangler";
+
 /**
  * Dialog interface for interactive prompts.
  * Callers provide their own implementation (e.g., using `prompts`, `inquirer`, or a custom UI).
@@ -83,6 +85,11 @@ export interface AutoConfigContext {
 	dialogs: AutoConfigDialogs;
 	/**
 	 * Runs a shell command in the given directory.
+	 *
+	 * For the cf target, commands may use bare framework executables. Implementations
+	 * must resolve executables from the detected details' `nodeModulesPaths`, adding
+	 * `.bin` to each directory. These paths stop at the detected workspace root;
+	 * standalone applications must not use unrelated parent installations.
 	 *
 	 * @param command - The shell command string to execute
 	 * @param cwd - The working directory for the command

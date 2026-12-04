@@ -3,7 +3,10 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { UserError } from "@cloudflare/workers-utils";
-import type { SpawnSyncReturns } from "node:child_process";
+import type {
+	SpawnSyncOptionsWithStringEncoding,
+	SpawnSyncReturns,
+} from "node:child_process";
 
 // This module is deliberately synchronous (`spawnSync`, `existsSync`,
 // `writeFileSync`): the `KeyProvider` / `CredentialStore` contract it
@@ -33,34 +36,35 @@ export const PINNED_KEYRING_VERSION = "1.3.0";
 export type NpmRunner = (args: string[]) => SpawnSyncReturns<string>;
 
 function defaultNpmRunner(args: string[]): SpawnSyncReturns<string> {
-	// `shell: true` on Windows so `spawnSync` resolves the `npm.cmd` /
-	// `npm.ps1` shim that ships with Node for Windows.
-	//
-	// This is the *only* way to launch a `.cmd`/`.bat` since Node
-	// 20.12.2 / 21.7.2 / 22.x: CVE-2024-27980 made the runtime refuse to
-	// spawn batch files without an explicit `shell: true`. Spawning
-	// `npm.cmd` directly with `shell: false` (a common pre-CVE pattern)
-	// now throws `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`-style
-	// errors on supported Node versions. See
-	// https://nodejs.org/en/blog/vulnerability/april-2024-security-releases-2
-	//
-	// `shell: true` does pass arguments through `cmd.exe`, which in
-	// principle interprets `&|<>^` etc. as metacharacters. The only
-	// path-shaped argument we pass is the `--prefix` value derived from
-	// the consumer-provided config path, which is built from `HOME` /
-	// `APPDATA` (i.e. the user's own env vars — not attacker-controlled
-	// input). Node's array-form arg handling for shell launches on
-	// Windows also applies the upstream CVE-2024-27980 escaping fix.
-	// Defense-in-depth concern, not a real injection surface; the
-	// alternative (`shell: false`) is incompatible with .cmd files on
-	// modern Node, so we accept the trade-off.
-	//
-	// On POSIX `shell: false` keeps the argv shape simple.
-	return spawnSync("npm", args, {
+	const options: SpawnSyncOptionsWithStringEncoding = {
 		encoding: "utf-8",
 		stdio: ["ignore", "pipe", "pipe"],
-		shell: process.platform === "win32",
-	});
+	};
+	if (process.platform === "win32") {
+		// A shell on Windows so `spawnSync` resolves the `npm.cmd` shim that
+		// ships with Node for Windows.
+		//
+		// This is the *only* way to launch a `.cmd`/`.bat` since Node
+		// 20.12.2 / 21.7.2 / 22.x: CVE-2024-27980 made the runtime refuse to
+		// spawn batch files without an explicit `shell: true`. See
+		// https://nodejs.org/en/blog/vulnerability/april-2024-security-releases-2
+		//
+		// Node joins shell arguments with spaces without quoting them, so
+		// `cmd.exe` would split a path such as `C:\Users\John Smith\...`, and it
+		// expands `%NAME%` even inside quotes. Each argument goes through an env
+		// var referenced as `"%VAR%"` instead: `cmd.exe` expands it in a single
+		// pass, so the value stays literal and the quotes keep spaces and `&|<>^`
+		// intact. A single command string also avoids Node's DEP0190 warning.
+		const env: NodeJS.ProcessEnv = { ...process.env };
+		const quotedArgRefs = args.map((arg, i) => {
+			const name = `WORKERS_AUTH_NPM_ARG_${i}`;
+			env[name] = arg;
+			return `"%${name}%"`;
+		});
+		const command = ["npm", ...quotedArgRefs].join(" ");
+		return spawnSync(command, { ...options, env, shell: true });
+	}
+	return spawnSync("npm", args, options);
 }
 
 let npmRunner: NpmRunner = defaultNpmRunner;
@@ -112,6 +116,37 @@ function getInstalledBindingPath(installDir: string): string {
 }
 
 /**
+ * Whether `candidate` is a binding this process can actually load.
+ *
+ * The presence of `index.js` is *not* sufficient evidence of a working
+ * install. `@napi-rs/keyring`'s `index.js` `require`s a platform-specific
+ * `.node` binary, which is a separate optional dependency: an `npm install`
+ * that is interrupted, runs out of disk, or fails to fetch the platform
+ * package can leave `index.js` on disk with no loadable binary beside it.
+ *
+ * Probing with a real `require` is the only honest test, because that is
+ * exactly what {@link resolveKeyringEntryFactory} does moments later. Without
+ * it, a half-installed binding is reported as "available" forever: the
+ * resolver never re-runs the install, and every credential read and write
+ * throws a raw module-resolution error instead.
+ *
+ * `require` caches on success, so the load is not repeated when the factory
+ * subsequently resolves the same path. This only runs on the Windows keyring
+ * opt-in path, so it never `dlopen`s a native binary for users who have not
+ * opted in.
+ */
+function canLoadKeyringBinding(candidate: string): boolean {
+	try {
+		createRequire(candidate)(candidate);
+		return true;
+	} catch {
+		// Missing or unloadable native binary: treat the install as absent so
+		// the caller reinstalls rather than failing on every credential access.
+		return false;
+	}
+}
+
+/**
  * Locate an installed `@napi-rs/keyring` binding usable from this process.
  *
  * Search order:
@@ -119,6 +154,11 @@ function getInstalledBindingPath(installDir: string): string {
  *   2. The user's global npm root, so a manual `npm install -g
  *      @napi-rs/keyring` works in CI environments where the lazy install
  *      path is unavailable.
+ *
+ * A candidate only counts when it actually loads (see
+ * {@link canLoadKeyringBinding}) — a half-installed binding is reported as
+ * absent so the caller reinstalls it, rather than being trusted forever on the
+ * strength of an `index.js` that cannot be required.
  *
  * Returns `null` when no binding is available; callers handle the missing
  * binding case explicitly so they can surface remediation instructions.
@@ -135,7 +175,7 @@ export function findKeyringBinding(installDir: string): string | null {
 		return cached;
 	}
 	const lazy = getInstalledBindingPath(installDir);
-	if (existsSync(path.join(lazy, "index.js"))) {
+	if (existsSync(path.join(lazy, "index.js")) && canLoadKeyringBinding(lazy)) {
 		cachedBindingPathByDir.set(installDir, lazy);
 		return lazy;
 	}
@@ -143,7 +183,10 @@ export function findKeyringBinding(installDir: string): string | null {
 		const r = npmRunner(["root", "-g"]);
 		if (r.status === 0) {
 			const global = path.join(r.stdout.trim(), "@napi-rs", "keyring");
-			if (existsSync(path.join(global, "index.js"))) {
+			if (
+				existsSync(path.join(global, "index.js")) &&
+				canLoadKeyringBinding(global)
+			) {
 				cachedBindingPathByDir.set(installDir, global);
 				return global;
 			}
@@ -160,9 +203,10 @@ export function findKeyringBinding(installDir: string): string | null {
  * Install `@napi-rs/keyring` into the private install dir using the user's
  * `npm`.
  *
- * Throws a {@link UserError} when `npm` cannot be spawned or returns a
- * non-zero exit code, so callers can surface actionable remediation hints
- * rather than a raw stack trace.
+ * Throws a {@link UserError} when `npm` cannot be spawned, returns a non-zero
+ * exit code, or exits cleanly without leaving a loadable binding behind, so
+ * callers can surface actionable remediation hints rather than a raw stack
+ * trace.
  */
 export function installKeyringBindingSync(installDir: string): void {
 	const dir = installDir;
@@ -213,10 +257,32 @@ export function installKeyringBindingSync(installDir: string): void {
 			{ telemetryMessage: "workers-auth keyring npm install failed" }
 		);
 	}
-	// Fresh install landed on disk — invalidate the cached "not found"
-	// result for this install dir so the next `findKeyringBinding()` call
-	// picks the new path up immediately instead of returning the stale `null`.
+	// Something landed on disk — invalidate the cached "not found" result for
+	// this install dir so the verification below, and every later
+	// `findKeyringBinding()` call, re-probes instead of returning the stale
+	// `null`.
 	cachedBindingPathByDir.delete(installDir);
+
+	// A zero exit code is not evidence of a usable binding. The
+	// platform-specific `.node` binary ships as an *optional* dependency of
+	// `@napi-rs/keyring`, and npm exits 0 when an optional dependency cannot
+	// be fetched — as it also does when configured to skip optional
+	// dependencies entirely. Reporting success here would leave the resolver
+	// on the `needs-install` branch, which only latches its session failure
+	// flag when the install *throws*: it would therefore respawn this whole
+	// install on every credential read and write, and still fail at the end
+	// of each one. Failing loudly instead bounds the retries to one per
+	// session and routes the user through the normal remediation/fallback
+	// path.
+	if (findKeyringBinding(installDir) === null) {
+		throw new UserError(
+			`\`npm\` reported success but the \`@napi-rs/keyring\` native binding still cannot be loaded.\n\n` +
+				`Its platform-specific binary ships as a separate optional package, so a download that was skipped or interrupted leaves the binding unusable.\n\n` +
+				`Retry once the underlying issue is fixed, or install the binding globally:\n` +
+				`  npm install -g @napi-rs/keyring@${PINNED_KEYRING_VERSION}`,
+			{ telemetryMessage: "workers-auth keyring install incomplete" }
+		);
+	}
 }
 
 /**
@@ -261,6 +327,13 @@ interface KeyringModule {
 /**
  * Resolve the active keyring entry factory, loading the lazy-installed
  * binding from `installDir` when no test override is registered.
+ *
+ * Callers are expected to have resolved the binding's availability first, so a
+ * missing binding here means it went away between resolution and use (an
+ * uninstall, or a directory cleaned up mid-session). That is rare enough to be
+ * close to an internal invariant violation, but it is still the user's machine
+ * that has to be fixed, so it carries the same remediation hint as the
+ * installer rather than a bare stack trace.
  */
 export function resolveKeyringEntryFactory(
 	installDir: string
@@ -270,8 +343,11 @@ export function resolveKeyringEntryFactory(
 	}
 	const bindingPath = findKeyringBinding(installDir);
 	if (bindingPath === null) {
-		throw new Error(
-			"`@napi-rs/keyring` binding not found. Call `installKeyringBindingSync()` first."
+		throw new UserError(
+			`The \`@napi-rs/keyring\` native binding is not available.\n\n` +
+				`Retry the command, or install the binding globally:\n` +
+				`  npm install -g @napi-rs/keyring@${PINNED_KEYRING_VERSION}`,
+			{ telemetryMessage: "workers-auth keyring binding not loadable" }
 		);
 	}
 	const mod = createRequire(bindingPath)(bindingPath) as KeyringModule;

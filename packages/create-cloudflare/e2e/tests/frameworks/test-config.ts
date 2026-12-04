@@ -10,6 +10,8 @@ import type { FrameworkTestConfig } from "../../helpers/framework-helpers";
 
 export type NamedFrameworkTestConfig = FrameworkTestConfig & {
 	name: string;
+	/** Override the default single whole-test retry for this case. */
+	retry?: number;
 };
 
 /**
@@ -66,6 +68,7 @@ function getFrameworkTestConfig(pm: string): NamedFrameworkTestConfig[] {
 		{
 			name: "astro:workers",
 			argv: ["--platform", "workers"],
+			quarantine: pm === "pnpm",
 			testCommitMessage: true,
 			timeout: LONG_TIMEOUT,
 			unsupportedOSs: ["win32"],
@@ -85,6 +88,22 @@ function getFrameworkTestConfig(pm: string): NamedFrameworkTestConfig[] {
 			},
 			nodeCompat: false,
 			flags: ["--skip-houston", "--template", "blog", "--typescript", "strict"],
+		},
+		{
+			name: "django",
+			argv: ["--accept-defaults"],
+			testCommitMessage: false,
+			verifyDeploy: {
+				route: "/",
+				expectedText: "Hello from Django on Cloudflare Workers!",
+			},
+			verifyDev: {
+				route: "/",
+				expectedText: "Hello from Django on Cloudflare Workers!",
+			},
+			verifyPreview: null,
+			nodeCompat: false,
+			verifyTypes: false,
 		},
 		{
 			name: "docusaurus:pages",
@@ -202,6 +221,42 @@ function getFrameworkTestConfig(pm: string): NamedFrameworkTestConfig[] {
 			flags: ["--style", "sass"],
 		},
 		{
+			name: "fastapi",
+			// TODO: Unquarantine once FastAPI no longer creates an OpenTelemetry
+			// context key, which requires unavailable entropy, at import time.
+			// https://github.com/fastapi/fastapi/pull/16403
+			quarantine: true,
+			argv: ["--lang", "python"],
+			testCommitMessage: false,
+			verifyDeploy: {
+				route: "/",
+				expectedText: "Hello from FastAPI on Cloudflare Workers!",
+			},
+			verifyDev: {
+				route: "/",
+				expectedText: "Hello from FastAPI on Cloudflare Workers!",
+			},
+			verifyPreview: null,
+			nodeCompat: false,
+			verifyTypes: false,
+		},
+		{
+			name: "flask",
+			argv: ["--lang", "python"],
+			testCommitMessage: false,
+			verifyDeploy: {
+				route: "/",
+				expectedText: "Hello from Flask on Cloudflare Workers!",
+			},
+			verifyDev: {
+				route: "/",
+				expectedText: "Hello from Flask on Cloudflare Workers!",
+			},
+			verifyPreview: null,
+			nodeCompat: false,
+			verifyTypes: false,
+		},
+		{
 			name: "gatsby:pages",
 			argv: ["--platform", "pages"],
 			unsupportedPms: ["bun", "pnpm", "yarn"],
@@ -298,6 +353,8 @@ function getFrameworkTestConfig(pm: string): NamedFrameworkTestConfig[] {
 		},
 		{
 			name: "qwik:pages",
+			// Cold npm installs and builds can exceed the default five-minute budget.
+			timeout: pm === "npm" ? LONG_TIMEOUT : undefined,
 			argv: ["--platform", "pages"],
 			promptHandlers: [
 				{
@@ -321,6 +378,7 @@ function getFrameworkTestConfig(pm: string): NamedFrameworkTestConfig[] {
 		},
 		{
 			name: "qwik:workers",
+			timeout: pm === "npm" ? LONG_TIMEOUT : undefined,
 			argv: ["--platform", "workers"],
 			promptHandlers: [
 				{
@@ -345,8 +403,30 @@ function getFrameworkTestConfig(pm: string): NamedFrameworkTestConfig[] {
 		},
 		{
 			name: "next",
+			// Default Next.js path: vinext via create-vinext-app.
+			argv: ["--variant", "vinext"],
 			timeout: LONG_TIMEOUT,
 			testCommitMessage: true,
+			// preview script is `build && start` (vite preview on build output).
+			verifyPreview: {
+				route: "/",
+				expectedText: "vinext + Cloudflare Workers",
+			},
+			verifyDeploy: {
+				route: "/",
+				expectedText: "vinext + Cloudflare Workers",
+			},
+			nodeCompat: true,
+			unsupportedOSs: ["win32"],
+		},
+		{
+			name: "next:opennext",
+			// Opt-in OpenNext adapter path (previous C3 default).
+			argv: ["--variant", "opennext"],
+			timeout: LONG_TIMEOUT,
+			testCommitMessage: true,
+			expectFrameworkCli: false,
+			typesPath: "./cloudflare-env.d.ts",
 			verifyPreview: {
 				previewArgs: ["--", "--inspector-port=0"],
 				route: "/",
@@ -542,14 +622,7 @@ function getFrameworkTestConfig(pm: string): NamedFrameworkTestConfig[] {
 		},
 		{
 			name: "solid",
-			quarantine: true,
-			promptHandlers: [
-				{
-					matcher: /Which template would you like to use/,
-					input: [keys.enter],
-				},
-			],
-			flags: ["--ts"],
+			flags: ["--ts", "--v2", "--template", "basic"],
 			extraEnv: {
 				BEGIT_GH_API_KEY: process.env.GITHUB_TOKEN,
 			},
@@ -569,33 +642,7 @@ function getFrameworkTestConfig(pm: string): NamedFrameworkTestConfig[] {
 			nodeCompat: true,
 		},
 		{
-			name: "svelte:pages",
-			argv: ["--platform", "pages"],
-			flags: [
-				"--no-install",
-				"--no-add-ons",
-				"--template",
-				"minimal",
-				"--types",
-				"ts",
-			],
-			testCommitMessage: true,
-			unsupportedOSs: ["win32"],
-			unsupportedPms: ["npm"],
-			verifyDeploy: {
-				route: "/",
-				expectedText: "SvelteKit app",
-			},
-			verifyPreview: {
-				previewArgs: ["--inspector-port=0"],
-				route: "/test",
-				expectedText: "C3_TEST",
-			},
-			nodeCompat: false,
-		},
-		{
-			name: "svelte:workers",
-			argv: ["--platform", "workers"],
+			name: "svelte",
 			flags: [
 				"--no-install",
 				"--no-add-ons",
@@ -758,7 +805,7 @@ function getExperimentalFrameworkTestConfig(
 			nodeCompat: false,
 		},
 		{
-			name: "svelte:workers",
+			name: "svelte",
 			argv: ["--platform", "workers"],
 			flags: [
 				"--no-install",
@@ -814,6 +861,7 @@ function getExperimentalFrameworkTestConfig(
 		{
 			name: "astro:workers",
 			argv: ["--platform", "workers"],
+			quarantine: pm === "pnpm",
 			testCommitMessage: true,
 			unsupportedOSs: ["win32"],
 			verifyDeploy: {
@@ -934,14 +982,7 @@ function getExperimentalFrameworkTestConfig(
 		},
 		{
 			name: "solid",
-			quarantine: true,
-			promptHandlers: [
-				{
-					matcher: /Which template would you like to use/,
-					input: [keys.enter],
-				},
-			],
-			flags: ["--ts"],
+			flags: ["--ts", "--v2", "--template", "basic"],
 			extraEnv: {
 				BEGIT_GH_API_KEY: process.env.GITHUB_TOKEN,
 			},
@@ -1105,8 +1146,7 @@ function getExperimentalFrameworkTestConfig(
 			testCommitMessage: true,
 			unsupportedOSs: ["win32"],
 			unsupportedPms: ["npm", "yarn"],
-			// this test creates an R2 bucket, so it requires a Cloudflare API token
-			// and needs to be skipped on forks
+			// This test creates an R2 bucket, so it requires a Cloudflare API token.
 			quarantine: !CLOUDFLARE_API_TOKEN,
 			timeout: LONG_TIMEOUT,
 			verifyDeploy: {

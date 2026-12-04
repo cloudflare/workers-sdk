@@ -1,5 +1,6 @@
 import { blue, bold, green, grey, red, reset, yellow } from "kleur/colors";
 import { HttpError, LogLevel, SharedHeaders } from "miniflare:shared";
+import { parseForwardedProto } from "../../shared/forwarded-proto";
 import { isCompressedByCloudflareFL } from "../../shared/mime-types";
 import {
 	CoreBindings,
@@ -9,14 +10,19 @@ import {
 } from "./constants";
 import { handleEmail } from "./email";
 import { STATUS_CODES } from "./http";
+import { handleImageTransform, isImageTransformPath } from "./image-transform";
 import { matchRoutes } from "./routing";
 import { handleScheduled } from "./scheduled";
+import type { EmailStoreService } from "../email/storage";
+import type { ImageUrlTransformationsConfig } from "./image-transform";
 import type { WorkerRoute } from "./routing";
 import type { Colorize } from "kleur/colors";
 
 type Env = {
 	[CoreBindings.SERVICE_LOOPBACK]: Fetcher;
+	[CoreBindings.SERVICE_EMAIL_STORE]: EmailStoreService;
 	[CoreBindings.SERVICE_USER_FALLBACK]: Fetcher;
+	[CoreBindings.TEXT_FALLBACK_WORKER_NAME]: string;
 	[CoreBindings.SERVICE_LOCAL_EXPLORER]: Fetcher;
 	[CoreBindings.SERVICE_STREAM]?: Fetcher;
 	[CoreBindings.SERVICE_IMAGES_DELIVERY]?: Fetcher;
@@ -26,16 +32,27 @@ type Env = {
 	[CoreBindings.TEXT_UPSTREAM_URL]?: string;
 	[CoreBindings.JSON_CF_BLOB]: IncomingRequestCfProperties;
 	[CoreBindings.JSON_ROUTES]: WorkerRoute[];
+	[CoreBindings.JSON_CDN_CGI_ALLOWED_HOSTS]: string[];
 	[CoreBindings.JSON_LOG_LEVEL]: LogLevel;
 	[CoreBindings.DURABLE_OBJECT_NAMESPACE_PROXY]: DurableObjectNamespace;
 	[CoreBindings.DATA_PROXY_SHARED_SECRET]?: ArrayBuffer;
 	[CoreBindings.TRIGGER_HANDLERS]: boolean;
 	[CoreBindings.LOG_REQUESTS]: boolean;
 	[CoreBindings.STRIP_DISABLE_PRETTY_ERROR]: boolean;
+	[CoreBindings.IMAGE_URL_TRANSFORMATIONS_PASSTHROUGH]: boolean;
+	[CoreBindings.IMAGE_URL_TRANSFORMATIONS_FETCH_VIA_PUBLIC_URL]: boolean;
 } & {
 	[K in `${typeof CoreBindings.SERVICE_USER_ROUTE_PREFIX}${string}`]:
 		| Fetcher
 		| undefined; // Won't have a `Fetcher` for every possible `string`
+} & {
+	[K in `${typeof CoreBindings.JSON_ACCESS_BLOB_PREFIX}${string}`]:
+		| { app_aud: string; jwt_claims?: Record<string, unknown> }
+		| undefined;
+} & {
+	[
+		K in `${typeof CoreBindings.JSON_IMAGE_URL_TRANSFORMATIONS_PREFIX}${string}`
+	]: ImageUrlTransformationsConfig | undefined;
 };
 
 const encoder = new TextEncoder();
@@ -53,6 +70,19 @@ function getUserRequest(
 	// sitting in front of this User Worker, which is hosted on a different URL.
 	const originalUrl = request.headers.get(CoreHeaders.ORIGINAL_URL);
 	let url = new URL(originalUrl ?? request.url);
+	// Match the Vite dev server's handling of TLS-terminating proxies. Explicit
+	// URLs supplied by dispatchFetch() or another dev proxy remain authoritative.
+	if (originalUrl === null) {
+		const protocol = parseForwardedProto(
+			request.headers.get("X-Forwarded-Proto")
+		);
+		if (protocol !== undefined) {
+			url.protocol = protocol;
+			// Parsing request.url may have removed a default port for the physical
+			// protocol. Restore the original authority after changing the scheme.
+			url.host = request.headers.get("Host") ?? url.host;
+		}
+	}
 
 	let rewriteHeadersFromOriginalUrl = false;
 
@@ -85,7 +115,9 @@ function getUserRequest(
 		// If a custom `upstream` was specified, make sure the URL starts with it
 		let path = url.pathname + url.search;
 		// Remove leading slash, so we resolve relative to `upstream`'s path
-		if (path.startsWith("/")) path = `./${path.substring(1)}`;
+		if (path.startsWith("/")) {
+			path = `./${path.substring(1)}`;
+		}
 		url = new URL(path, upstreamUrl);
 		rewriteHeadersFromOriginalUrl = true;
 	}
@@ -140,23 +172,33 @@ function getUserRequest(
 	return request;
 }
 
-function getTargetService(request: Request, url: URL, env: Env) {
-	let service: Fetcher | undefined = env[CoreBindings.SERVICE_USER_FALLBACK];
-
+function getTargetService(
+	request: Request,
+	url: URL,
+	env: Env
+): { service: Fetcher | undefined; routeTarget: string } {
 	const override = request.headers.get(CoreHeaders.ROUTE_OVERRIDE);
 	request.headers.delete(CoreHeaders.ROUTE_OVERRIDE);
 
 	const route = override ?? matchRoutes(env[CoreBindings.JSON_ROUTES], url);
 	if (route !== null) {
-		service = env[`${CoreBindings.SERVICE_USER_ROUTE_PREFIX}${route}`];
+		return {
+			service: env[`${CoreBindings.SERVICE_USER_ROUTE_PREFIX}${route}`],
+			routeTarget: route,
+		};
 	}
-	return service;
+	return {
+		service: env[CoreBindings.SERVICE_USER_FALLBACK],
+		routeTarget: env[CoreBindings.TEXT_FALLBACK_WORKER_NAME],
+	};
 }
 
 const LOCALHOST_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]"];
 
 function isCdnCgiRequest(url: string | null): boolean {
-	if (url === null) return false;
+	if (url === null) {
+		return false;
+	}
 
 	try {
 		return new URL(url).pathname.startsWith("/cdn-cgi/");
@@ -173,7 +215,8 @@ function isCdnCgiRequest(url: string | null): boolean {
 function validateCdnCgiRequest(
 	request: Request,
 	routes: WorkerRoute[],
-	upstreamUrl: string | undefined
+	upstreamUrl: string | undefined,
+	allowedHosts: string[]
 ): void {
 	if (
 		!isCdnCgiRequest(request.url) &&
@@ -182,11 +225,18 @@ function validateCdnCgiRequest(
 		return;
 	}
 
-	// Subdomain matching should only apply to wildcard routes (e.g.
-	// "*.example.com/*"). Exact routes and the configured upstream hostname
-	// must match the request hostname exactly.
+	// Subdomain matching applies to wildcard routes (e.g. "*.example.com/*")
+	// and additional allowed hosts with a leading dot. Exact routes, other
+	// allowed hosts, and the configured upstream hostname must match exactly.
 	const exactHostnames = new Set<string>();
 	const wildcardHostnames = new Set<string>();
+	for (const hostname of allowedHosts) {
+		if (hostname.startsWith(".")) {
+			wildcardHostnames.add(hostname.slice(1));
+		} else {
+			exactHostnames.add(hostname);
+		}
+	}
 	for (const route of routes) {
 		// route.hostname has already had the leading "*" stripped by parseRoutes,
 		// but wildcard routes still carry a leading "." (e.g., "*.example.com" -> ".example.com")
@@ -241,8 +291,8 @@ function validateCdnCgiRequest(
 
 /**
  * Checks whether a hostname is allowed.
- * - exactHostnames: must match exactly (configured non-wildcard routes, upstream)
- * - wildcardHostnames: also match any subdomain (for wildcard routes like *.example.com)
+ * - exactHostnames: must match exactly (non-wildcard routes, upstream, allowed hosts)
+ * - wildcardHostnames: also match any subdomain (wildcard routes, allowed hosts with a leading dot)
  *
  * Localhost hostnames are always allowed.
  */
@@ -251,7 +301,10 @@ function isHostnameAllowed(
 	exactHostnames: Set<string>,
 	wildcardHostnames: Set<string>
 ): boolean {
-	if (LOCALHOST_HOSTNAMES.includes(hostname)) {
+	if (
+		LOCALHOST_HOSTNAMES.includes(hostname) ||
+		hostname.endsWith(".localhost")
+	) {
 		return true;
 	}
 	if (exactHostnames.has(hostname)) {
@@ -304,7 +357,9 @@ function maybeParseAcceptEncodingElement(
 	element: string
 ): AcceptedEncoding | undefined {
 	const match = acceptEncodingElement.exec(element);
-	if (match?.groups == null) return;
+	if (match?.groups == null) {
+		return;
+	}
 	return {
 		coding: match.groups.coding,
 		weight:
@@ -315,7 +370,9 @@ function parseAcceptEncoding(header: string): AcceptedEncoding[] {
 	const encodings: AcceptedEncoding[] = [];
 	for (const element of header.split(",")) {
 		const maybeEncoding = maybeParseAcceptEncodingElement(element.trim());
-		if (maybeEncoding !== undefined) encodings.push(maybeEncoding);
+		if (maybeEncoding !== undefined) {
+			encodings.push(maybeEncoding);
+		}
 	}
 	// `Array#sort()` is stable, so original ordering preserved for same weights
 	return encodings.sort((a, b) => b.weight - a.weight);
@@ -327,9 +384,13 @@ function ensureAcceptableEncoding(
 	// https://www.rfc-editor.org/rfc/rfc9110#section-12.5.3
 
 	// If the client hasn't specified any acceptable encodings, assume anything is
-	if (clientAcceptEncoding === null) return response;
+	if (clientAcceptEncoding === null) {
+		return response;
+	}
 	const encodings = parseAcceptEncoding(clientAcceptEncoding);
-	if (encodings.length === 0) return response;
+	if (encodings.length === 0) {
+		return response;
+	}
 
 	const contentEncoding = response.headers.get("Content-Encoding");
 	const contentType = response.headers.get("Content-Type");
@@ -374,12 +435,16 @@ function ensureAcceptableEncoding(
 				headers: { "Accept-Encoding": "br, gzip" },
 			});
 		}
-		if (contentEncoding === null) return response;
+		if (contentEncoding === null) {
+			return response;
+		}
 		response = new Response(response.body, response); // Ensure mutable headers
 		response.headers.delete("Content-Encoding"); // Use identity
 		return response;
 	} else {
-		if (contentEncoding === desiredEncoding) return response;
+		if (contentEncoding === desiredEncoding) {
+			return response;
+		}
 		response = new Response(response.body, response); // Ensure mutable headers
 		response.headers.set("Content-Encoding", desiredEncoding); // Use desired
 		return response;
@@ -387,9 +452,15 @@ function ensureAcceptableEncoding(
 }
 
 function colourFromHTTPStatus(status: number): Colorize {
-	if (200 <= status && status < 300) return green;
-	if (400 <= status && status < 500) return yellow;
-	if (500 <= status) return red;
+	if (200 <= status && status < 300) {
+		return green;
+	}
+	if (400 <= status && status < 500) {
+		return yellow;
+	}
+	if (500 <= status) {
+		return red;
+	}
 	return blue;
 }
 
@@ -408,7 +479,9 @@ function maybeLogRequest(
 	);
 	res.headers.delete(ADDITIONAL_RESPONSE_LOG_HEADER_NAME);
 
-	if (env[CoreBindings.JSON_LOG_LEVEL] < LogLevel.INFO) return res;
+	if (env[CoreBindings.JSON_LOG_LEVEL] < LogLevel.INFO) {
+		return res;
+	}
 
 	const url = new URL(req.url);
 	const statusText = (res.statusText.trim() || STATUS_CODES[res.status]) ?? "";
@@ -445,8 +518,12 @@ function handleProxy(request: Request, env: Env) {
 	return stub.fetch(request);
 }
 
-export default <ExportedHandler<Env>>{
-	async fetch(request, env, ctx) {
+const handler = {
+	async fetch(
+		request: Request<unknown, IncomingRequestCfProperties>,
+		env: Env,
+		ctx: ExecutionContext
+	): Promise<Response> {
 		const startTime = Date.now();
 
 		const clientIp = request.cf?.clientIp as string;
@@ -465,9 +542,15 @@ export default <ExportedHandler<Env>>{
 				};
 		request = new Request(request, { cf });
 
+		// Strip any client-supplied Access blob header early, before branches
+		// that return without calling getUserRequest() (e.g. the magic proxy).
+		// The correct per-worker blob is injected later after routing.
+		request.headers.delete(CoreHeaders.ACCESS_BLOB);
+
 		// Restrict /cdn-cgi/* requests to allowed hostnames.
 		// These endpoints should be served only when the browser-sent Host and
-		// Origin headers match localhost, a configured route, or the configured upstream.
+		// Origin headers match localhost, a configured route, the configured upstream,
+		// or an additional allowed host.
 		// This must happen before getUserRequest() so we validate the
 		// original browser-sent headers, not Miniflare-rewritten ones.
 		const requestUrl = new URL(request.url);
@@ -475,7 +558,8 @@ export default <ExportedHandler<Env>>{
 			validateCdnCgiRequest(
 				request,
 				env[CoreBindings.JSON_ROUTES],
-				env[CoreBindings.TEXT_UPSTREAM_URL]
+				env[CoreBindings.TEXT_UPSTREAM_URL],
+				env[CoreBindings.JSON_CDN_CGI_ALLOWED_HOSTS]
 			);
 		} catch (e) {
 			if (e instanceof HttpError) {
@@ -510,7 +594,7 @@ export default <ExportedHandler<Env>>{
 			throw e;
 		}
 		const url = new URL(request.url);
-		const service = getTargetService(request, url, env);
+		const { service, routeTarget } = getTargetService(request, url, env);
 		if (service === undefined) {
 			return new Response("No entrypoint worker found", { status: 404 });
 		}
@@ -527,7 +611,9 @@ export default <ExportedHandler<Env>>{
 			const imagesDelivery = env[CoreBindings.SERVICE_IMAGES_DELIVERY];
 			if (
 				(url.pathname === CorePaths.IMAGE_DELIVERY ||
-					url.pathname.startsWith(`${CorePaths.IMAGE_DELIVERY}/`)) &&
+					url.pathname.startsWith(`${CorePaths.IMAGE_DELIVERY}/`) ||
+					url.pathname === CorePaths.IMAGE_UPLOAD ||
+					url.pathname.startsWith(`${CorePaths.IMAGE_UPLOAD}/`)) &&
 				imagesDelivery
 			) {
 				return await imagesDelivery.fetch(request);
@@ -542,6 +628,7 @@ export default <ExportedHandler<Env>>{
 						url.searchParams,
 						request,
 						service,
+						routeTarget,
 						env,
 						ctx
 					);
@@ -585,7 +672,46 @@ export default <ExportedHandler<Env>>{
 					s3Request = new Request(s3Url, request);
 					s3Request.headers.set("Host", originalHostname);
 				}
+				if (clientAcceptEncoding === null) {
+					s3Request.headers.delete("Accept-Encoding");
+				} else {
+					s3Request.headers.set("Accept-Encoding", clientAcceptEncoding);
+				}
 				return await r2S3Service.fetch(s3Request);
+			}
+
+			if (
+				isImageTransformPath(url.pathname) &&
+				!env[CoreBindings.IMAGE_URL_TRANSFORMATIONS_PASSTHROUGH]
+			) {
+				let response = await handleImageTransform(
+					request,
+					url,
+					env[
+						`${CoreBindings.JSON_IMAGE_URL_TRANSFORMATIONS_PREFIX}${routeTarget}`
+					],
+					env,
+					ctx,
+					(sourceRequest) =>
+						handler.fetch(
+							sourceRequest as Request<unknown, IncomingRequestCfProperties>,
+							env,
+							ctx
+						)
+				);
+				if (env[CoreBindings.LOG_REQUESTS]) {
+					response = maybeLogRequest(request, response, env, ctx, startTime);
+				}
+				return response;
+			}
+
+			// Inject per-worker Cloudflare Access blob header so workerd populates ctx.access
+			const accessBlob =
+				env[`${CoreBindings.JSON_ACCESS_BLOB_PREFIX}${routeTarget}`];
+			if (accessBlob) {
+				const headers = new Headers(request.headers);
+				headers.set(CoreHeaders.ACCESS_BLOB, JSON.stringify(accessBlob));
+				request = new Request(request, { headers });
 			}
 
 			let response = await service.fetch(request);
@@ -602,5 +728,7 @@ export default <ExportedHandler<Env>>{
 		}
 	},
 };
+
+export default handler satisfies ExportedHandler<Env>;
 
 export { ProxyServer } from "./proxy.worker";
