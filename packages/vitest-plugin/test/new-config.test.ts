@@ -749,11 +749,11 @@ describe("remote bindings", () => {
 		// the account changes
 		expect(sameAuth.key).toBe(auth.key);
 		expect(stagingAuth.key).not.toBe(auth.key);
-		await expect(auth.hook()).resolves.toEqual({
+		await expect(auth.hook({ complianceRegion: undefined })).resolves.toEqual({
 			accountId: "cf-account-id",
 			apiToken: { apiToken: "cf-token" },
 		});
-		await stagingAuth.hook();
+		await stagingAuth.hook({ complianceRegion: undefined });
 		expect(requireAuth.mock.calls).toEqual([
 			[{ account_id: "test-account" }],
 			[{ account_id: "staging-account" }],

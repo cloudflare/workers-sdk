@@ -20,7 +20,6 @@ import {
 	getWorkerRouteHostname,
 	getWorkerZone,
 } from "@cloudflare/workers-utils";
-import { toApiComplianceRegion } from "@cloudflare/workers-utils/compliance";
 import { createArtifactsLocalDefaultWarner } from "@cloudflare/workers-utils/config";
 import { getDockerPath } from "@cloudflare/workers-utils/docker-path";
 import {
@@ -500,20 +499,18 @@ export async function getDevMiniflareOptions(
 												name: worker.config.name,
 												target: "cf",
 												env: worker.config.env,
-												complianceRegion: toApiComplianceRegion(
-													settings.complianceRegion
-												),
+												complianceRegion: settings.complianceRegion,
 											},
 											preExistingRemoteProxySession ?? null,
-											getRemoteBindingsAuth(
-												resolvedViteConfig.root,
-												settings.accountId,
-												() =>
+											getRemoteBindingsAuth({
+												profileDir: resolvedViteConfig.root,
+												accountId: settings.accountId,
+												getAuth: () =>
 													ctx.getCloudflareAuth(
 														resolvedViteConfig.root,
 														createLogger(viteDevServer.config.logger)
-													)
-											),
+													),
+											}),
 											{
 												cliDisplayName: CLI_DISPLAY_NAME,
 												logger: createRemoteBindingsLogger(
@@ -839,20 +836,18 @@ export async function getPreviewMiniflareOptions(
 							name: workerConfig.name,
 							target: "cf",
 							env: workerConfig.env,
-							complianceRegion: toApiComplianceRegion(
-								resolvedPluginConfig.settings.complianceRegion
-							),
+							complianceRegion: resolvedPluginConfig.settings.complianceRegion,
 						},
 						preExistingRemoteProxySessionData ?? null,
-						getRemoteBindingsAuth(
-							resolvedViteConfig.root,
-							resolvedPluginConfig.settings.accountId,
-							() =>
+						getRemoteBindingsAuth({
+							profileDir: resolvedViteConfig.root,
+							accountId: resolvedPluginConfig.settings.accountId,
+							getAuth: () =>
 								ctx.getCloudflareAuth(
 									resolvedViteConfig.root,
 									createLogger(vitePreviewServer.config.logger)
-								)
-						),
+								),
+						}),
 						{
 							cliDisplayName: CLI_DISPLAY_NAME,
 							logger: createRemoteBindingsLogger(

@@ -87,6 +87,10 @@
 			"import": "./dist/zod-format.mjs",
 			"types": "./dist/zod-format.d.mts"
 		},
+		"./tail-events": {
+			"import": "./dist/tail-events.mjs",
+			"types": "./dist/tail-events.d.mts"
+		},
 		"./sanitize-headers": {
 			"import": "./dist/sanitize-headers.mjs",
 			"types": "./dist/sanitize-headers.d.mts"
