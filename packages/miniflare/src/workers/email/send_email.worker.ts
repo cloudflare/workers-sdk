@@ -32,6 +32,10 @@ $.enabled = true;
 // filesystem's name-length limit.
 const MAX_ATTACHMENT_EXTENSION_LENGTH = 32;
 
+// The most recipients, combined across `to`, `cc` and `bcc`, that the Email
+// Sending Workers API accepts in one structured message.
+const MAX_RECIPIENTS = 50;
+
 function getAttachmentExtension(filename: string): string {
 	const extension = filename.match(/\.([^.]+)$/u)?.[1];
 	return extension !== undefined &&
@@ -187,6 +191,20 @@ export class SendEmailBinding extends WorkerEntrypoint<SendEmailEnv> {
 	 * Validates MessageBuilder against binding configuration
 	 */
 	private validateMessageBuilder(builder: MessageBuilder): void {
+		// Production rejects a message whose combined recipients exceed the limit
+		// (`E_TOO_MANY_RECIPIENTS`), so reject it here before it is captured.
+		let recipientCount = 0;
+		for (const field of [builder.to, builder.cc, builder.bcc]) {
+			if (field !== undefined) {
+				recipientCount += Array.isArray(field) ? field.length : 1;
+			}
+		}
+		if (recipientCount > MAX_RECIPIENTS) {
+			throw new Error(
+				`too many recipients: ${recipientCount} across "to", "cc" and "bcc", but at most ${MAX_RECIPIENTS} are allowed`
+			);
+		}
+
 		// Check sender is allowed
 		const fromEmail = extractEmailAddress(builder.from);
 		this.checkSenderAllowed(fromEmail);
