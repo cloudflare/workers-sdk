@@ -50,9 +50,8 @@ function throwIfLatestVersionNotDeployed(
 			"Secret edit failed. You attempted to modify a secret, but the latest version of your Worker isn't currently deployed.\n" +
 				"This limitation exists to prevent accidental deployment when using Worker versions and secrets together.\n" +
 				"To resolve this, you have two options:\n" +
-				`(1) use the \`${versionsCommand}\` instead, which allows you to update secrets without deploying; or\n` +
-				"(2) deploy the latest version first, then modify secrets.\n" +
-				"Alternatively, you can use the Cloudflare dashboard to modify secrets and deploy the version.",
+				`(1) use \`${versionsCommand}\` to modify secrets on a new version without deploying, then deploy it with \`wrangler versions deploy\` when ready; or\n` +
+				"(2) deploy the latest version first with `wrangler versions deploy`, then modify secrets.",
 			{ telemetryMessage }
 		);
 	}
@@ -294,14 +293,23 @@ export const secretDeleteCommand = createCommand({
 
 			const url = `/accounts/${accountId}/workers/scripts/${scriptName}/secrets`;
 
-			await fetchResult(
-				config,
-				`${url}/${encodeURIComponent(args.key)}`,
-				{ method: "DELETE" },
-				new URLSearchParams({
-					url_encoded: "true",
-				})
-			);
+			try {
+				await fetchResult(
+					config,
+					`${url}/${encodeURIComponent(args.key)}`,
+					{ method: "DELETE" },
+					new URLSearchParams({
+						url_encoded: "true",
+					})
+				);
+			} catch (e) {
+				throwIfLatestVersionNotDeployed(
+					e,
+					"wrangler versions secret delete",
+					"secret delete version not deployed"
+				);
+				throw e;
+			}
 			metrics.sendMetricsEvent("delete encrypted variable", {
 				sendMetrics: config.send_metrics,
 			});
