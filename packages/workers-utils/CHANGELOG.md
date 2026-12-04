@@ -1,5 +1,19 @@
 # @cloudflare/workers-utils
 
+## 0.62.0
+
+### Minor Changes
+
+- [#17291](https://github.com/cloudflare/workers-sdk/pull/17291) [`ce6552d`](https://github.com/cloudflare/workers-sdk/commit/ce6552d5b710806745f8cf7b93d21d2b91773088) Thanks [@jamesopstad](https://github.com/jamesopstad)! - Add `resolveCfComplianceRegion` to `@cloudflare/workers-utils/compliance`
+
+  It resolves the compliance region with cf's rule: `CLOUDFLARE_COMPLIANCE_REGION` takes precedence over the `complianceRegion` of a `cloudflare.config.ts`, which takes precedence over `public`. The result can be passed to the Cloudflare API helpers as the configured region, so they don't report an error because the regions differ, as `getCloudflareComplianceRegion` does for Wrangler.
+
+### Patch Changes
+
+- [#17377](https://github.com/cloudflare/workers-sdk/pull/17377) [`ce261ba`](https://github.com/cloudflare/workers-sdk/commit/ce261ba7aa4a615e92368d780ef5dc9f021d6a6e) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-02
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
 ## 0.61.0
 
 ### Minor Changes
