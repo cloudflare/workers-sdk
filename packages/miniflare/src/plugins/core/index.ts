@@ -596,6 +596,7 @@ export const CORE_PLUGIN: Plugin = {
 					...(config.experimental?.streamingTailConsumers ?? []),
 					{
 						worker: OBSERVABILITY_COLLECTOR_SERVICE_NAME,
+						props: { worker: config.name },
 					},
 				]
 			: (config.experimental?.streamingTailConsumers ?? []);
