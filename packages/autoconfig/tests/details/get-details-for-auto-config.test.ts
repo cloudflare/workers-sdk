@@ -129,44 +129,72 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		}
 	);
 
-	it("rejects an OpenNext app when a sibling's Vinext dependency is hoisted", async ({
-		expect,
-	}) => {
-		await seed({
-			"package.json": JSON.stringify({
-				name: "mixed-workspace",
-				private: true,
-				workspaces: ["apps/*"],
-			}),
-			"package-lock.json": "{}",
-			"apps/docs/package.json": JSON.stringify({
-				name: "docs",
-				dependencies: { next: "16.4.5", vinext: "^1.4.6" },
-			}),
-			"node_modules/vinext/package.json": '{"name":"vinext","version":"1.4.6"}',
-			"apps/shop/package.json": JSON.stringify({
-				name: "shop",
-				dependencies: { next: "16.4.5", "@opennextjs/cloudflare": "^1.20.3" },
-				scripts: { build: "next build" },
-			}),
-			"apps/shop/wrangler.jsonc":
-				'{"name":"shop","main":".open-next/worker.js"}',
-		});
+	it.for([
+		{ build: "next build", route: "reject" },
+		{ build: "next build", staticExport: true, route: "static" },
+		{ build: "vinext build", route: "vinext" },
+		{ build: "vinext build", installVinext: false, route: "reject" },
+		{ build: "npm exec -- vinext build", route: "vinext" },
+		{ build: "vinext check && next build", route: "reject" },
+		{ build: "echo vinext build && next build", route: "reject" },
+		{ build: "vinext build && opennextjs-cloudflare build", route: "reject" },
+	])(
+		"routes $build to $route with workspace Vinext",
+		async (
+			{ build, staticExport, installVinext = true, route },
+			{ expect }
+		) => {
+			await seed({
+				"package.json": JSON.stringify({
+					name: "mixed-workspace",
+					private: true,
+					workspaces: ["apps/*"],
+				}),
+				"package-lock.json": "{}",
+				"apps/docs/package.json": JSON.stringify({
+					name: "docs",
+					dependencies: { next: "16.4.5", vinext: "^1.4.6" },
+				}),
+				...(installVinext && {
+					"node_modules/vinext/package.json":
+						'{"name":"vinext","version":"1.4.6"}',
+				}),
+				"apps/shop/package.json": JSON.stringify({
+					name: "shop",
+					dependencies: { next: "16.4.5", "@opennextjs/cloudflare": "^1.20.3" },
+					scripts: { build },
+				}),
+				"apps/shop/wrangler.jsonc":
+					'{"name":"shop","main":".open-next/worker.js"}',
+				...(staticExport && {
+					"apps/shop/next.config.js": 'module.exports = { output: "export" };',
+				}),
+			});
 
-		const projectPath = join(process.cwd(), "apps", "shop");
-		const project = await details.getDetailsForAutoConfig({
-			projectPath,
-			target: "cf",
-			context,
-		});
-		expect(project.framework.id).toBe("next");
-		expect(() => details.assertCfBuildSupported(project)).toThrow(
-			"migrate this project to vinext"
-		);
-		await expect(
-			runAutoConfig(project, { target: "cf", context })
-		).rejects.toThrow("migrate this project to vinext");
-	});
+			const projectPath = join(process.cwd(), "apps", "shop");
+			const project = await details.getDetailsForAutoConfig({
+				projectPath,
+				target: "cf",
+				context,
+			});
+			expect(project.framework.id).toBe("next");
+			if (route === "reject") {
+				expect(() => details.assertCfBuildSupported(project)).toThrow(
+					"migrate this project to vinext"
+				);
+				await expect(
+					runAutoConfig(project, { target: "cf", context })
+				).rejects.toThrow("migrate this project to vinext");
+			} else {
+				expect(project.cfBuildError).toBeUndefined();
+				if (route === "static") {
+					expect(project.staticSite).toEqual({ outputDir: "out" });
+				} else {
+					expect(project.staticSite).toBeUndefined();
+				}
+			}
+		}
+	);
 
 	it.for([
 		{ configured: false, next: "^15.5.0", build: "next build", rejected: true },

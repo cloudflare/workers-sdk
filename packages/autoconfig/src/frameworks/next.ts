@@ -61,10 +61,18 @@ export function getCfNextBuild(
 				includePrerelease: true,
 			});
 	const buildScript = packageJson?.scripts?.build;
-	const declaresVinext = dependencies.vinext !== undefined;
+	const usesVinext =
+		dependencies.vinext !== undefined ||
+		(typeof buildScript === "string" &&
+			invokesBuildTool(buildScript, /^vinext(?:\.cmd)?$/, "build") &&
+			getInstalledPackageVersion("vinext", projectPath) !== undefined);
 	const configuredForOpenNext =
-		(typeof buildScript === "string" && invokesOpenNext(buildScript)) ||
-		(!declaresVinext &&
+		(typeof buildScript === "string" &&
+			invokesBuildTool(
+				buildScript,
+				/^(?:opennextjs-cloudflare(?:\.cmd)?|@opennextjs\/cloudflare(?:@[^\s]+)?)$/
+			)) ||
+		(!usesVinext &&
 			dependencies["@opennextjs/cloudflare"] !== undefined &&
 			(configured ||
 				(typeof wranglerMain === "string" &&
@@ -81,7 +89,7 @@ export function getCfNextBuild(
 	if (
 		supportsStaticExport &&
 		(needsOpenNext || configuredForOpenNext) &&
-		!declaresVinext &&
+		!usesVinext &&
 		(configuredForOpenNext ||
 			getInstalledPackageVersion("vinext", projectPath) === undefined)
 	) {
@@ -90,8 +98,12 @@ export function getCfNextBuild(
 	return needsOpenNext || configuredForOpenNext ? "unsupported" : undefined;
 }
 
-/** Recognizes conventional OpenNext command lists without interpreting compound shell syntax or aliases. */
-function invokesOpenNext(script: string): boolean {
+/** Recognizes conventional build tool commands without interpreting compound shell syntax or aliases. */
+function invokesBuildTool(
+	script: string,
+	executable: RegExp,
+	subcommand?: string
+): boolean {
 	const logicalScript = script.replace(/'[^']*'|\\\r?\n/g, (match) =>
 		match.startsWith("\\") ? "" : match
 	);
@@ -161,9 +173,8 @@ function invokesOpenNext(script: string): boolean {
 			}
 		}
 		if (
-			/^(?:opennextjs-cloudflare(?:\.cmd)?|@opennextjs\/cloudflare(?:@[^\s]+)?)$/.test(
-				words[commandIndex] ?? ""
-			)
+			executable.test(words[commandIndex] ?? "") &&
+			(subcommand === undefined || words[commandIndex + 1] === subcommand)
 		) {
 			return true;
 		}
