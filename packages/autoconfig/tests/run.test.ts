@@ -100,11 +100,12 @@ describe("runAutoConfig()", () => {
 			runBuild: false,
 		});
 
-		const { result } = await loadAndParseConfig(
-			join(process.cwd(), "cloudflare.config.ts"),
-			{ isPreview: false, mode: undefined }
-		);
-		expect(result.success).toBe(true);
+		await expect(
+			loadAndParseConfig(join(process.cwd(), "cloudflare.config.ts"), {
+				isPreview: false,
+				mode: undefined,
+			})
+		).resolves.toHaveProperty("config");
 		expect(existsSync("wrangler.config.ts")).toBe(false);
 		const requireFromProject = createRequire(
 			join(process.cwd(), "package.json")
