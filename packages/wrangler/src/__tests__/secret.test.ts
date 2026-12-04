@@ -233,6 +233,7 @@ describe("wrangler secret", () => {
 				mockNoWorkerFound();
 				mockConfirm({
 					text: `There doesn't seem to be a Worker called "non-existent-worker". Do you want to create a new Worker with that name and add secrets to it?`,
+					options: { defaultValue: false },
 					result: false,
 				});
 				expect(
@@ -244,6 +245,49 @@ describe("wrangler secret", () => {
 					──────────────────
 					🌀 Creating the secret for the Worker "non-existent-worker"
 					Aborting. No secrets added."
+				`);
+			});
+
+			it("should create a new Worker if no Worker is found under the provided name and confirmed interactively", async ({
+				expect,
+			}) => {
+				mockPrompt({
+					text: "Enter a secret value:",
+					options: { isSecret: true },
+					result: "hunter2",
+				});
+				mockPutRequest(
+					expect,
+					{ name: "the-key", text: "hunter2" },
+					undefined,
+					"non-existent-worker"
+				);
+				mockNoWorkerFound();
+				msw.use(
+					http.put(
+						"*/accounts/:accountId/workers/scripts/:name",
+						async ({ params }) => {
+							expect(params.name).toEqual("non-existent-worker");
+							return HttpResponse.json(
+								createFetchResult({ name: params.name })
+							);
+						},
+						{ once: true }
+					)
+				);
+				mockConfirm({
+					text: `There doesn't seem to be a Worker called "non-existent-worker". Do you want to create a new Worker with that name and add secrets to it?`,
+					options: { defaultValue: false },
+					result: true,
+				});
+				await runWrangler("secret put the-key --name non-existent-worker");
+				expect(std.out).toMatchInlineSnapshot(`
+					"
+					 ⛅️ wrangler x.x.x
+					──────────────────
+					🌀 Creating the secret for the Worker "non-existent-worker"
+					🌀 Creating new Worker "non-existent-worker"...
+					✨ Success! Uploaded secret the-key"
 				`);
 			});
 		});
@@ -314,38 +358,28 @@ describe("wrangler secret", () => {
 				expect(std.warn).toMatchInlineSnapshot(`""`);
 			});
 
-			it("should create a new worker if no worker is found under the provided name", async ({
+			it("should error and not create a new worker if no worker is found under the provided name", async ({
 				expect,
 			}) => {
 				mockStdIn.send("hunter2");
 				mockNoWorkerFound();
+				let createDraftWorkerRequests = 0;
 				msw.use(
-					http.put(
-						"*/accounts/:accountId/workers/scripts/:name",
-						async ({ params }) => {
-							expect(params.name).toEqual("non-existent-worker");
-							return HttpResponse.json(
-								createFetchResult({ name: params.name })
-							);
-						}
-					)
+					http.put("*/accounts/:accountId/workers/scripts/:name", async () => {
+						createDraftWorkerRequests++;
+						return HttpResponse.json(createFetchResult(null));
+					})
 				);
-				mockPutRequest(
-					expect,
-					{ name: "the-key", text: "hunter2" },
-					undefined,
-					"non-existent-worker"
-				);
-				expect(
-					await runWrangler("secret put the-key --name non-existent-worker")
-				);
-				expect(std.out).toMatchInlineSnapshot(`
-					"
-					 ⛅️ wrangler x.x.x
-					──────────────────
-					🌀 Creating the secret for the Worker "non-existent-worker"
-					✨ Success! Uploaded secret the-key"
+				await expect(
+					runWrangler("secret put the-key --name non-existent-worker")
+				).rejects.toThrowErrorMatchingInlineSnapshot(`
+					[Error: Worker "non-existent-worker" not found.
+
+					Wrangler will not automatically create a new Worker in non-interactive mode.
+					If this is a new Worker, deploy it first with \`wrangler deploy\` (or \`wrangler deploy --secrets-file <path>\`).
+					Otherwise, check that the Worker name is correct and you're logged into the right account.]
 				`);
+				expect(createDraftWorkerRequests).toBe(0);
 			});
 
 			describe("with accountId", () => {
@@ -614,6 +648,7 @@ describe("wrangler secret", () => {
 			});
 			mockConfirm({
 				text: "Are you sure you want to permanently delete the secret the-key on the Worker script-name?",
+				options: { defaultValue: false },
 				result: true,
 			});
 			await runWrangler("secret delete the-key --name script-name");
@@ -625,6 +660,116 @@ describe("wrangler secret", () => {
 				✨ Success! Deleted secret the-key"
 			`);
 			expect(std.err).toMatchInlineSnapshot(`""`);
+		});
+
+		it("should not delete a secret when confirmation is declined interactively", async ({
+			expect,
+		}) => {
+			let deleteRequests = 0;
+			msw.use(
+				http.delete(
+					"*/accounts/:accountId/workers/scripts/:scriptName/secrets/:secretName",
+					() => {
+						deleteRequests++;
+						return HttpResponse.json(createFetchResult(null));
+					}
+				)
+			);
+			mockConfirm({
+				text: "Are you sure you want to permanently delete the secret the-key on the Worker script-name?",
+				options: { defaultValue: false },
+				result: false,
+			});
+			await runWrangler("secret delete the-key --name script-name");
+			expect(deleteRequests).toBe(0);
+			expect(std.out).toMatchInlineSnapshot(`
+				"
+				 ⛅️ wrangler x.x.x
+				──────────────────
+				Aborting. Secret was not deleted."
+			`);
+			expect(std.err).toMatchInlineSnapshot(`""`);
+		});
+
+		it("should delete a secret without prompting when --force is passed", async ({
+			expect,
+		}) => {
+			mockDeleteRequest(expect, {
+				scriptName: "script-name",
+				secretName: "the-key",
+			});
+			await runWrangler("secret delete the-key --name script-name --force");
+			expect(std.out).toMatchInlineSnapshot(`
+				"
+				 ⛅️ wrangler x.x.x
+				──────────────────
+				🌀 Deleting the secret the-key on the Worker script-name
+				✨ Success! Deleted secret the-key"
+			`);
+			expect(std.err).toMatchInlineSnapshot(`""`);
+		});
+
+		describe("non-interactive", () => {
+			beforeEach(() => {
+				setIsTTY(false);
+			});
+
+			it("should error and not delete a secret in non-interactive mode without --force", async ({
+				expect,
+			}) => {
+				let deleteRequests = 0;
+				msw.use(
+					http.delete(
+						"*/accounts/:accountId/workers/scripts/:scriptName/secrets/:secretName",
+						() => {
+							deleteRequests++;
+							return HttpResponse.json(createFetchResult(null));
+						}
+					)
+				);
+				await expect(runWrangler("secret delete the-key --name script-name"))
+					.rejects.toThrowErrorMatchingInlineSnapshot(`
+					[Error: Cannot permanently delete the secret "the-key" on the Worker "script-name" in non-interactive mode without confirmation.
+					Re-run with \`--force\` (\`-y\`) to confirm deletion.]
+				`);
+				expect(deleteRequests).toBe(0);
+			});
+
+			it("should delete a secret in non-interactive mode with --force", async ({
+				expect,
+			}) => {
+				mockDeleteRequest(expect, {
+					scriptName: "script-name",
+					secretName: "the-key",
+				});
+				await runWrangler("secret delete the-key --name script-name --force");
+				expect(std.out).toMatchInlineSnapshot(`
+					"
+					 ⛅️ wrangler x.x.x
+					──────────────────
+					🌀 Deleting the secret the-key on the Worker script-name
+					✨ Success! Deleted secret the-key"
+				`);
+				expect(std.err).toMatchInlineSnapshot(`""`);
+			});
+
+			it("should delete a secret in non-interactive mode with -y", async ({
+				expect,
+			}) => {
+				mockDeleteRequest(expect, {
+					scriptName: "script-name",
+					secretName: "the-key",
+				});
+				await runWrangler("secret delete the-key --name script-name -y");
+				expect(std.out).toMatchInlineSnapshot(`
+					"
+					 ⛅️ wrangler x.x.x
+					──────────────────
+					🌀 Deleting the secret the-key on the Worker script-name
+					✨ Success! Deleted secret the-key"
+				`);
+				expect(std.err).toMatchInlineSnapshot(`""`);
+			});
 		});
 
 		it("should delete a secret which name includes special characters", async ({
@@ -1590,6 +1735,7 @@ describe("wrangler secret", () => {
 			mockNoWorkerFound({ isBulk: true });
 			mockConfirm({
 				text: `There doesn't seem to be a Worker called "non-existent-worker". Do you want to create a new Worker with that name and add secrets to it?`,
+				options: { defaultValue: false },
 				result: false,
 			});
 
@@ -1603,10 +1749,10 @@ describe("wrangler secret", () => {
 			`);
 		});
 
-		it("should, in non-interactive mode, create a new worker if no worker is found under the provided name", async ({
+		it("should, in interactive mode, create a new Worker if no Worker is found under the provided name and confirmed", async ({
 			expect,
 		}) => {
-			setIsTTY(false);
+			setIsTTY(true);
 			writeFileSync(
 				"secret.json",
 				JSON.stringify({
@@ -1622,9 +1768,15 @@ describe("wrangler secret", () => {
 					async ({ params }) => {
 						expect(params.name).toEqual("non-existent-worker");
 						return HttpResponse.json(createFetchResult({ name: params.name }));
-					}
+					},
+					{ once: true }
 				)
 			);
+			mockConfirm({
+				text: `There doesn't seem to be a Worker called "non-existent-worker". Do you want to create a new Worker with that name and add secrets to it?`,
+				options: { defaultValue: false },
+				result: true,
+			});
 
 			await runWrangler("secret bulk ./secret.json --name non-existent-worker");
 			expect(std.out).toMatchInlineSnapshot(`
@@ -1632,8 +1784,6 @@ describe("wrangler secret", () => {
 				 ⛅️ wrangler x.x.x
 				──────────────────
 				🌀 Processing the secrets for the Worker "non-existent-worker"
-				? There doesn't seem to be a Worker called "non-existent-worker". Do you want to create a new Worker with that name and add secrets to it?
-				🤖 Using fallback value in non-interactive context: yes
 				🌀 Creating new Worker "non-existent-worker"...
 				✨ Successfully created secret for key: secret-name-1
 				✨ Successfully created secret for key: secret-name-2
@@ -1641,6 +1791,38 @@ describe("wrangler secret", () => {
 				Finished processing secrets file:
 				✨ 2 secrets successfully created"
 			`);
+		});
+
+		it("should, in non-interactive mode, error and not create a new worker if no worker is found under the provided name", async ({
+			expect,
+		}) => {
+			setIsTTY(false);
+			writeFileSync(
+				"secret.json",
+				JSON.stringify({
+					"secret-name-1": "secret_text",
+					"secret-name-2": "secret_text",
+				})
+			);
+			mockNoWorkerFound({ isBulk: true });
+			let createDraftWorkerRequests = 0;
+			msw.use(
+				http.put("*/accounts/:accountId/workers/scripts/:name", async () => {
+					createDraftWorkerRequests++;
+					return HttpResponse.json(createFetchResult(null));
+				})
+			);
+
+			await expect(
+				runWrangler("secret bulk ./secret.json --name non-existent-worker")
+			).rejects.toThrowErrorMatchingInlineSnapshot(`
+				[Error: Worker "non-existent-worker" not found.
+
+				Wrangler will not automatically create a new Worker in non-interactive mode.
+				If this is a new Worker, deploy it first with \`wrangler deploy\` (or \`wrangler deploy --secrets-file <path>\`).
+				Otherwise, check that the Worker name is correct and you're logged into the right account.]
+			`);
+			expect(createDraftWorkerRequests).toBe(0);
 		});
 
 		it("should not create a new worker for delete-only bulk input when the worker is not found", async ({
