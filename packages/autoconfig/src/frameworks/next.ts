@@ -61,12 +61,10 @@ export function getCfNextBuild(
 				includePrerelease: true,
 			});
 	const buildScript = packageJson?.scripts?.build;
-	const usesVinext =
-		dependencies.vinext !== undefined ||
-		getInstalledPackageVersion("vinext", projectPath) !== undefined;
+	const declaresVinext = dependencies.vinext !== undefined;
 	const configuredForOpenNext =
 		(typeof buildScript === "string" && invokesOpenNext(buildScript)) ||
-		(!usesVinext &&
+		(!declaresVinext &&
 			dependencies["@opennextjs/cloudflare"] !== undefined &&
 			(configured ||
 				(typeof wranglerMain === "string" &&
@@ -83,7 +81,9 @@ export function getCfNextBuild(
 	if (
 		supportsStaticExport &&
 		(needsOpenNext || configuredForOpenNext) &&
-		!usesVinext
+		!declaresVinext &&
+		(configuredForOpenNext ||
+			getInstalledPackageVersion("vinext", projectPath) === undefined)
 	) {
 		return "static-capable";
 	}
