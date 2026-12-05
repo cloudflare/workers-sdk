@@ -79,8 +79,9 @@ export type ResolvedWorker = {
  * a build.
  *
  * @param ctx The server's state
- * @param options The Workers to run, primary Worker first, and the directory
- * that relative `projectDir` paths resolve from
+ * @param options The Workers to run, primary Worker first, the directory
+ * that relative `projectDir` paths resolve from, and whether to run their
+ * Containers locally
  * @param previousWorkers The Workers these replace. A Worker updates the
  * remote session of the previous Worker with its name rather than starting
  * another.
@@ -88,7 +89,11 @@ export type ResolvedWorker = {
  */
 export async function resolveWorkerInputs(
 	ctx: ServerContext,
-	{ root = process.cwd(), workers: inputs }: TestServerOptions,
+	{
+		root = process.cwd(),
+		containers = true,
+		workers: inputs,
+	}: TestServerOptions,
 	previousWorkers: ResolvedWorker[] = []
 ): Promise<ResolvedWorker[]> {
 	if (inputs.length === 0) {
@@ -105,7 +110,9 @@ export async function resolveWorkerInputs(
 	try {
 		// One at a time, so a failure leaves no remote session still starting
 		for (const input of inputs) {
-			workers.push(await resolveWorker(ctx, root, input, previousSessions));
+			workers.push(
+				await resolveWorker(ctx, root, input, previousSessions, containers)
+			);
 		}
 		return workers;
 	} catch (error) {
@@ -131,25 +138,44 @@ export async function disposeRemoteProxySessions(
 
 /**
  * Resolves one Worker in a project's Build Output for Miniflare. A test-only
- * Worker is already Miniflare config, so Miniflare runs it as given.
+ * Worker is already Miniflare config, so Miniflare runs it as given, apart
+ * from its Containers when local Containers are disabled.
  *
  * @param ctx The server's state
  * @param root The directory that a relative `projectDir` path resolves from
  * @param input The Worker to run, and its test values
  * @param previousSessions The remote sessions of the Workers these replace,
  * by Worker name
+ * @param enableContainers Whether to run the Worker's Containers locally
  * @returns The Worker's Miniflare options and remote bindings session
  */
 async function resolveWorker(
 	ctx: ServerContext,
 	root: string,
 	input: WorkerInput,
-	previousSessions: Map<string, RemoteProxySessionData | null>
+	previousSessions: Map<string, RemoteProxySessionData | null>,
+	enableContainers: boolean
 ): Promise<ResolvedWorker> {
 	if ("miniflareConfig" in input) {
+		let config = input.miniflareConfig;
+		if (!enableContainers && config.exports !== undefined) {
+			// As in Build Output Workers, Durable Objects that use a Container run
+			// without one
+			config = {
+				...config,
+				exports: Object.fromEntries(
+					Object.entries(config.exports).map(([name, workerExport]) => [
+						name,
+						"container" in workerExport
+							? { ...workerExport, container: undefined }
+							: workerExport,
+					])
+				),
+			};
+		}
 		return {
 			projectDir: root,
-			options: { config: input.miniflareConfig },
+			options: { config },
 			remoteProxySessionData: null,
 		};
 	}
@@ -220,12 +246,15 @@ async function resolveWorker(
 	// Before starting a remote session, so a failure here can't leave it running
 	const exports = createMiniflareExports({
 		exports: worker.config.exports,
-		containerRuntimeOptions: await prepareContainers(
-			ctx,
-			buildOutput.containers,
-			worker.config.exports,
-			settings
-		),
+		containerRuntimeOptions: enableContainers
+			? await prepareContainers(
+					ctx,
+					buildOutput.containers,
+					worker.config.exports,
+					settings
+				)
+			: undefined,
+		enableContainers,
 	});
 	const manifest = await getManifest(worker);
 
@@ -372,6 +401,8 @@ async function prepareContainers(
 			...preparation,
 			logger: ctx.logger,
 			operation: "running tests",
+			dockerUnavailableHint:
+				"To run these tests without Docker, pass `containers: false` to `createTestServer()`. Durable Objects that use a Container then run without one.",
 		});
 		ctx.preparedContainerImages.add(preparationKey);
 	}

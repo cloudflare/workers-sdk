@@ -7,7 +7,10 @@ export default mergeConfig(
 	defineProject({
 		plugins: [
 			cloudflareTest({
-				wrangler: { configPath: "./wrangler.disabled.jsonc" },
+				config: true,
+				// Keep the Containers in `cloudflare.config.ts` but don't run them,
+				// so these tests don't need Docker
+				containers: false,
 			}),
 		],
 		test: {
