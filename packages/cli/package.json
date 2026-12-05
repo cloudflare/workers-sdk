@@ -76,7 +76,7 @@
 		"@cloudflare/workers-utils": "workspace:*",
 		"chalk": "catalog:default",
 		"ci-info": "catalog:default",
-		"cross-spawn": "7.0.6",
+		"cross-spawn": "7.1.1",
 		"log-update": "5.0.1"
 	},
 	"devDependencies": {
