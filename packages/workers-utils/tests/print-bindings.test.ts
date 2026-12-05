@@ -84,6 +84,25 @@ describe("printBindings", () => {
 		);
 	});
 
+	test("labels OTLP bindings as remote when `remote: true` is set", ({
+		expect,
+	}) => {
+		const output = captureBindings(
+			{ OTLP: { type: "otlp", remote: true } },
+			{ local: true }
+		);
+
+		expect(output).toMatch(/env\.OTLP\s+OTLP\s+remote/);
+	});
+
+	test("labels OTLP bindings as unsupported without `remote: true`", ({
+		expect,
+	}) => {
+		const output = captureBindings({ OTLP: { type: "otlp" } }, { local: true });
+
+		expect(output).toMatch(/env\.OTLP\s+OTLP\s+not supported/);
+	});
+
 	test.for([undefined, true])(
 		"labels K2 bindings as remote in local development with remote=%s",
 		(remote, { expect }) => {

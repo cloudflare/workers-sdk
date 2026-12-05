@@ -3,6 +3,7 @@
 import type {
 	JsonBinding,
 	K2Producer,
+	OtlpIngester,
 	TextBinding,
 	TypedAiBinding,
 	TypedKvBinding,
@@ -74,9 +75,11 @@ type ExtractInstance<T, TInstance> =
  * binding interfaces in `./bindings.ts` (`ImagesBinding`, `MediaBinding`,
  * `StreamBinding`) share names with ambient globals — importing those local
  * types into this file silently shadows the globals and breaks `InferEnv`.
- * Only import the `Typed*Binding`, `JsonBinding`, and `TextBinding` interfaces
- * from `./bindings` (their names do not collide with ambient globals); never
- * widen the import to a wildcard or to the plain `*Binding` interfaces.
+ * Only import the `Typed*Binding`, `JsonBinding`, and `TextBinding` interfaces,
+ * and runtime interfaces that workers-types doesn't define yet (`K2Producer`,
+ * `OtlpIngester`), from `./bindings` (their names do not collide with ambient
+ * globals); never widen the import to a wildcard or to the plain `*Binding`
+ * interfaces.
  */
 interface BindingTypeMap<TBinding> {
 	k2: K2Producer;
@@ -109,6 +112,7 @@ interface BindingTypeMap<TBinding> {
 	media: MediaBinding;
 	"mtls-certificate": Fetcher;
 	"oidc-token": OidcTokenBinding;
+	otlp: OtlpIngester;
 	"rate-limit": RateLimit;
 	r2: R2Bucket;
 	"realtime-kit": RealtimeKitBinding;
