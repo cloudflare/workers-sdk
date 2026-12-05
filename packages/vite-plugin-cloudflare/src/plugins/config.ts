@@ -28,6 +28,26 @@ import type { EnvironmentOptions, UserConfig } from "vite";
  */
 export const configPlugin = createPlugin("config", (ctx) => {
 	let root: string;
+	let cleanBuildOutputPromise: Promise<void> | undefined;
+
+	/**
+	 * Cleans the Build Output directory once per resolved config, when a build
+	 * starts. Tools that only resolve the config with the `build` command, such
+	 * as linters, must not delete the output of a previous build.
+	 */
+	function cleanBuildOutput(): Promise<void> {
+		cleanBuildOutputPromise ??= (async () => {
+			const { root: projectRoot } = ctx.resolvedViteConfig;
+			// Checked before cleaning, so that a project with no Containers, now
+			// or in the output being replaced, does not run Docker to look for
+			// stale image tags at the end of the build.
+			if (existsSync(getContainersDir(projectRoot))) {
+				ctx.setPreviousOutputHadContainers();
+			}
+			await cleanBuildOutputDir(projectRoot);
+		})();
+		return cleanBuildOutputPromise;
+	}
 
 	return {
 		config(userConfig, env) {
@@ -96,6 +116,7 @@ export const configPlugin = createPlugin("config", (ctx) => {
 		},
 		async configResolved(resolvedViteConfig) {
 			ctx.setResolvedViteConfig(resolvedViteConfig);
+			cleanBuildOutputPromise = undefined;
 
 			if (ctx.resolvedPluginConfig.type === "preview") {
 				return;
@@ -116,15 +137,23 @@ export const configPlugin = createPlugin("config", (ctx) => {
 				...environmentNameToWorkerMap.keys(),
 				...[...environmentNameToChildEnvironmentNamesMap.values()].flat(),
 			]);
-
-			if (ctx.resolvedViteConfig.command === "build") {
-				// Checked before cleaning, so that a project with no Containers, now
-				// or in the output being replaced, does not run Docker to look for
-				// stale image tags at the end of the build.
-				if (existsSync(getContainersDir(ctx.resolvedViteConfig.root))) {
-					ctx.setPreviousOutputHadContainers();
+		},
+		// Clean before any environment is built by `vite build`.
+		buildApp: {
+			order: "pre",
+			async handler() {
+				if (ctx.resolvedPluginConfig.type !== "preview") {
+					await cleanBuildOutput();
 				}
-				await cleanBuildOutputDir(ctx.resolvedViteConfig.root);
+			},
+		},
+		// Also covers builds that skip `buildApp`, such as `vite.build()`.
+		async buildStart() {
+			if (
+				ctx.resolvedPluginConfig.type !== "preview" &&
+				ctx.resolvedViteConfig.command === "build"
+			) {
+				await cleanBuildOutput();
 			}
 		},
 	};
