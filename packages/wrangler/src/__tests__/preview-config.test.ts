@@ -47,6 +47,7 @@ describe("Preview configuration conversion", () => {
 				VERSION: { type: "version_metadata" },
 				KV: { type: "kv_namespace", namespace_id: "production-kv" },
 				MEDIA: { type: "media" },
+				OTLP: { type: "otlp" },
 				EMAIL: {
 					type: "send_email",
 					destination_address: "production@example.com",
@@ -120,6 +121,7 @@ describe("Preview configuration conversion", () => {
 			"version_metadata",
 			"kv_namespaces",
 			"media",
+			"otlp",
 			"send_email",
 			"queues",
 			"r2_buckets",
@@ -164,6 +166,7 @@ describe("Preview configuration conversion", () => {
 			],
 			ai_search: [{ binding: "AI_SEARCH", instance_name: "<REPLACE_ME>" }],
 			realtimekit: [{ binding: "RTK", app_id: "<REPLACE_ME>" }],
+			otlp: { binding: "OTLP" },
 			oidc_tokens: [
 				{ binding: "TOKEN", audience: "<REPLACE_ME>", alg: "RS256" },
 			],

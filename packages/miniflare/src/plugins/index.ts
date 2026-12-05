@@ -33,6 +33,7 @@ import { K2_PLUGIN, K2_PLUGIN_NAME } from "./k2";
 import { KV_PLUGIN, KV_PLUGIN_NAME } from "./kv";
 import { MEDIA_PLUGIN, MEDIA_PLUGIN_NAME } from "./media";
 import { MTLS_PLUGIN, MTLS_PLUGIN_NAME } from "./mtls";
+import { OTLP_PLUGIN, OTLP_PLUGIN_NAME } from "./otlp";
 import { PIPELINE_PLUGIN, PIPELINES_PLUGIN_NAME } from "./pipelines";
 import { QUEUES_PLUGIN, QUEUES_PLUGIN_NAME } from "./queues";
 import { R2_PLUGIN, R2_PLUGIN_NAME } from "./r2";
@@ -92,6 +93,7 @@ export const PLUGINS = {
 	[ARTIFACTS_PLUGIN_NAME]: ARTIFACTS_PLUGIN,
 	[WORKER_LOADER_PLUGIN_NAME]: WORKER_LOADER_PLUGIN,
 	[MEDIA_PLUGIN_NAME]: MEDIA_PLUGIN,
+	[OTLP_PLUGIN_NAME]: OTLP_PLUGIN,
 	[VERSION_METADATA_PLUGIN_NAME]: VERSION_METADATA_PLUGIN,
 } satisfies Record<string, Plugin>;
 export type Plugins = typeof PLUGINS;
@@ -154,4 +156,5 @@ export * from "./realtimekit";
 export * from "./artifacts";
 export * from "./worker-loader";
 export * from "./media";
+export * from "./otlp";
 export * from "./version-metadata";

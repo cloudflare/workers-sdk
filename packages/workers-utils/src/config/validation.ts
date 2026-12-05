@@ -109,6 +109,7 @@ export type ConfigBindingFieldName =
 	| "images"
 	| "stream"
 	| "media"
+	| "otlp"
 	| "version_metadata"
 	| "unsafe"
 	| "vars"
@@ -153,6 +154,7 @@ export const friendlyBindingNames: Record<ConfigBindingFieldName, string> = {
 	images: "Images",
 	stream: "Stream",
 	media: "Media",
+	otlp: "OTLP",
 	version_metadata: "Worker Version Metadata",
 	unsafe: "Unsafe Metadata",
 	vars: "Environment Variable",
@@ -224,6 +226,7 @@ const bindingTypeFriendlyNames: Record<Binding["type"], string> = {
 	vpc_network: "VPC Network",
 	oidc_token: "OIDC Token",
 	media: "Media",
+	otlp: "OTLP",
 	assets: "Assets",
 	inherit: "Inherited",
 } as const;
@@ -2078,6 +2081,16 @@ function normalizeAndValidateEnvironment(
 			rawEnv,
 			envName,
 			"media",
+			validateNamedSimpleBinding(envName),
+			undefined
+		),
+		otlp: notInheritable(
+			diagnostics,
+			topLevelEnv,
+			rawConfig,
+			rawEnv,
+			envName,
+			"otlp",
 			validateNamedSimpleBinding(envName),
 			undefined
 		),
@@ -3943,6 +3956,7 @@ const validateUnsafeBinding: ValidatorFn = (diagnostics, field, value) => {
 			"oidc_token",
 			"stream",
 			"media",
+			"otlp",
 			"artifacts",
 		];
 
@@ -6993,6 +7007,7 @@ const validatePreviewsConfig =
 				"images",
 				"stream",
 				"media",
+				"otlp",
 				"pipelines",
 				"k2",
 				"secrets_store_secrets",
@@ -7251,6 +7266,16 @@ const validatePreviewsConfig =
 					diagnostics,
 					`${field}.media`,
 					previews.media,
+					undefined
+				) && isValid;
+		}
+
+		if (previews.otlp !== undefined) {
+			isValid =
+				validateNamedSimpleBinding(envName)(
+					diagnostics,
+					`${field}.otlp`,
+					previews.otlp,
 					undefined
 				) && isValid;
 		}

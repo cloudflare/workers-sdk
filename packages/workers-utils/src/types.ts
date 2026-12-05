@@ -39,6 +39,7 @@ import type {
 	CfMTlsCertificate,
 	CfModule,
 	CfOidcToken,
+	CfOtlpBinding,
 	CfPipeline,
 	CfK2Binding,
 	CfPlacement,
@@ -99,6 +100,7 @@ export type WorkerMetadataBinding =
 	| { type: "agent_memory"; name: string; namespace: string }
 	| { type: "kv_namespace"; name: string; namespace_id: string; raw?: boolean }
 	| { type: "media"; name: string }
+	| { type: "otlp"; name: string }
 	| {
 			type: "send_email";
 			name: string;
@@ -542,6 +544,7 @@ export type Binding =
 	| ({ type: "vpc_network" } & BindingOmit<CfVpcNetwork>)
 	| ({ type: "oidc_token" } & BindingOmit<CfOidcToken>)
 	| ({ type: "media" } & BindingOmit<CfMediaBinding>)
+	| ({ type: "otlp" } & BindingOmit<CfOtlpBinding>)
 	| ({ type: `unsafe_${string}` } & Omit<CfUnsafeBinding, "name" | "type">)
 	| { type: "assets" }
 	| { type: "inherit" };
