@@ -120,4 +120,45 @@ describe("preview server", () => {
 			expect(disposeSpy).toHaveBeenCalled();
 		}
 	);
+
+	test("preview servers in the same process each use their own Miniflare instance", async ({
+		expect,
+	}) => {
+		const builder = await createBuilder({
+			root: fixturesPath,
+			logLevel: "silent",
+			plugins: [cloudflare({ inspectorPort: false, persistState: false })],
+		});
+		await builder.buildApp();
+
+		const startPreviewServer = () =>
+			preview({
+				root: fixturesPath,
+				logLevel: "silent",
+				preview: { port: 0 },
+				plugins: [cloudflare({ inspectorPort: false, persistState: false })],
+			});
+		const firstServer = await startPreviewServer();
+		const secondServer = await startPreviewServer();
+		const closeFirstServer = onceAsync(() => firstServer.close());
+
+		try {
+			const firstUrl = firstServer.resolvedUrls?.local[0];
+			const secondUrl = secondServer.resolvedUrls?.local[0];
+			assert(firstUrl && secondUrl, "Expected the server URLs to be defined");
+
+			expect(await (await fetch(firstUrl)).text()).toBe("Hello World!");
+			expect(await (await fetch(secondUrl)).text()).toBe("Hello World!");
+
+			await closeFirstServer();
+			expect(await (await fetch(secondUrl)).text()).toBe("Hello World!");
+		} finally {
+			await Promise.all([closeFirstServer(), secondServer.close()]);
+		}
+	});
 });
+
+function onceAsync(fn: () => Promise<void>): () => Promise<void> {
+	let promise: Promise<void> | undefined;
+	return () => (promise ??= fn());
+}
