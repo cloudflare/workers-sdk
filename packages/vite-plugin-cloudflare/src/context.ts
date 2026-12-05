@@ -48,6 +48,11 @@ export interface SharedContext {
 	};
 }
 
+type MiniflareState = Pick<
+	SharedContext,
+	"miniflare" | "workerNameToExportTypesMap"
+>;
+
 /** An explicitly typed additional module emitted by a Vite environment. */
 export interface AdditionalModuleMetadata {
 	environmentName: string;
@@ -64,6 +69,7 @@ export class PluginContext {
 	#resolvedPluginConfig?: ResolvedPluginConfig;
 	#resolvedViteConfig?: vite.ResolvedConfig;
 	#previousOutputHadContainers = false;
+	#previewMiniflareState: MiniflareState = {};
 	#environmentNameToAdditionalModules = new Map<
 		string,
 		Map<string, ModuleType>
@@ -90,15 +96,23 @@ export class PluginContext {
 		return auth.instance;
 	}
 
+	/** Dev servers share Miniflare to survive restarts; preview servers never restart, so each owns one. */
+	get #miniflareState(): MiniflareState {
+		return this.#resolvedPluginConfig?.type === "preview"
+			? this.#previewMiniflareState
+			: this.#sharedContext;
+	}
+
 	/** Creates a new Miniflare instance or updates the existing instance */
 	async startOrUpdateMiniflare(options: MiniflareOptions): Promise<void> {
 		const { Miniflare } = await import("miniflare");
-		if (!this.#sharedContext.miniflare) {
+		const state = this.#miniflareState;
+		if (!state.miniflare) {
 			debuglog("Creating new Miniflare instance");
-			this.#sharedContext.miniflare = new Miniflare(options);
+			state.miniflare = new Miniflare(options);
 		} else {
 			debuglog("Updating the existing Miniflare instance");
-			await this.#sharedContext.miniflare.setOptions(options);
+			await state.miniflare.setOptions(options);
 		}
 		debuglog("Miniflare is ready");
 	}
@@ -106,36 +120,34 @@ export class PluginContext {
 	/**
 	 * Disposes the Miniflare instance and clears the export types it was configured with.
 	 * A server created later in the same process starts again from its own config.
-	 * The shared instance is cleared before it is disposed, so that overlapping calls,
-	 * such as from concurrent restarts, dispose it only once.
+	 * The instance is cleared before it is disposed, so overlapping calls dispose it only once.
 	 */
 	async disposeMiniflare(): Promise<void> {
-		const miniflare = this.#sharedContext.miniflare;
-		this.#sharedContext.miniflare = undefined;
-		this.#sharedContext.workerNameToExportTypesMap = undefined;
+		const state = this.#miniflareState;
+		const miniflare = state.miniflare;
+		state.miniflare = undefined;
+		state.workerNameToExportTypesMap = undefined;
 		this.#sharedContext.auth = undefined;
 		await miniflare?.dispose();
 	}
 
 	get miniflare(): Miniflare {
-		assert(this.#sharedContext.miniflare, "Expected `miniflare` to be defined");
+		const { miniflare } = this.#miniflareState;
+		assert(miniflare, "Expected `miniflare` to be defined");
 
-		return this.#sharedContext.miniflare;
+		return miniflare;
 	}
 
 	/**
 	 * Gets the resolved inspector port provided by Miniflare
 	 */
 	async getResolvedInspectorPort(): Promise<number | null> {
-		if (
-			this.resolvedPluginConfig.inspectorPort === false ||
-			!this.#sharedContext.miniflare
-		) {
+		const { miniflare } = this.#miniflareState;
+		if (this.resolvedPluginConfig.inspectorPort === false || !miniflare) {
 			return null;
 		}
 
-		const miniflareInspectorUrl =
-			await this.#sharedContext.miniflare.getInspectorURL();
+		const miniflareInspectorUrl = await miniflare.getInspectorURL();
 
 		return Number.parseInt(miniflareInspectorUrl.port);
 	}
@@ -143,11 +155,13 @@ export class PluginContext {
 	setWorkerNameToExportTypesMap(
 		workerNameToExportTypesMap: Map<string, ExportTypes>
 	): void {
-		this.#sharedContext.workerNameToExportTypesMap = workerNameToExportTypesMap;
+		this.#miniflareState.workerNameToExportTypesMap =
+			workerNameToExportTypesMap;
 	}
 
 	get workerNameToExportTypesMap(): Map<string, ExportTypes> {
-		if (!this.#sharedContext.workerNameToExportTypesMap) {
+		const { workerNameToExportTypesMap } = this.#miniflareState;
+		if (!workerNameToExportTypesMap) {
 			if (this.resolvedPluginConfig.type !== "workers") {
 				return new Map();
 			}
@@ -155,7 +169,7 @@ export class PluginContext {
 			return getInitialWorkerNameToExportTypesMap(this.resolvedPluginConfig);
 		}
 
-		return this.#sharedContext.workerNameToExportTypesMap;
+		return workerNameToExportTypesMap;
 	}
 
 	beginRestartingDevServer(): void {
