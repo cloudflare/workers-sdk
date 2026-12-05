@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { warnLegacyPoolOptions } from "./config";
 import { beginContainerConfiguration } from "./containers";
 import { realPackagePath } from "./helpers";
 import { cloudflarePool } from "./pool";
@@ -80,6 +81,7 @@ export function cloudflareTest(
 			},
 		},
 		configureVitest(context: VitestPluginContext) {
+			warnLegacyPoolOptions(context.project.config);
 			// Keep the ID project-specific so changes to one main don't rerun other
 			// projects, but stable across sessions so cached imports still resolve.
 			const projectId = crypto
