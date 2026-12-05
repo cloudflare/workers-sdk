@@ -8,7 +8,10 @@ import {
 } from "miniflare:shared";
 import { z } from "miniflare:zod";
 import { dumpSql } from "./dumpSql";
-import { isD1ExportPragma } from "./export";
+import {
+	D1_EXPORT_SKIP_UNSUPPORTED_VIRTUAL_TABLES_PRAGMA,
+	isD1ExportPragma,
+} from "./export";
 import {
 	D1QueriesSchema,
 	D1_SESSION_COMMIT_TOKEN_HTTP_HEADER,
@@ -252,14 +255,26 @@ export class D1DatabaseObject extends MiniflareDurableObject {
 
 	#doExportData(queries: D1ExportPragma) {
 		const [noSchema, noData, ...tables] = queries[0].params;
+		let skipped = false;
 		const options = {
 			noSchema: Boolean(noSchema),
 			noData: Boolean(noData),
 			tables,
+			skipUnsupportedVirtualTables:
+				queries[0].sql === D1_EXPORT_SKIP_UNSUPPORTED_VIRTUAL_TABLES_PRAGMA,
+			onSkipped: () => {
+				skipped = true;
+			},
 		};
+		const dump = Array.from(dumpSql(this.state.storage.sql, options));
+		if (skipped) {
+			dump.unshift(
+				"-- Partial D1 export: omitted unsupported virtual or shadow tables, their data, or dependent schema objects."
+			);
+		}
 		return Response.json({
 			success: true,
-			results: [Array.from(dumpSql(this.state.storage.sql, options))],
+			results: [dump],
 			meta: {},
 		});
 	}
