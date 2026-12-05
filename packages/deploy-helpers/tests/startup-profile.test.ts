@@ -193,6 +193,7 @@ describe("startup profile", () => {
 			"STARTUP_AI_SEARCH",
 			"STARTUP_AGENT_MEMORY",
 			"STARTUP_MEDIA",
+			"STARTUP_OTLP",
 			"STARTUP_EMAIL",
 			"STARTUP_VECTORIZE",
 			"STARTUP_ANALYTICS",
@@ -248,6 +249,7 @@ describe("startup profile", () => {
 						namespace: "startup-memory",
 					},
 					{ name: "STARTUP_MEDIA", type: "media" },
+					{ name: "STARTUP_OTLP", type: "otlp" },
 					{ name: "STARTUP_EMAIL", type: "send_email" },
 					{
 						name: "STARTUP_VECTORIZE",

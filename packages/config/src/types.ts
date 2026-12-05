@@ -29,6 +29,7 @@ import type {
 	MediaBinding,
 	MtlsCertificateBinding,
 	OidcTokenBinding,
+	OtlpBinding,
 	PipelineBinding,
 	QueueBinding,
 	R2Binding,
@@ -126,6 +127,7 @@ type Binding =
 	| MediaBinding
 	| MtlsCertificateBinding
 	| OidcTokenBinding
+	| OtlpBinding
 	| PipelineBinding
 	| QueueBinding
 	| R2Binding

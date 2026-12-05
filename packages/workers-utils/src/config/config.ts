@@ -389,6 +389,7 @@ export const defaultWranglerConfig: Config = {
 	images: undefined,
 	stream: undefined,
 	media: undefined,
+	otlp: undefined,
 	version_metadata: undefined,
 	unsafe_hello_world: [],
 	flagship: [],

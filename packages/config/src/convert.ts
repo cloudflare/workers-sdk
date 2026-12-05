@@ -607,6 +607,13 @@ function convertBindingsAndAssets(
 				});
 				break;
 			}
+			case "otlp": {
+				result.otlp = omitUndefined({
+					binding: name,
+					remote: binding.dev?.remote,
+				});
+				break;
+			}
 			case "mtls-certificate": {
 				mtlsCertificates.push(
 					omitUndefined({

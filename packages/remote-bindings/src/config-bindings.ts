@@ -122,6 +122,9 @@ export function getRemoteBindings(
 			case "media":
 				bindings[name] = { type: "media", remote: binding.dev?.remote };
 				break;
+			case "otlp":
+				bindings[name] = { type: "otlp", remote: binding.dev?.remote };
+				break;
 			case "mtls-certificate":
 				bindings[name] = {
 					type: "mtls_certificate",
