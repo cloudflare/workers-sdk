@@ -116,16 +116,25 @@ export const configPlugin = createPlugin("config", (ctx) => {
 				...environmentNameToWorkerMap.keys(),
 				...[...environmentNameToChildEnvironmentNamesMap.values()].flat(),
 			]);
+		},
+		// Clean the Build Output when a build starts rather than when the config resolves, so
+		// that tools which only resolve the config with the `build` command, such as linters,
+		// do not delete the output of an earlier build.
+		buildApp: {
+			order: "pre",
+			async handler(builder) {
+				if (ctx.resolvedPluginConfig.type === "preview") {
+					return;
+				}
 
-			if (ctx.resolvedViteConfig.command === "build") {
 				// Checked before cleaning, so that a project with no Containers, now
 				// or in the output being replaced, does not run Docker to look for
 				// stale image tags at the end of the build.
-				if (existsSync(getContainersDir(ctx.resolvedViteConfig.root))) {
+				if (existsSync(getContainersDir(builder.config.root))) {
 					ctx.setPreviousOutputHadContainers();
 				}
-				await cleanBuildOutputDir(ctx.resolvedViteConfig.root);
-			}
+				await cleanBuildOutputDir(builder.config.root);
+			},
 		},
 	};
 });
