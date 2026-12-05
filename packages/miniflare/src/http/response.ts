@@ -11,6 +11,13 @@ export interface ResponseInit extends BaseResponseInit {
 }
 
 const kWebSocket = Symbol("kWebSocket");
+
+// `undici` cancels the unread body of a fetched Response once that Response is
+// garbage collected. When a Response is constructed around another Response's
+// body (as `fetch()` does), keep the original reachable for as long as the new
+// Response is, so the shared body isn't cancelled underneath it. The weak key
+// lets both be collected together once the new Response is abandoned.
+const responseBodyOwners = new WeakMap<Response, BaseResponse>();
 export class Response extends BaseResponse {
 	// We should be able to use a private `#webSocket` property here instead of a
 	// symbol here, but `undici` calls `this.status` in its constructor, which
@@ -53,6 +60,9 @@ export class Response extends BaseResponse {
 		}
 
 		super(body, init);
+		if (body != null && init instanceof BaseResponse && body === init.body) {
+			responseBodyOwners.set(this, init);
+		}
 		this[kWebSocket] = init?.webSocket ?? null;
 	}
 
