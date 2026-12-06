@@ -3,12 +3,13 @@ import * as path from "node:path";
 import {
 	BUILD_OUTPUT_ROOT,
 	getRootConfigPath,
+	getWorkerBundleDir,
 } from "@cloudflare/build-output-utils";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { createBuilder, resolveConfig } from "vite";
 import { beforeEach, test, vi } from "vitest";
 import { cloudflare } from "../index";
-import type { InlineConfig } from "vite";
+import type { InlineConfig, Plugin } from "vite";
 
 vi.mock("@cloudflare/containers-shared", async (importOriginal) => ({
 	...(await importOriginal()),
@@ -37,12 +38,12 @@ beforeEach(() => {
 	fs.writeFileSync(staleFile, "left by a previous build");
 });
 
-function getInlineConfig(): InlineConfig {
+function getInlineConfig(plugins: Plugin[] = []): InlineConfig {
 	return {
 		root: process.cwd(),
 		configFile: false,
 		logLevel: "silent",
-		plugins: [cloudflare({ types: { generate: false } })],
+		plugins: [...plugins, cloudflare({ types: { generate: false } })],
 	};
 }
 
@@ -64,4 +65,27 @@ test("cleans the Build Output directory when the app is built", async ({
 	expect(fs.existsSync(staleFile)).toBe(false);
 	// The clean runs before the build, so it leaves the new output in place.
 	expect(fs.existsSync(getRootConfigPath(process.cwd()))).toBe(true);
+});
+
+test("keeps output built by an earlier `buildApp` hook", async ({ expect }) => {
+	// Frameworks can build environments in their own `buildApp` hook, which can run before ours.
+	const frameworkPlugin: Plugin = {
+		name: "framework",
+		buildApp: {
+			order: "pre",
+			async handler(builder) {
+				for (const environment of Object.values(builder.environments)) {
+					if (environment.name !== "client") {
+						await builder.build(environment);
+					}
+				}
+			},
+		},
+	};
+	const builder = await createBuilder(getInlineConfig([frameworkPlugin]), null);
+	await builder.buildApp();
+
+	expect(fs.readdirSync(getWorkerBundleDir(process.cwd()))).toContain(
+		"index.mjs"
+	);
 });

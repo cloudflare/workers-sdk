@@ -17,7 +17,7 @@ import {
 	type AssetsOnlyResolvedConfig,
 	type WorkersResolvedConfig,
 } from "../plugin-config";
-import { createPlugin, getOutputDirectory } from "../utils";
+import { createPlugin, debuglog, getOutputDirectory } from "../utils";
 import { validateWorkerEnvironmentOptions } from "../vite-config";
 import { getServerWatchConfig } from "./cloudflare-watch-ignore";
 import type { PluginContext } from "../context";
@@ -124,6 +124,17 @@ export const configPlugin = createPlugin("config", (ctx) => {
 			order: "pre",
 			async handler(builder) {
 				if (ctx.resolvedPluginConfig.type === "preview") {
+					return;
+				}
+				// A framework's `buildApp` hook can run before ours and build environments into the
+				// Build Output directory. Cleaning then would delete their output, and they aren't rebuilt.
+				const builtEnvironmentNames = Object.values(builder.environments)
+					.filter((environment) => environment.isBuilt)
+					.map((environment) => environment.name);
+				if (builtEnvironmentNames.length > 0) {
+					debuglog(
+						`Not cleaning the Build Output directory: already built ${builtEnvironmentNames.join(", ")}`
+					);
 					return;
 				}
 				// Record Containers in the output about to be deleted, so that the build can remove their
