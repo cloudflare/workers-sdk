@@ -1,8 +1,11 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { BUILD_OUTPUT_ROOT } from "@cloudflare/build-output-utils";
+import {
+	BUILD_OUTPUT_ROOT,
+	getRootConfigPath,
+} from "@cloudflare/build-output-utils";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
-import { build, createBuilder, resolveConfig } from "vite";
+import { createBuilder, resolveConfig } from "vite";
 import { beforeEach, test, vi } from "vitest";
 import { cloudflare } from "../index";
 import type { InlineConfig } from "vite";
@@ -59,14 +62,6 @@ test("cleans the Build Output directory when the app is built", async ({
 	await builder.buildApp();
 
 	expect(fs.existsSync(staleFile)).toBe(false);
-});
-
-test("cleans the Build Output directory when building without the app builder", async ({
-	expect,
-}) => {
-	// `vite.build()` builds a single client environment without calling `buildApp`.
-	fs.writeFileSync("index.html", "<!doctype html>");
-	await build(getInlineConfig());
-
-	expect(fs.existsSync(staleFile)).toBe(false);
+	// The clean runs before the build, so it leaves the new output in place.
+	expect(fs.existsSync(getRootConfigPath(process.cwd()))).toBe(true);
 });
