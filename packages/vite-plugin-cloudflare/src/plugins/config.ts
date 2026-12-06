@@ -1,11 +1,14 @@
 import { existsSync } from "node:fs";
+import * as fsp from "node:fs/promises";
 import * as path from "node:path";
 import {
+	BUILD_OUTPUT_ROOT,
 	cleanBuildOutputDir,
 	getContainersDir,
 	getWorkerAssetsDir,
 	getWorkerBundleDir,
 } from "@cloudflare/build-output-utils";
+import { removeDir } from "@cloudflare/workers-utils";
 import { normalizePath } from "vite";
 import {
 	applyWorkerEsbuildSupported,
@@ -17,7 +20,7 @@ import {
 	type AssetsOnlyResolvedConfig,
 	type WorkersResolvedConfig,
 } from "../plugin-config";
-import { createPlugin, debuglog, getOutputDirectory } from "../utils";
+import { createPlugin, getOutputDirectory } from "../utils";
 import { validateWorkerEnvironmentOptions } from "../vite-config";
 import { getServerWatchConfig } from "./cloudflare-watch-ignore";
 import type { PluginContext } from "../context";
@@ -126,23 +129,27 @@ export const configPlugin = createPlugin("config", (ctx) => {
 				if (ctx.resolvedPluginConfig.type === "preview") {
 					return;
 				}
-				// A framework's `buildApp` hook can run before ours and build environments into the
-				// Build Output directory. Cleaning then would delete their output, and they aren't rebuilt.
-				const builtEnvironmentNames = Object.values(builder.environments)
-					.filter((environment) => environment.isBuilt)
-					.map((environment) => environment.name);
-				if (builtEnvironmentNames.length > 0) {
-					debuglog(
-						`Not cleaning the Build Output directory: already built ${builtEnvironmentNames.join(", ")}`
-					);
-					return;
-				}
+				const projectRoot = builder.config.root;
 				// Record Containers in the output about to be deleted, so that the build can remove their
 				// stale image tags. Projects with no Containers then skip the Docker lookup.
-				if (existsSync(getContainersDir(builder.config.root))) {
+				if (existsSync(getContainersDir(projectRoot))) {
 					ctx.setPreviousOutputHadContainers();
 				}
-				await cleanBuildOutputDir(builder.config.root);
+				// A framework's `buildApp` hook can run before ours and build environments into the
+				// Build Output directory. They aren't rebuilt, so keep their output and clean the rest.
+				const builtOutDirs = Object.values(builder.environments)
+					.filter((environment) => environment.isBuilt)
+					.map((environment) =>
+						path.resolve(projectRoot, environment.config.build.outDir)
+					);
+				if (builtOutDirs.length > 0) {
+					await removeDirExcept(
+						path.resolve(projectRoot, BUILD_OUTPUT_ROOT),
+						builtOutDirs
+					);
+				} else {
+					await cleanBuildOutputDir(projectRoot);
+				}
 			},
 		},
 	};
@@ -267,4 +274,30 @@ function getAllowedHosts(
 	}
 
 	return Array.from(new Set([...(userAllowedHosts ?? []), ...tunnelHostnames]));
+}
+
+/**
+ * Removes everything in a directory except the given directories and their contents.
+ *
+ * @param dir The directory to clean
+ * @param keepDirs Absolute paths of directories to keep
+ */
+async function removeDirExcept(
+	dir: string,
+	keepDirs: readonly string[]
+): Promise<void> {
+	if (!existsSync(dir)) {
+		return;
+	}
+	for (const entry of await fsp.readdir(dir)) {
+		const entryPath = path.join(dir, entry);
+		if (keepDirs.includes(entryPath)) {
+			continue;
+		}
+		if (keepDirs.some((keepDir) => keepDir.startsWith(entryPath + path.sep))) {
+			await removeDirExcept(entryPath, keepDirs);
+		} else {
+			await removeDir(entryPath);
+		}
+	}
 }
