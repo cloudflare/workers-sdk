@@ -1,14 +1,11 @@
 import { existsSync } from "node:fs";
-import * as fsp from "node:fs/promises";
 import * as path from "node:path";
 import {
-	BUILD_OUTPUT_ROOT,
 	cleanBuildOutputDir,
 	getContainersDir,
 	getWorkerAssetsDir,
 	getWorkerBundleDir,
 } from "@cloudflare/build-output-utils";
-import { removeDir } from "@cloudflare/workers-utils";
 import { normalizePath } from "vite";
 import {
 	applyWorkerEsbuildSupported,
@@ -123,33 +120,20 @@ export const configPlugin = createPlugin("config", (ctx) => {
 		// Clean in `buildApp`, not `configResolved`: tools such as Vite+ `vp lint` resolve the config
 		// with the `build` command without building. `pre` runs before any environment is built.
 		// Builds that skip `buildApp`, such as `vite.build()`, don't write Build Output, so don't clean it.
+		// Frameworks' `pre` hooks that can sort before ours don't write output (Waku's scan builds set
+		// `build.write: false`), so cleaning the whole directory doesn't delete anything they built.
 		buildApp: {
 			order: "pre",
 			async handler(builder) {
 				if (ctx.resolvedPluginConfig.type === "preview") {
 					return;
 				}
-				const projectRoot = builder.config.root;
 				// Record Containers in the output about to be deleted, so that the build can remove their
 				// stale image tags. Projects with no Containers then skip the Docker lookup.
-				if (existsSync(getContainersDir(projectRoot))) {
+				if (existsSync(getContainersDir(builder.config.root))) {
 					ctx.setPreviousOutputHadContainers();
 				}
-				// A framework's `buildApp` hook can run before ours and build environments into the
-				// Build Output directory. They aren't rebuilt, so keep their output and clean the rest.
-				const builtOutDirs = Object.values(builder.environments)
-					.filter((environment) => environment.isBuilt)
-					.map((environment) =>
-						path.resolve(projectRoot, environment.config.build.outDir)
-					);
-				if (builtOutDirs.length > 0) {
-					await removeDirExcept(
-						path.resolve(projectRoot, BUILD_OUTPUT_ROOT),
-						builtOutDirs
-					);
-				} else {
-					await cleanBuildOutputDir(projectRoot);
-				}
+				await cleanBuildOutputDir(builder.config.root);
 			},
 		},
 	};
@@ -274,30 +258,4 @@ function getAllowedHosts(
 	}
 
 	return Array.from(new Set([...(userAllowedHosts ?? []), ...tunnelHostnames]));
-}
-
-/**
- * Removes everything in a directory except the given directories and their contents.
- *
- * @param dir The directory to clean
- * @param keepDirs Absolute paths of directories to keep
- */
-async function removeDirExcept(
-	dir: string,
-	keepDirs: readonly string[]
-): Promise<void> {
-	if (!existsSync(dir)) {
-		return;
-	}
-	for (const entry of await fsp.readdir(dir)) {
-		const entryPath = path.join(dir, entry);
-		if (keepDirs.includes(entryPath)) {
-			continue;
-		}
-		if (keepDirs.some((keepDir) => keepDir.startsWith(entryPath + path.sep))) {
-			await removeDirExcept(entryPath, keepDirs);
-		} else {
-			await removeDir(entryPath);
-		}
-	}
 }
