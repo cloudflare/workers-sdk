@@ -934,6 +934,8 @@ export async function getPreviewMiniflareOptions(
 		log: logger,
 		publicUrl,
 		unsafeProxySharedSecret: PROXY_SHARED_SECRET,
+		// Match `vite dev`: don't log a line for every request
+		logRequests: false,
 		inspectorPort:
 			inputInspectorPort === false ? undefined : inputInspectorPort,
 		unsafeDevRegistryPath: getDefaultDevRegistryPath(),
