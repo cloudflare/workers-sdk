@@ -3,7 +3,9 @@ import * as path from "node:path";
 import {
 	BUILD_OUTPUT_ROOT,
 	getRootConfigPath,
+	getContainerDir,
 	getWorkerBundleDir,
+	getWorkerDir,
 } from "@cloudflare/build-output-utils";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { createBuilder, resolveConfig } from "vite";
@@ -67,7 +69,9 @@ test("cleans the Build Output directory when the app is built", async ({
 	expect(fs.existsSync(getRootConfigPath(process.cwd()))).toBe(true);
 });
 
-test("keeps output built by an earlier `buildApp` hook", async ({ expect }) => {
+test("keeps output built by an earlier `buildApp` hook and cleans the rest", async ({
+	expect,
+}) => {
 	// Frameworks can build environments in their own `buildApp` hook, which can run before ours.
 	const frameworkPlugin: Plugin = {
 		name: "framework",
@@ -82,10 +86,20 @@ test("keeps output built by an earlier `buildApp` hook", async ({ expect }) => {
 			},
 		},
 	};
+	// Left by a previous build for a Worker and a Container that have since been removed.
+	const removedWorkerDir = getWorkerDir(process.cwd(), "removed");
+	const removedContainerDir = getContainerDir(process.cwd(), "removed");
+	for (const dir of [removedWorkerDir, removedContainerDir]) {
+		fs.mkdirSync(dir, { recursive: true });
+	}
+
 	const builder = await createBuilder(getInlineConfig([frameworkPlugin]), null);
 	await builder.buildApp();
 
 	expect(fs.readdirSync(getWorkerBundleDir(process.cwd()))).toContain(
 		"index.mjs"
 	);
+	expect(fs.existsSync(staleFile)).toBe(false);
+	expect(fs.existsSync(removedWorkerDir)).toBe(false);
+	expect(fs.existsSync(removedContainerDir)).toBe(false);
 });
