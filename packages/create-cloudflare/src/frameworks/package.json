@@ -3,7 +3,7 @@
 	"dependencies": {
 		"@angular/create": "22.3.0",
 		"@tanstack/cli": "0.72.16",
-		"create-analog": "3.0.0",
+		"create-analog": "3.0.1",
 		"create-astro": "5.3.2",
 		"create-docusaurus": "3.10.2",
 		"create-hono": "0.19.5",
