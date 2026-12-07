@@ -446,6 +446,20 @@ jobs:
             ~/Library/Caches/.wrangler/chrome
             ~/AppData/Local/xdg.cache/.wrangler/chrome
 
+      # Playwright browsers for the fixtures with browser tests. Downloading them
+      # took up to 9 minutes on macOS. `warm-caches.yml` saves them on `main`
+      # with the same key and paths; PR runs only restore.
+      - name: Restore Playwright browsers
+        if: steps.changes.outputs.everything_but_markdown == 'true' && matrix.suite == 'fixtures'
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: playwright-${{ runner.os }}-
+          path: |
+            ~/.cache/ms-playwright
+            ~/Library/Caches/ms-playwright
+            ~/AppData/Local/ms-playwright
+
       - name: Run tests (tools only)
         # tools _only_ needs to be tested on Linux because they're only intended to run in CI
         if: steps.changes.outputs.everything_but_markdown == 'true' && matrix.suite == 'packages-and-tools' && matrix.os == 'ubuntu-latest'

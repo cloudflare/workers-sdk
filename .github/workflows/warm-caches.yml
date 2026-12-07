@@ -5,6 +5,7 @@ name: Warm caches
 # run there. Without this workflow, each new PR misses the pnpm store cache,
 # downloads every package, and uploads its own ~700 MB copy per OS. Those
 # copies fill the repository's cache quota and evict each other within hours.
+# Playwright browsers are cached the same way.
 on:
   push:
     branches:
@@ -26,8 +27,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  pnpm-store:
-    name: "Warm pnpm store cache (${{ matrix.os }})"
+  warm:
+    name: "Warm caches (${{ matrix.os }})"
     if: github.repository_owner == 'cloudflare'
     timeout-minutes: 15
     strategy:
@@ -49,3 +50,30 @@ jobs:
       # lockfile's cache key is not already present.
       - name: Install Dependencies
         uses: ./.github/actions/install-dependencies
+
+      # Must match the key and paths of "Restore Playwright browsers" in
+      # `test-and-check.yml`.
+      - name: Check for cached Playwright browsers
+        id: playwright-cache
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          lookup-only: true
+          path: |
+            ~/.cache/ms-playwright
+            ~/Library/Caches/ms-playwright
+            ~/AppData/Local/ms-playwright
+
+      - name: Install Playwright browsers
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm --filter @fixture/create-test-server-example playwright:install
+
+      - name: Save Playwright browsers
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          path: |
+            ~/.cache/ms-playwright
+            ~/Library/Caches/ms-playwright
+            ~/AppData/Local/ms-playwright
