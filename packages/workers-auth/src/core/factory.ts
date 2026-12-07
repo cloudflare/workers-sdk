@@ -45,7 +45,6 @@ import type {
 } from "../context";
 import type { CredentialStore } from "../credential-store";
 import type {
-	GetOAuthTokenOptions,
 	LoginOrRefreshFailureReason,
 	LoginOrRefreshResult,
 	LoginProps,
@@ -121,9 +120,7 @@ export interface CloudflareAuth {
 		props?: CloudflareLoginProps
 	) => Promise<LoginOrRefreshResult>;
 	/** Read the OAuth access token from local state, refreshing first if needed. */
-	getOAuthTokenFromLocalState: (
-		options?: GetOAuthTokenOptions
-	) => Promise<string | undefined>;
+	getOAuthTokenFromLocalState: () => Promise<string | undefined>;
 	/** Scopes granted to the stored OAuth token, or `undefined` when not OAuth-logged-in. */
 	getScopes: () => string[] | undefined;
 
@@ -377,10 +374,8 @@ export function createCloudflareAuth(
 		);
 	}
 
-	async function getOAuthTokenFromLocalState(
-		options?: GetOAuthTokenOptions
-	): Promise<string | undefined> {
-		return oauthFlow.getOAuthTokenFromLocalState(options);
+	async function getOAuthTokenFromLocalState(): Promise<string | undefined> {
+		return oauthFlow.getOAuthTokenFromLocalState();
 	}
 
 	function getScopes(): string[] | undefined {
@@ -487,10 +482,15 @@ export function createCloudflareAuth(
 		const { throwOnEmpty = true } = options;
 		const loginResult = await loginOrRefreshIfRequired(complianceConfig);
 		if (!loginResult.loggedIn) {
+			const cause =
+				loginResult.reason === "token-refresh-unreachable"
+					? loginResult.error
+					: undefined;
 			throw new AuthenticationError(
 				`Not logged in. ${NOT_LOGGED_IN_ERROR_BODIES[loginResult.reason]}${NOT_LOGGED_IN_WHOAMI_TIP}`,
 				loginResult.reason,
-				"cfetch auth login required"
+				"cfetch auth login required",
+				cause ? { cause } : undefined
 			);
 		}
 		const credentials = requireApiToken();
@@ -713,6 +713,7 @@ ${accounts
 			} else if (result.reason === "token-refresh-unreachable") {
 				throw new UserError(NOT_LOGGED_IN_ERROR_BODIES[result.reason], {
 					telemetryMessage: "user auth token refresh unreachable",
+					...(result.error ? { cause: result.error } : {}),
 				});
 			} else {
 				// didn't login, let's just quit

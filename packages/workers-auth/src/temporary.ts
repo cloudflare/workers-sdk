@@ -8,6 +8,7 @@ import {
 import { Headers } from "undici";
 import { fetchAuthEndpoint } from "./auth-fetch";
 import { POW_MAX_ITERATIONS, solveChallenge } from "./pow";
+import type { BufferedResponse } from "./auth-fetch";
 import type {
 	TemporaryAccountStorage,
 	TemporaryPreviewAccount,
@@ -125,12 +126,12 @@ function getResponseErrorCode(body: unknown): number | undefined {
 	return typeof error.code === "number" ? error.code : undefined;
 }
 
-async function getEventAccountError(
-	response: Response
-): Promise<UserError | FatalError | undefined> {
+function getEventAccountError(
+	response: BufferedResponse
+): UserError | FatalError | undefined {
 	let body: unknown;
 	try {
-		body = await response.json();
+		body = JSON.parse(response.text);
 	} catch {
 		return undefined;
 	}
@@ -229,6 +230,7 @@ async function requestPowSolution(
 		{
 			messagePrefix: "Could not reach the Cloudflare temporary account service",
 			telemetryMessage: "deploy temporary account challenge unreachable",
+			createError: (message, options) => new FatalError(message, options),
 		}
 	);
 
@@ -241,7 +243,7 @@ async function requestPowSolution(
 
 	let body: PowChallengeResponse;
 	try {
-		body = (await response.json()) as PowChallengeResponse;
+		body = JSON.parse(response.text) as PowChallengeResponse;
 	} catch {
 		throw new FatalError(
 			`Failed to request a proof-of-work challenge. Received an invalid response (${response.status} ${response.statusText}).`,
@@ -320,12 +322,13 @@ export async function createTemporaryPreviewAccount(
 		{
 			messagePrefix: "Could not reach the Cloudflare temporary account service",
 			telemetryMessage: "deploy temporary account create unreachable",
+			createError: (message, options) => new FatalError(message, options),
 		}
 	);
 
 	if (!response.ok) {
 		if (request?.eventCode) {
-			const eventError = await getEventAccountError(response);
+			const eventError = getEventAccountError(response);
 			if (eventError) {
 				throw eventError;
 			}
@@ -339,7 +342,7 @@ export async function createTemporaryPreviewAccount(
 	let responseBody: TemporaryAccountResponse;
 
 	try {
-		responseBody = (await response.json()) as TemporaryAccountResponse;
+		responseBody = JSON.parse(response.text) as TemporaryAccountResponse;
 	} catch {
 		throw new FatalError(
 			`Failed to create a temporary preview account. Received an invalid response (${response.status} ${response.statusText}).`,

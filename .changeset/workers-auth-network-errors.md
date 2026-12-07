@@ -4,6 +4,7 @@
 
 Preserve unreachable auth-server errors on refresh and avoid blocking logout on failed revocation
 
-- Added `getOAuthTokenFromLocalState({ throwOnUnreachable: true })` and exported `ErrorAuthServerUnreachable` so callers such as `cf` can distinguish TLS/network reachability failures during token refresh from invalid or missing credentials (defaults to `false` for backwards compatibility).
-- Wrapped device-authorization and temporary-account `fetch()` calls (including response body reads) with a 30-second timeout and `ErrorAuthServerUnreachable` (preserving `cause`).
-- Wrapped `logout()`'s `POST /oauth2/revoke` call in a 10-second timeout and error handler so a TLS, DNS, or connectivity failure logs a warning with the reason and still removes local credentials instead of trapping the user logged in.
+- Propagated `ErrorAuthServerUnreachable` (with `cause` preserved) from `getOAuthTokenFromLocalState()` and attached it on `LoginOrRefreshResult` / `requireAuth()` / `fetchAllAccounts()` when the auth server cannot be reached during token refresh, instead of collapsing network and TLS failures into `"Not logged in"`.
+- Exported `ErrorAuthServerUnreachable` with a standard `name` and `toString()`.
+- Added `fetchAuthEndpoint()` with a 30-second timeout covering both headers and response body reads (returning a `BufferedResponse` without rebuilding a synthetic `Response`), wrapping OAuth endpoint failures in `ErrorAuthServerUnreachable` and temporary-account provisioning failures in `FatalError` with `cause` preserved.
+- Wrapped `logout()`'s `POST /oauth2/revoke` call in a 10-second timeout and error handler that cancels unread response bodies, clears local credentials before reporting any remote revocation warning, and still purges local state when revocation fails.

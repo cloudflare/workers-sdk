@@ -52,7 +52,15 @@ export type LoginOrRefreshFailureReason =
  */
 export type LoginOrRefreshResult =
 	| { loggedIn: true }
-	| { loggedIn: false; reason: LoginOrRefreshFailureReason };
+	| {
+			loggedIn: false;
+			reason: Exclude<LoginOrRefreshFailureReason, "token-refresh-unreachable">;
+	  }
+	| {
+			loggedIn: false;
+			reason: "token-refresh-unreachable";
+			error?: ErrorAuthServerUnreachable;
+	  };
 
 /**
  * Options for an interactive OAuth login.
@@ -89,18 +97,6 @@ export interface LoginProps {
 	 * `callbackPort` are ignored when this is set.
 	 */
 	device?: boolean;
-}
-
-/** Options for {@link OAuthFlowAPI.getOAuthTokenFromLocalState}. */
-export interface GetOAuthTokenOptions {
-	/**
-	 * When `true`, throw {@link ErrorAuthServerUnreachable} if the stored access
-	 * token is expired and the auth server cannot be reached to refresh it,
-	 * instead of collapsing the network failure into `undefined`.
-	 *
-	 * Defaults to `false` for backwards compatibility.
-	 */
-	throwOnUnreachable?: boolean;
 }
 
 /**
@@ -162,16 +158,15 @@ export interface OAuthFlowAPI {
 	/**
 	 * Read the OAuth access token from local state, refreshing it first if
 	 * needed. Returns `undefined` when there is no stored OAuth token or the
-	 * refresh fails. When `options.throwOnUnreachable` is `true`, network/TLS
-	 * failures during refresh throw {@link ErrorAuthServerUnreachable} instead
-	 * of returning `undefined`.
+	 * auth server rejects the refresh token. Throws
+	 * {@link ErrorAuthServerUnreachable} (with the underlying network/TLS error
+	 * on `cause`) when the auth server cannot be reached to refresh an expired
+	 * token.
 	 *
 	 * This intentionally does NOT consult env credentials — callers that want
 	 * env-or-OAuth resolution should check env first themselves.
 	 */
-	getOAuthTokenFromLocalState(
-		options?: GetOAuthTokenOptions
-	): Promise<string | undefined>;
+	getOAuthTokenFromLocalState(): Promise<string | undefined>;
 
 	/**
 	 * Resolve API credentials, preferring an active temporary preview account
@@ -450,7 +445,11 @@ export function createOAuthFlow(ctx: OAuthFlowContext): OAuthFlowAPI {
 			if (refreshed.status === "unreachable") {
 				// A network failure says nothing about the refresh token, and a
 				// browser login would need the same unreachable server.
-				return { loggedIn: false, reason: "token-refresh-unreachable" };
+				return {
+					loggedIn: false,
+					reason: "token-refresh-unreachable",
+					error: refreshed.error,
+				};
 			}
 			// If the refresh token isn't valid, then we ask the user to login again
 			if (ctx.isNonInteractiveOrCI()) {
@@ -499,7 +498,7 @@ export function createOAuthFlow(ctx: OAuthFlowContext): OAuthFlowAPI {
 			`token=${encodeURIComponent(storedRefreshToken.value || "")}`;
 
 		const revokeUrl = getRevokeUrlFromEnv();
-		let revokedRemotely = true;
+		let revokeFailure: string | undefined;
 		let response: Response | undefined;
 		try {
 			response = await fetch(revokeUrl, {
@@ -511,38 +510,32 @@ export function createOAuthFlow(ctx: OAuthFlowContext): OAuthFlowAPI {
 				signal: AbortSignal.timeout(REVOKE_REQUEST_TIMEOUT_MS),
 			});
 		} catch (e) {
-			revokedRemotely = false;
 			ctx.logger.debug("Failed to revoke OAuth token:", e);
 			const detail = describeNetworkErrorDetail(e, REVOKE_REQUEST_TIMEOUT_MS);
-			ctx.logger.warn(
-				`Could not reach ${revokeUrl} to revoke your OAuth token${detail}.\n` +
-					"Removed local credentials, but the refresh token could not be revoked remotely."
-			);
+			revokeFailure = `Could not reach ${revokeUrl} to revoke your OAuth token${detail}.`;
 		}
 		if (response) {
-			// Logout only depends on the HTTP status; drain the body so the socket
-			// can be reused, without turning a body-read failure into an unreachable
-			// endpoint warning.
-			await response.text().catch(() => {});
+			// Logout only depends on the HTTP status; cancel the unread body without
+			// blocking on stream teardown or buffering arbitrary payloads.
+			void response.body?.cancel().catch(() => {});
 			if (!response.ok) {
-				revokedRemotely = false;
 				const status = `HTTP ${response.status} ${response.statusText}`.trim();
-				ctx.logger.warn(
-					`Could not revoke your OAuth token at ${revokeUrl} (${status}).\n` +
-						"Removed local credentials, but the refresh token could not be revoked remotely."
-				);
+				revokeFailure = `Could not revoke your OAuth token at ${revokeUrl} (${status}).`;
 			}
 		}
 		getStorage(profile).clear();
-		if (revokedRemotely) {
+		ctx.purgeOnLoginOrLogout?.();
+		if (revokeFailure) {
+			ctx.logger.warn(
+				`${revokeFailure}\n` +
+					"Removed local credentials, but the refresh token could not be revoked remotely."
+			);
+		} else {
 			ctx.logger.log(`Successfully logged out.`);
 		}
-		ctx.purgeOnLoginOrLogout?.();
 	}
 
-	async function getOAuthTokenFromLocalState(
-		options?: GetOAuthTokenOptions
-	): Promise<string | undefined> {
+	async function getOAuthTokenFromLocalState(): Promise<string | undefined> {
 		// Check if we have an OAuth token
 		let stored = readStoredAuthState({
 			warningLogger: ctx.logger,
@@ -561,7 +554,7 @@ export function createOAuthFlow(ctx: OAuthFlowContext): OAuthFlowAPI {
 			stored.accessToken && new Date() >= new Date(stored.accessToken.expiry);
 		if (expired) {
 			const refreshed = await refreshToken();
-			if (refreshed.status === "unreachable" && options?.throwOnUnreachable) {
+			if (refreshed.status === "unreachable") {
 				throw refreshed.error;
 			}
 			if (refreshed.status !== "refreshed") {

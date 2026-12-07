@@ -2,10 +2,6 @@ import { delay, http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, it, vi } from "vitest";
 import { clearAccessCaches } from "../src/access";
-import {
-	describeNetworkErrorCode,
-	describeNetworkErrorDetail,
-} from "../src/auth-fetch";
 import { ErrorAuthServerUnreachable } from "../src/errors";
 import { createOAuthFlow } from "../src/flow";
 import { fetchAuthToken } from "../src/token-exchange";
@@ -57,6 +53,49 @@ function mockAccessProbe() {
 	);
 }
 
+/** Build an in-memory OAuth flow pre-populated with an expired access token. */
+function createExpiredTokenFlow(refreshToken = "still-valid-refresh") {
+	let stored: UserAuthConfig | undefined = {
+		oauth_token: "expired-access",
+		expiration_time: "2000-01-01T00:00:00.000Z",
+		refresh_token: refreshToken,
+		scopes: ["account:read"],
+	};
+	const ctx: OAuthFlowContext = {
+		logger,
+		// Non-interactive, so a "rejected" refresh reports instead of starting a
+		// browser login.
+		isNonInteractiveOrCI: () => true,
+		openInBrowser: async () => {},
+		hasEnvCredentials: () => false,
+		clientId: "test-client-id",
+		consent: {
+			granted: { url: "https://example.com/granted" },
+			denied: { url: "https://example.com/denied", error: "denied" },
+		},
+		cliDisplayName: "TestCLI",
+		deviceLoginCommand: "testcli auth login --device",
+		redirectUri: "http://localhost:9999/oauth/callback",
+		storageFactory: () => ({
+			read: () => stored,
+			write: (config: UserAuthConfig) => {
+				stored = config;
+			},
+			clear: () => {
+				stored = undefined;
+				return true;
+			},
+			path: () => "<in-memory>",
+		}),
+		allowGlobalAuthKey: true,
+		temporary: undefined,
+	};
+	return {
+		flow: createOAuthFlow(ctx),
+		stored: () => stored,
+	};
+}
+
 describe("fetchAuthToken", () => {
 	it("gives up on a token endpoint that never responds", async ({ expect }) => {
 		useFakeTimeoutSignals();
@@ -79,7 +118,7 @@ describe("fetchAuthToken", () => {
 		const assertions = Promise.all([
 			expect(result).rejects.toBeInstanceOf(ErrorAuthServerUnreachable),
 			expect(result).rejects.toThrowErrorMatchingInlineSnapshot(
-				`[Error: Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (timed out after 30 seconds).]`
+				`[ErrorAuthServerUnreachable: Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (timed out after 30 seconds).]`
 			),
 		]);
 		await vi.advanceTimersByTimeAsync(30_000);
@@ -88,13 +127,13 @@ describe("fetchAuthToken", () => {
 });
 
 describe("refreshing an expired token", () => {
-	it("treats a timeout while reading the response body as an unreachable server, not a rejected refresh token", async ({
+	it("treats a stalled response body timeout as an unreachable server and preserves the error", async ({
 		expect,
 	}) => {
+		useFakeTimeoutSignals();
 		msw.use(
 			mockAccessProbe(),
-			// The headers arrive, then the request timeout fires while the body
-			// is still being read.
+			// Headers arrive immediately, then the body stalls until the 30s deadline.
 			http.post(
 				"https://dash.cloudflare.com/oauth2/token",
 				() =>
@@ -102,9 +141,6 @@ describe("refreshing an expired token", () => {
 						new ReadableStream({
 							start(controller) {
 								controller.enqueue(new TextEncoder().encode("{"));
-								controller.error(
-									new DOMException("The operation timed out.", "TimeoutError")
-								);
 							},
 						}),
 						{ headers: { "Content-Type": "application/json" } }
@@ -112,54 +148,31 @@ describe("refreshing an expired token", () => {
 			)
 		);
 
-		let stored: UserAuthConfig | undefined = {
-			oauth_token: "expired-access",
-			expiration_time: "2000-01-01T00:00:00.000Z",
-			refresh_token: "still-valid-refresh",
+		const { flow } = createExpiredTokenFlow();
+		const pending = flow.loginOrRefreshIfRequired({
+			complianceConfig: {},
 			scopes: ["account:read"],
-		};
-		const ctx = {
-			logger,
-			// Non-interactive, so a "rejected" refresh reports instead of
-			// starting a browser login.
-			isNonInteractiveOrCI: () => true,
-			openInBrowser: async () => {},
-			hasEnvCredentials: () => false,
-			clientId: "test-client-id",
-			consent: {
-				granted: { url: "https://example.com/granted" },
-				denied: { url: "https://example.com/denied", error: "denied" },
-			},
-			cliDisplayName: "TestCLI",
-			deviceLoginCommand: "testcli auth login --device",
-			redirectUri: "http://localhost:9999/oauth/callback",
-			storageFactory: () => ({
-				read: () => stored,
-				write: (config: UserAuthConfig) => {
-					stored = config;
-				},
-				clear: () => {
-					stored = undefined;
-					return true;
-				},
-				path: () => "<in-memory>",
-			}),
-			allowGlobalAuthKey: true,
-			temporary: undefined,
-		} satisfies OAuthFlowContext;
+		});
+		await vi.advanceTimersByTimeAsync(30_000);
+		const result = await pending;
 
-		await expect(
-			createOAuthFlow(ctx).loginOrRefreshIfRequired({
-				complianceConfig: {},
-				scopes: ["account:read"],
-			})
-		).resolves.toEqual({
+		expect(result).toMatchObject({
 			loggedIn: false,
 			reason: "token-refresh-unreachable",
 		});
+		expect(
+			!result.loggedIn && result.reason === "token-refresh-unreachable"
+				? result.error
+				: undefined
+		).toBeInstanceOf(ErrorAuthServerUnreachable);
+		expect(
+			!result.loggedIn && result.reason === "token-refresh-unreachable"
+				? result.error?.message
+				: undefined
+		).toContain("(timed out after 30 seconds)");
 	});
 
-	it("returns undefined by default and throws ErrorAuthServerUnreachable when throwOnUnreachable is set", async ({
+	it("throws ErrorAuthServerUnreachable from getOAuthTokenFromLocalState without touching stored credentials", async ({
 		expect,
 	}) => {
 		msw.use(
@@ -169,59 +182,22 @@ describe("refreshing an expired token", () => {
 			)
 		);
 
-		let stored: UserAuthConfig | undefined = {
-			oauth_token: "expired-access",
-			expiration_time: "2000-01-01T00:00:00.000Z",
-			refresh_token: "still-valid-refresh",
-			scopes: ["account:read"],
-		};
-		const ctx = {
-			logger,
-			isNonInteractiveOrCI: () => true,
-			openInBrowser: async () => {},
-			hasEnvCredentials: () => false,
-			clientId: "test-client-id",
-			consent: {
-				granted: { url: "https://example.com/granted" },
-				denied: { url: "https://example.com/denied", error: "denied" },
-			},
-			cliDisplayName: "TestCLI",
-			deviceLoginCommand: "testcli auth login --device",
-			redirectUri: "http://localhost:9999/oauth/callback",
-			storageFactory: () => ({
-				read: () => stored,
-				write: (config: UserAuthConfig) => {
-					stored = config;
-				},
-				clear: () => {
-					stored = undefined;
-					return true;
-				},
-				path: () => "<in-memory>",
-			}),
-			allowGlobalAuthKey: true,
-			temporary: undefined,
-		} satisfies OAuthFlowContext;
+		const { flow, stored } = createExpiredTokenFlow();
 
-		const flow = createOAuthFlow(ctx);
-
-		// Default preserves backwards compatibility for Wrangler.
-		await expect(flow.getOAuthTokenFromLocalState()).resolves.toBeUndefined();
-
-		// Opt-in surfaces ErrorAuthServerUnreachable with its cause preserved.
 		const error = await flow
-			.getOAuthTokenFromLocalState({ throwOnUnreachable: true })
+			.getOAuthTokenFromLocalState()
 			.catch((err: unknown) => err);
 		expect(error).toBeInstanceOf(ErrorAuthServerUnreachable);
+		expect((error as Error).name).toBe("ErrorAuthServerUnreachable");
 		expect((error as Error).message).toContain(
 			"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token"
 		);
 		expect((error as Error).cause).toBeInstanceOf(Error);
 		// Stored credentials must remain untouched.
-		expect(stored?.refresh_token).toBe("still-valid-refresh");
+		expect(stored()?.refresh_token).toBe("still-valid-refresh");
 	});
 
-	it("still returns undefined when throwOnUnreachable is set and the server rejects the refresh token", async ({
+	it("returns undefined when the server rejects the refresh token", async ({
 		expect,
 	}) => {
 		msw.use(
@@ -231,50 +207,15 @@ describe("refreshing an expired token", () => {
 			)
 		);
 
-		let stored: UserAuthConfig | undefined = {
-			oauth_token: "expired-access",
-			expiration_time: "2000-01-01T00:00:00.000Z",
-			refresh_token: "revoked-refresh",
-			scopes: ["account:read"],
-		};
-		const ctx = {
-			logger,
-			isNonInteractiveOrCI: () => true,
-			openInBrowser: async () => {},
-			hasEnvCredentials: () => false,
-			clientId: "test-client-id",
-			consent: {
-				granted: { url: "https://example.com/granted" },
-				denied: { url: "https://example.com/denied", error: "denied" },
-			},
-			cliDisplayName: "TestCLI",
-			deviceLoginCommand: "testcli auth login --device",
-			redirectUri: "http://localhost:9999/oauth/callback",
-			storageFactory: () => ({
-				read: () => stored,
-				write: (config: UserAuthConfig) => {
-					stored = config;
-				},
-				clear: () => {
-					stored = undefined;
-					return true;
-				},
-				path: () => "<in-memory>",
-			}),
-			allowGlobalAuthKey: true,
-			temporary: undefined,
-		} satisfies OAuthFlowContext;
+		const { flow } = createExpiredTokenFlow("revoked-refresh");
 
-		await expect(
-			createOAuthFlow(ctx).getOAuthTokenFromLocalState({
-				throwOnUnreachable: true,
-			})
-		).resolves.toBeUndefined();
+		await expect(flow.getOAuthTokenFromLocalState()).resolves.toBeUndefined();
 	});
 
-	it("wraps a body-read TimeoutError in ErrorAuthServerUnreachable when throwOnUnreachable is set", async ({
+	it("wraps a stalled body-read timeout in ErrorAuthServerUnreachable", async ({
 		expect,
 	}) => {
+		useFakeTimeoutSignals();
 		msw.use(
 			mockAccessProbe(),
 			http.post(
@@ -284,9 +225,6 @@ describe("refreshing an expired token", () => {
 						new ReadableStream({
 							start(controller) {
 								controller.enqueue(new TextEncoder().encode("{"));
-								controller.error(
-									new DOMException("The operation timed out.", "TimeoutError")
-								);
 							},
 						}),
 						{ headers: { "Content-Type": "application/json" } }
@@ -294,49 +232,17 @@ describe("refreshing an expired token", () => {
 			)
 		);
 
-		let stored: UserAuthConfig | undefined = {
-			oauth_token: "expired-access",
-			expiration_time: "2000-01-01T00:00:00.000Z",
-			refresh_token: "still-valid-refresh",
-			scopes: ["account:read"],
-		};
-		const ctx = {
-			logger,
-			isNonInteractiveOrCI: () => true,
-			openInBrowser: async () => {},
-			hasEnvCredentials: () => false,
-			clientId: "test-client-id",
-			consent: {
-				granted: { url: "https://example.com/granted" },
-				denied: { url: "https://example.com/denied", error: "denied" },
-			},
-			cliDisplayName: "TestCLI",
-			deviceLoginCommand: "testcli auth login --device",
-			redirectUri: "http://localhost:9999/oauth/callback",
-			storageFactory: () => ({
-				read: () => stored,
-				write: (config: UserAuthConfig) => {
-					stored = config;
-				},
-				clear: () => {
-					stored = undefined;
-					return true;
-				},
-				path: () => "<in-memory>",
-			}),
-			allowGlobalAuthKey: true,
-			temporary: undefined,
-		} satisfies OAuthFlowContext;
-
-		const error = await createOAuthFlow(ctx)
-			.getOAuthTokenFromLocalState({ throwOnUnreachable: true })
-			.catch((err: unknown) => err);
-		expect(error).toBeInstanceOf(ErrorAuthServerUnreachable);
-		expect((error as Error).message).toContain("(timed out after 30 seconds)");
-		expect((error as Error).cause).toBeInstanceOf(Error);
+		const { flow } = createExpiredTokenFlow();
+		const pending = flow.getOAuthTokenFromLocalState();
+		const assertions = Promise.all([
+			expect(pending).rejects.toBeInstanceOf(ErrorAuthServerUnreachable),
+			expect(pending).rejects.toThrow("(timed out after 30 seconds)"),
+		]);
+		await vi.advanceTimersByTimeAsync(30_000);
+		await assertions;
 	});
 
-	it("wraps a mid-body socket disconnect in ErrorAuthServerUnreachable when throwOnUnreachable is set", async ({
+	it("wraps a mid-body socket disconnect in ErrorAuthServerUnreachable", async ({
 		expect,
 	}) => {
 		const socketError = new TypeError("terminated", {
@@ -361,51 +267,19 @@ describe("refreshing an expired token", () => {
 			)
 		);
 
-		let stored: UserAuthConfig | undefined = {
-			oauth_token: "expired-access",
-			expiration_time: "2000-01-01T00:00:00.000Z",
-			refresh_token: "still-valid-refresh",
-			scopes: ["account:read"],
-		};
-		const ctx = {
-			logger,
-			isNonInteractiveOrCI: () => true,
-			openInBrowser: async () => {},
-			hasEnvCredentials: () => false,
-			clientId: "test-client-id",
-			consent: {
-				granted: { url: "https://example.com/granted" },
-				denied: { url: "https://example.com/denied", error: "denied" },
-			},
-			cliDisplayName: "TestCLI",
-			deviceLoginCommand: "testcli auth login --device",
-			redirectUri: "http://localhost:9999/oauth/callback",
-			storageFactory: () => ({
-				read: () => stored,
-				write: (config: UserAuthConfig) => {
-					stored = config;
-				},
-				clear: () => {
-					stored = undefined;
-					return true;
-				},
-				path: () => "<in-memory>",
-			}),
-			allowGlobalAuthKey: true,
-			temporary: undefined,
-		} satisfies OAuthFlowContext;
-
-		const error = await createOAuthFlow(ctx)
-			.getOAuthTokenFromLocalState({ throwOnUnreachable: true })
+		const { flow } = createExpiredTokenFlow();
+		const error = await flow
+			.getOAuthTokenFromLocalState()
 			.catch((err: unknown) => err);
 		expect(error).toBeInstanceOf(ErrorAuthServerUnreachable);
 		expect((error as Error).message).toContain("(UND_ERR_SOCKET)");
 		expect((error as Error).cause).toBe(socketError);
 	});
 
-	it("wraps an HTTP error response whose body times out in ErrorAuthServerUnreachable", async ({
+	it("wraps an HTTP error response whose body stalls past the timeout in ErrorAuthServerUnreachable", async ({
 		expect,
 	}) => {
+		useFakeTimeoutSignals();
 		msw.use(
 			mockAccessProbe(),
 			http.post(
@@ -413,10 +287,8 @@ describe("refreshing an expired token", () => {
 				() =>
 					new HttpResponse(
 						new ReadableStream({
-							start(controller) {
-								controller.error(
-									new DOMException("The operation timed out.", "TimeoutError")
-								);
+							start() {
+								// Keep the 502 error body stream open until the request deadline.
 							},
 						}),
 						{
@@ -428,238 +300,13 @@ describe("refreshing an expired token", () => {
 			)
 		);
 
-		let stored: UserAuthConfig | undefined = {
-			oauth_token: "expired-access",
-			expiration_time: "2000-01-01T00:00:00.000Z",
-			refresh_token: "still-valid-refresh",
-			scopes: ["account:read"],
-		};
-		const ctx = {
-			logger,
-			isNonInteractiveOrCI: () => true,
-			openInBrowser: async () => {},
-			hasEnvCredentials: () => false,
-			clientId: "test-client-id",
-			consent: {
-				granted: { url: "https://example.com/granted" },
-				denied: { url: "https://example.com/denied", error: "denied" },
-			},
-			cliDisplayName: "TestCLI",
-			deviceLoginCommand: "testcli auth login --device",
-			redirectUri: "http://localhost:9999/oauth/callback",
-			storageFactory: () => ({
-				read: () => stored,
-				write: (config: UserAuthConfig) => {
-					stored = config;
-				},
-				clear: () => {
-					stored = undefined;
-					return true;
-				},
-				path: () => "<in-memory>",
-			}),
-			allowGlobalAuthKey: true,
-			temporary: undefined,
-		} satisfies OAuthFlowContext;
-
-		const error = await createOAuthFlow(ctx)
-			.getOAuthTokenFromLocalState({ throwOnUnreachable: true })
-			.catch((err: unknown) => err);
-		expect(error).toBeInstanceOf(ErrorAuthServerUnreachable);
-		expect((error as Error).message).toContain("(timed out after 30 seconds)");
-	});
-});
-
-describe("logout when revocation fails", () => {
-	function createLogoutHarness() {
-		let stored: UserAuthConfig | undefined = {
-			oauth_token: "access-token",
-			expiration_time: "2099-01-01T00:00:00.000Z",
-			refresh_token: "refresh-token",
-			scopes: ["account:read"],
-		};
-		const warnings: string[] = [];
-		const logs: string[] = [];
-		const purged = vi.fn();
-		const ctx: OAuthFlowContext = {
-			logger: {
-				debug: () => {},
-				info: () => {},
-				log: (...args: unknown[]) => logs.push(args.join(" ")),
-				warn: (...args: unknown[]) => warnings.push(args.join(" ")),
-				error: () => {},
-			},
-			isNonInteractiveOrCI: () => true,
-			openInBrowser: async () => {},
-			hasEnvCredentials: () => false,
-			purgeOnLoginOrLogout: purged,
-			clientId: "test-client-id",
-			consent: {
-				granted: { url: "https://example.com/granted" },
-				denied: { url: "https://example.com/denied", error: "denied" },
-			},
-			cliDisplayName: "TestCLI",
-			deviceLoginCommand: "testcli auth login --device",
-			redirectUri: "http://localhost:9999/oauth/callback",
-			storageFactory: () => ({
-				read: () => stored,
-				write: (config: UserAuthConfig) => {
-					stored = config;
-				},
-				clear: () => {
-					const had = stored !== undefined;
-					stored = undefined;
-					return had;
-				},
-				path: () => "<in-memory>",
-			}),
-			allowGlobalAuthKey: true,
-			temporary: undefined,
-		};
-		return {
-			flow: createOAuthFlow(ctx),
-			warnings,
-			logs,
-			purged,
-			stored: () => stored,
-		};
-	}
-
-	it("warns and still removes local credentials when revoke fails at the network layer", async ({
-		expect,
-	}) => {
-		msw.use(
-			http.post("https://dash.cloudflare.com/oauth2/revoke", () =>
-				HttpResponse.error()
-			)
-		);
-		const { flow, warnings, logs, purged, stored } = createLogoutHarness();
-
-		await flow.logout();
-
-		expect(stored()).toBeUndefined();
-		expect(purged).toHaveBeenCalledOnce();
-		expect(warnings).toHaveLength(1);
-		expect(warnings[0]).toContain(
-			"Could not reach https://dash.cloudflare.com/oauth2/revoke to revoke your OAuth token"
-		);
-		expect(warnings[0]).toContain("Removed local credentials");
-		expect(logs).toEqual([]);
-	});
-
-	it("warns and still removes local credentials when revoke times out", async ({
-		expect,
-	}) => {
-		useFakeTimeoutSignals();
-		msw.use(
-			http.post("https://dash.cloudflare.com/oauth2/revoke", async () => {
-				await delay("infinite");
-				return HttpResponse.text("");
-			})
-		);
-		const { flow, warnings, purged, stored } = createLogoutHarness();
-
-		const pending = flow.logout();
-		await vi.advanceTimersByTimeAsync(10_000);
-		await pending;
-
-		expect(stored()).toBeUndefined();
-		expect(purged).toHaveBeenCalledOnce();
-		expect(warnings).toHaveLength(1);
-		expect(warnings[0]).toContain("(timed out after 10 seconds)");
-		expect(warnings[0]).toContain("Removed local credentials");
-	});
-
-	it("warns and still removes local credentials when revoke returns a non-OK HTTP status", async ({
-		expect,
-	}) => {
-		msw.use(
-			http.post("https://dash.cloudflare.com/oauth2/revoke", () =>
-				HttpResponse.text("unavailable", {
-					status: 503,
-					statusText: "Service Unavailable",
-				})
-			)
-		);
-		const { flow, warnings, logs, purged, stored } = createLogoutHarness();
-
-		await flow.logout();
-
-		expect(stored()).toBeUndefined();
-		expect(purged).toHaveBeenCalledOnce();
-		expect(warnings).toHaveLength(1);
-		expect(warnings[0]).toContain("(HTTP 503 Service Unavailable)");
-		expect(warnings[0]).toContain("Removed local credentials");
-		expect(logs).toEqual([]);
-	});
-
-	it("uses the HTTP status even if the revoke response body fails after headers arrive", async ({
-		expect,
-	}) => {
-		msw.use(
-			http.post(
-				"https://dash.cloudflare.com/oauth2/revoke",
-				() =>
-					new HttpResponse(
-						new ReadableStream({
-							start(controller) {
-								controller.error(
-									new DOMException("The operation timed out.", "TimeoutError")
-								);
-							},
-						}),
-						{
-							status: 503,
-							statusText: "Service Unavailable",
-						}
-					)
-			)
-		);
-		const { flow, warnings, logs, purged, stored } = createLogoutHarness();
-
-		await flow.logout();
-
-		expect(stored()).toBeUndefined();
-		expect(purged).toHaveBeenCalledOnce();
-		expect(warnings).toHaveLength(1);
-		expect(warnings[0]).toContain("(HTTP 503 Service Unavailable)");
-		expect(warnings[0]).not.toContain("Could not reach");
-		expect(logs).toEqual([]);
-	});
-});
-
-describe("network error formatting helpers", () => {
-	it("extracts nested TLS and dual-stack error codes and details", ({
-		expect,
-	}) => {
-		const tlsError = new TypeError("fetch failed", {
-			cause: Object.assign(
-				new Error("unable to get local issuer certificate"),
-				{ code: "UNABLE_TO_GET_ISSUER_CERT_LOCALLY" }
-			),
-		});
-		expect(describeNetworkErrorCode(tlsError, 30_000)).toBe(
-			" (UNABLE_TO_GET_ISSUER_CERT_LOCALLY)"
-		);
-		expect(describeNetworkErrorDetail(tlsError, 10_000)).toBe(
-			" (unable to get local issuer certificate, UNABLE_TO_GET_ISSUER_CERT_LOCALLY)"
-		);
-
-		const dualStackError = new TypeError("fetch failed", {
-			cause: new AggregateError([
-				Object.assign(new Error("connect ECONNREFUSED ::1:443"), {
-					code: "ECONNREFUSED",
-				}),
-				Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:443"), {
-					code: "ECONNREFUSED",
-				}),
-			]),
-		});
-		expect(describeNetworkErrorCode(dualStackError, 30_000)).toBe(
-			" (ECONNREFUSED)"
-		);
-		expect(describeNetworkErrorDetail(dualStackError, 10_000)).toBe(
-			" (connect ECONNREFUSED ::1:443, connect ECONNREFUSED 127.0.0.1:443)"
-		);
+		const { flow } = createExpiredTokenFlow();
+		const pending = flow.getOAuthTokenFromLocalState();
+		const assertions = Promise.all([
+			expect(pending).rejects.toBeInstanceOf(ErrorAuthServerUnreachable),
+			expect(pending).rejects.toThrow("(timed out after 30 seconds)"),
+		]);
+		await vi.advanceTimersByTimeAsync(30_000);
+		await assertions;
 	});
 });

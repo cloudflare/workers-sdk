@@ -8,6 +8,7 @@ import {
 import { beforeEach, describe, it, vi } from "vitest";
 import { CF_CLI } from "../../src/cf";
 import { createCloudflareAuth } from "../../src/core/factory";
+import { ErrorAuthServerUnreachable } from "../../src/errors";
 import { createOAuthFlow } from "../../src/flow";
 import { WRANGLER_CLI } from "../../src/wrangler";
 import type { AuthContext } from "../../src/core/types";
@@ -571,17 +572,41 @@ describe("account precedence", () => {
 		);
 	});
 
-	it("forwards getOAuthTokenFromLocalState options to the underlying OAuth flow", async ({
+	it("preserves ErrorAuthServerUnreachable as cause on requireAuth and fetchAllAccounts", async ({
 		expect,
 	}) => {
-		flow.getOAuthTokenFromLocalState.mockResolvedValueOnce("token-123");
+		const unreachable = new ErrorAuthServerUnreachable(
+			"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (UNABLE_TO_GET_ISSUER_CERT_LOCALLY).",
+			{
+				cause: new TypeError("fetch failed", {
+					cause: Object.assign(
+						new Error("unable to get local issuer certificate"),
+						{ code: "UNABLE_TO_GET_ISSUER_CERT_LOCALLY" }
+					),
+				}),
+				telemetryMessage: "user oauth token endpoint unreachable",
+			}
+		);
+		flow.isTemporaryAllowed.mockReturnValue(false);
+		flow.loginOrRefreshIfRequired.mockResolvedValue({
+			loggedIn: false,
+			reason: "token-refresh-unreachable",
+			error: unreachable,
+		});
 		const auth = createCloudflareAuth(CF_CLI, createTestContext());
 
-		await expect(
-			auth.getOAuthTokenFromLocalState({ throwOnUnreachable: true })
-		).resolves.toBe("token-123");
-		expect(flow.getOAuthTokenFromLocalState).toHaveBeenCalledWith({
-			throwOnUnreachable: true,
+		const requireErr = await auth
+			.requireAuth(COMPLIANCE_CONFIG)
+			.catch((err: unknown) => err);
+		expect(requireErr).toBeInstanceOf(Error);
+		expect((requireErr as Error).cause).toBe(unreachable);
+
+		const accountsErr = await auth
+			.fetchAllAccounts(COMPLIANCE_CONFIG)
+			.catch((err: unknown) => err);
+		expect(accountsErr).toMatchObject({
+			reason: "token-refresh-unreachable",
+			cause: unreachable,
 		});
 	});
 });

@@ -37,7 +37,6 @@ export {
 
 export { createOAuthFlow } from "./flow";
 export type {
-	GetOAuthTokenOptions,
 	LoginOrRefreshFailureReason,
 	LoginOrRefreshResult,
 	LoginProps,

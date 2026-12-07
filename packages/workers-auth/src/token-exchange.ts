@@ -26,12 +26,12 @@ import {
 	toErrorClass,
 } from "./errors";
 import { generatePKCECodes, RECOMMENDED_STATE_LENGTH } from "./pkce";
+import type { BufferedResponse } from "./auth-fetch";
 import type { OAuthFlowContext } from "./context";
 import type { generateAuthUrl as defaultGenerateAuthUrl } from "./generate-auth-url";
 import type { generateRandomState as defaultGenerateRandomState } from "./generate-random-state";
 import type { AccessToken, OAuthFlowState, RefreshToken } from "./state";
 import type { ParsedUrlQuery } from "node:querystring";
-import type { Response } from "undici";
 
 export interface AccessContext {
 	token?: AccessToken;
@@ -165,7 +165,7 @@ export async function exchangeRefreshTokenForAccessToken(
 		let tokenExchangeResErr = undefined;
 
 		try {
-			tokenExchangeResErr = await getJSONFromResponse(response, logger);
+			tokenExchangeResErr = getJSONFromResponse(response, logger);
 		} catch (e) {
 			// If it can't parse to JSON ignore the error
 			logger.error(e);
@@ -184,10 +184,7 @@ export async function exchangeRefreshTokenForAccessToken(
 		}
 	} else {
 		try {
-			const json = (await getJSONFromResponse(
-				response,
-				logger
-			)) as TokenResponse;
+			const json = getJSONFromResponse(response, logger) as TokenResponse;
 			if ("error" in json) {
 				throw json.error;
 			}
@@ -270,7 +267,7 @@ export async function exchangeAuthCodeForAccessToken(
 		cliDisplayName
 	);
 	if (!response.ok) {
-		const { error } = (await getJSONFromResponse(response, logger)) as {
+		const { error } = getJSONFromResponse(response, logger) as {
 			error: string;
 		};
 		// .catch((_) => ({ error: "invalid_json" }));
@@ -281,7 +278,7 @@ export async function exchangeAuthCodeForAccessToken(
 		}
 		throw toErrorClass(error);
 	}
-	const json = (await getJSONFromResponse(response, logger)) as TokenResponse;
+	const json = getJSONFromResponse(response, logger) as TokenResponse;
 	if ("error" in json) {
 		// The token endpoint normally returns OAuth errors via a 4xx status
 		// (handled above), but be defensive: surface a 2xx-with-error-body as
@@ -328,7 +325,7 @@ export async function fetchAuthToken(
 	logger: OAuthFlowContext["logger"],
 	isNonInteractiveOrCI: OAuthFlowContext["isNonInteractiveOrCI"],
 	cliDisplayName: string
-): Promise<Response> {
+): Promise<BufferedResponse> {
 	const headers: Record<string, string> = {
 		"Content-Type": "application/x-www-form-urlencoded",
 	};
@@ -379,11 +376,11 @@ export async function fetchAuthToken(
 	return response;
 }
 
-async function getJSONFromResponse(
-	response: Response,
+function getJSONFromResponse(
+	response: BufferedResponse,
 	logger: OAuthFlowContext["logger"]
 ) {
-	const text = await response.text();
+	const { text } = response;
 	try {
 		return JSON.parse(text);
 	} catch (e) {

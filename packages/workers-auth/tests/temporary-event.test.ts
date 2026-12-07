@@ -1,7 +1,8 @@
+import { FatalError } from "@cloudflare/workers-utils";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, it, vi } from "vitest";
-import { ErrorAuthServerUnreachable } from "../src/errors";
+import { ErrorOAuth2 } from "../src/errors";
 import {
 	createTemporaryPreviewAccount,
 	getOrCreateTemporaryPreviewAccount,
@@ -20,7 +21,11 @@ const BACKEND_MESSAGE = "backend-secret-sentinel";
 const msw = setupServer();
 
 beforeAll(() => msw.listen({ onUnhandledRequest: "error" }));
-afterEach(() => msw.resetHandlers());
+afterEach(() => {
+	msw.resetHandlers();
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+});
 afterAll(() => msw.close());
 
 const silentLogger: OAuthFlowLogger = {
@@ -319,7 +324,7 @@ describe("temporary event accounts", () => {
 		expect(String(error)).not.toContain(BACKEND_MESSAGE);
 	});
 
-	it("wraps challenge network failures in ErrorAuthServerUnreachable with cause", async ({
+	it("wraps challenge network failures in FatalError with cause (not an OAuth error)", async ({
 		expect,
 	}) => {
 		msw.use(http.post(`${PREVIEWS_URL}/challenge`, () => HttpResponse.error()));
@@ -328,14 +333,15 @@ describe("temporary event accounts", () => {
 			(cause: unknown) => cause
 		);
 
-		expect(error).toBeInstanceOf(ErrorAuthServerUnreachable);
+		expect(error).toBeInstanceOf(FatalError);
+		expect(error).not.toBeInstanceOf(ErrorOAuth2);
 		expect((error as Error).message).toContain(
 			`Could not reach the Cloudflare temporary account service at ${PREVIEWS_URL}/challenge`
 		);
 		expect((error as Error).cause).toBeInstanceOf(Error);
 	});
 
-	it("wraps account creation network failures in ErrorAuthServerUnreachable with cause", async ({
+	it("wraps account creation network failures in FatalError with cause (not an OAuth error)", async ({
 		expect,
 	}) => {
 		mockChallenge();
@@ -345,16 +351,29 @@ describe("temporary event accounts", () => {
 			(cause: unknown) => cause
 		);
 
-		expect(error).toBeInstanceOf(ErrorAuthServerUnreachable);
+		expect(error).toBeInstanceOf(FatalError);
+		expect(error).not.toBeInstanceOf(ErrorOAuth2);
 		expect((error as Error).message).toContain(
 			`Could not reach the Cloudflare temporary account service at ${PREVIEWS_URL}`
 		);
 		expect((error as Error).cause).toBeInstanceOf(Error);
 	});
 
-	it("wraps temporary-account body-read timeouts in ErrorAuthServerUnreachable", async ({
+	it("times out a temporary-account response whose body stalls past the deadline", async ({
 		expect,
 	}) => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+			const controller = new AbortController();
+			setTimeout(
+				() =>
+					controller.abort(
+						new DOMException("The operation timed out.", "TimeoutError")
+					),
+				ms
+			);
+			return controller.signal;
+		});
 		mockChallenge();
 		msw.use(
 			http.post(
@@ -363,9 +382,7 @@ describe("temporary event accounts", () => {
 					new HttpResponse(
 						new ReadableStream({
 							start(controller) {
-								controller.error(
-									new DOMException("The operation timed out.", "TimeoutError")
-								);
+								controller.enqueue(new TextEncoder().encode('{"result":'));
 							},
 						}),
 						{ headers: { "Content-Type": "application/json" } }
@@ -373,11 +390,12 @@ describe("temporary event accounts", () => {
 			)
 		);
 
-		const error = await createTemporaryPreviewAccount(silentLogger).catch(
-			(cause: unknown) => cause
-		);
-
-		expect(error).toBeInstanceOf(ErrorAuthServerUnreachable);
-		expect((error as Error).message).toContain("(timed out after 30 seconds)");
+		const pending = createTemporaryPreviewAccount(silentLogger);
+		const assertions = Promise.all([
+			expect(pending).rejects.toBeInstanceOf(FatalError),
+			expect(pending).rejects.toThrow("(timed out after 30 seconds)"),
+		]);
+		await vi.advanceTimersByTimeAsync(30_000);
+		await assertions;
 	});
 });

@@ -1,7 +1,7 @@
-import { fetch, Response } from "undici";
+import { fetch } from "undici";
 import { ErrorAuthServerUnreachable } from "./errors";
 import type { OAuthFlowContext } from "./context";
-import type { RequestInit } from "undici";
+import type { Headers, RequestInit, Response } from "undici";
 
 /**
  * How long to wait for OAuth and temporary-account requests before giving up.
@@ -18,6 +18,25 @@ export const REVOKE_REQUEST_TIMEOUT_MS = 10_000;
 
 const MAX_CAUSE_DEPTH = 10;
 
+const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
+
+/**
+ * Response metadata plus the already-buffered UTF-8 body returned by
+ * {@link fetchAuthEndpoint}. Returning the buffered text directly avoids
+ * constructing a synthetic `Response` whose `Content-Encoding`/`Content-Length`
+ * headers no longer match the decompressed bytes and whose `url`/`redirected`
+ * metadata would be lost.
+ */
+export interface BufferedResponse {
+	readonly ok: boolean;
+	readonly status: number;
+	readonly statusText: string;
+	readonly headers: Headers;
+	readonly url: string;
+	readonly redirected: boolean;
+	readonly text: string;
+}
+
 function readErrorCode(error: unknown): string | undefined {
 	if (
 		error !== null &&
@@ -31,9 +50,12 @@ function readErrorCode(error: unknown): string | undefined {
 	return undefined;
 }
 
-function findErrorCode(error: unknown): string | undefined {
+function findInErrorChain<T>(
+	error: unknown,
+	match: (entry: unknown) => T | undefined
+): T | undefined {
 	const seen = new Set<unknown>();
-	function visit(current: unknown, depth: number): string | undefined {
+	function visit(current: unknown, depth: number): T | undefined {
 		if (
 			current === undefined ||
 			current === null ||
@@ -43,14 +65,14 @@ function findErrorCode(error: unknown): string | undefined {
 			return undefined;
 		}
 		seen.add(current);
-		const code = readErrorCode(current);
-		if (code) {
-			return code;
+		const matched = match(current);
+		if (matched !== undefined) {
+			return matched;
 		}
 		if (current instanceof AggregateError) {
 			for (const entry of current.errors) {
 				const nested = visit(entry, depth + 1);
-				if (nested) {
+				if (nested !== undefined) {
 					return nested;
 				}
 			}
@@ -63,9 +85,38 @@ function findErrorCode(error: unknown): string | undefined {
 	return visit(error, 0);
 }
 
-function describeErrorPart(error: unknown): string {
+function hasTimeoutError(error: unknown): boolean {
+	return (
+		findInErrorChain(error, (entry) =>
+			entry instanceof Error && entry.name === "TimeoutError" ? true : undefined
+		) === true
+	);
+}
+
+function findErrorCode(error: unknown): string | undefined {
+	return findInErrorChain(error, readErrorCode);
+}
+
+function describeErrorPart(
+	error: unknown,
+	seen: Set<unknown> = new Set(),
+	depth = 0
+): string {
+	if (
+		error === undefined ||
+		error === null ||
+		seen.has(error) ||
+		depth >= MAX_CAUSE_DEPTH
+	) {
+		return "";
+	}
+	seen.add(error);
 	if (error instanceof AggregateError && error.errors.length > 0) {
-		return [...new Set(error.errors.map(describeErrorPart))]
+		return [
+			...new Set(
+				error.errors.map((entry) => describeErrorPart(entry, seen, depth + 1))
+			),
+		]
 			.filter(Boolean)
 			.join(", ");
 	}
@@ -90,7 +141,7 @@ export function describeNetworkErrorCode(
 	error: unknown,
 	timeoutMs: number
 ): string {
-	if (error instanceof Error && error.name === "TimeoutError") {
+	if (hasTimeoutError(error)) {
 		return ` (timed out after ${timeoutMs / 1000} seconds)`;
 	}
 	const code = findErrorCode(error);
@@ -105,7 +156,7 @@ export function describeNetworkErrorDetail(
 	error: unknown,
 	timeoutMs: number
 ): string {
-	if (error instanceof Error && error.name === "TimeoutError") {
+	if (hasTimeoutError(error)) {
 		return ` (timed out after ${timeoutMs / 1000} seconds)`;
 	}
 	const seen = new Set<unknown>();
@@ -118,13 +169,14 @@ export function describeNetworkErrorDetail(
 		!seen.has(current) &&
 		depth < MAX_CAUSE_DEPTH
 	) {
+		const partSeen = new Set(seen);
 		seen.add(current);
 		const isFetchWrapper =
 			current instanceof TypeError &&
 			current.message === "fetch failed" &&
 			current.cause !== undefined;
 		if (!isFetchWrapper) {
-			const part = describeErrorPart(current);
+			const part = describeErrorPart(current, partSeen, depth);
 			if (part) {
 				if (depth > 0 || !(current instanceof Error) || !current.cause) {
 					return ` (${part})`;
@@ -144,18 +196,25 @@ export interface FetchAuthEndpointOptions {
 	debugLabel?: string;
 	messagePrefix?: string;
 	telemetryMessage: string;
+	/**
+	 * Custom error factory for non-OAuth callers (such as temporary preview
+	 * account provisioning). Defaults to {@link ErrorAuthServerUnreachable}.
+	 */
+	createError?: (
+		message: string,
+		options: { cause: unknown; telemetryMessage: string }
+	) => Error;
 }
 
-const NULL_BODY_STATUSES = new Set([204, 205, 304]);
-
-async function readArrayBufferWithSignal(
+async function readTextWithSignal(
 	response: Response,
 	signal: AbortSignal
-): Promise<ArrayBuffer> {
+): Promise<string> {
 	if (signal.aborted) {
+		void response.body?.cancel().catch(() => {});
 		throw signal.reason;
 	}
-	const bodyPromise = response.arrayBuffer();
+	const bodyPromise = response.text();
 	// Prevent an unhandled rejection if `signal` wins the race and undici
 	// rejects `bodyPromise` on the next tick while tearing down the stream.
 	bodyPromise.catch(() => {});
@@ -181,13 +240,13 @@ async function readArrayBufferWithSignal(
  * Send a request to an auth or temporary-account endpoint with a bounded
  * timeout, buffering the small response body inside the same transport
  * wrapper so both pre-header and mid-body network/TLS/timeout failures surface
- * as {@link ErrorAuthServerUnreachable} with the original error on `cause`.
+ * with the original error preserved on `cause`.
  */
 export async function fetchAuthEndpoint(
 	url: string,
 	init: Omit<RequestInit, "signal">,
 	options: FetchAuthEndpointOptions
-): Promise<Response> {
+): Promise<BufferedResponse> {
 	const timeoutMs = options.timeoutMs ?? AUTH_REQUEST_TIMEOUT_MS;
 	const signal = AbortSignal.timeout(timeoutMs);
 	try {
@@ -195,19 +254,21 @@ export async function fetchAuthEndpoint(
 			...init,
 			signal,
 		});
-		if (NULL_BODY_STATUSES.has(response.status)) {
-			return new Response(null, {
-				headers: response.headers,
-				status: response.status,
-				statusText: response.statusText,
-			});
+		let text = "";
+		if (NULL_BODY_STATUSES.has(response.status) || response.body === null) {
+			void response.body?.cancel().catch(() => {});
+		} else {
+			text = await readTextWithSignal(response, signal);
 		}
-		const body = await readArrayBufferWithSignal(response, signal);
-		return new Response(body, {
-			headers: response.headers,
+		return {
+			ok: response.ok,
 			status: response.status,
 			statusText: response.statusText,
-		});
+			headers: response.headers,
+			url: response.url,
+			redirected: response.redirected,
+			text,
+		};
 	} catch (e) {
 		if (options.logger && options.debugLabel) {
 			options.logger.debug(options.debugLabel, e);
@@ -217,9 +278,13 @@ export async function fetchAuthEndpoint(
 		const detail = describeNetworkErrorCode(e, timeoutMs);
 		const prefix =
 			options.messagePrefix ?? "Could not reach the Cloudflare auth server";
-		throw new ErrorAuthServerUnreachable(`${prefix} at ${url}${detail}.`, {
+		const message = `${prefix} at ${url}${detail}.`;
+		const errorOptions = {
 			cause: e,
 			telemetryMessage: options.telemetryMessage,
-		});
+		};
+		throw options.createError
+			? options.createError(message, errorOptions)
+			: new ErrorAuthServerUnreachable(message, errorOptions);
 	}
 }

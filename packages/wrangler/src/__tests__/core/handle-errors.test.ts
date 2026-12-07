@@ -2,7 +2,7 @@ import {
 	AuthenticationError,
 	ErrorAuthServerUnreachable,
 } from "@cloudflare/workers-auth/wrangler";
-import { APIError, ParseError } from "@cloudflare/workers-utils";
+import { APIError, ParseError, UserError } from "@cloudflare/workers-utils";
 import { Cloudflare } from "cloudflare";
 import { beforeEach, describe, it, vi } from "vitest";
 import {
@@ -72,6 +72,29 @@ describe("getErrorType", () => {
 				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/device/auth (ENOTFOUND).",
 				{
 					cause: new TypeError("fetch failed", { cause: dnsCause }),
+					telemetryMessage: false,
+				}
+			);
+
+			expect(getErrorType(error)).toBe("DNSError");
+		});
+
+		it("should return 'DNSError' when ENOTFOUND is inside an AggregateError cause", ({
+			expect,
+		}) => {
+			const dnsCause = Object.assign(
+				new Error("getaddrinfo ENOTFOUND dash.cloudflare.com"),
+				{
+					code: "ENOTFOUND",
+					hostname: "dash.cloudflare.com",
+				}
+			);
+			const error = new ErrorAuthServerUnreachable(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (ENOTFOUND).",
+				{
+					cause: new TypeError("fetch failed", {
+						cause: new AggregateError([dnsCause]),
+					}),
 					telemetryMessage: false,
 				}
 			);
@@ -197,6 +220,46 @@ describe("getErrorType", () => {
 			expect(getErrorType(error)).toBe("ConnectionTimeout");
 		});
 
+		it("should return 'ConnectionTimeout' for AbortSignal.timeout TimeoutError inside ErrorAuthServerUnreachable or UserError", ({
+			expect,
+		}) => {
+			const unreachable = new ErrorAuthServerUnreachable(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (timed out after 30 seconds).",
+				{
+					cause: new DOMException("The operation timed out.", "TimeoutError"),
+					telemetryMessage: false,
+				}
+			);
+			expect(getErrorType(unreachable)).toBe("ConnectionTimeout");
+
+			const wrapped = new UserError(
+				"Your auth token has expired and could not be refreshed because the Cloudflare auth server could not be reached.",
+				{
+					cause: unreachable,
+					telemetryMessage: "user auth token refresh unreachable",
+				}
+			);
+			expect(getErrorType(wrapped)).toBe("ConnectionTimeout");
+		});
+
+		it("should NOT blame Cloudflare when UND_ERR_CONNECT_TIMEOUT explicitly names a non-Cloudflare proxy URL", ({
+			expect,
+		}) => {
+			const proxyTimeout = Object.assign(
+				new Error("Connect Timeout Error: http://proxy.invalid:8080"),
+				{ code: "UND_ERR_CONNECT_TIMEOUT" }
+			);
+			const error = new ErrorAuthServerUnreachable(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (UND_ERR_CONNECT_TIMEOUT).",
+				{
+					cause: new TypeError("fetch failed", { cause: proxyTimeout }),
+					telemetryMessage: false,
+				}
+			);
+
+			expect(getErrorType(error)).not.toBe("ConnectionTimeout");
+		});
+
 		it("should NOT return 'ConnectionTimeout' for non-Cloudflare URLs", ({
 			expect,
 		}) => {
@@ -282,6 +345,14 @@ describe("getErrorType", () => {
 			const error = new Error("Failed to write to log file", { cause });
 
 			expect(getErrorType(error)).toBe("PermissionError");
+		});
+
+		it("should handle circular error causes safely in permission and file-not-found checks", ({
+			expect,
+		}) => {
+			const err = new Error("cycle");
+			(err as { cause?: unknown }).cause = err;
+			expect(getErrorType(err)).toBe("Error");
 		});
 
 		it("should NOT return 'PermissionError' for non-EPERM/EACCES errors", ({
@@ -564,6 +635,65 @@ describe("handleError", () => {
 
 			expect(std.warn).toContain(
 				"Wrangler detected that a corporate proxy or VPN might be enabled"
+			);
+			// Should not emit the generic fetch-failed warning on top of the cert warning.
+			expect(std.warn).not.toContain(
+				"A fetch request failed, likely due to a connectivity issue."
+			);
+		});
+
+		it("should log a warning for DEPTH_ZERO_SELF_SIGNED_CERT and CERT_UNTRUSTED codes even when wrapped in UserError", async ({
+			expect,
+		}) => {
+			for (const code of ["DEPTH_ZERO_SELF_SIGNED_CERT", "CERT_UNTRUSTED"]) {
+				const tlsCause = Object.assign(new Error("certificate rejected"), {
+					code,
+				});
+				const unreachable = new ErrorAuthServerUnreachable(
+					`Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (${code}).`,
+					{
+						cause: new TypeError("fetch failed", { cause: tlsCause }),
+						telemetryMessage: false,
+					}
+				);
+				const error = new UserError(
+					"Your auth token has expired and could not be refreshed.",
+					{
+						cause: unreachable,
+						telemetryMessage: "user auth token refresh unreachable",
+					}
+				);
+
+				await handleError(error, {}, []);
+
+				expect(std.warn).toContain(
+					"Wrangler detected that a corporate proxy or VPN might be enabled"
+				);
+			}
+		});
+
+		it("should log a connectivity warning for wrapped fetch failed errors without a certificate cause", async ({
+			expect,
+		}) => {
+			const connCause = Object.assign(
+				new Error("connect ECONNREFUSED 127.0.0.1:443"),
+				{ code: "ECONNREFUSED" }
+			);
+			const error = new ErrorAuthServerUnreachable(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/device/auth (ECONNREFUSED).",
+				{
+					cause: new TypeError("fetch failed", { cause: connCause }),
+					telemetryMessage: false,
+				}
+			);
+
+			await handleError(error, {}, []);
+
+			expect(std.warn).toContain(
+				"A fetch request failed, likely due to a connectivity issue."
+			);
+			expect(std.err).toContain(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/device/auth (ECONNREFUSED)."
 			);
 		});
 
