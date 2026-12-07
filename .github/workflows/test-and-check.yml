@@ -73,9 +73,6 @@ jobs:
       - name: Check Vite plugin build output
         run: node -r esbuild-register tools/test/check-built-entry-points.ts vite-plugin-cloudflare
 
-      - name: Check packed Wrangler and Miniflare types
-        run: pnpm run test:packed-types
-
       - name: Filter changed paths
         uses: dorny/paths-filter@fbd0ab8f3e69293af611ebaee6363fc25e6d187d # v4.0.1
         id: changes
@@ -149,9 +146,44 @@ jobs:
           name: turbo-runs-check-types
           path: .turbo/runs
 
+  # Packing and type-checking the published packages takes ~40s, which made
+  # the repository checks job the slowest job in cached runs.
+  check-packed-types:
+    timeout-minutes: 30
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-check-packed-types
+      cancel-in-progress: ${{ github.head_ref != 'changeset-release/main' }}
+
+    name: "Checks (packed types)"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Install Dependencies
+        uses: ./.github/actions/install-dependencies
+        with:
+          filter: wrangler... miniflare... @cloudflare/workers-sdk
+          turbo-api: ${{ secrets.TURBO_API }}
+          turbo-team: ${{ secrets.TURBO_TEAM }}
+          turbo-token: ${{ secrets.TURBO_TOKEN }}
+          turbo-signature: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
+
+      # Builds every package that `test:packed-types` packs.
+      - name: Build Wrangler and Miniflare
+        run: pnpm exec dotenv -- turbo build --filter=wrangler --filter=miniflare
+        env:
+          CI_OS: ${{ runner.os }}
+
+      - name: Check packed Wrangler and Miniflare types
+        run: pnpm run test:packed-types
+
   # Keep one stable required check for the repository checks.
   check:
-    needs: [check-repo, check-types]
+    needs: [check-repo, check-types, check-packed-types]
     if: always()
     timeout-minutes: 5
     name: "Checks"
@@ -161,9 +193,10 @@ jobs:
         env:
           REPO_RESULT: ${{ needs.check-repo.result }}
           TYPES_RESULT: ${{ needs.check-types.result }}
+          PACKED_TYPES_RESULT: ${{ needs.check-packed-types.result }}
         run: |
-          if [ "$REPO_RESULT" != "success" ] || [ "$TYPES_RESULT" != "success" ]; then
-            echo "Checks did not all pass: repository=$REPO_RESULT types=$TYPES_RESULT"
+          if [ "$REPO_RESULT" != "success" ] || [ "$TYPES_RESULT" != "success" ] || [ "$PACKED_TYPES_RESULT" != "success" ]; then
+            echo "Checks did not all pass: repository=$REPO_RESULT types=$TYPES_RESULT packed-types=$PACKED_TYPES_RESULT"
             exit 1
           fi
 
