@@ -71,12 +71,17 @@ type ContextualProperties<
 			}
 		: TConfig
 	: string extends keyof TConfig
-		? {
-				[K in keyof TInput]: ContextualConfig<
-					TInput[K],
-					TConfig[K & keyof TConfig]
-				>;
-			}
+		? // Entries of an open record of `any`, such as a Worker's `entrypoint`,
+			// accept anything. Mapping over them would resolve the type of each
+			// entry, which can be circular, such as an export that reads `Env`.
+			0 extends 1 & TConfig[keyof TConfig]
+			? TConfig
+			: {
+					[K in keyof TInput]: ContextualConfig<
+						TInput[K],
+						TConfig[K & keyof TConfig]
+					>;
+				}
 		: {
 				[K in keyof TConfig]: K extends keyof TInput
 					? ContextualConfig<TInput[K], TConfig[K]>
