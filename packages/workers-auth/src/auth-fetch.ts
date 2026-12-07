@@ -148,6 +148,35 @@ export interface FetchAuthEndpointOptions {
 
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 
+async function readArrayBufferWithSignal(
+	response: Response,
+	signal: AbortSignal
+): Promise<ArrayBuffer> {
+	if (signal.aborted) {
+		throw signal.reason;
+	}
+	const bodyPromise = response.arrayBuffer();
+	// Prevent an unhandled rejection if `signal` wins the race and undici
+	// rejects `bodyPromise` on the next tick while tearing down the stream.
+	bodyPromise.catch(() => {});
+
+	let onAbort: (() => void) | undefined;
+	const abortPromise = new Promise<never>((_, reject) => {
+		onAbort = () => {
+			void response.body?.cancel().catch(() => {});
+			reject(signal.reason);
+		};
+		signal.addEventListener("abort", onAbort, { once: true });
+	});
+	try {
+		return await Promise.race([bodyPromise, abortPromise]);
+	} finally {
+		if (onAbort) {
+			signal.removeEventListener("abort", onAbort);
+		}
+	}
+}
+
 /**
  * Send a request to an auth or temporary-account endpoint with a bounded
  * timeout, buffering the small response body inside the same transport
@@ -160,10 +189,11 @@ export async function fetchAuthEndpoint(
 	options: FetchAuthEndpointOptions
 ): Promise<Response> {
 	const timeoutMs = options.timeoutMs ?? AUTH_REQUEST_TIMEOUT_MS;
+	const signal = AbortSignal.timeout(timeoutMs);
 	try {
 		const response = await fetch(url, {
 			...init,
-			signal: AbortSignal.timeout(timeoutMs),
+			signal,
 		});
 		if (NULL_BODY_STATUSES.has(response.status)) {
 			return new Response(null, {
@@ -172,7 +202,7 @@ export async function fetchAuthEndpoint(
 				statusText: response.statusText,
 			});
 		}
-		const body = await response.arrayBuffer();
+		const body = await readArrayBufferWithSignal(response, signal);
 		return new Response(body, {
 			headers: response.headers,
 			status: response.status,

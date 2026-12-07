@@ -475,9 +475,21 @@ describe("device flow unusable responses", () => {
 		await assertions;
 	});
 
-	it("wraps a device authorization body-read timeout in ErrorAuthServerUnreachable", async ({
+	it("times out a device authorization response whose body stalls after headers arrive", async ({
 		expect,
 	}) => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+			const controller = new AbortController();
+			setTimeout(
+				() =>
+					controller.abort(
+						new DOMException("The operation timed out.", "TimeoutError")
+					),
+				ms
+			);
+			return controller.signal;
+		});
 		msw.use(
 			http.post(
 				"*/oauth2/device/auth",
@@ -485,9 +497,9 @@ describe("device flow unusable responses", () => {
 					new HttpResponse(
 						new ReadableStream({
 							start(controller) {
-								controller.error(
-									new DOMException("The operation timed out.", "TimeoutError")
-								);
+								controller.enqueue(new TextEncoder().encode('{"device_code":'));
+								// Leave the stream open indefinitely so only the request
+								// deadline can interrupt the body read.
 							},
 						}),
 						{ headers: { "Content-Type": "application/json" } }
@@ -496,9 +508,14 @@ describe("device flow unusable responses", () => {
 		);
 
 		const { ctx } = createTestContext();
-		const error = await login(ctx).catch((err: unknown) => err);
-
-		expect(error).toBeInstanceOf(ErrorAuthServerUnreachable);
-		expect((error as Error).message).toContain("(timed out after 30 seconds)");
+		const pending = login(ctx);
+		const assertions = Promise.all([
+			expect(pending).rejects.toBeInstanceOf(ErrorAuthServerUnreachable),
+			expect(pending).rejects.toThrow(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/device/auth (timed out after 30 seconds)."
+			),
+		]);
+		await vi.advanceTimersByTimeAsync(30_000);
+		await assertions;
 	});
 });

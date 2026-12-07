@@ -173,21 +173,31 @@ function isCloudflareAPIDNSError(e: unknown): boolean {
 		return false;
 	}
 
+	// If the DNS error explicitly identifies the hostname that failed lookup
+	// (e.g. a broken HTTPS_PROXY host), use that rather than an outer wrapper
+	// message that names the intended Cloudflare URL.
+	if (
+		typeof dnsEntry === "object" &&
+		dnsEntry !== null &&
+		"hostname" in dnsEntry &&
+		typeof dnsEntry.hostname === "string" &&
+		dnsEntry.hostname.length > 0
+	) {
+		return isCloudflareAPI(dnsEntry.hostname);
+	}
+
+	const dnsMessage =
+		dnsEntry instanceof Error ? dnsEntry.message : String(dnsEntry);
+	if (isCloudflareAPI(dnsMessage)) {
+		return true;
+	}
+	if (/\bENOTFOUND\s+\S+/i.test(dnsMessage)) {
+		return false;
+	}
+
 	return chain.some((entry) => {
 		const message = entry instanceof Error ? entry.message : String(entry);
-		if (isCloudflareAPI(message)) {
-			return true;
-		}
-		if (
-			typeof entry === "object" &&
-			entry !== null &&
-			"hostname" in entry &&
-			typeof entry.hostname === "string" &&
-			isCloudflareAPI(entry.hostname)
-		) {
-			return true;
-		}
-		return false;
+		return isCloudflareAPI(message);
 	});
 }
 

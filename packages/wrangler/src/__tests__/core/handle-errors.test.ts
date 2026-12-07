@@ -70,10 +70,50 @@ describe("getErrorType", () => {
 			);
 			const error = new ErrorAuthServerUnreachable(
 				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/device/auth (ENOTFOUND).",
-				{ cause: new TypeError("fetch failed", { cause: dnsCause }) }
+				{
+					cause: new TypeError("fetch failed", { cause: dnsCause }),
+					telemetryMessage: false,
+				}
 			);
 
 			expect(getErrorType(error)).toBe("DNSError");
+		});
+
+		it("should NOT blame Cloudflare when a proxy hostname fails DNS lookup inside a Cloudflare wrapper", ({
+			expect,
+		}) => {
+			const proxyDnsCause = Object.assign(
+				new Error("getaddrinfo ENOTFOUND proxy.invalid"),
+				{
+					code: "ENOTFOUND",
+					hostname: "proxy.invalid",
+				}
+			);
+			const error = new ErrorAuthServerUnreachable(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/device/auth (ENOTFOUND).",
+				{
+					cause: new TypeError("fetch failed", { cause: proxyDnsCause }),
+					telemetryMessage: false,
+				}
+			);
+
+			expect(getErrorType(error)).not.toBe("DNSError");
+
+			const proxyDnsWithoutHostnameProp = Object.assign(
+				new Error("getaddrinfo ENOTFOUND proxy.invalid"),
+				{ code: "ENOTFOUND" }
+			);
+			const errorWithoutHostnameProp = new ErrorAuthServerUnreachable(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/device/auth (ENOTFOUND).",
+				{
+					cause: new TypeError("fetch failed", {
+						cause: proxyDnsWithoutHostnameProp,
+					}),
+					telemetryMessage: false,
+				}
+			);
+
+			expect(getErrorType(errorWithoutHostnameProp)).not.toBe("DNSError");
 		});
 
 		it("should NOT return 'DNSError' for non-Cloudflare hostnames", ({
@@ -148,7 +188,10 @@ describe("getErrorType", () => {
 			});
 			const error = new ErrorAuthServerUnreachable(
 				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/device/auth (UND_ERR_CONNECT_TIMEOUT).",
-				{ cause: new TypeError("fetch failed", { cause: timeoutCause }) }
+				{
+					cause: new TypeError("fetch failed", { cause: timeoutCause }),
+					telemetryMessage: false,
+				}
 			);
 
 			expect(getErrorType(error)).toBe("ConnectionTimeout");
@@ -511,7 +554,10 @@ describe("handleError", () => {
 			);
 			const error = new ErrorAuthServerUnreachable(
 				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/device/auth (UNABLE_TO_GET_ISSUER_CERT_LOCALLY).",
-				{ cause: new TypeError("fetch failed", { cause: tlsCause }) }
+				{
+					cause: new TypeError("fetch failed", { cause: tlsCause }),
+					telemetryMessage: false,
+				}
 			);
 
 			await handleError(error, {}, []);
