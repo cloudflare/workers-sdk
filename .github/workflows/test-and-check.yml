@@ -181,6 +181,9 @@ jobs:
         # that OS: runtime uses Vitest file shards, fixtures use whole-package shards
         # balanced by `tools/test/run-fixture-shard.ts`. Counts keep each partition
         # near the same wall time; macOS and Windows runners are slower than Linux.
+        # macOS uses paid `macos-latest-xlarge` runners: standard macOS runners
+        # spent 2-4 minutes installing dependencies even with a warm cache. They are
+        # arm64 like `macos-latest`, so they share its cache keys.
         # dev-registry runs alone so it cannot queue behind other fixtures.
         include:
           - {
@@ -240,70 +243,70 @@ jobs:
               shards: 1,
             }
           - {
-              os: macos-latest,
+              os: macos-latest-xlarge,
               description: macOS,
               suite: packages-and-tools,
               shard: 1,
               shards: 1,
             }
           - {
-              os: macos-latest,
+              os: macos-latest-xlarge,
               description: macOS,
               suite: integrations,
               shard: 1,
               shards: 1,
             }
           - {
-              os: macos-latest,
+              os: macos-latest-xlarge,
               description: macOS,
               suite: runtime,
               shard: 1,
               shards: 4,
             }
           - {
-              os: macos-latest,
+              os: macos-latest-xlarge,
               description: macOS,
               suite: runtime,
               shard: 2,
               shards: 4,
             }
           - {
-              os: macos-latest,
+              os: macos-latest-xlarge,
               description: macOS,
               suite: runtime,
               shard: 3,
               shards: 4,
             }
           - {
-              os: macos-latest,
+              os: macos-latest-xlarge,
               description: macOS,
               suite: runtime,
               shard: 4,
               shards: 4,
             }
           - {
-              os: macos-latest,
+              os: macos-latest-xlarge,
               description: macOS,
               suite: fixtures,
               shard: 1,
               shards: 3,
             }
           - {
-              os: macos-latest,
+              os: macos-latest-xlarge,
               description: macOS,
               suite: fixtures,
               shard: 2,
               shards: 3,
             }
           - {
-              os: macos-latest,
+              os: macos-latest-xlarge,
               description: macOS,
               suite: fixtures,
               shard: 3,
               shards: 3,
             }
           - {
-              os: macos-latest,
+              os: macos-latest-xlarge,
               description: macOS,
               suite: dev-registry,
               shard: 1,

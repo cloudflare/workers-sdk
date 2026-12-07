@@ -48,6 +48,7 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
   - Adds the PR to a GitHub project
   - Makes sure that Wrangler's warning for old Node.js versions works.
 - Test scheduling
+  - macOS partitions run on paid `macos-latest-xlarge` runners. Standard macOS runners spent 2-4 minutes installing dependencies even with a warm cache. The xlarge runners are arm64 like `macos-latest`, so they share its pnpm, Chrome, and Playwright cache keys.
   - The test matrix lists one row per partition. Each OS starts Vite/Vitest integrations independently of the other packages, fixtures in package shards (two on Linux, three on macOS and Windows), and dev-registry in a dedicated partition. Wrangler and Miniflare use complete Vitest file shards: three on Linux, four on macOS, and five on Windows. `tools/test/vitest-duration-sequencer.ts` balances those shards by estimated file duration (from `tools/test/vitest-shard-estimates.ts`) instead of Vitest's default even file count. Tools and release source map tests run on Linux. All existing platform coverage is retained.
   - Runtime partitions install only Wrangler, Miniflare, and their workspace dependencies through the install action's `filter` input.
   - Type checking (`pnpm check:type`) runs in its own job alongside lint, formatting, and the repository validations (`pnpm check:repo`). The single `Checks` branch-protection gate requires both.
