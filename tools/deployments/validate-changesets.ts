@@ -115,14 +115,21 @@ export function validateChangesetSummary(
 	}
 
 	let fence: string | undefined;
+	let previousProse = "";
 	for (const line of lines) {
 		const fenceMatch = /^\s*(`{3,}|~{3,})\s*(\S*)/.exec(line);
 		if (fenceMatch) {
 			if (fence === undefined) {
 				fence = fenceMatch[1];
-				if (fenceMatch[2].toLowerCase() === "toml") {
+				// A fence's language does not say which file it shows, and other
+				// TOML files are legitimate examples. Only report a block that the
+				// changeset itself names as Wrangler configuration.
+				if (
+					fenceMatch[2].toLowerCase() === "toml" &&
+					/wrangler\.toml/i.test(`${previousProse} ${line}`)
+				) {
 					errors.push(
-						`The changeset at "${file}" contains a TOML example. Show Wrangler configuration as \`wrangler.json\` instead.`
+						`The changeset at "${file}" shows Wrangler configuration as \`wrangler.toml\`. Use \`wrangler.json\` instead.`
 					);
 				}
 			} else if (fenceMatch[1].startsWith(fence) && fenceMatch[2] === "") {
@@ -134,6 +141,9 @@ export function validateChangesetSummary(
 			errors.push(
 				`The changeset at "${file}" uses an h1, h2, or h3 heading ("${line.trim()}"). The changelog uses h3 for its own sections, so use h4 or smaller.`
 			);
+		}
+		if (fence === undefined && line.trim() !== "") {
+			previousProse = line;
 		}
 	}
 	return errors;

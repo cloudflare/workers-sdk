@@ -366,16 +366,32 @@ describe("validateChangesetSummary()", () => {
 		]);
 	});
 
-	it("should report TOML examples", ({ expect }) => {
+	it("should report Wrangler configuration shown as TOML", ({ expect }) => {
 		const summary = dedent`
 			Add a config field
+
+			Set it in your \`wrangler.toml\`:
 
 			\`\`\`toml
 			name = "my-worker"
 			\`\`\`
 		`;
 		expect(validateChangesetSummary("toml.md", summary)).toEqual([
-			'The changeset at "toml.md" contains a TOML example. Show Wrangler configuration as `wrangler.json` instead.',
+			'The changeset at "toml.md" shows Wrangler configuration as `wrangler.toml`. Use `wrangler.json` instead.',
 		]);
+	});
+
+	it("should accept TOML examples of other files", ({ expect }) => {
+		const summary = dedent`
+			Add a Python template setting
+
+			The template's \`pyproject.toml\` now pins the runtime:
+
+			\`\`\`toml
+			[project]
+			requires-python = ">=3.12"
+			\`\`\`
+		`;
+		expect(validateChangesetSummary("python.md", summary)).toEqual([]);
 	});
 });

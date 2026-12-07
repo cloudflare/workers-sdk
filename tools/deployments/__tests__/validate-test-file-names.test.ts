@@ -41,6 +41,7 @@ describe("validateTestFileNames()", () => {
 			"packages/miniflare/test/plugins/kv/index.test.ts",
 			"packages/vite-plugin-cloudflare/src/__tests__/build.test.ts",
 			"packages/vite-plugin-cloudflare/playground/basic/__tests__/basic.test.ts",
+			"packages/vite-plugin-cloudflare/e2e/basic.spec.ts",
 			"packages/wrangler/src/__tests__/deploy.spec.ts",
 			"packages/wrangler/e2e/dev.spec.ts",
 			"packages/wrangler/node_modules/dep/src/ignored.spec.ts"
@@ -49,6 +50,7 @@ describe("validateTestFileNames()", () => {
 			'"packages/miniflare/test/plugins/kv/index.test.ts" will not be run. Test files here must end in ".spec.ts".',
 			'"packages/vite-plugin-cloudflare/playground/basic/__tests__/basic.test.ts" will not be run. Test files here must end in ".spec.ts".',
 			'"packages/vite-plugin-cloudflare/src/__tests__/build.test.ts" will not be run. Test files here must end in ".spec.ts".',
+			'"packages/vite-plugin-cloudflare/e2e/basic.spec.ts" will not be run. Test files here must end in ".test.ts".',
 			'"packages/wrangler/e2e/dev.spec.ts" will not be run. Test files here must end in ".test.ts".',
 			'"packages/wrangler/src/__tests__/deploy.spec.ts" will not be run. Test files here must end in ".test.ts".',
 		]);
