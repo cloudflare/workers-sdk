@@ -331,35 +331,49 @@ jobs:
               description: Windows,
               suite: runtime,
               shard: 1,
-              shards: 5,
+              shards: 7,
             }
           - {
               os: windows-latest,
               description: Windows,
               suite: runtime,
               shard: 2,
-              shards: 5,
+              shards: 7,
             }
           - {
               os: windows-latest,
               description: Windows,
               suite: runtime,
               shard: 3,
-              shards: 5,
+              shards: 7,
             }
           - {
               os: windows-latest,
               description: Windows,
               suite: runtime,
               shard: 4,
-              shards: 5,
+              shards: 7,
             }
           - {
               os: windows-latest,
               description: Windows,
               suite: runtime,
               shard: 5,
-              shards: 5,
+              shards: 7,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: runtime,
+              shard: 6,
+              shards: 7,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: runtime,
+              shard: 7,
+              shards: 7,
             }
           - {
               os: windows-latest,
