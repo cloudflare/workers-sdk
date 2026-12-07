@@ -30,6 +30,13 @@ export function getWranglerHiddenDirPath(
 const STALE_WRANGLER_TMP_DIR_MS = 24 * 60 * 60 * 1000;
 
 /**
+ * How often a running owner refreshes its owner file. It must stay well below
+ * `STALE_WRANGLER_TMP_DIR_MS`, so an owner that is still running never looks
+ * stale to the sweep.
+ */
+const OWNER_HEARTBEAT_MS = 60 * 60 * 1000;
+
+/**
  * Tracks tmp roots already swept by this process so repeated
  * `getWranglerTmpDir` calls within one wrangler invocation only scan once.
  */
@@ -77,6 +84,37 @@ function isProcessAlive(pid: number): boolean {
 }
 
 /**
+ * Whether the directory's owner is still running. A PID alone is not enough:
+ * the OS can reuse it for an unrelated process after a crash, so the owner
+ * must also have refreshed its owner file within the staleness threshold.
+ */
+function isLiveOwner(dirPath: string): boolean {
+	const pid = readOwnerPid(dirPath);
+	if (pid === undefined || !isProcessAlive(pid)) {
+		return false;
+	}
+	try {
+		const heartbeatMs = fs.statSync(ownerFilePath(dirPath)).mtimeMs;
+		return heartbeatMs >= Date.now() - STALE_WRANGLER_TMP_DIR_MS;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Refreshes the owner file's modification time, which the sweep uses as the
+ * owner's heartbeat. Best effort: the directory may already be gone.
+ */
+function touchOwnerFile(dirPath: string): void {
+	try {
+		const now = new Date();
+		fs.utimesSync(ownerFilePath(dirPath), now, now);
+	} catch {
+		/* best effort */
+	}
+}
+
+/**
  * Removes stale `.wrangler/tmp/*` entries left behind by previous wrangler
  * sessions that exited abnormally (SIGKILL, OOM, host crash) and so missed
  * the `signal-exit` cleanup. Runs at most once per tmp root per process.
@@ -115,8 +153,7 @@ export function sweepStaleWranglerTmpDirs(tmpRoot: string): void {
 		// An idle session's directory keeps an old mtime while it is still in
 		// use, so a live owner must be checked before the age.
 		const entryPath = path.join(tmpRoot, entry.name);
-		const ownerPid = readOwnerPid(entryPath);
-		if (ownerPid !== undefined && isProcessAlive(ownerPid)) {
+		if (isLiveOwner(entryPath)) {
 			continue;
 		}
 		try {
@@ -161,8 +198,15 @@ export function getWranglerTmpDir(
 	const tmpDir = fs.realpathSync(fs.mkdtempSync(tmpPrefix));
 	// Record the owner so the startup sweep skips this directory while we run.
 	fs.writeFileSync(ownerFilePath(tmpDir), String(process.pid));
+	// Unref'd so the heartbeat alone never keeps the process alive.
+	const heartbeat = setInterval(
+		() => touchOwnerFile(tmpDir),
+		OWNER_HEARTBEAT_MS
+	);
+	heartbeat.unref();
 
 	const cleanupDir = () => {
+		clearInterval(heartbeat);
 		if (cleanup) {
 			try {
 				removeDirSync(tmpDir);
