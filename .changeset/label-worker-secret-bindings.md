@@ -5,4 +5,4 @@
 
 Label Worker secrets as `Secret` in the bindings table
 
-Bindings supplied with `--secrets-file` were labeled `Environment Variable`, even though they were uploaded as secrets. Their values remain hidden, and ordinary environment variables keep their existing label.
+Secrets were labeled `Environment Variable` in Wrangler's output. They are now labeled `Secret`. This applies to secrets uploaded with `--secrets-file`, values loaded from `.dev.vars` or `.env` during `wrangler dev`, and the output of `wrangler preview secret list` and `wrangler preview base-config secret list`. Values stay hidden, and variables passed with `--var` or `--vars` are still labeled `Environment Variable`.
