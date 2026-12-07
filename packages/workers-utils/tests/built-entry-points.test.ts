@@ -93,25 +93,22 @@ it.for([
 	`${manifest.name}/prometheus-metrics`,
 	`${manifest.name}/tail-events`,
 	`${manifest.name}/apply-d1-migrations`,
-])(
-	"loads %s without Node.js builtins",
-	(specifier, { expect }) => {
-		const output = execFileSync(
-			process.execPath,
-			[
-				"--conditions=browser",
-				"--input-type=module",
-				"-e",
-				`import { isBuiltin, registerHooks } from "node:module";
+])("loads %s without Node.js builtins", (specifier, { expect }) => {
+	const output = execFileSync(
+		process.execPath,
+		[
+			"--conditions=browser",
+			"--input-type=module",
+			"-e",
+			`import { isBuiltin, registerHooks } from "node:module";
 registerHooks({ resolve(specifier, context, nextResolve) {
 	if (isBuiltin(specifier)) throw new Error("Unexpected Node.js builtin: " + specifier);
 	return nextResolve(specifier, context);
 } });
 const api = await import(${JSON.stringify(specifier)});
 console.log(Object.keys(api).length);`,
-			],
-			{ cwd: packageRoot, encoding: "utf8", timeout: 10_000 }
-		);
-		expect(Number(output.trim())).toBeGreaterThan(0);
-	}
-);
+		],
+		{ cwd: packageRoot, encoding: "utf8", timeout: 10_000 }
+	);
+	expect(Number(output.trim())).toBeGreaterThan(0);
+});
