@@ -5,10 +5,9 @@
  * This list is validated by `tools/deployments/validate-package-dependencies.ts`.
  */
 export const EXTERNAL_DEPENDENCIES = [
-	// Public declarations refer to these packages. Browser and Zod runtime
-	// implementations remain bundled in the existing CJS output.
+	// Public declarations refer to these packages. Zod's runtime
+	// implementation remains bundled in the existing CJS output.
 	"@cloudflare/workers-types",
-	"@puppeteer/browsers",
 	"@types/ws",
 	"zod",
 
