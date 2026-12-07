@@ -102,7 +102,7 @@ export function checkVitestExamples(examplesDirectory: string): string[] {
 		)
 		.map(
 			(entry) =>
-				`Vitest plugin example "${entry.name}" has no tsconfig.json, so it is not type checked. Add one, following the other examples.`
+				`Vitest plugin example "${entry.name}" has no root tsconfig.json, so only files covered by a nested tsconfig.json are type checked. Add one, following the other examples.`
 		);
 }
 
