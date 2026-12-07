@@ -30,6 +30,7 @@ describe("validateTestFileNames()", () => {
 			"packages/miniflare/test/plugins/kv/index.spec.ts",
 			"packages/vite-plugin-cloudflare/src/__tests__/build.spec.ts",
 			"packages/vite-plugin-cloudflare/e2e/basic.test.ts",
+			"packages/vite-plugin-cloudflare/e2e/helpers/__tests__/util.spec.ts",
 			"packages/wrangler/src/__tests__/deploy.test.ts",
 			"packages/wrangler/src/__tests__/dialog.test.tsx",
 			"packages/wrangler/templates/__tests__/pages-dev-util.test.ts",
