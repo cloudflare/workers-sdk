@@ -1,5 +1,8 @@
 import { test } from "vitest";
-import { decodeExportTraceServiceRequest } from "../../src/workers/observability/otlp-to-store";
+import {
+	decodeExportLogsServiceRequest,
+	decodeExportTraceServiceRequest,
+} from "../../src/workers/observability/otlp-to-store";
 import type { TracedServices } from "../../src/workers/observability/otlp-to-store";
 
 // A minimal protobuf encoder for building the `ExportTraceServiceRequest`s
@@ -81,7 +84,9 @@ type AnyValue =
 	| { bool: boolean }
 	| { int: bigint }
 	| { double: number }
-	| { array: AnyValue[] };
+	| { array: AnyValue[] }
+	| { kvlist: Record<string, AnyValue> }
+	| { empty: true };
 
 function anyValue(field: number, value: AnyValue): Field {
 	if ("string" in value) {
@@ -95,6 +100,21 @@ function anyValue(field: number, value: AnyValue): Field {
 	}
 	if ("double" in value) {
 		return messageField(field, doubleField(4, value.double));
+	}
+	if ("kvlist" in value) {
+		return messageField(
+			field,
+			messageField(
+				6,
+				...Object.entries(value.kvlist).map(([key, item]) =>
+					keyValue(1, key, item)
+				)
+			)
+		);
+	}
+	if ("empty" in value) {
+		// An AnyValue with no value set, as workerd sends for `null`.
+		return messageField(field);
 	}
 	return messageField(
 		field,
@@ -115,7 +135,12 @@ interface SpanFields {
 	startNs?: bigint;
 	endNs?: bigint;
 	attributes?: Record<string, AnyValue>;
-	exceptions?: Array<{ type?: string; message?: string }>;
+	exceptions?: Array<{
+		type?: string;
+		message?: string;
+		stack?: string;
+		timeNs?: bigint;
+	}>;
 	status?: { code: number; message?: string };
 }
 
@@ -150,7 +175,19 @@ function spanMessage(span: SpanFields): Field {
 				keyValue(3, "exception.message", { string: exception.message })
 			);
 		}
-		fields.push(messageField(11, stringField(2, "exception"), ...attributes));
+		if (exception.stack !== undefined) {
+			attributes.push(
+				keyValue(3, "exception.stacktrace", { string: exception.stack })
+			);
+		}
+		fields.push(
+			messageField(
+				11,
+				fixed64Field(1, exception.timeNs ?? START_NS),
+				stringField(2, "exception"),
+				...attributes
+			)
+		);
 	}
 	if (span.status !== undefined) {
 		const status = [varintField(3, BigInt(span.status.code))];
@@ -177,8 +214,13 @@ function request(...resources: Field[]): Uint8Array {
 
 const TRACED: TracedServices = { "core:user:my-worker": "my-worker" };
 
+/** The spans of a `/v1/traces` request. */
+function decodeSpans(body: Uint8Array, traced: TracedServices) {
+	return decodeExportTraceServiceRequest(body, traced).spans;
+}
+
 test("decodes a span", ({ expect }) => {
-	const [span] = decodeExportTraceServiceRequest(
+	const [span] = decodeSpans(
 		request(
 			resourceSpans("core:user:my-worker", [
 				{
@@ -225,7 +267,7 @@ test("decodes a span", ({ expect }) => {
 });
 
 test("decodes a child span's parent and kind", ({ expect }) => {
-	const [span] = decodeExportTraceServiceRequest(
+	const [span] = decodeSpans(
 		request(
 			resourceSpans("core:user:my-worker", [
 				{
@@ -246,7 +288,7 @@ test("decodes a child span's parent and kind", ({ expect }) => {
 });
 
 test("keeps only the spans of traced services", ({ expect }) => {
-	const spans = decodeExportTraceServiceRequest(
+	const spans = decodeSpans(
 		request(
 			resourceSpans("core:entry", [{ spanId: "aaaaaaaaaaaaaaaa" }]),
 			resourceSpans("core:user:my-worker", [{ spanId: "bbbbbbbbbbbbbbbb" }]),
@@ -264,7 +306,7 @@ test("keeps only the spans of traced services", ({ expect }) => {
 test("keeps int64 attributes beyond the safe-integer range as strings", ({
 	expect,
 }) => {
-	const [span] = decodeExportTraceServiceRequest(
+	const [span] = decodeSpans(
 		request(
 			resourceSpans("core:user:my-worker", [
 				{
@@ -293,7 +335,7 @@ test("describes a failed span by its exception, then status, then error.type", (
 	expect,
 }) => {
 	const ERROR = 2;
-	const spans = decodeExportTraceServiceRequest(
+	const spans = decodeSpans(
 		request(
 			resourceSpans("core:user:my-worker", [
 				{
@@ -342,7 +384,7 @@ test("describes a failed span by its exception, then status, then error.type", (
 });
 
 test("takes the invocation's outcome from cloudflare.outcome", ({ expect }) => {
-	const [span] = decodeExportTraceServiceRequest(
+	const [span] = decodeSpans(
 		request(
 			resourceSpans("core:user:my-worker", [
 				{
@@ -367,7 +409,7 @@ test("skips unknown fields", ({ expect }) => {
 		resourceSpans("core:user:my-worker", [{ spanId: "1111111111111111" }])
 	);
 
-	expect(decodeExportTraceServiceRequest(body, TRACED)).toHaveLength(1);
+	expect(decodeSpans(body, TRACED)).toHaveLength(1);
 });
 
 test("throws on a truncated message", ({ expect }) => {
@@ -376,19 +418,360 @@ test("throws on a truncated message", ({ expect }) => {
 	);
 
 	for (const length of [1, 5, body.length - 1]) {
-		expect(() =>
-			decodeExportTraceServiceRequest(body.subarray(0, length), TRACED)
-		).toThrow("truncated OTLP message");
+		expect(() => decodeSpans(body.subarray(0, length), TRACED)).toThrow(
+			"truncated OTLP message"
+		);
 	}
 });
 
 test("throws on an unsupported wire type", ({ expect }) => {
 	// Wire type 3 (start group) is deprecated and never sent by workerd.
-	expect(() => decodeExportTraceServiceRequest(tag(9, 3), TRACED)).toThrow(
+	expect(() => decodeSpans(tag(9, 3), TRACED)).toThrow(
 		"unsupported protobuf wire type 3"
 	);
 });
 
 test("decodes an empty request", ({ expect }) => {
-	expect(decodeExportTraceServiceRequest(new Uint8Array(), TRACED)).toEqual([]);
+	expect(decodeSpans(new Uint8Array(), TRACED)).toEqual([]);
+});
+
+interface LogFields {
+	/** `""` leaves the trace ID out. */
+	traceId?: string;
+	spanId?: string;
+	timeNs?: bigint;
+	observedNs?: bigint;
+	severityNumber?: number;
+	severityText?: string;
+	body?: AnyValue;
+	attributes?: Record<string, AnyValue>;
+}
+
+function logRecord(log: LogFields): Field {
+	const fields: Field[] = [];
+	if (log.timeNs !== undefined) {
+		fields.push(fixed64Field(1, log.timeNs));
+	}
+	if (log.severityNumber !== undefined) {
+		fields.push(varintField(2, BigInt(log.severityNumber)));
+	}
+	if (log.severityText !== undefined) {
+		fields.push(stringField(3, log.severityText));
+	}
+	if (log.body !== undefined) {
+		fields.push(anyValue(5, log.body));
+	}
+	for (const [key, value] of Object.entries(log.attributes ?? {})) {
+		fields.push(keyValue(6, key, value));
+	}
+	if (log.traceId !== "") {
+		fields.push(bytesField(9, hex(log.traceId ?? TRACE_ID)));
+	}
+	if (log.spanId !== undefined) {
+		fields.push(bytesField(10, hex(log.spanId)));
+	}
+	if (log.observedNs !== undefined) {
+		fields.push(fixed64Field(11, log.observedNs));
+	}
+	return messageField(2, ...fields);
+}
+
+/** One `ResourceLogs` for `service`, holding `logs` in a single scope. */
+function resourceLogs(service: string, logs: LogFields[]): Field {
+	return messageField(
+		1,
+		messageField(1, keyValue(1, "service.name", { string: service })),
+		messageField(2, ...logs.map(logRecord))
+	);
+}
+
+/** A `console` call's log, as workerd exports it: the arguments as an array. */
+function consoleLog(
+	severityText: string,
+	severityNumber: number,
+	...args: AnyValue[]
+): LogFields {
+	return {
+		spanId: "1111111111111111",
+		timeNs: START_NS,
+		severityText,
+		severityNumber,
+		body: { array: args },
+	};
+}
+
+const START_MS = 1_700_000_000_123.456;
+
+test("logs each invocation, as its request", ({ expect }) => {
+	const { logs } = decodeExportTraceServiceRequest(
+		request(
+			resourceSpans("core:user:my-worker", [
+				{
+					spanId: "1111111111111111",
+					name: "GET",
+					attributes: {
+						"faas.trigger": { string: "http" },
+						"cloudflare.outcome": { string: "ok" },
+						"http.request.method": { string: "GET" },
+						"url.full": { string: "http://localhost/orders" },
+					},
+				},
+				// Not an invocation: no log.
+				{ spanId: "2222222222222222", parentId: "1111111111111111" },
+			])
+		),
+		TRACED
+	);
+
+	expect(logs).toEqual([
+		{
+			traceId: TRACE_ID,
+			spanId: "1111111111111111",
+			tsMs: START_MS,
+			level: "info",
+			message: JSON.stringify("GET http://localhost/orders"),
+			operation: null,
+		},
+	]);
+});
+
+test("logs an invocation's uncaught exceptions as errors", ({ expect }) => {
+	const {
+		spans: [span],
+		logs,
+	} = decodeExportTraceServiceRequest(
+		request(
+			resourceSpans("core:user:my-worker", [
+				{
+					spanId: "1111111111111111",
+					name: "GET",
+					attributes: {
+						"faas.trigger": { string: "http" },
+						"cloudflare.outcome": { string: "exception" },
+						"http.request.method": { string: "GET" },
+						"url.full": { string: "http://localhost/throw" },
+					},
+					exceptions: [
+						{
+							type: "TypeError",
+							message: "boom\nsecond line",
+							stack: "    at Object.fetch (index.js:6:10)",
+							timeNs: START_NS + 500_000n,
+						},
+					],
+					status: { code: 2, message: "boom" },
+				},
+			])
+		),
+		TRACED
+	);
+
+	// The span's error leaves the stack out; the log keeps it.
+	expect(span.error).toBe("TypeError: boom\nsecond line");
+	expect(logs).toEqual([
+		{
+			traceId: TRACE_ID,
+			spanId: "1111111111111111",
+			tsMs: START_MS + 0.5,
+			level: "error",
+			message: JSON.stringify(
+				"TypeError: boom\nsecond line\n    at Object.fetch (index.js:6:10)"
+			),
+			operation: "GET",
+		},
+		{
+			traceId: TRACE_ID,
+			spanId: "1111111111111111",
+			tsMs: START_MS,
+			level: "error",
+			message: JSON.stringify("GET http://localhost/throw"),
+			operation: null,
+		},
+	]);
+});
+
+test("names other invocations after their span", ({ expect }) => {
+	const { logs } = decodeExportTraceServiceRequest(
+		request(
+			resourceSpans("core:user:my-worker", [
+				{
+					spanId: "1111111111111111",
+					name: "scheduled",
+					attributes: {
+						"faas.trigger": { string: "timer" },
+						"cloudflare.outcome": { string: "exceededCpu" },
+					},
+				},
+				// An exception on a span that isn't the invocation's has no operation.
+				{
+					spanId: "2222222222222222",
+					parentId: "1111111111111111",
+					exceptions: [{ message: "untyped" }],
+				},
+			])
+		),
+		TRACED
+	);
+
+	expect(
+		logs.map(({ spanId, level, message, operation }) => ({
+			spanId,
+			level,
+			message,
+			operation,
+		}))
+	).toEqual([
+		{
+			spanId: "1111111111111111",
+			level: "error",
+			message: JSON.stringify("scheduled"),
+			operation: null,
+		},
+		{
+			spanId: "2222222222222222",
+			level: "error",
+			message: JSON.stringify("Error: untyped"),
+			operation: null,
+		},
+	]);
+});
+
+test("decodes console logs", ({ expect }) => {
+	const [log] = decodeExportLogsServiceRequest(
+		request(
+			resourceLogs("core:user:my-worker", [
+				consoleLog(
+					"log",
+					9,
+					{ string: "plain" },
+					{ int: 42n },
+					{
+						kvlist: {
+							nested: { kvlist: { a: { int: 1n } } },
+							list: { array: [{ int: 1n }, { string: "two" }] },
+						},
+					},
+					{ empty: true },
+					{ bool: true }
+				),
+			])
+		),
+		TRACED
+	);
+
+	expect(log).toEqual({
+		traceId: TRACE_ID,
+		spanId: "1111111111111111",
+		tsMs: START_MS,
+		level: "info",
+		message: JSON.stringify([
+			"plain",
+			42,
+			{ nested: { a: 1 }, list: [1, "two"] },
+			null,
+			true,
+		]),
+		operation: null,
+	});
+});
+
+test("stores console methods as levels, and other severities by number", ({
+	expect,
+}) => {
+	const logs = decodeExportLogsServiceRequest(
+		request(
+			resourceLogs("core:user:my-worker", [
+				consoleLog("log", 9),
+				consoleLog("info", 9),
+				consoleLog("warn", 13),
+				consoleLog("error", 17),
+				consoleLog("debug", 5),
+				consoleLog("trace", 1),
+				consoleLog("", 10),
+				consoleLog("", 14),
+				consoleLog("fatal", 21),
+			])
+		),
+		TRACED
+	);
+
+	expect(logs.map(({ level }) => level)).toEqual([
+		"info",
+		"info",
+		"warn",
+		"error",
+		"debug",
+		"debug",
+		"info",
+		"warn",
+		"error",
+	]);
+});
+
+test("skips uncaught exceptions and logs outside an invocation", ({
+	expect,
+}) => {
+	const logs = decodeExportLogsServiceRequest(
+		request(
+			resourceLogs("core:user:my-worker", [
+				// Stored from the invocation's span instead.
+				{
+					...consoleLog("error", 17),
+					body: { string: "boom" },
+					attributes: { "exception.type": { string: "TypeError" } },
+				},
+				{ ...consoleLog("log", 9), traceId: "" },
+				// No span ID, and only the observed time.
+				{
+					severityText: "log",
+					severityNumber: 9,
+					observedNs: START_NS,
+					body: { array: [{ string: "kept" }] },
+				},
+			])
+		),
+		TRACED
+	);
+
+	expect(logs).toEqual([
+		{
+			traceId: TRACE_ID,
+			spanId: null,
+			tsMs: START_MS,
+			level: "info",
+			message: JSON.stringify(["kept"]),
+			operation: null,
+		},
+	]);
+});
+
+test("keeps only the logs of traced services", ({ expect }) => {
+	const logs = decodeExportLogsServiceRequest(
+		request(
+			resourceLogs("core:entry", [consoleLog("log", 9, { string: "a" })]),
+			resourceLogs("core:user:my-worker", [
+				consoleLog("log", 9, { string: "b" }),
+			])
+		),
+		TRACED
+	);
+
+	expect(logs.map(({ message }) => message)).toEqual([JSON.stringify(["b"])]);
+});
+
+test("keeps a logged object's __proto__ key as data", ({ expect }) => {
+	const [log] = decodeExportLogsServiceRequest(
+		request(
+			resourceLogs("core:user:my-worker", [
+				consoleLog("log", 9, {
+					// A computed key, or the literal would set the prototype.
+					kvlist: { ["__proto__"]: { string: "polluted" } },
+				}),
+			])
+		),
+		TRACED
+	);
+
+	expect(log.message).toBe('[{"__proto__":"polluted"}]');
+	expect(({} as Record<string, unknown>).polluted).toBeUndefined();
 });

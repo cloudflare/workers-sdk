@@ -2760,13 +2760,14 @@ export class Miniflare {
 			// that Miniflare parses and either forwards to a `handleStructuredLogs`
 			// handler or writes to the console by default.
 			structuredLogging: true,
-			// workerd exports the spans of every invocation to the observability
-			// collector, which keeps those of the user's workers.
+			// workerd exports the spans and logs of every invocation to the
+			// observability collector, which keeps those of the user's workers.
 			tracing: sharedOpts.unsafeObservability
 				? {
 						otlp: {
 							name: getUserServiceName(OBSERVABILITY_COLLECTOR_SERVICE_NAME),
 						},
+						exportLogs: true,
 					}
 				: undefined,
 			autogates: process.env.MINIFLARE_WORKERD_AUTOGATES

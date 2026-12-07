@@ -1,9 +1,17 @@
 /**
- * Converts the spans workerd exports over OTLP (`tracing.otlp`) into the spans
- * the store keeps. workerd POSTs each traced invocation's spans to the
- * collector's `/v1/traces` as an OTLP/HTTP protobuf `ExportTraceServiceRequest`,
- * one `ResourceSpans` per service, whose `service.name` resource attribute is the
- * workerd service name.
+ * Converts the spans and logs workerd exports over OTLP (`tracing.otlp`, with
+ * `exportLogs`) into the rows the store keeps. workerd POSTs each traced
+ * invocation's spans to the collector's `/v1/traces` and its logs to
+ * `/v1/logs`, as OTLP/HTTP protobuf `ExportTraceServiceRequest`s and
+ * `ExportLogsServiceRequest`s: one `ResourceSpans` or `ResourceLogs` per
+ * service, whose `service.name` resource attribute is the workerd service name.
+ *
+ * `/v1/logs` carries the invocations' `console` calls. Two kinds of stored log
+ * come from the spans instead, because only an invocation's span has what they
+ * need: one log per invocation, so that a worker that never logs still shows in
+ * the Logs view, and one error log per uncaught exception, named after the
+ * invocation. workerd also exports each uncaught exception as a log record;
+ * that record is skipped so the exception isn't stored twice.
  *
  * Only the fields workerd sets are decoded, by a small protobuf reader rather
  * than an OpenTelemetry dependency. We keep the attribute names workerd sends,
@@ -11,69 +19,129 @@
  * `http.request.method`, `cloudflare.outcome`, `cpu_time_ms`, …). The URLs and
  * headers belong to the developer, so nothing is redacted.
  */
-import type { SpanInput } from "./trace-types";
+import type { LogInput, SpanInput } from "./trace-types";
 
 /**
- * The workerd services whose spans the collector keeps, mapped to the worker
- * name the spans are attributed to. workerd exports the spans of every service,
+ * The workerd services whose spans and logs the collector keeps, mapped to the
+ * worker name they are attributed to. workerd exports those of every service,
  * including Miniflare's own; the collector drops those of services not listed
  * here.
  */
 export type TracedServices = Record<string, string>;
 
+/** The rows decoded from one `/v1/traces` request. */
+export interface DecodedTraces {
+	spans: SpanInput[];
+	/** The invocation and uncaught-exception logs derived from the spans. */
+	logs: LogInput[];
+}
+
 /**
- * The spans in `body` that belong to one of `tracedServices`. Spans of other
- * services, such as Miniflare's own Workers, are dropped. A dropped span can be
- * the parent of a kept one: the store keeps such a span as a root (see
- * `TraceStore.persist()`).
+ * The spans in `body` that belong to one of `tracedServices`, with the logs
+ * derived from them. Spans of other services, such as Miniflare's own Workers,
+ * are dropped. A dropped span can be the parent of a kept one: the store keeps
+ * such a span as a root (see `TraceStore.persist()`).
  */
 export function decodeExportTraceServiceRequest(
 	body: Uint8Array,
 	tracedServices: TracedServices
-): SpanInput[] {
-	const rows: SpanInput[] = [];
-	const request = new Reader(body);
-	while (request.next()) {
-		if (request.field !== 1) {
-			request.skip();
-			continue;
-		}
-		// ResourceSpans
-		const resourceSpans = request.message();
-		let service: string | undefined;
-		const scopeSpans: Reader[] = [];
-		while (resourceSpans.next()) {
-			if (resourceSpans.field === 1) {
-				const attributes = decodeAttributes(resourceSpans.message(), 1);
-				const name = attributes["service.name"];
-				if (typeof name === "string" && Object.hasOwn(tracedServices, name)) {
-					service = tracedServices[name];
-				}
-			} else if (resourceSpans.field === 2) {
-				scopeSpans.push(resourceSpans.message());
-			} else {
-				resourceSpans.skip();
-			}
-		}
-		if (service === undefined) {
-			continue;
-		}
-		for (const scope of scopeSpans) {
+): DecodedTraces {
+	const decoded: DecodedTraces = { spans: [], logs: [] };
+	for (const { service, scopes } of tracedResources(body, tracedServices)) {
+		for (const scope of scopes) {
 			while (scope.next()) {
 				if (scope.field === 2) {
-					rows.push(decodeSpan(scope.message(), service));
+					const { span, logs } = decodeSpan(scope.message(), service);
+					decoded.spans.push(span);
+					decoded.logs.push(...logs);
 				} else {
 					scope.skip();
 				}
 			}
 		}
 	}
-	return rows;
+	return decoded;
+}
+
+/**
+ * The `console` logs in `body` that belong to one of `tracedServices`. Records
+ * of uncaught exceptions are skipped: they are stored from the spans (see the
+ * file comment).
+ */
+export function decodeExportLogsServiceRequest(
+	body: Uint8Array,
+	tracedServices: TracedServices
+): LogInput[] {
+	const logs: LogInput[] = [];
+	for (const { scopes } of tracedResources(body, tracedServices)) {
+		for (const scope of scopes) {
+			while (scope.next()) {
+				if (scope.field === 2) {
+					const log = decodeLogRecord(scope.message());
+					if (log !== null) {
+						logs.push(log);
+					}
+				} else {
+					scope.skip();
+				}
+			}
+		}
+	}
+	return logs;
+}
+
+/**
+ * The scopes of each `ResourceSpans` or `ResourceLogs` in `body` whose service is
+ * traced, with the worker name its records are attributed to. Both messages
+ * have the resource at field 1 and their scopes at field 2, and both kinds of
+ * scope have their records at field 2.
+ */
+function* tracedResources(
+	body: Uint8Array,
+	tracedServices: TracedServices
+): Generator<{ service: string; scopes: Reader[] }> {
+	const request = new Reader(body);
+	while (request.next()) {
+		if (request.field !== 1) {
+			request.skip();
+			continue;
+		}
+		const resource = request.message();
+		let service: string | undefined;
+		const scopes: Reader[] = [];
+		while (resource.next()) {
+			if (resource.field === 1) {
+				const attributes = decodeAttributes(resource.message(), 1);
+				const name = attributes["service.name"];
+				if (typeof name === "string" && Object.hasOwn(tracedServices, name)) {
+					service = tracedServices[name];
+				}
+			} else if (resource.field === 2) {
+				scopes.push(resource.message());
+			} else {
+				resource.skip();
+			}
+		}
+		if (service !== undefined) {
+			yield { service, scopes };
+		}
+	}
 }
 
 const STATUS_CODE_ERROR = 2;
 
-function decodeSpan(span: Reader, service: string): SpanInput {
+interface SpanException {
+	timeNs: bigint;
+	/** `Type: message`. */
+	head: string;
+	/** The head, then the stack trace. */
+	text: string;
+}
+
+function decodeSpan(
+	span: Reader,
+	service: string
+): { span: SpanInput; logs: LogInput[] } {
 	let traceId = "";
 	let spanId = "";
 	let parentId: string | null = null;
@@ -81,7 +149,7 @@ function decodeSpan(span: Reader, service: string): SpanInput {
 	let startNs = 0n;
 	let endNs = 0n;
 	const attributes: Record<string, unknown> = {};
-	let exception: string | null = null;
+	const exceptions: SpanException[] = [];
 	let statusCode = 0;
 	let statusMessage = "";
 	while (span.next()) {
@@ -107,27 +175,28 @@ function decodeSpan(span: Reader, service: string): SpanInput {
 				endNs = span.fixed64();
 				break;
 			case 9:
-				Object.assign(attributes, decodeKeyValue(span.message()));
+				setKeyValue(attributes, span.message());
 				break;
 			case 11: {
-				// Event. workerd records each exception as an `exception` event; the
-				// last one describes the span's error.
+				// Event. workerd records each uncaught exception as an `exception`
+				// event; the last one describes the span's error.
 				const event = span.message();
 				let eventName = "";
+				let timeNs = 0n;
 				const eventAttributes: Record<string, unknown> = {};
 				while (event.next()) {
-					if (event.field === 2) {
+					if (event.field === 1) {
+						timeNs = event.fixed64();
+					} else if (event.field === 2) {
 						eventName = event.string();
 					} else if (event.field === 3) {
-						Object.assign(eventAttributes, decodeKeyValue(event.message()));
+						setKeyValue(eventAttributes, event.message());
 					} else {
 						event.skip();
 					}
 				}
 				if (eventName === "exception") {
-					const type = eventAttributes["exception.type"] || "Error";
-					const message = eventAttributes["exception.message"] ?? "";
-					exception = `${type}: ${message}`;
+					exceptions.push({ timeNs, ...describeException(eventAttributes) });
 				}
 				break;
 			}
@@ -152,14 +221,13 @@ function decodeSpan(span: Reader, service: string): SpanInput {
 	const failed = statusCode === STATUS_CODE_ERROR;
 	// The invocation's span carries the invocation's outcome (`exception`,
 	// `exceededCpu`, …); any other span is "ok" or "error".
-	const outcome =
-		typeof attributes["cloudflare.outcome"] === "string"
-			? attributes["cloudflare.outcome"]
-			: failed
-				? "error"
-				: "ok";
+	const invocationOutcome = attributes["cloudflare.outcome"];
+	const isInvocation = typeof invocationOutcome === "string";
+	const outcome = isInvocation ? invocationOutcome : failed ? "error" : "ok";
 	const startMs = nsToMs(startNs);
-	return {
+	// The span's error is its last exception, without the stack.
+	const lastException = exceptions.at(-1)?.head;
+	const row: SpanInput = {
 		traceId,
 		spanId,
 		parentId,
@@ -170,10 +238,142 @@ function decodeSpan(span: Reader, service: string): SpanInput {
 		durationMs: Math.max(0, nsToMs(endNs) - startMs),
 		outcome,
 		error: failed
-			? (exception ?? errorMessage(statusMessage, attributes))
+			? (lastException ?? errorMessage(statusMessage, attributes))
 			: null,
 		attributes,
 	};
+
+	const logs: LogInput[] = exceptions.map(({ timeNs, text }) => ({
+		traceId,
+		spanId,
+		tsMs: nsToMs(timeNs),
+		level: "error",
+		message: JSON.stringify(text),
+		operation: isInvocation ? name : null,
+	}));
+	if (isInvocation) {
+		// One log for the invocation itself, so a worker that never logs still
+		// shows in the Logs view. A fetch's says what was requested, as the
+		// production Logs view does.
+		const method = attributes["http.request.method"];
+		const url = attributes["url.full"];
+		const body =
+			typeof method === "string" && typeof url === "string"
+				? `${method} ${url}`
+				: name;
+		logs.push({
+			traceId,
+			spanId,
+			tsMs: startMs,
+			level: outcome !== "ok" || exceptions.length > 0 ? "error" : "info",
+			message: JSON.stringify(body),
+			operation: null,
+		});
+	}
+	return { span: row, logs };
+}
+
+/**
+ * How an exception is shown: `Type: message`, and for its log, that line then
+ * its stack trace. workerd's stack trace lists only the frames.
+ */
+function describeException(attributes: Record<string, unknown>): {
+	head: string;
+	text: string;
+} {
+	const type = attributes["exception.type"] || "Error";
+	const message = attributes["exception.message"] ?? "";
+	const head = `${String(type)}: ${String(message)}`;
+	const stack = attributes["exception.stacktrace"];
+	return {
+		head,
+		text:
+			typeof stack === "string" && stack !== "" ? `${head}\n${stack}` : head,
+	};
+}
+
+/** OpenTelemetry's severity number ranges, from the logs data model. */
+const SEVERITY_INFO = 9;
+const SEVERITY_WARN = 13;
+const SEVERITY_ERROR = 17;
+const STORED_LEVELS = new Set(["debug", "info", "warn", "error"]);
+
+/**
+ * One `console` log, or null for a record that isn't stored: an uncaught
+ * exception (stored from its span) or a log outside any invocation.
+ */
+function decodeLogRecord(record: Reader): LogInput | null {
+	let timeNs = 0n;
+	let observedNs = 0n;
+	let severityNumber = 0;
+	let severityText = "";
+	let body: unknown = null;
+	let traceId = "";
+	let spanId = "";
+	const attributes: Record<string, unknown> = {};
+	while (record.next()) {
+		switch (record.field) {
+			case 1:
+				timeNs = record.fixed64();
+				break;
+			case 2:
+				severityNumber = Number(record.varint());
+				break;
+			case 3:
+				severityText = record.string();
+				break;
+			case 5:
+				body = decodeAnyValue(record.message());
+				break;
+			case 6:
+				setKeyValue(attributes, record.message());
+				break;
+			case 9:
+				traceId = toHex(record.bytes());
+				break;
+			case 10:
+				spanId = toHex(record.bytes());
+				break;
+			case 11:
+				observedNs = record.fixed64();
+				break;
+			default:
+				record.skip();
+		}
+	}
+	if (traceId === "" || Object.hasOwn(attributes, "exception.type")) {
+		return null;
+	}
+	return {
+		traceId,
+		spanId: spanId === "" ? null : spanId,
+		tsMs: nsToMs(timeNs === 0n ? observedNs : timeNs),
+		level: logLevel(severityText, severityNumber),
+		// A `console` call's body is the array of its arguments.
+		message: JSON.stringify(body),
+		operation: null,
+	};
+}
+
+/**
+ * The stored level: the `console` method, with `log` folded into `info` so the
+ * stored set stays {debug, info, warn, error}. Any other severity is mapped by
+ * its number.
+ */
+function logLevel(severityText: string, severityNumber: number): string {
+	if (severityText === "log") {
+		return "info";
+	}
+	if (STORED_LEVELS.has(severityText)) {
+		return severityText;
+	}
+	if (severityNumber >= SEVERITY_ERROR) {
+		return "error";
+	}
+	if (severityNumber >= SEVERITY_WARN) {
+		return "warn";
+	}
+	return severityNumber >= SEVERITY_INFO ? "info" : "debug";
 }
 
 /**
@@ -249,7 +449,7 @@ function decodeAttributes(
 	const attributes: Record<string, unknown> = {};
 	while (message.next()) {
 		if (message.field === field) {
-			Object.assign(attributes, decodeKeyValue(message.message()));
+			setKeyValue(attributes, message.message());
 		} else {
 			message.skip();
 		}
@@ -257,7 +457,11 @@ function decodeAttributes(
 	return attributes;
 }
 
-function decodeKeyValue(keyValue: Reader): Record<string, unknown> {
+/**
+ * Sets the `KeyValue` in `keyValue` on `target`, as an own property even for a
+ * key such as `__proto__`: logged objects are the developer's data.
+ */
+function setKeyValue(target: Record<string, unknown>, keyValue: Reader): void {
 	let key = "";
 	let value: unknown = null;
 	while (keyValue.next()) {
@@ -269,7 +473,12 @@ function decodeKeyValue(keyValue: Reader): Record<string, unknown> {
 			keyValue.skip();
 		}
 	}
-	return { [key]: value };
+	Object.defineProperty(target, key, {
+		value,
+		enumerable: true,
+		writable: true,
+		configurable: true,
+	});
 }
 
 function decodeAnyValue(anyValue: Reader): unknown {
@@ -302,6 +511,13 @@ function decodeAnyValue(anyValue: Reader): unknown {
 				value = values;
 				break;
 			}
+			case 6:
+				// KeyValueList: a logged object.
+				value = decodeAttributes(anyValue.message(), 1);
+				break;
+			case 7:
+				value = toHex(anyValue.bytes());
+				break;
 			default:
 				anyValue.skip();
 		}

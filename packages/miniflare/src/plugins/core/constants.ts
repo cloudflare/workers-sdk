@@ -23,9 +23,6 @@ export const OBSERVABILITY_COLLECTOR_SERVICE_NAME =
 export const EMAIL_STORE_SERVICE_NAME = `email:store`;
 // Disk service backing the EmailStore DO's SQLite storage.
 export const EMAIL_STORE_DISK = `email:store-disk`;
-// Flags that make a user worker stream its tail (logs and exceptions) to the
-// collector; applied to each user worker when observability is enabled
-export const OBSERVABILITY_COMPAT_FLAGS = ["streaming_tail_worker"] as const;
 // Service prefix for all regular user workers
 const SERVICE_USER_PREFIX = `${CORE_PLUGIN_NAME}:user`;
 // Service prefix for `workerd`'s builtin services (network, external, disk)
