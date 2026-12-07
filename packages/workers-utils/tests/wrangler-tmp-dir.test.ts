@@ -48,6 +48,34 @@ describe("sweepStaleWranglerTmpDirs()", () => {
 		expect(fs.existsSync(fresh)).toBe(true);
 	});
 
+	it("keeps stale-looking dirs owned by a live process", ({ expect }) => {
+		// A long-running `wrangler dev` keeps its bundle directory for the whole
+		// session, and that directory's mtime stops changing once it goes idle.
+		// Another wrangler command must not sweep it just because it looks old.
+		const tmpRoot = path.join(process.cwd(), ".wrangler", "tmp");
+		fs.mkdirSync(tmpRoot, { recursive: true });
+		const live = path.join(tmpRoot, `dev-${process.pid}-abc123`);
+		fs.mkdirSync(live);
+		ageDir(live, 2 * 24 * 60 * 60 * 1000);
+
+		sweepStaleWranglerTmpDirs(tmpRoot);
+
+		expect(fs.existsSync(live)).toBe(true);
+	});
+
+	it("removes stale dirs whose owning process has exited", ({ expect }) => {
+		const tmpRoot = path.join(process.cwd(), ".wrangler", "tmp");
+		fs.mkdirSync(tmpRoot, { recursive: true });
+		// PIDs above the OS maximum cannot belong to a running process.
+		const dead = path.join(tmpRoot, "dev-4294967290-abc123");
+		fs.mkdirSync(dead);
+		ageDir(dead, 2 * 24 * 60 * 60 * 1000);
+
+		sweepStaleWranglerTmpDirs(tmpRoot);
+
+		expect(fs.existsSync(dead)).toBe(false);
+	});
+
 	it("does not throw when the tmp root is missing", ({ expect }) => {
 		const tmpRoot = path.join(process.cwd(), ".wrangler", "tmp");
 		expect(() => sweepStaleWranglerTmpDirs(tmpRoot)).not.toThrow();

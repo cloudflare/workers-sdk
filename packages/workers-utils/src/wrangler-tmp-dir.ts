@@ -36,6 +36,25 @@ const STALE_WRANGLER_TMP_DIR_MS = 24 * 60 * 60 * 1000;
 const sweptTmpRoots = new Set<string>();
 
 /**
+ * Matches `<prefix>-<pid>-<random>` names produced by `getWranglerTmpDir`,
+ * capturing the owning process ID. Older names without a PID do not match.
+ */
+const OWNED_TMP_DIR_PATTERN = /-(\d+)-[A-Za-z0-9]+$/;
+
+/**
+ * Whether a process with the given ID is still running. `EPERM` means it
+ * exists but belongs to another user, so it still counts as alive.
+ */
+function isProcessAlive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (err) {
+		return (err as NodeJS.ErrnoException).code === "EPERM";
+	}
+}
+
+/**
  * Removes stale `.wrangler/tmp/*` entries left behind by previous wrangler
  * sessions that exited abnormally (SIGKILL, OOM, host crash) and so missed
  * the `signal-exit` cleanup. Runs at most once per tmp root per process.
@@ -58,6 +77,12 @@ export function sweepStaleWranglerTmpDirs(tmpRoot: string): void {
 	const cutoff = Date.now() - STALE_WRANGLER_TMP_DIR_MS;
 	for (const entry of entries) {
 		if (!entry.isDirectory()) {
+			continue;
+		}
+		// An idle session's directory keeps an old mtime while it is still in
+		// use, so a live owner must be checked before the age.
+		const ownerPid = OWNED_TMP_DIR_PATTERN.exec(entry.name)?.[1];
+		if (ownerPid !== undefined && isProcessAlive(Number(ownerPid))) {
 			continue;
 		}
 		const entryPath = path.join(tmpRoot, entry.name);
@@ -87,7 +112,9 @@ export function getWranglerTmpDir(
 	fs.mkdirSync(tmpRoot, { recursive: true });
 	sweepStaleWranglerTmpDirs(tmpRoot);
 
-	const tmpPrefix = path.join(tmpRoot, `${prefix}-`);
+	// The owning PID in the name lets the startup sweep skip directories that a
+	// live session is still using.
+	const tmpPrefix = path.join(tmpRoot, `${prefix}-${process.pid}-`);
 	const tmpDir = fs.realpathSync(fs.mkdtempSync(tmpPrefix));
 
 	const cleanupDir = () => {
