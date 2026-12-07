@@ -34,7 +34,7 @@ describe("getVitestShard", () => {
 		"partitions the real %s configuration without omitting or duplicating files",
 		async (pkg, { expect }) => {
 			const root = path.resolve(__dirname, "../../../packages", pkg);
-			for (const count of [2, 3, 4, 5]) {
+			for (const count of [2, 3, 4, 5, 7]) {
 				const partitions: string[][] = [];
 				let allFiles: string[] = [];
 				const shards = [
