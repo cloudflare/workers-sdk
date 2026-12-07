@@ -1161,6 +1161,121 @@ export const zD1ListDatabasesResponse = zD1ApiResponseCommon.and(
 	})
 );
 
+export const zD1ImportDatabaseData = z.object({
+	body: z.union([
+		z.object({
+			action: z.enum(["init"]),
+			etag: z.string(),
+		}),
+		z.object({
+			action: z.enum(["ingest"]),
+			etag: z.string(),
+			filename: z.string(),
+		}),
+		z.object({
+			action: z.enum(["poll"]),
+			current_bookmark: z.string(),
+		}),
+	]),
+	path: z.object({
+		database_id: zD1DatabaseIdentifier,
+	}),
+	query: z.never().optional(),
+});
+
+export const zD1ImportDatabaseResponse = z.union([
+	zD1ApiResponseCommon.and(
+		z.object({
+			result: z
+				.object({
+					at_bookmark: z.string().optional(),
+					error: z.string().optional(),
+					filename: z.string().optional(),
+					messages: z.array(z.string()).optional(),
+					result: z
+						.object({
+							final_bookmark: z.string().optional(),
+							meta: zD1QueryMeta.optional(),
+							num_queries: z.number().optional(),
+						})
+						.optional(),
+					status: z.enum(["complete", "error"]).optional(),
+					success: z.boolean().optional(),
+					type: z.enum(["import"]).optional(),
+					upload_url: z.string().optional(),
+				})
+				.optional(),
+		})
+	),
+	zD1ApiResponseCommon.and(
+		z.object({
+			result: z
+				.object({
+					at_bookmark: z.string().optional(),
+					messages: z.array(z.string()).optional(),
+					status: z.enum(["active"]).optional(),
+					success: z.boolean().optional(),
+					type: z.enum(["import"]).optional(),
+				})
+				.optional(),
+		})
+	),
+]);
+
+export const zD1ExportDatabaseData = z.object({
+	body: z.object({
+		current_bookmark: z.string().optional(),
+		dump_options: z
+			.object({
+				no_data: z.boolean().optional(),
+				no_schema: z.boolean().optional(),
+				tables: z.array(z.string()).optional(),
+			})
+			.optional(),
+		output_format: z.enum(["polling"]),
+	}),
+	path: z.object({
+		database_id: zD1DatabaseIdentifier,
+	}),
+	query: z.never().optional(),
+});
+
+export const zD1ExportDatabaseResponse = z.union([
+	zD1ApiResponseCommon.and(
+		z.object({
+			result: z
+				.object({
+					at_bookmark: z.string().optional(),
+					error: z.string().optional(),
+					messages: z.array(z.string()).optional(),
+					result: z
+						.object({
+							filename: z.string().optional(),
+							signed_url: z.string().optional(),
+						})
+						.optional(),
+					status: z.enum(["complete", "error"]).optional(),
+					success: z.boolean().optional(),
+					type: z.enum(["export"]).optional(),
+				})
+				.optional(),
+		})
+	),
+	zD1ApiResponseCommon.and(
+		z.object({
+			result: z
+				.object({
+					at_bookmark: z.string().optional(),
+					messages: z.array(z.string()).optional(),
+					status: z.enum(["active"]).optional(),
+					success: z.boolean().optional(),
+					type: z.enum(["export"]).optional(),
+				})
+				.optional(),
+		})
+	),
+]);
+
 export const zD1RawDatabaseQueryData = z.object({
 	body: zD1BatchQuery,
 	path: z.object({

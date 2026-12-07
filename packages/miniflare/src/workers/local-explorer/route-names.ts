@@ -10,6 +10,8 @@ const ROUTE_PATTERNS: [RegExp, string][] = [
 	[/^\/storage\/kv\/namespaces\/[^/]+\/keys$/, "kv.keys"],
 	[/^\/storage\/kv\/namespaces$/, "kv.namespaces"],
 	[/^\/d1\/database\/[^/]+\/raw$/, "d1.query"],
+	[/^\/d1\/database\/[^/]+\/import(?:\/[^/]+)?$/, "d1.import"],
+	[/^\/d1\/database\/[^/]+\/export(?:\/[^/]+)?$/, "d1.export"],
 	[/^\/d1\/database$/, "d1.databases"],
 	[/^\/workers\/durable_objects\/namespaces\/[^/]+\/query$/, "do.query"],
 	[/^\/workers\/durable_objects\/namespaces\/[^/]+\/objects$/, "do.objects"],

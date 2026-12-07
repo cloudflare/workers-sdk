@@ -38,6 +38,14 @@ const config = {
 			methods: ["get"],
 		},
 		{
+			path: "/accounts/{account_id}/d1/database/{database_id}/import",
+			methods: ["post"],
+		},
+		{
+			path: "/accounts/{account_id}/d1/database/{database_id}/export",
+			methods: ["post"],
+		},
+		{
 			path: "/accounts/{account_id}/d1/database/{database_id}/raw",
 			methods: ["post"],
 		},

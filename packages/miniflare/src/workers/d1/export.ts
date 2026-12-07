@@ -24,7 +24,7 @@ export function isD1ExportPragma(
 const D1ExportMetaSchema = z.record(z.string(), z.never());
 type D1ExportMeta = z.infer<typeof D1ExportMetaSchema>;
 
-const D1ExportResponseSchema = z.union([
+export const D1ExportResponseSchema = z.union([
 	z.object({
 		success: z.literal(true),
 		results: z.tuple([z.array(z.string())]),

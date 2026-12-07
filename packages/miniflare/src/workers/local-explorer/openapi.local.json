@@ -639,6 +639,402 @@
 				"tags": ["D1"]
 			}
 		},
+		"/d1/database/{database_id}/import": {
+			"post": {
+				"operationId": "d1-import-database",
+				"summary": "Import SQL into your D1 Database",
+				"description": "Generate a temporary URL for uploading an SQL file to, then instruct the D1 to import it\nand poll it for status updates. Imports block the D1 for their duration.\n",
+				"parameters": [
+					{
+						"name": "database_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"$ref": "#/components/schemas/d1_database-identifier"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"oneOf": [
+									{
+										"properties": {
+											"action": {
+												"description": "Indicates you have a new SQL file to upload.",
+												"type": "string",
+												"enum": ["init"]
+											},
+											"etag": {
+												"description": "Required when action is 'init' or 'ingest'. An md5 hash of the file you're uploading. Used to check if it already exists, and validate its contents before ingesting.",
+												"type": "string"
+											}
+										},
+										"required": ["action", "etag"],
+										"title": "init",
+										"type": "object"
+									},
+									{
+										"properties": {
+											"action": {
+												"description": "Indicates you've finished uploading to tell the D1 to start consuming it",
+												"type": "string",
+												"enum": ["ingest"]
+											},
+											"etag": {
+												"description": "An md5 hash of the file you're uploading. Used to check if it already exists, and validate its contents before ingesting.",
+												"type": "string"
+											},
+											"filename": {
+												"description": "The filename you have successfully uploaded.",
+												"type": "string"
+											}
+										},
+										"required": ["action", "etag", "filename"],
+										"title": "ingest",
+										"type": "object"
+									},
+									{
+										"properties": {
+											"action": {
+												"description": "Indicates you've finished uploading to tell the D1 to start consuming it",
+												"type": "string",
+												"enum": ["poll"]
+											},
+											"current_bookmark": {
+												"description": "This identifies the currently-running import, checking its status.",
+												"type": "string"
+											}
+										},
+										"required": ["action", "current_bookmark"],
+										"title": "poll",
+										"type": "object"
+									}
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Successful action. Import is either ready to start, under way, or finished (succeeded or failed).",
+						"content": {
+							"application/json": {
+								"schema": {
+									"allOf": [
+										{
+											"$ref": "#/components/schemas/d1_api-response-common"
+										},
+										{
+											"properties": {
+												"result": {
+													"type": "object",
+													"properties": {
+														"at_bookmark": {
+															"description": "The current time-travel bookmark for your D1, used to poll for updates. Will not change for the duration of the import. Only returned if an import process is currently running or recently finished.",
+															"type": "string"
+														},
+														"error": {
+															"description": "Only present when status = 'error'. Contains the error message that prevented the import from succeeding.",
+															"type": "string"
+														},
+														"filename": {
+															"description": "Derived from the database ID and etag, to use in avoiding repeated uploads. Only returned when for the 'init' action.",
+															"type": "string"
+														},
+														"messages": {
+															"description": "Logs since the last time you polled",
+															"type": "array",
+															"items": {
+																"type": "string"
+															}
+														},
+														"result": {
+															"description": "Only present when status = 'complete'",
+															"type": "object",
+															"properties": {
+																"final_bookmark": {
+																	"description": "The time-travel bookmark if you need restore your D1 to directly after the import succeeded.",
+																	"type": "string"
+																},
+																"meta": {
+																	"$ref": "#/components/schemas/d1_query-meta"
+																},
+																"num_queries": {
+																	"description": "The total number of queries that were executed during the import.",
+																	"type": "number"
+																}
+															}
+														},
+														"status": {
+															"type": "string",
+															"enum": ["complete", "error"]
+														},
+														"success": {
+															"type": "boolean"
+														},
+														"type": {
+															"type": "string",
+															"enum": ["import"]
+														},
+														"upload_url": {
+															"description": "The R2 presigned URL to use for uploading. Only returned when for the 'init' action.",
+															"type": "string"
+														}
+													}
+												}
+											},
+											"type": "object"
+										}
+									]
+								}
+							}
+						}
+					},
+					"202": {
+						"description": "Polled successfully, task is currently running",
+						"content": {
+							"application/json": {
+								"schema": {
+									"allOf": [
+										{
+											"$ref": "#/components/schemas/d1_api-response-common"
+										},
+										{
+											"properties": {
+												"result": {
+													"type": "object",
+													"properties": {
+														"at_bookmark": {
+															"description": "The current bookmark for your D1, used to poll for updates. Will not change for the duration of the import.",
+															"type": "string"
+														},
+														"messages": {
+															"description": "Logs since the last time you polled",
+															"type": "array",
+															"items": {
+																"type": "string"
+															}
+														},
+														"status": {
+															"type": "string",
+															"enum": ["active"]
+														},
+														"success": {
+															"type": "boolean"
+														},
+														"type": {
+															"type": "string",
+															"enum": ["import"]
+														}
+													}
+												}
+											},
+											"type": "object"
+										}
+									]
+								}
+							}
+						}
+					},
+					"4XX": {
+						"description": "Poll failed (API error)",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/d1_api-response-common-failure"
+								}
+							}
+						}
+					}
+				},
+				"tags": ["D1"]
+			}
+		},
+		"/d1/database/{database_id}/export": {
+			"post": {
+				"operationId": "d1-export-database",
+				"summary": "Export D1 Database as SQL",
+				"description": "Export the SQL contents of a D1 database and return a URL where they can be downloaded. Note: this process may take\nsome time for larger DBs, during which your D1 will be unavailable to serve queries. To avoid\nblocking your DB unnecessarily, an in-progress export must be continually polled or will automatically cancel.\n",
+				"parameters": [
+					{
+						"name": "database_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"$ref": "#/components/schemas/d1_database-identifier"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"current_bookmark": {
+										"description": "To poll an in-progress export, provide the current bookmark (returned by your first polling response)",
+										"type": "string"
+									},
+									"dump_options": {
+										"type": "object",
+										"properties": {
+											"no_data": {
+												"description": "Export only the table definitions, not their contents",
+												"type": "boolean"
+											},
+											"no_schema": {
+												"description": "Export only each table's contents, not its definition",
+												"type": "boolean"
+											},
+											"tables": {
+												"description": "Filter the export to just one or more tables. Passing an empty array is the same as not passing anything and means: export all tables.",
+												"type": "array",
+												"items": {
+													"type": "string"
+												}
+											}
+										}
+									},
+									"output_format": {
+										"description": "Specifies that you will poll this endpoint until the export completes",
+										"type": "string",
+										"enum": ["polling"]
+									}
+								},
+								"required": ["output_format"]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Polled successfully, task no longer running (errored or complete)",
+						"content": {
+							"application/json": {
+								"schema": {
+									"allOf": [
+										{
+											"$ref": "#/components/schemas/d1_api-response-common"
+										},
+										{
+											"properties": {
+												"result": {
+													"type": "object",
+													"properties": {
+														"at_bookmark": {
+															"description": "The current time-travel bookmark for your D1, used to poll for updates. Will not change for the duration of the export task.",
+															"type": "string"
+														},
+														"error": {
+															"description": "Only present when status = 'error'. Contains the error message.",
+															"type": "string"
+														},
+														"messages": {
+															"description": "Logs since the last time you polled",
+															"type": "array",
+															"items": {
+																"type": "string"
+															}
+														},
+														"result": {
+															"description": "Only present when status = 'complete'",
+															"type": "object",
+															"properties": {
+																"filename": {
+																	"description": "The generated SQL filename.",
+																	"type": "string"
+																},
+																"signed_url": {
+																	"description": "The URL to download the exported SQL. Available for one hour.",
+																	"type": "string"
+																}
+															}
+														},
+														"status": {
+															"type": "string",
+															"enum": ["complete", "error"]
+														},
+														"success": {
+															"type": "boolean"
+														},
+														"type": {
+															"type": "string",
+															"enum": ["export"]
+														}
+													}
+												}
+											},
+											"type": "object"
+										}
+									]
+								}
+							}
+						}
+					},
+					"202": {
+						"description": "Polled successfully, task is currently running",
+						"content": {
+							"application/json": {
+								"schema": {
+									"allOf": [
+										{
+											"$ref": "#/components/schemas/d1_api-response-common"
+										},
+										{
+											"properties": {
+												"result": {
+													"type": "object",
+													"properties": {
+														"at_bookmark": {
+															"description": "The current time-travel bookmark for your D1, used to poll for updates. Will not change for the duration of the export task.",
+															"type": "string"
+														},
+														"messages": {
+															"description": "Logs since the last time you polled",
+															"type": "array",
+															"items": {
+																"type": "string"
+															}
+														},
+														"status": {
+															"type": "string",
+															"enum": ["active"]
+														},
+														"success": {
+															"type": "boolean"
+														},
+														"type": {
+															"type": "string",
+															"enum": ["export"]
+														}
+													}
+												}
+											},
+											"type": "object"
+										}
+									]
+								}
+							}
+						}
+					},
+					"4XX": {
+						"description": "Poll failed (API error)",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/d1_api-response-common-failure"
+								}
+							}
+						}
+					}
+				},
+				"tags": ["D1"]
+			}
+		},
 		"/d1/database/{database_id}/raw": {
 			"post": {
 				"operationId": "d1-raw-database-query",

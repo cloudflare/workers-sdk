@@ -1799,6 +1799,228 @@ export type D1ListDatabasesResponses = {
 export type D1ListDatabasesResponse =
 	D1ListDatabasesResponses[keyof D1ListDatabasesResponses];
 
+export type D1ImportDatabaseData = {
+	body:
+		| {
+				/**
+				 * Indicates you have a new SQL file to upload.
+				 */
+				action: "init";
+				/**
+				 * Required when action is 'init' or 'ingest'. An md5 hash of the file you're uploading. Used to check if it already exists, and validate its contents before ingesting.
+				 */
+				etag: string;
+		  }
+		| {
+				/**
+				 * Indicates you've finished uploading to tell the D1 to start consuming it
+				 */
+				action: "ingest";
+				/**
+				 * An md5 hash of the file you're uploading. Used to check if it already exists, and validate its contents before ingesting.
+				 */
+				etag: string;
+				/**
+				 * The filename you have successfully uploaded.
+				 */
+				filename: string;
+		  }
+		| {
+				/**
+				 * Indicates you've finished uploading to tell the D1 to start consuming it
+				 */
+				action: "poll";
+				/**
+				 * This identifies the currently-running import, checking its status.
+				 */
+				current_bookmark: string;
+		  };
+	path: {
+		database_id: D1DatabaseIdentifier;
+	};
+	query?: never;
+	url: "/d1/database/{database_id}/import";
+};
+
+export type D1ImportDatabaseErrors = {
+	/**
+	 * Poll failed (API error)
+	 */
+	"4XX": D1ApiResponseCommonFailure;
+};
+
+export type D1ImportDatabaseError =
+	D1ImportDatabaseErrors[keyof D1ImportDatabaseErrors];
+
+export type D1ImportDatabaseResponses = {
+	/**
+	 * Successful action. Import is either ready to start, under way, or finished (succeeded or failed).
+	 */
+	200: D1ApiResponseCommon & {
+		result?: {
+			/**
+			 * The current time-travel bookmark for your D1, used to poll for updates. Will not change for the duration of the import. Only returned if an import process is currently running or recently finished.
+			 */
+			at_bookmark?: string;
+			/**
+			 * Only present when status = 'error'. Contains the error message that prevented the import from succeeding.
+			 */
+			error?: string;
+			/**
+			 * Derived from the database ID and etag, to use in avoiding repeated uploads. Only returned when for the 'init' action.
+			 */
+			filename?: string;
+			/**
+			 * Logs since the last time you polled
+			 */
+			messages?: Array<string>;
+			/**
+			 * Only present when status = 'complete'
+			 */
+			result?: {
+				/**
+				 * The time-travel bookmark if you need restore your D1 to directly after the import succeeded.
+				 */
+				final_bookmark?: string;
+				meta?: D1QueryMeta;
+				/**
+				 * The total number of queries that were executed during the import.
+				 */
+				num_queries?: number;
+			};
+			status?: "complete" | "error";
+			success?: boolean;
+			type?: "import";
+			/**
+			 * The R2 presigned URL to use for uploading. Only returned when for the 'init' action.
+			 */
+			upload_url?: string;
+		};
+	};
+	/**
+	 * Polled successfully, task is currently running
+	 */
+	202: D1ApiResponseCommon & {
+		result?: {
+			/**
+			 * The current bookmark for your D1, used to poll for updates. Will not change for the duration of the import.
+			 */
+			at_bookmark?: string;
+			/**
+			 * Logs since the last time you polled
+			 */
+			messages?: Array<string>;
+			status?: "active";
+			success?: boolean;
+			type?: "import";
+		};
+	};
+};
+
+export type D1ImportDatabaseResponse =
+	D1ImportDatabaseResponses[keyof D1ImportDatabaseResponses];
+
+export type D1ExportDatabaseData = {
+	body: {
+		/**
+		 * To poll an in-progress export, provide the current bookmark (returned by your first polling response)
+		 */
+		current_bookmark?: string;
+		dump_options?: {
+			/**
+			 * Export only the table definitions, not their contents
+			 */
+			no_data?: boolean;
+			/**
+			 * Export only each table's contents, not its definition
+			 */
+			no_schema?: boolean;
+			/**
+			 * Filter the export to just one or more tables. Passing an empty array is the same as not passing anything and means: export all tables.
+			 */
+			tables?: Array<string>;
+		};
+		/**
+		 * Specifies that you will poll this endpoint until the export completes
+		 */
+		output_format: "polling";
+	};
+	path: {
+		database_id: D1DatabaseIdentifier;
+	};
+	query?: never;
+	url: "/d1/database/{database_id}/export";
+};
+
+export type D1ExportDatabaseErrors = {
+	/**
+	 * Poll failed (API error)
+	 */
+	"4XX": D1ApiResponseCommonFailure;
+};
+
+export type D1ExportDatabaseError =
+	D1ExportDatabaseErrors[keyof D1ExportDatabaseErrors];
+
+export type D1ExportDatabaseResponses = {
+	/**
+	 * Polled successfully, task no longer running (errored or complete)
+	 */
+	200: D1ApiResponseCommon & {
+		result?: {
+			/**
+			 * The current time-travel bookmark for your D1, used to poll for updates. Will not change for the duration of the export task.
+			 */
+			at_bookmark?: string;
+			/**
+			 * Only present when status = 'error'. Contains the error message.
+			 */
+			error?: string;
+			/**
+			 * Logs since the last time you polled
+			 */
+			messages?: Array<string>;
+			/**
+			 * Only present when status = 'complete'
+			 */
+			result?: {
+				/**
+				 * The generated SQL filename.
+				 */
+				filename?: string;
+				/**
+				 * The URL to download the exported SQL. Available for one hour.
+				 */
+				signed_url?: string;
+			};
+			status?: "complete" | "error";
+			success?: boolean;
+			type?: "export";
+		};
+	};
+	/**
+	 * Polled successfully, task is currently running
+	 */
+	202: D1ApiResponseCommon & {
+		result?: {
+			/**
+			 * The current time-travel bookmark for your D1, used to poll for updates. Will not change for the duration of the export task.
+			 */
+			at_bookmark?: string;
+			/**
+			 * Logs since the last time you polled
+			 */
+			messages?: Array<string>;
+			status?: "active";
+			success?: boolean;
+			type?: "export";
+		};
+	};
+};
+
+export type D1ExportDatabaseResponse =
+	D1ExportDatabaseResponses[keyof D1ExportDatabaseResponses];
+
 export type D1RawDatabaseQueryData = {
 	body: D1BatchQuery;
 	path: {

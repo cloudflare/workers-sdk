@@ -10,6 +10,8 @@ import { errorResponse, validateQuery, validateRequestBody } from "./common";
 import { wrapResponse } from "./common";
 import { EXPLORER_REFRESH_HEADER } from "./explorer-refresh";
 import {
+	zD1ExportDatabaseData,
+	zD1ImportDatabaseData,
 	zD1ListDatabasesData,
 	zD1RawDatabaseQueryData,
 	zDurableObjectsNamespaceListObjectsData,
@@ -37,6 +39,12 @@ import {
 } from "./generated/zod.gen";
 import openApiSpec from "./openapi.local.json";
 import { listD1Databases, rawD1Database } from "./resources/d1";
+import {
+	downloadD1Export,
+	exportD1Database,
+	importD1Database,
+	uploadD1Import,
+} from "./resources/d1-transfer";
 import { listDONamespaces, listDOObjects, queryDOSqlite } from "./resources/do";
 import {
 	getReceivedEmail,
@@ -125,6 +133,7 @@ export type Env = {
 	[key: string]: unknown;
 	[CoreBindings.JSON_LOCAL_EXPLORER_BINDING_MAP]: BindingIdMap;
 	[CoreBindings.EXPLORER_DISK]: Fetcher;
+	[CoreBindings.D1_TRANSFER_DISK]: Fetcher;
 	// Loopback service for calling Node.js endpoints:
 	// - /core/dev-registry for cross-instance aggregation
 	// - /core/do-storage for DO storage listing
@@ -325,6 +334,26 @@ app.post(
 	"/api/d1/database/:database_id/raw",
 	validateRequestBody(zD1RawDatabaseQueryData.shape.body),
 	(c) => rawD1Database(c, c.req.param("database_id"), c.req.valid("json"))
+);
+
+app.post(
+	"/api/d1/database/:database_id/import",
+	validateRequestBody(zD1ImportDatabaseData.shape.body),
+	(c) => importD1Database(c, c.req.param("database_id"), c.req.valid("json"))
+);
+
+app.put("/api/d1/database/:database_id/import/:filename", (c) =>
+	uploadD1Import(c, c.req.param("database_id"), c.req.param("filename"))
+);
+
+app.post(
+	"/api/d1/database/:database_id/export",
+	validateRequestBody(zD1ExportDatabaseData.shape.body),
+	(c) => exportD1Database(c, c.req.param("database_id"), c.req.valid("json"))
+);
+
+app.get("/api/d1/database/:database_id/export/:filename", (c) =>
+	downloadD1Export(c, c.req.param("database_id"), c.req.param("filename"))
 );
 
 // ============================================================================

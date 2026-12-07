@@ -1,6 +1,8 @@
+import { D1_SESSION_COMMIT_TOKEN_HTTP_HEADER } from "../../d1/schemas";
 import { SharedHeaders } from "../../shared/constants";
 import { aggregateListResults } from "../aggregation";
 import { errorResponse, wrapResponse } from "../common";
+import type { D1Query } from "../../d1/schemas";
 import type { AppContext } from "../common";
 import type {
 	D1DatabaseResponse,
@@ -84,16 +86,7 @@ export async function rawD1Database(
 ): Promise<Response> {
 	const queries: D1SingleQuery[] =
 		"batch" in body && body.batch ? body.batch : [body as D1SingleQuery];
-	const url = new URL("http://d1/query");
-	url.searchParams.set("resultsFormat", "ROWS_AND_COLUMNS");
-	const response = await c.env.MINIFLARE_D1.fetch(url, {
-		method: "POST",
-		headers: {
-			"Content-Type": "application/json",
-			[SharedHeaders.NAMESPACE]: databaseId,
-		},
-		body: JSON.stringify(queries.length === 1 ? queries[0] : queries),
-	});
+	const response = await fetchD1Queries(c, databaseId, queries);
 
 	if (!response.ok) {
 		const body = await response.text();
@@ -114,4 +107,28 @@ export async function rawD1Database(
 		return errorResponse(500, 10001, results.error);
 	}
 	return c.json(wrapResponse(results));
+}
+
+/** Sends SQL to the Miniflare database worker, including for unbound databases. */
+export function fetchD1Queries(
+	c: AppContext,
+	databaseId: string,
+	queries: D1Query[],
+	includeCommitToken = false
+): Promise<Response> {
+	const headers = new Headers({
+		"Content-Type": "application/json",
+		[SharedHeaders.NAMESPACE]: databaseId,
+	});
+	if (includeCommitToken) {
+		headers.set(D1_SESSION_COMMIT_TOKEN_HTTP_HEADER, "first-primary");
+	}
+	return c.env.MINIFLARE_D1.fetch(
+		"http://d1/query?resultsFormat=ROWS_AND_COLUMNS",
+		{
+			method: "POST",
+			headers,
+			body: JSON.stringify(queries.length === 1 ? queries[0] : queries),
+		}
+	);
 }

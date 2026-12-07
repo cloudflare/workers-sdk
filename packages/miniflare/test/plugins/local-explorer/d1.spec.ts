@@ -1,8 +1,11 @@
+import { createHash } from "node:crypto";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, test } from "vitest";
 import { CorePaths } from "../../../src/workers/core/constants";
 import {
 	zD1ApiResponseCommonFailure,
+	zD1ExportDatabaseResponse,
+	zD1ImportDatabaseResponse,
 	zD1ListDatabasesResponse,
 	zD1RawDatabaseQueryResponse,
 } from "../../../src/workers/local-explorer/generated/zod.gen";
@@ -16,6 +19,7 @@ import {
 	createUnboundStorageExplorer,
 	expectValidResponse,
 } from "./helpers";
+import type { ExpectStatic } from "vitest";
 
 const BASE_URL = `http://localhost${CorePaths.EXPLORER}/api`;
 
@@ -116,6 +120,223 @@ INSERT INTO users (name, email) VALUES ('Bob', 'bob@example.com');
 				success: true,
 			});
 		});
+	});
+
+	async function postD1(databaseId: string, operation: string, body: object) {
+		return mf.dispatchFetch(
+			`${BASE_URL}/d1/database/${databaseId}/${operation}`,
+			{
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify(body),
+			}
+		);
+	}
+
+	async function startImport(
+		databaseId: string,
+		sql: string,
+		expect: ExpectStatic
+	) {
+		const etag = createHash("md5").update(sql).digest("hex");
+		const response = await postD1(databaseId, "import", {
+			action: "init",
+			etag,
+		});
+		const init = await expectValidResponse(
+			response,
+			zD1ImportDatabaseResponse,
+			expect
+		);
+		const result = init.result;
+		if (
+			!result ||
+			!("upload_url" in result) ||
+			!result.upload_url ||
+			!result.filename
+		) {
+			throw new Error("Expected a D1 upload URL and filename.");
+		}
+		return { etag, uploadUrl: result.upload_url, filename: result.filename };
+	}
+
+	test("exports a SQL snapshot and imports it into another local database", async ({
+		expect,
+	}) => {
+		const response = await postD1("test-db-id", "export", {
+			output_format: "polling",
+			dump_options: { tables: ["users"] },
+		});
+		const exported = await expectValidResponse(
+			response,
+			zD1ExportDatabaseResponse,
+			expect
+		);
+		expect(exported.result?.status).toBe("complete");
+		const downloadUrl =
+			exported.result?.status === "complete"
+				? exported.result.result?.signed_url
+				: undefined;
+		if (!downloadUrl) {
+			throw new Error("Expected a D1 download URL.");
+		}
+		const download = await mf.dispatchFetch(downloadUrl);
+		const sql = await download.text();
+		expect(download.status).toBe(200);
+		expect(sql).toContain("CREATE TABLE users");
+		expect(sql).toContain("'alice@example.com'");
+
+		const { etag, uploadUrl, filename } = await startImport(
+			"restored-db-id",
+			sql,
+			expect
+		);
+
+		const upload = await mf.dispatchFetch(uploadUrl, {
+			method: "PUT",
+			body: sql,
+		});
+		expect(await upload.text()).toBe("");
+		expect(upload.status).toBe(200);
+		expect(upload.headers.get("ETag")).toBe(`"${etag}"`);
+
+		const ingest = await postD1("restored-db-id", "import", {
+			action: "ingest",
+			etag,
+			filename,
+		});
+		const imported = await expectValidResponse(
+			ingest,
+			zD1ImportDatabaseResponse,
+			expect
+		);
+		expect(imported.result).toMatchObject({
+			status: "complete",
+			result: { final_bookmark: expect.any(String), num_queries: 4 },
+		});
+		const poll = await postD1("restored-db-id", "import", {
+			action: "poll",
+			current_bookmark: imported.result?.at_bookmark,
+		});
+		expect(
+			await expectValidResponse(poll, zD1ImportDatabaseResponse, expect)
+		).toEqual(imported);
+		const replay = await postD1("restored-db-id", "import", {
+			action: "ingest",
+			etag,
+			filename,
+		});
+		expect(
+			await expectValidResponse(replay, zD1ImportDatabaseResponse, expect)
+		).toEqual(imported);
+
+		const query = await postD1("restored-db-id", "raw", {
+			sql: "SELECT name, email FROM users ORDER BY name",
+		});
+		const data = await expectValidResponse(
+			query,
+			zD1RawDatabaseQueryResponse,
+			expect
+		);
+		expect(data.result?.[0]?.results?.rows).toEqual([
+			["Alice", "alice@example.com"],
+			["Bob", "bob@example.com"],
+		]);
+	});
+
+	test("rejects uploads with a different checksum and rolls back failed imports", async ({
+		expect,
+	}) => {
+		const sql =
+			"CREATE TABLE rollback_test (id INTEGER); INSERT INTO missing_table VALUES (1);";
+		const { etag, uploadUrl, filename } = await startImport(
+			"rollback-db-id",
+			sql,
+			expect
+		);
+
+		const upload = await mf.dispatchFetch(uploadUrl, {
+			method: "PUT",
+			body: "SELECT 1;",
+		});
+		const invalid = await expectValidResponse(
+			upload,
+			zD1ApiResponseCommonFailure,
+			expect,
+			400
+		);
+		expect(invalid.errors[0]?.message).toBe(
+			"The SQL upload ETag does not match."
+		);
+		const valid = await mf.dispatchFetch(uploadUrl, {
+			method: "PUT",
+			body: sql,
+		});
+		expect(await valid.text()).toBe("");
+		expect(valid.status).toBe(200);
+
+		const wrongDatabase = await postD1("another-db-id", "import", {
+			action: "ingest",
+			etag,
+			filename,
+		});
+		expect(wrongDatabase.status).toBe(404);
+		await wrongDatabase.body?.cancel();
+
+		const ingest = await postD1("rollback-db-id", "import", {
+			action: "ingest",
+			etag,
+			filename,
+		});
+		expect(ingest.status).toBe(200);
+		expect(await ingest.json()).toMatchObject({
+			result: {
+				status: "error",
+				error: expect.stringContaining("no such table: missing_table"),
+				errors: [expect.stringContaining("no such table: missing_table")],
+			},
+		});
+		const query = await postD1("rollback-db-id", "raw", {
+			sql: "SELECT name FROM sqlite_schema WHERE name = 'rollback_test'",
+		});
+		const data = await expectValidResponse(
+			query,
+			zD1RawDatabaseQueryResponse,
+			expect
+		);
+		expect(data.result?.[0]?.results?.rows).toEqual([]);
+	});
+
+	test("honours export dump options and returns the same snapshot when polled", async ({
+		expect,
+	}) => {
+		const response = await postD1("test-db-id", "export", {
+			output_format: "polling",
+			dump_options: { no_data: true, tables: ["users"] },
+		});
+		const data = await expectValidResponse(
+			response,
+			zD1ExportDatabaseResponse,
+			expect
+		);
+		expect(data.result?.status).toBe("complete");
+		const signedUrl =
+			data.result?.status === "complete"
+				? data.result.result?.signed_url
+				: undefined;
+		if (!signedUrl) {
+			throw new Error("Expected a D1 download URL.");
+		}
+		const poll = await postD1("test-db-id", "export", {
+			output_format: "polling",
+			current_bookmark: data.result?.at_bookmark,
+		});
+		expect(await poll.json()).toEqual(data);
+		const download = await mf.dispatchFetch(signedUrl);
+		const sql = await download.text();
+		expect(download.status).toBe(200);
+		expect(sql).toContain("CREATE TABLE users");
+		expect(sql).not.toContain("INSERT INTO");
 	});
 
 	describe("POST /d1/database/:database_id/raw", () => {
