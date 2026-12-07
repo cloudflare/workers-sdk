@@ -20,7 +20,8 @@ const KEBAB_CASE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
  * String values that are identifiers defined outside this format (a JOSE
  * algorithm, a platform region code, an event name) keep their upstream
  * spelling instead of kebab-case. Add the field here rather than respelling
- * such a value. Keys are the property path without the schema's name.
+ * such a value. A key is either the end of a property path (`alg` covers
+ * every `alg` field) or the name of the exported schema that holds the value.
  */
 const EXTERNAL_IDENTIFIERS: Record<string, RegExp> = {
 	alg: /^(ES|RS)256$/,
@@ -31,7 +32,8 @@ const EXTERNAL_IDENTIFIERS: Record<string, RegExp> = {
 /**
  * Transforms change a value's shape, which stops parsed output from being
  * valid input. `BindingSchema` is the only one: it dispatches to the known or
- * unsafe binding schema and returns that schema's output unchanged.
+ * unsafe binding schema and returns that schema's output unchanged. Entries
+ * name the exported schema that holds the transform.
  */
 const ALLOWED_TRANSFORMS = new Set(["BindingSchema"]);
 
@@ -50,15 +52,22 @@ function getDef(schema: unknown): SchemaDef | undefined {
 	return internals.def as SchemaDef;
 }
 
-function collectFindings(): Finding[] {
+function collectFindings(
+	exported: [name: string, schema: unknown][]
+): Finding[] {
 	const findings: Finding[] = [];
 	const seen = new Set<unknown>();
+	// A schema is visited once, by whichever path reaches it first, so an
+	// exception cannot depend on the whole path. It is found by the end of the
+	// path or by the exported schema the value belongs to.
+	const exportNames = new Map(exported.map(([name, schema]) => [schema, name]));
 
-	function checkValues(values: unknown[], at: string) {
-		// Drop the schema's name, so that an exception holds wherever the
-		// field's schema is declared.
-		const property = at.includes(".") ? at.slice(at.indexOf(".") + 1) : at;
-		const external = EXTERNAL_IDENTIFIERS[property];
+	function checkValues(values: unknown[], at: string, owner: string) {
+		const external =
+			EXTERNAL_IDENTIFIERS[owner] ??
+			Object.entries(EXTERNAL_IDENTIFIERS).find(
+				([key]) => at === key || at.endsWith(`.${key}`)
+			)?.[1];
 		for (const value of values) {
 			if (
 				typeof value === "string" &&
@@ -70,89 +79,112 @@ function collectFindings(): Finding[] {
 		}
 	}
 
-	function walk(schema: unknown, at: string) {
+	function checkKeys(keys: unknown[], at: string) {
+		for (const key of keys) {
+			if (typeof key === "string" && !CAMEL_CASE.test(key)) {
+				findings.push({ kind: "key", at: `${at}.${key}` });
+			}
+		}
+	}
+
+	function walk(schema: unknown, at: string, parentOwner: string) {
 		const def = getDef(schema);
 		if (def === undefined || seen.has(schema)) {
 			return;
 		}
 		seen.add(schema);
+		// The exported schema this one belongs to: itself if it is exported.
+		const owner = exportNames.get(schema) ?? parentOwner;
 
 		switch (def.type) {
 			case "object":
+				checkKeys(Object.keys(def.shape as object), at);
 				for (const [key, value] of Object.entries(
 					def.shape as Record<string, unknown>
 				)) {
-					if (!CAMEL_CASE.test(key)) {
-						findings.push({ kind: "key", at: `${at}.${key}` });
-					}
-					walk(value, `${at}.${key}`);
+					walk(value, `${at}.${key}`, owner);
 				}
-				walk(def.catchall, at);
+				walk(def.catchall, at, owner);
 				break;
 			case "union":
 				// Members share the union's path so that an exception names the
 				// field, not the member's position in the union.
 				for (const option of def.options as unknown[]) {
-					walk(option, at);
+					walk(option, at, owner);
 				}
 				break;
 			case "enum":
-				checkValues(Object.values(def.entries as object), at);
+				checkValues(Object.values(def.entries as object), at, owner);
 				break;
 			case "literal":
-				checkValues(def.values as unknown[], at);
+				checkValues(def.values as unknown[], at, owner);
 				break;
 			case "default":
 			case "prefault":
 				findings.push({ kind: "default", at });
-				walk(def.innerType, at);
+				walk(def.innerType, at, owner);
 				break;
 			case "transform":
-				if (!ALLOWED_TRANSFORMS.has(at)) {
+				if (!ALLOWED_TRANSFORMS.has(owner)) {
 					findings.push({ kind: "transform", at });
 				}
 				break;
 			case "pipe":
-				walk(def.in, at);
-				walk(def.out, at);
+				walk(def.in, at, owner);
+				walk(def.out, at, owner);
 				break;
 			case "array":
-				walk(def.element, `${at}[]`);
+				walk(def.element, `${at}[]`, owner);
 				break;
-			case "record":
-				walk(def.valueType, `${at}{}`);
+			case "record": {
+				// An enumerated key type names property keys, not values.
+				const keyDef = getDef(def.keyType);
+				if (keyDef?.type === "enum") {
+					checkKeys(Object.values(keyDef.entries as object), at);
+				} else if (keyDef?.type === "literal") {
+					checkKeys(keyDef.values as unknown[], at);
+				}
+				walk(def.valueType, `${at}{}`, owner);
 				break;
+			}
 			case "tuple":
 				for (const item of def.items as unknown[]) {
-					walk(item, `${at}[]`);
+					walk(item, `${at}[]`, owner);
 				}
+				walk(def.rest, `${at}[]`, owner);
 				break;
 			case "lazy":
-				walk((def.getter as () => unknown)(), at);
+				walk((def.getter as () => unknown)(), at, owner);
 				break;
 			case "intersection":
-				walk(def.left, at);
-				walk(def.right, at);
+				walk(def.left, at, owner);
+				walk(def.right, at, owner);
 				break;
 			default:
-				walk(def.innerType, at);
+				walk(def.innerType, at, owner);
 		}
 	}
 
-	for (const [name, schema] of Object.entries(schemas)) {
-		walk(schema, name);
+	for (const [name, schema] of exported) {
+		walk(schema, name, name);
 	}
 	return findings;
 }
 
 describe("schema conventions", () => {
-	const findings = collectFindings();
+	const findings = collectFindings(Object.entries(schemas));
 	const findingsOfKind = (kind: Finding["kind"]) =>
 		findings.filter((finding) => finding.kind === kind).map(({ at }) => at);
 
 	it("walks the exported schemas", ({ expect }) => {
 		expect(getDef(schemas.CloudflareConfigSchema)).toBeDefined();
 		expect(getDef(schemas.KnownBindingSchema)?.type).toBe("union");
+	});
+
+	it("applies exceptions whatever order the schemas are walked in", ({
+		expect,
+	}) => {
+		expect(collectFindings(Object.entries(schemas).reverse())).toEqual([]);
 	});
 
 	it("uses camelCase for property keys", ({ expect }) => {
