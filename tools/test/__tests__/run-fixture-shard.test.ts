@@ -10,7 +10,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "vitest";
 import { clean } from "../../clean/clean";
-import { getFixtureShard } from "../run-fixture-shard";
+import {
+	getFixtureInstallFilters,
+	getFixtureShard,
+} from "../fixture-shard.cjs";
 
 describe("getFixtureShard", () => {
 	let root: string;
@@ -192,6 +195,25 @@ describe("getFixtureShard", () => {
 			"--concurrency=2",
 			"--log-order=stream",
 			"--filter=./fixtures/dev-registry",
+		]);
+	});
+	it("prints install filters with plain Node before dependencies exist", ({
+		expect,
+	}) => {
+		const workspaceRoot = path.resolve(__dirname, "../../..");
+		const result = spawnSync(
+			process.execPath,
+			["tools/test/fixture-shard.cjs", "--group=dev-registry", "--shard=1/1"],
+			{ cwd: workspaceRoot, encoding: "utf8" }
+		);
+		expect(result.status).toBe(0);
+		expect(result.stdout.trim()).toBe(
+			getFixtureInstallFilters(["./fixtures/dev-registry"]).join(" ")
+		);
+		expect(getFixtureInstallFilters(["./fixtures/dev-registry"])).toEqual([
+			"{./fixtures/dev-registry/**}...",
+			"{./fixtures/shared/**}...",
+			"@cloudflare/workers-sdk",
 		]);
 	});
 });
