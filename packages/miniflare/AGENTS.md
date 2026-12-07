@@ -3,6 +3,11 @@
 - Test files run in parallel. `concurrent: false` only serializes the tests within a file.
 - Release builds set `SOURCEMAPS=false`. This omits the package's own source maps and does not disable source maps for user Workers.
 
+## Local explorer API
+
+- In `scripts/openapi-filter-config.ts`, prefer the upstream Cloudflare API path when a public API exists. Use `extensions.paths` only for local-only APIs or APIs with no public equivalent.
+- Add ignores for parameters, headers and fields the local API does not support, so the generated schema does not claim them.
+
 ## Browser tests
 
 - Tests that launch real Chrome warm it in `beforeAll`, using `CHROME_INSTALL_TIMEOUT` and `retryBrowserStartup()` from `test/test-shared/browser.ts`. The first launch may download Chrome, and a cached install can still exceed Chrome's readiness deadline on a loaded runner. Raising the hook timeout does not extend that deadline.
