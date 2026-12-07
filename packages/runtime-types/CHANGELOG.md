@@ -1,5 +1,41 @@
 # @cloudflare/runtime-types
 
+## 0.2.0
+
+### Minor Changes
+
+- [#17341](https://github.com/cloudflare/workers-sdk/pull/17341) [`b6987df`](https://github.com/cloudflare/workers-sdk/commit/b6987dfeec47edfc7c730760888ff87eb16a7c61) Thanks [@jamesopstad](https://github.com/jamesopstad)! - Add `appendRuntimeTypes()` for adding runtime types to a generated `.d.ts` file
+
+  `appendRuntimeTypes(content, options)` appends the runtime header, the `// Begin runtime types` marker and the runtime types to `content`, reusing the types from `options.existingContent` when its header matches. The section has to be the last thing in the file for that reuse to work, so tools should use this function instead of building the section themselves.
+
+  ```ts
+  let content = generateTypes({
+    configPath,
+    outputPath,
+    packageName: "cf/config",
+  });
+  if (includeRuntime) {
+    content = await appendRuntimeTypes(content, {
+      compatibilityDate,
+      compatibilityFlags,
+      existingContent,
+    });
+  }
+  ```
+
+### Patch Changes
+
+- [#17377](https://github.com/cloudflare/workers-sdk/pull/17377) [`ce261ba`](https://github.com/cloudflare/workers-sdk/commit/ce261ba7aa4a615e92368d780ef5dc9f021d6a6e) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-02
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17410](https://github.com/cloudflare/workers-sdk/pull/17410) [`cf49002`](https://github.com/cloudflare/workers-sdk/commit/cf49002afb4439475cdc864f589e5a9cddfd3aa1) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-03
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- Updated dependencies [[`ce261ba`](https://github.com/cloudflare/workers-sdk/commit/ce261ba7aa4a615e92368d780ef5dc9f021d6a6e), [`cf49002`](https://github.com/cloudflare/workers-sdk/commit/cf49002afb4439475cdc864f589e5a9cddfd3aa1), [`ce261ba`](https://github.com/cloudflare/workers-sdk/commit/ce261ba7aa4a615e92368d780ef5dc9f021d6a6e), [`cf49002`](https://github.com/cloudflare/workers-sdk/commit/cf49002afb4439475cdc864f589e5a9cddfd3aa1), [`45aebc1`](https://github.com/cloudflare/workers-sdk/commit/45aebc14319cfc40ae8d3601c9ee13334532af2a), [`55ea5b9`](https://github.com/cloudflare/workers-sdk/commit/55ea5b9d8598997bb2058f62f1ead78b81dc5529)]:
+  - miniflare@5.20261203.0-beta
+
 ## 0.1.38
 
 ### Patch Changes
