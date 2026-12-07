@@ -13,7 +13,9 @@ describe("Wrangler migration coverage", () => {
 		const source = readdirSync(MIGRATION_DIRECTORY)
 			.filter((file) => file.endsWith(".ts"))
 			.map((file) => readFileSync(path.join(MIGRATION_DIRECTORY, file), "utf8"))
-			.join("\n");
+			.join("\n")
+			// A helper that is only named in a comment is not migrated.
+			.replace(/\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, "");
 
 		// A binding added here without a migration leaves its Wrangler field
 		// reported as unsupported, or silently dropped, when a project migrates.
