@@ -1,6 +1,7 @@
 import path from "node:path";
 import { afterEach, describe, it, vi } from "vitest";
 import { createVitest } from "vitest/node";
+import { wranglerShardEstimates } from "../vitest-shard-estimates";
 import { getVitestShard } from "../vitest-shard.cjs";
 
 describe("getVitestShard", () => {
@@ -33,7 +34,7 @@ describe("getVitestShard", () => {
 		"partitions the real %s configuration without omitting or duplicating files",
 		async (pkg, { expect }) => {
 			const root = path.resolve(__dirname, "../../../packages", pkg);
-			for (const count of [2, 3]) {
+			for (const count of [2, 3, 4, 5]) {
 				const partitions: string[][] = [];
 				let allFiles: string[] = [];
 				const shards = [
@@ -73,4 +74,30 @@ describe("getVitestShard", () => {
 			}
 		}
 	);
+
+	it("spreads the slowest Wrangler files across shards", async ({ expect }) => {
+		const root = path.resolve(__dirname, "../../../packages/wrangler");
+		const slowest = Object.entries(wranglerShardEstimates.testSeconds)
+			.sort(([, a], [, b]) => b - a)
+			.slice(0, 4)
+			.map(([file]) => path.join(root, file));
+		const owners: number[] = [];
+		for (const index of [1, 2, 3, 4]) {
+			vi.stubEnv("CI_TEST_SHARD", `${index}/4`);
+			const ctx = await createVitest({ root });
+			try {
+				const Sequencer = ctx.config.sequence.sequencer;
+				const shard = await new Sequencer(ctx).shard(
+					await ctx.globTestSpecifications()
+				);
+				const files = new Set(shard.map((file) => file.moduleId));
+				owners.push(
+					...slowest.filter((file) => files.has(file)).map(() => index)
+				);
+			} finally {
+				await ctx.close();
+			}
+		}
+		expect(owners.sort()).toEqual([1, 2, 3, 4]);
+	});
 });
