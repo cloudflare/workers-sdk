@@ -25,7 +25,7 @@ describe("checkVitestExamples()", () => {
 		writeFileSync(join(examplesDirectory, "vitest.config.ts"), "");
 
 		expect(checkVitestExamples(examplesDirectory)).toEqual([
-			'Vitest plugin example "queues" has no tsconfig.json, so it is not type checked. Add one, following the other examples.',
+			'Vitest plugin example "queues" has no root tsconfig.json, so only files covered by a nested tsconfig.json are type checked. Add one, following the other examples.',
 		]);
 	});
 });
