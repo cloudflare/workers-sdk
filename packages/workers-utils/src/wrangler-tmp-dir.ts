@@ -36,10 +36,32 @@ const STALE_WRANGLER_TMP_DIR_MS = 24 * 60 * 60 * 1000;
 const sweptTmpRoots = new Set<string>();
 
 /**
- * Matches `<prefix>-<pid>-<random>` names produced by `getWranglerTmpDir`,
- * capturing the owning process ID. Older names without a PID do not match.
+ * Suffix of the sibling file that records the PID of the process owning a
+ * temporary directory. The directory name itself is unchanged, because it can
+ * appear in user-facing output such as the startup profile path.
  */
-const OWNED_TMP_DIR_PATTERN = /-(\d+)-[A-Za-z0-9]+$/;
+const OWNER_FILE_SUFFIX = ".pid";
+
+/**
+ * Path of the owner file for the temporary directory at `dirPath`.
+ */
+function ownerFilePath(dirPath: string): string {
+	return `${dirPath}${OWNER_FILE_SUFFIX}`;
+}
+
+/**
+ * Reads the PID of the process that owns a temporary directory. Returns
+ * `undefined` for directories without a valid owner file, such as those made
+ * by older versions of wrangler.
+ */
+function readOwnerPid(dirPath: string): number | undefined {
+	try {
+		const pid = Number(fs.readFileSync(ownerFilePath(dirPath), "utf8").trim());
+		return Number.isInteger(pid) && pid > 0 ? pid : undefined;
+	} catch {
+		return undefined;
+	}
+}
 
 /**
  * Whether a process with the given ID is still running. `EPERM` means it
@@ -74,25 +96,48 @@ export function sweepStaleWranglerTmpDirs(tmpRoot: string): void {
 		return;
 	}
 
+	const dirNames = new Set(
+		entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name)
+	);
 	const cutoff = Date.now() - STALE_WRANGLER_TMP_DIR_MS;
 	for (const entry of entries) {
+		// Owner files whose directory has already been removed are orphans.
+		if (entry.isFile() && entry.name.endsWith(OWNER_FILE_SUFFIX)) {
+			const dirName = entry.name.slice(0, -OWNER_FILE_SUFFIX.length);
+			if (!dirNames.has(dirName)) {
+				removeFileQuietly(path.join(tmpRoot, entry.name));
+			}
+			continue;
+		}
 		if (!entry.isDirectory()) {
 			continue;
 		}
 		// An idle session's directory keeps an old mtime while it is still in
 		// use, so a live owner must be checked before the age.
-		const ownerPid = OWNED_TMP_DIR_PATTERN.exec(entry.name)?.[1];
-		if (ownerPid !== undefined && isProcessAlive(Number(ownerPid))) {
+		const entryPath = path.join(tmpRoot, entry.name);
+		const ownerPid = readOwnerPid(entryPath);
+		if (ownerPid !== undefined && isProcessAlive(ownerPid)) {
 			continue;
 		}
-		const entryPath = path.join(tmpRoot, entry.name);
 		try {
 			if (fs.statSync(entryPath).mtimeMs < cutoff) {
 				removeDirSync(entryPath);
+				removeFileQuietly(ownerFilePath(entryPath));
 			}
 		} catch {
 			/* best effort - another process may have removed it first */
 		}
+	}
+}
+
+/**
+ * Deletes a file, ignoring errors such as the file already being gone.
+ */
+function removeFileQuietly(filePath: string): void {
+	try {
+		fs.rmSync(filePath, { force: true });
+	} catch {
+		/* best effort */
 	}
 }
 
@@ -112,10 +157,10 @@ export function getWranglerTmpDir(
 	fs.mkdirSync(tmpRoot, { recursive: true });
 	sweepStaleWranglerTmpDirs(tmpRoot);
 
-	// The owning PID in the name lets the startup sweep skip directories that a
-	// live session is still using.
-	const tmpPrefix = path.join(tmpRoot, `${prefix}-${process.pid}-`);
+	const tmpPrefix = path.join(tmpRoot, `${prefix}-`);
 	const tmpDir = fs.realpathSync(fs.mkdtempSync(tmpPrefix));
+	// Record the owner so the startup sweep skips this directory while we run.
+	fs.writeFileSync(ownerFilePath(tmpDir), String(process.pid));
 
 	const cleanupDir = () => {
 		if (cleanup) {
@@ -124,6 +169,7 @@ export function getWranglerTmpDir(
 			} catch {
 				/* best effort */
 			}
+			removeFileQuietly(ownerFilePath(tmpDir));
 		}
 	};
 	const removeExitListener = onExit(cleanupDir);

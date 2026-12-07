@@ -55,13 +55,15 @@ describe("sweepStaleWranglerTmpDirs()", () => {
 		// Another wrangler command must not sweep it just because it looks old.
 		const tmpRoot = path.join(process.cwd(), ".wrangler", "tmp");
 		fs.mkdirSync(tmpRoot, { recursive: true });
-		const live = path.join(tmpRoot, `dev-${process.pid}-abc123`);
+		const live = path.join(tmpRoot, "dev-abc123");
 		fs.mkdirSync(live);
+		fs.writeFileSync(`${live}.pid`, String(process.pid));
 		ageDir(live, 2 * 24 * 60 * 60 * 1000);
 
 		sweepStaleWranglerTmpDirs(tmpRoot);
 
 		expect(fs.existsSync(live)).toBe(true);
+		expect(fs.existsSync(`${live}.pid`)).toBe(true);
 	});
 
 	it("removes stale dirs whose owning process has exited", ({ expect }) => {
@@ -70,13 +72,26 @@ describe("sweepStaleWranglerTmpDirs()", () => {
 		// `spawnSync` returns only after the child has exited, so its PID now
 		// belongs to a process that no longer exists and `process.kill` reports ESRCH.
 		const { pid } = spawnSync(process.execPath, ["-e", ""]);
-		const dead = path.join(tmpRoot, `dev-${pid}-abc123`);
+		const dead = path.join(tmpRoot, "dev-abc123");
 		fs.mkdirSync(dead);
+		fs.writeFileSync(`${dead}.pid`, String(pid));
 		ageDir(dead, 2 * 24 * 60 * 60 * 1000);
 
 		sweepStaleWranglerTmpDirs(tmpRoot);
 
 		expect(fs.existsSync(dead)).toBe(false);
+		expect(fs.existsSync(`${dead}.pid`)).toBe(false);
+	});
+
+	it("removes owner files whose directory no longer exists", ({ expect }) => {
+		const tmpRoot = path.join(process.cwd(), ".wrangler", "tmp");
+		fs.mkdirSync(tmpRoot, { recursive: true });
+		const orphan = path.join(tmpRoot, "dev-gone.pid");
+		fs.writeFileSync(orphan, String(process.pid));
+
+		sweepStaleWranglerTmpDirs(tmpRoot);
+
+		expect(fs.existsSync(orphan)).toBe(false);
 	});
 
 	it("does not throw when the tmp root is missing", ({ expect }) => {
