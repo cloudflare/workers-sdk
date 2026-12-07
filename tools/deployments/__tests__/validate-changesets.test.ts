@@ -509,6 +509,76 @@ describe("validateChangesetSummary()", () => {
 		expect(validateChangesetSummary("table.md", summary)).toEqual([]);
 	});
 
+	it("should report an underlined heading that contains a pipe", ({
+		expect,
+	}) => {
+		const summary = ["Add a flag", "", "Choose `json | text`", "===="].join(
+			"\n"
+		);
+		expect(validateChangesetSummary("pipe.md", summary)).toEqual([
+			expect.stringContaining('heading ("Choose `json | text`")'),
+		]);
+	});
+
+	it("should read a quote opened by a list item", ({ expect }) => {
+		const code = [
+			"Add a command",
+			"",
+			"- > ```sh",
+			"  > # Run the command",
+			"  > ```",
+		].join("\n");
+		expect(validateChangesetSummary("quoted-item.md", code)).toEqual([]);
+
+		const heading = ["Add a command", "", "- > ## Usage"].join("\n");
+		expect(validateChangesetSummary("quoted-item.md", heading)).toEqual([
+			expect.stringContaining('heading ("## Usage")'),
+		]);
+	});
+
+	it("should accept a divider under a quote of a different depth", ({
+		expect,
+	}) => {
+		const summary = [
+			"Add a flag",
+			"",
+			"> The outer note",
+			"> > The inner note",
+			"> ---",
+		].join("\n");
+		expect(validateChangesetSummary("depth.md", summary)).toEqual([]);
+	});
+
+	it("should accept TOML for another file that only mentions wrangler.toml", ({
+		expect,
+	}) => {
+		const list = [
+			"Support Python Workers",
+			"",
+			"- Existing projects can keep their wrangler.toml.",
+			"- Pin the runtime in pyproject.toml:",
+			"",
+			"  ```toml",
+			"  [project]",
+			'  requires-python = ">=3.12"',
+			"  ```",
+		].join("\n");
+		expect(validateChangesetSummary("python.md", list)).toEqual([]);
+
+		const comment = [
+			"Support Python Workers",
+			"",
+			"Pin the runtime in pyproject.toml:",
+			"",
+			"```toml",
+			"[project]",
+			"# Copy the name from wrangler.toml",
+			'name = "worker"',
+			"```",
+		].join("\n");
+		expect(validateChangesetSummary("python.md", comment)).toEqual([]);
+	});
+
 	it("should report TOML named as Wrangler configuration anywhere in its introduction", ({
 		expect,
 	}) => {
