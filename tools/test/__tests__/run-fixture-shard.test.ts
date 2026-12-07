@@ -211,8 +211,8 @@ describe("getFixtureShard", () => {
 			getFixtureInstallFilters(["./fixtures/dev-registry"]).join(" ")
 		);
 		expect(getFixtureInstallFilters(["./fixtures/dev-registry"])).toEqual([
-			"{./fixtures/dev-registry}...",
-			"{./fixtures/shared}...",
+			"{./fixtures/dev-registry/**}...",
+			"{./fixtures/shared/**}...",
 			"@cloudflare/workers-sdk",
 		]);
 	});

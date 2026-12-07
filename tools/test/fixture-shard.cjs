@@ -89,6 +89,8 @@ function getFixtureShard(
 /**
  * List the pnpm `--filter` selectors that install only what a fixture shard
  * needs: its fixtures, their workspace dependencies, and the root tooling.
+ * `/**` also selects workspace projects nested inside a fixture, such as the
+ * auxiliary workers that `vitest-plugin-examples` builds with `cf build`.
  * Most fixtures import `fixtures/shared` by relative path without declaring
  * it, so it is always included.
  *
@@ -97,7 +99,9 @@ function getFixtureShard(
  */
 function getFixtureInstallFilters(fixtures) {
 	return [
-		...[...fixtures, "./fixtures/shared"].map((fixture) => `{${fixture}}...`),
+		...[...fixtures, "./fixtures/shared"].map(
+			(fixture) => `{${fixture}/**}...`
+		),
 		"@cloudflare/workers-sdk",
 	];
 }
