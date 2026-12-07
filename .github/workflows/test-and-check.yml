@@ -472,10 +472,14 @@ jobs:
             everything_but_markdown:
               - '!**/*.md'
 
+      # Runtime partitions only need Wrangler, Miniflare, and their workspace
+      # dependencies: 1,320 of 2,062 packages. Linking and building
+      # dependencies is slowest on macOS, even with a warm pnpm cache.
       - name: Install Dependencies
         if: steps.changes.outputs.everything_but_markdown == 'true'
         uses: ./.github/actions/install-dependencies
         with:
+          filter: ${{ matrix.suite == 'runtime' && 'wrangler... miniflare... @cloudflare/workers-sdk' || '' }}
           turbo-api: ${{ secrets.TURBO_API }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
           turbo-token: ${{ secrets.TURBO_TOKEN }}

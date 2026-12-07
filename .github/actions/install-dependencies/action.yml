@@ -12,6 +12,9 @@ inputs:
     description: the api token for connecting to the turbo remote cache
   turbo-signature:
     description: the cache signature key for connecting to the turbo remote cache
+  filter:
+    description: optional space-separated pnpm `--filter` selectors; installs only those workspace projects instead of the whole workspace
+    default: ""
   disable-cache:
     description: when "true", skip the pnpm store cache on setup-node (defense in depth for release builds)
     default: "false"
@@ -62,4 +65,12 @@ runs:
 
     - name: Install NPM Dependencies
       shell: bash
-      run: pnpm install --frozen-lockfile
+      env:
+        INSTALL_FILTER: ${{ inputs.filter }}
+      run: |
+        read -r -a selectors <<< "$INSTALL_FILTER"
+        args=()
+        for selector in "${selectors[@]}"; do
+          args+=(--filter "$selector")
+        done
+        pnpm install --frozen-lockfile "${args[@]}"
