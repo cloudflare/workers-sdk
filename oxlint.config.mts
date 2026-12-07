@@ -79,6 +79,7 @@ export default defineConfig({
 		"workers-sdk/no-unsafe-command-execution": "error",
 		"workers-sdk/no-direct-recursive-rm": "error",
 		"workers-sdk/require-description-when-disabling": "error",
+		"workers-sdk/telemetry-message-format": "error",
 		"@typescript-eslint/no-deprecated": "error",
 		// Only published packages forbid `console`, see the override below.
 		"no-console": "off",
@@ -302,6 +303,26 @@ export default defineConfig({
 					},
 				],
 			},
+		},
+		// These labels predate the format rule. They are part of the telemetry
+		// contract, so they cannot be renamed to satisfy it.
+		{
+			files: [
+				"packages/autoconfig/src/frameworks/utils/vite-config.ts",
+				"packages/config/src/convert.ts",
+				"packages/deploy-helpers/src/deploy/helpers/assets.ts",
+				"packages/deploy-helpers/src/preview/preview.ts",
+				"packages/workers-utils/src/config/containers.ts",
+				"packages/workers-utils/src/parse.ts",
+				"packages/workers-utils/tests/parse.test.ts",
+				"packages/wrangler/src/containers/config.ts",
+				"packages/wrangler/src/delete.ts",
+				"packages/wrangler/src/deployment-bundle/entry.ts",
+				"packages/wrangler/src/kv/index.ts",
+				"packages/wrangler/src/r2/lock.ts",
+				"packages/wrangler/src/versions/deployments/status.ts",
+			],
+			rules: { "workers-sdk/telemetry-message-format": "off" },
 		},
 		// Temporarily disabled while adopting @cloudflare/oxlint-config because they
 		// fail on existing code. Re-enable one rule per commit, with its fixes, or
