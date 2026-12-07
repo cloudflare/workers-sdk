@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "vitest";
@@ -66,8 +67,10 @@ describe("sweepStaleWranglerTmpDirs()", () => {
 	it("removes stale dirs whose owning process has exited", ({ expect }) => {
 		const tmpRoot = path.join(process.cwd(), ".wrangler", "tmp");
 		fs.mkdirSync(tmpRoot, { recursive: true });
-		// PIDs above the OS maximum cannot belong to a running process.
-		const dead = path.join(tmpRoot, "dev-4294967290-abc123");
+		// `spawnSync` returns only after the child has exited, so its PID now
+		// belongs to a process that no longer exists and `process.kill` reports ESRCH.
+		const { pid } = spawnSync(process.execPath, ["-e", ""]);
+		const dead = path.join(tmpRoot, `dev-${pid}-abc123`);
 		fs.mkdirSync(dead);
 		ageDir(dead, 2 * 24 * 60 * 60 * 1000);
 
