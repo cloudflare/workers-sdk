@@ -117,7 +117,7 @@ Use triage mode when you are asked to investigate rather than change code.
   </triage>
 
 <implementation_conventions>
-`AGENTS.md`, and the `AGENTS.md` of the package you are changing, hold the conventions that automated checks cannot catch. `pnpm check` enforces the rest: run it and fix what it reports.
+`AGENTS.md`, and the `AGENTS.md` of the package you are changing, hold the conventions that automated checks cannot catch. Automated checks enforce the rest: run `pnpm check` and fix what it reports. CI runs two checks that `pnpm check` does not: changeset validation (`node -r esbuild-register tools/deployments/validate-changesets.ts`) and, for Miniflare's local explorer API, `pnpm -F miniflare check:generate-api`. Run those when your change includes a changeset or touches that API.
 
 - Add tests for new behavior and regression tests for bug fixes.
 - Every user-facing change to a published package requires a changeset. Read `.changeset/README.md` before writing one.
