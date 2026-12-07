@@ -1,18 +1,20 @@
 /**
  * The local observability collector. Miniflare designates it as workerd's OTLP
- * collector (`tracing.otlp`), so workerd POSTs each invocation's spans to its
- * `/v1/traces`, and attaches it to the user's worker(s) as a tail consumer, so
- * workerd delivers each invocation's tail events here. `otlp-to-store.ts` turns
- * the former into spans and `TailToStoreHandler` the latter into logs, which are
- * stored in the `TraceStore` Durable Object hosted by this same worker. The
- * endpoint for querying that store is also defined here.
+ * collector (`tracing.otlp`, with `exportLogs`), so workerd POSTs each
+ * invocation's spans to its `/v1/traces` and its logs to `/v1/logs`.
+ * `otlp-to-store.ts` turns those into the spans and logs stored in the
+ * `TraceStore` Durable Object hosted by this same worker. The endpoint for
+ * querying that store is also defined here.
  */
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { decodeExportTraceServiceRequest } from "./otlp-to-store";
-import { TailToStoreHandler } from "./tail-to-store";
+import {
+	decodeExportLogsServiceRequest,
+	decodeExportTraceServiceRequest,
+} from "./otlp-to-store";
 import { TraceStore } from "./trace-store";
 import { TraceWriter } from "./trace-writer";
 import type { TracedServices } from "./otlp-to-store";
+import type { LogInput, SpanInput } from "./trace-types";
 
 // Re-export so the embedded worker registers the DO class under its namespace.
 export { TraceStore };
@@ -26,15 +28,6 @@ interface Env {
 let writer: TraceWriter | undefined;
 
 export default class LocalObservabilityCollector extends WorkerEntrypoint<Env> {
-	tailStream(onset: TailStream.TailEvent<TailStream.Onset>) {
-		// Fold this invocation's tail straight into the singleton TraceStore.
-		const store = this.env.TRACE_STORE.get(
-			this.env.TRACE_STORE.idFromName("singleton")
-		);
-		writer ??= new TraceWriter(this.env.TRACE_BATCH_SIZE);
-		return new TailToStoreHandler(writer, store, onset);
-	}
-
 	/**
 	 * Reads from the trace store. A single `POST /query` runs read-only SQL against
 	 * the `spans` and `logs` tables. The Local Explorer's Observability API
@@ -48,22 +41,25 @@ export default class LocalObservabilityCollector extends WorkerEntrypoint<Env> {
 			this.env.TRACE_STORE.idFromName("singleton")
 		);
 		// workerd's OTLP exporter (`tracing.otlp`) posts every traced invocation's
-		// spans here.
+		// spans and logs here.
 		if (url.pathname === "/v1/traces" && request.method === "POST") {
-			const spans = decodeExportTraceServiceRequest(
+			const { spans, logs } = decodeExportTraceServiceRequest(
 				new Uint8Array(await request.arrayBuffer()),
 				this.env.TRACED_SERVICES
 			);
-			if (spans.length > 0) {
-				writer ??= new TraceWriter(this.env.TRACE_BATCH_SIZE);
-				const owner = writer.createOwner(store);
-				try {
-					await writer.enqueueCompletedSpans(owner, spans);
-				} finally {
-					await writer.drain(owner);
-				}
-			}
+			await this.#persist(store, spans, logs);
 			// An empty `ExportTraceServiceResponse`.
+			return new Response(null, {
+				headers: { "content-type": "application/x-protobuf" },
+			});
+		}
+		if (url.pathname === "/v1/logs" && request.method === "POST") {
+			const logs = decodeExportLogsServiceRequest(
+				new Uint8Array(await request.arrayBuffer()),
+				this.env.TRACED_SERVICES
+			);
+			await this.#persist(store, [], logs);
+			// An empty `ExportLogsServiceResponse`.
 			return new Response(null, {
 				headers: { "content-type": "application/x-protobuf" },
 			});
@@ -91,5 +87,24 @@ export default class LocalObservabilityCollector extends WorkerEntrypoint<Env> {
 			return Response.json({ success: true });
 		}
 		return new Response("not found", { status: 404 });
+	}
+
+	/** Stores one export's rows, waiting for room rather than dropping any. */
+	async #persist(
+		store: DurableObjectStub<TraceStore>,
+		spans: SpanInput[],
+		logs: LogInput[]
+	): Promise<void> {
+		if (spans.length === 0 && logs.length === 0) {
+			return;
+		}
+		writer ??= new TraceWriter(this.env.TRACE_BATCH_SIZE);
+		const owner = writer.createOwner(store);
+		try {
+			await writer.enqueueCompletedSpans(owner, spans);
+			await writer.enqueueLogs(owner, logs);
+		} finally {
+			await writer.drain(owner);
+		}
 	}
 }

@@ -13,12 +13,10 @@ export type { TracedServices };
 
 /**
  * Builds the trace collector service and the storage behind it. workerd exports
- * every traced invocation's spans to the collector over OTLP (Miniflare sets
- * `tracing.otlp` to it), and Miniflare core attaches the collector to the user's
- * worker(s) as a tail consumer for their logs (see the `unsafeObservability`
- * wiring in this plugin). The collector also hosts the `TraceStore` Durable
- * Object and binds to it, so captured spans and logs are saved there for the
- * Local Explorer / `wrangler observability` to read.
+ * every traced invocation's spans and console logs to the collector over OTLP
+ * (Miniflare sets `tracing.otlp` to it, with `exportLogs`). The collector also
+ * hosts the `TraceStore` Durable Object and binds to it, so captured spans and
+ * logs are saved there for the Local Explorer / `wrangler observability` to read.
  */
 
 /** DO class name — must match the class exported by collector.worker.ts. */
@@ -62,15 +60,13 @@ export function getObservabilityServices(
 			disk: { path: storagePath, writable: true },
 		},
 		{
-			// User workers' `streamingTails` references, and `tracing.otlp`, resolve
-			// through getUserServiceName(), so register the collector under that same
-			// prefixed name.
+			// `tracing.otlp` resolves through getUserServiceName(), so register the
+			// collector under that same prefixed name.
 			name: getUserServiceName(OBSERVABILITY_COLLECTOR_SERVICE_NAME),
 			worker: {
 				compatibilityDate: "2026-01-01",
-				// The collector consumes tails and spans; it isn't tailed or traced
-				// itself, so it doesn't need OBSERVABILITY_COMPAT_FLAGS (those go on
-				// the user workers).
+				// workerd doesn't trace the collector's own invocations, so it needs
+				// no observability-specific flags.
 				compatibilityFlags: ["nodejs_compat"],
 				modules: [
 					{

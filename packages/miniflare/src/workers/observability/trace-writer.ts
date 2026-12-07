@@ -58,8 +58,8 @@ interface OwnerState {
 }
 
 /**
- * Collector-wide double buffer for the singleton TraceStore. Tail callbacks
- * only mutate the active in-memory batch; at most one store RPC is in flight.
+ * Collector-wide double buffer for the singleton TraceStore. Enqueuing only
+ * mutates the active in-memory batch; at most one store RPC is in flight.
  */
 export class TraceWriter {
 	#active = emptyBatch();
@@ -112,9 +112,8 @@ export class TraceWriter {
 	/**
 	 * Queue every span in `rows`, waiting for earlier batches to be saved whenever
 	 * the active batch is full. `enqueueCompletedSpan` drops a span it has no room
-	 * for, which suits tail callbacks: they arrive one at a time, so saves keep
-	 * up. Spans that arrive all at once, such as an OTLP export, would instead fill
-	 * both batches before the first save finishes and lose the rest.
+	 * for. Rows that arrive all at once, such as an OTLP export, would fill both
+	 * batches before the first save finishes and lose the rest.
 	 */
 	async enqueueCompletedSpans(
 		owner: TraceWriterOwner,
@@ -123,6 +122,18 @@ export class TraceWriter {
 		for (const row of rows) {
 			// Another invocation can fill the freed batch first, so check again.
 			while (!this.enqueueCompletedSpan(owner, row)) {
+				await this.#capacityFreed();
+			}
+		}
+	}
+
+	/** Queue every log in `rows`, waiting for room as `enqueueCompletedSpans` does. */
+	async enqueueLogs(
+		owner: TraceWriterOwner,
+		rows: Iterable<LogInput>
+	): Promise<void> {
+		for (const row of rows) {
+			while (!this.enqueueLog(owner, row)) {
 				await this.#capacityFreed();
 			}
 		}
