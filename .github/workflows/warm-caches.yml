@@ -7,8 +7,6 @@ name: Warm caches
 # copies fill the repository's cache quota and evict each other within hours.
 # Playwright browsers are cached the same way.
 on:
-  # TEMP: measure warm caches on PR 17422. Revert before merge.
-  pull_request:
   push:
     branches:
       - main
@@ -25,7 +23,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}
   cancel-in-progress: true
 
 jobs:
