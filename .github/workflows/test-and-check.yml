@@ -27,13 +27,13 @@ jobs:
     steps:
       - run: curl -X POST https://devprod-status-bot.devprod.workers.dev/pr-project/workers-sdk/${{ github.event.number }}
 
-  check:
+  check-repo:
     timeout-minutes: 30
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-checks
       cancel-in-progress: ${{ github.head_ref != 'changeset-release/main' }}
 
-    name: "Checks"
+    name: "Checks (repository and lint)"
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repo
@@ -53,8 +53,15 @@ jobs:
       - name: Check the changesets
         run: node -r esbuild-register tools/deployments/validate-changesets.ts
 
-      - name: Check for errors
-        run: pnpm run check --summarize
+      # Type checks run in the `check-types` job; `pnpm check` runs both locally.
+      - name: Check repository
+        run: pnpm run check:repo
+        env:
+          CI_OS: ${{ runner.os }}
+          NODE_OPTIONS: "--max_old_space_size=8192"
+
+      - name: Check lint and formatting
+        run: pnpm exec dotenv -- turbo check:lint check:format
         env:
           CI_OS: ${{ runner.os }}
           NODE_OPTIONS: "--max_old_space_size=8192"
@@ -103,6 +110,62 @@ jobs:
         with:
           name: turbo-runs-checks
           path: .turbo/runs
+
+  # Type checking is the longest part of the repository checks, so it runs
+  # alongside lint instead of after it.
+  check-types:
+    timeout-minutes: 30
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-check-types
+      cancel-in-progress: ${{ github.head_ref != 'changeset-release/main' }}
+
+    name: "Checks (types)"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Install Dependencies
+        uses: ./.github/actions/install-dependencies
+        with:
+          turbo-api: ${{ secrets.TURBO_API }}
+          turbo-team: ${{ secrets.TURBO_TEAM }}
+          turbo-token: ${{ secrets.TURBO_TOKEN }}
+          turbo-signature: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
+
+      - name: Check types
+        run: pnpm run check:type
+        env:
+          CI_OS: ${{ runner.os }}
+          NODE_OPTIONS: "--max_old_space_size=8192"
+
+      - name: Upload turbo logs
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: turbo-runs-check-types
+          path: .turbo/runs
+
+  # Keep one stable required check for the repository checks.
+  check:
+    needs: [check-repo, check-types]
+    if: always()
+    timeout-minutes: 5
+    name: "Checks"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all checks to pass
+        env:
+          REPO_RESULT: ${{ needs.check-repo.result }}
+          TYPES_RESULT: ${{ needs.check-types.result }}
+        run: |
+          if [ "$REPO_RESULT" != "success" ] || [ "$TYPES_RESULT" != "success" ]; then
+            echo "Checks did not all pass: repository=$REPO_RESULT types=$TYPES_RESULT"
+            exit 1
+          fi
 
   test-partitions:
     timeout-minutes: 30
