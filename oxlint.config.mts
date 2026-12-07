@@ -1,6 +1,36 @@
 import cloudflare from "@cloudflare/oxlint-config";
 import { defineConfig } from "oxlint";
 
+/**
+ * Telemetry labels that predate the format rule. They are part of the
+ * telemetry contract, so they cannot be renamed to satisfy it. Each is matched
+ * exactly, with `{}` for an interpolated value. Do not add new labels here.
+ */
+const LEGACY_TELEMETRY_LABELS = [
+	"`A worker name must be defined, either via --name, or in your config file",
+	"A file was requested that does not appear to exist. (asset manifest upload)",
+	"Asset too large",
+	"Asset upload took too long",
+	"autoconfig CommonJS vite config unsupported",
+	"autoconfig CommonJS vite plugin import unsupported",
+	"Could not read file",
+	"Failed to read or parse the lock configuration config file.",
+	"JSON(C) parse error",
+	"kv key put --metadata not a JSON object",
+	"kv key put --metadata not valid JSON",
+	"Lock retention not specified.",
+	"Lock rule with name not found in configuration for bucket.",
+	"no DO defined that matches container class_name",
+	"no preview DO class matches container class_name",
+	"Retention date not a valid date in the YYYY-MM-DD format.",
+	"Retention days not a positive number.",
+	"The Worker has no deployments",
+	"TOML parse error",
+	"tried to use DO with service worker",
+	"Unknown export types found",
+	"{} BOM detected",
+];
+
 // The repository-wide import restrictions. An override replaces the rule's
 // options, so one that should keep these has to repeat them.
 const RESTRICTED_IMPORT_PATHS = [
@@ -106,7 +136,10 @@ export default defineConfig({
 		"workers-sdk/no-unsafe-command-execution": "error",
 		"workers-sdk/no-direct-recursive-rm": "error",
 		"workers-sdk/require-description-when-disabling": "error",
-		"workers-sdk/telemetry-message-format": "error",
+		"workers-sdk/telemetry-message-format": [
+			"error",
+			{ allow: LEGACY_TELEMETRY_LABELS },
+		],
 		"@typescript-eslint/no-deprecated": "error",
 		// Only published packages forbid `console`, see the override below.
 		"no-console": "off",
@@ -310,23 +343,13 @@ export default defineConfig({
 				],
 			},
 		},
-		// These labels predate the format rule. They are part of the telemetry
-		// contract, so they cannot be renamed to satisfy it.
+		// Labels in tests are stand-ins that never reach telemetry.
 		{
 			files: [
-				"packages/autoconfig/src/frameworks/utils/vite-config.ts",
-				"packages/config/src/convert.ts",
-				"packages/deploy-helpers/src/deploy/helpers/assets.ts",
-				"packages/deploy-helpers/src/preview/preview.ts",
-				"packages/workers-utils/src/config/containers.ts",
-				"packages/workers-utils/src/parse.ts",
-				"packages/workers-utils/tests/parse.test.ts",
-				"packages/wrangler/src/containers/config.ts",
-				"packages/wrangler/src/delete.ts",
-				"packages/wrangler/src/deployment-bundle/entry.ts",
-				"packages/wrangler/src/kv/index.ts",
-				"packages/wrangler/src/r2/lock.ts",
-				"packages/wrangler/src/versions/deployments/status.ts",
+				"**/__tests__/**",
+				"**/test/**",
+				"**/tests/**",
+				"**/*.{test,spec}.{ts,tsx,mts,cts}",
 			],
 			rules: { "workers-sdk/telemetry-message-format": "off" },
 		},
