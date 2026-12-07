@@ -107,6 +107,11 @@ interface ResolvedTypeGenerationOptions {
 interface Experimental {
 	/** Experimental support for handling the _headers and _redirects files during Vite dev mode. */
 	headersAndRedirectsDevModeSupport?: boolean;
+	/**
+	 * Experimental support for sharing local KV, D1, R2 and other storage between `vite preview` servers that use the same `persistState`.
+	 * Durable Objects, Workflows and the Cache API stay per server and are discarded when it closes. Has no effect when `persistState` is `false`.
+	 */
+	sharedPreviewStorage?: boolean;
 }
 
 function normalizeTypes(
@@ -162,7 +167,10 @@ interface BaseResolvedConfig {
 	persistState: PersistState;
 	inspectorPort: number | false | undefined;
 	types: ResolvedTypeGenerationOptions;
-	experimental: Pick<Experimental, "headersAndRedirectsDevModeSupport">;
+	experimental: Pick<
+		Experimental,
+		"headersAndRedirectsDevModeSupport" | "sharedPreviewStorage"
+	>;
 	remoteBindings: boolean;
 	tunnel: TunnelConfig;
 	localEnv: LoadedEnv;
@@ -352,6 +360,7 @@ export async function resolvePluginConfig(
 		experimental: {
 			headersAndRedirectsDevModeSupport:
 				pluginConfig.experimental?.headersAndRedirectsDevModeSupport,
+			sharedPreviewStorage: pluginConfig.experimental?.sharedPreviewStorage,
 		},
 		localEnv,
 		devVars,
