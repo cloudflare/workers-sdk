@@ -454,6 +454,87 @@ describe("validateChangesetSummary()", () => {
 		expect(validateChangesetSummary("literal.md", summary)).toEqual([]);
 	});
 
+	it("should treat markers inside a code block as literal", ({ expect }) => {
+		const summary = [
+			"Document the list syntax",
+			"",
+			"````md",
+			"- ````",
+			"## Example",
+			"> ````",
+			"````",
+			"",
+			"- Run the following:",
+			"",
+			"      # Set the environment",
+			"      wrangler deploy",
+			"",
+			"A paragraph that ends the list.",
+			"",
+			"    - ### Example",
+			"    > # Quoted",
+		].join("\n");
+		expect(validateChangesetSummary("literal.md", summary)).toEqual([]);
+	});
+
+	it("should end a quoted code block when its quote ends", ({ expect }) => {
+		const summary = [
+			"Add a command",
+			"",
+			"> ```sh",
+			"> # a comment in a shell block",
+			"",
+			"## Usage",
+			"",
+			"> Options",
+			"> ---",
+		].join("\n");
+		expect(validateChangesetSummary("quoted.md", summary)).toEqual([
+			'The changeset at "quoted.md" uses an h1, h2, or h3 heading ("## Usage"). The changelog uses h3 for its own sections, so use h4 or smaller.',
+			'The changeset at "quoted.md" uses an h1, h2, or h3 heading ("Options"). The changelog uses h3 for its own sections, so use h4 or smaller.',
+		]);
+	});
+
+	it("should accept a rule after a table without leading pipes", ({
+		expect,
+	}) => {
+		const summary = [
+			"Add a flag",
+			"",
+			"Flag | Meaning",
+			"---- | -------",
+			"--port | Port to use",
+			"---",
+		].join("\n");
+		expect(validateChangesetSummary("table.md", summary)).toEqual([]);
+	});
+
+	it("should report TOML named as Wrangler configuration anywhere in its introduction", ({
+		expect,
+	}) => {
+		const summary = [
+			"Add a config field",
+			"",
+			"Set it in your `wrangler.toml` file,",
+			"next to the other bindings:",
+			"",
+			"```toml",
+			'name = "my-worker"',
+			"```",
+			"",
+			"Example:",
+			"",
+			"```toml",
+			"# wrangler.toml",
+			"[[hyperdrive]]",
+			"```",
+		].join("\n");
+		expect(validateChangesetSummary("named.md", summary)).toEqual([
+			'The changeset at "named.md" shows Wrangler configuration as `wrangler.toml`. Use `wrangler.json` instead.',
+			'The changeset at "named.md" shows Wrangler configuration as `wrangler.toml`. Use `wrangler.json` instead.',
+		]);
+	});
+
 	it("should report Wrangler configuration shown as TOML", ({ expect }) => {
 		const summary = dedent`
 			Add a config field
