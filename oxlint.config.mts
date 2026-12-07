@@ -270,6 +270,39 @@ export default defineConfig({
 				"workers-sdk/no-wrangler-named-imports": "error",
 			},
 		},
+		// workers-auth has no logger of its own: consumers inject one through the
+		// OAuth flow context. Requests go through undici so consumers can mock them.
+		{
+			files: ["packages/workers-auth/src/**"],
+			rules: {
+				"no-console": "error",
+				"no-restricted-globals": [
+					"error",
+					{
+						name: "fetch",
+						message: "Use undici's fetch instead",
+					},
+				],
+			},
+		},
+		// This module is bundled into the Vitest plugin's worker and runs inside workerd.
+		{
+			files: ["packages/workers-utils/src/apply-d1-migrations.ts"],
+			rules: {
+				"no-restricted-imports": [
+					"error",
+					{
+						patterns: [
+							{
+								group: ["node:*"],
+								message:
+									"This module runs inside workerd. Keep it free of Node.js imports.",
+							},
+						],
+					},
+				],
+			},
+		},
 		// Temporarily disabled while adopting @cloudflare/oxlint-config because they
 		// fail on existing code. Re-enable one rule per commit, with its fixes, or
 		// document why it stays off. These come last so that they also win over
