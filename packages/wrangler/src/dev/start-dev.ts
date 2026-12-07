@@ -125,9 +125,7 @@ export async function startDev(args: StartDevOptions) {
 
 		tunnelManager = new TunnelManager(primaryDevEnv, args);
 
-		let tornDown = false;
 		primaryDevEnv.on("teardown", () => {
-			tornDown = true;
 			tunnelManager?.getTunnel()?.dispose();
 		});
 
@@ -188,7 +186,7 @@ export async function startDev(args: StartDevOptions) {
 			void primaryDevEnv.proxy.localServerReady.promise
 				.then(() => primaryDevEnv.proxy.ready.promise)
 				.then(async ({ url }) => {
-					if (tornDown) {
+					if (primaryDevEnv.proxy.tearingDown) {
 						return;
 					}
 					try {

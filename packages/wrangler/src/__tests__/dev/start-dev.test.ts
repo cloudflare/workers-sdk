@@ -1,4 +1,5 @@
 import assert from "node:assert";
+import { setImmediate } from "node:timers/promises";
 import { isInteractive, openInBrowser } from "@cloudflare/workers-utils";
 import { beforeEach, describe, it, vi } from "vitest";
 import registerDevHotKeys from "../../dev/hotkeys";
@@ -15,6 +16,7 @@ const mocks = vi.hoisted(() => {
 		config: { set: configSet },
 		on: vi.fn(),
 		proxy: {
+			tearingDown: false,
 			ready: { promise: new Promise(() => {}) },
 			localServerReady: { promise: new Promise<void>(() => {}) },
 		},
@@ -59,6 +61,7 @@ describe("startDev", () => {
 		vi.mocked(isInteractive).mockReturnValue(true);
 		vi.mocked(openInBrowser).mockResolvedValue(undefined);
 		mocks.configSet.mockResolvedValue(undefined);
+		mocks.fakeDevEnv.proxy.tearingDown = false;
 		mocks.fakeDevEnv.proxy.ready.promise = new Promise(() => {});
 		mocks.fakeDevEnv.proxy.localServerReady.promise = new Promise(() => {});
 	});
@@ -154,19 +157,17 @@ describe("startDev", () => {
 	it("does not open the browser by default when open is false", async ({
 		expect,
 	}) => {
-		const localServerReady = createDeferred<void>();
-		const ready = createDeferred<{ url: URL }>();
-		mocks.fakeDevEnv.proxy.localServerReady.promise = localServerReady.promise;
-		mocks.fakeDevEnv.proxy.ready.promise = ready.promise;
+		mocks.fakeDevEnv.proxy.localServerReady.promise = Promise.resolve();
+		mocks.fakeDevEnv.proxy.ready.promise = Promise.resolve({
+			url: new URL("http://127.0.0.1:8787"),
+		});
 
 		await startDev({
 			disableDevRegistry: true,
 			open: false,
 		} as StartDevOptions);
 
-		localServerReady.resolve();
-		ready.resolve({ url: new URL("http://127.0.0.1:8787") });
-		await flushMicrotasks();
+		await setImmediate();
 
 		expect(openInBrowser).not.toHaveBeenCalled();
 	});
@@ -174,23 +175,23 @@ describe("startDev", () => {
 	it("waits for localServerReady and reads the latest ready URL when open is true", async ({
 		expect,
 	}) => {
-		const localServerReady = createDeferred<void>();
-		const ready1 = createDeferred<{ url: URL }>();
+		const localServerReady = Promise.withResolvers<void>();
 		mocks.fakeDevEnv.proxy.localServerReady.promise = localServerReady.promise;
-		mocks.fakeDevEnv.proxy.ready.promise = ready1.promise;
+		mocks.fakeDevEnv.proxy.ready.promise = Promise.resolve({
+			url: new URL("http://127.0.0.1:8787"),
+		});
 
 		await startDev({
 			disableDevRegistry: true,
 			open: true,
 		} as StartDevOptions);
 
-		ready1.resolve({ url: new URL("http://127.0.0.1:8787") });
-		await flushMicrotasks();
+		await setImmediate();
 
 		expect(openInBrowser).not.toHaveBeenCalled();
 
 		mocks.fakeDevEnv.proxy.ready.promise = Promise.resolve({
-			url: new URL("http://127.0.0.1:9999"),
+			url: new URL("https://127.0.0.1:9999"),
 		});
 		localServerReady.resolve();
 		await vi.waitFor(() => {
@@ -198,7 +199,7 @@ describe("startDev", () => {
 		});
 
 		expect(openInBrowser).toHaveBeenCalledWith(
-			"http://127.0.0.1:9999/",
+			"https://127.0.0.1:9999/",
 			logger
 		);
 	});
@@ -207,10 +208,10 @@ describe("startDev", () => {
 		expect,
 	}) => {
 		vi.mocked(isInteractive).mockReturnValue(false);
-		const localServerReady = createDeferred<void>();
-		const ready = createDeferred<{ url: URL }>();
-		mocks.fakeDevEnv.proxy.localServerReady.promise = localServerReady.promise;
-		mocks.fakeDevEnv.proxy.ready.promise = ready.promise;
+		mocks.fakeDevEnv.proxy.localServerReady.promise = Promise.resolve();
+		mocks.fakeDevEnv.proxy.ready.promise = Promise.resolve({
+			url: new URL("http://127.0.0.1:8787"),
+		});
 
 		await startDev({
 			disableDevRegistry: true,
@@ -220,8 +221,6 @@ describe("startDev", () => {
 
 		expect(registerDevHotKeys).not.toHaveBeenCalled();
 
-		localServerReady.resolve();
-		ready.resolve({ url: new URL("http://127.0.0.1:8787") });
 		await vi.waitFor(() => {
 			expect(openInBrowser).toHaveBeenCalledTimes(1);
 		});
@@ -232,11 +231,11 @@ describe("startDev", () => {
 		);
 	});
 
-	it("does not open the browser if torn down before ready", async ({
+	it("skips the browser if teardown starts while waiting for ready", async ({
 		expect,
 	}) => {
-		const localServerReady = createDeferred<void>();
-		const ready = createDeferred<{ url: URL }>();
+		const localServerReady = Promise.withResolvers<void>();
+		const ready = Promise.withResolvers<{ url: URL }>();
 		mocks.fakeDevEnv.proxy.localServerReady.promise = localServerReady.promise;
 		mocks.fakeDevEnv.proxy.ready.promise = ready.promise;
 
@@ -245,33 +244,25 @@ describe("startDev", () => {
 			open: true,
 		} as StartDevOptions);
 
-		const teardownListener = mocks.fakeDevEnv.on.mock.calls.find(
-			([event]) => event === "teardown"
-		)?.[1] as (() => void) | undefined;
-		assert(teardownListener);
-		teardownListener();
-
 		localServerReady.resolve();
+		await Promise.resolve();
+		mocks.fakeDevEnv.proxy.tearingDown = true;
 		ready.resolve({ url: new URL("http://127.0.0.1:8787") });
-		await flushMicrotasks();
-
+		await setImmediate();
 		expect(openInBrowser).not.toHaveBeenCalled();
 	});
 
 	it("logs a warning when openInBrowser rejects", async ({ expect }) => {
 		vi.mocked(openInBrowser).mockRejectedValueOnce(new Error("EACCES"));
-		const localServerReady = createDeferred<void>();
-		const ready = createDeferred<{ url: URL }>();
-		mocks.fakeDevEnv.proxy.localServerReady.promise = localServerReady.promise;
-		mocks.fakeDevEnv.proxy.ready.promise = ready.promise;
+		mocks.fakeDevEnv.proxy.localServerReady.promise = Promise.resolve();
+		mocks.fakeDevEnv.proxy.ready.promise = Promise.resolve({
+			url: new URL("http://127.0.0.1:8787"),
+		});
 
 		await startDev({
 			disableDevRegistry: true,
 			open: true,
 		} as StartDevOptions);
-
-		localServerReady.resolve();
-		ready.resolve({ url: new URL("http://127.0.0.1:8787") });
 
 		await vi.waitFor(() => {
 			expect(std.warn).toContain("Failed to open a browser automatically.");
@@ -282,7 +273,7 @@ describe("startDev", () => {
 	it("ignores proxy ready rejections without warning or opening a browser", async ({
 		expect,
 	}) => {
-		const localServerReady = createDeferred<void>();
+		const localServerReady = Promise.withResolvers<void>();
 		mocks.fakeDevEnv.proxy.localServerReady.promise = localServerReady.promise;
 
 		await startDev({
@@ -290,30 +281,14 @@ describe("startDev", () => {
 			open: true,
 		} as StartDevOptions);
 
-		const ready = createDeferred<{ url: URL }>();
+		const ready = Promise.withResolvers<never>();
 		mocks.fakeDevEnv.proxy.ready.promise = ready.promise;
 		localServerReady.resolve();
 		await Promise.resolve();
 		ready.reject(new Error("Proxy failed to start"));
-		await flushMicrotasks();
+		await setImmediate();
 
 		expect(openInBrowser).not.toHaveBeenCalled();
 		expect(std.warn).not.toContain("Failed to open a browser automatically.");
 	});
 });
-
-function createDeferred<T>() {
-	let resolve: (value: T | PromiseLike<T>) => void = () => {};
-	let reject: (reason?: unknown) => void = () => {};
-	const promise = new Promise<T>((res, rej) => {
-		resolve = res;
-		reject = rej;
-	});
-	return { promise, resolve, reject };
-}
-
-async function flushMicrotasks() {
-	await Promise.resolve();
-	await Promise.resolve();
-	await Promise.resolve();
-}

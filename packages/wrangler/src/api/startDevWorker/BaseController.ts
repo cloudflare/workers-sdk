@@ -40,10 +40,9 @@ export abstract class Controller {
 	}
 
 	/**
-	 * Whether `teardown()` has been called, which subclasses should check before
-	 * starting any new work.
+	 * Whether `teardown()` has been called on this controller.
 	 */
-	protected get tearingDown() {
+	get tearingDown() {
 		return this.#tearingDown;
 	}
 

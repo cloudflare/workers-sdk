@@ -1,15 +1,19 @@
+import assert from "node:assert";
+import { setImmediate } from "node:timers/promises";
 import { openInBrowser } from "@cloudflare/workers-utils";
 import { runInTempDir, seed } from "@cloudflare/workers-utils/test-helpers";
 import getPort from "get-port";
 import { fetch } from "undici";
 import { afterEach, beforeEach, describe, it, vi } from "vitest";
+import * as miniflare from "../../dev/miniflare";
 import { logger } from "../../logger";
 import { mockConsoleMethods } from "../helpers/mock-console";
 import { useMockIsTTY } from "../helpers/mock-istty";
 import { runWrangler } from "../helpers/run-wrangler";
+import type { DevEnv } from "../../api";
 import type { StartDevOptions } from "../../dev";
 
-let stopDev: (() => Promise<void>) | undefined;
+let runningDev: DevEnv | undefined;
 vi.mock("../../dev/start-dev", async () => {
 	const actual = await vi.importActual<typeof import("../../dev/start-dev")>(
 		"../../dev/start-dev"
@@ -18,7 +22,7 @@ vi.mock("../../dev/start-dev", async () => {
 		...actual,
 		async startDev(options: StartDevOptions) {
 			const result = await actual.startDev(options);
-			stopDev = () => result.devEnv.teardown();
+			runningDev = result.devEnv;
 			return result;
 		},
 	};
@@ -35,8 +39,9 @@ const worker = `export default {
 const output = mockConsoleMethods();
 
 async function stopRunningDev(): Promise<void> {
-	await stopDev?.();
-	stopDev = undefined;
+	const dev = runningDev;
+	runningDev = undefined;
+	await dev?.teardown();
 }
 
 async function startLocalDev(args: string) {
@@ -114,7 +119,7 @@ describe("wrangler dev --open", { concurrent: false }, () => {
 		const dev = await startLocalDev("--port=0");
 		try {
 			await dev.waitForReadyLog();
-			await new Promise((resolve) => setImmediate(resolve));
+			await setImmediate();
 			expect(openInBrowser).not.toHaveBeenCalled();
 		} finally {
 			await stopRunningDev();
@@ -178,6 +183,40 @@ describe("wrangler dev --open", { concurrent: false }, () => {
 			expect(Number(url.port)).toBeGreaterThan(0);
 			expect(openInBrowser).toHaveBeenCalledTimes(1);
 		} finally {
+			await stopRunningDev();
+			await dev.stopped;
+		}
+	});
+
+	it("skips the browser when teardown starts during the first Worker build", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		const started = Promise.withResolvers<void>();
+		const resume = Promise.withResolvers<void>();
+		const build = miniflare.buildMiniflareOptions;
+		const spy = vi
+			.spyOn(miniflare, "buildMiniflareOptions")
+			.mockImplementationOnce(async (...args) => {
+				started.resolve();
+				await resume.promise;
+				return build(...args);
+			});
+		onTestFinished(() => spy.mockRestore());
+
+		const dev = await startLocalDev("--open --port=0");
+		try {
+			await Promise.race([started.promise, dev.stopped]);
+			await vi.waitFor(() => assert(runningDev));
+			assert(runningDev);
+			await runningDev.proxy.ready.promise;
+			const stopping = stopRunningDev();
+			resume.resolve();
+			await stopping;
+			await setImmediate();
+			expect(openInBrowser).not.toHaveBeenCalled();
+		} finally {
+			resume.resolve();
 			await stopRunningDev();
 			await dev.stopped;
 		}
