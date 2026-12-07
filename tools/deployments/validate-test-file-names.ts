@@ -22,7 +22,11 @@ const SKIPPED_TEST_FILES: { patterns: string[]; expectedSuffixes: string[] }[] =
 		{
 			// The standalone end-to-end suite has its own configuration, which uses
 			// the opposite suffix to the package's unit and playground suites.
-			patterns: ["packages/vite-plugin-cloudflare/e2e/**/*.spec.{ts,tsx,mts}"],
+			patterns: [
+				"packages/vite-plugin-cloudflare/e2e/**/*.spec.{ts,tsx,mts}",
+				// The unit suite collects `__tests__` directories anywhere in the package.
+				"!packages/vite-plugin-cloudflare/e2e/**/__tests__/**",
+			],
 			expectedSuffixes: [".test.ts"],
 		},
 		{
