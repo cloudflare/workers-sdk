@@ -75,6 +75,7 @@
 		"picocolors": "^1.1.1",
 		"qr": "^0.6.0",
 		"semver": "^7.7.1",
+		"signal-exit": "catalog:default",
 		"tinyglobby": "catalog:default",
 		"tree-kill": "catalog:default",
 		"tsdown": "catalog:default",
