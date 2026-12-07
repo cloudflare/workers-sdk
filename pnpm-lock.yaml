@@ -10,7 +10,7 @@ catalogs:
       specifier: 1.4.3
       version: 1.4.3
     '@cloudflare/workers-types':
-      specifier: ^5.20261203.1
+      specifier: 5.20261203.1
       version: 5.20261203.1
     '@hey-api/openapi-ts':
       specifier: 0.94.0
@@ -2502,9 +2502,18 @@ importers:
 
   packages/miniflare:
     dependencies:
+      '@cloudflare/workers-types':
+        specifier: catalog:default
+        version: 5.20261203.1
       '@cspotcode/source-map-support':
         specifier: 0.8.1
         version: 0.8.1
+      '@puppeteer/browsers':
+        specifier: 3.2.6
+        version: 3.2.6(proxy-agent@8.0.2(kerberos@2.2.2))(yauzl@2.10.0)
+      '@types/ws':
+        specifier: 8.5.10
+        version: 8.5.10
       kerberos:
         specifier: ^2.0.0
         version: 2.2.2
@@ -2523,6 +2532,9 @@ importers:
       youch:
         specifier: 4.1.0-beta.10
         version: 4.1.0-beta.10(patch_hash=3e73fc48581841f22ea1d2cf5a3560bde280fdba04940253073fb121a70a9269)
+      zod:
+        specifier: catalog:default
+        version: 4.6.6
     devDependencies:
       '@aws-crypto/sha256-js':
         specifier: ^5.2.0
@@ -2554,9 +2566,6 @@ importers:
       '@cloudflare/workers-shared':
         specifier: workspace:*
         version: link:../workers-shared
-      '@cloudflare/workers-types':
-        specifier: catalog:default
-        version: 5.20261203.1
       '@cloudflare/workers-utils':
         specifier: workspace:*
         version: link:../workers-utils
@@ -2569,9 +2578,6 @@ importers:
       '@microsoft/api-extractor':
         specifier: ^7.52.8
         version: 7.52.8(@types/node@22.15.17)
-      '@puppeteer/browsers':
-        specifier: ^3.2.6
-        version: 3.2.6(proxy-agent@8.0.2(kerberos@2.2.2))(yauzl@2.10.0)
       '@smithy/signature-v4':
         specifier: ^4.2.4
         version: 4.2.4
@@ -2596,9 +2602,6 @@ importers:
       '@types/which':
         specifier: ^2.0.1
         version: 2.0.2
-      '@types/ws':
-        specifier: ^8.5.7
-        version: 8.5.10
       acorn:
         specifier: 8.16.0
         version: 8.16.0
@@ -2692,9 +2695,6 @@ importers:
       which:
         specifier: ^2.0.2
         version: 2.0.2
-      zod:
-        specifier: catalog:default
-        version: 4.6.6
 
   packages/mock-npm-registry:
     devDependencies:
@@ -4804,6 +4804,9 @@ importers:
       '@cloudflare/unenv-preset':
         specifier: workspace:*
         version: link:../unenv-preset
+      '@cloudflare/workers-types':
+        specifier: catalog:default
+        version: 5.20261203.1
       '@cloudflare/workers-utils':
         specifier: workspace:*
         version: link:../workers-utils
@@ -4892,9 +4895,6 @@ importers:
       '@cloudflare/workers-tsconfig':
         specifier: workspace:*
         version: link:../workers-tsconfig
-      '@cloudflare/workers-types':
-        specifier: catalog:default
-        version: 5.20261203.1
       '@cloudflare/workflows-shared':
         specifier: workspace:*
         version: link:../workflows-shared
