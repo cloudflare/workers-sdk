@@ -1,5 +1,44 @@
 # @cloudflare/autoconfig
 
+## 0.17.0
+
+### Minor Changes
+
+- [#17281](https://github.com/cloudflare/workers-sdk/pull/17281) [`8ee591d`](https://github.com/cloudflare/workers-sdk/commit/8ee591d76c6babde370ee70527dda50f7bf3f83a) Thanks [@edmundhung](https://github.com/edmundhung)! - Deploy static Astro sites on cf without the Cloudflare adapter
+
+  On cf, an Astro site whose config sets `output: "static"` and no adapter is now built with `astro build` and deployed as a static site from `dist`, or the `outDir` its config sets, instead of having the Cloudflare adapter added. Such a site needs no Worker, and its Astro config is left unchanged. A config that cf can't read without running it, such as one built with `mergeConfig`, keeps the adapter setup.
+
+- [#16892](https://github.com/cloudflare/workers-sdk/pull/16892) [`08a05ac`](https://github.com/cloudflare/workers-sdk/commit/08a05ac52c85244dbb5c5cf12bc057355bf6e63a) Thanks [@edmundhung](https://github.com/edmundhung)! - Support Nuxt with the `cf` CLI
+
+  Autoconfig now sets up Nuxt projects for `cf` with Nuxt's Vite server builder and the Cloudflare Vite plugin. That builder is experimental and doesn't support Nuxt's server routes, middleware or plugins, so autoconfig stops with an error when a project has any of the `server/api/`, `server/routes/`, `server/middleware/` or `server/plugins/` folders.
+
+### Patch Changes
+
+- [#17344](https://github.com/cloudflare/workers-sdk/pull/17344) [`a23df62`](https://github.com/cloudflare/workers-sdk/commit/a23df6252a7866317f569b746f9de1fa2fcbddd4) Thanks [@edmundhung](https://github.com/edmundhung)! - Explain that Python and Rust Workers can't be set up automatically yet
+
+  Automatic setup now recognises a project whose `Cargo.toml` depends on the `worker` crate, or whose `pyproject.toml` depends on `workers-py`, and refuses it with a pointer to Wrangler or pywrangler. Previously, these projects got "Could not detect a directory containing static files", or were set up as a static site when they had an `index.html` folder.
+
+- [#16892](https://github.com/cloudflare/workers-sdk/pull/16892) [`08a05ac`](https://github.com/cloudflare/workers-sdk/commit/08a05ac52c85244dbb5c5cf12bc057355bf6e63a) Thanks [@edmundhung](https://github.com/edmundhung)! - Keep existing framework settings when autoconfig merges into a value set from a variable or a function call
+
+  Autoconfig used to replace such a value, dropping its settings. It now spreads it instead, so `vite: viteConfig` becomes `vite: { ...viteConfig, plugins: [...(viteConfig?.plugins ?? []), cloudflare()] }`.
+
+- [#17377](https://github.com/cloudflare/workers-sdk/pull/17377) [`ce261ba`](https://github.com/cloudflare/workers-sdk/commit/ce261ba7aa4a615e92368d780ef5dc9f021d6a6e) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-02
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17410](https://github.com/cloudflare/workers-sdk/pull/17410) [`cf49002`](https://github.com/cloudflare/workers-sdk/commit/cf49002afb4439475cdc864f589e5a9cddfd3aa1) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-03
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17379](https://github.com/cloudflare/workers-sdk/pull/17379) [`80c2c01`](https://github.com/cloudflare/workers-sdk/commit/80c2c019a14e2e1faed8bc2b51203babf4f64b73) Thanks [@petebacondarwin](https://github.com/petebacondarwin)! - Detect standard OpenNext projects before attempting cf setup
+
+  The OpenNext template uses `next build` in `package.json` and points Wrangler at `.open-next/worker.js`. Autoconfig now recognizes that combination when the OpenNext dependency is declared, so cf can direct users to migrate to Vinext before writing configuration files. Supported static exports and the Wrangler target are unchanged.
+
+- Updated dependencies [[`13ea184`](https://github.com/cloudflare/workers-sdk/commit/13ea184589d4138f33e1d64fc0843ce84f2cfeec), [`ce261ba`](https://github.com/cloudflare/workers-sdk/commit/ce261ba7aa4a615e92368d780ef5dc9f021d6a6e), [`cf49002`](https://github.com/cloudflare/workers-sdk/commit/cf49002afb4439475cdc864f589e5a9cddfd3aa1), [`b6987df`](https://github.com/cloudflare/workers-sdk/commit/b6987dfeec47edfc7c730760888ff87eb16a7c61), [`ce6552d`](https://github.com/cloudflare/workers-sdk/commit/ce6552d5b710806745f8cf7b93d21d2b91773088)]:
+  - @cloudflare/config@1.0.0-rc.8
+  - @cloudflare/workers-utils@0.62.0
+  - @cloudflare/cli-shared-helpers@0.4.3
+
 ## 0.16.0
 
 ### Minor Changes

@@ -1,5 +1,45 @@
 # @cloudflare/config
 
+## 1.0.0-rc.8
+
+### Minor Changes
+
+- [#17343](https://github.com/cloudflare/workers-sdk/pull/17343) [`13ea184`](https://github.com/cloudflare/workers-sdk/commit/13ea184589d4138f33e1d64fc0843ce84f2cfeec) Thanks [@jamesopstad](https://github.com/jamesopstad)! - Throw a formatted `ConfigValidationError` from `loadAndParseConfig` and `loadAndParseConfigSettings`
+
+  This is a breaking change to the release candidate API. The load functions no longer return a Zod safe-parse result. They return the parsed value with the imported files, as `{ config, dependencies }` or `{ settings, dependencies }`, and throw a `ConfigValidationError` when the config is invalid. Its `message` is ready to show to users, so every tool reports an invalid config the same way without a copy of Zod to format it:
+
+  ```text
+  Invalid `cloudflare.config.ts`:
+  ✖ Invalid input: expected string, received number
+    → at worker.compatibilityDate
+  ```
+
+  The error also has `configPath` and `issues`, the plain list of Zod issues, for structured output. Like `ZodError`'s `issues`, they are not enumerable, so logging the error shows only its message. Detect it with `instanceof ConfigValidationError`. Errors loading the file, such as a missing default export, are thrown as before. `resolveAndParseConfig` and `resolveAndParseConfigSettings`, which validate a value that is already loaded, still return a safe-parse result.
+
+- [#17341](https://github.com/cloudflare/workers-sdk/pull/17341) [`b6987df`](https://github.com/cloudflare/workers-sdk/commit/b6987dfeec47edfc7c730760888ff87eb16a7c61) Thanks [@jamesopstad](https://github.com/jamesopstad)! - Require `outputPath` in `generateTypes()` and import the config relative to it
+
+  `generateTypes()` now takes the path of the generated `.d.ts` file, and `configPath` is the config file's own path. It works out the relative import path from one to the other, so tools no longer need to calculate that path and convert Windows separators themselves.
+
+  This is a breaking change to the release candidate API. Callers that passed an import path such as `"../../cloudflare.config.ts"` as `configPath` should pass the config file path and `outputPath` instead:
+
+  ```ts
+  generateTypes({
+    configPath: "cloudflare.config.ts",
+    outputPath: ".cloudflare/types/index.d.ts",
+    packageName: "cf/config",
+  });
+  ```
+
+### Patch Changes
+
+- [#17377](https://github.com/cloudflare/workers-sdk/pull/17377) [`ce261ba`](https://github.com/cloudflare/workers-sdk/commit/ce261ba7aa4a615e92368d780ef5dc9f021d6a6e) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-02
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17410](https://github.com/cloudflare/workers-sdk/pull/17410) [`cf49002`](https://github.com/cloudflare/workers-sdk/commit/cf49002afb4439475cdc864f589e5a9cddfd3aa1) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-03
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
 ## 1.0.0-rc.7
 
 ### Patch Changes

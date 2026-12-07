@@ -1,5 +1,41 @@
 # create-cloudflare
 
+## 2.75.5
+
+### Patch Changes
+
+- [#17401](https://github.com/cloudflare/workers-sdk/pull/17401) [`e09ef1d`](https://github.com/cloudflare/workers-sdk/commit/e09ef1d6f21b5d884ecf85bff7c8eec13fa9a807) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+
+  The following dependency versions have been updated:
+
+  | Dependency      | From   | To     |
+  | --------------- | ------ | ------ |
+  | create-next-app | 16.4.6 | 16.5.0 |
+
+- [#17403](https://github.com/cloudflare/workers-sdk/pull/17403) [`83eeeca`](https://github.com/cloudflare/workers-sdk/commit/83eeeca505bbec436c30651ea37650467c27a349) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+
+  The following dependency versions have been updated:
+
+  | Dependency | From  | To    |
+  | ---------- | ----- | ----- |
+  | nuxi       | 4.1.0 | 4.1.1 |
+
+- [#17405](https://github.com/cloudflare/workers-sdk/pull/17405) [`2fd3e13`](https://github.com/cloudflare/workers-sdk/commit/2fd3e13e8ba1ab96c8c14fb341c84625537f75b9) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+
+  The following dependency versions have been updated:
+
+  | Dependency   | From  | To    |
+  | ------------ | ----- | ----- |
+  | create-astro | 5.3.2 | 5.3.3 |
+
+- [#17377](https://github.com/cloudflare/workers-sdk/pull/17377) [`ce261ba`](https://github.com/cloudflare/workers-sdk/commit/ce261ba7aa4a615e92368d780ef5dc9f021d6a6e) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-02
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17410](https://github.com/cloudflare/workers-sdk/pull/17410) [`cf49002`](https://github.com/cloudflare/workers-sdk/commit/cf49002afb4439475cdc864f589e5a9cddfd3aa1) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-03
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
 ## 2.75.4
 
 ### Patch Changes
