@@ -4,9 +4,9 @@ import parseChangeset from "@changesets/parse";
 
 const CONVENTIONAL_COMMIT_PREFIX =
 	/^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([^)]*\))?!?:\s/;
-// Markers that open a blockquote or a list item at the start of a line.
-const CONTAINER_MARKERS = /^\s*(?:>\s?|(?:[-*+]|\d+[.)])\s+)+/;
-const LIST_MARKER = /^\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s/;
+// Markers that open a blockquote, or a list item, at the start of a line.
+const QUOTE_MARKERS = /^(?: {0,3}>[ \t]?)+/;
+const LIST_MARKER = /^ *(?:[-*+]|\d{1,9}[.)]) +/;
 
 if (require.main === module) {
 	const packages = findPackages();
@@ -117,73 +117,115 @@ export function validateChangesetSummary(
 		);
 	}
 
-	let fence: string | undefined;
-	let previousProse = "";
-	let previousIsParagraph = false;
-	let inList = false;
-	for (const rawLine of lines) {
-		// Blockquote and list markers belong to the enclosing block, so a fence
-		// or heading that follows one is still a fence or heading.
-		const line = rawLine.replace(CONTAINER_MARKERS, "");
-		const hasMarker = line !== rawLine;
-		const text = line.trimStart();
-		// A list lasts until a line that is neither an item nor indented.
-		if (fence === undefined && LIST_MARKER.test(rawLine)) {
-			inList = true;
-		} else if (fence === undefined && text !== "" && line === text) {
-			inList = false;
-		}
-		// Outside a list, four leading spaces make a line literal code, which
-		// can hold fence markers and hashes without meaning either.
-		const isLiteral = !inList && /^(?: {4}|\t)/.test(line);
+	// This is a line scanner, not a Markdown parser. It tracks just enough block
+	// structure (quotes, lists, fences and indented code) to tell headings and
+	// TOML examples apart from text that only looks like them.
+	let fence: { marker: string; quoted: boolean; toml: boolean } | undefined;
+	// The column at which the enclosing list item's content starts.
+	let listColumn: number | undefined;
+	// The paragraph that most recently introduced a code block.
+	let paragraph = "";
+	let paragraphEnded = false;
+	let previous = { isParagraph: false, quoted: false, text: "" };
 
-		const fenceMatch = isLiteral ? null : /^(`{3,}|~{3,})\s*(\S*)/.exec(text);
-		if (fenceMatch) {
-			if (fence === undefined) {
-				fence = fenceMatch[1];
-				// A fence's language does not say which file it shows, and other
-				// TOML files are legitimate examples. Only report a block that the
-				// changeset itself names as Wrangler configuration.
-				if (
-					fenceMatch[2].toLowerCase() === "toml" &&
-					/wrangler\.toml/i.test(`${previousProse} ${line}`)
-				) {
-					errors.push(
-						`The changeset at "${file}" shows Wrangler configuration as \`wrangler.toml\`. Use \`wrangler.json\` instead.`
-					);
-				}
-			} else if (fenceMatch[1].startsWith(fence) && fenceMatch[2] === "") {
+	function reportToml() {
+		errors.push(
+			`The changeset at "${file}" shows Wrangler configuration as \`wrangler.toml\`. Use \`wrangler.json\` instead.`
+		);
+	}
+
+	for (const rawLine of lines) {
+		const quotePrefix = QUOTE_MARKERS.exec(rawLine)?.[0] ?? "";
+		const quoted = quotePrefix !== "";
+		const line = rawLine.slice(quotePrefix.length).replace(/\t/g, "    ");
+		const indent = line.length - line.trimStart().length;
+
+		if (fence !== undefined && (!fence.quoted || quoted)) {
+			// Everything inside a fence is literal, so only its own quote prefix
+			// has been removed. Lists and quotes shown in the example stay put.
+			const content = fence.quoted ? line : rawLine.replace(/\t/g, "    ");
+			const closer = /^ *(`{3,}|~{3,}) *$/.exec(content);
+			const closerIndent = content.length - content.trimStart().length;
+			if (
+				closer?.[1].startsWith(fence.marker) &&
+				closerIndent < (listColumn ?? 0) + 4
+			) {
 				fence = undefined;
+				paragraph = "";
+			} else if (fence.toml && /^\s*#.*wrangler\.toml/i.test(content)) {
+				// A leading comment naming the file identifies the block too.
+				reportToml();
+				fence.toml = false;
 			}
-			previousIsParagraph = false;
 			continue;
 		}
-		if (fence !== undefined) {
+		// A quoted fence ends with its quote, even without a closing line.
+		fence = undefined;
+
+		// Four spaces beyond the enclosing block make a line literal code,
+		// whatever markers or hashes it holds.
+		const isLiteral = line.trim() !== "" && indent >= (listColumn ?? 0) + 4;
+		if (isLiteral) {
+			previous = { isParagraph: false, quoted, text: "" };
+			continue;
+		}
+
+		const listMarker = LIST_MARKER.exec(line)?.[0];
+		if (listMarker !== undefined) {
+			listColumn = listMarker.length;
+		} else if (line.trim() !== "" && indent === 0) {
+			// A list lasts until a line that is neither an item nor indented.
+			listColumn = undefined;
+		}
+		const text = line.slice(listMarker?.length ?? 0).trim();
+
+		const fenceMatch = /^(`{3,}|~{3,})\s*(\S*)/.exec(text);
+		if (fenceMatch) {
+			// A fence's language does not say which file it shows, and other
+			// TOML files are legitimate examples. Only report a block that the
+			// changeset itself names as Wrangler configuration.
+			const isToml = fenceMatch[2].toLowerCase() === "toml";
+			const isNamed = /wrangler\.toml/i.test(`${paragraph} ${text}`);
+			if (isToml && isNamed) {
+				reportToml();
+			}
+			fence = { marker: fenceMatch[1], quoted, toml: isToml && !isNamed };
+			previous = { isParagraph: false, quoted, text: "" };
 			continue;
 		}
 
 		// A paragraph line underlined with `=` or `-` is an h1 or h2.
-		const isUnderline = !isLiteral && !hasMarker && /^(?:=+|-+)\s*$/.test(text);
+		const isUnderline = listMarker === undefined && /^(?:=+|-+)$/.test(text);
 		const heading =
-			isUnderline && previousIsParagraph
-				? previousProse.trim()
-				: !isLiteral && /^#{1,3}(?:\s|$)/.test(text)
-					? text.trim()
+			isUnderline && previous.isParagraph && previous.quoted === quoted
+				? previous.text
+				: /^#{1,3}(?:\s|$)/.test(text)
+					? text
 					: undefined;
 		if (heading !== undefined) {
 			errors.push(
 				`The changeset at "${file}" uses an h1, h2, or h3 heading ("${heading}"). The changelog uses h3 for its own sections, so use h4 or smaller.`
 			);
 		}
-		previousIsParagraph =
-			text !== "" &&
-			!isLiteral &&
-			!hasMarker &&
-			!isUnderline &&
-			!/^(?:#{1,6}(?:\s|$)|\|)/.test(text);
-		if (text !== "") {
-			previousProse = line;
+
+		if (text === "") {
+			paragraphEnded = true;
+		} else {
+			paragraph = paragraphEnded ? text : `${paragraph} ${text}`;
+			paragraphEnded = false;
 		}
+		previous = {
+			// List items, headings, rules and table rows are not paragraph text,
+			// so a line of dashes after one is a rule and not an underline.
+			isParagraph:
+				text !== "" &&
+				listMarker === undefined &&
+				!isUnderline &&
+				!/^#{1,6}(?:\s|$)/.test(text) &&
+				!text.includes("|"),
+			quoted,
+			text,
+		};
 	}
 	return errors;
 }
