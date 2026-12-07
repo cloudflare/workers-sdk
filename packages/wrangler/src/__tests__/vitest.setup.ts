@@ -293,6 +293,12 @@ if (testFileWorkerState.__wranglerTestFileCount > 1) {
 // later files that share this worker.
 const envAtFileStart = { ...process.env };
 afterAll(() => {
+	// `unstubEnvs` and `unstubGlobals` undo stubs before each test, not after,
+	// so the last test's stubs would otherwise be undone in the next file. That
+	// restores whatever value the variable had when it was stubbed, such as the
+	// `some-account-id` that `mockAccountId()` assigns directly.
+	vi.unstubAllEnvs();
+	vi.unstubAllGlobals();
 	for (const key of Object.keys(process.env)) {
 		if (!(key in envAtFileStart)) {
 			delete process.env[key];
