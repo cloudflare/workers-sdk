@@ -4,6 +4,9 @@ import parseChangeset from "@changesets/parse";
 
 const CONVENTIONAL_COMMIT_PREFIX =
 	/^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([^)]*\))?!?:\s/;
+// Markers that open a blockquote or a list item at the start of a line.
+const CONTAINER_MARKERS = /^\s*(?:>\s?|(?:[-*+]|\d+[.)])\s+)+/;
+const LIST_MARKER = /^\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s/;
 
 if (require.main === module) {
 	const packages = findPackages();
@@ -116,8 +119,25 @@ export function validateChangesetSummary(
 
 	let fence: string | undefined;
 	let previousProse = "";
-	for (const line of lines) {
-		const fenceMatch = /^\s*(`{3,}|~{3,})\s*(\S*)/.exec(line);
+	let previousIsParagraph = false;
+	let inList = false;
+	for (const rawLine of lines) {
+		// Blockquote and list markers belong to the enclosing block, so a fence
+		// or heading that follows one is still a fence or heading.
+		const line = rawLine.replace(CONTAINER_MARKERS, "");
+		const hasMarker = line !== rawLine;
+		const text = line.trimStart();
+		// A list lasts until a line that is neither an item nor indented.
+		if (fence === undefined && LIST_MARKER.test(rawLine)) {
+			inList = true;
+		} else if (fence === undefined && text !== "" && line === text) {
+			inList = false;
+		}
+		// Outside a list, four leading spaces make a line literal code, which
+		// can hold fence markers and hashes without meaning either.
+		const isLiteral = !inList && /^(?: {4}|\t)/.test(line);
+
+		const fenceMatch = isLiteral ? null : /^(`{3,}|~{3,})\s*(\S*)/.exec(text);
 		if (fenceMatch) {
 			if (fence === undefined) {
 				fence = fenceMatch[1];
@@ -135,14 +155,33 @@ export function validateChangesetSummary(
 			} else if (fenceMatch[1].startsWith(fence) && fenceMatch[2] === "") {
 				fence = undefined;
 			}
+			previousIsParagraph = false;
 			continue;
 		}
-		if (fence === undefined && /^#{1,3}\s/.test(line)) {
+		if (fence !== undefined) {
+			continue;
+		}
+
+		// A paragraph line underlined with `=` or `-` is an h1 or h2.
+		const isUnderline = !isLiteral && !hasMarker && /^(?:=+|-+)\s*$/.test(text);
+		const heading =
+			isUnderline && previousIsParagraph
+				? previousProse.trim()
+				: !isLiteral && /^#{1,3}(?:\s|$)/.test(text)
+					? text.trim()
+					: undefined;
+		if (heading !== undefined) {
 			errors.push(
-				`The changeset at "${file}" uses an h1, h2, or h3 heading ("${line.trim()}"). The changelog uses h3 for its own sections, so use h4 or smaller.`
+				`The changeset at "${file}" uses an h1, h2, or h3 heading ("${heading}"). The changelog uses h3 for its own sections, so use h4 or smaller.`
 			);
 		}
-		if (fence === undefined && line.trim() !== "") {
+		previousIsParagraph =
+			text !== "" &&
+			!isLiteral &&
+			!hasMarker &&
+			!isUnderline &&
+			!/^(?:#{1,6}(?:\s|$)|\|)/.test(text);
+		if (text !== "") {
 			previousProse = line;
 		}
 	}
