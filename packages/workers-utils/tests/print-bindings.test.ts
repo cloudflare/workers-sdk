@@ -34,6 +34,7 @@ describe("printBindings", () => {
 	}) => {
 		const output = captureBindings({
 			API_TOKEN: { type: "secret_text", value: "test-token" },
+			// eslint-disable-next-line @typescript-eslint/no-deprecated -- Wrangler still marks --var values as hidden plain_text
 			CLI_VAR: { type: "plain_text", value: "test-override", hidden: true },
 		});
 
