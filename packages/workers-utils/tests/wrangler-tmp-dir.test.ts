@@ -83,6 +83,27 @@ describe("sweepStaleWranglerTmpDirs()", () => {
 		expect(fs.existsSync(`${dead}.pid`)).toBe(false);
 	});
 
+	it("removes stale dirs whose owner PID now belongs to a newer process", ({
+		expect,
+	}) => {
+		// The owner file was written two days ago, but the process with that PID
+		// (this test process) only started moments ago, so it cannot be the
+		// wrangler session that wrote the file: the PID was reused after that
+		// session died without cleaning up.
+		const tmpRoot = path.join(process.cwd(), ".wrangler", "tmp");
+		fs.mkdirSync(tmpRoot, { recursive: true });
+		const reused = path.join(tmpRoot, "dev-abc123");
+		fs.mkdirSync(reused);
+		fs.writeFileSync(`${reused}.pid`, String(process.pid));
+		ageDir(reused, 2 * 24 * 60 * 60 * 1000);
+		ageDir(`${reused}.pid`, 2 * 24 * 60 * 60 * 1000);
+
+		sweepStaleWranglerTmpDirs(tmpRoot);
+
+		expect(fs.existsSync(reused)).toBe(false);
+		expect(fs.existsSync(`${reused}.pid`)).toBe(false);
+	});
+
 	it("removes owner files whose directory no longer exists", ({ expect }) => {
 		const tmpRoot = path.join(process.cwd(), ".wrangler", "tmp");
 		fs.mkdirSync(tmpRoot, { recursive: true });
