@@ -52,7 +52,7 @@
 		"ws": "8.23.1"
 	},
 	"devDependencies": {
-		"@cloudflare/containers-shared": "0.28.5",
+		"@cloudflare/containers-shared": "0.29.0",
 		"@cloudflare/mock-npm-registry": "workspace:*",
 		"@cloudflare/remote-bindings": "workspace:*",
 		"@cloudflare/workers-shared": "workspace:*",
