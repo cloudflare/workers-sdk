@@ -6,32 +6,37 @@ import { globSync } from "tinyglobby";
  * that uses the other suffix is never collected, so it passes CI without
  * running. Each entry lists the files that would be skipped that way.
  */
-const SKIPPED_TEST_FILES: { patterns: string[]; expectedSuffix: string }[] = [
-	{
-		patterns: ["packages/miniflare/test/**/*.test.{ts,tsx,mts}"],
-		expectedSuffix: ".spec.ts",
-	},
-	{
-		patterns: [
-			"packages/vite-plugin-cloudflare/src/**/__tests__/**/*.test.{ts,tsx,mts}",
-			"packages/vite-plugin-cloudflare/playground/**/__tests__/**/*.test.{ts,tsx,mts}",
-		],
-		expectedSuffix: ".spec.ts",
-	},
-	{
-		// The standalone end-to-end suite has its own configuration, which uses
-		// the opposite suffix to the package's unit and playground suites.
-		patterns: ["packages/vite-plugin-cloudflare/e2e/*.spec.{ts,tsx,mts}"],
-		expectedSuffix: ".test.ts",
-	},
-	{
-		patterns: [
-			"packages/wrangler/src/**/*.spec.{ts,tsx,mts}",
-			"packages/wrangler/e2e/**/*.spec.{ts,tsx,mts}",
-		],
-		expectedSuffix: ".test.ts",
-	},
-];
+const SKIPPED_TEST_FILES: { patterns: string[]; expectedSuffixes: string[] }[] =
+	[
+		{
+			patterns: ["packages/miniflare/test/**/*.test.{ts,tsx,mts}"],
+			expectedSuffixes: [".spec.ts"],
+		},
+		{
+			patterns: [
+				"packages/vite-plugin-cloudflare/src/**/__tests__/**/*.test.{ts,tsx,mts}",
+				"packages/vite-plugin-cloudflare/playground/**/__tests__/**/*.test.{ts,tsx,mts}",
+			],
+			expectedSuffixes: [".spec.ts"],
+		},
+		{
+			// The standalone end-to-end suite has its own configuration, which uses
+			// the opposite suffix to the package's unit and playground suites.
+			patterns: ["packages/vite-plugin-cloudflare/e2e/**/*.spec.{ts,tsx,mts}"],
+			expectedSuffixes: [".test.ts"],
+		},
+		{
+			patterns: [
+				"packages/wrangler/src/**/*.spec.{ts,tsx,mts}",
+				"packages/wrangler/templates/**/__tests__/**/*.spec.{ts,tsx,mts}",
+			],
+			expectedSuffixes: [".test.ts", ".test.tsx"],
+		},
+		{
+			patterns: ["packages/wrangler/e2e/**/*.spec.{ts,tsx,mts}"],
+			expectedSuffixes: [".test.ts"],
+		},
+	];
 
 if (require.main === module) {
 	const errors = validateTestFileNames(resolve(__dirname, "../.."));
@@ -50,14 +55,17 @@ if (require.main === module) {
  */
 export function validateTestFileNames(root: string): string[] {
 	const errors: string[] = [];
-	for (const { patterns, expectedSuffix } of SKIPPED_TEST_FILES) {
+	for (const { patterns, expectedSuffixes } of SKIPPED_TEST_FILES) {
+		const expected = expectedSuffixes
+			.map((suffix) => `"${suffix}"`)
+			.join(" or ");
 		const files = globSync(patterns, {
 			cwd: root,
 			ignore: ["**/node_modules/**"],
 		});
 		for (const file of files.sort()) {
 			errors.push(
-				`"${file}" will not be run. Test files here must end in "${expectedSuffix}".`
+				`"${file}" will not be run. Test files here must end in ${expected}.`
 			);
 		}
 	}
