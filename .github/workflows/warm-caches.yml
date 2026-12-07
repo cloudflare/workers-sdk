@@ -2,10 +2,9 @@ name: Warm caches
 
 # Caches saved by `pull_request` and `merge_group` runs are scoped to their own
 # ref. Every PR can restore caches saved on `main`, but the CI workflows never
-# run there. Without this workflow, each new PR misses the pnpm store cache,
-# downloads every package, and uploads its own ~700 MB copy per OS. Those
-# copies fill the repository's cache quota and evict each other within hours.
-# Playwright browsers are cached the same way.
+# run there. This workflow saves Playwright's browsers on `main` for every OS,
+# so fixture partitions restore them instead of downloading Chromium, which
+# took ~9 minutes on macOS.
 on:
   push:
     branches:
@@ -14,7 +13,7 @@ on:
       - "pnpm-lock.yaml"
       - ".github/actions/install-dependencies/action.yml"
       - ".github/workflows/warm-caches.yml"
-  # Re-saves the cache if an earlier save failed or the entry was evicted.
+  # Re-saves the browsers if an earlier save failed or the entry was evicted.
   schedule:
     - cron: "0 5 * * *"
   workflow_dispatch:
@@ -46,8 +45,6 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      # The install action saves the pnpm store in its post step when the
-      # lockfile's cache key is not already present.
       - name: Install Dependencies
         uses: ./.github/actions/install-dependencies
 

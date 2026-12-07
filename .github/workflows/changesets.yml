@@ -31,17 +31,16 @@ jobs:
           fetch-depth: 500
 
       - name: Install Dependencies
-        # Defense in depth: do not pass Turbo remote cache credentials and
-        # disable the pnpm store cache so release builds always resolve
-        # packages from the registry and rebuild every task from source,
-        # rather than restoring from a (potentially poisoned) cache.
+        # Defense in depth: do not pass Turbo remote cache credentials, so
+        # release builds rebuild every task from source rather than restoring
+        # from a (potentially poisoned) cache. The install action never caches
+        # the pnpm store, so packages always come from the registry.
         uses: ./.github/actions/install-dependencies
         with:
           # Pinned to 24.18.0 (rather than floating `24`) until it's safe to
           # float back: Node 24.17.0 regressed node-fetch@2 keep-alive responses
           # with ERR_STREAM_PREMATURE_CLOSE (nodejs/node#63989, fixed in 24.18.0).
           node-version: 24.18.0
-          disable-cache: "true"
 
       # OIDC authentication for npm dist-tag requires npm >=11.21.0 (11.x).
       - name: Install npm with trusted dist-tag support

@@ -15,9 +15,6 @@ inputs:
   filter:
     description: optional space-separated pnpm `--filter` selectors; installs only those workspace projects instead of the whole workspace
     default: ""
-  disable-cache:
-    description: when "true", skip the pnpm store cache (defense in depth for release builds)
-    default: "false"
 runs:
   using: "composite"
   steps:
@@ -31,24 +28,10 @@ runs:
         node-version-file: package.json
         registry-url: "https://registry.npmjs.org"
 
-    - name: Get pnpm store path
-      if: inputs.disable-cache != 'true'
-      id: pnpm-store
-      shell: bash
-      run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
-
-    # `actions/setup-node`'s pnpm cache only restores an exact lockfile match,
-    # so each lockfile change on `main` made every PR download all packages.
-    # Falling back to the newest store for this OS reuses all but the changed
-    # packages. On `main`, the fallback is off so that saved stores do not
-    # accumulate packages the lockfile no longer uses.
-    - name: Cache pnpm store
-      if: inputs.disable-cache != 'true'
-      uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
-      with:
-        path: ${{ steps.pnpm-store.outputs.path }}
-        key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
-        restore-keys: ${{ github.ref != 'refs/heads/main' && format('pnpm-store-{0}-{1}-', runner.os, runner.arch) || '' }}
+    # The pnpm store is not cached. On CI runners, restoring the ~650 MB store
+    # took longer than downloading the packages (run 47868810603: Windows 40s
+    # to restore, against 8s saved in `pnpm install`), and saving it added
+    # 7-27s to each job that missed.
 
     # Enable node compile cache (effective for Node 22+)
     # See https://nodejs.org/docs/v24.11.1/api/module.html#module-compile-cache
