@@ -15,12 +15,14 @@ import { runWrangler } from "../helpers/run-wrangler";
 const databaseId = "local-d1-parity";
 const explorerDatabaseUrl = `http://localhost/cdn-cgi/local/explorer/api/d1/database/${databaseId}`;
 const fixture = `
+BEGIN TRANSACTION;
 CREATE TABLE entries (id INTEGER PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE audit (id INTEGER PRIMARY KEY, value TEXT NOT NULL);
 CREATE TRIGGER record_entry AFTER INSERT ON entries BEGIN
   INSERT INTO audit VALUES (NEW.id, NEW.value);
 END;
-INSERT INTO entries VALUES (1, 'Zoë; O''Brien'), (2, 'Ada');
+INSERT INTO entries VALUES (1, 'Zoë; O''Brien'), (2, 'Log: BEGIN TRANSACTION; then COMMIT;');
+COMMIT;
 `;
 
 function createMiniflare(resourcePersistencePath?: string) {
@@ -130,7 +132,7 @@ describe("Local Explorer D1 transfer parity", () => {
 		expect(local).toEqual(wrangler);
 		expect(local.entries).toEqual([
 			[1, "Zoë; O'Brien"],
-			[2, "Ada"],
+			[2, "Log: BEGIN TRANSACTION; then COMMIT;"],
 		]);
 		expect(local.audit).toEqual(local.entries);
 

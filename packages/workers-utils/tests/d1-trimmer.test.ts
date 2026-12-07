@@ -1,5 +1,5 @@
 import { describe, it } from "vitest";
-import { mayContainTransaction, trimSqlQuery } from "../src/d1-trimmer";
+import { mayContainTransaction, trimSqlQuery } from "../src/d1-splitter";
 
 describe("mayContainTransaction()", () => {
 	it("should return false if there for regular queries", ({ expect }) => {
@@ -30,6 +30,18 @@ describe("mayContainTransaction()", () => {
 });
 
 describe("trimSqlQuery()", () => {
+	it("preserves transaction text in literals and comments inside a SQLite dump", ({
+		expect,
+	}) => {
+		const comment = "-- BEGIN TRANSACTION; Begin the dump";
+		const insert =
+			"INSERT INTO logs VALUES ('Before BEGIN TRANSACTION; after COMMIT;')";
+		expect(
+			trimSqlQuery(`${comment}\nBEGIN TRANSACTION;\n${insert};\nCOMMIT;`)
+		).toBe(`${comment}\n\n${insert};\n`);
+		expect(trimSqlQuery(`${insert};`)).toBe(`${insert};`);
+	});
+
 	it("should return original SQL if there are no real statements", ({
 		expect,
 	}) => {

@@ -645,6 +645,10 @@ test("dumpSql exports and imports complete database structure and content correc
 
 	// Fill the original database with dummy data
 	await fillDummyData(originalDb);
+	await originalDb
+		.prepare(`INSERT INTO "test space table" VALUES (?, ?)`)
+		.bind(1, "Printed \\r\\n and \\n0; in O'Neil's log.\r\nNext line.\n")
+		.run();
 
 	// Export the database schema and data
 	const result = await originalDb
