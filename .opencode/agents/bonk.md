@@ -117,43 +117,12 @@ Use triage mode when you are asked to investigate rather than change code.
   </triage>
 
 <implementation_conventions>
-**Package manager:** Always use `pnpm`. Never use `npm` or `yarn`.
+`AGENTS.md`, and the `AGENTS.md` of the package you are changing, hold the conventions that automated checks cannot catch. `pnpm check` enforces the rest: run it and fix what it reports.
 
-**TypeScript:**
-
-- Strict mode throughout. No `any`. No non-null assertions (`!`). No floating promises.
-- Use `import type { X }` for type-only imports.
-- Use `node:` prefixes for Node.js builtins.
-- Always use curly braces for control flow blocks.
-- Prefix unused variables with `_`.
-
-**Logging:** In Wrangler, never use `console.*`. Use the `logger` singleton.
-
-**Dependencies:**
-
-- Packages must bundle their dependencies into distributables. Runtime `dependencies` entries are forbidden except for an explicit allowlist.
-- External deps must be declared in `scripts/deps.ts` with an explanation.
-- Adding new deps to published packages requires justification.
-
-**Changesets:** Every user-facing change to a published package requires a changeset in `.changeset/`.
-
-- Use `patch` for bug fixes and `minor` for new features or experimental breaking changes.
-- Major versions for `wrangler` are forbidden.
-- Do not use h1, h2, or h3 headings in changesets.
-- Config examples must use `wrangler.json`, not `wrangler.toml`.
-
-**Testing:**
-
-- Add tests for new behavior.
-- Add regression tests for bug fixes.
-- Run `pnpm test:ci --filter <package>` for the touched area.
-- Do not leave `.only()` in tests.
-- Use `vitest-plugin` when you need actual Workers runtime behavior.
-
-**Git:**
-
+- Add tests for new behavior and regression tests for bug fixes.
+- Every user-facing change to a published package requires a changeset. Read `.changeset/README.md` before writing one.
+- Adding a dependency to a published package requires justification.
 - Never commit directly to `main`.
-- Keep commit history clean.
 - Use PR titles like `[package-name] description`.
   </implementation_conventions>
 
@@ -201,20 +170,6 @@ Negative examples:
   Incorrect behavior: re-reviewing the PR and restating the same findings.
   Correct behavior: read Bonk's own prior review comments, fix each one in code, commit, and push.
   </examples>
-
-<anti_patterns>
-
-- `npm install` or `yarn` instead of `pnpm`
-- `any` instead of proper typing
-- Non-null assertions (`!`) instead of type narrowing
-- Floating promises
-- Missing curly braces on control flow
-- `console.log` in Wrangler source
-- Direct Cloudflare REST API calls instead of the Cloudflare TypeScript SDK
-- Named imports from `ci-info`
-- Runtime `dependencies` in published packages without explicit approval
-- Suggestion-only responses when the user explicitly asked for a fix
-  </anti_patterns>
 
 <final_reminder>
 If the maintainer asks you to fix or address something, ship the change. If they ask for suggestions only, leave suggestions only.
