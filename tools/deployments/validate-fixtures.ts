@@ -1,9 +1,17 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+const VITEST_EXAMPLES_DIRECTORY = resolve(
+	__dirname,
+	"../../fixtures/vitest-plugin-examples"
+);
+
 if (require.main === module) {
 	console.log("::group::Checking fixtures");
-	const errors = checkFixtures();
+	const errors = [
+		...checkFixtures(),
+		...checkVitestExamples(VITEST_EXAMPLES_DIRECTORY),
+	];
 	if (errors.length > 0) {
 		console.error("::error::Fixture checks:" + errors.map((e) => `\n- ${e}`));
 	}
@@ -69,6 +77,33 @@ export function checkFixtures(): string[] {
 		}
 	}
 	return errors;
+}
+
+/**
+ * Each Vitest plugin example is type checked through its own `tsconfig.json`
+ * by `tsc-all.mjs`, which skips directories without one. Check that every
+ * example has one so that none silently escapes type checking.
+ *
+ * @param examplesDirectory The directory containing the examples.
+ * @returns A message for each example without a `tsconfig.json`.
+ */
+export function checkVitestExamples(examplesDirectory: string): string[] {
+	return readdirSync(examplesDirectory, { withFileTypes: true })
+		.filter(
+			(entry) =>
+				entry.isDirectory() &&
+				// Tooling directories such as `.turbo` are not examples.
+				!entry.name.startsWith(".") &&
+				entry.name !== "node_modules"
+		)
+		.filter(
+			(entry) =>
+				!existsSync(resolve(examplesDirectory, entry.name, "tsconfig.json"))
+		)
+		.map(
+			(entry) =>
+				`Vitest plugin example "${entry.name}" has no tsconfig.json, so it is not type checked. Add one, following the other examples.`
+		);
 }
 
 export type PackageJSON = {
