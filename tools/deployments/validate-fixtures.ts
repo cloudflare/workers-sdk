@@ -80,9 +80,9 @@ export function checkFixtures(): string[] {
 }
 
 /**
- * Each Vitest plugin example is type checked through its own `tsconfig.json`
- * by `tsc-all.mjs`, which skips directories without one. Check that every
- * example has one so that none silently escapes type checking.
+ * `tsc-all.mjs` type checks every `tsconfig.json` it finds in the Vitest plugin
+ * examples. An example without one at its root leaves the files outside its
+ * nested projects unchecked, so check that every example has one.
  *
  * @param examplesDirectory The directory containing the examples.
  * @returns A message for each example without a `tsconfig.json`.
