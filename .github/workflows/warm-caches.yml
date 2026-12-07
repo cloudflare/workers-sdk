@@ -46,7 +46,7 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      # `actions/setup-node` saves the pnpm store in its post step when the
+      # The install action saves the pnpm store in its post step when the
       # lockfile's cache key is not already present.
       - name: Install Dependencies
         uses: ./.github/actions/install-dependencies

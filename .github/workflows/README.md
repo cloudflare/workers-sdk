@@ -176,7 +176,7 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
   - Commits merged to the `main` branch that change `pnpm-lock.yaml` or the install action, on the Cloudflare fork.
   - A daily schedule, and manual dispatch.
 - Actions
-  - Installs dependencies on macOS, Linux, and Windows so that `actions/setup-node` saves each OS's pnpm store cache on `main`.
+  - Installs dependencies on macOS, Linux, and Windows so that the install action saves each OS's pnpm store cache on `main`. PRs restore that store, or after a lockfile change the newest older one, so they download only the changed packages.
   - Downloads Playwright's Chromium on each OS and saves it on `main`, unless that lockfile's browsers are already cached. Fixture partitions in `test-and-check.yml` restore it with the same key and paths.
 - Why
   - PR and merge queue runs can only restore caches saved on their own ref or on `main`, and the CI workflows never run on `main`. Without this workflow every new PR misses the pnpm store cache, downloads all packages, and then uploads its own copy, which keeps the repository's cache quota full.
