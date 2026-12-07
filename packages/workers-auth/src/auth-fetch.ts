@@ -1,7 +1,7 @@
-import { fetch } from "undici";
+import { fetch, Response } from "undici";
 import { ErrorAuthServerUnreachable } from "./errors";
 import type { OAuthFlowContext } from "./context";
-import type { RequestInit, Response } from "undici";
+import type { RequestInit } from "undici";
 
 /**
  * How long to wait for OAuth and temporary-account requests before giving up.
@@ -146,11 +146,13 @@ export interface FetchAuthEndpointOptions {
 	telemetryMessage: string;
 }
 
+const NULL_BODY_STATUSES = new Set([204, 205, 304]);
+
 /**
  * Send a request to an auth or temporary-account endpoint with a bounded
- * timeout, wrapping any transport/TLS/timeout failure in
- * {@link ErrorAuthServerUnreachable} with the original error preserved on
- * `cause`.
+ * timeout, buffering the small response body inside the same transport
+ * wrapper so both pre-header and mid-body network/TLS/timeout failures surface
+ * as {@link ErrorAuthServerUnreachable} with the original error on `cause`.
  */
 export async function fetchAuthEndpoint(
 	url: string,
@@ -159,16 +161,29 @@ export async function fetchAuthEndpoint(
 ): Promise<Response> {
 	const timeoutMs = options.timeoutMs ?? AUTH_REQUEST_TIMEOUT_MS;
 	try {
-		return await fetch(url, {
+		const response = await fetch(url, {
 			...init,
 			signal: AbortSignal.timeout(timeoutMs),
+		});
+		if (NULL_BODY_STATUSES.has(response.status)) {
+			return new Response(null, {
+				headers: response.headers,
+				status: response.status,
+				statusText: response.statusText,
+			});
+		}
+		const body = await response.arrayBuffer();
+		return new Response(body, {
+			headers: response.headers,
+			status: response.status,
+			statusText: response.statusText,
 		});
 	} catch (e) {
 		if (options.logger && options.debugLabel) {
 			options.logger.debug(options.debugLabel, e);
 		}
-		// `fetch` only rejects when no HTTP response arrived at all, so this is a
-		// network failure rather than a verdict on the credentials.
+		// Any rejection here came from transport/TLS/timeout or a broken response
+		// stream rather than a valid HTTP verdict on the credentials.
 		const detail = describeNetworkErrorCode(e, timeoutMs);
 		const prefix =
 			options.messagePrefix ?? "Could not reach the Cloudflare auth server";

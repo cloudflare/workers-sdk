@@ -1,4 +1,7 @@
-import { AuthenticationError } from "@cloudflare/workers-auth/wrangler";
+import {
+	AuthenticationError,
+	ErrorAuthServerUnreachable,
+} from "@cloudflare/workers-auth/wrangler";
 import { APIError, ParseError } from "@cloudflare/workers-utils";
 import { Cloudflare } from "cloudflare";
 import { beforeEach, describe, it, vi } from "vitest";
@@ -51,6 +54,24 @@ describe("getErrorType", () => {
 				}
 			);
 			const error = new Error("Request failed", { cause });
+
+			expect(getErrorType(error)).toBe("DNSError");
+		});
+
+		it("should return 'DNSError' for nested causes such as ErrorAuthServerUnreachable", ({
+			expect,
+		}) => {
+			const dnsCause = Object.assign(
+				new Error("getaddrinfo ENOTFOUND dash.cloudflare.com"),
+				{
+					code: "ENOTFOUND",
+					hostname: "dash.cloudflare.com",
+				}
+			);
+			const error = new ErrorAuthServerUnreachable(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/device/auth (ENOTFOUND).",
+				{ cause: new TypeError("fetch failed", { cause: dnsCause }) }
+			);
 
 			expect(getErrorType(error)).toBe("DNSError");
 		});
@@ -114,6 +135,20 @@ describe("getErrorType", () => {
 			const error = new Error(
 				"Failed to connect to https://api.cloudflare.com/client/v4/accounts",
 				{ cause }
+			);
+
+			expect(getErrorType(error)).toBe("ConnectionTimeout");
+		});
+
+		it("should return 'ConnectionTimeout' for nested causes such as ErrorAuthServerUnreachable", ({
+			expect,
+		}) => {
+			const timeoutCause = Object.assign(new Error("connect timeout"), {
+				code: "UND_ERR_CONNECT_TIMEOUT",
+			});
+			const error = new ErrorAuthServerUnreachable(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/device/auth (UND_ERR_CONNECT_TIMEOUT).",
+				{ cause: new TypeError("fetch failed", { cause: timeoutCause }) }
 			);
 
 			expect(getErrorType(error)).toBe("ConnectionTimeout");
@@ -459,6 +494,25 @@ describe("handleError", () => {
 		}) => {
 			const cause = new Error("self-signed certificate in certificate chain");
 			const error = new Error("fetch failed", { cause });
+
+			await handleError(error, {}, []);
+
+			expect(std.warn).toContain(
+				"Wrangler detected that a corporate proxy or VPN might be enabled"
+			);
+		});
+
+		it("should log a warning when certificate error is in a nested cause such as ErrorAuthServerUnreachable", async ({
+			expect,
+		}) => {
+			const tlsCause = Object.assign(
+				new Error("unable to get local issuer certificate"),
+				{ code: "UNABLE_TO_GET_ISSUER_CERT_LOCALLY" }
+			);
+			const error = new ErrorAuthServerUnreachable(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/device/auth (UNABLE_TO_GET_ISSUER_CERT_LOCALLY).",
+				{ cause: new TypeError("fetch failed", { cause: tlsCause }) }
+			);
 
 			await handleError(error, {}, []);
 

@@ -474,4 +474,31 @@ describe("device flow unusable responses", () => {
 		await vi.advanceTimersByTimeAsync(30_000);
 		await assertions;
 	});
+
+	it("wraps a device authorization body-read timeout in ErrorAuthServerUnreachable", async ({
+		expect,
+	}) => {
+		msw.use(
+			http.post(
+				"*/oauth2/device/auth",
+				() =>
+					new HttpResponse(
+						new ReadableStream({
+							start(controller) {
+								controller.error(
+									new DOMException("The operation timed out.", "TimeoutError")
+								);
+							},
+						}),
+						{ headers: { "Content-Type": "application/json" } }
+					)
+			)
+		);
+
+		const { ctx } = createTestContext();
+		const error = await login(ctx).catch((err: unknown) => err);
+
+		expect(error).toBeInstanceOf(ErrorAuthServerUnreachable);
+		expect((error as Error).message).toContain("(timed out after 30 seconds)");
+	});
 });

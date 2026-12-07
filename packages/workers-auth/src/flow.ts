@@ -11,7 +11,7 @@ import {
 import { getOauthToken } from "./callback-server";
 import { getAPIToken, requireApiToken } from "./credentials";
 import { getOauthTokenViaDeviceFlow } from "./device-flow";
-import { getRevokeUrlFromEnv, getTokenUrlFromEnv } from "./env-vars";
+import { getRevokeUrlFromEnv } from "./env-vars";
 import { ErrorAuthServerUnreachable } from "./errors";
 import { generateAuthUrl as defaultGenerateAuthUrl } from "./generate-auth-url";
 import { generateRandomState as defaultGenerateRandomState } from "./generate-random-state";
@@ -25,6 +25,7 @@ import type {
 	ApiCredentials,
 	ComplianceConfig,
 } from "@cloudflare/workers-utils";
+import type { Response } from "undici";
 
 /**
  * Reason why {@link OAuthFlowAPI.loginOrRefreshIfRequired} could not
@@ -406,20 +407,6 @@ export function createOAuthFlow(ctx: OAuthFlowContext): OAuthFlowAPI {
 			if (e instanceof ErrorAuthServerUnreachable) {
 				return { status: "unreachable", error: e };
 			}
-			// The token request's timeout can also fire while the response body is
-			// still being read, after `fetchAuthToken` has already returned.
-			if (e instanceof Error && e.name === "TimeoutError") {
-				return {
-					status: "unreachable",
-					error: new ErrorAuthServerUnreachable(
-						`Could not reach the Cloudflare auth server at ${getTokenUrlFromEnv()} (timed out).`,
-						{
-							cause: e,
-							telemetryMessage: "user oauth token endpoint unreachable",
-						}
-					),
-				};
-			}
 			return { status: "rejected" };
 		}
 	}
@@ -513,8 +500,9 @@ export function createOAuthFlow(ctx: OAuthFlowContext): OAuthFlowAPI {
 
 		const revokeUrl = getRevokeUrlFromEnv();
 		let revokedRemotely = true;
+		let response: Response | undefined;
 		try {
-			const response = await fetch(revokeUrl, {
+			response = await fetch(revokeUrl, {
 				method: "POST",
 				body,
 				headers: {
@@ -522,15 +510,6 @@ export function createOAuthFlow(ctx: OAuthFlowContext): OAuthFlowAPI {
 				},
 				signal: AbortSignal.timeout(REVOKE_REQUEST_TIMEOUT_MS),
 			});
-			await response.text(); // blank text? would be nice if it was something meaningful
-			if (!response.ok) {
-				revokedRemotely = false;
-				const status = `HTTP ${response.status} ${response.statusText}`.trim();
-				ctx.logger.warn(
-					`Could not revoke your OAuth token at ${revokeUrl} (${status}).\n` +
-						"Removed local credentials, but the refresh token could not be revoked remotely."
-				);
-			}
 		} catch (e) {
 			revokedRemotely = false;
 			ctx.logger.debug("Failed to revoke OAuth token:", e);
@@ -539,6 +518,20 @@ export function createOAuthFlow(ctx: OAuthFlowContext): OAuthFlowAPI {
 				`Could not reach ${revokeUrl} to revoke your OAuth token${detail}.\n` +
 					"Removed local credentials, but the refresh token could not be revoked remotely."
 			);
+		}
+		if (response) {
+			// Logout only depends on the HTTP status; drain the body so the socket
+			// can be reused, without turning a body-read failure into an unreachable
+			// endpoint warning.
+			await response.text().catch(() => {});
+			if (!response.ok) {
+				revokedRemotely = false;
+				const status = `HTTP ${response.status} ${response.statusText}`.trim();
+				ctx.logger.warn(
+					`Could not revoke your OAuth token at ${revokeUrl} (${status}).\n` +
+						"Removed local credentials, but the refresh token could not be revoked remotely."
+				);
+			}
 		}
 		getStorage(profile).clear();
 		if (revokedRemotely) {

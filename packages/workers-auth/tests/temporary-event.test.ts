@@ -351,4 +351,33 @@ describe("temporary event accounts", () => {
 		);
 		expect((error as Error).cause).toBeInstanceOf(Error);
 	});
+
+	it("wraps temporary-account body-read timeouts in ErrorAuthServerUnreachable", async ({
+		expect,
+	}) => {
+		mockChallenge();
+		msw.use(
+			http.post(
+				PREVIEWS_URL,
+				() =>
+					new HttpResponse(
+						new ReadableStream({
+							start(controller) {
+								controller.error(
+									new DOMException("The operation timed out.", "TimeoutError")
+								);
+							},
+						}),
+						{ headers: { "Content-Type": "application/json" } }
+					)
+			)
+		);
+
+		const error = await createTemporaryPreviewAccount(silentLogger).catch(
+			(cause: unknown) => cause
+		);
+
+		expect(error).toBeInstanceOf(ErrorAuthServerUnreachable);
+		expect((error as Error).message).toContain("(timed out after 30 seconds)");
+	});
 });

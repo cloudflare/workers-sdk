@@ -44,19 +44,39 @@ const SSL_CERT_ERROR_MESSAGES = [
 	SSL_ERROR_UNABLE_TO_GET_ISSUER,
 ];
 
+const MAX_CAUSE_DEPTH = 10;
+
+function collectErrorChain(e: unknown): unknown[] {
+	const chain: unknown[] = [];
+	const seen = new Set<unknown>();
+	let current: unknown = e;
+	let depth = 0;
+	while (
+		current !== undefined &&
+		current !== null &&
+		!seen.has(current) &&
+		depth < MAX_CAUSE_DEPTH
+	) {
+		seen.add(current);
+		chain.push(current);
+		current = current instanceof Error ? current.cause : undefined;
+		depth++;
+	}
+	return chain;
+}
+
 /**
- * Check if an error (or its cause) is related to SSL/TLS certificate validation,
- * which commonly occurs when a corporate proxy or VPN intercepts HTTPS traffic.
+ * Check if an error (or any error in its cause chain) is related to SSL/TLS
+ * certificate validation, which commonly occurs when a corporate proxy or VPN
+ * intercepts HTTPS traffic.
  */
 function isCertificateError(e: unknown): boolean {
-	const message = e instanceof Error ? e.message : String(e);
-	const causeMessage =
-		e instanceof Error && e.cause instanceof Error ? e.cause.message : "";
-
-	return SSL_CERT_ERROR_MESSAGES.some(
-		(errorText) =>
-			message.includes(errorText) || causeMessage.includes(errorText)
-	);
+	return collectErrorChain(e).some((entry) => {
+		const message = entry instanceof Error ? entry.message : String(entry);
+		return SSL_CERT_ERROR_MESSAGES.some((errorText) =>
+			message.includes(errorText)
+		);
+	});
 }
 
 /**
@@ -138,7 +158,7 @@ function isCloudflareAPI(text: string): boolean {
  */
 function isCloudflareAPIDNSError(e: unknown): boolean {
 	// Only handle DNS errors to Cloudflare APIs
-
+	const chain = collectErrorChain(e);
 	const hasDNSErrorCode = (obj: unknown): boolean => {
 		return (
 			obj !== null &&
@@ -148,45 +168,27 @@ function isCloudflareAPIDNSError(e: unknown): boolean {
 		);
 	};
 
-	if (hasDNSErrorCode(e)) {
-		const message = e instanceof Error ? e.message : String(e);
+	const dnsEntry = chain.find(hasDNSErrorCode);
+	if (!dnsEntry) {
+		return false;
+	}
+
+	return chain.some((entry) => {
+		const message = entry instanceof Error ? entry.message : String(entry);
 		if (isCloudflareAPI(message)) {
 			return true;
 		}
-		// Also check hostname property
 		if (
-			e &&
-			typeof e === "object" &&
-			"hostname" in e &&
-			typeof e.hostname === "string"
+			typeof entry === "object" &&
+			entry !== null &&
+			"hostname" in entry &&
+			typeof entry.hostname === "string" &&
+			isCloudflareAPI(entry.hostname)
 		) {
-			if (isCloudflareAPI(e.hostname)) {
-				return true;
-			}
-		}
-	}
-
-	// Errors are often wrapped, so check the cause chain as well
-	if (e instanceof Error && e.cause && hasDNSErrorCode(e.cause)) {
-		const causeMessage =
-			e.cause instanceof Error ? e.cause.message : String(e.cause);
-		const parentMessage = e.message;
-		if (isCloudflareAPI(causeMessage) || isCloudflareAPI(parentMessage)) {
 			return true;
 		}
-		// Check hostname in cause
-		if (
-			typeof e.cause === "object" &&
-			"hostname" in e.cause &&
-			typeof e.cause.hostname === "string"
-		) {
-			if (isCloudflareAPI(e.cause.hostname)) {
-				return true;
-			}
-		}
-	}
-
-	return false;
+		return false;
+	});
 }
 
 /**
@@ -200,6 +202,7 @@ function isCloudflareAPIDNSError(e: unknown): boolean {
 function isCloudflareAPIConnectionTimeoutError(e: unknown): boolean {
 	// Only handle timeouts to Cloudflare APIs - timeouts to user endpoints
 	// (e.g., in dev server or user's own APIs) may indicate actual bugs
+	const chain = collectErrorChain(e);
 	const hasTimeoutCode = (obj: unknown): boolean => {
 		return (
 			obj !== null &&
@@ -209,24 +212,14 @@ function isCloudflareAPIConnectionTimeoutError(e: unknown): boolean {
 		);
 	};
 
-	if (hasTimeoutCode(e)) {
-		const message = e instanceof Error ? e.message : String(e);
-		if (isCloudflareAPI(message)) {
-			return true;
-		}
+	if (!chain.some(hasTimeoutCode)) {
+		return false;
 	}
 
-	// Errors are often wrapped, so check the cause chain as well
-	if (e instanceof Error && e.cause && hasTimeoutCode(e.cause)) {
-		const causeMessage =
-			e.cause instanceof Error ? e.cause.message : String(e.cause);
-		const parentMessage = e.message;
-		if (isCloudflareAPI(causeMessage) || isCloudflareAPI(parentMessage)) {
-			return true;
-		}
-	}
-
-	return false;
+	return chain.some((entry) => {
+		const message = entry instanceof Error ? entry.message : String(entry);
+		return isCloudflareAPI(message);
+	});
 }
 
 /**
