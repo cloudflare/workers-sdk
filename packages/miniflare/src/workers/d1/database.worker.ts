@@ -257,10 +257,14 @@ export class D1DatabaseObject extends MiniflareDurableObject {
 			noData: Boolean(noData),
 			tables,
 		};
-		return Response.json({
-			success: true,
-			results: [Array.from(dumpSql(this.state.storage.sql, options))],
-			meta: {},
-		});
+		try {
+			return Response.json({
+				success: true,
+				results: [Array.from(dumpSql(this.state.storage.sql, options))],
+				meta: {},
+			});
+		} catch (error) {
+			throw new D1Error(error);
+		}
 	}
 }

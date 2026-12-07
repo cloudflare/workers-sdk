@@ -30,6 +30,7 @@ describe("D1 API", () => {
 		mf = new Miniflare({
 			inspectorPort: 0,
 			unsafeLocalExplorer: true,
+			upstream: "https://upstream.invalid/",
 			workers: [
 				{
 					config: {
@@ -123,8 +124,9 @@ INSERT INTO users (name, email) VALUES ('Bob', 'bob@example.com');
 	});
 
 	async function postD1(databaseId: string, operation: string, body: object) {
-		return mf.dispatchFetch(
-			`${BASE_URL}/d1/database/${databaseId}/${operation}`,
+		const { origin } = await mf.ready;
+		return fetch(
+			`${origin}${CorePaths.EXPLORER}/api/d1/database/${databaseId}/${operation}`,
 			{
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
@@ -180,7 +182,8 @@ INSERT INTO users (name, email) VALUES ('Bob', 'bob@example.com');
 		if (!downloadUrl) {
 			throw new Error("Expected a D1 download URL.");
 		}
-		const download = await mf.dispatchFetch(downloadUrl);
+		expect(new URL(downloadUrl).origin).toBe((await mf.ready).origin);
+		const download = await fetch(downloadUrl);
 		const sql = await download.text();
 		expect(download.status).toBe(200);
 		expect(sql).toContain("CREATE TABLE users");
@@ -192,7 +195,8 @@ INSERT INTO users (name, email) VALUES ('Bob', 'bob@example.com');
 			expect
 		);
 
-		const upload = await mf.dispatchFetch(uploadUrl, {
+		expect(new URL(uploadUrl).origin).toBe((await mf.ready).origin);
+		const upload = await fetch(uploadUrl, {
 			method: "PUT",
 			body: sql,
 		});
@@ -337,6 +341,29 @@ INSERT INTO users (name, email) VALUES ('Bob', 'bob@example.com');
 		expect(download.status).toBe(200);
 		expect(sql).toContain("CREATE TABLE users");
 		expect(sql).not.toContain("INSERT INTO");
+	});
+
+	test("returns a terminal export error for unsupported virtual tables", async ({
+		expect,
+	}) => {
+		const setup = await postD1("virtual-table-db", "raw", {
+			sql: "CREATE VIRTUAL TABLE documents USING fts5(title)",
+		});
+		await expectValidResponse(setup, zD1RawDatabaseQueryResponse, expect);
+
+		const response = await postD1("virtual-table-db", "export", {
+			output_format: "polling",
+		});
+		const data = await expectValidResponse(
+			response,
+			zD1ExportDatabaseResponse,
+			expect
+		);
+		expect(data.result).toMatchObject({
+			status: "error",
+			error:
+				"D1 Export error: cannot export databases with Virtual Tables (fts5)",
+		});
 	});
 
 	describe("POST /d1/database/:database_id/raw", () => {

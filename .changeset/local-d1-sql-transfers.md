@@ -1,6 +1,6 @@
 ---
 "miniflare": minor
-"@cloudflare/workers-utils": patch
+"@cloudflare/workers-utils": minor
 ---
 
 Add D1 SQL import and export to the Local Explorer API

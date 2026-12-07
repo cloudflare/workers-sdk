@@ -35,8 +35,9 @@ type Transfer = {
 	| { type: "export"; result: ExportResult }
 );
 
-// Keep payloads off the isolate heap. Files live under the Miniflare instance's
-// temporary directory and are removed when the instance is disposed.
+// Transfer records belong to this Explorer isolate. Payloads are staged in
+// Miniflare's temporary directory between requests. Ingest reads the whole
+// SQL file for one atomic batch, like Wrangler.
 const transfers = new Map<string, Transfer>();
 const transferLifetime = 60 * 60 * 1000;
 
