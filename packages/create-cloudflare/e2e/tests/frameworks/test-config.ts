@@ -353,6 +353,8 @@ function getFrameworkTestConfig(pm: string): NamedFrameworkTestConfig[] {
 		},
 		{
 			name: "qwik:pages",
+			// TODO: Re-enable once Qwik Pages supports Workers types with generic typed arrays.
+			quarantine: pm === "pnpm",
 			// Cold npm installs and builds can exceed the default five-minute budget.
 			timeout: pm === "npm" ? LONG_TIMEOUT : undefined,
 			argv: ["--platform", "pages"],
