@@ -1,4 +1,4 @@
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import {
 	afterAll,
@@ -7,8 +7,10 @@ import {
 	beforeEach,
 	describe,
 	it,
+	vi,
 } from "vitest";
 import { clearAccessCaches } from "../src/access";
+import { ErrorAuthServerUnreachable } from "../src/errors";
 import { createOAuthFlow } from "../src/flow";
 import type { UserAuthConfig } from "../src/config-file/auth";
 import type { OAuthFlowContext } from "../src/context";
@@ -20,6 +22,8 @@ beforeAll(() => msw.listen({ onUnhandledRequest: "error" }));
 afterEach(() => {
 	msw.restoreHandlers();
 	msw.resetHandlers();
+	vi.useRealTimers();
+	vi.restoreAllMocks();
 });
 afterAll(() => msw.close());
 
@@ -420,5 +424,54 @@ describe("device flow unusable responses", () => {
 			"The device authorization endpoint returned a response that could not be interpreted (HTTP 200 OK)."
 		);
 		expect(opened).toEqual([]);
+	});
+
+	it("wraps device authorization network errors in ErrorAuthServerUnreachable with cause", async ({
+		expect,
+	}) => {
+		msw.use(http.post("*/oauth2/device/auth", () => HttpResponse.error()));
+
+		const { ctx } = createTestContext();
+		const error = await login(ctx).catch((err: unknown) => err);
+
+		expect(error).toBeInstanceOf(ErrorAuthServerUnreachable);
+		expect((error as Error).message).toContain(
+			"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/device/auth"
+		);
+		expect((error as Error).cause).toBeInstanceOf(Error);
+	});
+
+	it("times out a stalled device authorization request with ErrorAuthServerUnreachable", async ({
+		expect,
+	}) => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+			const controller = new AbortController();
+			setTimeout(
+				() =>
+					controller.abort(
+						new DOMException("The operation timed out.", "TimeoutError")
+					),
+				ms
+			);
+			return controller.signal;
+		});
+		msw.use(
+			http.post("*/oauth2/device/auth", async () => {
+				await delay("infinite");
+				return HttpResponse.json({});
+			})
+		);
+
+		const { ctx } = createTestContext();
+		const pending = login(ctx);
+		const assertions = Promise.all([
+			expect(pending).rejects.toBeInstanceOf(ErrorAuthServerUnreachable),
+			expect(pending).rejects.toThrow(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/device/auth (timed out after 30 seconds)."
+			),
+		]);
+		await vi.advanceTimersByTimeAsync(30_000);
+		await assertions;
 	});
 });

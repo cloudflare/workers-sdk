@@ -20,6 +20,9 @@ const flow = vi.hoisted(() => ({
 	getActiveProfile: vi.fn(() => "default"),
 	getActiveTemporaryAccount: vi.fn(() => undefined),
 	getAPIToken: vi.fn((): { apiToken: string } | undefined => undefined),
+	getOAuthTokenFromLocalState: vi.fn(
+		async (): Promise<string | undefined> => undefined
+	),
 	isTemporaryAllowed: vi.fn(() => false),
 	login: vi.fn(async () => true),
 	loginOrRefreshIfRequired: vi.fn(async (): Promise<LoginOrRefreshResult> => ({
@@ -566,5 +569,19 @@ describe("account precedence", () => {
 		).toThrow(
 			'Invalid account ID "invalid account" set in the `CLOUDFLARE_ACCOUNT_ID` environment variable.'
 		);
+	});
+
+	it("forwards getOAuthTokenFromLocalState options to the underlying OAuth flow", async ({
+		expect,
+	}) => {
+		flow.getOAuthTokenFromLocalState.mockResolvedValueOnce("token-123");
+		const auth = createCloudflareAuth(CF_CLI, createTestContext());
+
+		await expect(
+			auth.getOAuthTokenFromLocalState({ throwOnUnreachable: true })
+		).resolves.toBe("token-123");
+		expect(flow.getOAuthTokenFromLocalState).toHaveBeenCalledWith({
+			throwOnUnreachable: true,
+		});
 	});
 });

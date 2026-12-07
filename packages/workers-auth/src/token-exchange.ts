@@ -13,15 +13,14 @@
  * limitations under the License.
  */
 import assert from "node:assert";
-import { fetch } from "undici";
 import { domainUsesAccess, getCloudflareAccessHeaders } from "./access";
+import { fetchAuthEndpoint } from "./auth-fetch";
 import {
 	getAuthDomainFromEnv,
 	getAuthUrlFromEnv,
 	getTokenUrlFromEnv,
 } from "./env-vars";
 import {
-	ErrorAuthServerUnreachable,
 	ErrorInvalidReturnedStateParam,
 	ErrorUnknown,
 	toErrorClass,
@@ -39,13 +38,6 @@ export interface AccessContext {
 	scopes?: string[];
 	refreshToken?: RefreshToken;
 }
-
-/**
- * How long to wait for the token endpoint before giving up. It normally
- * answers in well under a second, but a stalled proxy tunnel can otherwise
- * leave the request hanging for many minutes with no output.
- */
-const TOKEN_REQUEST_TIMEOUT_MS = 30_000;
 
 type TokenResponse =
 	| {
@@ -359,42 +351,32 @@ export async function fetchAuthToken(
 		});
 		Object.assign(headers, accessHeaders);
 	}
-	logger.debug("Fetching auth token from", getTokenUrlFromEnv());
-	try {
-		const response = await fetch(getTokenUrlFromEnv(), {
+	const tokenUrl = getTokenUrlFromEnv();
+	logger.debug("Fetching auth token from", tokenUrl);
+	const response = await fetchAuthEndpoint(
+		tokenUrl,
+		{
 			method: "POST",
 			body: body.toString(),
 			headers,
-			signal: AbortSignal.timeout(TOKEN_REQUEST_TIMEOUT_MS),
-		});
-		if (!response.ok) {
-			// Log at debug level — callers handle non-OK responses and surface
-			// structured errors, so an error-level log here would be redundant
-			// noise that confuses users with multiple error messages.
-			logger.debug(
-				"Failed to fetch auth token:",
-				response.status,
-				response.statusText
-			);
+		},
+		{
+			logger,
+			debugLabel: "Failed to fetch auth token:",
+			telemetryMessage: "user oauth token endpoint unreachable",
 		}
-		return response;
-	} catch (e) {
-		// Log at debug level — the error is re-thrown for the caller to handle.
-		logger.debug("Failed to fetch auth token:", e);
-		// `fetch` only rejects when no HTTP response arrived at all, so this is a
-		// network failure rather than a verdict on the credentials.
-		const cause = (e as { cause?: { code?: unknown } } | undefined)?.cause;
-		const code =
-			(e as Error | undefined)?.name === "TimeoutError"
-				? ` (timed out after ${TOKEN_REQUEST_TIMEOUT_MS / 1000} seconds)`
-				: typeof cause?.code === "string"
-					? ` (${cause.code})`
-					: "";
-		throw new ErrorAuthServerUnreachable(
-			`Could not reach the Cloudflare auth server at ${getTokenUrlFromEnv()}${code}.`,
-			{ cause: e, telemetryMessage: "user oauth token endpoint unreachable" }
+	);
+	if (!response.ok) {
+		// Log at debug level — callers handle non-OK responses and surface
+		// structured errors, so an error-level log here would be redundant
+		// noise that confuses users with multiple error messages.
+		logger.debug(
+			"Failed to fetch auth token:",
+			response.status,
+			response.statusText
 		);
 	}
+	return response;
 }
 
 async function getJSONFromResponse(

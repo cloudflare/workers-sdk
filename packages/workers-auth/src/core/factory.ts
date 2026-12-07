@@ -45,6 +45,7 @@ import type {
 } from "../context";
 import type { CredentialStore } from "../credential-store";
 import type {
+	GetOAuthTokenOptions,
 	LoginOrRefreshFailureReason,
 	LoginOrRefreshResult,
 	LoginProps,
@@ -120,7 +121,9 @@ export interface CloudflareAuth {
 		props?: CloudflareLoginProps
 	) => Promise<LoginOrRefreshResult>;
 	/** Read the OAuth access token from local state, refreshing first if needed. */
-	getOAuthTokenFromLocalState: () => Promise<string | undefined>;
+	getOAuthTokenFromLocalState: (
+		options?: GetOAuthTokenOptions
+	) => Promise<string | undefined>;
 	/** Scopes granted to the stored OAuth token, or `undefined` when not OAuth-logged-in. */
 	getScopes: () => string[] | undefined;
 
@@ -374,8 +377,10 @@ export function createCloudflareAuth(
 		);
 	}
 
-	async function getOAuthTokenFromLocalState(): Promise<string | undefined> {
-		return oauthFlow.getOAuthTokenFromLocalState();
+	async function getOAuthTokenFromLocalState(
+		options?: GetOAuthTokenOptions
+	): Promise<string | undefined> {
+		return oauthFlow.getOAuthTokenFromLocalState(options);
 	}
 
 	function getScopes(): string[] | undefined {

@@ -1,6 +1,7 @@
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, it, vi } from "vitest";
+import { ErrorAuthServerUnreachable } from "../src/errors";
 import {
 	createTemporaryPreviewAccount,
 	getOrCreateTemporaryPreviewAccount,
@@ -316,5 +317,38 @@ describe("temporary event accounts", () => {
 			"Failed to create a temporary preview account (500 Internal Server Error)"
 		);
 		expect(String(error)).not.toContain(BACKEND_MESSAGE);
+	});
+
+	it("wraps challenge network failures in ErrorAuthServerUnreachable with cause", async ({
+		expect,
+	}) => {
+		msw.use(http.post(`${PREVIEWS_URL}/challenge`, () => HttpResponse.error()));
+
+		const error = await createTemporaryPreviewAccount(silentLogger).catch(
+			(cause: unknown) => cause
+		);
+
+		expect(error).toBeInstanceOf(ErrorAuthServerUnreachable);
+		expect((error as Error).message).toContain(
+			`Could not reach the Cloudflare temporary account service at ${PREVIEWS_URL}/challenge`
+		);
+		expect((error as Error).cause).toBeInstanceOf(Error);
+	});
+
+	it("wraps account creation network failures in ErrorAuthServerUnreachable with cause", async ({
+		expect,
+	}) => {
+		mockChallenge();
+		msw.use(http.post(PREVIEWS_URL, () => HttpResponse.error()));
+
+		const error = await createTemporaryPreviewAccount(silentLogger).catch(
+			(cause: unknown) => cause
+		);
+
+		expect(error).toBeInstanceOf(ErrorAuthServerUnreachable);
+		expect((error as Error).message).toContain(
+			`Could not reach the Cloudflare temporary account service at ${PREVIEWS_URL}`
+		);
+		expect((error as Error).cause).toBeInstanceOf(Error);
 	});
 });

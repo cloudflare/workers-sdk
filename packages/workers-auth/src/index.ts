@@ -37,10 +37,12 @@ export {
 
 export { createOAuthFlow } from "./flow";
 export type {
+	GetOAuthTokenOptions,
 	LoginOrRefreshFailureReason,
 	LoginOrRefreshResult,
 	LoginProps,
 } from "./flow";
+export { ErrorAuthServerUnreachable } from "./errors";
 
 export { generateAuthUrl } from "./generate-auth-url";
 

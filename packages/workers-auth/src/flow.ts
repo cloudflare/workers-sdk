@@ -4,10 +4,14 @@ import {
 } from "@cloudflare/workers-utils";
 import dedent from "ts-dedent";
 import { fetch } from "undici";
+import {
+	describeNetworkErrorDetail,
+	REVOKE_REQUEST_TIMEOUT_MS,
+} from "./auth-fetch";
 import { getOauthToken } from "./callback-server";
 import { getAPIToken, requireApiToken } from "./credentials";
 import { getOauthTokenViaDeviceFlow } from "./device-flow";
-import { getRevokeUrlFromEnv } from "./env-vars";
+import { getRevokeUrlFromEnv, getTokenUrlFromEnv } from "./env-vars";
 import { ErrorAuthServerUnreachable } from "./errors";
 import { generateAuthUrl as defaultGenerateAuthUrl } from "./generate-auth-url";
 import { generateRandomState as defaultGenerateRandomState } from "./generate-random-state";
@@ -86,6 +90,18 @@ export interface LoginProps {
 	device?: boolean;
 }
 
+/** Options for {@link OAuthFlowAPI.getOAuthTokenFromLocalState}. */
+export interface GetOAuthTokenOptions {
+	/**
+	 * When `true`, throw {@link ErrorAuthServerUnreachable} if the stored access
+	 * token is expired and the auth server cannot be reached to refresh it,
+	 * instead of collapsing the network failure into `undefined`.
+	 *
+	 * Defaults to `false` for backwards compatibility.
+	 */
+	throwOnUnreachable?: boolean;
+}
+
 /**
  * Public surface returned by {@link createOAuthFlow}.
  */
@@ -145,12 +161,16 @@ export interface OAuthFlowAPI {
 	/**
 	 * Read the OAuth access token from local state, refreshing it first if
 	 * needed. Returns `undefined` when there is no stored OAuth token or the
-	 * refresh fails.
+	 * refresh fails. When `options.throwOnUnreachable` is `true`, network/TLS
+	 * failures during refresh throw {@link ErrorAuthServerUnreachable} instead
+	 * of returning `undefined`.
 	 *
 	 * This intentionally does NOT consult env credentials — callers that want
 	 * env-or-OAuth resolution should check env first themselves.
 	 */
-	getOAuthTokenFromLocalState(): Promise<string | undefined>;
+	getOAuthTokenFromLocalState(
+		options?: GetOAuthTokenOptions
+	): Promise<string | undefined>;
 
 	/**
 	 * Resolve API credentials, preferring an active temporary preview account
@@ -331,13 +351,16 @@ export function createOAuthFlow(ctx: OAuthFlowContext): OAuthFlowAPI {
 		return Boolean(accessToken && new Date() >= new Date(accessToken.expiry));
 	}
 
+	type RefreshResult =
+		| { status: "refreshed" }
+		| { status: "rejected" }
+		| { status: "unreachable"; error: ErrorAuthServerUnreachable };
+
 	/**
 	 * `"unreachable"` means no response arrived from the token endpoint, so the
 	 * refresh token may well still be valid: callers must not ask for a new login.
 	 */
-	async function refreshToken(
-		profile?: string
-	): Promise<"refreshed" | "rejected" | "unreachable"> {
+	async function refreshToken(profile?: string): Promise<RefreshResult> {
 		const storage = getStorage(profile);
 
 		try {
@@ -352,7 +375,7 @@ export function createOAuthFlow(ctx: OAuthFlowContext): OAuthFlowAPI {
 				new Date() < new Date(stored.accessToken.expiry)
 			) {
 				// Reusing credentials must not write an older snapshot back to disk.
-				return "refreshed";
+				return { status: "refreshed" };
 			}
 
 			const {
@@ -375,17 +398,29 @@ export function createOAuthFlow(ctx: OAuthFlowContext): OAuthFlowAPI {
 				refresh_token,
 				scopes,
 			});
-			return "refreshed";
+			return { status: "refreshed" };
 		} catch (e) {
 			ctx.logger.debug(
 				`Token refresh failed: ${e instanceof Error ? e.message : String(e)}`
 			);
+			if (e instanceof ErrorAuthServerUnreachable) {
+				return { status: "unreachable", error: e };
+			}
 			// The token request's timeout can also fire while the response body is
 			// still being read, after `fetchAuthToken` has already returned.
-			return e instanceof ErrorAuthServerUnreachable ||
-				(e instanceof Error && e.name === "TimeoutError")
-				? "unreachable"
-				: "rejected";
+			if (e instanceof Error && e.name === "TimeoutError") {
+				return {
+					status: "unreachable",
+					error: new ErrorAuthServerUnreachable(
+						`Could not reach the Cloudflare auth server at ${getTokenUrlFromEnv()} (timed out).`,
+						{
+							cause: e,
+							telemetryMessage: "user oauth token endpoint unreachable",
+						}
+					),
+				};
+			}
+			return { status: "rejected" };
 		}
 	}
 
@@ -421,11 +456,11 @@ export function createOAuthFlow(ctx: OAuthFlowContext): OAuthFlowAPI {
 			// We're logged in, but the refresh token seems to have expired,
 			// so let's try to refresh it
 			const refreshed = await refreshToken(props.profile);
-			if (refreshed === "refreshed") {
+			if (refreshed.status === "refreshed") {
 				// The token was refreshed, so we're done here
 				return { loggedIn: true };
 			}
-			if (refreshed === "unreachable") {
+			if (refreshed.status === "unreachable") {
 				// A network failure says nothing about the refresh token, and a
 				// browser login would need the same unreachable server.
 				return { loggedIn: false, reason: "token-refresh-unreachable" };
@@ -476,20 +511,45 @@ export function createOAuthFlow(ctx: OAuthFlowContext): OAuthFlowAPI {
 			`token_type_hint=refresh_token&` +
 			`token=${encodeURIComponent(storedRefreshToken.value || "")}`;
 
-		const response = await fetch(getRevokeUrlFromEnv(), {
-			method: "POST",
-			body,
-			headers: {
-				"Content-Type": "application/x-www-form-urlencoded",
-			},
-		});
-		await response.text(); // blank text? would be nice if it was something meaningful
+		const revokeUrl = getRevokeUrlFromEnv();
+		let revokedRemotely = true;
+		try {
+			const response = await fetch(revokeUrl, {
+				method: "POST",
+				body,
+				headers: {
+					"Content-Type": "application/x-www-form-urlencoded",
+				},
+				signal: AbortSignal.timeout(REVOKE_REQUEST_TIMEOUT_MS),
+			});
+			await response.text(); // blank text? would be nice if it was something meaningful
+			if (!response.ok) {
+				revokedRemotely = false;
+				const status = `HTTP ${response.status} ${response.statusText}`.trim();
+				ctx.logger.warn(
+					`Could not revoke your OAuth token at ${revokeUrl} (${status}).\n` +
+						"Removed local credentials, but the refresh token could not be revoked remotely."
+				);
+			}
+		} catch (e) {
+			revokedRemotely = false;
+			ctx.logger.debug("Failed to revoke OAuth token:", e);
+			const detail = describeNetworkErrorDetail(e, REVOKE_REQUEST_TIMEOUT_MS);
+			ctx.logger.warn(
+				`Could not reach ${revokeUrl} to revoke your OAuth token${detail}.\n` +
+					"Removed local credentials, but the refresh token could not be revoked remotely."
+			);
+		}
 		getStorage(profile).clear();
-		ctx.logger.log(`Successfully logged out.`);
+		if (revokedRemotely) {
+			ctx.logger.log(`Successfully logged out.`);
+		}
 		ctx.purgeOnLoginOrLogout?.();
 	}
 
-	async function getOAuthTokenFromLocalState(): Promise<string | undefined> {
+	async function getOAuthTokenFromLocalState(
+		options?: GetOAuthTokenOptions
+	): Promise<string | undefined> {
 		// Check if we have an OAuth token
 		let stored = readStoredAuthState({
 			warningLogger: ctx.logger,
@@ -507,7 +567,11 @@ export function createOAuthFlow(ctx: OAuthFlowContext): OAuthFlowAPI {
 		const expired =
 			stored.accessToken && new Date() >= new Date(stored.accessToken.expiry);
 		if (expired) {
-			if ((await refreshToken()) !== "refreshed") {
+			const refreshed = await refreshToken();
+			if (refreshed.status === "unreachable" && options?.throwOnUnreachable) {
+				throw refreshed.error;
+			}
+			if (refreshed.status !== "refreshed") {
 				return undefined;
 			}
 			// Re-read after the refresh has persisted the new token to disk.

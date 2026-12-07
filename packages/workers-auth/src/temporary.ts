@@ -5,7 +5,8 @@ import {
 	getCloudflareApiBaseUrl,
 	UserError,
 } from "@cloudflare/workers-utils";
-import { fetch, Headers } from "undici";
+import { Headers } from "undici";
+import { fetchAuthEndpoint } from "./auth-fetch";
 import { POW_MAX_ITERATIONS, solveChallenge } from "./pow";
 import type {
 	TemporaryAccountStorage,
@@ -218,11 +219,18 @@ async function requestPowSolution(
 ): Promise<PowSolution> {
 	const headers = new Headers({ "Content-Type": "application/json" });
 	addCustomApiHeaders(headers);
-	const response = await fetch(getTemporaryPreviewChallengeUrl(), {
-		method: "POST",
-		headers,
-		body: "{}",
-	});
+	const response = await fetchAuthEndpoint(
+		getTemporaryPreviewChallengeUrl(),
+		{
+			method: "POST",
+			headers,
+			body: "{}",
+		},
+		{
+			messagePrefix: "Could not reach the Cloudflare temporary account service",
+			telemetryMessage: "deploy temporary account challenge unreachable",
+		}
+	);
 
 	if (!response.ok) {
 		throw new FatalError(
@@ -295,18 +303,25 @@ export async function createTemporaryPreviewAccount(
 
 	const headers = new Headers({ "Content-Type": "application/json" });
 	addCustomApiHeaders(headers);
-	const response = await fetch(getTemporaryPreviewUrl(), {
-		method: "POST",
-		headers,
-		body: JSON.stringify({
-			termsOfService: TEMPORARY_TERMS_URLS.termsOfService,
-			privacyPolicy: TEMPORARY_TERMS_URLS.privacyPolicy,
-			acceptTermsOfService: "yes",
-			challengeToken: pow.challengeToken,
-			solution: pow.solution,
-			...(request?.eventCode ? { eventCode: request.eventCode } : {}),
-		}),
-	});
+	const response = await fetchAuthEndpoint(
+		getTemporaryPreviewUrl(),
+		{
+			method: "POST",
+			headers,
+			body: JSON.stringify({
+				termsOfService: TEMPORARY_TERMS_URLS.termsOfService,
+				privacyPolicy: TEMPORARY_TERMS_URLS.privacyPolicy,
+				acceptTermsOfService: "yes",
+				challengeToken: pow.challengeToken,
+				solution: pow.solution,
+				...(request?.eventCode ? { eventCode: request.eventCode } : {}),
+			}),
+		},
+		{
+			messagePrefix: "Could not reach the Cloudflare temporary account service",
+			telemetryMessage: "deploy temporary account create unreachable",
+		}
+	);
 
 	if (!response.ok) {
 		if (request?.eventCode) {

@@ -1,7 +1,7 @@
 import { UserError } from "@cloudflare/workers-utils";
 import dedent from "ts-dedent";
-import { fetch } from "undici";
 import { domainUsesAccess, getCloudflareAccessHeaders } from "./access";
+import { fetchAuthEndpoint } from "./auth-fetch";
 import { getAuthDomainFromEnv, getDeviceAuthUrl } from "./env-vars";
 import { toErrorClass } from "./errors";
 import {
@@ -266,11 +266,19 @@ async function requestDeviceAuthorization(
 	);
 	const deviceAuthUrl = getDeviceAuthUrl();
 	logger.debug("Fetching device authorization from", deviceAuthUrl);
-	const response = await fetch(deviceAuthUrl, {
-		method: "POST",
-		body: params.toString(),
-		headers,
-	});
+	const response = await fetchAuthEndpoint(
+		deviceAuthUrl,
+		{
+			method: "POST",
+			body: params.toString(),
+			headers,
+		},
+		{
+			logger,
+			debugLabel: "Failed to fetch device authorization:",
+			telemetryMessage: "user oauth device endpoint unreachable",
+		}
+	);
 
 	if (!response.ok) {
 		const body = await readJson(response, logger).catch(() => undefined);
