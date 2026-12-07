@@ -177,44 +177,215 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - macos-latest
-          - ubuntu-latest
-          - windows-latest
-        suite:
-          - packages-and-tools
-          - integrations
-          - runtime
-          - fixtures
-          - dev-registry
-        shard: [1, 2]
-        exclude:
-          # The other packages run once per OS; tools and release source maps
-          # are tested on Linux only.
-          # dev-registry starts independently to avoid a long tail of fixtures.
-          - suite: packages-and-tools
-            shard: 2
-          - suite: integrations
-            shard: 2
-          - suite: dev-registry
-            shard: 2
+        # One row per partition. `shards` is the partition count for that suite on
+        # that OS: runtime uses Vitest file shards, fixtures use whole-package shards
+        # balanced by `tools/test/run-fixture-shard.ts`. Counts keep each partition
+        # near the same wall time; macOS and Windows runners are slower than Linux.
+        # dev-registry runs alone so it cannot queue behind other fixtures.
         include:
-          - os: macos-latest
-            description: macOS
-            runtime-shards: 2
-          - os: ubuntu-latest
-            description: Linux
-            runtime-shards: 2
-          - os: windows-latest
-            description: Windows
-            runtime-shards: 3
-          # The Windows runtime partitions take longer than the other OSes.
-          - os: windows-latest
-            description: Windows
-            suite: runtime
-            shard: 3
-            runtime-shards: 3
-
+          - {
+              os: ubuntu-latest,
+              description: Linux,
+              suite: packages-and-tools,
+              shard: 1,
+              shards: 1,
+            }
+          - {
+              os: ubuntu-latest,
+              description: Linux,
+              suite: integrations,
+              shard: 1,
+              shards: 1,
+            }
+          - {
+              os: ubuntu-latest,
+              description: Linux,
+              suite: runtime,
+              shard: 1,
+              shards: 3,
+            }
+          - {
+              os: ubuntu-latest,
+              description: Linux,
+              suite: runtime,
+              shard: 2,
+              shards: 3,
+            }
+          - {
+              os: ubuntu-latest,
+              description: Linux,
+              suite: runtime,
+              shard: 3,
+              shards: 3,
+            }
+          - {
+              os: ubuntu-latest,
+              description: Linux,
+              suite: fixtures,
+              shard: 1,
+              shards: 2,
+            }
+          - {
+              os: ubuntu-latest,
+              description: Linux,
+              suite: fixtures,
+              shard: 2,
+              shards: 2,
+            }
+          - {
+              os: ubuntu-latest,
+              description: Linux,
+              suite: dev-registry,
+              shard: 1,
+              shards: 1,
+            }
+          - {
+              os: macos-latest,
+              description: macOS,
+              suite: packages-and-tools,
+              shard: 1,
+              shards: 1,
+            }
+          - {
+              os: macos-latest,
+              description: macOS,
+              suite: integrations,
+              shard: 1,
+              shards: 1,
+            }
+          - {
+              os: macos-latest,
+              description: macOS,
+              suite: runtime,
+              shard: 1,
+              shards: 4,
+            }
+          - {
+              os: macos-latest,
+              description: macOS,
+              suite: runtime,
+              shard: 2,
+              shards: 4,
+            }
+          - {
+              os: macos-latest,
+              description: macOS,
+              suite: runtime,
+              shard: 3,
+              shards: 4,
+            }
+          - {
+              os: macos-latest,
+              description: macOS,
+              suite: runtime,
+              shard: 4,
+              shards: 4,
+            }
+          - {
+              os: macos-latest,
+              description: macOS,
+              suite: fixtures,
+              shard: 1,
+              shards: 3,
+            }
+          - {
+              os: macos-latest,
+              description: macOS,
+              suite: fixtures,
+              shard: 2,
+              shards: 3,
+            }
+          - {
+              os: macos-latest,
+              description: macOS,
+              suite: fixtures,
+              shard: 3,
+              shards: 3,
+            }
+          - {
+              os: macos-latest,
+              description: macOS,
+              suite: dev-registry,
+              shard: 1,
+              shards: 1,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: packages-and-tools,
+              shard: 1,
+              shards: 1,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: integrations,
+              shard: 1,
+              shards: 1,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: runtime,
+              shard: 1,
+              shards: 5,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: runtime,
+              shard: 2,
+              shards: 5,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: runtime,
+              shard: 3,
+              shards: 5,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: runtime,
+              shard: 4,
+              shards: 5,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: runtime,
+              shard: 5,
+              shards: 5,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: fixtures,
+              shard: 1,
+              shards: 3,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: fixtures,
+              shard: 2,
+              shards: 3,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: fixtures,
+              shard: 3,
+              shards: 3,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: dev-registry,
+              shard: 1,
+              shards: 1,
+            }
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout Repo
@@ -318,14 +489,14 @@ jobs:
 
       - name: Run tests (Wrangler and Miniflare shard)
         if: steps.changes.outputs.everything_but_markdown == 'true' && matrix.suite == 'runtime'
-        # Use Vitest's complete file partition: three shards on Windows, two elsewhere.
+        # Use Vitest's complete file partition, sized per OS in the matrix.
         # Keep Miniflare's single worker and Wrangler's per-file isolation.
         run: |
           mkdir -p .turbo/ci-logs
           pnpm run test:ci:logged .turbo/ci-logs/runtime.log run test:ci --summarize --log-order=stream --concurrency=2 --filter=wrangler --filter=miniflare
         shell: bash
         env:
-          CI_TEST_SHARD: ${{ format('{0}/{1}', matrix.shard, matrix.runtime-shards) }}
+          CI_TEST_SHARD: ${{ format('{0}/{1}', matrix.shard, matrix.shards) }}
           NODE_OPTIONS: "--max_old_space_size=8192"
           WRANGLER_LOG_PATH: ${{ runner.temp }}/wrangler-debug-logs/
           TEST_REPORT_PATH: ${{ runner.temp }}/test-report/packages/index.html
@@ -349,10 +520,10 @@ jobs:
         # Each runner keeps concurrency=2 to limit workerd resource contention.
         run: |
           mkdir -p .turbo/ci-logs
-          pnpm run test:ci:logged .turbo/ci-logs/fixtures.log run test:ci:fixtures --group=remaining --shard="$TEST_SHARD/2"
+          pnpm run test:ci:logged .turbo/ci-logs/fixtures.log run test:ci:fixtures --group=remaining --shard="$TEST_SHARD"
         shell: bash
         env:
-          TEST_SHARD: ${{ matrix.shard }}
+          TEST_SHARD: ${{ format('{0}/{1}', matrix.shard, matrix.shards) }}
           NODE_OPTIONS: "--max_old_space_size=8192"
           WRANGLER_LOG_PATH: ${{ runner.temp }}/wrangler-debug-logs/
           TEST_REPORT_PATH: ${{ runner.temp }}/test-report/index.html
