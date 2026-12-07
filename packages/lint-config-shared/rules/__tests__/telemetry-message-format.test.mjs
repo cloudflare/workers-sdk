@@ -21,6 +21,19 @@ ruleTester.run("telemetry-message-format", rule, {
 		{ code: "throw new UserError(message, { telemetryMessage: true });" },
 		{ code: "throw new UserError(message, { telemetryMessage: false });" },
 		{ code: "throw new UserError(message, { telemetryMessage: label });" },
+		// An interpolated value counts as a word.
+		{
+			code: "throw new UserError(message, { telemetryMessage: `${base} missing table` });",
+		},
+		// Labels that predate the rule are allowed by exact match only.
+		{
+			code: 'throw new UserError(message, { telemetryMessage: "TOML parse error" });',
+			options: [{ allow: ["TOML parse error"] }],
+		},
+		{
+			code: "throw new UserError(message, { telemetryMessage: `${encoding} BOM detected` });",
+			options: [{ allow: ["{} BOM detected"] }],
+		},
 		// Other properties may use any casing.
 		{ code: 'const options = { message: "KV namespace not found" };' },
 	],
@@ -37,6 +50,23 @@ ruleTester.run("telemetry-message-format", rule, {
 		{
 			code: "throw new UserError(message, { telemetryMessage: `Deploy failed for ${name}` });",
 			errors: [{ messageId: "upperCase" }],
+		},
+		{
+			code: 'throw new UserError(message, { telemetryMessage: "TOML parse failure" });',
+			options: [{ allow: ["TOML parse error"] }],
+			errors: [{ messageId: "upperCase" }],
+		},
+		{
+			code: 'throw new UserError(message, { telemetryMessage: "" });',
+			errors: [{ messageId: "tooShort" }],
+		},
+		{
+			code: 'throw new UserError(message, { telemetryMessage: "deploy failed" });',
+			errors: [{ messageId: "tooShort" }],
+		},
+		{
+			code: "throw new UserError(message, { telemetryMessage: `kv ${reason}` });",
+			errors: [{ messageId: "tooShort" }],
 		},
 	],
 });
