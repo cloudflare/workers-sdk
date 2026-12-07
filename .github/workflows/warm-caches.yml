@@ -1,0 +1,51 @@
+name: Warm caches
+
+# Caches saved by `pull_request` and `merge_group` runs are scoped to their own
+# ref. Every PR can restore caches saved on `main`, but the CI workflows never
+# run there. Without this workflow, each new PR misses the pnpm store cache,
+# downloads every package, and uploads its own ~700 MB copy per OS. Those
+# copies fill the repository's cache quota and evict each other within hours.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "pnpm-lock.yaml"
+      - ".github/actions/install-dependencies/action.yml"
+      - ".github/workflows/warm-caches.yml"
+  # Re-saves the cache if an earlier save failed or the entry was evicted.
+  schedule:
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  pnpm-store:
+    name: "Warm pnpm store cache (${{ matrix.os }})"
+    if: github.repository_owner == 'cloudflare'
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - macos-latest
+          - ubuntu-latest
+          - windows-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      # `actions/setup-node` saves the pnpm store in its post step when the
+      # lockfile's cache key is not already present.
+      - name: Install Dependencies
+        uses: ./.github/actions/install-dependencies

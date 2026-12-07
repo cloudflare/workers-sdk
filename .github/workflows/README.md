@@ -167,6 +167,16 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
   - With `--fetch-main`, the publish script fetches the current `origin/main` immediately before tagging without moving the checked-out release commit. This gives Git more recent common history for the subsequent tag pushes. If the fetch fails, the script emits a warning and still attempts to create the tags.
   - Run `node -r esbuild-register tools/deployments/publish-packages.ts --dry-run` to print the computed tiers without publishing.
 
+### Warm caches (warm-caches.yml)
+
+- Triggers
+  - Commits merged to the `main` branch that change `pnpm-lock.yaml` or the install action, on the Cloudflare fork.
+  - A daily schedule, and manual dispatch.
+- Actions
+  - Installs dependencies on macOS, Linux, and Windows so that `actions/setup-node` saves each OS's pnpm store cache on `main`.
+- Why
+  - PR and merge queue runs can only restore caches saved on their own ref or on `main`, and the CI workflows never run on `main`. Without this workflow every new PR misses the pnpm store cache, downloads all packages, and then uploads its own copy, which keeps the repository's cache quota full.
+
 ## C3 related actions
 
 ### C3 E2E Tests (c3-e2e.yml)
