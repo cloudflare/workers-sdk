@@ -1,8 +1,5 @@
-import { existsSync } from "node:fs";
 import * as path from "node:path";
 import {
-	cleanBuildOutputDir,
-	getContainersDir,
 	getWorkerAssetsDir,
 	getWorkerBundleDir,
 } from "@cloudflare/build-output-utils";
@@ -116,25 +113,6 @@ export const configPlugin = createPlugin("config", (ctx) => {
 				...environmentNameToWorkerMap.keys(),
 				...[...environmentNameToChildEnvironmentNamesMap.values()].flat(),
 			]);
-		},
-		// Clean in `buildApp`, not `configResolved`: tools such as Vite+ `vp lint` resolve the config
-		// with the `build` command without building. `pre` runs before any environment is built.
-		// Builds that skip `buildApp`, such as `vite.build()`, don't write Build Output, so don't clean it.
-		// Frameworks' `pre` hooks that can sort before ours don't write output (Waku's scan builds set
-		// `build.write: false`), so cleaning the whole directory doesn't delete anything they built.
-		buildApp: {
-			order: "pre",
-			async handler(builder) {
-				if (ctx.resolvedPluginConfig.type === "preview") {
-					return;
-				}
-				// Record Containers in the output about to be deleted, so that the build can remove their
-				// stale image tags. Projects with no Containers then skip the Docker lookup.
-				if (existsSync(getContainersDir(builder.config.root))) {
-					ctx.setPreviousOutputHadContainers();
-				}
-				await cleanBuildOutputDir(builder.config.root);
-			},
 		},
 	};
 });
