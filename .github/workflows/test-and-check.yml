@@ -428,10 +428,13 @@ jobs:
             }
     runs-on: ${{ matrix.os }}
     steps:
+      # Tests do not read the repository's history. The path filter below
+      # fetches the base commits it needs, so a full-history checkout only
+      # added time: ~24s on Windows.
       - name: Checkout Repo
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
 
       - name: Filter changed paths
