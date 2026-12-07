@@ -140,7 +140,10 @@ export * from "./analytics-sql";
 export * from "./ai";
 export * from "./agent-memory";
 export * from "./ai-search";
-export * from "./browser-rendering";
+export {
+	BROWSER_RENDERING_PLUGIN,
+	BROWSER_RENDERING_PLUGIN_NAME,
+} from "./browser-rendering";
 export * from "./dispatch-namespace";
 export * from "./images";
 export * from "./stream";

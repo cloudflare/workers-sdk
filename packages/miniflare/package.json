@@ -47,7 +47,6 @@
 	"dependencies": {
 		"@cloudflare/workers-types": "catalog:default",
 		"@cspotcode/source-map-support": "0.8.1",
-		"@puppeteer/browsers": "3.2.6",
 		"@types/ws": "8.5.10",
 		"sharp": "0.35.5",
 		"undici": "catalog:default",
@@ -71,6 +70,7 @@
 		"@cloudflare/workflows-shared": "workspace:*",
 		"@hey-api/openapi-ts": "catalog:default",
 		"@microsoft/api-extractor": "^7.52.8",
+		"@puppeteer/browsers": "3.2.6",
 		"@smithy/signature-v4": "^4.2.4",
 		"@types/debug": "^4.1.7",
 		"@types/estree": "^1.0.0",

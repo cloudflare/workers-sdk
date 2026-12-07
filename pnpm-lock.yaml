@@ -2508,9 +2508,6 @@ importers:
       '@cspotcode/source-map-support':
         specifier: 0.8.1
         version: 0.8.1
-      '@puppeteer/browsers':
-        specifier: 3.2.6
-        version: 3.2.6(proxy-agent@8.0.2(kerberos@2.2.2))(yauzl@2.10.0)
       '@types/ws':
         specifier: 8.5.10
         version: 8.5.10
@@ -2578,6 +2575,9 @@ importers:
       '@microsoft/api-extractor':
         specifier: ^7.52.8
         version: 7.52.8(@types/node@22.15.17)
+      '@puppeteer/browsers':
+        specifier: 3.2.6
+        version: 3.2.6(proxy-agent@8.0.2(kerberos@2.2.2))(yauzl@2.10.0)
       '@smithy/signature-v4':
         specifier: ^4.2.4
         version: 4.2.4
