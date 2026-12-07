@@ -142,3 +142,23 @@ export async function verifyTestScript(
 
 	return await waitForExit(proc);
 }
+
+/**
+ * Runs the project's `check` script, which fails if the freshly created
+ * project does not pass Vite+ formatting, linting or type checks.
+ *
+ * @param projectPath - The path to the generated project
+ * @param logStream - The stream to write the script's output to
+ */
+export async function verifyCheckScript(
+	projectPath: string,
+	logStream: Writable
+) {
+	const proc = spawnWithLogging(
+		[pm, "run", "check"],
+		{ cwd: projectPath },
+		logStream
+	);
+
+	return await waitForExit(proc);
+}

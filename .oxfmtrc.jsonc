@@ -46,7 +46,11 @@
 		// Format the hello-world template (negate previous exclusion above) for best practices, since we control these
 		// but still exclude the worker-configuration.d.ts file, since it's generated
 		"!packages/create-cloudflare/templates*/hello-world/**/*.*",
-		"packages/create-cloudflare/templates*/hello-world/**/worker-configuration.d.ts",
+		// The JavaScript and TypeScript variants of the other Hello World starters use Vite+,
+		// so they must pass `vp check` with the same settings
+		"!packages/create-cloudflare/templates*/hello-world-*/js/**/*.*",
+		"!packages/create-cloudflare/templates*/hello-world-*/ts/**/*.*",
+		"packages/create-cloudflare/templates*/hello-world*/**/worker-configuration.d.ts",
 
 		"packages/vitest-plugin/scripts/rtti/rtti.js",
 		"packages/vite-plugin-cloudflare/playground/prisma/src/generated",

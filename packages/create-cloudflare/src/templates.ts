@@ -16,6 +16,7 @@ import {
 	writeFile,
 	writeJSON,
 } from "helpers/files";
+import { assertVitePlusNodeVersion } from "helpers/vitePlus";
 import analogTemplate from "templates/analog/c3";
 import angularTemplate from "templates/angular/c3";
 import astroTemplate from "templates/astro/c3";
@@ -860,6 +861,8 @@ export async function copyTemplateFiles(ctx: C3Context) {
 
 		srcdir = join(getTemplatePath(ctx), variantInfo.path);
 	}
+
+	assertVitePlusNodeVersion(ctx, srcdir);
 
 	const copyDestDir = getCopyFilesDestinationDir(ctx);
 	const destdir = join(ctx.project.path, ...(copyDestDir ? [copyDestDir] : []));

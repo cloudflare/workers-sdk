@@ -5,7 +5,7 @@ import {
 	isNodejsCompatDefaultOn,
 } from "@cloudflare/workers-utils";
 import { getWorkerdCompatibilityDate } from "helpers/compatDate";
-import { readFile, writeFile, writeJSON } from "helpers/files";
+import { readFile, writeFile } from "helpers/files";
 import {
 	addJSONComment,
 	appendJSONProperty,
@@ -203,11 +203,11 @@ export const addVscodeConfig = (ctx: C3Context) => {
 
 	mkdirSync(`${ctx.project.path}/.vscode`, { recursive: true });
 
-	writeJSON(settingsPath, {
-		"files.associations": {
-			"wrangler.json": "jsonc",
-		},
-	});
+	// End with a newline so that formatters such as `vp check` accept the file.
+	writeFile(
+		settingsPath,
+		`${JSON.stringify({ "files.associations": { "wrangler.json": "jsonc" } }, null, "\t")}\n`
+	);
 };
 
 /**

@@ -13,7 +13,7 @@ import {
  *
  * Learn more at https://developers.cloudflare.com/workflows
  */
- 
+
 // User-defined params passed to your Workflow
 type Params = {
 	email: string;
@@ -73,7 +73,7 @@ export class MyWorkflow extends WorkflowEntrypoint<Env, Params> {
 				if (Math.random() > 0.5) {
 					throw new Error("API call to $STORAGE_SYSTEM failed");
 				}
-			},
+			}
 		);
 	}
 }

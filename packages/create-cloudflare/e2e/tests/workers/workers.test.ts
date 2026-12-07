@@ -13,6 +13,7 @@ import { test } from "../../helpers/index";
 import { recreateLogFolder } from "../../helpers/log-stream";
 import {
 	runC3ForWorkerTest,
+	verifyCheckScript,
 	verifyDeployment,
 	verifyLocalDev,
 	verifyTestScript,
@@ -79,7 +80,7 @@ describe
 							);
 						}
 
-						const { verifyDeploy, verifyTest } = testConfig;
+						const { verifyDeploy, verifyTest, verifyCheck } = testConfig;
 						if (verifyDeploy) {
 							if (deployedUrl) {
 								await verifyDeployment(deployedUrl, verifyDeploy);
@@ -95,6 +96,10 @@ describe
 
 						if (verifyTest) {
 							await verifyTestScript(project.path, logStream);
+						}
+
+						if (verifyCheck) {
+							await verifyCheckScript(project.path, logStream);
 						}
 					} finally {
 						await deleteWorker(project.name);

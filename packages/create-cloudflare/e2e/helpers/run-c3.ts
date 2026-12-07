@@ -59,6 +59,10 @@ export type RunnerConfig = {
 	 */
 	verifyTest?: boolean;
 	/**
+	 * Specifies whether to run the check script for the project and verify the exit code.
+	 */
+	verifyCheck?: boolean;
+	/**
 	 * Specifies whether to run the dev script for the project and verify the response from the specified route.
 	 */
 	verifyDev?: {

@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 	<head>
 		<meta charset="UTF-8" />
@@ -7,12 +7,15 @@
 	</head>
 	<body>
 		<h1 id="heading"></h1>
-		<p>This page comes from a static asset stored at `public/index.html` as configured in `wrangler.jsonc`.</p>
+		<p>
+			This page comes from a static asset stored at `public/index.html` as
+			configured in `wrangler.jsonc`.
+		</p>
 		<script>
-			fetch('/message')
+			fetch("/message")
 				.then((resp) => resp.text())
 				.then((text) => {
-					const h1 = document.getElementById('heading');
+					const h1 = document.getElementById("heading");
 					h1.textContent = text;
 				});
 		</script>

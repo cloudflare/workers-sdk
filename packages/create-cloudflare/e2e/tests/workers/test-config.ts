@@ -17,6 +17,7 @@ function getNonExperimentalWorkerTests(): WorkerTestConfig[] {
 		{
 			template: "hello-world",
 			variants: ["ts", "js"],
+			verifyCheck: true,
 			verifyDeploy: {
 				route: "/",
 				expectedText: "Hello World!",
@@ -44,6 +45,7 @@ function getNonExperimentalWorkerTests(): WorkerTestConfig[] {
 		{
 			template: "hello-world-with-assets",
 			variants: ["ts", "js"],
+			verifyCheck: true,
 			verifyDeploy: {
 				route: "/message",
 				expectedText: "Hello, World!",
@@ -67,6 +69,7 @@ function getNonExperimentalWorkerTests(): WorkerTestConfig[] {
 		{
 			template: "hello-world-durable-object",
 			variants: ["ts", "js"],
+			verifyCheck: true,
 			verifyDeploy: {
 				route: "/",
 				expectedText: "Hello, world!",
@@ -89,6 +92,7 @@ function getNonExperimentalWorkerTests(): WorkerTestConfig[] {
 		{
 			template: "hello-world-durable-object-with-assets",
 			variants: ["ts", "js"],
+			verifyCheck: true,
 			verifyDeploy: {
 				route: "/",
 				expectedText: "Hello, World!",
@@ -123,6 +127,7 @@ function getNonExperimentalWorkerTests(): WorkerTestConfig[] {
 			template: "hello-world-workflows",
 			argv: ["--category", "hello-world"],
 			variants: ["ts", "js"],
+			verifyCheck: true,
 			verifyDeploy: {
 				route: "/",
 				expectedText: "details",

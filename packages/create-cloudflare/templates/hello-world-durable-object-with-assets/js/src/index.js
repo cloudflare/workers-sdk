@@ -64,5 +64,5 @@ export default {
 		const greeting = await stub.sayHello("world");
 
 		return new Response(greeting);
-	}
+	},
 };

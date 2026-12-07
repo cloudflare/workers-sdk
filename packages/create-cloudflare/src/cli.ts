@@ -25,7 +25,7 @@ import {
 	isIgnoredBuildsError,
 	writePnpmBuildApprovals,
 } from "helpers/pnpmBuildApprovals";
-import { formatVitePlusProject } from "helpers/vitePlus";
+import { formatVitePlusProject, writeYarnNodeLinker } from "helpers/vitePlus";
 import { version } from "../package.json";
 import { usesCfCli } from "./cf/config";
 import { maybeOpenBrowser, offerToDeploy, runDeploy } from "./deploy";
@@ -131,6 +131,7 @@ const create = async (ctx: C3Context) => {
 	updatePackageName(ctx);
 
 	writePackageManagerOverrides(ctx);
+	writeYarnNodeLinker(ctx);
 	writePnpmBuildApprovals(ctx.project.path);
 
 	chdir(ctx.project.path);

@@ -23,7 +23,7 @@ Project scaffolding CLI for Cloudflare Workers. Main source entry: `src/cli.ts`.
 
 - `no-console: error` — use project's logging utilities
 - Templates excluded from linting (except `c3.ts` files within templates)
-- Templates excluded from formatting (except hello-world templates)
+- Templates excluded from formatting, except the `hello-world` template and the JavaScript and TypeScript variants of the other `hello-world-*` templates. These use Vite+, so their files must already pass `vp check`; after copying a template, C3 only formats the files it writes
 
 ## TESTING
 
