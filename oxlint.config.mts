@@ -1,6 +1,33 @@
 import cloudflare from "@cloudflare/oxlint-config";
 import { defineConfig } from "oxlint";
 
+// The repository-wide import restrictions. An override replaces the rule's
+// options, so one that should keep these has to repeat them.
+const RESTRICTED_IMPORT_PATHS = [
+	{
+		name: "ci-info",
+		importNames: [
+			"isCI",
+			"CLOUDFLARE_PAGES",
+			"CLOUDFLARE_WORKERS",
+			"isPR",
+			"name",
+		],
+		message:
+			'Use default import (`import ci from "ci-info"`) and access properties via `ci.isCI`, `ci.CLOUDFLARE_PAGES`, etc. Named imports cannot be controlled in test mocks.',
+	},
+	{
+		name: "vitest",
+		importNames: ["expect"],
+		message:
+			"Import 'expect' from the test context instead of 'vitest' for concurrency safety. Use: test('name', ({ expect }) => { ... })",
+	},
+	{
+		name: "am-i-vibing",
+		message: "Use `detectAgent()` from `src/utils/detect-agent` instead.",
+	},
+];
+
 export default defineConfig({
 	...cloudflare,
 	options: {
@@ -96,31 +123,7 @@ export default defineConfig({
 		"no-restricted-imports": [
 			"error",
 			{
-				paths: [
-					{
-						name: "ci-info",
-						importNames: [
-							"isCI",
-							"CLOUDFLARE_PAGES",
-							"CLOUDFLARE_WORKERS",
-							"isPR",
-							"name",
-						],
-						message:
-							'Use default import (`import ci from "ci-info"`) and access properties via `ci.isCI`, `ci.CLOUDFLARE_PAGES`, etc. Named imports cannot be controlled in test mocks.',
-					},
-					{
-						name: "vitest",
-						importNames: ["expect"],
-						message:
-							"Import 'expect' from the test context instead of 'vitest' for concurrency safety. Use: test('name', ({ expect }) => { ... })",
-					},
-					{
-						name: "am-i-vibing",
-						message:
-							"Use `detectAgent()` from `src/utils/detect-agent` instead.",
-					},
-				],
+				paths: RESTRICTED_IMPORT_PATHS,
 			},
 		],
 	},
@@ -293,9 +296,12 @@ export default defineConfig({
 				"no-restricted-imports": [
 					"error",
 					{
+						paths: RESTRICTED_IMPORT_PATHS,
 						patterns: [
 							{
-								group: ["node:*"],
+								// `*` does not cross `/`, so subpaths such as
+								// `node:fs/promises` need their own pattern.
+								group: ["node:*", "node:*/**"],
 								message:
 									"This module runs inside workerd. Keep it free of Node.js imports.",
 							},
