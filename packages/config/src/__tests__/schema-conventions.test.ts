@@ -1,4 +1,5 @@
 import { describe, it } from "vitest";
+import * as z from "zod";
 import { bindings } from "../bindings";
 import * as schemas from "../schema";
 import { triggers } from "../triggers";
@@ -56,13 +57,35 @@ function collectFindings(
 	exported: [name: string, schema: unknown][]
 ): Finding[] {
 	const findings: Finding[] = [];
-	const seen = new Set<unknown>();
-	// A schema is visited once, by whichever path reaches it first, so an
-	// exception cannot depend on the whole path. It is found by the end of the
-	// path or by the exported schema the value belongs to.
+	// A shared schema is checked on every path that reaches it, because an
+	// exception for one field must not cover the other fields that use the same
+	// schema. Only a schema that contains itself is skipped.
+	const ancestors = new Set<unknown>();
+	// Each problem is reported once, at the first path that fails, so the walk
+	// order decides at most which path a finding names.
+	const reported = new Map<unknown, Set<string>>();
 	const exportNames = new Map(exported.map(([name, schema]) => [schema, name]));
 
-	function checkValues(values: unknown[], at: string, owner: string) {
+	function report(
+		kind: Finding["kind"],
+		schema: unknown,
+		detail: string,
+		at: string
+	) {
+		const details = reported.get(schema) ?? new Set<string>();
+		reported.set(schema, details);
+		if (!details.has(`${kind} ${detail}`)) {
+			details.add(`${kind} ${detail}`);
+			findings.push({ kind, at });
+		}
+	}
+
+	function checkValues(
+		schema: unknown,
+		values: unknown[],
+		at: string,
+		owner: string
+	) {
 		const external =
 			EXTERNAL_IDENTIFIERS[owner] ??
 			Object.entries(EXTERNAL_IDENTIFIERS).find(
@@ -74,31 +97,31 @@ function collectFindings(
 				!KEBAB_CASE.test(value) &&
 				!external?.test(value)
 			) {
-				findings.push({ kind: "value", at: `${at} = "${value}"` });
+				report("value", schema, value, `${at} = "${value}"`);
 			}
 		}
 	}
 
-	function checkKeys(keys: unknown[], at: string) {
+	function checkKeys(schema: unknown, keys: unknown[], at: string) {
 		for (const key of keys) {
 			if (typeof key === "string" && !CAMEL_CASE.test(key)) {
-				findings.push({ kind: "key", at: `${at}.${key}` });
+				report("key", schema, key, `${at}.${key}`);
 			}
 		}
 	}
 
 	function walk(schema: unknown, at: string, parentOwner: string) {
 		const def = getDef(schema);
-		if (def === undefined || seen.has(schema)) {
+		if (def === undefined || ancestors.has(schema)) {
 			return;
 		}
-		seen.add(schema);
+		ancestors.add(schema);
 		// The exported schema this one belongs to: itself if it is exported.
 		const owner = exportNames.get(schema) ?? parentOwner;
 
 		switch (def.type) {
 			case "object":
-				checkKeys(Object.keys(def.shape as object), at);
+				checkKeys(schema, Object.keys(def.shape as object), at);
 				for (const [key, value] of Object.entries(
 					def.shape as Record<string, unknown>
 				)) {
@@ -114,19 +137,19 @@ function collectFindings(
 				}
 				break;
 			case "enum":
-				checkValues(Object.values(def.entries as object), at, owner);
+				checkValues(schema, Object.values(def.entries as object), at, owner);
 				break;
 			case "literal":
-				checkValues(def.values as unknown[], at, owner);
+				checkValues(schema, def.values as unknown[], at, owner);
 				break;
 			case "default":
 			case "prefault":
-				findings.push({ kind: "default", at });
+				report("default", schema, "", at);
 				walk(def.innerType, at, owner);
 				break;
 			case "transform":
 				if (!ALLOWED_TRANSFORMS.has(owner)) {
-					findings.push({ kind: "transform", at });
+					report("transform", schema, "", at);
 				}
 				break;
 			case "pipe":
@@ -140,9 +163,9 @@ function collectFindings(
 				// An enumerated key type names property keys, not values.
 				const keyDef = getDef(def.keyType);
 				if (keyDef?.type === "enum") {
-					checkKeys(Object.values(keyDef.entries as object), at);
+					checkKeys(schema, Object.values(keyDef.entries as object), at);
 				} else if (keyDef?.type === "literal") {
-					checkKeys(keyDef.values as unknown[], at);
+					checkKeys(schema, keyDef.values as unknown[], at);
 				}
 				walk(def.valueType, `${at}{}`, owner);
 				break;
@@ -163,6 +186,7 @@ function collectFindings(
 			default:
 				walk(def.innerType, at, owner);
 		}
+		ancestors.delete(schema);
 	}
 
 	for (const [name, schema] of exported) {
@@ -185,6 +209,21 @@ describe("schema conventions", () => {
 		expect,
 	}) => {
 		expect(collectFindings(Object.entries(schemas).reverse())).toEqual([]);
+	});
+
+	it("checks a shared schema on every field that uses it", ({ expect }) => {
+		const algorithm = z.enum(["ES256", "RS256"]);
+		const exported: [string, unknown][] = [
+			["KeySchema", z.object({ alg: algorithm })],
+			["OtherSchema", z.object({ mode: algorithm })],
+		];
+		const expected = [
+			{ kind: "value", at: 'OtherSchema.mode = "ES256"' },
+			{ kind: "value", at: 'OtherSchema.mode = "RS256"' },
+		];
+
+		expect(collectFindings(exported)).toEqual(expected);
+		expect(collectFindings([...exported].reverse())).toEqual(expected);
 	});
 
 	it("uses camelCase for property keys", ({ expect }) => {
