@@ -31,6 +31,8 @@ describe("validateTestFileNames()", () => {
 			"packages/vite-plugin-cloudflare/src/__tests__/build.spec.ts",
 			"packages/vite-plugin-cloudflare/e2e/basic.test.ts",
 			"packages/wrangler/src/__tests__/deploy.test.ts",
+			"packages/wrangler/src/__tests__/dialog.test.tsx",
+			"packages/wrangler/templates/__tests__/pages-dev-util.test.ts",
 			"packages/wrangler/e2e/dev.test.ts"
 		);
 		expect(validateTestFileNames(root)).toEqual([]);
@@ -42,7 +44,10 @@ describe("validateTestFileNames()", () => {
 			"packages/vite-plugin-cloudflare/src/__tests__/build.test.ts",
 			"packages/vite-plugin-cloudflare/playground/basic/__tests__/basic.test.ts",
 			"packages/vite-plugin-cloudflare/e2e/basic.spec.ts",
+			"packages/vite-plugin-cloudflare/e2e/nested/flow.spec.ts",
 			"packages/wrangler/src/__tests__/deploy.spec.ts",
+			"packages/wrangler/src/__tests__/dialog.spec.tsx",
+			"packages/wrangler/templates/__tests__/pages-dev-util.spec.ts",
 			"packages/wrangler/e2e/dev.spec.ts",
 			"packages/wrangler/node_modules/dep/src/ignored.spec.ts"
 		);
@@ -51,8 +56,11 @@ describe("validateTestFileNames()", () => {
 			'"packages/vite-plugin-cloudflare/playground/basic/__tests__/basic.test.ts" will not be run. Test files here must end in ".spec.ts".',
 			'"packages/vite-plugin-cloudflare/src/__tests__/build.test.ts" will not be run. Test files here must end in ".spec.ts".',
 			'"packages/vite-plugin-cloudflare/e2e/basic.spec.ts" will not be run. Test files here must end in ".test.ts".',
+			'"packages/vite-plugin-cloudflare/e2e/nested/flow.spec.ts" will not be run. Test files here must end in ".test.ts".',
+			'"packages/wrangler/src/__tests__/deploy.spec.ts" will not be run. Test files here must end in ".test.ts" or ".test.tsx".',
+			'"packages/wrangler/src/__tests__/dialog.spec.tsx" will not be run. Test files here must end in ".test.ts" or ".test.tsx".',
+			'"packages/wrangler/templates/__tests__/pages-dev-util.spec.ts" will not be run. Test files here must end in ".test.ts" or ".test.tsx".',
 			'"packages/wrangler/e2e/dev.spec.ts" will not be run. Test files here must end in ".test.ts".',
-			'"packages/wrangler/src/__tests__/deploy.spec.ts" will not be run. Test files here must end in ".test.ts".',
 		]);
 	});
 
