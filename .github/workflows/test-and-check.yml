@@ -457,14 +457,26 @@ jobs:
             everything_but_markdown:
               - '!**/*.md'
 
+      # Fixture partitions install only their shard's fixtures and workspace
+      # dependencies. This runs on the runner's own Node.js, before anything
+      # is installed, so the script is plain CommonJS.
+      - name: Select fixture dependencies
+        if: steps.changes.outputs.everything_but_markdown == 'true' && (matrix.suite == 'fixtures' || matrix.suite == 'dev-registry')
+        id: fixture-install
+        shell: bash
+        env:
+          FIXTURE_GROUP: ${{ matrix.suite == 'dev-registry' && 'dev-registry' || 'remaining' }}
+          TEST_SHARD: ${{ format('{0}/{1}', matrix.shard, matrix.shards) }}
+        run: echo "filter=$(node tools/test/fixture-shard.cjs --group="$FIXTURE_GROUP" --shard="$TEST_SHARD")" >> "$GITHUB_OUTPUT"
+
       # Runtime partitions only need Wrangler, Miniflare, and their workspace
       # dependencies: 1,320 of 2,062 packages. Linking and building
-      # dependencies is slowest on macOS, even with a warm pnpm cache.
+      # dependencies is slowest on Windows and macOS.
       - name: Install Dependencies
         if: steps.changes.outputs.everything_but_markdown == 'true'
         uses: ./.github/actions/install-dependencies
         with:
-          filter: ${{ matrix.suite == 'runtime' && 'wrangler... miniflare... @cloudflare/workers-sdk' || '' }}
+          filter: ${{ matrix.suite == 'runtime' && 'wrangler... miniflare... @cloudflare/workers-sdk' || steps.fixture-install.outputs.filter || '' }}
           turbo-api: ${{ secrets.TURBO_API }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
           turbo-token: ${{ secrets.TURBO_TOKEN }}
