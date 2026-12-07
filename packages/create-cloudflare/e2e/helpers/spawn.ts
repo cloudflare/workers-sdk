@@ -35,7 +35,6 @@ function getSpawnEnv(logStream: Writable, env: NodeJS.ProcessEnv | undefined) {
 			cache: join(cache, "npm"),
 			"store-dir": join(cache, "pnpm", "store"),
 		}).env,
-		PNPM_HOME: join(cache, "pnpm"),
 		YARN_CACHE_FOLDER: join(cache, "yarn"),
 	};
 }
@@ -179,11 +178,10 @@ export const testEnv = {
 	TURBO_TEAM: undefined,
 	TURBO_TOKEN: undefined,
 	TURBO_REMOTE_CACHE_SIGNATURE_KEY: undefined,
-	// The following env vars are set to ensure that package managers
-	// do not use the same global cache and accidentally hit race conditions.
+	// Isolate package caches without changing PNPM_HOME, which pnpm's Windows
+	// launchers use to locate the installed CLI.
 	YARN_CACHE_FOLDER: "./.yarn/cache",
 	YARN_ENABLE_GLOBAL_CACHE: "false",
-	PNPM_HOME: "./.pnpm",
 	// unset the VITEST env variable as this causes e2e issues with some frameworks
 	VITEST: undefined,
 };

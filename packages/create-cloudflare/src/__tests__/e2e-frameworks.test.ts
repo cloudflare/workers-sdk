@@ -189,7 +189,7 @@ describe("framework test isolation", () => {
 		const script = `
 			const fs = require('node:fs');
 			const path = require('node:path');
-			const keys = ['npm_config_cache', 'npm_config_store_dir', 'PNPM_HOME', 'YARN_CACHE_FOLDER'];
+			const keys = ['npm_config_cache', 'npm_config_store_dir', 'YARN_CACHE_FOLDER'];
 			const dirs = keys.map(key => process.env[key]);
 			for (const dir of dirs) {
 				fs.mkdirSync(dir, { recursive: true });
@@ -213,7 +213,6 @@ describe("framework test isolation", () => {
 		expect(JSON.parse(outputs[0])).toEqual([
 			join(`${project}-package-cache`, "npm"),
 			join(`${project}-package-cache`, "pnpm", "store"),
-			join(`${project}-package-cache`, "pnpm"),
 			join(`${project}-package-cache`, "yarn"),
 		]);
 		execFileSync("git", ["init"], { cwd: project });
@@ -232,6 +231,45 @@ describe("framework test isolation", () => {
 		expect((await waitForExit(other)).output).not.toBe(outputs[0]);
 		expect(readdirSync(project)).toEqual([".git", "package.json"]);
 	});
+
+	it.for([false, true])(
+		"preserves pnpm's installation directory with per-attempt caching: %s",
+		async (isolateCache, { expect }) => {
+			const pnpmHome = join(process.cwd(), "installed-pnpm");
+			mkdirSync(pnpmHome);
+			writeFileSync(
+				join(pnpmHome, "pnpm.cjs"),
+				'process.stdout.write("pnpm launcher resolved");'
+			);
+			vi.stubEnv("PNPM_HOME", pnpmHome);
+			vi.resetModules();
+			try {
+				const spawnHelpers = await import("../../e2e/helpers/spawn");
+				const log = new PassThrough();
+				if (isolateCache) {
+					spawnHelpers.registerPackageManagerCache(
+						log,
+						join(process.cwd(), "project")
+					);
+				}
+				const proc = spawnHelpers.spawnWithLogging(
+					[
+						process.execPath,
+						"-e",
+						'require(require("node:path").join(process.env.PNPM_HOME, "pnpm.cjs"));',
+					],
+					{},
+					log
+				);
+				expect((await spawnHelpers.waitForExit(proc)).output).toBe(
+					"pnpm launcher resolved"
+				);
+			} finally {
+				vi.unstubAllEnvs();
+				vi.resetModules();
+			}
+		}
+	);
 
 	it("isolates the inspector while preserving generated Wrangler settings", async ({
 		expect,
