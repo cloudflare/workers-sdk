@@ -13,6 +13,7 @@ import {
 	findPackages,
 	readChangesets,
 	validateChangesets,
+	validateChangesetSummary,
 } from "../validate-changesets";
 import type { PackageJSON } from "../validate-changesets";
 
@@ -119,7 +120,7 @@ describe("validateChangesets()", () => {
 						"package-a": patch
 						---
 
-						refactor: test`,
+						Refactor the test`,
 				},
 				{
 					file: "valid-two.md",
@@ -137,7 +138,7 @@ describe("validateChangesets()", () => {
 						"package-c": minor
 						---
 
-						chore: test`,
+						Tidy the test`,
 				},
 				{
 					file: "valid-three.md",
@@ -146,7 +147,7 @@ describe("validateChangesets()", () => {
 						"package-c": minor
 						---
 
-						fix: test`,
+						Fix the test`,
 				},
 				{ file: "invalid-frontmatter.md", contents: "" },
 				{
@@ -156,7 +157,7 @@ describe("validateChangesets()", () => {
 						"package-invalid": minor
 						---
 
-						feat: test`,
+						Add the test`,
 				},
 				{
 					file: "invalid-type.md",
@@ -165,7 +166,7 @@ describe("validateChangesets()", () => {
 						"package-a": foo
 						---
 
-						docs: test`,
+						Document the test`,
 				},
 			]
 		);
@@ -230,7 +231,7 @@ describe("validateChangesets()", () => {
 						---
 						"miniflare": major
 						---
-	  				refactor: test`,
+	  				Refactor the test`,
 				},
 				{
 					file: "minor-two.md",
@@ -306,6 +307,75 @@ describe("validateChangesets()", () => {
 			'Invalid npmPrerelease tag for package "invalid-tag".',
 			'Invalid npmPrerelease numbered value for package "invalid-numbered".',
 			'Invalid npmPrerelease tag for package "latest-tag".',
+		]);
+	});
+});
+
+describe("validateChangesetSummary()", () => {
+	it("should accept a plain title, small headings and JSON examples", ({
+		expect,
+	}) => {
+		const summary = dedent`
+			Add \`wrangler d1 export\` for exporting D1 databases
+
+			#### Example
+
+			\`\`\`jsonc
+			// wrangler.json
+			{ "name": "my-worker" }
+			\`\`\`
+		`;
+		expect(validateChangesetSummary("ok.md", summary)).toEqual([]);
+	});
+
+	it("should report a commit type prefix on the title", ({ expect }) => {
+		expect(
+			validateChangesetSummary(
+				"prefix.md",
+				"fix(wrangler): handle empty config"
+			)
+		).toEqual([
+			'The title of the changeset at "prefix.md" starts with a commit type prefix. Describe the change in plain words instead.',
+		]);
+		expect(
+			validateChangesetSummary("prefix.md", "feat: add a flag")
+		).toHaveLength(1);
+		expect(
+			validateChangesetSummary(
+				"ok.md",
+				"Fix: is not how `wrangler dev` logs errors"
+			)
+		).toEqual([]);
+	});
+
+	it("should report h1, h2 and h3 headings outside code blocks", ({
+		expect,
+	}) => {
+		const summary = dedent`
+			Add a command
+
+			## Usage
+
+			\`\`\`sh
+			# a shell comment is not a heading
+			wrangler d1 export
+			\`\`\`
+		`;
+		expect(validateChangesetSummary("heading.md", summary)).toEqual([
+			'The changeset at "heading.md" uses an h1, h2, or h3 heading ("## Usage"). The changelog uses h3 for its own sections, so use h4 or smaller.',
+		]);
+	});
+
+	it("should report TOML examples", ({ expect }) => {
+		const summary = dedent`
+			Add a config field
+
+			\`\`\`toml
+			name = "my-worker"
+			\`\`\`
+		`;
+		expect(validateChangesetSummary("toml.md", summary)).toEqual([
+			'The changeset at "toml.md" contains a TOML example. Show Wrangler configuration as `wrangler.json` instead.',
 		]);
 	});
 });

@@ -2,6 +2,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import parseChangeset from "@changesets/parse";
 
+const CONVENTIONAL_COMMIT_PREFIX =
+	/^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([^)]*\))?!?:\s/;
+
 if (require.main === module) {
 	const packages = findPackages();
 	const changesets = readChangesets(resolve(__dirname, "../../.changeset"));
@@ -77,6 +80,7 @@ export function validateChangesets(
 					);
 				}
 			}
+			errors.push(...validateChangesetSummary(file, changeset.summary));
 		} catch (e) {
 			if (e instanceof Error) {
 				errors.push(e.toString() + `at file "${file}"`);
@@ -85,6 +89,53 @@ export function validateChangesets(
 			}
 		}
 	});
+	return errors;
+}
+
+/**
+ * Check a changeset's description against the formatting rules in
+ * `.changeset/README.md` that can be decided from its text alone.
+ *
+ * @param file The changeset's file name, used in error messages.
+ * @param summary The changeset's description, without its front matter.
+ * @returns A message for each rule the description breaks.
+ */
+export function validateChangesetSummary(
+	file: string,
+	summary: string
+): string[] {
+	const errors: string[] = [];
+	const lines = summary.split("\n");
+
+	const title = lines.find((line) => line.trim() !== "") ?? "";
+	if (CONVENTIONAL_COMMIT_PREFIX.test(title)) {
+		errors.push(
+			`The title of the changeset at "${file}" starts with a commit type prefix. Describe the change in plain words instead.`
+		);
+	}
+
+	let fence: string | undefined;
+	for (const line of lines) {
+		const fenceMatch = /^\s*(`{3,}|~{3,})\s*(\S*)/.exec(line);
+		if (fenceMatch) {
+			if (fence === undefined) {
+				fence = fenceMatch[1];
+				if (fenceMatch[2].toLowerCase() === "toml") {
+					errors.push(
+						`The changeset at "${file}" contains a TOML example. Show Wrangler configuration as \`wrangler.json\` instead.`
+					);
+				}
+			} else if (fenceMatch[1].startsWith(fence) && fenceMatch[2] === "") {
+				fence = undefined;
+			}
+			continue;
+		}
+		if (fence === undefined && /^#{1,3}\s/.test(line)) {
+			errors.push(
+				`The changeset at "${file}" uses an h1, h2, or h3 heading ("${line.trim()}"). The changelog uses h3 for its own sections, so use h4 or smaller.`
+			);
+		}
+	}
 	return errors;
 }
 
