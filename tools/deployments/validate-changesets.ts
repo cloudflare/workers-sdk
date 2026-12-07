@@ -126,7 +126,9 @@ export function validateChangesetSummary(
 	// The paragraph that most recently introduced a code block.
 	let paragraph = "";
 	let paragraphEnded = false;
-	let previous = { isParagraph: false, quoted: false, text: "" };
+	let previous = { isParagraph: false, quoteDepth: 0, text: "" };
+	// A table starts at its delimiter row and lasts until a blank line.
+	let inTable = false;
 
 	function reportToml() {
 		errors.push(
@@ -136,11 +138,11 @@ export function validateChangesetSummary(
 
 	for (const rawLine of lines) {
 		const quotePrefix = QUOTE_MARKERS.exec(rawLine)?.[0] ?? "";
-		const quoted = quotePrefix !== "";
+		let quoteDepth = quotePrefix.split(">").length - 1;
 		const line = rawLine.slice(quotePrefix.length).replace(/\t/g, "    ");
 		const indent = line.length - line.trimStart().length;
 
-		if (fence !== undefined && (!fence.quoted || quoted)) {
+		if (fence !== undefined && (!fence.quoted || quoteDepth > 0)) {
 			// Everything inside a fence is literal, so only its own quote prefix
 			// has been removed. Lists and quotes shown in the example stay put.
 			const content = fence.quoted ? line : rawLine.replace(/\t/g, "    ");
@@ -152,9 +154,12 @@ export function validateChangesetSummary(
 			) {
 				fence = undefined;
 				paragraph = "";
-			} else if (fence.toml && /^\s*#.*wrangler\.toml/i.test(content)) {
-				// A leading comment naming the file identifies the block too.
-				reportToml();
+			} else if (fence.toml) {
+				// A first line that is only a filename comment identifies the
+				// block too. A later mention of the file does not.
+				if (/^\s*#\s*(?:\S*\/)?wrangler\.toml\s*$/i.test(content)) {
+					reportToml();
+				}
 				fence.toml = false;
 			}
 			continue;
@@ -166,7 +171,7 @@ export function validateChangesetSummary(
 		// whatever markers or hashes it holds.
 		const isLiteral = line.trim() !== "" && indent >= (listColumn ?? 0) + 4;
 		if (isLiteral) {
-			previous = { isParagraph: false, quoted, text: "" };
+			previous = { isParagraph: false, quoteDepth, text: "" };
 			continue;
 		}
 
@@ -177,7 +182,13 @@ export function validateChangesetSummary(
 			// A list lasts until a line that is neither an item nor indented.
 			listColumn = undefined;
 		}
-		const text = line.slice(listMarker?.length ?? 0).trim();
+		let text = line.slice(listMarker?.length ?? 0).trim();
+		// A list item can open a quote on its first line.
+		const itemQuote = listMarker && /^(?:>[ \t]?)+/.exec(text)?.[0];
+		if (itemQuote) {
+			quoteDepth += itemQuote.split(">").length - 1;
+			text = text.slice(itemQuote.length).trim();
+		}
 
 		const fenceMatch = /^(`{3,}|~{3,})\s*(\S*)/.exec(text);
 		if (fenceMatch) {
@@ -189,15 +200,26 @@ export function validateChangesetSummary(
 			if (isToml && isNamed) {
 				reportToml();
 			}
-			fence = { marker: fenceMatch[1], quoted, toml: isToml && !isNamed };
-			previous = { isParagraph: false, quoted, text: "" };
+			fence = {
+				marker: fenceMatch[1],
+				quoted: quoteDepth > 0,
+				toml: isToml && !isNamed,
+			};
+			previous = { isParagraph: false, quoteDepth, text: "" };
 			continue;
 		}
 
-		// A paragraph line underlined with `=` or `-` is an h1 or h2.
+		if (text === "") {
+			inTable = false;
+		} else if (text.includes("|") && /^[|:\- ]*-[|:\- ]*$/.test(text)) {
+			inTable = true;
+		}
+
+		// A paragraph line underlined with `=` or `-` is an h1 or h2, at the
+		// same quote depth only: a deeper or shallower line is a new block.
 		const isUnderline = listMarker === undefined && /^(?:=+|-+)$/.test(text);
 		const heading =
-			isUnderline && previous.isParagraph && previous.quoted === quoted
+			isUnderline && previous.isParagraph && previous.quoteDepth === quoteDepth
 				? previous.text
 				: /^#{1,3}(?:\s|$)/.test(text)
 					? text
@@ -211,7 +233,9 @@ export function validateChangesetSummary(
 		if (text === "") {
 			paragraphEnded = true;
 		} else {
-			paragraph = paragraphEnded ? text : `${paragraph} ${text}`;
+			// A new list item starts a new introduction, as a blank line does.
+			const isNewParagraph = paragraphEnded || listMarker !== undefined;
+			paragraph = isNewParagraph ? text : `${paragraph} ${text}`;
 			paragraphEnded = false;
 		}
 		previous = {
@@ -221,9 +245,9 @@ export function validateChangesetSummary(
 				text !== "" &&
 				listMarker === undefined &&
 				!isUnderline &&
-				!/^#{1,6}(?:\s|$)/.test(text) &&
-				!text.includes("|"),
-			quoted,
+				!inTable &&
+				!/^#{1,6}(?:\s|$)/.test(text),
+			quoteDepth,
 			text,
 		};
 	}
