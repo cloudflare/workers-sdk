@@ -270,14 +270,21 @@ jobs:
               description: Linux,
               suite: fixtures,
               shard: 1,
-              shards: 2,
+              shards: 3,
             }
           - {
               os: ubuntu-latest,
               description: Linux,
               suite: fixtures,
               shard: 2,
-              shards: 2,
+              shards: 3,
+            }
+          - {
+              os: ubuntu-latest,
+              description: Linux,
+              suite: fixtures,
+              shard: 3,
+              shards: 3,
             }
           - {
               os: ubuntu-latest,
