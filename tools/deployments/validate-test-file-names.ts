@@ -2,9 +2,9 @@ import { resolve } from "node:path";
 import { globSync } from "tinyglobby";
 
 /**
- * Each package's Vitest configuration only includes one test file suffix. A
- * test file that uses the other suffix is never collected, so it passes CI
- * without running. Each entry lists the files that would be skipped that way.
+ * Each Vitest configuration only includes one test file suffix. A test file
+ * that uses the other suffix is never collected, so it passes CI without
+ * running. Each entry lists the files that would be skipped that way.
  */
 const SKIPPED_TEST_FILES: { patterns: string[]; expectedSuffix: string }[] = [
 	{
@@ -17,6 +17,12 @@ const SKIPPED_TEST_FILES: { patterns: string[]; expectedSuffix: string }[] = [
 			"packages/vite-plugin-cloudflare/playground/**/__tests__/**/*.test.{ts,tsx,mts}",
 		],
 		expectedSuffix: ".spec.ts",
+	},
+	{
+		// The standalone end-to-end suite has its own configuration, which uses
+		// the opposite suffix to the package's unit and playground suites.
+		patterns: ["packages/vite-plugin-cloudflare/e2e/*.spec.{ts,tsx,mts}"],
+		expectedSuffix: ".test.ts",
 	},
 	{
 		patterns: [
