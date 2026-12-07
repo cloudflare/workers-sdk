@@ -45,6 +45,7 @@ describe("cf-wrangler parseArgs", () => {
 			experimentalProvision: false,
 			experimentalNewConfig: true,
 			types: false,
+			open: false,
 		});
 		expect(parseArgs([]).env).toBeUndefined();
 		expect(parseArgs([]).config).toBeUndefined();
@@ -84,6 +85,7 @@ describe("cf-wrangler parseArgs", () => {
 				"--no-live-reload",
 				"--no-infer-origin-from-routes",
 				"--test-scheduled",
+				"--open",
 			])
 		).toMatchObject({
 			compatibilityFlags: ["nodejs_compat", "some_other_flag"],
@@ -92,7 +94,9 @@ describe("cf-wrangler parseArgs", () => {
 			liveReload: false,
 			inferOriginFromRoutes: false,
 			testScheduled: true,
+			open: true,
 		});
+		expect(parseArgs(["--no-open"]).open).toBe(false);
 	});
 
 	it("preserves string values and argument boundaries", ({ expect }) => {

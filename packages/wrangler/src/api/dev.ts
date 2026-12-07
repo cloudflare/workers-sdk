@@ -169,6 +169,7 @@ export async function unstable_dev(
 		forceLocal,
 		liveReload,
 		showInteractiveDevSession,
+		open: false,
 		onReady: (address, port) => {
 			readyResolve({ address, port });
 		},

@@ -2,7 +2,11 @@ import assert from "node:assert";
 import path from "node:path";
 import { bold, green } from "@cloudflare/cli-shared-helpers/colors";
 import { generateContainerBuildId } from "@cloudflare/containers-shared";
-import { getRegistryPath, isInteractive } from "@cloudflare/workers-utils";
+import {
+	getRegistryPath,
+	isInteractive,
+	openInBrowser,
+} from "@cloudflare/workers-utils";
 import { CorePaths } from "miniflare";
 import dedent from "ts-dedent";
 import { DevEnv } from "../api";
@@ -121,7 +125,9 @@ export async function startDev(args: StartDevOptions) {
 
 		tunnelManager = new TunnelManager(primaryDevEnv, args);
 
+		let tornDown = false;
 		primaryDevEnv.on("teardown", () => {
+			tornDown = true;
 			tunnelManager?.getTunnel()?.dispose();
 		});
 
@@ -173,6 +179,34 @@ export async function startDev(args: StartDevOptions) {
 							port: parseInt(url.port),
 						})
 					);
+				});
+		}
+
+		if (args.open) {
+			// Wait for the Worker's first start (same sequencing as DEV_SERVER_READY)
+			// so the browser opens once it can serve requests and picks up any port change.
+			void primaryDevEnv.proxy.localServerReady.promise
+				.then(() => primaryDevEnv.proxy.ready.promise)
+				.then(async ({ url }) => {
+					if (tornDown) {
+						return;
+					}
+					try {
+						await openInBrowser(url.href, logger);
+					} catch (error) {
+						logger.warn(
+							`Failed to open a browser automatically.\n` +
+								`Please visit the following URL in your browser:\n${url.href}`
+						);
+						logger.debug(
+							error instanceof Error
+								? (error.stack ?? String(error))
+								: String(error)
+						);
+					}
+				})
+				.catch(() => {
+					// Startup errors are already reported by DevEnv's error handler.
 				});
 		}
 

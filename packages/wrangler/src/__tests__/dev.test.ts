@@ -241,6 +241,38 @@ describe("wrangler dev", { concurrent: false }, () => {
 		});
 	});
 
+	describe("open", () => {
+		beforeEach(() => {
+			writeWranglerConfig({
+				name: "test-worker",
+				main: "index.js",
+				compatibility_date: "2024-01-01",
+			});
+			fs.writeFileSync("index.js", `export default {};`);
+		});
+
+		it("defaults open to false", async ({ expect }) => {
+			await runWranglerUntilConfig("dev");
+
+			expect(getLatestStartDevArgs().open).toBe(false);
+		});
+
+		it("sets open to true when --open is passed", async ({ expect }) => {
+			await runWranglerUntilConfig("dev --open");
+
+			expect(getLatestStartDevArgs().open).toBe(true);
+		});
+
+		it.for(["dev --no-open", "dev --open=false"])(
+			"sets open to false when %s is passed",
+			async (cmd, { expect }) => {
+				await runWranglerUntilConfig(cmd);
+
+				expect(getLatestStartDevArgs().open).toBe(false);
+			}
+		);
+	});
+
 	describe("config file support", () => {
 		it("should support wrangler.toml", async ({ expect }) => {
 			writeWranglerConfig({

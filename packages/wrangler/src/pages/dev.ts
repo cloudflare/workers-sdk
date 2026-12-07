@@ -983,6 +983,7 @@ export const pagesDevCommand = createCommand({
 					forceLocal: true,
 					liveReload: args.liveReload,
 					showInteractiveDevSession: args.showInteractiveDevSession,
+					open: false,
 					processEntrypoint: true,
 					additionalModules: modules,
 					v: undefined,

@@ -215,6 +215,11 @@ export const devArgs = {
 			"Show interactive dev session (defaults to true if the terminal supports interactivity)",
 		type: "boolean",
 	},
+	open: {
+		describe: "Open the browser on startup",
+		type: "boolean",
+		default: false,
+	},
 	types: {
 		describe: "Generate types from your Worker configuration",
 		type: "boolean",
