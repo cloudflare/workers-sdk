@@ -595,24 +595,23 @@ const handler = {
 			}
 			throw e;
 		}
-		const url = new URL(request.url);
-		const { service, routeTarget } = getTargetService(request, url, env);
-		if (service === undefined) {
-			return new Response("No entrypoint worker found", { status: 404 });
-		}
-
 		try {
-			if (env[CoreBindings.SERVICE_LOCAL_EXPLORER]) {
-				if (
-					url.pathname === CorePaths.EXPLORER ||
-					url.pathname.startsWith(`${CorePaths.EXPLORER}/`)
-				) {
-					// Explorer responses can include absolute URLs that clients follow.
-					return await env[CoreBindings.SERVICE_LOCAL_EXPLORER].fetch(
-						new Request(clientUrl, request)
-					);
-				}
+			const explorer = env[CoreBindings.SERVICE_LOCAL_EXPLORER];
+			if (
+				explorer &&
+				(clientUrl.pathname === CorePaths.EXPLORER ||
+					clientUrl.pathname.startsWith(`${CorePaths.EXPLORER}/`))
+			) {
+				// Explorer responses can include absolute URLs that clients follow.
+				return await explorer.fetch(new Request(clientUrl, request));
 			}
+
+			const url = new URL(request.url);
+			const { service, routeTarget } = getTargetService(request, url, env);
+			if (service === undefined) {
+				return new Response("No entrypoint worker found", { status: 404 });
+			}
+
 			const imagesDelivery = env[CoreBindings.SERVICE_IMAGES_DELIVERY];
 			if (
 				(url.pathname === CorePaths.IMAGE_DELIVERY ||

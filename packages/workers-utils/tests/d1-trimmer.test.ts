@@ -30,6 +30,15 @@ describe("mayContainTransaction()", () => {
 });
 
 describe("trimSqlQuery()", () => {
+	it("removes a leading UTF-8 BOM and preserves it inside SQL literals", ({
+		expect,
+	}) => {
+		const insert = "INSERT INTO labels VALUES ('\uFEFFlabel');";
+		expect(trimSqlQuery(`\uFEFFBEGIN TRANSACTION;\n${insert}\nCOMMIT;`)).toBe(
+			`\n${insert}\n`
+		);
+	});
+
 	it("preserves transaction text in literals and comments inside a SQLite dump", ({
 		expect,
 	}) => {

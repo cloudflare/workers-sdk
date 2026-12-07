@@ -37,6 +37,9 @@ export function mayContainTransaction(sql: string): boolean {
 
 /** Removes SQLite's dump wrapper because D1 already runs the SQL in a transaction. */
 export function trimSqlQuery(sql: string): string {
+	if (sql.startsWith("\uFEFF")) {
+		sql = sql.slice(1);
+	}
 	if (!mayContainTransaction(sql)) {
 		return sql;
 	}

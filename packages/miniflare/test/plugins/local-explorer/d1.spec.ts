@@ -30,7 +30,7 @@ describe("D1 API", () => {
 		mf = new Miniflare({
 			inspectorPort: 0,
 			unsafeLocalExplorer: true,
-			upstream: "https://upstream.invalid/",
+			upstream: "https://upstream.invalid/worker/base/",
 			workers: [
 				{
 					config: {
