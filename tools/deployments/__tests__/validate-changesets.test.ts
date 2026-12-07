@@ -366,6 +366,94 @@ describe("validateChangesetSummary()", () => {
 		]);
 	});
 
+	it("should report indented and underlined headings", ({ expect }) => {
+		const summary = [
+			"Add a command",
+			"",
+			"  ## Usage",
+			"",
+			"Options",
+			"=======",
+			"",
+			"Notes",
+			"---",
+			"",
+			"> ### Quoted",
+		].join("\n");
+		expect(validateChangesetSummary("headings.md", summary)).toEqual([
+			'The changeset at "headings.md" uses an h1, h2, or h3 heading ("## Usage"). The changelog uses h3 for its own sections, so use h4 or smaller.',
+			'The changeset at "headings.md" uses an h1, h2, or h3 heading ("Options"). The changelog uses h3 for its own sections, so use h4 or smaller.',
+			'The changeset at "headings.md" uses an h1, h2, or h3 heading ("Notes"). The changelog uses h3 for its own sections, so use h4 or smaller.',
+			'The changeset at "headings.md" uses an h1, h2, or h3 heading ("### Quoted"). The changelog uses h3 for its own sections, so use h4 or smaller.',
+		]);
+	});
+
+	it("should accept rules, tables and literal code that only look like headings", ({
+		expect,
+	}) => {
+		const summary = [
+			"Add a command",
+			"",
+			"- A list item",
+			"---",
+			"",
+			"| Flag | Meaning |",
+			"| ---- | ------- |",
+			"",
+			"A paragraph before a rule.",
+			"",
+			"---",
+			"",
+			"    # a comment in indented code",
+			"",
+			"```sh",
+			"# a comment in a shell block",
+			"    ```",
+			"# still inside the shell block",
+			"```",
+		].join("\n");
+		expect(validateChangesetSummary("lookalikes.md", summary)).toEqual([]);
+	});
+
+	it("should report Wrangler TOML inside a blockquote or a list item", ({
+		expect,
+	}) => {
+		const summary = [
+			"Add a config field",
+			"",
+			"Set it in your `wrangler.toml`:",
+			"",
+			"> ```toml",
+			'> name = "my-worker"',
+			"> ```",
+			"",
+			"Or in the `wrangler.toml` of another Worker:",
+			"",
+			"- ```toml",
+			'  name = "other-worker"',
+			"  ```",
+		].join("\n");
+		expect(validateChangesetSummary("nested.md", summary)).toEqual([
+			'The changeset at "nested.md" shows Wrangler configuration as `wrangler.toml`. Use `wrangler.json` instead.',
+			'The changeset at "nested.md" shows Wrangler configuration as `wrangler.toml`. Use `wrangler.json` instead.',
+		]);
+	});
+
+	it("should accept fence markers shown literally in indented code", ({
+		expect,
+	}) => {
+		const summary = [
+			"Document the old format",
+			"",
+			"A `wrangler.toml` example used to be written as:",
+			"",
+			"    ```toml",
+			'    name = "my-worker"',
+			"    ```",
+		].join("\n");
+		expect(validateChangesetSummary("literal.md", summary)).toEqual([]);
+	});
+
 	it("should report Wrangler configuration shown as TOML", ({ expect }) => {
 		const summary = dedent`
 			Add a config field
