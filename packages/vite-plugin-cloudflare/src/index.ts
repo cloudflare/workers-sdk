@@ -3,7 +3,10 @@ import { ConfigChangeCoordinator } from "./config-change-coordinator";
 import { PluginContext } from "./context";
 import { resolvePluginConfig } from "./plugin-config";
 import { additionalModulesPlugin } from "./plugins/additional-modules";
-import { buildOutputPlugin } from "./plugins/build-output";
+import {
+	buildOutputCleanPlugin,
+	buildOutputPlugin,
+} from "./plugins/build-output";
 import { configPlugin } from "./plugins/config";
 import { debugPlugin } from "./plugins/debug";
 import {
@@ -126,6 +129,7 @@ export function cloudflare(pluginConfig: PluginConfig = {}): vite.Plugin[] {
 		triggerHandlersPlugin(ctx),
 		virtualModulesPlugin(ctx),
 		virtualClientFallbackPlugin(ctx),
+		buildOutputCleanPlugin(ctx),
 		buildOutputPlugin(ctx),
 		wasmHelperPlugin(ctx),
 		additionalModulesPlugin(ctx),
