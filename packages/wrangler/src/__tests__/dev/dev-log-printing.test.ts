@@ -67,4 +67,24 @@ describe("dev log printing", () => {
 			expect(std[output]).toContain("second line");
 		}
 	);
+
+	test.for([
+		{ level: "info", output: "info" },
+		{ level: "error", output: "err" },
+		{ level: "log", output: "out" },
+	] as const)(
+		"does not escape the SGR colour codes of runtime-formatted $level logs",
+		({ level, output }, { expect }) => {
+			handleStructuredLogs({
+				level,
+				message:
+					"{ status: \u001b[32m'completed'\u001b[39m, n: \u001b[33m20\u001b[39m, x: \u001b[1mnull\u001b[22m }",
+				timestamp: 0,
+			});
+
+			expect(std[output]).toContain("status:");
+			expect(std[output]).toContain("completed");
+			expect(std[output]).not.toContain("u001b");
+		}
+	);
 });
