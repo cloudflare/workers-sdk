@@ -155,7 +155,7 @@ Run `npx changesets` from the top of the repo. New commands warrant a "minor" bu
 For example:
 
 ```md
-feat: implement the `wrangler versions deploy` command
+Implement the `wrangler versions deploy` command
 
 This command allows users to deploy a multiple versions of their Worker.
 
