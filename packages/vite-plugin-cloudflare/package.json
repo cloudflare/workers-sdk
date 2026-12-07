@@ -46,7 +46,7 @@
 	},
 	"dependencies": {
 		"@cloudflare/unenv-preset": "2.16.2",
-		"miniflare": "5.20261202.0-beta",
+		"miniflare": "5.20261203.0-beta",
 		"unenv": "2.0.0-rc.24",
 		"wrangler": "4.171.1",
 		"ws": "8.22.0"

@@ -36,7 +36,7 @@
 		"@cloudflare/workers-auth": "0.19.2",
 		"@cloudflare/workers-utils": "0.62.0",
 		"chalk": "catalog:default",
-		"miniflare": "5.20261202.0-beta",
+		"miniflare": "5.20261203.0-beta",
 		"undici": "catalog:default",
 		"ws": "catalog:default"
 	},
