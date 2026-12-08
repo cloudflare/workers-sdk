@@ -140,6 +140,7 @@ export function printBindings(
 	);
 	const flagship = extractBindingsOfType("flagship", bindings);
 	const realtimekit = extractBindingsOfType("realtimekit", bindings);
+	const otlp = extractBindingsOfType("otlp", bindings);
 	const media = extractBindingsOfType("media", bindings);
 	const worker_loaders = extractBindingsOfType("worker_loader", bindings);
 
@@ -531,6 +532,24 @@ export function printBindings(
 						isSimulatedLocally:
 							remote && !context.remoteBindingsDisabled ? false : undefined,
 					}),
+				};
+			})
+		);
+	}
+
+	if (otlp.length > 0) {
+		output.push(
+			...otlp.map(({ binding, remote }) => {
+				const isRemote = resolveBindingRemote("otlp", remote, {
+					remoteBindingsDisabled: context.remoteBindingsDisabled,
+				});
+
+				return {
+					name: binding,
+					type: getBindingTypeFriendlyName("otlp"),
+					value: undefined,
+					// There is no local simulator, so without a remote session it's unsupported.
+					mode: getMode({ isSimulatedLocally: isRemote ? false : undefined }),
 				};
 			})
 		);

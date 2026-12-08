@@ -87,10 +87,6 @@
 		"vite": "^7.0.0 || ^8.0.0"
 	},
 	"workers-sdk": {
-		"prerelease": true,
-		"npmPrerelease": {
-			"tag": "rc",
-			"numbered": true
-		}
+		"prerelease": true
 	}
 }

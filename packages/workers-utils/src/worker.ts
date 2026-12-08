@@ -175,6 +175,14 @@ export interface CfMediaBinding {
 }
 
 /**
+ * A binding that sends OpenTelemetry (OTLP) traces to Observability
+ */
+export interface CfOtlpBinding {
+	binding: string;
+	remote?: boolean;
+}
+
+/**
  * A binding to Cloudflare Stream
  */
 export interface CfStreamBinding {

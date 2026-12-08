@@ -506,6 +506,9 @@ const bindingsConfigMock: Omit<
 	media: {
 		binding: "MEDIA_BINDING",
 	},
+	otlp: {
+		binding: "OTLP_BINDING",
+	},
 	version_metadata: {
 		binding: "VERSION_METADATA_BINDING",
 	},
@@ -1120,6 +1123,12 @@ describe("generate types - CLI", () => {
 				IMAGES_BINDING: ImagesBinding;
 				STREAM_BINDING: StreamBinding;
 				MEDIA_BINDING: MediaBinding;
+				OTLP_BINDING: {
+					ingest(
+						payload: Uint8Array | ArrayBuffer | string | Record<string, unknown>,
+						options?: { contentType?: "application/x-protobuf" | "application/json" } | null
+					): Promise<Response>;
+				};
 				VERSION_METADATA_BINDING: WorkerVersionMetadata;
 				ASSETS_BINDING: Fetcher;
 				PIPELINE: import("cloudflare:pipelines").Pipeline<import("cloudflare:pipelines").PipelineRecord>;
@@ -1252,6 +1261,12 @@ describe("generate types - CLI", () => {
 				IMAGES_BINDING: ImagesBinding;
 				STREAM_BINDING: StreamBinding;
 				MEDIA_BINDING: MediaBinding;
+				OTLP_BINDING: {
+					ingest(
+						payload: Uint8Array | ArrayBuffer | string | Record<string, unknown>,
+						options?: { contentType?: "application/x-protobuf" | "application/json" } | null
+					): Promise<Response>;
+				};
 				VERSION_METADATA_BINDING: WorkerVersionMetadata;
 				ASSETS_BINDING: Fetcher;
 				PIPELINE: import("cloudflare:pipelines").Pipeline<import("cloudflare:pipelines").PipelineRecord>;
@@ -1447,6 +1462,12 @@ describe("generate types - CLI", () => {
 				IMAGES_BINDING: ImagesBinding;
 				STREAM_BINDING: StreamBinding;
 				MEDIA_BINDING: MediaBinding;
+				OTLP_BINDING: {
+					ingest(
+						payload: Uint8Array | ArrayBuffer | string | Record<string, unknown>,
+						options?: { contentType?: "application/x-protobuf" | "application/json" } | null
+					): Promise<Response>;
+				};
 				VERSION_METADATA_BINDING: WorkerVersionMetadata;
 				ASSETS_BINDING: Fetcher;
 				PIPELINE: import("cloudflare:pipelines").Pipeline<import("cloudflare:pipelines").PipelineRecord>;

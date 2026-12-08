@@ -155,6 +155,26 @@ describe("convertV4MiniflareOptions", () => {
 		);
 	});
 
+	test("converts the OTLP binding to a remote binding", ({ expect }) => {
+		const remoteProxyConnectionString = new URL(
+			"http://127.0.0.1:8787"
+		) as RemoteProxyConnectionString;
+		const converted = convertV4MiniflareOptions({
+			name: "otlp",
+			script: "export default {};",
+			modules: true,
+			otlp: { binding: "OTLP", remoteProxyConnectionString },
+		});
+
+		expect(converted.workers[0].config.env?.OTLP).toEqual({
+			type: "otlp",
+			dev: { remote: true },
+		});
+		expect(converted.workers[0].dev?.remoteProxyConnectionString).toEqual(
+			remoteProxyConnectionString
+		);
+	});
+
 	test("converts local and remote Analytics Engine datasets", ({ expect }) => {
 		const remoteProxyConnectionString = new URL(
 			"http://127.0.0.1:8787"

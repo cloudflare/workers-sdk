@@ -669,6 +669,7 @@ const V4WorkerOptionsShapeSchema = z.object({
 		.optional(),
 	workerLoaders: z.record(z.string(), z.object({})).optional(),
 	media: V4RemoteBindingWithNameSchema.optional(),
+	otlp: V4RemoteBindingWithNameSchema.optional(),
 	versionMetadata: z.string().optional(),
 });
 
@@ -1016,6 +1017,7 @@ export type V4WorkerOptionsShape = {
 	artifacts?: Record<string, { namespace: string } & V4RemoteBinding>;
 	workerLoaders?: Record<string, Record<string, never>>;
 	media?: V4RemoteBindingWithName;
+	otlp?: V4RemoteBindingWithName;
 	versionMetadata?: string;
 };
 export type V4WorkerOptions = V4SourceOptions & V4WorkerOptionsShape;

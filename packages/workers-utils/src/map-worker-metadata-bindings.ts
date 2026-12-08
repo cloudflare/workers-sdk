@@ -114,6 +114,13 @@ export function mapWorkerMetadataBindings(
 							};
 						}
 						break;
+					case "otlp":
+						{
+							configObj.otlp = {
+								binding: binding.name,
+							};
+						}
+						break;
 					case "r2_bucket":
 						{
 							configObj.r2_buckets = [

@@ -126,10 +126,6 @@
 		"extends": "../../package.json"
 	},
 	"workers-sdk": {
-		"prerelease": true,
-		"npmPrerelease": {
-			"tag": "beta",
-			"numbered": false
-		}
+		"prerelease": true
 	}
 }
