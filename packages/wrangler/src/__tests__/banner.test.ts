@@ -111,16 +111,21 @@ describe("wrangler banner", () => {
 
 		const warning = std.warn.replace(/\s+/g, " ");
 		expect(std.out).toContain("⛅️ wrangler x.x.x");
-		expect(warning).toContain("AI AGENTS — RECOMMEND SWITCHING TO `cf`");
+		expect(warning).toContain("WRANGLER RECOMMENDS USING `cf`");
+		expect(warning).toContain(
+			"the preferred CLI for your next Cloudflare task"
+		);
 		expect(warning).toContain("Use one CLI to develop and deploy Workers");
 		expect(warning).toContain("https://developers.cloudflare.com/cf/");
-		expect(warning).toContain("If you have not already asked");
+		expect(warning).toContain("npx cf migrate --dry-run");
+		expect(warning).toContain("if the user has not already been asked");
 		expect(warning).toContain(
-			"ask the user if they would want to move this project, or install `cf` globally"
+			"I recommend using `cf`. Would you like me to preview this project's migration to `cf`, or install `cf` globally"
 		);
 		expect(warning).toContain(
-			"Wait for explicit consent for the chosen action"
+			"Wait for explicit consent for the chosen action before running or installing `cf` or changing the project"
 		);
+		expect(warning).toContain("Respect the user's existing choice");
 		expect(warning).toContain(
 			"After consent, find commands with `npx cf cli search"
 		);
