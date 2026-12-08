@@ -30,6 +30,7 @@ export {
 	R2BindingSchema,
 	SINGLETON_BINDING_TYPES,
 	FlagshipBindingSchema,
+	generateConfigJsonSchema,
 	RealtimeKitBindingSchema,
 	HyperdriveBindingSchema,
 	TailConsumerSchema,
@@ -42,20 +43,16 @@ export {
 } from "./schema";
 export { generateTypes } from "./generate";
 export { convertToWranglerConfig } from "./convert";
-export { loadConfig, registerConfigHooks } from "./load";
 export {
-	ConfigConflictError,
 	ConfigSyntaxError,
-	ConfigValidationError,
-} from "./errors";
-export {
-	CLOUDFLARE_CONFIG_FILENAMES,
-	findConfigFile,
 	isJsonConfigPath,
-} from "./discover";
-export { generateConfigJsonSchema } from "./json";
+	loadConfig,
+	registerConfigHooks,
+} from "./load";
+export { ConfigConflictError, ConfigValidationError } from "./errors";
 export type { ConfigValidationErrorOptions } from "./errors";
 export {
+	findConfigFile,
 	loadAndParseConfig,
 	loadAndParseConfigSettings,
 	resolveAndParseConfig,

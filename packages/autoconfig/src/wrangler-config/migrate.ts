@@ -1,7 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { ensureCleanGitWorktree } from "@cloudflare/cli-shared-helpers/git";
-import { CLOUDFLARE_CONFIG_FILENAMES } from "@cloudflare/config";
 import {
 	addMigrationTodos,
 	renderCloudflareConfig,
@@ -114,11 +113,7 @@ export async function migrateWranglerConfig(
 		"cloudflare.config.ts"
 	);
 
-	await assertTargetsDoNotExist(
-		CLOUDFLARE_CONFIG_FILENAMES.map((filename) =>
-			path.join(projectDirectory, filename)
-		)
-	);
+	await assertTargetsDoNotExist([cloudflareConfigPath]);
 	if (!dryRun) {
 		await ensureCleanGitWorktree(projectDirectory, force);
 	}

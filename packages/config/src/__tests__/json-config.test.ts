@@ -3,11 +3,12 @@ import * as path from "node:path";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { describe, it } from "vitest";
 import {
+	findConfigFile,
 	loadAndParseConfig,
 	loadAndParseConfigSettings,
 } from "../config-loader";
-import { findConfigFile, isJsonConfigPath } from "../discover";
-import { generateConfigJsonSchema } from "../json";
+import { isJsonConfigPath } from "../load";
+import { generateConfigJsonSchema } from "../schema";
 
 const filename = "cloudflare.config.json";
 const ctx = { mode: "staging", isPreview: false };

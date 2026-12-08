@@ -13,7 +13,6 @@
 		"directory": "packages/config"
 	},
 	"files": [
-		"config-schema.json",
 		"dist"
 	],
 	"type": "module",
@@ -23,7 +22,7 @@
 			"types": "./dist/index.d.mts",
 			"import": "./dist/index.mjs"
 		},
-		"./config-schema.json": "./config-schema.json",
+		"./config-schema.json": "./dist/config-schema.json",
 		"./public": {
 			"types": "./dist/public.d.mts",
 			"import": "./dist/public.mjs"

@@ -59,20 +59,6 @@ export function getConfigOrThrow<T>(
 	return result.data;
 }
 
-/** Thrown when a JSON config cannot be parsed. */
-export class ConfigSyntaxError extends SyntaxError {
-	override readonly name = "ConfigSyntaxError";
-	declare readonly configPath: string;
-
-	constructor(configPath: string, cause: SyntaxError) {
-		super(
-			`Invalid JSON in \`${path.basename(configPath)}\`: ${cause.message}`,
-			{ cause }
-		);
-		Object.defineProperty(this, "configPath", { value: configPath });
-	}
-}
-
 /** Thrown when both supported config filenames exist in the same directory. */
 export class ConfigConflictError extends Error {
 	override readonly name = "ConfigConflictError";

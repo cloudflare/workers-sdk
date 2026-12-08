@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import * as path from "node:path";
 import { dedent } from "ts-dedent";
-import { isJsonConfigPath } from "./discover";
-import { parseJsonConfig, readJsonConfig } from "./json";
+import { parseJsonConfig } from "./config-loader";
+import { isJsonConfigPath, readJsonConfig } from "./load";
 import type { ParsedCloudflareConfig } from "./schema";
 
 interface GenerateTypesOptions {

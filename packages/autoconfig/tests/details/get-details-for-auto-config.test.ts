@@ -1556,7 +1556,7 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 				).rejects.toThrowErrorMatchingInlineSnapshot(`
 					[Error: This project has a \`functions\` directory and static files in its root, which looks like a Cloudflare Pages project using Pages Functions. Automatic configuration cannot migrate Pages Functions to Workers yet, and deploying the project root as static assets would leave the Functions undeployed.
 					If \`functions\` contains Pages Functions, move the static files into a subdirectory (for example \`public/\`) and deploy with \`wrangler pages deploy public --project-name <name>\`, or migrate the Functions to a Worker: https://developers.cloudflare.com/workers/static-assets/migration-guides/migrate-from-pages/
-					If \`functions\` is not Pages Functions, move the static files into a subdirectory or add a \`cloudflare.config.ts\` or \`cloudflare.config.json\` file for the Worker.]
+					If \`functions\` is not Pages Functions, move the static files into a subdirectory or add a \`cloudflare.config.ts\` file for the Worker.]
 				`);
 			});
 

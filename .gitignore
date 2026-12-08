@@ -184,7 +184,6 @@ packages/quick-edit/vscode
 packages/quick-edit/web
 
 packages/wrangler/config-schema.json
-packages/config/config-schema.json
 packages/wrangler/metafile.json
 packages/chrome-devtools-patches/built-devtools
 packages/chrome-devtools-patches/.cipd

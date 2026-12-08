@@ -13,8 +13,6 @@ import { readFile } from "node:fs/promises";
 import * as nodeModule from "node:module";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { isJsonConfigPath } from "./discover";
-import { readJsonConfig } from "./json";
 import type { LoadHookContext } from "node:module";
 
 const CF_WORKER_SCHEME = "cf-worker:";
@@ -25,6 +23,37 @@ const CF_NO_CACHE_QUERY_KEY = "cf-no-cache";
 const RE_NODE_MODULES = /[/\\]node_modules[/\\]/;
 
 const depsStore = new AsyncLocalStorage<Set<string>>();
+
+/** Thrown when a JSON config cannot be parsed. */
+export class ConfigSyntaxError extends SyntaxError {
+	override readonly name = "ConfigSyntaxError";
+	declare readonly configPath: string;
+
+	constructor(configPath: string, cause: SyntaxError) {
+		super(
+			`Invalid JSON in \`${path.basename(configPath)}\`: ${cause.message}`,
+			{ cause }
+		);
+		Object.defineProperty(this, "configPath", { value: configPath });
+	}
+}
+
+/** Whether the config path names a JSON file. */
+export function isJsonConfigPath(configPath: string): boolean {
+	return configPath.toLowerCase().endsWith(".json");
+}
+
+/** Decode a JSON config file, accepting a UTF-8 BOM. */
+export function readJsonConfig(text: string, configPath: string): unknown {
+	try {
+		return JSON.parse(text.replace(/^\uFEFF/, ""));
+	} catch (error) {
+		if (error instanceof SyntaxError) {
+			throw new ConfigSyntaxError(configPath, error);
+		}
+		throw error;
+	}
+}
 
 /**
  * Load a Cloudflare config file from disk.

@@ -1047,6 +1047,21 @@ export const JsonCloudflareConfigSchema = CloudflareConfigSchema.safeExtend({
 	$schema: z.string().optional(),
 });
 
+/** Generate the editor schema for `cloudflare.config.json`. */
+export function generateConfigJsonSchema(): z.core.JSONSchema.BaseSchema {
+	// Runtime binding validation dispatches to the appropriate schema to give
+	// precise errors. JSON Schema describes the same alternatives as a union.
+	const worker = CloudflareConfigWorkerSchema.safeExtend({
+		env: z
+			.record(z.string(), z.union([KnownBindingSchema, UnsafeBindingSchema]))
+			.optional(),
+	});
+	return z.toJSONSchema(
+		JsonCloudflareConfigSchema.safeExtend({ worker: worker.optional() }),
+		{ target: "draft-07", io: "input" }
+	);
+}
+
 const BuildContextSchema = z.strictObject({
 	isPreview: z.boolean(),
 	mode: z.string().optional(),

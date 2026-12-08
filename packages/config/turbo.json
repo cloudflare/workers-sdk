@@ -3,7 +3,7 @@
 	"extends": ["//"],
 	"tasks": {
 		"build": {
-			"outputs": ["dist/**", "config-schema.json"]
+			"outputs": ["dist/**"]
 		}
 	}
 }

@@ -107,17 +107,6 @@ export default { plugins: [cloudflare()] };`,
 		});
 	});
 
-	it("treats a project with cloudflare.config.json as configured", async ({
-		expect,
-	}) => {
-		await seedProject();
-		await rm("cloudflare.config.ts");
-		await seed({ "cloudflare.config.json": "{}" });
-		await expect(getDetailsForAutoConfig({ context })).resolves.toMatchObject({
-			configured: true,
-		});
-	});
-
 	it.for([
 		{
 			name: "preserves native-loader scripts for plain Vite on Node 22.7",

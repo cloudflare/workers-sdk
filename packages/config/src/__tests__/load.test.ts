@@ -1,11 +1,9 @@
 import { spawnSync } from "node:child_process";
 import * as path from "node:path";
+import { pathToFileURL } from "node:url";
 import { runInTempDir, seed } from "@cloudflare/workers-utils/test-helpers";
 import { describe, it } from "vitest";
 import { resolveAndParseConfig } from "../config-loader";
-
-// A file URL lets subprocesses import the built package on Windows too.
-const sourceEntry = new URL("../../dist/index.mjs", import.meta.url).href;
 
 // Vitest's module runner intercepts dynamic imports before Node's
 // `module.registerHooks` can see them, so we cannot exercise `loadConfig`
@@ -16,6 +14,10 @@ function runLoadConfigInSubprocess(args: { cwd: string; configPath: string }): {
 	config: unknown;
 	dependencies: string[];
 } {
+	// Use a file:// URL rather than a raw filesystem path so the embedded
+	// `import` specifier is valid on Windows (where absolute paths like
+	// `C:\...` are not accepted as ESM specifiers).
+	const sourceEntry = pathToFileURL(path.resolve(__dirname, "../load.ts")).href;
 	const script = `
 		import { loadConfig } from ${JSON.stringify(sourceEntry)};
 		const result = await loadConfig(${JSON.stringify(args.configPath)});
@@ -195,6 +197,9 @@ describe("loadConfig", () => {
 			"cloudflare.config.ts": `export default { name: "first" };`,
 		});
 
+		const sourceEntry = pathToFileURL(
+			path.resolve(__dirname, "../load.ts")
+		).href;
 		const script = `
 			import { writeFileSync } from "node:fs";
 			import { loadConfig } from ${JSON.stringify(sourceEntry)};

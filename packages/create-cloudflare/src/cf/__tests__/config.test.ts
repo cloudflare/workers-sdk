@@ -7,14 +7,13 @@ import { usesCfCli } from "../config";
 describe("usesCfCli", () => {
 	runInTempDir();
 
-	test.for(["cloudflare.config.ts", "cloudflare.config.json"])(
-		"is true when the project has a %s file",
-		(filename, { expect }) => {
-			writeFileSync(join(process.cwd(), filename), "");
+	test("is true when the project has a cloudflare.config.ts file", ({
+		expect,
+	}) => {
+		writeFileSync(join(process.cwd(), "cloudflare.config.ts"), "");
 
-			expect(usesCfCli(process.cwd())).toBe(true);
-		}
-	);
+		expect(usesCfCli(process.cwd())).toBe(true);
+	});
 
 	test("is false when the project has a Wrangler config file", ({ expect }) => {
 		writeFileSync(join(process.cwd(), "wrangler.jsonc"), "{}");

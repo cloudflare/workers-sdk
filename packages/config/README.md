@@ -16,7 +16,7 @@ to, with optional account settings, a `worker`, and a `containers` array.
 
 ```json
 {
-	"$schema": "https://unpkg.com/@cloudflare/config@rc/config-schema.json",
+	"$schema": "https://unpkg.com/@cloudflare/config@rc/dist/config-schema.json",
 	"worker": {
 		"name": "my-worker",
 		"compatibilityDate": "2026-11-01",

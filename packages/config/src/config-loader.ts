@@ -1,10 +1,13 @@
+import { statSync } from "node:fs";
 import * as path from "node:path";
 import * as z from "zod";
-import { isJsonConfigPath } from "./discover";
-import { getConfigOrThrow } from "./errors";
-import { parseJsonConfig } from "./json";
-import { loadConfig } from "./load";
-import { CloudflareConfigSchema, SettingsSchema } from "./schema";
+import { ConfigConflictError, getConfigOrThrow } from "./errors";
+import { isJsonConfigPath, loadConfig } from "./load";
+import {
+	CloudflareConfigSchema,
+	JsonCloudflareConfigSchema,
+	SettingsSchema,
+} from "./schema";
 import type { ConfigContext } from "./definition";
 import type { ParsedCloudflareConfig, ParsedSettings } from "./schema";
 
@@ -41,6 +44,32 @@ export interface LoadAndParseConfigSettingsResult {
 	settings: ParsedSettings;
 	/** Transitive deps imported while resolving the config (node_modules excluded). */
 	dependencies: Set<string>;
+}
+
+/** Find a Cloudflare project config in the given directory. */
+export function findConfigFile(directory: string): string | undefined {
+	const root = path.resolve(directory);
+	const configPaths = ["cloudflare.config.ts", "cloudflare.config.json"]
+		.map((name) => path.join(root, name))
+		.filter((candidate) =>
+			statSync(candidate, { throwIfNoEntry: false })?.isFile()
+		);
+	if (configPaths.length > 1) {
+		throw new ConfigConflictError(root);
+	}
+	return configPaths[0];
+}
+
+/** Validate a decoded JSON config and remove its editor metadata. */
+export function parseJsonConfig(
+	config: unknown,
+	configPath: string
+): ParsedCloudflareConfig {
+	const { $schema: _schema, ...parsed } = getConfigOrThrow(
+		JsonCloudflareConfigSchema.safeParse(config),
+		configPath
+	);
+	return parsed;
 }
 
 function isRecord(value: unknown): value is Record<PropertyKey, unknown> {

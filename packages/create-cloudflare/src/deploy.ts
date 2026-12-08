@@ -78,7 +78,7 @@ export const offerToDeploy = async (ctx: C3Context) => {
  * before they can be deployed.
  */
 const isDeployable = async (ctx: C3Context) => {
-	// Cloudflare projects use cf's deployment flow.
+	// A `cloudflare.config.ts` file is code, so C3 cannot inspect its bindings
 	if (ctx.template.platform === "pages" || usesCfCli(ctx.project.path)) {
 		return true;
 	}

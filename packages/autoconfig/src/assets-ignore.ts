@@ -1,5 +1,4 @@
 import { PROJECT_ROOT_ASSETS_IGNORE_ENTRIES } from "@cloudflare/cli-shared-helpers/gitignore";
-import { CLOUDFLARE_CONFIG_FILENAMES } from "@cloudflare/config";
 import {
 	BunPackageManager,
 	NpmPackageManager,
@@ -27,7 +26,7 @@ export function getScaffoldedProjectAssetsIgnoreEntries(
 		...PROJECT_ROOT_ASSETS_IGNORE_ENTRIES,
 		"/.cloudflare",
 		"/.gitignore",
-		...CLOUDFLARE_CONFIG_FILENAMES.map((filename) => `/${filename}`),
+		"/cloudflare.config.ts",
 		"/wrangler.config.ts",
 		"/package.json",
 		"/tsconfig.json",

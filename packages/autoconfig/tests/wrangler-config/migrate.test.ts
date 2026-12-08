@@ -1850,19 +1850,4 @@ describe("migrateWranglerConfig", () => {
 			migrateWranglerConfig(path.join(cwd, "wrangler.json"))
 		).rejects.toThrow("already exists");
 	});
-
-	it("reports an existing JSON config before writing a TypeScript config", async ({
-		expect,
-	}) => {
-		const cwd = await createProject({
-			"cloudflare.config.json": "{}",
-			"wrangler.json": "{}",
-		});
-		await expect(
-			migrateWranglerConfig(path.join(cwd, "wrangler.json"))
-		).rejects.toThrow("cloudflare.config.json already exists");
-		await expect(
-			readFile(path.join(cwd, "cloudflare.config.ts"), "utf8")
-		).rejects.toMatchObject({ code: "ENOENT" });
-	});
 });

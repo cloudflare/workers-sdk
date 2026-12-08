@@ -1,9 +1,7 @@
 ---
 "@cloudflare/config": minor
-"@cloudflare/autoconfig": minor
 "@cloudflare/vite-plugin": minor
 "@cloudflare/vitest-plugin": minor
-"create-cloudflare": minor
 "wrangler": minor
 ---
 
