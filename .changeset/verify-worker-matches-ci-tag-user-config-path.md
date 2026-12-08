@@ -3,6 +3,6 @@
 "wrangler": patch
 ---
 
-Report the user's config filename in `verifyWorkerMatchesCITag` errors
+Show the user's configuration filename in Workers Builds validation errors
 
-`preUploadApiChecks` now passes `config.userConfigPath` to `verifyWorkerMatchesCITag`, so CI Worker name, account ID, and not-found errors reference the user's actual configuration file (such as `cloudflare.config.ts`, `wrangler.jsonc`, or a custom config filename) instead of falling back to `wrangler.json` from a generated build output config path.
+When a Workers Builds deployment fails because the Worker name, `account_id`, or target Worker does not match the build configuration, error messages now reference your actual configuration file (such as `cloudflare.config.ts`, `wrangler.jsonc`, or a custom config path) instead of `wrangler.json`.
