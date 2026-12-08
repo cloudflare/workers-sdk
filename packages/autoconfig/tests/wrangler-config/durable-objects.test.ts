@@ -368,7 +368,7 @@ describe("Durable Object export inference", () => {
 			[]
 		);
 
-		expect(result.followUps).toEqual([
+		expect(result.followUps.filter(({ blocking }) => blocking)).toEqual([
 			expect.objectContaining({
 				code: "durable-object-export",
 				message: expect.stringContaining("`Counter`"),

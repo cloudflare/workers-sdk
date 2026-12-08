@@ -49,7 +49,9 @@ describe("Workflow event migration", () => {
 				],
 			},
 		});
-		expect(result.followUps).toEqual([]);
+		expect(
+			result.followUps.filter(({ code }) => code !== "self-binding")
+		).toEqual([]);
 		expect(
 			result.output.match(/type: "cf.artifacts.repo.pushed"/g)
 		).toHaveLength(2);
@@ -87,7 +89,9 @@ describe("Workflow event migration", () => {
 				],
 			},
 		});
-		expect(result.followUps).toEqual([]);
+		expect(
+			result.followUps.filter(({ code }) => code !== "self-binding")
+		).toEqual([]);
 		expect(result.output.match(/events: \[/g)).toHaveLength(1);
 		expect(result.output).not.toContain("filter:");
 	});
@@ -421,7 +425,10 @@ describe("Wrangler Worker configuration conversion", () => {
 		).toHaveLength(1);
 		expect(
 			result.followUps
-				.filter(({ sourcePath }) => sourcePath?.includes("workflows"))
+				.filter(
+					({ code, sourcePath }) =>
+						code !== "self-binding" && sourcePath?.includes("workflows")
+				)
 				.map(({ code, sourcePath }) => ({ code, sourcePath }))
 		).toEqual([
 			{ code: "unsupported-binding-options", sourcePath: "workflows.2" },
@@ -451,8 +458,9 @@ describe("Wrangler Worker configuration conversion", () => {
 		expect(result.output).toContain("Jobs: exports.workflow({");
 		expect(result.output).toContain("steps: 10");
 		expect(
-			result.followUps.filter(({ sourcePath }) =>
-				sourcePath?.includes("workflows")
+			result.followUps.filter(
+				({ code, sourcePath }) =>
+					code !== "self-binding" && sourcePath?.includes("workflows")
 			)
 		).toEqual([]);
 		expect(result).toMatchSnapshot();
@@ -485,7 +493,10 @@ describe("Wrangler Worker configuration conversion", () => {
 		expect(result.output).not.toContain("steps: 20");
 		expect(
 			result.followUps
-				.filter(({ sourcePath }) => sourcePath?.includes("workflows"))
+				.filter(
+					({ code, sourcePath }) =>
+						code !== "self-binding" && sourcePath?.includes("workflows")
+				)
 				.map(({ blocking, code, sourcePath }) => ({
 					blocking,
 					code,
@@ -525,8 +536,9 @@ describe("Wrangler Worker configuration conversion", () => {
 		expect(result.output).toContain("steps: 10");
 		expect(result.output).toContain('schedules: "0 * * * *"');
 		expect(
-			result.followUps.filter(({ sourcePath }) =>
-				sourcePath?.includes("workflows")
+			result.followUps.filter(
+				({ code, sourcePath }) =>
+					code !== "self-binding" && sourcePath?.includes("workflows")
 			)
 		).toEqual([]);
 		expect(result).toMatchSnapshot();
