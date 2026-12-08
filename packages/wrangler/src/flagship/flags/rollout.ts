@@ -15,7 +15,7 @@ import type { Rule } from "../client";
 export const flagshipFlagsRolloutCommand = createCommand({
 	metadata: {
 		description:
-			"Roll out one variation to a percentage of traffic, after any existing targeting rules",
+			"Roll out one variation to a percentage of traffic. Updates the flag's existing rollout rule in place, or adds one after the existing rules",
 		status: "open beta",
 		owner: "Product: Flagship",
 		examples: [
