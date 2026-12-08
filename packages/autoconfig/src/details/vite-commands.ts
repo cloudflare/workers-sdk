@@ -1,9 +1,11 @@
 import { existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parsePackageJSON, readFileSync } from "@cloudflare/workers-utils";
-import semiver from "semiver";
 import { hasViteConfig } from "../frameworks/utils/vite-config";
-import { CF_VITE_PLUGIN_VERSION_RANGE } from "../frameworks/utils/vite-plugin-version";
+import {
+	CF_VITE_PLUGIN_VERSION_RANGE,
+	isCompatibleVitePluginVersion,
+} from "../frameworks/utils/vite-plugin-version";
 import type { AutoConfigCommandError } from "../types";
 import type { PackageJSON, PackageManager } from "@cloudflare/workers-utils";
 
@@ -80,8 +82,7 @@ export function getViteProjectCommands({
 		nodeModulesPaths,
 		"@cloudflare/vite-plugin"
 	);
-	const requirement =
-		"cf requires @cloudflare/vite-plugin >=2.0.0-beta.v.13 <3 for cf dev, cf build, cf deploy, and cf previews deploy.";
+	const requirement = `cf requires @cloudflare/vite-plugin ${CF_VITE_PLUGIN_VERSION_RANGE} for cf dev, cf build, cf deploy, and cf previews deploy.`;
 	// An application's explicit runner takes priority over workspace defaults.
 	const packageName =
 		projectRunner ?? getViteRunner(workspacePackageJson) ?? "vite";
@@ -100,10 +101,7 @@ export function getViteProjectCommands({
 		};
 	}
 	const version = plugin.packageJson.version;
-	if (
-		!version?.match(/^2\.\d+\.\d+(?:[-+].+)?$/) ||
-		semiver(version.split("+")[0], "2.0.0-beta.v.13") < 0
-	) {
+	if (!version || !isCompatibleVitePluginVersion(version)) {
 		return {
 			runner: packageName,
 			error: {

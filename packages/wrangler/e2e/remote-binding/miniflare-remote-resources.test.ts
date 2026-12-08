@@ -542,6 +542,23 @@ const testCases: TestCase[] = [
 		worksWithoutRemoteBindings: true,
 	},
 	{
+		name: "OTLP",
+		scriptPath: "otlp.js",
+		setup: () => ({
+			remoteProxySessionConfig: {
+				bindings: {
+					OTLP: { type: "otlp" },
+				},
+			},
+			miniflareConfig: (connection) => ({
+				OTLP: { type: "otlp", dev: { remote: remote(connection) } },
+			}),
+		}),
+		getExpectFetchToMatch: (expect) => [
+			expect.stringMatching(/^OTLP ingest status: 2\d{2}$/),
+		],
+	},
+	{
 		name: "Email",
 		scriptPath: "email.js",
 		setup: () => ({

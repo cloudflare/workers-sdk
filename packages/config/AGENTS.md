@@ -29,7 +29,7 @@ The schema is a public contract, consumed by the `cf` CLI, the Vite and Vitest p
 - Export every type that can appear in a user's inferred config type, or declaration emit fails for their project.
 - Changes must not degrade inference of `env` or of export names. Cover type-level behavior with type tests as well as runtime tests.
 - Constraints that types cannot express are enforced in the schema, with error messages that state the rule and name the fields involved.
-- When a field is renamed, keep the old name as a deprecated field that accepts no value, with an error that names the replacement.
+- When a field is renamed, keep the old name as a deprecated field that accepts no value, with an error that names the replacement. Remove it in the next major release.
 - The loader never loads or executes Worker code. Helpers do not resolve or validate, evaluation does not validate, and validation does no I/O.
 
 ## Wrangler and other consumers

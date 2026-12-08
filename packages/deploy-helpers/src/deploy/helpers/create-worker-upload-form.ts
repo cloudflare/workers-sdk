@@ -173,6 +173,7 @@ export function createWorkerUploadForm(
 	const images = extractBindingsOfType("images", bindings)[0];
 	const stream = extractBindingsOfType("stream", bindings)[0];
 	const media = extractBindingsOfType("media", bindings)[0];
+	const otlp = extractBindingsOfType("otlp", bindings)[0];
 	const version_metadata = extractBindingsOfType(
 		"version_metadata",
 		bindings
@@ -684,6 +685,13 @@ export function createWorkerUploadForm(
 		metadataBindings.push({
 			name: media.binding,
 			type: "media",
+		});
+	}
+
+	if (otlp !== undefined) {
+		metadataBindings.push({
+			name: otlp.binding,
+			type: "otlp",
 		});
 	}
 

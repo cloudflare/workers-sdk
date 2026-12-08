@@ -84,6 +84,7 @@ const FIELD_CASES = {
 	no_bundle: true,
 	observability: { enabled: true },
 	oidc_tokens: [{ binding: "API_TOKEN", audience: "https://api.example.com" }],
+	otlp: { binding: "OTLP" },
 	pages_build_output_dir: "dist",
 	pipelines: [{ binding: "PIPELINE", pipeline: "pipeline" }],
 	placement: { mode: "smart" },
