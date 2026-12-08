@@ -571,7 +571,7 @@ export async function triggersDeploy(
 				}),
 				(error) => ({
 					category: "Event triggers",
-					resource: `Worker "${scriptName}"`,
+					resource: `Not updated for Worker "${scriptName}"`,
 					targets: [],
 					error,
 				})

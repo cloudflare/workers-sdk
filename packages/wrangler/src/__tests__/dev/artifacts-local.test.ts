@@ -6,6 +6,7 @@ import {
 } from "@cloudflare/workers-utils/test-helpers";
 import { fetch } from "undici";
 import { afterEach, describe, it, vi } from "vitest";
+import { logger } from "../../logger";
 import { mockConsoleMethods } from "../helpers/mock-console";
 import { runWrangler } from "../helpers/run-wrangler";
 import type { StartDevOptions } from "../../dev";
@@ -251,8 +252,9 @@ describe("Wrangler dev local Artifacts", { concurrent: false }, () => {
 	);
 
 	it.for(["binding", "export"] as const)(
-		"starts a Workflow %s from Artifacts triggers.events",
+		"starts a Workflow %s from Artifacts triggers.events and skips unlisted types",
 		async (mode, { expect }) => {
+			logger.clearHistory();
 			const dev = await startLocalDev({
 				files: {
 					"wrangler.jsonc": JSON.stringify({
@@ -290,6 +292,13 @@ describe("Wrangler dev local Artifacts", { concurrent: false }, () => {
 										{ type: "workflow", workflow_name: "on-repo-created" },
 									],
 								},
+								{
+									type: "example.widget.created",
+									filter: { widget_id: "w-1" },
+									targets: [
+										{ type: "workflow", workflow_name: "on-repo-created" },
+									],
+								},
 							],
 						},
 					}),
@@ -316,6 +325,11 @@ describe("Wrangler dev local Artifacts", { concurrent: false }, () => {
 					{ timeout: 15_000 }
 				);
 				expect(await (await fetch(dev.url + "/ignored")).text()).toBe("");
+				expect(
+					output.warn.match(
+						/not receive events of type "example\.widget\.created"/g
+					)
+				).toHaveLength(1);
 			} finally {
 				await stopRunningDev();
 				await dev.stopped;

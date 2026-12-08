@@ -41,6 +41,8 @@ test("published config entry points share runtime values", ({ expect }) => {
 				"NonDirectoryAssetsDirError",
 				"NonExistentAssetsDirError",
 				"FEDERATED_CREDENTIAL_FIELDS",
+				"ARTIFACTS_EVENT_TYPE_PREFIX",
+				"isArtifactsEventTrigger",
 			].includes(name)
 		) {
 			expect(legacy).not.toHaveProperty(name);
