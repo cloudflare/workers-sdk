@@ -31,9 +31,13 @@
   or in `cloudflare.config.ts`:
 
   ```ts
-  export default defineWorker({
-    // ...
-    env: { OTLP: bindings.otlp() },
+  import { bindings, defineConfig } from "cf/config";
+
+  export default defineConfig({
+    worker: {
+      // ...
+      env: { OTLP: bindings.otlp() },
+    },
   });
   ```
 
