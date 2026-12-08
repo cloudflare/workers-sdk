@@ -73,54 +73,87 @@ async function fetchWebSocket(
 		headers: Object.fromEntries(headers.entries()),
 		...(runtimeRequest ? { rejectUnauthorized: false } : {}),
 	});
-	const responsePromise = new DeferredPromise<Response>();
+	const responsePromise = new DeferredPromise<
+		Response | { redirectUrl: string }
+	>();
 	ws.once("error", (error) => {
 		responsePromise.reject(error);
 	});
 	ws.once("upgrade", (req) => {
-		const headers = convertUndiciHeadersToStandard(req.headers);
-		const [worker, client] = Object.values(new WebSocketPair());
-		const couplePromise = coupleWebSocket(ws, client);
-		const response = new Response(null, {
-			status: 101,
-			webSocket: worker,
-			headers,
-		});
-		responsePromise.resolve(couplePromise.then(() => response));
+		try {
+			const headers = convertUndiciHeadersToStandard(req.headers);
+			const [worker, client] = Object.values(new WebSocketPair());
+			const response = new Response(null, {
+				status: 101,
+				webSocket: worker,
+				headers,
+			});
+			responsePromise.resolve(coupleWebSocket(ws, client).then(() => response));
+		} catch (error) {
+			ws.terminate();
+			responsePromise.reject(error);
+		}
 	});
 	ws.once("unexpected-response", (_, req) => {
-		const headers = convertUndiciHeadersToStandard(req.headers);
-		// Nothing else uses this connection, and once the body is read it has no
-		// `error` listener left, so a reset from the runtime would throw.
 		const socket = req.socket;
 		const destroySocket = () => socket?.destroy();
-		req.once("end", destroySocket);
-		req.once("close", destroySocket);
-		req.once("error", destroySocket);
-		responsePromise.resolve(
-			new Response(req, { status: req.statusCode, headers })
-		);
+		const discardResponse = () => {
+			req.destroy();
+			destroySocket();
+		};
+		try {
+			const status = req.statusCode ?? 200;
+			const location = req.headers.location;
+			if (
+				request.redirect === "follow" &&
+				status >= 300 &&
+				status < 400 &&
+				location !== undefined
+			) {
+				// Cancelling an unstarted async iterator doesn't close its socket.
+				discardResponse();
+				responsePromise.resolve({ redirectUrl: location });
+				return;
+			}
+			const headers = convertUndiciHeadersToStandard(req.headers);
+			const body =
+				status === 204 || status === 205 || status === 304 ? null : req;
+			const response = new Response(body, { status, headers });
+			if (body === null) {
+				discardResponse();
+			} else {
+				// Nothing else uses this connection, and once the body is read it has
+				// no `error` listener left, so a reset from the runtime would throw.
+				req.once("end", destroySocket);
+				req.once("close", destroySocket);
+				req.once("error", destroySocket);
+			}
+			responsePromise.resolve(response);
+		} catch (error) {
+			discardResponse();
+			responsePromise.reject(error);
+		}
 	});
 	const response = await responsePromise;
-	const location = response.headers.get("Location");
-	if (
-		request.redirect === "follow" &&
-		response.status >= 300 &&
-		response.status < 400 &&
-		location !== null
-	) {
-		await response.body?.cancel();
+	if ("redirectUrl" in response) {
 		if (redirects === 10) {
 			throw new Error("Maximum redirects exceeded");
 		}
-		const target = new URL(location, request.url);
+		const target = new URL(response.redirectUrl, request.url);
 		if (target.protocol === "ws:" || target.protocol === "wss:") {
 			target.protocol = target.protocol.replace("ws", "http");
 		}
 		const redirected = new Request(target, request);
-		if (target.origin !== new URL(request.url).origin) {
+		const previous = new URL(request.url);
+		const sameHost = target.host === previous.host;
+		if (
+			!sameHost ||
+			(previous.protocol === "https:" && target.protocol !== "https:")
+		) {
 			redirected.headers.delete("Authorization");
 			redirected.headers.delete("Cookie");
+		}
+		if (!sameHost) {
 			redirected.headers.delete("Host");
 		}
 		return fetchWebSocket(redirected, dispatcher, redirects + 1);

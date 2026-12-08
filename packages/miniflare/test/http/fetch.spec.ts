@@ -1,6 +1,7 @@
 import { Blob } from "node:buffer";
 import { execFile } from "node:child_process";
 import http from "node:http";
+import https from "node:https";
 import net from "node:net";
 import { setImmediate } from "node:timers/promises";
 import { URLSearchParams } from "node:url";
@@ -14,7 +15,7 @@ import {
 	Miniflare,
 } from "miniflare";
 import { errors, MockAgent, Pool } from "undici";
-import { assert, onTestFinished, test } from "vitest";
+import { assert, onTestFinished, test, vi } from "vitest";
 import { WebSocketServer } from "ws";
 import { singleModuleManifest, useDispose, useServer } from "../test-shared";
 import type { CloseEvent, MessageEvent } from "miniflare";
@@ -323,6 +324,189 @@ test.for(["follow", "manual"] as const)(
 		}
 	}
 );
+
+test("fetch: handles bodyless WebSocket replies without crashing the process", async ({
+	expect,
+}) => {
+	const upstream = await useServer((req, res) => {
+		if (req.url === "/target") {
+			res.end("redirected");
+		} else {
+			res.writeHead(Number(req.url?.slice(1)), { Location: "/target" });
+			res.end();
+		}
+	});
+	// Response construction errors in a socket listener must reject dispatch,
+	// rather than escaping the promise and terminating the calling process.
+	const result = await promisify(execFile)(
+		process.execPath,
+		[
+			"--input-type=module",
+			"-e",
+			`
+import assert from "node:assert/strict";
+const { fetch } = await import(process.argv[2]);
+for (const status of [204, 205, 304]) {
+  for (const redirect of ["manual", "follow"]) {
+    const res = await fetch(new URL("/" + status, process.argv[1]), {
+      headers: { Upgrade: "websocket" }, redirect,
+    });
+    const followed = status === 304 && redirect === "follow";
+    assert.equal(res.status, followed ? 200 : status);
+    assert.equal(await res.text(), followed ? "redirected" : "");
+    if (!followed) assert.equal(res.body, null);
+  }
+}
+await assert.rejects(fetch(new URL("/700", process.argv[1]), {
+  headers: { Upgrade: "websocket" },
+}), RangeError);
+console.log("bodyless replies handled safely");
+`,
+			upstream.http.href,
+			new URL("../../dist/src/index.js", import.meta.url).href,
+		],
+		{ timeout: 10_000 }
+	);
+	expect(result.stdout.trim()).toBe("bodyless replies handled safely");
+	expect(result.stderr).toBe("");
+});
+
+test("fetch: closes intermediate WebSocket redirect connections promptly", async ({
+	expect,
+}) => {
+	let intermediateClosed = false;
+	const server = http.createServer({ keepAliveTimeout: 60_000 }, (req, res) => {
+		if (req.url === "/") {
+			req.socket.once("close", () => {
+				intermediateClosed = true;
+			});
+			res.writeHead(302, {
+				Location: "/target",
+				"Content-Length": "0",
+				Connection: "keep-alive",
+			});
+			res.end();
+		} else {
+			res.end("redirected");
+		}
+	});
+	const port = await new Promise<number>((resolve) => {
+		server.listen(0, "127.0.0.1", () => {
+			onTestFinished(
+				() =>
+					new Promise<void>((resolve, reject) => {
+						server.closeAllConnections();
+						server.close((error) => (error ? reject(error) : resolve()));
+					})
+			);
+			resolve((server.address() as AddressInfo).port);
+		});
+	});
+	const res = await fetch(`http://127.0.0.1:${port}`, {
+		headers: { Upgrade: "websocket" },
+	});
+	expect(await res.text()).toBe("redirected");
+	await expect.poll(() => intermediateClosed, { timeout: 1_000 }).toBe(true);
+});
+
+test.for([
+	{
+		from: "http://worker.test",
+		to: "https://worker.test",
+		preserve: true,
+		preserveHost: true,
+	},
+	{
+		from: "http://worker.test:80",
+		to: "https://worker.test:443",
+		preserve: true,
+		preserveHost: true,
+	},
+	{
+		from: "http://worker.test:8080",
+		to: "https://worker.test:8080",
+		preserve: true,
+		preserveHost: true,
+	},
+	{
+		from: "https://worker.test",
+		to: "http://worker.test",
+		preserve: false,
+		preserveHost: true,
+	},
+	{
+		from: "http://worker.test:8080",
+		to: "https://worker.test:8443",
+		preserve: false,
+		preserveHost: false,
+	},
+	{
+		from: "http://worker.test",
+		to: "https://other.test",
+		preserve: false,
+		preserveHost: false,
+	},
+])(
+	"fetch: preserves WebSocket redirect credentials=$preserve from $from to $to",
+	async ({ from, to, preserve, preserveHost }, { expect }) => {
+		const server = await useServer((req, res) => {
+			if (req.url === "/") {
+				res.writeHead(302, { Location: new URL("/target", to).href });
+				res.end();
+			} else {
+				res.end(
+					JSON.stringify({
+						authorization: req.headers.authorization ?? null,
+						cookie: req.headers.cookie ?? null,
+						host: req.headers.host,
+					})
+				);
+			}
+		});
+		// Route the logical origins to loopback without binding privileged ports or
+		// requiring certificates; the real WebSocket client still makes each request.
+		const request = http.request;
+		function routeRequest(options: http.RequestOptions) {
+			return request({
+				...options,
+				protocol: "http:",
+				host: "127.0.0.1",
+				port: server.http.port,
+				defaultPort: 80,
+				createConnection: undefined,
+				agent: false,
+			});
+		}
+		const plain = vi
+			.spyOn(http, "request")
+			.mockImplementation((options) =>
+				routeRequest(options as http.RequestOptions)
+			);
+		const secure = vi
+			.spyOn(https, "request")
+			.mockImplementation((options) =>
+				routeRequest(options as https.RequestOptions)
+			);
+		onTestFinished(() => {
+			plain.mockRestore();
+			secure.mockRestore();
+		});
+		const res = await fetch(from, {
+			headers: {
+				Upgrade: "websocket",
+				Authorization: "Bearer app-token",
+				Cookie: "app-cookie=present",
+				Host: "app-host.test",
+			},
+		});
+		expect(await res.json()).toEqual({
+			authorization: preserve ? "Bearer app-token" : null,
+			cookie: preserve ? "app-cookie=present" : null,
+			host: preserveHost ? "app-host.test" : server.http.host,
+		});
+	}
+);
+
 test.for(["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH"])(
 	"fetch: DispatchFetchDispatcher reuses connections across %s requests",
 	async (method, { expect }) => {
