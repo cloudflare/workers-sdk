@@ -359,6 +359,7 @@ describe("deploy", () => {
 					head_sampling_rate: 0.5,
 					redact_query_string: true,
 					issues: { enabled: true },
+					profiling: { enabled: true },
 				},
 			});
 			await fs.promises.writeFile("index.js", `export default {};`);
@@ -369,6 +370,7 @@ describe("deploy", () => {
 					head_sampling_rate: 0.5,
 					redact_query_string: true,
 					issues: { enabled: true },
+					profiling: { enabled: true },
 				},
 			});
 

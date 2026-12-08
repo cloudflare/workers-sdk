@@ -641,6 +641,11 @@ export interface WorkerConfig {
 			/** Whether Issues are enabled. */
 			enabled?: boolean;
 		};
+		/** Profiling settings. Requires logs or traces to be enabled. */
+		profiling?: {
+			/** Whether CPU and heap profiling are enabled. */
+			enabled?: boolean;
+		};
 		/**
 		 * [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/)
 		 * settings.

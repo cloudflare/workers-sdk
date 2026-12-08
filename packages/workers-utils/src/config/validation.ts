@@ -8207,17 +8207,26 @@ const validateObservability: ValidatorFn = (diagnostics, field, value) => {
 			"boolean"
 		) && isValid;
 
-	const issuesIsObject =
-		val.issues === undefined ||
-		(val.issues !== null &&
-			typeof val.issues === "object" &&
-			!Array.isArray(val.issues));
-	if (!issuesIsObject) {
-		diagnostics.errors.push(
-			`"${field}.issues" should be an object but got ${JSON.stringify(val.issues)}.`
-		);
-		isValid = false;
-	}
+	const enabledOnlyFeatures = (["issues", "profiling"] as const).filter(
+		(key) => {
+			const feature = val[key];
+			if (feature === undefined) {
+				return false;
+			}
+			if (
+				feature === null ||
+				typeof feature !== "object" ||
+				Array.isArray(feature)
+			) {
+				diagnostics.errors.push(
+					`"${field}.${key}" should be an object but got ${JSON.stringify(feature)}.`
+				);
+				isValid = false;
+				return false;
+			}
+			return true;
+		}
+	);
 
 	isValid =
 		validateOptionalProperty(diagnostics, field, "logs", val.logs, "object") &&
@@ -8238,24 +8247,26 @@ const validateObservability: ValidatorFn = (diagnostics, field, value) => {
 			"head_sampling_rate",
 			"redact_query_string",
 			"issues",
+			"profiling",
 			"logs",
 			"traces",
 		]) && isValid;
 
-	if (val.issues !== undefined && issuesIsObject) {
+	for (const key of enabledOnlyFeatures) {
+		const feature = val[key] as { enabled?: boolean };
 		isValid =
 			validateOptionalProperty(
 				diagnostics,
-				`${field}.issues`,
+				`${field}.${key}`,
 				"enabled",
-				val.issues.enabled,
+				feature.enabled,
 				"boolean"
 			) && isValid;
 		isValid =
 			validateAdditionalProperties(
 				diagnostics,
-				`${field}.issues`,
-				Object.keys(val.issues),
+				`${field}.${key}`,
+				Object.keys(feature),
 				["enabled"]
 			) && isValid;
 	}
