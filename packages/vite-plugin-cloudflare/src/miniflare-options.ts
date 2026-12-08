@@ -893,8 +893,10 @@ export async function getPreviewMiniflareOptions(
 
 /**
  * A Miniflare logger that forwards messages onto a Vite logger.
+ *
+ * Exported for testing.
  */
-class ViteMiniflareLogger extends Log {
+export class ViteMiniflareLogger extends Log {
 	#warnedCompatibilityDateFallback = false;
 
 	private logger: vite.Logger;
@@ -918,7 +920,7 @@ class ViteMiniflareLogger extends Log {
 	override warn(message: string): void {
 		// workerd emits a warning when the requested compatibility date is newer
 		// than the binary supports. We intercept it here so we only show it once
-		// and only when a newer version of the plugin is actually available on
+		// and only when a newer v1 version of the plugin is actually available on
 		// npm — otherwise the warning is just noise the user cannot act on.
 		if (!message.startsWith("The latest compatibility date supported by")) {
 			this.logger.warn(message);
