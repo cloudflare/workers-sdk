@@ -201,7 +201,10 @@ describe("validateChangesets()", () => {
 	it("should report errors for disallowed major bumps", ({ expect }) => {
 		const errors = validateChangesets(
 			new Map<string, PackageJSON>([
-				["@cloudflare/vitest-plugin", { name: "@cloudflare/vitest-plugin" }],
+				[
+					"@cloudflare/runtime-types",
+					{ name: "@cloudflare/runtime-types", version: "0.2.0" },
+				],
 				[
 					"miniflare",
 					{
@@ -216,10 +219,10 @@ describe("validateChangesets()", () => {
 			]),
 			[
 				{
-					file: "major-vitest-plugin.md",
+					file: "major-runtime-types.md",
 					contents: dedent`
 						---
-						"@cloudflare/vitest-plugin": major
+						"@cloudflare/runtime-types": major
 						---
 
 						Release v1`,
@@ -257,6 +260,64 @@ describe("validateChangesets()", () => {
 			  "Major version bumps are not allowed for package "package-c" in changeset at "major-three.md".",
 			]
 		`);
+	});
+
+	it("should report errors for @cloudflare/runtime-types major bumps after v1", ({
+		expect,
+	}) => {
+		const errors = validateChangesets(
+			new Map<string, PackageJSON>([
+				[
+					"@cloudflare/runtime-types",
+					{ name: "@cloudflare/runtime-types", version: "1.0.0" },
+				],
+			]),
+			[
+				{
+					file: "major-runtime-types.md",
+					contents: dedent`
+						---
+						"@cloudflare/runtime-types": major
+						---
+
+						Release v2`,
+				},
+			]
+		);
+		expect(errors).toEqual([
+			'Major version bumps are not allowed for package "@cloudflare/runtime-types" in changeset at "major-runtime-types.md".',
+		]);
+	});
+
+	it("should allow major bumps that release a prerelease's stable version", ({
+		expect,
+	}) => {
+		const packages: Array<[string, string]> = [
+			["release-candidate", "1.0.0-rc.8"],
+			["next-major-release-candidate", "2.0.0-rc.10"],
+			["miniflare-beta", "5.20261203.0-beta"],
+			["patch-prerelease", "1.0.1-rc.0"],
+			["stable", "1.0.0"],
+		];
+		const errors = validateChangesets(
+			new Map<string, PackageJSON>(
+				packages.map(([name, version]) => [name, { name, version }])
+			),
+			packages.map(([name]) => ({
+				file: `${name}.md`,
+				contents: dedent`
+					---
+					"${name}": major
+					---
+
+					Release`,
+			}))
+		);
+		expect(errors).toEqual([
+			'Major version bumps are not allowed for package "miniflare-beta" in changeset at "miniflare-beta.md".',
+			'Major version bumps are not allowed for package "patch-prerelease" in changeset at "patch-prerelease.md".',
+			'Major version bumps are not allowed for package "stable" in changeset at "stable.md".',
+		]);
 	});
 
 	it("should validate npm prerelease configuration", ({ expect }) => {
