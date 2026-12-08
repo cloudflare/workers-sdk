@@ -4,7 +4,7 @@
 - vite-plugin-playgrounds.yml runs dev and build/preview browser tests on Vite 6, 7, and 8; Vite 8 also runs on macOS and Windows.
 - e2e-vite.yml tests installation through supported package managers. Remote tests require the ci:run-remote-tests PR label or the merge queue; fork PRs never receive credentials.
 - prerelease.yml builds and preview-publishes only the plugin through pkg.pr.new.
-- changesets.yml versions and releases only the plugin from vite-plugin-v1, using npm's v1 dist-tag.
+- changesets.yml versions and releases only the plugin from vite-plugin-v1, using npm's latest-1 dist-tag. (npm rejects v1 as a tag because it is also a semver range.)
 - codeowners.yml and the rerun-codeowners workflow pair preserve required ownership approvals and re-evaluate them after reviews. Changeset release branches are skipped.
 - bonk-pr-review.yml reviews new same-repository PRs from Cloudflare org members, excluding changeset release PRs.
 - validate-pr-description.yml keeps PR test, changeset, and documentation declarations consistent.

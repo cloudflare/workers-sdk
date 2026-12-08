@@ -8,4 +8,4 @@ Before opening a PR, run pnpm build, pnpm test:ci, and pnpm check. Run relevant 
 
 Format with pnpm prettify, add a changeset when required by .changeset/README.md, and use .github/PULL_REQUEST_TEMPLATE.md. Keep v2-specific behavior on main.
 
-The release workflow runs on vite-plugin-v1, creates a Changesets version PR for this branch, and publishes only @cloudflare/vite-plugin under the v1 npm dist-tag. Preview PR builds use pkg.pr.new and exclude private packages. Release builds skip shared caches and disable package source maps; application source maps are unchanged.
+The release workflow runs on vite-plugin-v1, creates a Changesets version PR for this branch, and publishes only @cloudflare/vite-plugin under the latest-1 npm dist-tag. Preview PR builds use pkg.pr.new and exclude private packages. Release builds skip shared caches and disable package source maps; application source maps are unchanged.
