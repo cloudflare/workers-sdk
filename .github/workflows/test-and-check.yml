@@ -622,7 +622,7 @@ jobs:
         if: steps.changes.outputs.everything_but_markdown == 'true' && matrix.suite == 'fixtures'
         # Browser Run fixture is disabled on Ubuntu because of https://pptr.dev/troubleshooting#issues-with-apparmor-on-ubuntu
         # Partition whole packages so their custom test scripts still run in full.
-        # Each runner keeps concurrency=2 to limit workerd resource contention.
+        # Each runner runs three fixtures at a time (`tools/test/run-fixture-shard.ts`).
         run: |
           mkdir -p .turbo/ci-logs
           pnpm run test:ci:logged .turbo/ci-logs/fixtures.log run test:ci:fixtures --group=remaining --shard="$TEST_SHARD"
