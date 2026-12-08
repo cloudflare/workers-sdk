@@ -307,9 +307,6 @@ function getFrameworkTestConfig(pm: string): NamedFrameworkTestConfig[] {
 			argv: ["--platform", "pages"],
 			testCommitMessage: true,
 			unsupportedOSs: ["win32"],
-			// `create-hono --install` runs the install inside the generator,
-			// before C3's recovery path can engage. Fails on pnpm 11.
-			unsupportedPmRanges: { pnpm: ">=11.0.0" },
 			verifyDeploy: {
 				route: "/",
 				expectedText: "Hello!",
@@ -320,20 +317,12 @@ function getFrameworkTestConfig(pm: string): NamedFrameworkTestConfig[] {
 				expectedText: "Hello!",
 			},
 			nodeCompat: false,
-			promptHandlers: [
-				{
-					matcher: /Do you want to install project dependencies\?/,
-					input: [keys.enter],
-				},
-			],
 		},
 		{
 			name: "hono:workers",
 			argv: ["--platform", "workers"],
 			testCommitMessage: true,
 			unsupportedOSs: ["win32"],
-			// See note on hono:pages above.
-			unsupportedPmRanges: { pnpm: ">=11.0.0" },
 			verifyDeploy: {
 				route: "/message",
 				expectedText: "Hello Hono!",
@@ -344,12 +333,6 @@ function getFrameworkTestConfig(pm: string): NamedFrameworkTestConfig[] {
 				expectedText: "Hello Hono!",
 			},
 			nodeCompat: false,
-			promptHandlers: [
-				{
-					matcher: /Do you want to install project dependencies\?/,
-					input: [keys.enter],
-				},
-			],
 		},
 		{
 			name: "qwik:pages",

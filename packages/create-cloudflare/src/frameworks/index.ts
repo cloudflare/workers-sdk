@@ -28,8 +28,13 @@ export const getFrameworkCli = (ctx: C3Context, withVersion = true) => {
  *
  * @param ctx - The C3 context object
  * @param args - An array of additional arguments to be used
+ * @param options - Environment variables to pass to the scaffolding tool
  */
-export const runFrameworkGenerator = async (ctx: C3Context, args: string[]) => {
+export const runFrameworkGenerator = async (
+	ctx: C3Context,
+	args: string[],
+	options: { env?: NodeJS.ProcessEnv } = {}
+) => {
 	const cli = getFrameworkCli(ctx, true);
 	const nodeVersion = process.versions.node;
 	const requiredNodeVersion = ctx.template.frameworkCliNodeVersion;
@@ -47,10 +52,12 @@ export const runFrameworkGenerator = async (ctx: C3Context, args: string[]) => {
 	// So to retain the ability to lock versions we run it with `npx` and spoof
 	// the user agent so scaffolding tools treat the invocation like yarn
 	const cmd = [...(npm === "yarn" ? ["npx"] : dlx), cli, ...args];
-	const env =
-		npm === "yarn" && !process.env.npm_config_user_agent?.startsWith("yarn")
+	const env = {
+		...(npm === "yarn" && !process.env.npm_config_user_agent?.startsWith("yarn")
 			? { npm_config_user_agent: "yarn/1.22.22" }
-			: {};
+			: {}),
+		...options.env,
+	};
 
 	if (ctx.args.additionalArgs?.length) {
 		cmd.push(...ctx.args.additionalArgs);

@@ -3,16 +3,81 @@ import { join, resolve } from "node:path";
 import { runCommand } from "@cloudflare/cli-shared-helpers/command";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { mockPackageManager } from "helpers/__tests__/mocks";
+import { writePnpmBuildApprovals } from "helpers/pnpmBuildApprovals";
 import astro from "templates/astro/c3";
+import honoPages from "templates/hono/pages/c3";
+import honoWorkers from "templates/hono/workers/c3";
 import nuxt from "templates/nuxt/c3";
 import tanstackStart from "templates/tanstack-start/c3";
 import { afterEach, describe, test, vi } from "vitest";
 import { getFrameworkCli, runFrameworkGenerator } from "..";
 import { createTestContext } from "../../__tests__/helpers";
+import frameworkCliVersions from "../package.json";
 
 vi.mock("which-pm-runs");
 vi.mock("@cloudflare/cli-shared-helpers/command");
 vi.mock("@cloudflare/cli-shared-helpers");
+vi.mock("helpers/pnpmBuildApprovals");
+
+describe.each([honoPages, honoWorkers])("Hono $platform", (template) => {
+	test.for([
+		{ pm: "npm", version: "11.7.0" },
+		{ pm: "pnpm", version: "10.33.0" },
+		{ pm: "pnpm", version: "11.11.0" },
+		{ pm: "yarn", version: "1.22.22" },
+	])(
+		"builds approved pnpm dependencies after generation with $pm@$version",
+		async ({ pm, version }, { expect }) => {
+			mockPackageManager(pm, version);
+			const ctx = createTestContext();
+			ctx.template = template;
+
+			await template.generate?.(ctx);
+
+			expect(runCommand).toHaveBeenCalledWith(
+				[
+					...(pm === "pnpm" ? ["pnpm", "dlx"] : ["npx"]),
+					`create-hono@${frameworkCliVersions.dependencies["create-hono"]}`,
+					ctx.project.name,
+					"--template",
+					`cloudflare-${template.platform}`,
+					"--install",
+					"--pm",
+					pm,
+				],
+				{
+					env:
+						pm === "pnpm"
+							? { pnpm_config_strict_dep_builds: "false" }
+							: pm === "yarn" &&
+								  !process.env.npm_config_user_agent?.startsWith("yarn")
+								? { npm_config_user_agent: "yarn/1.22.22" }
+								: {},
+				}
+			);
+
+			if (pm === "pnpm") {
+				expect(writePnpmBuildApprovals).toHaveBeenCalledWith(ctx.project.path);
+				expect(runCommand).toHaveBeenLastCalledWith(
+					["pnpm", "rebuild", "esbuild", "workerd"],
+					{
+						cwd: ctx.project.path,
+						silent: true,
+						startText: "Building dependencies",
+					}
+				);
+				const commandCalls = vi.mocked(runCommand).mock.invocationCallOrder;
+				const approvalCall = vi.mocked(writePnpmBuildApprovals).mock
+					.invocationCallOrder[0];
+				expect(approvalCall).toBeGreaterThan(commandCalls[0]);
+				expect(approvalCall).toBeLessThan(commandCalls[1]);
+			} else {
+				expect(runCommand).toHaveBeenCalledTimes(1);
+				expect(writePnpmBuildApprovals).not.toHaveBeenCalled();
+			}
+		}
+	);
+});
 
 describe("frameworks", () => {
 	const ctx = createTestContext();

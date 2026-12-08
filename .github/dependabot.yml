@@ -10,6 +10,11 @@ updates:
       day: "sunday"
       time: "06:00"
     versioning-strategy: increase
+    ignore:
+      # v0.19 removed Hono's Pages starter and switched Workers to cf/Vite.
+      # Updating requires adapting C3's Hono templates first.
+      - dependency-name: "create-hono"
+        versions: [">=0.19.0"]
     # Match the 24h minimumReleaseAge enforced by pnpm in pnpm-workspace.yaml
     # so Dependabot doesn't open PRs that CI will then reject.
     cooldown:
