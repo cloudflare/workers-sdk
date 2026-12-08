@@ -32,9 +32,9 @@
 	},
 	"dependencies": {
 		"@cloudflare/cli-shared-helpers": "0.4.4",
-		"@cloudflare/deploy-helpers": "0.33.2",
+		"@cloudflare/deploy-helpers": "0.34.0",
 		"@cloudflare/workers-auth": "0.19.5",
-		"@cloudflare/workers-utils": "0.62.1",
+		"@cloudflare/workers-utils": "0.63.0",
 		"chalk": "catalog:default",
 		"miniflare": "5.20261207.0-beta",
 		"undici": "catalog:default",
