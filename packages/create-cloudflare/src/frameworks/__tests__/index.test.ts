@@ -129,6 +129,77 @@ describe("framework CLI Node.js requirements", () => {
 		vi.unstubAllGlobals();
 	});
 
+	describe("Hono Workers", () => {
+		test.for([
+			"22.22.99",
+			"23.0.0",
+			"24.21.99",
+			"25.0.0",
+			"26.11.99",
+			"27.0.0",
+		])(
+			"rejects Node.js %s before running create-hono",
+			async (nodeVersion, { expect }) => {
+				vi.stubGlobal("process", {
+					...process,
+					versions: { ...process.versions, node: nodeVersion },
+				});
+				const ctx = createTestContext();
+				ctx.template = honoWorkers;
+
+				await expect(
+					runFrameworkGenerator(ctx, [ctx.project.name])
+				).rejects.toThrow(
+					`Hono requires Node.js ^22.23.0 || ^24.22.0 || ^26.12.0. You are using Node.js ${nodeVersion}. Please upgrade Node.js and try again.`
+				);
+				expect(runCommand).not.toHaveBeenCalled();
+			}
+		);
+
+		test.for([
+			"22.23.0",
+			"22.24.0",
+			"24.22.0",
+			"24.23.0",
+			"26.12.0",
+			"26.13.0",
+		])("runs create-hono on Node.js %s", async (nodeVersion, { expect }) => {
+			vi.stubGlobal("process", {
+				...process,
+				versions: { ...process.versions, node: nodeVersion },
+			});
+			mockPackageManager("pnpm");
+			const ctx = createTestContext();
+			ctx.template = honoWorkers;
+
+			await runFrameworkGenerator(ctx, [ctx.project.name]);
+
+			expect(runCommand).toHaveBeenCalledWith(
+				["pnpx", getFrameworkCli(ctx), ctx.project.name],
+				{ env: {} }
+			);
+		});
+	});
+
+	test("keeps Hono Pages available on older C3-supported Node.js versions", async ({
+		expect,
+	}) => {
+		vi.stubGlobal("process", {
+			...process,
+			versions: { ...process.versions, node: "22.22.0" },
+		});
+		mockPackageManager("pnpm");
+		const ctx = createTestContext();
+		ctx.template = honoPages;
+
+		await runFrameworkGenerator(ctx, [ctx.project.name]);
+
+		expect(runCommand).toHaveBeenCalledWith(
+			["pnpx", getFrameworkCli(ctx), ctx.project.name],
+			{ env: {} }
+		);
+	});
+
 	describe.each(Object.entries(astro.platformVariants))(
 		"Astro (%s)",
 		(_, template) => {

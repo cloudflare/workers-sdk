@@ -23,6 +23,7 @@ export class Qwik extends Framework {
 		projectPath,
 		dryRun,
 		packageManager,
+		isWorkspaceRoot,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		if (!dryRun) {
 			// Add the workers integration
@@ -44,7 +45,7 @@ export class Qwik extends Framework {
 			await installPackages(
 				packageManager.type,
 				["@cloudflare/workers-types@^4.20251228.0"],
-				{ cwd: projectPath, dev: true }
+				{ cwd: projectPath, dev: true, isWorkspaceRoot }
 			);
 
 			addBindingsProxy(projectPath);

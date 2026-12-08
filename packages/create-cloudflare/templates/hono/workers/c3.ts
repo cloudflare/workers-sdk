@@ -23,6 +23,8 @@ const config: TemplateConfig = {
 	configVersion: 1,
 	id: "hono",
 	frameworkCli: "create-hono",
+	// The cf CLI in Hono's Workers starter requires these Node.js versions.
+	frameworkCliNodeVersion: "^22.23.0 || ^24.22.0 || ^26.12.0",
 	displayName: "Hono",
 	platform: "workers",
 	languages: ["ts"],
