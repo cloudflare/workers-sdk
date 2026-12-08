@@ -16,7 +16,10 @@ const proxyWorkerCode = transformSync(readFileSync(proxyWorkerPath, "utf8"), {
 type ProxyWorkerModule = {
 	ProxyWorker: new (
 		state: { getWebSockets(): never[] },
-		env: { PROXY_CONTROLLER_AUTH_SECRET: string }
+		env: {
+			PROXY_CONTROLLER_AUTH_SECRET: string;
+			LOCAL_SERVER_HOSTNAME: string;
+		}
 	) => {
 		fetch(request: Request): Response | Promise<Response>;
 		requestQueue: Map<Request, unknown>;
@@ -24,7 +27,10 @@ type ProxyWorkerModule = {
 	};
 };
 
-function createProxyWorker(userWorkerFetch: typeof globalThis.fetch) {
+function createProxyWorker(
+	userWorkerFetch: typeof globalThis.fetch,
+	serverHostname = "localhost"
+) {
 	const workerModule = { exports: {} };
 	runInNewContext(proxyWorkerCode, {
 		module: workerModule,
@@ -54,7 +60,10 @@ function createProxyWorker(userWorkerFetch: typeof globalThis.fetch) {
 	const secret = "proxy-controller-secret";
 	const proxy = new ProxyWorker(
 		{ getWebSockets: () => [] },
-		{ PROXY_CONTROLLER_AUTH_SECRET: secret }
+		{
+			PROXY_CONTROLLER_AUTH_SECRET: secret,
+			LOCAL_SERVER_HOSTNAME: serverHostname,
+		}
 	);
 	function send(event: ProxyWorkerIncomingRequestBody) {
 		return proxy.fetch(
@@ -68,6 +77,41 @@ function createProxyWorker(userWorkerFetch: typeof globalThis.fetch) {
 	}
 	return { proxy, send };
 }
+
+describe("ProxyWorker remote preview listener validation", () => {
+	it.for([
+		{ hostname: "192.168.1.2", status: 200 },
+		{ hostname: "[2001:db8::1]", status: 200 },
+		{ hostname: "attacker.example", status: 403 },
+	])(
+		"validates Host $hostname on an IPv6 wildcard listener",
+		async ({ hostname, status }, { expect }) => {
+			const userWorkerFetch = vi
+				.fn<typeof globalThis.fetch>()
+				.mockResolvedValue(new Response("ok"));
+			const { proxy, send } = createProxyWorker(userWorkerFetch, "::");
+			await send({
+				type: "play",
+				proxyData: {
+					userWorkerUrl: {
+						protocol: "https:",
+						hostname: "preview.example",
+						port: "443",
+					},
+					headers: { "cf-workers-preview-token": "preview-token" },
+				},
+			});
+			const origin = `http://${hostname}:8787`;
+			const response = await proxy.fetch(
+				new Request(`${origin}/state`, {
+					headers: { Host: `${hostname}:8787`, Origin: origin },
+				})
+			);
+			expect(response.status).toBe(status);
+			expect(userWorkerFetch).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
+		}
+	);
+});
 
 describe("ProxyWorker programmatic authentication", () => {
 	it.for([null, "", "Bearer app-token"])(
