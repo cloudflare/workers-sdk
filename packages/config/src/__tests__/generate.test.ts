@@ -155,13 +155,14 @@ describe("generateTypes for JSON", () => {
 			skipLibCheck: true,
 		};
 		const host = ts.createCompilerHost(compilerOptions);
+		const canonicalFile = host.getCanonicalFileName(file);
 		const program = ts.createProgram([file], compilerOptions, {
 			...host,
 			getCurrentDirectory: () => path.resolve(import.meta.dirname, "../.."),
 			getSourceFile: (filename, languageVersion) =>
-				filename === file
+				host.getCanonicalFileName(path.normalize(filename)) === canonicalFile
 					? ts.createSourceFile(
-							file,
+							filename,
 							`${source}
 					declare const env: Env;
 					const cache: KVNamespace = env.CACHE;
