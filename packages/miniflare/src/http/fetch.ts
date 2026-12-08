@@ -24,81 +24,108 @@ export async function fetch(
 		request.method === "GET" &&
 		request.headers.get("upgrade") === "websocket"
 	) {
-		const url = new URL(request.url);
-		if (url.protocol !== "http:" && url.protocol !== "https:") {
-			throw new TypeError(
-				`Fetch API cannot load: ${url.toString()}\nMake sure you're using http(s):// URLs for WebSocket requests via fetch.`
-			);
-		}
-		// `ws` doesn't use `dispatcher`, so apply its origin rewrite here
-		if (requestInit?.dispatcher instanceof DispatchFetchDispatcher) {
-			requestInit.dispatcher.rewriteOrigin(url);
-		}
-		url.protocol = url.protocol.replace("http", "ws");
-
-		// Normalise request headers to a format ws understands, extracting the
-		// Sec-WebSocket-Protocol header as ws treats this differently
-		const headers = new undici.Headers();
-		let protocols: string[] | undefined;
-		for (const [key, value] of request.headers.entries()) {
-			if (key.toLowerCase() === "sec-websocket-protocol") {
-				protocols = value.split(",").map((protocol) => protocol.trim());
-			} else {
-				headers.append(key, value);
-			}
-		}
-
-		let rejectUnauthorized: { rejectUnauthorized: false } | undefined;
-		if (requestInit.dispatcher instanceof DispatchFetchDispatcher) {
-			requestInit.dispatcher.addHeaders(headers, url.pathname + url.search);
-			rejectUnauthorized = { rejectUnauthorized: false };
-		}
-
-		// Establish web socket connection
-		const ws = new NodeWebSocket(url, protocols, {
-			followRedirects: request.redirect === "follow",
-			headers: Object.fromEntries(headers.entries()),
-			...rejectUnauthorized,
-		});
-
-		const responsePromise = new DeferredPromise<Response>();
-		ws.once("error", (error) => {
-			responsePromise.reject(error);
-		});
-		ws.once("upgrade", (req) => {
-			const headers = convertUndiciHeadersToStandard(req.headers);
-			// Couple web socket with pair and resolve
-			const [worker, client] = Object.values(new WebSocketPair());
-			const couplePromise = coupleWebSocket(ws, client);
-			const response = new Response(null, {
-				status: 101,
-				webSocket: worker,
-				headers,
-			});
-			responsePromise.resolve(couplePromise.then(() => response));
-		});
-		ws.once("unexpected-response", (_, req) => {
-			const headers = convertUndiciHeadersToStandard(req.headers);
-			// Nothing else uses this connection, and once the body is read it has no
-			// `error` listener left, so a reset from the runtime would throw.
-			const socket = req.socket;
-			const destroySocket = () => socket?.destroy();
-			req.once("end", destroySocket);
-			req.once("close", destroySocket);
-			req.once("error", destroySocket);
-			const response = new Response(req, {
-				status: req.statusCode,
-				headers,
-			});
-			responsePromise.resolve(response);
-		});
-		return responsePromise;
+		return fetchWebSocket(
+			request,
+			requestInit?.dispatcher instanceof DispatchFetchDispatcher
+				? requestInit.dispatcher
+				: undefined
+		);
 	}
 
 	const response = await undici.fetch(request, {
 		dispatcher: requestInit?.dispatcher,
 	});
 	return new Response(response.body, response);
+}
+
+/** Route each WebSocket handshake without carrying runtime headers to redirects. */
+async function fetchWebSocket(
+	request: Request,
+	dispatcher?: DispatchFetchDispatcher,
+	redirects = 0
+): Promise<Response> {
+	const url = new URL(request.url);
+	if (url.protocol !== "http:" && url.protocol !== "https:") {
+		throw new TypeError(
+			`Fetch API cannot load: ${url.toString()}\nMake sure you're using http(s):// URLs for WebSocket requests via fetch.`
+		);
+	}
+	// `ws` doesn't use `dispatcher`, so apply runtime routing to every hop here.
+	const runtimeRequest = dispatcher?.rewriteOrigin(url);
+	url.protocol = url.protocol.replace("http", "ws");
+
+	const headers = new undici.Headers();
+	let protocols: string[] | undefined;
+	for (const [key, value] of request.headers.entries()) {
+		if (key.toLowerCase() === "sec-websocket-protocol") {
+			protocols = value.split(",").map((protocol) => protocol.trim());
+		} else {
+			headers.append(key, value);
+		}
+	}
+	if (runtimeRequest) {
+		dispatcher?.addHeaders(headers, url.pathname + url.search);
+	}
+
+	// Follow redirects ourselves so authentication and routing are reapplied
+	// only to runtime hops, leaving the application's request headers untouched.
+	const ws = new NodeWebSocket(url, protocols, {
+		headers: Object.fromEntries(headers.entries()),
+		...(runtimeRequest ? { rejectUnauthorized: false } : {}),
+	});
+	const responsePromise = new DeferredPromise<Response>();
+	ws.once("error", (error) => {
+		responsePromise.reject(error);
+	});
+	ws.once("upgrade", (req) => {
+		const headers = convertUndiciHeadersToStandard(req.headers);
+		const [worker, client] = Object.values(new WebSocketPair());
+		const couplePromise = coupleWebSocket(ws, client);
+		const response = new Response(null, {
+			status: 101,
+			webSocket: worker,
+			headers,
+		});
+		responsePromise.resolve(couplePromise.then(() => response));
+	});
+	ws.once("unexpected-response", (_, req) => {
+		const headers = convertUndiciHeadersToStandard(req.headers);
+		// Nothing else uses this connection, and once the body is read it has no
+		// `error` listener left, so a reset from the runtime would throw.
+		const socket = req.socket;
+		const destroySocket = () => socket?.destroy();
+		req.once("end", destroySocket);
+		req.once("close", destroySocket);
+		req.once("error", destroySocket);
+		responsePromise.resolve(
+			new Response(req, { status: req.statusCode, headers })
+		);
+	});
+	const response = await responsePromise;
+	const location = response.headers.get("Location");
+	if (
+		request.redirect === "follow" &&
+		response.status >= 300 &&
+		response.status < 400 &&
+		location !== null
+	) {
+		await response.body?.cancel();
+		if (redirects === 10) {
+			throw new Error("Maximum redirects exceeded");
+		}
+		const target = new URL(location, request.url);
+		if (target.protocol === "ws:" || target.protocol === "wss:") {
+			target.protocol = target.protocol.replace("ws", "http");
+		}
+		const redirected = new Request(target, request);
+		if (target.origin !== new URL(request.url).origin) {
+			redirected.headers.delete("Authorization");
+			redirected.headers.delete("Cookie");
+			redirected.headers.delete("Host");
+		}
+		return fetchWebSocket(redirected, dispatcher, redirects + 1);
+	}
+	return response;
 }
 
 export interface DispatchFetchOptions {
@@ -154,7 +181,7 @@ function convertUndiciHeadersToStandard(
 		const standardHeaders = new undici.Headers();
 		for (const [name, value] of headers) {
 			if (!ignored.includes(name)) {
-				if (!value) {
+				if (value === undefined) {
 					continue;
 				}
 				if (typeof value === "string") {
@@ -171,7 +198,7 @@ function convertUndiciHeadersToStandard(
 		const standardHeaders = new undici.Headers();
 		for (const [name, value] of Object.entries(headers)) {
 			if (!ignored.includes(name)) {
-				if (!value) {
+				if (value === undefined) {
 					continue;
 				}
 				if (typeof value === "string") {
@@ -241,12 +268,17 @@ export class DispatchFetchDispatcher extends undici.Dispatcher {
 		}
 	}
 
+	/**
+	 * Rewrite a simulated Worker origin to the local listener.
+	 * @returns Whether the rewritten URL targets the local runtime.
+	 */
 	rewriteOrigin(/* mut */ url: URL) {
 		if (url.origin === this.userRuntimeOrigin) {
 			const runtimeURL = new URL(this.actualRuntimeOrigin);
 			url.protocol = runtimeURL.protocol;
 			url.host = runtimeURL.host;
 		}
+		return url.origin === this.actualRuntimeOrigin;
 	}
 
 	dispatch(

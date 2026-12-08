@@ -2,9 +2,12 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { runInNewContext } from "node:vm";
 import { transformSync } from "esbuild";
+import { Request } from "undici";
 import { describe, it, vi } from "vitest";
 import proxyWorkerPath from "worker:startDevWorker/ProxyWorker";
 import type { ProxyWorkerIncomingRequestBody } from "../../../api/startDevWorker/events";
+
+vi.unmock("undici");
 
 // Load the bundled Worker so its runtime types do not leak into Node's globals.
 const proxyWorkerCode = transformSync(readFileSync(proxyWorkerPath, "utf8"), {
@@ -65,6 +68,42 @@ function createProxyWorker(userWorkerFetch: typeof globalThis.fetch) {
 	}
 	return { proxy, send };
 }
+
+describe("ProxyWorker programmatic authentication", () => {
+	it.for([null, "", "Bearer app-token"])(
+		"restores programmatic Authorization %s before forwarding",
+		async (authorization, { expect }) => {
+			const userWorkerFetch = vi
+				.fn<typeof globalThis.fetch>()
+				.mockResolvedValue(new Response("ok"));
+			const { proxy, send } = createProxyWorker(userWorkerFetch);
+			await send({
+				type: "play",
+				proxyData: {
+					userWorkerUrl: {
+						protocol: "https:",
+						hostname: "preview.example",
+						port: "443",
+					},
+					headers: { "cf-workers-preview-token": "preview-token" },
+				},
+			});
+			const response = await proxy.fetch(
+				new Request("http://worker.example/", {
+					headers: {
+						Origin: "https://frontend.example",
+						Authorization: `Wrangler-Proxy proxy-controller-secret ${JSON.stringify(authorization)}`,
+					},
+				})
+			);
+			expect(response.status).toBe(200);
+			const [, forwarded] = userWorkerFetch.mock.calls[0];
+			expect(new Headers(forwarded?.headers).get("Authorization")).toBe(
+				authorization
+			);
+		}
+	);
+});
 
 describe("ProxyWorker reload retries", () => {
 	it.for(["before", "after"] as const)(

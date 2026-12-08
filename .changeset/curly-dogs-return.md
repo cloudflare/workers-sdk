@@ -1,5 +1,5 @@
 ---
-"miniflare": patch
+"miniflare": minor
 ---
 
 Support authenticating programmatic requests after redirects return to the local runtime

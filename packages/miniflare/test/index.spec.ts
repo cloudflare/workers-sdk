@@ -1903,22 +1903,59 @@ test("Miniflare: handles redirect responses", async ({ expect }) => {
 	expect(await res.text()).toBe("end:https://custom.mf/external-redirected");
 });
 
-test("Miniflare: authenticates runtime dispatches across redirects", async ({
-	expect,
-}) => {
-	const externalRequests: http.IncomingHttpHeaders[] = [];
-	const { http: externalUrl } = await useServer((req, res) => {
-		externalRequests.push(req.headers);
-		res.writeHead(302, { Location: "https://custom.mf/callback" });
-		res.end();
-	});
-	const mf = new Miniflare({
-		workers: [
+test.for([undefined, "", "Bearer app-token"])(
+	"Miniflare: preserves application Authorization %s for runtime authentication",
+	async (authorization, { expect }) => {
+		const mf = new Miniflare({
+			workers: [
+				{
+					config: {
+						name: "",
+						compatibilityDate: "2024-01-01",
+						manifest: singleModuleManifest(`export default {
+					fetch(request) { return Response.json(request.headers.get("Authorization")); }
+				}`),
+					},
+				},
+			],
+		});
+		useDispose(mf);
+		const unsafeRuntimeRequestAuthorization = vi.fn(
+			(value: string | null) => `Runtime ${JSON.stringify(value)}`
+		);
+		const res = await mf.dispatchFetch(
+			"https://custom.mf/",
 			{
-				config: {
-					name: "",
-					compatibilityDate: "2024-01-01",
-					manifest: singleModuleManifest(`export default {
+				headers:
+					authorization === undefined ? {} : { Authorization: authorization },
+			},
+			{ unsafeRuntimeRequestAuthorization }
+		);
+		expect(await res.json()).toBe(
+			`Runtime ${JSON.stringify(authorization ?? null)}`
+		);
+		expect(unsafeRuntimeRequestAuthorization).toHaveBeenCalledExactlyOnceWith(
+			authorization ?? null
+		);
+	}
+);
+
+test.for(["HTTP", "WebSocket"])(
+	"Miniflare: authenticates %s runtime dispatches across redirects",
+	async (transport, { expect }) => {
+		const externalRequests: http.IncomingHttpHeaders[] = [];
+		const { http: externalUrl } = await useServer((req, res) => {
+			externalRequests.push(req.headers);
+			res.writeHead(302, { Location: "https://custom.mf/callback" });
+			res.end();
+		});
+		const mf = new Miniflare({
+			workers: [
+				{
+					config: {
+						name: "",
+						compatibilityDate: "2024-01-01",
+						manifest: singleModuleManifest(`export default {
 						fetch(request) {
 							const url = new URL(request.url);
 							if (url.pathname === "/start") {
@@ -1927,46 +1964,82 @@ test("Miniflare: authenticates runtime dispatches across redirects", async ({
 							if (url.pathname === "/same-origin") {
 								return Response.redirect(${JSON.stringify(externalUrl.href)});
 							}
-							return Response.json({ authorization: request.headers.get("Authorization") });
+							const payload = { authorization: request.headers.get("Authorization"), url: request.url };
+							if (request.headers.get("Upgrade") === "websocket") {
+								const pair = new WebSocketPair();
+								pair[1].accept();
+								pair[1].send(JSON.stringify(payload));
+								pair[1].close(1000, "done");
+								return new Response(null, { status: 101, webSocket: pair[0] });
+							}
+							return Response.json(payload);
 						}
 					}`),
+					},
+				},
+			],
+		});
+		useDispose(mf);
+		const unsafeRuntimeRequestAuthorization = vi.fn(
+			(authorization: string | null) =>
+				`Runtime secret ${JSON.stringify(authorization)}`
+		);
+		const res = await mf.dispatchFetch(
+			"https://custom.mf/start",
+			{
+				headers: {
+					Authorization: "Bearer app-token",
+					Cookie: "app-cookie=present",
+					...(transport === "WebSocket" ? { Upgrade: "websocket" } : {}),
 				},
 			},
-		],
-	});
-	useDispose(mf);
-	const unsafeRuntimeRequestAuthorization = vi.fn(
-		(authorization: string | null) =>
-			`Runtime secret ${JSON.stringify(authorization)}`
-	);
-	const res = await mf.dispatchFetch(
-		"https://custom.mf/start",
-		{ headers: { Authorization: "Bearer app-token" } },
-		{ unsafeRuntimeRequestAuthorization }
-	);
-	expect(res.status).toBe(200);
-	expect(await res.json()).toEqual({ authorization: "Runtime secret null" });
-	expect(unsafeRuntimeRequestAuthorization.mock.calls).toEqual([
-		["Bearer app-token"],
-		["Bearer app-token"],
-		[null],
-	]);
-	expect(externalRequests).toHaveLength(1);
-	expect(externalRequests[0].authorization).toBeUndefined();
-	expect(JSON.stringify(externalRequests)).not.toContain("secret");
-	expect(
-		Object.keys(externalRequests[0]).filter((key) => key.startsWith("mf-"))
-	).toEqual([]);
+			{ unsafeRuntimeRequestAuthorization }
+		);
+		const expected = {
+			authorization: "Runtime secret null",
+			url: "https://custom.mf/callback",
+		};
+		if (transport === "WebSocket") {
+			expect(res.status).toBe(101);
+			const webSocket = res.webSocket;
+			assert(webSocket);
+			const message = new DeferredPromise<MessageEvent>();
+			webSocket.addEventListener("message", message.resolve);
+			webSocket.accept();
+			const { data } = await message;
+			assert(typeof data === "string");
+			expect(JSON.parse(data)).toEqual(expected);
+		} else {
+			expect(res.status).toBe(200);
+			expect(await res.json()).toEqual(expected);
+		}
+		expect(unsafeRuntimeRequestAuthorization.mock.calls).toEqual([
+			["Bearer app-token"],
+			["Bearer app-token"],
+			[null],
+		]);
+		expect(externalRequests).toHaveLength(1);
+		expect(externalRequests[0].authorization).toBeUndefined();
+		expect(externalRequests[0].cookie).toBeUndefined();
+		expect(JSON.stringify(externalRequests)).not.toContain("secret");
+		expect(
+			Object.keys(externalRequests[0]).filter((key) => key.startsWith("mf-"))
+		).toEqual([]);
 
-	// Authentication belongs to this dispatch, not the Miniflare instance.
-	const unauthenticated = await mf.dispatchFetch("https://custom.mf/callback", {
-		headers: { Authorization: "Bearer app-token" },
-	});
-	expect(await unauthenticated.json()).toEqual({
-		authorization: "Bearer app-token",
-	});
-	expect(unsafeRuntimeRequestAuthorization).toHaveBeenCalledTimes(3);
-});
+		// Authentication belongs to this dispatch, not the Miniflare instance.
+		const unauthenticated = await mf.dispatchFetch(
+			"https://custom.mf/callback",
+			{
+				headers: { Authorization: "Bearer app-token" },
+			}
+		);
+		expect(await unauthenticated.json()).toEqual({
+			authorization: "Bearer app-token",
+			url: "https://custom.mf/callback",
+		});
+		expect(unsafeRuntimeRequestAuthorization).toHaveBeenCalledTimes(3);
+	}
+);
 
 test("Miniflare: custom upstream as origin (with colons)", async ({
 	expect,

@@ -297,6 +297,32 @@ test("fetch: returns regular response if no WebSocket response returned", async 
 	expect(res.headers.get("Content-Type")).toBe("text/html");
 	expect(await res.text()).toBe("<p>Not Found</p>");
 });
+
+test.for(["follow", "manual"] as const)(
+	"fetch: respects WebSocket redirect mode %s and limits redirect loops",
+	async (redirect, { expect }) => {
+		let requests = 0;
+		const server = await useServer((_req, res) => {
+			requests++;
+			res.writeHead(302, { Location: "/loop" });
+			res.end();
+		});
+		const response = fetch(server.http, {
+			headers: { Upgrade: "websocket" },
+			redirect,
+		});
+		if (redirect === "follow") {
+			await expect(response).rejects.toThrow("Maximum redirects exceeded");
+			expect(requests).toBe(11);
+		} else {
+			const res = await response;
+			expect(res.status).toBe(302);
+			expect(res.headers.get("Location")).toBe("/loop");
+			await res.text();
+			expect(requests).toBe(1);
+		}
+	}
+);
 test.for(["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH"])(
 	"fetch: DispatchFetchDispatcher reuses connections across %s requests",
 	async (method, { expect }) => {

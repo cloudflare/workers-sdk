@@ -72,10 +72,18 @@ describe("remote preview request security", () => {
 	});
 	const previewServer = createServer(forwarded);
 	const upgraded: IncomingMessage[] = [];
+	let websocketCallbackUrl: URL;
 	previewServer.on("upgrade", (req, socket) => {
 		upgraded.push(req);
-		if (req.url === "/websocket-redirect") {
-			const location = new URL("/websocket-target", previewOrigin);
+		let location: URL | undefined;
+		if (req.url === "/websocket-external-and-back") {
+			location = new URL("/websocket-redirect-back", previewOrigin);
+		} else if (req.url === "/websocket-redirect-back") {
+			location = websocketCallbackUrl;
+		} else if (req.url === "/websocket-redirect") {
+			location = new URL("/websocket-target", previewOrigin);
+		}
+		if (location) {
 			socket.end(
 				`HTTP/1.1 302 Found\r\nLocation: ${location.href}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`
 			);
@@ -333,20 +341,26 @@ describe("remote preview request security", () => {
 		}
 	);
 
-	it("preserves the caller's Authorization in programmatic fetches", async ({
-		expect,
-	}) => {
-		const res = await worker.fetch("http://worker.example:8787/state", {
-			headers: { Authorization: "Bearer app-token" },
-		});
-		expect(res.status).toBe(200);
-		await res.text();
-		const [forwardedRequest] = forwarded.mock.calls[0];
-		expect(forwardedRequest.headers.authorization).toBe("Bearer app-token");
-		expect(JSON.stringify(forwardedRequest.headers)).not.toContain(
-			worker.raw.proxy.secret
-		);
-	});
+	it.for([undefined, "", "Bearer app-token"])(
+		"preserves programmatic Authorization %s",
+		async (authorization, { expect }) => {
+			const res = await worker.fetch("http://worker.example:8787/state", {
+				headers:
+					authorization === undefined ? {} : { Authorization: authorization },
+			});
+			expect(res.status).toBe(200);
+			await res.text();
+			const [forwardedRequest] = forwarded.mock.calls[0];
+			// Empty HTTP headers are omitted by the runtime's transport. The
+			// dispatch and proxy tests cover restoration before serialization.
+			expect(forwardedRequest.headers.authorization).toBe(
+				authorization || undefined
+			);
+			expect(JSON.stringify(forwardedRequest.headers)).not.toContain(
+				worker.raw.proxy.secret
+			);
+		}
+	);
 
 	it("rejects forged programmatic authentication over HTTP", async ({
 		expect,
@@ -443,6 +457,57 @@ describe("remote preview request security", () => {
 			);
 		}
 	});
+
+	it.for(["runtime", "virtual"])(
+		"authenticates WebSocket redirect callbacks to the %s origin",
+		async (origin, { expect }) => {
+			websocketCallbackUrl = new URL(
+				"/websocket-callback",
+				origin === "runtime" ? await worker.url : "http://worker.example:8787"
+			);
+			const res = await worker.fetch(
+				"http://worker.example:8787/websocket-external-and-back",
+				{
+					headers: {
+						Upgrade: "websocket",
+						Origin: "https://frontend.example",
+						Authorization: "Bearer app-token",
+					},
+				}
+			);
+			expect(res.status).toBe(200);
+			expect(await res.text()).toBe("ok");
+			expect(
+				upgraded.map((req) => ({
+					path: req.url,
+					authorization: req.headers.authorization,
+					previewToken: req.headers["cf-workers-preview-token"],
+				}))
+			).toEqual([
+				{
+					path: "/websocket-external-and-back",
+					authorization: "Bearer app-token",
+					previewToken: "preview-token",
+				},
+				{
+					path: "/websocket-redirect-back",
+					authorization: undefined,
+					previewToken: undefined,
+				},
+				{
+					path: "/websocket-callback",
+					authorization: undefined,
+					previewToken: "preview-token",
+				},
+			]);
+			for (const req of upgraded) {
+				expect(req.headers.origin).toBe("https://frontend.example");
+				expect(JSON.stringify(req.headers)).not.toContain(
+					worker.raw.proxy.secret
+				);
+			}
+		}
+	);
 
 	it.for(["attacker.example", "localhost.attacker.example", "a.localhost"])(
 		"rejects a rebinding hostname %s even with matching browser provenance",
