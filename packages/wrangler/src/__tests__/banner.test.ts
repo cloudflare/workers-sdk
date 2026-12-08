@@ -118,7 +118,9 @@ describe("wrangler banner", () => {
 		expect(warning).toContain(
 			"ask the user if they would want to move this project, or install `cf` globally"
 		);
-		expect(warning).toContain("Wait for explicit consent");
+		expect(warning).toContain(
+			"Wait for explicit consent for the chosen action"
+		);
 		expect(warning).toContain(
 			"After consent, find commands with `npx cf cli search"
 		);
