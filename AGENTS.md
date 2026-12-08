@@ -11,4 +11,4 @@ This is the maintenance branch for Cloudflare Vite plugin v1. Read packages/vite
 - Use Vitest test-context expect. Prefer real files and temporary directories; do not edit generated files directly.
 - Run pnpm build, pnpm test:ci, and pnpm check. Run pnpm test:fixtures for retained root fixtures, pnpm test:playgrounds for browser coverage, and pnpm test:e2e for package-manager coverage. Credentialed tests require explicit environment support.
 - Format with pnpm prettify. Read .changeset/README.md and add plugin changesets for user-facing changes. Work on a branch and target vite-plugin-v1 in pull requests, using .github/PULL_REQUEST_TEMPLATE.md and the [vite-plugin] title prefix.
-- Workflows build, test, preview-publish, and release the plugin and required private support packages. Publish only the plugin. Stable maintenance releases use the npm v1 dist-tag to preserve main's latest tag.
+- Workflows build, test, preview-publish, and release the plugin and required private support packages. Publish only the plugin. Stable maintenance releases use the npm latest-1 dist-tag to preserve main's latest tag. The plugin's update check reads the same tag.
