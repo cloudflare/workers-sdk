@@ -48,15 +48,16 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
   - Adds the PR to a GitHub project
   - Makes sure that Wrangler's warning for old Node.js versions works.
 - Test scheduling
-  - macOS partitions run on paid `macos-latest-xlarge` runners. Standard macOS runners spent 2-4 minutes installing dependencies even with a warm cache. The xlarge runners are arm64 like `macos-latest`, so they share its pnpm and Chrome cache keys.
+  - macOS partitions run on paid `macos-latest-xlarge` runners. Standard macOS runners spent 2-4 minutes installing dependencies even with a warm cache. The xlarge runners are arm64 like `macos-latest`, so they share its Chrome and Playwright cache keys.
   - The test matrix lists one row per partition. Each OS starts Vite/Vitest integrations independently of the other packages, fixtures in three package shards, and dev-registry in a dedicated partition. Wrangler and Miniflare use complete Vitest file shards: three on Linux, four on macOS, and seven on Windows. `tools/test/vitest-duration-sequencer.ts` balances those shards by estimated file duration (from `tools/test/vitest-shard-estimates.ts`, which keeps separate Windows estimates) instead of Vitest's default even file count. Tools and release source map tests run on Linux. All existing platform coverage is retained, except that the Workflows timer-quota tests skip Windows.
+  - Runtime partitions install only Wrangler, Miniflare, and their workspace dependencies through the install action's `filter` input. Each fixture shard installs only its fixtures, workspace projects nested inside them, their workspace dependencies, `fixtures/shared`, and the root tooling.
   - The repository validations (`pnpm check:repo`), type checking (`pnpm check:type`), lint, and formatting run in one job. Type checking is a single `tsrs -b` run over every project in the root `tsconfig.json`, after the build that `check:repo` already does. The packed Wrangler and Miniflare type check (`pnpm test:packed-types`) runs in its own job. The single `Checks` branch-protection gate fails if either job fails.
-  - Fixture shards execute whole packages, preserving custom test commands and multi-project suites. New fixtures with a `test:ci` script are assigned automatically. dev-registry starts independently so it cannot queue behind other fixtures. The remaining fixtures are balanced using duration estimates in `tools/test/run-fixture-shard.ts`.
+  - Fixture shards execute whole packages, preserving custom test commands and multi-project suites. New fixtures with a `test:ci` script are assigned automatically. dev-registry starts independently so it cannot queue behind other fixtures. The remaining fixtures are balanced using duration estimates in `tools/test/fixture-shard.cjs`.
   - The single `Tests` branch-protection gate waits for all test partitions and fails if any partition fails, is cancelled, or is skipped. Individual partition checks and Turbo summaries identify the failing workload. When rolling this out, replace the six previous `Tests (OS, suite)` requirements with `Tests` in branch protection.
   - Run the CI fixture groups locally with `pnpm run test:ci:fixtures --group=remaining --shard=1/3` and `pnpm run test:ci:fixtures --group=dev-registry --shard=1/1`. Omitting `--group` includes every fixture, as before. Run a Windows runtime shard with `CI_OS=Windows CI_TEST_SHARD=1/7 pnpm test:ci --filter=wrangler --filter=miniflare`; `CI_OS` selects the Windows duration estimates. On Linux and macOS, omit `CI_OS` and use `/3` and `/4`. The runtime test tasks hash the shard environment variable without changing build cache keys.
 - Uncached benchmarks
   - Add `ci:no-turbo-cache` before pushing a commit to disable both local and remote Turbo cache reads and writes, including dependent builds and repository checks. Remove the label afterwards to restore normal caching. Adding or removing the label alone does not start this workflow; reruns retain the label state from the original event.
-  - pnpm's dependency download cache and the Chrome binary cache remain enabled. These do not cache test execution. Every Turbo invocation emits a run summary so cache status and task duration can be verified in the artifacts.
+  - The Chrome binary and Playwright browser caches remain enabled. These do not cache test execution. Every Turbo invocation emits a run summary so cache status and task duration can be verified in the artifacts.
   - A rebase does not force tests to run: Turbo hashes file contents, dependency tasks, configuration, and declared environment inputs. Commit SHAs are passed through without being hashed, so unchanged tasks can reuse results across commits and branches.
 - Retry diagnostics
   - Each test partition writes a GitHub job summary and `test-retries.json` in its Turbo artifact. It lists visible successful and exhausted Vitest retries, their test file, retry count, and combined attempt duration. Cached log replays are excluded. Streamed test output is captured independently in `.turbo/ci-logs`, so retry reports still work when Turbo cache writes are disabled. The capture helper preserves the pnpm exit code and releases pipes left open by orphaned processes after command exit, preventing a Windows failure from hanging the job. The default reporter can omit fast successful retries; missing or cancelled logs can also make the report incomplete.
@@ -168,6 +169,17 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
   - If any package in a tier fails, later tiers are not attempted and **no git tags are created**, so a re-run retries cleanly. Tags are created at the very end by `changeset tag`, which also emits the `New tag:` lines that `changesets/action` parses into its `publishedPackages` output (consumed by the non-npm deployment step).
   - With `--fetch-main`, the publish script fetches the current `origin/main` immediately before tagging without moving the checked-out release commit. This gives Git more recent common history for the subsequent tag pushes. If the fetch fails, the script emits a warning and still attempts to create the tags.
   - Run `node -r esbuild-register tools/deployments/publish-packages.ts --dry-run` to print the computed tiers without publishing.
+
+### Warm caches (warm-caches.yml)
+
+- Triggers
+  - Commits merged to the `main` branch that change `pnpm-lock.yaml` or the install action, on the Cloudflare fork.
+  - A daily schedule, and manual dispatch.
+- Actions
+  - Downloads Playwright's Chromium on each OS and saves it on `main`, unless that lockfile's browsers are already cached. Fixture partitions in `test-and-check.yml` restore it with the same key and paths.
+- Why
+  - PR and merge queue runs can only restore caches saved on their own ref or on `main`, and the CI workflows never run on `main`. Without this workflow every new PR downloads Chromium, which took ~9 minutes on macOS.
+  - The pnpm store is not cached. Restoring it took longer than downloading the packages on every OS (run 47868810603).
 
 ## C3 related actions
 
