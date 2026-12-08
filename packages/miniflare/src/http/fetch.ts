@@ -146,9 +146,13 @@ async function fetchWebSocket(
 		const redirected = new Request(target, request);
 		const previous = new URL(request.url);
 		const sameHost = target.host === previous.host;
+		// A same-host TLS upgrade can leave the simulated Worker and reach a
+		// different server. Treat that runtime boundary as a credential boundary.
+		const targetRuntimeRequest = dispatcher?.rewriteOrigin(new URL(target));
 		if (
 			!sameHost ||
-			(previous.protocol === "https:" && target.protocol !== "https:")
+			(previous.protocol === "https:" && target.protocol !== "https:") ||
+			runtimeRequest !== targetRuntimeRequest
 		) {
 			redirected.headers.delete("Authorization");
 			redirected.headers.delete("Cookie");

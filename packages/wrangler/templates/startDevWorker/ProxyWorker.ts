@@ -362,8 +362,8 @@ export class ProxyWorker implements DurableObject {
 
 /**
  * Only the local preview origin may exercise the developer's remote credentials.
- * Clients without browser provenance headers, such as curl, are supported on
- * loopback and HTTPS listeners.
+ * Clients without browser provenance or other browser indicators, such as curl,
+ * are supported on loopback and HTTPS listeners.
  */
 function isAllowedRemotePreviewRequest(
 	request: Request,
@@ -416,13 +416,37 @@ function isAllowedRemotePreviewRequest(
 		if (origin !== null) {
 			return origin === hostUrl.origin;
 		}
+		if (site === "same-origin" || site === "none") {
+			return true;
+		}
+
+		// Legacy browsers may omit both provenance headers even on loopback or
+		// HTTPS. Reject recognizable browser requests before allowing CLI traffic.
+		const acceptsBrowserContent = (request.headers.get("Accept") ?? "")
+			.split(",")
+			.some((value) => {
+				const mediaType = value.split(";")[0].trim().toLowerCase();
+				return (
+					mediaType === "text/html" ||
+					mediaType === "application/xhtml+xml" ||
+					mediaType.startsWith("image/")
+				);
+			});
+		if (
+			request.headers.has("Referer") ||
+			/\b(?:Mozilla|Opera)\//i.test(request.headers.get("User-Agent") ?? "") ||
+			[...request.headers.keys()].some((name) =>
+				name.startsWith("sec-fetch-")
+			) ||
+			acceptsBrowserContent
+		) {
+			return false;
+		}
 
 		// Browsers omit Fetch Metadata on non-trustworthy HTTP destinations,
 		// and cross-origin GETs may also omit Origin. Do not mistake those LAN
 		// requests for CLI traffic and attach the developer's credentials.
 		return (
-			site === "same-origin" ||
-			site === "none" ||
 			hostUrl.protocol === "https:" ||
 			["localhost", "[::1]"].includes(hostname) ||
 			(isIP(ip) === 4 && ip.startsWith("127."))

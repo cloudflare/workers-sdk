@@ -241,6 +241,23 @@ describe("remote preview request security", () => {
 	});
 
 	it.for([
+		{ "User-Agent": "Mozilla/5.0" },
+		{ Referer: "https://attacker.example/" },
+		{ "Sec-Fetch-Mode": "no-cors" },
+		{ "Sec-Fetch-Dest": "image" },
+		{ "Sec-Fetch-User": "?1" },
+		{ Accept: "image/avif,image/webp,image/*,*/*;q=0.8" },
+		{ Accept: "text/html,application/xhtml+xml,*/*;q=0.8" },
+	])(
+		"rejects browser headers %s without Origin or Sec-Fetch-Site",
+		async (headers, { expect }) => {
+			const res = await dispatch("http://localhost:8787/state", { headers });
+			expect(res.status).toBe(403);
+			expect(forwarded).not.toHaveBeenCalled();
+		}
+	);
+
+	it.for([
 		"localhost:8787/path",
 		"attacker@localhost:8787",
 		"localhost:8787?query",
@@ -533,6 +550,7 @@ describe("remote preview request security", () => {
 					Origin: origin,
 					"Sec-Fetch-Site": "same-origin",
 					Cookie: "app-cookie=present",
+					"User-Agent": "Mozilla/5.0",
 				},
 				body: "developer",
 			});
@@ -551,6 +569,22 @@ describe("remote preview request security", () => {
 		async (site, { expect }) => {
 			const res = await dispatch("http://localhost:8787/state", {
 				headers: site ? { "Sec-Fetch-Site": site } : {},
+			});
+			expect(res.status).toBe(200);
+			expect(forwarded).toHaveBeenCalledTimes(1);
+		}
+	);
+
+	it.for(["same-origin", "none"])(
+		"allows browser headers with Sec-Fetch-Site %s and no Origin",
+		async (site, { expect }) => {
+			const res = await dispatch("http://localhost:8787/state", {
+				headers: {
+					"Sec-Fetch-Site": site,
+					"User-Agent": "Mozilla/5.0",
+					"Sec-Fetch-Mode": "navigate",
+					Accept: "text/html",
+				},
 			});
 			expect(res.status).toBe(200);
 			expect(forwarded).toHaveBeenCalledTimes(1);
@@ -591,6 +625,17 @@ describe("remote preview request security", () => {
 		expect(await res.body.json()).toMatchObject({
 			previewToken: "preview-token",
 		});
+		forwarded.mockClear();
+		const browserResponse = await request(new URL("/state", await worker.url), {
+			headers: {
+				Host: "192.168.1.2:8787",
+				"User-Agent": "Mozilla/5.0",
+			},
+			dispatcher,
+		});
+		expect(browserResponse.statusCode).toBe(403);
+		await browserResponse.body.dump();
+		expect(forwarded).not.toHaveBeenCalled();
 	});
 
 	it("blocks a simple cross-site POST through the HTTP listener without changing state", async ({

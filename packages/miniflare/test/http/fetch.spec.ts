@@ -507,6 +507,87 @@ test.for([
 	}
 );
 
+test.for([false, true])(
+	"dispatchFetch: strips WebSocket credentials when a TLS upgrade leaves the runtime (authenticate=%s)",
+	async (authenticate, { expect }) => {
+		const externalRequests: http.IncomingHttpHeaders[] = [];
+		const external = await useServer((req, res) => {
+			externalRequests.push(req.headers);
+			res.writeHead(302, { Location: "http://worker.test/callback" });
+			res.end();
+		});
+		const mf = new Miniflare({
+			cf: false,
+			workers: [
+				{
+					config: {
+						name: "",
+						compatibilityDate: "2025-01-01",
+						manifest: singleModuleManifest(`export default {
+							fetch(request) {
+								if (new URL(request.url).pathname === "/start") {
+									return Response.redirect("https://worker.test/target");
+								}
+								return Response.json({
+									authorization: request.headers.get("Authorization"),
+									cookie: request.headers.get("Cookie"),
+								});
+							}
+						}`),
+					},
+				},
+			],
+		});
+		useDispose(mf);
+		await mf.ready;
+
+		// Keep the external HTTPS hop on loopback, while letting dispatchFetch
+		// perform its real origin routing and per-hop runtime authentication.
+		const request = http.request;
+		const secure = vi.spyOn(https, "request").mockImplementation((options) =>
+			request({
+				...(options as https.RequestOptions),
+				protocol: "http:",
+				host: "127.0.0.1",
+				port: external.http.port,
+				defaultPort: 80,
+				createConnection: undefined,
+				agent: false,
+			})
+		);
+		onTestFinished(() => secure.mockRestore());
+		const unsafeRuntimeRequestAuthorization = vi.fn(
+			(authorization: string | null) =>
+				`Runtime secret ${JSON.stringify(authorization)}`
+		);
+		const res = await mf.dispatchFetch(
+			"http://worker.test/start",
+			{
+				headers: {
+					Upgrade: "websocket",
+					Authorization: "Bearer app-token",
+					Cookie: "app-cookie=present",
+				},
+			},
+			authenticate ? { unsafeRuntimeRequestAuthorization } : undefined
+		);
+		expect(await res.json()).toEqual({
+			authorization: authenticate ? "Runtime secret null" : null,
+			cookie: null,
+		});
+		expect(externalRequests).toHaveLength(1);
+		expect(externalRequests[0].authorization).toBeUndefined();
+		expect(externalRequests[0].cookie).toBeUndefined();
+		expect(JSON.stringify(externalRequests)).not.toContain("secret");
+		expect(
+			Object.keys(externalRequests[0]).filter((name) => name.startsWith("mf-"))
+		).toEqual([]);
+		expect(unsafeRuntimeRequestAuthorization.mock.calls).toEqual(
+			authenticate ? [["Bearer app-token"], [null]] : []
+		);
+	}
+);
+
 test.for(["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH"])(
 	"fetch: DispatchFetchDispatcher reuses connections across %s requests",
 	async (method, { expect }) => {
