@@ -1,3 +1,4 @@
+import { ErrorAuthServerUnreachable } from "@cloudflare/workers-auth";
 import { APIError, UserError } from "@cloudflare/workers-utils";
 import { afterEach, describe, it, vi } from "vitest";
 import { startRemoteProxySession } from "./start-remote-proxy-session";
@@ -246,5 +247,133 @@ describe("startRemoteProxySession error handling", () => {
 		expect((thrown as Error).message).toContain(
 			"The remote worker preview failed."
 		);
+	});
+
+	it("preserves both the UserError and ErrorAuthServerUnreachable messages when the underlying cause is a dual-stack AggregateError", async ({
+		expect,
+	}) => {
+		const ipv4Err = Object.assign(
+			new Error("connect ECONNREFUSED 127.0.0.1:443"),
+			{ code: "ECONNREFUSED" }
+		);
+		const ipv6Err = Object.assign(new Error("connect ECONNREFUSED ::1:443"), {
+			code: "ECONNREFUSED",
+		});
+		const unreachable = new ErrorAuthServerUnreachable(
+			"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (ECONNREFUSED).",
+			{
+				cause: new TypeError("fetch failed", {
+					cause: new AggregateError([ipv4Err, ipv6Err]),
+				}),
+				telemetryMessage: "user oauth token endpoint unreachable",
+			}
+		);
+		const refreshError = new UserError(
+			"Your auth token has expired and could not be refreshed because the Cloudflare auth server could not be reached. Please check your network connection and try again; your stored credentials were left unchanged.",
+			{
+				cause: unreachable,
+				telemetryMessage: "user auth token refresh unreachable",
+			}
+		);
+		mockDevEnv.error = makeErrorEvent(refreshError);
+
+		const thrown = await startRemoteProxySession({}, createTestOptions()).catch(
+			(error: unknown) => error
+		);
+
+		expect(thrown).toBeInstanceOf(Error);
+		expect((thrown as Error).message).toContain(
+			"Your auth token has expired and could not be refreshed"
+		);
+		expect((thrown as Error).message).toContain(
+			"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (ECONNREFUSED)."
+		);
+	});
+
+	it("preserves auth refresh and endpoint deadline messages when the underlying cause is a TimeoutError", async ({
+		expect,
+	}) => {
+		const unreachable = new ErrorAuthServerUnreachable(
+			"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (timed out after 30 seconds).",
+			{
+				cause: new DOMException(
+					"The operation was aborted due to timeout",
+					"TimeoutError"
+				),
+				telemetryMessage: "user oauth token endpoint unreachable",
+			}
+		);
+		const refreshError = new UserError(
+			"Your auth token has expired and could not be refreshed because the Cloudflare auth server could not be reached.",
+			{
+				cause: unreachable,
+				telemetryMessage: "user auth token refresh unreachable",
+			}
+		);
+		mockDevEnv.error = makeErrorEvent(refreshError);
+
+		const thrown = await startRemoteProxySession({}, createTestOptions()).catch(
+			(error: unknown) => error
+		);
+
+		expect(thrown).toBeInstanceOf(Error);
+		expect((thrown as Error).message).toContain(
+			"Your auth token has expired and could not be refreshed"
+		);
+		expect((thrown as Error).message).toContain(
+			"https://dash.cloudflare.com/oauth2/token (timed out after 30 seconds)."
+		);
+	});
+
+	it("extracts messages from AggregateError causes instead of blanking out", async ({
+		expect,
+	}) => {
+		const ipv4Err = Object.assign(
+			new Error("connect ECONNREFUSED 127.0.0.1:443"),
+			{ code: "ECONNREFUSED" }
+		);
+		mockDevEnv.error = makeErrorEvent(
+			new TypeError("fetch failed", {
+				cause: new AggregateError([ipv4Err]),
+			})
+		);
+
+		const thrown = await startRemoteProxySession({}, createTestOptions()).catch(
+			(error: unknown) => error
+		);
+
+		expect((thrown as Error).message).toContain(
+			"connect ECONNREFUSED 127.0.0.1:443"
+		);
+	});
+
+	it("falls back to the outer message when an AggregateError cause has no messages", async ({
+		expect,
+	}) => {
+		mockDevEnv.error = makeErrorEvent(
+			new TypeError("fetch failed", {
+				cause: new AggregateError([]),
+			})
+		);
+
+		const thrown = await startRemoteProxySession({}, createTestOptions()).catch(
+			(error: unknown) => error
+		);
+
+		expect((thrown as Error).message).toContain("fetch failed");
+	});
+
+	it("handles cyclic error causes without overflowing the stack", async ({
+		expect,
+	}) => {
+		const cyclic = new Error("cyclic failure");
+		(cyclic as { cause?: unknown }).cause = cyclic;
+		mockDevEnv.error = makeErrorEvent(cyclic);
+
+		const thrown = await startRemoteProxySession({}, createTestOptions()).catch(
+			(error: unknown) => error
+		);
+
+		expect((thrown as Error).message).toContain("cyclic failure");
 	});
 });
