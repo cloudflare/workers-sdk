@@ -42,7 +42,7 @@ test("matches every HTML asset path segment case-sensitively in dev", async ({
 			cloudflare({
 				inspectorPort: false,
 				persistState: false,
-				types: { generate: false },
+				remoteBindings: false,
 			}),
 		],
 	});

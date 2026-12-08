@@ -260,10 +260,7 @@ export async function getDevMiniflareOptions(
 							return MiniflareResponse.json(null);
 						}
 
-						if (
-							publicDir &&
-							(await isFileWithExactPath(publicDir, pathname))
-						) {
+						if (publicDir && (await isFileWithExactPath(publicDir, pathname))) {
 							return MiniflareResponse.json(`${PUBLIC_DIR_PREFIX}${pathname}`);
 						}
 						if (await isFileWithExactPath(root, pathname)) {
