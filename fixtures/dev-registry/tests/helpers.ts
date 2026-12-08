@@ -19,6 +19,10 @@ export const it = test.extend<{
 	// Fixture for creating a temporary directory
 	async devRegistryPath({}, use) {
 		const tmpPath = await fs.realpath(await fs.mkdtemp(tmpPathBase));
+		// The registry gets its own subdirectory so that `runWranglerDev` can keep
+		// local state beside it, outside the tree the registry watcher polls.
+		const registryPath = path.join(tmpPath, "registry");
+		await fs.mkdir(registryPath);
 
 		// Fixture teardown runs *before* `onTestFinished` callbacks, so removing
 		// the directory here would pull the registry out from under dev sessions
@@ -30,7 +34,7 @@ export const it = test.extend<{
 			await fs.rm(tmpPath, { recursive: true, maxRetries: 10 });
 		});
 
-		await use(tmpPath);
+		await use(registryPath);
 	},
 });
 
@@ -87,7 +91,7 @@ export async function runWranglerDev(
 			// Test files run in parallel, so keep each test's local state apart
 			// instead of sharing the fixture's `.wrangler/state`.
 			...(devRegistryPath
-				? [`--persist-to=${path.join(devRegistryPath, "state")}`]
+				? [`--persist-to=${path.join(devRegistryPath, "..", "state")}`]
 				: []),
 		].concat(
 			Array.isArray(config)
