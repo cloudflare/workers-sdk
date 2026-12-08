@@ -1,5 +1,12 @@
 # @cloudflare/dev-helpers
 
+## 0.0.10
+
+### Patch Changes
+
+- Updated dependencies [[`005ac6c`](https://github.com/cloudflare/workers-sdk/commit/005ac6c40803225bc94aca8536af6d3006d49c2a)]:
+  - miniflare@5.20261207.1
+
 ## 0.0.9
 
 ### Patch Changes
