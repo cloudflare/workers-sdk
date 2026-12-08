@@ -27,12 +27,13 @@ describe("installCloudflareVitePlugin", () => {
 				packageManager: "npm",
 				projectPath: "/test/project",
 				isWorkspaceRoot: false,
+				version: "^1.72.1",
 			});
 
 			expect(installSpy).toHaveBeenCalledTimes(1);
 			expect(installSpy).toHaveBeenCalledWith(
 				"npm",
-				["@cloudflare/vite-plugin"],
+				["@cloudflare/vite-plugin@^1.72.1"],
 				expect.objectContaining({ dev: true, cwd: "/test/project" })
 			);
 		});
@@ -60,6 +61,7 @@ describe("installCloudflareVitePlugin", () => {
 				packageManager: "npm",
 				projectPath: "/test/project",
 				isWorkspaceRoot: false,
+				version: "^1.72.1",
 			});
 
 			expect(installSpy).not.toHaveBeenCalledWith(
@@ -80,6 +82,7 @@ describe("installCloudflareVitePlugin", () => {
 				packageManager: "npm",
 				projectPath: "/test/project",
 				isWorkspaceRoot: false,
+				version: "^1.72.1",
 			});
 
 			expect(installSpy).toHaveBeenCalledTimes(2);
@@ -92,7 +95,7 @@ describe("installCloudflareVitePlugin", () => {
 			expect(installSpy).toHaveBeenNthCalledWith(
 				2,
 				"npm",
-				["@cloudflare/vite-plugin"],
+				["@cloudflare/vite-plugin@^1.72.1"],
 				expect.objectContaining({ dev: true })
 			);
 		});
@@ -106,6 +109,7 @@ describe("installCloudflareVitePlugin", () => {
 				packageManager: "npm",
 				projectPath: "/test/project",
 				isWorkspaceRoot: false,
+				version: "^1.72.1",
 			});
 
 			expect(installSpy).toHaveBeenCalledTimes(2);
@@ -118,7 +122,7 @@ describe("installCloudflareVitePlugin", () => {
 			expect(installSpy).toHaveBeenNthCalledWith(
 				2,
 				"npm",
-				["@cloudflare/vite-plugin"],
+				["@cloudflare/vite-plugin@^1.72.1"],
 				expect.objectContaining({ dev: true })
 			);
 		});
@@ -132,12 +136,13 @@ describe("installCloudflareVitePlugin", () => {
 				packageManager: "npm",
 				projectPath: "/test/project",
 				isWorkspaceRoot: false,
+				version: "^1.72.1",
 			});
 
 			expect(installSpy).toHaveBeenCalledTimes(1);
 			expect(installSpy).toHaveBeenCalledWith(
 				"npm",
-				["@cloudflare/vite-plugin"],
+				["@cloudflare/vite-plugin@^1.72.1"],
 				expect.objectContaining({ dev: true })
 			);
 		});
@@ -149,6 +154,7 @@ describe("installCloudflareVitePlugin", () => {
 				packageManager: "npm",
 				projectPath: "/test/project",
 				isWorkspaceRoot: false,
+				version: "^1.72.1",
 			});
 
 			expect(installSpy).toHaveBeenCalledTimes(1);
@@ -166,6 +172,7 @@ describe("installCloudflareVitePlugin", () => {
 				packageManager: "npm",
 				projectPath: "/test/project",
 				isWorkspaceRoot: false,
+				version: "^1.72.1",
 			});
 
 			expect(installSpy).toHaveBeenCalledTimes(1);
@@ -185,6 +192,7 @@ describe("installCloudflareVitePlugin", () => {
 				packageManager: "npm",
 				projectPath: "/test/project",
 				isWorkspaceRoot: false,
+				version: "^1.72.1",
 			});
 
 			expect(installSpy).toHaveBeenCalledTimes(1);
@@ -202,12 +210,13 @@ describe("installCloudflareVitePlugin", () => {
 				packageManager: "npm",
 				projectPath: "/test/project",
 				isWorkspaceRoot: false,
+				version: "^1.72.1",
 			});
 
 			expect(installSpy).toHaveBeenCalledTimes(1);
 			expect(installSpy).toHaveBeenCalledWith(
 				"npm",
-				["@cloudflare/vite-plugin"],
+				["@cloudflare/vite-plugin@^1.72.1"],
 				expect.objectContaining({ dev: true })
 			);
 		});
@@ -223,6 +232,7 @@ describe("installCloudflareVitePlugin", () => {
 				packageManager: "npm",
 				projectPath: "/test/project",
 				isWorkspaceRoot: true,
+				version: "^1.72.1",
 			});
 
 			expect(installSpy).toHaveBeenCalledWith(
@@ -239,6 +249,7 @@ describe("installCloudflareVitePlugin", () => {
 				packageManager: "npm",
 				projectPath: "/test/project",
 				isWorkspaceRoot: true,
+				version: "^1.72.1",
 			});
 
 			// Both the Vite upgrade and plugin install should have isWorkspaceRoot: true
@@ -251,7 +262,7 @@ describe("installCloudflareVitePlugin", () => {
 			expect(installSpy).toHaveBeenNthCalledWith(
 				2,
 				expect.anything(),
-				["@cloudflare/vite-plugin"],
+				["@cloudflare/vite-plugin@^1.72.1"],
 				expect.objectContaining({ isWorkspaceRoot: true })
 			);
 		});
@@ -261,6 +272,7 @@ describe("installCloudflareVitePlugin", () => {
 				packageManager: "pnpm",
 				projectPath: "/test/project",
 				isWorkspaceRoot: false,
+				version: "^1.72.1",
 			});
 
 			expect(installSpy).toHaveBeenCalledWith(
@@ -278,6 +290,7 @@ describe("installCloudflareVitePlugin", () => {
 					packageManager: pm,
 					projectPath: "/test/project",
 					isWorkspaceRoot: false,
+					version: "^1.72.1",
 				});
 
 				expect(installSpy).toHaveBeenCalledWith(
@@ -295,6 +308,7 @@ describe("installCloudflareVitePlugin", () => {
 				packageManager: "npm",
 				projectPath: "/custom/path",
 				isWorkspaceRoot: false,
+				version: "^1.72.1",
 			});
 
 			expect(getInstalledPackageVersion).toHaveBeenCalledWith(

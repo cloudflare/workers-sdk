@@ -82,7 +82,7 @@ describe("migrateWranglerConfig", () => {
 				}),
 				"package.json": JSON.stringify({
 					devDependencies: {
-						"@cloudflare/vite-plugin": "^2.0.0-rc.0",
+						"@cloudflare/vite-plugin": "^2.0.0",
 						cf: "1.0.0",
 					},
 				}),
@@ -117,7 +117,9 @@ describe("migrateWranglerConfig", () => {
 			);
 
 			expect(result.status).toBe("complete");
-			expect(result.followUps).toEqual([]);
+			expect(
+				result.followUps.map(({ blocking, code }) => ({ blocking, code }))
+			).toEqual([{ blocking: false, code: "self-binding" }]);
 			expect(output).toMatchSnapshot();
 			expect(vi.mocked(installPackages)).not.toHaveBeenCalled();
 		}
@@ -200,7 +202,7 @@ describe("migrateWranglerConfig", () => {
 
 		expect(vi.mocked(installPackages)).toHaveBeenCalledWith(
 			"pnpm",
-			["cf@latest", "@cloudflare/vite-plugin@^2.0.0-rc.0"],
+			["cf@latest", "@cloudflare/vite-plugin@^2.0.0"],
 			{ cwd, dev: true, isWorkspaceRoot: false }
 		);
 		expect(result.changedFiles).toEqual([
@@ -246,7 +248,7 @@ describe("migrateWranglerConfig", () => {
 					path.join(cwd, "package.json"),
 					JSON.stringify({
 						devDependencies: {
-							"@cloudflare/vite-plugin": "^2.0.0-rc.0",
+							"@cloudflare/vite-plugin": "^2.0.0",
 							cf: "1.0.0-beta.5",
 						},
 						packageManager: `${packageManager}@${packageManagerVersion}`,
@@ -261,7 +263,7 @@ describe("migrateWranglerConfig", () => {
 
 			expect(vi.mocked(installPackages)).toHaveBeenCalledWith(
 				packageManager,
-				["@cloudflare/vite-plugin@^2.0.0-rc.0"],
+				["@cloudflare/vite-plugin@^2.0.0"],
 				{ cwd, dev: true, isWorkspaceRoot: false }
 			);
 			expect(result.changedFiles).toEqual([
@@ -274,16 +276,13 @@ describe("migrateWranglerConfig", () => {
 	);
 
 	it.for([
-		{ declaredVersion: "^2.0.0-rc.0", installedVersion: "2.0.0-rc.0" },
-		{ declaredVersion: "^2.0.0-rc.3", installedVersion: "2.0.0-rc.3" },
-		{ declaredVersion: "2.0.0-rc.1", installedVersion: "2.0.0-rc.1" },
+		{ declaredVersion: "^2.0.0", installedVersion: "2.0.0" },
+		{ declaredVersion: "^2.0.3", installedVersion: "2.0.3" },
+		{ declaredVersion: "2.0.1", installedVersion: "2.0.1" },
 		{ declaredVersion: "^2", installedVersion: "2.1.0" },
-		{
-			declaredVersion: ">=2.0.0-rc.0 <3.0.0-0",
-			installedVersion: "2.0.0-rc.0",
-		},
-		{ declaredVersion: "workspace:*", installedVersion: "2.0.0-rc.0" },
-		{ declaredVersion: "catalog:default", installedVersion: "2.0.0-rc.0" },
+		{ declaredVersion: ">=2.0.0 <3.0.0-0", installedVersion: "2.0.0" },
+		{ declaredVersion: "workspace:*", installedVersion: "2.0.0" },
+		{ declaredVersion: "catalog:default", installedVersion: "2.0.0" },
 	])(
 		"keeps a compatible Vite plugin declared as $declaredVersion unchanged",
 		async ({ declaredVersion, installedVersion }, { expect }) => {
@@ -324,7 +323,9 @@ describe("migrateWranglerConfig", () => {
 			declaredVersion: ">=2.0.0-0 <3.0.0-0",
 			installedVersion: "2.0.0-beta.v.17",
 		},
-		{ declaredVersion: "^2.0.0-rc.0", installedVersion: "2.0.0-beta.v.17" },
+		{ declaredVersion: "^2.0.0-rc.0", installedVersion: "2.0.0-rc.0" },
+		{ declaredVersion: "2.0.0-rc.1", installedVersion: "2.0.0-rc.1" },
+		{ declaredVersion: "^2.0.0", installedVersion: "2.0.0-rc.0" },
 	])(
 		"upgrades a Vite plugin declared as $declaredVersion with installed version $installedVersion",
 		async ({ declaredVersion, installedVersion }, { expect }) => {
@@ -349,7 +350,7 @@ describe("migrateWranglerConfig", () => {
 
 			expect(vi.mocked(installPackages)).toHaveBeenCalledExactlyOnceWith(
 				"npm",
-				["@cloudflare/vite-plugin@^2.0.0-rc.0"],
+				["@cloudflare/vite-plugin@^2.0.0"],
 				{ cwd, dev: true, isWorkspaceRoot: false }
 			);
 		}
@@ -358,6 +359,7 @@ describe("migrateWranglerConfig", () => {
 	it.for([
 		{ declaredVersion: "workspace:*", installedVersion: "1.60.2" },
 		{ declaredVersion: "workspace:*", installedVersion: "2.0.0-beta.v.17" },
+		{ declaredVersion: "workspace:*", installedVersion: "2.0.0-rc.0" },
 		{ declaredVersion: "workspace:*", installedVersion: undefined },
 		{ declaredVersion: "file:../vite-plugin", installedVersion: "1.60.2" },
 		{ declaredVersion: "link:../vite-plugin", installedVersion: "1.60.2" },
@@ -444,7 +446,7 @@ describe("migrateWranglerConfig", () => {
 			}),
 			"package.json": JSON.stringify({
 				devDependencies: {
-					"@cloudflare/vite-plugin": "^2.0.0-rc.0",
+					"@cloudflare/vite-plugin": "^2.0.0",
 					cf: "1.0.0-beta.5",
 				},
 			}),
@@ -458,7 +460,7 @@ describe("migrateWranglerConfig", () => {
 
 		expect(vi.mocked(installPackages)).toHaveBeenCalledWith(
 			"npm",
-			["@cloudflare/vite-plugin@^2.0.0-rc.0"],
+			["@cloudflare/vite-plugin@^2.0.0"],
 			{ cwd, dev: true, isWorkspaceRoot: false }
 		);
 	});
@@ -482,7 +484,7 @@ describe("migrateWranglerConfig", () => {
 
 		expect(vi.mocked(installPackages)).toHaveBeenCalledWith(
 			"npm",
-			["@cloudflare/vite-plugin@^2.0.0-rc.0"],
+			["@cloudflare/vite-plugin@^2.0.0"],
 			{ cwd, dev: true, isWorkspaceRoot: false }
 		);
 	});
@@ -503,7 +505,7 @@ describe("migrateWranglerConfig", () => {
 
 		expect(vi.mocked(installPackages)).toHaveBeenCalledWith(
 			"npm",
-			["@cloudflare/vite-plugin@^2.0.0-rc.0"],
+			["@cloudflare/vite-plugin@^2.0.0"],
 			{ cwd, dev: false, isWorkspaceRoot: false }
 		);
 	});
@@ -596,7 +598,7 @@ describe("migrateWranglerConfig", () => {
 			status: "needs-intervention",
 		});
 		expect(result.followUps[0].message).toContain(
-			"@cloudflare/vite-plugin@^2.0.0-rc.0"
+			"@cloudflare/vite-plugin@^2.0.0"
 		);
 	});
 
@@ -785,7 +787,7 @@ describe("migrateWranglerConfig", () => {
 
 		expect(vi.mocked(installPackages)).toHaveBeenCalledWith(
 			"pnpm",
-			["cf@latest", "@cloudflare/vite-plugin@^2.0.0-rc.0"],
+			["cf@latest", "@cloudflare/vite-plugin@^2.0.0"],
 			{ cwd: workerDirectory, dev: true, isWorkspaceRoot: false }
 		);
 		expect(previewResult.changedFiles).toContain(rootLockFile);
@@ -1219,7 +1221,7 @@ describe("migrateWranglerConfig", () => {
 	}) => {
 		const manifest = JSON.stringify({
 			devDependencies: {
-				"@cloudflare/vite-plugin": "^2.0.0-rc.0",
+				"@cloudflare/vite-plugin": "^2.0.0",
 				cf: "^1.0.0",
 				wrangler: "^4.99.0",
 			},

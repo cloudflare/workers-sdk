@@ -365,6 +365,11 @@ export function convertConfigToBindings(
 				output[binding] = { type: "media", ...x };
 				break;
 			}
+			case "otlp": {
+				const { binding, ...x } = info;
+				output[binding] = { type: "otlp", ...x };
+				break;
+			}
 			default:
 				assertNever(type);
 		}
