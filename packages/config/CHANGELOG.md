@@ -1,5 +1,48 @@
 # @cloudflare/config
 
+## 1.0.0
+
+### Major Changes
+
+- [#17463](https://github.com/cloudflare/workers-sdk/pull/17463) [`af3353f`](https://github.com/cloudflare/workers-sdk/commit/af3353ff08733dac87d3e3d97f8452774f7fddd8) Thanks [@jamesopstad](https://github.com/jamesopstad)! - Release `@cloudflare/config` 1.0
+
+  This is the first stable release of the configuration format for Cloudflare Workers and related products. Releases are now published under the `latest` npm dist-tag instead of `rc`, and breaking changes will only be made in a new major version.
+
+### Minor Changes
+
+- [#17463](https://github.com/cloudflare/workers-sdk/pull/17463) [`af3353f`](https://github.com/cloudflare/workers-sdk/commit/af3353ff08733dac87d3e3d97f8452774f7fddd8) Thanks [@jamesopstad](https://github.com/jamesopstad)! - Remove the deprecated `name` option from Pipelines bindings and `stream` option from K2 bindings
+
+  These options were renamed to `streamId` and `id` in the 1.0 release candidate. Setting either one now fails validation as an unrecognized key, instead of with an error that names its replacement.
+
+- [#17394](https://github.com/cloudflare/workers-sdk/pull/17394) [`d45921e`](https://github.com/cloudflare/workers-sdk/commit/d45921eaec0e2c2723422f5d796d6f981483ecc5) Thanks [@WalshyDev](https://github.com/WalshyDev)! - Add the `otlp` binding
+
+  An OTLP binding sends OpenTelemetry traces from a Worker to Observability without an API token or endpoint. Configure it in your Wrangler config:
+
+  ```jsonc
+  "otlp": { "binding": "OTLP" }
+  ```
+
+  or in `cloudflare.config.ts`:
+
+  ```ts
+  export default defineWorker({
+    // ...
+    env: { OTLP: bindings.otlp() },
+  });
+  ```
+
+  `env.OTLP.ingest(payload, options?)` takes an OTLP traces export request as protobuf bytes, OTLP/JSON text or an OTLP/JSON object, and returns the same empty-body status as OTLP/HTTP `POST /v1/traces`. There is no local simulator, so set `"remote": true` (`dev: { remote: true }` in `cloudflare.config.ts`) to send traces to Observability during local development.
+
+### Patch Changes
+
+- [#17460](https://github.com/cloudflare/workers-sdk/pull/17460) [`ed127d7`](https://github.com/cloudflare/workers-sdk/commit/ed127d78a4d22c11b066b7f71588f8dc5def5e89) Thanks [@jamesopstad](https://github.com/jamesopstad)! - Improve the JSDoc for config fields, bindings, triggers, and exports
+
+  The JSDoc now uses consistent wording, links each feature's docs page instead of the Wrangler configuration reference, and corrects several descriptions.
+
+- [#17450](https://github.com/cloudflare/workers-sdk/pull/17450) [`bf8dcea`](https://github.com/cloudflare/workers-sdk/commit/bf8dceaef3712387599766a8d40fbfbde71b4755) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-07
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
 ## 1.0.0-rc.8
 
 ### Minor Changes
