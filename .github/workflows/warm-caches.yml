@@ -18,6 +18,11 @@ on:
     - cron: "0 5 * * *"
   workflow_dispatch:
 
+env:
+  # Browsers download only in "Install Playwright browsers", after the cache
+  # check, instead of in the `playwright-chromium` postinstall.
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+
 permissions:
   contents: read
 
@@ -45,9 +50,6 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Install Dependencies
-        uses: ./.github/actions/install-dependencies
-
       # Must match the key and paths of "Restore Playwright browsers" in
       # `test-and-check.yml`.
       - name: Check for cached Playwright browsers
@@ -60,6 +62,10 @@ jobs:
             ~/.cache/ms-playwright
             ~/Library/Caches/ms-playwright
             ~/AppData/Local/ms-playwright
+
+      - name: Install Dependencies
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/install-dependencies
 
       - name: Install Playwright browsers
         if: steps.playwright-cache.outputs.cache-hit != 'true'

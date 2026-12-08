@@ -485,7 +485,11 @@ jobs:
         env:
           FIXTURE_GROUP: ${{ matrix.suite == 'dev-registry' && 'dev-registry' || 'remaining' }}
           TEST_SHARD: ${{ format('{0}/{1}', matrix.shard, matrix.shards) }}
-        run: echo "filter=$(node tools/test/fixture-shard.cjs --group="$FIXTURE_GROUP" --shard="$TEST_SHARD")" >> "$GITHUB_OUTPUT"
+        # Assign first so that a selection error fails this step, instead of
+        # falling back to a full install.
+        run: |
+          filter=$(node tools/test/fixture-shard.cjs --group="$FIXTURE_GROUP" --shard="$TEST_SHARD")
+          echo "filter=$filter" >> "$GITHUB_OUTPUT"
 
       # Runtime partitions only need Wrangler, Miniflare, and their workspace
       # dependencies: 1,320 of 2,062 packages. Linking and building
