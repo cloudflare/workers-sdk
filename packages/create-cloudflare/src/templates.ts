@@ -16,6 +16,7 @@ import {
 	writeFile,
 	writeJSON,
 } from "helpers/files";
+import { REMOTE_TEMPLATE_ID } from "helpers/remoteTemplate";
 import { assertVitePlusNodeVersion } from "helpers/vitePlus";
 import analogTemplate from "templates/analog/c3";
 import angularTemplate from "templates/angular/c3";
@@ -967,7 +968,7 @@ const validateTemplateSrcDirectory = (path: string, config: TemplateConfig) => {
 const inferTemplateConfig = (path: string): TemplateConfig => {
 	return {
 		configVersion: 1,
-		id: "remote-template",
+		id: REMOTE_TEMPLATE_ID,
 		displayName: "A remote C3 template",
 		platform: "workers",
 		copyFiles: inferCopyFilesDefinition(path),

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import semver from "semver";
 import { readFile, readJSON, writeFile, writeJSON } from "./files";
 import { detectPackageManager } from "./packageManagers";
+import { isRemoteTemplate } from "./remoteTemplate";
 import type { C3Context } from "types";
 
 type Overrides = Record<string, string>;
@@ -40,7 +41,7 @@ const PNPM_WORKSPACE_OVERRIDES_VERSION = "10.5.1";
  * @param ctx - The C3 context of the project being created
  */
 export function writePackageManagerOverrides(ctx: C3Context): void {
-	if (ctx.template.frameworkCli || ctx.template.id === "remote-template") {
+	if (ctx.template.frameworkCli || isRemoteTemplate(ctx)) {
 		return;
 	}
 

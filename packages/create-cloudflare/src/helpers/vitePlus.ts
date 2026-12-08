@@ -3,10 +3,12 @@ import { join } from "node:path";
 import { warn } from "@cloudflare/cli-shared-helpers";
 import { brandColor, dim } from "@cloudflare/cli-shared-helpers/colors";
 import { runCommand } from "@cloudflare/cli-shared-helpers/command";
+import { CancelError } from "@cloudflare/cli-shared-helpers/error";
 import semver from "semver";
 import { readFile, readJSON, writeFile } from "./files";
 import { detectPackageManager } from "./packageManagers";
 import { appendYamlBlock } from "./packageOverrides";
+import { isRemoteTemplate } from "./remoteTemplate";
 import type { C3Context, PackageJson } from "types";
 
 /**
@@ -48,9 +50,11 @@ export function usesVitePlus(projectPath: string): boolean {
 }
 
 /**
- * Throws if the template in `templatePath` uses Vite+ and the current Node.js
- * version is not supported by Vite+. Call this before copying any files so
- * that C3 fails before it leaves a partially created project behind.
+ * Throws if the built-in template in `templatePath` uses Vite+ and the current
+ * Node.js version is not supported by Vite+. Call this before copying any
+ * files so that C3 fails before it leaves a partially created project behind.
+ * Remote templates may pin a different Vite+ release with a different Node.js
+ * range, so they are not checked.
  *
  * @param ctx - The C3 context of the project being created
  * @param templatePath - The directory of the template files to be copied
@@ -61,6 +65,7 @@ export function assertVitePlusNodeVersion(
 ): void {
 	const nodeVersion = process.versions.node;
 	if (
+		isRemoteTemplate(ctx) ||
 		!usesVitePlus(templatePath) ||
 		semver.satisfies(nodeVersion, VITE_PLUS_NODE_VERSION)
 	) {
@@ -107,12 +112,18 @@ export function writeYarnNodeLinker(ctx: C3Context): void {
 /**
  * C3 rewrites files such as `package.json`, `wrangler.jsonc` and
  * `tsconfig.json` after copying a template. Format those files with Vite+ so
- * that `vp check` passes on a freshly created project.
+ * that `vp check` passes on a freshly created project. Formatting loads the
+ * project's Vite config, so remote templates are skipped to avoid running
+ * their code during scaffolding.
  *
  * @param ctx - The C3 context of the project being created
  */
 export async function formatVitePlusProject(ctx: C3Context): Promise<void> {
-	if (ctx.template.frameworkCli || !usesVitePlus(ctx.project.path)) {
+	if (
+		ctx.template.frameworkCli ||
+		isRemoteTemplate(ctx) ||
+		!usesVitePlus(ctx.project.path)
+	) {
 		return;
 	}
 
@@ -132,7 +143,10 @@ export async function formatVitePlusProject(ctx: C3Context): Promise<void> {
 			startText: "Formatting your application with Vite+",
 			doneText: `${brandColor("formatted")} ${dim(`via \`${fmtCmd.join(" ")}\``)}`,
 		});
-	} catch {
+	} catch (error) {
+		if (error instanceof CancelError) {
+			throw error;
+		}
 		warn(
 			`Failed to format your application. Run \`${fmtCmd.join(" ")}\` to format it.`
 		);

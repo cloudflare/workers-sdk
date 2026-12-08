@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { warn } from "@cloudflare/cli-shared-helpers";
 import { runCommand } from "@cloudflare/cli-shared-helpers/command";
+import { CancelError } from "@cloudflare/cli-shared-helpers/error";
 import { readFile, readJSON, writeFile } from "helpers/files";
 import {
 	assertVitePlusNodeVersion,
@@ -22,6 +23,10 @@ vi.mock("@cloudflare/cli-shared-helpers/command");
 
 const ctx = createTestContext("my-project");
 const templatePath = "/templates/hello-world/ts";
+const remoteCtx = {
+	...ctx,
+	template: { ...ctx.template, id: "remote-template" },
+};
 
 function mockNodeVersion(node: string) {
 	Object.defineProperty(process, "versions", {
@@ -100,6 +105,16 @@ describe("assertVitePlusNodeVersion", () => {
 		mockNodeVersion("22.18.0");
 
 		expect(() => assertVitePlusNodeVersion(ctx, templatePath)).not.toThrow();
+	});
+
+	test("ignores remote templates, which may pin another Vite+ release", ({
+		expect,
+	}) => {
+		mockNodeVersion("22.16.0");
+
+		expect(() =>
+			assertVitePlusNodeVersion(remoteCtx, templatePath)
+		).not.toThrow();
 	});
 
 	test("ignores templates without Vite+", ({ expect }) => {
@@ -232,6 +247,24 @@ describe("formatVitePlusProject", () => {
 		await formatVitePlusProject(ctx);
 
 		expect(runCommand).not.toHaveBeenCalled();
+	});
+
+	test("skips remote templates to avoid running their Vite config", async ({
+		expect,
+	}) => {
+		await formatVitePlusProject(remoteCtx);
+
+		expect(whichPMRuns).not.toHaveBeenCalled();
+		expect(runCommand).not.toHaveBeenCalled();
+	});
+
+	test("rethrows cancellation instead of warning", async ({ expect }) => {
+		mockPackageManager("npm");
+		const cancelError = new CancelError("Command cancelled", "SIGINT");
+		vi.mocked(runCommand).mockRejectedValue(cancelError);
+
+		await expect(formatVitePlusProject(ctx)).rejects.toBe(cancelError);
+		expect(warn).not.toHaveBeenCalled();
 	});
 
 	test("skips framework templates", async ({ expect }) => {
