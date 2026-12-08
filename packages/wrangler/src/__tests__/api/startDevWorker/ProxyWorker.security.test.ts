@@ -279,8 +279,6 @@ describe("remote preview request security", () => {
 		{ serverHostname: "127.0.0.1", hostname: "127.0.0.1" },
 		{ serverHostname: "::1", hostname: "[::1]" },
 		{ serverHostname: "0:0:0:0:0:0:0:1", hostname: "[::1]" },
-		// Literal `::` can be IPv6-only on Windows; its Host policy is covered in
-		// ProxyWorker.test.ts. Use `*` here to reach the listener over either family.
 		{ serverHostname: "*", hostname: "[2001:db8::1]" },
 		{ serverHostname: "*", hostname: "192.168.1.2" },
 	])(
@@ -289,6 +287,30 @@ describe("remote preview request security", () => {
 			await worker.dispose();
 			worker = await start(serverHostname);
 			const origin = `http://${hostname}:8787`;
+			const res = await dispatch(`${origin}/write`, {
+				method: "POST",
+				headers: { Origin: origin, "Sec-Fetch-Site": "same-origin" },
+				body: "developer",
+			});
+			expect(res.status).toBe(200);
+			expect(forwarded).toHaveBeenCalledTimes(1);
+			const rejected = await dispatch("http://other.example:8787/write");
+			expect(rejected.status).toBe(403);
+			expect(forwarded).toHaveBeenCalledTimes(1);
+		}
+	);
+
+	// Miniflare's control URL uses IPv4, which a literal `::` listener may not
+	// accept on Windows. ProxyWorker.test.ts covers its Host policy there.
+	it.skipIf(process.platform === "win32")(
+		"passes the literal IPv6 wildcard hostname to the proxy",
+		async ({ expect }) => {
+			await worker.dispose();
+			worker = await start("::");
+			expect(worker.raw.proxy.proxyWorkerOptions).toMatchObject({
+				workers: [{ bindings: { LOCAL_SERVER_HOSTNAME: "::" } }],
+			});
+			const origin = "http://[2001:db8::1]:8787";
 			const res = await dispatch(`${origin}/write`, {
 				method: "POST",
 				headers: { Origin: origin, "Sec-Fetch-Site": "same-origin" },
