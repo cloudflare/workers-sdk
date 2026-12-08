@@ -3,7 +3,8 @@
  */
 export const experimentalNewConfigArg = {
 	"experimental-new-config": {
-		describe: "[experimental] Use cloudflare.config.ts and wrangler.config.ts",
+		describe:
+			"[experimental] Use cloudflare.config.ts or cloudflare.config.json, with optional wrangler.config.ts",
 		type: "boolean",
 		default: false,
 		hidden: true,

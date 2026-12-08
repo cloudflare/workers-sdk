@@ -1,7 +1,7 @@
 # `@cloudflare/config` — Agent Guide
 
 > Defines, loads, and validates the configuration format authored in
-> `cloudflare.config.ts` and emitted in the Build Output Specification. Do NOT
+> `cloudflare.config.ts` or `cloudflare.config.json` and emitted in the Build Output Specification. Do NOT
 > repeat root AGENTS.md content (pnpm, changesets, code style, etc.).
 
 This package is the single configuration format for the Developer Platform.
@@ -105,6 +105,11 @@ shaped, and match them.
 
 ## Loading and Resolution
 
+JSON files contain resolved config values, with optional `$schema` editor
+metadata. They use the same validation as TypeScript files after resolution.
+Use `findConfigFile()` for discovery and report a conflict when both filenames
+exist in the same directory. JSON inputs reference Containers by name.
+
 The package turns `cloudflare.config.ts` into a parsed config in three steps:
 
 1. **Evaluate** the config module. It is evaluated fresh on every load. The
@@ -149,8 +154,9 @@ mistakes are caught as the user types.
 
 ## Type Inference
 
-Types that come from the config are inferred from it rather than generated, so
-they update as soon as the config changes. This includes the Worker's `env`
+Types that come from TypeScript config are inferred from it rather than generated,
+so they update as soon as the config changes. JSON type generation supplies
+literal binding and export types to the same inference utilities. This includes the Worker's `env`
 type, across every branch of a conditional config, and the export names a
 binding can reference on another Worker. Runtime types are generated
 separately and depend only on the compatibility date and flags. Keep the two

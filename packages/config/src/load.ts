@@ -9,7 +9,9 @@
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
+import { readFile } from "node:fs/promises";
 import * as nodeModule from "node:module";
+import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { LoadHookContext } from "node:module";
 
@@ -22,11 +24,42 @@ const RE_NODE_MODULES = /[/\\]node_modules[/\\]/;
 
 const depsStore = new AsyncLocalStorage<Set<string>>();
 
+/** Thrown when a JSON config cannot be parsed. */
+export class ConfigSyntaxError extends SyntaxError {
+	override readonly name = "ConfigSyntaxError";
+	declare readonly configPath: string;
+
+	constructor(configPath: string, cause: SyntaxError) {
+		super(
+			`Invalid JSON in \`${path.basename(configPath)}\`: ${cause.message}`,
+			{ cause }
+		);
+		Object.defineProperty(this, "configPath", { value: configPath });
+	}
+}
+
+/** Whether the config path names a JSON file. */
+export function isJsonConfigPath(configPath: string): boolean {
+	return configPath.toLowerCase().endsWith(".json");
+}
+
+/** Decode a JSON config file, accepting a UTF-8 BOM. */
+export function readJsonConfig(text: string, configPath: string): unknown {
+	try {
+		return JSON.parse(text.replace(/^\uFEFF/, ""));
+	} catch (error) {
+		if (error instanceof SyntaxError) {
+			throw new ConfigSyntaxError(configPath, error);
+		}
+		throw error;
+	}
+}
+
 /**
- * Dynamically import a Cloudflare config file from disk.
+ * Load a Cloudflare config file from disk.
  *
- * Returns the module's default export plus the set of file paths imported
- * during resolution.
+ * Returns the JSON value or the module's default export, along with the files
+ * read or imported during resolution.
  *
  * @param configPath Filesystem path to the config file. Relative paths are
  *   resolved against `process.cwd()`.
@@ -34,6 +67,16 @@ const depsStore = new AsyncLocalStorage<Set<string>>();
 export async function loadConfig(
 	configPath: string
 ): Promise<LoadConfigResult> {
+	if (isJsonConfigPath(configPath)) {
+		const absolutePath = path.resolve(configPath);
+		return {
+			config: readJsonConfig(
+				await readFile(absolutePath, "utf8"),
+				absolutePath
+			),
+			dependencies: new Set([absolutePath]),
+		};
+	}
 	registerConfigHooks();
 	const url = pathToFileURL(configPath).href;
 	const dependencies = new Set<string>();
@@ -52,10 +95,10 @@ export async function loadConfig(
 }
 
 export interface LoadConfigResult {
-	/** The default export of the config module. */
+	/** The decoded JSON value or the config module's default export. */
 	config: unknown;
 	/**
-	 * Absolute file paths imported while resolving the config.
+	 * Absolute file paths read or imported while resolving the config.
 	 * `cf-worker` entrypoints are NOT included — they are
 	 * referenced for their specifier only and changes to their source should
 	 * not trigger a config reload.

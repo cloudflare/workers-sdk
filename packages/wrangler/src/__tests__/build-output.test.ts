@@ -116,6 +116,36 @@ describe("wrangler build --experimental-cf-build-output", () => {
 		expect(generatedTypes).toContain("declare type BuildRuntimeType = true;");
 	});
 
+	it("builds and generates types from a JSON project config", async ({
+		expect,
+	}) => {
+		await seed({
+			"cloudflare.config.json": JSON.stringify({
+				worker: {
+					name: WORKER_NAME,
+					compatibilityDate: "2026-05-18",
+					entrypoint: "./src/index.js",
+					env: { MESSAGE: { type: "text", value: "hello" } },
+				},
+			}),
+			"wrangler.config.ts":
+				"export default { types: { includeRuntime: false } };",
+			"src/index.js":
+				"export default { fetch() { return new Response('hello'); } };",
+		});
+
+		await runWrangler(
+			"build --experimental-new-config --experimental-cf-build-output"
+		);
+		expect(readOutputConfig()).toMatchObject({
+			name: WORKER_NAME,
+			manifest: { mainModule: "index.js" },
+		});
+		const types = fs.readFileSync(".cloudflare/types/index.d.ts", "utf8");
+		expect(types).toContain('"value": "hello"');
+		expect(types).not.toContain("BuildRuntimeType");
+	});
+
 	it("writes source map sources relative to the source map file", async ({
 		expect,
 	}) => {

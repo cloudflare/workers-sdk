@@ -1,6 +1,7 @@
 import assert from "node:assert";
 import path from "node:path";
 import util from "node:util";
+import { findConfigFile } from "@cloudflare/config";
 import { maybeStartOrUpdateRemoteProxySession } from "@cloudflare/remote-bindings";
 import {
 	DEFAULT_COMPAT_DATE,
@@ -35,11 +36,7 @@ import {
 	WORKER_NAME_PREFIX,
 } from "./helpers";
 import { createSharedLogger } from "./logger";
-import {
-	loadNewConfig,
-	mergeCloudflareConfigWorker,
-	NEW_CONFIG_FILENAME,
-} from "./new-config";
+import { loadNewConfig, mergeCloudflareConfigWorker } from "./new-config";
 import type { LoadedNewConfig } from "./new-config";
 import type {
 	ContainerDevRuntimeOptions,
@@ -116,11 +113,11 @@ const WorkersPoolOptionsSchema = z.object({
 		})
 		.optional(),
 	/**
-	 * Load the Worker's configuration from a `cloudflare.config.ts` file
+	 * Load the Worker's configuration from a `cloudflare.config.ts` or `cloudflare.config.json` file
 	 * instead of a Wrangler configuration file. Cannot be combined with
 	 * `wrangler`. `miniflare` options are merged over the config's Worker.
 	 *
-	 * Pass `true` to load `cloudflare.config.ts` from the project root, or a
+	 * Pass `true` to discover the config in the project root, or a
 	 * path to the file, resolved relative to the project root.
 	 *
 	 * Config functions are called with `ctx.mode` set to Vite's mode, which
@@ -352,25 +349,6 @@ export async function disposeAllRemoteProxySessions(): Promise<void> {
 	const sessions = [...remoteProxySessionsDataMap.values()];
 	remoteProxySessionsDataMap.clear();
 	await Promise.all(sessions.map((data) => data?.session.dispose()));
-}
-
-/**
- * Normalise the `config` option into its resolved form.
- *
- * @param option The user-provided option value.
- * @returns The resolved options, or `undefined` when `cloudflare.config.ts`
- * shouldn't be loaded.
- */
-function normalizeNewConfigOption(
-	option: boolean | string | undefined
-): { configPath: string } | undefined {
-	if (option === undefined || option === false) {
-		return undefined;
-	}
-	if (option === true) {
-		return { configPath: NEW_CONFIG_FILENAME };
-	}
-	return { configPath: option };
 }
 
 export type ProjectWorkers = [
@@ -659,11 +637,12 @@ async function parseCustomPoolOptions(
 	delete options.miniflare.modulesRules;
 
 	// Try to parse the project's configuration file, whichever format it uses
-	const newConfig = normalizeNewConfigOption(options.config);
+	const newConfig = options.config;
+	const hasNewConfig = newConfig !== undefined && newConfig !== false;
 
-	if (newConfig !== undefined && options.wrangler !== undefined) {
+	if (hasNewConfig && options.wrangler !== undefined) {
 		throw new TypeError(
-			"`wrangler` can't be used with `config`. Set `config` to use `cloudflare.config.ts`, or `wrangler` to use a Wrangler configuration file."
+			"`wrangler` can't be used with `config`. Set `config` to use a Cloudflare project config, or `wrangler` to use a Wrangler configuration file."
 		);
 	}
 
@@ -677,8 +656,16 @@ async function parseCustomPoolOptions(
 		| Map<string, ContainerDevRuntimeOptions>
 		| undefined;
 
-	if (newConfig !== undefined) {
-		configPath = path.resolve(rootPath, newConfig.configPath);
+	if (hasNewConfig) {
+		configPath =
+			newConfig === true
+				? findConfigFile(rootPath)
+				: path.resolve(rootPath, newConfig);
+		if (configPath === undefined) {
+			throw new TypeError(
+				`\`config\` is enabled but no \`cloudflare.config.ts\` or \`cloudflare.config.json\` was found in ${rootPath}.`
+			);
+		}
 		cloudflareConfig = await loadNewConfig(configPath, mode, envDir);
 		const { worker, settings } = cloudflareConfig;
 		options.resolvedConfig = {

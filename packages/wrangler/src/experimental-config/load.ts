@@ -1,8 +1,11 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import {
+	ConfigConflictError,
+	ConfigSyntaxError,
 	ConfigValidationError,
 	convertToWranglerConfig,
+	findConfigFile,
 	loadAndParseConfig,
 	loadConfig,
 } from "@cloudflare/config";
@@ -22,7 +25,6 @@ import type {
 } from "@cloudflare/config";
 import type { RawConfig } from "@cloudflare/workers-utils/config";
 
-export const CLOUDFLARE_CONFIG_FILENAME = "cloudflare.config.ts";
 export const WRANGLER_CONFIG_FILENAME = "wrangler.config.ts";
 
 export interface NormalizedTypes {
@@ -44,7 +46,7 @@ export interface LoadNewConfigResult {
 	 * `CLOUDFLARE_ENV`. `undefined` when no mode was selected.
 	 */
 	mode: string | undefined;
-	/** Resolved absolute path to `cloudflare.config.ts`. */
+	/** Resolved absolute path to the Cloudflare project config. */
 	cloudflareConfigPath: string;
 	/** Resolved absolute path to `wrangler.config.ts`, if present. */
 	wranglerConfigPath: string | undefined;
@@ -55,9 +57,9 @@ export interface LoadNewConfigResult {
 }
 
 /**
- * Load and parse the new TypeScript-based configuration files.
+ * Load and parse the experimental configuration files.
  *
- * - `cloudflare.config.ts` is required.
+ * - `cloudflare.config.ts` or `cloudflare.config.json` is required.
  * - `wrangler.config.ts` is optional (defaults apply when missing).
  */
 export async function loadNewConfig(options: {
@@ -66,13 +68,6 @@ export async function loadNewConfig(options: {
 	isPreview?: boolean;
 }): Promise<LoadNewConfigResult> {
 	const { cwd, args, isPreview = false } = options;
-	const cloudflareConfigPath = path.resolve(cwd, CLOUDFLARE_CONFIG_FILENAME);
-	if (!existsSync(cloudflareConfigPath)) {
-		throw new UserError(
-			`${CLOUDFLARE_CONFIG_FILENAME} is required when --experimental-new-config is enabled.`,
-			{ telemetryMessage: "new-config worker config file missing" }
-		);
-	}
 
 	const candidateWranglerConfigPath = path.resolve(
 		cwd,
@@ -85,13 +80,31 @@ export async function loadNewConfig(options: {
 	const mode = args.env ?? getCloudflareEnv();
 
 	// ── Cloudflare config ───────────────────────────────────────────────
+	let cloudflareConfigPath: string | undefined;
 	let configResult: LoadAndParseConfigResult;
 	try {
+		cloudflareConfigPath = findConfigFile(cwd);
+		if (cloudflareConfigPath === undefined) {
+			throw new UserError(
+				"cloudflare.config.ts or cloudflare.config.json is required when --experimental-new-config is enabled.",
+				{ telemetryMessage: "new-config worker config file missing" }
+			);
+		}
 		configResult = await loadAndParseConfig(cloudflareConfigPath, {
 			isPreview,
 			mode,
 		});
 	} catch (e) {
+		if (e instanceof ConfigConflictError) {
+			throw new UserError(e.message, {
+				telemetryMessage: "new-config worker config files conflict",
+			});
+		}
+		if (e instanceof ConfigSyntaxError) {
+			throw new UserError(e.message, {
+				telemetryMessage: "new-config worker config invalid json",
+			});
+		}
 		if (e instanceof ConfigValidationError) {
 			throw new UserError(e.message, {
 				telemetryMessage: "new-config worker validation failed",
@@ -101,9 +114,10 @@ export async function loadNewConfig(options: {
 		throw e;
 	}
 
+	const cloudflareConfigFilename = path.basename(cloudflareConfigPath);
 	if (configResult.config.worker === undefined) {
 		throw new UserError(
-			`\`${CLOUDFLARE_CONFIG_FILENAME}\` must define a Worker using the \`worker\` property.`,
+			`\`${cloudflareConfigFilename}\` must define a Worker using the \`worker\` property.`,
 			{ telemetryMessage: "new-config worker missing" }
 		);
 	}
@@ -128,7 +142,7 @@ export async function loadNewConfig(options: {
 		const parsed = WranglerConfigSchema.safeParse(resolvedWranglerConfig);
 		if (!parsed.success) {
 			throw new UserError(
-				`Invalid \`${WRANGLER_CONFIG_FILENAME}\`:\n${formatWranglerConfigZodError(parsed.error)}`,
+				`Invalid \`${WRANGLER_CONFIG_FILENAME}\`:\n${formatWranglerConfigZodError(parsed.error, cloudflareConfigFilename)}`,
 				{ telemetryMessage: "new-config tooling validation failed" }
 			);
 		}
@@ -215,7 +229,10 @@ function dottedPath(issuePath: PropertyKey[]): string {
 	return issuePath.filter((p) => typeof p !== "symbol").join(".");
 }
 
-function formatWranglerConfigZodError(err: ZodLikeError): string {
+function formatWranglerConfigZodError(
+	err: ZodLikeError,
+	cloudflareConfigFilename: string
+): string {
 	if (!err.issues || err.issues.length === 0) {
 		return err.message ?? "Unknown validation error";
 	}
@@ -223,13 +240,13 @@ function formatWranglerConfigZodError(err: ZodLikeError): string {
 		.map((issue) => {
 			const dotted = dottedPath(issue.path);
 			// Augment "unrecognized key" issues with a hint pointing at
-			// cloudflare.config.ts when the offending key is a Worker-runtime field.
+			// the Cloudflare project config when the offending key is a Worker-runtime field.
 			if (issue.code === "unrecognized_keys" && Array.isArray(issue.keys)) {
 				return issue.keys
 					.map((key) => {
 						const fullPath = dotted ? `${dotted}.${key}` : key;
 						if (WORKER_CONFIG_FIELD_HINTS.has(key)) {
-							return `  • ${fullPath} is not a supported field in ${WRANGLER_CONFIG_FILENAME}. Move it to ${CLOUDFLARE_CONFIG_FILENAME}.`;
+							return `  • ${fullPath} is not a supported field in ${WRANGLER_CONFIG_FILENAME}. Move it to ${cloudflareConfigFilename}.`;
 						}
 						return `  • ${fullPath} is not a supported field. Supported top-level fields are: ${WRANGLER_CONFIG_SUPPORTED_KEYS.join(", ")}.`;
 					})

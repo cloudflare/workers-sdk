@@ -1,8 +1,13 @@
+import { statSync } from "node:fs";
 import * as path from "node:path";
 import * as z from "zod";
-import { ConfigValidationError } from "./errors";
-import { loadConfig } from "./load";
-import { CloudflareConfigSchema, SettingsSchema } from "./schema";
+import { ConfigConflictError, getConfigOrThrow } from "./errors";
+import { isJsonConfigPath, loadConfig } from "./load";
+import {
+	CloudflareConfigSchema,
+	JsonCloudflareConfigSchema,
+	SettingsSchema,
+} from "./schema";
 import type { ConfigContext } from "./definition";
 import type { ParsedCloudflareConfig, ParsedSettings } from "./schema";
 
@@ -39,6 +44,32 @@ export interface LoadAndParseConfigSettingsResult {
 	settings: ParsedSettings;
 	/** Transitive deps imported while resolving the config (node_modules excluded). */
 	dependencies: Set<string>;
+}
+
+/** Find a Cloudflare project config in the given directory. */
+export function findConfigFile(directory: string): string | undefined {
+	const root = path.resolve(directory);
+	const configPaths = ["cloudflare.config.ts", "cloudflare.config.json"]
+		.map((name) => path.join(root, name))
+		.filter((candidate) =>
+			statSync(candidate, { throwIfNoEntry: false })?.isFile()
+		);
+	if (configPaths.length > 1) {
+		throw new ConfigConflictError(root);
+	}
+	return configPaths[0];
+}
+
+/** Validate a decoded JSON config and remove its editor metadata. */
+export function parseJsonConfig(
+	config: unknown,
+	configPath: string
+): ParsedCloudflareConfig {
+	const { $schema: _schema, ...parsed } = getConfigOrThrow(
+		JsonCloudflareConfigSchema.safeParse(config),
+		configPath
+	);
+	return parsed;
 }
 
 function isRecord(value: unknown): value is Record<PropertyKey, unknown> {
@@ -271,13 +302,13 @@ export async function resolveAndParseConfigSettings(
 }
 
 /**
- * Load `cloudflare.config.ts`, then resolve and validate its default export.
+ * Load and validate a Cloudflare config. JSON already contains resolved values.
  *
  * @param configPath Path to the config file. Relative paths are resolved
  *   against `process.cwd()`.
  * @param ctx The context passed to config functions.
- * @returns The parsed config and the files imported while loading it.
- * @throws {ConfigValidationError} If the default export is not a valid config.
+ * @returns The parsed config and the files read or imported while loading it.
+ * @throws A `ConfigValidationError` if the loaded config is invalid.
  *   Errors loading the file, such as a missing default export, are thrown as
  *   they are.
  */
@@ -288,25 +319,23 @@ export async function loadAndParseConfig(
 	// Resolve first, because config code may change the working directory
 	const absoluteConfigPath = path.resolve(configPath);
 	const { config, dependencies } = await loadConfig(configPath);
-	const result = await resolveAndParseConfig(config, ctx);
-	if (!result.success) {
-		throw new ConfigValidationError({
-			configPath: absoluteConfigPath,
-			issues: result.error.issues,
-		});
-	}
-	return { config: result.data, dependencies };
+	const parsed = isJsonConfigPath(configPath)
+		? parseJsonConfig(config, absoluteConfigPath)
+		: getConfigOrThrow(
+				await resolveAndParseConfig(config, ctx),
+				absoluteConfigPath
+			);
+	return { config: parsed, dependencies };
 }
 
 /**
- * Load `cloudflare.config.ts`, then resolve and validate only the account
- * settings in its default export.
+ * Load a Cloudflare config and validate only its account settings.
  *
  * @param configPath Path to the config file. Relative paths are resolved
  *   against `process.cwd()`.
  * @param ctx The context passed to config functions.
  * @returns The parsed settings and the files imported while loading the config.
- * @throws {ConfigValidationError} If the settings are invalid. Errors loading
+ * @throws A `ConfigValidationError` if the settings are invalid. Errors loading
  *   the file, such as a missing default export, are thrown as they are.
  */
 export async function loadAndParseConfigSettings(
@@ -316,12 +345,11 @@ export async function loadAndParseConfigSettings(
 	// Resolve first, because config code may change the working directory
 	const absoluteConfigPath = path.resolve(configPath);
 	const { config, dependencies } = await loadConfig(configPath);
-	const result = await resolveAndParseConfigSettings(config, ctx);
-	if (!result.success) {
-		throw new ConfigValidationError({
-			configPath: absoluteConfigPath,
-			issues: result.error.issues,
-		});
-	}
-	return { settings: result.data, dependencies };
+	const result = isJsonConfigPath(configPath)
+		? SettingsSchema.safeParse(config)
+		: await resolveAndParseConfigSettings(config, ctx);
+	return {
+		settings: getConfigOrThrow(result, absoluteConfigPath),
+		dependencies,
+	};
 }

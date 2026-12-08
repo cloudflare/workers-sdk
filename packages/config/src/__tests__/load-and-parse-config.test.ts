@@ -13,7 +13,10 @@ import { loadConfig } from "../load";
 // `loadConfig` imports the file through `module.registerHooks`, which Vitest's
 // module runner bypasses (see `load.test.ts`). Mock it to return the module's
 // default export, so these tests cover what the load functions do with it.
-vi.mock("../load", () => ({ loadConfig: vi.fn() }));
+vi.mock("../load", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../load")>()),
+	loadConfig: vi.fn(),
+}));
 
 const configPath = "/project/cloudflare.config.ts";
 const ctx = { isPreview: false, mode: undefined };

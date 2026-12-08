@@ -6,6 +6,7 @@ import {
 	normalizeDirectoryName,
 } from "@cloudflare/build-output-utils";
 import {
+	findConfigFile,
 	generateTypes,
 	CloudflareConfigSchema,
 	WorkerConfigSchema,
@@ -693,7 +694,6 @@ function resolveWorker(
 	};
 }
 
-const CONFIG_FILENAME = "cloudflare.config.ts";
 const WRANGLER_CONFIG_FILENAMES = [
 	"wrangler.json",
 	"wrangler.jsonc",
@@ -703,9 +703,8 @@ const TYPES_OUTPUT_PATH = ".cloudflare/types/index.d.ts";
 const CONFIG_PACKAGE = "cf/config";
 
 /**
- * Load and validate `cloudflare.config.ts` via `@cloudflare/config`, if it
- * exists. Returns the parsed default export, the absolute path of the loaded file, and
- * the files imported while resolving the config (for watch-mode).
+ * Load and validate the project config, if it exists. Returns the parsed
+ * config, its absolute path and its dependencies for watch mode.
  *
  * When `types.generate` is true, also writes `.cloudflare/types/index.d.ts`
  * when the generated content differs from what's already on disk.
@@ -722,15 +721,15 @@ async function loadCloudflareConfig(options: {
 	  }
 	| undefined
 > {
-	const configPath = path.resolve(options.root, CONFIG_FILENAME);
+	const configPath = findConfigFile(options.root);
 
-	if (!fs.existsSync(configPath)) {
+	if (configPath === undefined) {
 		const wranglerConfigFilename = WRANGLER_CONFIG_FILENAMES.find((filename) =>
 			fs.existsSync(path.resolve(options.root, filename))
 		);
 		if (wranglerConfigFilename !== undefined) {
 			throw new Error(
-				`Found \`${wranglerConfigFilename}\` but no \`${CONFIG_FILENAME}\`. The Cloudflare Vite plugin no longer reads Wrangler configuration files, so this configuration would be ignored. Run \`npx cf migrate --bundler vite\` to generate \`${CONFIG_FILENAME}\`.`
+				`Found \`${wranglerConfigFilename}\` but no \`cloudflare.config.ts\` or \`cloudflare.config.json\`. The Cloudflare Vite plugin no longer reads Wrangler configuration files, so this configuration would be ignored. Run \`npx cf migrate --bundler vite\` to generate \`cloudflare.config.ts\`.`
 			);
 		}
 		return;
@@ -746,7 +745,7 @@ async function loadCloudflareConfig(options: {
 	const worker = config.worker;
 	if (worker === undefined) {
 		throw new Error(
-			`\`${CONFIG_FILENAME}\` must define a Worker using the \`worker\` property.`
+			`\`${path.basename(configPath)}\` must define a Worker using the \`worker\` property.`
 		);
 	}
 
@@ -754,9 +753,8 @@ async function loadCloudflareConfig(options: {
 		await writeCloudflareTypes({
 			root: options.root,
 			configPath,
+			worker,
 			includeRuntime: options.types.includeRuntime,
-			compatibilityDate: worker.compatibilityDate,
-			compatibilityFlags: worker.compatibilityFlags ?? [],
 		});
 	}
 
@@ -784,9 +782,8 @@ async function loadCloudflareConfig(options: {
 async function writeCloudflareTypes(options: {
 	root: string;
 	configPath: string;
+	worker: ParsedWorkerConfig;
 	includeRuntime: boolean;
-	compatibilityDate: string;
-	compatibilityFlags: string[];
 }): Promise<void> {
 	const outputPath = path.resolve(options.root, TYPES_OUTPUT_PATH);
 
@@ -801,12 +798,13 @@ async function writeCloudflareTypes(options: {
 		configPath: options.configPath,
 		outputPath,
 		packageName: CONFIG_PACKAGE,
+		config: { worker: options.worker },
 	});
 
 	if (options.includeRuntime) {
 		content = await appendRuntimeTypes(content, {
-			compatibilityDate: options.compatibilityDate,
-			compatibilityFlags: options.compatibilityFlags,
+			compatibilityDate: options.worker.compatibilityDate,
+			compatibilityFlags: options.worker.compatibilityFlags ?? [],
 			existingContent,
 		});
 	}

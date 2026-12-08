@@ -71,9 +71,7 @@ function createAuthForProfile(
 			if (target === "cf") {
 				logger.info(
 					[
-						"To use this account automatically in future, configure accountId in cloudflare.config.ts:",
-						"",
-						`  accountId: ${JSON.stringify(accountId)},`,
+						`To use this account automatically in future, set \`accountId\` to ${JSON.stringify(accountId)} in your Cloudflare project config.`,
 						"",
 						"Alternatively, set the `CLOUDFLARE_ACCOUNT_ID` environment variable.",
 					].join("\n")
@@ -107,7 +105,7 @@ function getAuth(
 
 /**
  * Get the credentials for a remote bindings session: cf's for a
- * `cloudflare.config.ts`, Wrangler's for a Wrangler config.
+ * Cloudflare project config, Wrangler's for a Wrangler config.
  *
  * @param options.target Which CLI's credentials the config uses.
  * @param options.profileDir Directory used to resolve the auth profile.

@@ -76,7 +76,7 @@ export interface NewConfig {
 	config: Config;
 	/** Validated project configuration grouped by resource type. */
 	parsedConfig: ParsedProjectConfig;
-	/** Absolute path to the loaded `cloudflare.config.ts`. */
+	/** Absolute path to the loaded Cloudflare project config. */
 	cloudflareConfigPath: string;
 	/**
 	 * The mode the config was resolved in, from `--mode`/`--env` or
@@ -88,7 +88,7 @@ export interface NewConfig {
 }
 
 /**
- * Load the experimental TypeScript-based configuration (`cloudflare.config.ts`
+ * Load the experimental configuration (`cloudflare.config.ts` or `cloudflare.config.json`
  * + optional `wrangler.config.ts`) used by `--experimental-new-config`.
  *
  * Steps:
@@ -105,7 +105,7 @@ export async function readNewConfig(
 ): Promise<NewConfig> {
 	if (args.config !== undefined) {
 		throw new UserError(
-			`--config is not supported with --experimental-new-config. cloudflare.config.ts and wrangler.config.ts are loaded from the project root.`,
+			`--config is not supported with --experimental-new-config. The Cloudflare project config (cloudflare.config.ts or cloudflare.config.json) and optional wrangler.config.ts are loaded from the project root.`,
 			{ telemetryMessage: "new-config config flag not supported" }
 		);
 	}
