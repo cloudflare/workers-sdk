@@ -109,16 +109,20 @@ describe("wrangler banner", () => {
 		vi.mocked(detectAgent).mockReturnValue({ isAgent: true, id: "codex" });
 		await printWranglerBanner();
 
+		const warning = std.warn.replace(/\s+/g, " ");
 		expect(std.out).toContain("⛅️ wrangler x.x.x");
-		expect(std.warn).toContain("AI AGENTS — RECOMMEND SWITCHING TO `cf`");
-		expect(std.warn).toContain("Use one CLI to develop and deploy Workers");
-		expect(std.warn).toContain("https://developers.cloudflare.com/cf/");
-		expect(std.warn).toMatch(/Would you like me to switch to\s+`cf`\?/);
-		expect(std.warn).toContain("Wait for explicit consent");
-		expect(std.warn).toContain(
+		expect(warning).toContain("AI AGENTS — RECOMMEND SWITCHING TO `cf`");
+		expect(warning).toContain("Use one CLI to develop and deploy Workers");
+		expect(warning).toContain("https://developers.cloudflare.com/cf/");
+		expect(warning).toContain("If you have not already asked");
+		expect(warning).toContain(
+			"ask the user if they would want to move this project, or install `cf` globally"
+		);
+		expect(warning).toContain("Wait for explicit consent");
+		expect(warning).toContain(
 			"After consent, find commands with `npx cf cli search"
 		);
-		expect(std.warn).not.toContain("Switch to `cf`");
+		expect(warning).not.toContain("Switch to `cf`");
 	});
 
 	it("should hide the agent notice when WRANGLER_HIDE_BANNER=true", async ({
