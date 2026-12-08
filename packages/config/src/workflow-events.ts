@@ -14,8 +14,19 @@ export const ARTIFACTS_EVENT_TYPES = [
 /** A published Artifacts event type. */
 export type ArtifactsEventType = (typeof ARTIFACTS_EVENT_TYPES)[number];
 
-/** A subscription to an Artifacts event that starts the Workflow declaring it. */
+/**
+ * A subscription to an
+ * [Artifacts event](https://developers.cloudflare.com/artifacts/guides/event-subscriptions/)
+ * that starts an instance of the Workflow.
+ */
 export interface ArtifactsEventSubscription {
+	/** The event type. */
 	type: ArtifactsEventType;
-	filter?: { namespace?: string; repoName?: string };
+	/** A filter that limits the subscription to matching repositories. */
+	filter?: {
+		/** The namespace of the repositories to match. */
+		namespace?: string;
+		/** The name of the repository to match. */
+		repoName?: string;
+	};
 }
