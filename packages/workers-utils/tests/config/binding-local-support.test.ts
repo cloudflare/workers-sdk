@@ -92,6 +92,18 @@ describe("resolveBindingRemote", () => {
 			remoteBindingsDisabled: false,
 			expected: false,
 		},
+		{
+			type: "otlp",
+			remote: true,
+			remoteBindingsDisabled: false,
+			expected: true,
+		},
+		{
+			type: "otlp",
+			remote: undefined,
+			remoteBindingsDisabled: false,
+			expected: false,
+		},
 		// Fixed modes ignore the setting.
 		{
 			type: "ratelimit",
@@ -181,6 +193,18 @@ describe("validateBindingRemoteSetting", () => {
 			expect(warn).toHaveBeenCalledWith(
 				expect.stringContaining(
 					"RealtimeKit bindings do not support local development"
+				)
+			);
+		});
+
+		it("treats OTLP bindings as remote-only", ({ expect }) => {
+			expect(() => validateBindingRemoteSetting("otlp", false, warn)).toThrow(
+				"OTLP bindings do not support local development. You can set `remote: true` for the binding definition in your configuration file to access a remote version of the resource."
+			);
+			validateBindingRemoteSetting("otlp", undefined, warn);
+			expect(warn).toHaveBeenCalledWith(
+				expect.stringContaining(
+					"OTLP bindings do not support local development"
 				)
 			);
 		});

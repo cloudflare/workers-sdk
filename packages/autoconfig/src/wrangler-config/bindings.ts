@@ -674,6 +674,7 @@ export function convertBindings(
 		convertSingletonBinding("images", "binding", "bindings.images");
 	}
 	convertSingletonBinding("media", "binding", "bindings.media");
+	convertSingletonBinding("otlp", "binding", "bindings.otlp");
 	convertSingletonBinding("stream", "binding", "bindings.stream");
 
 	const versionMetadata = getRecord(source, "version_metadata");

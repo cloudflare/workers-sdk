@@ -362,6 +362,43 @@ export interface MediaBinding extends MediaBindingOptions {
 	type: "media";
 }
 
+export interface OtlpBindingOptions {
+	/** OTLP has no local simulator. Set remote to true to send traces to Observability during development. */
+	dev?: BindingDevOptions;
+}
+
+/** Binding that sends OpenTelemetry (OTLP) traces from the Worker to Observability. */
+export interface OtlpBinding extends OtlpBindingOptions {
+	type: "otlp";
+}
+
+/** An OTLP `ExportTraceServiceRequest`: protobuf bytes, OTLP/JSON text, or an OTLP/JSON object. */
+export type OtlpIngestPayload =
+	| Uint8Array
+	| ArrayBuffer
+	| string
+	| Record<string, unknown>;
+
+/** Options for `OtlpIngester.ingest()`. */
+export interface OtlpIngestOptions {
+	/** Encoding of byte payloads. Defaults to protobuf for bytes and JSON for strings and objects. */
+	contentType?: "application/x-protobuf" | "application/json";
+}
+
+/** The OTLP binding's RPC interface. Keep in sync with `OTLP_BINDING_TYPE` in Wrangler's type generation. */
+export interface OtlpIngester {
+	/**
+	 * Ingests one OTLP traces export request.
+	 * @param payload - The export request to ingest.
+	 * @param options - How to decode the payload.
+	 * @returns An empty response with the same status as OTLP/HTTP `POST /v1/traces`.
+	 */
+	ingest(
+		payload: OtlpIngestPayload,
+		options?: OtlpIngestOptions | null
+	): Promise<Response>;
+}
+
 export interface MtlsCertificateBindingOptions {
 	/** The UUID of the uploaded mTLS certificate. */
 	id: string;
@@ -864,6 +901,8 @@ export interface Bindings {
 	logfwdr(options: LogfwdrBindingOptions): LogfwdrBinding;
 	/** Binding to Cloudflare Media Transformations. */
 	media(options?: MediaBindingOptions): MediaBinding;
+	/** Binding that sends OpenTelemetry (OTLP) traces from the Worker to Observability. */
+	otlp(options?: OtlpBindingOptions): OtlpBinding;
 	/**
 	 * Binding to an uploaded mTLS certificate.
 	 *
@@ -997,6 +1036,7 @@ export const bindings = {
 	kv: (options) => ({ type: "kv", ...options }),
 	logfwdr: (options) => ({ type: "logfwdr", ...options }),
 	media: (options) => ({ type: "media", ...options }),
+	otlp: (options) => ({ type: "otlp", ...options }),
 	mtlsCertificate: (options) => ({ type: "mtls-certificate", ...options }),
 	pipeline: (options) => ({ type: "pipeline", ...options }),
 	k2: (options) => ({ type: "k2", ...options }),

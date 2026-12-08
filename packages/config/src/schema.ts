@@ -203,6 +203,10 @@ export const KnownBindingSchema = z.discriminatedUnion("type", [
 		dev: RemoteBindingDevSchema.optional(),
 	}),
 	z.strictObject({
+		type: z.literal("otlp"),
+		dev: RemoteBindingDevSchema.optional(),
+	}),
+	z.strictObject({
 		type: z.literal("mtls-certificate"),
 		id: z.string(),
 		dev: RemoteBindingDevSchema.optional(),
@@ -355,6 +359,7 @@ export const SINGLETON_BINDING_TYPES: ReadonlySet<string> = new Set([
 	"analytics-sql",
 	"images",
 	"media",
+	"otlp",
 	"stream",
 	"version-metadata",
 ]);
