@@ -51,6 +51,7 @@ describe("containers ssh", () => {
 	beforeEach(mockAccount);
 
 	afterEach(() => {
+		process.exitCode = undefined;
 		msw.resetHandlers();
 		Object.defineProperty(process, "stdin", {
 			value: originalStdin,
@@ -84,8 +85,9 @@ describe("containers ssh", () => {
 			  -v, --version         Show version number  [boolean]
 
 			OPTIONS
-			      --stdio  Proxy SSH traffic over stdin/stdout  [boolean]
-			  -t, --tty    Force pseudo-terminal allocation, e.g. for interactive commands like \`-- bash\`  [boolean]"
+			      --stdio           Proxy SSH traffic over stdin/stdout  [boolean]
+			  -t, --tty             Allocate a pseudo-terminal. By default, one is allocated when stdin and stdout are terminals. With --legacy-openssh, the OpenSSH default applies  [boolean]
+			      --legacy-openssh  Connect with OpenSSH and the container's authorized keys. Needed for port forwarding. This option will be removed in a future release  [deprecated] [boolean]"
 		`);
 	});
 
@@ -157,13 +159,15 @@ describe("containers ssh", () => {
 				})
 			);
 
-			const wrangler = runWrangler(`containers ssh ${instanceId}`);
+			const wrangler = runWrangler(
+				`containers ssh ${instanceId} --legacy-openssh`
+			);
 			const expectedFailure = expect(wrangler).rejects.toMatchInlineSnapshot(`
 				[Error: SSH exited unsuccessfully. Is the container running?
 				NOTE: SSH does not automatically wake a container or count as activity to keep a container alive]
 			`);
-			const socket = await server.connection;
-			socket.close();
+			// The fake OpenSSH can fail before the WebSocket connects.
+			void server.connection.then((socket) => socket.close());
 			await expectedFailure;
 		} finally {
 			server.ws.close();
@@ -218,9 +222,16 @@ describe("containers ssh", () => {
 		expect(stdin.listenerCount("error")).toBe(0);
 	});
 
-	it("should auto-detect proxy mode with extra args when stdin and stdout are not TTYs", async ({
-		expect,
-	}) => {
+	it.for([
+		{
+			name: "auto-detect proxy mode when stdin and stdout are not TTYs",
+			args: "",
+		},
+		{
+			name: "proxy stdin and stdout with extra args when --stdio is passed",
+			args: " --stdio -- 22",
+		},
+	])("should $name", async ({ args }, { expect }) => {
 		const instanceId = "a".repeat(64);
 		const sshJwt = "asd";
 		const server = await createWsServer();
@@ -244,7 +255,7 @@ describe("containers ssh", () => {
 				socket.on("message", (chunk) => resolve(chunk.toString()));
 			});
 		});
-		const wrangler = runWrangler(`containers ssh ${instanceId} -- 22`);
+		const wrangler = runWrangler(`containers ssh ${instanceId}${args}`);
 
 		const socket = await server.connection;
 		stdin.write("client-data");
@@ -257,6 +268,51 @@ describe("containers ssh", () => {
 		socket.close();
 		await wrangler;
 		server.ws.close();
+		expect(std.out).toBe("");
+	});
+
+	it("should run a command over the shell connection and exit with its code", async ({
+		expect,
+	}) => {
+		const instanceId = "a".repeat(64);
+		const server = await createWsServer();
+		const { stdout } = mockStdio({});
+
+		setWranglerConfig({});
+		msw.use(
+			http.get(`*/instances/:instanceId/ssh`, async () => {
+				return HttpResponse.json(
+					{ success: true, result: { url: server.url, token: "asd" } },
+					{ status: 200 }
+				);
+			})
+		);
+
+		const requestUrl = new Promise<string | undefined>((resolve) => {
+			server.ws.on("connection", (_socket, request) => resolve(request.url));
+		});
+		const firstFrame = server.connection.then(
+			(socket) =>
+				new Promise<string>((resolve) =>
+					socket.once("message", (data: Buffer) => resolve(data.toString()))
+				)
+		);
+		const stdoutData = new Promise<string>((resolve) => {
+			stdout.on("data", (chunk: Buffer) => resolve(chunk.toString()));
+		});
+		const wrangler = runWrangler(
+			`containers ssh ${instanceId} -- sh -c "exit 3"`
+		);
+
+		const socket = await server.connection;
+		expect(await requestUrl).toBe("/shell");
+		expect(await firstFrame).toBe('\x08{"command":["sh","-c","exit 3"]}');
+		socket.send(Buffer.from("\x01hi\n"));
+		await expect(stdoutData).resolves.toBe("hi\n");
+		socket.send(Buffer.from('\x03{"exit_code":3}'));
+		await wrangler;
+		server.ws.close();
+		expect(process.exitCode).toBe(3);
 		expect(std.out).toBe("");
 	});
 });

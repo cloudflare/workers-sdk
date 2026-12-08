@@ -431,6 +431,20 @@ describe("dev with remote bindings", { concurrent: false, retry: 2 }, () => {
 			],
 		},
 		{
+			name: "otlp",
+			config: {
+				otlp: { binding: "OTLP", remote: true },
+			},
+			expectedProxyWorkerBindings: {
+				OTLP: { remote: true, type: "otlp" },
+			},
+			expectedWorkerOptions: [
+				expect.objectContaining({
+					otlp: { binding: "OTLP", remoteProxyConnectionString },
+				}),
+			],
+		},
+		{
 			name: "r2 bucket",
 			config: {
 				r2_buckets: [

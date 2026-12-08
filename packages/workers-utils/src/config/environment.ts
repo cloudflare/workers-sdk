@@ -1617,6 +1617,24 @@ export interface EnvironmentNonInheritable {
 		| undefined;
 
 	/**
+	 * Binding that sends OpenTelemetry (OTLP) traces from the Worker to Observability.
+	 *
+	 * NOTE: This field is not automatically inherited from the top level environment,
+	 * and so must be specified in every named environment.
+	 *
+	 * @default {}
+	 * @nonInheritable
+	 */
+	otlp:
+		| {
+				/** The binding name used to refer to the OTLP binding in the Worker. */
+				binding: string;
+				/** OTLP has no local simulator. Set to `true` to send traces to Observability during local development. */
+				remote?: boolean;
+		  }
+		| undefined;
+
+	/**
 	 * Binding to Cloudflare Stream
 	 *
 	 * NOTE: This field is not automatically inherited from the top level environment,

@@ -54,6 +54,7 @@ import {
 import {
 	CF_VITE_PLUGIN_VERSION_RANGE,
 	CF_VITE_VERSION_RANGE,
+	WRANGLER_VITE_PLUGIN_VERSION_RANGE,
 } from "./frameworks/utils/vite-plugin-version";
 import { writePnpmBuildApprovals } from "./pnpm-build-approvals";
 import {
@@ -1037,7 +1038,7 @@ export async function buildOperationsSummary(
 			packagesToInstall.add(
 				target === "cf"
 					? `@cloudflare/vite-plugin@${CF_VITE_PLUGIN_VERSION_RANGE}`
-					: "@cloudflare/vite-plugin"
+					: `@cloudflare/vite-plugin@${WRANGLER_VITE_PLUGIN_VERSION_RANGE}`
 			);
 		} else if (
 			target === "cf" &&

@@ -493,6 +493,7 @@ describe("createWorkerUploadForm — bindings", () => {
 			{ bindingName: "IMAGES", type: "images" as const },
 			{ bindingName: "STREAM", type: "stream" as const },
 			{ bindingName: "MEDIA", type: "media" as const },
+			{ bindingName: "OTLP", type: "otlp" as const },
 			{ bindingName: "VERSION", type: "version_metadata" as const },
 			{ bindingName: "ASSETS", type: "assets" as const },
 		])("should include $type binding", ({ bindingName, type }, { expect }) => {
