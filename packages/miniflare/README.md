@@ -652,7 +652,7 @@ Options shared between all Workers/"nanoservices".
   `~/.cloudflare` directories. It is scoped to the Miniflare major version;
   registry compatibility across major versions is not guaranteed.
 
-  The Vite v2 beta plugin follows this default. Current Wrangler (including
+  Vite plugin v2 follows this default. Current Wrangler (including
   `getPlatformProxy()`) continues to supply its legacy registry path for
   compatibility with existing Wrangler sessions. To connect Vite v2 and
   Wrangler sessions, set the same `CLOUDFLARE_DEV_REGISTRY_PATH` for both

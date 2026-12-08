@@ -126,6 +126,7 @@ describe("WorkerConfigSchema", () => {
 					MY_ANALYTICS: { type: "analytics-sql" },
 					MY_IMAGES: { type: "images" },
 					MY_MEDIA: { type: "media" },
+					MY_OTLP: { type: "otlp" },
 					MY_STREAM: { type: "stream" },
 					MY_VERSION_METADATA: { type: "version-metadata" },
 				},
@@ -2048,5 +2049,33 @@ describe("oidc-token bindings", () => {
 				alg: "HS256",
 			}).success
 		).toBe(false);
+	});
+});
+
+describe("otlp bindings", () => {
+	it("accepts a binding with only a type", ({ expect }) => {
+		expect(BindingSchema.safeParse({ type: "otlp" }).success).toBe(true);
+	});
+
+	it("accepts dev.remote", ({ expect }) => {
+		expect(
+			BindingSchema.safeParse({ type: "otlp", dev: { remote: true } }).success
+		).toBe(true);
+	});
+
+	it("rejects unknown fields", ({ expect }) => {
+		expect(
+			BindingSchema.safeParse({ type: "otlp", endpoint: "https://example.com" })
+				.success
+		).toBe(false);
+	});
+
+	it("rejects more than one otlp binding on a Worker", ({ expect }) => {
+		const result = WorkerConfigSchema.safeParse({
+			...baseConfig,
+			env: { OTLP: { type: "otlp" }, OTHER_OTLP: { type: "otlp" } },
+		});
+
+		expect(result.success).toBe(false);
 	});
 });

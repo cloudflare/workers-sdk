@@ -68,6 +68,42 @@ describe("Wrangler environment and tooling conversion", () => {
 		expect(result).toMatchSnapshot();
 	});
 
+	it("blocks when a Preview Durable Object binding moves to the deployed Worker's namespace", ({
+		expect,
+	}) => {
+		const result = convert({
+			compatibility_date: "2026-09-23",
+			durable_objects: {
+				bindings: [{ class_name: "Counter", name: "COUNTER" }],
+			},
+			migrations: [{ new_sqlite_classes: ["Counter"], tag: "v1" }],
+			name: "example-worker",
+			previews: {
+				durable_objects: {
+					bindings: [{ class_name: "Counter", name: "COUNTER" }],
+				},
+			},
+		});
+
+		expect(result.codes).toEqual(
+			expect.arrayContaining([
+				"preview-durable-object-namespace",
+				"self-binding",
+			])
+		);
+		expect(result.cloudflareConfig).toContain(
+			"TODO(@cloudflare): cf migrate: previews.durable_objects.bindings[0]: `COUNTER` had no `script_name`"
+		);
+		expect(result.cloudflareConfig).toContain(
+			"TODO(@cloudflare): cf migrate: `COUNTER` had no `script_name`"
+		);
+		expect(result.cloudflareConfig).toContain(
+			"* cf migrate: `COUNTER` binds to `Counter`, which this Worker exports."
+		);
+		expect(result.cloudflareConfig).toContain("Migration incomplete");
+		expect(result).toMatchSnapshot();
+	});
+
 	it("reports Vite mode and tooling conflicts", ({ expect }) => {
 		const result = convert({
 			compatibility_date: "2026-09-23",

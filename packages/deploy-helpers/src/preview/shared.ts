@@ -723,6 +723,10 @@ function extractBindings(
 		env[previews.media.binding] = { type: "media" };
 	}
 
+	if (previews?.otlp) {
+		env[previews.otlp.binding] = { type: "otlp" };
+	}
+
 	if (previews?.version_metadata) {
 		env[previews.version_metadata.binding] = { type: "version_metadata" };
 	}
