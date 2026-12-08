@@ -115,6 +115,11 @@ const config: TemplateConfig = {
 	generate,
 	configure,
 	transformPackageJson: async () => ({
+		devDependencies: {
+			// Match Qwik's adapter: newer Workers types require a newer TypeScript
+			// than Qwik's starter provides.
+			"@cloudflare/workers-types": "^4.20251228.0",
+		},
 		scripts: {
 			deploy: `${npm} run build && wrangler deploy`,
 			preview: `${npm} run build && wrangler dev`,

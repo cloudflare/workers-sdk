@@ -6,6 +6,7 @@ import {
 	runCommand,
 } from "@cloudflare/cli-shared-helpers/command";
 import { spinner } from "@cloudflare/cli-shared-helpers/interactive";
+import { installPackages } from "@cloudflare/cli-shared-helpers/packages";
 import { transformFile } from "@cloudflare/shared-ast-primitives";
 import * as recast from "recast";
 import * as typescriptParser from "recast/parsers/typescript";
@@ -37,6 +38,14 @@ export class Qwik extends Framework {
 			];
 			endSection(`Running ${quoteShellArgs(cmd)}`);
 			await runCommand(cmd);
+
+			// Qwik's starter uses TypeScript 5.4, which cannot compile Workers
+			// types v5. Reinstall the adapter's compatible types after setup.
+			await installPackages(
+				packageManager.type,
+				["@cloudflare/workers-types@^4.20251228.0"],
+				{ cwd: projectPath, dev: true }
+			);
 
 			addBindingsProxy(projectPath);
 		}
