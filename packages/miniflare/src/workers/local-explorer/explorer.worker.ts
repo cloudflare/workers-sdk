@@ -58,6 +58,7 @@ import {
 	listArtifactsRepoTokens,
 	revokeArtifactsToken,
 	validateArtifactsBody,
+	validateArtifactsQuery,
 } from "./resources/artifacts";
 import { listD1Databases, rawD1Database } from "./resources/d1";
 import { listDONamespaces, listDOObjects, queryDOSqlite } from "./resources/do";
@@ -550,7 +551,7 @@ app.get("/api/artifacts/namespaces/:namespace", (c) =>
 
 app.get(
 	"/api/artifacts/namespaces/:namespace/repos",
-	validateQuery(zArtifactsReposListData.shape.query.unwrap()),
+	validateArtifactsQuery(zArtifactsReposListData.shape.query.unwrap()),
 	(c) => listArtifactsRepos(c, c.req.param("namespace"), c.req.valid("query"))
 );
 
@@ -603,7 +604,7 @@ app.post(
 
 app.get(
 	"/api/artifacts/namespaces/:namespace/repos/:name/tokens",
-	validateQuery(zArtifactsRepoTokensListData.shape.query.unwrap()),
+	validateArtifactsQuery(zArtifactsRepoTokensListData.shape.query.unwrap()),
 	(c) =>
 		listArtifactsRepoTokens(
 			c,

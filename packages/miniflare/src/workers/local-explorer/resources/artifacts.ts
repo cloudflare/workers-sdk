@@ -1,5 +1,9 @@
 import { HTTPException } from "hono/http-exception";
 import { validator } from "hono/validator";
+import { z } from "miniflare:zod";
+import { getPeerEntrypoint } from "../aggregation";
+import { coerceValue } from "../common";
+import type { WorkerRegistry } from "../../../shared/dev-registry-types";
 import type {
 	ExplorerNamespaceSummary,
 	LocalArtifactsExplorer,
@@ -14,7 +18,8 @@ import type {
 	ArtifactsReposListData,
 	ArtifactsTokensCreateData,
 } from "../generated";
-import type { z } from "miniflare:zod";
+
+const ARTIFACTS_EXPLORER_ENTRYPOINT = "LocalArtifactsExplorer";
 
 // Public Artifacts REST API error codes.
 const INVALID_INPUT = 10100;
@@ -140,6 +145,39 @@ export function validateArtifactsBody<T extends z.ZodType>(
 	return handleMalformedJson;
 }
 
+/**
+ * Validates query parameters with a generated schema and coercion, reporting
+ * validation errors in the Artifacts error envelope with a field pointer.
+ */
+export function validateArtifactsQuery<T extends z.ZodType>(schema: T) {
+	return validator("query", async (value) => {
+		let result:
+			| { success: true; data: z.output<T> }
+			| { success: false; error: z.ZodError };
+		try {
+			const coerced = coerceValue(schema, value);
+			result = (await schema.safeParseAsync(coerced)) as typeof result;
+		} catch (error) {
+			if (error instanceof z.ZodError) {
+				result = { success: false, error };
+			} else {
+				throw error;
+			}
+		}
+		if (!result.success) {
+			const issue = result.error.issues[0];
+			const field = issue.path.join(".");
+			const message = field
+				? `Invalid ${field}: ${issue.message}`
+				: issue.message;
+			const pointer =
+				issue.path.length > 0 ? `/${issue.path.join("/")}` : undefined;
+			return artifactsError(400, INVALID_INPUT, message, pointer);
+		}
+		return result.data as z.output<T>;
+	});
+}
+
 const INVALID_NAME_MESSAGE =
 	"Invalid repo name: must match /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/";
 
@@ -197,20 +235,112 @@ export function describeTokenBodyIssue(issue: BodyIssue): {
 	return { code: INVALID_INPUT, message: "repo required" };
 }
 
+interface PeerArtifactsOwner {
+	debugPortAddress: string;
+	service: string;
+	created: number;
+}
+
 /**
- * Resolves a namespace's explorer service. Locally, a namespace exists when a
- * Worker binds it or it has persisted state; `cf --local` also has `default`.
+ * Discovers live peer instances in the dev registry hosting Artifacts
+ * namespaces under the exact same canonical persistence root. When multiple
+ * peers advertise the same namespace, the oldest live owner wins.
  */
-function getNamespace(
+async function findPeerArtifactsOwners(c: AppContext): Promise<{
+	owners: Map<string, PeerArtifactsOwner>;
+	selfCreated?: number;
+}> {
+	const { artifacts } = c.env.LOCAL_EXPLORER_BINDING_MAP;
+	const owners = new Map<string, PeerArtifactsOwner>();
+	if (!artifacts.allowPeerForwarding || !artifacts.root) {
+		return { owners };
+	}
+	try {
+		const response = await c.env.MINIFLARE_LOOPBACK.fetch(
+			"http://localhost/core/dev-registry"
+		);
+		if (!response.ok) {
+			return { owners };
+		}
+		const registry = (await response.json()) as WorkerRegistry;
+		const selfInstanceId = response.headers.get(
+			"X-Miniflare-Dev-Registry-Instance-Id"
+		);
+		let selfCreated: number | undefined;
+		const matchingEntries = Object.entries(registry)
+			.filter(([, definition]) => {
+				if (definition.artifactsNamespaces?.root !== artifacts.root) {
+					return false;
+				}
+				if (definition.instanceId === selfInstanceId) {
+					if (selfCreated === undefined || definition.created < selfCreated) {
+						selfCreated = definition.created;
+					}
+					return false;
+				}
+				return typeof definition.debugPortAddress === "string";
+			})
+			.sort(
+				([leftName, left], [rightName, right]) =>
+					left.created - right.created || leftName.localeCompare(rightName)
+			);
+
+		for (const [, definition] of matchingEntries) {
+			for (const [namespace, service] of Object.entries(
+				definition.artifactsNamespaces?.namespaces ?? {}
+			)) {
+				if (!owners.has(namespace)) {
+					owners.set(namespace, {
+						debugPortAddress: definition.debugPortAddress,
+						service,
+						created: definition.created,
+					});
+				}
+			}
+		}
+		return { owners, selfCreated };
+	} catch {
+		return { owners };
+	}
+}
+
+function getPeerArtifactsExplorer(
+	owner: PeerArtifactsOwner
+): ArtifactsExplorerService {
+	return getPeerEntrypoint(
+		owner.debugPortAddress,
+		owner.service,
+		ARTIFACTS_EXPLORER_ENTRYPOINT
+	) as unknown as ArtifactsExplorerService;
+}
+
+/**
+ * Resolves a namespace's explorer service. When shared storage is enabled and
+ * a running peer already owns the namespace on the same persistence root, the
+ * call forwards to that peer's `LocalArtifactsExplorer` so one process owns
+ * metadata and Git storage.
+ */
+async function getNamespace(
 	c: AppContext,
 	namespace: string
-): ArtifactsExplorerService | Response {
+): Promise<ArtifactsExplorerService | Response> {
 	const { artifacts } = c.env.LOCAL_EXPLORER_BINDING_MAP;
-	const info = Object.hasOwn(artifacts.namespaces, namespace)
+	const localInfo = Object.hasOwn(artifacts.namespaces, namespace)
 		? artifacts.namespaces[namespace]
 		: undefined;
-	if (info !== undefined) {
-		return c.env[info.binding] as ArtifactsExplorerService;
+	if (artifacts.allowPeerForwarding) {
+		const { owners, selfCreated } = await findPeerArtifactsOwners(c);
+		const peerOwner = owners.get(namespace);
+		if (
+			peerOwner !== undefined &&
+			(localInfo === undefined ||
+				(selfCreated !== undefined && peerOwner.created < selfCreated))
+		) {
+			return getPeerArtifactsExplorer(peerOwner);
+		}
+	}
+	if (localInfo !== undefined) {
+		return c.env[localInfo.binding] as ArtifactsExplorerService;
 	}
 	if (artifacts.unavailableReason !== undefined) {
 		return artifactsError(
@@ -229,7 +359,7 @@ async function withNamespace<T>(
 	call: (service: ArtifactsExplorerService) => Promise<Outcome<T>>,
 	respond: (value: T) => Response
 ): Promise<Response> {
-	const service = getNamespace(c, namespace);
+	const service = await getNamespace(c, namespace);
 	if (service instanceof Response) {
 		return service;
 	}
@@ -304,10 +434,36 @@ export async function listArtifactsNamespaces(
 	c: AppContext
 ): Promise<Response> {
 	const { artifacts } = c.env.LOCAL_EXPLORER_BINDING_MAP;
+	const servicesByNamespace = new Map<string, ArtifactsExplorerService>();
+	for (const info of Object.values(artifacts.namespaces)) {
+		servicesByNamespace.set(
+			info.namespace,
+			c.env[info.binding] as ArtifactsExplorerService
+		);
+	}
+	if (artifacts.allowPeerForwarding) {
+		const { owners, selfCreated } = await findPeerArtifactsOwners(c);
+		for (const [namespace, peerOwner] of owners) {
+			if (
+				!servicesByNamespace.has(namespace) ||
+				(selfCreated !== undefined && peerOwner.created < selfCreated)
+			) {
+				servicesByNamespace.set(namespace, getPeerArtifactsExplorer(peerOwner));
+			}
+		}
+	}
+	if (
+		servicesByNamespace.size === 0 &&
+		artifacts.unavailableReason !== undefined
+	) {
+		return artifactsError(
+			503,
+			UPSTREAM_UNAVAILABLE,
+			`Local Artifacts is unavailable: ${artifacts.unavailableReason}`
+		);
+	}
 	const outcomes = await Promise.all(
-		Object.values(artifacts.namespaces).map((info) =>
-			(c.env[info.binding] as ArtifactsExplorerService).summary()
-		)
+		[...servicesByNamespace.values()].map((service) => service.summary())
 	);
 	const namespaces = [];
 	for (const outcome of outcomes) {
@@ -361,20 +517,16 @@ export function listArtifactsRepos(
 					: { direction: query.direction }),
 			}),
 		(list) =>
-			artifactsOk(
-				c,
-				list.repos.map((repo) => ({ ...toApiRepo(repo), status: repo.status })),
-				{
-					resultInfo:
-						list.cursor === undefined
-							? offsetResultInfo(1, limit, list.repos.length, list.total)
-							: {
-									cursor: list.cursor,
-									per_page: limit,
-									count: list.repos.length,
-								},
-				}
-			)
+			artifactsOk(c, list.repos.map(toApiRepo), {
+				resultInfo:
+					list.cursor === undefined
+						? offsetResultInfo(1, limit, list.repos.length, list.total)
+						: {
+								cursor: list.cursor,
+								per_page: limit,
+								count: list.repos.length,
+							},
+			})
 	);
 }
 

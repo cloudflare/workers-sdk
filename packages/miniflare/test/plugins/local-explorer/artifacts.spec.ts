@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
-import { Miniflare } from "miniflare";
-import { describe, test } from "vitest";
+import { Miniflare, Response as MiniflareResponse } from "miniflare";
+import { describe, test, vi } from "vitest";
 import { CorePaths } from "../../../src/workers/core/constants";
 import {
 	zArtifactsNamespacesGetResponse,
@@ -23,6 +23,7 @@ import {
 	useTmp,
 } from "../../test-shared";
 import { createUnboundStorageExplorer, expectValidResponse } from "./helpers";
+import type { ArtifactsEventMessage } from "../../../src/workers/artifacts/events";
 
 const exec = promisify(execFile);
 const API = `http://localhost${CorePaths.EXPLORER}/api/artifacts/namespaces`;
@@ -41,7 +42,8 @@ export default {
 
 /** Starts Miniflare the way `cf --local` does: shared storage, no bindings. */
 async function startCfLocal(
-	resourcePersistencePath: string
+	resourcePersistencePath: string,
+	unsafeDevRegistryPath?: string
 ): Promise<Miniflare> {
 	const mf = new Miniflare({
 		inspectorPort: 0,
@@ -50,7 +52,7 @@ async function startCfLocal(
 		unsafeEnableSharedStorage: true,
 		resourcePersistencePath,
 		isolatedResourcePersistencePath: await useTmp(),
-		unsafeDevRegistryPath: await useTmp(),
+		unsafeDevRegistryPath: unsafeDevRegistryPath ?? (await useTmp()),
 		workers: [
 			{
 				config: {
@@ -70,13 +72,15 @@ async function startCfLocal(
 /** Starts Miniflare the way `wrangler dev` does, with an Artifacts binding. */
 async function startDev(
 	resourcePersistencePath: string,
-	namespace = "default"
+	namespace = "default",
+	unsafeDevRegistryPath?: string
 ): Promise<Miniflare> {
 	const mf = new Miniflare({
 		inspectorPort: 0,
 		cf: false,
 		unsafeLocalExplorer: true,
 		resourcePersistencePath,
+		unsafeDevRegistryPath: unsafeDevRegistryPath ?? (await useTmp()),
 		workers: [
 			{
 				config: {
@@ -215,6 +219,7 @@ describe("Artifacts API with `cf --local` options", () => {
 			expect
 		);
 		expect(list.result.map(({ name }) => name)).toEqual(["demo", "demo-fork"]);
+		expect("status" in list.result[0]).toBe(false);
 		expect(list.result_info).toMatchObject({ count: 2, total_count: 2 });
 		const page = await expectValidResponse(
 			await api(mf, "/default/repos?limit=1&sort=name&direction=asc"),
@@ -384,6 +389,82 @@ describe("Artifacts API with `cf --local` options", () => {
 		expect(await errorOf(malformed)).toEqual({ status: 400, code: 10100 });
 	});
 
+	test("rejects invalid query parameters with Artifacts error envelopes", async ({
+		expect,
+	}) => {
+		const mf = await startCfLocal(await useTmp());
+		useDispose(mf);
+		await (
+			await api(mf, "/default/repos", "POST", { name: "demo" })
+		).body?.cancel();
+
+		for (const [pathname, pointer] of [
+			["/default/repos?limit=0", "/limit"],
+			["/default/repos?sort=bogus", "/sort"],
+			["/default/repos/demo/tokens?state=bogus", "/state"],
+			["/default/repos/demo/tokens?page=0", "/page"],
+		] as const) {
+			const response = await api(mf, pathname);
+			expect(response.status).toBe(400);
+			const body = (await response.json()) as {
+				success: boolean;
+				errors: {
+					code: number;
+					documentation_url?: string;
+					source?: { pointer: string };
+				}[];
+			};
+			expect(body.success).toBe(false);
+			expect(body.errors[0]).toMatchObject({
+				code: 10100,
+				documentation_url:
+					"https://developers.cloudflare.com/artifacts/api/errors#10100",
+				source: { pointer },
+			});
+		}
+	});
+
+	test("namespace updated_at does not move backward after deleting the newest repo", async ({
+		expect,
+	}) => {
+		const mf = await startCfLocal(await useTmp());
+		useDispose(mf);
+
+		const created = await expectValidResponse(
+			await api(mf, "/default/repos", "POST", { name: "only-repo" }),
+			zArtifactsReposCreateResponse,
+			expect,
+			201
+		);
+		expect(created.result.name).toBe("only-repo");
+
+		const beforeDelete = await expectValidResponse(
+			await api(mf, "/default"),
+			zArtifactsNamespacesGetResponse,
+			expect
+		);
+		// Ensure clock ticks past the repo creation millisecond.
+		await new Promise((resolve) => setTimeout(resolve, 10));
+
+		const deleted = await expectValidResponse(
+			await api(mf, "/default/repos/only-repo", "DELETE"),
+			zArtifactsReposDeleteResponse,
+			expect,
+			202
+		);
+		expect(deleted.result.id).toBe(created.result.id);
+
+		const afterDelete = await expectValidResponse(
+			await api(mf, "/default"),
+			zArtifactsNamespacesGetResponse,
+			expect
+		);
+		expect(afterDelete.result.repo_count).toBe(0);
+		expect(
+			afterDelete.result.updated_at >= beforeDelete.result.updated_at
+		).toBe(true);
+	});
+
 	test("reports missing Git without failing other local resources", async ({
 		expect,
 	}) => {
@@ -397,6 +478,10 @@ describe("Artifacts API with `cf --local` options", () => {
 			process.env.PATH = previousPath;
 		}
 		useDispose(mf);
+		expect(await errorOf(await api(mf, ""))).toEqual({
+			status: 503,
+			code: 10401,
+		});
 		expect(await errorOf(await api(mf, "/default/repos"))).toEqual({
 			status: 503,
 			code: 10401,
@@ -465,7 +550,8 @@ describe("Artifacts state shared with a dev session", () => {
 		expect,
 	}) => {
 		const persist = await useTmp();
-		const dev = await startDev(persist);
+		const registry = await useTmp();
+		const dev = await startDev(persist, "default", registry);
 		useDispose(dev);
 		// Load the namespace in the dev session before `cf` writes to it.
 		await callBinding(dev, "create", "first");
@@ -473,7 +559,7 @@ describe("Artifacts state shared with a dev session", () => {
 			await callBinding<{ remote: string }>(dev, "info", "first")
 		).remote;
 
-		const cf = await startCfLocal(persist);
+		const cf = await startCfLocal(persist, registry);
 		const created = (await (
 			await api(cf, "/default/repos", "POST", { name: "second" })
 		).json()) as { result: { remote: string; token: string } };
@@ -484,7 +570,7 @@ describe("Artifacts state shared with a dev session", () => {
 			"first",
 			"second",
 		]);
-		// `cf` exits straight away, so it names the dev session's Git listener.
+		// `cf` forwards to the running dev session, so `remote` names its live Git listener.
 		expect(new URL(created.result.remote).origin).toBe(
 			new URL(devRemote).origin
 		);
@@ -499,10 +585,167 @@ describe("Artifacts state shared with a dev session", () => {
 		]);
 	});
 
-	test("a dev session's explorer manages its bound namespace only", async ({
+	test("concurrent creates from a dev session and `cf --local` preserve every 201 repo", async ({
 		expect,
 	}) => {
-		const dev = await startDev(await useTmp(), "examples");
+		const persist = await useTmp();
+		const registry = await useTmp();
+		const dev = await startDev(persist, "default", registry);
+		useDispose(dev);
+		const cf = await startCfLocal(persist, registry);
+		useDispose(cf);
+
+		const devNames = Array.from({ length: 10 }, (_, i) => `dev-repo-${i}`);
+		const cfNames = Array.from({ length: 10 }, (_, i) => `cf-repo-${i}`);
+		const createStatus = async (mf: Miniflare, name: string) => {
+			const response = await api(mf, "/default/repos", "POST", { name });
+			await response.body?.cancel();
+			return response.status;
+		};
+		const statuses = await Promise.all([
+			...devNames.map((name) => createStatus(dev, name)),
+			...cfNames.map((name) => createStatus(cf, name)),
+		]);
+		expect(statuses).toEqual(Array(20).fill(201));
+
+		const expectedNames = [...devNames, ...cfNames].sort();
+		const devList = await expectValidResponse(
+			await api(dev, "/default/repos?limit=50"),
+			zArtifactsReposListResponse,
+			expect
+		);
+		const cfList = await expectValidResponse(
+			await api(cf, "/default/repos?limit=50"),
+			zArtifactsReposListResponse,
+			expect
+		);
+		expect(devList.result.map(({ name }) => name).sort()).toEqual(
+			expectedNames
+		);
+		expect(cfList.result.map(({ name }) => name).sort()).toEqual(expectedNames);
+	});
+
+	test("explorer mutations publish to a running dev session's subscriptions, including forwarded `cf --local` calls", async ({
+		expect,
+	}) => {
+		const persist = await useTmp();
+		const registry = await useTmp();
+		const delivered: ArtifactsEventMessage[] = [];
+		const EVENTS_SCRIPT = `
+import { WorkflowEntrypoint } from "cloudflare:workers";
+export class OnRepoEvent extends WorkflowEntrypoint {
+	async run(event, step) {
+		await step.do("report", () =>
+			this.env.REPORTER.fetch("http://reporter", {
+				method: "POST",
+				body: JSON.stringify(event.payload),
+			}).then(() => "reported")
+		);
+	}
+}
+export default {
+	fetch() {
+		return new Response("ok");
+	}
+};
+`;
+		const dev = new Miniflare({
+			inspectorPort: 0,
+			cf: false,
+			unsafeLocalExplorer: true,
+			resourcePersistencePath: persist,
+			unsafeDevRegistryPath: registry,
+			workers: [
+				{
+					config: {
+						name: "events-app",
+						compatibilityDate: "2026-09-03",
+						manifest: singleModuleManifest(EVENTS_SCRIPT),
+						exports: {
+							OnRepoEvent: {
+								type: "workflow",
+								name: "on-repo-event",
+								events: [
+									{
+										type: "cf.artifacts.repo.created",
+										filter: { namespace: "examples" },
+									},
+								],
+							},
+						},
+						env: {
+							ARTIFACTS: {
+								type: "artifacts",
+								namespace: "examples",
+								dev: { remote: false },
+							},
+							REPORTER: {
+								type: "fetcher",
+								handler: async (request) => {
+									delivered.push(
+										(await request.json()) as ArtifactsEventMessage
+									);
+									return new MiniflareResponse();
+								},
+							},
+						},
+					},
+				},
+			],
+		});
+		await dev.ready;
+		useDispose(dev);
+
+		// 1. Direct write through dev server's own explorer publishes to its subscription.
+		const directRes = await api(dev, "/examples/repos", "POST", {
+			name: "from-dev-explorer",
+		});
+		expect(directRes.status).toBe(201);
+		await directRes.body?.cancel();
+
+		// 2. Forwarded write from `cf --local` reaches the dev server and also publishes.
+		const cf = await startCfLocal(persist, registry);
+		const forwardedRes = await api(cf, "/examples/repos", "POST", {
+			name: "from-cf-forwarded",
+		});
+		expect(forwardedRes.status).toBe(201);
+		await forwardedRes.body?.cancel();
+		await disposeWithRetry(cf);
+
+		await vi.waitFor(
+			() => {
+				expect(delivered.map((event) => event.source.repoName).sort()).toEqual([
+					"from-cf-forwarded",
+					"from-dev-explorer",
+				]);
+			},
+			{ timeout: 10_000, interval: 50 }
+		);
+
+		// 3. Standalone `cf --local` (after dev stops) opens storage directly and publishes nothing.
+		await disposeWithRetry(dev);
+		const standalone = await startCfLocal(persist, registry);
+		useDispose(standalone);
+		const standaloneRes = await api(standalone, "/examples/repos", "POST", {
+			name: "from-cf-standalone",
+		});
+		expect(standaloneRes.status).toBe(201);
+		await standaloneRes.body?.cancel();
+		expect(delivered).toHaveLength(2);
+	});
+
+	test("a dev session's explorer manages its bound namespace only, even with other persisted namespaces on disk", async ({
+		expect,
+	}) => {
+		const persist = await useTmp();
+		// Seed a persisted `default` namespace before starting ordinary dev sessions.
+		const seed = await startCfLocal(persist);
+		await (
+			await api(seed, "/default/repos", "POST", { name: "persisted" })
+		).body?.cancel();
+		await disposeWithRetry(seed);
+
+		const dev = await startDev(persist, "examples");
 		useDispose(dev);
 		await (
 			await api(dev, "/examples/repos", "POST", { name: "ui" })
@@ -517,6 +760,42 @@ describe("Artifacts state shared with a dev session", () => {
 		expect(namespaces.result.map(({ namespace }) => namespace)).toEqual([
 			"examples",
 		]);
+		expect(await errorOf(await api(dev, "/default"))).toEqual({
+			status: 404,
+			code: 10200,
+		});
+
+		// An ordinary dev session without any Artifacts binding starts no namespaces.
+		const unboundDev = new Miniflare({
+			inspectorPort: 0,
+			cf: false,
+			unsafeLocalExplorer: true,
+			resourcePersistencePath: persist,
+			unsafeDevRegistryPath: await useTmp(),
+			workers: [
+				{
+					config: {
+						name: "no-artifacts",
+						compatibilityDate: "2026-09-03",
+						manifest: singleModuleManifest(
+							`export default { fetch() { return new Response("ok"); } }`
+						),
+					},
+				},
+			],
+		});
+		await unboundDev.ready;
+		useDispose(unboundDev);
+		const unboundNamespaces = await expectValidResponse(
+			await api(unboundDev, ""),
+			zArtifactsNamespacesListResponse,
+			expect
+		);
+		expect(unboundNamespaces.result).toEqual([]);
+		expect(await errorOf(await api(unboundDev, "/default"))).toEqual({
+			status: 404,
+			code: 10200,
+		});
 	});
 
 	test("an explorer without Artifacts state starts no namespaces", async ({

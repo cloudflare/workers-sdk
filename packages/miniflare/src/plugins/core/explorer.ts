@@ -290,8 +290,10 @@ export function constructExplorerBindingMap(
 	workflowExporters: WorkflowExporters,
 	workflowOptions?: Map<string, WorkflowOption>,
 	artifactsNamespaces: LocalArtifactsExplorerNamespaces = {
+		root: "",
 		namespaces: [],
 		unbound: [],
+		allowPeerForwarding: false,
 	}
 ): BindingIdMap {
 	const IDToBindingName: BindingIdMap = {
@@ -302,6 +304,10 @@ export function constructExplorerBindingMap(
 		workflows: {},
 		flagship: Object.create(null) as BindingIdMap["flagship"],
 		artifacts: {
+			...(artifactsNamespaces.root ? { root: artifactsNamespaces.root } : {}),
+			...(artifactsNamespaces.allowPeerForwarding
+				? { allowPeerForwarding: true }
+				: {}),
 			namespaces: Object.create(
 				null
 			) as BindingIdMap["artifacts"]["namespaces"],

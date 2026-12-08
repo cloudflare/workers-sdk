@@ -16,11 +16,13 @@ import { getArtifactsNamespaceEventBindings } from "./events";
 import { assertGitAvailable } from "./git-client";
 import {
 	assertSupportedGitLayout,
+	canonicaliseArtifactsRoot,
 	findLocalNamespaces,
 	recordLocalNamespace,
 } from "./storage";
 import type { ParsedInstanceOptions } from "../../config/schema";
 import type { Service, Socket } from "../../runtime";
+import type { WorkerRegistry } from "../../shared/dev-registry-types";
 import type {
 	MiniflareBinding,
 	ParsedDevConfig,
@@ -84,20 +86,56 @@ function localServiceName(namespace: string): string {
 
 /** Local namespaces the Local Explorer API can manage. */
 export interface LocalArtifactsExplorerNamespaces {
-	/** Every local namespace, whether or not a Worker binds it. */
+	/** Canonical Artifacts persistence root, used to match peer owners. */
+	root: string;
+	/** Local namespaces hosted by this instance (bound + locally-started unbound). */
 	namespaces: string[];
-	/** Namespaces started only for the explorer, without a Worker binding. */
+	/** Unbound namespaces hosted locally by this instance. */
 	unbound: string[];
+	/** Whether the explorer may forward requests to peers sharing `root`. */
+	allowPeerForwarding: boolean;
 	/** Why unbound namespaces could not start, such as missing Git. */
 	unavailableReason?: string;
 }
 
 /**
- * The Local Explorer manages bound namespaces and, without a binding, those
- * persisted under `<persist>/artifacts/`. With shared storage, as `cf --local`
- * uses, `default` is always available so a repository can be created in an
- * empty state directory. Missing Git only disables the unbound namespaces: it
- * must not stop a session that never uses Artifacts.
+ * Returns local Artifacts namespaces already hosted by a live peer instance
+ * sharing the exact same canonical persistence root.
+ */
+function findPeerOwnedArtifactsNamespaces(
+	registry: WorkerRegistry | undefined,
+	selfInstanceId: string | undefined,
+	canonicalRoot: string
+): Set<string> {
+	const owned = new Set<string>();
+	if (!registry) {
+		return owned;
+	}
+	for (const definition of Object.values(registry)) {
+		if (
+			definition.instanceId === selfInstanceId ||
+			definition.artifactsNamespaces?.root !== canonicalRoot
+		) {
+			continue;
+		}
+		for (const namespace of Object.keys(
+			definition.artifactsNamespaces.namespaces
+		)) {
+			owned.add(namespace);
+		}
+	}
+	return owned;
+}
+
+/**
+ * Computes which local Artifacts namespaces this instance hosts for the Local
+ * Explorer:
+ * - Ordinary dev sessions only host namespaces bound by their Workers.
+ * - Shared-storage instances (such as `cf --local`) also discover persisted
+ *   namespaces under `<persist>/artifacts/` plus `default`, skipping any
+ *   namespace already hosted by a live peer in the dev registry so the explorer
+ *   forwards to that single storage owner instead of opening storage twice.
+ * Missing Git only disables locally-started unbound namespaces.
  */
 export async function getLocalArtifactsExplorerNamespaces(
 	allWorkerOpts: ParsedWorkerOptions[],
@@ -107,7 +145,9 @@ export async function getLocalArtifactsExplorerNamespaces(
 		| "unsafeEnableSharedStorage"
 		| "unsafeLocalExplorer"
 	>,
-	tmpPath: string
+	tmpPath: string,
+	peerRegistry?: WorkerRegistry,
+	selfInstanceId?: string
 ): Promise<LocalArtifactsExplorerNamespaces> {
 	const bound = new Set<string>();
 	for (const { config, dev } of allWorkerOpts) {
@@ -118,41 +158,115 @@ export async function getLocalArtifactsExplorerNamespaces(
 			bound.add(namespace);
 		}
 	}
-	if (
-		!sharedOptions.unsafeLocalExplorer &&
-		!sharedOptions.unsafeEnableSharedStorage
-	) {
-		return { namespaces: [...bound], unbound: [] };
-	}
 	const root = getPersistPath(
 		ARTIFACTS_PLUGIN_NAME,
 		tmpPath,
 		sharedOptions.resourcePersistencePath
 	);
-	const candidates = await findLocalNamespaces(root, namespaceId);
-	if (sharedOptions.unsafeEnableSharedStorage) {
-		candidates.push(DEFAULT_NAMESPACE);
+	const canonicalRoot = await canonicaliseArtifactsRoot(root);
+	if (!sharedOptions.unsafeEnableSharedStorage) {
+		return {
+			root: canonicalRoot,
+			namespaces: [...bound].sort(),
+			unbound: [],
+			allowPeerForwarding: false,
+		};
 	}
+	const peerOwned = findPeerOwnedArtifactsNamespaces(
+		peerRegistry,
+		selfInstanceId,
+		canonicalRoot
+	);
+	const candidates = await findLocalNamespaces(root, namespaceId);
+	candidates.push(DEFAULT_NAMESPACE);
 	const unbound = [...new Set(candidates)].filter(
 		(namespace) =>
-			!bound.has(namespace) && LOCAL_NAMESPACE_PATTERN.test(namespace)
+			!bound.has(namespace) &&
+			!peerOwned.has(namespace) &&
+			LOCAL_NAMESPACE_PATTERN.test(namespace)
 	);
 	if (unbound.length > 0) {
 		try {
 			await assertGitAvailable();
 		} catch (error) {
 			return {
-				namespaces: [...bound],
+				root: canonicalRoot,
+				namespaces: [...bound].sort(),
 				unbound: [],
+				allowPeerForwarding: true,
 				unavailableReason:
 					error instanceof Error ? error.message : String(error),
 			};
 		}
 	}
 	return {
+		root: canonicalRoot,
 		namespaces: [...bound, ...unbound].sort(),
 		unbound: unbound.sort(),
+		allowPeerForwarding: true,
 	};
+}
+
+/**
+ * Returns the map of locally hosted namespace names to workerd service names
+ * for dev-registry advertisement, or `undefined` when this instance hosts none.
+ */
+export function getHostedArtifactsNamespacesRecord(
+	info: Pick<LocalArtifactsExplorerNamespaces, "root" | "namespaces">
+): { root: string; namespaces: Record<string, string> } | undefined {
+	if (info.namespaces.length === 0) {
+		return undefined;
+	}
+	return {
+		root: info.root,
+		namespaces: Object.fromEntries(
+			info.namespaces.map((namespace) => [
+				namespace,
+				localServiceName(namespace),
+			])
+		),
+	};
+}
+
+/**
+ * Starts instance-wide unbound Artifacts namespaces for shared-storage
+ * explorer instances (called once alongside global services).
+ */
+export async function getUnboundArtifactsExplorerServices({
+	sharedOptions,
+	tmpPath,
+	unbound,
+	artifactsController,
+	eventSubscriptions,
+}: {
+	sharedOptions: Pick<ParsedInstanceOptions, "resourcePersistencePath">;
+	tmpPath: string;
+	unbound: string[];
+	artifactsController: ArtifactsController;
+	eventSubscriptions: ArtifactsEventSubscriptionRoute[];
+}): Promise<{ services: Service[]; sockets: Socket[] }> {
+	if (unbound.length === 0) {
+		return { services: [], sockets: [] };
+	}
+	const root = getPersistPath(
+		ARTIFACTS_PLUGIN_NAME,
+		tmpPath,
+		sharedOptions.resourcePersistencePath
+	);
+	const services: Service[] = [];
+	const sockets: Socket[] = [];
+	for (const namespace of unbound) {
+		const local = await createLocalNamespaceRuntime(
+			root,
+			namespace,
+			artifactsController,
+			eventSubscriptions,
+			{ bound: false }
+		);
+		sockets.push(local.socket);
+		services.push(...local.services);
+	}
+	return { services, sockets };
 }
 
 /** The binding name of a namespace's Local Explorer service. */
@@ -214,10 +328,8 @@ export const ARTIFACTS_PLUGIN: Plugin = {
 		options,
 		sharedOptions,
 		tmpPath,
-		workerIndex,
 		artifactsController,
 		artifactsEventSubscriptions,
-		artifactsExplorerNamespaces,
 	}) {
 		const bindings = getEnvBindingsOfType(options.config, "artifacts");
 		const services: Service[] = [];
@@ -252,20 +364,6 @@ export const ARTIFACTS_PLUGIN: Plugin = {
 			);
 			sockets.push(local.socket);
 			services.push(...local.services);
-		}
-		// Unbound namespaces are instance-wide, so start them once.
-		if (workerIndex === 0) {
-			for (const namespace of artifactsExplorerNamespaces.unbound) {
-				const local = await createLocalNamespaceRuntime(
-					root,
-					namespace,
-					artifactsController,
-					artifactsEventSubscriptions,
-					{ bound: false }
-				);
-				sockets.push(local.socket);
-				services.push(...local.services);
-			}
 		}
 		return { services, extensions: [], sockets };
 	},

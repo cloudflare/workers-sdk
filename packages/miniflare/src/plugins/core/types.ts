@@ -13,6 +13,10 @@ export type BindingIdMap = {
 };
 
 export type ArtifactsExplorerInfo = {
+	/** Canonical Artifacts persistence root, used to match peer owners. */
+	root?: string;
+	/** Whether the explorer may forward requests to peers sharing `root`. */
+	allowPeerForwarding?: boolean;
 	namespaces: Record<string, ArtifactsNamespaceInfo>; // namespace -> info
 	/** Set when local namespaces without a binding could not start. */
 	unavailableReason?: string;

@@ -87,8 +87,10 @@ import {
 	WORKFLOWS_PLUGIN_NAME,
 } from "./plugins";
 import {
+	getHostedArtifactsNamespacesRecord,
 	getLocalArtifactsExplorerNamespaces,
 	getLocalArtifactsNamespaceNames,
+	getUnboundArtifactsExplorerServices,
 } from "./plugins/artifacts";
 import { ArtifactsController } from "./plugins/artifacts/controller";
 import { getArtifactsEventSubscriptions } from "./plugins/artifacts/events";
@@ -959,6 +961,10 @@ export class Miniflare {
 	#previousRuntimeInspectorPort?: number;
 
 	#artifactsController = new ArtifactsController(() => this.#log);
+	#hostedArtifactsNamespaces?: {
+		root: string;
+		namespaces: Record<string, string>;
+	};
 	#containerPrivilegesCache = new ContainerPrivilegesCache();
 	// Session of the running workerd's Containers; see `ContainerSession`.
 	#containerSession?: ContainerSession;
@@ -2215,8 +2221,15 @@ export class Miniflare {
 			await getLocalArtifactsExplorerNamespaces(
 				allWorkerOpts,
 				sharedOpts,
-				this.#tmpPath
+				this.#tmpPath,
+				this.#devRegistry.isEnabled()
+					? this.#devRegistry.getRegistry()
+					: undefined,
+				this.#devRegistry.instanceId
 			);
+		this.#hostedArtifactsNamespaces = getHostedArtifactsNamespacesRecord(
+			artifactsExplorerNamespaces
+		);
 		// When the dev registry is enabled, queue brokers bind to the dev-registry
 		// proxy so they can deliver to consumers in other `wrangler dev` processes
 		// (see `ExternalQueueProxy`), so the proxy worker must exist whenever
@@ -2399,7 +2412,6 @@ export class Miniflare {
 				hyperdriveProxyController: this.#hyperdriveProxyController,
 				artifactsController: this.#artifactsController,
 				artifactsEventSubscriptions,
-				artifactsExplorerNamespaces,
 			};
 			for (const [key, plugin] of this.#mergedPluginEntries) {
 				const pluginServicesExtensions = await plugin.getServices({
@@ -2631,6 +2643,24 @@ export class Miniflare {
 				service: { name: getUserServiceName(SERVICE_DEV_REGISTRY_PROXY) },
 				http: {},
 			});
+		}
+
+		const unboundArtifacts = await getUnboundArtifactsExplorerServices({
+			sharedOptions: sharedOpts,
+			tmpPath: this.#tmpPath,
+			unbound: artifactsExplorerNamespaces.unbound,
+			artifactsController: this.#artifactsController,
+			eventSubscriptions: artifactsEventSubscriptions,
+		});
+		for (const service of unboundArtifacts.services) {
+			if (service.name !== undefined && !services.has(service.name)) {
+				services.set(service.name, service);
+			}
+		}
+		for (const socket of unboundArtifacts.sockets) {
+			if (!sockets.some((existing) => existing.name === socket.name)) {
+				sockets.push(socket);
+			}
 		}
 
 		const globalServices = getGlobalServices({
@@ -3130,6 +3160,7 @@ export class Miniflare {
 		);
 
 		const entries: [string, WorkerDefinition][] = [];
+		const artifactsNamespaces = this.#hostedArtifactsNamespaces;
 		const storageScope = this.#sharedOpts.unsafeEnableSharedStorage
 			? getStorageScope(this.#sharedOpts.resourcePersistencePath)
 			: undefined;
@@ -3141,6 +3172,7 @@ export class Miniflare {
 					defaultEntrypointService: "",
 					userWorkerService: "",
 					storageScope,
+					...(artifactsNamespaces !== undefined ? { artifactsNamespaces } : {}),
 				},
 			]);
 		}
@@ -3175,6 +3207,7 @@ export class Miniflare {
 					defaultEntrypointService,
 					userWorkerService: getUserServiceName(workerName),
 					...(queueConsumers.length > 0 ? { queueConsumers } : {}),
+					...(artifactsNamespaces !== undefined ? { artifactsNamespaces } : {}),
 				},
 			]);
 		}

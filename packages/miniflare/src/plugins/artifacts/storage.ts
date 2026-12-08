@@ -1,5 +1,13 @@
-import { createHash } from "node:crypto";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { createHash, randomBytes } from "node:crypto";
+import {
+	link,
+	readdir,
+	readFile,
+	realpath,
+	rename,
+	rm,
+	writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 
 /**
@@ -47,6 +55,34 @@ export interface LocalNamespaceRecord {
 }
 
 /**
+ * Resolves a path to its canonical real path without creating missing
+ * directories, so processes sharing a persistence root agree on the same scope
+ * even across symlinks or before `<persist>/artifacts` exists on disk.
+ */
+export async function canonicaliseArtifactsRoot(root: string): Promise<string> {
+	const resolved = path.resolve(root);
+	const missingSegments: string[] = [];
+	let current = resolved;
+	while (true) {
+		try {
+			const real = await realpath(current);
+			const canonical = path.join(real, ...missingSegments.reverse());
+			return process.platform === "win32" ? canonical.toLowerCase() : canonical;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+				throw error;
+			}
+			const parent = path.dirname(current);
+			if (parent === current) {
+				return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+			}
+			missingSegments.push(path.basename(current));
+			current = parent;
+		}
+	}
+}
+
+/**
  * Namespace directories are hashed, so record the name beside them. Tools
  * without an Artifacts binding, such as `cf --local`, find namespaces this way.
  * Returns the namespace's recorded creation time.
@@ -61,8 +97,37 @@ export async function recordLocalNamespace(
 		return existing;
 	}
 	const record = { namespace, createdAt: new Date().toISOString() };
-	await writeFile(marker, `${JSON.stringify(record)}\n`);
-	return record;
+	const payload = `${JSON.stringify(record)}\n`;
+	// Write to a sibling temp file first so readers never see a half-written
+	// marker, then atomically link into place without clobbering a concurrent
+	// creator's `createdAt`.
+	const temp = path.join(
+		persistPath,
+		`.${NAMESPACE_MARKER}.${randomBytes(8).toString("hex")}.tmp`
+	);
+	await writeFile(temp, payload);
+	try {
+		try {
+			await link(temp, marker);
+			return record;
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code;
+			if (code === "EEXIST") {
+				const winner = await readNamespaceMarker(marker);
+				if (winner?.namespace === namespace) {
+					return winner;
+				}
+			} else if (code !== "EXDEV" && code !== "EPERM" && code !== "ENOTSUP") {
+				throw error;
+			}
+		}
+		// Existing file was unreadable/corrupt or hard links are unsupported:
+		// replace atomically via rename.
+		await rename(temp, marker);
+		return record;
+	} finally {
+		await rm(temp, { force: true }).catch(() => {});
+	}
 }
 
 /**

@@ -176,12 +176,12 @@ cf artifacts namespaces repos delete demo-fork --namespace default --force --loc
 
 These commands share state with `wrangler dev --persist-to .wrangler/state`, in either direction, including while the dev server runs. `cf --local` can use the `default` namespace in an empty state directory, plus any namespace that already has local state. A namespace is recorded the first time a dev server with this version starts with a binding to it; state from an earlier version appears once you have done that. Local namespaces cannot be created or deleted through the API: create one by binding it in your Worker.
 
-The local explorer of a running dev server (`/cdn-cgi/local/explorer/api`) serves the same routes for the namespaces it binds and those already in its state directory. It does not create `default` unless a Worker binds it. A missing Git installation disables only these routes, which return `503`, not the dev server.
+The local explorer of a running dev server (`/cdn-cgi/local/explorer/api`) serves the same routes for the namespaces that server binds. It does not start unbound namespaces or create `default` unless a Worker binds it. In shared-storage mode (`cf --local`), a missing Git installation disables only the Artifacts routes, which return `503`, not the rest of the explorer.
 
-`cf --local` stops its simulator after each command:
+When a dev server is already running for the same persistence directory and dev registry, `cf --local` forwards requests for that server's namespaces to it so one process owns each namespace's metadata and Git storage. When no dev server owns a namespace, `cf --local` opens its local storage directly and stops its simulator after each command:
 
-- **Git remotes**: a returned `remote` uses the port recorded with the namespace's state, so it works once a dev server for that state directory is running. Clone and push while `wrangler dev` (or another dev tool) runs with the same persistence directory.
-- **Events**: repositories created, forked, deleted, or imported by `cf --local` do not publish events and start no Workflows, even if a dev server with matching `triggers.events` is running. Changes made through a dev server's own explorer publish events to that server's subscriptions, as binding calls do.
+- **Git remotes**: when forwarded to a running dev server, a returned `remote` points directly at that server's live Git listener. Otherwise, it uses the port recorded with the namespace's state, so it works once a dev server for that state directory is running. Clone and push while `wrangler dev` (or another dev tool) runs with the same persistence directory.
+- **Events**: changes made through a dev server's own explorer — or forwarded to it by `cf --local` — publish events to that server's subscriptions, as binding calls do. Standalone `cf --local` commands (when no dev server owns the namespace) do not publish events and start no Workflows.
 
 ## Storage and network boundaries
 

@@ -137,10 +137,8 @@ export interface ExplorerRepositoryListOptions {
 	direction?: "asc" | "desc";
 }
 
-export type ExplorerRepository = RepositoryMetadata & { status: "ready" };
-
 export interface ExplorerRepositoryList {
-	repos: ExplorerRepository[];
+	repos: RepositoryMetadata[];
 	total: number;
 	cursor?: string;
 }
@@ -488,19 +486,25 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 	}
 
 	async delete(name: string): Promise<Outcome<boolean>> {
-		return outcome(() => this.#delete(name));
+		return outcome(async () => (await this.#delete(name)) !== null);
 	}
 
 	async explorerSummary(): Promise<Outcome<ExplorerNamespaceSummary>> {
 		return outcome(async () => {
-			const repositories = liveRepositories(await this.repos());
+			const [repositoriesMap, storedUpdatedAt] = await Promise.all([
+				this.repos(),
+				this.ctx.storage.get<string>("namespaceUpdatedAt"),
+			]);
+			const repositories = liveRepositories(repositoriesMap);
 			const createdAt =
 				this.env.config.createdAt ??
 				repositories.map((repository) => repository.createdAt).sort()[0] ??
 				new Date().toISOString();
-			const updatedAt = repositories
-				.map((repository) => repository.updatedAt)
-				.reduce((latest, time) => (time > latest ? time : latest), createdAt);
+			const updatedAt = [
+				createdAt,
+				...(storedUpdatedAt === undefined ? [] : [storedUpdatedAt]),
+				...repositories.map((repository) => repository.updatedAt),
+			].reduce((latest, time) => (time > latest ? time : latest));
 			return {
 				namespace: this.env.config.namespace,
 				repoCount: repositories.length,
@@ -514,32 +518,11 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 		options: ExplorerRepositoryListOptions = {}
 	): Promise<Outcome<ExplorerRepositoryList>> {
 		return outcome(async () => {
-			const limit = options.limit ?? 50;
-			if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
-				throw new ArtifactsError(
-					"INVALID_INPUT",
-					"Invalid limit: must be between 1 and 200."
-				);
-			}
-			const search = options.search?.toLowerCase();
-			const repositories = sortRepositories(
-				liveRepositories(await this.repos()).filter(
-					(repository) =>
-						!search || repository.name.toLowerCase().includes(search)
-				),
-				options.sort ?? "created_at",
-				options.direction ?? "desc"
-			);
-			const offset = decodeCursor(options.cursor);
-			const page = repositories.slice(offset, offset + limit);
-			const next = offset + page.length;
+			const { repos, total, cursor } = await this.#listRepositories(options);
 			return {
-				repos: page.map((repository) => ({
-					...repoMetadata(repository),
-					status: "ready" as const,
-				})),
-				total: repositories.length,
-				...(next < repositories.length ? { cursor: encodeCursor(next) } : {}),
+				repos: repos.map(repoMetadata),
+				total,
+				...(cursor === undefined ? {} : { cursor }),
 			};
 		});
 	}
@@ -552,18 +535,7 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 	}
 
 	async explorerDelete(name: string): Promise<Outcome<string | null>> {
-		return outcome(async () => {
-			validateName(name);
-			const repositories = await this.repos();
-			const key = name.toLowerCase();
-			const repository = Object.hasOwn(repositories, key)
-				? repositories[key]
-				: undefined;
-			if (repository === undefined || repository.deleting) {
-				return null;
-			}
-			return (await this.#delete(name)) ? repository.id : null;
-		});
+		return outcome(() => this.#delete(name));
 	}
 
 	async explorerFork(
@@ -728,7 +700,11 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 		});
 	}
 
-	async #list(options: RepositoryListOptions): Promise<RepositoryListResult> {
+	async #listRepositories(options: ExplorerRepositoryListOptions): Promise<{
+		repos: Repository[];
+		total: number;
+		cursor?: string;
+	}> {
 		const limit = options.limit ?? 50;
 		if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
 			throw new ArtifactsError(
@@ -736,13 +712,29 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 				"Invalid limit: must be between 1 and 200."
 			);
 		}
+		const search = options.search?.toLowerCase();
+		const repositories = sortRepositories(
+			liveRepositories(await this.repos()).filter(
+				(repository) =>
+					!search || repository.name.toLowerCase().includes(search)
+			),
+			options.sort ?? "created_at",
+			options.direction ?? "desc"
+		);
 		const offset = decodeCursor(options.cursor);
-		const repositories = Object.values(await this.repos())
-			.filter((repository) => !repository.deleting)
-			.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
-		const page = repositories
-			.slice(offset, offset + limit)
-			.map((repository) => {
+		const repos = repositories.slice(offset, offset + limit);
+		const next = offset + repos.length;
+		return {
+			repos,
+			total: repositories.length,
+			...(next < repositories.length ? { cursor: encodeCursor(next) } : {}),
+		};
+	}
+
+	async #list(options: RepositoryListOptions): Promise<RepositoryListResult> {
+		const { repos, total, cursor } = await this.#listRepositories(options);
+		return {
+			repos: repos.map((repository) => {
 				// List items have no `remote`; use info() for the Git URL.
 				const { remote: _remote, ...metadata } = repoMetadata(repository);
 				return {
@@ -751,25 +743,19 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 					// Local storage has no placement jurisdiction; this is the public default.
 					jurisdiction: "unrestricted" as const,
 				};
-			});
-		const cursor =
-			offset + page.length < repositories.length
-				? encodeCursor(offset + page.length)
-				: undefined;
-		return {
-			repos: page,
-			total: repositories.length,
+			}),
+			total,
 			...(cursor === undefined ? {} : { cursor }),
 		};
 	}
 
-	#delete(name: string): Promise<boolean> {
+	#delete(name: string): Promise<string | null> {
 		return this.exclusive(async () => {
 			validateName(name);
 			const repositories = await this.repos();
 			const key = name.toLowerCase();
 			if (!Object.hasOwn(repositories, key)) {
-				return false;
+				return null;
 			}
 			const repository = repositories[key];
 			// Persist a tombstone before Git cleanup. A storage failure leaves the
@@ -780,7 +766,7 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 				await this.saveRepos(repositories);
 			}
 			await this.finishDeletion(repositories, name);
-			return true;
+			return repository.id;
 		});
 	}
 
@@ -952,7 +938,10 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 		for (const repository of Object.values(repositories)) {
 			repository.tokens = retainTokens(repository.tokens);
 		}
-		return this.ctx.storage.put("repos", repositories);
+		return this.ctx.storage.put({
+			repos: repositories,
+			namespaceUpdatedAt: new Date().toISOString(),
+		});
 	}
 
 	private async finishDeletion(
