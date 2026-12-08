@@ -1,10 +1,9 @@
+import * as assert from "node:assert";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { resolve } from "node:path";
-/* eslint-disable workers-sdk/no-vitest-import-expect -- uses expect in module-scope helper functions */
-import { expect, onTestFailed, onTestFinished, test, vi } from "vitest";
-/* eslint-enable workers-sdk/no-vitest-import-expect */
+import { onTestFailed, onTestFinished, test, vi } from "vitest";
 import {
 	runLongLived,
 	waitForReady,
@@ -35,6 +34,14 @@ export const it = test.extend<{
 	},
 });
 
+/**
+ * Starts `vite dev` with the given config and waits until it serves requests.
+ * The session is stopped when the current test finishes.
+ *
+ * @param config Path to the Vite config, relative to the fixture.
+ * @param devRegistryPath Dev registry directory shared by the test's sessions.
+ * @returns The dev server's URL.
+ */
 export async function runViteDev(
 	config: string,
 	devRegistryPath?: string
@@ -54,19 +61,35 @@ export async function runViteDev(
 	// Wait for the dev session to be ready
 	await vi.waitFor(async () => {
 		const resposne = await fetch(url, { method: "HEAD" });
-		expect(resposne.status).toBe(200);
+		assert.strictEqual(resposne.status, 200);
 	}, waitForTimeout);
 
 	return url;
 }
 
+/**
+ * Starts `wrangler dev` with one or more configs and waits until it serves
+ * requests. The session is stopped when the current test finishes.
+ *
+ * @param config Path, or paths, to the Wrangler configs, relative to the fixture.
+ * @param devRegistryPath Dev registry directory shared by the test's sessions.
+ * @returns The dev server's URL.
+ */
 export async function runWranglerDev(
 	config: string | string[],
 	devRegistryPath?: string
 ): Promise<string> {
 	const session = await baseRunWranglerDev(
 		cwd,
-		["--port=0", "--inspector-port=0"].concat(
+		[
+			"--port=0",
+			"--inspector-port=0",
+			// Test files run in parallel, so keep each test's local state apart
+			// instead of sharing the fixture's `.wrangler/state`.
+			...(devRegistryPath
+				? [`--persist-to=${path.join(devRegistryPath, "state")}`]
+				: []),
+		].concat(
 			Array.isArray(config)
 				? config.map((configPath) => `--config=${configPath}`)
 				: [`--config=${config}`]
@@ -86,7 +109,7 @@ export async function runWranglerDev(
 	// Wait for the dev session to be ready
 	await vi.waitFor(async () => {
 		const resposne = await fetch(url);
-		expect(resposne.status).not.toBeGreaterThan(500);
+		assert.ok(resposne.status <= 500, `status ${resposne.status}`);
 	}, waitForTimeout);
 
 	return url;
@@ -113,6 +136,14 @@ export async function startTailPair(
 	return [await startConsumer(), await startProducer()];
 }
 
+/**
+ * Creates a platform proxy for the given config and disposes it when the
+ * current test finishes.
+ *
+ * @param config Path to the Wrangler config, relative to the fixture.
+ * @param devRegistryPath Dev registry directory shared by the test's sessions.
+ * @returns The platform proxy.
+ */
 export async function setupPlatformProxy(
 	config: string,
 	devRegistryPath?: string
@@ -126,6 +157,9 @@ export async function setupPlatformProxy(
 	const wrangler = await import("wrangler");
 	const proxy = await wrangler.getPlatformProxy<Record<string, any>>({
 		configPath: config,
+		// The proxy only routes to the running dev sessions, so it needs no
+		// local state of its own.
+		persist: false,
 	});
 
 	onTestFinished(() => proxy.dispose());
