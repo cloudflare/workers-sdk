@@ -272,7 +272,8 @@ export function findCompleteStatementEnd(
 			char === "\r" ||
 			char === "\t" ||
 			char === "\n" ||
-			char === "\f"
+			char === "\f" ||
+			char === "\uFEFF"
 		) {
 			token = "tkWS";
 		} else if (char === "/" && sql[index + 1] === "*") {
