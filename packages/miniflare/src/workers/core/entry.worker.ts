@@ -108,7 +108,6 @@ function getUserRequest(
 	}
 
 	// If Miniflare was configured with `upstream`, then we use this to override the url and host in the request.
-	const clientUrl = url;
 	const upstreamUrl = env[CoreBindings.TEXT_UPSTREAM_URL];
 	// Store the original hostname before it gets rewritten by upstream
 	const originalHostname = upstreamUrl !== undefined ? url.host : undefined;
@@ -170,7 +169,7 @@ function getUserRequest(
 	if (env[CoreBindings.STRIP_DISABLE_PRETTY_ERROR]) {
 		request.headers.delete(CoreHeaders.DISABLE_PRETTY_ERROR);
 	}
-	return { request, clientUrl };
+	return request;
 }
 
 function getTargetService(
@@ -586,33 +585,29 @@ const handler = {
 
 		const clientAcceptEncoding = request.headers.get("Accept-Encoding");
 
-		let clientUrl: URL;
 		try {
-			({ request, clientUrl } = getUserRequest(request, env, clientIp));
+			request = getUserRequest(request, env, clientIp);
 		} catch (e) {
 			if (e instanceof HttpError) {
 				return e.toResponse();
 			}
 			throw e;
 		}
+		const url = new URL(request.url);
+		const { service, routeTarget } = getTargetService(request, url, env);
+		if (service === undefined) {
+			return new Response("No entrypoint worker found", { status: 404 });
+		}
+
 		try {
-			const explorer = env[CoreBindings.SERVICE_LOCAL_EXPLORER];
-			if (
-				explorer &&
-				(clientUrl.pathname === CorePaths.EXPLORER ||
-					clientUrl.pathname.startsWith(`${CorePaths.EXPLORER}/`))
-			) {
-				request.headers.delete(CoreHeaders.ROUTE_OVERRIDE);
-				// Explorer responses can include absolute URLs that clients follow.
-				return await explorer.fetch(new Request(clientUrl, request));
+			if (env[CoreBindings.SERVICE_LOCAL_EXPLORER]) {
+				if (
+					url.pathname === CorePaths.EXPLORER ||
+					url.pathname.startsWith(`${CorePaths.EXPLORER}/`)
+				) {
+					return await env[CoreBindings.SERVICE_LOCAL_EXPLORER].fetch(request);
+				}
 			}
-
-			const url = new URL(request.url);
-			const { service, routeTarget } = getTargetService(request, url, env);
-			if (service === undefined) {
-				return new Response("No entrypoint worker found", { status: 404 });
-			}
-
 			const imagesDelivery = env[CoreBindings.SERVICE_IMAGES_DELIVERY];
 			if (
 				(url.pathname === CorePaths.IMAGE_DELIVERY ||

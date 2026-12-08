@@ -133,7 +133,6 @@ export type Env = {
 	[key: string]: unknown;
 	[CoreBindings.JSON_LOCAL_EXPLORER_BINDING_MAP]: BindingIdMap;
 	[CoreBindings.EXPLORER_DISK]: Fetcher;
-	[CoreBindings.D1_TRANSFER_DISK]: Fetcher;
 	// Loopback service for calling Node.js endpoints:
 	// - /core/dev-registry for cross-instance aggregation
 	// - /core/do-storage for DO storage listing
@@ -353,7 +352,7 @@ app.post(
 );
 
 app.get("/api/d1/database/:database_id/export/:filename", (c) =>
-	downloadD1Export(c, c.req.param("database_id"), c.req.param("filename"))
+	downloadD1Export(c.req.param("database_id"), c.req.param("filename"))
 );
 
 // ============================================================================

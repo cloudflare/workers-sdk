@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
 import path from "node:path";
 import SCRIPT_DO_WRAPPER from "worker:core/do-wrapper";
 import SCRIPT_LOCAL_EXPLORER from "worker:local-explorer/explorer";
@@ -51,7 +50,6 @@ import type {
 
 export interface ExplorerServicesOptions {
 	localExplorerUiPath: string;
-	tmpPath: string;
 	proxyBindings: Worker_Binding[];
 	bindingIdMap: BindingIdMap;
 	hasDurableObjects: boolean;
@@ -78,7 +76,6 @@ export function getExplorerServices(
 ): Service[] {
 	const {
 		localExplorerUiPath,
-		tmpPath,
 		proxyBindings,
 		bindingIdMap,
 		hasDurableObjects,
@@ -95,15 +92,7 @@ export function getExplorerServices(
 		)
 	);
 
-	const d1TransferDisk = `${SERVICE_LOCAL_EXPLORER}:d1-transfer-disk`;
-	const d1TransferPath = path.join(tmpPath, "local-explorer", "d1-transfers");
-	mkdirSync(d1TransferPath, { recursive: true, mode: 0o700 });
-
 	const explorerBindings: Worker_Binding[] = [
-		{
-			name: CoreBindings.D1_TRANSFER_DISK,
-			service: { name: d1TransferDisk },
-		},
 		// Workflow creation still uses the configured binding API. D1, KV and R2
 		// operations use the dedicated internal storage service bindings below.
 		...workflowProxyBindings,
@@ -253,10 +242,6 @@ export function getExplorerServices(
 	}
 
 	return [
-		{
-			name: d1TransferDisk,
-			disk: { path: d1TransferPath, writable: true },
-		},
 		// Disk service for serving explorer UI assets
 		{
 			name: LOCAL_EXPLORER_DISK,

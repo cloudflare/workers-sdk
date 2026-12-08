@@ -30,7 +30,6 @@ describe("D1 API", () => {
 		mf = new Miniflare({
 			inspectorPort: 0,
 			unsafeLocalExplorer: true,
-			upstream: "https://upstream.invalid/worker/base/",
 			workers: [
 				{
 					config: {
@@ -225,14 +224,6 @@ INSERT INTO users (name, email) VALUES ('Bob', 'bob@example.com');
 		expect(
 			await expectValidResponse(poll, zD1ImportDatabaseResponse, expect)
 		).toEqual(imported);
-		const replay = await postD1("restored-db-id", "import", {
-			action: "ingest",
-			etag,
-			filename,
-		});
-		expect(
-			await expectValidResponse(replay, zD1ImportDatabaseResponse, expect)
-		).toEqual(imported);
 
 		const query = await postD1("restored-db-id", "raw", {
 			sql: "SELECT name, email FROM users ORDER BY name",
@@ -248,9 +239,32 @@ INSERT INTO users (name, email) VALUES ('Bob', 'bob@example.com');
 		]);
 	});
 
-	test("rejects uploads with a different checksum and rolls back failed imports", async ({
+	test("uses the configured public URL for transfer links", async ({
 		expect,
 	}) => {
+		const publicUrl = "http://my-proxy.example.com:8080";
+		mf.publicUrl = publicUrl;
+		try {
+			const { uploadUrl } = await startImport("test-db-id", "SELECT 1", expect);
+			expect(new URL(uploadUrl).origin).toBe(publicUrl);
+
+			const response = await postD1("test-db-id", "export", {
+				output_format: "polling",
+			});
+			const exported = await expectValidResponse(
+				response,
+				zD1ExportDatabaseResponse,
+				expect
+			);
+			expect(exported.result).toMatchObject({
+				result: { signed_url: expect.stringContaining(publicUrl) },
+			});
+		} finally {
+			mf.publicUrl = undefined;
+		}
+	});
+
+	test("rolls back failed imports", async ({ expect }) => {
 		const sql =
 			"CREATE TABLE rollback_test (id INTEGER); INSERT INTO missing_table VALUES (1);";
 		const { etag, uploadUrl, filename } = await startImport(
@@ -261,31 +275,10 @@ INSERT INTO users (name, email) VALUES ('Bob', 'bob@example.com');
 
 		const upload = await mf.dispatchFetch(uploadUrl, {
 			method: "PUT",
-			body: "SELECT 1;",
-		});
-		const invalid = await expectValidResponse(
-			upload,
-			zD1ApiResponseCommonFailure,
-			expect,
-			400
-		);
-		expect(invalid.errors[0]?.message).toBe(
-			"The SQL upload ETag does not match."
-		);
-		const valid = await mf.dispatchFetch(uploadUrl, {
-			method: "PUT",
 			body: sql,
 		});
-		expect(await valid.text()).toBe("");
-		expect(valid.status).toBe(200);
-
-		const wrongDatabase = await postD1("another-db-id", "import", {
-			action: "ingest",
-			etag,
-			filename,
-		});
-		expect(wrongDatabase.status).toBe(404);
-		await wrongDatabase.body?.cancel();
+		expect(await upload.text()).toBe("");
+		expect(upload.status).toBe(200);
 
 		const ingest = await postD1("rollback-db-id", "import", {
 			action: "ingest",

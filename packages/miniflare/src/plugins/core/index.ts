@@ -1081,7 +1081,6 @@ export function getGlobalServices({
 		services.push(
 			...getExplorerServices({
 				localExplorerUiPath,
-				tmpPath,
 				proxyBindings,
 				bindingIdMap: IDToBindingMap,
 				hasDurableObjects,

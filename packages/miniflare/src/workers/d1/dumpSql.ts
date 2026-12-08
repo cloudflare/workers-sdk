@@ -126,7 +126,7 @@ export function* dumpSql(
 						return (cell as number) > 0 ? "9e999" : "-9e999";
 					}
 					return cell;
-				} else if (typeof cell === "string") {
+				} else if (cellType === "string") {
 					return outputQuotedEscapedString(cell);
 				} else if (cell instanceof ArrayBuffer) {
 					return `X'${Array.prototype.map
@@ -202,25 +202,7 @@ export function* dumpSql(
 }
 
 // Ported `output_quoted_escaped_string` from https://github.com/sqlite/sqlite/blob/master/src/shell.c.in#L1799-L1862
-function outputQuotedEscapedString(cell: string) {
-	let lfMarker = "\\n";
-	let crMarker = "\\r";
-	if (
-		(cell.includes("\n") && cell.includes(lfMarker)) ||
-		(cell.includes("\r") && cell.includes(crMarker))
-	) {
-		// Use markers absent from the original text so replace() only finds escapes we inserted.
-		const usedSuffixes = new Set(
-			Array.from(cell.matchAll(/\\[nr](\d+);/g), (match) => match[1])
-		);
-		let suffix = 0;
-		while (usedSuffixes.has(String(suffix))) {
-			suffix++;
-		}
-		lfMarker = `\\n${suffix};`;
-		crMarker = `\\r${suffix};`;
-	}
-
+function outputQuotedEscapedString(cell: unknown) {
 	let lfs = false;
 	let crs = false;
 
@@ -230,25 +212,25 @@ function outputQuotedEscapedString(cell: string) {
 	const escapeQuotesDetectingNewlines = (_: string, lf: string, cr: string) => {
 		if (lf) {
 			lfs = true;
-			return lfMarker;
+			return `\\n`;
 		}
 		if (cr) {
 			crs = true;
-			return crMarker;
+			return `\\r`;
 		}
 		return `''`;
 	};
 
-	const escaped_string = cell.replace(
+	const escaped_string = (cell as string).replace(
 		quotesOrNewlinesRegexp,
 		escapeQuotesDetectingNewlines
 	);
 	let output_string = `'${escaped_string}'`;
 	if (crs) {
-		output_string = `replace(${output_string},'${crMarker}',char(13))`;
+		output_string = `replace(${output_string},'\\r',char(13))`;
 	}
 	if (lfs) {
-		output_string = `replace(${output_string},'${lfMarker}',char(10))`;
+		output_string = `replace(${output_string},'\\n',char(10))`;
 	}
 	return output_string;
 }

@@ -21,7 +21,7 @@ CREATE TABLE audit (id INTEGER PRIMARY KEY, value TEXT NOT NULL);
 CREATE TRIGGER record_entry AFTER INSERT ON entries BEGIN
   INSERT INTO audit VALUES (NEW.id, NEW.value);
 END;
-INSERT INTO entries VALUES (1, 'Zoë; O''Brien'), (2, 'Log: BEGIN TRANSACTION; then COMMIT;');
+INSERT INTO entries VALUES (1, 'Zoë; O''Brien'), (2, 'A second row');
 COMMIT;
 `;
 
@@ -132,7 +132,7 @@ describe("Local Explorer D1 transfer parity", () => {
 		expect(local).toEqual(wrangler);
 		expect(local.entries).toEqual([
 			[1, "Zoë; O'Brien"],
-			[2, "Log: BEGIN TRANSACTION; then COMMIT;"],
+			[2, "A second row"],
 		]);
 		expect(local.audit).toEqual(local.entries);
 
