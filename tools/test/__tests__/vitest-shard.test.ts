@@ -80,7 +80,8 @@ describe("getVitestShard", () => {
 		const slowest = Object.entries(wranglerShardEstimates.testSeconds)
 			.sort(([, a], [, b]) => b - a)
 			.slice(0, 4)
-			.map(([file]) => path.join(root, file));
+			// Vitest module IDs use forward slashes on every OS.
+			.map(([file]) => path.join(root, file).replaceAll(path.sep, "/"));
 		const owners: number[] = [];
 		for (const index of [1, 2, 3, 4]) {
 			vi.stubEnv("CI_TEST_SHARD", `${index}/4`);
