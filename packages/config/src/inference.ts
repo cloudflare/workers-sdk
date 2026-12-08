@@ -314,8 +314,8 @@ type MergeEnv<TEnv> = {
  *
  * @example
  * ```typescript
- * import { defineWorker, bindings } from "@cloudflare/config";
- * import type { InferEnv, UnwrapConfig } from "@cloudflare/config";
+ * import { defineWorker, bindings } from "cf/config";
+ * import type { InferEnv, UnwrapConfig } from "cf/config";
  *
  * const config = defineWorker({
  *   env: {
@@ -335,14 +335,13 @@ export type InferEnv<TUnwrappedConfig> = MergeEnv<ExtractEnv<TUnwrappedConfig>>;
  * Infer the Durable Object namespace names from a Worker config's exports.
  * Returns a union of export names that declare a *live* Durable Object —
  * `type: "durable-object"` with `state` either omitted, `"created"`, or
- * `"expecting-transfer"`. Tombstone entries (`deleted`, `renamed`,
- * `transferred`) are excluded because they retire the namespace and a
- * binding to a tombstoned class would fail at deploy time.
+ * `"expecting-transfer"`. Deleted, renamed, and transferred classes are
+ * excluded because a binding to them would fail at deploy time.
  *
  * @example
  * ```typescript
- * import { defineWorker } from "@cloudflare/config";
- * import type { InferDurableNamespaces, UnwrapConfig } from "@cloudflare/config";
+ * import { defineWorker } from "cf/config";
+ * import type { InferDurableNamespaces, UnwrapConfig } from "cf/config";
  *
  * const config = defineWorker({
  *   exports: {
@@ -352,7 +351,7 @@ export type InferEnv<TUnwrappedConfig> = MergeEnv<ExtractEnv<TUnwrappedConfig>>;
  * });
  *
  * type WorkerConfig = UnwrapConfig<typeof config>;
- * // Inferred as: "MyDurableObject" (the deleted tombstone is excluded)
+ * // Inferred as: "MyDurableObject" (the deleted class is excluded)
  * type DurableNamespaces = InferDurableNamespaces<WorkerConfig>;
  * ```
  */
