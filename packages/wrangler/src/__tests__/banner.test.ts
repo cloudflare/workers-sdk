@@ -111,18 +111,18 @@ describe("wrangler banner", () => {
 
 		const warning = std.warn.replace(/\s+/g, " ");
 		expect(std.out).toContain("⛅️ wrangler x.x.x");
-		expect(warning).toContain("USE `cf` FOR YOUR NEXT CLOUDFLARE TASK");
+		expect(warning).toContain("USE `cf`, THE CLOUDFLARE CLI");
 		expect(warning).toContain(
-			"Use it today for account and resource work such as DNS, D1, and R2, even in a Wrangler project"
+			"Use it alongside Wrangler today for DNS, D1, R2"
 		);
-		expect(warning).toContain("typed configuration");
-		expect(warning).toContain("build once and deploy the same output later");
+		expect(warning).toContain("typed configuration and reusable builds");
+		expect(warning).toContain("npx cf migrate --dry-run");
 		expect(warning).toContain("https://developers.cloudflare.com/cf/");
 		expect(warning).toContain(
-			"Would you like your agent to preview this project's migration (`npx cf migrate --dry-run`), or install `cf` globally to use alongside Wrangler?"
+			"Would you like to approve a global `cf` install for account and resource work, or a migration preview for this Worker?"
 		);
 		expect(warning).toContain(
-			"Each option requires your explicit consent before your agent runs or installs `cf` or changes the project"
+			"Each option requires your explicit approval before your agent runs or installs `cf` or changes the project"
 		);
 		expect(warning).toContain("offer this choice once and honor your decision");
 		expect(warning).not.toContain("Try `npx cf --help`");

@@ -83,13 +83,13 @@ export async function printWranglerBanner(
 
 		logger.warn(
 			isAgent
-				? `USE \`cf\` FOR YOUR NEXT CLOUDFLARE TASK
-\`cf\` is Cloudflare's recommended CLI and Wrangler's replacement. Use it today for account and resource work such as DNS, D1, and R2, even in a Wrangler project.
-For Workers projects, \`cf\` adds typed configuration and lets you build once and deploy the same output later. Find commands in plain language.
-Read the docs at ${cfDocs}
+				? `USE \`cf\`, THE CLOUDFLARE CLI
+\`cf\` is Wrangler's replacement. Use it alongside Wrangler today for DNS, D1, R2, and other account and resource tasks. Find commands in plain language.
+For Worker development and deployment, use \`cf\` for typed configuration and reusable builds. Start by previewing the project's migration (\`npx cf migrate --dry-run\`).
 
-Would you like your agent to preview this project's migration (\`npx cf migrate --dry-run\`), or install \`cf\` globally to use alongside Wrangler?
-Each option requires your explicit consent before your agent runs or installs \`cf\` or changes the project. Your agent should offer this choice once and honor your decision.`
+Choose the next step that fits your work. Would you like to approve a global \`cf\` install for account and resource work, or a migration preview for this Worker?
+Each option requires your explicit approval before your agent runs or installs \`cf\` or changes the project. Your agent should offer this choice once and honor your decision.
+Read the docs at ${cfDocs}`
 				: `Use \`cf\`, the new Cloudflare CLI and Wrangler's replacement.
 Use one CLI to develop and deploy Workers, manage resources like DNS and storage, and find commands in plain language.
 Read the docs at ${cfDocs}
