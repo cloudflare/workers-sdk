@@ -1299,6 +1299,46 @@ describe("flagship", () => {
 				]);
 			});
 
+			it("removes an existing 0% percentage rule with --percentage 0", async ({
+				expect,
+			}) => {
+				const body = mockFlagAndCapture([
+					proRule,
+					{
+						priority: 2,
+						conditions: [],
+						serve_variation: "off",
+						rollout: { percentage: 0 },
+					},
+					betaRule,
+				]);
+				await runWrangler(
+					"flagship flags rollout app-1 new-ui --to on --percentage 0"
+				);
+				const sent = (await body) as { rules: unknown[] };
+				expect(sent.rules).toEqual([proRule, betaRule]);
+			});
+
+			it("appends at the highest priority plus one when the API returns rules out of order", async ({
+				expect,
+			}) => {
+				const body = mockFlagAndCapture([betaRule, proRule]);
+				await runWrangler(
+					"flagship flags rollout app-1 new-ui --to on --percentage 25"
+				);
+				const sent = (await body) as { rules: unknown[] };
+				expect(sent.rules).toEqual([
+					betaRule,
+					proRule,
+					{
+						priority: 4,
+						conditions: [],
+						serve_variation: "on",
+						rollout: { percentage: 25 },
+					},
+				]);
+			});
+
 			it("updates the percentage rule in place when the API returns rules out of order", async ({
 				expect,
 			}) => {
