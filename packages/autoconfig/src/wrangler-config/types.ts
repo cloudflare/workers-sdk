@@ -35,6 +35,8 @@ export interface MigrationResult {
 }
 
 export interface OutputComment {
+	/** Whether the comment is a TODO to resolve before deploying. Defaults to `true`. */
+	blocking?: boolean;
 	docsUrl?: string;
 	message: string;
 }

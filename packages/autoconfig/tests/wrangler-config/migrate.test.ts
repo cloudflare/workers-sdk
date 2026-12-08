@@ -117,7 +117,9 @@ describe("migrateWranglerConfig", () => {
 			);
 
 			expect(result.status).toBe("complete");
-			expect(result.followUps).toEqual([]);
+			expect(
+				result.followUps.map(({ blocking, code }) => ({ blocking, code }))
+			).toEqual([{ blocking: false, code: "self-binding" }]);
 			expect(output).toMatchSnapshot();
 			expect(vi.mocked(installPackages)).not.toHaveBeenCalled();
 		}
