@@ -4,6 +4,7 @@ import chalk from "chalk";
 import semiver from "semiver";
 import supportsColor from "supports-color";
 import { version as wranglerVersion } from "../package.json";
+import { printCfMigrationNotice } from "./cf-migration-notice";
 import { logger } from "./logger";
 import { updateCheck } from "./update-check";
 import { getActiveProfile, getAuthFromEnv } from "./user";
@@ -91,4 +92,6 @@ After installation, run Wrangler with \`npx wrangler\`.`
 			);
 		}
 	}
+
+	printCfMigrationNotice("human");
 }

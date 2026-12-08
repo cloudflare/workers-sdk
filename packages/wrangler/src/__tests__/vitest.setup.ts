@@ -151,6 +151,9 @@ vi.mock("../update-check", async (importOriginal) => {
 	};
 });
 
+// Keep the global migration warning out of unrelated command output assertions.
+vi.mock("../cf-migration-notice", () => ({ printCfMigrationNotice: vi.fn() }));
+
 beforeAll(() => {
 	msw.listen({
 		onUnhandledRequest: (request) => {
