@@ -3,7 +3,12 @@ import { createCommand } from "../../core/create-command";
 import { logger } from "../../logger";
 import { toFlagInput } from "../client";
 import { renderFlag } from "../render";
-import { confirmRuleReplacement, parseWeights } from "../shared";
+import {
+	assertNoStaticCatchAll,
+	assertVariationsExist,
+	isPercentageRule,
+	parseWeights,
+} from "../shared";
 import { flagStoreArgDefinitions, withFlagStore } from "../store";
 import type { Rule } from "../client";
 
@@ -54,8 +59,9 @@ export const flagshipFlagsSplitCommand = createCommand({
 			type: "boolean",
 			alias: "y",
 			default: false,
+			deprecated: true,
 			description:
-				"Skip the confirmation prompt when this split replaces existing targeting rules",
+				"No longer needed, because splits no longer replace targeting rules",
 		},
 		json: {
 			type: "boolean",
@@ -65,7 +71,7 @@ export const flagshipFlagsSplitCommand = createCommand({
 		...flagStoreArgDefinitions,
 	},
 	positionalArgs: ["app-id", "key"],
-	async handler(args, { config, confirm }) {
+	async handler(args, { config }) {
 		const { appId, key } = args;
 		const flag = await withFlagStore(args, config, appId, async (store) => {
 			const current = await store.getFlag(key);
@@ -78,19 +84,22 @@ export const flagshipFlagsSplitCommand = createCommand({
 					);
 				}
 			}
+			assertNoStaticCatchAll(current.rules, "split");
 			const total = Object.values(weights).reduce(
 				(sum, weight) => sum + weight,
 				0
 			);
 			let cumulative = 0;
-			let priority = 1;
-			const rules: Rule[] = [];
+			const keptRules = current.rules.filter((rule) => !isPercentageRule(rule));
+			let priority =
+				keptRules.reduce((max, rule) => Math.max(max, rule.priority), 0) + 1;
+			const splitRules: Rule[] = [];
 			for (const [variation, weight] of Object.entries(weights)) {
 				if (weight === 0) {
 					continue;
 				}
 				cumulative += (weight / total) * 100;
-				rules.push({
+				splitRules.push({
 					priority: priority++,
 					conditions: [],
 					serve_variation: variation,
@@ -100,25 +109,16 @@ export const flagshipFlagsSplitCommand = createCommand({
 					},
 				});
 			}
-			const confirmed = await confirmRuleReplacement(current.rules, {
-				json: args.json,
-				force: args.force,
-				action: "split",
-				confirm,
-			});
-			if (!confirmed) {
-				return undefined;
-			}
+			const rules = [...keptRules, ...splitRules];
+			const defaultVariation =
+				args.defaultVariation ?? current.default_variation;
+			assertVariationsExist(current.variations, defaultVariation, rules);
 			return store.updateFlag(key, {
 				...toFlagInput(current),
-				default_variation: args.defaultVariation ?? current.default_variation,
+				default_variation: defaultVariation,
 				rules,
 			});
 		});
-		if (flag === undefined) {
-			logger.log("Aborting split.");
-			return;
-		}
 		if (args.json) {
 			logger.json(flag);
 			return;

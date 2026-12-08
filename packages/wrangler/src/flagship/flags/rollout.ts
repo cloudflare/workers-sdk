@@ -3,8 +3,14 @@ import { createCommand } from "../../core/create-command";
 import { logger } from "../../logger";
 import { toFlagInput } from "../client";
 import { renderFlag } from "../render";
-import { confirmRuleReplacement } from "../shared";
+import {
+	assertNoStaticCatchAll,
+	assertVariationsExist,
+	isPercentageRule,
+	isStaticCatchAllRule,
+} from "../shared";
 import { flagStoreArgDefinitions, withFlagStore } from "../store";
+import type { Rule } from "../client";
 
 export const flagshipFlagsRolloutCommand = createCommand({
 	metadata: {
@@ -57,8 +63,9 @@ export const flagshipFlagsRolloutCommand = createCommand({
 			type: "boolean",
 			alias: "y",
 			default: false,
+			deprecated: true,
 			description:
-				"Skip the confirmation prompt when this rollout replaces existing targeting rules",
+				"No longer needed, because rollouts no longer replace targeting rules",
 		},
 		json: {
 			type: "boolean",
@@ -68,7 +75,7 @@ export const flagshipFlagsRolloutCommand = createCommand({
 		...flagStoreArgDefinitions,
 	},
 	positionalArgs: ["app-id", "key"],
-	async handler(args, { config, confirm }) {
+	async handler(args, { config }) {
 		const { appId, key } = args;
 		if (
 			!Number.isFinite(args.percentage) ||
@@ -79,7 +86,7 @@ export const flagshipFlagsRolloutCommand = createCommand({
 				telemetryMessage: "flagship rollout invalid percentage",
 			});
 		}
-		const flag = await withFlagStore(args, config, appId, async (store) => {
+		const result = await withFlagStore(args, config, appId, async (store) => {
 			const current = await store.getFlag(key);
 			if (!(args.to in current.variations)) {
 				throw new UserError(
@@ -95,42 +102,113 @@ export const flagshipFlagsRolloutCommand = createCommand({
 					{ telemetryMessage: "flagship rollout unknown fallback variation" }
 				);
 			}
-			const confirmed = await confirmRuleReplacement(current.rules, {
-				json: args.json,
-				force: args.force,
-				action: "rollout",
-				confirm,
-			});
-			if (!confirmed) {
-				return undefined;
+			if (clearing && !current.rules.some(isPercentageRule)) {
+				return { flag: current, updated: false };
 			}
-			return store.updateFlag(key, {
-				...toFlagInput(current),
-				default_variation: clearing ? current.default_variation : fallback,
-				rules: clearing
-					? []
-					: [
-							{
-								priority: 1,
-								conditions: [],
-								serve_variation: args.to,
-								rollout: {
-									percentage: args.percentage,
-									attribute: args.by,
-								},
-							},
-						],
+			const rules = buildRolloutRules(current.rules, {
+				to: args.to,
+				percentage: args.percentage,
+				by: args.by,
 			});
+			const defaultVariation = clearing ? current.default_variation : fallback;
+			assertVariationsExist(current.variations, defaultVariation, rules);
+			const updatedFlag = await store.updateFlag(key, {
+				...toFlagInput(current),
+				default_variation: defaultVariation,
+				rules,
+			});
+			return { flag: updatedFlag, updated: true };
 		});
-		if (flag === undefined) {
-			logger.log("Aborting rollout.");
-			return;
-		}
+		const { flag, updated } = result;
 		if (args.json) {
 			logger.json(flag);
+			return;
+		}
+		if (!updated) {
+			logger.log("No percentage rollout rule to remove; flag unchanged.");
 			return;
 		}
 		logger.log(`✅ Updated rollout for flag\n`);
 		logger.log(renderFlag(flag));
 	},
 });
+
+/**
+ * Computes the rules for a rollout without touching any targeting rules.
+ *
+ * An existing percentage rule is updated in place (keeping its priority and,
+ * unless `by` is given, its bucketing attribute). Otherwise a new percentage
+ * rule is appended after every existing rule. A percentage of 0 removes the
+ * percentage rule.
+ *
+ * @param current The flag's current rules.
+ * @param options The variation, percentage and optional bucketing attribute.
+ * @returns The new rules for the flag.
+ */
+function buildRolloutRules(
+	current: Rule[],
+	options: { to: string; percentage: number; by?: string }
+): Rule[] {
+	const percentageRules = current.filter(isPercentageRule);
+	if (percentageRules.length > 1) {
+		throw new UserError(
+			`This flag has multiple percentage rules (at priorities ${percentageRules.map((rule) => rule.priority).join(", ")}), likely from \`wrangler flagship flags split\`, so a single rollout is ambiguous. Use \`wrangler flagship flags split\` to replace them, or \`wrangler flagship flags rules update --priority <N>\` to change one.`,
+			{ telemetryMessage: "flagship rollout multiple percentage rules" }
+		);
+	}
+	const [existing] = percentageRules;
+
+	if (options.percentage === 0) {
+		return current.filter((rule) => rule !== existing);
+	}
+
+	if (existing === undefined) {
+		// Only the append path needs this check: an existing percentage rule must
+		// already come before any static catch-all, so updating it in place is
+		// safe, and a 100% update is caught by the shadowing check below.
+		assertNoStaticCatchAll(current, "rollout");
+		const maxPriority = current.reduce(
+			(max, rule) => Math.max(max, rule.priority),
+			0
+		);
+		return [
+			...current,
+			{
+				priority: maxPriority + 1,
+				conditions: [],
+				serve_variation: options.to,
+				rollout: { percentage: options.percentage, attribute: options.by },
+			},
+		];
+	}
+
+	const laterRules = current.filter(
+		(rule) => rule.priority > existing.priority
+	);
+	if (options.percentage === 100 && laterRules.length > 0) {
+		const shadowed = `Rolling out to 100% would make the rule at priority ${existing.priority} match all traffic, so the rules after it would never be reached.`;
+		// Moving the percentage rule after a static catch-all would itself be
+		// rejected, so only suggest reordering when there is none.
+		const catchAll = laterRules.find(isStaticCatchAllRule);
+		const hint =
+			catchAll === undefined
+				? "Use `wrangler flagship flags rules reorder --order <priorities>` to move the percentage rule last, or `wrangler flagship flags rules update` or `wrangler flagship flags rules delete` to adjust those rules first."
+				: `The rule at priority ${catchAll.priority} already serves "${catchAll.serve_variation}" to all remaining traffic. Use \`wrangler flagship flags rules delete\` or \`wrangler flagship flags rules update\` to remove or change that rule first.`;
+		throw new UserError(`${shadowed} ${hint}`, {
+			telemetryMessage: "flagship rollout full rollout shadows rules",
+		});
+	}
+	return current.map((rule) =>
+		rule === existing
+			? {
+					...rule,
+					serve_variation: options.to,
+					rollout: {
+						...rule.rollout,
+						percentage: options.percentage,
+						attribute: options.by ?? rule.rollout?.attribute,
+					},
+				}
+			: rule
+	);
+}
