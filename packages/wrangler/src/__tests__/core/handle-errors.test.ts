@@ -298,6 +298,66 @@ describe("getErrorType", () => {
 			expect(getErrorType(error)).not.toBe("ConnectionTimeout");
 		});
 
+		it("should NOT blame Cloudflare when undici 7 UND_ERR_CONNECT_TIMEOUT names a non-Cloudflare proxy hostname without a scheme", ({
+			expect,
+		}) => {
+			const proxyTimeout = Object.assign(
+				new Error(
+					"Connect Timeout Error (attempted address: proxy.invalid:8080, timeout: 10000ms)"
+				),
+				{ code: "UND_ERR_CONNECT_TIMEOUT" }
+			);
+			const error = new ErrorAuthServerUnreachable(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (UND_ERR_CONNECT_TIMEOUT).",
+				{
+					cause: new TypeError("fetch failed", { cause: proxyTimeout }),
+					telemetryMessage: false,
+				}
+			);
+
+			expect(getErrorType(error)).not.toBe("ConnectionTimeout");
+		});
+
+		it("should return 'ConnectionTimeout' when undici 7 UND_ERR_CONNECT_TIMEOUT lists raw IP addresses inside a Cloudflare wrapper", ({
+			expect,
+		}) => {
+			const ipTimeout = Object.assign(
+				new Error(
+					"Connect Timeout Error (attempted addresses: 2606:4700::6810:84e5:443, 104.16.132.229:443, timeout: 10000ms)"
+				),
+				{ code: "UND_ERR_CONNECT_TIMEOUT" }
+			);
+			const error = new ErrorAuthServerUnreachable(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (UND_ERR_CONNECT_TIMEOUT).",
+				{
+					cause: new TypeError("fetch failed", { cause: ipTimeout }),
+					telemetryMessage: false,
+				}
+			);
+
+			expect(getErrorType(error)).toBe("ConnectionTimeout");
+		});
+
+		it("should NOT classify an indeterminate UND_ERR_CONNECT_TIMEOUT inside a UserError with a dashboard help link as 'ConnectionTimeout'", ({
+			expect,
+		}) => {
+			const ipTimeout = Object.assign(
+				new Error(
+					"Connect Timeout Error (attempted address: 93.184.216.34:443, timeout: 10000ms)"
+				),
+				{ code: "UND_ERR_CONNECT_TIMEOUT" }
+			);
+			const error = new UserError(
+				"Webhook timed out. Manage API tokens at https://dash.cloudflare.com/profile/api-tokens.",
+				{
+					cause: new TypeError("fetch failed", { cause: ipTimeout }),
+					telemetryMessage: "webhook timeout",
+				}
+			);
+
+			expect(getErrorType(error)).toBe("UserError");
+		});
+
 		it("should NOT return 'ConnectionTimeout' for non-Cloudflare URLs", ({
 			expect,
 		}) => {
@@ -818,6 +878,23 @@ describe("handleError", () => {
 				);
 			}
 		);
+
+		it("should NOT log a corporate proxy warning for DEPTH_ZERO_SELF_SIGNED_CERT on non-Cloudflare endpoints", async ({
+			expect,
+		}) => {
+			const tlsCause = Object.assign(new Error("self-signed certificate"), {
+				code: "DEPTH_ZERO_SELF_SIGNED_CERT",
+			});
+			const error = new Error("Failed to fetch https://localhost:8787/health", {
+				cause: new TypeError("fetch failed", { cause: tlsCause }),
+			});
+
+			await handleError(error, {}, []);
+
+			expect(std.warn).not.toContain(
+				"Wrangler detected that a corporate proxy or VPN might be enabled"
+			);
+		});
 
 		it("should log a connectivity warning for wrapped fetch failed errors without a certificate cause", async ({
 			expect,

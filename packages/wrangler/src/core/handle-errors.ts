@@ -1,4 +1,5 @@
 import assert from "node:assert";
+import { isIP } from "node:net";
 import { ApiError } from "@cloudflare/containers-shared";
 import {
 	AuthenticationError,
@@ -52,9 +53,10 @@ const SSL_CERT_ERROR_CODES = new Set([
 	"UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
 	"UNABLE_TO_VERIFY_LEAF_SIGNATURE",
 	"SELF_SIGNED_CERT_IN_CHAIN",
-	"DEPTH_ZERO_SELF_SIGNED_CERT",
 	"CERT_UNTRUSTED",
 ]);
+
+const DEPTH_ZERO_SELF_SIGNED_CERT_CODE = "DEPTH_ZERO_SELF_SIGNED_CERT";
 
 const MAX_CAUSE_DEPTH = 10;
 
@@ -177,16 +179,30 @@ function collectUserFacingDetails(e: unknown): string[] {
  * intercepts HTTPS traffic.
  */
 function isCertificateError(e: unknown): boolean {
-	return collectErrorChain(e).some((entry) => {
+	const chain = collectErrorChain(e);
+	let hasDepthZeroSelfSignedCert = false;
+	for (const entry of chain) {
 		const code = readErrorCode(entry);
 		if (code && SSL_CERT_ERROR_CODES.has(code)) {
 			return true;
 		}
+		if (code === DEPTH_ZERO_SELF_SIGNED_CERT_CODE) {
+			hasDepthZeroSelfSignedCert = true;
+		}
 		const message = entry instanceof Error ? entry.message : String(entry);
-		return SSL_CERT_ERROR_MESSAGES.some((errorText) =>
-			message.includes(errorText)
-		);
-	});
+		if (
+			SSL_CERT_ERROR_MESSAGES.some((errorText) => message.includes(errorText))
+		) {
+			return true;
+		}
+	}
+	// A depth-0 self-signed leaf certificate commonly comes from a local HTTPS
+	// dev server or custom origin, so only attribute it to a corporate proxy or
+	// VPN when the failing request targeted a Cloudflare endpoint.
+	return (
+		hasDepthZeroSelfSignedCert &&
+		chain.some((entry) => isCloudflareEndpoint(entry))
+	);
 }
 
 /**
@@ -325,6 +341,47 @@ function isCloudflareAPIDNSError(e: unknown): boolean {
 	return chain.some((entry) => isCloudflareEndpoint(entry));
 }
 
+function extractHostFromAddress(rawAddress: string): string | undefined {
+	const trimmed = rawAddress.trim();
+	if (!trimmed) {
+		return undefined;
+	}
+	const bracketed = trimmed.match(/^\[([^\]]+)\](?::\d+)?$/);
+	if (bracketed) {
+		return bracketed[1];
+	}
+	if (isIP(trimmed) !== 0) {
+		return trimmed;
+	}
+	const withoutPort = trimmed.replace(/:\d+$/, "");
+	return withoutPort.length > 0 ? withoutPort : undefined;
+}
+
+/**
+ * Check whether a timeout error's own message explicitly names a non-Cloudflare
+ * target (such as a broken corporate proxy URL or an undici 7
+ * `attempted address: proxy.invalid:8080` hostname). Raw IP literals remain
+ * indeterminate so direct Cloudflare API connect timeouts still match via an
+ * outer wrapper.
+ */
+function hasExplicitNonCloudflareTimeoutTarget(message: string): boolean {
+	if (/https?:\/\/\S+/i.test(message)) {
+		return true;
+	}
+	const attemptedMatch = message.match(
+		/\battempted address(?:es)?:\s*([^)]+?)(?:,\s*timeout:|\)|$)/i
+	);
+	if (attemptedMatch) {
+		for (const rawEntry of attemptedMatch[1].split(",")) {
+			const host = extractHostFromAddress(rawEntry);
+			if (host && isIP(host) === 0 && !isCloudflareAPI(host)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 /**
  * Connection timeouts to Cloudflare's API are caused by slow networks or
  * connectivity problems, so we present a helpful message instead of
@@ -349,8 +406,7 @@ function isCloudflareAPIConnectionTimeoutError(e: unknown): boolean {
 		return false;
 	}
 
-	let hasIndeterminateConnectTimeout = false;
-	let hasIndeterminateAbortTimeout = false;
+	let hasIndeterminateTarget = false;
 	for (const timeoutEntry of timeoutEntries) {
 		const message =
 			timeoutEntry instanceof Error
@@ -359,30 +415,20 @@ function isCloudflareAPIConnectionTimeoutError(e: unknown): boolean {
 		if (isCloudflareAPI(message)) {
 			return true;
 		}
-		// If the timeout error itself explicitly names a non-Cloudflare URL
-		// (e.g. a broken corporate proxy), do not blame Cloudflare via an outer wrapper.
-		if (/https?:\/\/\S+/i.test(message)) {
+		// If the timeout error itself explicitly names a non-Cloudflare URL or
+		// hostname (e.g. a broken corporate proxy), do not blame Cloudflare via an
+		// outer wrapper.
+		if (hasExplicitNonCloudflareTimeoutTarget(message)) {
 			continue;
 		}
-		if (readErrorCode(timeoutEntry) === "UND_ERR_CONNECT_TIMEOUT") {
-			hasIndeterminateConnectTimeout = true;
-		} else {
-			hasIndeterminateAbortTimeout = true;
-		}
+		hasIndeterminateTarget = true;
 	}
 
-	if (hasIndeterminateConnectTimeout) {
-		return chain.some((entry) => {
-			const message = entry instanceof Error ? entry.message : String(entry);
-			return isCloudflareAPI(message);
-		});
+	if (!hasIndeterminateTarget) {
+		return false;
 	}
 
-	if (hasIndeterminateAbortTimeout) {
-		return chain.some((entry) => isCloudflareEndpoint(entry));
-	}
-
-	return false;
+	return chain.some((entry) => isCloudflareEndpoint(entry));
 }
 
 /**
