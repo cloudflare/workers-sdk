@@ -1,5 +1,13 @@
 import { describe, it } from "vitest";
-import { mayContainTransaction, trimSqlQuery } from "../src/d1-splitter";
+import { findCompleteStatementEnd } from "../src/d1-splitter";
+import {
+	mayContainTransaction,
+	trimSqlQuery as trimWithScanner,
+} from "../src/d1-trimmer";
+
+function trimSqlQuery(sql: string): string {
+	return trimWithScanner(sql, findCompleteStatementEnd);
+}
 
 describe("mayContainTransaction()", () => {
 	it("should return false if there for regular queries", ({ expect }) => {

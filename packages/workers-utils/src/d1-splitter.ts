@@ -1,4 +1,4 @@
-import { UserError } from "./errors";
+import { trimSqlQuery } from "./d1-trimmer";
 
 // Port of SQLite's sqlite3_complete() scanner: https://github.com/sqlite/sqlite/blob/version-3.44.2/src/complete.c
 
@@ -18,7 +18,7 @@ export function mayContainMultipleStatements(sql: string): boolean {
  * Split an SQLQuery into an array of statements
  */
 export function splitSqlQuery(sql: string): string[] {
-	const trimmedSql = trimSqlQuery(sql);
+	const trimmedSql = trimSqlQuery(sql, findCompleteStatementEnd);
 	if (!mayContainMultipleStatements(trimmedSql)) {
 		return [trimmedSql];
 	}
@@ -28,57 +28,6 @@ export function splitSqlQuery(sql: string): string[] {
 	} else {
 		return split;
 	}
-}
-
-// SQLite dumps can start with PRAGMA statements before the transaction.
-export function mayContainTransaction(sql: string): boolean {
-	return sql.includes("BEGIN TRANSACTION");
-}
-
-/** Removes SQLite's dump wrapper because D1 already runs the SQL in a transaction. */
-export function trimSqlQuery(sql: string): string {
-	if (sql.startsWith("\uFEFF")) {
-		sql = sql.slice(1);
-	}
-	if (!mayContainTransaction(sql)) {
-		return sql;
-	}
-
-	let begin: [number, number] | undefined;
-	let commit: [number, number] | undefined;
-	for (let start = 0; start < sql.length;) {
-		const { end, statementStart } = findCompleteStatementEnd(sql, start);
-		if (end === undefined) {
-			break;
-		}
-		if (statementStart !== undefined) {
-			const statement = sql.slice(statementStart, end);
-			if (statement === "BEGIN TRANSACTION;") {
-				if (begin) {
-					throw new UserError(
-						"Wrangler could not process the provided SQL file, as it contains several transactions.\nD1 runs your SQL in a transaction for you.\nPlease export an SQL file from your SQLite database and try again.",
-						{
-							telemetryMessage:
-								"d1 execute sql file contains multiple transactions",
-						}
-					);
-				}
-				begin = [statementStart, end];
-			} else if (begin && !commit && statement === "COMMIT;") {
-				commit = [statementStart, end];
-			}
-		}
-		start = end;
-	}
-	if (!begin) {
-		return sql;
-	}
-	return (
-		sql.slice(0, begin[0]) +
-		(commit
-			? sql.slice(begin[1], commit[0]) + sql.slice(commit[1])
-			: sql.slice(begin[1]))
-	);
 }
 
 /**
@@ -297,7 +246,13 @@ const transitions: Record<State, Record<Token, State>> = {
 	},
 };
 
-function findCompleteStatementEnd(
+/**
+ * Finds the next statement terminator and first SQL token.
+ * @param sql the SQL string to scan
+ * @param start the offset to start scanning from
+ * @returns the statement bounds, with no end for an unfinished statement
+ */
+export function findCompleteStatementEnd(
 	sql: string,
 	start: number
 ): {
