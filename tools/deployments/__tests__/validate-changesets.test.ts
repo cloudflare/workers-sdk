@@ -201,7 +201,7 @@ describe("validateChangesets()", () => {
 	it("should report errors for disallowed major bumps", ({ expect }) => {
 		const errors = validateChangesets(
 			new Map<string, PackageJSON>([
-				["@cloudflare/vitest-plugin", { name: "@cloudflare/vitest-plugin" }],
+				["@cloudflare/runtime-types", { name: "@cloudflare/runtime-types" }],
 				[
 					"miniflare",
 					{
@@ -216,10 +216,10 @@ describe("validateChangesets()", () => {
 			]),
 			[
 				{
-					file: "major-vitest-plugin.md",
+					file: "major-runtime-types.md",
 					contents: dedent`
 						---
-						"@cloudflare/vitest-plugin": major
+						"@cloudflare/runtime-types": major
 						---
 
 						Release v1`,

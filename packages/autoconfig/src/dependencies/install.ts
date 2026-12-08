@@ -12,16 +12,12 @@ import {
 import { satisfies, subset, valid, validRange } from "semver";
 import { glob } from "tinyglobby";
 import { fileExists } from "../file-exists";
+import { CF_VITE_PLUGIN_VERSION_RANGE } from "../frameworks/utils/vite-plugin-version";
 import { getWranglerUpgradeSpec, isVersionSupported } from "./wrangler-version";
 import type { MigrationBundler } from "../wrangler-config/types";
 import type { PackageManager } from "@cloudflare/workers-utils";
 
 const VITE_PLUGIN = "@cloudflare/vite-plugin";
-/**
- * The Vite plugin versions that support the generated configuration: the v2
- * release candidates and every later v2 release.
- */
-export const VITE_PLUGIN_VERSION_RANGE = "^2.0.0-rc.0";
 // Managed specifiers need an installed-version check instead of range parsing.
 const MANAGED_VITE_PLUGIN_SPECIFIER =
 	/^(?:workspace:|file:|link:|portal:|catalog:)/;
@@ -289,13 +285,13 @@ function isCompatibleVitePluginRange(declaredVersion: string): boolean {
 	}
 	return (
 		validRange(declaredVersion) !== null &&
-		subset(declaredVersion, VITE_PLUGIN_VERSION_RANGE)
+		subset(declaredVersion, CF_VITE_PLUGIN_VERSION_RANGE)
 	);
 }
 
 /** Checks whether an exact version supports the generated configuration. */
 function isCompatibleVitePluginVersion(version: string): boolean {
-	return satisfies(version, VITE_PLUGIN_VERSION_RANGE, {
+	return satisfies(version, CF_VITE_PLUGIN_VERSION_RANGE, {
 		includePrerelease: true,
 	});
 }
@@ -623,7 +619,7 @@ export async function planVitePluginDependencyUpgrade(
 		dependency: {
 			dev: packageJson.dependencies?.[VITE_PLUGIN] === undefined,
 			name: VITE_PLUGIN,
-			version: VITE_PLUGIN_VERSION_RANGE,
+			version: CF_VITE_PLUGIN_VERSION_RANGE,
 		},
 	};
 }
