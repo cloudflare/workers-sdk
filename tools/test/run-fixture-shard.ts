@@ -98,14 +98,18 @@ if (require.main === module) {
 	console.log(
 		`Fixture group ${group}, shard ${values.shard}:\n${fixtures.join("\n")}`
 	);
-	// Use pnpm's Node entry point rather than a shell or Windows .cmd shim.
+	// Launch pnpm's own entry point rather than a shell or Windows .cmd shim.
+	// pnpm 12's is a native executable; older versions use a JS file.
 	// eslint-disable-next-line turbo/no-undeclared-env-vars -- pnpm provides this entry point to the root script, which runs outside Turbo
 	const pnpmPath = process.env.npm_execpath;
 	assert(pnpmPath, "Run this script with pnpm run test:ci:fixtures");
+	const [command, ...commandArgs] = /\.[cm]?js$/i.test(pnpmPath)
+		? [process.execPath, pnpmPath]
+		: [pnpmPath];
 	const result = spawnSync(
-		process.execPath,
+		command,
 		[
-			pnpmPath,
+			...commandArgs,
 			"run",
 			"test:ci",
 			"--summarize",
