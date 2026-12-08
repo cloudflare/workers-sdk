@@ -314,6 +314,160 @@ describe("deploy", () => {
 			);
 		});
 
+		it("should send event triggers of unlisted types to the API unchanged", async ({
+			expect,
+		}) => {
+			const events = [
+				{
+					type: "example.widget.created",
+					filter: { widget_id: "w-1", size: 3, archived: false },
+					targets: [{ type: "workflow", workflow_name: "my-workflow" }],
+				},
+				{
+					type: "cf.example.widget.created",
+					targets: [{ type: "workflow", workflow_name: "my-workflow" }],
+				},
+			];
+			writeWranglerConfig({
+				main: "index.js",
+				workflows: [
+					{
+						binding: "WORKFLOW",
+						name: "my-workflow",
+						class_name: "MyWorkflow",
+					},
+				],
+				triggers: { events },
+			});
+			await fs.promises.writeFile(
+				"index.js",
+				`
+                import { WorkflowEntrypoint } from 'cloudflare:workers';
+                export default {};
+                export class MyWorkflow extends WorkflowEntrypoint {};
+            `
+			);
+
+			let requestBody: unknown;
+			msw.use(
+				http.put("*/accounts/:accountId/workflows/:workflowName", () =>
+					HttpResponse.json(createFetchResult({ id: "mock-new-workflow-id" }))
+				),
+				http.put(
+					"*/accounts/:accountId/triggers/:scriptName",
+					async ({ request }) => {
+						requestBody = await request.text();
+						return HttpResponse.json(createFetchResult({}));
+					}
+				)
+			);
+			mockSubDomainRequest();
+			mockUploadWorkerRequest();
+
+			await runWrangler("deploy");
+
+			expect(requestBody).toBe(
+				JSON.stringify(
+					events.map((event) => ({
+						...event,
+						targets: event.targets.map((target) => ({
+							...target,
+							script_name: "test-name",
+						})),
+					}))
+				)
+			);
+			expect(std.out).toContain("event triggers: 2");
+		});
+
+		it("should report the API's rejection of an event trigger", async ({
+			expect,
+		}) => {
+			writeWranglerConfig({
+				main: "index.js",
+				workflows: [
+					{
+						binding: "WORKFLOW",
+						name: "my-workflow",
+						class_name: "MyWorkflow",
+					},
+				],
+				triggers: {
+					events: [
+						{
+							type: "example.widget.created",
+							filter: { widget_id: "w-1" },
+							targets: [{ type: "workflow", workflow_name: "my-workflow" }],
+						},
+					],
+				},
+			});
+			await fs.promises.writeFile(
+				"index.js",
+				`
+                import { WorkflowEntrypoint } from 'cloudflare:workers';
+                export default {};
+                export class MyWorkflow extends WorkflowEntrypoint {};
+            `
+			);
+
+			msw.use(
+				http.put("*/accounts/:accountId/workflows/:workflowName", () =>
+					HttpResponse.json(createFetchResult({ id: "mock-new-workflow-id" }))
+				),
+				http.put("*/accounts/:accountId/triggers/:scriptName", () =>
+					HttpResponse.json(
+						createFetchResult(null, false, [
+							{
+								code: 10001,
+								message: 'Unknown event type "example.widget.created".',
+							},
+						]),
+						{ status: 400 }
+					)
+				)
+			);
+			mockSubDomainRequest();
+			mockUploadWorkerRequest();
+
+			await expect(runWrangler("deploy")).rejects
+				.toThrowErrorMatchingInlineSnapshot(`
+				[Error: Trigger configuration for "test-name" was only partially updated:
+
+				  Event triggers:
+				    - Not updated for Worker "test-name": A request to the Cloudflare API (/accounts/some-account-id/triggers/test-name) failed.
+				      - Unknown event type "example.widget.created". [code: 10001]
+
+				Successful trigger changes were not rolled back.]
+			`);
+		});
+
+		it("should reject unlisted event targets that are not defined by the Worker", async ({
+			expect,
+		}) => {
+			writeWranglerConfig({
+				main: "index.js",
+				triggers: {
+					events: [
+						{
+							type: "example.widget.created",
+							targets: [
+								{
+									type: "workflow",
+									workflow_name: "missing-workflow",
+								},
+							],
+						},
+					],
+				},
+			});
+			await fs.promises.writeFile("index.js", "export default {};");
+
+			await expect(runWrangler("deploy")).rejects.toThrow(
+				'Event trigger "example.widget.created" targets Workflow "missing-workflow", but that Workflow is not defined by this Worker.'
+			);
+		});
+
 		it("should prompt to create a workers.dev subdomain before deploying owned Workflows", async ({
 			expect,
 		}) => {

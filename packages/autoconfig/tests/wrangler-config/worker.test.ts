@@ -65,6 +65,36 @@ describe("Workflow event migration", () => {
 		expect(result.output).not.toContain("triggers.event");
 	});
 
+	it("reports an event subscription of an unlisted type instead of migrating it", ({
+		expect,
+	}) => {
+		const result = convert({
+			name: "app",
+			compatibility_date: "2026-09-23",
+			exports: { Jobs: { type: "workflow", name: "jobs" } },
+			triggers: {
+				events: [
+					{
+						type: "example.widget.created",
+						filter: { widget_id: "w-1" },
+						targets: [{ type: "workflow", workflow_name: "jobs" }],
+					},
+				],
+			},
+		});
+		expect(
+			result.followUps.filter(({ code }) => code !== "self-binding")
+		).toMatchObject([
+			{
+				code: "unsupported-workflow-event",
+				blocking: true,
+				sourcePath: "triggers.events.0",
+				message: expect.stringContaining('"example.widget.created"'),
+			},
+		]);
+		expect(result.output).not.toContain("events:");
+	});
+
 	it("does not duplicate events when a binding and export declare the same Workflow", ({
 		expect,
 	}) => {

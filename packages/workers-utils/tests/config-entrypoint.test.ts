@@ -39,9 +39,15 @@ test("published config entry points share runtime values", ({ expect }) => {
 				"validateAssetsOptions",
 				"NonDirectoryAssetsDirError",
 				"NonExistentAssetsDirError",
+				"isArtifactsEventTrigger",
 			].includes(name)
 		) {
 			expect(value).toBeTypeOf("function");
+			expect(legacy).not.toHaveProperty(name);
+			continue;
+		}
+		if (name === "ARTIFACTS_EVENT_TYPE_PREFIX") {
+			expect(value).toBe("cf.artifacts.");
 			expect(legacy).not.toHaveProperty(name);
 			continue;
 		}

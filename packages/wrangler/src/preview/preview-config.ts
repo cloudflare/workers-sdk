@@ -308,10 +308,10 @@ export function convertTopLevelSetting(
 				return {
 					bindingLimitationName:
 						hasCrons && hasEvents
-							? "Cron and Artifacts event triggers"
+							? "Cron and event triggers"
 							: hasCrons
 								? "Cron triggers"
-								: "Artifacts event triggers",
+								: "Event triggers",
 				};
 			}
 			break;

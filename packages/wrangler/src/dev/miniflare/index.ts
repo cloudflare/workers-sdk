@@ -31,9 +31,9 @@ import type {
 	ServiceFetch,
 } from "@cloudflare/workers-utils";
 import type {
-	ArtifactsEventTrigger,
 	Config,
 	ContainerEngine,
+	EventTrigger,
 } from "@cloudflare/workers-utils/config";
 import type {
 	RemoteProxyConnectionString,
@@ -92,7 +92,7 @@ export interface ConfigBundle {
 	routes: string[] | undefined;
 	queueConsumers: Config["queues"]["consumers"];
 	connectHandlers: ConnectHandler[];
-	artifactsEvents: ArtifactsEventTrigger[];
+	eventTriggers: EventTrigger[];
 	localProtocol: "http" | "https";
 	localUpstream: string | undefined;
 	upstreamProtocol: "http" | "https";

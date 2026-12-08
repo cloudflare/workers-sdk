@@ -359,7 +359,7 @@ async function resolveTriggers(
 				: {}),
 		})) ?? [];
 
-	const artifactsEvents =
+	const eventTriggers =
 		config.triggers.events?.map<Extract<Trigger, { type: "artifacts-event" }>>(
 			(event) => ({ type: "artifacts-event", event })
 		) ?? [];
@@ -369,7 +369,7 @@ async function resolveTriggers(
 		...queueConsumers,
 		...crons,
 		...connectHandlers,
-		...artifactsEvents,
+		...eventTriggers,
 	];
 }
 
