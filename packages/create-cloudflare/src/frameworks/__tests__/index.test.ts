@@ -9,7 +9,7 @@ import honoPages from "templates/hono/pages/c3";
 import honoWorkers from "templates/hono/workers/c3";
 import nuxt from "templates/nuxt/c3";
 import tanstackStart from "templates/tanstack-start/c3";
-import { afterEach, describe, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, test, vi } from "vitest";
 import { getFrameworkCli, runFrameworkGenerator } from "..";
 import { createTestContext } from "../../__tests__/helpers";
 import frameworkCliVersions from "../package.json";
@@ -20,6 +20,18 @@ vi.mock("@cloudflare/cli-shared-helpers");
 vi.mock("helpers/pnpmBuildApprovals");
 
 describe.each([honoPages, honoWorkers])("Hono $platform", (template) => {
+	beforeEach(() => {
+		// These tests check generator arguments independently of the host's Node.js version.
+		vi.stubGlobal("process", {
+			...process,
+			versions: { ...process.versions, node: "24.22.0" },
+		});
+	});
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
 	test.for([
 		{ pm: "npm", version: "11.7.0" },
 		{ pm: "pnpm", version: "10.33.0" },
@@ -150,7 +162,7 @@ describe("framework CLI Node.js requirements", () => {
 				await expect(
 					runFrameworkGenerator(ctx, [ctx.project.name])
 				).rejects.toThrow(
-					`Hono requires Node.js ^22.23.0 || ^24.22.0 || ^26.12.0. You are using Node.js ${nodeVersion}. Please upgrade Node.js and try again.`
+					`Hono requires Node.js ^22.23.0 || ^24.22.0 || ^26.12.0. You are using Node.js ${nodeVersion}. Please use a supported Node.js version and try again.`
 				);
 				expect(runCommand).not.toHaveBeenCalled();
 			}
@@ -216,7 +228,7 @@ describe("framework CLI Node.js requirements", () => {
 					await expect(
 						runFrameworkGenerator(ctx, [ctx.project.name])
 					).rejects.toThrow(
-						`Astro requires Node.js >=22.23.4. You are using Node.js ${nodeVersion}. Please upgrade Node.js and try again.`
+						`Astro requires Node.js >=22.23.4. You are using Node.js ${nodeVersion}. Please use a supported Node.js version and try again.`
 					);
 					expect(runCommand).not.toHaveBeenCalled();
 				}
@@ -268,7 +280,7 @@ describe("framework CLI Node.js requirements", () => {
 					await expect(
 						runFrameworkGenerator(ctx, ["init", ctx.project.name])
 					).rejects.toThrow(
-						`Nuxt requires Node.js ^22.21.0 || ^24.11.0 || >=26.0.0. You are using Node.js ${nodeVersion}. Please upgrade Node.js and try again.`
+						`Nuxt requires Node.js ^22.21.0 || ^24.11.0 || >=26.0.0. You are using Node.js ${nodeVersion}. Please use a supported Node.js version and try again.`
 					);
 					expect(runCommand).not.toHaveBeenCalled();
 				}
@@ -314,7 +326,7 @@ describe("framework CLI Node.js requirements", () => {
 				await expect(
 					runFrameworkGenerator(ctx, ["create", ctx.project.name])
 				).rejects.toThrow(
-					`TanStack Start requires Node.js ^20.17.0 || >=22.9.0. You are using Node.js ${nodeVersion}. Please upgrade Node.js and try again.`
+					`TanStack Start requires Node.js ^20.17.0 || >=22.9.0. You are using Node.js ${nodeVersion}. Please use a supported Node.js version and try again.`
 				);
 				expect(runCommand).not.toHaveBeenCalled();
 			}

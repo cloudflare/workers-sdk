@@ -43,7 +43,7 @@ export const runFrameworkGenerator = async (
 		!semver.satisfies(nodeVersion, requiredNodeVersion)
 	) {
 		throw new Error(
-			`${ctx.template.displayName} requires Node.js ${requiredNodeVersion}. You are using Node.js ${nodeVersion}. Please upgrade Node.js and try again.`
+			`${ctx.template.displayName} requires Node.js ${requiredNodeVersion}. You are using Node.js ${nodeVersion}. Please use a supported Node.js version and try again.`
 		);
 	}
 

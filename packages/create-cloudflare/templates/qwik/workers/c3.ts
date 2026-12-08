@@ -118,6 +118,7 @@ const config: TemplateConfig = {
 		devDependencies: {
 			// Match Qwik's adapter: newer Workers types require a newer TypeScript
 			// than Qwik's starter provides.
+			// Keep the range in sync with packages/autoconfig/src/frameworks/qwik.ts.
 			"@cloudflare/workers-types": "^4.20251228.0",
 		},
 		scripts: {
