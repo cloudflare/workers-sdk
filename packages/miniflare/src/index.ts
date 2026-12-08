@@ -3299,7 +3299,7 @@ export class Miniflare {
 		return this.#runtimeMutex.runWith(() => this.#setOptions(opts));
 	}
 
-	dispatchFetch: DispatchFetch = async (input, init) => {
+	dispatchFetch: DispatchFetch = async (input, init, options) => {
 		this.#checkDisposed();
 		await this.ready;
 
@@ -3325,7 +3325,8 @@ export class Miniflare {
 			this.#runtimeDispatcher,
 			actualRuntimeOrigin,
 			userRuntimeOrigin,
-			cfBlob
+			cfBlob,
+			options
 		);
 
 		// Pass `forward` as the input, not `init`, so its body keeps a known length.

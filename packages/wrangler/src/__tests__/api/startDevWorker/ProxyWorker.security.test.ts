@@ -36,6 +36,20 @@ describe("remote preview request security", () => {
 			body += chunk;
 		});
 		req.on("end", () => {
+			if (req.url === "/redirect-external-and-back") {
+				res.writeHead(302, {
+					Location: new URL("/redirect-back", previewOrigin).href,
+				});
+				res.end();
+				return;
+			}
+			if (req.url === "/redirect-back") {
+				res.writeHead(302, {
+					Location: "http://worker.example:8787/callback",
+				});
+				res.end();
+				return;
+			}
 			if (req.url === "/redirect") {
 				res.writeHead(302, {
 					Location: new URL("/state", previewOrigin).href,
@@ -362,6 +376,52 @@ describe("remote preview request security", () => {
 			);
 		}
 	});
+
+	it.for([undefined, "Bearer app-token"])(
+		"authenticates programmatic redirect callbacks with Authorization %s",
+		async (authorization, { expect }) => {
+			const res = await worker.fetch(
+				"http://worker.example:8787/redirect-external-and-back",
+				{
+					headers: {
+						Origin: "https://frontend.example",
+						...(authorization ? { Authorization: authorization } : {}),
+					},
+				}
+			);
+			expect(res.status).toBe(200);
+			expect(await res.json()).toMatchObject({ previewToken: "preview-token" });
+			expect(forwarded).toHaveBeenCalledTimes(3);
+			const requests = forwarded.mock.calls.map(([req]) => ({
+				path: req.url,
+				authorization: req.headers.authorization,
+				previewToken: req.headers["cf-workers-preview-token"],
+			}));
+			expect(requests).toEqual([
+				{
+					path: "/redirect-external-and-back",
+					authorization,
+					previewToken: "preview-token",
+				},
+				{
+					path: "/redirect-back",
+					authorization: undefined,
+					previewToken: undefined,
+				},
+				{
+					path: "/callback",
+					authorization: undefined,
+					previewToken: "preview-token",
+				},
+			]);
+			for (const [req] of forwarded.mock.calls) {
+				expect(req.headers.origin).toBe("https://frontend.example");
+				expect(JSON.stringify(req.headers)).not.toContain(
+					worker.raw.proxy.secret
+				);
+			}
+		}
+	);
 
 	it("does not send programmatic authentication to WebSocket redirect targets", async ({
 		expect,

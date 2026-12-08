@@ -101,9 +101,19 @@ export async function fetch(
 	return new Response(response.body, response);
 }
 
+export interface DispatchFetchOptions {
+	/**
+	 * Authenticate requests to the local runtime, including redirects back to
+	 * it, without changing the redirectable request's application credentials.
+	 * Receives the current application Authorization header, or null if absent.
+	 */
+	unsafeRuntimeRequestAuthorization?: (authorization: string | null) => string;
+}
+
 export type DispatchFetch = (
 	input: RequestInfo,
-	init?: RequestInit<Partial<IncomingRequestCfProperties>>
+	init?: RequestInit<Partial<IncomingRequestCfProperties>>,
+	options?: DispatchFetchOptions
 ) => Promise<Response>;
 
 export type AnyHeaders = http.IncomingHttpHeaders | string[];
@@ -195,13 +205,15 @@ export class DispatchFetchDispatcher extends undici.Dispatcher {
 	 * @param userRuntimeOrigin 	Origin to treat as runtime request
 	 * 														(initial URL passed by user to `dispatchFetch()`)
 	 * @param cfBlob							`request.cf` blob override for runtime requests
+	 * @param options Options applied only when dispatching runtime requests
 	 */
 	constructor(
 		private readonly globalDispatcher: undici.Dispatcher,
 		private readonly runtimeDispatcher: undici.Dispatcher,
 		private readonly actualRuntimeOrigin: string,
 		private readonly userRuntimeOrigin: string,
-		cfBlob?: IncomingRequestCfProperties
+		cfBlob?: IncomingRequestCfProperties,
+		private readonly options?: DispatchFetchOptions
 	) {
 		super();
 		if (cfBlob !== undefined) {
@@ -220,6 +232,12 @@ export class DispatchFetchDispatcher extends undici.Dispatcher {
 		if (this.cfBlobJson !== undefined) {
 			// Only add this header if a `cf` override was set
 			headers.set(CoreHeaders.CF_BLOB, this.cfBlobJson);
+		}
+		const authorization = this.options?.unsafeRuntimeRequestAuthorization?.(
+			headers.get("Authorization")
+		);
+		if (authorization !== undefined) {
+			headers.set("Authorization", authorization);
 		}
 	}
 

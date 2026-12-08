@@ -2,7 +2,7 @@ import assert from "node:assert";
 import { EventEmitter } from "node:events";
 import { initDeployHelpersContext } from "@cloudflare/deploy-helpers/context";
 import { ParseError, UserError } from "@cloudflare/workers-utils";
-import { MiniflareCoreError, Request } from "miniflare";
+import { MiniflareCoreError } from "miniflare";
 import {
 	fetchKVGetValue,
 	fetchListResult,
@@ -279,14 +279,14 @@ function createWorkerObject(devEnv: DevEnv): Worker {
 
 			// In-process callers can simulate arbitrary origins. Authenticate this
 			// path so browser requests through the listener still undergo validation.
-			// Use Authorization so clients strip internal credentials on external
-			// redirects, while preserving the caller's cf override behavior.
-			const request = new Request(input, init);
-			request.headers.set(
-				"Authorization",
-				`${PROXY_WORKER_FETCH_AUTH_SCHEME} ${devEnv.proxy.secret} ${JSON.stringify(request.headers.get("Authorization"))}`
-			);
-			return proxyWorker.dispatchFetch(request);
+			return proxyWorker.dispatchFetch(input, init, {
+				unsafeRuntimeRequestAuthorization(authorization) {
+					// Authenticate each runtime hop without changing the redirectable
+					// request's application credentials or its cf override behavior.
+					// WebSocket clients also strip Authorization on external redirects.
+					return `${PROXY_WORKER_FETCH_AUTH_SCHEME} ${devEnv.proxy.secret} ${JSON.stringify(authorization)}`;
+				},
+			});
 		},
 		async queue(...args) {
 			assert(
