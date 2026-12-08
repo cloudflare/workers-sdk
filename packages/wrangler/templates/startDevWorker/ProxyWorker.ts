@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import {
 	createDeferred,
 	type DeferredPromise,
@@ -15,6 +16,7 @@ interface Env {
 	PROXY_CONTROLLER: Fetcher;
 	PROXY_CONTROLLER_AUTH_SECRET: string;
 	DURABLE_OBJECT: DurableObjectNamespace;
+	LOCAL_SERVER_HOSTNAME?: string;
 	// Set when the ProxyController can never reach this Worker, so requests
 	// fail with this message instead of queueing for a `play` that won't arrive.
 	UNSUPPORTED_RUNTIME_MESSAGE?: string;
@@ -127,6 +129,18 @@ export class ProxyWorker implements DurableObject {
 		for (const [request, deferredResponse] of this.getOrderedQueue()) {
 			this.requestRetryQueue.delete(request);
 			this.requestQueue.delete(request);
+
+			// Check the original request before rewriting headers or adding the
+			// developer's preview and Access credentials, including after a reload.
+			if (
+				proxyData.headers["cf-workers-preview-token"] !== undefined &&
+				!isAllowedRemotePreviewRequest(request, this.env.LOCAL_SERVER_HOSTNAME)
+			) {
+				deferredResponse.resolve(
+					new Response("Disallowed remote preview request", { status: 403 })
+				);
+				continue;
+			}
 
 			const outerUrl = new URL(request.url);
 			const headers = new Headers(request.headers);
@@ -329,6 +343,62 @@ export class ProxyWorker implements DurableObject {
 
 			attemptUserWorkerFetch();
 		}
+	}
+}
+
+/**
+ * Only the local preview origin may exercise the developer's remote credentials.
+ * Clients without browser provenance headers, such as curl, are still supported.
+ */
+function isAllowedRemotePreviewRequest(
+	request: Request,
+	serverHostname = "localhost"
+): boolean {
+	const site = request.headers.get("Sec-Fetch-Site");
+	if (site === "cross-site" || site === "same-site") {
+		return false;
+	}
+
+	const url = new URL(request.url);
+	const host = request.headers.get("Host");
+	if (host === null) {
+		return false;
+	}
+
+	try {
+		const hostUrl = new URL(`${url.protocol}//${host}`);
+		if (
+			hostUrl.username !== "" ||
+			hostUrl.password !== "" ||
+			hostUrl.pathname !== "/" ||
+			hostUrl.search !== "" ||
+			hostUrl.hash !== ""
+		) {
+			return false;
+		}
+
+		// Wildcard listeners support LAN access by IP, but must not accept an
+		// arbitrary DNS hostname that an attacker could rebind to this listener.
+		const hostname = hostUrl.hostname;
+		const configuredHost =
+			serverHostname.includes(":") && !serverHostname.startsWith("[")
+				? `[${serverHostname}]`
+				: serverHostname;
+		const configuredHostname = new URL(`http://${configuredHost}`).hostname;
+		const wildcardListener = ["0.0.0.0", "[::]"].includes(configuredHostname);
+		const ip = hostname.startsWith("[") ? hostname.slice(1, -1) : hostname;
+		if (
+			!["localhost", "127.0.0.1", "[::1]"].includes(hostname) &&
+			hostname !== configuredHostname &&
+			!(wildcardListener && isIP(ip) !== 0)
+		) {
+			return false;
+		}
+
+		const origin = request.headers.get("Origin");
+		return origin === null || origin === hostUrl.origin;
+	} catch {
+		return false;
 	}
 }
 
