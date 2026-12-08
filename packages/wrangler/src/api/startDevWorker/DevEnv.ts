@@ -2,7 +2,7 @@ import assert from "node:assert";
 import { EventEmitter } from "node:events";
 import { initDeployHelpersContext } from "@cloudflare/deploy-helpers/context";
 import { ParseError, UserError } from "@cloudflare/workers-utils";
-import { MiniflareCoreError } from "miniflare";
+import { MiniflareCoreError, Request } from "miniflare";
 import {
 	fetchKVGetValue,
 	fetchListResult,
@@ -26,7 +26,7 @@ import type {
 	ControllerEvent,
 	RuntimeController,
 } from "./BaseController";
-import type { ErrorEvent } from "./events";
+import type { ErrorEvent, ProxyWorkerRequestMetadata } from "./events";
 import type { Worker, WranglerStartDevWorkerInput } from "./types";
 
 type ControllerFactory<C extends Controller> = (devEnv: DevEnv) => C;
@@ -272,11 +272,23 @@ function createWorkerObject(devEnv: DevEnv): Worker {
 		patchConfig(config) {
 			return devEnv.config.patch(config);
 		},
-		async fetch(...args) {
+		async fetch(input, init) {
 			const { proxyWorker } = await devEnv.proxy.ready.promise;
 			await devEnv.proxy.runtimeMessageMutex.drained();
 
-			return proxyWorker.dispatchFetch(...args);
+			// In-process callers can simulate arbitrary origins. Authenticate this
+			// path so browser requests through the listener still undergo validation.
+			const request = new Request(input, init);
+			return proxyWorker.dispatchFetch(request, {
+				cf: {
+					...request.cf,
+					hostMetadata: {
+						type: "programmatic",
+						secret: devEnv.proxy.secret,
+						userMetadata: request.cf?.hostMetadata,
+					} satisfies ProxyWorkerRequestMetadata,
+				},
+			});
 		},
 		async queue(...args) {
 			assert(

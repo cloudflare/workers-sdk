@@ -16,9 +16,55 @@ type ProxyWorkerModule = {
 		env: { PROXY_CONTROLLER_AUTH_SECRET: string }
 	) => {
 		fetch(request: Request): Response | Promise<Response>;
+		requestQueue: Map<Request, unknown>;
 		requestRetryQueue: Map<Request, unknown>;
 	};
 };
+
+function createProxyWorker(userWorkerFetch: typeof globalThis.fetch) {
+	const workerModule = { exports: {} };
+	runInNewContext(proxyWorkerCode, {
+		module: workerModule,
+		exports: workerModule.exports,
+		require: createRequire(import.meta.url),
+		fetch: userWorkerFetch,
+		Request,
+		Response: class extends Response {
+			constructor(...args: ConstructorParameters<typeof Response>) {
+				super(...args);
+				Object.assign(this.headers, {
+					getAll: () => this.headers.getSetCookie(),
+				});
+			}
+		},
+		URL,
+		setTimeout,
+		// Node's Headers lacks the Workers getAll() method used by the proxy.
+		Headers: class extends Headers {
+			getAll() {
+				return this.getSetCookie();
+			}
+		},
+	});
+	const { ProxyWorker } = workerModule.exports as ProxyWorkerModule;
+
+	const secret = "proxy-controller-secret";
+	const proxy = new ProxyWorker(
+		{ getWebSockets: () => [] },
+		{ PROXY_CONTROLLER_AUTH_SECRET: secret }
+	);
+	function send(event: ProxyWorkerIncomingRequestBody) {
+		return proxy.fetch(
+			Object.assign(
+				new Request("http://controller", {
+					headers: { Authorization: secret },
+				}),
+				{ cf: { hostMetadata: event } }
+			)
+		);
+	}
+	return { proxy, send };
+}
 
 describe("ProxyWorker reload retries", () => {
 	it.for(["before", "after"] as const)(
@@ -29,47 +75,7 @@ describe("ProxyWorker reload retries", () => {
 				.fn<typeof globalThis.fetch>()
 				.mockReturnValueOnce(oldRequest.promise)
 				.mockResolvedValue(new Response("replacement worker"));
-			const workerModule = { exports: {} };
-			runInNewContext(proxyWorkerCode, {
-				module: workerModule,
-				exports: workerModule.exports,
-				require: createRequire(import.meta.url),
-				fetch: userWorkerFetch,
-				Request,
-				Response: class extends Response {
-					constructor(...args: ConstructorParameters<typeof Response>) {
-						super(...args);
-						Object.assign(this.headers, {
-							getAll: () => this.headers.getSetCookie(),
-						});
-					}
-				},
-				URL,
-				setTimeout,
-				// Node's Headers lacks the Workers getAll() method used by the proxy.
-				Headers: class extends Headers {
-					getAll() {
-						return this.getSetCookie();
-					}
-				},
-			});
-			const { ProxyWorker } = workerModule.exports as ProxyWorkerModule;
-
-			const secret = "proxy-controller-secret";
-			const proxy = new ProxyWorker(
-				{ getWebSockets: () => [] },
-				{ PROXY_CONTROLLER_AUTH_SECRET: secret }
-			);
-			function send(event: ProxyWorkerIncomingRequestBody) {
-				return proxy.fetch(
-					Object.assign(
-						new Request("http://controller", {
-							headers: { Authorization: secret },
-						}),
-						{ cf: { hostMetadata: event } }
-					)
-				);
-			}
+			const { proxy, send } = createProxyWorker(userWorkerFetch);
 			const oldOrigin = {
 				protocol: "http:",
 				hostname: "localhost",
@@ -116,4 +122,40 @@ describe("ProxyWorker reload retries", () => {
 			expect(await (await response).text()).toBe("replacement worker");
 		}
 	);
+});
+
+describe("ProxyWorker remote preview queue", () => {
+	it("validates requests queued before remote preview is ready", async ({
+		expect,
+	}) => {
+		const userWorkerFetch = vi.fn<typeof globalThis.fetch>();
+		const { proxy, send } = createProxyWorker(userWorkerFetch);
+		await send({ type: "pause" });
+		const request = new Request("http://localhost:8787/write", {
+			method: "POST",
+			headers: { Host: "localhost:8787", Origin: "https://attacker.example" },
+			body: "attacker",
+		});
+		const response = proxy.fetch(request);
+		expect(proxy.requestQueue.has(request)).toBe(true);
+		expect(userWorkerFetch).not.toHaveBeenCalled();
+
+		await send({
+			type: "play",
+			proxyData: {
+				userWorkerUrl: {
+					protocol: "https:",
+					hostname: "preview.example",
+					port: "443",
+				},
+				headers: {
+					"cf-workers-preview-token": "preview-token",
+					Cookie: "CF_Authorization=access-token",
+				},
+			},
+		});
+		expect((await response).status).toBe(403);
+		expect(proxy.requestQueue.size).toBe(0);
+		expect(userWorkerFetch).not.toHaveBeenCalled();
+	});
 });

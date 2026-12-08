@@ -8,8 +8,8 @@ import {
 } from "../../src/api/startDevWorker/utils";
 import type {
 	ProxyData,
-	ProxyWorkerIncomingRequestBody,
 	ProxyWorkerOutgoingRequestBody,
+	ProxyWorkerRequestMetadata,
 } from "../../src/api/startDevWorker/events";
 
 interface Env {
@@ -25,7 +25,7 @@ interface Env {
 // request.cf.hostMetadata is verbose to type using the workers-types Request -- this allows us to have Request correctly typed in this scope
 type Request = Parameters<
 	NonNullable<
-		ExportedHandler<Env, unknown, ProxyWorkerIncomingRequestBody>["fetch"]
+		ExportedHandler<Env, unknown, ProxyWorkerRequestMetadata>["fetch"]
 	>
 >[0];
 
@@ -38,7 +38,7 @@ export default {
 
 		return inspectorProxy.fetch(req);
 	},
-} as ExportedHandler<Env, unknown, ProxyWorkerIncomingRequestBody>;
+} as ExportedHandler<Env, unknown, ProxyWorkerRequestMetadata>;
 
 export class ProxyWorker implements DurableObject {
 	constructor(
@@ -129,11 +129,16 @@ export class ProxyWorker implements DurableObject {
 		for (const [request, deferredResponse] of this.getOrderedQueue()) {
 			this.requestRetryQueue.delete(request);
 			this.requestQueue.delete(request);
+			const programmaticMetadata = getProgrammaticRequestMetadata(
+				request,
+				this.env
+			);
 
 			// Check the original request before rewriting headers or adding the
 			// developer's preview and Access credentials, including after a reload.
 			if (
 				proxyData.headers["cf-workers-preview-token"] !== undefined &&
+				!programmaticMetadata &&
 				!isAllowedRemotePreviewRequest(request, this.env.LOCAL_SERVER_HOSTNAME)
 			) {
 				deferredResponse.resolve(
@@ -144,6 +149,17 @@ export class ProxyWorker implements DurableObject {
 
 			const outerUrl = new URL(request.url);
 			const headers = new Headers(request.headers);
+			if (programmaticMetadata) {
+				// Miniflare carries cf in this header. Restore the caller's metadata
+				// so internal authentication never reaches the user Worker.
+				headers.set(
+					"MF-CF-Blob",
+					JSON.stringify({
+						...request.cf,
+						hostMetadata: programmaticMetadata.userMetadata,
+					})
+				);
+			}
 
 			// override url parts for proxying
 			const userWorkerUrl = new URL(request.url);
@@ -348,7 +364,8 @@ export class ProxyWorker implements DurableObject {
 
 /**
  * Only the local preview origin may exercise the developer's remote credentials.
- * Clients without browser provenance headers, such as curl, are still supported.
+ * Clients without browser provenance headers, such as curl, are supported on
+ * loopback and HTTPS listeners.
  */
 function isAllowedRemotePreviewRequest(
 	request: Request,
@@ -385,7 +402,9 @@ function isAllowedRemotePreviewRequest(
 				? `[${serverHostname}]`
 				: serverHostname;
 		const configuredHostname = new URL(`http://${configuredHost}`).hostname;
-		const wildcardListener = ["0.0.0.0", "[::]"].includes(configuredHostname);
+		const wildcardListener = ["*", "0.0.0.0", "[::]"].includes(
+			configuredHostname
+		);
 		const ip = hostname.startsWith("[") ? hostname.slice(1, -1) : hostname;
 		if (
 			!["localhost", "127.0.0.1", "[::1]"].includes(hostname) &&
@@ -396,10 +415,34 @@ function isAllowedRemotePreviewRequest(
 		}
 
 		const origin = request.headers.get("Origin");
-		return origin === null || origin === hostUrl.origin;
+		if (origin !== null) {
+			return origin === hostUrl.origin;
+		}
+
+		// Browsers omit Fetch Metadata on non-trustworthy HTTP destinations,
+		// and cross-origin GETs may also omit Origin. Do not mistake those LAN
+		// requests for CLI traffic and attach the developer's credentials.
+		return (
+			site === "same-origin" ||
+			site === "none" ||
+			hostUrl.protocol === "https:" ||
+			["localhost", "127.0.0.1", "[::1]"].includes(hostname)
+		);
 	} catch {
 		return false;
 	}
+}
+
+/** Authenticate metadata supplied by Wrangler's in-process Worker.fetch(). */
+function getProgrammaticRequestMetadata(request: Request, env: Env) {
+	const metadata = request.cf?.hostMetadata;
+	if (
+		metadata?.type === "programmatic" &&
+		metadata.secret === env.PROXY_CONTROLLER_AUTH_SECRET
+	) {
+		return metadata;
+	}
+	return undefined;
 }
 
 function isRequestFromProxyController(req: Request, env: Env): boolean {

@@ -2,7 +2,8 @@ import assert from "node:assert";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { runInTempDir, seed } from "@cloudflare/workers-utils/test-helpers";
-import { request, type Dispatcher } from "undici";
+import { Request } from "miniflare";
+import { Agent, request, type Dispatcher } from "undici";
 import { afterAll, beforeAll, beforeEach, describe, it, vi } from "vitest";
 import { DevEnv } from "../../../api/startDevWorker";
 import { RuntimeController } from "../../../api/startDevWorker/BaseController";
@@ -35,6 +36,13 @@ describe("remote preview request security", () => {
 			body += chunk;
 		});
 		req.on("end", () => {
+			if (req.url === "/redirect") {
+				res.writeHead(302, {
+					Location: new URL("/state", previewOrigin).href,
+				});
+				res.end();
+				return;
+			}
 			if (req.method === "POST") {
 				marker = body;
 			}
@@ -81,7 +89,11 @@ describe("remote preview request security", () => {
 		}
 	}
 
-	async function start(serverHostname = "0.0.0.0", remote = true) {
+	async function start(
+		serverHostname = "0.0.0.0",
+		remote = true,
+		secure = false
+	) {
 		const devEnv = new DevEnv(
 			remote
 				? { runtimeFactories: [(bus) => new PreviewRuntime(bus)] }
@@ -94,7 +106,7 @@ describe("remote preview request security", () => {
 			entrypoint: "index.js",
 			compatibilityDate: "2025-01-01",
 			dev: {
-				server: { hostname: serverHostname, port: 0 },
+				server: { hostname: serverHostname, port: 0, secure },
 				remote,
 				inspector: false,
 				persist: false,
@@ -212,6 +224,7 @@ describe("remote preview request security", () => {
 		{ serverHostname: "::1", hostname: "[::1]" },
 		{ serverHostname: "0:0:0:0:0:0:0:1", hostname: "[::1]" },
 		{ serverHostname: "::", hostname: "[2001:db8::1]" },
+		{ serverHostname: "*", hostname: "192.168.1.2" },
 	])(
 		"allows the configured listener $serverHostname",
 		async ({ serverHostname, hostname }, { expect }) => {
@@ -231,12 +244,81 @@ describe("remote preview request security", () => {
 		}
 	);
 
-	it("preserves programmatic fetches with a URL different from the listener", async ({
+	it.for([undefined, "http://worker.example:8787", "https://frontend.example"])(
+		"preserves programmatic fetches with virtual Origin %s",
+		async (origin, { expect }) => {
+			const res = await worker.fetch("http://worker.example:8787/write", {
+				method: "POST",
+				headers: origin ? { Origin: origin } : {},
+				body: "programmatic developer",
+			});
+			expect(res.status).toBe(200);
+			expect(await res.json()).toMatchObject({
+				marker: "programmatic developer",
+				previewToken: "preview-token",
+			});
+			const [forwardedRequest] = forwarded.mock.calls[0];
+			expect(JSON.stringify(forwardedRequest.headers)).not.toContain(
+				worker.raw.proxy.secret
+			);
+			expect(forwardedRequest.headers.origin).toBe(origin);
+		}
+	);
+
+	it("preserves programmatic Request inputs and their virtual origins", async ({
 		expect,
 	}) => {
-		const res = await worker.fetch("http://worker.example:8787/state");
+		const res = await worker.fetch(
+			new Request("http://worker.example:8787/write", {
+				method: "POST",
+				headers: { Origin: "http://worker.example:8787" },
+				body: "programmatic request",
+				cf: {
+					clientAcceptEncoding: "identity",
+					hostMetadata: { test: "original metadata" },
+				},
+			})
+		);
 		expect(res.status).toBe(200);
-		expect(await res.json()).toMatchObject({ previewToken: "preview-token" });
+		expect(await res.json()).toMatchObject({ marker: "programmatic request" });
+		const [forwardedRequest] = forwarded.mock.calls[0];
+		const cfBlob = forwardedRequest.headers["mf-cf-blob"];
+		assert(typeof cfBlob === "string");
+		expect(JSON.parse(cfBlob)).toMatchObject({
+			clientAcceptEncoding: "identity",
+			hostMetadata: { test: "original metadata" },
+		});
+	});
+
+	it("rejects forged programmatic authentication over HTTP", async ({
+		expect,
+	}) => {
+		const res = await dispatch("http://localhost:8787/write", {
+			method: "POST",
+			headers: {
+				Origin: "https://attacker.example",
+				"MF-CF-Blob": JSON.stringify({
+					hostMetadata: { type: "programmatic", secret: "wrong-secret" },
+				}),
+			},
+			body: "attacker",
+		});
+		expect(res.status).toBe(403);
+		expect(forwarded).not.toHaveBeenCalled();
+	});
+
+	it("does not send programmatic authentication to redirect targets", async ({
+		expect,
+	}) => {
+		const res = await worker.fetch("http://worker.example:8787/redirect");
+		expect(res.status).toBe(200);
+		await res.text();
+		expect(forwarded).toHaveBeenCalledTimes(2);
+		for (const [forwardedRequest] of forwarded.mock.calls) {
+			expect(JSON.stringify(forwardedRequest.headers)).not.toContain(
+				worker.raw.proxy.secret
+			);
+		}
 	});
 
 	it.for(["attacker.example", "localhost.attacker.example", "a.localhost"])(
@@ -287,6 +369,33 @@ describe("remote preview request security", () => {
 		}
 	);
 
+	it.for(["192.168.1.2", "[2001:db8::1]"])(
+		"rejects HTTP requests to %s without browser provenance",
+		async (hostname, { expect }) => {
+			const res = await dispatch(`http://${hostname}:8787/write`);
+			expect(res.status).toBe(403);
+			expect(forwarded).not.toHaveBeenCalled();
+		}
+	);
+
+	it("allows HTTPS LAN requests without provenance headers", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		await worker.dispose();
+		worker = await start("0.0.0.0", true, true);
+		const dispatcher = new Agent({ connect: { rejectUnauthorized: false } });
+		onTestFinished(() => dispatcher.close());
+		const res = await request(new URL("/state", await worker.url), {
+			headers: { Host: "192.168.1.2:8787" },
+			dispatcher,
+		});
+		expect(res.statusCode).toBe(200);
+		expect(await res.body.json()).toMatchObject({
+			previewToken: "preview-token",
+		});
+	});
+
 	it("blocks a simple cross-site POST through the HTTP listener without changing state", async ({
 		expect,
 	}) => {
@@ -306,24 +415,6 @@ describe("remote preview request security", () => {
 		const state = await request(new URL("/state", url));
 		expect(state.statusCode).toBe(200);
 		expect(await state.body.json()).toMatchObject({ marker: "baseline" });
-	});
-
-	it("validates requests queued before remote preview is ready", async ({
-		expect,
-	}) => {
-		const proxy = worker.raw.proxy;
-		await proxy.sendMessageToProxyWorker({ type: "pause" });
-		const res = dispatch("http://localhost:8787/write", {
-			method: "POST",
-			headers: { Origin: "https://attacker.example" },
-			body: "attacker",
-		});
-		await proxy.sendMessageToProxyWorker({
-			type: "play",
-			proxyData: previewData(),
-		});
-		expect((await res).status).toBe(403);
-		expect(forwarded).not.toHaveBeenCalled();
 	});
 
 	it("preserves cross-origin requests in local development", async ({
