@@ -38,6 +38,7 @@ import {
 	validateEnvInterfaceNames,
 } from "./helpers";
 import { K2_PRODUCER_TYPE } from "./k2";
+import { OTLP_BINDING_TYPE } from "./otlp";
 import { fetchPipelineTypes } from "./pipeline-schema";
 import { generateRuntimeTypes } from "./runtime";
 import { logRuntimeTypesMessage } from "./runtime/log-runtime-types-message";
@@ -3150,6 +3151,20 @@ function collectCoreBindings(
 			}
 		}
 
+		if (env.otlp) {
+			if (!env.otlp.binding) {
+				throwMissingBindingError({
+					binding: env.otlp,
+					bindingType: "otlp",
+					configPath: args.config,
+					envName,
+					fieldName: "binding",
+				});
+			} else {
+				addBinding(env.otlp.binding, OTLP_BINDING_TYPE, "otlp", envName);
+			}
+		}
+
 		if (env.version_metadata) {
 			if (!env.version_metadata.binding) {
 				throwMissingBindingError({
@@ -4226,6 +4241,24 @@ function collectCoreBindingsPerEnvironment(
 					bindingCategory: "media",
 					name: env.media.binding,
 					type: "MediaBinding",
+				});
+			}
+		}
+
+		if (env.otlp) {
+			if (!env.otlp.binding) {
+				throwMissingBindingError({
+					binding: env.otlp,
+					bindingType: "otlp",
+					configPath: args.config,
+					envName,
+					fieldName: "binding",
+				});
+			} else {
+				bindings.push({
+					bindingCategory: "otlp",
+					name: env.otlp.binding,
+					type: OTLP_BINDING_TYPE,
 				});
 			}
 		}

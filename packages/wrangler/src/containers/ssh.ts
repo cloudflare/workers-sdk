@@ -20,7 +20,9 @@ export const containersSshCommand = createCommand({
 	},
 	behaviour: {
 		supportTemporary: true,
-		printBanner: (args) => !shouldUseStdio(args),
+		printBanner: (args) =>
+			!shouldUseStdio({ ...args, command: args._.slice(2).map(String) }) &&
+			process.stdout.isTTY === true,
 	},
 	args: {
 		ID: {
@@ -37,7 +39,7 @@ export const containersSshCommand = createCommand({
 			logger,
 			fetchResult,
 		});
-		await sshCommand(
+		const exitCode = await sshCommand(
 			{
 				...args,
 				id: args.ID,
@@ -45,5 +47,8 @@ export const containersSshCommand = createCommand({
 			},
 			"wrangler"
 		);
+		if (exitCode !== undefined) {
+			process.exitCode = exitCode;
+		}
 	},
 });

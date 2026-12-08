@@ -188,6 +188,14 @@ describe("mapWorkerMetadataBindings", () => {
 			expect(result.media).toEqual({ binding: "MEDIA" });
 		});
 
+		it("maps otlp binding", ({ expect }) => {
+			const bindings: WorkerMetadataBinding[] = [
+				{ type: "otlp", name: "OTLP" },
+			];
+			const result = mapWorkerMetadataBindings(bindings);
+			expect(result.otlp).toEqual({ binding: "OTLP" });
+		});
+
 		it("maps version_metadata binding", ({ expect }) => {
 			const bindings: WorkerMetadataBinding[] = [
 				{ type: "version_metadata", name: "VERSION" },

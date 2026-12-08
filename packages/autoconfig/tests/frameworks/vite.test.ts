@@ -159,7 +159,7 @@ export default defineConfig({ plugins: [cloudflare()] });\n`
 			const result = await framework.configure(BASE_OPTIONS);
 			expect(cliPackages.installPackages).toHaveBeenCalledWith(
 				"npm",
-				["@cloudflare/vite-plugin@^2.0.0-rc.0"],
+				["@cloudflare/vite-plugin@^2.0.0"],
 				expect.anything()
 			);
 
@@ -178,13 +178,13 @@ export default defineConfig({ plugins: [cloudflare()] });\n`
 			expect(result.buildTool).toBe("vite");
 		});
 
-		it("installs the stable plugin for Wrangler", async ({ expect }) => {
+		it("installs Vite plugin v1 for Wrangler", async ({ expect }) => {
 			const framework = new Vite({ id: "vite", name: "Vite" });
 			await framework.configure({ ...BASE_OPTIONS, target: "wrangler" });
 
 			expect(cliPackages.installPackages).toHaveBeenCalledWith(
 				"npm",
-				["@cloudflare/vite-plugin"],
+				["@cloudflare/vite-plugin@^1.72.1"],
 				expect.anything()
 			);
 		});

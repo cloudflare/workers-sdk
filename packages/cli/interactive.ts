@@ -688,7 +688,10 @@ export const spinner = (
 				logUpdate.clear();
 				if (msg) {
 					logUpdate(`${leftT} ${startMsg}\n${grayBar} ${msg}`);
-					logUpdate.done();
+				}
+				// Shows the cursor, which logUpdate hides on every frame.
+				logUpdate.done();
+				if (msg) {
 					newline();
 				}
 				clearLoop();
