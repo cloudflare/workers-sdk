@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, it, vi } from "vitest";
 import { createVitest } from "vitest/node";
@@ -71,6 +72,26 @@ describe("getVitestShard", () => {
 				expect(allFiles.length).toBeGreaterThan(0);
 				expect(partitions.flat().sort()).toEqual(allFiles.sort());
 				expect(new Set(partitions.flat()).size).toBe(allFiles.length);
+			}
+		}
+	);
+
+	// A renamed or deleted file silently falls back to the default estimate.
+	it.for([undefined, "Windows"])(
+		"lists only existing test files in the estimates (CI_OS=%s)",
+		async (os, { expect }) => {
+			vi.stubEnv("CI_OS", os);
+			vi.resetModules();
+			const estimates = await import("../vitest-shard-estimates");
+			for (const [pkg, { testSeconds }] of [
+				["miniflare", estimates.miniflareShardEstimates],
+				["wrangler", estimates.wranglerShardEstimates],
+			] as const) {
+				const root = path.resolve(__dirname, "../../../packages", pkg);
+				const missing = Object.keys(testSeconds).filter(
+					(file) => !existsSync(path.join(root, file))
+				);
+				expect(missing).toEqual([]);
 			}
 		}
 	);
