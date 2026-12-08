@@ -374,14 +374,16 @@ describe("temporary event accounts", () => {
 			);
 			return controller.signal;
 		});
-		let bodyReadStarted = false;
-		let markBodyReadStarted!: () => void;
-		const bodyReadPromise = new Promise<void>((resolve) => {
-			markBodyReadStarted = () => {
-				bodyReadStarted = true;
-				resolve();
-			};
-		});
+		const bodyReadStarted = Promise.withResolvers<void>();
+		const originalText = Response.prototype.text;
+		const textSpy = vi
+			.spyOn(Response.prototype, "text")
+			.mockImplementation(function (this: Response) {
+				if (this.url === PREVIEWS_URL) {
+					bodyReadStarted.resolve();
+				}
+				return originalText.call(this);
+			});
 		mockChallenge();
 		msw.use(
 			http.post(
@@ -392,22 +394,23 @@ describe("temporary event accounts", () => {
 							start(controller) {
 								controller.enqueue(new TextEncoder().encode('{"result":'));
 							},
-							pull() {
-								markBodyReadStarted();
-							},
 						}),
 						{ headers: { "Content-Type": "application/json" } }
 					)
 			)
 		);
 
-		const pending = createTemporaryPreviewAccount(silentLogger);
+		let settled = false;
+		const pending = createTemporaryPreviewAccount(silentLogger).finally(() => {
+			settled = true;
+		});
 		const assertions = Promise.all([
 			expect(pending).rejects.toBeInstanceOf(FatalError),
 			expect(pending).rejects.toThrow("(timed out after 30 seconds)"),
 		]);
-		await bodyReadPromise;
-		expect(bodyReadStarted).toBe(true);
+		await bodyReadStarted.promise;
+		expect(textSpy).toHaveBeenCalled();
+		expect(settled).toBe(false);
 		await vi.advanceTimersByTimeAsync(30_000);
 		await assertions;
 	});

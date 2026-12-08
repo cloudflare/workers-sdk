@@ -89,27 +89,26 @@ describe("fetchAuthEndpoint", () => {
 		expect,
 	}) => {
 		useFakeTimeoutSignals();
-		let bodyReadStarted = false;
-		let markBodyReadStarted!: () => void;
-		const bodyReadPromise = new Promise<void>((resolve) => {
-			markBodyReadStarted = () => {
-				bodyReadStarted = true;
-				resolve();
-			};
-		});
+		const tokenUrl = "https://dash.cloudflare.com/oauth2/token";
+		const bodyReadStarted = Promise.withResolvers<void>();
+		const originalText = Response.prototype.text;
+		const textSpy = vi
+			.spyOn(Response.prototype, "text")
+			.mockImplementation(function (this: Response) {
+				if (this.url === tokenUrl) {
+					bodyReadStarted.resolve();
+				}
+				return originalText.call(this);
+			});
 		msw.use(
 			http.post(
-				"https://dash.cloudflare.com/oauth2/token",
+				tokenUrl,
 				() =>
 					new HttpResponse(
 						new ReadableStream({
 							start(controller) {
 								controller.enqueue(new TextEncoder().encode("{"));
-							},
-							pull() {
-								// `pull()` runs only after response headers arrive and the
-								// body reader consumes the initial chunk, then stalls.
-								markBodyReadStarted();
+								// Keep the stream open indefinitely so only AbortSignal.timeout fires.
 							},
 						}),
 						{ headers: { "Content-Type": "application/json" } }
@@ -117,19 +116,23 @@ describe("fetchAuthEndpoint", () => {
 			)
 		);
 
+		let settled = false;
 		const pending = fetchAuthEndpoint(
-			"https://dash.cloudflare.com/oauth2/token",
+			tokenUrl,
 			{ method: "POST" },
 			{ timeoutMs: 5_000, telemetryMessage: "test body timeout" }
-		);
+		).finally(() => {
+			settled = true;
+		});
 		const assertions = Promise.all([
 			expect(pending).rejects.toBeInstanceOf(ErrorAuthServerUnreachable),
 			expect(pending).rejects.toThrow(
 				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (timed out after 5 seconds)."
 			),
 		]);
-		await bodyReadPromise;
-		expect(bodyReadStarted).toBe(true);
+		await bodyReadStarted.promise;
+		expect(textSpy).toHaveBeenCalled();
+		expect(settled).toBe(false);
 		await vi.advanceTimersByTimeAsync(5_000);
 		await assertions;
 	});

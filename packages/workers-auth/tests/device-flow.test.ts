@@ -490,14 +490,16 @@ describe("device flow unusable responses", () => {
 			);
 			return controller.signal;
 		});
-		let bodyReadStarted = false;
-		let markBodyReadStarted!: () => void;
-		const bodyReadPromise = new Promise<void>((resolve) => {
-			markBodyReadStarted = () => {
-				bodyReadStarted = true;
-				resolve();
-			};
-		});
+		const bodyReadStarted = Promise.withResolvers<void>();
+		const originalText = Response.prototype.text;
+		const textSpy = vi
+			.spyOn(Response.prototype, "text")
+			.mockImplementation(function (this: Response) {
+				if (this.url === "https://dash.cloudflare.com/oauth2/device/auth") {
+					bodyReadStarted.resolve();
+				}
+				return originalText.call(this);
+			});
 		msw.use(
 			http.post(
 				"*/oauth2/device/auth",
@@ -506,11 +508,8 @@ describe("device flow unusable responses", () => {
 						new ReadableStream({
 							start(controller) {
 								controller.enqueue(new TextEncoder().encode('{"device_code":'));
-							},
-							pull() {
-								// `pull()` runs only after response headers arrive and the
-								// body reader consumes the initial chunk, then stalls.
-								markBodyReadStarted();
+								// Leave the stream open indefinitely so only the request
+								// deadline can interrupt the body read.
 							},
 						}),
 						{ headers: { "Content-Type": "application/json" } }
@@ -519,15 +518,19 @@ describe("device flow unusable responses", () => {
 		);
 
 		const { ctx } = createTestContext();
-		const pending = login(ctx);
+		let settled = false;
+		const pending = login(ctx).finally(() => {
+			settled = true;
+		});
 		const assertions = Promise.all([
 			expect(pending).rejects.toBeInstanceOf(ErrorAuthServerUnreachable),
 			expect(pending).rejects.toThrow(
 				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/device/auth (timed out after 30 seconds)."
 			),
 		]);
-		await bodyReadPromise;
-		expect(bodyReadStarted).toBe(true);
+		await bodyReadStarted.promise;
+		expect(textSpy).toHaveBeenCalled();
+		expect(settled).toBe(false);
 		await vi.advanceTimersByTimeAsync(30_000);
 		await assertions;
 	});

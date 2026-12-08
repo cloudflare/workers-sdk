@@ -275,9 +275,11 @@ export async function loginOrRefreshIfRequired(
 
 /**
  * Read the OAuth access token from local state, refreshing it first if needed.
- * Returns `undefined` when no token is stored or the auth server rejects the
- * refresh token, and throws `ErrorAuthServerUnreachable` when the auth server
- * cannot be reached to refresh an expired token.
+ * Returns `undefined` when no token is stored or when refreshing or saving an
+ * expired token fails (for example, when the auth server rejects the refresh
+ * token or persisting the refreshed token fails), and throws
+ * `ErrorAuthServerUnreachable` when the auth server cannot be reached to
+ * refresh an expired token.
  */
 export async function getOAuthTokenFromLocalState(): Promise<
 	string | undefined

@@ -46,6 +46,25 @@ function useFakeTimeoutSignals() {
 	});
 }
 
+/**
+ * Resolve a typed latch once `Response.prototype.text()` is invoked for `url`,
+ * proving headers arrived and execution entered the body-read phase before the
+ * test advances fake timers.
+ */
+function watchBodyReadStart(url: string) {
+	const started = Promise.withResolvers<void>();
+	const originalText = Response.prototype.text;
+	const spy = vi.spyOn(Response.prototype, "text").mockImplementation(function (
+		this: Response
+	) {
+		if (this.url === url) {
+			started.resolve();
+		}
+		return originalText.call(this);
+	});
+	return { promise: started.promise, spy };
+}
+
 /** The auth domain is not behind Cloudflare Access. */
 function mockAccessProbe() {
 	return http.get("https://dash.cloudflare.com/", () =>
@@ -54,7 +73,10 @@ function mockAccessProbe() {
 }
 
 /** Build an in-memory OAuth flow pre-populated with an expired access token. */
-function createExpiredTokenFlow(refreshToken = "still-valid-refresh") {
+function createExpiredTokenFlow(
+	refreshToken = "still-valid-refresh",
+	options?: { writeError?: Error }
+) {
 	let stored: UserAuthConfig | undefined = {
 		oauth_token: "expired-access",
 		expiration_time: "2000-01-01T00:00:00.000Z",
@@ -79,6 +101,9 @@ function createExpiredTokenFlow(refreshToken = "still-valid-refresh") {
 		storageFactory: () => ({
 			read: () => stored,
 			write: (config: UserAuthConfig) => {
+				if (options?.writeError) {
+					throw options.writeError;
+				}
 				stored = config;
 			},
 			clear: () => {
@@ -131,11 +156,13 @@ describe("refreshing an expired token", () => {
 		expect,
 	}) => {
 		useFakeTimeoutSignals();
+		const tokenUrl = "https://dash.cloudflare.com/oauth2/token";
+		const bodyRead = watchBodyReadStart(tokenUrl);
 		msw.use(
 			mockAccessProbe(),
 			// Headers arrive immediately, then the body stalls until the 30s deadline.
 			http.post(
-				"https://dash.cloudflare.com/oauth2/token",
+				tokenUrl,
 				() =>
 					new HttpResponse(
 						new ReadableStream({
@@ -149,10 +176,18 @@ describe("refreshing an expired token", () => {
 		);
 
 		const { flow } = createExpiredTokenFlow();
-		const pending = flow.loginOrRefreshIfRequired({
-			complianceConfig: {},
-			scopes: ["account:read"],
-		});
+		let settled = false;
+		const pending = flow
+			.loginOrRefreshIfRequired({
+				complianceConfig: {},
+				scopes: ["account:read"],
+			})
+			.finally(() => {
+				settled = true;
+			});
+		await bodyRead.promise;
+		expect(bodyRead.spy).toHaveBeenCalled();
+		expect(settled).toBe(false);
 		await vi.advanceTimersByTimeAsync(30_000);
 		const result = await pending;
 
@@ -212,30 +247,43 @@ describe("refreshing an expired token", () => {
 		await expect(flow.getOAuthTokenFromLocalState()).resolves.toBeUndefined();
 	});
 
+	it("returns undefined when saving a refreshed token fails", async ({
+		expect,
+	}) => {
+		msw.use(
+			mockAccessProbe(),
+			http.post("https://dash.cloudflare.com/oauth2/token", () =>
+				HttpResponse.json({
+					access_token: "fresh-access",
+					refresh_token: "fresh-refresh",
+					expires_in: 3600,
+					scope: "account:read",
+				})
+			)
+		);
+
+		const { flow } = createExpiredTokenFlow("still-valid-refresh", {
+			writeError: new Error("EACCES: permission denied"),
+		});
+
+		await expect(flow.getOAuthTokenFromLocalState()).resolves.toBeUndefined();
+	});
+
 	it("wraps a stalled body-read timeout in ErrorAuthServerUnreachable", async ({
 		expect,
 	}) => {
 		useFakeTimeoutSignals();
-		let bodyReadStarted = false;
-		let markBodyReadStarted!: () => void;
-		const bodyReadPromise = new Promise<void>((resolve) => {
-			markBodyReadStarted = () => {
-				bodyReadStarted = true;
-				resolve();
-			};
-		});
+		const tokenUrl = "https://dash.cloudflare.com/oauth2/token";
+		const bodyRead = watchBodyReadStart(tokenUrl);
 		msw.use(
 			mockAccessProbe(),
 			http.post(
-				"https://dash.cloudflare.com/oauth2/token",
+				tokenUrl,
 				() =>
 					new HttpResponse(
 						new ReadableStream({
 							start(controller) {
 								controller.enqueue(new TextEncoder().encode("{"));
-							},
-							pull() {
-								markBodyReadStarted();
 							},
 						}),
 						{ headers: { "Content-Type": "application/json" } }
@@ -244,13 +292,17 @@ describe("refreshing an expired token", () => {
 		);
 
 		const { flow } = createExpiredTokenFlow();
-		const pending = flow.getOAuthTokenFromLocalState();
+		let settled = false;
+		const pending = flow.getOAuthTokenFromLocalState().finally(() => {
+			settled = true;
+		});
 		const assertions = Promise.all([
 			expect(pending).rejects.toBeInstanceOf(ErrorAuthServerUnreachable),
 			expect(pending).rejects.toThrow("(timed out after 30 seconds)"),
 		]);
-		await bodyReadPromise;
-		expect(bodyReadStarted).toBe(true);
+		await bodyRead.promise;
+		expect(bodyRead.spy).toHaveBeenCalled();
+		expect(settled).toBe(false);
 		await vi.advanceTimersByTimeAsync(30_000);
 		await assertions;
 	});
@@ -293,28 +345,18 @@ describe("refreshing an expired token", () => {
 		expect,
 	}) => {
 		useFakeTimeoutSignals();
-		let bodyReadStarted = false;
-		let markBodyReadStarted!: () => void;
-		const bodyReadPromise = new Promise<void>((resolve) => {
-			markBodyReadStarted = () => {
-				bodyReadStarted = true;
-				resolve();
-			};
-		});
+		const tokenUrl = "https://dash.cloudflare.com/oauth2/token";
+		const bodyRead = watchBodyReadStart(tokenUrl);
 		msw.use(
 			mockAccessProbe(),
 			http.post(
-				"https://dash.cloudflare.com/oauth2/token",
+				tokenUrl,
 				() =>
 					new HttpResponse(
 						new ReadableStream({
 							start(controller) {
 								controller.enqueue(new TextEncoder().encode("{"));
-							},
-							pull() {
-								// Keep the 502 error body stream open until the request deadline
-								// once the reader has consumed the initial chunk.
-								markBodyReadStarted();
+								// Keep the 502 error body stream open until the request deadline.
 							},
 						}),
 						{
@@ -327,13 +369,17 @@ describe("refreshing an expired token", () => {
 		);
 
 		const { flow } = createExpiredTokenFlow();
-		const pending = flow.getOAuthTokenFromLocalState();
+		let settled = false;
+		const pending = flow.getOAuthTokenFromLocalState().finally(() => {
+			settled = true;
+		});
 		const assertions = Promise.all([
 			expect(pending).rejects.toBeInstanceOf(ErrorAuthServerUnreachable),
 			expect(pending).rejects.toThrow("(timed out after 30 seconds)"),
 		]);
-		await bodyReadPromise;
-		expect(bodyReadStarted).toBe(true);
+		await bodyRead.promise;
+		expect(bodyRead.spy).toHaveBeenCalled();
+		expect(settled).toBe(false);
 		await vi.advanceTimersByTimeAsync(30_000);
 		await assertions;
 	});

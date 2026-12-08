@@ -129,8 +129,13 @@ export interface OAuthFlowAPI {
 	login(props: LoginProps): Promise<boolean>;
 
 	/**
-	 * Revoke the stored refresh token at the Cloudflare OAuth endpoint and
-	 * delete the on-disk auth config file.
+	 * Attempt best-effort revocation of the stored refresh token at the
+	 * Cloudflare OAuth endpoint (bounded to 10 seconds), then clear local
+	 * credentials and consumer caches.
+	 *
+	 * If remote revocation fails due to a network/TLS error, timeout, or non-2xx
+	 * HTTP status, local credentials and caches are still cleared and a warning
+	 * is logged instead of throwing.
 	 *
 	 * No-op when `ctx.hasEnvCredentials()` returns `true` (env credentials
 	 * cannot be revoked).
@@ -157,11 +162,12 @@ export interface OAuthFlowAPI {
 
 	/**
 	 * Read the OAuth access token from local state, refreshing it first if
-	 * needed. Returns `undefined` when there is no stored OAuth token or the
-	 * auth server rejects the refresh token. Throws
-	 * {@link ErrorAuthServerUnreachable} (with the underlying network/TLS error
-	 * on `cause`) when the auth server cannot be reached to refresh an expired
-	 * token.
+	 * needed. Returns `undefined` when there is no stored OAuth token or when
+	 * refreshing or saving an expired token fails (for example, when the auth
+	 * server rejects the refresh token or persisting the refreshed token fails).
+	 * Throws {@link ErrorAuthServerUnreachable} (with the underlying network/TLS
+	 * error on `cause`) when the auth server cannot be reached to refresh an
+	 * expired token.
 	 *
 	 * This intentionally does NOT consult env credentials — callers that want
 	 * env-or-OAuth resolution should check env first themselves.

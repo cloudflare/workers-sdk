@@ -112,7 +112,11 @@ export interface CloudflareAuth {
 		complianceConfig: ComplianceConfig,
 		props?: CloudflareLoginProps
 	) => Promise<boolean>;
-	/** Revoke and delete the stored OAuth token. */
+	/**
+	 * Attempt best-effort remote revocation of the stored OAuth token, then
+	 * clear local credentials and caches (warning instead of throwing if remote
+	 * revocation fails).
+	 */
 	logout: (profile?: string) => Promise<void>;
 	/** Ensure the user is authenticated, refreshing or prompting as needed. */
 	loginOrRefreshIfRequired: (
@@ -121,9 +125,11 @@ export interface CloudflareAuth {
 	) => Promise<LoginOrRefreshResult>;
 	/**
 	 * Read the OAuth access token from local state, refreshing first if needed.
-	 * Returns `undefined` when no token is stored or the auth server rejects the
-	 * refresh token, and throws `ErrorAuthServerUnreachable` when the auth server
-	 * cannot be reached to refresh an expired token.
+	 * Returns `undefined` when no token is stored or when refreshing or saving an
+	 * expired token fails (for example, when the auth server rejects the refresh
+	 * token or persisting the refreshed token fails), and throws
+	 * `ErrorAuthServerUnreachable` when the auth server cannot be reached to
+	 * refresh an expired token.
 	 */
 	getOAuthTokenFromLocalState: () => Promise<string | undefined>;
 	/** Scopes granted to the stored OAuth token, or `undefined` when not OAuth-logged-in. */
