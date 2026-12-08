@@ -1198,6 +1198,53 @@ describe("flagship", () => {
 				expect(message).not.toMatch(/reorder/);
 			});
 
+			it("errors when updating a 100% rollout that sits behind a static catch-all", async ({
+				expect,
+			}) => {
+				mockFlag([
+					{ priority: 1, conditions: [], serve_variation: "off" },
+					{
+						priority: 2,
+						conditions: [],
+						serve_variation: "on",
+						rollout: { percentage: 100 },
+					},
+				]);
+				const error = await runWrangler(
+					"flagship flags rollout app-1 new-ui --to on --percentage 100"
+				).then(
+					() => undefined,
+					(e: unknown) => e
+				);
+				expect(error).toBeInstanceOf(UserError);
+				const { message } = error as UserError;
+				expect(message).toMatch(
+					/rule at priority 1 already serves "off" to all traffic/
+				);
+				expect(message).toMatch(/can never be reached/);
+				expect(message).toMatch(/--percentage 0/);
+			});
+
+			it("removes a 100% rollout that sits behind a static catch-all with --percentage 0", async ({
+				expect,
+			}) => {
+				const body = mockFlagAndCapture([
+					{ priority: 1, conditions: [], serve_variation: "off" },
+					{
+						priority: 2,
+						conditions: [],
+						serve_variation: "on",
+						rollout: { percentage: 100 },
+					},
+				]);
+				await runWrangler(
+					"flagship flags rollout app-1 new-ui --to on --percentage 0"
+				);
+				expect(((await body) as { rules: unknown[] }).rules).toEqual([
+					{ priority: 1, conditions: [], serve_variation: "off" },
+				]);
+			});
+
 			it("updates a percentage rule that precedes a targeting rule in place", async ({
 				expect,
 			}) => {

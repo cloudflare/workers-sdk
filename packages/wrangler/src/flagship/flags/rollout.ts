@@ -14,7 +14,8 @@ import type { Rule } from "../client";
 
 export const flagshipFlagsRolloutCommand = createCommand({
 	metadata: {
-		description: "Roll out one variation to a percentage of traffic",
+		description:
+			"Roll out one variation to a percentage of traffic, after any existing targeting rules",
 		status: "open beta",
 		owner: "Product: Flagship",
 		examples: [
@@ -48,11 +49,12 @@ export const flagshipFlagsRolloutCommand = createCommand({
 			type: "number",
 			demandOption: true,
 			description:
-				"Percentage of traffic to serve the rollout variation (0-100)",
+				"Percentage of traffic to serve the rollout variation (0-100). A new rollout runs after existing targeting rules; 0 removes the rollout",
 		},
 		by: {
 			type: "string",
-			description: "Context attribute used for sticky bucketing",
+			description:
+				"Context attribute used for sticky bucketing. When updating an existing rollout, omitting this keeps its current attribute; pass targetingKey to reset it",
 		},
 		"from-variation": {
 			type: "string",
@@ -163,9 +165,6 @@ function buildRolloutRules(
 	}
 
 	if (existing === undefined) {
-		// Only the append path needs this check: an existing percentage rule must
-		// already come before any static catch-all, so updating it in place is
-		// safe, and a 100% update is caught by the shadowing check below.
 		assertNoStaticCatchAll(current, "rollout");
 		const maxPriority = current.reduce(
 			(max, rule) => Math.max(max, rule.priority),
@@ -180,6 +179,18 @@ function buildRolloutRules(
 				rollout: { percentage: options.percentage, attribute: options.by },
 			},
 		];
+	}
+
+	// A 100% percentage rule is itself a catch-all, so it can legitimately sit
+	// behind a static catch-all, where it can never be reached.
+	const earlierCatchAll = current.find(
+		(rule) => isStaticCatchAllRule(rule) && rule.priority < existing.priority
+	);
+	if (earlierCatchAll !== undefined) {
+		throw new UserError(
+			`The rule at priority ${earlierCatchAll.priority} already serves "${earlierCatchAll.serve_variation}" to all traffic, so the rollout at priority ${existing.priority} can never be reached. Use \`wrangler flagship flags rules delete\` or \`wrangler flagship flags rules update\` to change that rule, or run this command with \`--percentage 0\` to remove the unreachable rollout.`,
+			{ telemetryMessage: "flagship rollout blocked by earlier catch-all rule" }
+		);
 	}
 
 	const laterRules = current.filter(
