@@ -435,9 +435,13 @@ function isAllowedRemotePreviewRequest(
 		if (
 			request.headers.has("Referer") ||
 			/\b(?:Mozilla|Opera)\//i.test(request.headers.get("User-Agent") ?? "") ||
-			[...request.headers.keys()].some((name) =>
-				name.startsWith("sec-fetch-")
-			) ||
+			[...request.headers.keys()].some((name) => {
+				// Node's fetch() adds this mode even without browser provenance.
+				return (
+					name.startsWith("sec-fetch-") &&
+					(name !== "sec-fetch-mode" || request.headers.get(name) !== "cors")
+				);
+			}) ||
 			acceptsBrowserContent
 		) {
 			return false;

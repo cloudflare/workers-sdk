@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { runInTempDir, seed } from "@cloudflare/workers-utils/test-helpers";
 import { Request } from "miniflare";
-import { Agent, request, type Dispatcher } from "undici";
+import { Agent, fetch, request, type Dispatcher } from "undici";
 import { afterAll, beforeAll, beforeEach, describe, it, vi } from "vitest";
 import { DevEnv } from "../../../api/startDevWorker";
 import { RuntimeController } from "../../../api/startDevWorker/BaseController";
@@ -244,6 +244,8 @@ describe("remote preview request security", () => {
 		{ "User-Agent": "Mozilla/5.0" },
 		{ Referer: "https://attacker.example/" },
 		{ "Sec-Fetch-Mode": "no-cors" },
+		{ "Sec-Fetch-Mode": "cors", "User-Agent": "Mozilla/5.0" },
+		{ "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty" },
 		{ "Sec-Fetch-Dest": "image" },
 		{ "Sec-Fetch-User": "?1" },
 		{ Accept: "image/avif,image/webp,image/*,*/*;q=0.8" },
@@ -574,6 +576,22 @@ describe("remote preview request security", () => {
 			expect(forwarded).toHaveBeenCalledTimes(1);
 		}
 	);
+
+	it("allows default Node fetch requests to the remote preview listener", async ({
+		expect,
+	}) => {
+		const res = await fetch(new URL("/state", await worker.url));
+		expect(res.status).toBe(200);
+		expect(await res.json()).toMatchObject({
+			marker: "baseline",
+			previewToken: "preview-token",
+		});
+		expect(forwarded).toHaveBeenCalledTimes(1);
+		const [forwardedRequest] = forwarded.mock.calls[0];
+		expect(forwardedRequest.headers["sec-fetch-mode"]).toBe("cors");
+		expect(forwardedRequest.headers.origin).toBeUndefined();
+		expect(forwardedRequest.headers["sec-fetch-site"]).toBeUndefined();
+	});
 
 	it.for(["same-origin", "none"])(
 		"allows browser headers with Sec-Fetch-Site %s and no Origin",
