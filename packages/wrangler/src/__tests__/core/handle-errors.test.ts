@@ -1,5 +1,8 @@
-import { AuthenticationError } from "@cloudflare/workers-auth/wrangler";
-import { APIError, ParseError } from "@cloudflare/workers-utils";
+import {
+	AuthenticationError,
+	ErrorAuthServerUnreachable,
+} from "@cloudflare/workers-auth/wrangler";
+import { APIError, ParseError, UserError } from "@cloudflare/workers-utils";
 import { Cloudflare } from "cloudflare";
 import { beforeEach, describe, it, vi } from "vitest";
 import {
@@ -859,6 +862,224 @@ describe("handleError", () => {
 			await handleError(error, {}, []);
 
 			expect(std.err).not.toContain("Retry-After");
+		});
+	});
+
+	describe("Nested cause chains, AggregateError, and auth reachability errors", () => {
+		it("classifies deeply nested DNS errors under ErrorAuthServerUnreachable and preserves user-facing details", async ({
+			expect,
+		}) => {
+			const dnsErr = Object.assign(
+				new Error("getaddrinfo ENOTFOUND dash.cloudflare.com"),
+				{ code: "ENOTFOUND", hostname: "dash.cloudflare.com" }
+			);
+			const fetchErr = new TypeError("fetch failed", { cause: dnsErr });
+			const unreachable = new ErrorAuthServerUnreachable(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (ENOTFOUND).",
+				{ cause: fetchErr, telemetryMessage: false }
+			);
+			const outer = new UserError(
+				"Not logged in. Could not reach the Cloudflare auth server to refresh your credentials.",
+				{ cause: unreachable, telemetryMessage: false }
+			);
+
+			expect(getErrorType(outer)).toBe("DNSError");
+
+			await handleError(outer, {}, []);
+
+			expect(std.err).toContain("Unable to resolve Cloudflare's API hostname");
+			expect(std.err).toContain(
+				"Not logged in. Could not reach the Cloudflare auth server to refresh your credentials."
+			);
+			expect(std.err).toContain("https://dash.cloudflare.com/oauth2/token");
+		});
+
+		it("classifies TimeoutError under ErrorAuthServerUnreachable and preserves endpoint and deadline details", async ({
+			expect,
+		}) => {
+			const timeoutErr = new DOMException(
+				"The operation was aborted due to timeout",
+				"TimeoutError"
+			);
+			const unreachable = new ErrorAuthServerUnreachable(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (timed out after 30 seconds).",
+				{ cause: timeoutErr, telemetryMessage: false }
+			);
+			const outer = new UserError("Failed to refresh credentials.", {
+				cause: unreachable,
+				telemetryMessage: false,
+			});
+
+			expect(getErrorType(outer)).toBe("ConnectionTimeout");
+
+			await handleError(outer, {}, []);
+
+			expect(std.err).toContain("The request to Cloudflare's API timed out.");
+			expect(std.err).toContain("Failed to refresh credentials.");
+			expect(std.err).toContain("https://dash.cloudflare.com/oauth2/token");
+			expect(std.err.replace(/\s+/g, " ")).toContain(
+				"(timed out after 30 seconds)"
+			);
+		});
+
+		it("walks AggregateError causes and plain ErrorEvent wrappers", async ({
+			expect,
+		}) => {
+			const dnsErr = Object.assign(
+				new Error("getaddrinfo ENOTFOUND dash.cloudflare.com"),
+				{ code: "ENOTFOUND", hostname: "dash.cloudflare.com" }
+			);
+			const fetchErr = new TypeError("fetch failed", {
+				cause: new AggregateError([dnsErr]),
+			});
+			const event = {
+				type: "error",
+				reason: "Auth refresh failed",
+				cause: new ErrorAuthServerUnreachable(
+					"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (ENOTFOUND).",
+					{ cause: fetchErr, telemetryMessage: false }
+				),
+			};
+
+			expect(getErrorType(event)).toBe("DNSError");
+
+			await handleError(event, {}, []);
+
+			expect(std.err).toContain("Unable to resolve Cloudflare's API hostname");
+		});
+
+		it("does not stack the generic fetch-failed warning on top of corporate proxy certificate warnings", async ({
+			expect,
+		}) => {
+			const certErr = Object.assign(new Error("certificate verification"), {
+				code: "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+			});
+			const fetchErr = new TypeError("fetch failed", { cause: certErr });
+			const unreachable = new ErrorAuthServerUnreachable(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (UNABLE_TO_GET_ISSUER_CERT_LOCALLY).",
+				{ cause: fetchErr, telemetryMessage: false }
+			);
+
+			await handleError(unreachable, {}, []);
+
+			expect(std.warn).toContain("corporate proxy or VPN");
+			expect(std.warn).not.toContain("A fetch request failed");
+			expect(std.err).toContain("https://dash.cloudflare.com/oauth2/token");
+		});
+
+		it("warns on generic nested TypeError('fetch failed') when not a certificate error", async ({
+			expect,
+		}) => {
+			const fetchErr = new TypeError("fetch failed", {
+				cause: Object.assign(new Error("connect ECONNREFUSED"), {
+					code: "ECONNREFUSED",
+				}),
+			});
+			const unreachable = new ErrorAuthServerUnreachable(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (ECONNREFUSED).",
+				{ cause: fetchErr, telemetryMessage: false }
+			);
+
+			await handleError(unreachable, {}, []);
+
+			expect(std.warn).toContain("A fetch request failed");
+			expect(std.warn).not.toContain("corporate proxy or VPN");
+		});
+
+		it("does not warn about a corporate proxy for DEPTH_ZERO_SELF_SIGNED_CERT", async ({
+			expect,
+		}) => {
+			const certErr = Object.assign(new Error("self-signed certificate"), {
+				code: "DEPTH_ZERO_SELF_SIGNED_CERT",
+			});
+			const fetchErr = new TypeError("fetch failed", { cause: certErr });
+
+			await handleError(fetchErr, {}, []);
+
+			expect(std.warn).not.toContain("corporate proxy or VPN");
+			expect(std.warn).toContain("A fetch request failed");
+		});
+
+		it("does not blame Cloudflare DNS when ENOTFOUND names a non-Cloudflare proxy host", ({
+			expect,
+		}) => {
+			const proxyDnsErr = Object.assign(
+				new Error("getaddrinfo ENOTFOUND proxy.corp.invalid"),
+				{ code: "ENOTFOUND", hostname: "proxy.corp.invalid" }
+			);
+			const fetchErr = new TypeError("fetch failed", { cause: proxyDnsErr });
+			const unreachable = new ErrorAuthServerUnreachable(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (ENOTFOUND).",
+				{ cause: fetchErr, telemetryMessage: false }
+			);
+
+			expect(getErrorType(unreachable)).not.toBe("DNSError");
+		});
+
+		it("does not match Cloudflare timeout or DNS errors from dashboard help links or custom auth domains", ({
+			expect,
+		}) => {
+			const timeoutErr = new DOMException(
+				"The operation was aborted due to timeout",
+				"TimeoutError"
+			);
+			const helpLinkErr = new UserError(
+				"Failed to fetch your worker. See https://dash.cloudflare.com/?to=/:account/workers",
+				{ cause: timeoutErr, telemetryMessage: false }
+			);
+			const customAuthErr = new ErrorAuthServerUnreachable(
+				"Could not reach the Cloudflare auth server at https://auth.internal.example/oauth2/token (timed out after 30 seconds).",
+				{ cause: timeoutErr, telemetryMessage: false }
+			);
+			const explicitNonCfTimeout = new Error(
+				"Failed while calling https://api.cloudflare.com/client/v4/accounts",
+				{
+					cause: Object.assign(
+						new Error("Connect timeout to https://user-worker.example.com"),
+						{ code: "UND_ERR_CONNECT_TIMEOUT" }
+					),
+				}
+			);
+
+			expect(getErrorType(helpLinkErr)).not.toBe("ConnectionTimeout");
+			expect(getErrorType(customAuthErr)).not.toBe("ConnectionTimeout");
+			expect(getErrorType(explicitNonCfTimeout)).not.toBe("ConnectionTimeout");
+		});
+
+		it("does not hijack composite UserError summaries whose direct cause is an AggregateError", async ({
+			expect,
+		}) => {
+			const dnsErr = Object.assign(
+				new Error("getaddrinfo ENOTFOUND api.cloudflare.com"),
+				{ code: "ENOTFOUND", hostname: "api.cloudflare.com" }
+			);
+			const composite = new UserError(
+				"Failed to deploy triggers:\n- Route failed\n- Cron failed",
+				{
+					cause: new AggregateError([dnsErr, new Error("Cron failed")]),
+					telemetryMessage: false,
+				}
+			);
+
+			expect(getErrorType(composite)).toBe("UserError");
+
+			await handleError(composite, {}, []);
+
+			expect(std.err).toContain("Failed to deploy triggers:");
+			expect(std.err).not.toContain(
+				"Unable to resolve Cloudflare's API hostname"
+			);
+		});
+
+		it("handles cyclic error causes without overflowing the stack", async ({
+			expect,
+		}) => {
+			const cyclic = new Error("Cyclic error");
+			cyclic.cause = cyclic;
+
+			expect(getErrorType(cyclic)).toBe("Error");
+			await handleError(cyclic, {}, []);
+			expect(std.err).toContain("Cyclic error");
 		});
 	});
 });
