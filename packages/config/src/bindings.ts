@@ -442,11 +442,6 @@ export interface MtlsCertificateBinding extends MtlsCertificateBindingOptions {
 export interface PipelineBindingOptions {
 	/** The ID of the stream to write to. */
 	streamId: string;
-	/**
-	 * @deprecated Renamed to `streamId`, which takes the stream's ID rather than
-	 * its name.
-	 */
-	name?: never;
 	/** Options that only apply during local development. */
 	dev?: BindingDevOptions;
 }
@@ -454,8 +449,6 @@ export interface PipelineBindingOptions {
 export interface K2BindingOptions {
 	/** The ID of the stream to write to. */
 	id: string;
-	/** @deprecated Renamed to `id`. */
-	stream?: never;
 	/**
 	 * Options that only apply during local development. The binding always uses
 	 * the remote stream, so set `remote` to `true` to suppress the warning.

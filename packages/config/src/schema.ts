@@ -66,30 +66,14 @@ export const KvBindingSchema = z.strictObject({
 	dev: RemoteBindingDevSchema.optional(),
 });
 
-/**
- * A field that was renamed. It accepts no value, so setting it fails with a
- * message that names its replacement instead of a generic unknown-key error.
- */
-function renamedFieldSchema(message: string) {
-	return z.never({ error: message }).optional();
-}
-
 const PipelineBindingSchema = z.strictObject({
 	type: z.literal("pipeline"),
-	// Listed first so its error comes before the missing "streamId" error.
-	name: renamedFieldSchema(
-		'"name" was renamed to "streamId". Set "streamId" to the ID of the Pipelines stream, not its name.'
-	),
 	streamId: z.string(),
 	dev: RemoteBindingDevSchema.optional(),
 });
 
 const K2BindingSchema = z.strictObject({
 	type: z.literal("k2"),
-	// Listed first so its error comes before the missing "id" error.
-	stream: renamedFieldSchema(
-		'"stream" was renamed to "id". Set "id" to the ID of the K2 stream.'
-	),
 	id: z.string(),
 	dev: RemoteBindingDevSchema.optional(),
 });
