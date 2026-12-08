@@ -152,6 +152,44 @@ describe("getErrorType", () => {
 
 			expect(getErrorType(error)).not.toBe("DNSError");
 		});
+
+		it("should NOT classify a composite UserError wrapping an AggregateError as 'DNSError'", ({
+			expect,
+		}) => {
+			const dnsCause = Object.assign(
+				new Error("getaddrinfo ENOTFOUND api.cloudflare.com"),
+				{ code: "ENOTFOUND", hostname: "api.cloudflare.com" }
+			);
+			const error = new UserError(
+				'Trigger configuration for "my-worker" was only partially updated. Successful trigger changes were not rolled back.',
+				{
+					cause: new AggregateError([
+						new Error("Route zone not found"),
+						new TypeError("fetch failed", { cause: dnsCause }),
+					]),
+					telemetryMessage: "triggers deploy partial failure",
+				}
+			);
+
+			expect(getErrorType(error)).toBe("UserError");
+		});
+
+		it("should NOT classify a host-less ENOTFOUND inside a UserError with a dashboard help link as 'DNSError'", ({
+			expect,
+		}) => {
+			const dnsCause = Object.assign(new Error("ENOTFOUND"), {
+				code: "ENOTFOUND",
+			});
+			const error = new UserError(
+				"Could not reach your webhook. Create tokens at https://dash.cloudflare.com/?to=/:account/r2/api-tokens.",
+				{
+					cause: dnsCause,
+					telemetryMessage: "webhook unreachable",
+				}
+			);
+
+			expect(getErrorType(error)).toBe("UserError");
+		});
 	});
 
 	describe("Connection timeout errors", () => {
@@ -282,6 +320,77 @@ describe("getErrorType", () => {
 
 			expect(getErrorType(error)).not.toBe("ConnectionTimeout");
 		});
+
+		it("should NOT classify an unrelated TimeoutError inside a UserError with a dashboard help link as 'ConnectionTimeout'", ({
+			expect,
+		}) => {
+			const error = new UserError(
+				"Webhook timed out. Manage API tokens at https://dash.cloudflare.com/?to=/:account/r2/api-tokens.",
+				{
+					cause: new DOMException(
+						"The operation was aborted due to timeout",
+						"TimeoutError"
+					),
+					telemetryMessage: "webhook timeout",
+				}
+			);
+
+			expect(getErrorType(error)).toBe("UserError");
+		});
+
+		it("should NOT classify a composite UserError wrapping an AggregateError as 'ConnectionTimeout'", ({
+			expect,
+		}) => {
+			const error = new UserError(
+				'Trigger configuration for "my-worker" was only partially updated. Successful trigger changes were not rolled back.',
+				{
+					cause: new AggregateError([
+						new Error("Route zone not found"),
+						Object.assign(
+							new Error("Connect Timeout Error: https://api.cloudflare.com/"),
+							{ code: "UND_ERR_CONNECT_TIMEOUT" }
+						),
+					]),
+					telemetryMessage: "triggers deploy partial failure",
+				}
+			);
+
+			expect(getErrorType(error)).toBe("UserError");
+		});
+
+		it("should return 'ConnectionTimeout' when wrapped inside a remote-bindings ErrorEvent", ({
+			expect,
+		}) => {
+			const unreachable = new ErrorAuthServerUnreachable(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (timed out after 30 seconds).",
+				{
+					cause: new DOMException(
+						"The operation was aborted due to timeout",
+						"TimeoutError"
+					),
+					telemetryMessage: false,
+				}
+			);
+			const refreshError = new UserError(
+				"Your auth token has expired and could not be refreshed.",
+				{
+					cause: unreachable,
+					telemetryMessage: "user auth token refresh unreachable",
+				}
+			);
+			const proxyError = new Error(
+				"Failed to start the remote proxy session.",
+				{
+					cause: {
+						type: "error",
+						reason: "Error reloading remote server",
+						cause: refreshError,
+					},
+				}
+			);
+
+			expect(getErrorType(proxyError)).toBe("ConnectionTimeout");
+		});
 	});
 
 	describe("Permission errors", () => {
@@ -364,6 +473,24 @@ describe("getErrorType", () => {
 
 			expect(getErrorType(error)).not.toBe("PermissionError");
 		});
+
+		it("should NOT classify a composite UserError wrapping an AggregateError with EPERM as 'PermissionError'", ({
+			expect,
+		}) => {
+			const eperm = Object.assign(new Error("EPERM: operation not permitted"), {
+				code: "EPERM",
+				path: "/tmp/locked",
+			});
+			const error = new UserError(
+				'Trigger configuration for "my-worker" was only partially updated.',
+				{
+					cause: new AggregateError([new Error("Route failed"), eperm]),
+					telemetryMessage: "triggers deploy partial failure",
+				}
+			);
+
+			expect(getErrorType(error)).toBe("UserError");
+		});
 	});
 
 	describe("File not found errors", () => {
@@ -409,6 +536,27 @@ describe("getErrorType", () => {
 			const error = new Error("Failed to read directory", { cause });
 
 			expect(getErrorType(error)).toBe("FileNotFoundError");
+		});
+
+		it("should NOT classify a composite UserError wrapping an AggregateError with ENOENT as 'FileNotFoundError'", ({
+			expect,
+		}) => {
+			const enoent = Object.assign(
+				new Error("ENOENT: no such file or directory"),
+				{
+					code: "ENOENT",
+					path: "missing.txt",
+				}
+			);
+			const error = new UserError(
+				'Trigger configuration for "my-worker" was only partially updated.',
+				{
+					cause: new AggregateError([new Error("Route failed"), enoent]),
+					telemetryMessage: "triggers deploy partial failure",
+				}
+			);
+
+			expect(getErrorType(error)).toBe("UserError");
 		});
 	});
 
@@ -734,6 +882,49 @@ describe("handleError", () => {
 			// The original error should also be logged
 			expect(std.err).toContain("self-signed certificate in certificate chain");
 		});
+
+		it("should log a corporate proxy warning when a certificate error is nested inside a remote-bindings ErrorEvent", async ({
+			expect,
+		}) => {
+			const tlsCause = Object.assign(
+				new Error("unable to get local issuer certificate"),
+				{ code: "UNABLE_TO_GET_ISSUER_CERT_LOCALLY" }
+			);
+			const unreachable = new ErrorAuthServerUnreachable(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (UNABLE_TO_GET_ISSUER_CERT_LOCALLY).",
+				{
+					cause: new TypeError("fetch failed", { cause: tlsCause }),
+					telemetryMessage: false,
+				}
+			);
+			const refreshError = new UserError(
+				"Your auth token has expired and could not be refreshed.",
+				{
+					cause: unreachable,
+					telemetryMessage: "user auth token refresh unreachable",
+				}
+			);
+			const proxyError = new Error(
+				"Failed to start the remote proxy session. Error reloading remote server: Your auth token has expired and could not be refreshed.",
+				{
+					cause: {
+						type: "error",
+						reason: "Error reloading remote server",
+						cause: refreshError,
+					},
+				}
+			);
+
+			await handleError(proxyError, {}, []);
+
+			expect(std.warn).toContain(
+				"Wrangler detected that a corporate proxy or VPN might be enabled"
+			);
+			expect(std.warn).not.toContain(
+				"A fetch request failed, likely due to a connectivity issue."
+			);
+			expect(std.err).toContain("Failed to start the remote proxy session.");
+		});
 	});
 
 	describe("Cloudflare API connection timeout errors", () => {
@@ -873,6 +1064,69 @@ describe("handleError", () => {
 				"The request to Cloudflare's API timed out"
 			);
 		});
+
+		it("should not insert raw fetch failed text for plain UND_ERR_CONNECT_TIMEOUT wrappers", async ({
+			expect,
+		}) => {
+			const cause = Object.assign(
+				new Error("Connect Timeout Error: https://api.cloudflare.com/endpoint"),
+				{ code: "UND_ERR_CONNECT_TIMEOUT" }
+			);
+			const error = new TypeError("fetch failed", { cause });
+
+			await handleError(error, {}, []);
+
+			expect(std.err).toContain("The request to Cloudflare's API timed out.");
+			expect(std.err).not.toContain("fetch failed");
+		});
+
+		it("should NOT hijack a composite UserError wrapping an AggregateError containing a timeout", async ({
+			expect,
+		}) => {
+			const error = new UserError(
+				'Trigger configuration for "my-worker" was only partially updated:\n\n  Routes:\n    - Zone not found\n\nSuccessful trigger changes were not rolled back.',
+				{
+					cause: new AggregateError([
+						new Error("Zone not found"),
+						Object.assign(
+							new Error("Connect Timeout Error: https://api.cloudflare.com/"),
+							{ code: "UND_ERR_CONNECT_TIMEOUT" }
+						),
+					]),
+					telemetryMessage: "triggers deploy partial failure",
+				}
+			);
+
+			await handleError(error, {}, []);
+
+			expect(std.err).not.toContain(
+				"The request to Cloudflare's API timed out."
+			);
+			expect(std.err).toContain("was only partially updated");
+			expect(std.err).toContain("Successful trigger changes were not rolled");
+		});
+
+		it("should NOT show timeout message for a non-Cloudflare TimeoutError inside a UserError with a dashboard help link", async ({
+			expect,
+		}) => {
+			const error = new UserError(
+				"Webhook timed out. Manage tokens at https://dash.cloudflare.com/?to=/:account/r2/api-tokens.",
+				{
+					cause: new DOMException(
+						"The operation was aborted due to timeout",
+						"TimeoutError"
+					),
+					telemetryMessage: "webhook timeout",
+				}
+			);
+
+			await handleError(error, {}, []);
+
+			expect(std.err).not.toContain(
+				"The request to Cloudflare's API timed out."
+			);
+			expect(std.err).toContain("Webhook timed out.");
+		});
 	});
 
 	describe("Permission errors (EPERM, EACCES)", () => {
@@ -980,6 +1234,58 @@ describe("handleError", () => {
 				"A permission error occurred while accessing the file system"
 			);
 		});
+
+		it("should preserve outer UserError context alongside the affected path", async ({
+			expect,
+		}) => {
+			const cause = Object.assign(
+				new Error("EACCES: permission denied, open '/etc/wrangler.toml'"),
+				{
+					code: "EACCES",
+					path: "/etc/wrangler.toml",
+				}
+			);
+			const error = new UserError(
+				"Failed to persist updated configuration after deploy.",
+				{
+					cause,
+					telemetryMessage: "config write failed",
+				}
+			);
+
+			await handleError(error, {}, []);
+
+			expect(std.err).toContain(
+				"A permission error occurred while accessing the file system"
+			);
+			expect(std.err).toContain(
+				"Failed to persist updated configuration after deploy."
+			);
+			expect(std.err).toContain("Affected path: /etc/wrangler.toml");
+		});
+
+		it("should NOT hijack a composite UserError wrapping an AggregateError containing EPERM", async ({
+			expect,
+		}) => {
+			const eperm = Object.assign(
+				new Error("EPERM: operation not permitted, open '/tmp/file'"),
+				{ code: "EPERM", path: "/tmp/file" }
+			);
+			const error = new UserError(
+				'Trigger configuration for "my-worker" was only partially updated. Successful trigger changes were not rolled back.',
+				{
+					cause: new AggregateError([new Error("Route failed"), eperm]),
+					telemetryMessage: "triggers deploy partial failure",
+				}
+			);
+
+			await handleError(error, {}, []);
+
+			expect(std.err).not.toContain(
+				"A permission error occurred while accessing the file system"
+			);
+			expect(std.err).toContain("was only partially updated");
+		});
 	});
 
 	describe("DNS resolution errors (ENOTFOUND)", () => {
@@ -1032,6 +1338,139 @@ describe("handleError", () => {
 			await handleError(error, {}, []);
 
 			expect(std.err).toContain("Unable to resolve Cloudflare's API hostname");
+		});
+
+		it("should preserve post-deploy UserError context on DNS errors", async ({
+			expect,
+		}) => {
+			const dnsCause = Object.assign(
+				new Error("getaddrinfo ENOTFOUND api.cloudflare.com"),
+				{
+					code: "ENOTFOUND",
+					hostname: "api.cloudflare.com",
+				}
+			);
+			const error = new UserError(
+				"The Worker version was deployed, but its Durable Object-managed Container application settings were not fully applied. Re-run the same `wrangler deploy` command to retry and finish deployment.",
+				{
+					cause: new TypeError("fetch failed", { cause: dnsCause }),
+					telemetryMessage:
+						"deploy durable object container application creation failed after deployment",
+				}
+			);
+
+			await handleError(error, {}, []);
+
+			expect(std.err).toContain("Unable to resolve Cloudflare's API hostname");
+			expect(std.err).toContain("The Worker version was deployed");
+			expect(std.err).toContain("Re-run the same `wrangler deploy` command");
+		});
+
+		it("should preserve outer UserError and auth endpoint details on auth-refresh DNS errors", async ({
+			expect,
+		}) => {
+			const dnsCause = Object.assign(
+				new Error("getaddrinfo ENOTFOUND dash.cloudflare.com"),
+				{
+					code: "ENOTFOUND",
+					hostname: "dash.cloudflare.com",
+				}
+			);
+			const unreachable = new ErrorAuthServerUnreachable(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (ENOTFOUND).",
+				{
+					cause: new TypeError("fetch failed", { cause: dnsCause }),
+					telemetryMessage: false,
+				}
+			);
+			const error = new UserError(
+				"You need to be logged in to use remote dev. To run local dev instead, run `wrangler dev --local`.",
+				{
+					cause: unreachable,
+					telemetryMessage: "api dev remote login required",
+				}
+			);
+
+			await handleError(error, {}, []);
+
+			expect(std.err).toContain("Unable to resolve Cloudflare's API hostname");
+			expect(std.err).toContain("wrangler dev --local");
+			expect(std.err).toContain("https://dash.cloudflare.com/oauth2/token");
+		});
+
+		it("should preserve UserError and auth endpoint details when DNS failure is nested inside a remote-bindings ErrorEvent", async ({
+			expect,
+		}) => {
+			const dnsCause = Object.assign(
+				new Error("getaddrinfo ENOTFOUND dash.cloudflare.com"),
+				{
+					code: "ENOTFOUND",
+					hostname: "dash.cloudflare.com",
+				}
+			);
+			const unreachable = new ErrorAuthServerUnreachable(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (ENOTFOUND).",
+				{
+					cause: new TypeError("fetch failed", { cause: dnsCause }),
+					telemetryMessage: false,
+				}
+			);
+			const refreshError = new UserError(
+				"Your auth token has expired and could not be refreshed.",
+				{
+					cause: unreachable,
+					telemetryMessage: "user auth token refresh unreachable",
+				}
+			);
+			const proxyError = new Error(
+				"Failed to start the remote proxy session.",
+				{
+					cause: {
+						type: "error",
+						reason: "Error reloading remote server",
+						cause: refreshError,
+					},
+				}
+			);
+
+			await handleError(proxyError, {}, []);
+
+			expect(std.err).toContain("Unable to resolve Cloudflare's API hostname");
+			expect(std.err).toContain(
+				"Your auth token has expired and could not be refreshed."
+			);
+			expect(std.err).toContain("https://dash.cloudflare.com/oauth2/token");
+		});
+
+		it("should NOT hijack a composite UserError wrapping an AggregateError containing ENOTFOUND", async ({
+			expect,
+		}) => {
+			const dnsCause = Object.assign(
+				new Error("getaddrinfo ENOTFOUND api.cloudflare.com"),
+				{
+					code: "ENOTFOUND",
+					hostname: "api.cloudflare.com",
+				}
+			);
+			const error = new UserError(
+				'Trigger configuration for "my-worker" was only partially updated:\n\n  Routes:\n    - Zone not found\n\nSuccessful trigger changes were not rolled back.',
+				{
+					cause: new AggregateError([
+						new Error("Zone not found"),
+						new TypeError("fetch failed", { cause: dnsCause }),
+					]),
+					telemetryMessage: "triggers deploy partial failure",
+				}
+			);
+
+			await handleError(error, {}, []);
+
+			expect(std.err).not.toContain(
+				"Unable to resolve Cloudflare's API hostname"
+			);
+			expect(std.err).toContain("was only partially updated");
+			expect(std.err).toContain("Zone not found");
+			expect(std.err).toContain("Successful trigger changes were not rolled");
 		});
 
 		it("should NOT show DNS error for non-Cloudflare hostnames", async ({
@@ -1105,6 +1544,49 @@ describe("handleError", () => {
 
 			expect(std.err).toContain("A file or directory could not be found");
 			expect(std.err).toContain("Missing file or directory: .wrangler");
+		});
+
+		it("should preserve outer UserError context alongside the missing path", async ({
+			expect,
+		}) => {
+			const cause = Object.assign(
+				new Error("ENOENT: no such file or directory, open 'missing.sql'"),
+				{
+					code: "ENOENT",
+					path: "missing.sql",
+				}
+			);
+			const error = new UserError("Could not load migration file.", {
+				cause,
+				telemetryMessage: "migration file missing",
+			});
+
+			await handleError(error, {}, []);
+
+			expect(std.err).toContain("A file or directory could not be found");
+			expect(std.err).toContain("Could not load migration file.");
+			expect(std.err).toContain("Missing file or directory: missing.sql");
+		});
+
+		it("should NOT hijack a composite UserError wrapping an AggregateError containing ENOENT", async ({
+			expect,
+		}) => {
+			const enoent = Object.assign(
+				new Error("ENOENT: no such file or directory, open 'missing.txt'"),
+				{ code: "ENOENT", path: "missing.txt" }
+			);
+			const error = new UserError(
+				'Trigger configuration for "my-worker" was only partially updated. Successful trigger changes were not rolled back.',
+				{
+					cause: new AggregateError([new Error("Route failed"), enoent]),
+					telemetryMessage: "triggers deploy partial failure",
+				}
+			);
+
+			await handleError(error, {}, []);
+
+			expect(std.err).not.toContain("A file or directory could not be found");
+			expect(std.err).toContain("was only partially updated");
 		});
 	});
 
