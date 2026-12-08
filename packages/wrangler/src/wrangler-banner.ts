@@ -93,5 +93,7 @@ After installation, run Wrangler with \`npx wrangler\`.`
 		}
 	}
 
-	printCfMigrationNotice("human");
+	if (process.stdout.isTTY) {
+		printCfMigrationNotice("human");
+	}
 }

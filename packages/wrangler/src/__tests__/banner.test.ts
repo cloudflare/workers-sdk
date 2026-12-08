@@ -1,5 +1,6 @@
 import { beforeEach, describe, it, vi } from "vitest";
 import { detectAgent } from "../utils/detect-agent";
+import { printWranglerBanner } from "../wrangler-banner";
 import { mockConsoleMethods } from "./helpers/mock-console";
 import { useMockIsTTY } from "./helpers/mock-istty";
 import { runWrangler } from "./helpers/run-wrangler";
@@ -57,6 +58,16 @@ describe("wrangler banner", () => {
 		await runWrangler("--version");
 
 		expect(std.out).toBe("x.x.x");
+		expect(std.warn).toBe("");
+	});
+
+	it("should keep the migration notice out of piped banners", async ({
+		expect,
+	}) => {
+		setIsTTY(false);
+		await printWranglerBanner();
+
+		expect(std.out).toContain("⛅️ wrangler x.x.x");
 		expect(std.warn).toBe("");
 	});
 
