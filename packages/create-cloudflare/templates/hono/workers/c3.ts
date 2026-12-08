@@ -1,32 +1,44 @@
-import { generateHonoProject } from "frameworks/hono";
+import { logRaw } from "@cloudflare/cli-shared-helpers";
+import { runFrameworkGenerator } from "frameworks/index";
+import { detectPackageManager } from "helpers/packageManagers";
 import type { TemplateConfig } from "../../../src/templates";
 import type { C3Context } from "types";
 
 const generate = async (ctx: C3Context) => {
-	await generateHonoProject(ctx, "cloudflare-workers");
+	const { name: pm } = detectPackageManager();
+
+	await runFrameworkGenerator(ctx, [
+		ctx.project.name,
+		"--template",
+		"cloudflare-workers",
+		"--install",
+		"--pm",
+		pm,
+	]);
+
+	logRaw("");
 };
 
-const envInterfaceName = "CloudflareBindings";
 const config: TemplateConfig = {
 	configVersion: 1,
 	id: "hono",
 	frameworkCli: "create-hono",
 	displayName: "Hono",
-	copyFiles: {
-		path: "./templates",
-	},
 	platform: "workers",
 	languages: ["ts"],
 	path: "templates/hono/workers",
 	generate,
-	transformPackageJson: async () => ({
-		scripts: {
-			"cf-typegen": `wrangler types --env-interface ${envInterfaceName}`,
-		},
-	}),
+	transformPackageJson: async () => {
+		const { npm } = detectPackageManager();
+		return {
+			scripts: {
+				"cf-typegen": "cf workers types",
+				preview: `${npm} run build && vite preview`,
+			},
+		};
+	},
 	devScript: "dev",
 	deployScript: "deploy",
-	previewScript: "dev",
-	envInterfaceName,
+	previewScript: "preview",
 };
 export default config;

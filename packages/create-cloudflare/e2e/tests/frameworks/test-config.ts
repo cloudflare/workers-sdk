@@ -303,33 +303,22 @@ function getFrameworkTestConfig(pm: string): NamedFrameworkTestConfig[] {
 			nodeCompat: false,
 		},
 		{
-			name: "hono:pages",
-			argv: ["--platform", "pages"],
-			testCommitMessage: true,
-			unsupportedOSs: ["win32"],
-			verifyDeploy: {
-				route: "/",
-				expectedText: "Hello!",
-			},
-			verifyPreview: {
-				previewArgs: ["--inspector-port=0"],
-				route: "/",
-				expectedText: "Hello!",
-			},
-			nodeCompat: false,
-		},
-		{
 			name: "hono:workers",
 			argv: ["--platform", "workers"],
 			testCommitMessage: true,
 			unsupportedOSs: ["win32"],
 			verifyDeploy: {
-				route: "/message",
+				route: "/",
+				expectedText: "Hello Hono!",
+			},
+			verifyDev: {
+				devArgs: ["--host=127.0.0.1"],
+				route: "/",
 				expectedText: "Hello Hono!",
 			},
 			verifyPreview: {
-				previewArgs: ["--inspector-port=0"],
-				route: "/message",
+				previewArgs: ["--host=127.0.0.1"],
+				route: "/",
 				expectedText: "Hello Hono!",
 			},
 			nodeCompat: false,

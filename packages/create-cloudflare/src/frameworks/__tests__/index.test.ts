@@ -26,7 +26,7 @@ describe.each([honoPages, honoWorkers])("Hono $platform", (template) => {
 		{ pm: "pnpm", version: "11.11.0" },
 		{ pm: "yarn", version: "1.22.22" },
 	])(
-		"builds approved pnpm dependencies after generation with $pm@$version",
+		"generates the starter with $pm@$version",
 		async ({ pm, version }, { expect }) => {
 			mockPackageManager(pm, version);
 			const ctx = createTestContext();
@@ -37,7 +37,7 @@ describe.each([honoPages, honoWorkers])("Hono $platform", (template) => {
 			expect(runCommand).toHaveBeenCalledWith(
 				[
 					...(pm === "pnpm" ? ["pnpm", "dlx"] : ["npx"]),
-					`create-hono@${frameworkCliVersions.dependencies["create-hono"]}`,
+					`create-hono@${template.frameworkCliPinnedVersion ?? frameworkCliVersions.dependencies["create-hono"]}`,
 					ctx.project.name,
 					"--template",
 					`cloudflare-${template.platform}`,
@@ -47,7 +47,7 @@ describe.each([honoPages, honoWorkers])("Hono $platform", (template) => {
 				],
 				{
 					env:
-						pm === "pnpm"
+						pm === "pnpm" && template.platform === "pages"
 							? { pnpm_config_strict_dep_builds: "false" }
 							: pm === "yarn" &&
 								  !process.env.npm_config_user_agent?.startsWith("yarn")
@@ -56,7 +56,7 @@ describe.each([honoPages, honoWorkers])("Hono $platform", (template) => {
 				}
 			);
 
-			if (pm === "pnpm") {
+			if (pm === "pnpm" && template.platform === "pages") {
 				expect(writePnpmBuildApprovals).toHaveBeenCalledWith(ctx.project.path);
 				expect(runCommand).toHaveBeenLastCalledWith(
 					["pnpm", "rebuild", "esbuild", "workerd"],

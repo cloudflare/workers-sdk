@@ -12,6 +12,8 @@ const config: TemplateConfig = {
 	configVersion: 1,
 	id: "hono",
 	frameworkCli: "create-hono",
+	// create-hono removed its Pages starter in v0.19.
+	frameworkCliPinnedVersion: "0.18.0",
 	displayName: "Hono",
 	copyFiles: {
 		path: "./templates",
