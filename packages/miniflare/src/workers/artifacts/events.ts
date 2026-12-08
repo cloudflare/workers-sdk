@@ -308,6 +308,15 @@ export type UploadPackEventType =
 	| "cf.artifacts.repo.cloned"
 	| "cf.artifacts.repo.fetched";
 
+export function isUploadPackEventType(
+	value: string
+): value is UploadPackEventType {
+	return (
+		value === "cf.artifacts.repo.cloned" ||
+		value === "cf.artifacts.repo.fetched"
+	);
+}
+
 /**
  * Classifies a Git upload-pack request body the way production does: a
  * request that names objects the client already has is a fetch, one that

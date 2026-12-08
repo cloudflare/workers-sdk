@@ -690,6 +690,9 @@ test("parseCatFileBatch reads objects byte-exactly, including missing ones", ({
 	expect(objects[0]).toMatchObject({ hash: "a".repeat(40), type: "commit" });
 	expect(Buffer.from(objects[0]?.content ?? []).toString()).toBe(commit);
 	expect(objects[1]).toMatchObject({ hash: "b".repeat(40), type: "missing" });
+});
+
+test("parseCatFileBatch rejects truncated objects", ({ expect }) => {
 	expect(() =>
 		parseCatFileBatch(Buffer.from(`${"a".repeat(40)} commit 99\nshort\n`))
 	).toThrow("Truncated");

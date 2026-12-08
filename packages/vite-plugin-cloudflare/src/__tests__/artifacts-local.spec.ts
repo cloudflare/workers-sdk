@@ -173,7 +173,10 @@ export class RecordRepoEvent extends WorkflowEntrypoint {
 	async run(event, step) {
 		await step.do("record", async () => {
 			const { type, source } = event.payload;
-			await this.env.EVENTS.put(type + ":" + source.repoName, JSON.stringify(event.payload));
+			await this.env.EVENTS.put(
+				type + ":" + source.repoName + ":" + event.instanceId,
+				JSON.stringify(event.payload)
+			);
 			return "recorded";
 		});
 	}
@@ -183,7 +186,9 @@ export default {
 		const name = new URL(request.url).pathname.slice(1);
 		if (request.method === "POST") return Response.json(await env.REPOS.create(name));
 		const { keys } = await env.EVENTS.list();
-		return Response.json(keys.map(({ name }) => name).sort());
+		return Response.json(
+			keys.map(({ name }) => name.slice(0, name.lastIndexOf(":"))).sort()
+		);
 	}
 };
 `
@@ -237,6 +242,7 @@ export default {
 				expect(await (await fetch(url)).json()).toEqual([
 					"cf.artifacts.repo.cloned:demo",
 					"cf.artifacts.repo.fetched:demo",
+					"cf.artifacts.repo.pushed:demo",
 					"cf.artifacts.repo.pushed:demo",
 				]);
 			},

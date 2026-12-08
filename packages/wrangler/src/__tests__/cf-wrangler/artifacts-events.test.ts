@@ -6,24 +6,18 @@ import {
 	seed,
 } from "@cloudflare/workers-utils/test-helpers";
 import { fetch } from "undici";
-import { afterEach, describe, it, vi } from "vitest";
+import { describe, it, vi } from "vitest";
 import { parseArgs as parseCfWranglerArgs } from "../../cf-wrangler/args";
 import { runCfWranglerDev } from "../../cf-wrangler/dev";
+import { startDev } from "../../dev/start-dev";
 import { mockConsoleMethods } from "../helpers/mock-console";
 import type { StartDevOptions } from "../../dev";
 
-let stopDev: (() => Promise<void>) | undefined;
-vi.mock("../../dev/start-dev", async () => {
-	const actual = await vi.importActual<typeof import("../../dev/start-dev")>(
-		"../../dev/start-dev"
-	);
+vi.mock("../../dev/start-dev", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("../../dev/start-dev")>();
 	return {
 		...actual,
-		async startDev(options: StartDevOptions) {
-			const result = await actual.startDev(options);
-			stopDev = () => result.devEnv.teardown();
-			return result;
-		},
+		startDev: vi.fn(actual.startDev),
 	};
 });
 
@@ -40,13 +34,16 @@ const READY_TIMEOUT = 45_000;
 /** Starting dev and real Git can exceed the default timeout on slow runners. */
 const ARTIFACTS_DEV_TEST_TIMEOUT = 150_000;
 
-/** Records each event under `<type>:<repoName>`; GET / lists what was recorded. */
+/** Records each event under `<type>:<repoName>:<instanceId>`; GET / lists each event's `<type>:<repoName>`. */
 const gitEventsWorker = `import { WorkflowEntrypoint } from "cloudflare:workers";
 export class RecordRepoEvent extends WorkflowEntrypoint {
   async run(event, step) {
     await step.do("record", async () => {
       const { type, source } = event.payload;
-      await this.env.EVENTS.put(type + ":" + source.repoName, JSON.stringify(event.payload));
+      await this.env.EVENTS.put(
+        type + ":" + source.repoName + ":" + event.instanceId,
+        JSON.stringify(event.payload)
+      );
       return "recorded";
     });
   }
@@ -56,7 +53,9 @@ export default {
     const name = new URL(request.url).pathname.slice(1);
     if (request.method === "POST") return Response.json(await env.REPOS.create(name));
     const { keys } = await env.EVENTS.list();
-    return Response.json(keys.map(({ name }) => name).sort());
+    return Response.json(
+      keys.map(({ name }) => name.slice(0, name.lastIndexOf(":"))).sort()
+    );
   }
 };`;
 
@@ -66,11 +65,6 @@ describe(
 	() => {
 		runInTempDir();
 		mockConsoleMethods();
-
-		afterEach(async () => {
-			await stopDev?.();
-			stopDev = undefined;
-		});
 
 		it(
 			"cf-wrangler dev starts Workflows from cloudflare.config.ts Git events",
@@ -103,19 +97,53 @@ describe(
 					"wrangler.config.ts": `export default { types: { generate: false } };`,
 					"index.js": gitEventsWorker,
 				});
-				let url: string | undefined;
+				let stopDev: (() => Promise<void>) | undefined;
+				const actualStartDev =
+					vi.mocked(startDev).getMockImplementation() ?? startDev;
+				vi.mocked(startDev).mockImplementationOnce(
+					async (options: StartDevOptions) => {
+						const result = await actualStartDev(options);
+						stopDev = () => result.devEnv.teardown();
+						return result;
+					}
+				);
+				let resolveReady: ((value: string) => void) | undefined;
+				const ready = new Promise<string>((resolve) => {
+					resolveReady = resolve;
+				});
 				// Parse arguments as the cf-wrangler binary does; it always enables
 				// the cloudflare.config.ts loader.
 				const running = runCfWranglerDev({
 					...parseCfWranglerArgs(["--port=0", "--inspector-port=0"]),
 					showInteractiveDevSession: false,
 					onReady: (ip: string, port: number) => {
-						url = `http://${ip}:${port}`;
+						resolveReady?.(`http://${ip}:${port}`);
 					},
 				});
+				// Attach a rejection handler immediately so an early startup failure
+				// does not surface as an unhandled rejection while racing readiness.
+				const exitedEarly = running.then((code) => {
+					throw new Error(`cf-wrangler dev exited before ready (code ${code})`);
+				});
+				exitedEarly.catch(() => {});
+				let started = false;
 				try {
-					await vi.waitUntil(() => url, { timeout: READY_TIMEOUT });
-					const base = url as string;
+					const base = await Promise.race([
+						ready,
+						exitedEarly,
+						new Promise<never>((_, reject) =>
+							setTimeout(
+								() =>
+									reject(
+										new Error(
+											`cf-wrangler dev did not become ready within ${READY_TIMEOUT}ms`
+										)
+									),
+								READY_TIMEOUT
+							).unref()
+						),
+					]);
+					started = true;
 					const created: Record<string, Created> = {};
 					for (const name of ["ignored", "demo"]) {
 						created[name] = (await (
@@ -143,14 +171,16 @@ describe(
 								"cf.artifacts.repo.cloned:demo",
 								"cf.artifacts.repo.fetched:demo",
 								"cf.artifacts.repo.pushed:demo",
+								"cf.artifacts.repo.pushed:demo",
 							]);
 						},
 						{ timeout: 15_000 }
 					);
 				} finally {
 					await stopDev?.();
-					stopDev = undefined;
-					await expect(running).resolves.toBe(0);
+					if (started) {
+						await expect(running).resolves.toBe(0);
+					}
 				}
 			}
 		);
