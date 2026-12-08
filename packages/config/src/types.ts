@@ -82,7 +82,7 @@ export interface CustomDomain {
 export interface Settings {
 	/**
 	 * The ID of the Cloudflare account to use. The `CLOUDFLARE_ACCOUNT_ID`
-	 * environment variable takes precedence.
+	 * environment variable takes precedence, but a deploy fails if they differ.
 	 */
 	accountId?: string;
 	/**
