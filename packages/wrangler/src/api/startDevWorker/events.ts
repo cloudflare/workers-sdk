@@ -158,10 +158,6 @@ export type ReadyEvent = {
 export type ProxyWorkerIncomingRequestBody =
 	| { type: "play"; proxyData: ProxyData }
 	| { type: "pause" };
-/** Authenticated in-process fetches also carry the caller's original metadata. */
-export type ProxyWorkerRequestMetadata =
-	| ProxyWorkerIncomingRequestBody
-	| { type: "programmatic"; secret: string; userMetadata?: unknown };
 export type ProxyWorkerOutgoingRequestBody =
 	| { type: "error"; error: SerializedError }
 	| { type: "sseResponseDetected" }

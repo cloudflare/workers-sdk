@@ -11,6 +11,9 @@ import type { WorkerMetadataBinding } from "@cloudflare/workers-utils";
 
 export function assertNever(_value: never) {}
 
+/** Authentication scheme reserved for Wrangler's in-process Worker.fetch(). */
+export const PROXY_WORKER_FETCH_AUTH_SCHEME = "Wrangler-Proxy";
+
 /**
  * When to proactively refresh the preview token.
  *

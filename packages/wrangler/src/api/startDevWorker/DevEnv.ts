@@ -20,13 +20,14 @@ import { ConfigController } from "./ConfigController";
 import { LocalRuntimeController } from "./LocalRuntimeController";
 import { ProxyController } from "./ProxyController";
 import { RemoteRuntimeController } from "./RemoteRuntimeController";
+import { PROXY_WORKER_FETCH_AUTH_SCHEME } from "./utils";
 import type {
 	Controller,
 	ControllerBus,
 	ControllerEvent,
 	RuntimeController,
 } from "./BaseController";
-import type { ErrorEvent, ProxyWorkerRequestMetadata } from "./events";
+import type { ErrorEvent } from "./events";
 import type { Worker, WranglerStartDevWorkerInput } from "./types";
 
 type ControllerFactory<C extends Controller> = (devEnv: DevEnv) => C;
@@ -278,17 +279,14 @@ function createWorkerObject(devEnv: DevEnv): Worker {
 
 			// In-process callers can simulate arbitrary origins. Authenticate this
 			// path so browser requests through the listener still undergo validation.
+			// Use Authorization so clients strip internal credentials on external
+			// redirects, while preserving the caller's cf override behavior.
 			const request = new Request(input, init);
-			return proxyWorker.dispatchFetch(request, {
-				cf: {
-					...request.cf,
-					hostMetadata: {
-						type: "programmatic",
-						secret: devEnv.proxy.secret,
-						userMetadata: request.cf?.hostMetadata,
-					} satisfies ProxyWorkerRequestMetadata,
-				},
-			});
+			request.headers.set(
+				"Authorization",
+				`${PROXY_WORKER_FETCH_AUTH_SCHEME} ${devEnv.proxy.secret} ${JSON.stringify(request.headers.get("Authorization"))}`
+			);
+			return proxyWorker.dispatchFetch(request);
 		},
 		async queue(...args) {
 			assert(

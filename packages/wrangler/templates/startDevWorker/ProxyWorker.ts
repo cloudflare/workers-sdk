@@ -3,13 +3,14 @@ import {
 	createDeferred,
 	type DeferredPromise,
 	isSameUserWorkerOrigin,
+	PROXY_WORKER_FETCH_AUTH_SCHEME,
 	rewriteUrlInHeaderValue,
 	urlFromParts,
 } from "../../src/api/startDevWorker/utils";
 import type {
 	ProxyData,
+	ProxyWorkerIncomingRequestBody,
 	ProxyWorkerOutgoingRequestBody,
-	ProxyWorkerRequestMetadata,
 } from "../../src/api/startDevWorker/events";
 
 interface Env {
@@ -25,7 +26,7 @@ interface Env {
 // request.cf.hostMetadata is verbose to type using the workers-types Request -- this allows us to have Request correctly typed in this scope
 type Request = Parameters<
 	NonNullable<
-		ExportedHandler<Env, unknown, ProxyWorkerRequestMetadata>["fetch"]
+		ExportedHandler<Env, unknown, ProxyWorkerIncomingRequestBody>["fetch"]
 	>
 >[0];
 
@@ -38,7 +39,7 @@ export default {
 
 		return inspectorProxy.fetch(req);
 	},
-} as ExportedHandler<Env, unknown, ProxyWorkerRequestMetadata>;
+} as ExportedHandler<Env, unknown, ProxyWorkerIncomingRequestBody>;
 
 export class ProxyWorker implements DurableObject {
 	constructor(
@@ -129,7 +130,7 @@ export class ProxyWorker implements DurableObject {
 		for (const [request, deferredResponse] of this.getOrderedQueue()) {
 			this.requestRetryQueue.delete(request);
 			this.requestQueue.delete(request);
-			const programmaticMetadata = getProgrammaticRequestMetadata(
+			const programmaticRequest = getProgrammaticRequestAuthorization(
 				request,
 				this.env
 			);
@@ -138,7 +139,7 @@ export class ProxyWorker implements DurableObject {
 			// developer's preview and Access credentials, including after a reload.
 			if (
 				proxyData.headers["cf-workers-preview-token"] !== undefined &&
-				!programmaticMetadata &&
+				!programmaticRequest &&
 				!isAllowedRemotePreviewRequest(request, this.env.LOCAL_SERVER_HOSTNAME)
 			) {
 				deferredResponse.resolve(
@@ -149,16 +150,13 @@ export class ProxyWorker implements DurableObject {
 
 			const outerUrl = new URL(request.url);
 			const headers = new Headers(request.headers);
-			if (programmaticMetadata) {
-				// Miniflare carries cf in this header. Restore the caller's metadata
-				// so internal authentication never reaches the user Worker.
-				headers.set(
-					"MF-CF-Blob",
-					JSON.stringify({
-						...request.cf,
-						hostMetadata: programmaticMetadata.userMetadata,
-					})
-				);
+			if (programmaticRequest) {
+				// Restore application authentication without exposing our secret.
+				if (programmaticRequest.authorization === null) {
+					headers.delete("Authorization");
+				} else {
+					headers.set("Authorization", programmaticRequest.authorization);
+				}
 			}
 
 			// override url parts for proxying
@@ -426,21 +424,33 @@ function isAllowedRemotePreviewRequest(
 			site === "same-origin" ||
 			site === "none" ||
 			hostUrl.protocol === "https:" ||
-			["localhost", "127.0.0.1", "[::1]"].includes(hostname)
+			["localhost", "[::1]"].includes(hostname) ||
+			(isIP(ip) === 4 && ip.startsWith("127."))
 		);
 	} catch {
 		return false;
 	}
 }
 
-/** Authenticate metadata supplied by Wrangler's in-process Worker.fetch(). */
-function getProgrammaticRequestMetadata(request: Request, env: Env) {
-	const metadata = request.cf?.hostMetadata;
-	if (
-		metadata?.type === "programmatic" &&
-		metadata.secret === env.PROXY_CONTROLLER_AUTH_SECRET
-	) {
-		return metadata;
+/** Authenticate in-process fetches and recover their application credentials. */
+function getProgrammaticRequestAuthorization(request: Request, env: Env) {
+	const prefix = `${PROXY_WORKER_FETCH_AUTH_SCHEME} ${env.PROXY_CONTROLLER_AUTH_SECRET} `;
+	const authorization = request.headers.get("Authorization");
+	if (!authorization?.startsWith(prefix)) {
+		return undefined;
+	}
+	try {
+		const originalAuthorization: unknown = JSON.parse(
+			authorization.slice(prefix.length)
+		);
+		if (
+			originalAuthorization === null ||
+			typeof originalAuthorization === "string"
+		) {
+			return { authorization: originalAuthorization };
+		}
+	} catch {
+		return undefined;
 	}
 	return undefined;
 }

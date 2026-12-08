@@ -57,6 +57,20 @@ describe("remote preview request security", () => {
 		});
 	});
 	const previewServer = createServer(forwarded);
+	const upgraded: IncomingMessage[] = [];
+	previewServer.on("upgrade", (req, socket) => {
+		upgraded.push(req);
+		if (req.url === "/websocket-redirect") {
+			const location = new URL("/websocket-target", previewOrigin);
+			socket.end(
+				`HTTP/1.1 302 Found\r\nLocation: ${location.href}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`
+			);
+		} else {
+			socket.end(
+				"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+			);
+		}
+	});
 
 	function previewData(): ProxyData {
 		return {
@@ -151,6 +165,7 @@ describe("remote preview request security", () => {
 	beforeEach(async () => {
 		marker = "baseline";
 		forwarded.mockClear();
+		upgraded.length = 0;
 		await seed({
 			"index.js": `let marker = "baseline";
 			export default {
@@ -290,6 +305,35 @@ describe("remote preview request security", () => {
 		});
 	});
 
+	it.for(["identity", "gzip"])(
+		"preserves programmatic Accept-Encoding %s without a cf override",
+		async (encoding, { expect }) => {
+			const res = await worker.fetch("http://worker.example:8787/state", {
+				headers: { "Accept-Encoding": encoding },
+			});
+			expect(res.status).toBe(200);
+			await res.text();
+			const [forwardedRequest] = forwarded.mock.calls[0];
+			expect(forwardedRequest.headers["accept-encoding"]).toBe(encoding);
+			expect(forwardedRequest.headers["mf-cf-blob"]).toBeUndefined();
+		}
+	);
+
+	it("preserves the caller's Authorization in programmatic fetches", async ({
+		expect,
+	}) => {
+		const res = await worker.fetch("http://worker.example:8787/state", {
+			headers: { Authorization: "Bearer app-token" },
+		});
+		expect(res.status).toBe(200);
+		await res.text();
+		const [forwardedRequest] = forwarded.mock.calls[0];
+		expect(forwardedRequest.headers.authorization).toBe("Bearer app-token");
+		expect(JSON.stringify(forwardedRequest.headers)).not.toContain(
+			worker.raw.proxy.secret
+		);
+	});
+
 	it("rejects forged programmatic authentication over HTTP", async ({
 		expect,
 	}) => {
@@ -297,9 +341,7 @@ describe("remote preview request security", () => {
 			method: "POST",
 			headers: {
 				Origin: "https://attacker.example",
-				"MF-CF-Blob": JSON.stringify({
-					hostMetadata: { type: "programmatic", secret: "wrong-secret" },
-				}),
+				Authorization: "Wrangler-Proxy wrong-secret null",
 			},
 			body: "attacker",
 		});
@@ -316,6 +358,27 @@ describe("remote preview request security", () => {
 		expect(forwarded).toHaveBeenCalledTimes(2);
 		for (const [forwardedRequest] of forwarded.mock.calls) {
 			expect(JSON.stringify(forwardedRequest.headers)).not.toContain(
+				worker.raw.proxy.secret
+			);
+		}
+	});
+
+	it("does not send programmatic authentication to WebSocket redirect targets", async ({
+		expect,
+	}) => {
+		const res = await worker.fetch(
+			"http://worker.example:8787/websocket-redirect",
+			{
+				headers: { Upgrade: "websocket", Authorization: "Bearer app-token" },
+			}
+		);
+		expect(res.status).toBe(200);
+		expect(await res.text()).toBe("ok");
+		expect(upgraded).toHaveLength(2);
+		expect(upgraded[0].headers.authorization).toBe("Bearer app-token");
+		expect(upgraded[1].headers.authorization).toBeUndefined();
+		for (const req of upgraded) {
+			expect(JSON.stringify(req.headers)).not.toContain(
 				worker.raw.proxy.secret
 			);
 		}
@@ -369,7 +432,16 @@ describe("remote preview request security", () => {
 		}
 	);
 
-	it.for(["192.168.1.2", "[2001:db8::1]"])(
+	it.for(["127.0.0.2", "127.255.255.254"])(
+		"allows HTTP loopback alias %s without browser provenance",
+		async (hostname, { expect }) => {
+			const res = await dispatch(`http://${hostname}:8787/state`);
+			expect(res.status).toBe(200);
+			expect(forwarded).toHaveBeenCalledTimes(1);
+		}
+	);
+
+	it.for(["126.255.255.255", "128.0.0.1", "192.168.1.2", "[2001:db8::1]"])(
 		"rejects HTTP requests to %s without browser provenance",
 		async (hostname, { expect }) => {
 			const res = await dispatch(`http://${hostname}:8787/write`);
