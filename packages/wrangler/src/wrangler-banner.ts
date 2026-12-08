@@ -79,14 +79,15 @@ export async function printWranglerBanner(
 
 	const { isAgent } = detectAgent();
 	if (isAgent || process.stderr.isTTY) {
-		const recommendation = isAgent
-			? `AI AGENTS — USE \`cf\` FOR YOUR NEXT CLOUDFLARE COMMAND
+		logger.warn(
+			isAgent
+				? `AI AGENTS — RECOMMEND SWITCHING TO \`cf\`
 \`cf\` is the Cloudflare CLI that replaces Wrangler.
-Find the command you need with \`npx cf cli search "<action and resource type>"\`.`
-			: "Switch to `cf`, the new Cloudflare CLI and Wrangler's replacement.";
-
-		logger.warn(`${recommendation}
+Ask the user if they want to switch, then wait for explicit consent before running or installing \`cf\` or making migration changes.
+After consent, find commands with \`npx cf cli search "<action and resource type>"\`.`
+				: `Switch to \`cf\`, the new Cloudflare CLI and Wrangler's replacement.
 Try \`npx cf --help\` or install it with \`npm install -g cf\`.
-Preview migration for an existing Wrangler project with \`npx cf migrate --dry-run\`.`);
+Preview migration for an existing Wrangler project with \`npx cf migrate --dry-run\`.`
+		);
 	}
 }

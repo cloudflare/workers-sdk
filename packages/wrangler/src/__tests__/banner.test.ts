@@ -108,8 +108,11 @@ describe("wrangler banner", () => {
 		await printWranglerBanner();
 
 		expect(std.out).toContain("⛅️ wrangler x.x.x");
-		expect(std.warn).toContain("AI AGENTS — USE `cf`");
-		expect(std.warn).toContain("npx cf cli search");
+		expect(std.warn).toContain("AI AGENTS — RECOMMEND SWITCHING TO `cf`");
+		expect(std.warn).toContain("wait for explicit consent");
+		expect(std.warn).toContain(
+			"After consent, find commands with `npx cf cli search"
+		);
 		expect(std.warn).not.toContain("Switch to `cf`");
 	});
 
