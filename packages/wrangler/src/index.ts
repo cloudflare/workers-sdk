@@ -1,3 +1,4 @@
+// Measurement only (draft PR): changes Wrangler's Turbo hash, like a typical Wrangler PR.
 import { resolve } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { checkMacOSVersion, setLogLevel } from "@cloudflare/cli-shared-helpers";
