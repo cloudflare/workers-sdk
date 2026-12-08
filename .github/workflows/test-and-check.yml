@@ -312,49 +312,28 @@ jobs:
               description: macOS,
               suite: runtime,
               shard: 1,
-              shards: 4,
+              shards: 2,
             }
           - {
               os: macos-latest-xlarge,
               description: macOS,
               suite: runtime,
               shard: 2,
-              shards: 4,
-            }
-          - {
-              os: macos-latest-xlarge,
-              description: macOS,
-              suite: runtime,
-              shard: 3,
-              shards: 4,
-            }
-          - {
-              os: macos-latest-xlarge,
-              description: macOS,
-              suite: runtime,
-              shard: 4,
-              shards: 4,
+              shards: 2,
             }
           - {
               os: macos-latest-xlarge,
               description: macOS,
               suite: fixtures,
               shard: 1,
-              shards: 3,
+              shards: 2,
             }
           - {
               os: macos-latest-xlarge,
               description: macOS,
               suite: fixtures,
               shard: 2,
-              shards: 3,
-            }
-          - {
-              os: macos-latest-xlarge,
-              description: macOS,
-              suite: fixtures,
-              shard: 3,
-              shards: 3,
+              shards: 2,
             }
           - {
               os: macos-latest-xlarge,
