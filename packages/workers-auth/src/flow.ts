@@ -4,6 +4,7 @@ import {
 } from "@cloudflare/workers-utils";
 import dedent from "ts-dedent";
 import { fetch } from "undici";
+import { getCloudflareAccessHeaders } from "./access";
 import {
 	describeNetworkErrorDetail,
 	REVOKE_REQUEST_TIMEOUT_MS,
@@ -11,7 +12,11 @@ import {
 import { getOauthToken } from "./callback-server";
 import { getAPIToken, requireApiToken } from "./credentials";
 import { getOauthTokenViaDeviceFlow } from "./device-flow";
-import { getRevokeUrlFromEnv } from "./env-vars";
+import {
+	getAuthDomainFromEnv,
+	getCfAuthorizationTokenFromEnv,
+	getRevokeUrlFromEnv,
+} from "./env-vars";
 import { ErrorAuthServerUnreachable } from "./errors";
 import { generateAuthUrl as defaultGenerateAuthUrl } from "./generate-auth-url";
 import { generateRandomState as defaultGenerateRandomState } from "./generate-random-state";
@@ -26,6 +31,8 @@ import type {
 	ComplianceConfig,
 } from "@cloudflare/workers-utils";
 import type { Response } from "undici";
+
+const DEFAULT_PUBLIC_AUTH_DOMAIN = "dash.cloudflare.com";
 
 /**
  * Reason why {@link OAuthFlowAPI.loginOrRefreshIfRequired} could not
@@ -507,18 +514,47 @@ export function createOAuthFlow(ctx: OAuthFlowContext): OAuthFlowAPI {
 		let revokeFailure: string | undefined;
 		let response: Response | undefined;
 		try {
+			const signal = AbortSignal.timeout(REVOKE_REQUEST_TIMEOUT_MS);
+			const headers: Record<string, string> = {
+				"Content-Type": "application/x-www-form-urlencoded",
+			};
+			const authDomain = getAuthDomainFromEnv();
+			const normalizedAuthHost = new URL(`https://${authDomain}`).host;
+			const revokeHost = new URL(revokeUrl).host;
+			if (
+				revokeHost === normalizedAuthHost &&
+				(getCfAuthorizationTokenFromEnv() !== undefined ||
+					normalizedAuthHost !== DEFAULT_PUBLIC_AUTH_DOMAIN)
+			) {
+				// Staging and custom auth domains may sit behind Cloudflare Access
+				// (302 redirect or service-auth-only 403). Skip probing the public
+				// `dash.cloudflare.com` host to avoid extra requests on normal
+				// logouts and avoid sending Access service-token headers meant for
+				// user preview workers to the public auth host.
+				Object.assign(
+					headers,
+					await getCloudflareAccessHeaders({
+						logger: ctx.logger,
+						isNonInteractiveOrCI: ctx.isNonInteractiveOrCI,
+						cliDisplayName: ctx.cliDisplayName,
+						signal,
+					})
+				);
+			}
 			response = await fetch(revokeUrl, {
 				method: "POST",
 				body,
-				headers: {
-					"Content-Type": "application/x-www-form-urlencoded",
-				},
-				signal: AbortSignal.timeout(REVOKE_REQUEST_TIMEOUT_MS),
+				headers,
+				signal,
 			});
 		} catch (e) {
 			ctx.logger.debug("Failed to revoke OAuth token:", e);
-			const detail = describeNetworkErrorDetail(e, REVOKE_REQUEST_TIMEOUT_MS);
-			revokeFailure = `Could not reach ${revokeUrl} to revoke your OAuth token${detail}.`;
+			if (e instanceof UserError) {
+				revokeFailure = `Could not revoke your OAuth token at ${revokeUrl}: ${e.message}`;
+			} else {
+				const detail = describeNetworkErrorDetail(e, REVOKE_REQUEST_TIMEOUT_MS);
+				revokeFailure = `Could not reach ${revokeUrl} to revoke your OAuth token${detail}.`;
+			}
 		}
 		if (response) {
 			// Logout only depends on the HTTP status; cancel the unread body without

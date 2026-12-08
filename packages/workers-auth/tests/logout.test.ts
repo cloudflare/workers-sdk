@@ -1,6 +1,7 @@
 import { delay, http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, it, vi } from "vitest";
+import { clearAccessCaches } from "../src/access";
 import { createOAuthFlow } from "../src/flow";
 import type { UserAuthConfig } from "../src/config-file/auth";
 import type { OAuthFlowContext } from "../src/context";
@@ -10,6 +11,8 @@ const msw = setupServer();
 beforeAll(() => msw.listen({ onUnhandledRequest: "error" }));
 afterEach(() => {
 	msw.resetHandlers();
+	clearAccessCaches();
+	vi.unstubAllEnvs();
 	vi.useRealTimers();
 	vi.restoreAllMocks();
 });
@@ -208,6 +211,110 @@ describe("logout when revocation fails", () => {
 		expect(stored()).toBeDefined();
 		expect(purged).not.toHaveBeenCalled();
 		expect(warnings).toEqual([]);
+		expect(logs).toEqual([]);
+	});
+
+	it("attaches WRANGLER_CF_AUTHORIZATION_TOKEN on revoke without probing Access", async ({
+		expect,
+	}) => {
+		vi.stubEnv("WRANGLER_CF_AUTHORIZATION_TOKEN", "test-access-cookie");
+		let receivedCookie: string | null = null;
+		msw.use(
+			http.post("https://dash.cloudflare.com/oauth2/revoke", ({ request }) => {
+				receivedCookie = request.headers.get("cookie");
+				return HttpResponse.text("", { status: 200 });
+			})
+		);
+		const { flow, warnings, logs, purged, stored } = createLogoutHarness();
+
+		await flow.logout();
+
+		expect(receivedCookie).toBe("CF_Authorization=test-access-cookie");
+		expect(stored()).toBeUndefined();
+		expect(purged).toHaveBeenCalledOnce();
+		expect(warnings).toEqual([]);
+		expect(logs).toEqual(["Successfully logged out."]);
+	});
+
+	it("attaches Access service-token headers when revoking against a custom Access-protected auth domain", async ({
+		expect,
+	}) => {
+		vi.stubEnv("WRANGLER_AUTH_DOMAIN", "dash.staging.cloudflare.com");
+		vi.stubEnv("CLOUDFLARE_ACCESS_CLIENT_ID", "test-client-id.access");
+		vi.stubEnv("CLOUDFLARE_ACCESS_CLIENT_SECRET", "test-client-secret");
+		let receivedClientId: string | null = null;
+		let receivedClientSecret: string | null = null;
+		msw.use(
+			http.post(
+				"https://dash.staging.cloudflare.com/oauth2/revoke",
+				({ request }) => {
+					receivedClientId = request.headers.get("cf-access-client-id");
+					receivedClientSecret = request.headers.get("cf-access-client-secret");
+					return HttpResponse.text("", { status: 200 });
+				}
+			)
+		);
+		const { flow, warnings, logs, purged, stored } = createLogoutHarness();
+
+		await flow.logout();
+
+		expect(receivedClientId).toBe("test-client-id.access");
+		expect(receivedClientSecret).toBe("test-client-secret");
+		expect(stored()).toBeUndefined();
+		expect(purged).toHaveBeenCalledOnce();
+		expect(warnings).toEqual([]);
+		expect(logs).toEqual(["Successfully logged out."]);
+	});
+
+	it("does not send Access service-token headers to the default public auth domain", async ({
+		expect,
+	}) => {
+		vi.stubEnv("CLOUDFLARE_ACCESS_CLIENT_ID", "preview-worker-client.access");
+		vi.stubEnv("CLOUDFLARE_ACCESS_CLIENT_SECRET", "preview-worker-secret");
+		let receivedClientId: string | null = null;
+		msw.use(
+			http.post("https://dash.cloudflare.com/oauth2/revoke", ({ request }) => {
+				receivedClientId = request.headers.get("cf-access-client-id");
+				return HttpResponse.text("", { status: 200 });
+			})
+		);
+		const { flow, warnings, logs, stored } = createLogoutHarness();
+
+		await flow.logout();
+
+		expect(receivedClientId).toBeNull();
+		expect(stored()).toBeUndefined();
+		expect(warnings).toEqual([]);
+		expect(logs).toEqual(["Successfully logged out."]);
+	});
+
+	it("still removes local credentials and warns when Access authentication fails on a custom auth domain", async ({
+		expect,
+	}) => {
+		vi.stubEnv("WRANGLER_AUTH_DOMAIN", "dash.staging.cloudflare.com");
+		msw.use(
+			http.get("https://dash.staging.cloudflare.com/", () =>
+				HttpResponse.text("", {
+					status: 302,
+					headers: {
+						location:
+							"https://cloudflare.cloudflareaccess.com/cdn-cgi/access/login",
+					},
+				})
+			)
+		);
+		const { flow, warnings, logs, purged, stored } = createLogoutHarness();
+
+		await flow.logout();
+
+		expect(stored()).toBeUndefined();
+		expect(purged).toHaveBeenCalledOnce();
+		expect(warnings).toHaveLength(1);
+		expect(warnings[0]).toContain(
+			"Could not revoke your OAuth token at https://dash.staging.cloudflare.com/oauth2/revoke:"
+		);
+		expect(warnings[0]).toContain("behind Cloudflare Access");
+		expect(warnings[0]).toContain("Removed local credentials");
 		expect(logs).toEqual([]);
 	});
 });
