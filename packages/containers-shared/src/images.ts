@@ -14,7 +14,7 @@ import type {
 import type { ComplianceConfig } from "@cloudflare/workers-utils/compliance";
 
 export const DEFAULT_CONTAINER_EGRESS_INTERCEPTOR_IMAGE =
-	"cloudflare/proxy-everything:3cb1195@sha256:0ef6716c52430096900b150d84a3302057d6cd2319dae7987128c85d0733e3c8";
+	"cloudflare/proxy-everything:a21df5b@sha256:2ad982cde47939c10567677746361c7d5cccd029c75a4ab109860e2323bc7608";
 
 export function getEgressInterceptorPlatform(): string | undefined {
 	return process.env.MINIFLARE_CONTAINER_EGRESS_IMAGE_PLATFORM;
