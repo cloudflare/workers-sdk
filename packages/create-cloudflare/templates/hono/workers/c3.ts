@@ -24,6 +24,8 @@ const config: TemplateConfig = {
 	configVersion: 1,
 	id: "hono",
 	frameworkCli: "create-hono",
+	// The v0.19 starter branch uses cf/Vite instead of this Wrangler template.
+	frameworkCliPinnedVersion: "0.18.0",
 	displayName: "Hono",
 	copyFiles: {
 		path: "./templates",

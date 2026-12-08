@@ -25,6 +25,8 @@ const config: TemplateConfig = {
 	configVersion: 1,
 	id: "hono",
 	frameworkCli: "create-hono",
+	// The v0.19 starter branch no longer includes the Pages template.
+	frameworkCliPinnedVersion: "0.18.0",
 	displayName: "Hono",
 	copyFiles: {
 		path: "./templates",
