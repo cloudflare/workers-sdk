@@ -65,6 +65,10 @@ export const flagshipFlagsUpdateCommand = createCommand({
 			conflicts: "enable",
 			description: "Disable the flag",
 		},
+		public: {
+			type: "boolean",
+			description: "Make the flag public (--no-public to make it private)",
+		},
 		description: {
 			type: "string",
 			alias: "d",
@@ -191,6 +195,7 @@ export const flagshipFlagsUpdateCommand = createCommand({
 							? null
 							: args.description,
 				enabled: args.enable ? true : args.disable ? false : current.enabled,
+				public: args.public ?? current.public,
 				default_variation,
 				variations,
 				rules,

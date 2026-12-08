@@ -118,6 +118,7 @@ export class FlagshipObject extends DurableObject {
 					? current.description
 					: changes.description,
 			enabled: changes.enabled ?? current.enabled,
+			public: changes.public ?? current.public,
 			default_variation: changes.default_variation ?? current.default_variation,
 			variations: changes.variations ?? current.variations,
 			rules: changes.rules ?? current.rules,

@@ -795,6 +795,30 @@ describe("flagship", () => {
 			await expect(body).resolves.toMatchObject({ enabled: true, metadata });
 		});
 
+		it("keeps the public setting when updating a flag", async ({ expect }) => {
+			mockGet("apps/app-1/flags/new-ui", {
+				key: "new-ui",
+				enabled: false,
+				public: true,
+				default_variation: "off",
+				variations: { on: true, off: false },
+				rules: [],
+			});
+			const body = captureBody("put", "apps/app-1/flags/new-ui", {
+				key: "new-ui",
+				enabled: true,
+				public: true,
+				default_variation: "off",
+				variations: { on: true, off: false },
+				rules: [],
+			});
+			await runWrangler("flagship flags enable app-1 new-ui");
+			await expect(body).resolves.toMatchObject({
+				enabled: true,
+				public: true,
+			});
+		});
+
 		it("disables multiple flags", async ({ expect }) => {
 			const updated: string[] = [];
 			msw.use(
