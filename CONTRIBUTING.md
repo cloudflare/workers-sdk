@@ -407,6 +407,10 @@ A large number of Wrangler, C3 & Vite's E2E tests don't require any authenticati
 
   See [Wrangler E2E tests README](packages/wrangler/e2e/README.md) for more information.
 
+### Cloudflare account requirements
+
+Wrangler's OTLP remote-binding E2E test requires **Agent Tracing** to be enabled on the Cloudflare account used for testing. This applies to both the "DevProd Testing" account used by CI and personal test accounts. See the [Wrangler E2E account requirements](packages/wrangler/e2e/README.md#account-requirements) for details.
+
 ### Creating an API Token
 
 If you want to run the E2E tests that access the Cloudflare API (e.g. for testing Worker deployment and interaction with bindings), you can create an API token for running the tests:
