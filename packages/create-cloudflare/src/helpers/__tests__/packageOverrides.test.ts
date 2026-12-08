@@ -187,7 +187,7 @@ describe("writePackageManagerOverrides", () => {
 		expect(writeJSON).not.toHaveBeenCalled();
 	});
 
-	test("is a no-op for remote templates", ({ expect }) => {
+	test("is a no-op for third-party remote templates", ({ expect }) => {
 		mockPackageManager("yarn", "1.22.22");
 		vi.mocked(readJSON).mockReturnValue({
 			name: "my-project",
@@ -197,6 +197,7 @@ describe("writePackageManagerOverrides", () => {
 
 		writePackageManagerOverrides({
 			...ctx,
+			args: { ...ctx.args, template: "someone/some-template" },
 			template: { ...ctx.template, id: "remote-template" },
 		});
 

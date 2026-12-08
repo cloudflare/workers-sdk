@@ -25,6 +25,7 @@ const ctx = createTestContext("my-project");
 const templatePath = "/templates/hello-world/ts";
 const remoteCtx = {
 	...ctx,
+	args: { ...ctx.args, template: "someone/some-template" },
 	template: { ...ctx.template, id: "remote-template" },
 };
 
@@ -249,13 +250,26 @@ describe("formatVitePlusProject", () => {
 		expect(runCommand).not.toHaveBeenCalled();
 	});
 
-	test("skips remote templates to avoid running their Vite config", async ({
+	test("skips third-party remote templates to avoid running their Vite config", async ({
 		expect,
 	}) => {
 		await formatVitePlusProject(remoteCtx);
 
 		expect(whichPMRuns).not.toHaveBeenCalled();
 		expect(runCommand).not.toHaveBeenCalled();
+	});
+
+	test("formats C3's own templates downloaded with `--template`", async ({
+		expect,
+	}) => {
+		mockPackageManager("npm");
+
+		await formatVitePlusProject({ ...remoteCtx, args: ctx.args });
+
+		expect(runCommand).toHaveBeenCalledWith(
+			expect.arrayContaining(["vp", "fmt", "wrangler.jsonc"]),
+			expect.objectContaining({ cwd: ctx.project.path })
+		);
 	});
 
 	test("rethrows cancellation instead of warning", async ({ expect }) => {

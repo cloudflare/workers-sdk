@@ -8,12 +8,18 @@ import semver from "semver";
 import { readFile, readJSON, writeFile } from "./files";
 import { detectPackageManager } from "./packageManagers";
 import { appendYamlBlock } from "./packageOverrides";
-import { isRemoteTemplate } from "./remoteTemplate";
+import { isRemoteTemplate, isThirdPartyRemoteTemplate } from "./remoteTemplate";
 import type { C3Context, PackageJson } from "types";
 
 /**
- * The Node.js versions supported by the `vite-plus` release that the built-in
- * starters use, taken from its `engines.node` field.
+ * The `vite-plus` release that the built-in starters pin. Update
+ * `VITE_PLUS_NODE_VERSION` whenever this changes.
+ */
+export const VITE_PLUS_VERSION = "1.8.0";
+
+/**
+ * The Node.js versions supported by `VITE_PLUS_VERSION`, taken from its
+ * `engines.node` field.
  */
 export const VITE_PLUS_NODE_VERSION = "^22.18.0 || ^24.11.0 || >=26.0.0";
 
@@ -113,15 +119,15 @@ export function writeYarnNodeLinker(ctx: C3Context): void {
  * C3 rewrites files such as `package.json`, `wrangler.jsonc` and
  * `tsconfig.json` after copying a template. Format those files with Vite+ so
  * that `vp check` passes on a freshly created project. Formatting loads the
- * project's Vite config, so remote templates are skipped to avoid running
- * their code during scaffolding.
+ * project's Vite config, so third-party remote templates are skipped to
+ * avoid running their code during scaffolding.
  *
  * @param ctx - The C3 context of the project being created
  */
 export async function formatVitePlusProject(ctx: C3Context): Promise<void> {
 	if (
 		ctx.template.frameworkCli ||
-		isRemoteTemplate(ctx) ||
+		isThirdPartyRemoteTemplate(ctx) ||
 		!usesVitePlus(ctx.project.path)
 	) {
 		return;

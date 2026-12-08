@@ -3,7 +3,7 @@ import { join } from "node:path";
 import semver from "semver";
 import { readFile, readJSON, writeFile, writeJSON } from "./files";
 import { detectPackageManager } from "./packageManagers";
-import { isRemoteTemplate } from "./remoteTemplate";
+import { isThirdPartyRemoteTemplate } from "./remoteTemplate";
 import type { C3Context } from "types";
 
 type Overrides = Record<string, string>;
@@ -35,13 +35,13 @@ const PNPM_WORKSPACE_OVERRIDES_VERSION = "10.5.1";
  *   version 10.5.1.
  *
  * Framework generators already target the package manager that runs them, and
- * remote templates may use npm-only syntax such as `$name` references, so
- * their output is left untouched.
+ * third-party remote templates may use npm-only syntax such as `$name`
+ * references, so their output is left untouched.
  *
  * @param ctx - The C3 context of the project being created
  */
 export function writePackageManagerOverrides(ctx: C3Context): void {
-	if (ctx.template.frameworkCli || isRemoteTemplate(ctx)) {
+	if (ctx.template.frameworkCli || isThirdPartyRemoteTemplate(ctx)) {
 		return;
 	}
 
