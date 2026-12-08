@@ -64,8 +64,11 @@ export function validateChangesets(
 					release.type === "major" &&
 					targetPackage?.private !== true &&
 					// `@cloudflare/runtime-types` v1 is its first stable release, which
-					// needs a one-off major bump.
-					release.name !== "@cloudflare/runtime-types" &&
+					// needs a one-off major bump from 0.x.
+					!(
+						release.name === "@cloudflare/runtime-types" &&
+						parse(targetPackage?.version ?? "")?.major === 0
+					) &&
 					targetPackage?.["workers-sdk"]?.npmPrerelease === undefined &&
 					!isPrereleaseGraduation(targetPackage?.version)
 				) {
