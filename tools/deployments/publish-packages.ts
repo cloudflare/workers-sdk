@@ -453,10 +453,10 @@ export function getDistTag(version: string): string {
 /**
  * Runs `pnpm publish` for a single package.
  *
- * The flags and the `npm_config_registry` override intentionally mirror exactly
- * what `changeset publish` passes today, so that swapping the orchestrator in
- * does not change publish behaviour (notably OIDC trusted publishing, which
- * only works for `npm publish`).
+ * The flags intentionally mirror exactly what `changeset publish` passes, so
+ * that swapping the orchestrator in does not change publish behaviour. pnpm
+ * 11+ publishes natively, including OIDC trusted publishing, and reads the
+ * registry from `pnpm_config_registry` rather than `npm_config_registry`.
  */
 export function createPublishRunner(options: {
 	registry: string;
@@ -474,7 +474,7 @@ export function createPublishRunner(options: {
 			];
 			const child = spawn("pnpm", args, {
 				cwd: pkg.dir,
-				env: { ...process.env, npm_config_registry: options.registry },
+				env: { ...process.env, pnpm_config_registry: options.registry },
 			});
 
 			let output = "";

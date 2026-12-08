@@ -14,6 +14,7 @@ import { mockConsoleMethods } from "../../../packages/workers-utils/src/test-hel
 import {
 	computeTiers,
 	createDistTagRunner,
+	createPublishRunner,
 	escapePackageName,
 	filterUnpublished,
 	findPublishablePackages,
@@ -775,6 +776,38 @@ describe("waitForPropagation()", () => {
 		});
 
 		expect(logs.join("\n")).toContain("check failed, will retry");
+	});
+});
+
+describe("createPublishRunner()", () => {
+	it("should invoke pnpm publish with the dist-tag, registry and package directory", async ({
+		expect,
+	}) => {
+		const child = new ChildProcess();
+		child.stdout = new PassThrough();
+		child.stderr = new PassThrough();
+		vi.mocked(spawn).mockReturnValue(child);
+		const pkg = makePackage("@cloudflare/vite-plugin", [], "2.0.0-rc.1");
+		const result = createPublishRunner({ registry: REGISTRY })(pkg);
+		child.emit("close", 0);
+
+		expect(await result).toMatchObject({ error: undefined });
+		expect(spawn).toHaveBeenCalledWith(
+			"pnpm",
+			[
+				"publish",
+				"--json",
+				"--access",
+				"public",
+				"--tag",
+				"rc",
+				"--no-git-checks",
+			],
+			{
+				cwd: pkg.dir,
+				env: { ...process.env, pnpm_config_registry: REGISTRY },
+			}
+		);
 	});
 });
 

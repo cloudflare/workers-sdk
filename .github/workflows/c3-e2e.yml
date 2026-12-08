@@ -7,11 +7,12 @@ permissions:
   contents: read
   pull-requests: read
 
-# pnpm 11-specific settings - recognised by pnpm 11+ and
-# silently ignored by pnpm 10.
+# Keep the matrix pnpm version from re-executing as the monorepo's pinned
+# pnpm 12.26.0, which would defeat the matrix override.
 #
-# - pmOnFail=ignore: pnpm 11's default `download` would silently re-exec as
-#   the monorepo's pinned pnpm 10.33.0, defeating the matrix override.
+# - npm_config_manage_package_manager_versions=false: read only by pnpm 10.
+# - pmOnFail=ignore: the pnpm 11+ equivalent. pnpm 11+ no longer reads
+#   `npm_config_*` variables, and pnpm 10 ignores `pnpm_config_*` ones.
 # - verifyDepsBeforeRun=false: pnpm 11's default `install` would re-run
 #   `pnpm install` at the monorepo root before invoking the script, which
 #   then trips on engines.pnpm.
@@ -19,6 +20,7 @@ env:
   # Match the test/check workflow's opt-in benchmarks, including nested builds.
   TURBO_CACHE: ${{ contains(github.event.pull_request.labels.*.name, 'ci:no-turbo-cache') && 'local:,remote:' || 'local:rw,remote:rw' }}
   TURBO_RUN_SUMMARY: "true"
+  npm_config_manage_package_manager_versions: "false"
   pnpm_config_pm_on_fail: ignore
   pnpm_config_verify_deps_before_run: "false"
 
@@ -102,7 +104,7 @@ jobs:
           git config --global user.name 'Wrangler Tester'
 
       # Put the matrix pnpm version on PATH so scaffolded-project installs
-      # run it (not the monorepo's pinned pnpm 10.33.0). Without this, the
+      # run it (not the monorepo's pinned pnpm 12.26.0). Without this, the
       # matrix only relabels C3's `npm_config_user_agent` and pnpm 11
       # regressions go undetected.
       #
@@ -129,7 +131,7 @@ jobs:
           version: ${{ matrix.pm.version }}
           package_json_file: .ci-pnpm-setup-stub/package.json
           # Distinct dest so `addPath` prepends ahead of the monorepo's
-          # pinned pnpm 10.x from the earlier `~/setup-pnpm`.
+          # pinned pnpm 12.x from the earlier `~/setup-pnpm`.
           dest: ~/matrix-pnpm
       - name: Verify pnpm on PATH matches matrix version
         if: matrix.pm.name == 'pnpm' && steps.changes.outputs.everything_but_markdown == 'true'
