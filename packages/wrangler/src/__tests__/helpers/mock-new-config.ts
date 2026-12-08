@@ -39,6 +39,9 @@ export async function createConfigMock(importOriginal: () => Promise<unknown>) {
 	}
 
 	async function loadAndParseConfig(configPath: string, ctx: unknown) {
+		if (actual.isJsonConfigPath(configPath)) {
+			return actual.loadAndParseConfig(configPath, ctx);
+		}
 		const { config, dependencies } = await loadConfig(configPath);
 		const result = await actual.resolveAndParseConfig(config, ctx);
 		if (!result.success) {

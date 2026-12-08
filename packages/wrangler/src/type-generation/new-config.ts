@@ -12,7 +12,7 @@ import type { ParsedWorkerConfig } from "@cloudflare/config";
 const NEW_CONFIG_TYPES_OUTPUT_PATH = ".cloudflare/types/index.d.ts";
 
 /**
- * Re-generate `.cloudflare/types/index.d.ts` from `cloudflare.config.ts` under
+ * Re-generate `.cloudflare/types/index.d.ts` from the Cloudflare project config under
  * `--experimental-new-config`. This is the new-config equivalent of the legacy
  * `checkTypesDiff` path — `checkTypesDiff` is NOT invoked when
  * `--experimental-new-config` is on.
@@ -41,6 +41,7 @@ export async function regenerateNewConfigTypes(options: {
 			configPath: options.cloudflareConfigPath,
 			outputPath: NEW_CONFIG_TYPES_OUTPUT_PATH,
 			packageName: "cf/config",
+			config: { worker: options.workerConfig },
 		});
 
 		if (options.types.includeRuntime) {

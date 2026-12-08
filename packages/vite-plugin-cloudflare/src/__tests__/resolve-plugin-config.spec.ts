@@ -100,12 +100,12 @@ describe("resolvePluginConfig", () => {
 	});
 
 	test.for(["wrangler.json", "wrangler.jsonc", "wrangler.toml"])(
-		"rejects %s without cloudflare.config.ts",
+		"rejects %s without a Cloudflare project config",
 		async (wranglerConfigFilename, { expect }) => {
 			fs.writeFileSync(path.join(root, wranglerConfigFilename), "");
 
 			await expect(resolvePluginConfig({}, { root }, buildEnv)).rejects.toThrow(
-				`Found \`${wranglerConfigFilename}\` but no \`cloudflare.config.ts\`. The Cloudflare Vite plugin no longer reads Wrangler configuration files, so this configuration would be ignored. Run \`npx cf migrate --bundler vite\` to generate \`cloudflare.config.ts\`.`
+				`Found \`${wranglerConfigFilename}\` but no \`cloudflare.config.ts\` or \`cloudflare.config.json\`. The Cloudflare Vite plugin no longer reads Wrangler configuration files, so this configuration would be ignored. Run \`npx cf migrate --bundler vite\` to generate \`cloudflare.config.ts\`.`
 			);
 		}
 	);

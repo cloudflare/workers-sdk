@@ -1,4 +1,7 @@
+import { writeFileSync } from "node:fs";
 import * as path from "node:path";
+import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
+import ts from "typescript";
 import { describe, it } from "vitest";
 import { generateTypes } from "../generate";
 
@@ -93,5 +96,90 @@ describe("generateTypes", () => {
 			expect(line).not.toMatch(/^\s*export\s/);
 		}
 		expect(out).not.toContain("declare global");
+	});
+});
+
+describe("generateTypes for JSON", () => {
+	runInTempDir();
+
+	it("infers bindings and live Durable Object namespaces from a JSON file", ({
+		expect,
+	}) => {
+		const configPath = "cloudflare.config.json";
+		writeFileSync(
+			configPath,
+			JSON.stringify({
+				worker: {
+					name: "example",
+					compatibilityDate: "2026-11-01",
+					env: {
+						CACHE: { type: "kv" },
+						DB: {
+							type: "hyperdrive",
+							id: "example-database",
+							dev: {
+								connectionString:
+									"postgres://local-credentials@localhost/example",
+							},
+						},
+						"example-data": {
+							type: "json",
+							value: { items: ["first", 2, null] },
+						},
+					},
+					exports: {
+						Counter: { type: "durable-object", storage: "sqlite" },
+						Retired: { type: "durable-object", state: "deleted" },
+					},
+				},
+			})
+		);
+		const source = generateTypes({
+			configPath,
+			outputPath: OUTPUT_PATH,
+			packageName: "./public",
+		});
+		expect(source).not.toContain("local-credentials");
+		expect(source).not.toContain('import("./cloudflare.config.json")');
+
+		const file = path.resolve(
+			import.meta.dirname,
+			"../generated-json-config.ts"
+		);
+		const compilerOptions: ts.CompilerOptions = {
+			module: ts.ModuleKind.ESNext,
+			moduleResolution: ts.ModuleResolutionKind.Bundler,
+			target: ts.ScriptTarget.ESNext,
+			types: ["@cloudflare/workers-types/experimental"],
+			strict: true,
+			skipLibCheck: true,
+		};
+		const host = ts.createCompilerHost(compilerOptions);
+		const program = ts.createProgram([file], compilerOptions, {
+			...host,
+			getCurrentDirectory: () => path.resolve(import.meta.dirname, "../.."),
+			getSourceFile: (filename, languageVersion) =>
+				filename === file
+					? ts.createSourceFile(
+							file,
+							`${source}
+					declare const env: Env;
+					const cache: KVNamespace = env.CACHE;
+					const data: { items: ["first", 2, null] } = env["example-data"];
+					const namespace: Cloudflare.GlobalProps["durableNamespaces"] = "Counter";
+					// @ts-expect-error Retired namespaces are excluded.
+					const retired: Cloudflare.GlobalProps["durableNamespaces"] = "Retired";
+				`,
+							languageVersion
+						)
+					: host.getSourceFile(filename, languageVersion),
+		});
+		expect(
+			ts
+				.getPreEmitDiagnostics(program)
+				.map((diagnostic) =>
+					ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")
+				)
+		).toEqual([]);
 	});
 });

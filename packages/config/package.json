@@ -13,6 +13,7 @@
 		"directory": "packages/config"
 	},
 	"files": [
+		"config-schema.json",
 		"dist"
 	],
 	"type": "module",
@@ -22,13 +23,14 @@
 			"types": "./dist/index.d.mts",
 			"import": "./dist/index.mjs"
 		},
+		"./config-schema.json": "./config-schema.json",
 		"./public": {
 			"types": "./dist/public.d.mts",
 			"import": "./dist/public.mjs"
 		}
 	},
 	"scripts": {
-		"build": "tsdown",
+		"build": "tsdown && node scripts/generate-json-schema.mjs",
 		"check:type": "tsc",
 		"dev": "tsdown --watch",
 		"test:ci": "vitest run",

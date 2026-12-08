@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs";
+import { basename } from "node:path";
 import {
+	ConfigSyntaxError,
 	ConfigValidationError,
 	loadAndParseConfig,
 	SINGLETON_BINDING_TYPES,
@@ -19,8 +21,6 @@ import type {
 import type { ContainerDevRuntimeOptions } from "@cloudflare/containers-shared";
 import type { RemoteProxyConnectionString, WorkerOptions } from "miniflare";
 
-export const NEW_CONFIG_FILENAME = "cloudflare.config.ts";
-
 const log = new Log(LogLevel.INFO, { prefix: "vpw" });
 
 export interface LoadedNewConfig {
@@ -28,7 +28,7 @@ export interface LoadedNewConfig {
 	worker: ParsedWorkerConfig;
 	/** Containers the config defines; Durable Object exports reference them by name. */
 	containers: ParsedContainerConfig[];
-	/** The mode config functions were called with. */
+	/** The mode used to resolve the config and local values. */
 	mode: string;
 	/** Values resolved from `.env` files and the process environment. */
 	localEnv: Record<string, string>;
@@ -37,7 +37,7 @@ export interface LoadedNewConfig {
 }
 
 /**
- * Load a `cloudflare.config.ts` in the shape Miniflare's native
+ * Load a Cloudflare project config in the shape Miniflare's native
  * `WorkerOptions.config` accepts, without converting it to a Wrangler config.
  *
  * Loads and parses it with `@cloudflare/config`, then loads the `.env` and
@@ -46,7 +46,7 @@ export interface LoadedNewConfig {
  * `@cloudflare/vite-plugin`, it doesn't copy `CLOUDFLARE_*` tool settings into
  * `process.env`, because Vitest runs every project in one process.
  *
- * @param configPath Absolute path to the `cloudflare.config.ts` file.
+ * @param configPath Absolute path to the config file.
  * @param mode The Vite mode, passed to config functions as `ctx.mode` and used
  * to select mode-specific `.env`/`.dev.vars` files.
  * @param envDir Vite's resolved `envDir`, or `false` to load no files.
@@ -59,7 +59,7 @@ export async function loadNewConfig(
 ): Promise<LoadedNewConfig> {
 	if (!existsSync(configPath)) {
 		throw new TypeError(
-			`\`config\` is enabled but no \`${NEW_CONFIG_FILENAME}\` was found at ${configPath}.`
+			`\`config\` is enabled but no config file was found at ${configPath}.`
 		);
 	}
 
@@ -73,7 +73,7 @@ export async function loadNewConfig(
 		// `parseProjectOptions()` would report the error's `issues` as invalid
 		// pool options. Vitest also prints an error's `cause` after it, which
 		// would repeat the message.
-		if (e instanceof ConfigValidationError) {
+		if (e instanceof ConfigValidationError || e instanceof ConfigSyntaxError) {
 			throw new TypeError(e.message);
 		}
 		throw e;
@@ -83,7 +83,7 @@ export async function loadNewConfig(
 
 	if (worker === undefined) {
 		throw new TypeError(
-			`\`${NEW_CONFIG_FILENAME}\` must define a Worker using the \`worker\` property.`
+			`\`${basename(configPath)}\` must define a Worker using the \`worker\` property.`
 		);
 	}
 
@@ -214,7 +214,7 @@ export function mergeCloudflareConfigWorker(
 			String(remoteProxyConnectionString)
 	) {
 		throw new Error(
-			"Remote bindings in `miniflare` options and in `cloudflare.config.ts` use different remote proxy sessions, but a Worker can only use one. Declare the remote bindings in `cloudflare.config.ts` instead."
+			"Remote bindings in `miniflare` options and in the Cloudflare project config use different remote proxy sessions, but a Worker can only use one. Declare the remote bindings in the Cloudflare project config instead."
 		);
 	}
 

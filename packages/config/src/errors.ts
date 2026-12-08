@@ -11,7 +11,7 @@ export interface ConfigValidationErrorOptions {
 
 /**
  * Thrown by `loadAndParseConfig` and `loadAndParseConfigSettings` when the
- * config file's default export does not match the schema.
+ * loaded config does not match the schema.
  *
  * Its `message` is ready to show to users: a heading naming the file followed
  * by one entry per issue. Tools that produce structured output can read
@@ -42,5 +42,44 @@ export class ConfigValidationError extends Error {
 			configPath: { value: options.configPath },
 			issues: { value: options.issues },
 		});
+	}
+}
+
+/** Extract validated data or report the issues against the config file. */
+export function getConfigOrThrow<T>(
+	result: z.ZodSafeParseSuccess<T> | z.ZodSafeParseError<unknown>,
+	configPath: string
+): T {
+	if (!result.success) {
+		throw new ConfigValidationError({
+			configPath,
+			issues: result.error.issues,
+		});
+	}
+	return result.data;
+}
+
+/** Thrown when a JSON config cannot be parsed. */
+export class ConfigSyntaxError extends SyntaxError {
+	override readonly name = "ConfigSyntaxError";
+	declare readonly configPath: string;
+
+	constructor(configPath: string, cause: SyntaxError) {
+		super(
+			`Invalid JSON in \`${path.basename(configPath)}\`: ${cause.message}`,
+			{ cause }
+		);
+		Object.defineProperty(this, "configPath", { value: configPath });
+	}
+}
+
+/** Thrown when both supported config filenames exist in the same directory. */
+export class ConfigConflictError extends Error {
+	override readonly name = "ConfigConflictError";
+
+	constructor(directory: string) {
+		super(
+			`Found both \`cloudflare.config.ts\` and \`cloudflare.config.json\` in ${JSON.stringify(directory)}. Keep only one Cloudflare configuration file.`
+		);
 	}
 }

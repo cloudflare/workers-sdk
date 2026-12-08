@@ -1,6 +1,9 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
+import {
+	runInTempDir,
+	seed as seedProjectFiles,
+} from "@cloudflare/workers-utils/test-helpers";
 import dedent from "ts-dedent";
 import { beforeEach, describe, it, vi } from "vitest";
 import { test, vitestConfig } from "./helpers";
@@ -600,11 +603,11 @@ describe("validation", () => {
 
 		expect(await result.exitCode).toBe(1);
 		expect(result.stderr).toMatch(
-			"`wrangler` can't be used with `config`. Set `config` to use `cloudflare.config.ts`, or `wrangler` to use a Wrangler configuration file."
+			"`wrangler` can't be used with `config`. Set `config` to use a Cloudflare project config, or `wrangler` to use a Wrangler configuration file."
 		);
 	});
 
-	test("reports a missing cloudflare.config.ts", async ({
+	test("reports a missing project config", async ({
 		expect,
 		seed,
 		vitestRun,
@@ -621,7 +624,7 @@ describe("validation", () => {
 
 		expect(await result.exitCode).toBe(1);
 		expect(result.stderr).toMatch(
-			`\`config\` is enabled but no \`cloudflare.config.ts\` was found at ${path.join(tmpPath, "cloudflare.config.ts")}`
+			`\`config\` is enabled but no \`cloudflare.config.ts\` or \`cloudflare.config.json\` was found in ${tmpPath}`
 		);
 	});
 
@@ -676,6 +679,70 @@ describe("validation", () => {
 			2
 		);
 		expect(result.stderr).not.toMatch("Unexpected options in project");
+	});
+});
+
+describe("JSON project config", () => {
+	runInTempDir();
+
+	function project(): TestProject {
+		return {
+			name: "test",
+			config: { root: process.cwd() },
+			vite: { config: { mode: "staging", envDir: process.cwd() } },
+		} as unknown as TestProject;
+	}
+
+	it.for([
+		{
+			filename: "cloudflare.config.json",
+			option: true,
+			entrypoint: "./src/index.ts",
+		},
+		{
+			filename: "config/worker.json",
+			option: "./config/worker.json",
+			entrypoint: "../src/index.ts",
+		},
+	])(
+		"loads $filename and uses mode-specific local bindings",
+		async ({ filename, option, entrypoint }, { expect }) => {
+			await seedProjectFiles({
+				[filename]: JSON.stringify({
+					worker: {
+						name: "json-worker",
+						compatibilityDate: "2026-11-01",
+						entrypoint,
+						env: { API_TOKEN: { type: "secret" } },
+					},
+				}),
+				".dev.vars": "API_TOKEN=default",
+				".dev.vars.staging": "API_TOKEN=staging",
+			});
+			const { parseProjectOptions } = await import("../src/pool/config");
+			const options = await parseProjectOptions(project(), { config: option });
+			expect(options.main).toBe(path.resolve("src/index.ts"));
+			expect(options.resolvedConfig).toMatchObject({
+				path: path.resolve(filename),
+				newConfig: true,
+			});
+			expect(options.projectWorkers?.[0].config.env).toMatchObject({
+				API_TOKEN: { type: "text", value: "staging" },
+			});
+		}
+	);
+
+	it("reports conflicting config files on discovery", async ({ expect }) => {
+		await seedProjectFiles({
+			"cloudflare.config.ts": "export default {};",
+			"cloudflare.config.json": "{}",
+		});
+		const { parseProjectOptions } = await import("../src/pool/config");
+		await expect(
+			parseProjectOptions(project(), { config: true })
+		).rejects.toThrow(
+			"Found both `cloudflare.config.ts` and `cloudflare.config.json`"
+		);
 	});
 });
 
@@ -792,7 +859,7 @@ describe("remote bindings", () => {
 				},
 			})
 		).rejects.toThrow(
-			"Remote bindings in `miniflare` options and in `cloudflare.config.ts` use different remote proxy sessions"
+			"Remote bindings in `miniflare` options and in the Cloudflare project config use different remote proxy sessions"
 		);
 	});
 });

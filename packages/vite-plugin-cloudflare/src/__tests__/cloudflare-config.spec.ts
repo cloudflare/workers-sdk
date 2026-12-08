@@ -18,7 +18,7 @@ const viteEnv = { mode: "development", command: "serve" as const };
 const viteBuildEnv = { mode: "production", command: "build" as const };
 const FIXTURES_ROOT = path.resolve(__dirname, "fixtures", "cloudflare-config");
 
-describe("cloudflare.config.ts", () => {
+describe("Cloudflare configuration", () => {
 	let root: string;
 	function typesPath(): string {
 		return path.join(root, ".cloudflare/types/index.d.ts");
@@ -61,6 +61,43 @@ describe("cloudflare.config.ts", () => {
 		if (result.type === "assets-only") {
 			expect(result.configPaths).toEqual(new Set());
 		}
+	});
+
+	test("loads cloudflare.config.json for builds and watches the file", async ({
+		expect,
+	}) => {
+		const configPath = path.join(root, "cloudflare.config.json");
+		fs.writeFileSync(
+			configPath,
+			JSON.stringify({
+				$schema: "./config-schema.json",
+				worker: {
+					name: "json-worker",
+					compatibilityDate: "2026-11-01",
+					entrypoint: "./src/index.ts",
+					env: { CACHE: { type: "kv" } },
+				},
+			})
+		);
+		const result = await resolvePluginConfig(
+			{ types: { includeRuntime: false } },
+			{ root },
+			viteBuildEnv
+		);
+
+		expect(result).toMatchObject({
+			type: "workers",
+			configPaths: new Set([configPath]),
+		});
+		if (result.type === "workers") {
+			expect(
+				result.environmentNameToWorkerMap.get("ssr")?.config
+			).toMatchObject({
+				name: "json-worker",
+				entrypoint: "./src/index.ts",
+			});
+		}
+		expect(fs.readFileSync(typesPath(), "utf8")).toContain('"type": "kv"');
 	});
 
 	test("explains when a top-level field is placed under worker", async ({

@@ -14,14 +14,14 @@ describe("loadNewConfig", () => {
 	runInTempDir();
 
 	describe("file presence", () => {
-		it("throws a UserError when cloudflare.config.ts is missing", async ({
+		it("throws a UserError when the project config is missing", async ({
 			expect,
 		}) => {
 			await expect(
 				loadNewConfig({ cwd: process.cwd(), args: {} })
 			).rejects.toMatchObject({
 				message: expect.stringContaining(
-					"cloudflare.config.ts is required when --experimental-new-config is enabled."
+					"cloudflare.config.ts or cloudflare.config.json is required when --experimental-new-config is enabled."
 				),
 				telemetryMessage: "new-config worker config file missing",
 			});
@@ -78,6 +78,18 @@ describe("loadNewConfig", () => {
 			expect(result.wranglerConfigPath).toBe(
 				path.resolve("wrangler.config.ts")
 			);
+		});
+	});
+
+	it("reports invalid JSON as a user error", async ({ expect }) => {
+		await seed({ "cloudflare.config.json": '{"worker":}' });
+		await expect(
+			loadNewConfig({ cwd: process.cwd(), args: {} })
+		).rejects.toMatchObject({
+			message: expect.stringContaining(
+				"Invalid JSON in `cloudflare.config.json`"
+			),
+			telemetryMessage: "new-config worker config invalid json",
 		});
 	});
 

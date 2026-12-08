@@ -3,6 +3,7 @@ import { existsSync, statSync, type Stats } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { brandColor } from "@cloudflare/cli-shared-helpers/colors";
+import { findConfigFile } from "@cloudflare/config";
 import {
 	checkWorkerNameValidity,
 	getWorkerName,
@@ -40,8 +41,6 @@ import type {
 import type { DetectedFramework } from "./framework-detection";
 import type { PackageManager } from "@cloudflare/workers-utils";
 import type { PackageJSON } from "@cloudflare/workers-utils";
-
-const CLOUDFLARE_CONFIG_FILE = "cloudflare.config.ts";
 
 /**
  * Asserts that the current project being targeted for autoconfig is not already configured.
@@ -128,7 +127,7 @@ function normalizeOutputDir(projectPath: string, outputDir: string): string {
  * Detects project details needed for autoconfig: framework, package manager,
  * output directory, worker name, commands, and whether the project is already configured.
  * By default, the project is considered configured when `cloudflare.config.ts`
- * exists. Passing `target: "wrangler"` opts into Wrangler configuration
+ * or `cloudflare.config.json` exists. Passing `target: "wrangler"` opts into Wrangler configuration
  * detection instead.
  *
  * For the cf target, build and dev commands may use bare framework executables.
@@ -183,7 +182,7 @@ export async function getDetailsForAutoConfig({
 	logger.debug(`Running autoconfig detection in ${projectPath}...`);
 
 	const hasCloudflareConfig =
-		target === "cf" && existsSync(resolve(projectPath, CLOUDFLARE_CONFIG_FILE));
+		target === "cf" && findConfigFile(projectPath) !== undefined;
 	const wranglerConfig =
 		providedWranglerConfig ??
 		(wranglerConfigPath === undefined
@@ -451,7 +450,7 @@ async function assertNoPagesFunctionsWithRootAssets(
 
 	const configFile =
 		target === "cf"
-			? `a \`${CLOUDFLARE_CONFIG_FILE}\` file`
+			? "a `cloudflare.config.ts` or `cloudflare.config.json` file"
 			: "a Wrangler configuration file";
 	throw new AutoConfigDetectionError(
 		"This project has a `functions` directory and static files in its root, which looks like a Cloudflare Pages project using Pages Functions. " +

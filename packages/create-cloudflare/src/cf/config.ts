@@ -5,12 +5,14 @@ import { resolve } from "node:path";
 export const CF_TYPES_PATH = "./.cloudflare/types/index.d.ts";
 
 /**
- * Whether the project is configured by a `cloudflare.config.ts` file, and is
+ * Whether the project has a `cloudflare.config.ts` or `cloudflare.config.json` file and is
  * therefore managed with the `cf` CLI rather than Wrangler.
  *
  * @param projectPath The path to the project directory.
  * @returns `true` if the project uses the `cf` CLI.
  */
 export function usesCfCli(projectPath: string): boolean {
-	return existsSync(resolve(projectPath, "cloudflare.config.ts"));
+	return ["cloudflare.config.ts", "cloudflare.config.json"].some((filename) =>
+		existsSync(resolve(projectPath, filename))
+	);
 }

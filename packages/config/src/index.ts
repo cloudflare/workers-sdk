@@ -43,7 +43,17 @@ export {
 export { generateTypes } from "./generate";
 export { convertToWranglerConfig } from "./convert";
 export { loadConfig, registerConfigHooks } from "./load";
-export { ConfigValidationError } from "./errors";
+export {
+	ConfigConflictError,
+	ConfigSyntaxError,
+	ConfigValidationError,
+} from "./errors";
+export {
+	CLOUDFLARE_CONFIG_FILENAMES,
+	findConfigFile,
+	isJsonConfigPath,
+} from "./discover";
+export { generateConfigJsonSchema } from "./json";
 export type { ConfigValidationErrorOptions } from "./errors";
 export {
 	loadAndParseConfig,

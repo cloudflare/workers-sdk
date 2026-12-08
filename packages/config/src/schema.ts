@@ -1042,6 +1042,11 @@ export const CloudflareConfigSchema = z
 
 export type ParsedCloudflareConfig = z.output<typeof CloudflareConfigSchema>;
 
+/** The resolved config with optional editor metadata allowed in JSON files. */
+export const JsonCloudflareConfigSchema = CloudflareConfigSchema.safeExtend({
+	$schema: z.string().optional(),
+});
+
 const BuildContextSchema = z.strictObject({
 	isPreview: z.boolean(),
 	mode: z.string().optional(),

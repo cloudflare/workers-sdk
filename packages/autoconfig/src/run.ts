@@ -14,6 +14,7 @@ import {
 import {
 	convertToWranglerConfig,
 	CloudflareConfigSchema,
+	findConfigFile,
 } from "@cloudflare/config";
 import {
 	DEFAULT_COMPAT_DATE,
@@ -880,7 +881,7 @@ async function saveCloudflareConfig(
 	typed: boolean
 ): Promise<void> {
 	const configPath = resolve(projectPath, "cloudflare.config.ts");
-	if (existsSync(configPath)) {
+	if (findConfigFile(projectPath) !== undefined) {
 		return;
 	}
 
@@ -1159,11 +1160,11 @@ export async function buildOperationsSummary(
 		logger.log("");
 	}
 
-	// Setup keeps an existing cloudflare.config.ts, such as one cf migrate just wrote
+	// Setup keeps an existing Cloudflare config, such as one cf migrate just wrote.
 	if (
 		target === "cf" &&
 		workerConfig &&
-		!existsSync(resolve(projectPath, "cloudflare.config.ts"))
+		findConfigFile(projectPath) === undefined
 	) {
 		logger.log("📄 Create cloudflare.config.ts:");
 		logger.log(
