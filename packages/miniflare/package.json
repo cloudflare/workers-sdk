@@ -109,7 +109,8 @@
 		"ts-dedent": "^2.2.0",
 		"typescript": "catalog:default",
 		"vitest": "catalog:default",
-		"which": "^2.0.2"
+		"which": "^2.0.2",
+		"yauzl": "^2.10.0"
 	},
 	"peerDependencies": {
 		"kerberos": "^2.0.0"
