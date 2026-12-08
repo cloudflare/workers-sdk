@@ -196,6 +196,7 @@ export const flagshipFlagsUpdateCommand = createCommand({
 							: args.description,
 				enabled: args.enable ? true : args.disable ? false : current.enabled,
 				public: args.public ?? current.public,
+				metadata: current.metadata,
 				default_variation,
 				variations,
 				rules,
