@@ -254,6 +254,7 @@ describe("convertToWranglerConfig", () => {
 						MY_ANALYTICS: { type: "analytics-sql" },
 						MY_IMAGES: { type: "images" },
 						MY_MEDIA: { type: "media" },
+						MY_OTLP: { type: "otlp" },
 						MY_STREAM: { type: "stream" },
 						MY_VM: { type: "version-metadata" },
 					},
@@ -265,6 +266,7 @@ describe("convertToWranglerConfig", () => {
 			expect(result.analytics).toEqual({ binding: "MY_ANALYTICS" });
 			expect(result.images).toEqual({ binding: "MY_IMAGES" });
 			expect(result.media).toEqual({ binding: "MY_MEDIA" });
+			expect(result.otlp).toEqual({ binding: "MY_OTLP" });
 			expect(result.stream).toEqual({ binding: "MY_STREAM" });
 			expect(result.version_metadata).toEqual({ binding: "MY_VM" });
 		});
@@ -280,6 +282,17 @@ describe("convertToWranglerConfig", () => {
 				containers: [],
 			});
 			expect(result.ai).toEqual({ binding: "MY_AI", remote: true });
+		});
+
+		it("includes the remote flag on otlp", ({ expect }) => {
+			const result = convertToWranglerConfig({
+				worker: {
+					...baseWorker,
+					env: { OTLP: { type: "otlp", dev: { remote: true } } },
+				},
+				containers: [],
+			});
+			expect(result.otlp).toEqual({ binding: "OTLP", remote: true });
 		});
 	});
 
