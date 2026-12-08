@@ -151,7 +151,7 @@ describe("getFixtureShard", () => {
 				"run",
 				"test:ci",
 				"--summarize",
-				"--concurrency=2",
+				"--concurrency=3",
 				"--log-order=stream",
 				...getFixtureShard(workspaceRoot, "1/2").map(
 					(fixturePath) => `--filter=${fixturePath}`
@@ -192,7 +192,7 @@ describe("getFixtureShard", () => {
 			"run",
 			"test:ci",
 			"--summarize",
-			"--concurrency=2",
+			"--concurrency=3",
 			"--log-order=stream",
 			"--filter=./fixtures/dev-registry",
 		]);
