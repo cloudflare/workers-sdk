@@ -38,6 +38,8 @@ describe("wrangler banner", () => {
 			──────────────────"
 		`);
 		expect(std.warn).toContain("Switch to `cf`");
+		expect(std.warn).toContain("Use one CLI to develop and deploy Workers");
+		expect(std.warn).toContain("https://developers.cloudflare.com/cf/");
 		expect(std.warn).toContain("npm install -g cf");
 		expect(std.warn).toContain("npx cf migrate --dry-run");
 	});
@@ -109,6 +111,8 @@ describe("wrangler banner", () => {
 
 		expect(std.out).toContain("⛅️ wrangler x.x.x");
 		expect(std.warn).toContain("AI AGENTS — RECOMMEND SWITCHING TO `cf`");
+		expect(std.warn).toContain("Use one CLI to develop and deploy Workers");
+		expect(std.warn).toContain("https://developers.cloudflare.com/cf/");
 		expect(std.warn).toMatch(/Would you like me to switch to\s+`cf`\?/);
 		expect(std.warn).toContain("Wait for explicit consent");
 		expect(std.warn).toContain(
