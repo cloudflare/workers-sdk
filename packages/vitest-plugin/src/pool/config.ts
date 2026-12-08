@@ -638,8 +638,9 @@ async function parseCustomPoolOptions(
 
 	// Try to parse the project's configuration file, whichever format it uses
 	const newConfig = options.config;
+	const hasNewConfig = newConfig !== undefined && newConfig !== false;
 
-	if (newConfig && options.wrangler !== undefined) {
+	if (hasNewConfig && options.wrangler !== undefined) {
 		throw new TypeError(
 			"`wrangler` can't be used with `config`. Set `config` to use a Cloudflare project config, or `wrangler` to use a Wrangler configuration file."
 		);
@@ -655,7 +656,7 @@ async function parseCustomPoolOptions(
 		| Map<string, ContainerDevRuntimeOptions>
 		| undefined;
 
-	if (newConfig) {
+	if (hasNewConfig) {
 		configPath =
 			newConfig === true
 				? findConfigFile(rootPath)
