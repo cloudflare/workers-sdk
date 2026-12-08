@@ -11,6 +11,7 @@ const { parseTestShard } = require("./vitest-shard.cjs");
 
 // Fixtures that took 20s or more on Windows, the slowest fixture runner, in
 // uncached CI run 48061561907 (2026-12-08). dev-registry runs in its own group.
+// Unlisted fixtures default to 10s, near the 8s mean of those that ran there.
 // Estimates only affect scheduling; every eligible package is always assigned.
 /** @type {Record<string, number>} */
 const estimatedSeconds = {
@@ -81,7 +82,7 @@ function getFixtureShard(
 					: name !== "dev-registry"
 		);
 	/** @param {string} name */
-	const duration = (name) => estimatedSeconds[name] ?? 30;
+	const duration = (name) => estimatedSeconds[name] ?? 10;
 	fixtures.sort(
 		(a, b) => duration(b) - duration(a) || a.localeCompare(b, "en")
 	);
