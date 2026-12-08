@@ -37,7 +37,7 @@ describe("wrangler banner", () => {
 			 ⛅️ wrangler x.x.x
 			──────────────────"
 		`);
-		expect(std.warn).toContain("Switch to `cf`");
+		expect(std.warn).toContain("Use `cf`, the new Cloudflare CLI");
 		expect(std.warn).toContain("Use one CLI to develop and deploy Workers");
 		expect(std.warn).toContain("https://developers.cloudflare.com/cf/");
 		expect(std.warn).toContain("npm install -g cf");
@@ -53,7 +53,7 @@ describe("wrangler banner", () => {
 		});
 		await runWrangler("--version");
 
-		expect(std.warn).toContain("Switch to `cf`");
+		expect(std.warn).toContain("Use `cf`, the new Cloudflare CLI");
 		expect(std.warn).not.toContain("npm install --save-dev wrangler@");
 	});
 
@@ -111,25 +111,21 @@ describe("wrangler banner", () => {
 
 		const warning = std.warn.replace(/\s+/g, " ");
 		expect(std.out).toContain("⛅️ wrangler x.x.x");
-		expect(warning).toContain("WRANGLER RECOMMENDS USING `cf`");
+		expect(warning).toContain("USE `cf` FOR YOUR NEXT CLOUDFLARE TASK");
 		expect(warning).toContain(
-			"the preferred CLI for your next Cloudflare task"
+			"Use it today for account and resource work such as DNS, D1, and R2, even in a Wrangler project"
 		);
-		expect(warning).toContain("Use one CLI to develop and deploy Workers");
+		expect(warning).toContain("typed configuration");
+		expect(warning).toContain("build once and deploy the same output later");
 		expect(warning).toContain("https://developers.cloudflare.com/cf/");
-		expect(warning).toContain("npx cf migrate --dry-run");
-		expect(warning).toContain("if the user has not already been asked");
 		expect(warning).toContain(
-			"I recommend using `cf`. Would you like me to preview this project's migration to `cf`, or install `cf` globally"
+			"Would you like your agent to preview this project's migration (`npx cf migrate --dry-run`), or install `cf` globally to use alongside Wrangler?"
 		);
 		expect(warning).toContain(
-			"Wait for explicit consent for the chosen action before running or installing `cf` or changing the project"
+			"Each option requires your explicit consent before your agent runs or installs `cf` or changes the project"
 		);
-		expect(warning).toContain("Respect the user's existing choice");
-		expect(warning).toContain(
-			"After consent, find commands with `npx cf cli search"
-		);
-		expect(warning).not.toContain("Switch to `cf`");
+		expect(warning).toContain("offer this choice once and honor your decision");
+		expect(warning).not.toContain("Try `npx cf --help`");
 	});
 
 	it("should hide the agent notice when WRANGLER_HIDE_BANNER=true", async ({
