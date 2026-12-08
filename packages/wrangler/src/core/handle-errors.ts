@@ -1,10 +1,6 @@
 import assert from "node:assert";
-import { isIP } from "node:net";
 import { ApiError } from "@cloudflare/containers-shared";
-import {
-	AuthenticationError,
-	ErrorAuthServerUnreachable,
-} from "@cloudflare/workers-auth/wrangler";
+import { AuthenticationError } from "@cloudflare/workers-auth/wrangler";
 import {
 	APIError,
 	CommandLineArgsError,
@@ -48,160 +44,18 @@ const SSL_CERT_ERROR_MESSAGES = [
 	SSL_ERROR_UNABLE_TO_GET_ISSUER,
 ];
 
-const SSL_CERT_ERROR_CODES = new Set([
-	"UNABLE_TO_GET_ISSUER_CERT",
-	"UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
-	"UNABLE_TO_VERIFY_LEAF_SIGNATURE",
-	"SELF_SIGNED_CERT_IN_CHAIN",
-	"CERT_UNTRUSTED",
-]);
-
-const DEPTH_ZERO_SELF_SIGNED_CERT_CODE = "DEPTH_ZERO_SELF_SIGNED_CERT";
-
-const MAX_CAUSE_DEPTH = 10;
-
-function readErrorCode(e: unknown): string | undefined {
-	if (
-		e !== null &&
-		typeof e === "object" &&
-		"code" in e &&
-		typeof e.code === "string" &&
-		e.code.length > 0
-	) {
-		return e.code;
-	}
-	return undefined;
-}
-
-function collectErrorChain(
-	e: unknown,
-	options?: { includeAggregateErrors?: boolean }
-): unknown[] {
-	const includeAggregateErrors = options?.includeAggregateErrors ?? true;
-	const chain: unknown[] = [];
-	const seen = new Set<unknown>();
-
-	function visit(current: unknown, depth: number): void {
-		if (
-			current === undefined ||
-			current === null ||
-			seen.has(current) ||
-			depth >= MAX_CAUSE_DEPTH
-		) {
-			return;
-		}
-		seen.add(current);
-		chain.push(current);
-		if (includeAggregateErrors && current instanceof AggregateError) {
-			for (const entry of current.errors) {
-				visit(entry, depth + 1);
-			}
-		}
-		// Follow `cause` on Error instances as well as plain error-like wrappers
-		// (such as StartDevWorker `ErrorEvent` and `SerializedError` objects).
-		if (typeof current === "object" && "cause" in current) {
-			visit(current.cause, depth + 1);
-		}
-	}
-
-	visit(e, 0);
-	return chain;
-}
-
 /**
- * Multi-step operations (such as partial trigger deployments) throw a
- * `UserError` whose direct `cause` is an `AggregateError` listing every failed
- * step. Single-cause early-return handlers (DNS, timeout, permission, ENOENT)
- * must not hijack these composite summaries and hide sibling failures.
- */
-function isCompositeUserError(e: unknown): boolean {
-	return (
-		e instanceof UserError &&
-		!(e instanceof ErrorAuthServerUnreachable) &&
-		e.cause instanceof AggregateError
-	);
-}
-
-function findErrorPath(e: unknown): string | null {
-	for (const entry of collectErrorChain(e, { includeAggregateErrors: false })) {
-		if (
-			entry !== null &&
-			typeof entry === "object" &&
-			"path" in entry &&
-			typeof entry.path === "string" &&
-			entry.path.length > 0
-		) {
-			return entry.path;
-		}
-	}
-	return null;
-}
-
-/**
- * Extract curated user-facing messages (`UserError` and any nested
- * `ErrorAuthServerUnreachable`) so early-return network error handlers keep
- * actionable context (such as post-deploy warnings, auth-refresh hints, or
- * failing endpoint URLs) without dumping raw `TypeError("fetch failed")`
- * wrapper text.
- */
-function collectUserFacingDetails(e: unknown): string[] {
-	const detailLines: string[] = [];
-	const pushUnique = (message: string | undefined) => {
-		const trimmed = message?.trim();
-		if (
-			trimmed &&
-			!detailLines.some((existing) => existing.includes(trimmed))
-		) {
-			detailLines.push(trimmed);
-		}
-	};
-
-	const chain = collectErrorChain(e);
-	const firstUserError = chain.find(
-		(entry): entry is UserError => entry instanceof UserError
-	);
-	if (firstUserError) {
-		pushUnique(firstUserError.message);
-	}
-	const unreachableCause = chain.find(
-		(entry): entry is ErrorAuthServerUnreachable =>
-			entry instanceof ErrorAuthServerUnreachable
-	);
-	if (unreachableCause) {
-		pushUnique(unreachableCause.message);
-	}
-	return detailLines;
-}
-
-/**
- * Check if an error (or any error in its cause chain) is related to SSL/TLS
- * certificate validation, which commonly occurs when a corporate proxy or VPN
- * intercepts HTTPS traffic.
+ * Check if an error (or its cause) is related to SSL/TLS certificate validation,
+ * which commonly occurs when a corporate proxy or VPN intercepts HTTPS traffic.
  */
 function isCertificateError(e: unknown): boolean {
-	const chain = collectErrorChain(e);
-	let hasDepthZeroSelfSignedCert = false;
-	for (const entry of chain) {
-		const code = readErrorCode(entry);
-		if (code && SSL_CERT_ERROR_CODES.has(code)) {
-			return true;
-		}
-		if (code === DEPTH_ZERO_SELF_SIGNED_CERT_CODE) {
-			hasDepthZeroSelfSignedCert = true;
-		}
-		const message = entry instanceof Error ? entry.message : String(entry);
-		if (
-			SSL_CERT_ERROR_MESSAGES.some((errorText) => message.includes(errorText))
-		) {
-			return true;
-		}
-	}
-	// A depth-0 self-signed leaf certificate commonly comes from a local HTTPS
-	// dev server or custom origin, so only attribute it to a corporate proxy or
-	// VPN when the failing request targeted a Cloudflare endpoint.
-	return (
-		hasDepthZeroSelfSignedCert &&
-		chain.some((entry) => isCloudflareEndpoint(entry))
+	const message = e instanceof Error ? e.message : String(e);
+	const causeMessage =
+		e instanceof Error && e.cause instanceof Error ? e.cause.message : "";
+
+	return SSL_CERT_ERROR_MESSAGES.some(
+		(errorText) =>
+			message.includes(errorText) || causeMessage.includes(errorText)
 	);
 }
 
@@ -214,20 +68,23 @@ function isCertificateError(e: unknown): boolean {
  * @returns `true` if the error is a permission error, `false` otherwise
  */
 function isPermissionError(e: unknown): boolean {
-	if (isCompositeUserError(e)) {
-		return false;
+	// Check for Node.js ErrnoException with EPERM or EACCES code
+	if (
+		e &&
+		typeof e === "object" &&
+		"code" in e &&
+		(e.code === "EPERM" || e.code === "EACCES") &&
+		"message" in e
+	) {
+		return true;
 	}
-	return collectErrorChain(e, { includeAggregateErrors: false }).some(
-		(entry) => {
-			const code = readErrorCode(entry);
-			return (
-				(code === "EPERM" || code === "EACCES") &&
-				typeof entry === "object" &&
-				entry !== null &&
-				"message" in entry
-			);
-		}
-	);
+
+	// Check in the error cause as well
+	if (e instanceof Error && e.cause) {
+		return isPermissionError(e.cause);
+	}
+
+	return false;
 }
 
 /**
@@ -238,19 +95,23 @@ function isPermissionError(e: unknown): boolean {
  * @returns `true` if the error is a file not found error, `false` otherwise
  */
 function isFileNotFoundError(e: unknown): boolean {
-	if (isCompositeUserError(e)) {
-		return false;
+	// Check for Node.js ErrnoException with ENOENT code
+	if (
+		e &&
+		typeof e === "object" &&
+		"code" in e &&
+		e.code === "ENOENT" &&
+		"message" in e
+	) {
+		return true;
 	}
-	return collectErrorChain(e, { includeAggregateErrors: false }).some(
-		(entry) => {
-			return (
-				readErrorCode(entry) === "ENOENT" &&
-				typeof entry === "object" &&
-				entry !== null &&
-				"message" in entry
-			);
-		}
-	);
+
+	// Check in the error cause as well
+	if (e instanceof Error && e.cause) {
+		return isFileNotFoundError(e.cause);
+	}
+
+	return false;
 }
 
 /**
@@ -268,23 +129,6 @@ function isCloudflareAPI(text: string): boolean {
 }
 
 /**
- * Check if an error entry explicitly names a Cloudflare API or OAuth endpoint
- * rather than merely containing a dashboard help link (such as
- * `https://dash.cloudflare.com/?to=...`). Used when falling back to outer
- * wrapper messages for URL-less `TimeoutError` or host-less `ENOTFOUND` causes.
- */
-function isCloudflareEndpoint(entry: unknown): boolean {
-	const message = entry instanceof Error ? entry.message : String(entry);
-	if (entry instanceof ErrorAuthServerUnreachable) {
-		return isCloudflareAPI(message);
-	}
-	return (
-		message.includes("api.cloudflare.com") ||
-		message.includes("dash.cloudflare.com/oauth2")
-	);
-}
-
-/**
  * DNS resolution failures (ENOTFOUND) to Cloudflare's API are
  * caused by network connectivity or DNS problems, so we present
  * a helpful message instead of reporting to Sentry.
@@ -293,92 +137,55 @@ function isCloudflareEndpoint(entry: unknown): boolean {
  * @returns `true` if the error is a DNS resolution failure to Cloudflare's API, `false` otherwise
  */
 function isCloudflareAPIDNSError(e: unknown): boolean {
-	if (isCompositeUserError(e)) {
-		return false;
-	}
 	// Only handle DNS errors to Cloudflare APIs
-	const chain = collectErrorChain(e);
-	const dnsEntries = chain.filter(
-		(entry) => readErrorCode(entry) === "ENOTFOUND"
-	);
-	if (dnsEntries.length === 0) {
-		return false;
-	}
 
-	let hasIndeterminateHost = false;
-	for (const dnsEntry of dnsEntries) {
-		// If the DNS error explicitly identifies the hostname that failed lookup
-		// (e.g. a broken HTTPS_PROXY host), use that rather than an outer wrapper
-		// message that names the intended Cloudflare URL.
-		if (
-			typeof dnsEntry === "object" &&
-			dnsEntry !== null &&
-			"hostname" in dnsEntry &&
-			typeof dnsEntry.hostname === "string" &&
-			dnsEntry.hostname.length > 0
-		) {
-			if (isCloudflareAPI(dnsEntry.hostname)) {
-				return true;
-			}
-			continue;
-		}
+	const hasDNSErrorCode = (obj: unknown): boolean => {
+		return (
+			obj !== null &&
+			typeof obj === "object" &&
+			"code" in obj &&
+			obj.code === "ENOTFOUND"
+		);
+	};
 
-		const dnsMessage =
-			dnsEntry instanceof Error ? dnsEntry.message : String(dnsEntry);
-		if (isCloudflareAPI(dnsMessage)) {
+	if (hasDNSErrorCode(e)) {
+		const message = e instanceof Error ? e.message : String(e);
+		if (isCloudflareAPI(message)) {
 			return true;
 		}
-		if (/\bENOTFOUND\s+\S+/i.test(dnsMessage)) {
-			continue;
-		}
-		hasIndeterminateHost = true;
-	}
-
-	if (!hasIndeterminateHost) {
-		return false;
-	}
-
-	return chain.some((entry) => isCloudflareEndpoint(entry));
-}
-
-function extractHostFromAddress(rawAddress: string): string | undefined {
-	const trimmed = rawAddress.trim();
-	if (!trimmed) {
-		return undefined;
-	}
-	const bracketed = trimmed.match(/^\[([^\]]+)\](?::\d+)?$/);
-	if (bracketed) {
-		return bracketed[1];
-	}
-	if (isIP(trimmed) !== 0) {
-		return trimmed;
-	}
-	const withoutPort = trimmed.replace(/:\d+$/, "");
-	return withoutPort.length > 0 ? withoutPort : undefined;
-}
-
-/**
- * Check whether a timeout error's own message explicitly names a non-Cloudflare
- * target (such as a broken corporate proxy URL or an undici 7
- * `attempted address: proxy.invalid:8080` hostname). Raw IP literals remain
- * indeterminate so direct Cloudflare API connect timeouts still match via an
- * outer wrapper.
- */
-function hasExplicitNonCloudflareTimeoutTarget(message: string): boolean {
-	if (/https?:\/\/\S+/i.test(message)) {
-		return true;
-	}
-	const attemptedMatch = message.match(
-		/\battempted address(?:es)?:\s*([^)]+?)(?:,\s*timeout:|\)|$)/i
-	);
-	if (attemptedMatch) {
-		for (const rawEntry of attemptedMatch[1].split(",")) {
-			const host = extractHostFromAddress(rawEntry);
-			if (host && isIP(host) === 0 && !isCloudflareAPI(host)) {
+		// Also check hostname property
+		if (
+			e &&
+			typeof e === "object" &&
+			"hostname" in e &&
+			typeof e.hostname === "string"
+		) {
+			if (isCloudflareAPI(e.hostname)) {
 				return true;
 			}
 		}
 	}
+
+	// Errors are often wrapped, so check the cause chain as well
+	if (e instanceof Error && e.cause && hasDNSErrorCode(e.cause)) {
+		const causeMessage =
+			e.cause instanceof Error ? e.cause.message : String(e.cause);
+		const parentMessage = e.message;
+		if (isCloudflareAPI(causeMessage) || isCloudflareAPI(parentMessage)) {
+			return true;
+		}
+		// Check hostname in cause
+		if (
+			typeof e.cause === "object" &&
+			"hostname" in e.cause &&
+			typeof e.cause.hostname === "string"
+		) {
+			if (isCloudflareAPI(e.cause.hostname)) {
+				return true;
+			}
+		}
+	}
+
 	return false;
 }
 
@@ -391,44 +198,35 @@ function hasExplicitNonCloudflareTimeoutTarget(message: string): boolean {
  * @returns `true` if the error is a connection timeout to Cloudflare's API, `false` otherwise
  */
 function isCloudflareAPIConnectionTimeoutError(e: unknown): boolean {
-	if (isCompositeUserError(e)) {
-		return false;
-	}
 	// Only handle timeouts to Cloudflare APIs - timeouts to user endpoints
 	// (e.g., in dev server or user's own APIs) may indicate actual bugs
-	const chain = collectErrorChain(e);
-	const timeoutEntries = chain.filter(
-		(entry) =>
-			readErrorCode(entry) === "UND_ERR_CONNECT_TIMEOUT" ||
-			(entry instanceof Error && entry.name === "TimeoutError")
-	);
-	if (timeoutEntries.length === 0) {
-		return false;
-	}
+	const hasTimeoutCode = (obj: unknown): boolean => {
+		return (
+			obj !== null &&
+			typeof obj === "object" &&
+			"code" in obj &&
+			obj.code === "UND_ERR_CONNECT_TIMEOUT"
+		);
+	};
 
-	let hasIndeterminateTarget = false;
-	for (const timeoutEntry of timeoutEntries) {
-		const message =
-			timeoutEntry instanceof Error
-				? timeoutEntry.message
-				: String(timeoutEntry);
+	if (hasTimeoutCode(e)) {
+		const message = e instanceof Error ? e.message : String(e);
 		if (isCloudflareAPI(message)) {
 			return true;
 		}
-		// If the timeout error itself explicitly names a non-Cloudflare URL or
-		// hostname (e.g. a broken corporate proxy), do not blame Cloudflare via an
-		// outer wrapper.
-		if (hasExplicitNonCloudflareTimeoutTarget(message)) {
-			continue;
+	}
+
+	// Errors are often wrapped, so check the cause chain as well
+	if (e instanceof Error && e.cause && hasTimeoutCode(e.cause)) {
+		const causeMessage =
+			e.cause instanceof Error ? e.cause.message : String(e.cause);
+		const parentMessage = e.message;
+		if (isCloudflareAPI(causeMessage) || isCloudflareAPI(parentMessage)) {
+			return true;
 		}
-		hasIndeterminateTarget = true;
 	}
 
-	if (!hasIndeterminateTarget) {
-		return false;
-	}
-
-	return chain.some((entry) => isCloudflareEndpoint(entry));
+	return false;
 }
 
 /**
@@ -440,10 +238,14 @@ function isCloudflareAPIConnectionTimeoutError(e: unknown): boolean {
  * @returns `true` if the error is a network fetch failure, `false` otherwise
  */
 function isNetworkFetchFailedError(e: unknown): boolean {
-	return collectErrorChain(e).some(
-		(entry) =>
-			entry instanceof TypeError && entry.message.includes("fetch failed")
-	);
+	if (e instanceof TypeError) {
+		const message = e.message;
+		if (message.includes("fetch failed")) {
+			return true;
+		}
+	}
+
+	return false;
 }
 
 /**
@@ -527,9 +329,8 @@ export async function handleError(
 
 	logger.log(""); // Just adds a bit of space
 
-	const certificateError = isCertificateError(e);
 	// Log a helpful warning for SSL certificate errors caused by corporate proxies/VPNs
-	if (certificateError) {
+	if (isCertificateError(e)) {
 		logger.warn(
 			"Wrangler detected that a corporate proxy or VPN might be enabled on your machine, " +
 				"resulting in API calls failing due to a certificate mismatch. " +
@@ -540,21 +341,17 @@ export async function handleError(
 	// Handle DNS resolution errors to Cloudflare API with a user-friendly message
 	if (isCloudflareAPIDNSError(e)) {
 		mayReport = false;
-		const detailLines = collectUserFacingDetails(e);
-		if (detailLines.length > 0) {
-			logger.debug(`DNS error: ${detailLines.join(" | ")}`);
-		}
-		const details =
-			detailLines.length > 0 ? `\n\n${detailLines.join("\n")}` : "";
-		logger.error(
-			`Unable to resolve Cloudflare's API hostname (api.cloudflare.com or dash.cloudflare.com).${details}\n\n` +
-				"This is typically caused by:\n" +
-				"  - No internet connection or network connectivity issues\n" +
-				"  - DNS resolver not configured or not responding\n" +
-				"  - Firewall or VPN blocking DNS requests\n" +
-				"  - Corporate network with restricted DNS\n\n" +
-				"Please check your network connection and DNS settings."
-		);
+		logger.error(dedent`
+			Unable to resolve Cloudflare's API hostname (api.cloudflare.com or dash.cloudflare.com).
+
+			This is typically caused by:
+			  - No internet connection or network connectivity issues
+			  - DNS resolver not configured or not responding
+			  - Firewall or VPN blocking DNS requests
+			  - Corporate network with restricted DNS
+
+			Please check your network connection and DNS settings.
+		`);
 		return;
 	}
 
@@ -562,20 +359,38 @@ export async function handleError(
 	if (isPermissionError(e)) {
 		mayReport = false;
 
-		// Extract the error message and path, checking the error and its cause chain
+		// Extract the error message and path, checking both the error and its cause
 		const errorMessage = e instanceof Error ? e.message : String(e);
-		const path = findErrorPath(e);
+		let path: string | null = null;
+
+		// Check main error for path
+		if (
+			e &&
+			typeof e === "object" &&
+			"path" in e &&
+			typeof e.path === "string"
+		) {
+			path = e.path;
+		}
+
+		// If no path in main error, check the cause
+		if (
+			!path &&
+			e instanceof Error &&
+			e.cause &&
+			typeof e.cause === "object" &&
+			"path" in e.cause &&
+			typeof e.cause.path === "string"
+		) {
+			path = e.cause.path;
+		}
 
 		// Always log the full error message in debug
 		logger.debug(`Permission error: ${errorMessage}`);
 
-		// Include path in main error if available, otherwise include the error message.
-		// When a UserError wraps the filesystem error, keep its context too.
-		const userMessage = e instanceof UserError ? e.message.trim() : "";
+		// Include path in main error if available, otherwise include the error message
 		const errorDetails = path
-			? userMessage
-				? `\n${userMessage}\n\nAffected path: ${path}\n`
-				: `\nAffected path: ${path}\n`
+			? `\nAffected path: ${path}\n`
 			: `\nError: ${errorMessage}\n`;
 
 		logger.error(dedent`
@@ -595,19 +410,37 @@ export async function handleError(
 	if (isFileNotFoundError(e)) {
 		mayReport = false;
 
-		// Extract the error message and path, checking the error and its cause chain
+		// Extract the error message and path, checking both the error and its cause
 		const errorMessage = e instanceof Error ? e.message : String(e);
-		const path = findErrorPath(e);
+		let path: string | null = null;
+
+		// Check main error for path
+		if (
+			e &&
+			typeof e === "object" &&
+			"path" in e &&
+			typeof e.path === "string"
+		) {
+			path = e.path;
+		}
+
+		// If no path in main error, check the cause
+		if (
+			!path &&
+			e instanceof Error &&
+			e.cause &&
+			typeof e.cause === "object" &&
+			"path" in e.cause &&
+			typeof e.cause.path === "string"
+		) {
+			path = e.cause.path;
+		}
 
 		logger.debug(`File not found error: ${errorMessage}`);
 
-		// Include path in main error if available, otherwise include the error message.
-		// When a UserError wraps the filesystem error, keep its context too.
-		const userMessage = e instanceof UserError ? e.message.trim() : "";
+		// Include path in main error if available, otherwise include the error message
 		const errorDetails = path
-			? userMessage
-				? `\n${userMessage}\n\nMissing file or directory: ${path}\n`
-				: `\nMissing file or directory: ${path}\n`
+			? `\nMissing file or directory: ${path}\n`
 			: `\nError: ${errorMessage}\n`;
 
 		logger.error(dedent`
@@ -626,14 +459,8 @@ export async function handleError(
 	// Handle connection timeout errors to Cloudflare API with a user-friendly message
 	if (isCloudflareAPIConnectionTimeoutError(e)) {
 		mayReport = false;
-		const detailLines = collectUserFacingDetails(e);
-		if (detailLines.length > 0) {
-			logger.debug(`Connection timeout error: ${detailLines.join(" | ")}`);
-		}
-		const details =
-			detailLines.length > 0 ? `\n\n${detailLines.join("\n")}\n` : "";
 		logger.error(
-			`The request to Cloudflare's API timed out.${details}\n` +
+			"The request to Cloudflare's API timed out.\n" +
 				"This is likely due to network connectivity issues or slow network speeds.\n" +
 				"Please check your internet connection and try again."
 		);
@@ -643,18 +470,16 @@ export async function handleError(
 	// Handle generic "fetch failed" / "Failed to fetch" network errors
 	if (isNetworkFetchFailedError(e)) {
 		mayReport = false;
-		if (!certificateError) {
-			logger.warn(dedent`
-				A fetch request failed, likely due to a connectivity issue.
+		logger.warn(dedent`
+			A fetch request failed, likely due to a connectivity issue.
 
-				Common causes:
-				  - No internet connection or network connectivity problems
-				  - Firewall or VPN blocking the request
-				  - Network proxy configuration issues
+			Common causes:
+			  - No internet connection or network connectivity problems
+			  - Firewall or VPN blocking the request
+			  - Network proxy configuration issues
 
-				Please check your network connection and try again.
-			`);
-		}
+			Please check your network connection and try again.
+		`);
 	}
 
 	if (e instanceof CommandLineArgsError) {
