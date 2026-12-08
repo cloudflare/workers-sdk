@@ -602,6 +602,7 @@ const handler = {
 				(clientUrl.pathname === CorePaths.EXPLORER ||
 					clientUrl.pathname.startsWith(`${CorePaths.EXPLORER}/`))
 			) {
+				request.headers.delete(CoreHeaders.ROUTE_OVERRIDE);
 				// Explorer responses can include absolute URLs that clients follow.
 				return await explorer.fetch(new Request(clientUrl, request));
 			}

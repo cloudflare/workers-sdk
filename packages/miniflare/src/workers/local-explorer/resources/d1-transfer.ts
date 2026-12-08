@@ -35,9 +35,9 @@ type Transfer = {
 	| { type: "export"; result: ExportResult }
 );
 
-// Transfer records belong to this Explorer isolate. Payloads are staged in
-// Miniflare's temporary directory between requests. Ingest reads the whole
-// SQL file for one atomic batch, like Wrangler.
+// Reloading the Explorer isolate (e.g. via setOptions) invalidates outstanding
+// transfer URLs. Any staged files left by that isolate are cleaned up with
+// Miniflare's temporary directory on disposal.
 const transfers = new Map<string, Transfer>();
 const transferLifetime = 60 * 60 * 1000;
 
@@ -199,6 +199,7 @@ async function ingestSql(
 	filename: string
 ): Promise<ImportResult> {
 	const file = await c.env.MINIFLARE_D1_TRANSFER_DISK.fetch(fileUrl(filename));
+	// Read the whole file for one atomic batch, like Wrangler.
 	const sql = await file.text();
 	if (!file.ok) {
 		return importError(filename, "Unable to read the uploaded SQL file.");
