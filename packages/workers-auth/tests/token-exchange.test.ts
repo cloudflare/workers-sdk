@@ -216,6 +216,14 @@ describe("refreshing an expired token", () => {
 		expect,
 	}) => {
 		useFakeTimeoutSignals();
+		let bodyReadStarted = false;
+		let markBodyReadStarted!: () => void;
+		const bodyReadPromise = new Promise<void>((resolve) => {
+			markBodyReadStarted = () => {
+				bodyReadStarted = true;
+				resolve();
+			};
+		});
 		msw.use(
 			mockAccessProbe(),
 			http.post(
@@ -225,6 +233,9 @@ describe("refreshing an expired token", () => {
 						new ReadableStream({
 							start(controller) {
 								controller.enqueue(new TextEncoder().encode("{"));
+							},
+							pull() {
+								markBodyReadStarted();
 							},
 						}),
 						{ headers: { "Content-Type": "application/json" } }
@@ -238,6 +249,8 @@ describe("refreshing an expired token", () => {
 			expect(pending).rejects.toBeInstanceOf(ErrorAuthServerUnreachable),
 			expect(pending).rejects.toThrow("(timed out after 30 seconds)"),
 		]);
+		await bodyReadPromise;
+		expect(bodyReadStarted).toBe(true);
 		await vi.advanceTimersByTimeAsync(30_000);
 		await assertions;
 	});
@@ -280,6 +293,14 @@ describe("refreshing an expired token", () => {
 		expect,
 	}) => {
 		useFakeTimeoutSignals();
+		let bodyReadStarted = false;
+		let markBodyReadStarted!: () => void;
+		const bodyReadPromise = new Promise<void>((resolve) => {
+			markBodyReadStarted = () => {
+				bodyReadStarted = true;
+				resolve();
+			};
+		});
 		msw.use(
 			mockAccessProbe(),
 			http.post(
@@ -287,8 +308,13 @@ describe("refreshing an expired token", () => {
 				() =>
 					new HttpResponse(
 						new ReadableStream({
-							start() {
-								// Keep the 502 error body stream open until the request deadline.
+							start(controller) {
+								controller.enqueue(new TextEncoder().encode("{"));
+							},
+							pull() {
+								// Keep the 502 error body stream open until the request deadline
+								// once the reader has consumed the initial chunk.
+								markBodyReadStarted();
 							},
 						}),
 						{
@@ -306,6 +332,8 @@ describe("refreshing an expired token", () => {
 			expect(pending).rejects.toBeInstanceOf(ErrorAuthServerUnreachable),
 			expect(pending).rejects.toThrow("(timed out after 30 seconds)"),
 		]);
+		await bodyReadPromise;
+		expect(bodyReadStarted).toBe(true);
 		await vi.advanceTimersByTimeAsync(30_000);
 		await assertions;
 	});

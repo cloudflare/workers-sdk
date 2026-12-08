@@ -642,10 +642,9 @@ describe("handleError", () => {
 			);
 		});
 
-		it("should log a warning for DEPTH_ZERO_SELF_SIGNED_CERT and CERT_UNTRUSTED codes even when wrapped in UserError", async ({
-			expect,
-		}) => {
-			for (const code of ["DEPTH_ZERO_SELF_SIGNED_CERT", "CERT_UNTRUSTED"]) {
+		it.for(["DEPTH_ZERO_SELF_SIGNED_CERT", "CERT_UNTRUSTED"])(
+			"should log a warning for %s even when wrapped in UserError",
+			async (code, { expect }) => {
 				const tlsCause = Object.assign(new Error("certificate rejected"), {
 					code,
 				});
@@ -670,7 +669,7 @@ describe("handleError", () => {
 					"Wrangler detected that a corporate proxy or VPN might be enabled"
 				);
 			}
-		});
+		);
 
 		it("should log a connectivity warning for wrapped fetch failed errors without a certificate cause", async ({
 			expect,
@@ -792,6 +791,56 @@ describe("handleError", () => {
 			await handleError(error, {}, []);
 
 			expect(std.err).toContain("The request to Cloudflare's API timed out");
+		});
+
+		it("should include the auth endpoint and deadline for timed-out auth server requests", async ({
+			expect,
+		}) => {
+			const error = new ErrorAuthServerUnreachable(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (timed out after 30 seconds).",
+				{
+					cause: new DOMException("The operation timed out.", "TimeoutError"),
+					telemetryMessage: false,
+				}
+			);
+
+			await handleError(error, {}, []);
+
+			expect(std.err).toContain("The request to Cloudflare's API timed out");
+			expect(std.err).toContain("https://dash.cloudflare.com/oauth2/token");
+			expect(std.err.replace(/\s+/g, " ")).toContain(
+				"(timed out after 30 seconds)."
+			);
+		});
+
+		it("should include both the wrapper message and auth timeout details when wrapped in UserError", async ({
+			expect,
+		}) => {
+			const unreachable = new ErrorAuthServerUnreachable(
+				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (timed out after 30 seconds).",
+				{
+					cause: new DOMException("The operation timed out.", "TimeoutError"),
+					telemetryMessage: false,
+				}
+			);
+			const error = new UserError(
+				"Your auth token has expired and could not be refreshed because the Cloudflare auth server could not be reached.",
+				{
+					cause: unreachable,
+					telemetryMessage: "user auth token refresh unreachable",
+				}
+			);
+
+			await handleError(error, {}, []);
+
+			expect(std.err).toContain("The request to Cloudflare's API timed out");
+			expect(std.err).toContain(
+				"Your auth token has expired and could not be refreshed"
+			);
+			expect(std.err).toContain("https://dash.cloudflare.com/oauth2/token");
+			expect(std.err.replace(/\s+/g, " ")).toContain(
+				"(timed out after 30 seconds)."
+			);
 		});
 
 		it("should NOT show timeout message for non-Cloudflare URLs", async ({

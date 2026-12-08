@@ -490,6 +490,14 @@ describe("device flow unusable responses", () => {
 			);
 			return controller.signal;
 		});
+		let bodyReadStarted = false;
+		let markBodyReadStarted!: () => void;
+		const bodyReadPromise = new Promise<void>((resolve) => {
+			markBodyReadStarted = () => {
+				bodyReadStarted = true;
+				resolve();
+			};
+		});
 		msw.use(
 			http.post(
 				"*/oauth2/device/auth",
@@ -498,8 +506,11 @@ describe("device flow unusable responses", () => {
 						new ReadableStream({
 							start(controller) {
 								controller.enqueue(new TextEncoder().encode('{"device_code":'));
-								// Leave the stream open indefinitely so only the request
-								// deadline can interrupt the body read.
+							},
+							pull() {
+								// `pull()` runs only after response headers arrive and the
+								// body reader consumes the initial chunk, then stalls.
+								markBodyReadStarted();
 							},
 						}),
 						{ headers: { "Content-Type": "application/json" } }
@@ -515,6 +526,8 @@ describe("device flow unusable responses", () => {
 				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/device/auth (timed out after 30 seconds)."
 			),
 		]);
+		await bodyReadPromise;
+		expect(bodyReadStarted).toBe(true);
 		await vi.advanceTimersByTimeAsync(30_000);
 		await assertions;
 	});

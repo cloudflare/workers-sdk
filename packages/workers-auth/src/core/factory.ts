@@ -119,7 +119,12 @@ export interface CloudflareAuth {
 		complianceConfig: ComplianceConfig,
 		props?: CloudflareLoginProps
 	) => Promise<LoginOrRefreshResult>;
-	/** Read the OAuth access token from local state, refreshing first if needed. */
+	/**
+	 * Read the OAuth access token from local state, refreshing first if needed.
+	 * Returns `undefined` when no token is stored or the auth server rejects the
+	 * refresh token, and throws `ErrorAuthServerUnreachable` when the auth server
+	 * cannot be reached to refresh an expired token.
+	 */
 	getOAuthTokenFromLocalState: () => Promise<string | undefined>;
 	/** Scopes granted to the stored OAuth token, or `undefined` when not OAuth-logged-in. */
 	getScopes: () => string[] | undefined;

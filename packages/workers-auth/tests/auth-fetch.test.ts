@@ -89,6 +89,14 @@ describe("fetchAuthEndpoint", () => {
 		expect,
 	}) => {
 		useFakeTimeoutSignals();
+		let bodyReadStarted = false;
+		let markBodyReadStarted!: () => void;
+		const bodyReadPromise = new Promise<void>((resolve) => {
+			markBodyReadStarted = () => {
+				bodyReadStarted = true;
+				resolve();
+			};
+		});
 		msw.use(
 			http.post(
 				"https://dash.cloudflare.com/oauth2/token",
@@ -97,7 +105,11 @@ describe("fetchAuthEndpoint", () => {
 						new ReadableStream({
 							start(controller) {
 								controller.enqueue(new TextEncoder().encode("{"));
-								// Keep the stream open indefinitely so only AbortSignal.timeout fires.
+							},
+							pull() {
+								// `pull()` runs only after response headers arrive and the
+								// body reader consumes the initial chunk, then stalls.
+								markBodyReadStarted();
 							},
 						}),
 						{ headers: { "Content-Type": "application/json" } }
@@ -116,6 +128,8 @@ describe("fetchAuthEndpoint", () => {
 				"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (timed out after 5 seconds)."
 			),
 		]);
+		await bodyReadPromise;
+		expect(bodyReadStarted).toBe(true);
 		await vi.advanceTimersByTimeAsync(5_000);
 		await assertions;
 	});

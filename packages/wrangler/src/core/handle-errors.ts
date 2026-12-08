@@ -1,6 +1,9 @@
 import assert from "node:assert";
 import { ApiError } from "@cloudflare/containers-shared";
-import { AuthenticationError } from "@cloudflare/workers-auth/wrangler";
+import {
+	AuthenticationError,
+	ErrorAuthServerUnreachable,
+} from "@cloudflare/workers-auth/wrangler";
 import {
 	APIError,
 	CommandLineArgsError,
@@ -470,8 +473,28 @@ export async function handleError(
 	// Handle connection timeout errors to Cloudflare API with a user-friendly message
 	if (isCloudflareAPIConnectionTimeoutError(e)) {
 		mayReport = false;
+		const errorMessage = e instanceof Error ? e.message.trim() : "";
+		const unreachableCause = collectErrorChain(e).find(
+			(entry): entry is ErrorAuthServerUnreachable =>
+				entry instanceof ErrorAuthServerUnreachable
+		);
+		const detailLines: string[] = [];
+		if (errorMessage) {
+			detailLines.push(errorMessage);
+		}
+		if (
+			unreachableCause?.message &&
+			!errorMessage.includes(unreachableCause.message)
+		) {
+			detailLines.push(unreachableCause.message);
+		}
+		if (detailLines.length > 0) {
+			logger.debug(`Connection timeout error: ${detailLines.join(" | ")}`);
+		}
+		const details =
+			detailLines.length > 0 ? `\n${detailLines.join("\n")}\n` : "";
 		logger.error(
-			"The request to Cloudflare's API timed out.\n" +
+			`The request to Cloudflare's API timed out.${details}\n` +
 				"This is likely due to network connectivity issues or slow network speeds.\n" +
 				"Please check your internet connection and try again."
 		);

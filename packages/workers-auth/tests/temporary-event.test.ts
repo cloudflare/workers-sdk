@@ -374,6 +374,14 @@ describe("temporary event accounts", () => {
 			);
 			return controller.signal;
 		});
+		let bodyReadStarted = false;
+		let markBodyReadStarted!: () => void;
+		const bodyReadPromise = new Promise<void>((resolve) => {
+			markBodyReadStarted = () => {
+				bodyReadStarted = true;
+				resolve();
+			};
+		});
 		mockChallenge();
 		msw.use(
 			http.post(
@@ -383,6 +391,9 @@ describe("temporary event accounts", () => {
 						new ReadableStream({
 							start(controller) {
 								controller.enqueue(new TextEncoder().encode('{"result":'));
+							},
+							pull() {
+								markBodyReadStarted();
 							},
 						}),
 						{ headers: { "Content-Type": "application/json" } }
@@ -395,6 +406,8 @@ describe("temporary event accounts", () => {
 			expect(pending).rejects.toBeInstanceOf(FatalError),
 			expect(pending).rejects.toThrow("(timed out after 30 seconds)"),
 		]);
+		await bodyReadPromise;
+		expect(bodyReadStarted).toBe(true);
 		await vi.advanceTimersByTimeAsync(30_000);
 		await assertions;
 	});

@@ -4,7 +4,7 @@
 
 Preserve unreachable auth-server errors on refresh and avoid blocking logout on failed revocation
 
-- Propagated `ErrorAuthServerUnreachable` (with `cause` preserved) from `getOAuthTokenFromLocalState()` and attached it on `LoginOrRefreshResult` / `requireAuth()` / `fetchAllAccounts()` when the auth server cannot be reached during token refresh, instead of collapsing network and TLS failures into `"Not logged in"`.
-- Exported `ErrorAuthServerUnreachable` with a standard `name` and `toString()`.
-- Added `fetchAuthEndpoint()` with a 30-second timeout covering both headers and response body reads (returning a `BufferedResponse` without rebuilding a synthetic `Response`), wrapping OAuth endpoint failures in `ErrorAuthServerUnreachable` and temporary-account provisioning failures in `FatalError` with `cause` preserved.
-- Wrapped `logout()`'s `POST /oauth2/revoke` call in a 10-second timeout and error handler that cancels unread response bodies, clears local credentials before reporting any remote revocation warning, and still purges local state when revocation fails.
+- Surface unreachable auth-server errors during token refresh instead of collapsing network and TLS failures into `"Not logged in"`: `getOAuthTokenFromLocalState()` now rejects with `ErrorAuthServerUnreachable` (with the underlying transport error on `cause`) when refreshing an expired token cannot reach Cloudflare's auth server, and `LoginOrRefreshResult`, `requireAuth()`, and `fetchAllAccounts()` preserve that error on `error` / `cause`.
+- Export `ErrorAuthServerUnreachable` from the package entrypoints so consumers can distinguish connectivity and TLS proxy failures from missing or invalid credentials.
+- Enforce a 30-second timeout across OAuth and temporary preview account requests (including stalled response bodies), wrapping failures with the endpoint URL, timeout or error code, and original `cause`.
+- Allow `logout()` to clear local credentials and caches with a warning when remote token revocation is unreachable, times out after 10 seconds, or returns an HTTP error.
