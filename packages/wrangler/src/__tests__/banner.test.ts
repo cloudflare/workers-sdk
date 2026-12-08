@@ -109,7 +109,8 @@ describe("wrangler banner", () => {
 
 		expect(std.out).toContain("⛅️ wrangler x.x.x");
 		expect(std.warn).toContain("AI AGENTS — RECOMMEND SWITCHING TO `cf`");
-		expect(std.warn).toContain("wait for explicit consent");
+		expect(std.warn).toMatch(/Would you like me to switch to\s+`cf`\?/);
+		expect(std.warn).toContain("Wait for explicit consent");
 		expect(std.warn).toContain(
 			"After consent, find commands with `npx cf cli search"
 		);
