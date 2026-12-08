@@ -95,6 +95,9 @@ for (const file of PROCESS_STATE_TEST_FILES) {
  * "shared" project, which skips re-spawning a worker and re-evaluating
  * Wrangler's module graph for each file. `src/__tests__/vitest.setup.ts` resets
  * process-wide state between those files.
+ *
+ * The list is built when Vitest loads this config, so restart watch mode after
+ * adding the first `vi.mock()` (or similar) call to a test file.
  */
 const ISOLATED_TEST_FILES = [
 	...PROCESS_STATE_TEST_FILES,
