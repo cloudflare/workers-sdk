@@ -87,7 +87,6 @@ import {
 	certUploadMtlsCommand,
 	certUploadNamespace,
 } from "./cert/cert";
-import { printCfMigrationNotice } from "./cf-migration-notice";
 import { checkNamespace, checkStartupCommand } from "./check/commands";
 import {
 	cloudchamberApplyCommand,
@@ -2712,7 +2711,6 @@ export async function main(argv: string[]): Promise<void> {
 	setupSentry();
 
 	checkMacOSVersion({ shouldThrow: false });
-	printCfMigrationNotice("agent");
 
 	// Check if this is a root-level help request (--help or -h with no subcommand)
 	// In this case, we use our custom help formatter to show command categories

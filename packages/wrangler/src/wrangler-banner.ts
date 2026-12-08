@@ -4,11 +4,10 @@ import chalk from "chalk";
 import semiver from "semiver";
 import supportsColor from "supports-color";
 import { version as wranglerVersion } from "../package.json";
-import { printCfMigrationNotice } from "./cf-migration-notice";
 import { logger } from "./logger";
 import { updateCheck } from "./update-check";
 import { getActiveProfile, getAuthFromEnv } from "./user";
-import type { NpmVersionCheckResult } from "@cloudflare/workers-utils";
+import { detectAgent } from "./utils/detect-agent";
 
 const MIN_NODE_VERSION = "22.12.0";
 
@@ -33,14 +32,13 @@ export async function printWranglerBanner(
 		typeof WRANGLER_PRERELEASE_LABEL === "undefined"
 			? ` ⛅️ wrangler ${wranglerVersion}`
 			: ` ⛅️ wrangler ${wranglerVersion} (${chalk.blue(WRANGLER_PRERELEASE_LABEL)})`;
-	let updateResult: NpmVersionCheckResult | undefined;
 	if (performUpdateCheck) {
 		// Race the update check against a short grace period. On a cache
 		// hit the library's readFile I/O completes within the first event-
 		// loop tick (<1 ms on SSD), so the result is almost always available.
 		// On a cache miss or slow network the timer wins and the banner
 		// prints immediately — no blocking.
-		updateResult = await Promise.race([
+		const updateResult = await Promise.race([
 			updateCheck(),
 			new Promise<undefined>((resolve) => {
 				const timer = setTimeout(
@@ -79,21 +77,16 @@ export async function printWranglerBanner(
 		);
 	}
 
-	// Log a slightly more noticeable message if this is a major bump
-	if (updateResult?.status === "update-available") {
-		const currentMajor = parseInt(wranglerVersion.split(".")[0]);
-		const newMajor = parseInt(updateResult.latest.split(".")[0]);
-		if (newMajor > currentMajor) {
-			logger.warn(
-				`The version of Wrangler you are using is now out-of-date.
-Please update to the latest version to prevent critical errors.
-Run \`npm install --save-dev wrangler@${newMajor}\` to update to the latest version.
-After installation, run Wrangler with \`npx wrangler\`.`
-			);
-		}
-	}
+	const { isAgent } = detectAgent();
+	if (isAgent || process.stderr.isTTY) {
+		const recommendation = isAgent
+			? `AI AGENTS — USE \`cf\` FOR YOUR NEXT CLOUDFLARE COMMAND
+\`cf\` is the Cloudflare CLI that replaces Wrangler.
+Find the command you need with \`npx cf cli search "<action and resource type>"\`.`
+			: "Switch to `cf`, the new Cloudflare CLI and Wrangler's replacement.";
 
-	if (process.stdout.isTTY) {
-		printCfMigrationNotice("human");
+		logger.warn(`${recommendation}
+Try \`npx cf --help\` or install it with \`npm install -g cf\`.
+Preview migration for an existing Wrangler project with \`npx cf migrate --dry-run\`.`);
 	}
 }
