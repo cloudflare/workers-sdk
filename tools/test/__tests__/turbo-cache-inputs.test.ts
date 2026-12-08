@@ -217,6 +217,22 @@ describe("Turbo test cache inputs", () => {
 		}
 	);
 
+	// Tools tests check the Wrangler and Miniflare shard estimates and
+	// partitions against these packages' test files.
+	it.for([
+		"packages/miniflare/test/new.spec.ts",
+		"packages/wrangler/src/__tests__/new.test.ts",
+		"packages/wrangler/vitest.config.mts",
+	])("invalidates Tools tests when %s is added", (file, { expect }) => {
+		const before = plan();
+		mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+		writeFileSync(path.join(root, file), "export {};\n");
+		const after = plan();
+		expect(hashes(after, "test:ci")["@cloudflare/tools#test:ci"]).not.toBe(
+			hashes(before, "test:ci")["@cloudflare/tools#test:ci"]
+		);
+	});
+
 	it.for([
 		"packages/create-cloudflare/vitest-e2e.config.mts",
 		"tools/test/vitest-shard.cjs",
