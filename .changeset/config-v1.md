@@ -1,5 +1,5 @@
 ---
-"@cloudflare/config": minor
+"@cloudflare/config": major
 ---
 
 Release `@cloudflare/config` 1.0

@@ -1,9 +1,18 @@
+import { satisfies } from "semver";
+
 /**
  * The `@cloudflare/vite-plugin` versions that support the configuration
  * generated for `cf`: v2.0.0 and every later v2 release. 2.0.0 prereleases
  * count as older, so the Wrangler migration upgrades them to a stable release.
  */
 export const CF_VITE_PLUGIN_VERSION_RANGE = "^2.0.0";
+
+/** Checks whether an exact `@cloudflare/vite-plugin` version supports `cf`. */
+export function isCompatibleVitePluginVersion(version: string): boolean {
+	return satisfies(version, CF_VITE_PLUGIN_VERSION_RANGE, {
+		includePrerelease: true,
+	});
+}
 
 /**
  * The `@cloudflare/vite-plugin` versions that support the configuration

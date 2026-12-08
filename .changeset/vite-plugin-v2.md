@@ -1,5 +1,5 @@
 ---
-"@cloudflare/vite-plugin": minor
+"@cloudflare/vite-plugin": major
 ---
 
 Release Vite plugin v2

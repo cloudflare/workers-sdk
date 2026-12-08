@@ -1,5 +1,5 @@
 ---
-"@cloudflare/build-output-utils": minor
+"@cloudflare/build-output-utils": major
 ---
 
 Release `@cloudflare/build-output-utils` 1.0

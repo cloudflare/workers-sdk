@@ -259,6 +259,37 @@ describe("validateChangesets()", () => {
 		`);
 	});
 
+	it("should allow major bumps that release a prerelease's stable version", ({
+		expect,
+	}) => {
+		const packages: Array<[string, string]> = [
+			["release-candidate", "1.0.0-rc.8"],
+			["next-major-release-candidate", "2.0.0-rc.10"],
+			["miniflare-beta", "5.20261203.0-beta"],
+			["patch-prerelease", "1.0.1-rc.0"],
+			["stable", "1.0.0"],
+		];
+		const errors = validateChangesets(
+			new Map<string, PackageJSON>(
+				packages.map(([name, version]) => [name, { name, version }])
+			),
+			packages.map(([name]) => ({
+				file: `${name}.md`,
+				contents: dedent`
+					---
+					"${name}": major
+					---
+
+					Release`,
+			}))
+		);
+		expect(errors).toEqual([
+			'Major version bumps are not allowed for package "miniflare-beta" in changeset at "miniflare-beta.md".',
+			'Major version bumps are not allowed for package "patch-prerelease" in changeset at "patch-prerelease.md".',
+			'Major version bumps are not allowed for package "stable" in changeset at "stable.md".',
+		]);
+	});
+
 	it("should validate npm prerelease configuration", ({ expect }) => {
 		const errors = validateChangesets(
 			new Map<string, PackageJSON>([

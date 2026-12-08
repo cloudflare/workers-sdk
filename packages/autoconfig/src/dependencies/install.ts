@@ -9,10 +9,13 @@ import {
 	PnpmPackageManager,
 	YarnPackageManager,
 } from "@cloudflare/workers-utils";
-import { satisfies, subset, valid, validRange } from "semver";
+import { subset, valid, validRange } from "semver";
 import { glob } from "tinyglobby";
 import { fileExists } from "../file-exists";
-import { CF_VITE_PLUGIN_VERSION_RANGE } from "../frameworks/utils/vite-plugin-version";
+import {
+	CF_VITE_PLUGIN_VERSION_RANGE,
+	isCompatibleVitePluginVersion,
+} from "../frameworks/utils/vite-plugin-version";
 import { getWranglerUpgradeSpec, isVersionSupported } from "./wrangler-version";
 import type { MigrationBundler } from "../wrangler-config/types";
 import type { PackageManager } from "@cloudflare/workers-utils";
@@ -287,13 +290,6 @@ function isCompatibleVitePluginRange(declaredVersion: string): boolean {
 		validRange(declaredVersion) !== null &&
 		subset(declaredVersion, CF_VITE_PLUGIN_VERSION_RANGE)
 	);
-}
-
-/** Checks whether an exact version supports the generated configuration. */
-function isCompatibleVitePluginVersion(version: string): boolean {
-	return satisfies(version, CF_VITE_PLUGIN_VERSION_RANGE, {
-		includePrerelease: true,
-	});
 }
 
 function needsVitePluginUpgrade(

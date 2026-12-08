@@ -135,7 +135,7 @@ describe("runAutoConfig()", () => {
 				}),
 				"vite.config.ts": "export default { plugins: [] };",
 				"node_modules/@cloudflare/vite-plugin/package.json": JSON.stringify({
-					version: "2.0.0-beta.v.13",
+					version: "2.0.0",
 				}),
 				"node_modules/vite/package.json": JSON.stringify({
 					name: "vite",
