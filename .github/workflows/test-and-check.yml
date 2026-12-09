@@ -151,6 +151,7 @@ jobs:
       - name: Install Dependencies
         uses: ./.github/actions/install-dependencies
         with:
+          filter: wrangler... miniflare... @cloudflare/workers-sdk
           turbo-api: ${{ secrets.TURBO_API }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
           turbo-token: ${{ secrets.TURBO_TOKEN }}
@@ -428,10 +429,13 @@ jobs:
             }
     runs-on: ${{ matrix.os }}
     steps:
+      # Tests do not read the repository's history. The path filter below
+      # fetches the base commits it needs, so a full-history checkout only
+      # added time: ~24s on Windows.
       - name: Checkout Repo
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
 
       - name: Filter changed paths
@@ -444,10 +448,31 @@ jobs:
             everything_but_markdown:
               - '!**/*.md'
 
+      # Fixture partitions install only their shard's fixtures and workspace
+      # dependencies. This runs on the runner's own Node.js, before anything
+      # is installed, so the script relies on Node.js type stripping rather
+      # than esbuild-register.
+      - name: Select fixture dependencies
+        if: steps.changes.outputs.everything_but_markdown == 'true' && (matrix.suite == 'fixtures' || matrix.suite == 'dev-registry')
+        id: fixture-install
+        shell: bash
+        env:
+          FIXTURE_GROUP: ${{ matrix.suite == 'dev-registry' && 'dev-registry' || 'remaining' }}
+          TEST_SHARD: ${{ format('{0}/{1}', matrix.shard, matrix.shards) }}
+        # Assign first so that a selection error fails this step, instead of
+        # falling back to a full install.
+        run: |
+          filter=$(node tools/test/fixture-shard.mts --group="$FIXTURE_GROUP" --shard="$TEST_SHARD")
+          echo "filter=$filter" >> "$GITHUB_OUTPUT"
+
+      # Runtime partitions only need Wrangler, Miniflare, and their workspace
+      # dependencies: 1,320 of 2,062 packages. Linking and building
+      # dependencies is slowest on Windows and macOS.
       - name: Install Dependencies
         if: steps.changes.outputs.everything_but_markdown == 'true'
         uses: ./.github/actions/install-dependencies
         with:
+          filter: ${{ matrix.suite == 'runtime' && 'wrangler... miniflare... @cloudflare/workers-sdk' || steps.fixture-install.outputs.filter || '' }}
           turbo-api: ${{ secrets.TURBO_API }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
           turbo-token: ${{ secrets.TURBO_TOKEN }}
@@ -485,6 +510,20 @@ jobs:
             ~/.cache/.wrangler/chrome
             ~/Library/Caches/.wrangler/chrome
             ~/AppData/Local/xdg.cache/.wrangler/chrome
+
+      # Playwright browsers for the fixtures with browser tests. Downloading them
+      # took up to 9 minutes on macOS. `warm-caches.yml` saves them on `main`
+      # with the same key and paths; PR runs only restore.
+      - name: Restore Playwright browsers
+        if: steps.changes.outputs.everything_but_markdown == 'true' && matrix.suite == 'fixtures'
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: playwright-${{ runner.os }}-
+          path: |
+            ~/.cache/ms-playwright
+            ~/Library/Caches/ms-playwright
+            ~/AppData/Local/ms-playwright
 
       - name: Run tests (tools only)
         # tools _only_ needs to be tested on Linux because they're only intended to run in CI
