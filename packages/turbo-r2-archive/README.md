@@ -33,22 +33,18 @@ To utilize the `TURBO_REMOTE_CACHE_SIGNATURE_KEY` which will increase the securi
 
 ## Worker Configuration
 
-```jsonc
-{
-	"r2_buckets": [
-		{
-			"binding": "R2_ARTIFACT_ARCHIVE", // The binding name for the bucket, used in the Worker i.e. env.R2_ARTIFACT_ARCHIVE.get(<key>)
-			"bucket_name": "turbo-cache", // bucket name when looking for objects in dashboard
-			"preview_bucket_name": "turbo-cache-preview",
-		},
-	],
-}
+The Worker reads `env.R2_ARTIFACT_ARCHIVE`. Set the bucket name in `cloudflare.config.ts`.
+
+```ts
+env: {
+	R2_ARTIFACT_ARCHIVE: bindings.r2({ name: "turbo-cache-v2" }),
+},
 ```
 
 The endpoints are protected by a bearer token. The token is stored as a secret in the Worker. The token can be set with the following command:
 
 ```bash
-echo <VALUE> | wrangler secret put TURBO_TOKEN
+pnpm exec cf workers secrets update TURBO_TOKEN --worker turbo-r2-archive --type secret_text
 ```
 
 <!-- Add the setting up the R2 bucket & Object Rules -->
@@ -70,7 +66,7 @@ This project is primarily self-service and is meant to be forked and modified to
 The Worker can be run, locally with the `package.json` script `start`:
 
 ```bash
-npm run start
+pnpm start
 ```
 
 ### TurboRepo Testing Local Server
@@ -87,7 +83,7 @@ cloudflared tunnel --hostname <host> --url http://127.0.0.1:8787/ --name r2-arch
 Fork this repo, have a Cloudflare account, and run the following command:
 
 ```bash
-npm run deploy
+pnpm run deploy
 ```
 
 You now have a TurboRepo API compliant event server that will cache artifacts on Cloudflare's edge network.

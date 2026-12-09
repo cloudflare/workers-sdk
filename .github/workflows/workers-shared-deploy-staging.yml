@@ -24,6 +24,9 @@ jobs:
       - name: Install Dependencies
         uses: ./.github/actions/install-dependencies
 
+      - name: Build Cloudflare Vite plugin
+        run: pnpm build --filter @cloudflare/vite-plugin
+
       - name: Deploy
         run: pnpm deploy:staging
         working-directory: packages/workers-shared
