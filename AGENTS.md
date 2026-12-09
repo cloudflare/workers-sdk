@@ -132,7 +132,8 @@ Do not reproduce those rules manually; run `pnpm prettify`.
   `err`, and `warn` properties.
 - Update relevant snapshots when changing user-facing output.
 - New examples under `fixtures/vitest-plugin-examples/` need a
-  `tsconfig.json`.
+  `tsconfig.json`, listed in the `references` of the root `tsconfig.json`;
+  `pnpm check:fixtures` fails until it is.
 
 The shared defaults are defined in `vitest.shared.ts`; package configurations
 may override them.
