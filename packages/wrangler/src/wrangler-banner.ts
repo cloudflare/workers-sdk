@@ -16,6 +16,12 @@ import { getActiveProfile, getAuthFromEnv } from "./user";
 import { detectAgent } from "./utils/detect-agent";
 
 const MIN_NODE_VERSION = "22.12.0";
+
+// Grace period for a cached update-check result to settle. One event loop
+// tick is enough for a /tmp readFile (<1 ms on SSD). On cache miss the
+// timer fires and the banner prints instantly without blocking on the network.
+const UPDATE_CHECK_GRACE_MS = 100;
+
 const CF_NOTICE_FALLBACK_TTL_MS = 24 * 60 * 60 * 1000;
 const AGENT_SESSION_ENV_VARS = new Map([
 	["codex", "CODEX_THREAD_ID"],
@@ -26,11 +32,6 @@ const CF_DOCS = "Read the docs at https://developers.cloudflare.com/cf/";
 const CF_RECOMMENDATION = `\`cf\` 1.0 is now Cloudflare's recommended default CLI.
 Use it alongside Wrangler for account and platform resource tasks, and find commands in plain language.
 For Workers, \`cf\` offers typed configuration and reusable builds.`;
-
-// Grace period for a cached update-check result to settle. One event loop
-// tick is enough for a /tmp readFile (<1 ms on SSD). On cache miss the
-// timer fires and the banner prints instantly without blocking on the network.
-const UPDATE_CHECK_GRACE_MS = 100;
 
 // The WRANGLER_PRERELEASE_LABEL is provided at esbuild time as a `define` for beta releases.
 // Otherwise it is left undefined, which signals that this isn't a prerelease
