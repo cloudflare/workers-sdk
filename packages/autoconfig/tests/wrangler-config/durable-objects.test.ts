@@ -433,7 +433,10 @@ describe("Durable Object export inference", () => {
 		expect(
 			result.followUps.map(({ code, sourcePath }) => ({ code, sourcePath }))
 		).toEqual([
-			{ code: "unsupported-binding-options", sourcePath: "durable_objects" },
+			{
+				code: "durable-object-code-update-strategy",
+				sourcePath: "durable_objects.code_update_strategy",
+			},
 			{ code: "container-review", sourcePath: "exports.Counter" },
 		]);
 	});
@@ -477,5 +480,131 @@ describe("Durable Object export inference", () => {
 		expect(output).toContain('storage: "legacy-kv"');
 		expect(output).toContain('worker: "worker-staging"');
 		expect(output).not.toContain("Migration incomplete");
+	});
+});
+
+describe("Durable Object code update strategy", () => {
+	function strategyFollowUps(source: Record<string, unknown>) {
+		return convertWranglerConfig(
+			{ compatibility_date: "2026-09-23", name: "worker", ...source },
+			"wrangler",
+			[]
+		).followUps.filter(
+			({ code }) =>
+				code === "durable-object-code-update-strategy" ||
+				code === "unsupported-binding-options"
+		);
+	}
+
+	it.for([
+		{
+			strategy: { mode: "immediate" },
+			command: "cf deploy --durable-objects-code-update-mode immediate",
+		},
+		{
+			strategy: { mode: "immediate", max_delay: 30 },
+			command: "cf deploy --durable-objects-code-update-mode immediate",
+		},
+		{
+			strategy: { mode: "deferred" },
+			command: "cf deploy --durable-objects-code-update-mode deferred",
+		},
+		{
+			strategy: { mode: "deferred", max_delay: 30.5 },
+			command:
+				"cf deploy --durable-objects-code-update-mode deferred --durable-objects-code-update-max-delay 30.5",
+		},
+	])(
+		"recommends `$command` for $strategy",
+		({ strategy, command }, { expect }) => {
+			expect(
+				strategyFollowUps({
+					durable_objects: { code_update_strategy: strategy },
+				})
+			).toEqual([
+				{
+					blocking: true,
+					code: "durable-object-code-update-strategy",
+					docsUrl: undefined,
+					message: `\`durable_objects.code_update_strategy\` can't be set in \`cloudflare.config.ts\`. To keep it, deploy with \`${command}\`.`,
+					sourcePath: "durable_objects.code_update_strategy",
+				},
+			]);
+		}
+	);
+
+	it("selects the environment's mode", ({ expect }) => {
+		expect(
+			strategyFollowUps({
+				env: {
+					staging: {
+						durable_objects: {
+							code_update_strategy: { mode: "deferred", max_delay: 60 },
+						},
+					},
+					"eu west": {
+						durable_objects: {
+							code_update_strategy: { mode: "immediate" },
+						},
+					},
+					"$(id)": {
+						durable_objects: {
+							code_update_strategy: { mode: "later" },
+						},
+					},
+				},
+			}).map(({ message, sourcePath }) => ({ message, sourcePath }))
+		).toEqual([
+			{
+				message:
+					"`env.staging.durable_objects.code_update_strategy` can't be set in `cloudflare.config.ts`. To keep it, deploy with `cf deploy --mode staging --durable-objects-code-update-mode deferred --durable-objects-code-update-max-delay 60`.",
+				sourcePath: "env.staging.durable_objects.code_update_strategy",
+			},
+			{
+				message:
+					"`env.eu west.durable_objects.code_update_strategy` can't be set in `cloudflare.config.ts`. To keep it, deploy with `cf deploy --durable-objects-code-update-mode immediate`, adding `--mode` to select this environment.",
+				sourcePath: "env.eu west.durable_objects.code_update_strategy",
+			},
+			{
+				message:
+					"`env.$(id).durable_objects.code_update_strategy` is not a valid code update strategy and can't be set in `cloudflare.config.ts`. Pass `--durable-objects-code-update-mode` and `--durable-objects-code-update-max-delay` to `cf deploy` instead, adding `--mode` to select this environment.",
+				sourcePath: "env.$(id).durable_objects.code_update_strategy",
+			},
+		]);
+	});
+
+	it.for([
+		{ mode: "later" },
+		{ mode: "deferred", max_delay: "30s" },
+		"deferred",
+	])("names the flags for the invalid strategy %j", (strategy, { expect }) => {
+		expect(
+			strategyFollowUps({
+				durable_objects: { code_update_strategy: strategy },
+			}).map(({ code, message }) => ({ code, message }))
+		).toEqual([
+			{
+				code: "durable-object-code-update-strategy",
+				message:
+					"`durable_objects.code_update_strategy` is not a valid code update strategy and can't be set in `cloudflare.config.ts`. Pass `--durable-objects-code-update-mode` and `--durable-objects-code-update-max-delay` to `cf deploy` instead.",
+			},
+		]);
+	});
+
+	it("doesn't recommend deploy flags for a Preview", ({ expect }) => {
+		expect(
+			strategyFollowUps({
+				previews: {
+					durable_objects: {
+						code_update_strategy: { mode: "immediate" },
+					},
+				},
+			}).map(({ code, sourcePath }) => ({ code, sourcePath }))
+		).toEqual([
+			{
+				code: "unsupported-binding-options",
+				sourcePath: "previews.durable_objects",
+			},
+		]);
 	});
 });
