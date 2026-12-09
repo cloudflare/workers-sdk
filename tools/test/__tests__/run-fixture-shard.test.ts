@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "vitest";
 import { clean } from "../../clean/clean";
-import { getFixtureShard } from "../run-fixture-shard";
+import { getFixtureShard } from "../fixture-shard.mts";
 
 describe("getFixtureShard", () => {
 	let root: string;
@@ -148,7 +148,7 @@ describe("getFixtureShard", () => {
 				"run",
 				"test:ci",
 				"--summarize",
-				"--concurrency=2",
+				"--concurrency=3",
 				"--log-order=stream",
 				...getFixtureShard(workspaceRoot, "1/2").map(
 					(fixturePath) => `--filter=${fixturePath}`
@@ -189,9 +189,24 @@ describe("getFixtureShard", () => {
 			"run",
 			"test:ci",
 			"--summarize",
-			"--concurrency=2",
+			"--concurrency=3",
 			"--log-order=stream",
 			"--filter=./fixtures/dev-registry",
 		]);
+	});
+	it("prints install filters with plain Node before dependencies exist", ({
+		expect,
+	}) => {
+		const workspaceRoot = path.resolve(__dirname, "../../..");
+		const result = spawnSync(
+			process.execPath,
+			["tools/test/fixture-shard.mts", "--group=dev-registry", "--shard=1/1"],
+			{ cwd: workspaceRoot, encoding: "utf8" }
+		);
+		expect(result.stderr).toBe("");
+		expect(result.status).toBe(0);
+		expect(result.stdout.trim()).toBe(
+			"{./fixtures/dev-registry/**}... {./fixtures/shared/**}... @cloudflare/workers-sdk"
+		);
 	});
 });
