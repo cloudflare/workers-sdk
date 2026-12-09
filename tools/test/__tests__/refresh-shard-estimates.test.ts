@@ -256,11 +256,13 @@ describe("refreshEstimates", () => {
 	});
 
 	it("does not list a fixture from fewer than three runs", ({ expect }) => {
+		mkdirSync(path.join(root, "fixtures/sparse"));
+		// `sparse` ran once: too few runs to list, but it still informs the default.
 		addArtifact(
 			"1",
 			"turbo-runs-windows-latest-fixtures-1",
 			"runs/summary.json",
-			fixtureSummary({ slow: 60, quick: 4 })
+			fixtureSummary({ slow: 60, quick: 4, sparse: 2 })
 		);
 		for (const run of ["2", "3"]) {
 			addArtifact(
@@ -273,7 +275,7 @@ describe("refreshEstimates", () => {
 
 		const result = refreshEstimates(root, artifacts, current);
 
-		expect(result.fixtures).toEqual({ defaultSeconds: 4, seconds: {} });
+		expect(result.fixtures).toEqual({ defaultSeconds: 3, seconds: {} });
 	});
 
 	it("never rounds the fixture default to zero", ({ expect }) => {
