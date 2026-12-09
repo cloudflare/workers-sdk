@@ -20,6 +20,7 @@ pnpm --filter quick-edit-extension run package-web
 rm -rf web/quick-edit-extension web/solarflare-theme
 mkdir -p web/quick-edit-extension/dist web/solarflare-theme/themes
 cp ../quick-edit-extension/package.json web/quick-edit-extension/
-cp ../quick-edit-extension/dist/extension.js web/quick-edit-extension/dist/
+# Keep the editor in sync with watch-web rebuilds of the extension.
+ln -s ../../../../quick-edit-extension/dist/extension.js web/quick-edit-extension/dist/extension.js
 cp ../solarflare-theme/package.json web/solarflare-theme/
 cp ../solarflare-theme/themes/*.json web/solarflare-theme/themes/

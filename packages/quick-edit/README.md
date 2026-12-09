@@ -18,7 +18,7 @@ Use the built editor when developing patches. The Workers Assets file watcher us
   - clones VSCode (currently v1.102.1)
   - applies the patches specified in `./patches`
 - Run `pnpm -F "@cloudflare/quick-edit" run custom:build`
-  - Copies the Quick Edit extension bundle and manifest, and the Solarflare theme files and manifest, into `web` for Vite.
+  - Stages the Quick Edit extension bundle and manifest, and the Solarflare theme files and manifest, in `web` for Vite.
   - This takes up to 15 mins to run
   - It's not `build` because it would then run when people run the top level `pnpm run build` to build other packages in the repository.
 
@@ -28,6 +28,7 @@ Use the built editor when developing patches. The Workers Assets file watcher us
 - Run the following in parallel:
   - `pnpm -F workers-playground dev` -> `http://localhost:5173`
   - `pnpm -F "@cloudflare/quick-edit" exec cf dev` -> `http://localhost:8787`
+- To work on the Quick Edit extension, run `pnpm -F @cloudflare/quick-edit-extension run watch-web` and refresh the editor after a rebuild.
 - Get a user token to connect to a preview Worker
   - Navigate to https://playground-testing.devprod.cloudflare.dev/
   - This will respond with a `error code: 522` response, which is expected
