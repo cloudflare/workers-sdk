@@ -49,23 +49,35 @@ jobs:
           verbose: true
           quiet: ${{ github.event.pull_request.draft }}
 
-      # Codeowners Plus only withdraws its own approval when smart dismissal is
-      # enabled, and codeowners.toml disables that so human approvals survive
-      # new pushes. Without this step, an approval the bot gave earlier (e.g.
-      # while the PR briefly had no diff) stays valid after changes that need
-      # codeowner review are pushed.
-      - name: "Dismiss Stale Bot Approval"
-        if: ${{ steps.codeowners.outcome == 'success' && !fromJSON(steps.codeowners.outputs.data).success }}
+      # Codeowners Plus runs as @workers-devprod, which can read team
+      # membership, with enforcement.approval off. @ant-approval-bot, the only
+      # code owner in CODEOWNERS, then approves when Codeowners Plus reports the
+      # reviews satisfied, and withdraws its approval when they no longer are
+      # (for example, after a push that needs codeowner review). Its approval
+      # is the merge gate.
+      - name: "Sync Approver Review"
+        if: ${{ steps.codeowners.outcome == 'success' }}
         env:
-          GH_TOKEN: "${{ secrets.CODEOWNERS_GITHUB_PAT }}"
+          GH_TOKEN: "${{ secrets.CODEOWNERS_APPROVER_PAT }}"
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          SATISFIED: ${{ fromJSON(steps.codeowners.outputs.data).success }}
         run: |
           bot_login=$(gh api user --jq .login)
           review_ids=$(gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/reviews" \
             --jq ".[] | select(.state == \"APPROVED\" and .user.login == \"${bot_login}\") | .id")
+          if [ "${SATISFIED}" = "true" ]; then
+            if [ -n "${review_ids}" ]; then
+              echo "${bot_login} has already approved"
+              exit 0
+            fi
+            gh api --method POST "repos/${REPO}/pulls/${PR_NUMBER}/reviews" \
+              -f event=APPROVE -f body="Codeowners reviews satisfied" > /dev/null
+            echo "Approved as ${bot_login}"
+            exit 0
+          fi
           for review_id in $review_ids; do
             gh api --method PUT "repos/${REPO}/pulls/${PR_NUMBER}/reviews/${review_id}/dismissals" \
-              -f message="Codeowners reviews no longer satisfied" -f event=DISMISS
+              -f message="Codeowners reviews no longer satisfied" -f event=DISMISS > /dev/null
             echo "Dismissed approval ${review_id} from ${bot_login}"
           done
