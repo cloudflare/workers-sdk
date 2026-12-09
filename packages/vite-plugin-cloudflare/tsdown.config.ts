@@ -45,7 +45,13 @@ export default defineConfig([
 			"module-runner": "vite/module-runner",
 			"module-runner-legacy": "vite-legacy/module-runner",
 		},
-		deps: { neverBundle: ["cloudflare:workers", "vite/module-runner"] },
+		deps: {
+			neverBundle: [
+				"cloudflare:workers",
+				"cloudflare:durable-objects",
+				"vite/module-runner",
+			],
+		},
 	}),
 	worker("vite-proxy-worker"),
 ]);
