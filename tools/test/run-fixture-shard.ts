@@ -1,7 +1,7 @@
 import assert from "node:assert";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { getFixtureShard, parseFixtureShardArgs } from "./fixture-shard.cjs";
+import { getFixtureShard, parseFixtureShardArgs } from "./fixture-shard.mts";
 
 if (require.main === module) {
 	const { shard, group } = parseFixtureShardArgs();
