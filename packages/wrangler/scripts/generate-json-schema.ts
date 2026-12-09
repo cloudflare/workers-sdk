@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createGenerator } from "ts-json-schema-generator";
 import type { Config, Schema } from "ts-json-schema-generator";
@@ -28,7 +28,10 @@ const schema = applyFormattingRules(
 	createGenerator(config).createSchema(config.type)
 );
 
-writeFileSync(
-	join(__dirname, "../config-schema.json"),
-	JSON.stringify(schema, null, 2)
-);
+// Wrangler's tests read the schema while, in a run that also builds Wrangler,
+// the build regenerates it. Renaming a complete file over it means a reader
+// never sees a partial write.
+const schemaPath = join(__dirname, "../config-schema.json");
+const tempPath = `${schemaPath}.${process.pid}.tmp`;
+writeFileSync(tempPath, JSON.stringify(schema, null, 2));
+renameSync(tempPath, schemaPath);
