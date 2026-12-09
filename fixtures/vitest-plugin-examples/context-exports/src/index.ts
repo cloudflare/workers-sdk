@@ -8,7 +8,7 @@ export * from "@virtual-module";
 export { ExplicitVirtualEntryPoint } from "@virtual-module";
 
 export default {
-	async fetch(request, env, ctx) {
+	async fetch(request, env, ctx): Promise<Response> {
 		const { pathname } = new URL(request.url);
 		if (pathname === "/durable-object") {
 			const id = ctx.exports.Counter.idFromName(pathname);
