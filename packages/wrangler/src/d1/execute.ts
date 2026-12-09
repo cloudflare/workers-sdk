@@ -31,6 +31,7 @@ import type {
 	ImportPollingResponse,
 	PollingFailure,
 } from "./types";
+import type { D1Result } from "@cloudflare/workers-types/experimental";
 import type { ComplianceConfig } from "@cloudflare/workers-utils";
 import type { Config } from "@cloudflare/workers-utils/config";
 
@@ -83,8 +84,13 @@ export default {
 `;
 
 /**
- * workerd's message when a value passed over RPC, here `D1Database.query()`'s
- * results, is over its size limit.
+ * workerd's limit on a value passed over RPC, such as `D1Database.query()`'s
+ * queries or results.
+ */
+const RPC_SIZE_LIMIT_BYTES = 32 * 1024 * 1024;
+
+/**
+ * workerd's message when a value passed over RPC is over its size limit.
  */
 const RPC_SIZE_LIMIT_ERROR =
 	/Serialized RPC arguments or return values are limited to/;
@@ -401,49 +407,124 @@ async function executeLocally({
 	const sql = input.file ? readFileSync(input.file) : input.command;
 	const queries = splitSqlQuery(sql);
 
-	let results: D1LocalRawResult[];
+	let allResults: QueryResult[];
 	try {
-		const response = await mf.dispatchFetch("http://localhost/", {
-			method: "POST",
-			headers: { Authorization: `Bearer ${token}` },
-			body: JSON.stringify({
-				queries: queries.map((query) => ({ sql: query })),
-			}),
-		});
-		const body = (await response.json()) as
-			| { results: D1LocalRawResult[] }
-			| { error: string };
-		if ("error" in body) {
-			if (RPC_SIZE_LIMIT_ERROR.test(body.error)) {
-				// The database returns results once its transaction commits, so
-				// any writes have already been saved.
-				throw new UserError(
-					`The results of these queries are too large to return: ${body.error}\nThe queries did run, and any changes they made to the database were saved. Select fewer rows or columns to see the results.`,
-					{ telemetryMessage: "d1 execute local results too large" }
-				);
-			}
-			throw new UserError(body.error, {
-				telemetryMessage: "d1 execute local query failed",
-			});
-		}
-		results = body.results;
+		allResults = fitsInRpc(queries)
+			? await queryLocally(mf, token, queries)
+			: await batchLocally(mf, queries);
 	} finally {
 		await mf.dispose();
 	}
-	assert(Array.isArray(results));
-	const allResults = results.map<QueryResult>(({ meta, data }) => ({
-		results: rowsToObjects(data.columns, data.rows, (value) =>
-			Array.isArray(value) ? `[${value.join(", ")}]` : value
-		),
-		success: true,
-		meta: { duration: meta?.duration },
-	}));
 	if (allResults.every((r) => r.success)) {
 		logger.log(
 			`🚣 ${allResults.length} command${allResults.length === 1 ? "" : "s"} executed successfully.`
 		);
 	}
 	return allResults;
+}
+
+/**
+ * Whether `queries` fit in one RPC call to `D1Database.query()`, under
+ * workerd's 32 MiB limit on serialized RPC values. Each string takes at most
+ * 2 bytes a character, and a 1 MiB margin covers the rest of the request.
+ *
+ * @param queries The SQL statements to send
+ * @returns Whether sending them over RPC can't go over the limit
+ */
+function fitsInRpc(queries: string[]): boolean {
+	const bytes = queries.reduce((total, query) => total + 2 * query.length, 0);
+	return bytes <= RPC_SIZE_LIMIT_BYTES - 1024 * 1024;
+}
+
+/**
+ * Runs `queries` in one transaction with `D1Database.query()`, through
+ * {@link LOCAL_QUERY_SCRIPT}, keeping every column of each result even when
+ * several share a name.
+ *
+ * @param mf The Miniflare instance running {@link LOCAL_QUERY_SCRIPT}
+ * @param token The token {@link LOCAL_QUERY_SCRIPT} expects
+ * @param queries The SQL statements to run, which must fit in RPC
+ * @returns Each statement's result
+ */
+async function queryLocally(
+	mf: Miniflare,
+	token: string,
+	queries: string[]
+): Promise<QueryResult[]> {
+	const response = await mf.dispatchFetch("http://localhost/", {
+		method: "POST",
+		headers: { Authorization: `Bearer ${token}` },
+		body: JSON.stringify({
+			queries: queries.map((query) => ({ sql: query })),
+		}),
+	});
+	const body = (await response.json()) as
+		| { results: D1LocalRawResult[] }
+		| { error: string };
+	if ("error" in body) {
+		if (RPC_SIZE_LIMIT_ERROR.test(body.error)) {
+			// `fitsInRpc()` kept the request under the limit, so it is the
+			// results that are over it. The database returns them once its
+			// transaction commits, so any writes have already been saved.
+			throw new UserError(
+				`The results of these queries are too large to return: ${body.error}\nThe queries did run, and any changes they made to the database were saved. Select fewer rows or columns to see the results.`,
+				{ telemetryMessage: "d1 execute local results too large" }
+			);
+		}
+		throw new UserError(body.error, {
+			telemetryMessage: "d1 execute local query failed",
+		});
+	}
+	assert(Array.isArray(body.results));
+	return body.results.map(({ meta, data }) => ({
+		results: rowsToObjects(data.columns, data.rows, formatLocalValue),
+		success: true,
+		meta: { duration: meta?.duration },
+	}));
+}
+
+/**
+ * Runs `queries` in one transaction with `D1Database.batch()`, which has no
+ * size limit, for SQL too large for {@link queryLocally}, such as a large
+ * import. Of the columns in a result that share a name, only the last is
+ * kept.
+ *
+ * @param mf The Miniflare instance with the `DATABASE` binding
+ * @param queries The SQL statements to run
+ * @returns Each statement's result
+ */
+async function batchLocally(
+	mf: Miniflare,
+	queries: string[]
+): Promise<QueryResult[]> {
+	const db = await mf.getD1Database("DATABASE");
+	let results: D1Result<Record<string, D1Value>>[];
+	try {
+		results = await db.batch(queries.map((query) => db.prepare(query)));
+	} catch (e: unknown) {
+		const cause = ((e as { cause?: unknown })?.cause ?? e) as Error;
+		throw new UserError(cause.message, {
+			telemetryMessage: "d1 execute local query failed",
+		});
+	}
+	assert(Array.isArray(results));
+	return results.map((result) => ({
+		results: (result.results ?? []).map((row) =>
+			Object.fromEntries(
+				Object.entries(row).map(([key, value]) => [
+					key,
+					formatLocalValue(value),
+				])
+			)
+		),
+		success: result.success,
+		meta: { duration: result.meta?.duration },
+	}));
+}
+
+/** Shows a BLOB, which local D1 returns as an array of bytes, as `[1, 2]`. */
+function formatLocalValue(value: D1Value): string | number | boolean | null {
+	return Array.isArray(value) ? `[${value.join(", ")}]` : value;
 }
 
 /**

@@ -317,6 +317,35 @@ To continue without logging in, rerun this command with \`--temporary\`. Wrangle
 		]);
 	});
 
+	it("should run local SQL files too large to send over RPC", async ({
+		expect,
+	}) => {
+		setIsTTY(false);
+		writeWranglerConfig({
+			d1_databases: [
+				{ binding: "DATABASE", database_name: "db", database_id: "xxxx" },
+			],
+		});
+		// 400 inserts of 90,000 characters each is over the 32 MiB RPC limit
+		const value = "x".repeat(90_000);
+		fs.writeFileSync(
+			"seed.sql",
+			"CREATE TABLE t (v TEXT);\n" +
+				`INSERT INTO t VALUES ('${value}');\n`.repeat(400)
+		);
+
+		await runWrangler("d1 execute db --local --file seed.sql");
+		expect(std.out).toContain("401 commands executed successfully.");
+
+		const outBefore = std.out.length;
+		await runWrangler(
+			`d1 execute db --local --json --command "SELECT count(*) AS n FROM t;"`
+		);
+		expect(JSON.parse(std.out.slice(outBefore))[0].results).toEqual([
+			{ n: 400 },
+		]);
+	});
+
 	it("should only run local queries sent with the run's token", async ({
 		expect,
 	}) => {
