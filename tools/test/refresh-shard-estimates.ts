@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs, stripVTControlCharacters } from "node:util";
-import type { ShardEstimates } from "./vitest-duration-sequencer";
+import type { ShardEstimates } from "./vitest-duration-sequencer.ts";
 
 type OS = "macOS" | "Windows";
 type RuntimePackage = "miniflare" | "wrangler";
@@ -402,7 +402,7 @@ function writeJson(file: string, value: unknown) {
 
 // Rewrites the estimate files in place and writes a Markdown summary for the
 // pull request that `.github/workflows/refresh-shard-estimates.yml` opens.
-if (require.main === module) {
+if (import.meta.main) {
 	const { values } = parseArgs({
 		options: {
 			artifacts: { type: "string" },
@@ -412,9 +412,15 @@ if (require.main === module) {
 	if (!values.artifacts || !values.summary) {
 		throw new Error("Expected --artifacts=<dir> --summary=<file>");
 	}
-	const root = path.resolve(__dirname, "../..");
-	const vitestFile = path.join(__dirname, "vitest-shard-estimates.json");
-	const fixturesFile = path.join(__dirname, "fixture-shard-estimates.json");
+	const root = path.resolve(import.meta.dirname, "../..");
+	const vitestFile = path.join(
+		import.meta.dirname,
+		"vitest-shard-estimates.json"
+	);
+	const fixturesFile = path.join(
+		import.meta.dirname,
+		"fixture-shard-estimates.json"
+	);
 	const result = refreshEstimates(root, values.artifacts, {
 		vitest: JSON.parse(readFileSync(vitestFile, "utf8")),
 		fixtures: JSON.parse(readFileSync(fixturesFile, "utf8")),

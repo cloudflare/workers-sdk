@@ -72,7 +72,7 @@ jobs:
         env:
           ARTIFACTS: ${{ runner.temp }}/shard-artifacts
           SUMMARY: ${{ runner.temp }}/shard-summary.md
-        run: node -r esbuild-register tools/test/refresh-shard-estimates.ts --artifacts="$ARTIFACTS" --summary="$SUMMARY"
+        run: node tools/test/refresh-shard-estimates.ts --artifacts="$ARTIFACTS" --summary="$SUMMARY"
 
       # Pushes with a personal access token rather than `GITHUB_TOKEN`, so the
       # pull request triggers `test-and-check.yml` and shows the new balance.
