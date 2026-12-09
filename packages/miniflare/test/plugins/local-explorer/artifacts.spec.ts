@@ -20,6 +20,7 @@ import {
 	zArtifactsTokensCreateResponse,
 	zArtifactsTokensRevokeResponse,
 } from "../../../src/workers/local-explorer/generated/zod.gen";
+import { callNamespaceCandidates } from "../../../src/workers/local-explorer/resources/artifacts-routing";
 import {
 	disposeWithRetry,
 	singleModuleManifest,
@@ -869,6 +870,176 @@ export default {
 			status: 503,
 			code: 10401,
 		});
+	});
+
+	test("a restarted dev session blocked by a stale registry entry still prevents `cf --local` from opening a second writer", async ({
+		expect,
+	}) => {
+		const persist = await useTmp();
+		const registry = await useTmp();
+
+		// Obtain a loopback port that is guaranteed closed.
+		const closedPort = await new Promise<number>((resolve, reject) => {
+			const server = createServer();
+			server.once("error", reject);
+			server.listen(0, "127.0.0.1", () => {
+				const address = server.address();
+				const port = typeof address === "object" && address ? address.port : 0;
+				server.close((error) => (error ? reject(error) : resolve(port)));
+			});
+		});
+
+		const canonicalRoot = await canonicaliseArtifactsRoot(
+			path.join(persist, "artifacts")
+		);
+		// A crashed `restarted-dev` worker left a fresh registry file pointing at
+		// its dead port, which defers the replacement worker's registration.
+		await writeFile(
+			path.join(registry, "restarted-dev"),
+			JSON.stringify({
+				protocol: "http",
+				host: "127.0.0.1",
+				port: closedPort,
+				debugPortAddress: `127.0.0.1:${closedPort}`,
+				instanceId: "crashed-dev-instance",
+				artifactsNamespaces: {
+					root: canonicalRoot,
+					namespaces: { default: "artifacts:local-ns:stale" },
+				},
+			})
+		);
+
+		// Start the replacement worker with the same worker name bound to `default`.
+		// Its dev-registry entry is deferred, but it acquires exclusive on-disk
+		// ownership of `default` before opening storage.
+		const restartedDev = new Miniflare({
+			inspectorPort: 0,
+			cf: false,
+			unsafeLocalExplorer: true,
+			resourcePersistencePath: persist,
+			unsafeDevRegistryPath: registry,
+			workers: [
+				{
+					config: {
+						name: "restarted-dev",
+						compatibilityDate: "2026-09-03",
+						manifest: singleModuleManifest(DEV_SCRIPT),
+						env: {
+							ARTIFACTS: {
+								type: "artifacts",
+								namespace: "default",
+							},
+						},
+					},
+				},
+			],
+		});
+		await restartedDev.ready;
+		useDispose(restartedDev);
+
+		// `cf --local` sees the live on-disk owner even though no reachable peer is
+		// registered, so it refuses to open a second writer and returns 503 instead.
+		const cf = await startCfLocal(persist, registry);
+		useDispose(cf);
+
+		expect(
+			await errorOf(
+				await api(cf, "/default/repos", "POST", { name: "from-cf" })
+			)
+		).toEqual({
+			status: 503,
+			code: 10401,
+		});
+		expect(await errorOf(await api(cf, ""))).toEqual({
+			status: 503,
+			code: 10401,
+		});
+
+		// Meanwhile, the restarted dev server's binding keeps exclusive ownership
+		// and its writes are never overwritten by a second writer.
+		const created = await callBinding<{ name: string }>(
+			restartedDev,
+			"create",
+			"demo"
+		);
+		expect(created.name).toBe("demo");
+		const list = await callBinding<{ repos: { name: string }[] }>(
+			restartedDev,
+			"list"
+		);
+		expect(list.repos.map(({ name }) => name)).toEqual(["demo"]);
+	});
+
+	test("peer write failure after probe does not replay the mutation onto local fallback", async ({
+		expect,
+	}) => {
+		const peerSummary = vi.fn(async () => ({
+			ok: true as const,
+			value: {
+				namespace: "default",
+				repoCount: 0,
+				createdAt: "2026-01-01T00:00:00.000Z",
+				updatedAt: "2026-01-01T00:00:00.000Z",
+			},
+		}));
+		const peerCreate = vi.fn(async (_name: string) => {
+			throw new Error("connection reset after commit");
+		});
+		const localCreate = vi.fn(async (_name: string) => ({
+			ok: true as const,
+			value: { id: "local-id" },
+		}));
+
+		const peerService = {
+			summary: peerSummary,
+			create: peerCreate,
+		};
+		const localService = {
+			summary: vi.fn(async () => ({ ok: true as const, value: {} })),
+			create: localCreate,
+		};
+
+		const lostReply = await callNamespaceCandidates(
+			[
+				{ service: peerService, isPeer: true },
+				{ service: localService, isPeer: false },
+			],
+			"write",
+			(service) => service.create("demo")
+		);
+		expect(lostReply).toEqual({ ok: false, reason: "write-failed" });
+		expect(peerSummary).toHaveBeenCalledTimes(1);
+		expect(peerCreate).toHaveBeenCalledTimes(1);
+		expect(localCreate).not.toHaveBeenCalled();
+
+		// When the peer is unreachable at probe time, the write safely falls back
+		// to local storage without ever calling the dead peer's mutation.
+		const deadSummary = vi.fn(async () => {
+			throw new Error("ECONNREFUSED");
+		});
+		const deadCreate = vi.fn(async (_name: string) => {
+			throw new Error("should not be called");
+		});
+		const deadPeer = {
+			summary: deadSummary,
+			create: deadCreate,
+		};
+
+		const fallbackResult = await callNamespaceCandidates(
+			[
+				{ service: deadPeer, isPeer: true },
+				{ service: localService, isPeer: false },
+			],
+			"write",
+			(service) => service.create("demo")
+		);
+		expect(fallbackResult).toEqual({
+			ok: true,
+			outcome: { ok: true, value: { id: "local-id" } },
+		});
+		expect(deadSummary).toHaveBeenCalledTimes(1);
+		expect(deadCreate).not.toHaveBeenCalled();
+		expect(localCreate).toHaveBeenCalledTimes(1);
 	});
 
 	test("shared storage without `unsafeLocalExplorer` starts no unbound Artifacts namespaces", async ({

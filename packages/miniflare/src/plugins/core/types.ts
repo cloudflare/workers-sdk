@@ -18,6 +18,11 @@ export type ArtifactsExplorerInfo = {
 	/** Whether the explorer may forward requests to peers sharing `root`. */
 	allowPeerForwarding?: boolean;
 	namespaces: Record<string, ArtifactsNamespaceInfo>; // namespace -> info
+	/**
+	 * Namespaces held on disk by another live process whose dev-registry
+	 * endpoint was not reachable at startup.
+	 */
+	externallyOwned?: string[];
 	/** Set when local namespaces without a binding could not start. */
 	unavailableReason?: string;
 };

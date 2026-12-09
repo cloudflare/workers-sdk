@@ -2225,11 +2225,9 @@ export class Miniflare {
 				this.#devRegistry.isEnabled()
 					? this.#devRegistry.getRegistry()
 					: undefined,
-				this.#devRegistry.instanceId
+				this.#devRegistry.instanceId,
+				this.#artifactsController.ownerId
 			);
-		this.#hostedArtifactsNamespaces = getHostedArtifactsNamespacesRecord(
-			artifactsExplorerNamespaces
-		);
 		// When the dev registry is enabled, queue brokers bind to the dev-registry
 		// proxy so they can deliver to consumers in other `wrangler dev` processes
 		// (see `ExternalQueueProxy`), so the proxy worker must exist whenever
@@ -2662,6 +2660,26 @@ export class Miniflare {
 				sockets.push(socket);
 			}
 		}
+		if (unboundArtifacts.externallyOwned.length > 0) {
+			const contested = new Set(unboundArtifacts.externallyOwned);
+			artifactsExplorerNamespaces.namespaces =
+				artifactsExplorerNamespaces.namespaces.filter(
+					(namespace) => !contested.has(namespace)
+				);
+			artifactsExplorerNamespaces.unbound =
+				artifactsExplorerNamespaces.unbound.filter(
+					(namespace) => !contested.has(namespace)
+				);
+			artifactsExplorerNamespaces.externallyOwned = [
+				...new Set([
+					...(artifactsExplorerNamespaces.externallyOwned ?? []),
+					...unboundArtifacts.externallyOwned,
+				]),
+			].sort();
+		}
+		this.#hostedArtifactsNamespaces = getHostedArtifactsNamespacesRecord(
+			artifactsExplorerNamespaces
+		);
 
 		const globalServices = getGlobalServices({
 			sharedOptions: sharedOpts,

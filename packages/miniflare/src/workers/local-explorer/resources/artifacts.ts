@@ -3,6 +3,7 @@ import { validator } from "hono/validator";
 import { z } from "miniflare:zod";
 import { getPeerEntrypoint } from "../aggregation";
 import { coerceValue } from "../common";
+import { callNamespaceCandidates } from "./artifacts-routing";
 import type { WorkerRegistry } from "../../../shared/dev-registry-types";
 import type {
 	ExplorerNamespaceSummary,
@@ -18,6 +19,7 @@ import type {
 	ArtifactsReposListData,
 	ArtifactsTokensCreateData,
 } from "../generated";
+import type { NamespaceCandidate } from "./artifacts-routing";
 
 const ARTIFACTS_EXPLORER_ENTRYPOINT = "LocalArtifactsExplorer";
 
@@ -241,11 +243,6 @@ interface PeerArtifactsOwner {
 	created: number;
 }
 
-interface NamespaceCandidate {
-	service: ArtifactsExplorerService;
-	isPeer: boolean;
-}
-
 /**
  * Discovers peer instances in the dev registry hosting Artifacts namespaces
  * under the exact same canonical persistence root, ordered oldest first.
@@ -329,8 +326,8 @@ function buildNamespaceCandidates(
 	localService: ArtifactsExplorerService | undefined,
 	peerOwners: PeerArtifactsOwner[] | undefined,
 	selfCreated: number | undefined
-): NamespaceCandidate[] {
-	const candidates: NamespaceCandidate[] = [];
+): NamespaceCandidate<ArtifactsExplorerService>[] {
+	const candidates: NamespaceCandidate<ArtifactsExplorerService>[] = [];
 	for (const peerOwner of peerOwners ?? []) {
 		if (
 			localService === undefined ||
@@ -348,43 +345,6 @@ function buildNamespaceCandidates(
 	return candidates;
 }
 
-async function callNamespaceCandidates<T>(
-	candidates: NamespaceCandidate[],
-	mode: "read" | "write",
-	call: (service: ArtifactsExplorerService) => Promise<Outcome<T>>
-): Promise<{ ok: true; outcome: Outcome<T> } | { ok: false }> {
-	for (let index = 0; index < candidates.length; index++) {
-		const candidate = candidates[index];
-		if (!candidate.isPeer) {
-			return { ok: true, outcome: await call(candidate.service) };
-		}
-		if (mode === "write") {
-			// Verify a peer is reachable with a read-only probe before issuing a
-			// non-idempotent mutation when another candidate exists, so dead or
-			// incompatible peers are skipped without ever replaying a mutation.
-			if (index < candidates.length - 1) {
-				try {
-					await candidate.service.summary();
-				} catch {
-					continue;
-				}
-			}
-			try {
-				return { ok: true, outcome: await call(candidate.service) };
-			} catch {
-				return { ok: false };
-			}
-		}
-		try {
-			return { ok: true, outcome: await call(candidate.service) };
-		} catch {
-			// Stale or crashed peer in the dev registry; try the next live owner or
-			// local fallback for read-only calls.
-		}
-	}
-	return { ok: false };
-}
-
 /**
  * Resolves ordered explorer service candidates for a namespace. When shared
  * storage is enabled and a running peer already owns the namespace on the same
@@ -394,7 +354,7 @@ async function callNamespaceCandidates<T>(
 async function getNamespaceCandidates(
 	c: AppContext,
 	namespace: string
-): Promise<NamespaceCandidate[] | Response> {
+): Promise<NamespaceCandidate<ArtifactsExplorerService>[] | Response> {
 	const { artifacts } = c.env.LOCAL_EXPLORER_BINDING_MAP;
 	const localInfo = Object.hasOwn(artifacts.namespaces, namespace)
 		? artifacts.namespaces[namespace]
@@ -413,6 +373,13 @@ async function getNamespaceCandidates(
 	);
 	if (candidates.length > 0) {
 		return candidates;
+	}
+	if (artifacts.externallyOwned?.includes(namespace)) {
+		return artifactsError(
+			503,
+			UPSTREAM_UNAVAILABLE,
+			"Local Artifacts is temporarily unavailable: another local process owns this namespace and has not finished registering."
+		);
 	}
 	if (artifacts.unavailableReason !== undefined) {
 		return artifactsError(
@@ -441,7 +408,9 @@ async function withNamespace<T>(
 		return artifactsError(
 			503,
 			UPSTREAM_UNAVAILABLE,
-			"Local Artifacts is unavailable: the peer owning this namespace is no longer reachable."
+			result.reason === "write-failed"
+				? "The local Artifacts peer disconnected while handling this write; the change may have already been applied. Check the repository state before retrying."
+				: "Local Artifacts is unavailable: the peer owning this namespace is no longer reachable."
 		);
 	}
 	return result.outcome.ok
@@ -523,7 +492,10 @@ export async function listArtifactsNamespaces(
 		...Object.keys(artifacts.namespaces),
 		...owners.keys(),
 	]);
-	const candidatesByNamespace = new Map<string, NamespaceCandidate[]>();
+	const candidatesByNamespace = new Map<
+		string,
+		NamespaceCandidate<ArtifactsExplorerService>[]
+	>();
 	for (const namespace of namespaceNames) {
 		const localInfo = Object.hasOwn(artifacts.namespaces, namespace)
 			? artifacts.namespaces[namespace]
@@ -540,6 +512,16 @@ export async function listArtifactsNamespaces(
 		if (candidates.length > 0) {
 			candidatesByNamespace.set(namespace, candidates);
 		}
+	}
+	if (
+		candidatesByNamespace.size === 0 &&
+		(artifacts.externallyOwned?.length ?? 0) > 0
+	) {
+		return artifactsError(
+			503,
+			UPSTREAM_UNAVAILABLE,
+			"Local Artifacts is temporarily unavailable: another local process owns this namespace and has not finished registering."
+		);
 	}
 	if (
 		candidatesByNamespace.size === 0 &&
@@ -570,7 +552,10 @@ export async function listArtifactsNamespaces(
 		}
 		namespaces.push(toApiNamespace(result.outcome.value));
 	}
-	if (namespaces.length === 0 && unreachablePeers) {
+	if (
+		namespaces.length === 0 &&
+		(unreachablePeers || (artifacts.externallyOwned?.length ?? 0) > 0)
+	) {
 		return artifactsError(
 			503,
 			UPSTREAM_UNAVAILABLE,

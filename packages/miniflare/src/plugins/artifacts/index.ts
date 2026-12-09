@@ -19,6 +19,8 @@ import {
 	assertSupportedGitLayout,
 	canonicaliseArtifactsRoot,
 	findLocalNamespaces,
+	hasLiveExternalNamespaceOwner,
+	NamespaceOwnedByOtherProcessError,
 	recordLocalNamespace,
 } from "./storage";
 import type { ParsedInstanceOptions } from "../../config/schema";
@@ -95,6 +97,12 @@ export interface LocalArtifactsExplorerNamespaces {
 	unbound: string[];
 	/** Whether the explorer may forward requests to peers sharing `root`. */
 	allowPeerForwarding: boolean;
+	/**
+	 * Namespaces held on disk by another live process whose dev-registry
+	 * endpoint is not currently reachable (for example, a restarted dev server
+	 * blocked by a crashed predecessor's stale registry entry).
+	 */
+	externallyOwned?: string[];
 	/** Why unbound namespaces could not start, such as missing Git. */
 	unavailableReason?: string;
 }
@@ -209,7 +217,8 @@ export async function getLocalArtifactsExplorerNamespaces(
 	>,
 	tmpPath: string,
 	peerRegistry?: WorkerRegistry,
-	selfInstanceId?: string
+	selfInstanceId?: string,
+	selfOwnerId?: string
 ): Promise<LocalArtifactsExplorerNamespaces> {
 	const bound = new Set<string>();
 	for (const { config, dev } of allWorkerOpts) {
@@ -252,12 +261,28 @@ export async function getLocalArtifactsExplorerNamespaces(
 	);
 	const candidates = await findLocalNamespaces(root, namespaceId);
 	candidates.push(DEFAULT_NAMESPACE);
-	const unbound = [...new Set(candidates)].filter(
-		(namespace) =>
-			!bound.has(namespace) &&
-			!peerOwned.has(namespace) &&
-			LOCAL_NAMESPACE_PATTERN.test(namespace)
-	);
+	const unbound: string[] = [];
+	const externallyOwned: string[] = [];
+	for (const namespace of new Set(candidates)) {
+		if (
+			bound.has(namespace) ||
+			peerOwned.has(namespace) ||
+			!LOCAL_NAMESPACE_PATTERN.test(namespace)
+		) {
+			continue;
+		}
+		if (
+			selfOwnerId !== undefined &&
+			(await hasLiveExternalNamespaceOwner(
+				path.join(root, namespaceId(namespace)),
+				selfOwnerId
+			))
+		) {
+			externallyOwned.push(namespace);
+			continue;
+		}
+		unbound.push(namespace);
+	}
 	if (unbound.length > 0) {
 		try {
 			await assertGitAvailable();
@@ -267,6 +292,9 @@ export async function getLocalArtifactsExplorerNamespaces(
 				namespaces: [...bound].sort(),
 				unbound: [],
 				allowPeerForwarding: true,
+				...(externallyOwned.length > 0
+					? { externallyOwned: externallyOwned.sort() }
+					: {}),
 				unavailableReason:
 					error instanceof Error ? error.message : String(error),
 			};
@@ -277,6 +305,9 @@ export async function getLocalArtifactsExplorerNamespaces(
 		namespaces: [...bound, ...unbound].sort(),
 		unbound: unbound.sort(),
 		allowPeerForwarding: true,
+		...(externallyOwned.length > 0
+			? { externallyOwned: externallyOwned.sort() }
+			: {}),
 	};
 }
 
@@ -317,9 +348,13 @@ export async function getUnboundArtifactsExplorerServices({
 	unbound: string[];
 	artifactsController: ArtifactsController;
 	eventSubscriptions: ArtifactsEventSubscriptionRoute[];
-}): Promise<{ services: Service[]; sockets: Socket[] }> {
+}): Promise<{
+	services: Service[];
+	sockets: Socket[];
+	externallyOwned: string[];
+}> {
 	if (unbound.length === 0) {
-		return { services: [], sockets: [] };
+		return { services: [], sockets: [], externallyOwned: [] };
 	}
 	const root = getPersistPath(
 		ARTIFACTS_PLUGIN_NAME,
@@ -328,18 +363,27 @@ export async function getUnboundArtifactsExplorerServices({
 	);
 	const services: Service[] = [];
 	const sockets: Socket[] = [];
+	const externallyOwned: string[] = [];
 	for (const namespace of unbound) {
-		const local = await createLocalNamespaceRuntime(
-			root,
-			namespace,
-			artifactsController,
-			eventSubscriptions,
-			{ bound: false }
-		);
-		sockets.push(local.socket);
-		services.push(...local.services);
+		try {
+			const local = await createLocalNamespaceRuntime(
+				root,
+				namespace,
+				artifactsController,
+				eventSubscriptions,
+				{ bound: false }
+			);
+			sockets.push(local.socket);
+			services.push(...local.services);
+		} catch (error) {
+			if (error instanceof NamespaceOwnedByOtherProcessError) {
+				externallyOwned.push(namespace);
+				continue;
+			}
+			throw error;
+		}
 	}
-	return { services, sockets };
+	return { services, sockets, externallyOwned };
 }
 
 /** The binding name of a namespace's Local Explorer service. */
@@ -488,6 +532,7 @@ async function createLocalNamespaceRuntime(
 			portFile: path.join(persistPath, "git-port"),
 			socketName,
 			keepRecordedPort: !bound,
+			ownerPersistPath: persistPath,
 		}
 	);
 	const storageName = `${serviceName}-storage`;

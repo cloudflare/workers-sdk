@@ -311,6 +311,10 @@ export function constructExplorerBindingMap(
 			namespaces: Object.create(
 				null
 			) as BindingIdMap["artifacts"]["namespaces"],
+			...(artifactsNamespaces.externallyOwned &&
+			artifactsNamespaces.externallyOwned.length > 0
+				? { externallyOwned: artifactsNamespaces.externallyOwned }
+				: {}),
 			...(artifactsNamespaces.unavailableReason === undefined
 				? {}
 				: { unavailableReason: artifactsNamespaces.unavailableReason }),
