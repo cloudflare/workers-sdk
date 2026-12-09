@@ -72,7 +72,19 @@ jobs:
       - name: Check Vite plugin build output
         run: node -r esbuild-register tools/test/check-built-entry-points.ts vite-plugin-cloudflare
 
+      # One tsrs run checks every project in the root `tsconfig.json` in a few
+      # seconds, so it shares this job's build instead of needing its own runners.
+      # This step and the ones after it run even when an earlier check failed, so
+      # one failure doesn't hide the others. It runs before the OpenAPI check,
+      # which regenerates files in place.
+      - name: Check types
+        if: ${{ !cancelled() }}
+        run: pnpm run check:type
+        env:
+          CI_OS: ${{ runner.os }}
+
       - name: Filter changed paths
+        if: ${{ !cancelled() }}
         uses: dorny/paths-filter@fbd0ab8f3e69293af611ebaee6363fc25e6d187d # v4.0.1
         id: changes
         with:
@@ -88,26 +100,18 @@ jobs:
               - 'packages/miniflare/openapi-ts.config.ts'
 
       - name: Check generated OpenAPI types are up to date
-        if: steps.changes.outputs.miniflare_openapi == 'true'
+        if: ${{ !cancelled() && steps.changes.outputs.miniflare_openapi == 'true' }}
         run: pnpm -F miniflare check:generate-api
 
       # Check for old Node.js version warnings and errors
-      # One tsrs run checks every project in the root `tsconfig.json` in a few
-      # seconds, so it shares this job's build instead of needing its own runners.
-      # It runs after the other checks, and even when one of them failed, so a
-      # type error doesn't hide their results or theirs hide it.
-      - name: Check types
-        if: ${{ !cancelled() }}
-        run: pnpm run check:type
-        env:
-          CI_OS: ${{ runner.os }}
-
       - name: Use Node.js v20
+        if: ${{ !cancelled() }}
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
           node-version: 20
 
       - name: Check for error message on Node.js < v22.12
+        if: ${{ !cancelled() }}
         run: node packages/wrangler/src/__tests__/test-old-node-version.js error
 
       - name: Upload turbo logs
