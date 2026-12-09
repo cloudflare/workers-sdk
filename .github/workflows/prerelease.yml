@@ -48,4 +48,4 @@ jobs:
           WRANGLER_PRERELEASE_LABEL: ${{ github.head_ref || github.ref_name }}
 
       - name: Upload packages
-        run: node -r esbuild-register .github/prereleases/upload.mjs
+        run: node .github/prereleases/upload.mjs

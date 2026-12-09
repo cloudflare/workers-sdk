@@ -1,5 +1,5 @@
 /* eslint-disable turbo/no-undeclared-env-vars -- this script reads CI environment variables */
-if (require.main === module) {
+if (import.meta.main) {
 	const status = [];
 
 	if (process.env.PUBLISH_STATUS === "failure") {

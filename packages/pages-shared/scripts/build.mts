@@ -4,12 +4,12 @@ import path from "node:path";
 import * as esbuild from "esbuild";
 
 function resolve(...segments: string[]) {
-	return path.resolve(__dirname, "..", ...segments);
+	return path.resolve(import.meta.dirname, "..", ...segments);
 }
 
 async function main() {
 	try {
-		// eslint-disable-next-line workers-sdk/no-direct-recursive-rm -- build script runs via esbuild-register (CJS) which can't import the ESM-only workers-utils package
+		// eslint-disable-next-line workers-sdk/no-direct-recursive-rm -- pages-shared does not depend on workers-utils, which provides removeDirSync
 		rmSync(resolve("dist"), {
 			recursive: true,
 			force: true,

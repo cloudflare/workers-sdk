@@ -1,4 +1,4 @@
-import type { FilterConfig } from "./filter-openapi";
+import type { FilterConfig } from "./filter-openapi.mts";
 
 /**
  * Configuration for filtering Cloudflare's OpenAPI spec for local explorer.

@@ -1,5 +1,5 @@
 import estimates from "./vitest-shard-estimates.json" with { type: "json" };
-import type { ShardEstimates } from "./vitest-duration-sequencer";
+import type { ShardEstimates } from "./vitest-duration-sequencer.ts";
 
 // Vitest test durations from CI runtime shards, regenerated every two weeks
 // from recent CI runs by `.github/workflows/refresh-shard-estimates.yml`.

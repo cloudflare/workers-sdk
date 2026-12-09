@@ -52,10 +52,10 @@ jobs:
           pnpm bin --global >> "$GITHUB_PATH"
 
       - name: Check npm version
-        run: node -r esbuild-register tools/deployments/check-npm-version.ts
+        run: node tools/deployments/check-npm-version.ts
 
       - name: Check the changesets
-        run: node -r esbuild-register tools/deployments/validate-changesets.ts
+        run: node tools/deployments/validate-changesets.ts
 
       - name: Create Version PR or Publish to NPM
         id: changesets
@@ -65,8 +65,8 @@ jobs:
           push-with-git-cli: false
           push-git-tags: false
           create-github-releases: false
-          version-script: node -r esbuild-register tools/deployments/changeset-version.ts
-          publish-script: node -r esbuild-register tools/deployments/publish-packages.ts
+          version-script: node tools/deployments/changeset-version.ts
+          publish-script: node tools/deployments/publish-packages.ts
         env:
           CI_OS: ${{ runner.os }}
           SOURCEMAPS: "false"
@@ -95,7 +95,7 @@ jobs:
       - name: Deploy non-NPM Packages
         id: deploy
         if: steps.changesets.outputs.published == 'true'
-        run: node -r esbuild-register tools/deployments/deploy-non-npm-packages.ts
+        run: node tools/deployments/deploy-non-npm-packages.ts
         env:
           GITHUB_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
           PUBLISHED_PACKAGES: ${{ steps.changesets.outputs.published-packages }}
@@ -110,14 +110,14 @@ jobs:
       - name: Create GitHub Tags and Releases
         id: finalize
         if: ${{ !cancelled() && steps.deploy.outputs.release-packages != '' && steps.deploy.outputs.release-packages != '[]' }}
-        run: node -r esbuild-register tools/deployments/finalize-github-releases.ts
+        run: node tools/deployments/finalize-github-releases.ts
         env:
           GITHUB_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
           PUBLISHED_PACKAGES: ${{ steps.deploy.outputs.release-packages }}
 
       - name: Send Alert
         if: always()
-        run: node -r esbuild-register tools/deployments/alert-on-error.ts
+        run: node tools/deployments/alert-on-error.ts
         env:
           PUBLISH_STATUS: ${{ steps.changesets.outcome }}
           RELEASE_STATUS: ${{ steps.finalize.outcome }}
