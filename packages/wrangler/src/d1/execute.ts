@@ -425,16 +425,25 @@ async function executeLocally({
 
 /**
  * Whether `queries` fit in one RPC call to `D1Database.query()`, under
- * workerd's 32 MiB limit on serialized RPC values. Each string takes at most
- * 2 bytes a character, and a 1 MiB margin covers the rest of the request.
+ * workerd's 32 MiB limit on serialized RPC values. V8 serializes a string
+ * whose characters are all Latin-1 at 1 byte a character, and any other at 2.
+ * Each statement's object takes a few more bytes, so it is allowed 64, and a
+ * 1 MiB margin covers the rest of the request.
  *
  * @param queries The SQL statements to send
  * @returns Whether sending them over RPC can't go over the limit
  */
 function fitsInRpc(queries: string[]): boolean {
-	const bytes = queries.reduce((total, query) => total + 2 * query.length, 0);
+	const bytes = queries.reduce(
+		(total, query) =>
+			total + (NOT_LATIN1.test(query) ? 2 : 1) * query.length + 64,
+		0
+	);
 	return bytes <= RPC_SIZE_LIMIT_BYTES - 1024 * 1024;
 }
+
+/** Matches a character outside Latin-1, which V8 serializes in 2 bytes. */
+const NOT_LATIN1 = /[\u0100-\uffff]/;
 
 /**
  * Runs `queries` in one transaction with `D1Database.query()`, through
