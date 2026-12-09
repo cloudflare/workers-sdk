@@ -27,6 +27,14 @@ type InstallConfig = {
 };
 
 /**
+ * The `@cloudflare/vite-plugin` specifier for templates that use a Wrangler
+ * configuration file. v2 doesn't load Wrangler configuration files, so these
+ * templates install v1. The floor is the latest v1 release known to work with
+ * the templates, because older v1 releases lack Vite 8 support.
+ */
+export const WRANGLER_VITE_PLUGIN_PACKAGE = "@cloudflare/vite-plugin@^1.72.1";
+
+/**
  * Install a list of packages to the local project directory.
  * Automatically detects the package manager from the environment.
  */

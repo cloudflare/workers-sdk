@@ -1,5 +1,100 @@
 # @cloudflare/vite-plugin
 
+## 2.0.1
+
+### Patch Changes
+
+- Updated dependencies [[`005ac6c`](https://github.com/cloudflare/workers-sdk/commit/005ac6c40803225bc94aca8536af6d3006d49c2a)]:
+  - miniflare@5.20261207.1
+  - @cloudflare/runtime-types@1.0.1
+
+## 2.0.0
+
+### Major Changes
+
+- [#17463](https://github.com/cloudflare/workers-sdk/pull/17463) [`af3353f`](https://github.com/cloudflare/workers-sdk/commit/af3353ff08733dac87d3e3d97f8452774f7fddd8) Thanks [@jamesopstad](https://github.com/jamesopstad)! - Release Vite plugin v2
+
+  Vite plugin v2 is now stable. Releases are published under the `latest` npm dist-tag instead of `rc`, so installing `@cloudflare/vite-plugin` without a version now installs v2. Vite plugin v2 loads configuration from `cloudflare.config.ts` and doesn't support Wrangler configuration files. To migrate a project that uses a Wrangler configuration file, run `npx cf migrate`. This converts the Wrangler configuration to `cloudflare.config.ts` and installs Vite plugin v2.
+
+### Minor Changes
+
+- [#17394](https://github.com/cloudflare/workers-sdk/pull/17394) [`d45921e`](https://github.com/cloudflare/workers-sdk/commit/d45921eaec0e2c2723422f5d796d6f981483ecc5) Thanks [@WalshyDev](https://github.com/WalshyDev)! - Add the `otlp` binding
+
+  An OTLP binding sends OpenTelemetry traces from a Worker to Observability without an API token or endpoint. Configure it in your Wrangler config:
+
+  ```jsonc
+  "otlp": { "binding": "OTLP" }
+  ```
+
+  or in `cloudflare.config.ts`:
+
+  ```ts
+  import { bindings, defineConfig } from "cf/config";
+
+  export default defineConfig({
+    worker: {
+      // ...
+      env: { OTLP: bindings.otlp() },
+    },
+  });
+  ```
+
+  `env.OTLP.ingest(payload, options?)` takes an OTLP traces export request as protobuf bytes, OTLP/JSON text or an OTLP/JSON object, and returns the same empty-body status as OTLP/HTTP `POST /v1/traces`. There is no local simulator, so set `"remote": true` (`dev: { remote: true }` in `cloudflare.config.ts`) to send traces to Observability during local development.
+
+### Patch Changes
+
+- [#17450](https://github.com/cloudflare/workers-sdk/pull/17450) [`bf8dcea`](https://github.com/cloudflare/workers-sdk/commit/bf8dceaef3712387599766a8d40fbfbde71b4755) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-07
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17256](https://github.com/cloudflare/workers-sdk/pull/17256) [`d68c236`](https://github.com/cloudflare/workers-sdk/commit/d68c236c0ef7ab43d2d1fe6f9c29adc303576f71) Thanks [@irvinebroque](https://github.com/irvinebroque)! - Match HTML asset paths case-sensitively in Vite development
+
+  On case-insensitive filesystems, `vite dev` could previously serve `public/page.html` for `/Page`, even though the same request does not match a deployed asset. The plugin now checks the case of each path segment for HTML in the project root and public directory, including requests through the assets binding.
+
+- [#17400](https://github.com/cloudflare/workers-sdk/pull/17400) [`f13dd0b`](https://github.com/cloudflare/workers-sdk/commit/f13dd0bda88affd773fc1279352053f0511aac5f) Thanks [@ericclemmons](https://github.com/ericclemmons)! - Only clean the Build Output directory when a build starts, not when the Vite config is resolved
+
+  The plugin deleted `.cloudflare/output` whenever the Vite config was resolved with the `build` command. Tools that resolve the config without building, such as Vite+ `vp lint`, `vp fmt` and `vp check`, deleted the output of the previous build, and a lint running in parallel with a build in CI could remove the build's output before it was deployed. The directory is now cleaned when the build starts.
+
+- Updated dependencies [[`af3353f`](https://github.com/cloudflare/workers-sdk/commit/af3353ff08733dac87d3e3d97f8452774f7fddd8), [`ed127d7`](https://github.com/cloudflare/workers-sdk/commit/ed127d78a4d22c11b066b7f71588f8dc5def5e89), [`af3353f`](https://github.com/cloudflare/workers-sdk/commit/af3353ff08733dac87d3e3d97f8452774f7fddd8), [`af3353f`](https://github.com/cloudflare/workers-sdk/commit/af3353ff08733dac87d3e3d97f8452774f7fddd8), [`bf8dcea`](https://github.com/cloudflare/workers-sdk/commit/bf8dceaef3712387599766a8d40fbfbde71b4755), [`bf8dcea`](https://github.com/cloudflare/workers-sdk/commit/bf8dceaef3712387599766a8d40fbfbde71b4755), [`a75bf21`](https://github.com/cloudflare/workers-sdk/commit/a75bf21d06ad552d06d1cf2c64ca6cf6812da0ce), [`da14a8d`](https://github.com/cloudflare/workers-sdk/commit/da14a8d0343f780d4ba9444e4a8ab0a12e57ff8e), [`af3353f`](https://github.com/cloudflare/workers-sdk/commit/af3353ff08733dac87d3e3d97f8452774f7fddd8), [`d45921e`](https://github.com/cloudflare/workers-sdk/commit/d45921eaec0e2c2723422f5d796d6f981483ecc5), [`af3353f`](https://github.com/cloudflare/workers-sdk/commit/af3353ff08733dac87d3e3d97f8452774f7fddd8)]:
+  - @cloudflare/build-output-utils@1.0.0
+  - @cloudflare/config@1.0.0
+  - @cloudflare/runtime-types@1.0.0
+  - miniflare@5.20261207.0
+
+## 2.0.0-rc.10
+
+### Patch Changes
+
+- [#17377](https://github.com/cloudflare/workers-sdk/pull/17377) [`ce261ba`](https://github.com/cloudflare/workers-sdk/commit/ce261ba7aa4a615e92368d780ef5dc9f021d6a6e) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-02
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17410](https://github.com/cloudflare/workers-sdk/pull/17410) [`cf49002`](https://github.com/cloudflare/workers-sdk/commit/cf49002afb4439475cdc864f589e5a9cddfd3aa1) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-03
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17291](https://github.com/cloudflare/workers-sdk/pull/17291) [`ce6552d`](https://github.com/cloudflare/workers-sdk/commit/ce6552d5b710806745f8cf7b93d21d2b91773088) Thanks [@jamesopstad](https://github.com/jamesopstad)! - Prefer `CLOUDFLARE_COMPLIANCE_REGION` to the configured `complianceRegion` in the Cloudflare Vite and Vitest plugins, `@cloudflare/test-server` and `cf dev`
+
+  When `CLOUDFLARE_COMPLIANCE_REGION` and the `complianceRegion` in `cloudflare.config.ts` differed, remote bindings, tunnels and Containers failed with an error saying the region was set to different values. Other `cf` commands use the environment variable. It now takes precedence there too, including when `vite preview` or `@cloudflare/test-server` runs a build that recorded a different region.
+
+  Remote bindings sessions now authenticate in the same region they run in, and restart when it changes. That includes sessions started through Wrangler's API without `auth`.
+
+  `wrangler` commands, and Vitest plugin projects that use a Wrangler configuration file, still report an error when the regions differ.
+
+- [#15181](https://github.com/cloudflare/workers-sdk/pull/15181) [`55ea5b9`](https://github.com/cloudflare/workers-sdk/commit/55ea5b9d8598997bb2058f62f1ead78b81dc5529) Thanks [@winklemad](https://github.com/winklemad)! - Keep `Date` and `bigint` values on tail events forwarded to a tail consumer in local dev
+
+  A tail consumer running in another local dev session received `Date` values such as `event.scheduledTime` as strings, so calls like `event.scheduledTime.getTime()` threw locally while working in production. They now arrive as `Date` objects. In the Vite plugin, a tail event carrying a `bigint` (for example a `bigint` published on a diagnostics channel) no longer fails the whole forwarding call.
+
+- [#17291](https://github.com/cloudflare/workers-sdk/pull/17291) [`ce6552d`](https://github.com/cloudflare/workers-sdk/commit/ce6552d5b710806745f8cf7b93d21d2b91773088) Thanks [@jamesopstad](https://github.com/jamesopstad)! - Prefer `CLOUDFLARE_ACCOUNT_ID` to the configured `accountId` for Cloudflare-managed registry images in the Vite plugin and `@cloudflare/test-server`
+
+  When pulling Container images from the Cloudflare-managed registry, `vite dev`, `vite preview` and `@cloudflare/test-server` used the `accountId` in `cloudflare.config.ts` even when `CLOUDFLARE_ACCOUNT_ID` was set to a different account. `CLOUDFLARE_ACCOUNT_ID` now takes precedence, as it does for remote bindings and tunnels.
+
+- Updated dependencies [[`b6987df`](https://github.com/cloudflare/workers-sdk/commit/b6987dfeec47edfc7c730760888ff87eb16a7c61), [`13ea184`](https://github.com/cloudflare/workers-sdk/commit/13ea184589d4138f33e1d64fc0843ce84f2cfeec), [`ce261ba`](https://github.com/cloudflare/workers-sdk/commit/ce261ba7aa4a615e92368d780ef5dc9f021d6a6e), [`cf49002`](https://github.com/cloudflare/workers-sdk/commit/cf49002afb4439475cdc864f589e5a9cddfd3aa1), [`ce261ba`](https://github.com/cloudflare/workers-sdk/commit/ce261ba7aa4a615e92368d780ef5dc9f021d6a6e), [`cf49002`](https://github.com/cloudflare/workers-sdk/commit/cf49002afb4439475cdc864f589e5a9cddfd3aa1), [`b6987df`](https://github.com/cloudflare/workers-sdk/commit/b6987dfeec47edfc7c730760888ff87eb16a7c61), [`45aebc1`](https://github.com/cloudflare/workers-sdk/commit/45aebc14319cfc40ae8d3601c9ee13334532af2a), [`55ea5b9`](https://github.com/cloudflare/workers-sdk/commit/55ea5b9d8598997bb2058f62f1ead78b81dc5529)]:
+  - @cloudflare/runtime-types@0.2.0
+  - @cloudflare/config@1.0.0-rc.8
+  - @cloudflare/build-output-utils@1.0.0-rc.9
+  - miniflare@5.20261203.0-beta
+
 ## 2.0.0-rc.9
 
 ### Minor Changes

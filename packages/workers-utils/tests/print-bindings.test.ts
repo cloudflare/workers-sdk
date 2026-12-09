@@ -29,6 +29,23 @@ describe("printBindings", () => {
 		expect(output).toContain("env.SERVICE (api-worker)");
 	});
 
+	test("distinguishes secrets from hidden environment variables", ({
+		expect,
+	}) => {
+		const output = captureBindings({
+			API_TOKEN: { type: "secret_text", value: "test-token" },
+			// eslint-disable-next-line @typescript-eslint/no-deprecated -- Wrangler still marks --var values as hidden plain_text
+			CLI_VAR: { type: "plain_text", value: "test-override", hidden: true },
+		});
+
+		expect(output).toMatch(/env\.API_TOKEN \("\(hidden\)"\)\s+Secret\b/);
+		expect(output).toMatch(
+			/env\.CLI_VAR \("\(hidden\)"\)\s+Environment Variable\b/
+		);
+		expect(output).not.toContain("test-token");
+		expect(output).not.toContain("test-override");
+	});
+
 	test("accepts the structural subset of a Miniflare worker registry", ({
 		expect,
 	}) => {
@@ -82,6 +99,25 @@ describe("printBindings", () => {
 		expect(output).toMatch(
 			/env\.RTK \(2da1c5c6-8e8f-4119-b89e-18558e051486\)\s+RealtimeKit\s+not supported/
 		);
+	});
+
+	test("labels OTLP bindings as remote when `remote: true` is set", ({
+		expect,
+	}) => {
+		const output = captureBindings(
+			{ OTLP: { type: "otlp", remote: true } },
+			{ local: true }
+		);
+
+		expect(output).toMatch(/env\.OTLP\s+OTLP\s+remote/);
+	});
+
+	test("labels OTLP bindings as unsupported without `remote: true`", ({
+		expect,
+	}) => {
+		const output = captureBindings({ OTLP: { type: "otlp" } }, { local: true });
+
+		expect(output).toMatch(/env\.OTLP\s+OTLP\s+not supported/);
 	});
 
 	test.for([undefined, true])(

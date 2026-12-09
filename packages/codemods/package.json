@@ -1,6 +1,6 @@
 {
 	"name": "@cloudflare/codemods",
-	"version": "0.11.2",
+	"version": "0.12.0",
 	"description": "Codemods for upgrading Cloudflare developer projects",
 	"keywords": [
 		"cloudflare",
@@ -36,11 +36,11 @@
 	},
 	"scripts": {
 		"build": "tsdown",
-		"check:type": "tsc -p ./tsconfig.json",
+		"check:type": "tsrs -p ./tsconfig.json",
 		"deploy": "echo 'no deploy'",
 		"test": "vitest",
 		"test:ci": "vitest run",
-		"type:tests": "tsc -p ./test/tsconfig.json"
+		"type:tests": "tsrs -p ./test/tsconfig.json"
 	},
 	"devDependencies": {
 		"@cloudflare/autoconfig": "workspace:*",

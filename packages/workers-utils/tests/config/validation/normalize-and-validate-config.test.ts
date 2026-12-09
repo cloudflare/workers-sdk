@@ -144,6 +144,7 @@ describe("normalizeAndValidateConfig()", () => {
 			compliance_region: undefined,
 			images: undefined,
 			media: undefined,
+			otlp: undefined,
 			stream: undefined,
 			previews: undefined,
 			access: undefined,
@@ -4900,6 +4901,90 @@ describe("normalizeAndValidateConfig()", () => {
 				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
 					"Processing wrangler configuration:
 					  - The field "media" should be an object but got null."
+				`);
+			});
+		});
+
+		describe("[otlp]", () => {
+			it("should accept a binding", ({ expect }) => {
+				const { config, diagnostics } = normalizeAndValidateConfig(
+					{ otlp: { binding: "OTLP" } } as unknown as RawConfig,
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(config.otlp).toEqual({ binding: "OTLP" });
+				expect(diagnostics.hasErrors()).toBe(false);
+				expect(diagnostics.hasWarnings()).toBe(false);
+			});
+
+			it("should error if otlp is an array", ({ expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{ otlp: [] } as unknown as RawConfig,
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.hasWarnings()).toBe(false);
+				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - The field "otlp" should be an object but got []."
+				`);
+			});
+
+			it("should error if otlp has no binding", ({ expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{ otlp: {} } as unknown as RawConfig,
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.hasWarnings()).toBe(false);
+				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - binding should have a string "binding" field."
+				`);
+			});
+
+			it("should warn about unexpected fields", ({ expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						otlp: { binding: "OTLP", endpoint: "https://example.com" },
+					} as unknown as RawConfig,
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.hasErrors()).toBe(false);
+				expect(diagnostics.renderWarnings()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - Unexpected fields found in otlp field: "endpoint""
+				`);
+			});
+
+			it("should not inherit otlp from the top level", ({ expect }) => {
+				const { config, diagnostics } = normalizeAndValidateConfig(
+					{
+						otlp: { binding: "OTLP" },
+						env: { staging: {} },
+					} as unknown as RawConfig,
+					undefined,
+					undefined,
+					{ env: "staging" }
+				);
+
+				expect(config.otlp).toBeUndefined();
+				expect(diagnostics.renderWarnings()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+
+					  - "env.staging" environment configuration
+					    - "otlp" exists at the top level, but not on "env.staging".
+					      This is not what you probably want, since "otlp" is not inherited by environments.
+					      Please add "otlp" to "env.staging"."
 				`);
 			});
 		});

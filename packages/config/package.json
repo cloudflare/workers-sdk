@@ -1,7 +1,7 @@
 {
 	"name": "@cloudflare/config",
-	"version": "1.0.0-rc.7",
-	"description": "Definitions and utilities for configuring Cloudflare Workers and related products. This is a release candidate for 1.0.",
+	"version": "1.0.0",
+	"description": "Definitions and utilities for configuring Cloudflare Workers and related products.",
 	"homepage": "https://github.com/cloudflare/workers-sdk/tree/main/packages/config#readme",
 	"bugs": {
 		"url": "https://github.com/cloudflare/workers-sdk/issues"
@@ -29,7 +29,7 @@
 	},
 	"scripts": {
 		"build": "tsdown",
-		"check:type": "tsc",
+		"check:type": "tsrs",
 		"dev": "tsdown --watch",
 		"test:ci": "vitest run",
 		"test:watch": "vitest"
@@ -47,10 +47,6 @@
 		"vitest": "catalog:default"
 	},
 	"workers-sdk": {
-		"prerelease": true,
-		"npmPrerelease": {
-			"tag": "rc",
-			"numbered": true
-		}
+		"prerelease": true
 	}
 }

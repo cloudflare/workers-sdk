@@ -32,6 +32,22 @@ console.log(await response.text()); // Hello Miniflare!
 await mf.dispose();
 ```
 
+## TypeScript compatibility
+
+Miniflare's published types are tested with TypeScript 5.8.3 (the minimum
+supported version) and the workspace's TypeScript version. The following
+settings are supported for Node.js projects targeting ES2022 or newer:
+
+| Consumer                  | `module`   | `moduleResolution` |
+| ------------------------- | ---------- | ------------------ |
+| Node.js (ESM or CommonJS) | `NodeNext` | `NodeNext`         |
+| Bundled (ESM)             | `ESNext`   | `Bundler`          |
+
+Install `@types/node` for your Node.js version. Miniflare's types do not require
+DOM or Worker globals, and the compatibility checks run with `skipLibCheck: false`.
+Use `NodeNext` rather than `Node16`, which does not model the module behavior of
+Miniflare's supported Node.js versions (22.12 and newer).
+
 ## API
 
 ### `type Awaitable<T>`
@@ -636,7 +652,7 @@ Options shared between all Workers/"nanoservices".
   `~/.cloudflare` directories. It is scoped to the Miniflare major version;
   registry compatibility across major versions is not guaranteed.
 
-  The Vite v2 beta plugin follows this default. Current Wrangler (including
+  Vite plugin v2 follows this default. Current Wrangler (including
   `getPlatformProxy()`) continues to supply its legacy registry path for
   compatibility with existing Wrangler sessions. To connect Vite v2 and
   Wrangler sessions, set the same `CLOUDFLARE_DEV_REGISTRY_PATH` for both

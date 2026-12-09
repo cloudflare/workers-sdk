@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -33,14 +33,16 @@ assert.equal(typeof defineWranglerConfig, "function");`,
 if (require.main === module) {
 	const target = process.argv[2];
 	assert(
-		target === "wrangler" || target === "vite-plugin-cloudflare",
-		"Usage: node -r esbuild-register tools/test/check-built-entry-points.ts <wrangler|vite-plugin-cloudflare>"
+		target === "wrangler" ||
+			target === "vite-plugin-cloudflare" ||
+			target === "miniflare",
+		"Usage: node -r esbuild-register tools/test/check-built-entry-points.ts <wrangler|vite-plugin-cloudflare|miniflare>"
 	);
 	const packageRoot = path.resolve(__dirname, "../../packages", target);
-	const consumerRoot = mkdtempSync(
-		path.join(tmpdir(), "workers-sdk-consumer-")
-	);
+	const scratchRoot = mkdtempSync(path.join(tmpdir(), "workers-sdk-consumer-"));
 	try {
+		const consumerRoot = path.join(scratchRoot, "default");
+		mkdirSync(consumerRoot);
 		if (target === "wrangler") {
 			checkWranglerRuntime(packageRoot, consumerRoot);
 		}
@@ -56,13 +58,22 @@ import { defineWranglerConfig } from "wrangler/experimental-config";
 defineWranglerConfig({});
 void getPlatformProxy;`
 					)
-				: checkPublishedTypes(
-						consumerRoot,
-						packageRoot,
-						"dist",
-						`import { cloudflare } from "@cloudflare/vite-plugin";
+				: target === "miniflare"
+					? checkPublishedTypes(
+							consumerRoot,
+							packageRoot,
+							"dist/src",
+							`import type { MiniflareOptions } from "miniflare";
+export type Options = MiniflareOptions;`,
+							{ types: ["node"], lib: ["lib.es2022.d.ts"] }
+						)
+					: checkPublishedTypes(
+							consumerRoot,
+							packageRoot,
+							"dist",
+							`import { cloudflare } from "@cloudflare/vite-plugin";
 cloudflare();`
-					);
+						);
 		assert.equal(
 			diagnostics.length,
 			0,
@@ -71,6 +82,6 @@ cloudflare();`
 		console.log(`${target} build output checks passed.`);
 	} finally {
 		// eslint-disable-next-line workers-sdk/no-direct-recursive-rm -- clean up the temporary consumer project without depending on a workspace build
-		rmSync(consumerRoot, { recursive: true, force: true, maxRetries: 3 });
+		rmSync(scratchRoot, { recursive: true, force: true, maxRetries: 3 });
 	}
 }

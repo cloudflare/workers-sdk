@@ -490,6 +490,9 @@ export function convertBinding(
 		case "media":
 			config = { media: { binding: name } };
 			break;
+		case "otlp":
+			config = { otlp: { binding: name } };
+			break;
 		case "send_email":
 			config = {
 				send_email: [

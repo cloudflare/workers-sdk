@@ -22,11 +22,12 @@ vi.mock("@cloudflare/containers-shared", async (importOriginal) => {
 	};
 });
 
-vi.mock("../type-generation/runtime", () => ({
-	generateRuntimeTypes: vi.fn().mockResolvedValue({
-		runtimeHeader: "// Runtime types generated for test",
-		runtimeTypes: "declare type BuildRuntimeType = true;",
-	}),
+vi.mock("@cloudflare/runtime-types", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@cloudflare/runtime-types")>()),
+	appendRuntimeTypes: vi.fn(
+		async (content: string) =>
+			`${content}\ndeclare type BuildRuntimeType = true;`
+	),
 }));
 
 const WORKER_NAME = "build-output-test-worker";

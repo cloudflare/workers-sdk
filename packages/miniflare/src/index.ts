@@ -61,7 +61,6 @@ import {
 	HOST_CAPNP_CONNECT,
 	IMAGES_PLUGIN_NAME,
 	KV_PLUGIN_NAME,
-	launchBrowser,
 	loadExternalPlugins,
 	PLUGIN_ENTRIES,
 	ProxyClient,
@@ -86,6 +85,7 @@ import { ArtifactsController } from "./plugins/artifacts/controller";
 import { getArtifactsEventSubscriptions } from "./plugins/artifacts/events";
 import { RPC_PROXY_SERVICE_NAME } from "./plugins/assets/constants";
 import { BROWSER_VERSION } from "./plugins/browser-rendering/browser-version";
+import { launchBrowser } from "./plugins/browser-rendering/launch";
 import { closeBrowserProcess } from "./plugins/browser-rendering/process";
 import {
 	CUSTOM_SERVICE_KNOWN_OUTBOUND,
@@ -3299,7 +3299,7 @@ export class Miniflare {
 		return this.#runtimeMutex.runWith(() => this.#setOptions(opts));
 	}
 
-	dispatchFetch: DispatchFetch = async (input, init) => {
+	dispatchFetch: DispatchFetch = async (input, init, options) => {
 		this.#checkDisposed();
 		await this.ready;
 
@@ -3325,7 +3325,8 @@ export class Miniflare {
 			this.#runtimeDispatcher,
 			actualRuntimeOrigin,
 			userRuntimeOrigin,
-			cfBlob
+			cfBlob,
+			options
 		);
 
 		// Pass `forward` as the input, not `init`, so its body keeps a known length.
@@ -4160,6 +4161,24 @@ export class Miniflare {
 	}
 }
 
+export type {
+	ArtifactsEventSubscription,
+	ArtifactsEventType,
+	BindingDevOptions,
+	ParsedWorkerConfig,
+	SendEmailBinding,
+	SendEmailBindingOptions,
+	VpcNetworkBinding,
+	VpcNetworkBindingOptions,
+} from "@cloudflare/config";
+export type { AssetConfig, RouterConfig } from "@cloudflare/workers-shared";
+export type {
+	ModifierCallback,
+	WorkflowInstanceModifier,
+	WorkflowInstanceIntrospector,
+	WorkflowIntrospector,
+	WorkflowStepSelector,
+} from "@cloudflare/workflows-shared/src/types";
 export type { WorkerdStructuredLog } from "./plugins/core";
 
 export type { FlagshipAdmin } from "./workers/flagship/admin";
