@@ -12,11 +12,15 @@ import {
 	onTestFinished,
 	describe,
 	test,
-	type TestOptions,
 	vi,
 } from "vitest";
 import { CERT, KEY } from "../../../src/http/cert";
 import { singleModuleManifest, useDispose, useTmp } from "../../test-shared";
+import {
+	BROWSER_RENDERING_RETRY,
+	CHROME_INSTALL_TIMEOUT,
+	retryBrowserStartup,
+} from "../../test-shared/browser";
 import type { MiniflareOptions } from "miniflare";
 
 async function sendMessage(ws: WebSocket, message: unknown) {
@@ -110,23 +114,6 @@ export default {
 	expect(JSON.parse(responseText)).toEqual({ closingState: 2, closedState: 3 });
 });
 
-const BROWSER_RENDERING_RETRY = {
-	retry: {
-		condition:
-			/Chrome readiness probe .* timed out|Test timed out|Failed to launch (the browser process|local browser)/i,
-		count: 3,
-		delay: 1_000,
-	},
-} satisfies TestOptions;
-
-/**
- * Budget for the one-off Chrome download in {@link warmChromeInstall}.
- *
- * Generous on purpose: a cold CI runner fetches ~150 MB before the first
- * browser can start.
- */
-const CHROME_INSTALL_TIMEOUT = 10 * 60 * 1_000;
-
 const BROWSER_WORKER_SCRIPT = () => `
 export default {
 	async fetch(request, env) {
@@ -169,20 +156,7 @@ async function dispatchJson(mf: Miniflare, url: string): Promise<any> {
  * means the tests only ever see a complete install.
  */
 async function warmChromeInstall(): Promise<void> {
-	// The first launch of a fresh install is the slowest, and on a loaded
-	// runner it can outlast Chrome's readiness probe. Retry the same failures,
-	// as many times, as the tests below do.
-	const { condition, count, delay } = BROWSER_RENDERING_RETRY.retry;
-	for (let attempt = 0; ; attempt++) {
-		try {
-			return await launchWarmupBrowser();
-		} catch (e) {
-			if (attempt >= count || !condition.test(String(e))) {
-				throw e;
-			}
-			await new Promise((resolve) => setTimeout(resolve, delay));
-		}
-	}
+	await retryBrowserStartup(launchWarmupBrowser);
 }
 
 async function launchWarmupBrowser(): Promise<void> {
@@ -214,7 +188,7 @@ async function launchWarmupBrowser(): Promise<void> {
 	}
 }
 
-// We need to run browser rendering tests in a serial manner to avoid a race condition installing the browser.
+// Keep browser session lifecycle tests serial within this file.
 describe("browser rendering", { concurrent: false, timeout: 20_000 }, () => {
 	beforeAll(warmChromeInstall, CHROME_INSTALL_TIMEOUT);
 
@@ -263,6 +237,7 @@ describe("browser rendering", { concurrent: false, timeout: 20_000 }, () => {
 			vi.stubEnv("XDG_CACHE_HOME", path.dirname(getGlobalWranglerCachePath()));
 			vi.stubEnv("HOME", home);
 			vi.stubEnv("XDG_CONFIG_HOME", path.join(home, ".config"));
+			vi.stubEnv("XDG_DATA_HOME", path.join(home, ".local", "share"));
 
 			const server = https.createServer(
 				{ key: KEY, cert: CERT },
@@ -298,7 +273,7 @@ export default {
 			\`https://localhost/v1/devtools/browser/\${sessionId}/json/list\`
 		).then(r => r.json());
 		const { webSocket: ws } = await env.MYBROWSER.fetch(
-			\`https://localhost/v1/devtools/browser/\${sessionId}/page/\${targets[0].id}\`,
+			\`https://localhost/v1/devtools/browser/\${sessionId}/page/\${targets.find(t => t.type === "page").id}\`,
 			{ headers: { Upgrade: "websocket" } }
 		);
 		ws.accept();
@@ -328,7 +303,7 @@ export default {
 			if (process.platform !== "linux") {
 				return;
 			}
-			const nss = path.join(home, ".pki", "nssdb");
+			const nss = path.join(home, ".local", "share", "pki", "nssdb");
 			for (const directory of [home, path.dirname(nss), nss]) {
 				const stat = await fs.stat(directory);
 				expect(stat.uid).toBe(process.getuid?.());
@@ -691,20 +666,20 @@ export default {
 	);
 
 	const GET_SESSIONS_AFTER_DISCONNECT_SCRIPT = `
-${waitForClosedConnection.toString()}
-
 export default {
 	async fetch(request, env) {
 		const { sessionId } = await env.MYBROWSER.fetch("https://localhost/v1/acquire").then(res => res.json());
-		const { webSocket: ws } = await env.MYBROWSER.fetch(\`https://localhost/v1/connectDevtools?browser_session=\${sessionId}\`, {
+		const connectPath = new URL(request.url).searchParams.get("path").replace(":sessionId", sessionId);
+		const { webSocket: ws } = await env.MYBROWSER.fetch(\`https://localhost\${connectPath}\`, {
 			headers: { "Upgrade": "websocket" },
 		});
 		ws.accept();
 
 		const { sessions: [connectedSession] } = await env.MYBROWSER.fetch("https://localhost/v1/sessions").then(res => res.json());
+		// The session clears its connection before echoing the close
+		const closed = new Promise((resolve) => ws.addEventListener("close", resolve, { once: true }));
 		ws.close();
-
-		await waitForClosedConnection(ws);
+		await closed;
 
 		const { sessions: [disconnectedSession] } = await env.MYBROWSER.fetch("https://localhost/v1/sessions").then(res => res.json());
 
@@ -713,10 +688,13 @@ export default {
 };
 `;
 
-	test(
-		"gets sessions while connecting and disconnecting session",
+	test.for([
+		"/v1/connectDevtools?browser_session=:sessionId",
+		"/v1/devtools/browser/:sessionId",
+	])(
+		"gets sessions while connecting and disconnecting session via %s",
 		BROWSER_RENDERING_RETRY,
-		async ({ expect }) => {
+		async (connectPath, { expect }) => {
 			const opts: MiniflareOptions = {
 				workers: [
 					{
@@ -736,7 +714,7 @@ export default {
 
 			const { connectedSession, disconnectedSession } = await dispatchJson(
 				mf,
-				"https://localhost"
+				`https://localhost?path=${encodeURIComponent(connectPath)}`
 			);
 			expect(connectedSession.sessionId).toBe(disconnectedSession.sessionId);
 			expect(
@@ -896,10 +874,15 @@ export default {
 			expect(Array.isArray(list)).toBe(true);
 			// The page title for about:blank can change between sequential
 			// requests (from "" to "about:blank"), so strip the volatile
-			// `title` field before comparing the two alias endpoints.
-			const stripTitle = (arr: any[]) =>
-				arr.map(({ title, ...rest }: any) => rest);
-			expect(stripTitle(list)).toEqual(stripTitle(listAlias));
+			// `title` field before comparing the two alias endpoints. Chrome
+			// also adds and reorders its own targets, such as browser UI and
+			// extension service workers, so compare only the pages.
+			const pages = (arr: any[]) =>
+				arr
+					.filter(({ type }: any) => type === "page")
+					.map(({ title, ...rest }: any) => rest);
+			expect(pages(list)).toHaveLength(1);
+			expect(pages(list)).toEqual(pages(listAlias));
 		}
 	);
 
@@ -1175,7 +1158,7 @@ export default {
 		const targets = await env.MYBROWSER.fetch(
 			\`https://localhost/v1/devtools/browser/\${sessionId}/json/list\`
 		).then(r => r.json());
-		const targetId = targets[0].id;
+		const targetId = targets.find(t => t.type === "page").id;
 		const { webSocket: ws } = await env.MYBROWSER.fetch(
 			\`https://localhost/v1/devtools/browser/\${sessionId}/page/\${targetId}\`,
 			{ headers: { Upgrade: "websocket" } }
@@ -1287,7 +1270,7 @@ export default {
 			\`https://localhost/v1/devtools/browser/\${sessionId}/json/list\`
 		).then(r => r.json());
 		const { webSocket: pageWs } = await env.MYBROWSER.fetch(
-			\`https://localhost/v1/devtools/browser/\${sessionId}/page/\${targets[0].id}\`,
+			\`https://localhost/v1/devtools/browser/\${sessionId}/page/\${targets.find(t => t.type === "page").id}\`,
 			{ headers: { Upgrade: "websocket" } }
 		);
 		pageWs.accept();

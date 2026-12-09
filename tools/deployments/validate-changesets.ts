@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import parseChangeset from "@changesets/parse";
+import { parseChangesetFile } from "@changesets/parse";
+import { parse } from "semver";
 
 if (require.main === module) {
 	const packages = findPackages();
@@ -50,7 +51,12 @@ export function validateChangesets(
 	}
 	changesets.map(({ file, contents }) => {
 		try {
-			const changeset = parseChangeset(contents);
+			const changeset = parseChangesetFile(contents);
+			if (changeset.metadata !== undefined) {
+				errors.push(
+					`Changeset frontmatter metadata ("_") is not supported by the release workflow at "${file}". Put attribution overrides in the changeset body instead.`
+				);
+			}
 			for (const release of changeset.releases) {
 				const targetPackage = packages.get(release.name);
 				if (!targetPackage) {
@@ -62,30 +68,44 @@ export function validateChangesets(
 				if (
 					release.type === "major" &&
 					targetPackage?.private !== true &&
-					// `@cloudflare/vitest-plugin` v1 is the rename of
-					// `@cloudflare/vitest-pool-workers`, which needs a one-off major bump.
-					release.name !== "@cloudflare/vitest-plugin" &&
-					targetPackage?.["workers-sdk"]?.npmPrerelease === undefined
+					// `@cloudflare/runtime-types` v1 is its first stable release, which
+					// needs a one-off major bump from 0.x.
+					!(
+						release.name === "@cloudflare/runtime-types" &&
+						parse(targetPackage?.version ?? "")?.major === 0
+					) &&
+					targetPackage?.["workers-sdk"]?.npmPrerelease === undefined &&
+					!isPrereleaseGraduation(targetPackage?.version)
 				) {
 					errors.push(
 						`Major version bumps are not allowed for package "${release.name}" in changeset at "${file}".`
 					);
 				}
-				if (!["major", "minor", "patch", "none"].includes(release.type)) {
-					errors.push(
-						`Invalid type "${release.type}" for package "${release.name}" in changeset at "${file}".`
-					);
-				}
 			}
 		} catch (e) {
 			if (e instanceof Error) {
-				errors.push(e.toString() + `at file "${file}"`);
+				errors.push(`${e.message}\nIn changeset at "${file}".`);
 			} else {
 				throw e;
 			}
 		}
 	});
 	return errors;
+}
+
+/**
+ * Whether a major bump of this version only releases its stable version. A
+ * major bump turns an `x.0.0` prerelease into `x.0.0` rather than the next
+ * major, so it can't release an unintended major version.
+ */
+function isPrereleaseGraduation(version: string | undefined): boolean {
+	const parsed = version === undefined ? null : parse(version);
+	return (
+		parsed !== null &&
+		parsed.prerelease.length > 0 &&
+		parsed.minor === 0 &&
+		parsed.patch === 0
+	);
 }
 
 export function readChangesets(changesetDir: string): ChangesetFile[] {
@@ -137,6 +157,7 @@ export type ChangesetFile = {
 
 export type PackageJSON = {
 	name: string;
+	version?: string;
 	private?: boolean;
 	dependencies?: Record<string, string>;
 	devDependencies?: Record<string, string>;

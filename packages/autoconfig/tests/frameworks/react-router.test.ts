@@ -10,6 +10,7 @@ import {
 	ReactRouter,
 } from "../../src/frameworks/react-router";
 import * as packagesUtils from "../../src/frameworks/utils/packages";
+import { installCloudflareVitePlugin } from "../../src/frameworks/utils/vite-plugin";
 import { createMockContext } from "../helpers/mock-context";
 
 function fixture(name: string): string {
@@ -246,6 +247,81 @@ describe("React Router framework configure()", () => {
 			);
 			expect(content).toContain("ServerRouter");
 			expect(content).toContain("renderToReadableStream");
+		});
+	});
+
+	describe("project with a Wrangler config", () => {
+		beforeEach(async () => {
+			await writeFile(
+				resolve("react-router.config.ts"),
+				fixture("config-middleware-true.ts")
+			);
+		});
+
+		it("leaves the Worker entry to a Wrangler config that names one", async ({
+			expect,
+		}) => {
+			const framework = createFramework("7.16.0");
+			await framework.configure({
+				...getBaseOptions(),
+				wranglerConfig: { main: "./server/worker.ts" },
+			});
+
+			expect(existsSync(resolve("workers/app.ts"))).toBe(false);
+			expect(existsSync(resolve("app/entry.server.tsx"))).toBe(false);
+			expect(cliPackages.installPackages).not.toHaveBeenCalled();
+			expect(installCloudflareVitePlugin).toHaveBeenCalled();
+		});
+	});
+
+	describe("project outside the current folder", () => {
+		it("writes the Worker entry and installs isbot in the project", async ({
+			expect,
+		}) => {
+			await mkdir(resolve("site/app"), { recursive: true });
+			await mkdir(resolve("site/workers"), { recursive: true });
+			await writeFile(resolve("site/workers/queue.ts"), "// another Worker");
+			await writeFile(
+				resolve("site/react-router.config.ts"),
+				fixture("config-no-future.ts")
+			);
+
+			const framework = createFramework("7.16.0");
+			await framework.configure({
+				...getBaseOptions(),
+				projectPath: resolve("site"),
+			});
+
+			expect(existsSync(resolve("site/workers/app.ts"))).toBe(true);
+			expect(existsSync(resolve("site/workers/queue.ts"))).toBe(true);
+			expect(existsSync(resolve("site/app/entry.server.tsx"))).toBe(true);
+			expect(existsSync(resolve("workers"))).toBe(false);
+			expect(cliPackages.installPackages).toHaveBeenCalledWith(
+				"npm",
+				["isbot"],
+				expect.objectContaining({ cwd: resolve("site") })
+			);
+		});
+	});
+
+	describe("workers/app.ts — existing file not overwritten", () => {
+		beforeEach(async () => {
+			await writeFile(
+				resolve("react-router.config.ts"),
+				fixture("config-no-future.ts")
+			);
+		});
+
+		it("does not overwrite an existing workers/app.ts", async ({ expect }) => {
+			const existingContent = "// existing Worker entry";
+			await mkdir(resolve("workers"), { recursive: true });
+			await writeFile(resolve("workers/app.ts"), existingContent);
+
+			const framework = createFramework("7.16.0");
+			await framework.configure(getBaseOptions());
+
+			const content = readFileSync(resolve("workers/app.ts"), "utf-8");
+			expect(content).toBe(existingContent);
 		});
 	});
 

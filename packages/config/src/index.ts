@@ -1,7 +1,9 @@
 export * from "./public";
 export {
+	ArtifactsEventTypeSchema,
+	ArtifactsEventSubscriptionSchema,
 	AnalyticsEngineDatasetBindingSchema,
-	AnalyticsSQLBindingSchema,
+	AnalyticsSqlBindingSchema,
 	AssetsSchema,
 	BindingSchema,
 	BrowserBindingSchema,
@@ -13,20 +15,22 @@ export {
 	DurableObjectTransferredExportSchema,
 	ExportSchema,
 	ExperimentalSchema,
-	InputConfigSchema,
-	InputContainerSchema,
-	InputSettingsSchema,
-	InputWorkerSchema,
+	CloudflareConfigSchema,
+	ContainerConfigSchema,
+	SettingsSchema,
+	WorkerConfigSchema,
 	KnownBindingSchema,
-	KVBindingSchema,
-	OutputContainerSchema,
-	OutputRootConfigSchema,
-	OutputWorkerSchema,
+	KvBindingSchema,
+	BuildOutputContainerConfigSchema,
+	BuildOutputProducerSchema,
+	BuildOutputRootConfigSchema,
+	BuildOutputWorkerConfigSchema,
 	ModuleTypeSchema,
 	QueueBindingSchema,
 	R2BindingSchema,
 	SINGLETON_BINDING_TYPES,
 	FlagshipBindingSchema,
+	RealtimeKitBindingSchema,
 	HyperdriveBindingSchema,
 	TailConsumerSchema,
 	UnsafeBindingSchema,
@@ -39,6 +43,8 @@ export {
 export { generateTypes } from "./generate";
 export { convertToWranglerConfig } from "./convert";
 export { loadConfig, registerConfigHooks } from "./load";
+export { ConfigValidationError } from "./errors";
+export type { ConfigValidationErrorOptions } from "./errors";
 export {
 	loadAndParseConfig,
 	loadAndParseConfigSettings,
@@ -53,13 +59,13 @@ export type {
 	LoadAndParseConfigResult,
 } from "./config-loader";
 export type {
-	InputWorkerConfig,
-	ParsedInputConfig,
-	ParsedInputContainerConfig,
-	ParsedInputSettingsConfig,
-	ParsedInputWorkerConfig,
-	ParsedOutputContainerConfig,
-	ParsedOutputRootConfig,
-	ParsedOutputWorkerConfig,
+	ParsedCloudflareConfig,
+	ParsedContainerConfig,
+	ParsedSettings,
+	ParsedWorkerConfig,
+	ParsedBuildOutputContainerConfig,
+	ParsedBuildOutputProducer,
+	ParsedBuildOutputRootConfig,
+	ParsedBuildOutputWorkerConfig,
 	ModuleType,
 } from "./schema";

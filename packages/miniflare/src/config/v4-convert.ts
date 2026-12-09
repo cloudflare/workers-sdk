@@ -77,6 +77,10 @@ function convertSharedOptions(options: ParsedV4MiniflareOptions) {
 		isolatedResourcePersistencePath: options.isolatedResourcePersistencePath,
 		resourceTmpPath: options.resourceTmpPath,
 		stripDisablePrettyError: options.stripDisablePrettyError,
+		unsafeImageUrlTransformationsPassthrough:
+			options.unsafeImageUrlTransformationsPassthrough,
+		unsafeImageUrlTransformationsFetchViaPublicUrl:
+			options.unsafeImageUrlTransformationsFetchViaPublicUrl,
 		telemetry: options.telemetry,
 		publicUrl: options.publicUrl,
 		containerEngine: options.containerEngine,
@@ -207,8 +211,12 @@ function convertWorkerOptions(
 	dev.unsafeEphemeralDurableObjects = worker.unsafeEphemeralDurableObjects;
 	dev.stripCfConnectingIp = worker.stripCfConnectingIp;
 	dev.zone = worker.zone;
+	dev.routeHostname = worker.routeHostname;
 	if (worker.access !== undefined) {
 		config.access = { dev: worker.access };
+	}
+	if (worker.imageUrlTransformations !== undefined) {
+		config.images = { urlTransformations: worker.imageUrlTransformations };
 	}
 
 	const options: WorkerOptions = { config };
@@ -480,6 +488,7 @@ function addWorkflowExports(exports: Exports, worker: ParsedV4WorkerOptions) {
 		exports[className] = {
 			type: "workflow",
 			name: workflow.name,
+			events: workflow.events,
 			limits:
 				workflow.stepLimit === undefined
 					? undefined
@@ -679,7 +688,7 @@ function addProductBindings(
 	}
 	if (worker.analyticsSql !== undefined) {
 		env[worker.analyticsSql.binding] = {
-			type: "analytics",
+			type: "analytics-sql",
 			dev: {
 				remote: isRemote(worker.analyticsSql.remoteProxyConnectionString),
 			},
@@ -740,7 +749,7 @@ function addProductBindings(
 	for (const [name, binding] of Object.entries(worker.k2 ?? {})) {
 		env[name] = {
 			type: "k2",
-			stream: binding.stream,
+			id: binding.stream,
 			dev: { remote: isRemote(binding.remoteProxyConnectionString) },
 		};
 	}
@@ -811,17 +820,18 @@ function addProductBindings(
 			dev: { remote: isRemote(binding.remoteProxyConnectionString) },
 		};
 	}
+	for (const [name, binding] of Object.entries(worker.realtimekit ?? {})) {
+		env[name] = {
+			type: "realtime-kit",
+			id: binding.app_id,
+			dev: { remote: isRemote(binding.remoteProxyConnectionString) },
+		};
+	}
 	for (const [name, binding] of Object.entries(worker.artifacts ?? {})) {
 		env[name] = {
 			type: "artifacts",
 			namespace: binding.namespace,
-			// Without a remote proxy connection (for example `wrangler dev
-			// --local`) the deployed resource is unreachable, so use the simulator.
-			dev: {
-				remote:
-					binding.remote !== false &&
-					isRemote(binding.remoteProxyConnectionString),
-			},
+			dev: { remote: isRemote(binding.remoteProxyConnectionString) },
 		};
 	}
 	for (const name of Object.keys(worker.workerLoaders ?? {})) {
@@ -831,6 +841,7 @@ function addProductBindings(
 	addSingletonBinding(env, worker.images, "images", isRemote);
 	addSingletonBinding(env, worker.stream, "stream", isRemote);
 	addSingletonBinding(env, worker.media, "media", isRemote);
+	addSingletonBinding(env, worker.otlp, "otlp", isRemote);
 	if (worker.versionMetadata) {
 		env[worker.versionMetadata] = { type: "version-metadata" };
 	}
@@ -847,9 +858,14 @@ function addProductBindings(
 			worker: targetWorkerName,
 			exportName: workflow.className,
 			unsafeConfig:
-				workflow.stepLimit === undefined
+				workflow.events === undefined && workflow.stepLimit === undefined
 					? undefined
-					: { limits: { steps: workflow.stepLimit } },
+					: {
+							events: workflow.events,
+							...(workflow.stepLimit === undefined
+								? {}
+								: { limits: { steps: workflow.stepLimit } }),
+						},
 		};
 	}
 }
@@ -864,14 +880,14 @@ function addPipelineBindings(
 	}
 	if (Array.isArray(pipelines)) {
 		for (const name of pipelines) {
-			env[name] = { type: "pipeline", name };
+			env[name] = { type: "pipeline", streamId: name };
 		}
 		return;
 	}
 	for (const [name, binding] of Object.entries(pipelines)) {
 		env[name] = {
 			type: "pipeline",
-			name:
+			streamId:
 				typeof binding === "string"
 					? binding
 					: "stream" in binding
@@ -982,7 +998,7 @@ function addBrowserRenderingBinding(
 }
 
 function addSingletonBinding<
-	T extends "browser" | "images" | "stream" | "media",
+	T extends "browser" | "images" | "stream" | "media" | "otlp",
 >(
 	env: Env,
 	binding:

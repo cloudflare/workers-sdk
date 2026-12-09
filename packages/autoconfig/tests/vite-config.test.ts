@@ -7,6 +7,7 @@ import {
 import { describe, it } from "vitest";
 import {
 	checkIfViteConfigUsesCloudflarePlugin,
+	hasViteConfig,
 	transformViteConfig,
 } from "../src/frameworks/utils/vite-config";
 import { createMockContext } from "./helpers/mock-context";
@@ -72,6 +73,27 @@ export default defineConfig({
 
 				expect(checkIfViteConfigUsesCloudflarePlugin(".", context)).toBe(true);
 				expect(readFileSync("vite.config.ts", "utf8")).toBe(content);
+			}
+		);
+
+		it.for([
+			["js", "mjs"],
+			["mjs", "ts"],
+			["ts", "cjs"],
+			["cjs", "mts"],
+			["mts", "cts"],
+		])(
+			"uses Vite's file precedence for .%s before .%s",
+			async ([first, second], { expect }) => {
+				const enabled =
+					"import { defineConfig } from 'vite'; import { cloudflare } from '@cloudflare/vite-plugin'; export default defineConfig({ plugins: [cloudflare()] });";
+				const disabled = "export default { plugins: [] };";
+				await writeFile(`vite.config.${first}`, enabled);
+				await writeFile(`vite.config.${second}`, disabled);
+				expect(checkIfViteConfigUsesCloudflarePlugin(".", context)).toBe(true);
+				await writeFile(`vite.config.${first}`, disabled);
+				await writeFile(`vite.config.${second}`, enabled);
+				expect(checkIfViteConfigUsesCloudflarePlugin(".", context)).toBe(false);
 			}
 		);
 
@@ -152,6 +174,106 @@ export default defineConfig({
 	});
 
 	describe("transformViteConfig", () => {
+		it.for(["js", "ts"])(
+			"uses an idempotent dynamic import for a typeless package's .%s config",
+			async (extension, { expect }) => {
+				const file = `vite.config.${extension}`;
+				const manifest = '{"name":"vite-app"}\n';
+				await writeFile("package.json", manifest);
+				await writeFile(
+					file,
+					'import { defineConfig } from "vite"; export default defineConfig({ plugins: [] });'
+				);
+				transformViteConfig(".", { target: "cf", viteEnvironmentName: "ssr" });
+				const config = readFileSync(file, "utf8");
+				expect(config).toContain('import("@cloudflare/vite-plugin").then(');
+				expect(config).toContain('name: "ssr"');
+				expect(checkIfViteConfigUsesCloudflarePlugin(".")).toBe(true);
+				transformViteConfig(".", { target: "cf", viteEnvironmentName: "ssr" });
+				expect(readFileSync(file, "utf8")).toBe(config);
+				expect(readFileSync("package.json", "utf8")).toBe(manifest);
+			}
+		);
+
+		it("keeps the static plugin import for an ESM package", async ({
+			expect,
+		}) => {
+			await writeFile("package.json", '{"type":"module"}');
+			await writeFile(
+				"vite.config.ts",
+				'import { defineConfig } from "vite"; export default defineConfig({ plugins: [] });'
+			);
+			transformViteConfig(".", { target: "cf" });
+			expect(readFileSync("vite.config.ts", "utf8")).toContain(
+				'import { cloudflare } from "@cloudflare/vite-plugin"'
+			);
+		});
+
+		it.for([undefined, "module"])(
+			"reuses an existing static plugin import (package type: %s)",
+			async (type, { expect }) => {
+				const config = `import { cloudflare } from "@cloudflare/vite-plugin";
+import { defineConfig } from "vite";
+export default defineConfig({ plugins: [] });
+`;
+				await writeFile(
+					"package.json",
+					JSON.stringify({ name: "vite-app", type })
+				);
+				await writeFile("vite.config.ts", config);
+
+				transformViteConfig(".", { target: "cf" });
+
+				const result = readFileSync("vite.config.ts", "utf8");
+				expect(result).toBe(
+					config.replace("plugins: []", "plugins: [cloudflare()]")
+				);
+				transformViteConfig(".", { target: "cf" });
+				expect(readFileSync("vite.config.ts", "utf8")).toBe(result);
+			}
+		);
+
+		it.for(["cjs", "cts"])(
+			"does not insert ESM imports into a .%s file even with ESM syntax",
+			async (extension, { expect }) => {
+				const filePath = `vite.config.${extension}`;
+				const content =
+					"import { defineConfig } from 'vite'; export default defineConfig({ plugins: [] });";
+				await writeFile(filePath, content);
+				expect(() => transformViteConfig(".")).toThrow(
+					"Cannot automatically modify a CommonJS Vite configuration"
+				);
+				expect(readFileSync(filePath, "utf8")).toBe(content);
+			}
+		);
+
+		it.for(["export type Config = {};", "export const helper = true;"])(
+			"rejects CommonJS exports alongside TypeScript exports: %s",
+			async (namedExport, { expect }) => {
+				const content = `${namedExport} const { defineConfig } = require('vite'); module.exports = defineConfig({ plugins: [] });`;
+				await writeFile("vite.config.cts", content);
+				expect(() => transformViteConfig(".")).toThrow(
+					"Cannot automatically modify a CommonJS Vite configuration"
+				);
+				expect(readFileSync("vite.config.cts", "utf8")).toBe(content);
+			}
+		);
+
+		it.for(["cjs", "cts"])(
+			"detects .%s configurations without rewriting CommonJS",
+			async (extension, { expect }) => {
+				const filePath = `vite.config.${extension}`;
+				const content =
+					"const { defineConfig } = require('vite'); module.exports = defineConfig({ plugins: [] });";
+				await writeFile(filePath, content);
+				expect(hasViteConfig(".")).toBe(true);
+				expect(() => transformViteConfig(".")).toThrow(
+					"Cannot automatically modify a CommonJS Vite configuration"
+				);
+				expect(readFileSync(filePath, "utf8")).toBe(content);
+			}
+		);
+
 		it.for([
 			"[overrideKey]: shared.plugins",
 			"get plugins() { return shared.plugins; }",

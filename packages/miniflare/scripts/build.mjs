@@ -431,6 +431,14 @@ async function buildPackage() {
 		sourcemap,
 		sourcesContent: true,
 		tsconfig: path.join(pkgRoot, "tsconfig.json"),
+		// Provide a real `import.meta.url` for the CJS bundle. Bundled ESM
+		// dependencies (e.g. `@cloudflare/workers-utils`) contain
+		// `createRequire(import.meta.url)` shims that would otherwise receive
+		// `undefined` and throw on load.
+		inject: [path.join(pkgRoot, "import-meta-url.js")],
+		define: {
+			"import.meta.url": "import_meta_url",
+		},
 		external: [
 			// Don't bundle miniflare itself — we want tests to run against
 			// the actual published code, not a re-bundled copy
@@ -438,11 +446,14 @@ async function buildPackage() {
 			// Mark runtime dependencies as external (they'll be installed by npm).
 			// devDependencies are intentionally NOT listed here — small/single-use
 			// devDependencies are inlined into the bundle to reduce install size.
-			...getPackageDependencies(pkg),
+			// Zod is installed for public declaration types but stays bundled.
+			...getPackageDependencies(pkg).filter((name) => name !== "zod"),
 			// esbuild is used by test fixtures at runtime
 			"esbuild",
 		],
 		plugins: [embedWorkersPlugin],
+		loader: { ".wasm": "file" },
+		assetNames: "src/[name]",
 		logLevel: watch ? "info" : "warning",
 		outdir: outPath,
 		outbase: pkgRoot,

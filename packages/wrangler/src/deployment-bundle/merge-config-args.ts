@@ -34,7 +34,7 @@ import type {
 } from "@cloudflare/deploy-helpers";
 import type { AssetsOptions } from "@cloudflare/workers-utils";
 import type { EphemeralDirectory } from "@cloudflare/workers-utils";
-import type { Config } from "@cloudflare/workers-utils";
+import type { Config } from "@cloudflare/workers-utils/config";
 
 type SharedArgs = HandlerArgs<typeof sharedDeployVersionsArgs>;
 
@@ -111,6 +111,7 @@ async function mergeSharedConfigArgs(
 		compatibilityDate,
 		compatibilityFlags,
 		uploadSourceMaps,
+		observability: config.observability,
 		jsxFactory: args.jsxFactory || config.jsx_factory,
 		jsxFragment: args.jsxFragment || config.jsx_fragment,
 		tsconfig: args.tsconfig ?? config.tsconfig,
@@ -254,6 +255,7 @@ export async function mergeBuildOutputProps(config: Config): Promise<{
 		compatibilityDate: config.compatibility_date,
 		compatibilityFlags: config.compatibility_flags,
 		uploadSourceMaps: config.upload_source_maps,
+		observability: config.observability,
 		jsxFactory: config.jsx_factory,
 		jsxFragment: config.jsx_fragment,
 		tsconfig: config.tsconfig,
