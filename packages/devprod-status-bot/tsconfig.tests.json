@@ -3,6 +3,10 @@
 	"compilerOptions": {
 		"moduleResolution": "bundler"
 	},
-	"include": ["src/**/*.test.ts", "worker-configuration.d.ts"],
+	"include": [
+		"src/**/*.test.ts",
+		"src/modules.d.ts",
+		"worker-configuration.d.ts"
+	],
 	"exclude": []
 }

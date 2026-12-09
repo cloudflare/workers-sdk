@@ -21,13 +21,13 @@ devtools-frontend/out/Default/gen/front_end: devtools-frontend
 	cd devtools-frontend && PATH="$(PATH_WITH_DEPOT)" $(ROOT)/depot/autoninja -C out/Default
 
 publish: cleanup devtools-frontend/out/Default/gen/front_end
-	npx wrangler deploy
+	pnpm exec cf deploy
 
 publish-preview: cleanup devtools-frontend/out/Default/gen/front_end
-	npx wrangler versions upload
+	pnpm exec cf workers versions create
 
 cleanup:
-	rm -rf devtools-frontend .gclient* .cipd node_modules depot
+	rm -rf devtools-frontend .gclient* .cipd depot
 
 test:
 	git -C devtools-frontend am $(PATCHES)

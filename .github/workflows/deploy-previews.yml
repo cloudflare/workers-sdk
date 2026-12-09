@@ -57,6 +57,7 @@ jobs:
           echo "Command output: $output"
           echo "Extracting deployed URL from command output"
           url=$(echo "$output" | sed -nE "s/.*Version Preview URL: ([^[:space:]]+).*/\1/p")
+          test -n "$url"
           echo "Extracted URL: $url"
           echo "VITE_DEVTOOLS_PREVIEW_URL=$url" >> $GITHUB_ENV
         env:

@@ -2,7 +2,7 @@
 const TEST_VIDEO_BYTES = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7]);
 
 export default {
-	async fetch(request, env) {
+	async fetch(request, env): Promise<Response> {
 		const url = new URL(request.url);
 
 		if (url.pathname === "/video-asset") {

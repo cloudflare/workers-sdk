@@ -22,7 +22,7 @@ export class MyWorkflow extends WorkflowEntrypoint {
 }
 
 export default {
-	async fetch(request, _, ctx) {
+	async fetch(request, _, ctx): Promise<Response> {
 		const url = new URL(request.url);
 		const id = url.searchParams.get("id");
 		const workflow = ctx.exports.MyWorkflow;
