@@ -786,11 +786,14 @@ describe("Engine", () => {
 		});
 	});
 
-	describe("step timeout timers", () => {
+	// Each case runs 5,100 real steps through Durable Object storage. Windows CI
+	// takes 3 to 4.5 minutes per case against 13 to 26 seconds on Linux and macOS,
+	// and timer cancellation does not depend on the host OS.
+	describe.skipIf(env.HOST_PLATFORM === "win32")("step timeout timers", () => {
 		it(
 			"cancels completed step timeout timers so sequential steps stay under the active-timeout quota",
-			// Windows needs room for all 5,100 real callbacks; a timeout followed
-			// by replaying stored results previously hid incomplete attempts.
+			// A timeout followed by replaying stored results previously hid
+			// incomplete attempts.
 			{ timeout: 300_000 },
 			async (context) => {
 				const { expect } = context;
@@ -842,8 +845,8 @@ describe("Engine", () => {
 
 		it(
 			"cancels failed step timeout timers so sequential try/caught steps stay under the active-timeout quota",
-			// Windows needs room for all 5,100 real callbacks; a timeout followed
-			// by replaying stored results previously hid incomplete attempts.
+			// A timeout followed by replaying stored results previously hid
+			// incomplete attempts.
 			{ timeout: 300_000 },
 			async (context) => {
 				const { expect } = context;

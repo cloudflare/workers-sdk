@@ -20,6 +20,7 @@ import { ConfigController } from "./ConfigController";
 import { LocalRuntimeController } from "./LocalRuntimeController";
 import { ProxyController } from "./ProxyController";
 import { RemoteRuntimeController } from "./RemoteRuntimeController";
+import { PROXY_WORKER_FETCH_AUTH_SCHEME } from "./utils";
 import type {
 	Controller,
 	ControllerBus,
@@ -272,11 +273,20 @@ function createWorkerObject(devEnv: DevEnv): Worker {
 		patchConfig(config) {
 			return devEnv.config.patch(config);
 		},
-		async fetch(...args) {
+		async fetch(input, init) {
 			const { proxyWorker } = await devEnv.proxy.ready.promise;
 			await devEnv.proxy.runtimeMessageMutex.drained();
 
-			return proxyWorker.dispatchFetch(...args);
+			// In-process callers can simulate arbitrary origins. Authenticate this
+			// path so browser requests through the listener still undergo validation.
+			return proxyWorker.dispatchFetch(input, init, {
+				unsafeRuntimeRequestAuthorization(authorization) {
+					// Authenticate each runtime hop without changing the redirectable
+					// request's application credentials or its cf override behavior.
+					// WebSocket clients also strip Authorization on external redirects.
+					return `${PROXY_WORKER_FETCH_AUTH_SCHEME} ${devEnv.proxy.secret} ${JSON.stringify(authorization)}`;
+				},
+			});
 		},
 		async queue(...args) {
 			assert(

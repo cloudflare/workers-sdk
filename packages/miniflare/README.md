@@ -46,7 +46,7 @@ settings are supported for Node.js projects targeting ES2022 or newer:
 Install `@types/node` for your Node.js version. Miniflare's types do not require
 DOM or Worker globals, and the compatibility checks run with `skipLibCheck: false`.
 Use `NodeNext` rather than `Node16`, which does not model the module behavior of
-Miniflare's supported Node.js versions (22.12 and newer).
+Miniflare's supported Node.js versions (22.19.0 and newer).
 
 ## API
 
@@ -763,6 +763,20 @@ defined at the top-level.
   Note that this implicitly waits for the `ready` `Promise` to resolve, there's
   no need to do that yourself first. Additionally, the host of the request's URL
   is always ignored and replaced with the `workerd` server's.
+
+  Pass a dispatcher in `init.dispatcher` or on an Undici `Request` to control
+  how HTTP(S) redirects to external origins are followed. `init.dispatcher`
+  takes precedence. The initial request to `workerd` and WebSocket upgrades
+  do not use this dispatcher.
+
+  On Node.js 22, if your application loads Undici 8 before Miniflare, Undici
+  may replace Node.js's startup proxy dispatcher. If Miniflare detects the
+  startup proxy but the original proxy settings are unavailable (for example,
+  if the Node HTTP agent was replaced), it reads the proxy URLs from the
+  environment at import time. These can differ from the URLs used by native
+  `fetch` if the environment changed after startup. To choose the proxy for
+  external redirects explicitly, pass an Undici `EnvHttpProxyAgent` as the
+  dispatcher or configure Undici's global dispatcher.
 
 - `dispatchConnect(options?: { protocol?: "tcp"; workerName?: string; port?: number }): Promise<net.Socket>`
 - `dispatchConnect(options: { protocol: "udp"; workerName?: string; port?: number }): Promise<dgram.Socket>`

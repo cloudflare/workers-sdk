@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { checkPublishedTypes } from "./published-types";
+import { checkPublishedTypes } from "./published-types.ts";
 
 const wranglerBuild = "wrangler-dist";
 
@@ -30,15 +30,19 @@ assert.equal(typeof defineWranglerConfig, "function");`,
 	);
 }
 
-if (require.main === module) {
+if (import.meta.main) {
 	const target = process.argv[2];
 	assert(
 		target === "wrangler" ||
 			target === "vite-plugin-cloudflare" ||
 			target === "miniflare",
-		"Usage: node -r esbuild-register tools/test/check-built-entry-points.ts <wrangler|vite-plugin-cloudflare|miniflare>"
+		"Usage: node tools/test/check-built-entry-points.ts <wrangler|vite-plugin-cloudflare|miniflare>"
 	);
-	const packageRoot = path.resolve(__dirname, "../../packages", target);
+	const packageRoot = path.resolve(
+		import.meta.dirname,
+		"../../packages",
+		target
+	);
 	const scratchRoot = mkdtempSync(path.join(tmpdir(), "workers-sdk-consumer-"));
 	try {
 		const consumerRoot = path.join(scratchRoot, "default");

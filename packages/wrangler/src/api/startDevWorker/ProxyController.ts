@@ -121,6 +121,8 @@ export class ProxyController extends Controller {
 					},
 					bindings: {
 						PROXY_CONTROLLER_AUTH_SECRET: this.secret,
+						LOCAL_SERVER_HOSTNAME:
+							this.latestConfig.dev?.server?.hostname ?? "localhost",
 						// Bun's `fetch()` ignores the undici `dispatcher` that carries
 						// control messages here, so the ProxyWorker would queue every
 						// request forever waiting for a `play` message.

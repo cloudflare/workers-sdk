@@ -15,6 +15,7 @@ import {
 	getRecords,
 	getStrings,
 	hasOwn,
+	isRecord,
 	objectFromRecord,
 	optionsFromRecord,
 	toOutputValue,
@@ -183,6 +184,82 @@ function reportUnsupportedOptions(
 		createFollowUp(
 			"unsupported-binding-options",
 			`The options ${present.map((key) => `\`${key}\``).join(", ")} at \`${sourcePath}\` require manual migration.`,
+			{ sourcePath }
+		)
+	);
+}
+
+const CODE_UPDATE_MODE_FLAG = "--durable-objects-code-update-mode";
+const CODE_UPDATE_MAX_DELAY_FLAG = "--durable-objects-code-update-max-delay";
+
+/**
+ * Builds the `cf deploy` flags that apply a Wrangler Durable Object code update strategy.
+ * Like Wrangler, `immediate` ignores any `max_delay`, and a `deferred` strategy without one
+ * leaves the delay to the default.
+ *
+ * @param strategy The `durable_objects.code_update_strategy` value from the Wrangler config.
+ *
+ * @returns The flags, or `undefined` when the value isn't a valid strategy.
+ */
+function codeUpdateStrategyFlags(strategy: unknown): string | undefined {
+	if (!isRecord(strategy)) {
+		return undefined;
+	}
+	if (strategy.mode === "immediate") {
+		return `${CODE_UPDATE_MODE_FLAG} immediate`;
+	}
+	if (strategy.mode !== "deferred") {
+		return undefined;
+	}
+	if (strategy.max_delay === undefined) {
+		return `${CODE_UPDATE_MODE_FLAG} deferred`;
+	}
+	if (
+		typeof strategy.max_delay === "number" &&
+		Number.isFinite(strategy.max_delay)
+	) {
+		return `${CODE_UPDATE_MODE_FLAG} deferred ${CODE_UPDATE_MAX_DELAY_FLAG} ${strategy.max_delay}`;
+	}
+	return undefined;
+}
+
+/**
+ * Reports a Durable Object code update strategy, which `cloudflare.config.ts` can't express,
+ * with the `cf deploy` command that applies it instead. Wrangler only accepts a strategy at
+ * the top level and in environments, and environments become modes.
+ *
+ * @param strategy The `durable_objects.code_update_strategy` value from the Wrangler config.
+ * @param sourcePrefix The branch the strategy belongs to: `""` or `env.<name>`.
+ * @param report Records the follow-up.
+ */
+function reportCodeUpdateStrategy(
+	strategy: unknown,
+	sourcePrefix: string,
+	report: (followUp: MigrationFollowUp) => void
+): void {
+	const sourcePath = [sourcePrefix, "durable_objects.code_update_strategy"]
+		.filter(Boolean)
+		.join(".");
+	const environmentName = sourcePrefix.startsWith("env.")
+		? sourcePrefix.slice("env.".length)
+		: undefined;
+	// A name that would need quoting stays out of the command: no quoting is both safe and
+	// portable, as sh expands `$(...)` inside double quotes and Windows cmd keeps single quotes.
+	const isPlainName =
+		environmentName !== undefined && /^[\w.-]+$/.test(environmentName);
+	const modeFlag = isPlainName ? ` --mode ${environmentName}` : "";
+	const modeHint =
+		environmentName !== undefined && !isPlainName
+			? ", adding `--mode` to select this environment"
+			: "";
+	const flags = codeUpdateStrategyFlags(strategy);
+
+	report(
+		createFollowUp(
+			"durable-object-code-update-strategy",
+			flags === undefined
+				? `\`${sourcePath}\` is not a valid code update strategy and can't be set in \`cloudflare.config.ts\`. Pass \`${CODE_UPDATE_MODE_FLAG}\` and \`${CODE_UPDATE_MAX_DELAY_FLAG}\` to \`cf deploy${modeFlag}\` instead${modeHint}.`
+				: `\`${sourcePath}\` can't be set in \`cloudflare.config.ts\`. To keep it, deploy with \`cf deploy${modeFlag} ${flags}\`${modeHint}.`,
 			{ sourcePath }
 		)
 	);
@@ -662,12 +739,20 @@ export function convertBindings(
 
 	const durableObjects = getRecord(source, "durable_objects");
 	if (durableObjects) {
-		reportUnsupportedOptions(
-			durableObjects,
-			["code_update_strategy"],
-			pathFor("durable_objects"),
-			report
-		);
+		if (isPreview) {
+			reportUnsupportedOptions(
+				durableObjects,
+				["code_update_strategy"],
+				pathFor("durable_objects"),
+				report
+			);
+		} else if (hasOwn(durableObjects, "code_update_strategy")) {
+			reportCodeUpdateStrategy(
+				durableObjects.code_update_strategy,
+				sourcePrefix,
+				report
+			);
+		}
 		for (const [index, entry] of getRecords(
 			durableObjects,
 			"bindings"
