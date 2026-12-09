@@ -115,7 +115,7 @@ function findVitestPluginExampleTsconfigs(
 			return findVitestPluginExampleTsconfigs(entryPath);
 		}
 		return entry.name === "tsconfig.json"
-			? [relative(repoRoot, entryPath)]
+			? [relative(repoRoot, entryPath).replaceAll("\\", "/")]
 			: [];
 	});
 }
