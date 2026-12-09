@@ -573,11 +573,21 @@ describe("ai-search commands", () => {
 				text: "Configure custom metadata fields? (optional)",
 				result: false,
 			});
-			mockCreateInstance({ ...MOCK_INSTANCE, namespace: "ns-25" });
+			let capturedNamespace: string | undefined;
+			msw.use(
+				http.post(
+					"*/accounts/:accountId/ai-search/namespaces/:namespace/instances",
+					({ params }) => {
+						capturedNamespace = params.namespace as string;
+						return HttpResponse.json(createFetchResult(MOCK_INSTANCE, true));
+					},
+					{ once: true }
+				)
+			);
 			await runWrangler(
 				"ai-search create my-instance --type r2 --source my-bucket"
 			);
-			expect(std.out).toContain("Namespace:  ns-25");
+			expect(capturedNamespace).toBe("ns-25");
 		});
 
 		it("should skip the interactive namespace picker when --json is passed", async ({
