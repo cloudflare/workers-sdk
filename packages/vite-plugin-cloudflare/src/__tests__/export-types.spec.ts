@@ -59,6 +59,23 @@ describe("initial Worker export types", () => {
 		);
 	});
 
+	test("does not classify the default export as a named WorkerEntrypoint", ({
+		expect,
+	}) => {
+		const resolvedConfig = createResolvedConfig([
+			createWorker("entry", {
+				exports: {
+					default: { type: "worker" },
+					Media: { type: "worker" },
+				},
+			}),
+		]);
+
+		expect(getInitialWorkerNameToExportTypesMap(resolvedConfig)).toEqual(
+			new Map([["entry", { Media: "WorkerEntrypoint" }]])
+		);
+	});
+
 	test("classifies only live Durable Object exports", ({ expect }) => {
 		const resolvedConfig = createResolvedConfig([
 			createWorker("entry", {
