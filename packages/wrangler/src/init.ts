@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, writeFile } from "node:fs/promises";
 import path, { dirname } from "node:path";
 import {
 	COMPLIANCE_REGION_CONFIG_UNKNOWN,
@@ -26,6 +26,18 @@ export const init = createCommand({
 		name: {
 			describe: "The name of your worker",
 			type: "string",
+			hidden: true,
+		},
+		yes: {
+			describe: "Legacy option; ignored",
+			type: "boolean",
+			alias: "y",
+			hidden: true,
+		},
+		"delegate-c3": {
+			describe: "Legacy option; ignored",
+			type: "boolean",
+			alias: "c3",
 			hidden: true,
 		},
 		"from-dash": {
@@ -69,12 +81,25 @@ export const init = createCommand({
 
 		const creationDir = path.join(process.cwd(), args.fromDash);
 
-		await mkdir(creationDir, { recursive: true });
 		const { modules, config } = await downloadWorker(accountId, args.fromDash);
+		try {
+			await mkdir(creationDir);
+		} catch (err) {
+			if (!(err instanceof Error && "code" in err && err.code === "EEXIST")) {
+				throw err;
+			}
+			if (
+				!(await lstat(creationDir)).isDirectory() ||
+				(await readdir(creationDir)).length > 0
+			) {
+				throw new UserError(
+					`Cannot download into ${creationDir}: the destination must be an empty directory or not exist.`,
+					{ telemetryMessage: "init from dash occupied destination" }
+				);
+			}
+		}
 
-		await mkdir(path.join(creationDir, "./src"), {
-			recursive: true,
-		});
+		await mkdir(path.join(creationDir, "src"));
 
 		config.main = `src/${config.main}`;
 		config.name = args.fromDash;
@@ -87,14 +112,17 @@ export const init = createCommand({
 					const directory = dirname(filepath);
 
 					await mkdir(directory, { recursive: true });
-					await writeFile(filepath, file.stream() as ReadableStream);
+					await writeFile(filepath, file.stream() as ReadableStream, {
+						flag: "wx",
+					});
 				})
 			);
 		}
 
 		await writeFile(
 			path.join(creationDir, "wrangler.jsonc"),
-			JSON.stringify(config, null, 2)
+			JSON.stringify(config, null, 2),
+			{ flag: "wx" }
 		);
 	},
 });

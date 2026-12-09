@@ -44,7 +44,7 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
 - Actions
   - Builds all the packages.
   - Runs formatting, linting and type checks.
-  - Runs fixture tests, Wrangler unit tests, C3 unit tests, Miniflare unit tests, and Oxlint + Oxfmt checks.
+  - Runs fixture tests, Wrangler unit tests, Miniflare unit tests, and Oxlint + Oxfmt checks.
   - Adds the PR to a GitHub project
   - Makes sure that Wrangler's warning for old Node.js versions works.
 - Test scheduling
@@ -104,7 +104,7 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
 - Triggers
   - Updates to PRs.
 - Actions
-  - Creates an installable pre-release of any package containing `{ "workers-sdk": { "prerelease": true } }` in its `package.json` (e.g. Wrangler, C3, and Miniflare) on every PR.
+  - Creates an installable pre-release of any package containing `{ "workers-sdk": { "prerelease": true } }` in its `package.json` (e.g. Wrangler and Miniflare) on every PR.
   - Adds a comment to the PR with links to the pre-releases.
 
 ## Housekeeping actions
@@ -128,12 +128,10 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
   - Posts the report and structured summary as a maintainer-facing comment on the issue and applies the suggested labels (validated against existing repo labels). The comment carries a hidden marker so that re-triage updates the existing comment (via `gh`) rather than posting a duplicate. Comments and labels are attributed to the workers-devprod bot via `GH_ACCESS_TOKEN`.
   - The AI agent itself runs sandboxed (no shell or network access); all GitHub writes happen in workflow steps from the generated files.
 
-### Generate changesets for dependabot PRs (c3-dependabot-versioning-prs.yml and miniflare-dependabot-versioning-prs.yml)
+### Generate changesets for dependabot PRs (miniflare-dependabot-versioning-prs.yml)
 
 - Triggers
-  - Updates to PRs, by the dependabot user, which update one of:
-    - frameworks dependencies in C3,
-    - miniflare.
+  - Updates to PRs from Dependabot that update Miniflare dependencies.
 - Actions
   - Generates changesets for the affected package.
 

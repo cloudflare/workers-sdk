@@ -10,10 +10,10 @@
 
 ## Quick Start
 
-To get started quickly with a Hello World worker, run the command below:
+To scaffold a new project, [install Vite+](https://viteplus.dev/guide/#install-vp-globally) and run:
 
 ```bash
-npx wrangler init my-worker -y
+vp create
 ```
 
 For more info, visit our [Getting Started](https://developers.cloudflare.com/workers/get-started/guide/) guide.

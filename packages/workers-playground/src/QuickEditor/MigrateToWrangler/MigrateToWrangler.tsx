@@ -34,6 +34,12 @@ export function MigrateToWranglerGuide() {
 								<Heading size={4}>Initialise a new project</Heading>
 
 								<P>
+									<A href="https://viteplus.dev/guide/#install-vp-globally">
+										Install Vite+
+									</A>{" "}
+									and then run:
+								</P>
+								<P>
 									<CodeBlock code={`$ vp create`} language="sh" />
 								</P>
 							</Div>

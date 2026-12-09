@@ -76,10 +76,10 @@ account uses `wrangler-wildcard-test-`.
 ### Focusing on a single e2e test file
 
 If you want to run a subset of tests (e.g. just one) while retaining the turborepo cache for the builds of the dependencies, you can provide the list of test files via the `WRANGLER_E2E_TEST_FILE` environment variable.
-For example to run the C3 integration test file only:
+For example, to run only the deployment tests:
 
 ```zsh
-WRANGLER_E2E_TEST_FILE=c3-integration.test pnpm test:e2e:wrangler
+WRANGLER_E2E_TEST_FILE=deploy.test pnpm test:e2e:wrangler
 ```
 
 ## How tests are written

@@ -1,5 +1,5 @@
 ---
-"create-cloudflare": minor
+"create-cloudflare": major
 ---
 
 Retire the Create Cloudflare scaffolding CLI

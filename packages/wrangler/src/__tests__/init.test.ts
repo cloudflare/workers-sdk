@@ -23,7 +23,7 @@ describe("init", () => {
 	runInTempDir();
 	const std = mockConsoleMethods();
 
-	it.for(["init", "init my-worker"])(
+	it.for(["init", "init my-worker", "init my-worker -y"])(
 		"points `%s` to Vite+",
 		async (command, { expect }) => {
 			await expect(runWrangler(command)).rejects.toThrow(
@@ -640,6 +640,35 @@ describe("init", () => {
 				)
 			);
 		}
+
+		it("does not overwrite an existing project", async ({ expect }) => {
+			const project = "isolinear-optical-chip";
+			fs.mkdirSync(path.join(project, "src"), { recursive: true });
+			fs.writeFileSync(path.join(project, "src/index.js"), "local source");
+			fs.writeFileSync(path.join(project, "wrangler.jsonc"), "{}\n");
+
+			await expect(runWrangler(`init --from-dash ${project}`)).rejects.toThrow(
+				"the destination must be an empty directory or not exist"
+			);
+			expect(fs.readFileSync(path.join(project, "src/index.js"), "utf8")).toBe(
+				"local source"
+			);
+			expect(
+				fs.readFileSync(path.join(project, "wrangler.jsonc"), "utf8")
+			).toBe("{}\n");
+		});
+
+		it("still downloads into an empty directory with legacy init flags", async ({
+			expect,
+		}) => {
+			const project = "isolinear-optical-chip";
+			fs.mkdirSync(project);
+
+			await runWrangler(`init --from-dash ${project} -y --no-delegate-c3`);
+
+			expect(fs.existsSync(path.join(project, "src/index.js"))).toBe(true);
+			expect(fs.existsSync(path.join(project, "wrangler.jsonc"))).toBe(true);
+		});
 
 		it("should download routes + custom domains + workers dev", async () => {
 			worker = makeWorker({
