@@ -225,18 +225,26 @@ export async function getLocalArtifactsExplorerNamespaces(
 		tmpPath,
 		sharedOptions.resourcePersistencePath
 	);
-	const canonicalRoot = await canonicaliseArtifactsRoot(root);
-	if (
-		!sharedOptions.unsafeLocalExplorer ||
-		!sharedOptions.unsafeEnableSharedStorage
-	) {
+	const enableUnbound = Boolean(
+		sharedOptions.unsafeLocalExplorer && sharedOptions.unsafeEnableSharedStorage
+	);
+	if (!enableUnbound) {
+		if (bound.size === 0) {
+			return {
+				root,
+				namespaces: [],
+				unbound: [],
+				allowPeerForwarding: false,
+			};
+		}
 		return {
-			root: canonicalRoot,
+			root: await canonicaliseArtifactsRoot(root),
 			namespaces: [...bound].sort(),
 			unbound: [],
 			allowPeerForwarding: false,
 		};
 	}
+	const canonicalRoot = await canonicaliseArtifactsRoot(root);
 	const peerOwned = await findPeerOwnedArtifactsNamespaces(
 		peerRegistry,
 		selfInstanceId,

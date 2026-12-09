@@ -350,17 +350,36 @@ function buildNamespaceCandidates(
 
 async function callNamespaceCandidates<T>(
 	candidates: NamespaceCandidate[],
+	mode: "read" | "write",
 	call: (service: ArtifactsExplorerService) => Promise<Outcome<T>>
 ): Promise<{ ok: true; outcome: Outcome<T> } | { ok: false }> {
-	for (const candidate of candidates) {
+	for (let index = 0; index < candidates.length; index++) {
+		const candidate = candidates[index];
+		if (!candidate.isPeer) {
+			return { ok: true, outcome: await call(candidate.service) };
+		}
+		if (mode === "write") {
+			// Verify a peer is reachable with a read-only probe before issuing a
+			// non-idempotent mutation when another candidate exists, so dead or
+			// incompatible peers are skipped without ever replaying a mutation.
+			if (index < candidates.length - 1) {
+				try {
+					await candidate.service.summary();
+				} catch {
+					continue;
+				}
+			}
+			try {
+				return { ok: true, outcome: await call(candidate.service) };
+			} catch {
+				return { ok: false };
+			}
+		}
 		try {
 			return { ok: true, outcome: await call(candidate.service) };
-		} catch (error) {
-			if (!candidate.isPeer) {
-				throw error;
-			}
+		} catch {
 			// Stale or crashed peer in the dev registry; try the next live owner or
-			// local fallback if available.
+			// local fallback for read-only calls.
 		}
 	}
 	return { ok: false };
@@ -409,6 +428,7 @@ async function getNamespaceCandidates(
 async function withNamespace<T>(
 	c: AppContext,
 	namespace: string,
+	mode: "read" | "write",
 	call: (service: ArtifactsExplorerService) => Promise<Outcome<T>>,
 	respond: (value: T) => Response
 ): Promise<Response> {
@@ -416,7 +436,7 @@ async function withNamespace<T>(
 	if (candidates instanceof Response) {
 		return candidates;
 	}
-	const result = await callNamespaceCandidates(candidates, call);
+	const result = await callNamespaceCandidates(candidates, mode, call);
 	if (!result.ok) {
 		return artifactsError(
 			503,
@@ -533,7 +553,9 @@ export async function listArtifactsNamespaces(
 	}
 	const results = await Promise.all(
 		[...candidatesByNamespace.values()].map((candidates) =>
-			callNamespaceCandidates(candidates, (service) => service.summary())
+			callNamespaceCandidates(candidates, "read", (service) =>
+				service.summary()
+			)
 		)
 	);
 	const namespaces = [];
@@ -575,6 +597,7 @@ export function getArtifactsNamespace(
 	return withNamespace(
 		c,
 		namespace,
+		"read",
 		(service) => service.summary(),
 		(summary) => artifactsOk(c, toApiNamespace(summary))
 	);
@@ -589,6 +612,7 @@ export function listArtifactsRepos(
 	return withNamespace(
 		c,
 		namespace,
+		"read",
 		(service) =>
 			service.list({
 				limit,
@@ -621,6 +645,7 @@ export function createArtifactsRepo(
 	return withNamespace(
 		c,
 		namespace,
+		"write",
 		(service) =>
 			service.create(body.name, {
 				...(body.description === undefined
@@ -643,6 +668,7 @@ export function getArtifactsRepo(
 	return withNamespace(
 		c,
 		namespace,
+		"read",
 		(service) => service.info(name),
 		(repo) => artifactsOk(c, toApiRepo(repo))
 	);
@@ -656,6 +682,7 @@ export function deleteArtifactsRepo(
 	return withNamespace(
 		c,
 		namespace,
+		"write",
 		(service) => service.delete(name),
 		(id) =>
 			id === null
@@ -673,6 +700,7 @@ export function forkArtifactsRepo(
 	return withNamespace(
 		c,
 		namespace,
+		"write",
 		(service) =>
 			service.fork(sourceName, body.name, {
 				...(body.description === undefined
@@ -701,6 +729,7 @@ export function importArtifactsRepo(
 	return withNamespace(
 		c,
 		namespace,
+		"write",
 		(service) =>
 			service.import({
 				source: {
@@ -731,6 +760,7 @@ export function listArtifactsRepoTokens(
 	return withNamespace(
 		c,
 		namespace,
+		"read",
 		(service) => service.listTokens(name),
 		(tokens) => {
 			const matching = tokens.filter(
@@ -765,6 +795,7 @@ export function createArtifactsToken(
 	return withNamespace(
 		c,
 		namespace,
+		"write",
 		(service) => service.createToken(body.repo, body.scope, body.ttl),
 		(token) =>
 			artifactsOk(
@@ -788,6 +819,7 @@ export function revokeArtifactsToken(
 	return withNamespace(
 		c,
 		namespace,
+		"write",
 		(service) => service.revokeToken(id),
 		(revoked) =>
 			revoked
