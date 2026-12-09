@@ -370,6 +370,52 @@ To continue without logging in, rerun this command with \`--temporary\`. Wrangle
 		expect(parsed[parsed.length - 1].results).toEqual([{ id: 1, "id:1": 2 }]);
 	});
 
+	it("should count Latin-1 SQL at 1 byte a character when choosing how to run it (#3160)", async ({
+		expect,
+	}) => {
+		setIsTTY(false);
+		writeWranglerConfig({
+			d1_databases: [
+				{ binding: "DATABASE", database_name: "db", database_id: "xxxx" },
+			],
+		});
+		// 380 inserts of 45,000 "é"s is about 33 MiB in UTF-8, but V8
+		// serializes "é" in 1 byte, so it fits in RPC and keeps both columns
+		const value = "é".repeat(45_000);
+		fs.writeFileSync(
+			"seed.sql",
+			"CREATE TABLE t (v TEXT);\n" +
+				`INSERT INTO t VALUES ('${value}');\n`.repeat(380) +
+				"SELECT 1 AS id, 2 AS id;\n"
+		);
+
+		await runWrangler("d1 execute db --local --json --file seed.sql");
+		const parsed = JSON.parse(std.out);
+		expect(parsed[parsed.length - 1].results).toEqual([{ id: 1, "id:1": 2 }]);
+	});
+
+	it("should count SQL outside Latin-1 at 2 bytes a character when choosing how to run it", async ({
+		expect,
+	}) => {
+		setIsTTY(false);
+		writeWranglerConfig({
+			d1_databases: [
+				{ binding: "DATABASE", database_name: "db", database_id: "xxxx" },
+			],
+		});
+		// 600 inserts of 30,000 "€"s is 18M characters, which V8 serializes in
+		// 2 bytes each, over the 32 MiB RPC limit, so it must run with batch()
+		const value = "€".repeat(30_000);
+		fs.writeFileSync(
+			"seed.sql",
+			"CREATE TABLE t (v TEXT);\n" +
+				`INSERT INTO t VALUES ('${value}');\n`.repeat(600)
+		);
+
+		await runWrangler("d1 execute db --local --file seed.sql");
+		expect(std.out).toContain("601 commands executed successfully.");
+	});
+
 	it("should only run local queries sent with the run's token", async ({
 		expect,
 	}) => {
