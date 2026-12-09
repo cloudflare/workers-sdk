@@ -14,7 +14,7 @@
 		"metadata-generator/**/*"
 	],
 	"scripts": {
-		"build": "node -r esbuild-register ./scripts/build.ts",
+		"build": "node ./scripts/build.mts",
 		"check:type": "tsrs",
 		"prepack": "npm run build",
 		"test": "vitest run",

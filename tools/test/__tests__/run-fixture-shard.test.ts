@@ -130,12 +130,7 @@ describe("getFixtureShard", () => {
 			const workspaceRoot = path.resolve(__dirname, "../../..");
 			const result = spawnSync(
 				process.execPath,
-				[
-					"-r",
-					"esbuild-register",
-					"tools/test/run-fixture-shard.ts",
-					"--shard=1/2",
-				],
+				["tools/test/run-fixture-shard.ts", "--shard=1/2"],
 				{
 					cwd: workspaceRoot,
 					env: { ...process.env, npm_execpath: pnpmPath },
@@ -163,12 +158,7 @@ describe("getFixtureShard", () => {
 		// Launched directly, it treats the first pnpm argument as its script.
 		const result = spawnSync(
 			process.execPath,
-			[
-				"-r",
-				"esbuild-register",
-				"tools/test/run-fixture-shard.ts",
-				"--shard=1/2",
-			],
+			["tools/test/run-fixture-shard.ts", "--shard=1/2"],
 			{
 				cwd: workspaceRoot,
 				env: { ...process.env, npm_execpath: process.execPath },
@@ -193,13 +183,7 @@ describe("getFixtureShard", () => {
 		for (const group of ["dev-registry", "unknown"]) {
 			const result = spawnSync(
 				process.execPath,
-				[
-					"-r",
-					"esbuild-register",
-					"tools/test/run-fixture-shard.ts",
-					`--group=${group}`,
-					"--shard=1/1",
-				],
+				["tools/test/run-fixture-shard.ts", `--group=${group}`, "--shard=1/1"],
 				{
 					cwd: workspaceRoot,
 					env: { ...process.env, npm_execpath: pnpmPath },

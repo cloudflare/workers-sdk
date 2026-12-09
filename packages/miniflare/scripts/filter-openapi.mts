@@ -1,4 +1,4 @@
-#!/usr/bin/env -S node -r esbuild-register
+#!/usr/bin/env node
 /**
  * Filter and transform Cloudflare OpenAPI spec for local explorer
  *
@@ -6,10 +6,10 @@
  * 1. Download the full OpenAPI spec from https://github.com/cloudflare/api-schemas
  * 2. Run `OPENAPI_INPUT_PATH=<path> pnpm generate:api` to filter and generate types
  *    (or run the script directly with:
- *    node -r esbuild-register scripts/filter-openapi.ts --input <path-to-schema> [--output <path>])
+ *    node scripts/filter-openapi.mts --input <path-to-schema> [--output <path>])
 
  * This script outputs a filtered OpenAPI spec based on the configuration in
- * openapi-filter-config.ts, which defines:
+ * openapi-filter-config.mts, which defines:
  * - filters for endpoints to include
  * - filters for components to ignore (unimplemented or irrelevant locally)
  *
@@ -19,13 +19,13 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import config from "./openapi-filter-config";
+import config from "./openapi-filter-config.mts";
 
 // ============================================================================
 // CLI Entry Point
 // ============================================================================
 const DEFAULT_OUTPUT_PATH = join(
-	__dirname,
+	import.meta.dirname,
 	"../src/workers/local-explorer/openapi.local.json"
 );
 
@@ -59,7 +59,7 @@ const { values } = parseArgs({
 if (!values.input) {
 	console.error("Error: --input (-i) flag is required");
 	console.error(
-		"Usage: node -r esbuild-register scripts/filter-openapi.ts --input <path-to-openapi.json> [--output <path>]"
+		"Usage: node scripts/filter-openapi.mts --input <path-to-openapi.json> [--output <path>]"
 	);
 	process.exit(1);
 }

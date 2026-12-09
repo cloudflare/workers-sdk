@@ -32,16 +32,16 @@
 	"scripts": {
 		"build": "node scripts/build.mjs && pnpm run types:build",
 		"capnp:workerd": "capnp-es node_modules/workerd/workerd.capnp -ots:src/runtime/config/generated --src-prefix=node_modules/workerd",
-		"check:generate-api": "node -r esbuild-register scripts/check-generate-api.ts",
+		"check:generate-api": "node scripts/check-generate-api.mts",
 		"check:type": "tsrs",
-		"clean": "node -r esbuild-register ../../tools/clean/clean.ts ./dist ./dist-types",
+		"clean": "node ../../tools/clean/clean.ts ./dist ./dist-types",
 		"dev": "concurrently -n esbuild,typechk,typewrk -c yellow,blue,blue.dim \"node scripts/build.mjs --watch\" \"node scripts/types.mjs tsconfig.json --bundle --watch\" \"node scripts/types.mjs src/workers/tsconfig.json --watch\"",
 		"generate:api": "pnpm generate:openapi && pnpm generate:types",
-		"generate:openapi": "node -r esbuild-register scripts/filter-openapi.ts -i $OPENAPI_INPUT_PATH",
+		"generate:openapi": "node scripts/filter-openapi.mts -i $OPENAPI_INPUT_PATH",
 		"generate:types": "openapi-ts && oxfmt src/workers/local-explorer/openapi.local.json src/workers/local-explorer/generated",
 		"test": "vitest run",
-		"posttest": "node -r esbuild-register ../../tools/clean/clean.ts ./.tmp",
-		"test:ci": "node -r esbuild-register ../../tools/test/check-built-entry-points.ts miniflare && pnpm run test",
+		"posttest": "node ../../tools/clean/clean.ts ./.tmp",
+		"test:ci": "node ../../tools/test/check-built-entry-points.ts miniflare && pnpm run test",
 		"types:build": "node scripts/types.mjs tsconfig.json --bundle && node scripts/types.mjs src/workers/tsconfig.json"
 	},
 	"dependencies": {

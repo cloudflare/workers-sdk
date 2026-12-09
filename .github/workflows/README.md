@@ -64,7 +64,7 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
   - The Workflows timer-quota regressions retain all 5,100 real steps, timers, and storage operations. Each attempt uses a fresh instance and verifies 5,100 callback executions, preventing retries from replaying persisted steps. They fetch only terminal log events and assert the completed count. Each attempt logs its progress, phase, time, and errors, keeping an initial failure visible even if a retry passes. They are skipped on Windows, where they took 189-271s against 13-26s elsewhere; Linux and macOS keep the coverage.
   - Interactive container tests wait for HTTP readiness independently of process state, keeping their assertions, 90-second test deadline, and zero whole-test retries. Fixture cleanup waits until its containers are gone, tolerating concurrent removal by Wrangler.
   - The workflow attempt number identifies job-level reruns. Assertion polling (`vi.waitFor`, `expect.poll`) and retries inside custom test commands are separate mechanisms and are not counted by this report. Wrangler's E2E file retry loop runs in `e2e-wrangler.yml`, outside this workflow.
-  - Run `node -r esbuild-register tools/test/report-test-retries.ts` after a local Turbo test run with `--summarize` to inspect retry results.
+  - Run `node tools/test/report-test-retries.ts` after a local Turbo test run with `--summarize` to inspect retry results.
 
 ### Wrangler E2E tests (e2e-wrangler.yml)
 
@@ -172,7 +172,7 @@ Runs are queued so Version PR updates cannot race on the action's temporary bran
   - For each non-npm package, the deploy step records the attempted commit before invoking `deploy` and records the version only after a successful exit. These bookkeeping refs under `refs/tags/workers-sdk-deployments/` are separate from release tags. A rerun can finalize an already deployed version without redeploying it. An unconfirmed older deployment is skipped once a newer commit has attempted deployment, even if the newer attempt failed: the newer command may already have changed production.
   - A failed deploy or confirmation write fails the workflow and excludes that package from GitHub finalization; other successfully deployed and npm-published packages can still be finalized. If the deployment succeeded but its confirmation was not written, retrying can redeploy it only until a newer commit has attempted deployment.
   - `finalize-github-releases.ts` uses the recorded deployment commit for a previously deployed version and the workflow commit otherwise. It creates a release at that commit (or only a tag if there are no matching release notes). A stable release can become the repository's Latest only if it is not from a superseded deployment and its commit is at or ahead of the current Latest release's tag, or there is no Latest release. It verifies tags for the packages handed to it, not historical tags omitted by Changesets, and surfaces API failures. Finalization is not atomic across packages.
-  - Run `node -r esbuild-register tools/deployments/publish-packages.ts --dry-run` to print the computed tiers without publishing.
+  - Run `node tools/deployments/publish-packages.ts --dry-run` to print the computed tiers without publishing.
 
 ### Warm caches (warm-caches.yml)
 

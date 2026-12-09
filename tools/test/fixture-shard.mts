@@ -140,7 +140,7 @@ export function parseFixtureShardArgs(args: string[] = process.argv.slice(2)): {
 }
 
 // Prints the install selectors for a shard, for CI to pass to pnpm before
-// dependencies (including `esbuild-register`) are installed.
+// dependencies are installed.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	const { shard, group } = parseFixtureShardArgs();
 	const root = fileURLToPath(new URL("../..", import.meta.url));

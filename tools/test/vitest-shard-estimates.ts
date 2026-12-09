@@ -1,4 +1,4 @@
-import type { ShardEstimates } from "./vitest-duration-sequencer";
+import type { ShardEstimates } from "./vitest-duration-sequencer.ts";
 
 // Vitest test durations from CI runtime shards. Overheads come from each
 // package's Vitest import, setup, and transform share. Estimates only affect

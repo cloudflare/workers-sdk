@@ -3,9 +3,9 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { getFixtureShard, parseFixtureShardArgs } from "./fixture-shard.mts";
 
-if (require.main === module) {
+if (import.meta.main) {
 	const { shard, group } = parseFixtureShardArgs();
-	const root = path.resolve(__dirname, "../..");
+	const root = path.resolve(import.meta.dirname, "../..");
 	const fixtures = getFixtureShard(root, shard, process.platform, group);
 	console.log(
 		`Fixture group ${group}, shard ${shard}:\n${fixtures.join("\n")}`

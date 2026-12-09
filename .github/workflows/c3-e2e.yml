@@ -169,7 +169,7 @@ jobs:
 
       - name: Report test retries
         if: ${{ !cancelled() && steps.changes.outputs.everything_but_markdown == 'true' }}
-        run: node -r esbuild-register tools/test/report-test-retries.ts
+        run: node tools/test/report-test-retries.ts
 
       - name: Upload Logs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -354,7 +354,7 @@ jobs:
 
       - name: Report test retries
         if: ${{ !cancelled() && steps.check-frameworks.outputs.run_frameworks == 'true' && steps.changes.outputs.everything_but_markdown == 'true' }}
-        run: node -r esbuild-register tools/test/report-test-retries.ts
+        run: node tools/test/report-test-retries.ts
 
       - name: Upload Logs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
