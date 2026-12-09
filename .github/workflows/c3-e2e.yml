@@ -10,9 +10,9 @@ permissions:
 # Keep the matrix pnpm version from re-executing as the monorepo's pinned
 # pnpm 12.26.0, which would defeat the matrix override.
 #
-# - npm_config_manage_package_manager_versions=false: read only by pnpm 10.
-# - pmOnFail=ignore: the pnpm 11+ equivalent. pnpm 11+ no longer reads
-#   `npm_config_*` variables, and pnpm 10 ignores `pnpm_config_*` ones.
+# - pmOnFail=ignore: read by pnpm 11+. pnpm 10 reads the equivalent
+#   `manage-package-manager-versions` from the `.npmrc` that the "Prepare
+#   workspace" steps write.
 # - verifyDepsBeforeRun=false: pnpm 11's default `install` would re-run
 #   `pnpm install` at the monorepo root before invoking the script, which
 #   then trips on engines.pnpm.
@@ -20,7 +20,6 @@ env:
   # Match the test/check workflow's opt-in benchmarks, including nested builds.
   TURBO_CACHE: ${{ contains(github.event.pull_request.labels.*.name, 'ci:no-turbo-cache') && 'local:,remote:' || 'local:rw,remote:rw' }}
   TURBO_RUN_SUMMARY: "true"
-  npm_config_manage_package_manager_versions: "false"
   pnpm_config_pm_on_fail: ignore
   pnpm_config_verify_deps_before_run: "false"
 
@@ -124,6 +123,9 @@ jobs:
             if (pkg.engines && pkg.engines.pnpm) pkg.engines.pnpm = '*';
             fs.writeFileSync('package.json', JSON.stringify(pkg, null, '\t') + '\n');
           "
+          # pnpm 10 re-exports this setting to scripts as an empty variable,
+          # which nested pnpm 10 processes read as true, so set it in a file.
+          printf 'manage-package-manager-versions=false\n' >> .npmrc
       - name: Install matrix pnpm version for scaffolded installs
         if: matrix.pm.name == 'pnpm' && steps.changes.outputs.everything_but_markdown == 'true'
         uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
@@ -303,6 +305,9 @@ jobs:
             if (pkg.engines && pkg.engines.pnpm) pkg.engines.pnpm = '*';
             fs.writeFileSync('package.json', JSON.stringify(pkg, null, '\t') + '\n');
           "
+          # pnpm 10 re-exports this setting to scripts as an empty variable,
+          # which nested pnpm 10 processes read as true, so set it in a file.
+          printf 'manage-package-manager-versions=false\n' >> .npmrc
       - name: Install matrix pnpm version for scaffolded installs
         if: matrix.pm.name == 'pnpm' && steps.check-frameworks.outputs.run_frameworks == 'true' && steps.changes.outputs.everything_but_markdown == 'true'
         uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
