@@ -178,7 +178,7 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
 - Actions
   - Downloads Playwright's Chromium on each OS and saves it on `main`, unless that lockfile's browsers are already cached. Fixture partitions in `test-and-check.yml` restore it with the same key and paths.
 - Why
-  - PR and merge queue runs can only restore caches saved on their own ref or on `main`, and the CI workflows never run on `main`. Without this workflow every new PR downloads Chromium, which took ~9 minutes on macOS.
+  - PR and merge queue runs can only restore caches saved on their own ref or on `main`, and `test-and-check.yml` never runs on `main`. Without this workflow every new PR downloads Chromium, which took ~9 minutes on macOS.
   - The pnpm store is not cached. Restoring it took longer than downloading the packages on every OS (run 47868810603).
 
 ## C3 related actions
