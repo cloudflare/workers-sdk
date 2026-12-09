@@ -50,6 +50,8 @@ Main CLI for Cloudflare Workers. ~2k-line yargs command tree in `src/index.ts`. 
 ## Testing
 
 - Pool: `"forks"` (not threads) — heavy global mocking
+- Two Vitest projects: files that call `vi.mock`/`vi.doMock`/`vi.unmock`/`vi.doUnmock`/`vi.resetModules` run in `isolated` (fresh worker per file); every other file runs in `shared` (`isolate: false`, one worker and module cache for many files). The split is detected automatically in `vitest.config.mts`.
+- In `shared`, module-level state survives between files. `src/__tests__/vitest.setup.ts` resets known process-wide state at the start of each file (mocks, logger, memoised config, env); if a test changes another singleton, reset it there rather than relying on isolation. Mocks in the setup file must use `reuseMockAcrossFiles()` and `vi.fn(impl)` defaults.
 - `runWrangler(cmd)` calls `main()` in-process (no subprocess)
 - MSW for API mocking — pre-built handlers per API domain in `src/__tests__/helpers/msw/`
 - Shared helpers: `runInTempDir()`, `mockAccountId()`, `mockApiToken()`, `mockConfirm()`, `mockPrompt()`, `mockSelect()`, `captureRequestsFrom()`
