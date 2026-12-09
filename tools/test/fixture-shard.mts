@@ -1,20 +1,17 @@
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- CommonJS runs with plain Node before dependencies are installed
-const assert = require("node:assert");
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- see above
-const { existsSync, readFileSync, readdirSync } = require("node:fs");
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- see above
-const path = require("node:path");
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- see above
-const { parseArgs } = require("node:util");
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- see above
-const { parseTestShard } = require("./vitest-shard.cjs");
+import assert from "node:assert";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { parseTestShard } from "./vitest-shard.cjs";
+
+type FixtureGroup = "all" | "dev-registry" | "remaining";
 
 // Fixtures that took 20s or more on Windows, the slowest fixture runner, in
 // uncached CI run 48061561907 (2026-12-08). dev-registry runs in its own group.
 // Unlisted fixtures default to 10s, near the 8s mean of those that ran there.
 // Estimates only affect scheduling; every eligible package is always assigned.
-/** @type {Record<string, number>} */
-const estimatedSeconds = {
+const estimatedSeconds: Record<string, number> = {
 	"dev-registry": 250,
 	"entrypoints-rpc-tests": 116,
 	"vitest-plugin-examples": 114,
@@ -40,18 +37,18 @@ const estimatedSeconds = {
  * Assign all fixture packages with CI tests to disjoint, deterministic shards.
  * Whole packages preserve custom test scripts, including multi-project suites.
  *
- * @param {string} root Workspace root containing the fixtures directory.
- * @param {string} shard One-based shard index and count, e.g. `1/2`.
- * @param {NodeJS.Platform} [platform] Runner platform; retains the existing Linux Browser Run exclusion.
- * @param {"all" | "dev-registry" | "remaining"} [group] CI runs dev-registry independently so it cannot sit behind other fixtures.
- * @returns {string[]} Relative package paths to select with Turbo filters.
+ * @param root Workspace root containing the fixtures directory.
+ * @param shard One-based shard index and count, e.g. `1/2`.
+ * @param [platform] Runner platform; retains the existing Linux Browser Run exclusion.
+ * @param [group] CI runs dev-registry independently so it cannot sit behind other fixtures.
+ * @returns Relative package paths to select with Turbo filters.
  */
-function getFixtureShard(
-	root,
-	shard,
-	platform = process.platform,
-	group = "all"
-) {
+export function getFixtureShard(
+	root: string,
+	shard: string,
+	platform: NodeJS.Platform = process.platform,
+	group: FixtureGroup = "all"
+): string[] {
 	const { index, count } = parseTestShard(shard);
 
 	const fixtures = readdirSync(path.join(root, "fixtures"), {
@@ -81,14 +78,12 @@ function getFixtureShard(
 					? name === "dev-registry"
 					: name !== "dev-registry"
 		);
-	/** @param {string} name */
-	const duration = (name) => estimatedSeconds[name] ?? 10;
+	const duration = (name: string) => estimatedSeconds[name] ?? 10;
 	fixtures.sort(
 		(a, b) => duration(b) - duration(a) || a.localeCompare(b, "en")
 	);
 
-	/** @type {string[][]} */
-	const shards = Array.from({ length: count }, () => []);
+	const shards: string[][] = Array.from({ length: count }, () => []);
 	const totals = Array.from({ length: count }, () => 0);
 	for (const fixture of fixtures) {
 		const lightest = totals.indexOf(Math.min(...totals));
@@ -108,10 +103,10 @@ function getFixtureShard(
  * Most fixtures import `fixtures/shared` by relative path without declaring
  * it, so it is always included.
  *
- * @param {string[]} fixtures Relative package paths from `getFixtureShard`.
- * @returns {string[]} Selectors for `pnpm install --filter`.
+ * @param fixtures Relative package paths from `getFixtureShard`.
+ * @returns Selectors for `pnpm install --filter`.
  */
-function getFixtureInstallFilters(fixtures) {
+export function getFixtureInstallFilters(fixtures: string[]): string[] {
 	return [
 		...[...fixtures, "./fixtures/shared"].map(
 			(fixture) => `{${fixture}/**}...`
@@ -125,10 +120,12 @@ function getFixtureInstallFilters(fixtures) {
  * install filter and the test run share this, so they always pick the same
  * fixtures.
  *
- * @param {string[]} [args] Command-line arguments after the script path.
- * @returns {{ shard: string, group: "all" | "dev-registry" | "remaining" }}
+ * @param [args] Command-line arguments after the script path.
  */
-function parseFixtureShardArgs(args = process.argv.slice(2)) {
+export function parseFixtureShardArgs(args: string[] = process.argv.slice(2)): {
+	shard: string;
+	group: FixtureGroup;
+} {
 	const { values } = parseArgs({
 		args,
 		options: { shard: { type: "string" }, group: { type: "string" } },
@@ -144,13 +141,9 @@ function parseFixtureShardArgs(args = process.argv.slice(2)) {
 
 // Prints the install selectors for a shard, for CI to pass to pnpm before
 // dependencies (including `esbuild-register`) are installed.
-if (require.main === module) {
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	const { shard, group } = parseFixtureShardArgs();
-	const root = path.resolve(__dirname, "../..");
+	const root = fileURLToPath(new URL("../..", import.meta.url));
 	const fixtures = getFixtureShard(root, shard, process.platform, group);
 	console.log(getFixtureInstallFilters(fixtures).join(" "));
 }
-
-exports.getFixtureInstallFilters = getFixtureInstallFilters;
-exports.getFixtureShard = getFixtureShard;
-exports.parseFixtureShardArgs = parseFixtureShardArgs;
