@@ -2,11 +2,11 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const VITEST_EXAMPLES_DIRECTORY = resolve(
-	__dirname,
+	import.meta.dirname,
 	"../../fixtures/vitest-plugin-examples"
 );
 
-if (require.main === module) {
+if (import.meta.main) {
 	console.log("::group::Checking fixtures");
 	const errors = [
 		...checkFixtures(),
@@ -20,7 +20,7 @@ if (require.main === module) {
 }
 
 function getFixtures() {
-	const fixturesDirectory = resolve(__dirname, "../../fixtures");
+	const fixturesDirectory = resolve(import.meta.dirname, "../../fixtures");
 	const allFixtureDirectories = readdirSync(fixturesDirectory);
 	return allFixtureDirectories
 		.map((dir) => {

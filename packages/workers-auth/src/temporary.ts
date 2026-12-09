@@ -5,7 +5,8 @@ import {
 	getCloudflareApiBaseUrl,
 	UserError,
 } from "@cloudflare/workers-utils";
-import { fetch, Headers } from "undici";
+import { fetch } from "@cloudflare/workers-utils/http-transport";
+import { Headers } from "undici";
 import { POW_MAX_ITERATIONS, solveChallenge } from "./pow";
 import type {
 	TemporaryAccountStorage,

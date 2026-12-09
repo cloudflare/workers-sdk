@@ -25,11 +25,11 @@
  *      excluded because ranges there are intentional and generally necessary.
  */
 
-import { loadCatalog } from "./validate-catalog-usage";
+import { loadCatalog } from "./validate-catalog-usage.ts";
 import {
 	getPublicPackages,
 	type PackageJSON,
-} from "./validate-package-dependencies";
+} from "./validate-package-dependencies.ts";
 
 /**
  * Matches an exact semantic version: MAJOR.MINOR.PATCH with optional
@@ -137,7 +137,7 @@ export async function checkPinnedDependencies(): Promise<string[]> {
 	return errors;
 }
 
-if (require.main === module) {
+if (import.meta.main) {
 	console.log("::group::Checking dependency version pinning");
 	checkPinnedDependencies()
 		.then((errors) => {

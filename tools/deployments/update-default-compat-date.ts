@@ -22,8 +22,8 @@
  * `workerd` bumps (see `tools/dependabot/generate-dependabot-pr-changesets.ts`).
  *
  * Usage:
- *   node -r esbuild-register tools/deployments/update-default-compat-date.ts
- *   node -r esbuild-register tools/deployments/update-default-compat-date.ts check
+ *   node tools/deployments/update-default-compat-date.ts
+ *   node tools/deployments/update-default-compat-date.ts check
  *
  * @see https://github.com/cloudflare/workerd/blob/main/src/workerd/io/BUILD.bazel
  */
@@ -31,9 +31,9 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
-import { loadCatalog } from "./validate-catalog-usage";
+import { loadCatalog } from "./validate-catalog-usage.ts";
 
-const ROOT = resolve(__dirname, "../..");
+const ROOT = resolve(import.meta.dirname, "../..");
 
 export const DEFAULT_COMPAT_DATE_PATH =
 	"packages/workers-utils/src/default-compat-date.ts";
@@ -61,7 +61,7 @@ export function getCompatDateForWorkerdVersion(version: string): string {
 		throw new Error(
 			`Could not derive a compatibility date from the workerd version "${version}". ` +
 				`Expected "1.<YYYYMMDD>.<patch>". If workerd's versioning scheme has ` +
-				`changed, update ${__filename}.`
+				`changed, update ${import.meta.filename}.`
 		);
 	}
 	const [, year, month, day] = match;
@@ -99,7 +99,7 @@ export function getPinnedWorkerdCompatDate(): string {
  * nothing here depends on workerd's internal structure.
  *
  * `workerd` is a non-optional dependency of miniflare and this script cannot run
- * before `pnpm install` (it is loaded through `esbuild-register`), so there is no
+ * before `pnpm install` (it imports installed packages such as `tinyglobby`), so there is no
  * legitimate state in which it is missing. Throws rather than reporting absence.
  */
 export function getInstalledWorkerdVersion(): string {
@@ -195,7 +195,7 @@ export function checkDefaultCompatDate(): number {
 	return 0;
 }
 
-if (require.main === module) {
+if (import.meta.main) {
 	try {
 		if (process.argv[2] === "check") {
 			process.exit(checkDefaultCompatDate());
