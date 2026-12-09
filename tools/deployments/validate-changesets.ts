@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import parseChangeset from "@changesets/parse";
+import { parseChangesetFile } from "@changesets/parse";
 import { parse } from "semver";
 
 if (import.meta.main) {
@@ -53,7 +53,12 @@ export function validateChangesets(
 	}
 	changesets.map(({ file, contents }) => {
 		try {
-			const changeset = parseChangeset(contents);
+			const changeset = parseChangesetFile(contents);
+			if (changeset.metadata !== undefined) {
+				errors.push(
+					`Changeset frontmatter metadata ("_") is not supported by the release workflow at "${file}". Put attribution overrides in the changeset body instead.`
+				);
+			}
 			for (const release of changeset.releases) {
 				const targetPackage = packages.get(release.name);
 				if (!targetPackage) {
@@ -78,15 +83,10 @@ export function validateChangesets(
 						`Major version bumps are not allowed for package "${release.name}" in changeset at "${file}".`
 					);
 				}
-				if (!["major", "minor", "patch", "none"].includes(release.type)) {
-					errors.push(
-						`Invalid type "${release.type}" for package "${release.name}" in changeset at "${file}".`
-					);
-				}
 			}
 		} catch (e) {
 			if (e instanceof Error) {
-				errors.push(e.toString() + `at file "${file}"`);
+				errors.push(`${e.message}\nIn changeset at "${file}".`);
 			} else {
 				throw e;
 			}

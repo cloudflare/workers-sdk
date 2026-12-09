@@ -61,9 +61,21 @@
 				"WRANGLER_BASIN_SQL_AUTH_TOKEN"
 			]
 		},
+		"generate-json-schema": {
+			// Takes under a second, so caching it would cost more than it saves.
+			"cache": false
+		},
 		"test:ci": {
-			"dependsOn": ["build"],
-			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tools/test/vitest-shard.cjs"],
+			// The unit tests run from source. Of Wrangler's own build outputs they
+			// only read `config-schema.json`, so they wait on that instead of the
+			// full build, which takes ~30s in CI after every Wrangler change.
+			"dependsOn": ["^build", "generate-json-schema"],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/tools/test/vitest-shard.cjs",
+				"$TURBO_ROOT$/tools/test/vitest-duration-sequencer.ts",
+				"$TURBO_ROOT$/tools/test/vitest-shard-estimates.ts"
+			],
 			"env": ["CI_TEST_SHARD", "VITEST", "NODE_DEBUG", "MINIFLARE_WORKERD_PATH"]
 		},
 		"test:e2e": {

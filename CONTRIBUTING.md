@@ -187,7 +187,7 @@ When doing normal development, you may want to run these checks individually.
 
 The code is checked for type errors by [TypeScript](https://www.typescriptlang.org/).
 
-- Type check all the code in the repository
+- Type check all the code in the repository. This builds the packages, generates Worker types, and then checks every project that the packages' `check:type` and `type:tests` scripts check, in one `tsrs -b` run. To check one package, run its own script, for example `pnpm run check:type --filter wrangler`.
 
   ```sh
   pnpm run check:type

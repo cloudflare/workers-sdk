@@ -5,10 +5,11 @@ import { createMetadataObject } from "@cloudflare/pages-shared/metadata-generato
 import { parseHeaders } from "@cloudflare/workers-shared/utils/configuration/parseHeaders";
 import { parseRedirects } from "@cloudflare/workers-shared/utils/configuration/parseRedirects";
 import { createFileHasher } from "@cloudflare/workers-utils/asset-hash";
+import { getDefaultHttpDispatcher } from "@cloudflare/workers-utils/http-transport";
 import { watch } from "chokidar";
 import { getType } from "mime";
 import { fetch, Request, Response } from "miniflare";
-import { Dispatcher, getGlobalDispatcher } from "undici";
+import { Dispatcher } from "undici";
 import type { Options } from "./pages-assets-types";
 import type { Metadata } from "@cloudflare/pages-shared/asset-server/metadata";
 import type {
@@ -85,7 +86,7 @@ export async function generateASSETSBinding(
  * global Dispatcher by a call to `setGlobalDispatcher()`.
  */
 class ProxyDispatcher extends Dispatcher {
-	private dispatcher: Dispatcher = getGlobalDispatcher();
+	private dispatcher: Dispatcher = getDefaultHttpDispatcher();
 
 	constructor(private host: string | null) {
 		super();

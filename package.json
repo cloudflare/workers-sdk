@@ -11,7 +11,7 @@
 	"author": "wrangler@cloudflare.com",
 	"scripts": {
 		"build": "dotenv -- turbo build",
-		"check": "pnpm check:fixtures && pnpm check:private-packages && pnpm check:package-deps && pnpm check:catalog && pnpm check:pinned-deps && pnpm check:compat-date && pnpm check:deployments && pnpm check:workflows && node lint-turbo.mjs && dotenv -- turbo check:lint check:type check:format type:tests",
+		"check": "pnpm check:repo && pnpm check:type && dotenv -- turbo check:lint check:format",
 		"check:catalog": "node tools/deployments/validate-catalog-usage.ts",
 		"check:compat-date": "node tools/deployments/update-default-compat-date.ts check",
 		"check:deployments": "node tools/deployments/deploy-non-npm-packages.ts check",
@@ -21,7 +21,8 @@
 		"check:package-deps": "pnpm build && node tools/deployments/validate-package-dependencies.ts",
 		"check:pinned-deps": "node tools/deployments/validate-pinned-dependencies.ts",
 		"check:private-packages": "node tools/deployments/validate-private-packages.ts",
-		"check:type": "dotenv -- turbo check:type type:tests",
+		"check:repo": "pnpm check:fixtures && pnpm check:private-packages && pnpm check:package-deps && pnpm check:catalog && pnpm check:pinned-deps && pnpm check:compat-date && pnpm check:deployments && pnpm check:workflows && node lint-turbo.mjs",
+		"check:type": "dotenv -- turbo build typegen && node tools/test/check-types.ts",
 		"check:workflows": "node tools/github-workflow-helpers/validate-action-pinning.ts",
 		"dev": "dotenv -- turbo dev",
 		"fix": "oxlint --fix --type-aware && pnpm run prettify",
@@ -40,9 +41,9 @@
 		"deprecate-packages": "node tools/deployments/deprecate.ts"
 	},
 	"dependencies": {
-		"@changesets/changelog-github": "^0.5.0",
-		"@changesets/cli": "^2.29.7",
-		"@changesets/parse": "^0.4.1",
+		"@changesets/changelog-github": "^1.0.1",
+		"@changesets/cli": "^3.1.0",
+		"@changesets/parse": "^1.1.0",
 		"@cloudflare/oxlint-config": "^0.2.0",
 		"@manypkg/cli": "^0.23.0",
 		"@types/node": "catalog:default",
