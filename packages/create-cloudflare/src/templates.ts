@@ -16,7 +16,11 @@ import {
 	writeFile,
 	writeJSON,
 } from "helpers/files";
-import { REMOTE_TEMPLATE_ID } from "helpers/remoteTemplate";
+import {
+	REMOTE_TEMPLATE_ID,
+	toDegitSource,
+	UnsupportedTemplateBranchError,
+} from "helpers/remoteTemplate";
 import { assertVitePlusNodeVersion } from "helpers/vitePlus";
 import analogTemplate from "templates/analog/c3";
 import angularTemplate from "templates/angular/c3";
@@ -1008,47 +1012,13 @@ export async function downloadRemoteTemplate(
 		intoFolder?: string;
 	} = {}
 ) {
-	const ghRegex =
-		/^https:\/\/github\.com\/(?<user>[\w-]+)\/(?<repo>[\w.-]+)(?:\/(?<path>.*))?$/;
-
 	let errorMessage = `Failed to clone remote template: ${src}`;
 	try {
 		// degit runs `git clone` internally which may prompt for credentials if required
 		// Avoid using a `spinner()` during this operation -- use updateStatus instead.
 		updateStatus(`Cloning template from: ${blue(src)}`);
 
-		// Add support for `https://github.com/<owner>/<repo>/tree/main/[<sub/directory>]` format
-		// Subdirectories are only supported for the 'main' branch in this format
-		if (src.startsWith("https://github.com/")) {
-			const match = src.match(ghRegex);
-			if (match?.groups) {
-				const { user, repo, path } = match.groups;
-
-				const pathSegments = (path ?? "").split("/").filter((s) => s !== "");
-
-				let branch = "";
-
-				if (pathSegments[0] === "tree" && pathSegments.length >= 2) {
-					// The URL contains a branch.
-					// Subdirectories are only supported for the 'main' branch.
-					branch = pathSegments[1];
-
-					if (branch !== "main") {
-						errorMessage +=
-							"\nUse the format \"github:<owner>/<repo>/sub/directory[#<branch>]\" to clone a specific branch other than 'main'";
-						throw new Error("Unsupported format");
-					}
-
-					pathSegments.splice(0, 2); // Remove 'tree' and branch name
-				}
-
-				src = `github:${user}/${repo}${
-					pathSegments.length > 0 ? `/${pathSegments.join("/")}` : ""
-				}${branch ? `#${branch}` : ""}`;
-			}
-		}
-
-		const emitter = degit(src, {
+		const emitter = degit(toDegitSource(src), {
 			cache: false,
 			verbose: false,
 			force: true,
@@ -1060,7 +1030,10 @@ export async function downloadRemoteTemplate(
 		await emitter.clone(tmpDir);
 
 		return tmpDir;
-	} catch {
+	} catch (error) {
+		if (error instanceof UnsupportedTemplateBranchError) {
+			errorMessage += `\n${error.message}`;
+		}
 		updateStatus(`${brandColor("template")} ${dim("failed")}`);
 		throw new Error(errorMessage);
 	}

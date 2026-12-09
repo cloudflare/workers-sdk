@@ -4,11 +4,57 @@ import type { C3Context } from "types";
 export const REMOTE_TEMPLATE_ID = "remote-template";
 
 /**
- * The repository path of the templates that C3 ships. The "Template from a
- * GitHub repo" prompt offers one of them as its default.
+ * Matches the degit sources of the templates that C3 ships, on the default
+ * branch. The "Template from a GitHub repo" prompt offers one of them as its
+ * default.
  */
-const C3_TEMPLATES_REPOSITORY_PATH =
-	"cloudflare/workers-sdk/packages/create-cloudflare/templates/";
+const C3_TEMPLATE_SOURCE_REGEX =
+	/^(?:github:)?cloudflare\/workers-sdk\/packages\/create-cloudflare\/templates\/[^#]+(?:#main)?$/i;
+
+const GITHUB_URL_REGEX =
+	/^https:\/\/github\.com\/(?<user>[\w-]+)\/(?<repo>[\w.-]+)(?:\/(?<path>.*))?$/;
+
+/** Thrown when a GitHub URL names a branch other than `main`. */
+export class UnsupportedTemplateBranchError extends Error {
+	constructor() {
+		super(
+			"Use the format \"github:<owner>/<repo>/sub/directory[#<branch>]\" to clone a specific branch other than 'main'"
+		);
+	}
+}
+
+/**
+ * Converts a template source to a source that degit understands. degit does
+ * not support `https://github.com/<owner>/<repo>/tree/main/<sub/directory>`
+ * URLs, so GitHub URLs are converted to the `github:` shorthand. Other sources
+ * are returned unchanged.
+ *
+ * @param src - The template source passed to `--template`
+ * @returns The equivalent degit source
+ * @throws {UnsupportedTemplateBranchError} If a GitHub URL names a branch other than `main`
+ */
+export function toDegitSource(src: string): string {
+	const match = src.match(GITHUB_URL_REGEX);
+	if (!match?.groups) {
+		return src;
+	}
+	const { user, repo, path } = match.groups;
+	const pathSegments = (path ?? "").split("/").filter((s) => s !== "");
+
+	let branch = "";
+	if (pathSegments[0] === "tree" && pathSegments.length >= 2) {
+		// Subdirectories are only supported for the 'main' branch.
+		branch = pathSegments[1];
+		if (branch !== "main") {
+			throw new UnsupportedTemplateBranchError();
+		}
+		pathSegments.splice(0, 2);
+	}
+
+	return `github:${user}/${repo}${
+		pathSegments.length > 0 ? `/${pathSegments.join("/")}` : ""
+	}${branch ? `#${branch}` : ""}`;
+}
 
 /**
  * Checks whether the project is created from a remote template. Such a
@@ -33,10 +79,14 @@ export function isRemoteTemplate(ctx: C3Context): boolean {
  * @returns Whether the template is a remote template outside C3's own templates
  */
 export function isThirdPartyRemoteTemplate(ctx: C3Context): boolean {
-	const source = ctx.args.template;
-	const isC3Template =
-		source !== undefined &&
-		source.startsWith(C3_TEMPLATES_REPOSITORY_PATH) &&
-		!source.includes("#");
-	return isRemoteTemplate(ctx) && !isC3Template;
+	if (!isRemoteTemplate(ctx)) {
+		return false;
+	}
+	try {
+		return !C3_TEMPLATE_SOURCE_REGEX.test(
+			toDegitSource(ctx.args.template ?? "")
+		);
+	} catch {
+		return true;
+	}
 }

@@ -22,6 +22,9 @@ describe("isThirdPartyRemoteTemplate", () => {
 	test.for([
 		C3_DEFAULTS.template,
 		"cloudflare/workers-sdk/packages/create-cloudflare/templates/hello-world",
+		"github:cloudflare/workers-sdk/packages/create-cloudflare/templates/hello-world",
+		"https://github.com/cloudflare/workers-sdk/packages/create-cloudflare/templates/hello-world",
+		"https://github.com/cloudflare/workers-sdk/tree/main/packages/create-cloudflare/templates/hello-world",
 	])("is false for C3's own template %s", (template, { expect }) => {
 		const ctx = createRemoteContext(template);
 
@@ -33,6 +36,8 @@ describe("isThirdPartyRemoteTemplate", () => {
 		"someone/some-template",
 		"someone/workers-sdk/packages/create-cloudflare/templates/hello-world",
 		`${C3_DEFAULTS.template}#some-branch`,
+		"github:someone/workers-sdk/packages/create-cloudflare/templates/hello-world",
+		"https://github.com/cloudflare/workers-sdk/tree/some-branch/packages/create-cloudflare/templates/hello-world",
 	])("is true for %s", (template, { expect }) => {
 		expect(isThirdPartyRemoteTemplate(createRemoteContext(template))).toBe(
 			true
