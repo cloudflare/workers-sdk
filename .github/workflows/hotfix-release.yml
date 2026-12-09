@@ -80,6 +80,11 @@ jobs:
             echo "::error::npm dist-tag contains unsupported characters"
             exit 1
           fi
-          pnpm publish -r --tag "$NPM_TAG" --filter wrangler --filter miniflare
+          filters=(--filter wrangler --filter miniflare)
+          if [[ -f packages/create-cloudflare/package.json ]] &&
+            node -p 'require("./packages/create-cloudflare/package.json").version' | grep -q '^2\.'; then
+            filters+=(--filter create-cloudflare)
+          fi
+          pnpm publish -r --tag "$NPM_TAG" "${filters[@]}"
         env:
           NPM_TAG: ${{ inputs.label }}

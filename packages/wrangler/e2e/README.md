@@ -79,7 +79,7 @@ If you want to run a subset of tests (e.g. just one) while retaining the turbore
 For example, to run only the deployment tests:
 
 ```zsh
-WRANGLER_E2E_TEST_FILE=deploy.test pnpm test:e2e:wrangler
+WRANGLER_E2E_TEST_FILE=e2e/deploy.test.ts pnpm test:e2e --filter wrangler
 ```
 
 ## How tests are written
