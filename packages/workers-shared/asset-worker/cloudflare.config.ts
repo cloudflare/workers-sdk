@@ -18,10 +18,9 @@ export default defineConfig(({ mode }) => {
 				: fedProd
 					? "asset-worker-fed-prod"
 					: "asset-worker",
-			compatibilityDate: "2024-07-31",
+			compatibilityDate: "2024-09-23",
 			compatibilityFlags: [
 				"nodejs_compat",
-				"nodejs_compat_v2",
 				"enable_ctx_exports",
 				...(staging || fedProd ? ["enable_version_api"] : []),
 			],

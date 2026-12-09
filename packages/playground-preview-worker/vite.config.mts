@@ -1,21 +1,8 @@
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { defineConfig } from "vite";
 
-export default defineConfig(({ command, mode }) => ({
-	plugins: [
-		cloudflare({
-			config(config) {
-				if (command === "serve" && config.worker) {
-					// The Vite dev runner uses RPC.
-					config.worker.compatibilityFlags = [
-						...(config.worker.compatibilityFlags ?? []),
-						"rpc",
-					];
-				}
-				return config;
-			},
-		}),
-	],
+export default defineConfig(({ mode }) => ({
+	plugins: [cloudflare()],
 	define: {
 		ROOT: JSON.stringify(
 			mode === "testing"

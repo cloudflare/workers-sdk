@@ -10,8 +10,8 @@ export default defineConfig(({ mode }) => {
 		accountId: "e35fd947284363a46fd7061634477114",
 		worker: {
 			name,
-			compatibilityDate: "2023-08-17",
-			compatibilityFlags: ["nodejs_compat", "nodejs_compat_v2"],
+			compatibilityDate: "2024-09-23",
+			compatibilityFlags: ["nodejs_compat"],
 			entrypoint: "src/index.ts",
 			workersDev: false,
 			observability: { enabled: true },

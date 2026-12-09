@@ -4,7 +4,7 @@ export default defineConfig({
 	accountId: "e35fd947284363a46fd7061634477114",
 	worker: {
 		name: "edge-preview-authenticated-proxy",
-		compatibilityDate: "2023-03-28",
+		compatibilityDate: "2024-04-03",
 		entrypoint: "src/index.ts",
 		workersDev: false,
 		observability: {

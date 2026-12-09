@@ -18,12 +18,8 @@ export default defineConfig(({ mode }) => {
 				: fedProd
 					? "router-worker-fed-prod"
 					: "router-worker",
-			compatibilityDate: "2024-07-31",
-			compatibilityFlags: [
-				"nodejs_compat",
-				"nodejs_compat_v2",
-				"enable_ctx_exports",
-			],
+			compatibilityDate: "2024-09-23",
+			compatibilityFlags: ["nodejs_compat", "enable_ctx_exports"],
 			entrypoint: "src/worker.ts",
 			workersDev: false,
 			env: {
