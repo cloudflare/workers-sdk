@@ -43,7 +43,8 @@
 		"access": "public"
 	},
 	"scripts": {
-		"build": "unbuild"
+		"build": "unbuild",
+		"check:type": "tsrs --noEmit"
 	},
 	"devDependencies": {
 		"@types/node-unenv": "npm:@types/node@^22.14.0",

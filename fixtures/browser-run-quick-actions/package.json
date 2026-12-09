@@ -4,6 +4,7 @@
 	"description": "Fixture for the Browser Run binding's `quickAction()` method",
 	"type": "module",
 	"scripts": {
+		"check:type": "pnpm run typegen && tsrs --build",
 		"deploy": "cf deploy",
 		"dev": "cf dev",
 		"start": "cf dev",

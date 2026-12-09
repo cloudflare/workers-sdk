@@ -2,6 +2,7 @@
 	"name": "@fixture/node-env",
 	"private": true,
 	"scripts": {
+		"check:type": "tsrs",
 		"dev": "wrangler dev",
 		"test:ci": "vitest run",
 		"test:watch": "vitest"

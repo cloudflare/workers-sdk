@@ -4,6 +4,7 @@
 	"type": "module",
 	"scripts": {
 		"cf-typegen": "pnpm run \"/^typegen:.*/\"",
+		"check:type": "pnpm run typegen && node tsc-all.mjs",
 		"list": "vitest list",
 		"test": "vitest",
 		"test:ci": "vitest run",
