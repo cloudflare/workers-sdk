@@ -179,12 +179,25 @@ describe("resource provisioning", () => {
 			writeWranglerConfig({ main: "index.js", vars: { MY_VAR: "value" } });
 			mockServiceScriptData({ dispatchNamespace: "my-namespace" });
 			let secretsFetched = false;
+			let settingsFetched = false;
 			msw.use(
 				http.get(
 					"*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/secrets",
 					() => {
 						secretsFetched = true;
 						return HttpResponse.json(createFetchResult([]));
+					}
+				),
+				http.get(
+					"*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/settings",
+					() => {
+						settingsFetched = true;
+						return HttpResponse.json(
+							createFetchResult(null, false, [
+								{ code: 10007, message: "workers.api.error.script_not_found" },
+							]),
+							{ status: 404 }
+						);
 					}
 				)
 			);
@@ -196,6 +209,7 @@ describe("resource provisioning", () => {
 			await runWrangler("deploy --dispatch-namespace my-namespace");
 			expect(std.out).toContain("Uploaded test-name");
 			expect(secretsFetched).toBe(false);
+			expect(settingsFetched).toBe(true);
 		});
 	});
 
