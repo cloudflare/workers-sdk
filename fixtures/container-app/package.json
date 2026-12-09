@@ -9,7 +9,8 @@
 		"dev:registry": "wrangler dev -c ./wrangler.registry.jsonc",
 		"start": "wrangler dev",
 		"start:registry": "wrangler dev -c ./wrangler.registry.jsonc",
-		"test:ci": "vitest run"
+		"test:ci": "vitest run",
+		"type:tests": "tsrs -p ./tests/tsconfig.json"
 	},
 	"devDependencies": {
 		"@cloudflare/workers-tsconfig": "workspace:*",

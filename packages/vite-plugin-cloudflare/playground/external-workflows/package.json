@@ -4,6 +4,7 @@
 	"type": "module",
 	"scripts": {
 		"build:default": "vite build --app",
+		"check:type": "pnpm run typegen && tsrs --build",
 		"dev": "vite dev",
 		"preview": "vite preview",
 		"typegen": "cf workers types --include-runtime=false"
