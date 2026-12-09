@@ -27,13 +27,13 @@ jobs:
     steps:
       - run: curl -X POST https://devprod-status-bot.devprod.workers.dev/pr-project/workers-sdk/${{ github.event.number }}
 
-  check:
+  check-repo:
     timeout-minutes: 30
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-checks
       cancel-in-progress: ${{ github.head_ref != 'changeset-release/main' }}
 
-    name: "Checks"
+    name: "Checks (repository, types, and lint)"
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repo
@@ -53,8 +53,14 @@ jobs:
       - name: Check the changesets
         run: node -r esbuild-register tools/deployments/validate-changesets.ts
 
-      - name: Check for errors
-        run: pnpm run check --summarize
+      - name: Check repository
+        run: pnpm run check:repo
+        env:
+          CI_OS: ${{ runner.os }}
+          NODE_OPTIONS: "--max_old_space_size=8192"
+
+      - name: Check lint and formatting
+        run: pnpm exec dotenv -- turbo check:lint check:format
         env:
           CI_OS: ${{ runner.os }}
           NODE_OPTIONS: "--max_old_space_size=8192"
@@ -66,10 +72,19 @@ jobs:
       - name: Check Vite plugin build output
         run: node -r esbuild-register tools/test/check-built-entry-points.ts vite-plugin-cloudflare
 
-      - name: Check packed Wrangler and Miniflare types
-        run: pnpm run test:packed-types
+      # One tsrs run checks every package's type-check projects in a few
+      # seconds, so it shares this job's build instead of needing its own runners.
+      # This step and the ones after it run even when an earlier check failed, so
+      # one failure doesn't hide the others. It runs before the OpenAPI check,
+      # which regenerates files in place.
+      - name: Check types
+        if: ${{ !cancelled() }}
+        run: pnpm run check:type
+        env:
+          CI_OS: ${{ runner.os }}
 
       - name: Filter changed paths
+        if: ${{ !cancelled() }}
         uses: dorny/paths-filter@fbd0ab8f3e69293af611ebaee6363fc25e6d187d # v4.0.1
         id: changes
         with:
@@ -85,24 +100,28 @@ jobs:
               - 'packages/miniflare/openapi-ts.config.ts'
 
       - name: Check generated OpenAPI types are up to date
-        if: steps.changes.outputs.miniflare_openapi == 'true'
+        if: ${{ !cancelled() && steps.changes.outputs.miniflare_openapi == 'true' }}
         run: pnpm -F miniflare check:generate-api
 
       # Check for old Node.js version warnings and errors
       - name: Use Node.js v20
+        if: ${{ !cancelled() }}
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
           node-version: 20
 
       - name: Check for error message on Node.js v20
+        if: ${{ !cancelled() }}
         run: node packages/wrangler/src/__tests__/test-old-node-version.js error
 
       - name: Use Node.js v22.18
+        if: ${{ !cancelled() }}
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
           node-version: "22.18.0"
 
       - name: Check for error message just below the Node.js minimum
+        if: ${{ !cancelled() }}
         run: node packages/wrangler/src/__tests__/test-old-node-version.js error
 
       - name: Upload turbo logs
@@ -111,6 +130,58 @@ jobs:
         with:
           name: turbo-runs-checks
           path: .turbo/runs
+
+  # Packing and type-checking the published packages takes ~40s, which made
+  # the repository checks job the slowest job in cached runs.
+  check-packed-types:
+    timeout-minutes: 30
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-check-packed-types
+      cancel-in-progress: ${{ github.head_ref != 'changeset-release/main' }}
+
+    name: "Checks (packed types)"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Install Dependencies
+        uses: ./.github/actions/install-dependencies
+        with:
+          turbo-api: ${{ secrets.TURBO_API }}
+          turbo-team: ${{ secrets.TURBO_TEAM }}
+          turbo-token: ${{ secrets.TURBO_TOKEN }}
+          turbo-signature: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
+
+      # Builds every package that `test:packed-types` packs.
+      - name: Build Wrangler and Miniflare
+        run: pnpm exec dotenv -- turbo build --filter=wrangler --filter=miniflare
+        env:
+          CI_OS: ${{ runner.os }}
+
+      - name: Check packed Wrangler and Miniflare types
+        run: pnpm run test:packed-types
+
+  # Keep one stable required check for the repository checks.
+  check:
+    needs: [check-repo, check-packed-types]
+    if: always()
+    timeout-minutes: 5
+    name: "Checks"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all checks to pass
+        env:
+          REPO_RESULT: ${{ needs.check-repo.result }}
+          PACKED_TYPES_RESULT: ${{ needs.check-packed-types.result }}
+        run: |
+          if [ "$REPO_RESULT" != "success" ] || [ "$PACKED_TYPES_RESULT" != "success" ]; then
+            echo "Checks did not all pass: repository=$REPO_RESULT packed-types=$PACKED_TYPES_RESULT"
+            exit 1
+          fi
 
   test-partitions:
     timeout-minutes: 30
