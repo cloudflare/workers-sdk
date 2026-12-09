@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
+import { createConnection } from "node:net";
 import path from "node:path";
 import SCRIPT from "worker:artifacts/binding";
 import SCRIPT_WRAPPED_BINDING from "worker:artifacts/wrapped-binding";
@@ -98,28 +99,88 @@ export interface LocalArtifactsExplorerNamespaces {
 	unavailableReason?: string;
 }
 
+const PEER_PROBE_TIMEOUT_MS = 250;
+
+function parseHostPort(address: string): { host: string; port: number } | null {
+	const trimmed = address.trim();
+	const bracketMatch = /^\[([^\]]+)\]:(\d+)$/.exec(trimmed);
+	const host = bracketMatch
+		? bracketMatch[1]
+		: trimmed.slice(0, trimmed.lastIndexOf(":"));
+	const portText = bracketMatch
+		? bracketMatch[2]
+		: trimmed.slice(trimmed.lastIndexOf(":") + 1);
+	const port = Number(portText);
+	if (!host || !Number.isInteger(port) || port <= 0 || port > 65535) {
+		return null;
+	}
+	return { host, port };
+}
+
+function isDebugPortReachable(address: string): Promise<boolean> {
+	const parsed = parseHostPort(address);
+	if (!parsed) {
+		return Promise.resolve(false);
+	}
+	return new Promise<boolean>((resolve) => {
+		let settled = false;
+		const finish = (reachable: boolean) => {
+			if (settled) {
+				return;
+			}
+			settled = true;
+			socket.destroy();
+			resolve(reachable);
+		};
+		const socket = createConnection({
+			host: parsed.host,
+			port: parsed.port,
+		});
+		socket.setTimeout(PEER_PROBE_TIMEOUT_MS);
+		socket.once("connect", () => finish(true));
+		socket.once("timeout", () => finish(false));
+		socket.once("error", () => finish(false));
+	});
+}
+
 /**
- * Returns local Artifacts namespaces already hosted by a live peer instance
- * sharing the exact same canonical persistence root.
+ * Returns local Artifacts namespaces already hosted by a reachable peer
+ * instance sharing the exact same canonical persistence root.
  */
-function findPeerOwnedArtifactsNamespaces(
+async function findPeerOwnedArtifactsNamespaces(
 	registry: WorkerRegistry | undefined,
 	selfInstanceId: string | undefined,
 	canonicalRoot: string
-): Set<string> {
+): Promise<Set<string>> {
 	const owned = new Set<string>();
 	if (!registry) {
 		return owned;
 	}
-	for (const definition of Object.values(registry)) {
-		if (
-			definition.instanceId === selfInstanceId ||
-			definition.artifactsNamespaces?.root !== canonicalRoot
-		) {
+	const matchingDefinitions = Object.values(registry).filter(
+		(definition) =>
+			definition.instanceId !== selfInstanceId &&
+			definition.artifactsNamespaces?.root === canonicalRoot &&
+			typeof definition.debugPortAddress === "string"
+	);
+	const addresses = [
+		...new Set(
+			matchingDefinitions.map((definition) => definition.debugPortAddress)
+		),
+	];
+	const reachability = new Map(
+		await Promise.all(
+			addresses.map(
+				async (address) =>
+					[address, await isDebugPortReachable(address)] as const
+			)
+		)
+	);
+	for (const definition of matchingDefinitions) {
+		if (!reachability.get(definition.debugPortAddress)) {
 			continue;
 		}
 		for (const namespace of Object.keys(
-			definition.artifactsNamespaces.namespaces
+			definition.artifactsNamespaces?.namespaces ?? {}
 		)) {
 			owned.add(namespace);
 		}
@@ -131,10 +192,11 @@ function findPeerOwnedArtifactsNamespaces(
  * Computes which local Artifacts namespaces this instance hosts for the Local
  * Explorer:
  * - Ordinary dev sessions only host namespaces bound by their Workers.
- * - Shared-storage instances (such as `cf --local`) also discover persisted
- *   namespaces under `<persist>/artifacts/` plus `default`, skipping any
- *   namespace already hosted by a live peer in the dev registry so the explorer
- *   forwards to that single storage owner instead of opening storage twice.
+ * - Shared-storage explorer instances (such as `cf --local`) also discover
+ *   persisted namespaces under `<persist>/artifacts/` plus `default`, skipping
+ *   any namespace already hosted by a reachable peer in the dev registry so the
+ *   explorer forwards to that single storage owner instead of opening storage
+ *   twice.
  * Missing Git only disables locally-started unbound namespaces.
  */
 export async function getLocalArtifactsExplorerNamespaces(
@@ -164,7 +226,10 @@ export async function getLocalArtifactsExplorerNamespaces(
 		sharedOptions.resourcePersistencePath
 	);
 	const canonicalRoot = await canonicaliseArtifactsRoot(root);
-	if (!sharedOptions.unsafeEnableSharedStorage) {
+	if (
+		!sharedOptions.unsafeLocalExplorer ||
+		!sharedOptions.unsafeEnableSharedStorage
+	) {
 		return {
 			root: canonicalRoot,
 			namespaces: [...bound].sort(),
@@ -172,7 +237,7 @@ export async function getLocalArtifactsExplorerNamespaces(
 			allowPeerForwarding: false,
 		};
 	}
-	const peerOwned = findPeerOwnedArtifactsNamespaces(
+	const peerOwned = await findPeerOwnedArtifactsNamespaces(
 		peerRegistry,
 		selfInstanceId,
 		canonicalRoot

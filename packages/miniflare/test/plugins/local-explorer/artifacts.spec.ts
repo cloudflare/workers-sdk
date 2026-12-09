@@ -1,8 +1,12 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import path from "node:path";
 import { promisify } from "node:util";
 import { Miniflare, Response as MiniflareResponse } from "miniflare";
 import { describe, test, vi } from "vitest";
+import { canonicaliseArtifactsRoot } from "../../../src/plugins/artifacts/storage";
 import { CorePaths } from "../../../src/workers/core/constants";
 import {
 	zArtifactsNamespacesGetResponse,
@@ -796,6 +800,105 @@ export default {
 			status: 404,
 			code: 10200,
 		});
+	});
+
+	test("a stale dev-registry entry for a dead peer does not block `cf --local`", async ({
+		expect,
+	}) => {
+		const persist = await useTmp();
+		const registry = await useTmp();
+
+		// Obtain a loopback port that is guaranteed closed.
+		const closedPort = await new Promise<number>((resolve, reject) => {
+			const server = createServer();
+			server.once("error", reject);
+			server.listen(0, "127.0.0.1", () => {
+				const address = server.address();
+				const port = typeof address === "object" && address ? address.port : 0;
+				server.close((error) => (error ? reject(error) : resolve(port)));
+			});
+		});
+
+		const canonicalRoot = await canonicaliseArtifactsRoot(
+			path.join(persist, "artifacts")
+		);
+		// Simulate a crashed `wrangler dev` whose heartbeat file is still within
+		// the 90s stale window.
+		await writeFile(
+			path.join(registry, "crashed-dev"),
+			JSON.stringify({
+				protocol: "http",
+				host: "127.0.0.1",
+				port: closedPort,
+				debugPortAddress: `127.0.0.1:${closedPort}`,
+				instanceId: "dead-instance-id",
+				artifactsNamespaces: {
+					root: canonicalRoot,
+					namespaces: {
+						default: "artifacts:local-ns:dead",
+						"dead-only": "artifacts:local-ns:dead-only",
+					},
+				},
+			})
+		);
+
+		const cf = await startCfLocal(persist, registry);
+		useDispose(cf);
+
+		// Startup probed the dead debug port, so `default` opened locally and
+		// works seamlessly, while `dead-only` (only advertised by the dead peer)
+		// is skipped in list and returns a clean 503 Artifacts envelope directly.
+		const namespaces = await expectValidResponse(
+			await api(cf, ""),
+			zArtifactsNamespacesListResponse,
+			expect
+		);
+		expect(namespaces.result.map(({ namespace }) => namespace)).toEqual([
+			"default",
+		]);
+
+		const created = await expectValidResponse(
+			await api(cf, "/default/repos", "POST", { name: "after-crash" }),
+			zArtifactsReposCreateResponse,
+			expect,
+			201
+		);
+		expect(created.result.name).toBe("after-crash");
+
+		expect(await errorOf(await api(cf, "/dead-only"))).toEqual({
+			status: 503,
+			code: 10401,
+		});
+	});
+
+	test("shared storage without `unsafeLocalExplorer` starts no unbound Artifacts namespaces", async ({
+		expect,
+	}) => {
+		const persist = await useTmp();
+		const isolated = await useTmp();
+		const mf = new Miniflare({
+			inspectorPort: 0,
+			cf: false,
+			unsafeLocalExplorer: false,
+			unsafeEnableSharedStorage: true,
+			resourcePersistencePath: persist,
+			isolatedResourcePersistencePath: isolated,
+			unsafeDevRegistryPath: await useTmp(),
+			workers: [
+				{
+					config: {
+						name: "shared-no-explorer",
+						compatibilityDate: "2026-09-03",
+						manifest: singleModuleManifest(
+							`export default { fetch() { return new Response("ok"); } }`
+						),
+					},
+				},
+			],
+		});
+		await mf.ready;
+		useDispose(mf);
+		expect(existsSync(path.join(persist, "artifacts"))).toBe(false);
 	});
 
 	test("an explorer without Artifacts state starts no namespaces", async ({
