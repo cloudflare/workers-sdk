@@ -36,7 +36,10 @@ jobs:
           persist-credentials: false
 
       - name: "Fetch PR Head (for diff computation)"
-        run: git fetch origin +refs/pull/${{ github.event.pull_request.number }}/head
+        id: head
+        run: |
+          git fetch origin +refs/pull/${{ github.event.pull_request.number }}/head
+          echo "sha=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
         env:
           GITHUB_TOKEN: "${{ secrets.CODEOWNERS_GITHUB_PAT }}"
 
@@ -54,7 +57,8 @@ jobs:
       # code owner in CODEOWNERS, then approves when Codeowners Plus reports the
       # reviews satisfied, and withdraws its approval when they no longer are
       # (for example, after a push that needs codeowner review). Its approval
-      # is the merge gate.
+      # is the merge gate, so it only approves the commit Codeowners Plus
+      # checked: after a newer push, that push's run decides.
       - name: "Sync Approver Review"
         if: ${{ steps.codeowners.outcome == 'success' }}
         env:
@@ -62,6 +66,7 @@ jobs:
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           SATISFIED: ${{ fromJSON(steps.codeowners.outputs.data).success }}
+          CHECKED_SHA: ${{ steps.head.outputs.sha }}
         run: |
           bot_login=$(gh api user --jq .login)
           review_ids=$(gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/reviews" \
@@ -71,9 +76,15 @@ jobs:
               echo "${bot_login} has already approved"
               exit 0
             fi
+            head_sha=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq .head.sha)
+            if [ "${head_sha}" != "${CHECKED_SHA}" ]; then
+              echo "The PR moved on from ${CHECKED_SHA} to ${head_sha}; leaving it to that push's run"
+              exit 0
+            fi
             gh api --method POST "repos/${REPO}/pulls/${PR_NUMBER}/reviews" \
-              -f event=APPROVE -f body="Codeowners reviews satisfied" > /dev/null
-            echo "Approved as ${bot_login}"
+              -f commit_id="${CHECKED_SHA}" -f event=APPROVE \
+              -f body="Codeowners reviews satisfied" > /dev/null
+            echo "Approved ${CHECKED_SHA} as ${bot_login}"
             exit 0
           fi
           for review_id in $review_ids; do
