@@ -737,6 +737,11 @@ describe("convertToWranglerConfig", () => {
 							audience: "api://token-exchange",
 							alg: "RS256",
 						},
+						DEV_TOKEN: {
+							type: "oidc-token",
+							audience: "sts.amazonaws.com",
+							dev: { remote: true },
+						},
 					},
 				},
 				containers: [],
@@ -748,6 +753,7 @@ describe("convertToWranglerConfig", () => {
 					audience: "api://token-exchange",
 					alg: "RS256",
 				},
+				{ binding: "DEV_TOKEN", audience: "sts.amazonaws.com", remote: true },
 			]);
 		});
 
@@ -791,6 +797,7 @@ describe("convertToWranglerConfig", () => {
 							provider: "openai",
 							identityProviderId: "idp_abc123",
 							serviceAccountId: "svcacct_abc123",
+							dev: { remote: true },
 						},
 					},
 				},
@@ -830,6 +837,7 @@ describe("convertToWranglerConfig", () => {
 					provider: "openai",
 					identity_provider_id: "idp_abc123",
 					service_account_id: "svcacct_abc123",
+					remote: true,
 				},
 			]);
 		});

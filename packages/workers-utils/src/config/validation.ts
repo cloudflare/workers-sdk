@@ -5759,10 +5759,15 @@ const validateOidcTokenBinding: ValidatorFn = (diagnostics, field, value) => {
 		isValid = false;
 	}
 
+	if (!isRemoteValid(value, field, diagnostics)) {
+		isValid = false;
+	}
+
 	validateAdditionalProperties(diagnostics, field, Object.keys(value), [
 		"binding",
 		"audience",
 		"alg",
+		"remote",
 	]);
 
 	return isValid;
@@ -5819,6 +5824,8 @@ const validateFederatedCredentialBinding: ValidatorFn = (
 		"binding",
 		"provider",
 		"audience",
+		// Only for local development: it isn't uploaded.
+		"remote",
 		...fields.required,
 		...fields.optional,
 	]);
@@ -5874,6 +5881,10 @@ const validateFederatedCredentialBinding: ValidatorFn = (
 		diagnostics.errors.push(
 			`"${field}" bindings that set "subject" must also set "service_account" and "scopes", but got ${got}.`
 		);
+		isValid = false;
+	}
+
+	if (!isRemoteValid(entry, field, diagnostics)) {
 		isValid = false;
 	}
 

@@ -702,8 +702,12 @@ function extractBindings(
 		};
 	}
 
-	for (const { binding, ...credential } of previews?.federated_credentials ??
-		[]) {
+	// `remote` only applies to local development, and the API refuses it.
+	for (const {
+		binding,
+		remote: _remote,
+		...credential
+	} of previews?.federated_credentials ?? []) {
 		env[binding] = { type: "federated_credential", ...credential };
 	}
 

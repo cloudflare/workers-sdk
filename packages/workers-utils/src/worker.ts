@@ -395,6 +395,7 @@ export interface CfOidcToken {
 	binding: string;
 	audience: string;
 	alg?: "ES256" | "RS256";
+	remote?: boolean;
 }
 
 /** A binding that authenticates requests to a provider with credentials the Worker never holds. */

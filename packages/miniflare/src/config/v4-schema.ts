@@ -57,6 +57,43 @@ const JsonSchema: z.ZodType<Json> = z.lazy(() =>
 const RemoteProxyConnectionStringSchema =
 	z.custom<RemoteProxyConnectionString>();
 
+// Only the shape, under Wrangler's names: Miniflare proxies the binding, and
+// the API validates each field's format.
+const V4FederatedCredentialSchema = z
+	.discriminatedUnion("provider", [
+		z.object({
+			provider: z.literal("aws"),
+			role_arn: z.string(),
+			region: z.string(),
+		}),
+		z.object({
+			provider: z.literal("gcp"),
+			workload_identity_provider: z.string(),
+			service_account: z.string().optional(),
+			scopes: z.array(z.string()).optional(),
+			subject: z.string().optional(),
+			target_url: z.string().optional(),
+		}),
+		z.object({
+			provider: z.literal("anthropic"),
+			organization_id: z.string(),
+			federation_rule_id: z.string(),
+			service_account_id: z.string().optional(),
+			workspace_id: z.string().optional(),
+		}),
+		z.object({
+			provider: z.literal("openai"),
+			identity_provider_id: z.string(),
+			service_account_id: z.string(),
+		}),
+	])
+	.and(
+		z.object({
+			audience: z.string().optional(),
+			remoteProxyConnectionString: RemoteProxyConnectionStringSchema.optional(),
+		})
+	);
+
 const V4AssetConfigSchema = AssetConfigSchema.omit({
 	compatibility_date: true,
 	compatibility_flags: true,
@@ -546,6 +583,20 @@ const V4WorkerOptionsShapeSchema = z.object({
 			})
 		)
 		.optional(),
+	oidcTokens: z
+		.record(
+			z.string(),
+			z.object({
+				audience: z.string(),
+				alg: z.enum(["ES256", "RS256"]).optional(),
+				remoteProxyConnectionString:
+					RemoteProxyConnectionStringSchema.optional(),
+			})
+		)
+		.optional(),
+	federatedCredentials: z
+		.record(z.string(), V4FederatedCredentialSchema)
+		.optional(),
 	aiSearchNamespaces: z
 		.record(
 			z.string(),
@@ -836,6 +887,30 @@ export type V4RemoteBinding = {
 	remoteProxyConnectionString?: RemoteProxyConnectionString;
 };
 export type V4RemoteBindingWithName = V4RemoteBinding & { binding: string };
+/** A federated credential binding's provider and that provider's fields, under Wrangler's names. */
+export type V4FederatedCredential = (
+	| { provider: "aws"; role_arn: string; region: string }
+	| {
+			provider: "gcp";
+			workload_identity_provider: string;
+			service_account?: string;
+			scopes?: string[];
+			subject?: string;
+			target_url?: string;
+	  }
+	| {
+			provider: "anthropic";
+			organization_id: string;
+			federation_rule_id: string;
+			service_account_id?: string;
+			workspace_id?: string;
+	  }
+	| {
+			provider: "openai";
+			identity_provider_id: string;
+			service_account_id: string;
+	  }
+) & { audience?: string } & V4RemoteBinding;
 export type V4WorkerOptionsShape = {
 	[key: string]: unknown;
 	name?: string;
@@ -989,6 +1064,11 @@ export type V4WorkerOptionsShape = {
 	ai?: V4RemoteBindingWithName;
 	analyticsSql?: V4RemoteBindingWithName;
 	agentMemory?: Record<string, { namespace: string } & V4RemoteBinding>;
+	oidcTokens?: Record<
+		string,
+		{ audience: string; alg?: "ES256" | "RS256" } & V4RemoteBinding
+	>;
+	federatedCredentials?: Record<string, V4FederatedCredential>;
 	aiSearchNamespaces?: Record<
 		string,
 		{ namespace?: string; instance_name?: string } & V4RemoteBinding

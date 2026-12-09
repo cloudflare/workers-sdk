@@ -419,14 +419,17 @@ export function printBindings(
 
 	if (oidc_tokens.length > 0) {
 		output.push(
-			...oidc_tokens.map(({ binding, audience, alg }) => {
+			...oidc_tokens.map(({ binding, audience, alg, remote }) => {
 				return {
 					name: binding,
 					type: getBindingTypeFriendlyName("oidc_token"),
 					value: alg === undefined ? audience : `${audience}, ${alg}`,
-					// No local signer yet, and a remote proxy session would issue tokens
-					// for the proxy Worker's identity, not this one's.
-					mode: getMode(),
+					// There is no local signer. A remote proxy session issues tokens
+					// for the deployed Worker's development identity.
+					mode: getMode({
+						isSimulatedLocally:
+							remote && !context.remoteBindingsDisabled ? false : undefined,
+					}),
 				};
 			})
 		);
@@ -439,8 +442,14 @@ export function printBindings(
 					name: credential.binding,
 					type: getBindingTypeFriendlyName("federated_credential"),
 					value: describeFederatedCredential(credential),
-					// Like oidc_tokens: there's no local signer.
-					mode: getMode(),
+					// Like oidc_tokens: there's no local signer, so only a remote proxy
+					// session gets credentials, for the Worker's development identity.
+					mode: getMode({
+						isSimulatedLocally:
+							credential.remote && !context.remoteBindingsDisabled
+								? false
+								: undefined,
+					}),
 				};
 			})
 		);

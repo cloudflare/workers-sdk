@@ -259,8 +259,11 @@ export const KnownBindingSchema = z.discriminatedUnion("type", [
 			.max(2048)
 			.regex(/^[\x21-\x7e]+$/),
 		alg: z.enum(["ES256", "RS256"]).optional(),
+		// There's no local signer: `dev.remote` signs real tokens, as worker:<tag>:dev.
+		dev: RemoteBindingDevSchema.optional(),
 	}),
-	// Only the shape: the API validates each field's format.
+	// Only the shape: the API validates each field's format. As for an OIDC token,
+	// there's no local signer: `dev.remote` exchanges a worker:<tag>:dev token.
 	z.discriminatedUnion("provider", [
 		z.strictObject({
 			type: z.literal("federated-credential"),
@@ -268,6 +271,7 @@ export const KnownBindingSchema = z.discriminatedUnion("type", [
 			roleArn: z.string(),
 			region: z.string(),
 			audience: z.string().optional(),
+			dev: RemoteBindingDevSchema.optional(),
 		}),
 		z
 			.strictObject({
@@ -279,6 +283,7 @@ export const KnownBindingSchema = z.discriminatedUnion("type", [
 				subject: z.string().optional(),
 				targetUrl: z.string().optional(),
 				audience: z.string().optional(),
+				dev: RemoteBindingDevSchema.optional(),
 			})
 			.refine(
 				(value) =>
@@ -307,6 +312,7 @@ export const KnownBindingSchema = z.discriminatedUnion("type", [
 			serviceAccountId: z.string().optional(),
 			workspaceId: z.string().optional(),
 			audience: z.string().optional(),
+			dev: RemoteBindingDevSchema.optional(),
 		}),
 		z.strictObject({
 			type: z.literal("federated-credential"),
@@ -314,6 +320,7 @@ export const KnownBindingSchema = z.discriminatedUnion("type", [
 			identityProviderId: z.string(),
 			serviceAccountId: z.string(),
 			audience: z.string().optional(),
+			dev: RemoteBindingDevSchema.optional(),
 		}),
 	]),
 	z

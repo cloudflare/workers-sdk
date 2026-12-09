@@ -186,3 +186,44 @@ describe("binding fields omitted by the API", () => {
 		expect(result.nonDestructive).toBe(false);
 	});
 });
+
+describe("local-only `remote` flag", () => {
+	it.for([
+		{
+			field: "oidc_tokens",
+			metadata: {
+				type: "oidc_token",
+				name: "OIDC",
+				audience: "https://example.com",
+			},
+			local: { binding: "OIDC", audience: "https://example.com" },
+		},
+		{
+			field: "federated_credentials",
+			metadata: {
+				type: "federated_credential",
+				name: "AWS",
+				provider: "aws",
+				role_arn: "arn:aws:iam::123456789012:role/example",
+				region: "us-east-1",
+			},
+			local: {
+				binding: "AWS",
+				provider: "aws",
+				role_arn: "arn:aws:iam::123456789012:role/example",
+				region: "us-east-1",
+			},
+		},
+	] as const)(
+		"ignores `remote: true` on $field",
+		({ field, metadata, local }, { expect }) => {
+			const remote = mapWorkerMetadataBindings([metadata]);
+
+			expect(
+				getRemoteConfigDiff(remote, {
+					[field]: [{ ...local, remote: true }],
+				} as unknown as Config)
+			).toEqual({ diff: null, nonDestructive: true });
+		}
+	);
+});

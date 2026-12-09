@@ -227,10 +227,11 @@ export type WorkerMetadataBinding =
 			audience: string;
 			alg?: "ES256" | "RS256";
 	  }
+	// `remote` only applies to local development: it isn't uploaded.
 	| ({
 			type: "federated_credential";
 			name: string;
-	  } & DistributiveOmit<CfFederatedCredential, "binding">)
+	  } & DistributiveOmit<CfFederatedCredential, "binding" | "remote">)
 	| {
 			type: "logfwdr";
 			name: string;

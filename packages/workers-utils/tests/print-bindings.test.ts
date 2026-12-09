@@ -220,7 +220,7 @@ describe("printBindings", () => {
 		);
 	});
 
-	test("labels federated credential bindings as unsupported in local development", ({
+	test("labels federated credential bindings as unsupported in local development by default", ({
 		expect,
 	}) => {
 		const output = captureBindings(
@@ -238,20 +238,74 @@ describe("printBindings", () => {
 		expect(output).toMatch(/Federated Credential\s+not supported/);
 	});
 
-	test.for([false, true])(
-		"labels OIDC token bindings as unsupported in local development with remote bindings disabled=%s",
-		(remoteBindingsDisabled, { expect }) => {
+	test.for([
+		{ label: "explicit remote", disabled: false, mode: "remote" },
+		{
+			label: "explicit remote, remote disabled",
+			disabled: true,
+			mode: "not supported",
+		},
+	])(
+		"labels federated credential bindings as $mode in local development for $label",
+		({ disabled, mode }, { expect }) => {
+			const output = captureBindings(
+				{
+					ORDERS_AWS: {
+						type: "federated_credential",
+						provider: "aws",
+						role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+						region: "eu-west-1",
+						remote: true,
+					},
+				},
+				{ local: true, remoteBindingsDisabled: disabled }
+			);
+
+			expect(output).toMatch(new RegExp(`Federated Credential\\s+${mode}`));
+		}
+	);
+
+	test.for([
+		{
+			label: "default",
+			remote: undefined,
+			disabled: false,
+			mode: "not supported",
+		},
+		{
+			label: "explicit local",
+			remote: false,
+			disabled: false,
+			mode: "not supported",
+		},
+		{ label: "explicit remote", remote: true, disabled: false, mode: "remote" },
+		{
+			label: "default, remote disabled",
+			remote: undefined,
+			disabled: true,
+			mode: "not supported",
+		},
+		{
+			label: "explicit remote, remote disabled",
+			remote: true,
+			disabled: true,
+			mode: "not supported",
+		},
+	])(
+		"labels OIDC token bindings as $mode in local development for $label",
+		({ remote, disabled, mode }, { expect }) => {
 			const output = captureBindings(
 				{
 					API_TOKEN: {
 						type: "oidc_token",
 						audience: "https://api.example.com",
+						...(remote === undefined ? {} : { remote }),
 					},
 				},
-				{ local: true, remoteBindingsDisabled }
+				{ local: true, remoteBindingsDisabled: disabled }
 			);
 
-			expect(output).toMatch(/OIDC Token\s+not supported/);
+			expect(output).toMatch(new RegExp(`OIDC Token\\s+${mode}`));
 		}
 	);
 

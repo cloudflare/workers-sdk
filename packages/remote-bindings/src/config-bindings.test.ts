@@ -28,6 +28,12 @@ describe("getRemoteBindings", () => {
 						type: "otlp",
 						dev: { remote: true },
 					},
+					AWS_TOKEN: {
+						type: "oidc-token",
+						audience: "sts.amazonaws.com",
+						alg: "RS256",
+						dev: { remote: true },
+					},
 				},
 			})
 		).toEqual({
@@ -53,6 +59,91 @@ describe("getRemoteBindings", () => {
 			OTLP: {
 				type: "otlp",
 				remote: true,
+			},
+			AWS_TOKEN: {
+				type: "oidc_token",
+				audience: "sts.amazonaws.com",
+				alg: "RS256",
+				remote: true,
+			},
+		});
+	});
+
+	test("maps each federated credential provider's options", ({ expect }) => {
+		expect(
+			getRemoteBindings({
+				env: {
+					ORDERS_AWS: {
+						type: "federated-credential",
+						provider: "aws",
+						roleArn: "arn:aws:iam::123456789012:role/orders-worker",
+						region: "eu-west-1",
+						dev: { remote: true },
+					},
+					ORDERS_RUN: {
+						type: "federated-credential",
+						provider: "gcp",
+						workloadIdentityProvider:
+							"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+						serviceAccount: "orders@my-project.iam.gserviceaccount.com",
+						targetUrl: "https://orders-123.us-central1.run.app",
+						audience: "https://example.com/run",
+						dev: { remote: true },
+					},
+					CLAUDE: {
+						type: "federated-credential",
+						provider: "anthropic",
+						organizationId: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+						federationRuleId: "fdrl_01AbCdEfGh",
+						workspaceId: "wrkspc_01AbCdEfGh",
+					},
+					OPENAI: {
+						type: "federated-credential",
+						provider: "openai",
+						identityProviderId: "idp_abc123",
+						serviceAccountId: "svcacct_abc123",
+						dev: { remote: false },
+					},
+				},
+			})
+		).toEqual({
+			ORDERS_AWS: {
+				type: "federated_credential",
+				provider: "aws",
+				role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+				region: "eu-west-1",
+				audience: undefined,
+				remote: true,
+			},
+			ORDERS_RUN: {
+				type: "federated_credential",
+				provider: "gcp",
+				workload_identity_provider:
+					"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+				service_account: "orders@my-project.iam.gserviceaccount.com",
+				scopes: undefined,
+				subject: undefined,
+				target_url: "https://orders-123.us-central1.run.app",
+				audience: "https://example.com/run",
+				remote: true,
+			},
+			CLAUDE: {
+				type: "federated_credential",
+				provider: "anthropic",
+				organization_id: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+				federation_rule_id: "fdrl_01AbCdEfGh",
+				service_account_id: undefined,
+				workspace_id: "wrkspc_01AbCdEfGh",
+				audience: undefined,
+				remote: undefined,
+			},
+			OPENAI: {
+				type: "federated_credential",
+				provider: "openai",
+				identity_provider_id: "idp_abc123",
+				service_account_id: "svcacct_abc123",
+				audience: undefined,
+				remote: false,
 			},
 		});
 	});

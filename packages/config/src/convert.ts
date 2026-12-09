@@ -632,6 +632,7 @@ function convertBindingsAndAssets(
 						binding: name,
 						audience: binding.audience,
 						alg: binding.alg,
+						remote: binding.dev?.remote,
 					})
 				);
 				break;
@@ -646,6 +647,7 @@ function convertBindingsAndAssets(
 								role_arn: binding.roleArn,
 								region: binding.region,
 								audience: binding.audience,
+								remote: binding.dev?.remote,
 							})
 						);
 						break;
@@ -660,6 +662,7 @@ function convertBindingsAndAssets(
 								subject: binding.subject,
 								target_url: binding.targetUrl,
 								audience: binding.audience,
+								remote: binding.dev?.remote,
 							})
 						);
 						break;
@@ -673,6 +676,7 @@ function convertBindingsAndAssets(
 								service_account_id: binding.serviceAccountId,
 								workspace_id: binding.workspaceId,
 								audience: binding.audience,
+								remote: binding.dev?.remote,
 							})
 						);
 						break;
@@ -684,6 +688,7 @@ function convertBindingsAndAssets(
 								identity_provider_id: binding.identityProviderId,
 								service_account_id: binding.serviceAccountId,
 								audience: binding.audience,
+								remote: binding.dev?.remote,
 							})
 						);
 						break;

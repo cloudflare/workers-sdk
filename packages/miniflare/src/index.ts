@@ -4370,6 +4370,7 @@ export type {
 } from "./config/schema";
 export type {
 	V4DurableObject,
+	V4FederatedCredential,
 	V4FetchHandler,
 	V4IdEntry,
 	V4MiniflareOptions,
