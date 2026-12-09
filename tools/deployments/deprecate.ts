@@ -10,7 +10,7 @@ import { createInterface } from "node:readline";
  * peerDependencies).
  */
 export function buildDependantsGraph(
-	packagesDir: string = path.resolve(__dirname, "../../packages")
+	packagesDir: string = path.resolve(import.meta.dirname, "../../packages")
 ): Record<string, string[]> {
 	const packageDirs = readdirSync(packagesDir, { withFileTypes: true })
 		.filter((d) => d.isDirectory())
@@ -482,7 +482,7 @@ export async function main(argv: string[] = process.argv.slice(2)) {
 	console.log("\nDone.");
 }
 
-if (require.main === module) {
+if (import.meta.main) {
 	main().catch((err) => {
 		console.error(`Error: ${err.message}`);
 		process.exit(1);

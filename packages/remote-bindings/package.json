@@ -1,6 +1,6 @@
 {
 	"name": "@cloudflare/remote-bindings",
-	"version": "0.0.76",
+	"version": "0.0.78",
 	"private": true,
 	"homepage": "https://github.com/cloudflare/workers-sdk/tree/main/packages/remote-bindings#readme",
 	"bugs": {
@@ -29,7 +29,7 @@
 	},
 	"scripts": {
 		"build": "tsdown",
-		"check:type": "tsc",
+		"check:type": "tsrs",
 		"dev": "tsdown --watch",
 		"test:ci": "vitest run --passWithNoTests",
 		"test:watch": "vitest"

@@ -1,6 +1,10 @@
 import events from "node:events";
 import { getDockerPath } from "@cloudflare/workers-utils";
-import { fetch, Request } from "undici";
+import {
+	fetch,
+	getRequestDispatcher,
+} from "@cloudflare/workers-utils/http-transport";
+import { Request } from "undici";
 import { startDev } from "../dev/start-dev";
 import { run } from "../experimental-flags";
 import { logger } from "../logger";
@@ -280,5 +284,10 @@ export function parseRequestInput(
 	if (forward.body !== null && forward.headers.get("Content-Length") === "0") {
 		forward.headers.delete("Content-Length");
 	}
-	return [url, forward as RequestInit];
+	return [
+		url,
+		Object.assign(forward, {
+			dispatcher: init?.dispatcher ?? getRequestDispatcher(forward),
+		}),
+	];
 }

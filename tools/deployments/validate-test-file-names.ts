@@ -42,8 +42,8 @@ const SKIPPED_TEST_FILES: { patterns: string[]; expectedSuffixes: string[] }[] =
 		},
 	];
 
-if (require.main === module) {
-	const errors = validateTestFileNames(resolve(__dirname, "../.."));
+if (import.meta.main) {
+	const errors = validateTestFileNames(resolve(import.meta.dirname, "../.."));
 	if (errors.length > 0) {
 		console.error("::error::Test file names:" + errors.map((e) => `\n- ${e}`));
 		process.exit(1);
