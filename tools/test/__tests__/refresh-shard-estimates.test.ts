@@ -255,6 +255,27 @@ describe("refreshEstimates", () => {
 		);
 	});
 
+	it("does not list a fixture from fewer than three runs", ({ expect }) => {
+		addArtifact(
+			"1",
+			"turbo-runs-windows-latest-fixtures-1",
+			"runs/summary.json",
+			fixtureSummary({ slow: 60, quick: 4 })
+		);
+		for (const run of ["2", "3"]) {
+			addArtifact(
+				run,
+				"turbo-runs-windows-latest-fixtures-1",
+				"runs/summary.json",
+				fixtureSummary({ quick: 4 })
+			);
+		}
+
+		const result = refreshEstimates(root, artifacts, current);
+
+		expect(result.fixtures).toEqual({ defaultSeconds: 4, seconds: {} });
+	});
+
 	it("never rounds the fixture default to zero", ({ expect }) => {
 		for (const run of ["1", "2", "3"]) {
 			addArtifact(

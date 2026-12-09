@@ -285,9 +285,10 @@ function addVitestSamples(
  * and average the rest into one default.
  *
  * Turbo caches fixtures independently, and a cancelled shard leaves files
- * unsampled, so recent runs need not have measured every slow item. An item
- * listed today keeps its estimate until at least `MIN_RUNS` runs measured it,
- * and the default stays as it is when no faster item was measured. The default
+ * unsampled, so recent runs need not have measured every slow item. An item is
+ * only listed, or its estimate changed, once at least `MIN_RUNS` runs measured
+ * it, so one slow run cannot leave a sticky estimate. The default stays as it
+ * is when no faster item was measured. The default
  * is never zero: equal zero costs would put every unlisted item in one shard.
  *
  * @param samples Measured durations per item.
@@ -316,10 +317,13 @@ function splitEstimates(
 		}
 		const durations = samples.get(name) ?? [];
 		const listedSeconds = current.listed[name];
-		if (listedSeconds !== undefined && durations.length < MIN_RUNS) {
+		if (durations.length >= MIN_RUNS) {
+			estimates.push([name, median(durations), true]);
+		} else if (listedSeconds !== undefined) {
 			estimates.push([name, listedSeconds, false]);
 			kept++;
-		} else {
+		} else if (median(durations) < options.threshold) {
+			// Too few runs to list a new item, but enough to inform the default.
 			estimates.push([name, median(durations), true]);
 		}
 	}
