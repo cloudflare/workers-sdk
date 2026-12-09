@@ -266,9 +266,7 @@ To continue without logging in, rerun this command with \`--temporary\`. Wrangle
 		);
 		const parsed = JSON.parse(std.out);
 		// Both `id` columns are kept; the later one is numbered
-		expect(parsed[parsed.length - 1].results).toEqual([
-			{ id: 1, "id:1": 10 },
-		]);
+		expect(parsed[parsed.length - 1].results).toEqual([{ id: 1, "id:1": 10 }]);
 	});
 
 	describe("duration formatting", () => {
