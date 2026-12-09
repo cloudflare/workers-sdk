@@ -72,7 +72,7 @@ jobs:
       - name: Check Vite plugin build output
         run: node -r esbuild-register tools/test/check-built-entry-points.ts vite-plugin-cloudflare
 
-      # One tsrs run checks every project in the root `tsconfig.json` in a few
+      # One tsrs run checks every package's type-check projects in a few
       # seconds, so it shares this job's build instead of needing its own runners.
       # This step and the ones after it run even when an earlier check failed, so
       # one failure doesn't hide the others. It runs before the OpenAPI check,

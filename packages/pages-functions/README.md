@@ -187,7 +187,7 @@ From the repository root, install dependencies and run package tasks with:
 ```sh
 pnpm install
 pnpm run build --filter @cloudflare/pages-functions
-pnpm exec tsrs -b --noEmit packages/pages-functions
+pnpm run check:type --filter @cloudflare/pages-functions
 pnpm run test:ci --filter @cloudflare/pages-functions
 pnpm run dev --filter @cloudflare/pages-functions
 ```
