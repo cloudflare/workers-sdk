@@ -33,7 +33,7 @@ jobs:
       group: ${{ github.workflow }}-${{ github.ref }}-checks
       cancel-in-progress: ${{ github.head_ref != 'changeset-release/main' }}
 
-    name: "Checks (repository and lint)"
+    name: "Checks (repository, types, and lint)"
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repo
@@ -53,12 +53,18 @@ jobs:
       - name: Check the changesets
         run: node -r esbuild-register tools/deployments/validate-changesets.ts
 
-      # Type checks run in the `check-types` job; `pnpm check` runs both locally.
       - name: Check repository
         run: pnpm run check:repo
         env:
           CI_OS: ${{ runner.os }}
           NODE_OPTIONS: "--max_old_space_size=8192"
+
+      # One tsrs run checks every project in the root `tsconfig.json` in a few
+      # seconds, so it shares this job's build instead of needing its own runners.
+      - name: Check types
+        run: pnpm run check:type
+        env:
+          CI_OS: ${{ runner.os }}
 
       - name: Check lint and formatting
         run: pnpm exec dotenv -- turbo check:lint check:format
@@ -108,55 +114,6 @@ jobs:
           name: turbo-runs-checks
           path: .turbo/runs
 
-  # Type checking is the longest part of the repository checks, so it runs
-  # alongside lint instead of after it. It is CPU-bound (run 47865996161 ran
-  # ~2,100s of tasks in a 309s window on four vCPUs), so it is split across two
-  # runners: `packages/*`, and everything else.
-  check-types:
-    timeout-minutes: 30
-    concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-check-types-${{ matrix.group }}
-      cancel-in-progress: ${{ github.head_ref != 'changeset-release/main' }}
-
-    name: "Checks (types, ${{ matrix.group }})"
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - group: packages
-            filter: "./packages/*"
-          - group: others
-            filter: "!./packages/*"
-    steps:
-      - name: Checkout Repo
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Install Dependencies
-        uses: ./.github/actions/install-dependencies
-        with:
-          turbo-api: ${{ secrets.TURBO_API }}
-          turbo-team: ${{ secrets.TURBO_TEAM }}
-          turbo-token: ${{ secrets.TURBO_TOKEN }}
-          turbo-signature: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
-
-      - name: Check types
-        run: pnpm exec dotenv -- turbo check:type type:tests --filter="$TURBO_FILTER"
-        env:
-          CI_OS: ${{ runner.os }}
-          NODE_OPTIONS: "--max_old_space_size=8192"
-          TURBO_FILTER: ${{ matrix.filter }}
-
-      - name: Upload turbo logs
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: turbo-runs-check-types-${{ matrix.group }}
-          path: .turbo/runs
-
   # Packing and type-checking the published packages takes ~40s, which made
   # the repository checks job the slowest job in cached runs.
   check-packed-types:
@@ -193,7 +150,7 @@ jobs:
 
   # Keep one stable required check for the repository checks.
   check:
-    needs: [check-repo, check-types, check-packed-types]
+    needs: [check-repo, check-packed-types]
     if: always()
     timeout-minutes: 5
     name: "Checks"
@@ -202,11 +159,10 @@ jobs:
       - name: Require all checks to pass
         env:
           REPO_RESULT: ${{ needs.check-repo.result }}
-          TYPES_RESULT: ${{ needs.check-types.result }}
           PACKED_TYPES_RESULT: ${{ needs.check-packed-types.result }}
         run: |
-          if [ "$REPO_RESULT" != "success" ] || [ "$TYPES_RESULT" != "success" ] || [ "$PACKED_TYPES_RESULT" != "success" ]; then
-            echo "Checks did not all pass: repository=$REPO_RESULT types=$TYPES_RESULT packed-types=$PACKED_TYPES_RESULT"
+          if [ "$REPO_RESULT" != "success" ] || [ "$PACKED_TYPES_RESULT" != "success" ]; then
+            echo "Checks did not all pass: repository=$REPO_RESULT packed-types=$PACKED_TYPES_RESULT"
             exit 1
           fi
 
