@@ -38,9 +38,14 @@ async function assertGeneratedConfig(
 describe("Wrangler configuration corpus", () => {
 	runInTempDir();
 
-	it("discovers the repository corpus", ({ expect }) => {
-		expect(WRANGLER_CONFIG_PATHS.length).toBeGreaterThan(100);
-	});
+	it.for(["wrangler.json", "wrangler.jsonc"])(
+		"discovers %s files in the repository corpus",
+		(filename, { expect }) => {
+			expect(
+				WRANGLER_CONFIG_PATHS.map((configPath) => path.basename(configPath))
+			).toContain(filename);
+		}
+	);
 
 	it.for(WRANGLER_CONFIG_PATHS)(
 		"migrates %s",

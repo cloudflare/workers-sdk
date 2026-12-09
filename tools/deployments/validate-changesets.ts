@@ -76,6 +76,11 @@ export function validateChangesets(
 						release.name === "@cloudflare/runtime-types" &&
 						parse(targetPackage?.version ?? "")?.major === 0
 					) &&
+					!(
+						release.name === "create-cloudflare" &&
+						file === "retire-create-cloudflare.md" &&
+						parse(targetPackage?.version ?? "")?.major === 2
+					) &&
 					targetPackage?.["workers-sdk"]?.npmPrerelease === undefined &&
 					!isPrereleaseGraduation(targetPackage?.version)
 				) {

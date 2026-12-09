@@ -18,6 +18,24 @@ You can also run the turbo task directly if you want more fine grained control a
 pnpm test:e2e -F wrangler -- <extra-vitest-params>
 ```
 
+## Framework autoconfig
+
+The framework starter suite exercises `wrangler setup`, then builds and serves
+the resulting applications using their configured scripts. Run it separately on
+Node.js 24 (required by the SolidStart starter):
+
+```sh
+pnpm exec turbo test:e2e:autoconfig --filter=wrangler
+```
+
+Use `-- -t SvelteKit` to focus the suite on one framework. To also deploy to a
+disposable Cloudflare test account, set `WRANGLER_AUTOCONFIG_DEPLOY_TESTS=true`
+and provide the credentials below.
+
+The Nuxt UI and Next.js starters disable remote fonts and Cache Components,
+respectively, after setup so preview tests exercise the generated Workers
+configuration without depending on those starter-specific features.
+
 ## Configuration
 
 You can configure how these e2e tests are run:
@@ -80,10 +98,10 @@ account uses `wrangler-wildcard-test-`.
 ### Focusing on a single e2e test file
 
 If you want to run a subset of tests (e.g. just one) while retaining the turborepo cache for the builds of the dependencies, you can provide the list of test files via the `WRANGLER_E2E_TEST_FILE` environment variable.
-For example to run the C3 integration test file only:
+For example, to run only the deployment tests:
 
 ```zsh
-WRANGLER_E2E_TEST_FILE=c3-integration.test pnpm test:e2e:wrangler
+WRANGLER_E2E_TEST_FILE=e2e/deploy.test.ts pnpm test:e2e --filter wrangler
 ```
 
 ## How tests are written

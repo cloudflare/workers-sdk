@@ -1,0 +1,41 @@
+name: Wrangler Autoconfig E2E
+
+on:
+  merge_group:
+  pull_request:
+    paths:
+      - .github/actions/install-dependencies/**
+      - .github/workflows/e2e-autoconfig.yml
+      - packages/autoconfig/**
+      - packages/wrangler/**
+      - packages/mock-npm-registry/**
+      - package.json
+      - pnpm-lock.yaml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  autoconfig:
+    name: Framework starters (${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/install-dependencies
+        with:
+          node-version: "24"
+      - run: pnpm exec turbo test:e2e:autoconfig --filter=wrangler
+        env:
+          WRANGLER_AUTOCONFIG_SHARD: ${{ matrix.shard }}

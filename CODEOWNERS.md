@@ -96,7 +96,7 @@ Using `pull_request_target` (not `pull_request`) ensures the workflow has access
 
 ### PR touches only wrangler-team-owned code
 
-Example: changes to `packages/create-cloudflare/` or `packages/vite-plugin-cloudflare/`.
+Example: changes to `packages/vite-plugin-cloudflare/`.
 
 Only `@cloudflare/wrangler` approval is required. Once satisfied, the bot approves.
 

@@ -1,5 +1,5 @@
 import path from "node:path";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
 	test: {
@@ -8,6 +8,7 @@ export default defineConfig({
 		maxWorkers: 1,
 		isolate: false,
 		include: [process.env.WRANGLER_E2E_TEST_FILE || "e2e/**/*.test.ts"],
+		exclude: [...configDefaults.exclude, "e2e/autoconfig/frameworks.test.ts"],
 		outputFile: process.env.TEST_REPORT_PATH ?? ".e2e-test-report/index.html",
 		globalSetup: path.resolve(import.meta.dirname, "./validate-environment.ts"),
 		reporters: ["verbose", "html"],
