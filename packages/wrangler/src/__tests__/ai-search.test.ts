@@ -517,6 +517,69 @@ describe("ai-search commands", () => {
 			expect(capturedNamespace).toBe("default");
 		});
 
+		it("should list namespaces from every page in the picker", async ({
+			expect,
+		}) => {
+			const namespaces = Array.from({ length: 25 }, (_, i) => ({
+				name: `ns-${i + 1}`,
+				description: `Namespace ${i + 1}`,
+			}));
+			mockListTokens([MOCK_TOKEN]);
+			msw.use(
+				http.get(
+					"*/accounts/:accountId/ai-search/namespaces",
+					({ request }) => {
+						const page = Number(
+							new URL(request.url).searchParams.get("page") ?? 1
+						);
+						return HttpResponse.json(
+							createFetchResult(
+								namespaces.slice((page - 1) * 20, page * 20),
+								true,
+								[],
+								[],
+								{
+									page,
+									per_page: 20,
+									count: page === 1 ? 20 : 5,
+									total_count: 25,
+								}
+							)
+						);
+					}
+				)
+			);
+			mockSelect({
+				text: "Select a namespace:",
+				options: {
+					choices: [
+						{ title: "default", value: "default" },
+						...namespaces.map((ns) => ({
+							title: ns.name,
+							description: ns.description,
+							value: ns.name,
+						})),
+						{
+							title: "Create new namespace",
+							description: "Provision a brand-new namespace for this instance",
+							value: "__create_new__",
+						},
+					],
+					defaultOption: 0,
+				},
+				result: "ns-25",
+			});
+			mockConfirm({
+				text: "Configure custom metadata fields? (optional)",
+				result: false,
+			});
+			mockCreateInstance({ ...MOCK_INSTANCE, namespace: "ns-25" });
+			await runWrangler(
+				"ai-search create my-instance --type r2 --source my-bucket"
+			);
+			expect(std.out).toContain("Namespace:  ns-25");
+		});
+
 		it("should skip the interactive namespace picker when --json is passed", async ({
 			expect,
 		}) => {
