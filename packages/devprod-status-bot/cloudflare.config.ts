@@ -1,6 +1,6 @@
 import { bindings, defineConfig } from "cf/config";
 
-export default defineConfig(({ mode }) => ({
+export default defineConfig({
 	accountId: "e35fd947284363a46fd7061634477114",
 	worker: {
 		name: "devprod-status-bot",
@@ -13,12 +13,11 @@ export default defineConfig(({ mode }) => ({
 		},
 		env: {
 			AI: bindings.ai({}),
-			// The deployed Worker has these secrets provisioned separately.
-			ALERTS_WEBHOOK: mode === "development" && bindings.secret(),
-			API_ISSUES_WEBHOOK: mode === "development" && bindings.secret(),
-			GITHUB_PAT: mode === "development" && bindings.secret(),
-			PROD_TEAM_ONLY_WEBHOOK: mode === "development" && bindings.secret(),
-			PRESHARED_SECRET: mode === "development" && bindings.secret(),
+			ALERTS_WEBHOOK: bindings.secret(),
+			API_ISSUES_WEBHOOK: bindings.secret(),
+			GITHUB_PAT: bindings.secret(),
+			PROD_TEAM_ONLY_WEBHOOK: bindings.secret(),
+			PRESHARED_SECRET: bindings.secret(),
 		},
 	},
-}));
+});

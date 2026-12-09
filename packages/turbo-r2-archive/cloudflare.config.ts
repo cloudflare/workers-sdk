@@ -1,6 +1,6 @@
 import { bindings, defineConfig } from "cf/config";
 
-export default defineConfig(({ mode }) => ({
+export default defineConfig({
 	accountId: "e35fd947284363a46fd7061634477114",
 	worker: {
 		name: "turbo-r2-archive",
@@ -10,8 +10,7 @@ export default defineConfig(({ mode }) => ({
 			R2_ARTIFACT_ARCHIVE: bindings.r2({
 				name: "turbo-cache-v2",
 			}),
-			// The deployed Worker has this secret provisioned separately.
-			TURBO_TOKEN: mode === "development" && bindings.secret(),
+			TURBO_TOKEN: bindings.secret(),
 		},
 	},
-}));
+});

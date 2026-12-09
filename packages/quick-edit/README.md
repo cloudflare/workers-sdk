@@ -17,8 +17,8 @@ Use the built editor when developing patches. The Workers Assets file watcher us
   - installs dependencies
   - clones VSCode (currently v1.102.1)
   - applies the patches specified in `./patches`
-  - symlinks the top level packages within `workers-sdk`
 - Run `pnpm -F "@cloudflare/quick-edit" run custom:build`
+  - Copies the Quick Edit extension bundle and manifest, and the Solarflare theme files and manifest, into `web` for Vite.
   - This takes up to 15 mins to run
   - It's not `build` because it would then run when people run the top level `pnpm run build` to build other packages in the repository.
 
