@@ -173,7 +173,7 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
 ### Warm caches (warm-caches.yml)
 
 - Triggers
-  - Commits merged to the `main` branch that change `pnpm-lock.yaml` or the install action, on the Cloudflare fork.
+  - Commits merged to the `main` branch that change `pnpm-lock.yaml`, the install action or this workflow, on the Cloudflare fork.
   - A daily schedule, and manual dispatch.
 - Actions
   - Downloads Playwright's Chromium on each OS and saves it on `main`, unless that lockfile's browsers are already cached. Fixture partitions in `test-and-check.yml` restore it with the same key and paths.
