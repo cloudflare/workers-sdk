@@ -297,6 +297,86 @@ describe("Preview configuration conversion", () => {
 		expect(convertBinding("SECRET", binding, false)).toEqual({});
 	});
 
+	test("converts federated credential bindings, with placeholders for required IDs", ({
+		expect,
+	}) => {
+		const binding: Binding = {
+			type: "federated_credential",
+			provider: "gcp",
+			workload_identity_provider:
+				"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+			service_account: "vertex@my-project.iam.gserviceaccount.com",
+			audience: "https://example.com/workers",
+			// A field the API might add later, which isn't valid in config.
+			id: "unknown",
+		};
+
+		expect(convertBinding("VERTEX", binding, false)).toEqual({
+			config: {
+				federated_credentials: [
+					{
+						binding: "VERTEX",
+						provider: "gcp",
+						workload_identity_provider:
+							"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+						service_account: "vertex@my-project.iam.gserviceaccount.com",
+						audience: "https://example.com/workers",
+					},
+				],
+			},
+		});
+		const cloudRun = {
+			provider: "gcp",
+			workload_identity_provider:
+				"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+			service_account: "orders@my-project.iam.gserviceaccount.com",
+			target_url: "https://orders-123456789012.us-central1.run.app",
+		};
+		expect(
+			convertBinding(
+				"ORDERS_RUN",
+				{ type: "federated_credential", ...cloudRun },
+				false
+			)
+		).toEqual({
+			config: {
+				federated_credentials: [{ binding: "ORDERS_RUN", ...cloudRun }],
+			},
+		});
+		expect(
+			convertBinding(
+				"ORDERS_AWS",
+				{
+					type: "federated_credential",
+					provider: "aws",
+					role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+					region: "eu-west-1",
+				},
+				true
+			)
+		).toEqual({
+			config: {
+				federated_credentials: [
+					{
+						binding: "ORDERS_AWS",
+						provider: "aws",
+						role_arn: "<REPLACE_ME>",
+						region: "eu-west-1",
+					},
+				],
+			},
+		});
+		for (const provider of ["azure", "constructor"]) {
+			expect(
+				convertBinding(
+					"UNKNOWN",
+					{ type: "federated_credential", provider },
+					false
+				)
+			).toEqual({});
+		}
+	});
+
 	test("reports unsupported binding messages", ({ expect }) => {
 		expect(convertBinding("WORKFLOW", { type: "workflow" }, true)).toEqual({
 			bindingLimitationName: "Workflows",

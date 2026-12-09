@@ -1,6 +1,7 @@
 import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import {
+	describeFederatedCredential,
 	getCIOverrideName,
 	getWorkersCIBranchName,
 	UserError,
@@ -440,6 +441,8 @@ export function getBindingValue(binding: Binding): string {
 			return binding.alg
 				? `${binding.audience}, ${binding.alg}`
 				: String(binding.audience ?? "");
+		case "federated_credential":
+			return describeFederatedCredential(binding);
 		case "send_email":
 			return String(binding.destination_address ?? "");
 		default:
@@ -697,6 +700,11 @@ function extractBindings(
 			audience: token.audience,
 			...(token.alg !== undefined && { alg: token.alg }),
 		};
+	}
+
+	for (const { binding, ...credential } of previews?.federated_credentials ??
+		[]) {
+		env[binding] = { type: "federated_credential", ...credential };
 	}
 
 	if (previews?.browser) {

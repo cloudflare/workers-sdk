@@ -98,6 +98,57 @@ describe("Wrangler binding conversion", () => {
 		]);
 	});
 
+	it("converts a federated credential with its provider's options", ({
+		expect,
+	}) => {
+		const imports = new Set<string>();
+		const bindings = convertBindings(
+			{
+				federated_credentials: [
+					{
+						binding: "ORDERS_RUN",
+						provider: "gcp",
+						workload_identity_provider:
+							"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+						service_account: "orders@my-project.iam.gserviceaccount.com",
+						target_url: "https://orders-123.us-central1.run.app",
+						audience: "https://example.com/orders",
+					},
+				],
+			},
+			"",
+			imports,
+			() => {}
+		);
+
+		expect({ bindings, imports: [...imports] }).toMatchSnapshot();
+	});
+
+	it("reports federated credentials with an unsupported provider", ({
+		expect,
+	}) => {
+		const followUps: MigrationFollowUp[] = [];
+		const bindings = convertBindings(
+			{
+				federated_credentials: [
+					{ binding: "AZURE", provider: "azure" },
+					{ binding: "INHERITED", provider: "constructor" },
+				],
+			},
+			"",
+			new Set(),
+			(followUp) => followUps.push(followUp)
+		);
+
+		expect(bindings).toBeUndefined();
+		expect(followUps.map(({ code, sourcePath }) => [code, sourcePath])).toEqual(
+			[
+				["invalid-binding", "federated_credentials.0"],
+				["invalid-binding", "federated_credentials.1"],
+			]
+		);
+	});
+
 	it("converts a Hyperdrive local connection string", ({ expect }) => {
 		const followUps: MigrationFollowUp[] = [];
 		const bindings = convertBindings(

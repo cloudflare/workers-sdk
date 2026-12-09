@@ -486,6 +486,50 @@ describe("createWorkerUploadForm — bindings", () => {
 		});
 	});
 
+	describe("federated_credential bindings", () => {
+		it("should upload the provider and its fields flat, omitting unset ones", ({
+			expect,
+		}) => {
+			const bindings: StartDevWorkerInput["bindings"] = {
+				ORDERS_AWS: {
+					type: "federated_credential",
+					provider: "aws",
+					role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+					region: "eu-west-1",
+				},
+				GMAIL: {
+					type: "federated_credential",
+					provider: "gcp",
+					workload_identity_provider:
+						"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+					service_account: "mailer@my-project.iam.gserviceaccount.com",
+					scopes: ["https://www.googleapis.com/auth/gmail.send"],
+					subject: "alerts@example.com",
+					audience: "https://example.com/workers",
+				},
+			};
+			const form = createWorkerUploadForm(createEsmWorker(), bindings);
+			expect(getBindings(form)).toContainEqual({
+				name: "ORDERS_AWS",
+				type: "federated_credential",
+				provider: "aws",
+				role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+				region: "eu-west-1",
+			});
+			expect(getBindings(form)).toContainEqual({
+				name: "GMAIL",
+				type: "federated_credential",
+				provider: "gcp",
+				workload_identity_provider:
+					"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+				service_account: "mailer@my-project.iam.gserviceaccount.com",
+				scopes: ["https://www.googleapis.com/auth/gmail.send"],
+				subject: "alerts@example.com",
+				audience: "https://example.com/workers",
+			});
+		});
+	});
+
 	describe("singleton bindings", () => {
 		it.for([
 			{ bindingName: "BROWSER", type: "browser" as const },

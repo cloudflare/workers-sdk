@@ -2079,3 +2079,91 @@ describe("otlp bindings", () => {
 		expect(result.success).toBe(false);
 	});
 });
+
+describe("federated credential bindings", () => {
+	const valid = {
+		aws: {
+			type: "federated-credential",
+			provider: "aws",
+			roleArn: "arn:aws:iam::123456789012:role/orders-worker",
+			region: "eu-west-1",
+		},
+		gcp: {
+			type: "federated-credential",
+			provider: "gcp",
+			workloadIdentityProvider:
+				"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+			serviceAccount: "vertex@my-project.iam.gserviceaccount.com",
+			scopes: ["https://www.googleapis.com/auth/cloud-platform"],
+			subject: "admin@example.com",
+		},
+		cloudRun: {
+			type: "federated-credential",
+			provider: "gcp",
+			workloadIdentityProvider:
+				"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+			serviceAccount: "orders@my-project.iam.gserviceaccount.com",
+			targetUrl: "https://orders-123.us-central1.run.app",
+		},
+		anthropic: {
+			type: "federated-credential",
+			provider: "anthropic",
+			organizationId: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+			federationRuleId: "fdrl_01AbCdEfGh",
+			serviceAccountId: "svac_01AbCdEfGh",
+			workspaceId: "wrkspc_01AbCdEfGh",
+			audience: "https://api.anthropic.com",
+		},
+		openai: {
+			type: "federated-credential",
+			provider: "openai",
+			identityProviderId: "idp_abc123",
+			serviceAccountId: "svcacct_abc123",
+		},
+	};
+
+	it.for(Object.entries(valid))(
+		"accepts a %s credential",
+		([, binding], { expect }) => {
+			expect(BindingSchema.safeParse(binding).success).toBe(true);
+		}
+	);
+
+	it.for([
+		["an AWS credential without a region", { ...valid.aws, region: undefined }],
+		["a GCP subject without scopes", { ...valid.gcp, scopes: undefined }],
+		["GCP scopes that aren't a list", { ...valid.gcp, scopes: "x" }],
+		[
+			"an Anthropic credential without a rule ID",
+			{ ...valid.anthropic, federationRuleId: undefined },
+		],
+		["an audience that isn't a string", { ...valid.openai, audience: 1 }],
+		[
+			"another provider's field",
+			{ ...valid.aws, serviceAccount: "x@y.iam.gserviceaccount.com" },
+		],
+		["an unknown provider", { ...valid.aws, provider: "azure" }],
+		[
+			"a Cloud Run URL without a service account",
+			{ ...valid.cloudRun, serviceAccount: undefined },
+		],
+		[
+			"a Cloud Run URL with scopes",
+			{
+				...valid.cloudRun,
+				scopes: ["https://www.googleapis.com/auth/cloud-platform"],
+			},
+		],
+		[
+			"a Cloud Run URL with a subject",
+			{ ...valid.cloudRun, subject: "admin@example.com" },
+		],
+		[
+			"a Cloud Run URL on another provider",
+			{ ...valid.aws, targetUrl: "https://orders-123.us-central1.run.app" },
+		],
+		["no provider", { ...valid.aws, provider: undefined }],
+	])("rejects %s", ([, binding], { expect }) => {
+		expect(BindingSchema.safeParse(binding).success).toBe(false);
+	});
+});

@@ -458,6 +458,15 @@ export function mapWorkerMetadataBindings(
 							];
 						}
 						break;
+					case "federated_credential":
+						{
+							const { name, type: _type, ...credential } = binding;
+							configObj.federated_credentials = [
+								...(configObj.federated_credentials ?? []),
+								{ binding: name, ...credential },
+							];
+						}
+						break;
 					default: {
 						configObj.unsafe = {
 							bindings: [...(configObj.unsafe?.bindings ?? []), binding],
