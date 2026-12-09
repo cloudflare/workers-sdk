@@ -51,7 +51,8 @@ const PACKAGE_ROOTS: Record<RuntimePackage, string> = {
 /**
  * Read each package's per-file test durations from a runtime shard's Turbo log.
  * Tasks replayed from Turbo's cache are skipped, since their durations come
- * from an earlier run that may already have been counted.
+ * from an earlier run that may already have been counted. So are tasks that
+ * ran no test files.
  *
  * @param log Output of `turbo run test:ci --log-order=stream`.
  * @returns Timings for each package that ran its tests.
@@ -97,8 +98,11 @@ export function parseVitestLog(
 			timing.overheadSeconds = (testSeconds * (100 - share)) / share;
 		}
 	}
-	for (const pkg of replayed) {
-		timings.delete(pkg as RuntimePackage);
+	for (const [pkg, timing] of timings) {
+		// A task can fail before Vitest runs any file, e.g. in a pre-test check.
+		if (replayed.has(pkg) || Object.keys(timing.files).length === 0) {
+			timings.delete(pkg);
+		}
 	}
 	return timings;
 }
@@ -139,7 +143,8 @@ export function parseFixtureSummary(summary: string): Record<string, number> {
 
 /**
  * Build estimates from the `turbo-runs-*` artifacts of recent CI runs.
- * Tables without enough runs keep their current values.
+ * Tables without enough runs keep their current values, as do listed items
+ * that too few runs measured.
  *
  * @param root Workspace root, used to drop files and fixtures that no longer exist.
  * @param artifactsDir Directory holding `<run id>/<artifact name>/` folders.
@@ -202,23 +207,27 @@ export function refreshEstimates(
 				summary.push(`| ${pkg} (${os}) | ${runs} | kept | | |`);
 				continue;
 			}
-			const existing = [...samples.files].filter(([file]) =>
-				existsSync(path.join(root, PACKAGE_ROOTS[pkg], file))
-			);
-			const { listed, defaultSeconds } = splitEstimates(
-				existing,
-				MIN_LISTED_TEST_SECONDS
+			const table = vitest[pkg][os];
+			const { listed, kept, defaultSeconds } = splitEstimates(
+				samples.files,
+				{ listed: table.testSeconds, defaultSeconds: table.defaultTestSeconds },
+				{
+					digits: 1,
+					exists: (file) =>
+						existsSync(path.join(root, PACKAGE_ROOTS[pkg], file)),
+					threshold: MIN_LISTED_TEST_SECONDS,
+				}
 			);
 			const overhead = samples.overheadFiles
 				? round(samples.overheadSeconds / samples.overheadFiles, 1)
-				: vitest[pkg][os].fileOverheadSeconds;
+				: table.fileOverheadSeconds;
 			vitest[pkg][os] = {
-				defaultTestSeconds: round(defaultSeconds, 1),
+				defaultTestSeconds: defaultSeconds,
 				fileOverheadSeconds: overhead,
 				testSeconds: listed,
 			};
 			summary.push(
-				`| ${pkg} (${os}) | ${runs} | ${Object.keys(listed).length} files | ${round(defaultSeconds, 1)}s | ${overhead}s |`
+				`| ${pkg} (${os}) | ${runs} | ${Object.keys(listed).length} files (${kept} kept) | ${defaultSeconds}s | ${overhead}s |`
 			);
 		}
 	}
@@ -227,16 +236,21 @@ export function refreshEstimates(
 	if (fixtureRuns.size < MIN_RUNS) {
 		summary.push(`| fixtures (Windows) | ${fixtureRuns.size} | kept | | |`);
 	} else {
-		const existing = [...fixtureSamples].filter(([fixture]) =>
-			existsSync(path.join(root, "fixtures", fixture))
+		const { listed, kept, defaultSeconds } = splitEstimates(
+			fixtureSamples,
+			{
+				listed: current.fixtures.seconds,
+				defaultSeconds: current.fixtures.defaultSeconds,
+			},
+			{
+				digits: 0,
+				exists: (fixture) => existsSync(path.join(root, "fixtures", fixture)),
+				threshold: MIN_LISTED_FIXTURE_SECONDS,
+			}
 		);
-		const { listed, defaultSeconds } = splitEstimates(
-			existing,
-			MIN_LISTED_FIXTURE_SECONDS
-		);
-		fixtures = { defaultSeconds: round(defaultSeconds, 0), seconds: listed };
+		fixtures = { defaultSeconds, seconds: listed };
 		summary.push(
-			`| fixtures (Windows) | ${fixtureRuns.size} | ${Object.keys(listed).length} fixtures | ${fixtures.defaultSeconds}s | |`
+			`| fixtures (Windows) | ${fixtureRuns.size} | ${Object.keys(listed).length} fixtures (${kept} kept) | ${defaultSeconds}s | |`
 		);
 	}
 
@@ -269,24 +283,67 @@ function addVitestSamples(
 /**
  * List items at or above a threshold by their median duration, slowest first,
  * and average the rest into one default.
+ *
+ * Turbo caches fixtures independently, and a cancelled shard leaves files
+ * unsampled, so recent runs need not have measured every slow item. An item
+ * listed today keeps its estimate until at least `MIN_RUNS` runs measured it,
+ * and the default stays as it is when no faster item was measured. The default
+ * is never zero: equal zero costs would put every unlisted item in one shard.
+ *
+ * @param samples Measured durations per item.
+ * @param current The table being replaced.
+ * @param options Rounding for the default, an existence check that drops
+ * deleted items, and the minimum duration to list an item.
+ * @returns Listed items, how many kept their current estimate, and the default.
  */
-function splitEstimates(samples: [string, number[]][], threshold: number) {
-	const medians = samples
-		.map(([name, durations]) => [name, median(durations)] as const)
-		.sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1));
+function splitEstimates(
+	samples: Map<string, number[]>,
+	current: { listed: Record<string, number>; defaultSeconds: number },
+	options: {
+		digits: number;
+		exists: (name: string) => boolean;
+		threshold: number;
+	}
+) {
+	const estimates: [name: string, seconds: number, measured: boolean][] = [];
+	let kept = 0;
+	for (const name of new Set([
+		...Object.keys(current.listed),
+		...samples.keys(),
+	])) {
+		if (!options.exists(name)) {
+			continue;
+		}
+		const durations = samples.get(name) ?? [];
+		const listedSeconds = current.listed[name];
+		if (listedSeconds !== undefined && durations.length < MIN_RUNS) {
+			estimates.push([name, listedSeconds, false]);
+			kept++;
+		} else {
+			estimates.push([name, median(durations), true]);
+		}
+	}
+	estimates.sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1));
 	const listed: Record<string, number> = {};
 	const rest: number[] = [];
-	for (const [name, seconds] of medians) {
-		if (seconds >= threshold) {
+	for (const [name, seconds, measured] of estimates) {
+		if (seconds >= options.threshold) {
 			listed[name] = Math.round(seconds);
-		} else {
+		} else if (measured) {
 			rest.push(seconds);
 		}
 	}
+	const smallest = 10 ** -options.digits;
 	const defaultSeconds = rest.length
-		? rest.reduce((sum, seconds) => sum + seconds, 0) / rest.length
-		: 0;
-	return { listed, defaultSeconds };
+		? Math.max(
+				round(
+					rest.reduce((sum, seconds) => sum + seconds, 0) / rest.length,
+					options.digits
+				),
+				smallest
+			)
+		: current.defaultSeconds;
+	return { listed, kept, defaultSeconds };
 }
 
 function pushSample(

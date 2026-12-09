@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { beforeEach, describe, it } from "vitest";
+import { afterEach, beforeEach, describe, it } from "vitest";
+import { clean } from "../../clean/clean";
 import {
 	parseFixtureSummary,
 	parseVitestLog,
@@ -95,6 +96,16 @@ describe("parseVitestLog", () => {
 			overheadSeconds: 31,
 		});
 	});
+
+	it("ignores a task that failed before running any test file", ({
+		expect,
+	}) => {
+		const log = [
+			"miniflare:test:ci: cache miss, executing 1234",
+			"miniflare:test:ci: Error: Missing built entry point",
+		].join("\n");
+		expect(parseVitestLog(log).size).toBe(0);
+	});
 });
 
 describe("parseFixtureSummary", () => {
@@ -119,11 +130,13 @@ describe("refreshEstimates", () => {
 			"packages/wrangler/src/__tests__/fast.test.ts",
 			"fixtures/slow/package.json",
 			"fixtures/quick/package.json",
+			"fixtures/dev-registry/package.json",
 		]) {
 			mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
 			writeFileSync(path.join(root, file), "");
 		}
 	});
+	afterEach(() => clean([root]));
 
 	function addArtifact(
 		run: string,
@@ -185,7 +198,75 @@ describe("refreshEstimates", () => {
 			defaultSeconds: 2,
 			seconds: { slow: 30 },
 		});
-		expect(result.summary).toContain("| wrangler (Windows) | 3 | 1 files |");
+		expect(result.summary).toContain(
+			"| wrangler (Windows) | 3 | 1 files (0 kept) |"
+		);
 		expect(result.summary).toContain("| wrangler (macOS) | 1 | kept |");
+	});
+
+	it("does not count runs whose task ran no test files", ({ expect }) => {
+		for (const run of ["1", "2"]) {
+			addArtifact(
+				run,
+				"turbo-runs-windows-latest-runtime-1",
+				"ci-logs/runtime.log",
+				runtimeLog(30)
+			);
+		}
+		addArtifact(
+			"3",
+			"turbo-runs-windows-latest-runtime-1",
+			"ci-logs/runtime.log",
+			"wrangler:test:ci: cache miss, executing 1234\nwrangler:test:ci: Error"
+		);
+
+		const result = refreshEstimates(root, artifacts, current);
+
+		expect(result.vitest.wrangler.Windows).toEqual(
+			current.vitest.wrangler.Windows
+		);
+	});
+
+	it("keeps listed fixtures that too few runs measured and a positive default", ({
+		expect,
+	}) => {
+		// dev-registry ran in every run; Turbo replayed every other fixture.
+		for (const run of ["1", "2", "3"]) {
+			addArtifact(
+				run,
+				"turbo-runs-windows-latest-dev-registry-1",
+				"runs/summary.json",
+				fixtureSummary({ "dev-registry": 90 })
+			);
+		}
+		const withSlow = {
+			...current,
+			fixtures: { defaultSeconds: 10, seconds: { slow: 50 } },
+		};
+
+		const result = refreshEstimates(root, artifacts, withSlow);
+
+		expect(result.fixtures).toEqual({
+			defaultSeconds: 10,
+			seconds: { "dev-registry": 90, slow: 50 },
+		});
+		expect(result.summary).toContain(
+			"| fixtures (Windows) | 3 | 2 fixtures (1 kept) | 10s |"
+		);
+	});
+
+	it("never rounds the fixture default to zero", ({ expect }) => {
+		for (const run of ["1", "2", "3"]) {
+			addArtifact(
+				run,
+				"turbo-runs-windows-latest-fixtures-1",
+				"runs/summary.json",
+				fixtureSummary({ quick: 0.2 })
+			);
+		}
+
+		const result = refreshEstimates(root, artifacts, current);
+
+		expect(result.fixtures.defaultSeconds).toBe(1);
 	});
 });
