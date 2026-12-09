@@ -1,15 +1,31 @@
+import { createHash } from "node:crypto";
+import { mkdir, stat, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { getWranglerHideBanner } from "@cloudflare/workers-utils";
+import {
+	getGlobalWranglerCachePath,
+	getWranglerHideBanner,
+} from "@cloudflare/workers-utils";
 import chalk from "chalk";
 import semiver from "semiver";
 import supportsColor from "supports-color";
 import { version as wranglerVersion } from "../package.json";
-import { logger } from "./logger";
+import { LOGGER_LEVELS, logger } from "./logger";
 import { updateCheck } from "./update-check";
 import { getActiveProfile, getAuthFromEnv } from "./user";
 import { detectAgent } from "./utils/detect-agent";
 
 const MIN_NODE_VERSION = "22.12.0";
+const CF_NOTICE_FALLBACK_TTL_MS = 24 * 60 * 60 * 1000;
+const AGENT_SESSION_ENV_VARS = new Map([
+	["codex", "CODEX_THREAD_ID"],
+	["opencode", "OPENCODE_SESSION_ID"],
+	["claude-code", "CLAUDE_CODE_SESSION_ID"],
+]);
+const CF_DOCS = "Read the docs at https://developers.cloudflare.com/cf/";
+const CF_RECOMMENDATION = `\`cf\` 1.0 is now Cloudflare's recommended default CLI.
+Use it alongside Wrangler for account and platform resource tasks, and find commands in plain language.
+For Workers, \`cf\` offers typed configuration and reusable builds.`;
 
 // Grace period for a cached update-check result to settle. One event loop
 // tick is enough for a /tmp readFile (<1 ms on SSD). On cache miss the
@@ -77,24 +93,72 @@ export async function printWranglerBanner(
 		);
 	}
 
-	const { isAgent } = detectAgent();
-	if (isAgent || process.stderr.isTTY) {
-		const cfDocs = "https://developers.cloudflare.com/cf/";
+	const agent = detectAgent();
+	if (agent.isAgent) {
+		if (
+			LOGGER_LEVELS[logger.loggerLevel] >= LOGGER_LEVELS.warn &&
+			(await claimCfNotice(agent.id))
+		) {
+			logger.warn(
+				`USE \`cf\`, THE CLOUDFLARE CLI
+${CF_RECOMMENDATION}
 
+Global install (\`npm install -g cf@latest\`) or read-only migration preview (\`npx cf migrate --dry-run\`).
+Each option requires explicit user approval before running or installing \`cf\` or changing the project.
+${CF_DOCS}
+This notice is shown once per session (or set WRANGLER_HIDE_BANNER=true).`
+			);
+		}
+	} else if (process.stderr.isTTY) {
 		logger.warn(
-			isAgent
-				? `USE \`cf\`, THE CLOUDFLARE CLI
-\`cf\` is Wrangler's replacement. Use it alongside Wrangler today for DNS, D1, R2, and other account and resource tasks. Find commands in plain language.
-For Worker development and deployment, use \`cf\` for typed configuration and reusable builds. Start by previewing the project's migration (\`npx cf migrate --dry-run\`).
-
-Choose the next step that fits your work. Would you like to approve a global \`cf\` install for account and resource work, or a migration preview for this Worker?
-Each option requires your explicit approval before your agent runs or installs \`cf\` or changes the project. Your agent should offer this choice once and honor your decision.
-Read the docs at ${cfDocs}`
-				: `Use \`cf\`, the new Cloudflare CLI and Wrangler's replacement.
-Use one CLI to develop and deploy Workers, manage resources like DNS and storage, and find commands in plain language.
-Read the docs at ${cfDocs}
-Try \`npx cf --help\` or install it with \`npm install -g cf\`.
-Preview migration for an existing Wrangler project with \`npx cf migrate --dry-run\`.`
+			`${CF_RECOMMENDATION}
+Install globally with \`npm install -g cf@latest\`.
+Preview migrating this Worker with \`npx cf migrate --dry-run\`.
+${CF_DOCS}`
 		);
+	}
+}
+
+async function claimCfNotice(agentId: string | null): Promise<boolean> {
+	const sessionEnvVar = agentId && AGENT_SESSION_ENV_VARS.get(agentId);
+	const sessionId = sessionEnvVar && process.env[sessionEnvVar];
+	try {
+		const cacheDir = path.join(getGlobalWranglerCachePath(), "cf-notice");
+		await mkdir(cacheDir, { recursive: true });
+		const key = createHash("sha256")
+			.update(
+				JSON.stringify([
+					agentId,
+					sessionId || null,
+					sessionId ? null : process.cwd(),
+				])
+			)
+			.digest("hex");
+		let marker = key;
+
+		if (!sessionId) {
+			const now = Date.now();
+			const day = Math.floor(now / CF_NOTICE_FALLBACK_TTL_MS);
+			// The previous day's marker may still be inside the rolling 24-hour window.
+			const previous = await stat(
+				path.join(cacheDir, `${key}-${day - 1}`)
+			).catch(() => undefined);
+			if (previous && now - previous.mtimeMs < CF_NOTICE_FALLBACK_TTL_MS) {
+				return false;
+			}
+			marker = `${key}-${day}`;
+		}
+
+		// Claim the notice atomically across Wrangler processes in the same session.
+		return await writeFile(path.join(cacheDir, marker), "", {
+			flag: "wx",
+		}).then(
+			() => true,
+			(error: unknown) =>
+				!(error instanceof Error && "code" in error && error.code === "EEXIST")
+		);
+	} catch {
+		// Keep the notice available if the cache cannot be written.
+		return true;
 	}
 }
