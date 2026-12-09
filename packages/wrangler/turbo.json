@@ -63,7 +63,12 @@
 		},
 		"test:ci": {
 			"dependsOn": ["build"],
-			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tools/test/vitest-shard.cjs"],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/tools/test/vitest-shard.cjs",
+				"$TURBO_ROOT$/tools/test/vitest-duration-sequencer.ts",
+				"$TURBO_ROOT$/tools/test/vitest-shard-estimates.ts"
+			],
 			"env": ["CI_TEST_SHARD", "VITEST", "NODE_DEBUG", "MINIFLARE_WORKERD_PATH"]
 		},
 		"test:e2e": {
