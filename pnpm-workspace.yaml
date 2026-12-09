@@ -129,6 +129,7 @@ peerDependencyRules:
     "@remix-run/server-runtime>typescript": "6"
 
 patchedDependencies:
+  "@changesets/cli@3.1.0": "patches/@changesets__cli@3.1.0.patch"
   "@cloudflare/component-listbox@1.10.6": "patches/@cloudflare__component-listbox@1.10.6.patch"
   "toucan-js@4.0.0": "patches/toucan-js@4.0.0.patch"
   "postal-mime": "patches/postal-mime.patch"
