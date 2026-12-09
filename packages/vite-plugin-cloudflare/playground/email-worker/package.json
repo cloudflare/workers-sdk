@@ -4,6 +4,7 @@
 	"type": "module",
 	"scripts": {
 		"build:default": "vite build",
+		"check:type": "tsrs --build",
 		"dev": "vite dev",
 		"preview": "vite preview"
 	},

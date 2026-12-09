@@ -2,9 +2,11 @@
 	"name": "@fixture/workers-assets-run-first",
 	"private": true,
 	"scripts": {
+		"check:type": "tsrs",
 		"dev": "wrangler dev",
 		"test:ci": "vitest run",
-		"test:watch": "vitest"
+		"test:watch": "vitest",
+		"type:tests": "tsrs -p ./tests/tsconfig.json"
 	},
 	"devDependencies": {
 		"@cloudflare/workers-tsconfig": "workspace:*",

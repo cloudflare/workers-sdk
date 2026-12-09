@@ -22,7 +22,7 @@
 		"check:pinned-deps": "node -r esbuild-register tools/deployments/validate-pinned-dependencies.ts",
 		"check:private-packages": "node -r esbuild-register tools/deployments/validate-private-packages.ts",
 		"check:repo": "pnpm check:fixtures && pnpm check:private-packages && pnpm check:package-deps && pnpm check:catalog && pnpm check:pinned-deps && pnpm check:compat-date && pnpm check:deployments && pnpm check:workflows && node lint-turbo.mjs",
-		"check:type": "dotenv -- turbo build typegen && tsrs -b --noEmit",
+		"check:type": "dotenv -- turbo build typegen && node -r esbuild-register tools/test/check-types.ts",
 		"check:workflows": "node -r esbuild-register tools/github-workflow-helpers/validate-action-pinning.ts",
 		"dev": "dotenv -- turbo dev",
 		"fix": "oxlint --fix --type-aware && pnpm run prettify",
@@ -36,6 +36,7 @@
 		"test:e2e:c3": "dotenv -- node -r esbuild-register packages/create-cloudflare/scripts/e2e/run-tests.ts",
 		"test:e2e:wrangler": "dotenv -- node -r esbuild-register tools/e2e/runIndividualE2EFiles.ts",
 		"test:watch": "turbo test:watch",
+		"type:tests": "dotenv -- turbo type:tests",
 		"update:compat-date": "node -r esbuild-register tools/deployments/update-default-compat-date.ts",
 		"deprecate-packages": "node -r esbuild-register tools/deployments/deprecate.ts"
 	},
