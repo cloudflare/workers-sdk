@@ -1,3 +1,4 @@
+import { ArtifactsEventSubscriptionSchema } from "@cloudflare/config";
 import {
 	AssetConfigSchema,
 	RouterConfigSchema,
@@ -15,6 +16,7 @@ import type { RemoteProxyConnectionString } from "../plugins/shared";
 import type { Json } from "../shared";
 import type { WorkerRegistry } from "../shared/dev-registry-types";
 import type { Awaitable } from "../workers";
+import type { ArtifactsEventSubscription } from "@cloudflare/config";
 import type { AssetConfig, RouterConfig } from "@cloudflare/workers-shared";
 import type * as http from "node:http";
 
@@ -278,7 +280,7 @@ const V4QueueConsumerOptionsSchema = z.object({
 	retryDelay: V4QueueMessageDelaySchema,
 });
 
-const V4HyperdriveSchema = z
+const V4HyperdriveConnectionSchema = z
 	.union([z.url(), z.instanceof(URL)])
 	.superRefine((value, ctx) => {
 		const url = typeof value === "string" ? new URL(value) : value;
@@ -322,6 +324,14 @@ const V4HyperdriveSchema = z
 			});
 		}
 	});
+
+const V4HyperdriveSchema = z.union([
+	V4HyperdriveConnectionSchema,
+	z.object({
+		id: z.string().optional(),
+		remoteProxyConnectionString: RemoteProxyConnectionStringSchema,
+	}),
+]);
 
 const V4PipelineSchema = z.union([
 	z.string(),
@@ -392,11 +402,18 @@ const V4WorkerOptionsShapeSchema = z.object({
 	streamingTails: z.array(V4ServiceDesignatorSchema).optional(),
 	stripCfConnectingIp: z.boolean().default(true),
 	zone: z.string().optional(),
+	routeHostname: z.string().optional(),
 	/** Cloudflare Access authentication metadata exposed as `ctx.access` */
 	access: z
 		.object({
 			aud: z.string(),
 			identity: z.record(z.string(), z.unknown()).optional(),
+		})
+		.optional(),
+	imageUrlTransformations: z
+		.object({
+			enabled: z.boolean(),
+			allowedOrigins: z.array(z.string()).optional(),
 		})
 		.optional(),
 	unsafeBindings: z
@@ -468,6 +485,7 @@ const V4WorkerOptionsShapeSchema = z.object({
 			z.object({
 				name: z.string(),
 				className: z.string(),
+				events: z.array(ArtifactsEventSubscriptionSchema).optional(),
 				scriptName: z.string().optional(),
 				external: z.boolean().optional(),
 				stepLimit: z.number().int().min(1).optional(),
@@ -479,6 +497,7 @@ const V4WorkerOptionsShapeSchema = z.object({
 			z.string(),
 			z.object({
 				name: z.string(),
+				events: z.array(ArtifactsEventSubscriptionSchema).optional(),
 				stepLimit: z.number().int().min(1).optional(),
 			})
 		)
@@ -506,7 +525,14 @@ const V4WorkerOptionsShapeSchema = z.object({
 		.object({ send_email: z.array(V4EmailBindingOptionsSchema).optional() })
 		.optional(),
 	analyticsEngineDatasets: z
-		.record(z.string(), z.object({ dataset: z.string() }))
+		.record(
+			z.string(),
+			z.object({
+				dataset: z.string(),
+				remoteProxyConnectionString:
+					RemoteProxyConnectionStringSchema.optional(),
+			})
+		)
 		.optional(),
 	ai: V4RemoteBindingWithNameSchema.optional(),
 	analyticsSql: V4RemoteBindingWithNameSchema.optional(),
@@ -621,6 +647,16 @@ const V4WorkerOptionsShapeSchema = z.object({
 			})
 		)
 		.optional(),
+	realtimekit: z
+		.record(
+			z.string(),
+			z.object({
+				app_id: z.string(),
+				remoteProxyConnectionString:
+					RemoteProxyConnectionStringSchema.optional(),
+			})
+		)
+		.optional(),
 	artifacts: z
 		.record(
 			z.string(),
@@ -633,6 +669,7 @@ const V4WorkerOptionsShapeSchema = z.object({
 		.optional(),
 	workerLoaders: z.record(z.string(), z.object({})).optional(),
 	media: V4RemoteBindingWithNameSchema.optional(),
+	otlp: V4RemoteBindingWithNameSchema.optional(),
 	versionMetadata: z.string().optional(),
 });
 
@@ -689,6 +726,8 @@ export const V4SharedOptionsSchema = z.object({
 	/** Project temp directory for plugin files; relative to cwd if not absolute. */
 	resourceTmpPath: z.string().optional(),
 	stripDisablePrettyError: z.boolean().default(true),
+	unsafeImageUrlTransformationsPassthrough: z.boolean().optional(),
+	unsafeImageUrlTransformationsFetchViaPublicUrl: z.boolean().optional(),
 	telemetry: z
 		.object({
 			enabled: z.boolean().default(false),
@@ -838,7 +877,9 @@ export type V4WorkerOptionsShape = {
 	streamingTails?: V4ServiceDesignator[];
 	stripCfConnectingIp?: boolean;
 	zone?: string;
+	routeHostname?: string;
 	access?: { aud: string; identity?: Record<string, unknown> };
+	imageUrlTransformations?: { enabled: boolean; allowedOrigins?: string[] };
 	unsafeBindings?: Array<{
 		name: string;
 		type: string;
@@ -867,7 +908,15 @@ export type V4WorkerOptionsShape = {
 				  })
 		  >
 		| string[];
-	hyperdrives?: Record<string, string | URL>;
+	hyperdrives?: Record<
+		string,
+		| string
+		| URL
+		| {
+				id?: string;
+				remoteProxyConnectionString: RemoteProxyConnectionString;
+		  }
+	>;
 	ratelimits?: Record<
 		string,
 		{ namespace_id: string; simple: { limit: number; period?: 10 | 60 } }
@@ -890,6 +939,7 @@ export type V4WorkerOptionsShape = {
 			className: string;
 			scriptName?: string;
 			external?: boolean;
+			events?: ArtifactsEventSubscription[];
 			stepLimit?: number;
 		}
 	>;
@@ -897,6 +947,7 @@ export type V4WorkerOptionsShape = {
 		string,
 		{
 			name: string;
+			events?: ArtifactsEventSubscription[];
 			stepLimit?: number;
 		}
 	>;
@@ -931,7 +982,10 @@ export type V4WorkerOptionsShape = {
 			)
 		>;
 	};
-	analyticsEngineDatasets?: Record<string, { dataset: string }>;
+	analyticsEngineDatasets?: Record<
+		string,
+		{ dataset: string } & V4RemoteBinding
+	>;
 	ai?: V4RemoteBindingWithName;
 	analyticsSql?: V4RemoteBindingWithName;
 	agentMemory?: Record<string, { namespace: string } & V4RemoteBinding>;
@@ -959,9 +1013,11 @@ export type V4WorkerOptionsShape = {
 	>;
 	helloWorld?: Record<string, { enable_timer?: boolean }>;
 	flagship?: Record<string, { app_id: string } & V4RemoteBinding>;
+	realtimekit?: Record<string, { app_id: string } & V4RemoteBinding>;
 	artifacts?: Record<string, { namespace: string } & V4RemoteBinding>;
 	workerLoaders?: Record<string, Record<string, never>>;
 	media?: V4RemoteBindingWithName;
+	otlp?: V4RemoteBindingWithName;
 	versionMetadata?: string;
 };
 export type V4WorkerOptions = V4SourceOptions & V4WorkerOptionsShape;
@@ -997,6 +1053,8 @@ export type V4SharedOptions = {
 	isolatedResourcePersistencePath?: string;
 	resourceTmpPath?: string;
 	stripDisablePrettyError?: boolean;
+	unsafeImageUrlTransformationsPassthrough?: boolean;
+	unsafeImageUrlTransformationsFetchViaPublicUrl?: boolean;
 	telemetry?: { enabled?: boolean; deviceId?: string };
 	publicUrl?: string;
 	containerEngine?:

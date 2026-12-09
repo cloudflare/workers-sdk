@@ -32,6 +32,22 @@ console.log(await response.text()); // Hello Miniflare!
 await mf.dispose();
 ```
 
+## TypeScript compatibility
+
+Miniflare's published types are tested with TypeScript 5.8.3 (the minimum
+supported version) and the workspace's TypeScript version. The following
+settings are supported for Node.js projects targeting ES2022 or newer:
+
+| Consumer                  | `module`   | `moduleResolution` |
+| ------------------------- | ---------- | ------------------ |
+| Node.js (ESM or CommonJS) | `NodeNext` | `NodeNext`         |
+| Bundled (ESM)             | `ESNext`   | `Bundler`          |
+
+Install `@types/node` for your Node.js version. Miniflare's types do not require
+DOM or Worker globals, and the compatibility checks run with `skipLibCheck: false`.
+Use `NodeNext` rather than `Node16`, which does not model the module behavior of
+Miniflare's supported Node.js versions (22.19.0 and newer).
+
 ## API
 
 ### `type Awaitable<T>`
@@ -479,7 +495,15 @@ parameter in module format Workers.
 
 - `browserRendering: BrowserRenderingOptions`
 
-#### Analytics Engine, Sending Email, Vectorize and Workers for Platforms
+#### Analytics Engine
+
+- `analyticsEngineDatasets?: Record<string, { dataset: string; remoteProxyConnectionString?: RemoteProxyConnectionString }>`
+
+  Record mapping binding name to an Analytics Engine dataset. Locally,
+  `writeDataPoint()` calls are discarded. If `remoteProxyConnectionString` is
+  set, they are written to the remote dataset instead.
+
+#### Sending Email, Vectorize and Workers for Platforms
 
 _Not yet supported_
 
@@ -599,12 +623,49 @@ Options shared between all Workers/"nanoservices".
   - If set to a `string`, a real `cf` object will be fetched and cached at the
     provided path for 30 days
 
+- `enableDevRegistry?: boolean`
+
+  Enables cross-process discovery of Workers, service bindings, Durable Objects,
+  and shared storage owners. Defaults to `true`. Set to `false` to disable the
+  registry, even when a registry path is configured. Shared storage requires the
+  registry to be enabled.
+
+  `convertV4MiniflareOptions()` preserves v4's opt-in behavior: the converted
+  options disable the registry unless a nonempty explicit registry path was
+  supplied. This keeps legacy integrations and isolated test pools unchanged.
+
 - `unsafeDevRegistryPath?: string`
 
   Path to the dev registry directory. This allows Miniflare to automatically
   discover external services and Durable Objects running on another Miniflare
   instance and connect them. Workers are advertised by default; set
   `unsafeRegisterWorker` to `false` to opt out.
+
+  Miniflare resolves the path in this order:
+  1. A nonempty `CLOUDFLARE_DEV_REGISTRY_PATH` environment variable.
+  2. A nonempty `unsafeDevRegistryPath` constructor option.
+  3. `<Cloudflare config directory>/dev-registry/v5`.
+
+  Relative paths are resolved against the current working directory. The default
+  uses the platform's config directory (or `XDG_CONFIG_HOME`) under the
+  `cloudflare` namespace, without adopting legacy `~/.wrangler` or
+  `~/.cloudflare` directories. It is scoped to the Miniflare major version;
+  registry compatibility across major versions is not guaranteed.
+
+  Vite plugin v2 follows this default. Current Wrangler (including
+  `getPlatformProxy()`) continues to supply its legacy registry path for
+  compatibility with existing Wrangler sessions. To connect Vite v2 and
+  Wrangler sessions, set the same `CLOUDFLARE_DEV_REGISTRY_PATH` for both
+  processes, including the process calling `getPlatformProxy()`.
+
+  Integrations that also read the registry can call the exported
+  `resolveDevRegistryPath(constructorPath?)` helper to use the same effective
+  path as Miniflare. Check whether the registry is enabled before calling it.
+
+  Miniflare does not read `MINIFLARE_REGISTRY_PATH`, `WRANGLER_REGISTRY_PATH`, or
+  `CLOUDFLARE_REGISTRY_PATH`. Integrations that still support these variables can
+  pass an explicit constructor path, which the canonical environment variable
+  overrides.
 
 - `unsafeDevRegistryDurableObjectProxy?: boolean`
 
@@ -625,6 +686,19 @@ Options shared between all Workers/"nanoservices".
   that `Date` and `Intl` APIs inside the Worker observe UTC during local
   development. Use this option to override those defaults, for example to test
   timezone-dependent code with `unsafeRuntimeEnv: { TZ: "Europe/London" }`.
+
+- `unsafeCdnCgiAllowedHosts?: string[]`
+
+  Additional trusted hostnames for `Host` and `Origin` validation on `/cdn-cgi/`
+  requests, including Local Explorer assets and APIs. Entries are hostnames
+  without a scheme or port. An exact entry such as `"app.example.com"` allows only
+  that hostname; a leading-dot entry such as `".example.com"` allows both
+  `example.com` and all its subdomains. Matching ignores the request's port.
+
+  Defaults to `[]`, extending the existing allowlist for localhost (including
+  `*.localhost`), `127.0.0.1`, `[::1]`, configured routes, and the upstream
+  hostname. Only add trusted hostnames: allowed origins can access Local Explorer
+  APIs and other `/cdn-cgi/` endpoints.
 
 - `containerEngine?: string | { localDocker: { socketPath: string, containerEgressInterceptorImage?: string } }`
 
@@ -648,7 +722,7 @@ Options shared between all Workers/"nanoservices".
   logs). Falls back to a subdirectory of Miniflare's own temporary directory if
   not set.
 
-#### Analytics Engine, Sending Email, Vectorize, Workers AI and Workers for Platforms
+#### Sending Email, Vectorize, Workers AI and Workers for Platforms
 
 _Not yet supported_
 
@@ -689,6 +763,20 @@ defined at the top-level.
   Note that this implicitly waits for the `ready` `Promise` to resolve, there's
   no need to do that yourself first. Additionally, the host of the request's URL
   is always ignored and replaced with the `workerd` server's.
+
+  Pass a dispatcher in `init.dispatcher` or on an Undici `Request` to control
+  how HTTP(S) redirects to external origins are followed. `init.dispatcher`
+  takes precedence. The initial request to `workerd` and WebSocket upgrades
+  do not use this dispatcher.
+
+  On Node.js 22, if your application loads Undici 8 before Miniflare, Undici
+  may replace Node.js's startup proxy dispatcher. If Miniflare detects the
+  startup proxy but the original proxy settings are unavailable (for example,
+  if the Node HTTP agent was replaced), it reads the proxy URLs from the
+  environment at import time. These can differ from the URLs used by native
+  `fetch` if the environment changed after startup. To choose the proxy for
+  external redirects explicitly, pass an Undici `EnvHttpProxyAgent` as the
+  dispatcher or configure Undici's global dispatcher.
 
 - `dispatchConnect(options?: { protocol?: "tcp"; workerName?: string; port?: number }): Promise<net.Socket>`
 - `dispatchConnect(options: { protocol: "udp"; workerName?: string; port?: number }): Promise<dgram.Socket>`

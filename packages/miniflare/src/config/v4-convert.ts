@@ -25,6 +25,7 @@ type Manifest = NonNullable<MiniflareWorkerConfig["manifest"]>;
 type ManifestModule = Manifest["modules"][string];
 type Assets = NonNullable<MiniflareWorkerConfig["assets"]>;
 type ServiceBinding = Extract<Env[string], { type: "worker" }>;
+type TailConsumer = NonNullable<MiniflareWorkerConfig["tailConsumers"]>[number];
 
 export function convertV4MiniflareOptions(
 	options: V4MiniflareOptions
@@ -59,6 +60,9 @@ function convertSharedOptions(options: ParsedV4MiniflareOptions) {
 		handleUncaughtError: options.handleUncaughtError,
 		upstream: options.upstream,
 		cf: options.cf,
+		// The v4 adapter preserves its opt-in registry semantics, including for
+		// isolated Vitest pools that have never advertised their Workers.
+		enableDevRegistry: Boolean(options.unsafeDevRegistryPath),
 		unsafeDevRegistryPath: options.unsafeDevRegistryPath,
 		unsafeHandleDevRegistryUpdate: options.unsafeHandleDevRegistryUpdate,
 		unsafeProxySharedSecret: options.unsafeProxySharedSecret,
@@ -73,6 +77,10 @@ function convertSharedOptions(options: ParsedV4MiniflareOptions) {
 		isolatedResourcePersistencePath: options.isolatedResourcePersistencePath,
 		resourceTmpPath: options.resourceTmpPath,
 		stripDisablePrettyError: options.stripDisablePrettyError,
+		unsafeImageUrlTransformationsPassthrough:
+			options.unsafeImageUrlTransformationsPassthrough,
+		unsafeImageUrlTransformationsFetchViaPublicUrl:
+			options.unsafeImageUrlTransformationsFetchViaPublicUrl,
 		telemetry: options.telemetry,
 		publicUrl: options.publicUrl,
 		containerEngine: options.containerEngine,
@@ -164,8 +172,17 @@ function convertWorkerOptions(
 		isRemote
 	);
 	addServiceBindings(env, worker.serviceBindings, isRemote);
-	addServiceBindingArray(config, worker.tails, false);
-	addServiceBindingArray(config, worker.streamingTails, true);
+	const tailConsumers = convertTailConsumers(worker.tails, "tails");
+	if (tailConsumers !== undefined) {
+		config.tailConsumers = tailConsumers;
+	}
+	const streamingTailConsumers = convertTailConsumers(
+		worker.streamingTails,
+		"streamingTails"
+	);
+	if (streamingTailConsumers !== undefined) {
+		config.experimental = { streamingTailConsumers };
+	}
 	addProductBindings(env, exports, config, worker, isRemote);
 
 	legacy.wasmBindings = worker.wasmBindings;
@@ -194,7 +211,13 @@ function convertWorkerOptions(
 	dev.unsafeEphemeralDurableObjects = worker.unsafeEphemeralDurableObjects;
 	dev.stripCfConnectingIp = worker.stripCfConnectingIp;
 	dev.zone = worker.zone;
-	dev.access = worker.access;
+	dev.routeHostname = worker.routeHostname;
+	if (worker.access !== undefined) {
+		config.access = { dev: worker.access };
+	}
+	if (worker.imageUrlTransformations !== undefined) {
+		config.images = { urlTransformations: worker.imageUrlTransformations };
+	}
 
 	const options: WorkerOptions = { config };
 	if (Object.values(legacy).some((value) => value !== undefined)) {
@@ -465,6 +488,7 @@ function addWorkflowExports(exports: Exports, worker: ParsedV4WorkerOptions) {
 		exports[className] = {
 			type: "workflow",
 			name: workflow.name,
+			events: workflow.events,
 			limits:
 				workflow.stepLimit === undefined
 					? undefined
@@ -532,13 +556,14 @@ function addServiceBindings(
 	}
 }
 
-function addServiceBindingArray(
-	config: MiniflareWorkerConfig,
+function convertTailConsumers(
 	bindings: ParsedV4WorkerOptions["tails"],
-	streaming: boolean
-) {
-	const option = streaming ? "streamingTails" : "tails";
-	for (const binding of bindings ?? []) {
+	option: "tails" | "streamingTails"
+): TailConsumer[] | undefined {
+	if (bindings === undefined || bindings.length === 0) {
+		return undefined;
+	}
+	return bindings.map((binding) => {
 		if (hasRemoteProxyConnectionString(binding)) {
 			throwUnsupportedOption(`${option}[].remoteProxyConnectionString`);
 		}
@@ -546,14 +571,12 @@ function addServiceBindingArray(
 		if (converted.type !== "worker" || typeof converted.worker !== "string") {
 			throwUnsupportedOption(option);
 		}
-		config.tailConsumers ??= [];
-		config.tailConsumers.push({
+		return {
 			worker: converted.worker,
 			entrypoint: converted.exportName,
 			props: converted.props,
-			streaming,
-		});
-	}
+		};
+	});
 }
 
 function hasRemoteProxyConnectionString(
@@ -665,7 +688,7 @@ function addProductBindings(
 	}
 	if (worker.analyticsSql !== undefined) {
 		env[worker.analyticsSql.binding] = {
-			type: "analytics",
+			type: "analytics-sql",
 			dev: {
 				remote: isRemote(worker.analyticsSql.remoteProxyConnectionString),
 			},
@@ -699,13 +722,20 @@ function addProductBindings(
 	for (const [name, binding] of Object.entries(
 		worker.analyticsEngineDatasets ?? {}
 	)) {
-		env[name] = { type: "analytics-engine-dataset", name: binding.dataset };
+		env[name] = {
+			type: "analytics-engine-dataset",
+			name: binding.dataset,
+			dev: { remote: isRemote(binding.remoteProxyConnectionString) },
+		};
 	}
 	for (const [name, value] of Object.entries(worker.hyperdrives ?? {})) {
+		const isRemoteEntry = typeof value === "object" && !(value instanceof URL);
 		env[name] = {
 			type: "hyperdrive",
-			id: name,
-			dev: { connectionString: String(value) },
+			id: isRemoteEntry && value.id ? value.id : name,
+			dev: isRemoteEntry
+				? { remote: isRemote(value.remoteProxyConnectionString) }
+				: { connectionString: String(value) },
 		};
 	}
 	for (const [name, binding] of Object.entries(worker.ratelimits ?? {})) {
@@ -719,7 +749,7 @@ function addProductBindings(
 	for (const [name, binding] of Object.entries(worker.k2 ?? {})) {
 		env[name] = {
 			type: "k2",
-			stream: binding.stream,
+			id: binding.stream,
 			dev: { remote: isRemote(binding.remoteProxyConnectionString) },
 		};
 	}
@@ -790,6 +820,13 @@ function addProductBindings(
 			dev: { remote: isRemote(binding.remoteProxyConnectionString) },
 		};
 	}
+	for (const [name, binding] of Object.entries(worker.realtimekit ?? {})) {
+		env[name] = {
+			type: "realtime-kit",
+			id: binding.app_id,
+			dev: { remote: isRemote(binding.remoteProxyConnectionString) },
+		};
+	}
 	for (const [name, binding] of Object.entries(worker.artifacts ?? {})) {
 		env[name] = {
 			type: "artifacts",
@@ -804,6 +841,7 @@ function addProductBindings(
 	addSingletonBinding(env, worker.images, "images", isRemote);
 	addSingletonBinding(env, worker.stream, "stream", isRemote);
 	addSingletonBinding(env, worker.media, "media", isRemote);
+	addSingletonBinding(env, worker.otlp, "otlp", isRemote);
 	if (worker.versionMetadata) {
 		env[worker.versionMetadata] = { type: "version-metadata" };
 	}
@@ -819,10 +857,15 @@ function addProductBindings(
 			name: workflow.name,
 			worker: targetWorkerName,
 			exportName: workflow.className,
-			limits:
-				workflow.stepLimit === undefined
+			unsafeConfig:
+				workflow.events === undefined && workflow.stepLimit === undefined
 					? undefined
-					: { steps: workflow.stepLimit },
+					: {
+							events: workflow.events,
+							...(workflow.stepLimit === undefined
+								? {}
+								: { limits: { steps: workflow.stepLimit } }),
+						},
 		};
 	}
 }
@@ -837,14 +880,14 @@ function addPipelineBindings(
 	}
 	if (Array.isArray(pipelines)) {
 		for (const name of pipelines) {
-			env[name] = { type: "pipeline", name };
+			env[name] = { type: "pipeline", streamId: name };
 		}
 		return;
 	}
 	for (const [name, binding] of Object.entries(pipelines)) {
 		env[name] = {
 			type: "pipeline",
-			name:
+			streamId:
 				typeof binding === "string"
 					? binding
 					: "stream" in binding
@@ -955,7 +998,7 @@ function addBrowserRenderingBinding(
 }
 
 function addSingletonBinding<
-	T extends "browser" | "images" | "stream" | "media",
+	T extends "browser" | "images" | "stream" | "media" | "otlp",
 >(
 	env: Env,
 	binding:

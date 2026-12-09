@@ -3,15 +3,16 @@ import { ms } from "itty-time";
 import { z } from "zod";
 import { InstanceEvent, instanceStatusName } from "./instance";
 import {
+	createBindingError,
 	duplicateInstanceError,
 	isUserTriggeredDelete,
 	isUserTriggeredPause,
 	isUserTriggeredRestart,
 	createWorkflowError,
 	isUserTriggeredTerminate,
-	WorkflowError,
 } from "./lib/errors";
 import {
+	isReservedWorkflowInstanceId,
 	isValidAddressableWorkflowInstanceId,
 	isValidWorkflowInstanceId,
 } from "./lib/validators";
@@ -38,50 +39,196 @@ type Env = {
 	ENGINE: DurableObjectNamespace<Engine>;
 	BINDING_NAME: string;
 	WORKFLOW_NAME: string;
-	MINIFLARE_LOOPBACK?: Fetcher;
+	WORKFLOW_STORAGE?: Fetcher;
 };
 
-/** Waits for Miniflare to finish deleting an instance's persistence files. */
+const STORAGE_DELETE_RETRY_INTERVAL_MS = 50;
+const STORAGE_DELETE_RETRY_BUDGET_MS = 2_000;
+const STORAGE_DELETE_MAX_RETRIES =
+	STORAGE_DELETE_RETRY_BUDGET_MS / STORAGE_DELETE_RETRY_INTERVAL_MS;
+
+const pendingDeletes = new Map<string, Promise<boolean>>();
+
+function getStorageUrl(workflowName: string, hexId: string): string {
+	if (
+		/[\\/]/.test(workflowName) ||
+		workflowName.includes("\0") ||
+		!/^[a-f0-9]{64}$/i.test(hexId)
+	) {
+		throw new Error("Invalid Workflow storage path");
+	}
+	return `http://disk/${encodeURIComponent(`miniflare-workflows-${workflowName}`)}/${hexId}`;
+}
+
+async function removeFile(disk: Fetcher, url: string): Promise<boolean> {
+	for (let attempt = 0; ; attempt++) {
+		let isDirectory = false;
+		try {
+			const file = await disk.fetch(url, { method: "HEAD" });
+			if (file.status === 404) {
+				return false;
+			}
+			if (
+				file.ok &&
+				file.headers.get("Content-Type") !== "application/octet-stream"
+			) {
+				isDirectory = true;
+			} else if (file.ok) {
+				const response = await disk.fetch(url, { method: "DELETE" });
+				if (response.ok || response.status === 404) {
+					return response.ok;
+				}
+			}
+		} catch (error) {
+			if (attempt === STORAGE_DELETE_MAX_RETRIES) {
+				throw error;
+			}
+		}
+		if (isDirectory) {
+			throw new Error("Refusing to delete a Workflow storage directory");
+		}
+		if (attempt === STORAGE_DELETE_MAX_RETRIES) {
+			throw new Error("Failed to delete Workflow storage file");
+		}
+		await scheduler.wait(STORAGE_DELETE_RETRY_INTERVAL_MS);
+	}
+}
+
+async function deleteWorkflowStorageFiles(
+	disk: Fetcher,
+	url: string,
+	deleted = false
+): Promise<boolean> {
+	let failure: unknown;
+	for (const extension of [".sqlite", ".sqlite-shm", ".sqlite-wal"]) {
+		try {
+			const removed = await removeFile(disk, url + extension);
+			deleted ||= extension === ".sqlite" && removed;
+		} catch (error) {
+			failure ??= error;
+		}
+	}
+	if (failure !== undefined) {
+		throw failure;
+	}
+	return deleted;
+}
+
+/** Aborts local execution and serializes file cleanup with reuse of the same ID. */
+export function deleteWorkflowStorage({
+	disk,
+	workflowName,
+	ctx,
+	hexId,
+	abort,
+	abortOnlyIfPersisted = false,
+}: {
+	disk?: Fetcher;
+	workflowName: string;
+	ctx: ExecutionContext;
+	hexId: string;
+	abort: () => Promise<void>;
+	abortOnlyIfPersisted?: boolean;
+}): Promise<boolean> {
+	if (disk === undefined) {
+		return abort().then(() => false);
+	}
+	const url = getStorageUrl(workflowName, hexId);
+	const previous = pendingDeletes.get(url);
+	const readyToDelete = (previous ?? Promise.resolve(false))
+		.catch(() => false)
+		.then(async (deleted) => {
+			if (
+				!abortOnlyIfPersisted ||
+				(await disk.fetch(url + ".sqlite", { method: "HEAD" })).status !== 404
+			) {
+				await abort();
+				await scheduler.wait(100);
+			}
+			return deleted;
+		});
+	const cleanup = readyToDelete.then((deleted) =>
+		deleteWorkflowStorageFiles(disk, url, deleted)
+	);
+	const pendingDelete = readyToDelete.then(
+		() => cleanup,
+		() => previous ?? false
+	);
+	pendingDeletes.set(url, pendingDelete);
+	ctx.waitUntil(
+		pendingDelete.then(
+			() => {
+				if (pendingDeletes.get(url) === pendingDelete) {
+					pendingDeletes.delete(url);
+				}
+			},
+			() => {}
+		)
+	);
+	return cleanup;
+}
+
+/** Waits for queued file cleanup, retrying a failed cleanup once before reuse. */
 async function waitForPersistedInstanceDelete(
 	env: Env,
 	id: string | undefined
 ): Promise<void> {
-	if (id === undefined || env.MINIFLARE_LOOPBACK === undefined) {
+	if (id === undefined || env.WORKFLOW_STORAGE === undefined) {
 		return;
 	}
 
 	const hexId = env.ENGINE.idFromName(id).toString();
-	const response = await env.MINIFLARE_LOOPBACK.fetch(
-		`http://localhost/core/workflow-storage/${encodeURIComponent(env.WORKFLOW_NAME)}/${hexId}?waitForPendingDelete=1`
-	);
-	if (!response.ok) {
-		throw new Error(
-			`Failed to wait for persisted workflow instance '${id}' deletion`
-		);
+	const url = getStorageUrl(env.WORKFLOW_NAME, hexId);
+	let retried = false;
+	let pending = pendingDeletes.get(url);
+	while (pending !== undefined) {
+		try {
+			await pending;
+		} catch (error) {
+			if (pendingDeletes.get(url) === pending) {
+				if (retried) {
+					throw error;
+				}
+				retried = true;
+				pendingDeletes.set(
+					url,
+					deleteWorkflowStorageFiles(env.WORKFLOW_STORAGE, url)
+				);
+			}
+		}
+		const latest = pendingDeletes.get(url);
+		if (latest === pending) {
+			pendingDeletes.delete(url);
+			return;
+		}
+		pending = latest;
 	}
 }
 
 /** Aborts an Engine object before removing its persistence files. */
-async function deletePersistedInstance(env: Env, id: string): Promise<void> {
-	if (env.MINIFLARE_LOOPBACK === undefined) {
+async function deletePersistedInstance(
+	env: Env,
+	ctx: ExecutionContext,
+	id: string
+): Promise<void> {
+	if (env.WORKFLOW_STORAGE === undefined) {
 		return;
 	}
 
 	const stub = env.ENGINE.get(env.ENGINE.idFromName(id));
-	try {
-		await stub.unsafeAbort();
-	} catch {
-		// Aborting the Durable Object rejects its RPC.
-	}
-
-	const response = await env.MINIFLARE_LOOPBACK.fetch(
-		`http://localhost/core/workflow-storage/${encodeURIComponent(env.WORKFLOW_NAME)}/${stub.id.toString()}?defer=1`,
-		{ method: "DELETE" }
-	);
-	if (!response.ok) {
-		throw new Error(`Failed to delete persisted workflow instance '${id}'`);
-	}
-	await waitForPersistedInstanceDelete(env, id);
+	await deleteWorkflowStorage({
+		disk: env.WORKFLOW_STORAGE,
+		workflowName: env.WORKFLOW_NAME,
+		ctx,
+		hexId: stub.id.toString(),
+		abort: async () => {
+			try {
+				await stub.unsafeAbort();
+			} catch {
+				// Aborting the Durable Object rejects its RPC.
+			}
+		},
+	});
 }
 
 type WorkflowIntrospectionSession = {
@@ -218,33 +365,36 @@ export type WorkflowBatchCreateResult = {
 	}[];
 };
 
-// Numeric durations are whole milliseconds; both forms must be positive. A
-// single refinement keeps one error message for every invalid duration.
-const retentionDurationSchema = z.union([z.number(), z.string()]).refine(
+const RETENTION_DURATION_ERROR_MESSAGE =
+	"Duration must be a number or a string in format '{{number}} {{unit}}' where unit is second(s), minute(s), etc.";
+
+// The production binding accepts any finite number of milliseconds and any
+// string that itty-time parses to a finite number, so durations do not have
+// to be positive. z.number() already rejects NaN and infinite numbers.
+const createRetentionDurationSchema = z.union([z.number(), z.string()]).refine(
 	(value) => {
 		if (typeof value === "number") {
-			return Number.isInteger(value) && value > 0;
+			return true;
 		}
 		try {
-			const duration = ms(value);
-			return Number.isFinite(duration) && duration > 0;
+			return Number.isFinite(ms(value));
 		} catch {
 			return false;
 		}
 	},
-	{
-		message:
-			"Duration must be a number or a string in format '{{number}} {{unit}}' where unit is second(s), minute(s), etc.",
-	}
+	{ message: RETENTION_DURATION_ERROR_MESSAGE }
 );
 
-const workflowInstanceCreateOptionsSchema = z.object({
+// The options that create() and each createBatch() entry accept. The
+// production binding checks them with zod's rules and messages, so the
+// `(body)` errors below read the same.
+const createOptionsSchema = z.object({
 	id: z.string().optional(),
 	params: z.any().optional(),
 	retention: z
 		.object({
-			successRetention: retentionDurationSchema.optional(),
-			errorRetention: retentionDurationSchema.optional(),
+			successRetention: createRetentionDurationSchema.optional(),
+			errorRetention: createRetentionDurationSchema.optional(),
 		})
 		.optional(),
 	locationHint: z
@@ -264,6 +414,19 @@ const workflowInstanceCreateOptionsSchema = z.object({
 		.optional(),
 });
 
+function canStoreInstanceParams(params: unknown): boolean {
+	try {
+		structuredClone(params);
+		return true;
+	} catch (error) {
+		// As in production, only a DataCloneError means the params can't be stored.
+		if (error instanceof Error && error.name === "DataCloneError") {
+			return false;
+		}
+		throw error;
+	}
+}
+
 // this.env.WORKFLOW is WorkflowBinding
 export class WorkflowBinding extends WorkerEntrypoint<Env> {
 	constructor(ctx: ExecutionContext, env: Env) {
@@ -277,16 +440,37 @@ export class WorkflowBinding extends WorkerEntrypoint<Env> {
 		return await stub.hasInstance();
 	}
 
-	public async create(options: WorkflowInstanceCreateOptions = {}): Promise<{
+	/**
+	 * Creates an instance as the production binding does. A missing or `null`
+	 * argument gets a generated ID, and `params: null` runs the instance with
+	 * `{}` as its payload. Rejects with a plain `Error` whose message starts with
+	 * `(body)` for invalid options or params that storage can't clone,
+	 * `(instance.invalid_id)` for an invalid or reserved ID, or
+	 * `(instance.already_exists)` for an ID that's in use.
+	 */
+	public async create(options?: WorkflowInstanceCreateOptions): Promise<{
 		id: string;
 	}> {
-		// Destructuring defaults apply only to absent fields: an explicit null
-		// id must reach the validation below rather than becoming a generated
-		// id.
-		const { id = crypto.randomUUID() } = options;
-		if (!isValidWorkflowInstanceId(id)) {
-			throw new WorkflowError("Workflow instance has invalid id");
+		// Like the production binding, check the options before the id.
+		const createOptions = options ?? {};
+		const validation = createOptionsSchema.safeParse(createOptions);
+		if (!validation.success) {
+			throw createBindingError(
+				validation.error.issues.map((issue) => issue.message).join("; "),
+				"body"
+			);
 		}
+		if (
+			createOptions.id !== undefined &&
+			(!isValidWorkflowInstanceId(createOptions.id) ||
+				isReservedWorkflowInstanceId(createOptions.id))
+		) {
+			throw createBindingError(
+				"Instance has invalid id",
+				"instance.invalid_id"
+			);
+		}
+		const { id = crypto.randomUUID() } = createOptions;
 
 		// Deterministic (caller-provided) ids carry a documented uniqueness
 		// contract: creating an instance with an id that already exists throws
@@ -295,11 +479,24 @@ export class WorkflowBinding extends WorkerEntrypoint<Env> {
 		// so duplicate creates racing ahead of that commit can all resolve
 		// successfully; the engine's init() guards make the extra dispatch a
 		// no-op, so the race cannot double-execute the workflow body.
-		if (options.id !== undefined && (await this.#instanceExists(id))) {
+		if (createOptions.id !== undefined && (await this.#instanceExists(id))) {
 			throw duplicateInstanceError(id);
 		}
 
-		return this.#createUnchecked(id, options);
+		const params = createOptions.params ?? {};
+
+		// The production engine stores params with the instance, after its
+		// duplicate check, and rejects params that storage cannot clone. The local
+		// engine stores them after create() has returned, so they would leave the
+		// instance queued forever.
+		if (!canStoreInstanceParams(params)) {
+			throw createBindingError(
+				"Provided instance parameters are not serializable",
+				"body"
+			);
+		}
+
+		return this.#createUnchecked(id, { ...createOptions, params });
 	}
 
 	// Creation body shared by create() and createBatch(), which perform their
@@ -319,7 +516,7 @@ export class WorkflowBinding extends WorkerEntrypoint<Env> {
 		);
 
 		if (introspectionSession !== undefined) {
-			const modifier = stub.getInstanceModifier();
+			using modifier = await stub.getInstanceModifier();
 			introspectionSession.instanceIds.push(id);
 			for (const operation of introspectionSession.operations) {
 				await applyWorkflowIntrospectionOperation(modifier, operation);
@@ -373,7 +570,7 @@ export class WorkflowBinding extends WorkerEntrypoint<Env> {
 		// Pass a getter function so WorkflowHandle can get a fresh stub after abort
 		const getStub = () => this.env.ENGINE.get(this.env.ENGINE.idFromName(id));
 
-		const handle = new WorkflowHandle(id, stub, getStub);
+		const handle = new WorkflowHandle(id, stub, getStub, this);
 
 		try {
 			await handle.status();
@@ -447,20 +644,22 @@ export class WorkflowBinding extends WorkerEntrypoint<Env> {
 			| WorkflowBatchCreateOptions
 	): Promise<{ id: string }[] | WorkflowBatchCreateResult> {
 		const isLegacyBatch = Array.isArray(options);
+		let isCountBatch = false;
 		let batch: WorkflowInstanceCreateOptions<unknown>[];
 		if (isLegacyBatch) {
 			batch = options;
 		} else if (options !== null && typeof options === "object") {
 			if ("count" in options && options.count !== undefined) {
 				if (!Number.isInteger(options.count) || options.count <= 0) {
-					throw createWorkflowError("count must be a positive integer", "body");
+					throw createBindingError("count must be a positive integer", "body");
 				}
 				if (options.count > 100) {
-					throw createWorkflowError(
+					throw createBindingError(
 						"batchCreate only supports 100 instances at a time",
 						"body"
 					);
 				}
+				isCountBatch = true;
 				batch = Array.from({ length: options.count }, () => ({
 					params: options.params,
 					retention: options.retention,
@@ -469,57 +668,34 @@ export class WorkflowBinding extends WorkerEntrypoint<Env> {
 			} else if ("instances" in options && Array.isArray(options.instances)) {
 				batch = options.instances;
 			} else {
-				throw createWorkflowError("Provided argument is invalid", "body");
+				throw createBindingError("Provided argument is invalid", "body");
 			}
 		} else {
-			throw createWorkflowError("Provided argument is invalid", "body");
+			throw createBindingError("Provided argument is invalid", "body");
 		}
 
-		if (batch.length === 0) {
-			if (!isLegacyBatch) {
-				throw createWorkflowError("Batch size exceeds maximum allowed", "body");
-			}
-			throw new Error(
-				"WorkflowError: batchCreate should have at least 1 instance"
-			);
-		}
-		if (batch.length > 100) {
-			if (!isLegacyBatch) {
-				throw createWorkflowError("Batch size exceeds maximum allowed", "body");
-			}
-			throw new Error(
-				"WorkflowError: batchCreate only supports 100 instances at a time"
-			);
+		if (batch.length === 0 || batch.length > 100) {
+			throw createBindingError("Batch size exceeds maximum allowed", "body");
 		}
 
-		// Validate only object-form entries before probing ids, which persists storage;
-		// the deprecated array form retains create()'s option validation behavior.
+		// Like the production binding, check every entry's options before any
+		// id, and both before probing ids, which persists storage. The deprecated
+		// array form gets the same checks as the object form.
 		for (const instanceOptions of batch) {
-			if (!isLegacyBatch) {
-				const validation =
-					workflowInstanceCreateOptionsSchema.safeParse(instanceOptions);
-				if (!validation.success) {
-					throw createWorkflowError(
-						validation.error.issues.map((issue) => issue.message).join("; "),
-						"body"
-					);
-				}
+			const validation = createOptionsSchema.safeParse(instanceOptions);
+			if (!validation.success) {
+				throw createBindingError(
+					validation.error.issues.map((issue) => issue.message).join("; "),
+					"body"
+				);
 			}
-			// Reserved ids are only rejected by the object form; the deprecated
-			// array form keeps accepting every id that create() accepts.
+		}
+		for (const { id } of batch) {
 			if (
-				instanceOptions.id !== undefined &&
-				(!isValidWorkflowInstanceId(instanceOptions.id) ||
-					(!isLegacyBatch &&
-						(["batch", "terminate", "terminateAll"].includes(
-							instanceOptions.id
-						) ||
-							/^cf_[0-9a-f]{64}$/.test(instanceOptions.id))))
+				id !== undefined &&
+				(!isValidWorkflowInstanceId(id) || isReservedWorkflowInstanceId(id))
 			) {
-				if (isLegacyBatch) {
-					throw new WorkflowError("Workflow instance has invalid id");
-				}
-				throw createWorkflowError(
+				throw createBindingError(
 					"Instance ID is invalid",
 					"instance.invalid_id"
 				);
@@ -544,37 +720,53 @@ export class WorkflowBinding extends WorkerEntrypoint<Env> {
 			})
 		);
 
-		// Existing and repeated ids are excluded from the created instances. The
-		// legacy form omits them, while the object form reports their input indexes.
+		// The count form's entries share one params value, so it is checked once.
+		const countParamsStorable = isCountBatch
+			? canStoreInstanceParams(batch[0].params)
+			: undefined;
+
+		// Entries with existing or repeated ids, or with params that storage
+		// cannot clone, are not created. The object form reports their input
+		// indexes, while the deprecated array form omits them, as in production.
 		const result: WorkflowBatchCreateResult = { created: [], errors: [] };
 		const seenIds = new Set<string>();
 		for (const [index, instanceOptions] of batch.entries()) {
 			if (instanceOptions.id !== undefined) {
 				if (seenIds.has(instanceOptions.id)) {
-					if (!isLegacyBatch) {
-						result.errors.push({
-							index,
-							id: instanceOptions.id,
-							code: 10415,
-							message: "workflows.api.error.instance.duplicate_in_batch",
-						});
-					}
+					result.errors.push({
+						index,
+						id: instanceOptions.id,
+						code: 10415,
+						message: "workflows.api.error.instance.duplicate_in_batch",
+					});
 					continue;
 				}
 				seenIds.add(instanceOptions.id);
 				if (existing.has(instanceOptions.id)) {
-					if (!isLegacyBatch) {
-						result.errors.push({
-							index,
-							id: instanceOptions.id,
-							code: 10405,
-							message: "workflows.api.error.instance.already_exists",
-						});
-					}
+					result.errors.push({
+						index,
+						id: instanceOptions.id,
+						code: 10405,
+						message: "workflows.api.error.instance.already_exists",
+					});
 					continue;
 				}
 			}
 			const { id = crypto.randomUUID() } = instanceOptions;
+			// As in production, where the engine stores the params after its
+			// duplicate check, params that storage cannot clone fail only their own
+			// entry. The error carries the id that the instance would have had.
+			if (
+				!(countParamsStorable ?? canStoreInstanceParams(instanceOptions.params))
+			) {
+				result.errors.push({
+					index,
+					id,
+					code: 10002,
+					message: "workflows.api.error.body",
+				});
+				continue;
+			}
 			result.created.push(await this.#createUnchecked(id, instanceOptions));
 		}
 		return isLegacyBatch ? result.created : result;
@@ -593,15 +785,42 @@ export class WorkflowBinding extends WorkerEntrypoint<Env> {
 		}
 
 		const stub = this.env.ENGINE.get(this.env.ENGINE.idFromName(id));
-		try {
-			await stub.deleteInstance();
-		} catch (error) {
-			// delete aborts the instance
-			if (!isUserTriggeredDelete(error)) {
-				throw error;
-			}
+		await deleteWorkflowStorage({
+			disk: this.env.WORKFLOW_STORAGE,
+			workflowName: this.env.WORKFLOW_NAME,
+			ctx: this.ctx,
+			hexId: stub.id.toString(),
+			abort: async () => {
+				try {
+					await stub.deleteInstance();
+				} catch (error) {
+					// delete aborts the instance
+					if (!isUserTriggeredDelete(error)) {
+						throw error;
+					}
+				}
+			},
+		});
+	}
+
+	/** Removes local persistence by hex ID, including orphaned instances in Explorer. */
+	public async unsafeDeletePersistedInstance(hexId: string): Promise<boolean> {
+		if (this.env.WORKFLOW_STORAGE === undefined) {
+			throw new Error("Workflow storage service not available");
 		}
-		await waitForPersistedInstanceDelete(this.env, id);
+		return deleteWorkflowStorage({
+			disk: this.env.WORKFLOW_STORAGE,
+			workflowName: this.env.WORKFLOW_NAME,
+			ctx: this.ctx,
+			hexId,
+			abort: async () => {
+				try {
+					const stub = this.env.ENGINE.get(this.env.ENGINE.idFromString(hexId));
+					await stub.unsafeAbort();
+				} catch {}
+			},
+			abortOnlyIfPersisted: true,
+		});
 	}
 
 	/** Deletes each unique instance once while preserving duplicate results. */
@@ -669,7 +888,7 @@ export class WorkflowBinding extends WorkerEntrypoint<Env> {
 		);
 		const cleanupIds = [...missingIds];
 		const cleanups = await Promise.allSettled(
-			cleanupIds.map((id) => deletePersistedInstance(this.env, id))
+			cleanupIds.map((id) => deletePersistedInstance(this.env, this.ctx, id))
 		);
 		const failedCleanupIds = new Set(
 			cleanupIds.filter((_, index) => cleanups[index]?.status === "rejected")
@@ -701,7 +920,7 @@ export class WorkflowBinding extends WorkerEntrypoint<Env> {
 	public async unsafeStartIntrospection(): Promise<string> {
 		if (workflowIntrospectionSessions.has(this.env.WORKFLOW_NAME)) {
 			throw new Error(
-				`Workflow ${JSON.stringify(this.env.WORKFLOW_NAME)} already has an active introspection session for binding ${JSON.stringify(this.env.BINDING_NAME)}.`
+				`Workflow ${JSON.stringify(this.env.WORKFLOW_NAME)} already has an active introspection session.`
 			);
 		}
 
@@ -796,7 +1015,8 @@ export class WorkflowHandle extends RpcTarget implements WorkflowInstance {
 	constructor(
 		public id: string,
 		stub: DurableObjectStub<Engine>,
-		private getStub: () => DurableObjectStub<Engine>
+		private getStub: () => DurableObjectStub<Engine>,
+		private binding: WorkflowBinding
 	) {
 		super();
 		this.stub = stub;
@@ -831,14 +1051,7 @@ export class WorkflowHandle extends RpcTarget implements WorkflowInstance {
 	}
 
 	public async delete(): Promise<void> {
-		try {
-			await this.stub.deleteInstance();
-		} catch (e) {
-			// delete aborts the instance
-			if (!isUserTriggeredDelete(e)) {
-				throw e;
-			}
-		}
+		await this.binding.deleteInstance(this.id);
 	}
 
 	public async restart(

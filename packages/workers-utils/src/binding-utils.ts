@@ -215,8 +215,10 @@ export function convertConfigToBindings(
 				break;
 			}
 			case "images": {
-				const { binding, ...x } = info;
-				output[binding] = { type: "images", ...x };
+				const { binding, url_transformations: _, ...x } = info;
+				if (binding) {
+					output[binding] = { type: "images", ...x };
+				}
 				break;
 			}
 			case "stream": {
@@ -322,6 +324,12 @@ export function convertConfigToBindings(
 				}
 				break;
 			}
+			case "realtimekit": {
+				for (const { binding, ...x } of info) {
+					output[binding] = { type: "realtimekit", ...x };
+				}
+				break;
+			}
 			case "ratelimits": {
 				for (const { name, ...x } of info) {
 					output[name] = { type: "ratelimit", ...x };
@@ -346,9 +354,20 @@ export function convertConfigToBindings(
 				}
 				break;
 			}
+			case "oidc_tokens": {
+				for (const { binding, ...x } of info) {
+					output[binding] = { type: "oidc_token", ...x };
+				}
+				break;
+			}
 			case "media": {
 				const { binding, ...x } = info;
 				output[binding] = { type: "media", ...x };
+				break;
+			}
+			case "otlp": {
+				const { binding, ...x } = info;
+				output[binding] = { type: "otlp", ...x };
 				break;
 			}
 			default:

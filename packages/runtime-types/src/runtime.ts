@@ -1,8 +1,6 @@
 import * as fsp from "node:fs/promises";
 import { createRequire } from "node:module";
-import { isNodejsCompatDefaultOn } from "@cloudflare/workers-utils";
-import { convertV4MiniflareOptions, Miniflare } from "miniflare";
-import { version } from "workerd";
+import { isNodejsCompatDefaultOn } from "@cloudflare/workers-utils/compatibility-date";
 import {
 	getRuntimeHeader,
 	RUNTIME_HEADER_COMMENT_PREFIX,
@@ -13,6 +11,19 @@ import {
 // current module URL. This resolves correctly both when this package is run
 // directly (ESM) and when it is bundled into a consumer.
 const require = createRequire(import.meta.url);
+
+/** Options for {@link generateRuntimeTypes} and {@link appendRuntimeTypes}. */
+export interface RuntimeTypesOptions {
+	/** Compatibility date the runtime types are generated for. */
+	compatibilityDate: string;
+	/** Compatibility flags the runtime types are generated for. */
+	compatibilityFlags?: string[];
+	/**
+	 * Current contents of the generated `.d.ts` file, if it exists. Runtime types
+	 * are reused from it when its runtime header matches.
+	 */
+	existingContent?: string;
+}
 
 /**
  * Generates runtime types for a Workers project based on the provided compatibility settings.
@@ -43,15 +54,12 @@ export async function generateRuntimeTypes({
 	compatibilityDate,
 	compatibilityFlags = [],
 	existingContent,
-}: {
-	compatibilityDate: string;
-	compatibilityFlags?: string[];
-	existingContent?: string;
-}): Promise<{
+}: RuntimeTypesOptions): Promise<{
 	runtimeHeader: string;
 	runtimeTypes: string;
 	isCached: boolean;
 }> {
+	const { version } = await import("workerd");
 	const header = getRuntimeHeader(
 		version,
 		compatibilityDate,
@@ -59,14 +67,18 @@ export async function generateRuntimeTypes({
 	);
 
 	if (existingContent !== undefined) {
-		const lines = existingContent.split("\n");
-		const existingHeader = lines.find((line) =>
+		const lines = existingContent.split(/\r?\n/);
+		const existingHeaderIndex = lines.findIndex((line) =>
 			line.startsWith(RUNTIME_HEADER_COMMENT_PREFIX)
 		);
-		const existingTypesStart = lines.findIndex(
-			(line) => line === RUNTIME_TYPES_MARKER
-		);
-		if (existingHeader === header && existingTypesStart !== -1) {
+		// Only a marker after the header starts the runtime types. An earlier
+		// marker line belongs to the content before them, and reading from it
+		// would duplicate that content on every regeneration.
+		const existingTypesStart =
+			existingHeaderIndex === -1
+				? -1
+				: lines.indexOf(RUNTIME_TYPES_MARKER, existingHeaderIndex + 1);
+		if (lines[existingHeaderIndex] === header && existingTypesStart !== -1) {
 			return {
 				runtimeHeader: header,
 				runtimeTypes: lines.slice(existingTypesStart + 1).join("\n"),
@@ -94,6 +106,38 @@ export async function generateRuntimeTypes({
 }
 
 /**
+ * Appends the Workers runtime types to the content of a generated `.d.ts` file.
+ *
+ * The runtime header, the {@link RUNTIME_TYPES_MARKER} line and the runtime
+ * types are added after `content`. They must be the last thing in the file,
+ * because {@link generateRuntimeTypes} reads everything after the marker as
+ * the cached runtime types. Use this instead of assembling the section yourself.
+ *
+ * @example
+ * import { appendRuntimeTypes } from "@cloudflare/runtime-types";
+ *
+ * let content = generateTypes({ configPath, outputPath, packageName: "cf/config" });
+ * if (includeRuntime) {
+ *   content = await appendRuntimeTypes(content, {
+ *     compatibilityDate: "2024-11-06",
+ *     compatibilityFlags: ["nodejs_compat"],
+ *     existingContent,
+ *   });
+ * }
+ *
+ * @param content The generated types to append the runtime types to.
+ * @param options The compatibility settings and existing file content.
+ * @returns `content` followed by the runtime types section.
+ */
+export async function appendRuntimeTypes(
+	content: string,
+	options: RuntimeTypesOptions
+): Promise<string> {
+	const { runtimeHeader, runtimeTypes } = await generateRuntimeTypes(options);
+	return `${content}\n${runtimeHeader}\n${RUNTIME_TYPES_MARKER}\n${runtimeTypes}`;
+}
+
+/**
  * Generates runtime types for Cloudflare Workers by spawning a workerd process with the type-generation
  * worker, and then making a request to that worker to fetch types.
  */
@@ -104,6 +148,7 @@ async function generate({
 	compatibilityDate: string;
 	compatibilityFlags?: string[];
 }) {
+	const { convertV4MiniflareOptions, Miniflare } = await import("miniflare");
 	const worker = (
 		await fsp.readFile(require.resolve("workerd/worker.mjs"))
 	).toString();

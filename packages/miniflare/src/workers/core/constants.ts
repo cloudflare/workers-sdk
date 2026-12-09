@@ -24,6 +24,8 @@ export const CorePaths = {
 	R2_PUBLIC: "/cdn-cgi/local/r2/public",
 	/** S3-compatible API endpoint for local R2 buckets */
 	R2_S3: "/cdn-cgi/local/r2/s3",
+	/** Image transformations via URL, mirroring the production path */
+	IMAGE_TRANSFORM: "/cdn-cgi/image",
 } as const;
 
 export const CoreHeaders = {
@@ -79,6 +81,7 @@ export const CoreBindings = {
 	TEXT_UPSTREAM_URL: "MINIFLARE_UPSTREAM_URL",
 	JSON_CF_BLOB: "CF_BLOB",
 	JSON_ROUTES: "MINIFLARE_ROUTES",
+	JSON_CDN_CGI_ALLOWED_HOSTS: "MINIFLARE_CDN_CGI_ALLOWED_HOSTS",
 	JSON_LOG_LEVEL: "MINIFLARE_LOG_LEVEL",
 	DURABLE_OBJECT_NAMESPACE_PROXY: "MINIFLARE_PROXY",
 	DATA_PROXY_SECRET: "MINIFLARE_PROXY_SECRET",
@@ -101,12 +104,18 @@ export const CoreBindings = {
 	SERVICE_STREAM: "MINIFLARE_STREAM",
 	SERVICE_IMAGES_DELIVERY: "MINIFLARE_IMAGES_DELIVERY",
 	SERVICE_D1: "MINIFLARE_D1",
+	SERVICE_FLAGSHIP: "MINIFLARE_FLAGSHIP",
 	SERVICE_KV: "MINIFLARE_KV",
 	SERVICE_R2: "MINIFLARE_R2",
 	SERVICE_R2_PUBLIC: "MINIFLARE_R2_PUBLIC",
 	SERVICE_R2_S3: "MINIFLARE_R2_S3",
 	SERVICE_OBSERVABILITY_COLLECTOR: "MINIFLARE_OBSERVABILITY_COLLECTOR",
 	JSON_ACCESS_BLOB_PREFIX: "MINIFLARE_ACCESS_BLOB_",
+	JSON_IMAGE_URL_TRANSFORMATIONS_PREFIX: "MINIFLARE_IMAGE_URL_TRANSFORMATIONS_",
+	IMAGE_URL_TRANSFORMATIONS_PASSTHROUGH:
+		"MINIFLARE_IMAGE_URL_TRANSFORMATIONS_PASSTHROUGH",
+	IMAGE_URL_TRANSFORMATIONS_FETCH_VIA_PUBLIC_URL:
+		"MINIFLARE_IMAGE_URL_TRANSFORMATIONS_FETCH_VIA_PUBLIC_URL",
 	TEXT_FALLBACK_WORKER_NAME: "MINIFLARE_FALLBACK_WORKER_NAME",
 	SERVICE_EMAIL_STORE: "MINIFLARE_EMAIL_STORE",
 	// Prefix for the local explorer's direct service bindings to each user
@@ -169,6 +178,16 @@ export function isFetcherFetch(targetName: string, key: string) {
 			targetName === "DurableObject" ||
 			targetName === "WorkerRpc") &&
 		key === "fetch"
+	);
+}
+// `DevControl` RPC calls wait on Durable Object work (e.g. eviction waits for
+// `waitUntil()` promises), which may in turn be waiting on Node.js (service
+// bindings, outbound handlers). They must be async: blocking the Node.js event
+// loop with `Atomics.wait()` would deadlock until workerd times out.
+export function isDevControlCall(targetName: string, key: string) {
+	return (
+		targetName === "Fetcher" &&
+		(key === "evictDurableObject" || key === "execDurableObjectSql")
 	);
 }
 // `R2Object#writeHttpMetadata()` is one of the few functions that mutates its

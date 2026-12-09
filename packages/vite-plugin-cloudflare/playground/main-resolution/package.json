@@ -7,7 +7,7 @@
 		"build:nested-config": "vite build -c vite.config.nested-config.ts",
 		"build:package-export-main": "vite build -c vite.config.package-export-main.ts",
 		"build:virtual-module-main": "vite build -c vite.config.virtual-module-main.ts",
-		"check:type": "tsc --build",
+		"check:type": "tsrs --build",
 		"dev": "vite dev",
 		"dev:nested-config": "vite dev -c vite.config.nested-config.ts",
 		"dev:package-export-main": "vite dev -c vite.config.package-export-main.ts",
@@ -19,8 +19,8 @@
 		"@cloudflare/workers-tsconfig": "workspace:*",
 		"@cloudflare/workers-types": "catalog:default",
 		"@playground/main-resolution-package": "file:./package",
+		"cf": "catalog:default",
 		"typescript": "catalog:default",
-		"vite": "catalog:default",
-		"wrangler": "workspace:*"
+		"vite": "catalog:default"
 	}
 }

@@ -1,12 +1,17 @@
 import events from "node:events";
 import { getDockerPath } from "@cloudflare/workers-utils";
-import { fetch, Request } from "undici";
+import {
+	fetch,
+	getRequestDispatcher,
+} from "@cloudflare/workers-utils/http-transport";
+import { Request } from "undici";
 import { startDev } from "../dev/start-dev";
 import { run } from "../experimental-flags";
 import { logger } from "../logger";
 import type { StartDevOptions } from "../dev";
 import type { EnablePagesAssetsServiceBindingOptions } from "../miniflare-cli/types";
-import type { CfModule, Environment, Rule } from "@cloudflare/workers-utils";
+import type { CfModule } from "@cloudflare/workers-utils";
+import type { Environment, Rule } from "@cloudflare/workers-utils/config";
 import type { Json } from "miniflare";
 import type { RequestInfo, RequestInit, Response } from "undici";
 
@@ -199,6 +204,7 @@ export async function unstable_dev(
 		routes: undefined,
 		host: undefined,
 		localUpstream: undefined,
+		inferOriginFromRoutes: undefined,
 		upstreamProtocol: undefined,
 		var: undefined,
 		define: undefined,
@@ -278,5 +284,10 @@ export function parseRequestInput(
 	if (forward.body !== null && forward.headers.get("Content-Length") === "0") {
 		forward.headers.delete("Content-Length");
 	}
-	return [url, forward as RequestInit];
+	return [
+		url,
+		Object.assign(forward, {
+			dispatcher: init?.dispatcher ?? getRequestDispatcher(forward),
+		}),
+	];
 }

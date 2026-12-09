@@ -1,13 +1,14 @@
 import { isDeepStrictEqual } from "node:util";
-import { startTunnel } from "@cloudflare/workers-utils";
+import { resolveNamedTunnel, startTunnel } from "@cloudflare/workers-utils";
+import { resolveCfComplianceRegion } from "@cloudflare/workers-utils/compliance";
 import getPort from "get-port";
-import { buildPublicUrl } from "miniflare";
 import colors from "picocolors";
 import encodeQR from "qr";
-import * as wrangler from "wrangler";
+import { createLogger, USER_AGENT } from "../auth";
 import { assertIsNotPreview, assertIsPreview } from "../context";
-import { debuglog, createPlugin } from "../utils";
+import { createPlugin, debuglog } from "../utils";
 import type { PluginContext } from "../context";
+import type { CloudflareAuth } from "@cloudflare/workers-auth/cf";
 import type { Tunnel } from "@cloudflare/workers-utils";
 import type * as vite from "vite";
 
@@ -129,10 +130,15 @@ export class TunnelManager {
 		shortcutPressed?: boolean;
 		allowedHosts: true | string[] | undefined;
 		accountId: string | undefined;
-		complianceRegion: wrangler.Unstable_Config["compliance_region"];
+		/**
+		 * The configured `complianceRegion`, if any.
+		 * `CLOUDFLARE_COMPLIANCE_REGION` takes precedence over it, as in cf.
+		 */
+		complianceRegion: "public" | "fedramp-high" | undefined;
+		getAuth: () => CloudflareAuth;
 	}): Promise<string[] | null> {
+		const abortController = new AbortController();
 		const allowedMail = normalizeAllowedMail(options.allowedMail);
-
 		try {
 			const previousTunnel = this.#tunnel;
 
@@ -140,7 +146,6 @@ export class TunnelManager {
 				this.dispose();
 			}
 
-			const abortController = new AbortController();
 			this.#abortController = abortController;
 			this.#origin = options.origin;
 			this.#requestedTunnel = options.name;
@@ -156,17 +161,30 @@ export class TunnelManager {
 				)
 			);
 
-			const namedTunnel =
-				options.name !== undefined
-					? await wrangler.unstable_resolveNamedTunnel(
-							options.name,
-							new URL(options.origin),
-							{
-								accountId: options.accountId,
-								complianceRegion: options.complianceRegion,
-							}
-						)
-					: undefined;
+			let namedTunnel;
+			if (options.name !== undefined) {
+				const logger = createLogger(this.#logger);
+				const auth = options.getAuth();
+				const complianceRegion = resolveCfComplianceRegion(
+					options.complianceRegion
+				);
+				const accountId = await auth.requireAuth({
+					...(options.accountId ? { account_id: options.accountId } : {}),
+					compliance_region: complianceRegion,
+				});
+				namedTunnel = await resolveNamedTunnel(
+					options.name,
+					new URL(options.origin),
+					{
+						abortSignal: abortController.signal,
+						accountId,
+						apiToken: auth.requireApiToken(),
+						complianceRegion,
+						logger,
+						userAgent: USER_AGENT,
+					}
+				);
+			}
 
 			if (abortController.signal.aborted) {
 				return null;
@@ -226,9 +244,15 @@ export class TunnelManager {
 
 			return await this.#waitForPublicUrls(tunnel);
 		} catch (error) {
-			this.#origin = undefined;
-			this.#publicUrls = undefined;
-			this.#requestedTunnel = undefined;
+			if (abortController.signal.aborted) {
+				return null;
+			}
+
+			if (this.#abortController === abortController) {
+				this.#origin = undefined;
+				this.#publicUrls = undefined;
+				this.#requestedTunnel = undefined;
+			}
 
 			throw error;
 		}
@@ -435,6 +459,7 @@ export async function resolvePreviewTunnelOrigin(server: vite.PreviewServer) {
 		}
 	}
 
+	const { buildPublicUrl } = await import("miniflare");
 	return new URL(
 		buildPublicUrl({
 			hostname: host,
@@ -464,10 +489,15 @@ export async function setupDevTunnel(
 		shortcutPressed,
 		name: tunnel.name,
 		allowedMail: tunnel.allowedMail,
-		accountId: ctx.entryWorkerConfig?.account_id,
-		complianceRegion: ctx.entryWorkerConfig?.compliance_region,
+		accountId: ctx.resolvedPluginConfig.settings.accountId,
+		complianceRegion: ctx.resolvedPluginConfig.settings.complianceRegion,
 		// We will restart the server with the tunnel hostnames in allowedHosts if needed
 		allowedHosts: true,
+		getAuth: () =>
+			ctx.getCloudflareAuth(
+				server.config.root,
+				createLogger(server.config.logger)
+			),
 	});
 
 	if (!publicUrls) {
@@ -537,8 +567,13 @@ export async function setupPreviewTunnel(
 		name: tunnel.name,
 		allowedMail: tunnel.allowedMail,
 		allowedHosts: preview?.allowedHosts,
-		accountId: ctx.allWorkerConfigs[0]?.account_id,
-		complianceRegion: ctx.allWorkerConfigs[0]?.compliance_region,
+		accountId: ctx.resolvedPluginConfig.settings.accountId,
+		complianceRegion: ctx.resolvedPluginConfig.settings.complianceRegion,
+		getAuth: () =>
+			ctx.getCloudflareAuth(
+				server.config.root,
+				createLogger(server.config.logger)
+			),
 	});
 
 	if (!publicUrls) {

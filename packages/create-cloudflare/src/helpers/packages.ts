@@ -9,7 +9,7 @@ import {
 	spinner,
 } from "@cloudflare/cli-shared-helpers/interactive";
 import * as cliPackages from "@cloudflare/cli-shared-helpers/packages";
-import { fetch } from "undici";
+import { fetch } from "@cloudflare/workers-utils/http-transport";
 import { detectPackageManager } from "./packageManagers";
 import {
 	extractIgnoredBuildPackages,
@@ -25,6 +25,14 @@ type InstallConfig = {
 	force?: boolean;
 	isWorkspaceRoot?: boolean;
 };
+
+/**
+ * The `@cloudflare/vite-plugin` specifier for templates that use a Wrangler
+ * configuration file. v2 doesn't load Wrangler configuration files, so these
+ * templates install v1. The floor is the latest v1 release known to work with
+ * the templates, because older v1 releases lack Vite 8 support.
+ */
+export const WRANGLER_VITE_PLUGIN_PACKAGE = "@cloudflare/vite-plugin@^1.72.1";
 
 /**
  * Install a list of packages to the local project directory.
@@ -45,6 +53,22 @@ export const installPackages = async (
 export async function installWrangler() {
 	const { npm } = detectPackageManager();
 	return cliPackages.installWrangler(npm, false);
+}
+
+/**
+ * Installs the latest version of the `cf` CLI in the project directory.
+ * Automatically detects the package manager from the environment.
+ */
+export async function installCf() {
+	const { npm } = detectPackageManager();
+	// Like Wrangler, install the latest version even if the framework CLI already installed `cf`
+	await installPackages(["cf@latest"], {
+		dev: true,
+		startText: `Installing cf ${dim("The Cloudflare CLI")}`,
+		doneText: `${brandColor("installed")} ${dim(
+			`via \`${npm} install cf --save-dev\``
+		)}`,
+	});
 }
 
 /**

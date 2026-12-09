@@ -11,12 +11,26 @@ import type { WorkerMetadataBinding } from "@cloudflare/workers-utils";
 
 export function assertNever(_value: never) {}
 
+/** Authentication scheme reserved for Wrangler's in-process Worker.fetch(). */
+export const PROXY_WORKER_FETCH_AUTH_SCHEME = "Wrangler-Proxy";
+
 /**
  * When to proactively refresh the preview token.
  *
  * Preview tokens expire after 1 hour (hardcoded in the Workers control plane), so we retry after 50 mins.
  */
 export const PREVIEW_TOKEN_REFRESH_INTERVAL = 50 * 60 * 1000;
+
+/**
+ * How soon to try again after a proactive preview token refresh fails (e.g.
+ * the machine is offline). A failed refresh must not give up the retry cycle
+ * for good — otherwise a network outage longer than the API's own few quick
+ * retries (see `retryOnAPIFailure`) permanently strands the session even
+ * after connectivity returns, since nothing else re-triggers a refresh
+ * attempt for a `wrangler dev --remote` session that isn't otherwise
+ * reloading.
+ */
+export const PREVIEW_TOKEN_REFRESH_RETRY_INTERVAL = 60 * 1000;
 
 export type MaybePromise<T> = T | Promise<T>;
 export type DeferredPromise<T> = {
@@ -396,6 +410,7 @@ export function convertWorkerMetadataBindingsToFlatBindings(
 			case "stream":
 			case "version_metadata":
 			case "media":
+			case "otlp":
 			case "inherit": {
 				// These have the same structure (just type and possibly some flags)
 				const { name: _name, ...rest } = binding;

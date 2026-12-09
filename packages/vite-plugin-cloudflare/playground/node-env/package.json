@@ -5,7 +5,7 @@
 	"scripts": {
 		"build:default": "vite build",
 		"build:nodejs-compat": "vite build -c vite.config.nodejs-compat.ts",
-		"check:type": "tsc --build",
+		"check:type": "tsrs --build",
 		"dev": "vite dev",
 		"dev:nodejs-compat": "vite dev -c vite.config.nodejs-compat.ts",
 		"preview": "vite preview"
@@ -20,8 +20,8 @@
 		"@cloudflare/workers-types": "catalog:default",
 		"@types/react": "19.1.0",
 		"@types/react-dom": "19.1.1",
+		"cf": "catalog:default",
 		"typescript": "catalog:default",
-		"vite": "catalog:default",
-		"wrangler": "workspace:*"
+		"vite": "catalog:default"
 	}
 }

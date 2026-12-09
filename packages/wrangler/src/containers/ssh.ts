@@ -20,7 +20,9 @@ export const containersSshCommand = createCommand({
 	},
 	behaviour: {
 		supportTemporary: true,
-		printBanner: (args) => !shouldUseStdio(args),
+		printBanner: (args) =>
+			!shouldUseStdio({ ...args, command: args._.slice(2).map(String) }) &&
+			process.stdout.isTTY === true,
 	},
 	args: {
 		ID: {
@@ -33,11 +35,20 @@ export const containersSshCommand = createCommand({
 	positionalArgs: ["ID"],
 	async handler(args, { config }) {
 		await fillOpenAPIConfiguration(config, containersScope);
-		initContainersSharedContext({ logger, fetchResult });
-		await sshCommand({
-			...args,
-			id: args.ID,
-			command: args._.slice(2).map(String),
+		initContainersSharedContext({
+			logger,
+			fetchResult,
 		});
+		const exitCode = await sshCommand(
+			{
+				...args,
+				id: args.ID,
+				command: args._.slice(2).map(String),
+			},
+			"wrangler"
+		);
+		if (exitCode !== undefined) {
+			process.exitCode = exitCode;
+		}
 	},
 });

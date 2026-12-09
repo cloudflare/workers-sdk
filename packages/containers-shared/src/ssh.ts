@@ -6,6 +6,7 @@ import { bold } from "@cloudflare/cli-shared-helpers/colors";
 import { WebSocket } from "ws";
 import { ApiError, DeploymentsService } from "./client";
 import { logger } from "./context";
+import { LINUX_SIGNALS, openShell, ShellNotSupportedError } from "./shell";
 import { promiseSpinner } from "./spinner";
 import type { WranglerSSHResponse } from "./client";
 import type { Server, Socket } from "node:net";
@@ -16,6 +17,7 @@ export interface ContainerSshArgs {
 	command?: string[];
 	stdio?: boolean;
 	tty?: boolean;
+	legacyOpenssh?: boolean;
 	cipher?: string;
 	logFile?: string;
 	escapeChar?: string;
@@ -27,8 +29,8 @@ export interface ContainerSshArgs {
 	tag?: string;
 }
 
-// Deprecated SSH flags are hidden because a future SSH implementation
-// will not use OpenSSH, at which point these options will not work.
+// Deprecated SSH flags are hidden. They select the OpenSSH connection, which
+// goes away once the shell connection supports port forwarding.
 export const containersSshOptions = {
 	cipher: {
 		describe:
@@ -103,47 +105,51 @@ export const containersSshOptions = {
 	tty: {
 		alias: "t",
 		describe:
-			"Force pseudo-terminal allocation, e.g. for interactive commands like `-- bash`",
+			"Allocate a pseudo-terminal. By default, one is allocated when stdin and stdout are terminals. With --legacy-openssh, the OpenSSH default applies",
 		type: "boolean",
+	},
+	"legacy-openssh": {
+		describe:
+			"Connect with OpenSSH and the container's authorized keys. Needed for port forwarding. This option will be removed in a future release",
+		type: "boolean",
+		deprecated: true,
 	},
 } as const;
 
 /**
- * Connect to a Container over SSH. Before calling, configure the OpenAPI client
- * with the account API base URL and authentication, and call
+ * Connect to a Container. Before calling, configure the OpenAPI client with
+ * the account API base URL and authentication, and call
  * initContainersSharedContext to supply the CLI's logger.
+ *
+ * @returns the remote exit code of a shell or command
  */
-export async function sshCommand(sshArgs: ContainerSshArgs) {
+export async function sshCommand(
+	sshArgs: ContainerSshArgs,
+	userAgent: string
+): Promise<number | undefined> {
 	const useStdio = shouldUseStdio(sshArgs);
-
-	// Check that ssh is enabled
-	let sshResponse: WranglerSSHResponse;
-	try {
-		const sshPromise = DeploymentsService.containerWranglerSsh(sshArgs.id);
-		sshResponse = useStdio
-			? await sshPromise
-			: await promiseSpinner(sshPromise, { message: "Authenticating" });
-	} catch (e) {
-		if (e instanceof ApiError) {
-			if (e.status === 404) {
-				throw new Error(`Instance ${sshArgs.id} not found`);
+	// The spinner writes to stdout, so it would mix with redirected output.
+	const sshResponse = await (useStdio || process.stdout.isTTY !== true
+		? mintSshToken(sshArgs.id)
+		: promiseSpinner(mintSshToken(sshArgs.id), { message: "Authenticating" }));
+	let fallback = false;
+	if (!usesOpenssh(sshArgs) && !useStdio) {
+		try {
+			return await runShell(sshResponse, sshArgs, userAgent);
+		} catch (e) {
+			if (!(e instanceof ShellNotSupportedError)) {
+				throw e;
 			}
-
-			let msg = `Error verifying SSH access`;
-			if (e.body.error !== undefined) {
-				msg += `: ${e.body.error}`;
-			}
-
-			throw new Error(msg);
+			// Containers that cannot run a shell yet keep the OpenSSH connection.
+			logger.debug(`Connecting with OpenSSH: ${e.message}`);
+			fallback = true;
 		}
-
-		throw e;
 	}
 
 	const ws = new WebSocket(sshResponse.url, {
 		headers: {
 			authorization: `Bearer ${sshResponse.token}`,
-			"user-agent": "wrangler",
+			"user-agent": userAgent,
 		},
 	});
 
@@ -177,9 +183,18 @@ export async function sshCommand(sshArgs: ContainerSshArgs) {
 				"cloudchamber@127.0.0.1",
 				"-p",
 				`${proxyAddress.port}`,
-				...buildContainerSshArgs(sshArgs),
+				...(fallback
+					? [
+							...buildContainerSshArgs({ ...sshArgs, tty: usesPty(sshArgs) }),
+							...FALLBACK_SSH_OPTIONS,
+						]
+					: buildContainerSshArgs(sshArgs)),
 				"--",
-				...(sshArgs.command ?? []),
+				// OpenSSH joins the command for the remote shell. Quote it so the
+				// fallback runs the same argv as the shell connection.
+				...(fallback && sshArgs.command?.length
+					? [sshArgs.command.map(shellQuote).join(" ")]
+					: (sshArgs.command ?? [])),
 			],
 			{
 				stdio: ["inherit", "inherit", "inherit"],
@@ -188,7 +203,7 @@ export async function sshCommand(sshArgs: ContainerSshArgs) {
 			}
 		);
 
-		const childKilled = new Promise((resolve, reject) => {
+		const childKilled = new Promise<number | undefined>((resolve, reject) => {
 			child.on("close", () => {
 				resolve(undefined);
 			});
@@ -198,7 +213,7 @@ export async function sshCommand(sshArgs: ContainerSshArgs) {
 			child.on("exit", (code) => {
 				// Ssh errors exit with code 255
 				if (code !== 255) {
-					resolve(undefined);
+					resolve(code ?? undefined);
 				} else {
 					reject(
 						new Error(
@@ -215,7 +230,7 @@ export async function sshCommand(sshArgs: ContainerSshArgs) {
 		// Ensure the cursor is visible.
 		showCursor(true);
 
-		await childKilled;
+		return await childKilled;
 	} finally {
 		// Restore terminal and transport state even when OpenSSH fails.
 		showCursor(true);
@@ -225,6 +240,107 @@ export async function sshCommand(sshArgs: ContainerSshArgs) {
 		} else {
 			ws.close();
 		}
+	}
+}
+
+async function mintSshToken(id: string): Promise<WranglerSSHResponse> {
+	try {
+		return await DeploymentsService.containerWranglerSsh(id);
+	} catch (e) {
+		if (e instanceof ApiError) {
+			if (e.status === 404) {
+				throw new Error(`Instance ${id} not found`);
+			}
+
+			let msg = `Error verifying SSH access`;
+			if (e.body.error !== undefined) {
+				msg += `: ${e.body.error}`;
+			}
+
+			throw new Error(msg);
+		}
+
+		throw e;
+	}
+}
+
+function usesPty(sshArgs: ContainerSshArgs): boolean {
+	return (
+		sshArgs.tty ??
+		(process.stdin.isTTY === true && process.stdout.isTTY === true)
+	);
+}
+
+function shellQuote(arg: string): string {
+	return `'${arg.replaceAll("'", `'\\''`)}'`;
+}
+
+/**
+ * Runs a shell or command attached to this process's stdio. A PTY is used
+ * when stdin and stdout are terminals, unless `--tty` or `--no-tty` says
+ * otherwise.
+ */
+async function runShell(
+	sshResponse: WranglerSSHResponse,
+	sshArgs: ContainerSshArgs,
+	userAgent: string
+): Promise<number> {
+	const { stdin, stdout, stderr } = process;
+	const command = sshArgs.command?.length ? sshArgs.command : undefined;
+	const usePty = usesPty(sshArgs);
+	const terminal = [stdout, stderr].find((stream) => stream.isTTY === true);
+	const size = () => ({
+		cols: terminal?.columns || 80,
+		rows: terminal?.rows || 24,
+	});
+	const shell = openShell(
+		sshResponse,
+		{ command, pty: usePty ? size() : undefined },
+		{ stdin, stdout, stderr },
+		userAgent
+	);
+
+	let interrupted = false;
+	let stop = (_code: number) => {};
+	const stopped = new Promise<number>((resolve) => (stop = resolve));
+	// A second Ctrl-C, or one before the connection opens, closes the
+	// connection, so a remote that ignores SIGINT cannot keep wrangler alive.
+	// In a PTY, raw mode sends Ctrl-C to the remote terminal instead.
+	const onInterrupt = () => {
+		if (interrupted || !shell.isOpen) {
+			stop(130);
+		} else {
+			interrupted = true;
+			shell.signal(LINUX_SIGNALS.INT);
+		}
+	};
+	const onResize = () => shell.resize(size());
+	// Raw mode starts after the connection opens, so that Ctrl-C can still
+	// interrupt a connection that does not open.
+	let raw = false;
+	let done = false;
+	void shell.opened.then(() => {
+		if (!done && usePty && stdin.isTTY === true) {
+			raw = true;
+			stdin.setRawMode(true);
+		}
+	});
+	try {
+		if (usePty) {
+			terminal?.on("resize", onResize);
+		}
+		process.on("SIGINT", onInterrupt);
+		return await Promise.race([shell.exited, stopped]);
+	} finally {
+		done = true;
+		process.off("SIGINT", onInterrupt);
+		terminal?.off("resize", onResize);
+		stdin.pause();
+		if (raw) {
+			stdin.setRawMode(false);
+		}
+		shell.close();
+		showCursor(true);
 	}
 }
 
@@ -330,6 +446,8 @@ function stdioProxy(ws: WebSocket): Promise<void> {
 			process.stdin.resume();
 		});
 
+		// OpenSSH closed the pipe. Without a listener, the error would crash the CLI.
+		process.stdout.on("error", () => ws.close());
 		ws.on("message", (data: RawData) => {
 			process.stdout.write(formatWebSocketData(data));
 		});
@@ -348,16 +466,56 @@ function formatWebSocketData(data: RawData) {
 	return data instanceof ArrayBuffer ? new Uint8Array(data) : data;
 }
 
-export function shouldUseStdio(sshArgs: { stdio?: boolean; tty?: boolean }) {
+/**
+ * Detects OpenSSH `ProxyCommand` usage, which uses the OpenSSH path:
+ * `--stdio`, or both stdin and stdout redirected without a command.
+ */
+export function shouldUseStdio(sshArgs: Omit<ContainerSshArgs, "id">) {
 	return (
 		sshArgs.stdio === true ||
-		// An explicit --tty requests an OpenSSH session, so it must not be
+		// An explicit --tty requests a terminal session, so it must not be
 		// mistaken for ProxyCommand usage when both streams are redirected.
 		(sshArgs.tty !== true &&
+			!sshArgs.command?.length &&
 			process.stdin.isTTY !== true &&
 			process.stdout.isTTY !== true)
 	);
 }
+
+const OPENSSH_OPTIONS = [
+	"cipher",
+	"logFile",
+	"escapeChar",
+	"configFile",
+	"pkcs11",
+	"identityFile",
+	"macSpec",
+	"option",
+	"tag",
+] as const;
+
+/** --legacy-openssh or any OpenSSH option selects the OpenSSH connection. */
+function usesOpenssh(sshArgs: Omit<ContainerSshArgs, "id">) {
+	return (
+		sshArgs.legacyOpenssh === true ||
+		OPENSSH_OPTIONS.some((option) => sshArgs[option] !== undefined)
+	);
+}
+
+// The container can make the shell fail and so choose the fallback. Do not
+// give it the user's agent, forwardings or passwords.
+const FALLBACK_SSH_OPTIONS = [
+	"-o",
+	"ForwardAgent=no",
+	"-o",
+	"ForwardX11=no",
+	"-o",
+	"ClearAllForwardings=yes",
+	"-o",
+	"PasswordAuthentication=no",
+	"-o",
+	"KbdInteractiveAuthentication=no",
+];
 
 function buildContainerSshArgs(sshArgs: ContainerSshArgs): string[] {
 	const flags = [

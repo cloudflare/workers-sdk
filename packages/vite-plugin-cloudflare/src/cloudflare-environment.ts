@@ -1,6 +1,6 @@
 import assert from "node:assert";
 import { nonPrefixedNodeModules } from "@cloudflare/unenv-preset";
-import { CoreHeaders } from "miniflare";
+import { isObservabilityEnabled } from "@cloudflare/workers-utils/config";
 import * as vite from "vite";
 import { nodeBuiltinsRE } from "./nodejs-compat";
 import { additionalModuleRE } from "./plugins/additional-modules";
@@ -110,12 +110,15 @@ export class CloudflareDevEnvironment extends vite.DevEnvironment {
 		workerConfig: ResolvedWorkerConfig,
 		options: { isEntryWorker: boolean; isParentEnvironment: boolean }
 	): Promise<void> {
+		const { CoreHeaders } = await import("miniflare");
 		const response = await miniflare.dispatchFetch(
 			new URL(INIT_PATH, UNKNOWN_HOST),
 			{
 				headers: {
 					[CoreHeaders.ROUTE_OVERRIDE]: workerConfig.name,
-					[WORKER_ENTRY_PATH_HEADER]: encodeURIComponent(workerConfig.main),
+					[WORKER_ENTRY_PATH_HEADER]: encodeURIComponent(
+						workerConfig.entrypoint
+					),
 					[IS_ENTRY_WORKER_HEADER]: String(options.isEntryWorker),
 					[ENVIRONMENT_NAME_HEADER]: this.name,
 					[IS_PARENT_ENVIRONMENT_HEADER]: String(options.isParentEnvironment),
@@ -148,6 +151,7 @@ export class CloudflareDevEnvironment extends vite.DevEnvironment {
 		// Wait for dependencies to be optimized before making the request
 		await this.depsOptimizer?.init();
 
+		const { CoreHeaders } = await import("miniflare");
 		const response = await miniflare.dispatchFetch(
 			new URL(GET_EXPORT_TYPES_PATH, UNKNOWN_HOST),
 			{
@@ -186,6 +190,7 @@ export class CloudflareDevEnvironment extends vite.DevEnvironment {
 }
 
 export const cloudflareBuiltInModules = [
+	"cloudflare:durable-objects",
 	"cloudflare:email",
 	"cloudflare:node",
 	"cloudflare:sockets",
@@ -205,7 +210,7 @@ const defaultConditions = ["workerd", "worker", "module", "browser"];
 const target = isRolldown ? "es2026" : "es2024";
 // `build.cssTarget` defaults to `build.target`, and Vite's lightningcss target
 // conversion has no es2026 entry, so CSS keeps the es2024 target.
-const cssTarget = "es2024";
+const defaultCssTarget = "es2024";
 
 // Syntax newer than es2024 that workerd runs natively, so esbuild should emit
 // it as written. Kept in step with Wrangler's COMMON_ESBUILD_OPTIONS.
@@ -225,12 +230,46 @@ const resolveExtensions = [
 	".ctx",
 ];
 
+/**
+ * Worker source maps are written to the Worker's build output rather than its
+ * public assets. Stack traces are shown in Workers Observability, so emit them
+ * by default when the Worker enables it. Vite's `build.sourcemap` overrides the
+ * default.
+ */
+function getWorkerSourcemap(
+	userConfig: vite.UserConfig,
+	environmentName: string,
+	workerConfig: ResolvedWorkerConfig
+): vite.BuildEnvironmentOptions["sourcemap"] {
+	return (
+		userConfig.environments?.[environmentName]?.build?.sourcemap ??
+		userConfig.build?.sourcemap ??
+		isObservabilityEnabled(workerConfig.observability)
+	);
+}
+
+/**
+ * Vite merges the array-valued `build.cssTarget` returned from `configEnvironment`
+ * with the user's value by appending, and Lightning CSS then takes the lowest
+ * version per browser. A plugin default would therefore lower the user's pinned
+ * targets, so only provide the default when the user has not set one.
+ */
+function getWorkerCssTarget(
+	userConfig: vite.UserConfig,
+	environmentName: string
+): vite.BuildEnvironmentOptions["cssTarget"] {
+	const userCssTarget =
+		userConfig.environments?.[environmentName]?.build?.cssTarget ??
+		userConfig.build?.cssTarget;
+
+	return userCssTarget === undefined ? defaultCssTarget : undefined;
+}
+
 export function createCloudflareEnvironmentOptions({
 	workerConfig,
 	userConfig,
 	mode,
 	environmentName,
-	isEntryWorker,
 	isParentEnvironment,
 	hasNodeJsCompat,
 }: {
@@ -238,7 +277,6 @@ export function createCloudflareEnvironmentOptions({
 	userConfig: vite.UserConfig;
 	mode: vite.ConfigEnv["mode"];
 	environmentName: string;
-	isEntryWorker: boolean;
 	isParentEnvironment: boolean;
 	hasNodeJsCompat: boolean;
 }): vite.EnvironmentOptions {
@@ -287,10 +325,10 @@ export function createCloudflareEnvironmentOptions({
 				return new vite.BuildEnvironment(name, config);
 			},
 			target,
-			cssTarget,
+			cssTarget: getWorkerCssTarget(userConfig, environmentName),
 			emitAssets: true,
-			manifest: isEntryWorker,
 			outDir: getOutputDirectory(userConfig, environmentName),
+			sourcemap: getWorkerSourcemap(userConfig, environmentName, workerConfig),
 			copyPublicDir: false,
 			ssr: true,
 			...(isRolldown
@@ -314,7 +352,7 @@ export function createCloudflareEnvironmentOptions({
 			// Longer term solution is to use full-bundle mode rather than `optimizeDeps`
 			ignoreOutdatedRequests: true,
 			// We need to normalize the path as it is treated as a glob and backslashes are therefore treated as escape characters.
-			entries: vite.normalizePath(workerConfig.main),
+			entries: vite.normalizePath(workerConfig.entrypoint),
 			exclude: [
 				...cloudflareBuiltInModules,
 				...nonPrefixedNodeModules,

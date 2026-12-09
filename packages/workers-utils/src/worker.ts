@@ -8,7 +8,10 @@ import type {
 } from "./config/environment";
 import type { INHERIT_SYMBOL } from "./constants";
 import type { Json, WorkerMetadata } from "./types";
-import type { AssetConfig, RouterConfig } from "@cloudflare/workers-shared";
+import type {
+	AssetConfig,
+	RouterConfig,
+} from "@cloudflare/workers-shared/utils/types";
 
 /**
  * The type of Worker
@@ -172,6 +175,14 @@ export interface CfMediaBinding {
 }
 
 /**
+ * A binding that sends OpenTelemetry (OTLP) traces to Observability
+ */
+export interface CfOtlpBinding {
+	binding: string;
+	remote?: boolean;
+}
+
+/**
  * A binding to Cloudflare Stream
  */
 export interface CfStreamBinding {
@@ -246,6 +257,7 @@ export interface CfD1Database {
 	binding: string;
 	database_id?: string | typeof INHERIT_SYMBOL;
 	database_name?: string;
+	jurisdiction?: string;
 	preview_database_id?: string;
 	database_internal_env?: string;
 	migrations_table?: string;
@@ -303,6 +315,12 @@ export interface CfFlagship {
 	remote?: boolean;
 }
 
+export interface CfRealtimeKit {
+	binding: string;
+	app_id: string;
+	remote?: boolean;
+}
+
 export interface CfWorkerLoader {
 	binding: string;
 }
@@ -320,6 +338,11 @@ export interface CfHyperdrive {
 	binding: string;
 	id: string;
 	localConnectionString?: string;
+	/**
+	 * Connect to the deployed Hyperdrive configuration during local development
+	 * instead of a local database.
+	 */
+	remote?: boolean;
 }
 
 export interface CfDevPluginCfg {
@@ -366,9 +389,17 @@ export interface CfVpcNetwork {
 	remote?: boolean;
 }
 
+/** A binding that issues OIDC tokens for the Worker's identity, for one audience. */
+export interface CfOidcToken {
+	binding: string;
+	audience: string;
+	alg?: "ES256" | "RS256";
+}
+
 export interface CfAnalyticsEngineDataset {
 	binding: string;
 	dataset?: string;
+	remote?: boolean;
 }
 
 export interface CfDispatchNamespace {

@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { logRaw } from "@cloudflare/cli-shared-helpers";
 import { brandColor, dim } from "@cloudflare/cli-shared-helpers/colors";
 import { spinner } from "@cloudflare/cli-shared-helpers/interactive";
@@ -27,7 +28,7 @@ const generate = async (ctx: C3Context) => {
 		gitFlag,
 	]);
 
-	writeFile("./.node-version", "18");
+	writeFile(join(ctx.project.path, ".node-version"), "22.23.1");
 
 	logRaw(""); // newline
 };
@@ -85,7 +86,7 @@ const updateNuxtConfig = () => {
 		b.arrayExpression([b.stringLiteral("nitro-cloudflare-dev")])
 	);
 
-	transformFile(configFile, {
+	const code = transformFile(configFile, {
 		visitCallExpression: function (n) {
 			const callee = n.node.callee as recast.types.namedTypes.Identifier;
 			if (callee.name === "defineNuxtConfig") {
@@ -98,6 +99,9 @@ const updateNuxtConfig = () => {
 			return this.traverse(n);
 		},
 	});
+	if (code !== null) {
+		writeFile(configFile, code);
+	}
 
 	s.stop(`${brandColor(`updated`)} ${dim(`\`${configFile}\``)}`);
 };
@@ -106,6 +110,7 @@ const config: TemplateConfig = {
 	configVersion: 1,
 	id: "nuxt",
 	frameworkCli: "nuxi",
+	frameworkCliNodeVersion: "^22.21.0 || ^24.11.0 || >=26.0.0",
 	platform: "pages",
 	languages: ["ts"],
 	hidden: true,

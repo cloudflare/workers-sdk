@@ -18,7 +18,8 @@ import type {
 	ImageURIConfig,
 } from "@cloudflare/containers-shared";
 import type { DeploymentResource } from "@cloudflare/deploy-helpers";
-import type { ComplianceConfig, Config } from "@cloudflare/workers-utils";
+import type { ComplianceConfig } from "@cloudflare/workers-utils";
+import type { Config } from "@cloudflare/workers-utils/config";
 
 /**
  * Confirm the API token carries the `containers` scope. `applyPreviewContainers`
@@ -101,17 +102,20 @@ async function applyPreviewContainers(
 	accountId: string,
 	localImageReferences: Map<string, string> | undefined
 ): Promise<void> {
-	initContainersSharedContext({ logger, fetchPagedListResult, fetchResult });
+	initContainersSharedContext({
+		logger,
+		fetchPagedListResult,
+		fetchResult,
+	});
 	await fillOpenAPIConfiguration(scopedConfig, containersScope);
 	const dockerPath = getDockerPath();
 
-	// Skip bindings carrying `script_name`. Those name a Durable Object
-	// implemented by another Worker, which owns its own container application,
-	// so their namespace belongs to that Worker. A preview may bind the same
-	// class name both locally and cross-script, and since this map is keyed on
-	// class name alone, an unfiltered cross-script entry could overwrite the
-	// preview's own namespace_id and attach the container to the wrong storage.
-	// `wrangler deploy` applies the same restriction.
+	// Skip bindings carrying `script_name`, including the parent Worker's name:
+	// those target deployed namespaces rather than this preview's isolated
+	// namespace. A preview may bind the same class name both locally and
+	// cross-script, and since this map is keyed on class name alone, an unfiltered
+	// cross-script entry could overwrite the preview's own namespace_id and
+	// attach the container to the wrong storage.
 	const classNameToNamespaceId = new Map<string, string>();
 	for (const binding of Object.values(deployment.env ?? {})) {
 		if (
@@ -188,7 +192,13 @@ async function applyPreviewContainers(
 		}
 
 		await apply(
-			{ imageRef, durable_object_namespace_id: namespaceId },
+			{
+				imageRef,
+				durable_object_namespace_id: namespaceId,
+				configFileName: "Wrangler config",
+				observabilityTargetPercentageField: "target_instance_percentage",
+				observabilityTargetCountField: "target_instance_count",
+			},
 			container,
 			scopedConfig,
 			accountId

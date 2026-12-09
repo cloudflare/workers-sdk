@@ -3,6 +3,7 @@
 import type {
 	JsonBinding,
 	K2Producer,
+	OtlpIngester,
 	TextBinding,
 	TypedAiBinding,
 	TypedKvBinding,
@@ -74,9 +75,11 @@ type ExtractInstance<T, TInstance> =
  * binding interfaces in `./bindings.ts` (`ImagesBinding`, `MediaBinding`,
  * `StreamBinding`) share names with ambient globals — importing those local
  * types into this file silently shadows the globals and breaks `InferEnv`.
- * Only import the `Typed*Binding`, `JsonBinding`, and `TextBinding` interfaces
- * from `./bindings` (their names do not collide with ambient globals); never
- * widen the import to a wildcard or to the plain `*Binding` interfaces.
+ * Only import the `Typed*Binding`, `JsonBinding`, and `TextBinding` interfaces,
+ * and runtime interfaces that workers-types doesn't define yet (`K2Producer`,
+ * `OtlpIngester`), from `./bindings` (their names do not collide with ambient
+ * globals); never widen the import to a wildcard or to the plain `*Binding`
+ * interfaces.
  */
 interface BindingTypeMap<TBinding> {
 	k2: K2Producer;
@@ -95,7 +98,7 @@ interface BindingTypeMap<TBinding> {
 	"ai-search": AiSearchInstance;
 	"ai-search-namespace": AiSearchNamespace;
 	"analytics-engine-dataset": AnalyticsEngineDataset;
-	analytics: AnalyticsSQLBinding;
+	"analytics-sql": AnalyticsSQLBinding;
 	artifacts: Artifacts;
 	assets: Fetcher;
 	browser: BrowserRun;
@@ -108,8 +111,11 @@ interface BindingTypeMap<TBinding> {
 	logfwdr: any;
 	media: MediaBinding;
 	"mtls-certificate": Fetcher;
+	"oidc-token": OidcTokenBinding;
+	otlp: OtlpIngester;
 	"rate-limit": RateLimit;
 	r2: R2Bucket;
+	"realtime-kit": RealtimeKitBinding;
 	secret: string;
 	"secrets-store-secret": SecretsStoreSecret;
 	"send-email": SendEmail;
@@ -256,7 +262,7 @@ export type UnwrapConfig<TConfig> = TConfig extends (
 		: TConfig;
 
 /** Extract the authored binding map from each possible config branch. */
-type ConfigEnv<TConfig> = TConfig extends {
+type ExtractEnv<TConfig> = TConfig extends {
 	env: infer TEnv extends Record<string, any>;
 }
 	? TEnv
@@ -272,15 +278,36 @@ type UnionProperty<T, K extends PropertyKey> = T extends unknown
 		: never
 	: never;
 
-/** Merge binding maps, making bindings absent from some branches optional. */
-type MergeEnv<
-	TEnv,
-	TRequiredKey extends PropertyKey = keyof TEnv,
-	TOptionalKey extends PropertyKey = Exclude<KeysOfUnion<TEnv>, TRequiredKey>,
-> = {
-	[K in TRequiredKey]: InferBindingType<UnionProperty<TEnv, K>>;
+type OmittedEnvBinding = false | null | undefined;
+
+/** Collect keys that can produce a binding in at least one branch. */
+type EnabledEnvKeys<TEnv> = {
+	[K in KeysOfUnion<TEnv>]: Exclude<
+		UnionProperty<TEnv, K>,
+		OmittedEnvBinding
+	> extends never
+		? never
+		: K;
+}[KeysOfUnion<TEnv>];
+
+/** Collect keys that are present and enabled in every binding-map branch. */
+type RequiredEnvKeys<TEnv> = {
+	[K in EnabledEnvKeys<TEnv>]: [TEnv] extends [Record<K, unknown>]
+		? Extract<UnionProperty<TEnv, K>, OmittedEnvBinding> extends never
+			? K
+			: never
+		: never;
+}[EnabledEnvKeys<TEnv>];
+
+/** Merge binding maps, making absent or conditionally omitted bindings optional. */
+type MergeEnv<TEnv> = {
+	[K in RequiredEnvKeys<TEnv>]: InferBindingType<
+		Exclude<UnionProperty<TEnv, K>, OmittedEnvBinding>
+	>;
 } & {
-	[K in TOptionalKey]?: InferBindingType<UnionProperty<TEnv, K>>;
+	[
+		K in Exclude<EnabledEnvKeys<TEnv>, RequiredEnvKeys<TEnv>>
+	]?: InferBindingType<Exclude<UnionProperty<TEnv, K>, OmittedEnvBinding>>;
 };
 
 /**
@@ -291,8 +318,8 @@ type MergeEnv<
  *
  * @example
  * ```typescript
- * import { defineWorker, bindings } from "@cloudflare/config";
- * import type { InferEnv, UnwrapConfig } from "@cloudflare/config";
+ * import { defineWorker, bindings } from "cf/config";
+ * import type { InferEnv, UnwrapConfig } from "cf/config";
  *
  * const config = defineWorker({
  *   env: {
@@ -306,20 +333,19 @@ type MergeEnv<
  * export type Env = InferEnv<WorkerConfig>;
  * ```
  */
-export type InferEnv<TUnwrappedConfig> = MergeEnv<ConfigEnv<TUnwrappedConfig>>;
+export type InferEnv<TUnwrappedConfig> = MergeEnv<ExtractEnv<TUnwrappedConfig>>;
 
 /**
  * Infer the Durable Object namespace names from a Worker config's exports.
  * Returns a union of export names that declare a *live* Durable Object —
  * `type: "durable-object"` with `state` either omitted, `"created"`, or
- * `"expecting-transfer"`. Tombstone entries (`deleted`, `renamed`,
- * `transferred`) are excluded because they retire the namespace and a
- * binding to a tombstoned class would fail at deploy time.
+ * `"expecting-transfer"`. Deleted, renamed, and transferred classes are
+ * excluded because a binding to them would fail at deploy time.
  *
  * @example
  * ```typescript
- * import { defineWorker } from "@cloudflare/config";
- * import type { InferDurableNamespaces, UnwrapConfig } from "@cloudflare/config";
+ * import { defineWorker } from "cf/config";
+ * import type { InferDurableNamespaces, UnwrapConfig } from "cf/config";
  *
  * const config = defineWorker({
  *   exports: {
@@ -329,7 +355,7 @@ export type InferEnv<TUnwrappedConfig> = MergeEnv<ConfigEnv<TUnwrappedConfig>>;
  * });
  *
  * type WorkerConfig = UnwrapConfig<typeof config>;
- * // Inferred as: "MyDurableObject" (the deleted tombstone is excluded)
+ * // Inferred as: "MyDurableObject" (the deleted class is excluded)
  * type DurableNamespaces = InferDurableNamespaces<WorkerConfig>;
  * ```
  */

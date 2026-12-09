@@ -5,7 +5,7 @@
 	"scripts": {
 		"build:default": "vite build --app",
 		"build:nodejs-compat": "vite build --app -c ./vite.config.nodejs-compat.ts",
-		"check:type": "tsc --build",
+		"check:type": "tsrs --build",
 		"dev": "vite dev",
 		"dev:nodejs-compat": "vite dev -c ./vite.config.nodejs-compat.ts",
 		"preview": "vite preview",
@@ -20,11 +20,11 @@
 		"@playground/module-resolution-requires": "file:./packages/requires",
 		"@remix-run/cloudflare": "2.12.0",
 		"@types/react": "^18.3.11",
+		"cf": "catalog:default",
 		"discord-api-types": "0.37.98",
 		"react": "^19.2.1",
 		"slash-create": "6.2.1",
 		"typescript": "catalog:default",
-		"vite": "catalog:default",
-		"wrangler": "workspace:*"
+		"vite": "catalog:default"
 	}
 }

@@ -10,6 +10,10 @@ import dedent from "ts-dedent";
 import { Framework } from "./framework-class";
 import { transformViteConfig } from "./utils/vite-config";
 import { installCloudflareVitePlugin } from "./utils/vite-plugin";
+import {
+	CF_VITE_PLUGIN_VERSION_RANGE,
+	WRANGLER_VITE_PLUGIN_VERSION_RANGE,
+} from "./utils/vite-plugin-version";
 import type { AutoConfigContext } from "../context";
 import type {
 	ConfigurationOptions,
@@ -153,7 +157,7 @@ function transformReactRouterConfig(
 		throw new Error("Could not find React Router config file to modify");
 	}
 
-	transformFile(filePath, {
+	const code = transformFile(filePath, {
 		/**
 		 * Visit an export default declaration of the form:
 		 *
@@ -243,6 +247,9 @@ function transformReactRouterConfig(
 			return false;
 		},
 	});
+	if (code !== null) {
+		writeFileSync(filePath, code);
+	}
 }
 
 /**
@@ -292,12 +299,20 @@ function needsViteEnvAPIFutureFlag(reactRouterVersion: string): boolean {
  * Otherwise generates the traditional pattern with `AppLoadContext` module augmentation
  * and explicit `env`/`ctx` forwarding.
  *
+ * An existing file is kept, since it's the project's own Worker entry.
+ *
+ * @param projectPath - Absolute path to the project root.
  * @param useMiddlewarePattern - Whether `v8_middleware` is enabled in the user's config.
  */
-function writeAppTs(useMiddlewarePattern: boolean) {
+function writeAppTs(projectPath: string, useMiddlewarePattern: boolean) {
+	const appTsPath = path.join(projectPath, "workers/app.ts");
+	if (existsSync(appTsPath)) {
+		return;
+	}
+
 	if (useMiddlewarePattern) {
 		writeFileSync(
-			"workers/app.ts",
+			appTsPath,
 			dedent /* javascript */ `
 				import { createRequestHandler } from "react-router";
 
@@ -317,7 +332,7 @@ function writeAppTs(useMiddlewarePattern: boolean) {
 	}
 
 	writeFileSync(
-		"workers/app.ts",
+		appTsPath,
 		dedent /* javascript */ `
 				import { createRequestHandler } from "react-router";
 
@@ -353,14 +368,17 @@ function writeAppTs(useMiddlewarePattern: boolean) {
  *
  * If the file already exists on disk it is left untouched and a warning is logged.
  *
+ * @param projectPath - Absolute path to the project root.
  * @param useMiddlewarePattern - Whether `v8_middleware` is enabled in the user's config.
  * @param context - The autoconfig context providing logger and other dependencies.
  */
 function writeEntryServerTsx(
+	projectPath: string,
 	useMiddlewarePattern: boolean,
 	context: AutoConfigContext
 ) {
-	if (existsSync("app/entry.server.tsx")) {
+	const entryServerPath = path.join(projectPath, "app/entry.server.tsx");
+	if (existsSync(entryServerPath)) {
 		context.logger.warn(
 			"The file `app/entry.server.tsx` already exists on disk, and so we're not modifying it. This may lead to deployment failures if `app/entry.server.tsx` is not set up correctly."
 		);
@@ -369,7 +387,7 @@ function writeEntryServerTsx(
 
 	if (useMiddlewarePattern) {
 		writeFileSync(
-			`app/entry.server.tsx`,
+			entryServerPath,
 			dedent /* javascript */ `
 			import type { EntryContext } from "react-router";
 			import { ServerRouter } from "react-router";
@@ -419,7 +437,7 @@ function writeEntryServerTsx(
 	}
 
 	writeFileSync(
-		`app/entry.server.tsx`,
+		entryServerPath,
 		dedent /* javascript */ `
 			import type { AppLoadContext, EntryContext } from "react-router";
 			import { ServerRouter } from "react-router";
@@ -480,6 +498,7 @@ export class ReactRouter extends Framework {
 		isWorkspaceRoot,
 		context,
 		target,
+		wranglerConfig,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		const useMiddlewarePattern = hasV8MiddlewareFlag(
 			projectPath,
@@ -490,23 +509,31 @@ export class ReactRouter extends Framework {
 				packageManager: packageManager.type,
 				projectPath,
 				isWorkspaceRoot,
-				version: target === "cf" ? "beta" : undefined,
+				version:
+					target === "cf"
+						? CF_VITE_PLUGIN_VERSION_RANGE
+						: WRANGLER_VITE_PLUGIN_VERSION_RANGE,
 			});
 
-			mkdirSync("workers");
+			// A Wrangler config's `main` is the project's own Worker entry, which already renders the app
+			if (wranglerConfig?.main === undefined) {
+				mkdirSync(path.join(projectPath, "workers"), { recursive: true });
 
-			writeAppTs(useMiddlewarePattern);
+				writeAppTs(projectPath, useMiddlewarePattern);
 
-			await installPackages(packageManager.type, ["isbot"], {
-				dev: true,
-				startText: "Installing the isbot package",
-				doneText: `${brandColor(`installed`)} ${dim("isbot")}`,
-				isWorkspaceRoot,
-			});
+				await installPackages(packageManager.type, ["isbot"], {
+					cwd: projectPath,
+					dev: true,
+					startText: "Installing the isbot package",
+					doneText: `${brandColor(`installed`)} ${dim("isbot")}`,
+					isWorkspaceRoot,
+				});
 
-			writeEntryServerTsx(useMiddlewarePattern, context);
+				writeEntryServerTsx(projectPath, useMiddlewarePattern, context);
+			}
 
 			transformViteConfig(projectPath, {
+				target,
 				viteEnvironmentName: "ssr",
 				incompatibleVitePlugins: ["netlifyReactRouter"],
 			});

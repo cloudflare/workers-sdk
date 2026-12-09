@@ -526,7 +526,7 @@ export interface WorkerEntrypointExport {
  */
 export interface WorkflowExport extends Pick<
 	WorkflowBinding,
-	"limits" | "concurrency" | "schedules" | "default_retention"
+	"limits" | "concurrency" | "schedules" | "default_retention" | "jurisdiction"
 > {
 	type: "workflow";
 	name: string;
@@ -830,6 +830,12 @@ interface EnvironmentInheritable {
 	/**
 	 * Include source maps when uploading this worker.
 	 *
+	 * When unset, `wrangler deploy`, `wrangler versions upload`,
+	 * `wrangler preview` and `wrangler build --experimental-cf-build-output`
+	 * include source maps only if the Worker enables `observability` (logs,
+	 * traces or Issues), and skip any that can't be resolved rather than
+	 * failing the upload.
+	 *
 	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#source-maps
 	 *
 	 * @inheritable
@@ -982,6 +988,10 @@ export type ArtifactsEventTrigger = {
 	}[];
 };
 
+export const WORKFLOW_JURISDICTIONS = ["eu", "fedramp", "us"] as const;
+
+export type WorkflowJurisdiction = (typeof WORKFLOW_JURISDICTIONS)[number];
+
 export type WorkflowBinding = {
 	/** The name of the binding used to refer to the Workflow */
 	binding: string;
@@ -1014,6 +1024,11 @@ export type WorkflowBinding = {
 		/** How long to retain errored instances */
 		error_retention?: number | string;
 	};
+	/**
+	 * Optional jurisdiction that the Workflow's instances run and store their data in. It is set
+	 * when the Workflow is created and cannot be changed afterwards.
+	 */
+	jurisdiction?: WorkflowJurisdiction;
 };
 
 type ConnectHandlerConfigBase = {
@@ -1309,6 +1324,8 @@ export interface EnvironmentNonInheritable {
 		database_name?: string;
 		/** The UUID of this D1 database (not required). */
 		database_id?: string;
+		/** The jurisdiction where an automatically provisioned D1 database will be created. */
+		jurisdiction?: string;
 		/** The UUID of this D1 database for Wrangler Dev (if specified). */
 		preview_database_id?: string;
 		/** The name of the migrations table for this D1 database (defaults to 'd1_migrations'). */
@@ -1430,6 +1447,11 @@ export interface EnvironmentNonInheritable {
 		id: string;
 		/** The local database connection string for `wrangler dev` */
 		localConnectionString?: string;
+		/**
+		 * Connect to the deployed Hyperdrive configuration during local development
+		 * instead of a local database.
+		 */
+		remote?: boolean;
 	}[];
 
 	/**
@@ -1485,6 +1507,8 @@ export interface EnvironmentNonInheritable {
 		binding: string;
 		/** The name of this dataset to write to. */
 		dataset?: string;
+		/** Whether the dataset should be remote or not in local development */
+		remote?: boolean;
 	}[];
 
 	/**
@@ -1544,7 +1568,7 @@ export interface EnvironmentNonInheritable {
 		| undefined;
 
 	/**
-	 * Binding to Cloudflare Images
+	 * Binding to Cloudflare Images, and configuration for Images URL transformations
 	 *
 	 * NOTE: This field is not automatically inherited from the top level environment,
 	 * and so must be specified in every named environment.
@@ -1556,9 +1580,22 @@ export interface EnvironmentNonInheritable {
 	 */
 	images:
 		| {
-				binding: string;
+				binding?: string;
 				/** Whether the Images binding should be remote or not in local development */
 				remote?: boolean;
+				/** Controls `/cdn-cgi/image/` URL transformations for requests served by this Worker */
+				url_transformations?: {
+					/** Whether URL transformations are enabled for this Worker */
+					enabled: boolean;
+					/**
+					 * Origins that images may be fetched from, e.g. `"images.example.com"`,
+					 * `"*.example.com"` or `"images.example.com/uploads/"`, without the protocol.
+					 * When set, only these origins are allowed; the Worker's own zone isn't implied.
+					 * Use `["*"]` to allow any origin, which is less secure as anyone can then
+					 * use this Worker to transform images from any site. At most 10 entries.
+					 */
+					allowed_origins?: string[];
+				};
 		  }
 		| undefined;
 
@@ -1575,6 +1612,24 @@ export interface EnvironmentNonInheritable {
 		| {
 				binding: string;
 				/** Whether the Media binding should be remote or not */
+				remote?: boolean;
+		  }
+		| undefined;
+
+	/**
+	 * Binding that sends OpenTelemetry (OTLP) traces from the Worker to Observability.
+	 *
+	 * NOTE: This field is not automatically inherited from the top level environment,
+	 * and so must be specified in every named environment.
+	 *
+	 * @default {}
+	 * @nonInheritable
+	 */
+	otlp:
+		| {
+				/** The binding name used to refer to the OTLP binding in the Worker. */
+				binding: string;
+				/** OTLP has no local simulator. Set to `true` to send traces to Observability during local development. */
 				remote?: boolean;
 		  }
 		| undefined;
@@ -1827,6 +1882,26 @@ export interface EnvironmentNonInheritable {
 	}[];
 
 	/**
+	 * Specifies RealtimeKit app bindings that are bound to this Worker environment.
+	 *
+	 * NOTE: This field is not automatically inherited from the top level environment,
+	 * and so must be specified in every named environment.
+	 *
+	 * @default []
+	 * @nonInheritable
+	 */
+	realtimekit: {
+		/** The binding name used to refer to the bound RealtimeKit app. */
+		binding: string;
+
+		/** The ID of the RealtimeKit app to bind to. */
+		app_id: string;
+
+		/** RealtimeKit has no local simulator. Set to `true` to use the remote RealtimeKit app during local dev. */
+		remote?: boolean;
+	}[];
+
+	/**
 	 * Specifies rate limit bindings that are bound to this Worker environment.
 	 *
 	 * NOTE: This field is not automatically inherited from the top level environment,
@@ -1908,6 +1983,25 @@ export interface EnvironmentNonInheritable {
 				remote?: boolean;
 		  }
 	)[];
+
+	/**
+	 * Specifies OIDC token bindings. Each one issues short-lived OpenID Connect
+	 * tokens for this Worker's identity, for a single audience.
+	 *
+	 * NOTE: This field is not automatically inherited from the top level environment,
+	 * and so must be specified in every named environment.
+	 *
+	 * @default []
+	 * @nonInheritable
+	 */
+	oidc_tokens: {
+		/** The binding name used to refer to the OIDC token binding in the Worker. */
+		binding: string;
+		/** The `aud` claim of every token the binding issues: 1 to 2048 printable ASCII characters, with no whitespace. */
+		audience: string;
+		/** The JWS algorithm that signs the tokens. Defaults to ES256; use RS256 for verifiers that only accept RS256. */
+		alg?: "ES256" | "RS256";
+	}[];
 }
 
 /**
@@ -1940,6 +2034,16 @@ export type ConfigModuleRuleType =
 	| "Data"
 	| "PythonModule"
 	| "PythonRequirement";
+
+/**
+ * The rules applied after a Worker's own `rules`, so these modules can be
+ * imported without configuring them.
+ */
+export const DEFAULT_MODULE_RULES: Rule[] = [
+	{ type: "Text", globs: ["**/*.txt", "**/*.html", "**/*.sql"] },
+	{ type: "Data", globs: ["**/*.bin"] },
+	{ type: "CompiledWasm", globs: ["**/*.wasm", "**/*.wasm?module"] },
+];
 
 export type TailConsumer = {
 	/** The name of the service tail events will be forwarded to. */
@@ -2093,7 +2197,7 @@ export type ContainerEngine =
  */
 export interface PreviewsConfig
 	extends
-		Partial<Omit<EnvironmentNonInheritable, "durable_objects">>,
+		Partial<Omit<EnvironmentNonInheritable, "durable_objects" | "images">>,
 		Partial<
 			Pick<
 				EnvironmentInheritable,
@@ -2101,4 +2205,10 @@ export interface PreviewsConfig
 			>
 		> {
 	durable_objects?: { bindings: DurableObjectBindings };
+	/** Binding to Cloudflare Images. `url_transformations` is not supported in previews. */
+	images?: {
+		binding: string;
+		/** Whether the Images binding should be remote or not in local development */
+		remote?: boolean;
+	};
 }

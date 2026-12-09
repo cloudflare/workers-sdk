@@ -1,7 +1,9 @@
+import { isIP } from "node:net";
 import {
 	createDeferred,
 	type DeferredPromise,
 	isSameUserWorkerOrigin,
+	PROXY_WORKER_FETCH_AUTH_SCHEME,
 	rewriteUrlInHeaderValue,
 	urlFromParts,
 } from "../../src/api/startDevWorker/utils";
@@ -15,6 +17,10 @@ interface Env {
 	PROXY_CONTROLLER: Fetcher;
 	PROXY_CONTROLLER_AUTH_SECRET: string;
 	DURABLE_OBJECT: DurableObjectNamespace;
+	LOCAL_SERVER_HOSTNAME?: string;
+	// Set when the ProxyController can never reach this Worker, so requests
+	// fail with this message instead of queueing for a `play` that won't arrive.
+	UNSUPPORTED_RUNTIME_MESSAGE?: string;
 }
 
 // request.cf.hostMetadata is verbose to type using the workers-types Request -- this allows us to have Request correctly typed in this scope
@@ -56,6 +62,12 @@ export class ProxyWorker implements DurableObject {
 			// requests from ProxyController
 
 			return this.processProxyControllerRequest(request);
+		}
+
+		if (this.env.UNSUPPORTED_RUNTIME_MESSAGE) {
+			return new Response(this.env.UNSUPPORTED_RUNTIME_MESSAGE, {
+				status: 503,
+			});
 		}
 
 		// regular requests to be proxied
@@ -118,9 +130,34 @@ export class ProxyWorker implements DurableObject {
 		for (const [request, deferredResponse] of this.getOrderedQueue()) {
 			this.requestRetryQueue.delete(request);
 			this.requestQueue.delete(request);
+			const programmaticRequest = getProgrammaticRequestAuthorization(
+				request,
+				this.env
+			);
+
+			// Check the original request before rewriting headers or adding the
+			// developer's preview and Access credentials, including after a reload.
+			if (
+				proxyData.headers["cf-workers-preview-token"] !== undefined &&
+				!programmaticRequest &&
+				!isAllowedRemotePreviewRequest(request, this.env.LOCAL_SERVER_HOSTNAME)
+			) {
+				deferredResponse.resolve(
+					new Response("Disallowed remote preview request", { status: 403 })
+				);
+				continue;
+			}
 
 			const outerUrl = new URL(request.url);
 			const headers = new Headers(request.headers);
+			if (programmaticRequest) {
+				// Restore application authentication without exposing our secret.
+				if (programmaticRequest.authorization === null) {
+					headers.delete("Authorization");
+				} else {
+					headers.set("Authorization", programmaticRequest.authorization);
+				}
+			}
 
 			// override url parts for proxying
 			const userWorkerUrl = new URL(request.url);
@@ -294,12 +331,10 @@ export class ProxyWorker implements DurableObject {
 						// if the request can be retried (subset of idempotent requests which have no body), requeue it
 						else if (request.method === "GET" || request.method === "HEAD") {
 							this.requestRetryQueue.set(request, deferredResponse);
-							// we would only end up here if the downstream UserWorker is chang*ing*
-							// i.e. we are in a `pause`d state and expecting a `play` message soon
-							// this request will be processed (retried) when the `play` message arrives
-							// for that reason, we do not need to call `this.processQueue` here
-							// (but, also, it can't hurt to call it since it bails when
-							// in a `pause`d state i.e. `this.proxyData` is undefined)
+							// `play` for the replacement UserWorker may have arrived before
+							// this fetch rejected. Drain now so the retry cannot be stranded;
+							// if still paused, `processQueue` waits for the next `play`.
+							this.processQueue();
 						}
 
 						// if the request cannot be retried, respond with 503 Service Unavailable
@@ -323,6 +358,129 @@ export class ProxyWorker implements DurableObject {
 			attemptUserWorkerFetch();
 		}
 	}
+}
+
+/**
+ * Only the local preview origin may exercise the developer's remote credentials.
+ * Clients without browser provenance or other browser indicators, such as curl,
+ * are supported on loopback and HTTPS listeners.
+ */
+function isAllowedRemotePreviewRequest(
+	request: Request,
+	serverHostname = "localhost"
+): boolean {
+	const site = request.headers.get("Sec-Fetch-Site");
+	if (site === "cross-site" || site === "same-site") {
+		return false;
+	}
+
+	const url = new URL(request.url);
+	const host = request.headers.get("Host");
+	if (host === null) {
+		return false;
+	}
+
+	try {
+		const hostUrl = new URL(`${url.protocol}//${host}`);
+		if (
+			hostUrl.username !== "" ||
+			hostUrl.password !== "" ||
+			hostUrl.pathname !== "/" ||
+			hostUrl.search !== "" ||
+			hostUrl.hash !== ""
+		) {
+			return false;
+		}
+
+		// Wildcard listeners support LAN access by IP, but must not accept an
+		// arbitrary DNS hostname that an attacker could rebind to this listener.
+		const hostname = hostUrl.hostname;
+		const configuredHost =
+			serverHostname.includes(":") && !serverHostname.startsWith("[")
+				? `[${serverHostname}]`
+				: serverHostname;
+		const configuredHostname = new URL(`http://${configuredHost}`).hostname;
+		const wildcardListener = ["*", "0.0.0.0", "[::]"].includes(
+			configuredHostname
+		);
+		const ip = hostname.startsWith("[") ? hostname.slice(1, -1) : hostname;
+		if (
+			!["localhost", "127.0.0.1", "[::1]"].includes(hostname) &&
+			hostname !== configuredHostname &&
+			!(wildcardListener && isIP(ip) !== 0)
+		) {
+			return false;
+		}
+
+		const origin = request.headers.get("Origin");
+		if (origin !== null) {
+			return origin === hostUrl.origin;
+		}
+		if (site === "same-origin" || site === "none") {
+			return true;
+		}
+
+		// Legacy browsers may omit both provenance headers even on loopback or
+		// HTTPS. Reject recognizable browser requests before allowing CLI traffic.
+		const acceptsBrowserContent = (request.headers.get("Accept") ?? "")
+			.split(",")
+			.some((value) => {
+				const mediaType = value.split(";")[0].trim().toLowerCase();
+				return (
+					mediaType === "text/html" ||
+					mediaType === "application/xhtml+xml" ||
+					mediaType.startsWith("image/")
+				);
+			});
+		if (
+			request.headers.has("Referer") ||
+			/\b(?:Mozilla|Opera)\//i.test(request.headers.get("User-Agent") ?? "") ||
+			[...request.headers.keys()].some((name) => {
+				// Node's fetch() adds this mode even without browser provenance.
+				return (
+					name.startsWith("sec-fetch-") &&
+					(name !== "sec-fetch-mode" || request.headers.get(name) !== "cors")
+				);
+			}) ||
+			acceptsBrowserContent
+		) {
+			return false;
+		}
+
+		// Browsers omit Fetch Metadata on non-trustworthy HTTP destinations,
+		// and cross-origin GETs may also omit Origin. Do not mistake those LAN
+		// requests for CLI traffic and attach the developer's credentials.
+		return (
+			hostUrl.protocol === "https:" ||
+			["localhost", "[::1]"].includes(hostname) ||
+			(isIP(ip) === 4 && ip.startsWith("127."))
+		);
+	} catch {
+		return false;
+	}
+}
+
+/** Authenticate in-process fetches and recover their application credentials. */
+function getProgrammaticRequestAuthorization(request: Request, env: Env) {
+	const prefix = `${PROXY_WORKER_FETCH_AUTH_SCHEME} ${env.PROXY_CONTROLLER_AUTH_SECRET} `;
+	const authorization = request.headers.get("Authorization");
+	if (!authorization?.startsWith(prefix)) {
+		return undefined;
+	}
+	try {
+		const originalAuthorization: unknown = JSON.parse(
+			authorization.slice(prefix.length)
+		);
+		if (
+			originalAuthorization === null ||
+			typeof originalAuthorization === "string"
+		) {
+			return { authorization: originalAuthorization };
+		}
+	} catch {
+		return undefined;
+	}
+	return undefined;
 }
 
 function isRequestFromProxyController(req: Request, env: Env): boolean {

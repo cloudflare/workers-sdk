@@ -99,6 +99,49 @@ async function expectPersistedEmail(
 	);
 }
 
+test.for(["string", "stream"])(
+	"EmailMessage exposes a raw byte stream when constructed from a %s",
+	async (inputType, { expect }) => {
+		const mf = new Miniflare({
+			workers: [
+				{
+					config: {
+						name: "",
+						compatibilityDate: "2025-03-17",
+						manifest: singleModuleManifest(dedent /* javascript */ `
+							import { EmailMessage } from "cloudflare:email";
+
+							export default {
+								async fetch(request) {
+									const input = ${JSON.stringify(inputType)} === "string"
+										? await request.text()
+										: request.body;
+									const message = new EmailMessage(
+										"sender@example.com", "recipient@example.com", input
+									);
+									if (!(message.raw instanceof ReadableStream)) {
+										throw new Error("Expected EmailMessage.raw to be a ReadableStream");
+									}
+									return new Response(message.raw);
+								},
+							};
+						`),
+					},
+				},
+			],
+		});
+		useDispose(mf);
+
+		const body = "Subject: Café\r\n\r\nHello!";
+		const response = await mf.dispatchFetch("http://localhost", {
+			method: "POST",
+			body,
+		});
+		expect(response.status).toBe(200);
+		expect(await response.text()).toBe(body);
+	}
+);
+
 test("Unbound send_email binding works", async ({ expect }) => {
 	const log = new TestLog();
 	const projectTmpPath = await useProjectTmpPath();
@@ -2168,11 +2211,12 @@ test("send() on an EmailMessage larger than 1 MiB is captured without the local 
 
 	useDispose(mf);
 
+	const originalMessageId = "<large-send@example.com>";
 	const email =
 		[
 			"From: someone <someone@sender.domain>",
 			"To: someone else <someone-else@example.com>",
-			"Message-ID: <large-send@example.com>",
+			`Message-ID: ${originalMessageId}`,
 			"MIME-Version: 1.0",
 			"Content-Type: text/plain",
 			"",
@@ -2192,15 +2236,13 @@ test("send() on an EmailMessage larger than 1 MiB is captured without the local 
 	expect(await res.json()).toEqual({
 		messageId: synthesizedMessageId(expect, "sender.domain"),
 	});
-	await vi.waitFor(() => {
-		expect(log.logsAtLevel(LogLevel.INFO)).toEqual(
-			expect.arrayContaining([
-				expect.stringContaining(
-					"send_email binding called with the following message:"
-				),
-			])
-		);
-	});
+	await expectPersistedEmail(
+		log,
+		email,
+		originalMessageId,
+		"sender.domain",
+		expect
+	);
 	expect(log.logsAtLevel(LogLevel.WARN)).not.toEqual(
 		expect.arrayContaining([expect.stringContaining("local storage row")])
 	);

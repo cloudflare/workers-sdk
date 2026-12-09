@@ -2,8 +2,8 @@ import {
 	getCloudflareComplianceRegion,
 	UserError,
 } from "@cloudflare/workers-utils";
+import { fetch } from "@cloudflare/workers-utils/http-transport";
 import dedent from "ts-dedent";
-import { fetch } from "undici";
 import { getOauthToken } from "./callback-server";
 import { getAPIToken, requireApiToken } from "./credentials";
 import { getOauthTokenViaDeviceFlow } from "./device-flow";
@@ -254,9 +254,13 @@ export function createOAuthFlow(ctx: OAuthFlowContext): OAuthFlowAPI {
 			props.complianceConfig
 		);
 		if (complianceRegion === "fedramp_high") {
-			const configurationSource = props.complianceConfig?.compliance_region
-				? "`compliance_region` configuration property"
-				: "`CLOUDFLARE_API_ENVIRONMENT` environment variable";
+			// Name the variable whenever it's set: cf passes the region it
+			// resolved from the variable as the configured region
+			const configurationSource =
+				process.env.CLOUDFLARE_COMPLIANCE_REGION !== undefined ||
+				!props.complianceConfig?.compliance_region
+					? "`CLOUDFLARE_COMPLIANCE_REGION` environment variable"
+					: "`compliance_region` configuration property";
 			throw new UserError(
 				dedent`
 				OAuth login is not supported in the \`${complianceRegion}\` compliance region.
@@ -334,14 +338,23 @@ export function createOAuthFlow(ctx: OAuthFlowContext): OAuthFlowAPI {
 	async function refreshToken(
 		profile?: string
 	): Promise<"refreshed" | "rejected" | "unreachable"> {
-		// `exchangeRefreshTokenForAccessToken` reads the refresh token fresh from
-		// disk on every call, so we always pick up the latest rotation written by a
-		// sibling Wrangler process. Refresh tokens are single-use, so a long-lived
-		// process such as `wrangler dev` would otherwise send a stale value and get
-		// a 401 from the token endpoint.
 		const storage = getStorage(profile);
 
 		try {
+			// A sibling may have refreshed since the caller checked expiry. Use
+			// one fresh snapshot for both the expiry decision and the exchange.
+			const stored = readStoredAuthState({
+				warningLogger: ctx.logger,
+				storage,
+			});
+			if (
+				stored.accessToken &&
+				new Date() < new Date(stored.accessToken.expiry)
+			) {
+				// Reusing credentials must not write an older snapshot back to disk.
+				return "refreshed";
+			}
+
 			const {
 				token: { value: oauth_token, expiry: expiration_time } = {
 					value: "",
@@ -353,7 +366,8 @@ export function createOAuthFlow(ctx: OAuthFlowContext): OAuthFlowAPI {
 				ctx.logger,
 				ctx.isNonInteractiveOrCI,
 				getClientId(),
-				storage
+				stored.refreshToken,
+				ctx.cliDisplayName
 			);
 			storage.write({
 				oauth_token,
@@ -366,7 +380,10 @@ export function createOAuthFlow(ctx: OAuthFlowContext): OAuthFlowAPI {
 			ctx.logger.debug(
 				`Token refresh failed: ${e instanceof Error ? e.message : String(e)}`
 			);
-			return e instanceof ErrorAuthServerUnreachable
+			// The token request's timeout can also fire while the response body is
+			// still being read, after `fetchAuthToken` has already returned.
+			return e instanceof ErrorAuthServerUnreachable ||
+				(e instanceof Error && e.name === "TimeoutError")
 				? "unreachable"
 				: "rejected";
 		}
@@ -550,7 +567,7 @@ export function createOAuthFlow(ctx: OAuthFlowContext): OAuthFlowAPI {
 	}> {
 		if (!ctx.temporary) {
 			throw new UserError(
-				"Temporary preview accounts are not supported by this CLI.",
+				`Temporary preview accounts are not supported by ${ctx.cliDisplayName}.`,
 				{ telemetryMessage: "user temporary account unsupported" }
 			);
 		}

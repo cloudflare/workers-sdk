@@ -4,7 +4,7 @@ import {
 	pushBuiltContainerImage,
 	SchedulingPolicy,
 } from "@cloudflare/containers-shared";
-import { defaultWranglerConfig } from "@cloudflare/workers-utils";
+import { defaultWranglerConfig } from "@cloudflare/workers-utils/config";
 import { beforeEach, describe, it, vi } from "vitest";
 import deploy from "../src/deploy/deploy";
 import { initDeployHelpersContext } from "../src/shared/context";
@@ -17,10 +17,8 @@ import type {
 	BuiltContainerImage,
 	DockerfileContainerConfig,
 } from "@cloudflare/containers-shared";
-import type {
-	ContainerApp,
-	FetchResultFetcher,
-} from "@cloudflare/workers-utils";
+import type { FetchResultFetcher } from "@cloudflare/workers-utils";
+import type { ContainerApp } from "@cloudflare/workers-utils/config";
 
 vi.mock("@cloudflare/containers-shared", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@cloudflare/containers-shared")>()),
@@ -193,6 +191,19 @@ describe("deploy container source", () => {
 
 		expect(config).not.toHaveProperty("containers");
 		await deploy(props, config as ContainerlessConfig, buildResult, {
+			deployCommand: "test-cli deploy",
+			versionsDeployCommand: "test-cli versions deploy",
+			d1ListCommand: "test-cli d1 list",
+			d1DeleteCommand: "test-cli d1 delete <database-id>",
+			queueCreateCommand: (queueName) => `test-cli queue create ${queueName}`,
+			secretPutCommand: "test-cli secret put",
+			workersDevConfigFieldName: "workersDev",
+			workersDevConfigAssignment: (value) => `workersDev: ${value}`,
+			previewUrlsConfigFieldName: "previewUrls",
+			previewUrlsConfigAssignment: (value) => `previewUrls: ${value}`,
+			configFileName: "test config",
+			observabilityTargetPercentageField: "targetInstancePercentage",
+			observabilityTargetCountField: "targetInstanceCount",
 			syncWorkersSite: undefined,
 		});
 
@@ -209,6 +220,9 @@ describe("deploy container source", () => {
 				dispatchNamespace: undefined,
 				scriptName: "worker",
 				versionId: "00000000-0000-0000-0000-000000000001",
+				configFileName: "test config",
+				observabilityTargetPercentageField: "targetInstancePercentage",
+				observabilityTargetCountField: "targetInstanceCount",
 			}
 		);
 	});
