@@ -52,7 +52,7 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
   - The test matrix lists one row per partition. Each OS starts Vite/Vitest integrations independently of the other packages, fixtures in three package shards, and dev-registry in a dedicated partition. Wrangler and Miniflare use complete Vitest file shards: three on Linux, four on macOS, and seven on Windows. `tools/test/vitest-duration-sequencer.ts` balances those shards by estimated file duration (from `tools/test/vitest-shard-estimates.json`, which keeps separate Windows estimates) instead of Vitest's default even file count. Tools and release source map tests run on Linux. All existing platform coverage is retained, except that the Workflows timer-quota tests skip Windows.
   - Runtime partitions install only Wrangler, Miniflare, and their workspace dependencies through the install action's `filter` input. Each fixture shard installs only its fixtures, workspace projects nested inside them, their workspace dependencies, `fixtures/shared`, and the root tooling.
   - The repository validations (`pnpm check:repo`), type checking (`pnpm check:type`), lint, and formatting run in one job. Type checking is a single `tsrs -b` run over every project that the packages' `check:type` and `type:tests` scripts check, after the build that `check:repo` already does. The packed Wrangler and Miniflare type check (`pnpm test:packed-types`) runs in its own job. The single `Checks` branch-protection gate fails if either job fails.
-  - Fixture shards execute whole packages, preserving custom test commands and multi-project suites. New fixtures with a `test:ci` script are assigned automatically. dev-registry starts independently so it cannot queue behind other fixtures. The remaining fixtures are balanced using duration estimates in `tools/test/fixture-shard-estimates.json`.
+  - Fixture shards execute whole packages, preserving custom test commands and multi-project suites. New fixtures with a `test:ci` script are assigned automatically. dev-registry starts independently so it cannot queue behind other fixtures. The remaining fixtures are balanced using duration estimates in `tools/test/fixture-shard-estimates.json`. `refresh-shard-estimates.yml` keeps both estimate files current.
   - The single `Tests` branch-protection gate waits for all test partitions and fails if any partition fails, is cancelled, or is skipped. Individual partition checks and Turbo summaries identify the failing workload. When rolling this out, replace the six previous `Tests (OS, suite)` requirements with `Tests` in branch protection.
   - Run the CI fixture groups locally with `pnpm run test:ci:fixtures --group=remaining --shard=1/3` and `pnpm run test:ci:fixtures --group=dev-registry --shard=1/1`. Omitting `--group` includes every fixture, as before. Run a Windows runtime shard with `CI_OS=Windows CI_TEST_SHARD=1/7 pnpm test:ci --filter=wrangler --filter=miniflare`; `CI_OS` selects the Windows duration estimates. On Linux and macOS, omit `CI_OS` and use `/3` and `/4`. The runtime test tasks hash the shard environment variable without changing build cache keys.
 - Uncached benchmarks
@@ -143,6 +143,16 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
   - Scheduled to run at 3am each day.
 - Actions
   - Deletes any Workers and Pages projects that were not properly cleaned up by the E2E tests.
+
+### Refresh shard estimates (refresh-shard-estimates.yml)
+
+- Triggers
+  - Scheduled to run on Mondays at 06:00 UTC, and manual dispatch.
+- Actions
+  - Downloads the Turbo logs and run summaries that the last 40 completed `test-and-check.yml` runs from this repository (not forks) uploaded within 14 days, then rebuilds `tools/test/vitest-shard-estimates.json` and `tools/test/fixture-shard-estimates.json` with `tools/test/refresh-shard-estimates.ts`. Runs no tests.
+  - Uses each file's or fixture's median duration over the runs that executed it, skipping Turbo cache replays. Wrangler and Miniflare get macOS and Windows tables; fixtures use Windows timings. A table with fewer than three runs keeps its current values.
+  - If the estimates changed, force-pushes `ci/refresh-shard-estimates` and opens or updates a PR with `GH_ACCESS_TOKEN`, so that the PR's own CI run shows the new balance.
+  - Run the script locally on artifacts downloaded with `gh run download <run> --dir <dir>/<run> --pattern "turbo-runs-*"`: `node -r esbuild-register tools/test/refresh-shard-estimates.ts --artifacts=<dir> --summary=summary.md`.
 
 ## Main branch actions
 
