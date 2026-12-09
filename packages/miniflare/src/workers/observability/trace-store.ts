@@ -13,9 +13,9 @@
  * trace starts at zero.
  */
 import { DurableObject } from "cloudflare:workers";
-import type { LogInput, SpanClose, SpanInput } from "./trace-types";
+import type { LogInput, SpanClose, SpanInput, UsageInput } from "./trace-types";
 
-export type { LogInput, SpanClose, SpanInput } from "./trace-types";
+export type { LogInput, SpanClose, SpanInput, UsageInput } from "./trace-types";
 
 const SCHEMA = [
 	`CREATE TABLE IF NOT EXISTS spans (
@@ -46,6 +46,14 @@ const SCHEMA = [
 		PRIMARY KEY (trace_id, seq)
 	)`,
 	`CREATE INDEX IF NOT EXISTS logs_by_level ON logs (level)`,
+	// One monotonic counter per Worker and meter, such as `kv.get`. It is
+	// written in the same transaction as the spans, and cleared with them.
+	`CREATE TABLE IF NOT EXISTS usage (
+		worker   TEXT NOT NULL,
+		meter    TEXT NOT NULL,
+		quantity INTEGER NOT NULL,
+		PRIMARY KEY (worker, meter)
+	)`,
 ];
 
 /**
@@ -75,8 +83,15 @@ export class TraceStore extends DurableObject {
 		});
 	}
 
-	/** Persist one invocation's spans + logs. Called by the collector. */
-	persist(spans: SpanInput[], logs: LogInput[]): void {
+	/**
+	 * Persist a batch of spans and logs, and add its usage to the counters.
+	 * Called by the collector.
+	 */
+	persist(
+		spans: SpanInput[],
+		logs: LogInput[],
+		usage: UsageInput[] = []
+	): void {
 		this.ctx.storage.transactionSync(() => {
 			for (
 				let offset = 0;
@@ -163,6 +178,26 @@ export class TraceStore extends DurableObject {
 						json_extract(value, '$.message'),
 						json_extract(value, '$.operation')
 					FROM json_each(?)`,
+					JSON.stringify(chunk)
+				);
+			}
+
+			for (
+				let offset = 0;
+				offset < usage.length;
+				offset += SQL_WRITE_CHUNK_ROWS
+			) {
+				const chunk = usage.slice(offset, offset + SQL_WRITE_CHUNK_ROWS);
+				this.sql.exec(
+					`INSERT INTO usage (worker, meter, quantity)
+					SELECT
+						json_extract(value, '$.worker'),
+						json_extract(value, '$.meter'),
+						json_extract(value, '$.quantity')
+					FROM json_each(?)
+					WHERE true
+					ON CONFLICT (worker, meter) DO UPDATE SET
+						quantity = quantity + excluded.quantity`,
 					JSON.stringify(chunk)
 				);
 			}
@@ -254,7 +289,7 @@ export class TraceStore extends DurableObject {
 	/**
 	 * The only way to read the store: a single read-only SQL query. The
 	 * Observability tab and coding agents both go through here (the UI has a set of
-	 * built-in queries; agents write their own), so the `spans` and `logs` schema
+	 * built-in queries; agents write their own), so the `spans`, `logs` and `usage` schema
 	 * acts as the contract and is documented in the `/query` endpoint's OpenAPI
 	 * description.
 	 *
@@ -332,9 +367,12 @@ export class TraceStore extends DurableObject {
 		return { columns, rows };
 	}
 
-	/** Delete all captured data. An RPC method; nothing calls it yet. */
+	/** Delete all captured data: spans, logs and usage. */
 	clear(): void {
-		this.sql.exec("DELETE FROM logs");
-		this.sql.exec("DELETE FROM spans");
+		this.ctx.storage.transactionSync(() => {
+			this.sql.exec("DELETE FROM logs");
+			this.sql.exec("DELETE FROM spans");
+			this.sql.exec("DELETE FROM usage");
+		});
 	}
 }

@@ -45,8 +45,8 @@ Key endpoints (relative to the dev server URL):
 | \`GET /cdn-cgi/local/explorer/api/r2/buckets\` | List R2 buckets |
 | \`GET /cdn-cgi/local/explorer/api/workers/durable_objects/namespaces\` | List Durable Object namespaces |
 | \`GET /cdn-cgi/local/explorer/api/workflows\` | List Workflows |
-| \`POST /cdn-cgi/local/explorer/api/local/observability/query\` | Run a read-only SQL query (SELECT/WITH only) over captured request traces and console logs. Tables: \`spans\`, \`logs\` (read attributes via \`json(attributes)\`). Example: \`curl -X POST <base>/cdn-cgi/local/explorer/api/local/observability/query -H 'Content-Type: application/json' -d '{"sql":"SELECT service, name, outcome, duration_ms FROM spans WHERE parent_id IS NULL LIMIT 20"}'\` |
-| \`POST /cdn-cgi/local/explorer/api/local/observability/clear\` | Clear all captured traces and logs |
+| \`POST /cdn-cgi/local/explorer/api/local/observability/query\` | Run a read-only SQL query (SELECT/WITH only) over captured request traces, console logs and usage. Tables: \`spans\`, \`logs\` (read attributes via \`json(attributes)\`), \`usage\` (\`worker\`, \`meter\`, \`quantity\`: the requests, binding calls, rows and keys each Worker used, e.g. \`kv.get\` or \`durable_objects.sql_rows_read\`). Example: \`curl -X POST <base>/cdn-cgi/local/explorer/api/local/observability/query -H 'Content-Type: application/json' -d '{"sql":"SELECT service, name, outcome, duration_ms FROM spans WHERE parent_id IS NULL LIMIT 20"}'\` |
+| \`POST /cdn-cgi/local/explorer/api/local/observability/clear\` | Clear all captured traces, logs and usage |
 
 If the routes above don't cover what you need, fetch the full OpenAPI schema (large - use only as a last resort): \`GET /cdn-cgi/local/explorer/api\`
 

@@ -1886,6 +1886,22 @@ const config = {
 						"  operation TEXT, created_at TEXT,",
 						"  PRIMARY KEY (trace_id, seq)",
 						");",
+						"",
+						"CREATE TABLE usage (",
+						"  worker TEXT NOT NULL,      -- owning worker name",
+						"  meter TEXT NOT NULL,       -- <product>.<operation>, e.g. kv.get",
+						"  quantity INTEGER NOT NULL, -- total since the store was last cleared",
+						"  PRIMARY KEY (worker, meter)",
+						");",
+						"",
+						"`usage` counts what each Worker did: requests, binding calls, rows, keys and messages. It is counted for every invocation, even when its spans were dropped. For usage over an interval, read it twice and subtract.",
+						"Meters (new ones may be added; existing ones are never renamed):",
+						"  workers.requests, workers.service_binding_calls, workers.cpu_ms",
+						"  kv.get, kv.keys_read, kv.put, kv.delete, kv.list",
+						"  r2.get, r2.head, r2.put, r2.list, r2.delete, r2.create_multipart_upload, r2.upload_part, r2.complete_multipart_upload, r2.abort_multipart_upload",
+						"  d1.rows_read, d1.rows_written",
+						"  durable_objects.requests, durable_objects.websocket_messages, durable_objects.wall_ms, durable_objects.sql_exec, durable_objects.sql_rows_read, durable_objects.sql_rows_written, durable_objects.storage_get, durable_objects.storage_put, durable_objects.storage_delete, durable_objects.storage_delete_all, durable_objects.storage_list",
+						"  queues.send, queues.messages_delivered",
 					].join("\n"),
 					operationId: "observability-query",
 					parameters: [],
@@ -1899,7 +1915,7 @@ const config = {
 										sql: {
 											type: "string",
 											description:
-												"A single read-only SELECT/WITH query against the spans/logs schema above.",
+												"A single read-only SELECT/WITH query against the spans/logs/usage schema above.",
 										},
 										params: {
 											type: "array",
@@ -1951,12 +1967,12 @@ const config = {
 					tags: ["Observability"],
 				},
 			},
-			// Local-only observability endpoint. Deletes all captured spans and
-			// logs from the trace store.
+			// Local-only observability endpoint. Deletes all captured spans,
+			// logs and usage from the trace store.
 			"/local/observability/clear": {
 				post: {
 					description:
-						"Deletes all captured spans and logs from the local trace store.",
+						"Deletes all captured spans, logs and usage from the local trace store.",
 					operationId: "observability-clear",
 					parameters: [],
 					responses: {

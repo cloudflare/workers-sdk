@@ -396,9 +396,9 @@ function printLocalExplorerAgentHint(url: URL): void {
 		  GET ${explorerApiUrl}/r2/buckets - R2 buckets
 		  GET ${explorerApiUrl}/workers/durable_objects/namespaces - Durable Object namespaces
 		  GET ${explorerApiUrl}/workflows - Workflows
-		  POST ${explorerApiUrl}/local/observability/query - run a read-only SQL query (SELECT/WITH only) over captured request traces and console logs. Tables: spans, logs (read attributes via json(attributes)). Example:
+		  POST ${explorerApiUrl}/local/observability/query - run a read-only SQL query (SELECT/WITH only) over captured request traces, console logs and usage. Tables: spans, logs (read attributes via json(attributes)), usage (worker, meter, quantity: the requests, binding calls, rows and keys each Worker used, e.g. kv.get or durable_objects.sql_rows_read). Example:
 		    curl -X POST ${explorerApiUrl}/local/observability/query -H 'Content-Type: application/json' -d '{"sql":"SELECT service, name, outcome, duration_ms FROM spans WHERE parent_id IS NULL LIMIT 20"}'
-		  POST ${explorerApiUrl}/local/observability/clear - clear all captured traces and logs
+		  POST ${explorerApiUrl}/local/observability/clear - clear all captured traces, logs and usage
 		If the routes above don't cover what you need, fetch the full OpenAPI schema (large - use only as a last resort):
 		  GET ${explorerApiUrl} - OpenAPI schema`);
 }
