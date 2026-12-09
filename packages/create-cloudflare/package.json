@@ -28,9 +28,9 @@
 		".": "./dist/cli.js"
 	},
 	"scripts": {
-		"build": "node -r esbuild-register scripts/build.ts",
+		"build": "node scripts/build.mts",
 		"check:type": "tsrs",
-		"dev": "node -r esbuild-register scripts/build.ts --watch",
+		"dev": "node scripts/build.mts --watch",
 		"test:ci": "vitest run --config ./vitest.config.mts",
 		"test:e2e": "vitest run --config ./vitest-e2e.config.mts",
 		"test:unit": "vitest run --config ./vitest.config.mts",

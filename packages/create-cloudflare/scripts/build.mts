@@ -20,7 +20,7 @@ const run = async () => {
 		// dependencies (e.g. `@cloudflare/workers-utils`) contain
 		// `createRequire(import.meta.url)` shims that would otherwise receive
 		// `undefined` and throw on load.
-		inject: [path.join(__dirname, "..", "import-meta-url.js")],
+		inject: [path.join(import.meta.dirname, "..", "import-meta-url.js")],
 		define: {
 			"import.meta.url": "import_meta_url",
 			"process.env.SPARROW_SOURCE_KEY": JSON.stringify(

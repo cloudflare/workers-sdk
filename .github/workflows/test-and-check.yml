@@ -51,7 +51,7 @@ jobs:
           turbo-signature: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
 
       - name: Check the changesets
-        run: node -r esbuild-register tools/deployments/validate-changesets.ts
+        run: node tools/deployments/validate-changesets.ts
 
       - name: Check repository
         run: pnpm run check:repo
@@ -67,10 +67,10 @@ jobs:
 
       # The repository check above builds the packages before these checks run.
       - name: Check Wrangler build output
-        run: node -r esbuild-register tools/test/check-built-entry-points.ts wrangler
+        run: node tools/test/check-built-entry-points.ts wrangler
 
       - name: Check Vite plugin build output
-        run: node -r esbuild-register tools/test/check-built-entry-points.ts vite-plugin-cloudflare
+        run: node tools/test/check-built-entry-points.ts vite-plugin-cloudflare
 
       # One tsrs run checks every package's type-check projects in a few
       # seconds, so it shares this job's build instead of needing its own runners.
@@ -94,9 +94,9 @@ jobs:
             miniflare_openapi:
               - 'packages/miniflare/src/workers/local-explorer/openapi.local.json'
               - 'packages/miniflare/src/workers/local-explorer/generated/**'
-              - 'packages/miniflare/scripts/openapi-filter-config.ts'
-              - 'packages/miniflare/scripts/filter-openapi.ts'
-              - 'packages/miniflare/scripts/check-generate-api.ts'
+              - 'packages/miniflare/scripts/openapi-filter-config.mts'
+              - 'packages/miniflare/scripts/filter-openapi.mts'
+              - 'packages/miniflare/scripts/check-generate-api.mts'
               - 'packages/miniflare/openapi-ts.config.ts'
 
       - name: Check generated OpenAPI types are up to date
@@ -450,8 +450,7 @@ jobs:
 
       # Fixture partitions install only their shard's fixtures and workspace
       # dependencies. This runs on the runner's own Node.js, before anything
-      # is installed, so the script relies on Node.js type stripping rather
-      # than esbuild-register.
+      # is installed, so the script must not import installed packages.
       - name: Select fixture dependencies
         if: steps.changes.outputs.everything_but_markdown == 'true' && (matrix.suite == 'fixtures' || matrix.suite == 'dev-registry')
         id: fixture-install
@@ -657,7 +656,7 @@ jobs:
 
       - name: Report test retries
         if: always() && steps.changes.outputs.everything_but_markdown == 'true'
-        run: node -r esbuild-register tools/test/report-test-retries.ts
+        run: node tools/test/report-test-retries.ts
 
       - name: Upload turbo logs
         if: always()

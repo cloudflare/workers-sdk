@@ -3,9 +3,9 @@ import assert from "node:assert";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { createDeploymentJournal } from "./deployment-journal";
-import { getGitHubReleaseContext } from "./github-release-api";
-import type { DeploymentJournal } from "./deployment-journal";
+import { createDeploymentJournal } from "./deployment-journal.ts";
+import { getGitHubReleaseContext } from "./github-release-api.ts";
+import type { DeploymentJournal } from "./deployment-journal.ts";
 
 /**
  * Deploy all packages that had updates but are not deployed to npm automatically by the changesets tooling.
@@ -115,7 +115,7 @@ export function getUpdatedPackages(): ReleasePackage[] {
  * This is determined by the package containing a package.json "workers-sdk": { "deploy": true }`
  */
 export function findDeployablePackageNames(): Set<string> {
-	const packagesDirectory = resolve(__dirname, "../../packages");
+	const packagesDirectory = resolve(import.meta.dirname, "../../packages");
 	const allPackageDirectories = readdirSync(packagesDirectory).map((p) =>
 		resolve(packagesDirectory, p)
 	);
@@ -193,7 +193,7 @@ async function main() {
 	}
 }
 
-if (require.main === module) {
+if (import.meta.main) {
 	void main().catch((error: unknown) => {
 		console.error(error);
 		process.exitCode = 1;

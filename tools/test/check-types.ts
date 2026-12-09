@@ -2,6 +2,7 @@ import assert from "node:assert";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 type Scripts = Record<string, string | undefined>;
 
@@ -121,8 +122,8 @@ function getNpmWorkspaceDirs(dir: string): string[] {
 
 // Type-checks every package's projects with one tsrs build, which spreads them
 // across cores itself. `pnpm check:type` runs `turbo build typegen` first.
-if (require.main === module) {
-	const root = path.resolve(__dirname, "../..");
+if (import.meta.main) {
+	const root = path.resolve(import.meta.dirname, "../..");
 	const packageDirs = execFileSync(
 		"pnpm",
 		["-r", "list", "--depth", "-1", "--parseable"],
@@ -146,7 +147,10 @@ if (require.main === module) {
 	const result = spawnSync(
 		process.execPath,
 		[
-			path.join(path.dirname(require.resolve("tsrs/package.json")), "bin/tsrs"),
+			path.join(
+				path.dirname(fileURLToPath(import.meta.resolve("tsrs/package.json"))),
+				"bin/tsrs"
+			),
 			"-b",
 			"--noEmit",
 			...projects.map((project) => path.relative(root, project)),
