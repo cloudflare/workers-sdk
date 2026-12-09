@@ -106,10 +106,17 @@ function getFixtureInstallFilters(fixtures) {
 	];
 }
 
-// Prints the install selectors for a shard, for CI to pass to pnpm before
-// dependencies (including `esbuild-register`) are installed.
-if (require.main === module) {
+/**
+ * Parse the `--shard` and `--group` arguments of the fixture shard scripts. The
+ * install filter and the test run share this, so they always pick the same
+ * fixtures.
+ *
+ * @param {string[]} [args] Command-line arguments after the script path.
+ * @returns {{ shard: string, group: "all" | "dev-registry" | "remaining" }}
+ */
+function parseFixtureShardArgs(args = process.argv.slice(2)) {
 	const { values } = parseArgs({
+		args,
 		options: { shard: { type: "string" }, group: { type: "string" } },
 	});
 	assert(values.shard, "Expected --shard=<index>/<count>");
@@ -118,10 +125,18 @@ if (require.main === module) {
 		group === "all" || group === "dev-registry" || group === "remaining",
 		"Expected --group=all, dev-registry, or remaining"
 	);
+	return { shard: values.shard, group };
+}
+
+// Prints the install selectors for a shard, for CI to pass to pnpm before
+// dependencies (including `esbuild-register`) are installed.
+if (require.main === module) {
+	const { shard, group } = parseFixtureShardArgs();
 	const root = path.resolve(__dirname, "../..");
-	const fixtures = getFixtureShard(root, values.shard, process.platform, group);
+	const fixtures = getFixtureShard(root, shard, process.platform, group);
 	console.log(getFixtureInstallFilters(fixtures).join(" "));
 }
 
 exports.getFixtureInstallFilters = getFixtureInstallFilters;
 exports.getFixtureShard = getFixtureShard;
+exports.parseFixtureShardArgs = parseFixtureShardArgs;

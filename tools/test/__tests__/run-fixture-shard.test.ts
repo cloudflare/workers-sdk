@@ -10,10 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "vitest";
 import { clean } from "../../clean/clean";
-import {
-	getFixtureInstallFilters,
-	getFixtureShard,
-} from "../fixture-shard.cjs";
+import { getFixtureShard } from "../fixture-shard.cjs";
 
 describe("getFixtureShard", () => {
 	let root: string;
@@ -208,12 +205,7 @@ describe("getFixtureShard", () => {
 		);
 		expect(result.status).toBe(0);
 		expect(result.stdout.trim()).toBe(
-			getFixtureInstallFilters(["./fixtures/dev-registry"]).join(" ")
+			"{./fixtures/dev-registry/**}... {./fixtures/shared/**}... @cloudflare/workers-sdk"
 		);
-		expect(getFixtureInstallFilters(["./fixtures/dev-registry"])).toEqual([
-			"{./fixtures/dev-registry/**}...",
-			"{./fixtures/shared/**}...",
-			"@cloudflare/workers-sdk",
-		]);
 	});
 });

@@ -1,23 +1,14 @@
 import assert from "node:assert";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { parseArgs } from "node:util";
-import { getFixtureShard } from "./fixture-shard.cjs";
+import { getFixtureShard, parseFixtureShardArgs } from "./fixture-shard.cjs";
 
 if (require.main === module) {
-	const { values } = parseArgs({
-		options: { shard: { type: "string" }, group: { type: "string" } },
-	});
-	assert(values.shard, "Expected --shard=<index>/<count>");
-	const group = values.group ?? "all";
-	assert(
-		group === "all" || group === "dev-registry" || group === "remaining",
-		"Expected --group=all, dev-registry, or remaining"
-	);
+	const { shard, group } = parseFixtureShardArgs();
 	const root = path.resolve(__dirname, "../..");
-	const fixtures = getFixtureShard(root, values.shard, process.platform, group);
+	const fixtures = getFixtureShard(root, shard, process.platform, group);
 	console.log(
-		`Fixture group ${group}, shard ${values.shard}:\n${fixtures.join("\n")}`
+		`Fixture group ${group}, shard ${shard}:\n${fixtures.join("\n")}`
 	);
 	// Use pnpm's Node entry point rather than a shell or Windows .cmd shim.
 	// eslint-disable-next-line turbo/no-undeclared-env-vars -- pnpm provides this entry point to the root script, which runs outside Turbo
