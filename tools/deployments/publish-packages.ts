@@ -808,6 +808,7 @@ export async function runPublishCommand(args: string[]): Promise<void> {
 	const registry =
 		process.env.PUBLISH_REGISTRY ??
 		process.env.pnpm_config_registry ??
+		process.env.npm_config_registry ??
 		DEFAULT_REGISTRY;
 	const log = (message: string) => console.log(message);
 

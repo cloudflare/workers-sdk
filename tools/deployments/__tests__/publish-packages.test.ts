@@ -86,7 +86,7 @@ describe("runPublishCommand()", () => {
 		expect(std.out).toContain("Dry run: nothing was published.");
 	});
 
-	it.for(["PUBLISH_REGISTRY", "pnpm_config_registry"])(
+	it.for(["PUBLISH_REGISTRY", "pnpm_config_registry", "npm_config_registry"])(
 		"should hand off to Changesets git-tag after publishing to the %s registry",
 		async (registryEnv, { expect }) => {
 			const packages = findPublishablePackages(
@@ -101,6 +101,8 @@ describe("runPublishCommand()", () => {
 				),
 			});
 			vi.stubEnv("PUBLISH_REGISTRY", undefined);
+			vi.stubEnv("pnpm_config_registry", undefined);
+			vi.stubEnv("npm_config_registry", undefined);
 			vi.stubEnv(registryEnv, REGISTRY);
 			vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
 				const response = await registry.fetchImpl(String(input));
