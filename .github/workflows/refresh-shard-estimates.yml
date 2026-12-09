@@ -31,9 +31,12 @@ jobs:
       actions: read
       contents: read
     steps:
+      # Always start from `main`: a manual dispatch from another branch would
+      # otherwise carry that branch's commits into the refresh pull request.
       - name: Checkout Repo
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
+          ref: main
           fetch-depth: 1
           persist-credentials: false
 
