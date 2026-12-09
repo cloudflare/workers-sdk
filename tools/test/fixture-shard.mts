@@ -10,8 +10,8 @@ type FixtureGroup = "all" | "dev-registry" | "remaining";
 
 // Fixture test durations on Windows, the slowest fixture runner, keyed by
 // directory name. `.github/workflows/refresh-shard-estimates.yml` regenerates
-// them weekly from recent CI runs. Estimates only affect scheduling; every
-// eligible package is always assigned.
+// them every two weeks from recent CI runs. Estimates only affect scheduling;
+// every eligible package is always assigned.
 const estimatedSeconds: Record<string, number> = estimates.seconds;
 
 /**

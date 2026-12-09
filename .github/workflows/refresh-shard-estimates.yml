@@ -3,12 +3,12 @@ name: Refresh shard estimates
 # Test shards are balanced by duration estimates in
 # `tools/test/vitest-shard-estimates.json` and
 # `tools/test/fixture-shard-estimates.json`. They drift as tests change, so this
-# rebuilds them weekly from the Vitest logs and Turbo run summaries that recent
-# `test-and-check.yml` runs uploaded, and opens or updates a pull request with
-# the result. No tests run here.
+# rebuilds them every two weeks from the Vitest logs and Turbo run summaries
+# that recent `test-and-check.yml` runs uploaded, and opens or updates a pull
+# request with the result. No tests run here.
 on:
   schedule:
-    - cron: "0 6 * * 1" # Mondays at 06:00 UTC
+    - cron: "0 6 1,15 * *" # 06:00 UTC on the 1st and 15th, about every two weeks
   workflow_dispatch:
 
 permissions:

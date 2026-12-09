@@ -1,10 +1,11 @@
 import estimates from "./vitest-shard-estimates.json" with { type: "json" };
 import type { ShardEstimates } from "./vitest-duration-sequencer";
 
-// Vitest test durations from CI runtime shards, regenerated weekly from recent
-// CI runs by `.github/workflows/refresh-shard-estimates.yml`. Overheads are
-// each package's Vitest import, setup, and transform share. Estimates only
-// affect balance: every file is always assigned to exactly one shard.
+// Vitest test durations from CI runtime shards, regenerated every two weeks
+// from recent CI runs by `.github/workflows/refresh-shard-estimates.yml`.
+// Overheads are each package's Vitest import, setup, and transform share.
+// Estimates only affect balance: every file is always assigned to exactly one
+// shard.
 //
 // Windows gets its own tables because per-file costs differ by OS. For example,
 // Miniflare's browser tests took 196s on macOS and 53s on Windows, while its
