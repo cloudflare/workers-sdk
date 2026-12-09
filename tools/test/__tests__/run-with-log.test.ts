@@ -41,7 +41,12 @@ it("launches a native pnpm executable directly", ({ expect }) => {
 	// Node is a native executable, so it stands in for pnpm 12's binary.
 	const result = spawnSync(
 		process.execPath,
-		[wrapper, log, "-e", "process.stdout.write('native'); process.exitCode = 3"],
+		[
+			wrapper,
+			log,
+			"-e",
+			"process.stdout.write('native'); process.exitCode = 3",
+		],
 		{
 			encoding: "utf8",
 			env: { ...process.env, npm_execpath: process.execPath },
