@@ -9,7 +9,7 @@ import {
 	spinner,
 } from "@cloudflare/cli-shared-helpers/interactive";
 import * as cliPackages from "@cloudflare/cli-shared-helpers/packages";
-import { fetch } from "undici";
+import { fetch } from "@cloudflare/workers-utils/http-transport";
 import { detectPackageManager } from "./packageManagers";
 import {
 	extractIgnoredBuildPackages,

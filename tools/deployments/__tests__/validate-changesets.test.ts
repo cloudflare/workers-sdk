@@ -170,13 +170,50 @@ describe("validateChangesets()", () => {
 				},
 			]
 		);
-		expect(errors).toMatchInlineSnapshot(`
+		expect(errors).toEqual([
+			expect.stringContaining("file is empty."),
+			'Unknown package name "package-invalid" in changeset at "invalid-package.md".',
+			expect.stringContaining("package-a: Invalid change type"),
+		]);
+		expect(errors[0]).toContain('In changeset at "invalid-frontmatter.md".');
+		expect(errors[2]).toContain('In changeset at "invalid-type.md".');
+	});
+
+	it("rejects frontmatter attribution but accepts body overrides", ({
+		expect,
+	}) => {
+		const errors = validateChangesets(
+			new Map<string, PackageJSON>([["package-a", { name: "package-a" }]]),
 			[
-			  "Error: could not parse changeset - invalid frontmatter: at file "invalid-frontmatter.md"",
-			  "Unknown package name "package-invalid" in changeset at "invalid-package.md".",
-			  "Invalid type "foo" for package "package-a" in changeset at "invalid-type.md".",
+				{
+					file: "frontmatter-overrides.md",
+					contents: dedent`
+						---
+						"package-a": patch
+						_: { pr: 123 }
+						---
+
+						Fix release notes`,
+				},
+				{
+					file: "body-overrides.md",
+					contents: dedent`
+						---
+						"package-a": patch
+						---
+
+						pr: 123
+						author: example
+
+						Fix release notes`,
+				},
 			]
-		`);
+		);
+		expect(errors).toEqual([
+			expect.stringContaining(
+				'Changeset frontmatter metadata ("_") is not supported by the release workflow at "frontmatter-overrides.md".'
+			),
+		]);
 	});
 
 	it("should allow major bumps for private packages", ({ expect }) => {
