@@ -80,6 +80,13 @@ describe("temporary account notices", () => {
 		const results = [
 			{ results: [{ result: 1 }], success: true, meta: { duration: 1 } },
 		];
+		const rawResults = [
+			{
+				results: { columns: ["result"], rows: [[1]] },
+				success: true,
+				meta: { duration: 1 },
+			},
+		];
 		let queryRequests = 0;
 
 		beforeEach(() => {
@@ -97,13 +104,10 @@ describe("temporary account notices", () => {
 						])
 					)
 				),
-				http.post(
-					"*/accounts/preview-account-id/d1/database/xxxx/query",
-					() => {
-						queryRequests++;
-						return HttpResponse.json(createFetchResult(results));
-					}
-				)
+				http.post("*/accounts/preview-account-id/d1/database/xxxx/raw", () => {
+					queryRequests++;
+					return HttpResponse.json(createFetchResult(rawResults));
+				})
 			);
 		});
 

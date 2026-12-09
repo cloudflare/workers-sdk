@@ -341,13 +341,13 @@ Your database may not be available to serve requests during the migration, conti
 
 			msw.use(
 				http.post(
-					"*/accounts/:accountId/d1/database/:databaseId/query",
+					"*/accounts/:accountId/d1/database/:databaseId/raw",
 					async () => {
 						return HttpResponse.json(
 							{
 								result: [
 									{
-										results: [],
+										results: { columns: [], rows: [] },
 										success: true,
 										meta: {},
 									},
@@ -604,18 +604,17 @@ Your database may not be available to serve requests during the migration, conti
 							messages: [],
 						})
 					),
-					http.post(
-						"*/accounts/:accountId/d1/database/:databaseId/query",
-						() => {
-							queryRequests += 1;
-							return HttpResponse.json({
-								success: true,
-								result: [{ results: [], success: true, meta: {} }],
-								errors: [],
-								messages: [],
-							});
-						}
-					)
+					http.post("*/accounts/:accountId/d1/database/:databaseId/raw", () => {
+						queryRequests += 1;
+						return HttpResponse.json({
+							success: true,
+							result: [
+								{ results: { columns: [], rows: [] }, success: true, meta: {} },
+							],
+							errors: [],
+							messages: [],
+						});
+					})
 				);
 				const mintRequests = mockTemporaryPreviewAccount();
 
@@ -655,12 +654,18 @@ Your database may not be available to serve requests during the migration, conti
 				const queries: string[] = [];
 				msw.use(
 					http.post(
-						"*/accounts/:accountId/d1/database/:databaseId/query",
+						"*/accounts/:accountId/d1/database/:databaseId/raw",
 						async ({ request }) => {
 							const { sql } = (await request.json()) as { sql: string };
 							queries.push(sql);
 							return HttpResponse.json({
-								result: [{ results: [], success: true, meta: {} }],
+								result: [
+									{
+										results: { columns: [], rows: [] },
+										success: true,
+										meta: {},
+									},
+								],
 								success: true,
 								errors: [],
 								messages: [],
@@ -859,11 +864,17 @@ Your database may not be available to serve requests during the migration, conti
 				const requestedAccountIds: string[] = [];
 				msw.use(
 					http.post(
-						"*/accounts/:accountId/d1/database/:databaseId/query",
+						"*/accounts/:accountId/d1/database/:databaseId/raw",
 						({ params }) => {
 							requestedAccountIds.push(String(params.accountId));
 							return HttpResponse.json({
-								result: [{ results: [], success: true, meta: {} }],
+								result: [
+									{
+										results: { columns: [], rows: [] },
+										success: true,
+										meta: {},
+									},
+								],
 								success: true,
 								errors: [],
 								messages: [],

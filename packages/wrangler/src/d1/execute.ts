@@ -1,4 +1,5 @@
 import assert from "node:assert";
+import { randomUUID } from "node:crypto";
 import { createReadStream, promises as fs } from "node:fs";
 import path from "node:path";
 import { spinnerWhile } from "@cloudflare/cli-shared-helpers/interactive";
@@ -33,12 +34,19 @@ import type {
 import type { ComplianceConfig } from "@cloudflare/workers-utils";
 import type { Config } from "@cloudflare/workers-utils/config";
 
-type D1RawQueryResult = {
+type D1Value = string | number | boolean | null | number[];
+
+/** A result of local `D1Database.query()`: its columns and rows as arrays. */
+type D1LocalRawResult = {
 	meta?: { duration?: number };
-	data: {
-		columns: string[];
-		rows: (string | number | boolean | null | number[])[][];
-	};
+	data: { columns: string[]; rows: D1Value[][] };
+};
+
+/** A result of the D1 REST API's `raw` endpoint: its columns and rows as arrays. */
+type D1RemoteRawResult = {
+	results?: { columns?: string[]; rows?: D1Value[][] };
+	success: boolean;
+	meta?: QueryResult["meta"];
 };
 
 /**
@@ -47,10 +55,24 @@ type D1RawQueryResult = {
  * enables. Unlike `batch()`, it returns each result's columns and rows as
  * arrays, so columns that share a name, as in a JOIN, aren't merged into one
  * object key.
+ *
+ * Miniflare serves this Worker on a localhost port while it runs, so it only
+ * answers requests that carry this run's random token: other processes on the
+ * host can't run SQL through it.
  */
-const LOCAL_QUERY_SCRIPT = `
+export const LOCAL_QUERY_SCRIPT = `
+const encoder = new TextEncoder();
 export default {
 	async fetch(request, env) {
+		const expected = encoder.encode("Bearer " + env.QUERY_TOKEN);
+		const supplied = encoder.encode(request.headers.get("Authorization") ?? "");
+		if (
+			request.method !== "POST" ||
+			supplied.byteLength !== expected.byteLength ||
+			!crypto.subtle.timingSafeEqual(supplied, expected)
+		) {
+			return new Response(null, { status: 401 });
+		}
 		try {
 			return Response.json(await env.DATABASE.query(await request.json()));
 		} catch (e) {
@@ -59,6 +81,13 @@ export default {
 	},
 };
 `;
+
+/**
+ * workerd's message when a value passed over RPC, here `D1Database.query()`'s
+ * results, is over its size limit.
+ */
+const RPC_SIZE_LIMIT_ERROR =
+	/Serialized RPC arguments or return values are limited to/;
 
 export type QueryResult = {
 	results: Record<string, string | number | boolean | null>[];
@@ -357,12 +386,14 @@ async function executeLocally({
 		"🌀 To execute on your remote database, add a --remote flag to your wrangler command."
 	);
 
+	const token = randomUUID();
 	const mf = new Miniflare(
 		convertV4MiniflareOptions({
 			modules: true,
 			script: LOCAL_QUERY_SCRIPT,
 			resourcePersistencePath,
 			d1Databases: { DATABASE: id },
+			bindings: { QUERY_TOKEN: token },
 			compatibilityFlags: ["d1_binding_jsrpc"],
 		})
 	);
@@ -370,18 +401,27 @@ async function executeLocally({
 	const sql = input.file ? readFileSync(input.file) : input.command;
 	const queries = splitSqlQuery(sql);
 
-	let results: D1RawQueryResult[];
+	let results: D1LocalRawResult[];
 	try {
 		const response = await mf.dispatchFetch("http://localhost/", {
 			method: "POST",
+			headers: { Authorization: `Bearer ${token}` },
 			body: JSON.stringify({
 				queries: queries.map((query) => ({ sql: query })),
 			}),
 		});
 		const body = (await response.json()) as
-			| { results: D1RawQueryResult[] }
+			| { results: D1LocalRawResult[] }
 			| { error: string };
 		if ("error" in body) {
+			if (RPC_SIZE_LIMIT_ERROR.test(body.error)) {
+				// The database returns results once its transaction commits, so
+				// any writes have already been saved.
+				throw new UserError(
+					`The results of these queries are too large to return: ${body.error}\nThe queries did run, and any changes they made to the database were saved. Select fewer rows or columns to see the results.`,
+					{ telemetryMessage: "d1 execute local results too large" }
+				);
+			}
 			throw new UserError(body.error, {
 				telemetryMessage: "d1 execute local query failed",
 			});
@@ -391,29 +431,39 @@ async function executeLocally({
 		await mf.dispose();
 	}
 	assert(Array.isArray(results));
-	const allResults = results.map<QueryResult>(({ meta, data }) => {
-		const columns = uniqueColumnNames(data.columns);
-		return {
-			results: data.rows.map((row) =>
-				Object.fromEntries(
-					row.map((value, i) => {
-						if (Array.isArray(value)) {
-							value = `[${value.join(", ")}]`;
-						}
-						return [columns[i], value];
-					})
-				)
-			),
-			success: true,
-			meta: { duration: meta?.duration },
-		};
-	});
+	const allResults = results.map<QueryResult>(({ meta, data }) => ({
+		results: rowsToObjects(data.columns, data.rows, (value) =>
+			Array.isArray(value) ? `[${value.join(", ")}]` : value
+		),
+		success: true,
+		meta: { duration: meta?.duration },
+	}));
 	if (allResults.every((r) => r.success)) {
 		logger.log(
 			`🚣 ${allResults.length} command${allResults.length === 1 ? "" : "s"} executed successfully.`
 		);
 	}
 	return allResults;
+}
+
+/**
+ * Turns rows of values into objects keyed by column name, keeping every
+ * column even when several share a name, as in a JOIN.
+ *
+ * @param columns The result's column names, in order
+ * @param rows The result's rows, each with a value for each column
+ * @param mapValue Converts each value as it is set on the row object
+ * @returns The rows as objects, keyed by {@link uniqueColumnNames}
+ */
+function rowsToObjects<V, R>(
+	columns: string[],
+	rows: V[][],
+	mapValue: (value: V) => R
+): Record<string, R>[] {
+	const names = uniqueColumnNames(columns);
+	return rows.map((row) =>
+		Object.fromEntries(row.map((value, i) => [names[i], mapValue(value)]))
+	);
 }
 
 /**
@@ -572,12 +622,26 @@ async function executeRemotely({
 		// `CREATE TRIGGER ... BEGIN ... END;` body (issue #14991). Normalize
 		// structural line endings while preserving quoted SQL values.
 		const sql = input.command && normalizeSqlLineEndings(input.command);
-		const result = await d1ApiPost<QueryResult[]>(
+		// The `raw` endpoint returns each result's columns and rows as arrays,
+		// unlike `query`, whose row objects keep only one of the columns that
+		// share a name, as in a JOIN.
+		const rawResults = await d1ApiPost<D1RemoteRawResult[]>(
 			config,
 			accountId,
 			db,
-			"query",
+			"raw",
 			{ sql }
+		);
+		const result = rawResults.map<QueryResult>(
+			({ results, success, meta }) => ({
+				results: rowsToObjects(
+					results?.columns ?? [],
+					results?.rows ?? [],
+					(value) => value as QueryResult["results"][number][string]
+				),
+				success,
+				meta,
+			})
 		);
 		logResult(result);
 		return result;

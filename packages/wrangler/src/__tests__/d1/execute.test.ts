@@ -5,8 +5,10 @@ import {
 	runInTempDir,
 	writeWranglerConfig,
 } from "@cloudflare/workers-utils/test-helpers";
+import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, it } from "vitest";
+import { LOCAL_QUERY_SCRIPT } from "../../d1/execute";
 import { mockAccountId, mockApiToken } from "../helpers/mock-account-id";
 import { mockConsoleMethods } from "../helpers/mock-console";
 import { useMockIsTTY } from "../helpers/mock-istty";
@@ -269,6 +271,155 @@ To continue without logging in, rerun this command with \`--temporary\`. Wrangle
 		expect(parsed[parsed.length - 1].results).toEqual([{ id: 1, "id:1": 10 }]);
 	});
 
+	it("should not reuse a column name a query already selects when numbering duplicates (#3160)", async ({
+		expect,
+	}) => {
+		setIsTTY(false);
+		writeWranglerConfig({
+			d1_databases: [
+				{ binding: "DATABASE", database_name: "db", database_id: "xxxx" },
+			],
+		});
+
+		await runWrangler(
+			`d1 execute db --local --json --command 'SELECT 1 AS id, 2 AS id, 3 AS "id:1";'`
+		);
+		const parsed = JSON.parse(std.out);
+		// `id:1` is the query's own alias, so the second `id` becomes `id:2`
+		expect(parsed[0].results).toEqual([{ id: 1, "id:2": 2, "id:1": 3 }]);
+	});
+
+	it("should say that local queries ran when their results are too large to return", async ({
+		expect,
+	}) => {
+		setIsTTY(false);
+		writeWranglerConfig({
+			d1_databases: [
+				{ binding: "DATABASE", database_name: "db", database_id: "xxxx" },
+			],
+		});
+
+		// 400 rows of 90,000 characters is over the 32 MiB that results may take
+		await expect(
+			runWrangler(
+				`d1 execute db --local --command "CREATE TABLE t (v TEXT); WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 400) INSERT INTO t SELECT printf('%.*c', 90000, 'x') FROM c RETURNING v;"`
+			)
+		).rejects.toThrow(
+			"The queries did run, and any changes they made to the database were saved."
+		);
+
+		const outBefore = std.out.length;
+		await runWrangler(
+			`d1 execute db --local --json --command "SELECT count(*) AS n FROM t;"`
+		);
+		expect(JSON.parse(std.out.slice(outBefore))[0].results).toEqual([
+			{ n: 400 },
+		]);
+	});
+
+	it("should only run local queries sent with the run's token", async ({
+		expect,
+	}) => {
+		const mf = new Miniflare(
+			convertV4MiniflareOptions({
+				modules: true,
+				script: LOCAL_QUERY_SCRIPT,
+				d1Databases: { DATABASE: "xxxx" },
+				bindings: { QUERY_TOKEN: "the-token" },
+				compatibilityFlags: ["d1_binding_jsrpc"],
+			})
+		);
+		try {
+			const body = JSON.stringify({ queries: [{ sql: "SELECT 1 AS one;" }] });
+			for (const headers of [
+				{},
+				{ Authorization: "Bearer another-token" },
+				{ Authorization: "Bearer the-token-and-more" },
+			]) {
+				const response = await mf.dispatchFetch("http://localhost/", {
+					method: "POST",
+					headers,
+					body,
+				});
+				expect(response.status).toBe(401);
+				await response.arrayBuffer();
+			}
+
+			const response = await mf.dispatchFetch("http://localhost/", {
+				method: "POST",
+				headers: { Authorization: "Bearer the-token" },
+				body,
+			});
+			expect(await response.json()).toMatchObject({
+				results: [{ data: { columns: ["one"], rows: [[1]] } }],
+			});
+		} finally {
+			await mf.dispose();
+		}
+	});
+
+	describe("remote", () => {
+		mockAccountId({ accountId: "some-account-id" });
+		mockApiToken();
+
+		it("should not drop columns that share a name when joining tables (#3160)", async ({
+			expect,
+		}) => {
+			setIsTTY(false);
+			writeWranglerConfig({
+				d1_databases: [
+					{ binding: "DATABASE", database_name: "db", database_id: "xxxx" },
+				],
+			});
+			msw.use(
+				...getMswSuccessMembershipHandlers([
+					{ id: "some-account-id", name: "test-account" },
+				]),
+				http.get("*/accounts/:accountId/d1/database", async () => {
+					return HttpResponse.json(
+						createFetchResult([
+							{ uuid: "xxxx", name: "db", created_at: "", version: "alpha" },
+						])
+					);
+				}),
+				http.post(
+					"*/accounts/:accountId/d1/database/:databaseId/raw",
+					async () => {
+						return HttpResponse.json(
+							createFetchResult([
+								{
+									results: {
+										columns: ["id", "id", "title"],
+										rows: [
+											[1, 10, "first"],
+											[1, 11, "second"],
+										],
+									},
+									success: true,
+									meta: { duration: 1, rows_read: 4 },
+								},
+							])
+						);
+					}
+				)
+			);
+
+			await runWrangler(
+				"d1 execute db --remote --json --command 'SELECT users.id, posts.id, posts.title FROM users JOIN posts ON posts.owner = users.id;'"
+			);
+			expect(JSON.parse(std.out)).toEqual([
+				{
+					results: [
+						{ id: 1, "id:1": 10, title: "first" },
+						{ id: 1, "id:1": 11, title: "second" },
+					],
+					success: true,
+					meta: { duration: 1, rows_read: 4 },
+				},
+			]);
+		});
+	});
+
 	describe("duration formatting", () => {
 		mockAccountId({ accountId: "some-account-id" });
 		mockApiToken();
@@ -301,12 +452,12 @@ To continue without logging in, rerun this command with \`--temporary\`. Wrangle
 					);
 				}),
 				http.post(
-					"*/accounts/:accountId/d1/database/:databaseId/query",
+					"*/accounts/:accountId/d1/database/:databaseId/raw",
 					async () => {
 						return HttpResponse.json(
 							createFetchResult([
 								{
-									results: [{ result: 1 }],
+									results: { columns: ["result"], rows: [[1]] },
 									success: true,
 									meta: { duration: 123.456 },
 								},
@@ -349,13 +500,13 @@ To continue without logging in, rerun this command with \`--temporary\`. Wrangle
 					);
 				}),
 				http.post(
-					"*/accounts/:accountId/d1/database/:databaseId/query",
+					"*/accounts/:accountId/d1/database/:databaseId/raw",
 					async ({ request }) => {
 						sentSql = ((await request.json()) as { sql: string }).sql;
 						return HttpResponse.json(
 							createFetchResult([
 								{
-									results: [{ result: 1 }],
+									results: { columns: ["result"], rows: [[1]] },
 									success: true,
 									meta: { duration: 100 },
 								},
@@ -402,22 +553,22 @@ To continue without logging in, rerun this command with \`--temporary\`. Wrangle
 					);
 				}),
 				http.post(
-					"*/accounts/:accountId/d1/database/:databaseId/query",
+					"*/accounts/:accountId/d1/database/:databaseId/raw",
 					async () => {
 						return HttpResponse.json(
 							createFetchResult([
 								{
-									results: [{ result: 1 }],
+									results: { columns: ["result"], rows: [[1]] },
 									success: true,
 									meta: { duration: 100 },
 								},
 								{
-									results: [{ result: 2 }],
+									results: { columns: ["result"], rows: [[2]] },
 									success: true,
 									meta: { duration: 200.5 },
 								},
 								{
-									results: [{ result: 3 }],
+									results: { columns: ["result"], rows: [[3]] },
 									success: true,
 									meta: { duration: 50.25 },
 								},
