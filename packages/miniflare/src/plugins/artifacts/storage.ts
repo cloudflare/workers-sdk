@@ -7,8 +7,11 @@ import {
 	realpath,
 	rename,
 	rm,
+	rmdir,
+	stat,
 	writeFile,
 } from "node:fs/promises";
+import { createConnection } from "node:net";
 import path from "node:path";
 
 /**
@@ -50,51 +53,107 @@ export async function assertSupportedGitLayout(root: string): Promise<void> {
 
 const NAMESPACE_MARKER = "namespace.json";
 const OWNER_MARKER = "owner.json";
-const OWNER_ACQUIRE_ATTEMPTS = 5;
-
-/** Active ownership lease tokens held by controllers in this Node process. */
-const liveLocalOwnerTokens = new Set<string>();
+const OWNER_MUTEX_DIR = "owner.lock";
+const OWNER_MUTEX_STALE_MS = 10_000;
+const OWNER_MUTEX_RETRY_MS = 25;
+const OWNER_MUTEX_MAX_ATTEMPTS =
+	2 * Math.ceil(OWNER_MUTEX_STALE_MS / OWNER_MUTEX_RETRY_MS);
+const OWNER_STARTUP_WINDOW_MS = 10_000;
+const OWNER_PROBE_TIMEOUT_MS = 250;
+const OWNER_WAIT_RETRY_MS = 50;
 
 export interface NamespaceOwnerRecord {
 	pid: number;
 	ownerId: string;
 	token: string;
+	acquiredAt: number;
+	port?: number;
 }
 
 export interface NamespaceOwnershipLease {
+	setPort(port: number): Promise<void>;
 	release(): Promise<void>;
+}
+
+export interface AcquireNamespaceOwnershipOptions {
+	namespace?: string;
+	waitTimeoutMs?: number;
 }
 
 export class NamespaceOwnedByOtherProcessError extends Error {
 	constructor(
-		public readonly persistPath: string,
+		public readonly ownerPath: string,
+		public readonly ownerPid: number,
 		public readonly namespace?: string
 	) {
+		const target = namespace
+			? `Local Artifacts namespace "${namespace}"`
+			: `Local Artifacts namespace at ${path.dirname(ownerPath)}`;
 		super(
-			namespace
-				? `Local Artifacts namespace "${namespace}" is currently owned by another running process.`
-				: `Local Artifacts namespace at ${persistPath} is currently owned by another running process.`
+			`${target} is currently owned by another running process (PID ${ownerPid}, lock file: ${ownerPath}). Stop the other session before retrying, or remove the lock file if that process is no longer running.`
 		);
 		this.name = "NamespaceOwnedByOtherProcessError";
 	}
 }
 
-function isOwnerRecordAlive(record: NamespaceOwnerRecord): boolean {
-	if (record.pid === process.pid) {
-		return liveLocalOwnerTokens.has(record.token);
-	}
+function isErrnoException(error: unknown, code: string): boolean {
+	return (
+		error instanceof Error &&
+		"code" in error &&
+		(error as NodeJS.ErrnoException).code === code
+	);
+}
+
+function delay(ms: number): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isProcessAlive(pid: number): boolean {
 	try {
-		process.kill(record.pid, 0);
+		process.kill(pid, 0);
 		return true;
 	} catch (error) {
 		// EPERM means the process exists under another user; ESRCH means it exited.
-		return (error as NodeJS.ErrnoException).code === "EPERM";
+		return isErrnoException(error, "EPERM");
 	}
+}
+
+function isLoopbackPortReachable(port: number): Promise<boolean> {
+	return new Promise((resolve) => {
+		const socket = createConnection({ host: "127.0.0.1", port });
+		let settled = false;
+		const finish = (reachable: boolean) => {
+			if (settled) {
+				return;
+			}
+			settled = true;
+			socket.destroy();
+			resolve(reachable);
+		};
+		socket.setTimeout(OWNER_PROBE_TIMEOUT_MS);
+		socket.once("connect", () => finish(true));
+		socket.once("timeout", () => finish(false));
+		socket.once("error", () => finish(false));
+	});
+}
+
+async function isOwnerRecordAlive(
+	record: NamespaceOwnerRecord
+): Promise<boolean> {
+	if (!isProcessAlive(record.pid)) {
+		return false;
+	}
+	if (record.port !== undefined) {
+		return isLoopbackPortReachable(record.port);
+	}
+	// Before the relay binds and publishes its loopback port, treat the record as
+	// live only within the bounded startup window so a crash mid-startup clears.
+	return Date.now() - record.acquiredAt < OWNER_STARTUP_WINDOW_MS;
 }
 
 async function readOwnerRecord(
 	ownerPath: string
-): Promise<{ raw: string; record?: NamespaceOwnerRecord } | undefined> {
+): Promise<NamespaceOwnerRecord | undefined> {
 	try {
 		const raw = await readFile(ownerPath, "utf8");
 		try {
@@ -109,25 +168,91 @@ async function readOwnerRecord(
 				"ownerId" in parsed &&
 				typeof parsed.ownerId === "string" &&
 				"token" in parsed &&
-				typeof parsed.token === "string"
+				typeof parsed.token === "string" &&
+				"acquiredAt" in parsed &&
+				typeof parsed.acquiredAt === "number" &&
+				Number.isFinite(parsed.acquiredAt) &&
+				(!("port" in parsed) ||
+					parsed.port === undefined ||
+					(typeof parsed.port === "number" &&
+						Number.isInteger(parsed.port) &&
+						parsed.port > 0 &&
+						parsed.port <= 65535))
 			) {
 				return {
-					raw,
-					record: {
-						pid: parsed.pid,
-						ownerId: parsed.ownerId,
-						token: parsed.token,
-					},
+					pid: parsed.pid,
+					ownerId: parsed.ownerId,
+					token: parsed.token,
+					acquiredAt: parsed.acquiredAt,
+					...("port" in parsed && typeof parsed.port === "number"
+						? { port: parsed.port }
+						: {}),
 				};
 			}
 		} catch {}
-		return { raw };
+		return undefined;
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+		if (isErrnoException(error, "ENOENT")) {
 			return undefined;
 		}
 		throw error;
 	}
+}
+
+async function writeOwnerRecordAtomically(
+	ownerPath: string,
+	record: NamespaceOwnerRecord
+): Promise<void> {
+	const tempPath = `${ownerPath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+	const payload = `${JSON.stringify(record)}\n`;
+	try {
+		await writeFile(tempPath, payload, { mode: 0o600 });
+		await rename(tempPath, ownerPath);
+	} catch (error) {
+		await rm(tempPath, { force: true }).catch(() => {});
+		throw error;
+	}
+}
+
+/**
+ * Serializes updates to `owner.json` across processes using an atomic `mkdir`
+ * mutex so stale-lock reclaim and lease release never race with a concurrent
+ * winner.
+ */
+async function withOwnerMutex<T>(
+	persistPath: string,
+	fn: () => Promise<T>
+): Promise<T> {
+	const mutexPath = path.join(persistPath, OWNER_MUTEX_DIR);
+	for (let attempt = 0; attempt < OWNER_MUTEX_MAX_ATTEMPTS; attempt++) {
+		try {
+			await mkdir(mutexPath);
+			try {
+				return await fn();
+			} finally {
+				await rmdir(mutexPath).catch(() => {});
+			}
+		} catch (error) {
+			if (!isErrnoException(error, "EEXIST")) {
+				throw error;
+			}
+			try {
+				const stats = await stat(mutexPath);
+				if (stats.mtimeMs < Date.now() - OWNER_MUTEX_STALE_MS) {
+					await rmdir(mutexPath).catch(() => {});
+					continue;
+				}
+			} catch (statError) {
+				if (isErrnoException(statError, "ENOENT")) {
+					continue;
+				}
+			}
+			await delay(OWNER_MUTEX_RETRY_MS);
+		}
+	}
+	throw new Error(
+		`Timed out waiting for local Artifacts ownership mutex at ${mutexPath}`
+	);
 }
 
 /**
@@ -140,76 +265,103 @@ export async function hasLiveExternalNamespaceOwner(
 	selfOwnerId: string
 ): Promise<boolean> {
 	const existing = await readOwnerRecord(path.join(persistPath, OWNER_MARKER));
-	if (!existing?.record) {
+	if (!existing || existing.ownerId === selfOwnerId) {
 		return false;
 	}
-	return (
-		existing.record.ownerId !== selfOwnerId &&
-		isOwnerRecordAlive(existing.record)
-	);
+	return isOwnerRecordAlive(existing);
 }
 
 /**
  * Atomically acquires exclusive cross-process ownership of a local Artifacts
- * namespace directory. Returns `null` when another live process or controller
- * already owns it; reclaims stale locks left by crashed processes.
+ * namespace directory. Throws {@link NamespaceOwnedByOtherProcessError} when
+ * another live owner holds the namespace past `waitTimeoutMs`; reclaims stale
+ * or corrupt locks left by crashed processes.
  */
 export async function acquireNamespaceOwnership(
 	persistPath: string,
-	ownerId: string
-): Promise<NamespaceOwnershipLease | null> {
+	ownerId: string,
+	options: AcquireNamespaceOwnershipOptions = {}
+): Promise<NamespaceOwnershipLease> {
 	await mkdir(persistPath, { recursive: true });
 	const ownerPath = path.join(persistPath, OWNER_MARKER);
-	const token = randomUUID();
-	const payload = `${JSON.stringify({ pid: process.pid, ownerId, token })}\n`;
+	const deadline = Date.now() + (options.waitTimeoutMs ?? 0);
 
-	for (let attempt = 0; attempt < OWNER_ACQUIRE_ATTEMPTS; attempt++) {
-		try {
-			await writeFile(ownerPath, payload, { flag: "wx", mode: 0o600 });
-			liveLocalOwnerTokens.add(token);
+	while (true) {
+		const outcome = await withOwnerMutex(persistPath, async () => {
+			const existing = await readOwnerRecord(ownerPath);
+			if (existing && (await isOwnerRecordAlive(existing))) {
+				if (existing.ownerId === ownerId) {
+					return { kind: "same-owner" as const };
+				}
+				return { kind: "busy" as const, pid: existing.pid };
+			}
+			const record: NamespaceOwnerRecord = {
+				pid: process.pid,
+				ownerId,
+				token: randomUUID(),
+				acquiredAt: Date.now(),
+			};
+			await writeOwnerRecordAtomically(ownerPath, record);
+			return { kind: "acquired" as const, record };
+		});
+
+		if (outcome.kind === "same-owner") {
+			return {
+				async setPort(): Promise<void> {
+					// Ownership is held by an earlier lease on the same controller.
+				},
+				async release(): Promise<void> {
+					// Ownership is held by an earlier lease on the same controller.
+				},
+			};
+		}
+
+		if (outcome.kind === "acquired") {
+			const { record } = outcome;
 			let released = false;
 			return {
+				async setPort(port: number): Promise<void> {
+					if (released) {
+						return;
+					}
+					await withOwnerMutex(persistPath, async () => {
+						if (released) {
+							return;
+						}
+						const current = await readOwnerRecord(ownerPath);
+						if (current?.token === record.token) {
+							await writeOwnerRecordAtomically(ownerPath, {
+								...record,
+								port,
+							});
+						}
+					}).catch(() => {});
+				},
 				async release(): Promise<void> {
 					if (released) {
 						return;
 					}
 					released = true;
-					liveLocalOwnerTokens.delete(token);
-					const current = await readOwnerRecord(ownerPath).catch(
-						() => undefined
-					);
-					if (current?.record?.token === token) {
-						await rm(ownerPath, { force: true }).catch(() => {});
-					}
+					await withOwnerMutex(persistPath, async () => {
+						const current = await readOwnerRecord(ownerPath);
+						if (current?.token === record.token) {
+							await rm(ownerPath, { force: true });
+						}
+					}).catch(() => {});
 				},
 			};
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-				throw error;
-			}
-			const existing = await readOwnerRecord(ownerPath);
-			if (existing === undefined) {
-				continue;
-			}
-			if (existing.record && isOwnerRecordAlive(existing.record)) {
-				if (existing.record.ownerId === ownerId) {
-					return {
-						async release(): Promise<void> {
-							// Ownership is held by an earlier lease on the same controller.
-						},
-					};
-				}
-				return null;
-			}
-			// Stale lock from a dead process or corrupt marker: remove only if
-			// unchanged so we never delete a concurrent winner's lock.
-			const recheck = await readOwnerRecord(ownerPath);
-			if (recheck?.raw === existing.raw) {
-				await rm(ownerPath, { force: true }).catch(() => {});
-			}
 		}
+
+		const remaining = deadline - Date.now();
+		if (remaining <= 0) {
+			throw new NamespaceOwnedByOtherProcessError(
+				ownerPath,
+				outcome.pid,
+				options.namespace
+			);
+		}
+		await delay(Math.min(OWNER_WAIT_RETRY_MS, remaining));
 	}
-	return null;
 }
 
 export interface LocalNamespaceRecord {

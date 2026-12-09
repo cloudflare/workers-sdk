@@ -533,6 +533,9 @@ async function createLocalNamespaceRuntime(
 			socketName,
 			keepRecordedPort: !bound,
 			ownerPersistPath: persistPath,
+			// Bound sessions wait briefly so a concurrent short-lived `cf --local`
+			// command can finish without failing dev startup.
+			waitForOwnerMs: bound ? 2_000 : 0,
 		}
 	);
 	const storageName = `${serviceName}-storage`;

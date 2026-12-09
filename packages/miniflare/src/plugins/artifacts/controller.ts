@@ -3,10 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { GitRelay } from "./git-relay";
-import {
-	acquireNamespaceOwnership,
-	NamespaceOwnedByOtherProcessError,
-} from "./storage";
+import { acquireNamespaceOwnership } from "./storage";
 import type { SocketPorts } from "../../runtime";
 import type { Log } from "../../shared";
 import type { GitSidecar } from "./git-sidecar";
@@ -31,6 +28,8 @@ export interface LocalArtifactsBackendOptions {
 	keepRecordedPort?: boolean;
 	/** Namespace persistence directory used to hold the exclusive owner lock. */
 	ownerPersistPath?: string;
+	/** How long to wait for an existing live owner (e.g. a short-lived CLI call) to release. */
+	waitForOwnerMs?: number;
 }
 
 interface Backend extends LocalArtifactsBackend {
@@ -140,23 +139,17 @@ export class ArtifactsController {
 			socketName,
 			keepRecordedPort,
 			ownerPersistPath,
+			waitForOwnerMs,
 		}: LocalArtifactsBackendOptions,
 		onExit: () => void
 	): Promise<Backend> {
-		let lease: NamespaceOwnershipLease | undefined;
-		if (ownerPersistPath !== undefined) {
-			const acquired = await acquireNamespaceOwnership(
-				ownerPersistPath,
-				this.ownerId
-			);
-			if (acquired === null) {
-				throw new NamespaceOwnedByOtherProcessError(
-					ownerPersistPath,
-					namespace
-				);
-			}
-			lease = acquired;
-		}
+		const lease =
+			ownerPersistPath !== undefined
+				? await acquireNamespaceOwnership(ownerPersistPath, this.ownerId, {
+						namespace,
+						waitTimeoutMs: waitForOwnerMs,
+					})
+				: undefined;
 		let relay: GitRelay;
 		let advertisedPort: number;
 		try {
@@ -170,6 +163,7 @@ export class ArtifactsController {
 		}
 		this.#relays.add(relay);
 		try {
+			await lease?.setPort(relay.port);
 			return await this.#startSidecar(
 				root,
 				relay,
