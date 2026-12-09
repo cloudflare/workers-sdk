@@ -5,10 +5,8 @@ import {
 	runInTempDir,
 	writeWranglerConfig,
 } from "@cloudflare/workers-utils/test-helpers";
-import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, it } from "vitest";
-import { LOCAL_QUERY_SCRIPT } from "../../d1/execute";
 import { mockAccountId, mockApiToken } from "../helpers/mock-account-id";
 import { mockConsoleMethods } from "../helpers/mock-console";
 import { useMockIsTTY } from "../helpers/mock-istty";
@@ -289,7 +287,7 @@ To continue without logging in, rerun this command with \`--temporary\`. Wrangle
 		expect(parsed[0].results).toEqual([{ id: 1, "id:2": 2, "id:1": 3 }]);
 	});
 
-	it("should say that local queries ran when their results are too large to return", async ({
+	it("should return local results larger than 32 MiB (#3160)", async ({
 		expect,
 	}) => {
 		setIsTTY(false);
@@ -299,162 +297,62 @@ To continue without logging in, rerun this command with \`--temporary\`. Wrangle
 			],
 		});
 
-		// 400 rows of 90,000 characters is over the 32 MiB that results may take
+		// 400 rows of 90,000 characters is over the 32 MiB that Workers RPC
+		// allows, which the Local Explorer's `raw` endpoint doesn't go through
+		await runWrangler(
+			`d1 execute db --local --json --command "CREATE TABLE t (v TEXT); WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 400) INSERT INTO t SELECT printf('%.*c', 90000, 'x') FROM c RETURNING v;"`
+		);
+		const parsed = JSON.parse(std.out);
+		expect(parsed[parsed.length - 1].results).toHaveLength(400);
+	});
+
+	it("should run local SQL files larger than 32 MiB and keep same-named columns (#3160)", async ({
+		expect,
+	}) => {
+		setIsTTY(false);
+		writeWranglerConfig({
+			d1_databases: [
+				{ binding: "DATABASE", database_name: "db", database_id: "xxxx" },
+			],
+		});
+		const value = "x".repeat(90_000);
+		fs.writeFileSync(
+			"seed.sql",
+			"CREATE TABLE t (v TEXT);\n" +
+				`INSERT INTO t VALUES ('${value}');\n`.repeat(400) +
+				"SELECT count(*) AS id, 2 AS id FROM t;\n"
+		);
+
+		await runWrangler("d1 execute db --local --json --file seed.sql");
+		const parsed = JSON.parse(std.out);
+		expect(parsed).toHaveLength(402);
+		expect(parsed[401].results).toEqual([{ id: 400, "id:1": 2 }]);
+	});
+
+	it("should roll back every local statement when one fails", async ({
+		expect,
+	}) => {
+		setIsTTY(false);
+		writeWranglerConfig({
+			d1_databases: [
+				{ binding: "DATABASE", database_name: "db", database_id: "xxxx" },
+			],
+		});
+		await runWrangler(
+			"d1 execute db --local --command 'CREATE TABLE t (v INTEGER);'"
+		);
+
 		await expect(
 			runWrangler(
-				`d1 execute db --local --command "CREATE TABLE t (v TEXT); WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 400) INSERT INTO t SELECT printf('%.*c', 90000, 'x') FROM c RETURNING v;"`
+				"d1 execute db --local --command 'INSERT INTO t VALUES (1); SELECT * FROM nope;'"
 			)
-		).rejects.toThrow(
-			"The queries did run, and any changes they made to the database were saved."
-		);
+		).rejects.toThrow("no such table: nope");
 
 		const outBefore = std.out.length;
 		await runWrangler(
-			`d1 execute db --local --json --command "SELECT count(*) AS n FROM t;"`
+			"d1 execute db --local --json --command 'SELECT count(*) AS n FROM t;'"
 		);
-		expect(JSON.parse(std.out.slice(outBefore))[0].results).toEqual([
-			{ n: 400 },
-		]);
-	});
-
-	it("should run local SQL files too large to send over RPC", async ({
-		expect,
-	}) => {
-		setIsTTY(false);
-		writeWranglerConfig({
-			d1_databases: [
-				{ binding: "DATABASE", database_name: "db", database_id: "xxxx" },
-			],
-		});
-		// 400 inserts of 90,000 characters each is over the 32 MiB RPC limit
-		const value = "x".repeat(90_000);
-		fs.writeFileSync(
-			"seed.sql",
-			"CREATE TABLE t (v TEXT);\n" +
-				`INSERT INTO t VALUES ('${value}');\n`.repeat(400)
-		);
-
-		await runWrangler("d1 execute db --local --file seed.sql");
-		expect(std.out).toContain("401 commands executed successfully.");
-
-		const outBefore = std.out.length;
-		await runWrangler(
-			`d1 execute db --local --json --command "SELECT count(*) AS n FROM t;"`
-		);
-		expect(JSON.parse(std.out.slice(outBefore))[0].results).toEqual([
-			{ n: 400 },
-		]);
-	});
-
-	it("should keep same-named columns from local SQL files that fit in RPC (#3160)", async ({
-		expect,
-	}) => {
-		setIsTTY(false);
-		writeWranglerConfig({
-			d1_databases: [
-				{ binding: "DATABASE", database_name: "db", database_id: "xxxx" },
-			],
-		});
-		// 210 inserts of 90,000 ASCII characters each is about 18 MiB, under
-		// the 32 MiB RPC limit
-		const value = "x".repeat(90_000);
-		fs.writeFileSync(
-			"seed.sql",
-			"CREATE TABLE t (v TEXT);\n" +
-				`INSERT INTO t VALUES ('${value}');\n`.repeat(210) +
-				"SELECT 1 AS id, 2 AS id;\n"
-		);
-
-		await runWrangler("d1 execute db --local --json --file seed.sql");
-		const parsed = JSON.parse(std.out);
-		expect(parsed[parsed.length - 1].results).toEqual([{ id: 1, "id:1": 2 }]);
-	});
-
-	it("should count Latin-1 SQL at 1 byte a character when choosing how to run it (#3160)", async ({
-		expect,
-	}) => {
-		setIsTTY(false);
-		writeWranglerConfig({
-			d1_databases: [
-				{ binding: "DATABASE", database_name: "db", database_id: "xxxx" },
-			],
-		});
-		// 380 inserts of 45,000 "é"s is about 33 MiB in UTF-8, but V8
-		// serializes "é" in 1 byte, so it fits in RPC and keeps both columns
-		const value = "é".repeat(45_000);
-		fs.writeFileSync(
-			"seed.sql",
-			"CREATE TABLE t (v TEXT);\n" +
-				`INSERT INTO t VALUES ('${value}');\n`.repeat(380) +
-				"SELECT 1 AS id, 2 AS id;\n"
-		);
-
-		await runWrangler("d1 execute db --local --json --file seed.sql");
-		const parsed = JSON.parse(std.out);
-		expect(parsed[parsed.length - 1].results).toEqual([{ id: 1, "id:1": 2 }]);
-	});
-
-	it("should count SQL outside Latin-1 at 2 bytes a character when choosing how to run it", async ({
-		expect,
-	}) => {
-		setIsTTY(false);
-		writeWranglerConfig({
-			d1_databases: [
-				{ binding: "DATABASE", database_name: "db", database_id: "xxxx" },
-			],
-		});
-		// 600 inserts of 30,000 "€"s is 18M characters, which V8 serializes in
-		// 2 bytes each, over the 32 MiB RPC limit, so it must run with batch()
-		const value = "€".repeat(30_000);
-		fs.writeFileSync(
-			"seed.sql",
-			"CREATE TABLE t (v TEXT);\n" +
-				`INSERT INTO t VALUES ('${value}');\n`.repeat(600)
-		);
-
-		await runWrangler("d1 execute db --local --file seed.sql");
-		expect(std.out).toContain("601 commands executed successfully.");
-	});
-
-	it("should only run local queries sent with the run's token", async ({
-		expect,
-	}) => {
-		const mf = new Miniflare(
-			convertV4MiniflareOptions({
-				modules: true,
-				script: LOCAL_QUERY_SCRIPT,
-				d1Databases: { DATABASE: "xxxx" },
-				bindings: { QUERY_TOKEN: "the-token" },
-				compatibilityFlags: ["d1_binding_jsrpc"],
-			})
-		);
-		try {
-			const body = JSON.stringify({ queries: [{ sql: "SELECT 1 AS one;" }] });
-			for (const headers of [
-				{},
-				{ Authorization: "Bearer another-token" },
-				{ Authorization: "Bearer the-token-and-more" },
-			]) {
-				const response = await mf.dispatchFetch("http://localhost/", {
-					method: "POST",
-					headers,
-					body,
-				});
-				expect(response.status).toBe(401);
-				await response.arrayBuffer();
-			}
-
-			const response = await mf.dispatchFetch("http://localhost/", {
-				method: "POST",
-				headers: { Authorization: "Bearer the-token" },
-				body,
-			});
-			expect(await response.json()).toMatchObject({
-				results: [{ data: { columns: ["one"], rows: [[1]] } }],
-			});
-		} finally {
-			await mf.dispose();
-		}
+		expect(JSON.parse(std.out.slice(outBefore))[0].results).toEqual([{ n: 0 }]);
 	});
 
 	describe("remote", () => {

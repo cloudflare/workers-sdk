@@ -1,5 +1,3 @@
-import assert from "node:assert";
-import { randomUUID } from "node:crypto";
 import { createReadStream, promises as fs } from "node:fs";
 import path from "node:path";
 import { spinnerWhile } from "@cloudflare/cli-shared-helpers/interactive";
@@ -16,7 +14,7 @@ import { configFileName } from "@cloudflare/workers-utils/config";
 import { fetch } from "@cloudflare/workers-utils/http-transport";
 import chalk from "chalk";
 import md5File from "md5-file";
-import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import { convertV4MiniflareOptions, CorePaths, Miniflare } from "miniflare";
 import { fetchResult } from "../cfetch";
 import { createCommand } from "../core/create-command";
 import { getLocalPersistencePath } from "../dev/get-local-persistence-path";
@@ -31,69 +29,26 @@ import type {
 	ImportPollingResponse,
 	PollingFailure,
 } from "./types";
-import type { D1Result } from "@cloudflare/workers-types/experimental";
 import type { ComplianceConfig } from "@cloudflare/workers-utils";
 import type { Config } from "@cloudflare/workers-utils/config";
 
 type D1Value = string | number | boolean | null | number[];
 
-/** A result of local `D1Database.query()`: its columns and rows as arrays. */
-type D1LocalRawResult = {
-	meta?: { duration?: number };
-	data: { columns: string[]; rows: D1Value[][] };
-};
-
-/** A result of the D1 REST API's `raw` endpoint: its columns and rows as arrays. */
-type D1RemoteRawResult = {
+/**
+ * A result of a D1 `raw` endpoint, the REST API's or Miniflare's Local
+ * Explorer's: its columns and rows as arrays, so columns that share a name,
+ * as in a JOIN, are all kept.
+ */
+type D1RawResult = {
 	results?: { columns?: string[]; rows?: D1Value[][] };
 	success: boolean;
 	meta?: QueryResult["meta"];
 };
 
-/**
- * Runs the queries it's sent in one transaction, as `batch()` does, with
- * `D1Database.query()`, which the `d1_binding_jsrpc` compatibility flag
- * enables. Unlike `batch()`, it returns each result's columns and rows as
- * arrays, so columns that share a name, as in a JOIN, aren't merged into one
- * object key.
- *
- * Miniflare serves this Worker on a localhost port while it runs, so it only
- * answers requests that carry this run's random token: other processes on the
- * host can't run SQL through it.
- */
-export const LOCAL_QUERY_SCRIPT = `
-const encoder = new TextEncoder();
-export default {
-	async fetch(request, env) {
-		const expected = encoder.encode("Bearer " + env.QUERY_TOKEN);
-		const supplied = encoder.encode(request.headers.get("Authorization") ?? "");
-		if (
-			request.method !== "POST" ||
-			supplied.byteLength !== expected.byteLength ||
-			!crypto.subtle.timingSafeEqual(supplied, expected)
-		) {
-			return new Response(null, { status: 401 });
-		}
-		try {
-			return Response.json(await env.DATABASE.query(await request.json()));
-		} catch (e) {
-			return Response.json({ error: (e.cause ?? e).message });
-		}
-	},
-};
-`;
-
-/**
- * workerd's limit on a value passed over RPC, such as `D1Database.query()`'s
- * queries or results.
- */
-const RPC_SIZE_LIMIT_BYTES = 32 * 1024 * 1024;
-
-/**
- * workerd's message when a value passed over RPC is over its size limit.
- */
-const RPC_SIZE_LIMIT_ERROR =
-	/Serialized RPC arguments or return values are limited to/;
+/** The response envelope of a Local Explorer API request. */
+type LocalExplorerResponse<T> =
+	| { success: true; result: T }
+	| { success: false; errors: { message: string }[] };
 
 export type QueryResult = {
 	results: Record<string, string | number | boolean | null>[];
@@ -392,29 +347,49 @@ async function executeLocally({
 		"🌀 To execute on your remote database, add a --remote flag to your wrangler command."
 	);
 
-	const token = randomUUID();
+	// The Local Explorer serves the same `raw` endpoint as the D1 REST API,
+	// over HTTP rather than RPC, so results have no size limit.
 	const mf = new Miniflare(
 		convertV4MiniflareOptions({
 			modules: true,
-			script: LOCAL_QUERY_SCRIPT,
+			script: "",
 			resourcePersistencePath,
 			d1Databases: { DATABASE: id },
-			bindings: { QUERY_TOKEN: token },
-			compatibilityFlags: ["d1_binding_jsrpc"],
+			unsafeLocalExplorer: true,
 		})
 	);
 
 	const sql = input.file ? readFileSync(input.file) : input.command;
 	const queries = splitSqlQuery(sql);
 
-	let allResults: QueryResult[];
+	let body: LocalExplorerResponse<D1RawResult[]>;
 	try {
-		allResults = fitsInRpc(queries)
-			? await queryLocally(mf, token, queries)
-			: await batchLocally(mf, queries);
+		const response = await mf.dispatchFetch(
+			`http://localhost${CorePaths.EXPLORER}/api/d1/database/${encodeURIComponent(id)}/raw`,
+			{
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					batch: queries.map((query) => ({ sql: query })),
+				}),
+			}
+		);
+		body = (await response.json()) as LocalExplorerResponse<D1RawResult[]>;
 	} finally {
 		await mf.dispose();
 	}
+	if (!body.success) {
+		throw new UserError(body.errors.map((e) => e.message).join("\n"), {
+			telemetryMessage: "d1 execute local query failed",
+		});
+	}
+	const allResults = body.result.map<QueryResult>(
+		({ results, success, meta }) => ({
+			results: rowsToObjects(results, formatLocalValue),
+			success,
+			meta: { duration: meta?.duration },
+		})
+	);
 	if (allResults.every((r) => r.success)) {
 		logger.log(
 			`🚣 ${allResults.length} command${allResults.length === 1 ? "" : "s"} executed successfully.`
@@ -423,135 +398,25 @@ async function executeLocally({
 	return allResults;
 }
 
-/**
- * Whether `queries` fit in one RPC call to `D1Database.query()`, under
- * workerd's 32 MiB limit on serialized RPC values. V8 serializes a string
- * whose characters are all Latin-1 at 1 byte a character, and any other at 2.
- * Each statement's object takes a few more bytes, so it is allowed 64, and a
- * 1 MiB margin covers the rest of the request.
- *
- * @param queries The SQL statements to send
- * @returns Whether sending them over RPC can't go over the limit
- */
-function fitsInRpc(queries: string[]): boolean {
-	const bytes = queries.reduce(
-		(total, query) =>
-			total + (NOT_LATIN1.test(query) ? 2 : 1) * query.length + 64,
-		0
-	);
-	return bytes <= RPC_SIZE_LIMIT_BYTES - 1024 * 1024;
-}
-
-/** Matches a character outside Latin-1, which V8 serializes in 2 bytes. */
-const NOT_LATIN1 = /[\u0100-\uffff]/;
-
-/**
- * Runs `queries` in one transaction with `D1Database.query()`, through
- * {@link LOCAL_QUERY_SCRIPT}, keeping every column of each result even when
- * several share a name.
- *
- * @param mf The Miniflare instance running {@link LOCAL_QUERY_SCRIPT}
- * @param token The token {@link LOCAL_QUERY_SCRIPT} expects
- * @param queries The SQL statements to run, which must fit in RPC
- * @returns Each statement's result
- */
-async function queryLocally(
-	mf: Miniflare,
-	token: string,
-	queries: string[]
-): Promise<QueryResult[]> {
-	const response = await mf.dispatchFetch("http://localhost/", {
-		method: "POST",
-		headers: { Authorization: `Bearer ${token}` },
-		body: JSON.stringify({
-			queries: queries.map((query) => ({ sql: query })),
-		}),
-	});
-	const body = (await response.json()) as
-		| { results: D1LocalRawResult[] }
-		| { error: string };
-	if ("error" in body) {
-		if (RPC_SIZE_LIMIT_ERROR.test(body.error)) {
-			// `fitsInRpc()` kept the request under the limit, so it is the
-			// results that are over it. The database returns them once its
-			// transaction commits, so any writes have already been saved.
-			throw new UserError(
-				`The results of these queries are too large to return: ${body.error}\nThe queries did run, and any changes they made to the database were saved. Select fewer rows or columns to see the results.`,
-				{ telemetryMessage: "d1 execute local results too large" }
-			);
-		}
-		throw new UserError(body.error, {
-			telemetryMessage: "d1 execute local query failed",
-		});
-	}
-	assert(Array.isArray(body.results));
-	return body.results.map(({ meta, data }) => ({
-		results: rowsToObjects(data.columns, data.rows, formatLocalValue),
-		success: true,
-		meta: { duration: meta?.duration },
-	}));
-}
-
-/**
- * Runs `queries` in one transaction with `D1Database.batch()`, which has no
- * size limit, for SQL too large for {@link queryLocally}, such as a large
- * import. Of the columns in a result that share a name, only the last is
- * kept.
- *
- * @param mf The Miniflare instance with the `DATABASE` binding
- * @param queries The SQL statements to run
- * @returns Each statement's result
- */
-async function batchLocally(
-	mf: Miniflare,
-	queries: string[]
-): Promise<QueryResult[]> {
-	const db = await mf.getD1Database("DATABASE");
-	let results: D1Result<Record<string, D1Value>>[];
-	try {
-		results = await db.batch(queries.map((query) => db.prepare(query)));
-	} catch (e: unknown) {
-		const cause = ((e as { cause?: unknown })?.cause ?? e) as Error;
-		throw new UserError(cause.message, {
-			telemetryMessage: "d1 execute local query failed",
-		});
-	}
-	assert(Array.isArray(results));
-	return results.map((result) => ({
-		results: (result.results ?? []).map((row) =>
-			Object.fromEntries(
-				Object.entries(row).map(([key, value]) => [
-					key,
-					formatLocalValue(value),
-				])
-			)
-		),
-		success: result.success,
-		meta: { duration: result.meta?.duration },
-	}));
-}
-
 /** Shows a BLOB, which local D1 returns as an array of bytes, as `[1, 2]`. */
 function formatLocalValue(value: D1Value): string | number | boolean | null {
 	return Array.isArray(value) ? `[${value.join(", ")}]` : value;
 }
 
 /**
- * Turns rows of values into objects keyed by column name, keeping every
- * column even when several share a name, as in a JOIN.
+ * Turns a `raw` result's rows into objects keyed by column name, keeping
+ * every column even when several share a name, as in a JOIN.
  *
- * @param columns The result's column names, in order
- * @param rows The result's rows, each with a value for each column
+ * @param results The result's columns and rows
  * @param mapValue Converts each value as it is set on the row object
  * @returns The rows as objects, keyed by {@link uniqueColumnNames}
  */
-function rowsToObjects<V, R>(
-	columns: string[],
-	rows: V[][],
-	mapValue: (value: V) => R
+function rowsToObjects<R>(
+	results: D1RawResult["results"],
+	mapValue: (value: D1Value) => R
 ): Record<string, R>[] {
-	const names = uniqueColumnNames(columns);
-	return rows.map((row) =>
+	const names = uniqueColumnNames(results?.columns ?? []);
+	return (results?.rows ?? []).map((row) =>
 		Object.fromEntries(row.map((value, i) => [names[i], mapValue(value)]))
 	);
 }
@@ -715,7 +580,7 @@ async function executeRemotely({
 		// The `raw` endpoint returns each result's columns and rows as arrays,
 		// unlike `query`, whose row objects keep only one of the columns that
 		// share a name, as in a JOIN.
-		const rawResults = await d1ApiPost<D1RemoteRawResult[]>(
+		const rawResults = await d1ApiPost<D1RawResult[]>(
 			config,
 			accountId,
 			db,
@@ -725,8 +590,7 @@ async function executeRemotely({
 		const result = rawResults.map<QueryResult>(
 			({ results, success, meta }) => ({
 				results: rowsToObjects(
-					results?.columns ?? [],
-					results?.rows ?? [],
+					results,
 					(value) => value as QueryResult["results"][number][string]
 				),
 				success,
