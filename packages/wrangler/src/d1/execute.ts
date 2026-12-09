@@ -30,8 +30,34 @@ import type {
 	ImportPollingResponse,
 	PollingFailure,
 } from "./types";
-import type { D1Result } from "@cloudflare/workers-types/experimental";
 import type { ComplianceConfig, Config } from "@cloudflare/workers-utils";
+
+type D1RawQueryResult = {
+	meta?: { duration?: number };
+	data: {
+		columns: string[];
+		rows: (string | number | boolean | null | number[])[][];
+	};
+};
+
+/**
+ * Runs the queries it's sent in one transaction, as `batch()` does, with
+ * `D1Database.query()`, which the `d1_binding_jsrpc` compatibility flag
+ * enables. Unlike `batch()`, it returns each result's columns and rows as
+ * arrays, so columns that share a name, as in a JOIN, aren't merged into one
+ * object key.
+ */
+const LOCAL_QUERY_SCRIPT = `
+export default {
+	async fetch(request, env) {
+		try {
+			return Response.json(await env.DATABASE.query(await request.json()));
+		} catch (e) {
+			return Response.json({ error: (e.cause ?? e).message });
+		}
+	},
+};
+`;
 
 export type QueryResult = {
 	results: Record<string, string | number | boolean | null>[];
@@ -333,48 +359,82 @@ async function executeLocally({
 	const mf = new Miniflare(
 		convertV4MiniflareOptions({
 			modules: true,
-			script: "",
+			script: LOCAL_QUERY_SCRIPT,
 			resourcePersistencePath,
 			d1Databases: { DATABASE: id },
+			compatibilityFlags: ["d1_binding_jsrpc"],
 		})
 	);
-	const db = await mf.getD1Database("DATABASE");
 
 	const sql = input.file ? readFileSync(input.file) : input.command;
 	const queries = splitSqlQuery(sql);
 
-	let results: D1Result<Record<string, string | number | boolean>>[];
+	let results: D1RawQueryResult[];
 	try {
-		results = await db.batch(queries.map((query) => db.prepare(query)));
-	} catch (e: unknown) {
-		const cause = ((e as { cause?: unknown })?.cause ?? e) as Error;
-		throw new UserError(cause.message, {
-			telemetryMessage: "d1 execute local query failed",
+		const response = await mf.dispatchFetch("http://localhost/", {
+			method: "POST",
+			body: JSON.stringify({
+				queries: queries.map((query) => ({ sql: query })),
+			}),
 		});
+		const body = (await response.json()) as
+			| { results: D1RawQueryResult[] }
+			| { error: string };
+		if ("error" in body) {
+			throw new UserError(body.error, {
+				telemetryMessage: "d1 execute local query failed",
+			});
+		}
+		results = body.results;
 	} finally {
 		await mf.dispose();
 	}
 	assert(Array.isArray(results));
-	const allResults = results.map<QueryResult>((result) => ({
-		results: (result.results ?? []).map((row) =>
-			Object.fromEntries(
-				Object.entries(row).map(([key, value]) => {
-					if (Array.isArray(value)) {
-						value = `[${value.join(", ")}]`;
-					}
-					return [key, value];
-				})
-			)
-		),
-		success: result.success,
-		meta: { duration: result.meta?.duration },
-	}));
+	const allResults = results.map<QueryResult>(({ meta, data }) => {
+		const columns = uniqueColumnNames(data.columns);
+		return {
+			results: data.rows.map((row) =>
+				Object.fromEntries(
+					row.map((value, i) => {
+						if (Array.isArray(value)) {
+							value = `[${value.join(", ")}]`;
+						}
+						return [columns[i], value];
+					})
+				)
+			),
+			success: true,
+			meta: { duration: meta?.duration },
+		};
+	});
 	if (allResults.every((r) => r.success)) {
 		logger.log(
 			`🚣 ${allResults.length} command${allResults.length === 1 ? "" : "s"} executed successfully.`
 		);
 	}
 	return allResults;
+}
+
+/**
+ * Names each column uniquely, so a row object keeps every column: the first
+ * column with a name keeps it, and later ones are numbered, as `id`, `id:1`.
+ */
+function uniqueColumnNames(columns: string[]): string[] {
+	const taken = new Set(columns);
+	const seen = new Set<string>();
+	return columns.map((column) => {
+		if (!seen.has(column)) {
+			seen.add(column);
+			return column;
+		}
+		let n = 1;
+		while (taken.has(`${column}:${n}`)) {
+			n++;
+		}
+		const name = `${column}:${n}`;
+		taken.add(name);
+		return name;
+	});
 }
 
 async function executeRemotely({
