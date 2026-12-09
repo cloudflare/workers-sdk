@@ -208,6 +208,9 @@ export async function requireLoggedIn(
 		const errorMessage = `Not logged in. ${errorMessageBody}${requireLoggedInErrorWhoAmITip}`;
 		throw new UserError(errorMessage, {
 			telemetryMessage: "cfetch auth login required",
+			...(result.reason === "token-refresh-unreachable" && result.error
+				? { cause: result.error }
+				: {}),
 		});
 	}
 }

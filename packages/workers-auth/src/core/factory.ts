@@ -112,14 +112,25 @@ export interface CloudflareAuth {
 		complianceConfig: ComplianceConfig,
 		props?: CloudflareLoginProps
 	) => Promise<boolean>;
-	/** Revoke and delete the stored OAuth token. */
+	/**
+	 * Attempt best-effort remote revocation of the stored OAuth token, then
+	 * clear local credentials and caches (warning instead of throwing if remote
+	 * revocation fails).
+	 */
 	logout: (profile?: string) => Promise<void>;
 	/** Ensure the user is authenticated, refreshing or prompting as needed. */
 	loginOrRefreshIfRequired: (
 		complianceConfig: ComplianceConfig,
 		props?: CloudflareLoginProps
 	) => Promise<LoginOrRefreshResult>;
-	/** Read the OAuth access token from local state, refreshing first if needed. */
+	/**
+	 * Read the OAuth access token from local state, refreshing first if needed.
+	 * Returns `undefined` when no token is stored or when refreshing or saving an
+	 * expired token fails (for example, when the auth server rejects the refresh
+	 * token or persisting the refreshed token fails), and throws
+	 * `ErrorAuthServerUnreachable` when the auth server cannot be reached to
+	 * refresh an expired token.
+	 */
 	getOAuthTokenFromLocalState: () => Promise<string | undefined>;
 	/** Scopes granted to the stored OAuth token, or `undefined` when not OAuth-logged-in. */
 	getScopes: () => string[] | undefined;
@@ -482,10 +493,15 @@ export function createCloudflareAuth(
 		const { throwOnEmpty = true } = options;
 		const loginResult = await loginOrRefreshIfRequired(complianceConfig);
 		if (!loginResult.loggedIn) {
+			const cause =
+				loginResult.reason === "token-refresh-unreachable"
+					? loginResult.error
+					: undefined;
 			throw new AuthenticationError(
 				`Not logged in. ${NOT_LOGGED_IN_ERROR_BODIES[loginResult.reason]}${NOT_LOGGED_IN_WHOAMI_TIP}`,
 				loginResult.reason,
-				"cfetch auth login required"
+				"cfetch auth login required",
+				cause ? { cause } : undefined
 			);
 		}
 		const credentials = requireApiToken();
@@ -708,6 +724,7 @@ ${accounts
 			} else if (result.reason === "token-refresh-unreachable") {
 				throw new UserError(NOT_LOGGED_IN_ERROR_BODIES[result.reason], {
 					telemetryMessage: "user auth token refresh unreachable",
+					...(result.error ? { cause: result.error } : {}),
 				});
 			} else {
 				// didn't login, let's just quit

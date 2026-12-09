@@ -47,8 +47,9 @@ export class ErrorUnknown extends ErrorOAuth2 {
  * so callers must not treat this as an expired or revoked token.
  */
 export class ErrorAuthServerUnreachable extends ErrorOAuth2 {
-	toString(): string {
-		return "ErrorAuthServerUnreachable";
+	override name = "ErrorAuthServerUnreachable";
+	override toString(): string {
+		return this.message ? `${this.name}: ${this.message}` : this.name;
 	}
 }
 

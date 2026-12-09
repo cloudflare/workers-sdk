@@ -5,8 +5,10 @@ import {
 	getCloudflareApiBaseUrl,
 	UserError,
 } from "@cloudflare/workers-utils";
-import { fetch, Headers } from "undici";
+import { Headers } from "undici";
+import { fetchAuthEndpoint } from "./auth-fetch";
 import { POW_MAX_ITERATIONS, solveChallenge } from "./pow";
+import type { BufferedResponse } from "./auth-fetch";
 import type {
 	TemporaryAccountStorage,
 	TemporaryPreviewAccount,
@@ -124,12 +126,12 @@ function getResponseErrorCode(body: unknown): number | undefined {
 	return typeof error.code === "number" ? error.code : undefined;
 }
 
-async function getEventAccountError(
-	response: Response
-): Promise<UserError | FatalError | undefined> {
+function getEventAccountError(
+	response: BufferedResponse
+): UserError | FatalError | undefined {
 	let body: unknown;
 	try {
-		body = await response.json();
+		body = JSON.parse(response.text);
 	} catch {
 		return undefined;
 	}
@@ -218,11 +220,19 @@ async function requestPowSolution(
 ): Promise<PowSolution> {
 	const headers = new Headers({ "Content-Type": "application/json" });
 	addCustomApiHeaders(headers);
-	const response = await fetch(getTemporaryPreviewChallengeUrl(), {
-		method: "POST",
-		headers,
-		body: "{}",
-	});
+	const response = await fetchAuthEndpoint(
+		getTemporaryPreviewChallengeUrl(),
+		{
+			method: "POST",
+			headers,
+			body: "{}",
+		},
+		{
+			messagePrefix: "Could not reach the Cloudflare temporary account service",
+			telemetryMessage: "deploy temporary account challenge unreachable",
+			createError: (message, options) => new FatalError(message, options),
+		}
+	);
 
 	if (!response.ok) {
 		throw new FatalError(
@@ -233,7 +243,7 @@ async function requestPowSolution(
 
 	let body: PowChallengeResponse;
 	try {
-		body = (await response.json()) as PowChallengeResponse;
+		body = JSON.parse(response.text) as PowChallengeResponse;
 	} catch {
 		throw new FatalError(
 			`Failed to request a proof-of-work challenge. Received an invalid response (${response.status} ${response.statusText}).`,
@@ -295,22 +305,30 @@ export async function createTemporaryPreviewAccount(
 
 	const headers = new Headers({ "Content-Type": "application/json" });
 	addCustomApiHeaders(headers);
-	const response = await fetch(getTemporaryPreviewUrl(), {
-		method: "POST",
-		headers,
-		body: JSON.stringify({
-			termsOfService: TEMPORARY_TERMS_URLS.termsOfService,
-			privacyPolicy: TEMPORARY_TERMS_URLS.privacyPolicy,
-			acceptTermsOfService: "yes",
-			challengeToken: pow.challengeToken,
-			solution: pow.solution,
-			...(request?.eventCode ? { eventCode: request.eventCode } : {}),
-		}),
-	});
+	const response = await fetchAuthEndpoint(
+		getTemporaryPreviewUrl(),
+		{
+			method: "POST",
+			headers,
+			body: JSON.stringify({
+				termsOfService: TEMPORARY_TERMS_URLS.termsOfService,
+				privacyPolicy: TEMPORARY_TERMS_URLS.privacyPolicy,
+				acceptTermsOfService: "yes",
+				challengeToken: pow.challengeToken,
+				solution: pow.solution,
+				...(request?.eventCode ? { eventCode: request.eventCode } : {}),
+			}),
+		},
+		{
+			messagePrefix: "Could not reach the Cloudflare temporary account service",
+			telemetryMessage: "deploy temporary account create unreachable",
+			createError: (message, options) => new FatalError(message, options),
+		}
+	);
 
 	if (!response.ok) {
 		if (request?.eventCode) {
-			const eventError = await getEventAccountError(response);
+			const eventError = getEventAccountError(response);
 			if (eventError) {
 				throw eventError;
 			}
@@ -324,7 +342,7 @@ export async function createTemporaryPreviewAccount(
 	let responseBody: TemporaryAccountResponse;
 
 	try {
-		responseBody = (await response.json()) as TemporaryAccountResponse;
+		responseBody = JSON.parse(response.text) as TemporaryAccountResponse;
 	} catch {
 		throw new FatalError(
 			`Failed to create a temporary preview account. Received an invalid response (${response.status} ${response.statusText}).`,

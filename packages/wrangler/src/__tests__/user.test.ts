@@ -2050,6 +2050,26 @@ describe("User", () => {
 				"Not logged in. Please run `wrangler login` to authenticate."
 			);
 		});
+
+		it("should surface an auth-server reachability error instead of 'Not logged in' when refresh cannot reach Cloudflare", async ({
+			expect,
+		}) => {
+			const pastDate = new Date(Date.now() - 100000 * 1000).toISOString();
+			writeAuthCredentials({
+				oauth_token: "expired-token",
+				refresh_token: "still-valid-refresh-token",
+				expiration_time: pastDate,
+				scopes: ["account:read"],
+			});
+
+			msw.use(
+				http.post("*/oauth2/token", () => HttpResponse.error(), { once: true })
+			);
+
+			await expect(runWrangler("auth token")).rejects.toThrow(
+				"Could not reach the Cloudflare auth server at"
+			);
+		});
 	});
 
 	describe("getOAuthTokenFromLocalState", () => {

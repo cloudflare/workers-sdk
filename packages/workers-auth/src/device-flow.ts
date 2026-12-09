@@ -1,7 +1,7 @@
 import { UserError } from "@cloudflare/workers-utils";
 import dedent from "ts-dedent";
-import { fetch } from "undici";
 import { domainUsesAccess, getCloudflareAccessHeaders } from "./access";
+import { fetchAuthEndpoint } from "./auth-fetch";
 import { getAuthDomainFromEnv, getDeviceAuthUrl } from "./env-vars";
 import { toErrorClass } from "./errors";
 import {
@@ -9,9 +9,9 @@ import {
 	generateVerificationUrl,
 } from "./generate-device-auth-url";
 import { fetchAuthToken } from "./token-exchange";
+import type { BufferedResponse } from "./auth-fetch";
 import type { OAuthFlowContext } from "./context";
 import type { AccessContext } from "./token-exchange";
-import type { Response } from "undici";
 
 /**
  * Maximum time (in seconds) the CLI polls the token endpoint while waiting for
@@ -116,7 +116,10 @@ function getPositiveNumberMember(
  * line, plus the standard OAuth `error_description` when the server sent one.
  * The full body is logged at `debug` by the caller.
  */
-function describeUnusableResponse(response: Response, body: unknown): string {
+function describeUnusableResponse(
+	response: BufferedResponse,
+	body: unknown
+): string {
 	const status = `HTTP ${response.status} ${response.statusText}`.trim();
 	const description = getStringMember(body, "error_description");
 	return description ? `${status}: ${description}` : status;
@@ -169,11 +172,11 @@ function asDeviceAuthorizationResponse(
  * expected to respond with JSON (both on success and on the RFC 8628 §3.5
  * error codes), so a parse failure is thrown.
  */
-async function readJson(
-	response: Response,
+function readJson(
+	response: BufferedResponse,
 	logger: OAuthFlowContext["logger"]
-): Promise<unknown> {
-	const text = await response.text();
+): unknown {
+	const { text } = response;
 	try {
 		return JSON.parse(text);
 	} catch (e) {
@@ -266,14 +269,27 @@ async function requestDeviceAuthorization(
 	);
 	const deviceAuthUrl = getDeviceAuthUrl();
 	logger.debug("Fetching device authorization from", deviceAuthUrl);
-	const response = await fetch(deviceAuthUrl, {
-		method: "POST",
-		body: params.toString(),
-		headers,
-	});
+	const response = await fetchAuthEndpoint(
+		deviceAuthUrl,
+		{
+			method: "POST",
+			body: params.toString(),
+			headers,
+		},
+		{
+			logger,
+			debugLabel: "Failed to fetch device authorization:",
+			telemetryMessage: "user oauth device endpoint unreachable",
+		}
+	);
 
 	if (!response.ok) {
-		const body = await readJson(response, logger).catch(() => undefined);
+		let body: unknown;
+		try {
+			body = readJson(response, logger);
+		} catch {
+			body = undefined;
+		}
 		const rawError =
 			body && typeof body === "object" && "error" in body
 				? String((body as { error: unknown }).error)
@@ -281,7 +297,7 @@ async function requestDeviceAuthorization(
 		throw toErrorClass(rawError);
 	}
 
-	const body = await readJson(response, logger);
+	const body = readJson(response, logger);
 	const deviceAuth = asDeviceAuthorizationResponse(body);
 	if (deviceAuth === undefined) {
 		// Without this the missing members flow onwards as `undefined`: a bogus
@@ -345,7 +361,7 @@ async function pollDeviceToken(
 		isNonInteractiveOrCI,
 		cliDisplayName
 	);
-	const body = await readJson(response, logger);
+	const body = readJson(response, logger);
 
 	const error = getStringMember(body, "error");
 	if (error !== undefined) {

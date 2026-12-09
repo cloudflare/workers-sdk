@@ -144,3 +144,4 @@ export function setKeyringPreference(
 }
 
 export { AuthenticationError } from "../core/authentication-error";
+export { ErrorAuthServerUnreachable } from "../errors";

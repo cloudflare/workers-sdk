@@ -1,6 +1,8 @@
+import { FatalError } from "@cloudflare/workers-utils";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, it, vi } from "vitest";
+import { ErrorOAuth2 } from "../src/errors";
 import {
 	createTemporaryPreviewAccount,
 	getOrCreateTemporaryPreviewAccount,
@@ -19,7 +21,11 @@ const BACKEND_MESSAGE = "backend-secret-sentinel";
 const msw = setupServer();
 
 beforeAll(() => msw.listen({ onUnhandledRequest: "error" }));
-afterEach(() => msw.resetHandlers());
+afterEach(() => {
+	msw.resetHandlers();
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+});
 afterAll(() => msw.close());
 
 const silentLogger: OAuthFlowLogger = {
@@ -316,5 +322,96 @@ describe("temporary event accounts", () => {
 			"Failed to create a temporary preview account (500 Internal Server Error)"
 		);
 		expect(String(error)).not.toContain(BACKEND_MESSAGE);
+	});
+
+	it("wraps challenge network failures in FatalError with cause (not an OAuth error)", async ({
+		expect,
+	}) => {
+		msw.use(http.post(`${PREVIEWS_URL}/challenge`, () => HttpResponse.error()));
+
+		const error = await createTemporaryPreviewAccount(silentLogger).catch(
+			(cause: unknown) => cause
+		);
+
+		expect(error).toBeInstanceOf(FatalError);
+		expect(error).not.toBeInstanceOf(ErrorOAuth2);
+		expect((error as Error).message).toContain(
+			`Could not reach the Cloudflare temporary account service at ${PREVIEWS_URL}/challenge`
+		);
+		expect((error as Error).cause).toBeInstanceOf(Error);
+	});
+
+	it("wraps account creation network failures in FatalError with cause (not an OAuth error)", async ({
+		expect,
+	}) => {
+		mockChallenge();
+		msw.use(http.post(PREVIEWS_URL, () => HttpResponse.error()));
+
+		const error = await createTemporaryPreviewAccount(silentLogger).catch(
+			(cause: unknown) => cause
+		);
+
+		expect(error).toBeInstanceOf(FatalError);
+		expect(error).not.toBeInstanceOf(ErrorOAuth2);
+		expect((error as Error).message).toContain(
+			`Could not reach the Cloudflare temporary account service at ${PREVIEWS_URL}`
+		);
+		expect((error as Error).cause).toBeInstanceOf(Error);
+	});
+
+	it("times out a temporary-account response whose body stalls past the deadline", async ({
+		expect,
+	}) => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+			const controller = new AbortController();
+			setTimeout(
+				() =>
+					controller.abort(
+						new DOMException("The operation timed out.", "TimeoutError")
+					),
+				ms
+			);
+			return controller.signal;
+		});
+		const bodyReadStarted = Promise.withResolvers<void>();
+		const originalText = Response.prototype.text;
+		const textSpy = vi
+			.spyOn(Response.prototype, "text")
+			.mockImplementation(function (this: Response) {
+				if (this.url === PREVIEWS_URL) {
+					bodyReadStarted.resolve();
+				}
+				return originalText.call(this);
+			});
+		mockChallenge();
+		msw.use(
+			http.post(
+				PREVIEWS_URL,
+				() =>
+					new HttpResponse(
+						new ReadableStream({
+							start(controller) {
+								controller.enqueue(new TextEncoder().encode('{"result":'));
+							},
+						}),
+						{ headers: { "Content-Type": "application/json" } }
+					)
+			)
+		);
+
+		let settled = false;
+		const pending = createTemporaryPreviewAccount(silentLogger).finally(() => {
+			settled = true;
+		});
+		const assertions = Promise.all([
+			expect(pending).rejects.toBeInstanceOf(FatalError),
+			expect(pending).rejects.toThrow("(timed out after 30 seconds)"),
+		]);
+		await bodyReadStarted.promise;
+		expect(textSpy).toHaveBeenCalled();
+		expect(settled).toBe(false);
+		await vi.advanceTimersByTimeAsync(30_000);
+		await assertions;
 	});
 });

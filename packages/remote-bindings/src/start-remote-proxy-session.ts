@@ -45,20 +45,89 @@ function isErrorEvent(error: unknown): error is ErrorEvent {
 	);
 }
 
-function getErrorMessage(error: unknown): string | undefined {
-	if (error instanceof Error) {
-		return getErrorMessage(error.cause) ?? error.message;
+const MAX_ERROR_CAUSE_DEPTH = 10;
+
+function nonEmptyMessage(value: unknown): string | undefined {
+	if (typeof value !== "string") {
+		return undefined;
+	}
+	const trimmed = value.trim();
+	return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function getErrorMessage(
+	error: unknown,
+	seen: Set<unknown> = new Set(),
+	depth = 0
+): string | undefined {
+	if (
+		error === undefined ||
+		error === null ||
+		seen.has(error) ||
+		depth >= MAX_ERROR_CAUSE_DEPTH
+	) {
+		return undefined;
 	}
 	if (typeof error === "string") {
-		return error;
+		return nonEmptyMessage(error);
 	}
-	if (typeof error === "object" && error !== null) {
-		const maybeMessage = (error as { message?: unknown }).message;
-		if (typeof maybeMessage === "string") {
+	seen.add(error);
+
+	// Preserve curated `UserError` messages instead of replacing them with a
+	// lower-level transport or Node cause (such as `TypeError("fetch failed")`,
+	// `TimeoutError`, or a dual-stack `AggregateError` with an empty message).
+	// When a `UserError` wraps another `UserError` (e.g. `requireAuth()` attaching
+	// `ErrorAuthServerUnreachable` on `cause`), combine both distinct messages.
+	if (error instanceof UserError) {
+		const ownMessage = nonEmptyMessage(error.message);
+		if (!ownMessage) {
+			return getErrorMessage(error.cause, seen, depth + 1);
+		}
+		const causeMessage =
+			error.cause instanceof UserError
+				? getErrorMessage(error.cause, seen, depth + 1)
+				: undefined;
+		if (causeMessage && !ownMessage.includes(causeMessage)) {
+			return `${ownMessage} ${causeMessage}`;
+		}
+		return ownMessage;
+	}
+
+	if (error instanceof AggregateError) {
+		const ownMessage = nonEmptyMessage(error.message);
+		if (ownMessage) {
+			return ownMessage;
+		}
+		const aggregateMessages = [
+			...new Set(
+				error.errors
+					.map((entry) => getErrorMessage(entry, new Set(seen), depth + 1))
+					.filter((entry): entry is string => entry !== undefined)
+			),
+		];
+		if (aggregateMessages.length > 0) {
+			return aggregateMessages.join(", ");
+		}
+		return getErrorMessage(error.cause, seen, depth + 1);
+	}
+
+	if (error instanceof Error) {
+		return (
+			getErrorMessage(error.cause, seen, depth + 1) ??
+			nonEmptyMessage(error.message)
+		);
+	}
+
+	if (typeof error === "object") {
+		const maybeMessage = nonEmptyMessage(
+			(error as { message?: unknown }).message
+		);
+		if (maybeMessage !== undefined || "cause" in error) {
 			const maybeCause = (error as { cause?: unknown }).cause;
-			return getErrorMessage(maybeCause) ?? maybeMessage;
+			return getErrorMessage(maybeCause, seen, depth + 1) ?? maybeMessage;
 		}
 	}
+
 	return undefined;
 }
 
@@ -78,16 +147,27 @@ function formatRemoteProxySessionError(error: unknown): string | undefined {
  * {@link UserError} via {@link APIError}) fall through to the wrapping logic.
  */
 function findRemoteSessionAuthError(
-	error: unknown
+	error: unknown,
+	seen: Set<unknown> = new Set(),
+	depth = 0
 ): RemoteSessionAuthenticationError | undefined {
+	if (
+		error === undefined ||
+		error === null ||
+		seen.has(error) ||
+		depth >= MAX_ERROR_CAUSE_DEPTH
+	) {
+		return undefined;
+	}
+	seen.add(error);
 	if (error instanceof RemoteSessionAuthenticationError) {
 		return error;
 	}
 	if (isErrorEvent(error)) {
-		return findRemoteSessionAuthError(error.cause);
+		return findRemoteSessionAuthError(error.cause, seen, depth + 1);
 	}
 	if (error instanceof Error) {
-		return findRemoteSessionAuthError(error.cause);
+		return findRemoteSessionAuthError(error.cause, seen, depth + 1);
 	}
 	return undefined;
 }
@@ -148,15 +228,11 @@ export async function startRemoteProxySession(
 		if (startWorkerError instanceof UserError) {
 			throw startWorkerError;
 		}
-		let errorMessage = startWorkerError;
-		if (startWorkerError instanceof Error) {
-			errorMessage =
-				startWorkerError.cause instanceof Error
-					? startWorkerError.cause.message
-					: startWorkerError.message;
-		}
+		const errorMessage =
+			getErrorMessage(startWorkerError) ?? String(startWorkerError);
 		throw new Error(
-			`Failed to start the remote proxy session, see the error details below:\n\n${errorMessage}`
+			`Failed to start the remote proxy session, see the error details below:\n\n${errorMessage}`,
+			{ cause: startWorkerError }
 		);
 	}
 

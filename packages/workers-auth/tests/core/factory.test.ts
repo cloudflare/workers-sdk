@@ -8,6 +8,7 @@ import {
 import { beforeEach, describe, it, vi } from "vitest";
 import { CF_CLI } from "../../src/cf";
 import { createCloudflareAuth } from "../../src/core/factory";
+import { ErrorAuthServerUnreachable } from "../../src/errors";
 import { createOAuthFlow } from "../../src/flow";
 import { WRANGLER_CLI } from "../../src/wrangler";
 import type { AuthContext } from "../../src/core/types";
@@ -20,6 +21,9 @@ const flow = vi.hoisted(() => ({
 	getActiveProfile: vi.fn(() => "default"),
 	getActiveTemporaryAccount: vi.fn(() => undefined),
 	getAPIToken: vi.fn((): { apiToken: string } | undefined => undefined),
+	getOAuthTokenFromLocalState: vi.fn(
+		async (): Promise<string | undefined> => undefined
+	),
 	isTemporaryAllowed: vi.fn(() => false),
 	login: vi.fn(async () => true),
 	loginOrRefreshIfRequired: vi.fn(async (): Promise<LoginOrRefreshResult> => ({
@@ -566,5 +570,43 @@ describe("account precedence", () => {
 		).toThrow(
 			'Invalid account ID "invalid account" set in the `CLOUDFLARE_ACCOUNT_ID` environment variable.'
 		);
+	});
+
+	it("preserves ErrorAuthServerUnreachable as cause on requireAuth and fetchAllAccounts", async ({
+		expect,
+	}) => {
+		const unreachable = new ErrorAuthServerUnreachable(
+			"Could not reach the Cloudflare auth server at https://dash.cloudflare.com/oauth2/token (UNABLE_TO_GET_ISSUER_CERT_LOCALLY).",
+			{
+				cause: new TypeError("fetch failed", {
+					cause: Object.assign(
+						new Error("unable to get local issuer certificate"),
+						{ code: "UNABLE_TO_GET_ISSUER_CERT_LOCALLY" }
+					),
+				}),
+				telemetryMessage: "user oauth token endpoint unreachable",
+			}
+		);
+		flow.isTemporaryAllowed.mockReturnValue(false);
+		flow.loginOrRefreshIfRequired.mockResolvedValue({
+			loggedIn: false,
+			reason: "token-refresh-unreachable",
+			error: unreachable,
+		});
+		const auth = createCloudflareAuth(CF_CLI, createTestContext());
+
+		const requireErr = await auth
+			.requireAuth(COMPLIANCE_CONFIG)
+			.catch((err: unknown) => err);
+		expect(requireErr).toBeInstanceOf(Error);
+		expect((requireErr as Error).cause).toBe(unreachable);
+
+		const accountsErr = await auth
+			.fetchAllAccounts(COMPLIANCE_CONFIG)
+			.catch((err: unknown) => err);
+		expect(accountsErr).toMatchObject({
+			reason: "token-refresh-unreachable",
+			cause: unreachable,
+		});
 	});
 });

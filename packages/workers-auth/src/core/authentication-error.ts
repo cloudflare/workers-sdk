@@ -6,8 +6,9 @@ export class AuthenticationError extends UserError {
 	constructor(
 		message: string,
 		public readonly reason: LoginOrRefreshFailureReason,
-		telemetryMessage: string
+		telemetryMessage: string,
+		options?: ErrorOptions
 	) {
-		super(message, { telemetryMessage });
+		super(message, { ...options, telemetryMessage });
 	}
 }

@@ -99,6 +99,9 @@ async function resolveDevConfig(
 				);
 				throw new UserError(errorMessage, {
 					telemetryMessage: "api dev remote login required",
+					...(result.reason === "token-refresh-unreachable" && result.error
+						? { cause: result.error }
+						: {}),
 				});
 			}
 		}
