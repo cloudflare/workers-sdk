@@ -440,7 +440,7 @@ async function main() {
 	});
 	const runCount = Number(values.runs);
 	assert(Number.isSafeInteger(runCount) && runCount > 0, "Invalid --runs");
-	const root = path.resolve(__dirname, "../..");
+	const root = path.resolve(import.meta.dirname, "../..");
 	// The runner owns this directory, so clearing an earlier run's logs is safe.
 	const outRoot = path.join(root, ".turbo/repeat-tests");
 	// eslint-disable-next-line workers-sdk/no-direct-recursive-rm -- clear an earlier local run's logs without depending on a workspace build
@@ -471,7 +471,7 @@ async function main() {
 	// Build the packages under test, and their dependencies, as `test:ci` does.
 	runNode(
 		[
-			require.resolve("turbo/bin/turbo"),
+			createRequire(import.meta.url).resolve("turbo/bin/turbo"),
 			"run",
 			"build",
 			...groups.map(({ packageName }) => `--filter=${packageName}`),
@@ -547,7 +547,7 @@ async function main() {
 	}
 }
 
-if (require.main === module) {
+if (import.meta.main) {
 	main().catch((error) => {
 		console.error(error);
 		process.exit(1);
