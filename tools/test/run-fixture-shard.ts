@@ -83,7 +83,7 @@ export function getFixtureShard(
 	return selected;
 }
 
-if (require.main === module) {
+if (import.meta.main) {
 	const { values } = parseArgs({
 		options: { shard: { type: "string" }, group: { type: "string" } },
 	});
@@ -93,7 +93,7 @@ if (require.main === module) {
 		group === "all" || group === "dev-registry" || group === "remaining",
 		"Expected --group=all, dev-registry, or remaining"
 	);
-	const root = path.resolve(__dirname, "../..");
+	const root = path.resolve(import.meta.dirname, "../..");
 	const fixtures = getFixtureShard(root, values.shard, process.platform, group);
 	console.log(
 		`Fixture group ${group}, shard ${values.shard}:\n${fixtures.join("\n")}`

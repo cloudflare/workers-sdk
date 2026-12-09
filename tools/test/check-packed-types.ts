@@ -3,8 +3,9 @@ import { execFileSync, type ExecFileSyncOptions } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const packagesRoot = path.resolve(__dirname, "../../packages");
+const packagesRoot = path.resolve(import.meta.dirname, "../../packages");
 const minimumTypeScript = "5.8.3";
 // eslint-disable-next-line turbo/no-undeclared-env-vars -- pnpm provides this entry point to the root script, which runs outside Turbo
 const pnpm = process.env.npm_execpath;
@@ -125,7 +126,7 @@ export const customCfProxy = getPlatformProxy<{ MY_VAR: string }, { colo: string
 					minimumTypeScript,
 					path.join(consumerRoot, "node_modules/typescript/bin/tsc"),
 				],
-				["workspace", require.resolve("typescript/bin/tsc")],
+				["workspace", fileURLToPath(import.meta.resolve("typescript/bin/tsc"))],
 			]) {
 				console.log(
 					`Checking packed ${name} with TypeScript ${version} (${moduleResolution})`

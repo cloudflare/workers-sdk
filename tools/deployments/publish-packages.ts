@@ -836,7 +836,7 @@ export async function runPublishCommand(args: string[]): Promise<void> {
 	const log = (message: string) => console.log(message);
 
 	await publishAllPackages({
-		packagesDir: resolve(__dirname, "../../packages"),
+		packagesDir: resolve(import.meta.dirname, "../../packages"),
 		dryRun,
 		registry,
 		concurrency: readIntEnv("PUBLISH_CONCURRENCY", 4),
@@ -860,7 +860,7 @@ export async function runPublishCommand(args: string[]): Promise<void> {
 	});
 }
 
-if (require.main === module) {
+if (import.meta.main) {
 	void runPublishCommand(process.argv.slice(2)).catch((e) => {
 		console.error(`::error::${e instanceof Error ? e.message : String(e)}`);
 		process.exit(1);

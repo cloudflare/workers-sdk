@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-if (require.main === module) {
+if (import.meta.main) {
 	if (process.argv[2] === "check") {
 		findDeployablePackageNames();
 	} else {
@@ -81,7 +81,7 @@ export function getUpdatedPackages(): UpdatedPackage[] {
  * This is determined by the package containing a package.json "workers-sdk": { "deploy": true }`
  */
 export function findDeployablePackageNames(): Set<string> {
-	const packagesDirectory = resolve(__dirname, "../../packages");
+	const packagesDirectory = resolve(import.meta.dirname, "../../packages");
 	const allPackageDirectories = readdirSync(packagesDirectory).map((p) =>
 		resolve(packagesDirectory, p)
 	);

@@ -61,7 +61,7 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
   - The Workflows timer-quota regressions retain all 5,100 real steps, timers, and storage operations. Each attempt uses a fresh instance and verifies 5,100 callback executions, preventing retries from replaying persisted steps. They fetch only terminal log events and assert the completed count. Each attempt logs its progress, phase, time, and errors, keeping an initial failure visible even if a retry passes. Their five-minute timeout accommodates full execution on Windows; it does not reduce the step count or replace real storage/RPC/timers.
   - Interactive container tests wait for HTTP readiness independently of process state, keeping their assertions, 90-second test deadline, and zero whole-test retries. Fixture cleanup waits until its containers are gone, tolerating concurrent removal by Wrangler.
   - The workflow attempt number identifies job-level reruns. Assertion polling (`vi.waitFor`, `expect.poll`) and retries inside custom test commands are separate mechanisms and are not counted by this report. Wrangler's E2E file retry loop runs in `e2e-wrangler.yml`, outside this workflow.
-  - Run `node -r esbuild-register tools/test/report-test-retries.ts` after a local Turbo test run with `--summarize` to inspect retry results.
+  - Run `node tools/test/report-test-retries.ts` after a local Turbo test run with `--summarize` to inspect retry results.
 
 ### Wrangler E2E tests (e2e-wrangler.yml)
 
@@ -165,7 +165,7 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
   - Packages whose exact version is already on npm are skipped, so re-running a partially failed release picks up only what is still missing. That "is it already published?" check runs once per tier _during_ the release, so its reads are retried (`PUBLISH_READ_RETRY_ATTEMPTS`, with exponential backoff) — otherwise one transient 5xx while checking a later tier would abort a run that had already published earlier tiers. A 404 is not retried, since it legitimately means "not published yet".
   - If any package in a tier fails, later tiers are not attempted and **no git tags are created**, so a re-run retries cleanly. Tags are created at the very end by `changeset tag`, which also emits the `New tag:` lines that `changesets/action` parses into its `publishedPackages` output (consumed by the non-npm deployment step).
   - With `--fetch-main`, the publish script fetches the current `origin/main` immediately before tagging without moving the checked-out release commit. This gives Git more recent common history for the subsequent tag pushes. If the fetch fails, the script emits a warning and still attempts to create the tags.
-  - Run `node -r esbuild-register tools/deployments/publish-packages.ts --dry-run` to print the computed tiers without publishing.
+  - Run `node tools/deployments/publish-packages.ts --dry-run` to print the computed tiers without publishing.
 
 ## C3 related actions
 

@@ -4,8 +4,8 @@ import { createGenerator } from "ts-json-schema-generator";
 import type { Config, Schema } from "ts-json-schema-generator";
 
 const config: Config = {
-	path: join(__dirname, "../../workers-utils/src/config/config.ts"),
-	tsconfig: join(__dirname, "../../workers-utils/tsconfig.json"),
+	path: join(import.meta.dirname, "../../workers-utils/src/config/config.ts"),
+	tsconfig: join(import.meta.dirname, "../../workers-utils/tsconfig.json"),
 	type: "RawConfig",
 	skipTypeCheck: true,
 	markdownDescription: true,
@@ -29,6 +29,6 @@ const schema = applyFormattingRules(
 );
 
 writeFileSync(
-	join(__dirname, "../config-schema.json"),
+	join(import.meta.dirname, "../config-schema.json"),
 	JSON.stringify(schema, null, 2)
 );
