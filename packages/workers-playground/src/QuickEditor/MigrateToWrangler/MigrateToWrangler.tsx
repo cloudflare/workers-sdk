@@ -34,10 +34,7 @@ export function MigrateToWranglerGuide() {
 								<Heading size={4}>Initialise a new project</Heading>
 
 								<P>
-									<CodeBlock
-										code={`$ npx create-cloudflare@latest`}
-										language="sh"
-									/>
+									<CodeBlock code={`$ vp create`} language="sh" />
 								</P>
 							</Div>
 						</Li>
@@ -46,10 +43,8 @@ export function MigrateToWranglerGuide() {
 
 							<Div ml={2} flex="1">
 								<Heading size={4}>Deploy your project </Heading>
-								<P>
-									You&apos;ll be asked to deploy via the create-cloudflare CLI.
-									Choose &apos;yes&apos; and your project will deploy.
-								</P>
+								<P>From your Worker project directory, run:</P>
+								<CodeBlock code={`$ npx wrangler deploy`} language="sh" />
 							</Div>
 						</Li>
 					</Ol>

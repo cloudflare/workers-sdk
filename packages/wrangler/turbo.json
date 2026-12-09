@@ -80,7 +80,7 @@
 		},
 		"test:e2e": {
 			"inputs": ["e2e/**"],
-			"dependsOn": ["build", "create-cloudflare#build"],
+			"dependsOn": ["build"],
 			"passThroughEnv": [
 				"CLOUDFLARE_ACCESS_CLIENT_ID",
 				"CLOUDFLARE_ACCESS_CLIENT_SECRET"

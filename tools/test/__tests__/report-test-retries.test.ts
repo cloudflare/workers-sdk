@@ -64,9 +64,9 @@ describe("test retry reports", () => {
 			" × e2e/tests/frameworks/frameworks.test.ts > E2E: Web frameworks > gatsby (pages) 600000ms (retry x1)",
 			" ✓ e2e/tests/frameworks/frameworks.test.ts > E2E: Web frameworks > vue (workers) 50000ms",
 		].join("\n");
-		expect(parseTestRetries(verbose, "create-cloudflare#test:e2e")).toEqual([
+		expect(parseTestRetries(verbose, "fresh#test:e2e")).toEqual([
 			{
-				task: "create-cloudflare#test:e2e",
+				task: "fresh#test:e2e",
 				file: "e2e/tests/frameworks/frameworks.test.ts",
 				test: "E2E: Web frameworks > qwik (pages)",
 				outcome: "passed",
@@ -74,7 +74,7 @@ describe("test retry reports", () => {
 				durationMs: 120000,
 			},
 			{
-				task: "create-cloudflare#test:e2e",
+				task: "fresh#test:e2e",
 				file: "e2e/tests/frameworks/frameworks.test.ts",
 				test: "E2E: Web frameworks > gatsby (pages)",
 				outcome: "failed",
@@ -174,10 +174,10 @@ describe("test retry reports", () => {
 		const verbose =
 			" ✓ e2e/tests/frameworks/frameworks.test.ts > E2E: Web frameworks > qwik (pages) 120000ms (retry x1)";
 		writeFileSync(
-			path.join(root, ".turbo/ci-logs/c3.log"),
+			path.join(root, ".turbo/ci-logs/e2e.log"),
 			[
-				`create-cloudflare:test:e2e: cache miss, executing abc`,
-				`create-cloudflare:test:e2e: ${verbose}`,
+				`fresh:test:e2e: cache miss, executing abc`,
+				`fresh:test:e2e: ${verbose}`,
 				`cached:test:e2e: ${verbose}`,
 			].join("\n")
 		);
@@ -186,8 +186,8 @@ describe("test retry reports", () => {
 			JSON.stringify({
 				tasks: [
 					{
-						...task("create-cloudflare"),
-						taskId: "create-cloudflare#test:e2e",
+						...task("fresh"),
+						taskId: "fresh#test:e2e",
 						task: "test:e2e",
 						logFile: "no-writes.log",
 					},
@@ -205,7 +205,7 @@ describe("test retry reports", () => {
 			missingLogs: [],
 			retries: [
 				{
-					task: "create-cloudflare#test:e2e",
+					task: "fresh#test:e2e",
 					test: "E2E: Web frameworks > qwik (pages)",
 					retries: 1,
 				},

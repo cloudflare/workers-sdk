@@ -185,23 +185,6 @@ Runs are queued so Version PR updates cannot race on the action's temporary bran
   - PR and merge queue runs can only restore caches saved on their own ref or on `main`, and `test-and-check.yml` never runs on `main`. Without this workflow every new PR downloads Chromium, which took ~9 minutes on macOS.
   - The pnpm store is not cached. Restoring it took longer than downloading the packages on every OS (run 47868810603).
 
-## C3 related actions
-
-### C3 E2E Tests (c3-e2e.yml)
-
-- Triggers
-  - Updates to PRs.
-  - PRs in the merge queue.
-- Actions
-  - Runs C3 E2E tests without Cloudflare API credentials.
-  - Runs framework tests when C3 changes, on release PRs, in the merge queue, or with `run-c3-frameworks-tests`.
-  - Runs framework cases in parallel shards. Required framework checks wait for all shards to succeed.
-  - Framework tests default to one retry.
-  - Uploads test logs, Vitest results, Turbo summaries, and retry reports.
-  - `ci:no-turbo-cache` disables Turbo caching for tests and builds; apply it before pushing.
-
-See [C3 E2E instructions](../../packages/create-cloudflare/e2e/README.md) for local testing and configuration.
-
 ### Rerun Code Owners (rerun-codeowners.yml + rerun-codeowners-privileged.yml)
 
 - Triggers
@@ -213,8 +196,7 @@ See [C3 E2E instructions](../../packages/create-cloudflare/e2e/README.md) for lo
 ### Rerun Remote Tests (rerun-remote-tests.yml)
 
 - Triggers
-  - The `ci:run-remote-tests` or `run-c3-frameworks-tests` label is added to or removed from a PR.
+  - The `ci:run-remote-tests` label is added to or removed from a PR.
 - Actions
   - `ci:run-remote-tests` re-runs the Wrangler and Vite E2E workflows so they pick up the label change and pass (or withhold) API credentials to the test steps.
-  - `run-c3-frameworks-tests` re-runs only the C3 E2E workflow.
   - Uses `pull_request_target` to get a privileged token even for fork PRs (safe because no untrusted code is checked out).
