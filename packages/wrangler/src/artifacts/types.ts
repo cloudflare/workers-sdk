@@ -52,7 +52,8 @@ export interface ArtifactsIssueTokenRequest {
 
 export interface ArtifactsIssueTokenResult {
 	id: string;
-	plaintext: string;
+	token?: string;
+	plaintext?: string;
 	scope: ArtifactsTokenScope;
 	expires_at: string;
 }

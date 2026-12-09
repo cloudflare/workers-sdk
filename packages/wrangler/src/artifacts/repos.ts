@@ -87,12 +87,12 @@ function formatCreateRepoDetails(
 function formatIssuedTokenDetails(
 	token: ArtifactsIssueTokenResult
 ): Record<string, string> {
-	return {
-		id: token.id,
-		scope: token.scope,
-		expires_at: token.expires_at,
-		plaintext: token.plaintext,
-	};
+	return formatDefinedValues([
+		["id", token.id],
+		["scope", token.scope],
+		["expires_at", token.expires_at],
+		["token", token.token ?? token.plaintext],
+	]);
 }
 
 function formatDefinedValues(
