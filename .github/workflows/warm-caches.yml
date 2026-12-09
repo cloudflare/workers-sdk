@@ -1,8 +1,8 @@
 name: Warm caches
 
 # Caches saved by `pull_request` and `merge_group` runs are scoped to their own
-# ref. Every PR can restore caches saved on `main`, but the CI workflows never
-# run there. This workflow saves Playwright's browsers on `main` for every OS,
+# ref. Every PR can restore caches saved on `main`, but `test-and-check.yml`
+# never runs there. This workflow saves Playwright's browsers on `main` for every OS,
 # so fixture partitions restore them instead of downloading Chromium, which
 # took ~9 minutes on macOS.
 on:
