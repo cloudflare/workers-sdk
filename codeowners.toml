@@ -15,11 +15,12 @@ disable_smart_dismissal = true
 suppress_unowned_warning = true
 
 [enforcement]
-# Codeowners Plus runs as @workers-devprod, which can read team membership, but
-# doesn't approve. The workflow's "Sync Approver Review" step approves as
-# @ant-approval-bot, the native CODEOWNERS owner, when all ownership rules are
-# satisfied. The check still runs for visibility (PR comments, review requests)
-# but does not fail; enforcement is via @ant-approval-bot's approval only.
+# Codeowners Plus doesn't approve PRs itself. It runs as @workers-devprod, which
+# can read team membership, but the native CODEOWNERS owner is @ant-approval-bot.
+# The workflow's "Sync Approver Review" step approves as @ant-approval-bot when
+# Codeowners Plus reports all ownership rules satisfied, and withdraws that
+# approval when they no longer are. That approval is the merge gate, so the check
+# itself never fails.
 approval = false
 fail_check = false
 
