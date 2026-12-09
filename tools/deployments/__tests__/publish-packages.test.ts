@@ -86,39 +86,43 @@ describe("runPublishCommand()", () => {
 		expect(std.out).toContain("Dry run: nothing was published.");
 	});
 
-	it("should hand off to Changesets git-tag after publishing", async ({
-		expect,
-	}) => {
-		const packages = findPublishablePackages(
-			resolve(__dirname, "../../../packages")
-		);
-		const registry = createFakeRegistry({
-			published: Object.fromEntries(
-				packages.map(({ name, version }) => [name, [version]])
-			),
-			distTags: Object.fromEntries(
-				packages.map(({ name, version }) => [name, { beta: version }])
-			),
-		});
-		vi.stubEnv("PUBLISH_REGISTRY", REGISTRY);
-		vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-			const response = await registry.fetchImpl(String(input));
-			return Response.json(await response.json(), { status: response.status });
-		});
-		vi.mocked(spawn).mockImplementationOnce(() => {
-			const child = new ChildProcess();
-			queueMicrotask(() => child.emit("close", 0));
-			return child;
-		});
+	it.for(["PUBLISH_REGISTRY", "pnpm_config_registry"])(
+		"should hand off to Changesets git-tag after publishing to the %s registry",
+		async (registryEnv, { expect }) => {
+			const packages = findPublishablePackages(
+				resolve(__dirname, "../../../packages")
+			);
+			const registry = createFakeRegistry({
+				published: Object.fromEntries(
+					packages.map(({ name, version }) => [name, [version]])
+				),
+				distTags: Object.fromEntries(
+					packages.map(({ name, version }) => [name, { beta: version }])
+				),
+			});
+			vi.stubEnv("PUBLISH_REGISTRY", undefined);
+			vi.stubEnv(registryEnv, REGISTRY);
+			vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+				const response = await registry.fetchImpl(String(input));
+				return Response.json(await response.json(), {
+					status: response.status,
+				});
+			});
+			vi.mocked(spawn).mockImplementationOnce(() => {
+				const child = new ChildProcess();
+				queueMicrotask(() => child.emit("close", 0));
+				return child;
+			});
 
-		await runPublishCommand([]);
+			await runPublishCommand([]);
 
-		expect(spawn).toHaveBeenCalledExactlyOnceWith(
-			"pnpm",
-			["exec", "changeset", "git-tag"],
-			{ stdio: "inherit" }
-		);
-	});
+			expect(spawn).toHaveBeenCalledExactlyOnceWith(
+				"pnpm",
+				["exec", "changeset", "git-tag"],
+				{ stdio: "inherit" }
+			);
+		}
+	);
 });
 
 function makePackage(
