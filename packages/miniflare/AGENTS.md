@@ -5,7 +5,7 @@
 
 ## Local explorer API
 
-- In `scripts/openapi-filter-config.ts`, prefer the upstream Cloudflare API path when a public API exists. Use `extensions.paths` only for local-only APIs or APIs with no public equivalent.
+- In `scripts/openapi-filter-config.mts`, prefer the upstream Cloudflare API path when a public API exists. Use `extensions.paths` only for local-only APIs or APIs with no public equivalent.
 - Add ignores for parameters, headers and fields the local API does not support, so the generated schema does not claim them.
 
 ## Browser tests

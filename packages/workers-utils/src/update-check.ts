@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as timersPromises from "node:timers/promises";
-import { fetch } from "undici";
+import { fetch } from "./http-transport";
 
 // Safety-net timeout for the update check. The registry request is aborted
 // after this long, and the whole operation (cache I/O included) is raced
