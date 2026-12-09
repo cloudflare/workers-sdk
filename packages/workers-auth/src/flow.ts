@@ -2,8 +2,8 @@ import {
 	getCloudflareComplianceRegion,
 	UserError,
 } from "@cloudflare/workers-utils";
+import { fetch } from "@cloudflare/workers-utils/http-transport";
 import dedent from "ts-dedent";
-import { fetch } from "undici";
 import { getOauthToken } from "./callback-server";
 import { getAPIToken, requireApiToken } from "./credentials";
 import { getOauthTokenViaDeviceFlow } from "./device-flow";

@@ -588,6 +588,39 @@ test.for([false, true])(
 	}
 );
 
+test("fetch: DispatchFetchDispatcher normalizes object header values", async ({
+	expect,
+}) => {
+	const server = await useServer((req, res) => {
+		res.end(JSON.stringify(req.headersDistinct));
+	});
+	const origin = server.http.origin;
+	const runtimeDispatcher = new Pool(origin);
+	onTestFinished(() => runtimeDispatcher.close());
+	const dispatcher = new DispatchFetchDispatcher(
+		runtimeDispatcher,
+		runtimeDispatcher,
+		origin,
+		origin
+	);
+	const { body } = await dispatcher.request({
+		origin,
+		path: "/",
+		method: "GET",
+		headers: {
+			"x-zero": 0,
+			"x-empty": "",
+			"x-undefined": undefined,
+			"x-multiple": ["first", "second"],
+		},
+	});
+	const headers = await body.json();
+	expect(headers).toHaveProperty("x-zero", ["0"]);
+	expect(headers).toHaveProperty("x-empty", [""]);
+	expect(headers).not.toHaveProperty("x-undefined");
+	expect(headers).toHaveProperty("x-multiple", ["first, second"]);
+});
+
 test.for(["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH"])(
 	"fetch: DispatchFetchDispatcher reuses connections across %s requests",
 	async (method, { expect }) => {

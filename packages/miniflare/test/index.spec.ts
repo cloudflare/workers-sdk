@@ -7,6 +7,7 @@ import { once } from "node:events";
 import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import http from "node:http";
+import { createSecureServer } from "node:http2";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -28,6 +29,7 @@ import {
 } from "miniflare";
 import { afterEach, test, vi } from "vitest";
 import { WebSocketServer } from "ws";
+import { CERT, KEY } from "../src/http/cert";
 import { assertIsV2ModuleFallbackProtocol } from "../src/plugins/core/module-fallback";
 import { MAX_EMAIL_BODY_BYTES } from "../src/workers/email/capture";
 import {
@@ -4722,6 +4724,159 @@ test("Miniflare: logs post-restart callback failures", async ({ expect }) => {
 	expect(await response.text()).toBe("ok");
 });
 
+test.for(["Miniflare first", "Undici first"])(
+	"Miniflare: SDK requests default to HTTP/1.1 (%s)",
+	async (importOrder, { onTestFinished }) => {
+		const server = createSecureServer({
+			cert: CERT,
+			key: KEY,
+			allowHTTP1: true,
+		});
+		server.on("request", (request, response) => {
+			response.end(request.httpVersion);
+		});
+		server.listen(0, "127.0.0.1");
+		await once(server, "listening");
+		onTestFinished(() => util.promisify(server.close).call(server));
+		const address = server.address();
+		assert(address && typeof address !== "string");
+		const destination = `https://127.0.0.1:${address.port}/`;
+		const caPath = path.join(await useTmp(), "ca.pem");
+		await fs.writeFile(caPath, CERT);
+		const options = {
+			cf: false,
+			workers: [
+				{
+					config: {
+						name: "",
+						compatibilityDate: "2025-05-01",
+						manifest: singleModuleManifest(`export default {
+						fetch() { return Response.redirect(${JSON.stringify(destination)}); }
+					}`),
+					},
+				},
+			],
+		};
+		const execFile = util.promisify(childProcess.execFile);
+		await execFile(
+			process.execPath,
+			[path.join(FIXTURES_PATH, "http-version.cjs")],
+			{
+				env: {
+					...process.env,
+					IMPORT_ORDER: importOrder,
+					DESTINATION: destination,
+					MINIFLARE_OPTIONS: JSON.stringify(options),
+					NODE_EXTRA_CA_CERTS: caPath,
+					NODE_USE_ENV_PROXY: "0",
+				},
+				timeout: 15_000,
+			}
+		);
+	}
+);
+
+test.skipIf(!process.allowedNodeEnvironmentFlags.has("--use-env-proxy")).for([
+	{ mode: "env", undiciFirst: false, custom: "none" },
+	{ mode: "env", undiciFirst: true, custom: "none" },
+	{ mode: "flag", undiciFirst: false, custom: "none" },
+	{ mode: "off", undiciFirst: false, custom: "none" },
+	{ mode: "env", undiciFirst: true, custom: "before" },
+	{ mode: "env", undiciFirst: false, custom: "after" },
+	{ mode: "env", undiciFirst: false, custom: "none", replaceHttpAgent: true },
+	{
+		mode: "env",
+		undiciFirst: false,
+		custom: "none",
+		replaceHttpAgent: true,
+		clearProxyEnv: true,
+	},
+])(
+	"Miniflare: external redirect proxy (mode=$mode, Undici first=$undiciFirst, custom dispatcher=$custom, replace HTTP agent=$replaceHttpAgent, clear proxy env=$clearProxyEnv)",
+	async (
+		{ mode, undiciFirst, custom, replaceHttpAgent, clearProxyEnv },
+		{ onTestFinished }
+	) => {
+		const { http: destination } = await useServer((req, res) => {
+			res.end("direct");
+		});
+		const proxy = http.createServer((request, response) => {
+			if (request.url !== destination.href) {
+				response.statusCode = 502;
+			}
+			response.end("proxied");
+		});
+		proxy.on("connect", (request, socket) => {
+			if (request.url !== destination.host) {
+				socket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n");
+				return;
+			}
+			socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+			socket.once("data", () => {
+				socket.end(
+					"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nproxied"
+				);
+			});
+		});
+		proxy.listen(0, "127.0.0.1");
+		await once(proxy, "listening");
+		onTestFinished(() => util.promisify(proxy.close).call(proxy));
+		const address = proxy.address();
+		assert(address && typeof address !== "string");
+		const proxyURL = `http://127.0.0.1:${address.port}`;
+		const cfPath =
+			mode === "env" && !undiciFirst && custom === "none" && !clearProxyEnv
+				? path.join(await useTmp(), "cf.json")
+				: false;
+		const options = {
+			cf: cfPath,
+			workers: [
+				{
+					config: {
+						name: "",
+						compatibilityDate: "2025-05-01",
+						manifest: singleModuleManifest(`export default {
+							fetch() { return Response.redirect(${JSON.stringify(destination.href)}); }
+						}`),
+					},
+				},
+			],
+		};
+		const execFile = util.promisify(childProcess.execFile);
+		await execFile(
+			process.execPath,
+			[
+				...(mode === "flag" ? ["--use-env-proxy"] : []),
+				path.join(FIXTURES_PATH, "external-redirect-proxy.cjs"),
+			],
+			{
+				env: {
+					...process.env,
+					NODE_OPTIONS: "",
+					DESTINATION: destination.href,
+					PROXY_URL: proxyURL,
+					MINIFLARE_OPTIONS: JSON.stringify(options),
+					PROXY_TEST_CASE: JSON.stringify({
+						mode,
+						custom,
+						undiciFirst,
+						replaceHttpAgent,
+						clearProxyEnv,
+					}),
+					NODE_USE_ENV_PROXY: mode === "env" ? "1" : "0",
+					HTTP_PROXY: proxyURL,
+					http_proxy: proxyURL,
+					HTTPS_PROXY: proxyURL,
+					https_proxy: proxyURL,
+					NO_PROXY: "",
+					no_proxy: "",
+				},
+				timeout: 15_000,
+			}
+		);
+	}
+);
+
 test("Miniflare: exits cleanly", async ({ expect }) => {
 	const miniflarePath = require.resolve("miniflare");
 	const result = childProcess.spawn(
@@ -5830,9 +5985,13 @@ test("Miniflare: dispatchFetch() replays a known-length body after HTTP 421", as
 					name: "",
 					compatibilityDate: "2025-05-01",
 					manifest: singleModuleManifest(`export default {
+			attempt: 0,
 			async fetch(request) {
 				const body = await request.text();
-				return new Response("body=" + body, { status: 421 });
+				const attempt = ++this.attempt;
+				return Response.json({ attempt, length: request.headers.get("content-length"), body }, {
+					status: attempt === 1 ? 421 : 200,
+				});
 			}
 		}`),
 				},
@@ -5846,7 +6005,6 @@ test("Miniflare: dispatchFetch() replays a known-length body after HTTP 421", as
 		body: "{}",
 		redirect: "manual",
 	});
-	expect(res.status).toBe(421);
-	expect(res.headers.get("location")).toBeNull();
-	expect(await res.text()).toBe("body={}");
+	expect(res.status).toBe(200);
+	expect(await res.json()).toEqual({ attempt: 2, length: "2", body: "{}" });
 });
