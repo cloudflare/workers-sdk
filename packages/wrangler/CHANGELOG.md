@@ -1,5 +1,106 @@
 # wrangler
 
+## 4.172.1
+
+### Patch Changes
+
+- [#17452](https://github.com/cloudflare/workers-sdk/pull/17452) [`005ac6c`](https://github.com/cloudflare/workers-sdk/commit/005ac6c40803225bc94aca8536af6d3006d49c2a) Thanks [@dario-piotrowicz](https://github.com/dario-piotrowicz)! - Reject cross-origin browser requests to remote preview
+
+  Validate browser request provenance and the local hostname before adding preview or Cloudflare Access credentials to remote requests. This prevents websites from using a running remote preview session to invoke the Worker's endpoints with the developer's credentials.
+
+  Remote preview now rejects requests from other origins, including frontend dev servers on another localhost port. Wildcard listeners (`--ip 0.0.0.0`, `--ip ::`, or `--ip '*'`) accept IP addresses. `localhost`, `127.0.0.1`, and `[::1]` are always allowed Host values; other DNS hostnames must match the configured `--ip` hostname. For browser access over a LAN, use HTTPS (`--local-protocol https`): plain HTTP requests to non-loopback hosts must include a matching `Origin` or `Sec-Fetch-Site: same-origin` or `none`. Programmatic `Worker.fetch()` calls continue to support arbitrary origins.
+
+  Requests without an `Origin` or accepted Fetch Metadata are also rejected on loopback and HTTPS when they carry browser indicators: a browser User-Agent, Referer, other Fetch Metadata, or HTML or image Accept headers. CLI clients such as curl and Node's `fetch()` remain supported: `Sec-Fetch-Mode: cors` alone is not treated as a browser indicator. Clients that send browser indicators must include a matching `Origin` or accepted Fetch Metadata.
+
+- Updated dependencies [[`005ac6c`](https://github.com/cloudflare/workers-sdk/commit/005ac6c40803225bc94aca8536af6d3006d49c2a)]:
+  - miniflare@5.20261207.1
+
+## 4.172.0
+
+### Minor Changes
+
+- [#17304](https://github.com/cloudflare/workers-sdk/pull/17304) [`96ed5b3`](https://github.com/cloudflare/workers-sdk/commit/96ed5b3f959987b86b9b4913e1e50184617b0710) Thanks [@gpanders](https://github.com/gpanders)! - Open a shell in a Container with `wrangler containers ssh` without SSH keys or OpenSSH
+
+  For Containers that use the `durable_object` scheduling policy, `wrangler containers ssh <ID>` now connects over the Containers shell connection. It no longer needs `authorized_keys` in the Container configuration or a local OpenSSH install. Pass a command after `--` to run it. Wrangler allocates a terminal when stdin and stdout are terminals. Pass `--no-tty` to turn it off:
+
+  `wrangler containers ssh <ID> -- ls /`
+
+  Wrangler runs the command directly, not through a remote shell. To use shell syntax, run `sh -c`:
+
+  `wrangler containers ssh <ID> -- sh -c 'ls / | head'`
+
+  Pass `--legacy-openssh` to use the previous connection with OpenSSH and the Container's authorized keys. `--legacy-openssh` is deprecated and will be removed in a future release. The hidden OpenSSH options also select this connection. Wrangler now exits with the remote command's exit code on this connection too.
+
+  Wrangler still connects with OpenSSH to Containers that cannot use the shell connection yet: Containers that use the `default` scheduling policy, Containers in a jurisdiction, and Containers that started before the shell connection was available.
+
+  OpenSSH `ProxyCommand` setups keep working for port forwarding, SFTP and IDE tools such as VS Code Remote-SSH. With `--stdio`, or when stdin and stdout are both redirected and no command is given, Wrangler proxies SSH traffic to the Container as before. A command after `--` now runs in the Container, even when both streams are redirected. A `ProxyCommand` that passes arguments after `--` must add `--stdio`.
+
+- [#17394](https://github.com/cloudflare/workers-sdk/pull/17394) [`d45921e`](https://github.com/cloudflare/workers-sdk/commit/d45921eaec0e2c2723422f5d796d6f981483ecc5) Thanks [@WalshyDev](https://github.com/WalshyDev)! - Add the `otlp` binding
+
+  An OTLP binding sends OpenTelemetry traces from a Worker to Observability without an API token or endpoint. Configure it in your Wrangler config:
+
+  ```jsonc
+  "otlp": { "binding": "OTLP" }
+  ```
+
+  or in `cloudflare.config.ts`:
+
+  ```ts
+  import { bindings, defineConfig } from "cf/config";
+
+  export default defineConfig({
+    worker: {
+      // ...
+      env: { OTLP: bindings.otlp() },
+    },
+  });
+  ```
+
+  `env.OTLP.ingest(payload, options?)` takes an OTLP traces export request as protobuf bytes, OTLP/JSON text or an OTLP/JSON object, and returns the same empty-body status as OTLP/HTTP `POST /v1/traces`. There is no local simulator, so set `"remote": true` (`dev: { remote: true }` in `cloudflare.config.ts`) to send traces to Observability during local development.
+
+- [#17257](https://github.com/cloudflare/workers-sdk/pull/17257) [`da14a8d`](https://github.com/cloudflare/workers-sdk/commit/da14a8d0343f780d4ba9444e4a8ab0a12e57ff8e) Thanks [@AyobamiH](https://github.com/AyobamiH)! - Export `PlatformProxyCfProperties`, the default Cloudflare request metadata type for `getPlatformProxy()`. Inferred proxy results now emit portable TypeScript declarations, including in projects that do not install `@cloudflare/workers-types` themselves.
+
+  Wrangler now installs the exact version of `@cloudflare/workers-types` its declarations were built against, instead of declaring it as an optional peer dependency. Projects can still choose their own version for Worker code.
+
+### Patch Changes
+
+- [#17463](https://github.com/cloudflare/workers-sdk/pull/17463) [`af3353f`](https://github.com/cloudflare/workers-sdk/commit/af3353ff08733dac87d3e3d97f8452774f7fddd8) Thanks [@jamesopstad](https://github.com/jamesopstad)! - Install Vite plugin v1 when configuring a project for Wrangler
+
+  Vite plugin v2 doesn't load Wrangler configuration files, so automatic configuration now installs `@cloudflare/vite-plugin@^1.72.1` instead of the latest release when it sets up a project for Wrangler. This keeps those projects working once v2 becomes the latest release. Projects set up for `cf` still install v2.
+
+- [#17450](https://github.com/cloudflare/workers-sdk/pull/17450) [`bf8dcea`](https://github.com/cloudflare/workers-sdk/commit/bf8dceaef3712387599766a8d40fbfbde71b4755) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-07
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17450](https://github.com/cloudflare/workers-sdk/pull/17450) [`bf8dcea`](https://github.com/cloudflare/workers-sdk/commit/bf8dceaef3712387599766a8d40fbfbde71b4755) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+
+  The following dependency versions have been updated:
+
+  | Dependency                | From         | To           |
+  | ------------------------- | ------------ | ------------ |
+  | @cloudflare/workers-types | 5.20261203.1 | 5.20261207.1 |
+  | workerd                   | 1.20261203.1 | 1.20261207.1 |
+
+- [#17462](https://github.com/cloudflare/workers-sdk/pull/17462) [`030585d`](https://github.com/cloudflare/workers-sdk/commit/030585daae8761a5ce567e1be77d6aec06411317) Thanks [@dario-piotrowicz](https://github.com/dario-piotrowicz)! - Fix production builds in newly configured Qwik Workers projects
+
+  Use `@cloudflare/workers-types` v4 in the C3 Workers template and Qwik autoconfiguration, matching the adapter's dependency range. This prevents Workers types v5 from breaking the TypeScript 5.4 compiler provided by Qwik's starter, including projects created with C3's experimental setup flow.
+
+- [#17418](https://github.com/cloudflare/workers-sdk/pull/17418) [`d80ceb5`](https://github.com/cloudflare/workers-sdk/commit/d80ceb572fc9528beb59e5f1bc30b071bedd2998) Thanks [@lokeshramchand-ctrl](https://github.com/lokeshramchand-ctrl)! - Stop the startup sweep from deleting temp directories that a running session still uses
+
+  Wrangler removes `.wrangler/tmp` entries older than 24 hours when a new command starts. A long-running `wrangler dev` session can keep its bundle directory unchanged for longer than that, so another wrangler command could delete the files that session is serving. Each temp directory now has an owner file recording the process ID, and the sweep skips directories whose owner is still running.
+
+- [#17279](https://github.com/cloudflare/workers-sdk/pull/17279) [`6785e9e`](https://github.com/cloudflare/workers-sdk/commit/6785e9e8f2f65c966e296e88ed7f268f73f71ed2) Thanks [@irvinebroque](https://github.com/irvinebroque)! - Label Worker secrets as `Secret` in the bindings table
+
+  Secrets were labeled `Environment Variable` in Wrangler's output. They are now labeled `Secret`. This applies to secrets uploaded with `--secrets-file`, values loaded from `.dev.vars` or `.env` during `wrangler dev`, and the output of `wrangler preview secret list` and `wrangler preview base-config secret list`. Values stay hidden, and variables passed with `--var` or `--vars` are still labeled `Environment Variable`.
+
+- [#17388](https://github.com/cloudflare/workers-sdk/pull/17388) [`5719ac1`](https://github.com/cloudflare/workers-sdk/commit/5719ac1f935cccc5e6c52276a6d1ad9d2ae9c3da) Thanks [@martinezjandrew](https://github.com/martinezjandrew)! - Fix `wrangler containers images list` being slow or failing on accounts with many images
+
+  Each page of the listing made the registry start over from the beginning, so listing got slower with every page, and on accounts with very many image tags it could stop with "Registry catalog pagination repeated a cursor". Wrangler now follows the registry's next-page link as given, so each page continues where the previous one stopped.
+
+- Updated dependencies [[`bf8dcea`](https://github.com/cloudflare/workers-sdk/commit/bf8dceaef3712387599766a8d40fbfbde71b4755), [`bf8dcea`](https://github.com/cloudflare/workers-sdk/commit/bf8dceaef3712387599766a8d40fbfbde71b4755), [`61ffeea`](https://github.com/cloudflare/workers-sdk/commit/61ffeeaecf19fc66284b01d3966aa16b1986fd40), [`d80ceb5`](https://github.com/cloudflare/workers-sdk/commit/d80ceb572fc9528beb59e5f1bc30b071bedd2998), [`6785e9e`](https://github.com/cloudflare/workers-sdk/commit/6785e9e8f2f65c966e296e88ed7f268f73f71ed2), [`a75bf21`](https://github.com/cloudflare/workers-sdk/commit/a75bf21d06ad552d06d1cf2c64ca6cf6812da0ce), [`da14a8d`](https://github.com/cloudflare/workers-sdk/commit/da14a8d0343f780d4ba9444e4a8ab0a12e57ff8e), [`af3353f`](https://github.com/cloudflare/workers-sdk/commit/af3353ff08733dac87d3e3d97f8452774f7fddd8), [`d45921e`](https://github.com/cloudflare/workers-sdk/commit/d45921eaec0e2c2723422f5d796d6f981483ecc5)]:
+  - @cloudflare/workers-utils@0.63.0
+  - miniflare@5.20261207.0
+
 ## 4.171.1
 
 ### Patch Changes
