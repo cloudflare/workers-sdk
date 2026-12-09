@@ -21,7 +21,7 @@ if (require.main === module) {
 			"run",
 			"test:ci",
 			"--summarize",
-			"--concurrency=2",
+			"--concurrency=3",
 			"--log-order=stream",
 			...fixtures.map((fixture) => `--filter=${fixture}`),
 		],

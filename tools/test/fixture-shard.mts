@@ -7,16 +7,30 @@ import { parseTestShard } from "./vitest-shard.cjs";
 
 type FixtureGroup = "all" | "dev-registry" | "remaining";
 
-// The longest fixtures on the macOS critical path in uncached CI run
-// 37943018431 (2026-10-09).
+// Fixtures that took 20s or more on Windows, the slowest fixture runner, in
+// uncached CI run 48061561907 (2026-12-08). dev-registry runs in its own group.
+// Unlisted fixtures default to 10s, near the 8s mean of those that ran there.
 // Estimates only affect scheduling; every eligible package is always assigned.
 const estimatedSeconds: Record<string, number> = {
 	"dev-registry": 250,
-	"create-test-server-example": 120,
-	"entrypoints-rpc-tests": 80,
-	"vitest-plugin-examples": 80,
-	"get-platform-proxy": 60,
-	"worker-logs": 50,
+	"entrypoints-rpc-tests": 116,
+	"vitest-plugin-examples": 114,
+	"worker-logs": 97,
+	"create-test-server-example": 48,
+	"get-platform-proxy": 45,
+	"workers-with-assets-spa": 45,
+	"workers-with-assets-static-routing": 40,
+	"pages-workerjs-app": 31,
+	"workers-with-assets-and-service-bindings": 30,
+	"node-env": 27,
+	"ratelimit-app": 26,
+	"durable-objects-exports-app": 24,
+	"browser-run": 23,
+	"redirected-config-worker": 22,
+	"import-npm": 22,
+	"worker-app": 22,
+	workflow: 21,
+	"unbound-durable-object": 20,
 };
 
 /**
@@ -64,7 +78,7 @@ export function getFixtureShard(
 					? name === "dev-registry"
 					: name !== "dev-registry"
 		);
-	const duration = (name: string) => estimatedSeconds[name] ?? 30;
+	const duration = (name: string) => estimatedSeconds[name] ?? 10;
 	fixtures.sort(
 		(a, b) => duration(b) - duration(a) || a.localeCompare(b, "en")
 	);
