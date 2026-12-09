@@ -10,8 +10,7 @@
 	"main": "dist/index.js",
 	"types": "index.d.ts",
 	"scripts": {
-		"build": "wrangler pages functions build --plugin --outdir=dist --external=is-odd",
-		"check:type": "tsrs"
+		"build": "wrangler pages functions build --plugin --outdir=dist --external=is-odd"
 	},
 	"devDependencies": {
 		"@cloudflare/workers-types": "catalog:default",

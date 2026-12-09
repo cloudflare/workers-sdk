@@ -3,11 +3,9 @@
 	"version": "0.3.6",
 	"private": true,
 	"scripts": {
-		"check:type": "tsrs",
 		"deploy": "wrangler deploy",
 		"start": "wrangler dev",
-		"test:ci": "vitest run",
-		"type:tests": "tsrs -p ./tests/tsconfig.json"
+		"test:ci": "vitest run"
 	},
 	"devDependencies": {
 		"@cloudflare/vitest-plugin": "workspace:*",

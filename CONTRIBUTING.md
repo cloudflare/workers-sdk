@@ -187,7 +187,7 @@ When doing normal development, you may want to run these checks individually.
 
 The code is checked for type errors by [TypeScript](https://www.typescriptlang.org/).
 
-- Type check all the code in the repository
+- Type check all the code in the repository. This builds the packages, generates Worker types, and then checks every project listed in the root `tsconfig.json` with one `tsrs -b` run. Add a new project's `tsconfig.json` to that list.
 
   ```sh
   pnpm run check:type

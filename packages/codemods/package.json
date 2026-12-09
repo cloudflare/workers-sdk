@@ -36,11 +36,9 @@
 	},
 	"scripts": {
 		"build": "tsdown",
-		"check:type": "tsrs -p ./tsconfig.json",
 		"deploy": "echo 'no deploy'",
 		"test": "vitest",
-		"test:ci": "vitest run",
-		"type:tests": "tsrs -p ./test/tsconfig.json"
+		"test:ci": "vitest run"
 	},
 	"devDependencies": {
 		"@cloudflare/autoconfig": "workspace:*",

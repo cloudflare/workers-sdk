@@ -4,12 +4,12 @@
 	"description": "Fixture for the Browser Run binding's `quickAction()` method",
 	"type": "module",
 	"scripts": {
-		"check:type": "cf workers types --include-runtime=false && tsrs --build",
 		"deploy": "cf deploy",
 		"dev": "cf dev",
 		"start": "cf dev",
 		"test": "vitest",
-		"test:ci": "vitest run"
+		"test:ci": "vitest run",
+		"typegen": "cf workers types --include-runtime=false"
 	},
 	"devDependencies": {
 		"@cloudflare/workers-tsconfig": "workspace:*",

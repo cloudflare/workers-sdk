@@ -4,11 +4,9 @@
 	"sideEffects": false,
 	"main": "dist/worker.js",
 	"scripts": {
-		"check:type": "tsrs",
 		"dev": "wrangler pages dev public --port 12345",
 		"test:ci": "vitest run",
-		"test:watch": "vitest",
-		"type:tests": "tsrs -p ./tests/tsconfig.json"
+		"test:watch": "vitest"
 	},
 	"dependencies": {
 		"stripe": "^9.1.0"

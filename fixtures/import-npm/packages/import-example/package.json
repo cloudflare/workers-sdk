@@ -5,10 +5,8 @@
 	"author": "",
 	"main": "src/index.js",
 	"scripts": {
-		"check:type": "tsrs",
 		"test:ci": "vitest run",
-		"test:watch": "vitest",
-		"type:tests": "tsrs -p ./tests/tsconfig.json"
+		"test:watch": "vitest"
 	},
 	"dependencies": {
 		"@fixture/import-wasm-static": "../../../../fixtures/import-wasm-static"

@@ -82,11 +82,9 @@
 			"cache": false
 		},
 		"//#check:lint": {},
-		"check:type": {
-			"dependsOn": ["build"]
-		},
-		"type:tests": {
-			"dependsOn": ["build"]
+		"typegen": {
+			"dependsOn": ["build"],
+			"outputs": ["**/.cloudflare/types/**"]
 		},
 		"test:ci": {
 			"dependsOn": ["build"],

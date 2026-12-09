@@ -35,7 +35,6 @@
 	},
 	"scripts": {
 		"build": "tsdown",
-		"check:type": "tsrs",
 		"dev": "tsdown --watch",
 		"test": "vitest",
 		"test:ci": "vitest run",

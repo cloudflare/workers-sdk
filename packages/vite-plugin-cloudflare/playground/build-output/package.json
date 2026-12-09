@@ -5,9 +5,9 @@
 	"scripts": {
 		"build:default": "vite build",
 		"build:disable-source-maps": "vite build -c vite.config.disable-source-maps.ts",
-		"check:type": "cf workers types --include-runtime=false && tsrs --build",
 		"dev": "vite dev",
-		"preview": "vite preview"
+		"preview": "vite preview",
+		"typegen": "cf workers types --include-runtime=false"
 	},
 	"devDependencies": {
 		"@cloudflare/vite-plugin": "workspace:*",

@@ -3,12 +3,10 @@
 	"private": true,
 	"sideEffects": false,
 	"scripts": {
-		"check:type": "tsrs",
 		"dev": "wrangler pages dev public --port 8776",
 		"publish": "wrangler pages deploy public",
 		"test:ci": "vitest run",
-		"test:watch": "vitest",
-		"type:tests": "tsrs -p ./tests/tsconfig.json"
+		"test:watch": "vitest"
 	},
 	"devDependencies": {
 		"@cloudflare/workers-tsconfig": "workspace:*",

@@ -4,7 +4,6 @@
 	"type": "module",
 	"scripts": {
 		"cf-typegen": "pnpm run \"/^typegen:.*/\"",
-		"check:type": "pnpm run \"/^typegen:cf:/\" && node tsc-all.mjs",
 		"list": "vitest list",
 		"test": "vitest",
 		"test:ci": "vitest run",
@@ -34,7 +33,8 @@
 		"typegen:cf:workers-assets": "cd workers-assets && cf workers types --include-runtime=false",
 		"typegen:cf:workflows": "cd workflows && cf workers types --include-runtime=false",
 		"typegen:cf:workflows-exports": "cd workflows-exports && cf workers types --include-runtime=false",
-		"typegen:container-app": "wrangler types ./container-app/src/env.d.ts -c ./container-app/wrangler.jsonc --no-include-runtime"
+		"typegen:container-app": "wrangler types ./container-app/src/env.d.ts -c ./container-app/wrangler.jsonc --no-include-runtime",
+		"typegen": "pnpm run \"/^typegen:cf:/\""
 	},
 	"devDependencies": {
 		"@better-auth/stripe": "^1.4.6",

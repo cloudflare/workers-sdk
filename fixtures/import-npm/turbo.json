@@ -5,13 +5,10 @@
 			"dependsOn": ["wrangler#build"],
 			"outputs": ["node_modules"]
 		},
-		"check:type": {
-			"dependsOn": ["_clean_install"]
-		},
 		"test:watch": {
 			"dependsOn": ["_clean_install"]
 		},
-		"type:tests": {
+		"typegen": {
 			"dependsOn": ["_clean_install"]
 		},
 		"test:ci": {

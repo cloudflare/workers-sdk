@@ -8,9 +8,6 @@
 				"../miniflare/src/workers/local-explorer/openapi.local.json"
 			],
 			"outputs": ["dist/**", "src/api/generated/**"]
-		},
-		"check:type": {
-			"dependsOn": ["build"]
 		}
 	}
 }

@@ -2,9 +2,7 @@
 	"name": "@fixture/routing-basic",
 	"private": true,
 	"description": "routing-app for testing",
-	"scripts": {
-		"check:type": "tsrs"
-	},
+	"scripts": {},
 	"devDependencies": {
 		"@cloudflare/workers-types": "catalog:default"
 	}

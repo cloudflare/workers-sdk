@@ -2,12 +2,10 @@
 	"name": "@fixture/workers-assets-spa",
 	"private": true,
 	"scripts": {
-		"check:type": "tsrs",
 		"dev": "wrangler dev",
 		"pretest:ci": "pnpm playwright install chromium",
 		"test:ci": "vitest run",
-		"test:watch": "vitest",
-		"type:tests": "tsrs -p ./tests/tsconfig.json"
+		"test:watch": "vitest"
 	},
 	"devDependencies": {
 		"@cloudflare/workers-tsconfig": "workspace:*",

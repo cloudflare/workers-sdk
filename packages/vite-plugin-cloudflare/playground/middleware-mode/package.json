@@ -3,7 +3,6 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"check:type": "tsrs --build",
 		"dev": "node server.js"
 	},
 	"devDependencies": {

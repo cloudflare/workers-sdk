@@ -7,8 +7,7 @@
 		"test:ci": "run-script-os",
 		"test:ci:default": "true",
 		"test:ci:nix": "vitest run",
-		"test:watch": "vitest",
-		"type:tests": "tsrs -p ./tsconfig.json"
+		"test:watch": "vitest"
 	},
 	"devDependencies": {
 		"@cloudflare/vitest-plugin": "workspace:*",

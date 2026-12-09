@@ -5,9 +5,7 @@
 	"keywords": [],
 	"license": "ISC",
 	"author": "",
-	"scripts": {
-		"check:type": "tsrs"
-	},
+	"scripts": {},
 	"devDependencies": {
 		"@cloudflare/workers-types": "catalog:default"
 	}
