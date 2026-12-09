@@ -2770,80 +2770,50 @@ describe("Local Explorer email API", () => {
 		).toContain("Subject: =?UTF-8?B?UmVwbHkgc3ViamVjdA==?=");
 	});
 
-	test(
-		"retains all received emails and paginates results",
-		{ retry: 0 },
-		async ({ expect }) => {
-			for (let index = 0; index <= 200; index++) {
-				const response = await mf.dispatchFetch(
-					`${BASE_URL}/local/email/routing/send?worker=${WORKER_NAME}`,
-					{
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({
-							from: "sender@example.com",
-							to: ["recipient@example.com"],
-							subject: `Retention test ${index}`,
-							text: `Message ${index}`,
-						}),
-					}
-				);
-				expect(response.status).toBe(200);
-				await response.json();
-			}
-
-			const firstPage = await expectValidResponse(
-				await mf.dispatchFetch(`${BASE_URL}/local/email/routing?per_page=100`),
-				zEmailListRoutingResponse,
-				expect
-			);
-			const cursor = firstPage.result_info?.cursor;
-			expect(cursor).toEqual(expect.any(String));
-			const secondPage = await expectValidResponse(
-				await mf.dispatchFetch(
-					`${BASE_URL}/local/email/routing?per_page=100&cursor=${encodeURIComponent(String(cursor))}`
-				),
-				zEmailListRoutingResponse,
-				expect
-			);
-			const thirdPage = await expectValidResponse(
-				await mf.dispatchFetch(
-					`${BASE_URL}/local/email/routing?per_page=100&cursor=${encodeURIComponent(String(secondPage.result_info?.cursor))}`
-				),
-				zEmailListRoutingResponse,
-				expect
-			);
-			const retained = [
-				...getListResult(firstPage.result),
-				...getListResult(secondPage.result),
-				...getListResult(thirdPage.result),
-			].filter((email) => email.subject.startsWith("Retention test "));
-			expect(retained).toHaveLength(201);
-			expect(firstPage.result_info).toMatchObject({
-				count: 100,
-				per_page: 100,
-				has_more: true,
+	test("retains all received emails and paginates results", async ({
+		expect,
+	}) => {
+		await clearEmailStore(mf);
+		const messageIds: string[] = [];
+		for (let index = 0; index < 201; index++) {
+			const messageId = `<retention-${index}@example.com>`;
+			await storeReceivedEmail(mf, {
+				worker: WORKER_NAME,
+				messageId,
+				subject: `Retention test ${index}`,
+				receivedAt: new Date(Date.UTC(2026, 0, 1) + index * 1000).toISOString(),
 			});
-			expect(secondPage.result_info).toMatchObject({
-				count: 100,
-				per_page: 100,
-				has_more: true,
-			});
-			expect(thirdPage.result_info).toMatchObject({
-				per_page: 100,
-				has_more: false,
-			});
-			expect(
-				getListResult(thirdPage.result).filter((email) =>
-					email.subject.startsWith("Retention test ")
-				)
-			).toHaveLength(1);
-			expect(getListResult(firstPage.result)[0]?.subject).toBe(
-				"Retention test 200"
-			);
-			expect(retained.at(-1)?.subject).toBe("Retention test 0");
+			messageIds.push(messageId);
 		}
-	);
+
+		const url = new URL(`${BASE_URL}/local/email/routing`);
+		url.searchParams.set("per_page", "100");
+		const receivedMessageIds: string[] = [];
+		for (const count of [100, 100, 1]) {
+			const page = await expectValidResponse(
+				await mf.dispatchFetch(url.toString()),
+				zEmailListRoutingResponse,
+				expect
+			);
+			const items = getListResult(page.result);
+			const hasMore = count === 100;
+			expect(items).toHaveLength(count);
+			expect(page.result_info).toMatchObject({
+				count,
+				per_page: 100,
+				has_more: hasMore,
+			});
+			const cursor = page.result_info?.cursor;
+			if (hasMore) {
+				expect(cursor).toEqual(expect.any(String));
+				url.searchParams.set("cursor", String(cursor));
+			} else {
+				expect(cursor).toBeUndefined();
+			}
+			receivedMessageIds.push(...items.map(({ messageId }) => messageId));
+		}
+		expect(receivedMessageIds).toEqual(messageIds.toReversed());
+	});
 
 	test("rejects malformed aggregate cursors", async ({ expect }) => {
 		const cursor = `a.${Buffer.from(JSON.stringify({ local: 123 })).toString(

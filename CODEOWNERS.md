@@ -10,16 +10,18 @@ When a PR is opened, updated, or reviewed, the Codeowners Plus GitHub Action run
 
 - Posts a PR comment listing which teams need to approve
 - Requests reviews from those teams
-- When all rules are satisfied, the `@workers-devprod` bot submits an **approval review**
+- When all rules are satisfied, the `@ant-approval-bot` account submits an **approval review**
 
-The native GitHub `CODEOWNERS` file contains a single rule (`* @workers-devprod`) making the bot the sole required code owner. Branch protection requires code owner approval, so the bot's approval is the merge gate. The check itself always passes — it only provides visibility.
+Two accounts take part. Codeowners Plus runs as `@workers-devprod`, which is an org member and can read team membership, so it evaluates the rules, comments and requests reviews. It doesn't approve (`enforcement.approval = false`). The workflow's "Sync Approver Review" step then approves as `@ant-approval-bot` when Codeowners Plus reports the rules satisfied. `@ant-approval-bot` is an outside collaborator and can't read teams itself.
+
+The native GitHub `CODEOWNERS` file contains a single rule (`* @ant-approval-bot`) making the bot the sole required code owner. Branch protection requires code owner approval, so the bot's approval is the merge gate. The check itself always passes — it only provides visibility.
 
 ```
 PR opened/updated/reviewed
         │
         ▼
 ┌──────────────────────────────────┐
-│  Codeowners Plus GHA runs        │  Reads .codeowners + codeowners.toml
+│  Codeowners Plus GHA runs        │  As @workers-devprod. Reads .codeowners + codeowners.toml
 │  Evaluates AND/OR rules          │  from the BASE branch (not the PR)
 │  Posts comment listing reviewers  │
 │  Requests reviews from teams     │
@@ -28,13 +30,13 @@ PR opened/updated/reviewed
            ▼
 ┌──────────────────────────────────┐
 │  All rules satisfied?            │
-│  YES → @workers-devprod approves │  Bot submits approval review
-│  NO  → bot does NOT approve      │  Comment lists who still needs to approve
+│  YES → bot approves              │  @ant-approval-bot submits approval review
+│  NO  → bot withdraws approval    │  Comment lists who still needs to approve
 └──────────┬───────────────────────┘
            │
            ▼
 ┌──────────────────────────────────┐
-│  Native GitHub CODEOWNERS        │  * @workers-devprod
+│  Native GitHub CODEOWNERS        │  * @ant-approval-bot
 │  Branch protection requires      │  Bot approval is the merge gate
 │  bot approval to merge           │
 │  ─ nice GitHub UI shows status ─ │
@@ -70,7 +72,7 @@ Key settings:
 | `ignore`                   | Directories excluded from ownership checks (e.g. `.changeset`, `fixtures`) |
 | `detailed_reviewers`       | Show per-file owner breakdown in PR comments                               |
 | `suppress_unowned_warning` | Don't warn about files with no owner                                       |
-| `enforcement.approval`     | When `true`, the bot approves PRs that satisfy all rules                   |
+| `enforcement.approval`     | `false`: Codeowners Plus's own account doesn't approve; see above          |
 | `enforcement.fail_check`   | When `true`, the GHA check fails if rules aren't satisfied                 |
 | `admin_bypass.enabled`     | Allow admins to bypass by approving with "Codeowners Bypass" text          |
 
@@ -79,7 +81,7 @@ Key settings:
 The native GitHub `CODEOWNERS` file contains a single rule:
 
 ```
-* @workers-devprod
+* @ant-approval-bot
 ```
 
 This exists only so that GitHub branch protection can gate merging on the bot's approval. **Do not add rules to this file** — all ownership logic lives in `.codeowners`.
@@ -166,7 +168,7 @@ Codeowners Plus supports **smart dismissal** (only dismissing an approval when f
 
 The branch protection setting **"Dismiss stale pull request approvals when new commits are pushed"** must also stay **disabled**, otherwise GitHub would dismiss every approval on each push.
 
-With smart dismissal disabled, Codeowners Plus also never withdraws its own approval. To stop an earlier bot approval (for example, one given while the PR briefly had no diff) from letting a PR merge after changes that need codeowner review are pushed, the **"Dismiss Stale Bot Approval"** step in `.github/workflows/codeowners.yml` runs after every check. If Codeowners Plus reports that reviews are no longer satisfied, the step dismisses any approvals from the `@workers-devprod` account with the message "Codeowners reviews no longer satisfied". The bot approves again once the required codeowner reviews are in.
+The bot's own approval is still withdrawn when it goes stale. To stop an earlier bot approval (for example, one given while the PR briefly had no diff) from letting a PR merge after changes that need codeowner review are pushed, the **"Sync Approver Review"** step in `.github/workflows/codeowners.yml` runs after every check. If Codeowners Plus reports that reviews are no longer satisfied, the step dismisses any approvals from the `@ant-approval-bot` account with the message "Codeowners reviews no longer satisfied". The bot approves again once the required codeowner reviews are in.
 
 ## Troubleshooting
 
@@ -180,14 +182,14 @@ Rules in `.codeowners` are relative to the file's directory. Check that:
 
 ### Bot not approving even though all reviews are in
 
-- Check that `enforcement.approval = true` in `codeowners.toml`
-- Check that the `CODEOWNERS_GITHUB_PAT` secret is a PAT owned by the `@workers-devprod` account
-- Check that `@workers-devprod` has write access to the repository
+- Check that the `CODEOWNERS_APPROVER_PAT` secret is a PAT owned by the `@ant-approval-bot` account
+- Check that `@ant-approval-bot` has write access to the repository
+- Check that the `CODEOWNERS_GITHUB_PAT` secret, which Codeowners Plus runs with, belongs to an org member that can read team membership (`@workers-devprod`). Without it, Codeowners Plus treats every team as empty.
 - Check the workflow run logs for errors (verbose output is enabled)
 
 ### PR can't merge despite bot approval
 
-Ensure "Require review from Code Owners" is enabled in branch protection settings for the `main` branch, and that `@workers-devprod` is listed in the native `CODEOWNERS` file.
+Ensure "Require review from Code Owners" is enabled in branch protection settings for the `main` branch, and that `@ant-approval-bot` is listed in the native `CODEOWNERS` file.
 
 ## References
 

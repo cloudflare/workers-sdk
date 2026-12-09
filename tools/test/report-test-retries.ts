@@ -184,7 +184,7 @@ export function formatTestRetries(
 }
 
 /* eslint-disable turbo/no-undeclared-env-vars -- This CI reporting CLI runs outside Turbo and does not affect task cache keys. */
-if (require.main === module) {
+if (import.meta.main) {
 	const root = process.cwd();
 	const report = {
 		workflowAttempt: process.env.GITHUB_RUN_ATTEMPT ?? "local",
