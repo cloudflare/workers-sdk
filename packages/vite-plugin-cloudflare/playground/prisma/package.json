@@ -4,6 +4,7 @@
 	"type": "module",
 	"scripts": {
 		"build:default": "vite build --app",
+		"check:type": "tsrs --build",
 		"dev": "vite dev",
 		"generate": "pnpm prisma generate",
 		"postinstall": "pnpm generate",
