@@ -28,6 +28,9 @@ const testEnv = {
 	YARN_ENABLE_GLOBAL_CACHE: "false",
 	PNPM_HOME: "./.pnpm",
 	npm_config_cache: "./.npm/cache",
+	// Seeded projects have no `allowBuilds`. pnpm 11+ fails the install on
+	// unapproved build scripts (such as workerd's); skip them as pnpm 10 did.
+	pnpm_config_strict_dep_builds: "false",
 	// unset the VITEST env variable as this causes e2e issues with some frameworks
 	VITEST: undefined,
 };
