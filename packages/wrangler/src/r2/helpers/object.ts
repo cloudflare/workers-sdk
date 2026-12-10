@@ -322,7 +322,7 @@ function toEpochMilliseconds(
  *
  * Remote uploads send `--expires` verbatim as the `Expires` header, so local
  * uploads accept the dates that header is usually given: an HTTP-date in the
- * IMF-fixdate format, or an ISO 8601 date. A whole number is kept as epoch
+ * IMF-fixdate format, or an ISO 8601 date. A plain number is kept as epoch
  * milliseconds, as before.
  *
  * @param expires the value passed to `--expires`
@@ -336,8 +336,9 @@ export function parseLocalExpires(
 ): number {
 	const value = expires.trim();
 	let time = Number.NaN;
-	if (/^-?\d+$/.test(value)) {
-		const milliseconds = Number(value);
+	if (/^[+-]?\d+(\.\d+)?$/.test(value)) {
+		// Truncated toward zero, as the `parseInt()` this replaced read it.
+		const milliseconds = Math.trunc(Number(value));
 		if (
 			Number.isSafeInteger(milliseconds) &&
 			!Number.isNaN(new Date(milliseconds).getTime())

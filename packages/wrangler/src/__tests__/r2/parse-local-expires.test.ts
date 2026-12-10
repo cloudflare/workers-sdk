@@ -14,6 +14,9 @@ describe("parseLocalExpires", () => {
 		["2026-10-21T07:28-01:30", Date.UTC(2026, 9, 21, 8, 58)],
 		["1792966000000", 1792966000000],
 		["-1", -1],
+		["+123", 123],
+		["1792966000000.0", 1792966000000],
+		["1.9", 1],
 	] as const)("reads %j as %d", ([expires, expected], { expect }) => {
 		expect(parseLocalExpires(expires, LABEL)).toBe(expected);
 	});
