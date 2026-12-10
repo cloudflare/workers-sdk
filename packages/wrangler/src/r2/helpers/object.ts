@@ -233,24 +233,46 @@ export function validateAndReturnBucketAndKey(objectPath: string): {
 	return { bucket, key };
 }
 
+/** An HTTP-date in the IMF-fixdate format, e.g. "Wed, 21 Oct 2026 07:28:00 GMT". */
+const IMF_FIXDATE =
+	/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+
+/**
+ * An ISO 8601 date, e.g. "2026-10-21", or a date-time with an explicit time
+ * zone, e.g. "2026-10-21T07:28:00Z". A date-time without a time zone is left
+ * out, as it would be read in the machine's local time zone.
+ */
+const ISO_8601 =
+	/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/;
+
 /**
  * Converts an `--expires` value into the epoch milliseconds a local R2 bucket
  * stores as `cacheExpiry`.
  *
  * Remote uploads send `--expires` verbatim as the `Expires` header, so local
- * uploads accept the same date formats: HTTP-dates and ISO 8601 strings. A value
- * made only of digits is kept as epoch milliseconds, as before.
+ * uploads accept the dates that header takes: an HTTP-date, or an ISO 8601
+ * date. A whole number is kept as epoch milliseconds, as before.
  *
  * @param expires the value passed to `--expires`
+ * @param telemetryMessage the telemetry label for the command being run
  * @returns the expiry as milliseconds since the Unix epoch
+ * @throws {UserError} if the value is in none of those formats
  */
-export function parseLocalExpires(expires: string): number {
-	const trimmed = expires.trim();
-	const time = /^\d+$/.test(trimmed) ? Number(trimmed) : Date.parse(trimmed);
+export function parseLocalExpires(
+	expires: string,
+	telemetryMessage: string
+): number {
+	const value = expires.trim();
+	let time = Number.NaN;
+	if (/^-?\d+$/.test(value)) {
+		time = Number(value);
+	} else if (IMF_FIXDATE.test(value) || ISO_8601.test(value)) {
+		time = Date.parse(value);
+	}
 	if (Number.isNaN(time)) {
 		throw new UserError(
 			`The --expires value "${expires}" is not a valid date. Use an HTTP-date such as "Wed, 21 Oct 2026 07:28:00 GMT", an ISO 8601 date such as "2026-10-21", or milliseconds since the Unix epoch.`,
-			{ telemetryMessage: "r2 object put invalid expires" }
+			{ telemetryMessage }
 		);
 	}
 	return time;

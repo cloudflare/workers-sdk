@@ -258,6 +258,26 @@ describe("r2", () => {
 				).rejects.toThrowErrorMatchingInlineSnapshot(
 					`[Error: The --expires value "tomorrow" is not a valid date. Use an HTTP-date such as "Wed, 21 Oct 2026 07:28:00 GMT", an ISO 8601 date such as "2026-10-21", or milliseconds since the Unix epoch.]`
 				);
+				expect(std.out).not.toContain("Creating object");
+				std.getAndClearOut();
+			});
+
+			it("should reject a local bulk put --expires value that is not a date", async ({
+				expect,
+			}) => {
+				fs.writeFileSync("payload", "hello");
+				fs.writeFileSync(
+					"list.json",
+					JSON.stringify([{ key: "bad-expires", file: "payload" }])
+				);
+				await expect(() =>
+					runWrangler(
+						`r2 bulk put bucket-object-test --filename ./list.json --expires "1 2"`
+					)
+				).rejects.toThrowErrorMatchingInlineSnapshot(
+					`[Error: The --expires value "1 2" is not a valid date. Use an HTTP-date such as "Wed, 21 Oct 2026 07:28:00 GMT", an ISO 8601 date such as "2026-10-21", or milliseconds since the Unix epoch.]`
+				);
+				expect(std.out).not.toContain("Starting bulk upload");
 				std.getAndClearOut();
 			});
 
