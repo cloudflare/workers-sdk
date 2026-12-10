@@ -111,7 +111,12 @@ export async function resolveWorkerInputs(
 		// One at a time, so a failure leaves no remote session still starting
 		for (const input of inputs) {
 			workers.push(
-				await resolveWorker(ctx, root, input, previousSessions, containers)
+				await resolveWorker(ctx, {
+					root,
+					input,
+					previousSessions,
+					enableContainers: containers,
+				})
 			);
 		}
 		return workers;
@@ -142,19 +147,29 @@ export async function disposeRemoteProxySessions(
  * from its Containers when local Containers are disabled.
  *
  * @param ctx The server's state
- * @param root The directory that a relative `projectDir` path resolves from
- * @param input The Worker to run, and its test values
- * @param previousSessions The remote sessions of the Workers these replace,
- * by Worker name
- * @param enableContainers Whether to run the Worker's Containers locally
+ * @param options The Worker to resolve, and how
+ * @param options.root The directory that a relative `projectDir` path
+ * resolves from
+ * @param options.input The Worker to run, and its test values
+ * @param options.previousSessions The remote sessions of the Workers these
+ * replace, by Worker name
+ * @param options.enableContainers Whether to run the Worker's Containers
+ * locally
  * @returns The Worker's Miniflare options and remote bindings session
  */
 async function resolveWorker(
 	ctx: ServerContext,
-	root: string,
-	input: WorkerInput,
-	previousSessions: Map<string, RemoteProxySessionData | null>,
-	enableContainers: boolean
+	{
+		root,
+		input,
+		previousSessions,
+		enableContainers,
+	}: {
+		root: string;
+		input: WorkerInput;
+		previousSessions: Map<string, RemoteProxySessionData | null>;
+		enableContainers: boolean;
+	}
 ): Promise<ResolvedWorker> {
 	if ("miniflareConfig" in input) {
 		let config = input.miniflareConfig;
