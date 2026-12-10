@@ -2,18 +2,14 @@ import assert from "node:assert";
 import { createReadStream } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import * as path from "node:path";
-import { parseStaticRouting } from "@cloudflare/workers-shared/utils/configuration/parseStaticRouting";
 import {
 	CF_ASSETS_IGNORE_FILENAME,
-	HEADERS_FILENAME,
 	MAX_ASSET_SIZE,
-	REDIRECTS_FILENAME,
 } from "@cloudflare/workers-shared/utils/constants";
 import {
 	createAssetsIgnoreFunction,
 	getContentType,
 	InvalidAssetsIgnoreError,
-	maybeGetFile,
 	normalizeFilePath,
 } from "@cloudflare/workers-shared/utils/helpers";
 import {
@@ -24,6 +20,10 @@ import {
 	retryOnAPIFailure,
 	UserError,
 } from "@cloudflare/workers-utils";
+import {
+	getAssetsOptions as getSharedAssetsOptions,
+	resolveAssetOptions as resolveSharedAssetOptions,
+} from "@cloudflare/workers-utils/config";
 import chalk from "chalk";
 import PQueue from "p-queue";
 import prettyBytes from "pretty-bytes";
@@ -32,12 +32,12 @@ import { fetchResult, logger } from "../../shared/context";
 import { createFileHasher } from "./hash";
 import { decodeJwtPayload, isJwtExpired } from "./jwt";
 import type { SharedDeployVersionsProps } from "../../shared/types";
-import type { AssetConfig, RouterConfig } from "@cloudflare/workers-shared";
 import type {
 	AssetsOptions,
 	ComplianceConfig,
-	Config,
+	Logger,
 } from "@cloudflare/workers-utils";
+import type { Config } from "@cloudflare/workers-utils/config";
 
 export type AssetManifest = { [path: string]: { hash: string; size: number } };
 
@@ -73,25 +73,55 @@ const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
 
 const MAX_DIFF_LINES = 100;
 
+/**
+ * The logger methods asset uploads report their progress through.
+ */
+type ProgressLogger = Pick<Logger, "debug" | "info" | "log" | "warn" | "error">;
+
+/**
+ * Returns a logger that moves progress logs to the debug log level.
+ *
+ * @param json Whether stdout has to stay machine readable, as it does for
+ * `--json` output. Progress then moves to debug level, so it is still
+ * available with `WRANGLER_LOG=debug`.
+ * @returns The logger methods to report progress through.
+ */
+function getProgressLogger(json: boolean): ProgressLogger {
+	if (!json) {
+		return logger;
+	}
+	return {
+		debug: (...args: unknown[]) => logger.debug(...args),
+		info: (...args: unknown[]) => logger.debug(...args),
+		log: (...args: unknown[]) => logger.debug(...args),
+		warn: (...args: unknown[]) => logger.warn(...args),
+		error: (...args: unknown[]) => logger.error(...args),
+	};
+}
+
 export const syncAssets = async (
 	complianceConfig: ComplianceConfig,
 	accountId: string | undefined,
 	assetDirectory: string,
 	scriptName: string,
-	dispatchNamespace?: string
+	{
+		dispatchNamespace,
+		json = false,
+	}: { dispatchNamespace?: string; json?: boolean } = {}
 ): Promise<AssetsUploadResult> => {
 	assert(accountId, "Missing accountId");
+	const progressLogger = getProgressLogger(json);
 
 	// 1. generate asset manifest
-	logger.info("🌀 Building list of assets...");
-	const manifest = await buildAssetManifest(assetDirectory);
+	progressLogger.info("🌀 Building list of assets...");
+	const manifest = await buildAssetManifest(assetDirectory, progressLogger);
 
 	const url = dispatchNamespace
 		? `/accounts/${accountId}/workers/dispatch/namespaces/${dispatchNamespace}/scripts/${scriptName}/assets-upload-session`
 		: `/accounts/${accountId}/workers/scripts/${scriptName}/assets-upload-session`;
 
 	// 2. fetch buckets w/ hashes
-	logger.info("🌀 Starting asset upload...");
+	progressLogger.info("🌀 Starting asset upload...");
 	const initializeAssetsResponse = await retryOnAPIFailure(
 		() =>
 			fetchResult<InitializeAssetsResponse | null>(complianceConfig, url, {
@@ -99,7 +129,7 @@ export const syncAssets = async (
 				method: "POST",
 				body: JSON.stringify({ manifest: manifest }),
 			}),
-		logger
+		progressLogger
 	);
 
 	// In the past we've seen the endpoint return that incorrectly doesn't contain
@@ -126,7 +156,7 @@ export const syncAssets = async (
 				{ code: 1, telemetryMessage: "assets upload missing completion token" }
 			);
 		}
-		logger.info(
+		progressLogger.info(
 			`No updated asset files to upload. Proceeding with deployment...`
 		);
 		return {
@@ -142,7 +172,7 @@ export const syncAssets = async (
 
 	// 3. fill buckets and upload assets
 	const numberFilesToUpload = filesToUpload.length;
-	logger.info(
+	progressLogger.info(
 		`🌀 Found ${numberFilesToUpload} new or modified static asset${
 			numberFilesToUpload > 1 ? "s" : ""
 		} to upload. Proceeding with upload...`
@@ -169,7 +199,11 @@ export const syncAssets = async (
 			}
 			// just logging file uploads at the moment...
 			// unsure how to log deletion vs unchanged file ignored/if we want to log this
-			assetLogCount = logAssetUpload(`+ ${manifestEntry[0]}`, assetLogCount);
+			assetLogCount = logAssetUpload(
+				`+ ${manifestEntry[0]}`,
+				assetLogCount,
+				progressLogger
+			);
 			return manifestEntry;
 		});
 	});
@@ -479,7 +513,8 @@ export const syncAssets = async (
 				logAssetsUploadStatus(
 					numberFilesToUpload,
 					uploadedAssetsCount,
-					uploadedFiles
+					uploadedFiles,
+					progressLogger
 				);
 				return res;
 			} catch (e) {
@@ -516,13 +551,13 @@ export const syncAssets = async (
 							? registeredRetryAfterErrors.get(e)
 							: undefined;
 					if (registeredRetryAfter?.extendsDeadline) {
-						logger.info(
+						progressLogger.info(
 							chalk.dim(
 								`Received a "Retry-After" header from the Cloudflare API. Waiting ${Math.ceil(registeredRetryAfter.retryAfterMs / 1000)} second(s) before retrying...`
 							)
 						);
 					}
-					logger.info(
+					progressLogger.info(
 						chalk.dim(
 							`Asset upload failed. Retrying... ${attemptNumber} of ${MAX_UPLOAD_ATTEMPTS} attempts.\n`
 						)
@@ -595,7 +630,7 @@ export const syncAssets = async (
 	const skipped = Object.keys(manifest).length - numberFilesToUpload;
 	const skippedMessage = skipped > 0 ? `(${skipped} already uploaded) ` : "";
 
-	logger.log(
+	progressLogger.log(
 		`✨ Success! Uploaded ${numberFilesToUpload} file${
 			numberFilesToUpload > 1 ? "s" : ""
 		} ${skippedMessage}${formatTime(uploadMs)}\n`
@@ -629,9 +664,12 @@ export function getEdgeKvUploadConcurrency(jwt: string): number {
 	}
 }
 
-export const buildAssetManifest = async (dir: string) => {
+export const buildAssetManifest = async (
+	dir: string,
+	progressLogger: ProgressLogger = logger
+) => {
 	const files = await readdir(dir, { recursive: true });
-	logReadFilesFromDirectory(dir, files);
+	logReadFilesFromDirectory(dir, files, progressLogger);
 
 	const manifest: AssetManifest = {};
 
@@ -694,7 +732,11 @@ export const buildAssetManifest = async (dir: string) => {
 	return manifest;
 };
 
-function logAssetUpload(line: string, diffCount: number) {
+function logAssetUpload(
+	line: string,
+	diffCount: number,
+	progressLogger: ProgressLogger
+) {
 	const level = logger.loggerLevel ?? "log";
 	if (LOGGER_LEVELS[level] >= LOGGER_LEVELS.debug) {
 		// If we're logging as debug level, we want *all* diff lines to be logged
@@ -702,12 +744,12 @@ function logAssetUpload(line: string, diffCount: number) {
 		logger.debug(line);
 	} else if (diffCount < MAX_DIFF_LINES) {
 		// Otherwise, log  the first MAX_DIFF_LINES diffs at info level...
-		logger.info(line);
+		progressLogger.info(line);
 	} else if (diffCount === MAX_DIFF_LINES) {
 		// ...and warn when we start to truncate it
 		const msg =
 			"   (truncating changed assets log, set `WRANGLER_LOG=debug` environment variable to see full diff)";
-		logger.info(chalk.dim(msg));
+		progressLogger.info(chalk.dim(msg));
 	}
 	return ++diffCount;
 }
@@ -719,9 +761,10 @@ function logAssetUpload(line: string, diffCount: number) {
 function logAssetsUploadStatus(
 	numberFilesToUpload: number,
 	uploadedAssetsCount: number,
-	uploadedAssetFiles: string[]
+	uploadedAssetFiles: string[],
+	progressLogger: ProgressLogger
 ) {
-	logger.info(
+	progressLogger.info(
 		`Uploaded ${uploadedAssetsCount} of ${numberFilesToUpload} asset${
 			numberFilesToUpload === 1 ? "" : "s"
 		}`
@@ -734,8 +777,12 @@ function logAssetsUploadStatus(
  * files from directory <dir>"), and the list of read files if in
  * debug log level.
  */
-function logReadFilesFromDirectory(directory: string, assetFiles: string[]) {
-	logger.info(
+function logReadFilesFromDirectory(
+	directory: string,
+	assetFiles: string[],
+	progressLogger: ProgressLogger
+) {
+	progressLogger.info(
 		`✨ Read ${assetFiles.length} file${
 			assetFiles.length === 1 ? "" : "s"
 		} from the assets directory ${directory}`
@@ -774,79 +821,23 @@ If you do want to upload this ${workerJsType}, you can add an empty "${CF_ASSETS
 	}
 }
 
+export {
+	NonDirectoryAssetsDirError,
+	NonExistentAssetsDirError,
+	validateAssetsOptions,
+} from "@cloudflare/workers-utils/config";
+
+/** Resolve asset options using the deployment caller's logger. */
 export function resolveAssetOptions(
-	{ assetsDir, main }: Pick<SharedDeployVersionsProps, "assetsDir" | "main">,
+	props: Pick<SharedDeployVersionsProps, "assetsDir" | "main">,
 	config: Config
 ): AssetsOptions | undefined {
-	if (!assetsDir) {
-		return undefined;
-	}
+	return resolveSharedAssetOptions(props, config, logger);
+}
 
-	const { directory, binding, directoryExists } = assetsDir;
-
-	const routerConfig: RouterConfig = {
-		has_user_worker: main !== undefined,
-	};
-
-	if (typeof config.assets?.run_worker_first === "boolean") {
-		routerConfig.invoke_user_worker_ahead_of_assets =
-			config.assets.run_worker_first;
-	} else if (Array.isArray(config.assets?.run_worker_first)) {
-		routerConfig.static_routing = parseStaticRouting(
-			config.assets.run_worker_first
-		);
-	}
-
-	// User Worker always ahead of assets, but no assets binding provided
-	if (
-		routerConfig.invoke_user_worker_ahead_of_assets &&
-		!config?.assets?.binding
-	) {
-		logger.warn(
-			"run_worker_first=true set without an assets binding\n" +
-				"Setting run_worker_first to true will always invoke your Worker script.\n" +
-				"To fetch your assets from your Worker, please set the [assets.binding] key in your configuration file.\n\n" +
-				"Read more: https://developers.cloudflare.com/workers/static-assets/binding/#binding"
-		);
-	}
-
-	// Using run_worker_first but didn't provide a Worker script
-	if (
-		!routerConfig.has_user_worker &&
-		(routerConfig.invoke_user_worker_ahead_of_assets === true ||
-			routerConfig.static_routing)
-	) {
-		throw new UserError(
-			"Cannot set run_worker_first without a Worker script.\n" +
-				"Please remove run_worker_first from your configuration file, or provide a Worker script in your configuration file (`main`).",
-			{ telemetryMessage: "assets router missing worker script" }
-		);
-	}
-
-	const _redirects = directoryExists
-		? maybeGetFile(path.join(directory, REDIRECTS_FILENAME))
-		: undefined;
-	const _headers = directoryExists
-		? maybeGetFile(path.join(directory, HEADERS_FILENAME))
-		: undefined;
-	// defaults are set in asset worker
-	const assetConfig: AssetConfig = {
-		html_handling: config.assets?.html_handling,
-		not_found_handling: config.assets?.not_found_handling,
-		base_path: config.assets?.base_path,
-		// The _redirects and _headers files are parsed in Miniflare in dev and parsing is not required for deploy
-		compatibility_date: config.compatibility_date,
-		compatibility_flags: config.compatibility_flags,
-	};
-
-	return {
-		directory,
-		binding,
-		routerConfig,
-		assetConfig,
-		_redirects,
-		_headers,
-		// raw static routing rules for upload. routerConfig.static_routing contains the rules processed for dev.
-		run_worker_first: config.assets?.run_worker_first,
-	};
+/** Validate and resolve asset options using the deployment caller's logger. */
+export function getAssetsOptions(
+	options: Parameters<typeof getSharedAssetsOptions>[0]
+): AssetsOptions | undefined {
+	return getSharedAssetsOptions(options, logger);
 }

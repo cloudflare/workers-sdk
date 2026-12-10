@@ -1,5 +1,398 @@
 # miniflare
 
+## 5.20261208.0
+
+### Minor Changes
+
+- [#16973](https://github.com/cloudflare/workers-sdk/pull/16973) [`224c67b`](https://github.com/cloudflare/workers-sdk/commit/224c67ba0878b2208585ed590757426872aca3b3) Thanks [@leostera](https://github.com/leostera)! - Publish local Artifacts push, clone, and fetch events
+  
+  Local Artifacts namespaces now publish `cf.artifacts.repo.pushed`, `cf.artifacts.repo.cloned`, and `cf.artifacts.repo.fetched` when Git pushes to, clones, or fetches from a repository, so Workflows subscribed to them start during local development. Previously these subscriptions were accepted but never fired. As in production, a push publishes one event for each ref it changes, and a branch update lists up to 20 of the commits it added.
+
+### Patch Changes
+
+- [#17510](https://github.com/cloudflare/workers-sdk/pull/17510) [`6e3a7dc`](https://github.com/cloudflare/workers-sdk/commit/6e3a7dcbf2afc5423def3080cca064da3a8b6d68) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-08
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17510](https://github.com/cloudflare/workers-sdk/pull/17510) [`6e3a7dc`](https://github.com/cloudflare/workers-sdk/commit/6e3a7dcbf2afc5423def3080cca064da3a8b6d68) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency                | From         | To           |
+  | ------------------------- | ------------ | ------------ |
+  | @cloudflare/workers-types | 5.20261207.1 | 5.20261208.1 |
+  | workerd                   | 1.20261207.1 | 1.20261208.1 |
+
+- [#16844](https://github.com/cloudflare/workers-sdk/pull/16844) [`74757e2`](https://github.com/cloudflare/workers-sdk/commit/74757e2953110351b5f5fe5f804dd3bcfa40b116) Thanks [@umeraamir69](https://github.com/umeraamir69)! - Allow `send_email` MessageBuilders with only `cc`/`bcc` recipients (optional `to`), enforce destination limits on every recipient field, and show cc/bcc in the Local Explorer sending list when `to` is empty
+
+- [#17415](https://github.com/cloudflare/workers-sdk/pull/17415) [`5a5662a`](https://github.com/cloudflare/workers-sdk/commit/5a5662ada4f6d7c169aa2e0cee6bded00e604ef5) Thanks [@edevil](https://github.com/edevil)! - Export the `FederatedCredentialBinding`, `FederatedCredentialBindingOptions` and `FederatedCredentialProvider` types that Miniflare's configuration schema refers to
+
+- [#17250](https://github.com/cloudflare/workers-sdk/pull/17250) [`4f21146`](https://github.com/cloudflare/workers-sdk/commit/4f21146bb1ba4c1c52bb64e143e35e8beab04f3f) Thanks [@petebacondarwin](https://github.com/petebacondarwin)! - Upgrade Undici to v8 and require Node.js 22.19.0 or later
+  
+  The new Undici version stops reusing HTTP/1.1 sockets whose keep-alive timeout has elapsed, even when a busy event loop delays the timeout callback. This fixes intermittent connection resets in local development. Update older Node.js installations before upgrading these packages.
+  
+  SDK requests made with Undici default to HTTP/1.1 while retaining proxy routing. Pass a dispatcher in the request options or on an Undici Request to opt in to HTTP/2. The SDK does not pin requests made outside the SDK to HTTP/1.1.
+
+## 5.20261207.1
+
+### Minor Changes
+
+- [#17452](https://github.com/cloudflare/workers-sdk/pull/17452) [`005ac6c`](https://github.com/cloudflare/workers-sdk/commit/005ac6c40803225bc94aca8536af6d3006d49c2a) Thanks [@dario-piotrowicz](https://github.com/dario-piotrowicz)! - Support authenticating programmatic requests after redirects return to the local runtime
+
+  Allow integrations to authenticate runtime requests at dispatch time without forwarding those credentials to external redirect targets. This lets Wrangler authenticate remote preview callbacks while preserving the caller's metadata and normal application authorization behavior.
+
+  WebSocket redirects strip application Authorization and Cookie headers when crossing between the local runtime and an external origin, including same-host HTTP-to-HTTPS redirects that leave the simulated Worker.
+
+## 5.20261207.0
+
+### Minor Changes
+
+- [#17425](https://github.com/cloudflare/workers-sdk/pull/17425) [`a75bf21`](https://github.com/cloudflare/workers-sdk/commit/a75bf21d06ad552d06d1cf2c64ca6cf6812da0ce) Thanks [@petebacondarwin](https://github.com/petebacondarwin)! - Remove the `launchBrowser` export in Miniflare 5.
+
+  Miniflare still bundles the browser launcher, but `@puppeteer/browsers` is no longer a dependency in the published package manifest. Local Browser Run sessions and quick actions are unchanged.
+
+  Use a Browser Run binding if you do not need to choose the Chrome version. Local Browser Run uses the Chrome version pinned by Miniflare and does not offer an equivalent to the removed `browserVersion` option.
+
+- [#17257](https://github.com/cloudflare/workers-sdk/pull/17257) [`da14a8d`](https://github.com/cloudflare/workers-sdk/commit/da14a8d0343f780d4ba9444e4a8ab0a12e57ff8e) Thanks [@AyobamiH](https://github.com/AyobamiH)! - Ensure Miniflare's published TypeScript declarations resolve without private workspace packages or undeclared development dependencies.
+
+  This allows strict declaration checking when importing Miniflare directly or through Wrangler, while retaining the existing runtime bundling.
+
+- [#17463](https://github.com/cloudflare/workers-sdk/pull/17463) [`af3353f`](https://github.com/cloudflare/workers-sdk/commit/af3353ff08733dac87d3e3d97f8452774f7fddd8) Thanks [@jamesopstad](https://github.com/jamesopstad)! - Release Miniflare v5
+
+  Miniflare v5 is now stable. Releases are published under the `latest` npm dist-tag instead of `beta`, and the version stays aligned with workerd.
+
+- [#17394](https://github.com/cloudflare/workers-sdk/pull/17394) [`d45921e`](https://github.com/cloudflare/workers-sdk/commit/d45921eaec0e2c2723422f5d796d6f981483ecc5) Thanks [@WalshyDev](https://github.com/WalshyDev)! - Add the `otlp` binding
+
+  An OTLP binding sends OpenTelemetry traces from a Worker to Observability without an API token or endpoint. Configure it in your Wrangler config:
+
+  ```jsonc
+  "otlp": { "binding": "OTLP" }
+  ```
+
+  or in `cloudflare.config.ts`:
+
+  ```ts
+  import { bindings, defineConfig } from "cf/config";
+
+  export default defineConfig({
+    worker: {
+      // ...
+      env: { OTLP: bindings.otlp() },
+    },
+  });
+  ```
+
+  `env.OTLP.ingest(payload, options?)` takes an OTLP traces export request as protobuf bytes, OTLP/JSON text or an OTLP/JSON object, and returns the same empty-body status as OTLP/HTTP `POST /v1/traces`. There is no local simulator, so set `"remote": true` (`dev: { remote: true }` in `cloudflare.config.ts`) to send traces to Observability during local development.
+
+### Patch Changes
+
+- [#17450](https://github.com/cloudflare/workers-sdk/pull/17450) [`bf8dcea`](https://github.com/cloudflare/workers-sdk/commit/bf8dceaef3712387599766a8d40fbfbde71b4755) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-07
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17450](https://github.com/cloudflare/workers-sdk/pull/17450) [`bf8dcea`](https://github.com/cloudflare/workers-sdk/commit/bf8dceaef3712387599766a8d40fbfbde71b4755) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+
+  The following dependency versions have been updated:
+
+  | Dependency                | From         | To           |
+  | ------------------------- | ------------ | ------------ |
+  | @cloudflare/workers-types | 5.20261203.1 | 5.20261207.1 |
+  | workerd                   | 1.20261203.1 | 1.20261207.1 |
+
+## 5.20261203.0-beta
+
+### Patch Changes
+
+- [#17377](https://github.com/cloudflare/workers-sdk/pull/17377) [`ce261ba`](https://github.com/cloudflare/workers-sdk/commit/ce261ba7aa4a615e92368d780ef5dc9f021d6a6e) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-02
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17410](https://github.com/cloudflare/workers-sdk/pull/17410) [`cf49002`](https://github.com/cloudflare/workers-sdk/commit/cf49002afb4439475cdc864f589e5a9cddfd3aa1) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-03
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17377](https://github.com/cloudflare/workers-sdk/pull/17377) [`ce261ba`](https://github.com/cloudflare/workers-sdk/commit/ce261ba7aa4a615e92368d780ef5dc9f021d6a6e) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+
+  The following dependency versions have been updated:
+
+  | Dependency                | From          | To            |
+  | ------------------------- | ------------- | ------------- |
+  | @cloudflare/workers-types | ^5.20261201.1 | ^5.20261202.1 |
+  | workerd                   | 1.20261201.1  | 1.20261202.1  |
+
+- [#17410](https://github.com/cloudflare/workers-sdk/pull/17410) [`cf49002`](https://github.com/cloudflare/workers-sdk/commit/cf49002afb4439475cdc864f589e5a9cddfd3aa1) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+
+  The following dependency versions have been updated:
+
+  | Dependency                | From          | To            |
+  | ------------------------- | ------------- | ------------- |
+  | @cloudflare/workers-types | ^5.20261202.1 | ^5.20261203.1 |
+  | workerd                   | 1.20261202.1  | 1.20261203.1  |
+
+- [#16948](https://github.com/cloudflare/workers-sdk/pull/16948) [`45aebc1`](https://github.com/cloudflare/workers-sdk/commit/45aebc14319cfc40ae8d3601c9ee13334532af2a) Thanks [@umeraamir69](https://github.com/umeraamir69)! - Validate `x-amz-checksum-*` headers on the experimental local R2 S3 endpoint
+
+  PutObject and UploadPart now check CRC32, CRC32C, SHA-1, and SHA-256 request digests against the body and return `400 BadDigest` on mismatch. SHA-1 / SHA-256 on UploadPart return `501 NotImplemented`, and checksum combinations R2 rejects, such as `Content-MD5` with `x-amz-checksum-sha256` on PutObject, return `400 InvalidRequest`, matching real R2. Previously these signed checksum headers were ignored while `Content-MD5` was verified.
+
+- [#15181](https://github.com/cloudflare/workers-sdk/pull/15181) [`55ea5b9`](https://github.com/cloudflare/workers-sdk/commit/55ea5b9d8598997bb2058f62f1ead78b81dc5529) Thanks [@winklemad](https://github.com/winklemad)! - Keep `Date` and `bigint` values on tail events forwarded to a tail consumer in local dev
+
+  A tail consumer running in another local dev session received `Date` values such as `event.scheduledTime` as strings, so calls like `event.scheduledTime.getTime()` threw locally while working in production. They now arrive as `Date` objects. In the Vite plugin, a tail event carrying a `bigint` (for example a `bigint` published on a diagnostics channel) no longer fails the whole forwarding call.
+
+## 5.20261201.0-beta
+
+### Patch Changes
+
+- [#17346](https://github.com/cloudflare/workers-sdk/pull/17346) [`8a8df5c`](https://github.com/cloudflare/workers-sdk/commit/8a8df5cef5b970d6299ba147e63fe09df5117f92) Thanks [@DEY-code-007](https://github.com/DEY-code-007)! - Bump `ws` from 8.21.0 to 8.23.1 to address GHSA-37g9-w4hg-h9qr
+
+  [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr) (high severity) reports a memory-exhaustion DoS in `ws@>=8.0.0 <8.23.0`: a malicious peer can flood the other side with ping frames while not reading, forcing it to buffer the automatic pong replies until the process runs out of memory. The fix shipped in [ws@8.23.0](https://github.com/websockets/ws/releases/tag/8.23.0) (commit `ace7248f`, which also adds the `maxPendingAutoPongs` option); this bumps the workspace catalog entry to the latest patch release, 8.23.1, so that `miniflare`, `wrangler`, `@cloudflare/vite-plugin` and `@cloudflare/deploy-helpers` all pick up the patched version. Because `miniflare` pins `ws` exactly, downstream projects cannot clear the `npm audit` finding with a lockfile update alone.
+
+- [#17334](https://github.com/cloudflare/workers-sdk/pull/17334) [`265616b`](https://github.com/cloudflare/workers-sdk/commit/265616b3d5df034f0ee53faa7a8cb6279e349f6e) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-01
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17334](https://github.com/cloudflare/workers-sdk/pull/17334) [`265616b`](https://github.com/cloudflare/workers-sdk/commit/265616b3d5df034f0ee53faa7a8cb6279e349f6e) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+
+  The following dependency versions have been updated:
+
+  | Dependency                | From          | To            |
+  | ------------------------- | ------------- | ------------- |
+  | @cloudflare/workers-types | ^5.20261129.1 | ^5.20261201.1 |
+  | workerd                   | 1.20261129.1  | 1.20261201.1  |
+
+- [#17242](https://github.com/cloudflare/workers-sdk/pull/17242) [`77a77a1`](https://github.com/cloudflare/workers-sdk/commit/77a77a1200a53127f49ac37aaa5cd95f9f15cd36) Thanks [@petebacondarwin](https://github.com/petebacondarwin)! - Apply the headers of every `_headers` block for a repeated Workers Static Assets path
+
+  Workers Static Assets local development now merges repeated path blocks like production: repeated header names are combined in file order, and `!` unsets are applied before all assignments for that path, even when the unset appears in a later block. Pages still uses only the last valid block for a repeated path, matching hosted Pages.
+
+  For Workers Static Assets, when multiple distinct paths match a request, local development now applies those rules in sorted path-key order rather than file order, matching the production deploy pipeline. This also applies to the experimental `_headers` support in Vite dev, so it agrees with Vite preview. Pages retains its existing ordering for distinct paths.
+
+- [#17213](https://github.com/cloudflare/workers-sdk/pull/17213) [`1f95502`](https://github.com/cloudflare/workers-sdk/commit/1f955020e26e3ec7934d49587b8df21c0544bd62) Thanks [@hyfdev](https://github.com/hyfdev)! - Keep the `Content-Encoding` header on compressed responses to rejected WebSocket upgrades
+
+  Miniflare doesn't decompress these responses, but `dispatchFetch()` still removed the header, so clients couldn't decode the body.
+
+- [#17213](https://github.com/cloudflare/workers-sdk/pull/17213) [`1f95502`](https://github.com/cloudflare/workers-sdk/commit/1f955020e26e3ec7934d49587b8df21c0544bd62) Thanks [@hyfdev](https://github.com/hyfdev)! - Fix an uncaught `ECONNRESET` when Miniflare shuts down or restarts after reading a rejected WebSocket upgrade response
+
+  Reading the body of a non-101 response to a WebSocket upgrade left Miniflare's connection to the local runtime open with no `error` listener, so a reset from the runtime, for example on `dispose()` or a dev server restart, threw. The connection is now closed once the body has been read.
+
+- [#17086](https://github.com/cloudflare/workers-sdk/pull/17086) [`9df88dc`](https://github.com/cloudflare/workers-sdk/commit/9df88dc2d2ef5351070b5b0cedb06f5c0121bb13) Thanks [@iglesiasbrandon](https://github.com/iglesiasbrandon)! - Make local Workflow `create()` and `createBatch()` errors match production
+
+  In local development, `create()` and `createBatch()` now reject invalid options, IDs and params as production does, with the same error codes. They reject with a plain `Error` whose message starts with the code, such as `(body)` or `(instance.invalid_id)`. Previously they threw a `WorkflowError`, which arrived as an `Error` whose message began with `WorkflowError: ` unless the Worker listed the `enhanced_error_serialization` compatibility flag explicitly.
+
+  - Invalid options, such as a non-string `id`, an unparseable `retention` duration or an unknown `locationHint`, reject with `(body)` followed by each problem. `createBatch()` checks every entry's options before any ID, and accepts zero and negative `retention` durations, as `create()` and production do.
+  - IDs that are too long, use unsupported characters, or are reserved (`batch`, `terminate`, `terminateAll`, or `cf_` followed by 64 lowercase hexadecimal characters) reject with `(instance.invalid_id)`.
+  - Params that Durable Object storage cannot clone, such as functions, RPC targets and streams, no longer create an instance that stays queued forever. `create()` rejects with `(body) Provided instance parameters are not serializable`. `createBatch()` reports the entry in `errors` with code `10002` and the ID the instance would have had. An entry whose ID already exists or repeats in the batch is still reported with `10405` or `10415`.
+  - `create(null)` creates an instance with a generated ID instead of throwing a `TypeError`, and `create({ params: null })` gives the Workflow `{}` as its payload.
+  - The deprecated array form of `createBatch()` gets the same checks as the object form. It leaves out entries whose params cannot be stored, as it does entries with an existing or repeated ID.
+
+## 5.20261129.0-beta
+
+### Minor Changes
+
+- [#16678](https://github.com/cloudflare/workers-sdk/pull/16678) [`7d57524`](https://github.com/cloudflare/workers-sdk/commit/7d57524dd15a711a4ad7ce24e631a61c6af2ba2a) Thanks [@mglewis](https://github.com/mglewis)! - Add local development support for `/cdn-cgi/image/` URL transformations
+
+  When `images.url_transformations` (or `images.urlTransformations` in `cloudflare.config.ts`) is enabled, Miniflare now handles `/cdn-cgi/image/<options>/<source>` requests locally before they reach your Worker. Requests return a 404 when URL transformations aren't enabled for the Worker, and a 403 when the source image isn't allowed by `allowed_origins`. Transforms use the same low-fidelity Sharp-backed mock as `cf.image` fetches, so only resize, rotate, format conversion and a small set of options are applied.
+
+  This is a change in behaviour: previously `/cdn-cgi/image/` requests were passed through to the Worker during local development.
+
+  Requests made through `SELF` in `@cloudflare/vitest-plugin` bypass Miniflare's routing and are not intercepted.
+
+### Patch Changes
+
+- [#17284](https://github.com/cloudflare/workers-sdk/pull/17284) [`5b6e6bf`](https://github.com/cloudflare/workers-sdk/commit/5b6e6bf27a5f3e2d5e16c09b7185f906bc55e7b4) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-11-29
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17284](https://github.com/cloudflare/workers-sdk/pull/17284) [`5b6e6bf`](https://github.com/cloudflare/workers-sdk/commit/5b6e6bf27a5f3e2d5e16c09b7185f906bc55e7b4) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+
+  The following dependency versions have been updated:
+
+  | Dependency                | From          | To            |
+  | ------------------------- | ------------- | ------------- |
+  | @cloudflare/workers-types | ^5.20261127.1 | ^5.20261129.1 |
+  | workerd                   | 1.20261127.1  | 1.20261129.1  |
+
+## 5.20261127.1-beta
+
+### Patch Changes
+
+- [#17164](https://github.com/cloudflare/workers-sdk/pull/17164) [`7072797`](https://github.com/cloudflare/workers-sdk/commit/7072797d13393c4f431c7c797f851f67442bd2ee) Thanks [@petebacondarwin](https://github.com/petebacondarwin)! - Create missing project files and install their tooling when autoconfig generates `cloudflare.config.ts`.
+
+  Projects get a local manifest and TypeScript config where needed, along with default `cf dev` and `cf build` scripts when those scripts are missing. Interactive setup asks before creating these files; non-interactive runs, such as CI, accept the additions without prompting. Existing scripts, compiler settings, and the project's choice of build tool are preserved, including Vite runners declared at the workspace root. New manifests set `"type": "module"` so Node loads `cloudflare.config.ts` without a module-type warning. Existing manifests keep their module type. Autoconfig reports when an explicit CommonJS package setting prevents it from writing a usable `cloudflare.config.ts`.
+
+  For static sites that serve the project root, autoconfig adds `node_modules`, `.cloudflare`, and the new configuration and package-manager files to `.assetsignore`. Wrangler's asset watcher, local asset serving, and build output skip directories according to those rules, which you can edit to include paths you want to serve. Local dev still follows directory symlinks, but does not revisit ancestor directories.
+
+  Builds do not support broken asset symlinks. A missing target fails the build unless `.assetsignore` excludes the link regardless of whether it points to a file or a directory.
+
+  `writeAssets` accepts an optional filter. It does not apply `.assetsignore` when no filter is provided. Wrangler uses the shared `createAssetsCopyFilter` helper to honor `.assetsignore` and preserve asset metadata in build output.
+
+## 5.20261127.0-beta
+
+### Minor Changes
+
+- [#17161](https://github.com/cloudflare/workers-sdk/pull/17161) [`e46c7c6`](https://github.com/cloudflare/workers-sdk/commit/e46c7c6a4c9c797f5d8f40827c9f2e4ef8e3fd6c) Thanks [@thisisamank](https://github.com/thisisamank)! - Add RealtimeKit bindings
+
+  Bind an existing RealtimeKit app to a Worker in your Wrangler configuration file:
+
+  ```jsonc
+  {
+    "realtimekit": [
+      {
+        "binding": "RTK",
+        "app_id": "<APP_ID>",
+        "remote": true
+      }
+    ]
+  }
+  ```
+
+  RealtimeKit has no local simulator, so set `remote: true` to use the real app during local development. Calls during development, including calls on returned meetings, go through the existing remote bindings proxy. The experimental configuration API supports `bindings.realtimeKit({ id: "<APP_ID>", dev: { remote: true } })`, and the `wrangler-to-cf` codemod converts `realtimekit` entries. Deployments upload only the binding name and `app_id`. `wrangler types` generates `RealtimeKitBinding` for these bindings.
+
+### Patch Changes
+
+- [#17182](https://github.com/cloudflare/workers-sdk/pull/17182) [`07d2051`](https://github.com/cloudflare/workers-sdk/commit/07d205105ff2667cbfe3babd52aa0ae38187cf80) Thanks [@danlapid](https://github.com/danlapid)! - Fix local Artifacts sometimes failing to start with `ERR_ADDRESS_IN_USE`
+
+  Miniflare chose a free port for an Artifacts namespace's Git remote, released it, and had workerd bind it later, so another process could take the port in between. Miniflare now keeps listening on the Git port itself and forwards connections to workerd. Existing clones keep working: a namespace's Git remote still uses the port it had last time while that port is free, and now also keeps it across configuration reloads.
+
+- [#17140](https://github.com/cloudflare/workers-sdk/pull/17140) [`b645124`](https://github.com/cloudflare/workers-sdk/commit/b6451243417e541f61f239c6275b20c59927b497) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-11-24
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17160](https://github.com/cloudflare/workers-sdk/pull/17160) [`8d3e953`](https://github.com/cloudflare/workers-sdk/commit/8d3e9538d67c46cab48201c97e2fcdff7edf451f) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-11-25
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17220](https://github.com/cloudflare/workers-sdk/pull/17220) [`b89dfcf`](https://github.com/cloudflare/workers-sdk/commit/b89dfcf23a473860649138dd5641141d7569cca6) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-11-27
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17140](https://github.com/cloudflare/workers-sdk/pull/17140) [`b645124`](https://github.com/cloudflare/workers-sdk/commit/b6451243417e541f61f239c6275b20c59927b497) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+
+  The following dependency versions have been updated:
+
+  | Dependency                | From          | To            |
+  | ------------------------- | ------------- | ------------- |
+  | @cloudflare/workers-types | ^5.20261123.1 | ^5.20261124.1 |
+  | workerd                   | 1.20261123.1  | 1.20261124.1  |
+
+- [#17160](https://github.com/cloudflare/workers-sdk/pull/17160) [`8d3e953`](https://github.com/cloudflare/workers-sdk/commit/8d3e9538d67c46cab48201c97e2fcdff7edf451f) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+
+  The following dependency versions have been updated:
+
+  | Dependency                | From          | To            |
+  | ------------------------- | ------------- | ------------- |
+  | @cloudflare/workers-types | ^5.20261124.1 | ^5.20261125.1 |
+  | workerd                   | 1.20261124.1  | 1.20261125.1  |
+
+- [#17220](https://github.com/cloudflare/workers-sdk/pull/17220) [`b89dfcf`](https://github.com/cloudflare/workers-sdk/commit/b89dfcf23a473860649138dd5641141d7569cca6) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+
+  The following dependency versions have been updated:
+
+  | Dependency                | From          | To            |
+  | ------------------------- | ------------- | ------------- |
+  | @cloudflare/workers-types | ^5.20261125.1 | ^5.20261127.1 |
+  | workerd                   | 1.20261125.1  | 1.20261127.1  |
+
+- [#17140](https://github.com/cloudflare/workers-sdk/pull/17140) [`b645124`](https://github.com/cloudflare/workers-sdk/commit/b6451243417e541f61f239c6275b20c59927b497) Thanks [@dependabot](https://github.com/apps/dependabot)! - Expose `EmailMessage.raw` in local development
+
+  Miniflare now matches the Workers API by exposing the message body as a readable byte stream. This works whether you construct the message from a string or an existing stream.
+
+- [#17166](https://github.com/cloudflare/workers-sdk/pull/17166) [`927f070`](https://github.com/cloudflare/workers-sdk/commit/927f070ee0589a2567a76f2000dcff60b1b3d2eb) Thanks [@edmundhung](https://github.com/edmundhung)! - Let `resolveLocalBindings()` accept an undefined `mode`
+
+  When `mode` is `undefined`, the warning about secrets that have no local value names only `.dev.vars`, `.env.local`, and `.env`.
+
+## 5.20261123.1-beta
+
+### Minor Changes
+
+- [#17133](https://github.com/cloudflare/workers-sdk/pull/17133) [`3d228ba`](https://github.com/cloudflare/workers-sdk/commit/3d228ba0f1b155e96f3ab09e1a467937e1d51051) Thanks [@edmundhung](https://github.com/edmundhung)! - List Durable Object IDs by the class the Worker exports
+
+  `listDurableObjectIds()` now takes the Durable Object class and the Worker that exports it, as in `mf.listDurableObjectIds("Counter", "my-worker")`. This is a breaking change in v5 beta: a binding name now throws `No Durable Object class named …`, unless the Worker also exports a class with that name, in which case that class's IDs are listed.
+
+## 5.20261123.0-beta
+
+### Minor Changes
+
+- [#17129](https://github.com/cloudflare/workers-sdk/pull/17129) [`5b45f32`](https://github.com/cloudflare/workers-sdk/commit/5b45f32b75e40540f6be934978e48b2cd816ed42) Thanks [@edmundhung](https://github.com/edmundhung)! - Support `captions.get()` and `customerCode` in the local Stream binding
+
+  The local Stream binding now implements the Stream fields added in `@cloudflare/workers-types`. `captions.get(language)` returns the stored WebVTT file for an uploaded caption. Generated captions have no content in local mode, so they return an empty WebVTT file, and a missing caption throws `NotFoundError` as the API does. Videos also include `customerCode`, set to `"placeholder"` to match the placeholder subdomain in local playback URLs.
+
+- [#17024](https://github.com/cloudflare/workers-sdk/pull/17024) [`00413bb`](https://github.com/cloudflare/workers-sdk/commit/00413bbb0decc8d3282a7bc5259d629614e66876) Thanks [@edmundhung](https://github.com/edmundhung)! - Start even when a binding refers to a Worker that isn't running
+
+  A service, Durable Object or Workflow binding to a Worker that isn't running now always fails only when it's used, and events sent to a tail consumer that isn't running are dropped. Before, Miniflare failed to start when the dev registry was disabled, as it is in the Vitest plugin.
+
+### Patch Changes
+
+- [#17070](https://github.com/cloudflare/workers-sdk/pull/17070) [`657179d`](https://github.com/cloudflare/workers-sdk/commit/657179d3d707a244038168675292b288e0a1f4ef) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-11-23
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17070](https://github.com/cloudflare/workers-sdk/pull/17070) [`657179d`](https://github.com/cloudflare/workers-sdk/commit/657179d3d707a244038168675292b288e0a1f4ef) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+
+  The following dependency versions have been updated:
+
+  | Dependency                | From          | To            |
+  | ------------------------- | ------------- | ------------- |
+  | @cloudflare/workers-types | ^5.20261119.1 | ^5.20261123.1 |
+  | workerd                   | 1.20261119.1  | 1.20261123.1  |
+
+- [#17101](https://github.com/cloudflare/workers-sdk/pull/17101) [`7afc49c`](https://github.com/cloudflare/workers-sdk/commit/7afc49c652d8be84e4f7a6d3673145340e37a685) Thanks [@samarthyadavv](https://github.com/samarthyadavv)! - Honor KV bulk read options in Local Explorer
+
+  Local Explorer now parses values when `type: "json"` is set and includes metadata when `withMetadata: true` is set. Both options also work together, including when using `cf kv keys bulk-get --local`.
+
+  Bulk reads also preserve metadata for stored JSON `null` values when requested. Missing keys still return bare `null`.
+
+- [#17119](https://github.com/cloudflare/workers-sdk/pull/17119) [`086706d`](https://github.com/cloudflare/workers-sdk/commit/086706dfec2238540e8170d69fd9481c547f306d) Thanks [@tw4](https://github.com/tw4)! - Honor `start_after` when listing R2 objects through the Local Explorer API
+
+  Previously, the local R2 list objects endpoint ignored the `start_after` query parameter, so a listing resumed from a saved key returned that key again. Local listings now only return objects whose keys sort after `start_after`, matching the R2 list objects API.
+
+- [#17090](https://github.com/cloudflare/workers-sdk/pull/17090) [`5bc7dba`](https://github.com/cloudflare/workers-sdk/commit/5bc7dba8e4d2b9254b48d3c4d3ef2df23a918637) Thanks [@pelle](https://github.com/pelle)! - Fix `unsafeEvictDurableObject()` blocking the Node.js event loop
+
+  Dev control calls (`evictDurableObject()` and `execDurableObjectSql()`) were proxied synchronously with `Atomics.wait()`. Eviction waits for the Durable Object's `waitUntil()` work, so if that work was waiting on Node.js (for example a function-valued service binding or `node-handler`), Node.js could never answer and eviction failed after workerd's 30 second timeout. These calls are now always asynchronous. A rejected RPC call made through the proxy is now also parsed as an asynchronous response, so errors such as evicting a Durable Object that is not running are still thrown.
+
+- [#17119](https://github.com/cloudflare/workers-sdk/pull/17119) [`086706d`](https://github.com/cloudflare/workers-sdk/commit/086706dfec2238540e8170d69fd9481c547f306d) Thanks [@tw4](https://github.com/tw4)! - Fix local R2 listings repeating a page when `startAfter` and `cursor` are used together with some Unicode keys
+
+  When both options were passed, the local R2 simulator picked the later of the two using JavaScript string comparison, which orders some characters (such as fullwidth letters and emoji) differently from how keys are stored and listed. Paginating with a saved `startAfter` could then return the same page forever. Keys are now compared in the same order they are listed in.
+
+## 5.20261119.0-beta
+
+### Minor Changes
+
+- [#17016](https://github.com/cloudflare/workers-sdk/pull/17016) [`8f45554`](https://github.com/cloudflare/workers-sdk/commit/8f4555407cd0954fb4eba2cf10e5d3a94a1da2ed) Thanks [@edmundhung](https://github.com/edmundhung)! - Add `unsafeIntrospectWorkflow()` and `unsafeIntrospectWorkflowInstance()` for exported Workflows
+
+  They find a Workflow by its Worker's name and its class name, so code running in Node.js can introspect a Workflow on `ctx.exports` that has no `env` binding:
+
+  ```ts
+  const introspector = await mf.unsafeIntrospectWorkflow(
+    "my-worker",
+    "MyWorkflow"
+  );
+  ```
+
+### Patch Changes
+
+- [#17034](https://github.com/cloudflare/workers-sdk/pull/17034) [`8712fc5`](https://github.com/cloudflare/workers-sdk/commit/8712fc53a8070de0542e02fbb7105a3c2c3ffc7d) Thanks [@petebacondarwin](https://github.com/petebacondarwin)! - Fix Local Explorer access through localhost subdomains
+
+  Miniflare now trusts `*.localhost` in Host and Origin checks for `/cdn-cgi/` requests. This allows Local Explorer to load through localhost subdomains without returning `403 Invalid Origin header` for its module scripts and API requests.
+
+- [#17031](https://github.com/cloudflare/workers-sdk/pull/17031) [`95fd4c2`](https://github.com/cloudflare/workers-sdk/commit/95fd4c2500f96b80bdf712a78f4546a2dd8e7d22) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-11-19
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17031](https://github.com/cloudflare/workers-sdk/pull/17031) [`95fd4c2`](https://github.com/cloudflare/workers-sdk/commit/95fd4c2500f96b80bdf712a78f4546a2dd8e7d22) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+
+  The following dependency versions have been updated:
+
+  | Dependency                | From          | To            |
+  | ------------------------- | ------------- | ------------- |
+  | @cloudflare/workers-types | ^5.20261118.1 | ^5.20261119.1 |
+  | workerd                   | 1.20261118.1  | 1.20261119.1  |
+
+- [#17043](https://github.com/cloudflare/workers-sdk/pull/17043) [`4f5b118`](https://github.com/cloudflare/workers-sdk/commit/4f5b1182f2481ddafbc84e32d654fd4fa415128f) Thanks [@petebacondarwin](https://github.com/petebacondarwin)! - Update Undici to 7.30.2 to include upstream security fixes
+
+  This patch includes six upstream security fixes covering caching, redirects, and Subresource Integrity verification. Update the shared Undici dependency and matching types together so affected packages ship the patched version.
+
+- [#17016](https://github.com/cloudflare/workers-sdk/pull/17016) [`8f45554`](https://github.com/cloudflare/workers-sdk/commit/8f4555407cd0954fb4eba2cf10e5d3a94a1da2ed) Thanks [@edmundhung](https://github.com/edmundhung)! - Name only the Workflow in the error for a second introspection session
+
+  For a Workflow declared in `exports`, the error said the session was "for binding" the Workflow's class. It now reads `Workflow "my-workflow" already has an active introspection session.`
+
 ## 5.20261118.0-beta
 
 ### Patch Changes

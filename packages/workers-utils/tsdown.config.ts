@@ -4,8 +4,13 @@ import { EXTERNAL_DEPENDENCIES } from "./scripts/deps.ts";
 export default defineConfig([
 	{
 		// Keep these exports free of Node.js shims: the browser
-		// export, and the metrics registry bundled into Workers without nodejs_compat.
-		entry: ["src/browser.ts", "src/prometheus-metrics.ts"],
+		// export, and the modules bundled into Workers without nodejs_compat.
+		entry: [
+			"src/browser.ts",
+			"src/tail-events.ts",
+			"src/prometheus-metrics.ts",
+			"src/apply-d1-migrations.ts",
+		],
 		clean: true,
 		platform: "node",
 		outputOptions: { keepNames: true },
@@ -43,6 +48,8 @@ export default defineConfig([
 		clean: false,
 		entry: [
 			"src/index.ts",
+			"src/config/public.ts",
+			"src/asset-hash.ts",
 			"src/test-helpers/index.ts",
 			// Leaf entry points let consumers bundle individual utilities without
 			// pulling in the broad package barrel and its transitive dependencies.
@@ -53,7 +60,9 @@ export default defineConfig([
 			"src/custom-api-headers.ts",
 			"src/sanitize-headers.ts",
 			"src/fs-helpers.ts",
+			"src/glob-matcher.ts",
 			"src/global-wrangler-config-path.ts",
+			"src/http-transport.ts",
 			"src/local-env.ts",
 			"src/node-compat.ts",
 			"src/sourcemap.ts",
@@ -64,6 +73,8 @@ export default defineConfig([
 		shims: true,
 		format: "esm",
 		deps: {
+			// Asset configuration uses private workspace utilities at runtime.
+			alwaysBundle: [/^@cloudflare\/workers-shared(\/.*)?$/],
 			neverBundle: ["vitest", ...EXTERNAL_DEPENDENCIES],
 			dts: {
 				alwaysBundle: [

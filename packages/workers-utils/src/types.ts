@@ -29,6 +29,7 @@ import type {
 	CfExports,
 	CfDurableObjectMigrations,
 	CfFlagship,
+	CfRealtimeKit,
 	CfHelloWorld,
 	CfHyperdrive,
 	CfImagesBinding,
@@ -37,6 +38,9 @@ import type {
 	CfMediaBinding,
 	CfMTlsCertificate,
 	CfModule,
+	CfOidcToken,
+	CfOtlpBinding,
+	CfFederatedCredential,
 	CfPipeline,
 	CfK2Binding,
 	CfPlacement,
@@ -97,6 +101,7 @@ export type WorkerMetadataBinding =
 	| { type: "agent_memory"; name: string; namespace: string }
 	| { type: "kv_namespace"; name: string; namespace_id: string; raw?: boolean }
 	| { type: "media"; name: string }
+	| { type: "otlp"; name: string }
 	| {
 			type: "send_email";
 			name: string;
@@ -195,6 +200,11 @@ export type WorkerMetadataBinding =
 			app_id: string;
 	  }
 	| {
+			type: "realtimekit";
+			name: string;
+			app_id: string;
+	  }
+	| {
 			type: "ratelimit";
 			name: string;
 			namespace_id: string;
@@ -212,11 +222,27 @@ export type WorkerMetadataBinding =
 			name: string;
 	  }
 	| {
+			type: "oidc_token";
+			name: string;
+			audience: string;
+			alg?: "ES256" | "RS256";
+	  }
+	| ({
+			type: "federated_credential";
+			name: string;
+	  } & DistributiveOmit<CfFederatedCredential, "binding">)
+	| {
 			type: "logfwdr";
 			name: string;
 			destination: string;
 	  }
 	| { type: "assets"; name: string };
+
+export type WorkerUploadMetadataBinding =
+	| Exclude<WorkerMetadataBinding, { type: "d1" }>
+	| (Omit<Extract<WorkerMetadataBinding, { type: "d1" }>, "id"> & {
+			database_id: string;
+	  });
 
 export type AssetConfigMetadata = {
 	html_handling?: AssetConfig["html_handling"];
@@ -285,7 +311,7 @@ type WorkerMetadataPut = {
 	code_update_strategy?: DurableObjectCodeUpdateStrategy;
 	exports?: CfExports;
 	capnp_schema?: string;
-	bindings: WorkerMetadataBinding[];
+	bindings: WorkerUploadMetadataBinding[];
 	keep_bindings?: (
 		| WorkerMetadataBinding["type"]
 		| "secret_text"
@@ -396,10 +422,10 @@ export type ServiceMetadataRes = {
 		environment: string;
 		created_on: string;
 		modified_on: string;
-		script: {
+		script?: {
 			id: string;
 			tag: string;
-			tags: string[];
+			tags: string[] | null;
 			etag: string;
 			handlers: string[];
 			modified_on: string;
@@ -416,7 +442,7 @@ export type ServiceMetadataRes = {
 			placement_mode?: "smart";
 			tail_consumers?: TailConsumer[];
 			observability?: Observability;
-		};
+		} | null;
 	};
 	created_on: string;
 	modified_on: string;
@@ -516,11 +542,15 @@ export type Binding =
 	| ({ type: "logfwdr" } & NameOmit<CfLogfwdrBinding>)
 	| ({ type: "unsafe_hello_world" } & BindingOmit<CfHelloWorld>)
 	| ({ type: "flagship" } & BindingOmit<CfFlagship>)
+	| ({ type: "realtimekit" } & BindingOmit<CfRealtimeKit>)
 	| ({ type: "ratelimit" } & NameOmit<CfRateLimit>)
 	| ({ type: "worker_loader" } & BindingOmit<CfWorkerLoader>)
 	| ({ type: "vpc_service" } & BindingOmit<CfVpcService>)
 	| ({ type: "vpc_network" } & BindingOmit<CfVpcNetwork>)
+	| ({ type: "oidc_token" } & BindingOmit<CfOidcToken>)
+	| ({ type: "federated_credential" } & BindingOmit<CfFederatedCredential>)
 	| ({ type: "media" } & BindingOmit<CfMediaBinding>)
+	| ({ type: "otlp" } & BindingOmit<CfOtlpBinding>)
 	| ({ type: `unsafe_${string}` } & Omit<CfUnsafeBinding, "name" | "type">)
 	| { type: "assets" }
 	| { type: "inherit" };
@@ -603,6 +633,11 @@ export interface StartDevWorkerInput {
 
 	/** Cloudflare Access authentication configuration */
 	access?: Config["access"];
+
+	/** `/cdn-cgi/image/` URL transformations configuration */
+	imageUrlTransformations?: NonNullable<
+		Config["images"]
+	>["url_transformations"];
 
 	/**
 	 * Whether Wrangler should send usage metrics to Cloudflare for this project.

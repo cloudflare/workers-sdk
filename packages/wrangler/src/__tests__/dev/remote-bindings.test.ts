@@ -24,7 +24,7 @@ import { runWrangler } from "../helpers/run-wrangler";
 import type { Binding } from "../../api";
 import type { StartDevOptions } from "../../dev";
 import type { StartRemoteProxySessionOptions } from "@cloudflare/remote-bindings";
-import type { RawConfig } from "@cloudflare/workers-utils";
+import type { RawConfig } from "@cloudflare/workers-utils/config";
 import type { RemoteProxyConnectionString, V4WorkerOptions } from "miniflare";
 
 const devReadyTimeout = process.platform === "win32" ? 30_000 : 5_000;
@@ -398,6 +398,49 @@ describe("dev with remote bindings", { concurrent: false, retry: 2 }, () => {
 							remoteProxyConnectionString,
 						},
 					},
+				}),
+			],
+		},
+		{
+			name: "realtimekit app",
+			config: {
+				realtimekit: [
+					{
+						binding: "RTK",
+						app_id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+						remote: true,
+					},
+				],
+			},
+			expectedProxyWorkerBindings: {
+				RTK: {
+					app_id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+					remote: true,
+					type: "realtimekit",
+				},
+			},
+			expectedWorkerOptions: [
+				expect.objectContaining({
+					realtimekit: {
+						RTK: {
+							app_id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+							remoteProxyConnectionString,
+						},
+					},
+				}),
+			],
+		},
+		{
+			name: "otlp",
+			config: {
+				otlp: { binding: "OTLP", remote: true },
+			},
+			expectedProxyWorkerBindings: {
+				OTLP: { remote: true, type: "otlp" },
+			},
+			expectedWorkerOptions: [
+				expect.objectContaining({
+					otlp: { binding: "OTLP", remoteProxyConnectionString },
 				}),
 			],
 		},

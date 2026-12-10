@@ -3,6 +3,9 @@ packages:
   - "packages/vite-plugin-cloudflare/playground/*"
   - "packages/vite-plugin-cloudflare/playground"
   - "fixtures/*"
+  - "fixtures/vitest-plugin-examples/basics-integration-auxiliary/auxiliary-worker"
+  - "fixtures/vitest-plugin-examples/context-exports/auxiliary-worker"
+  - "fixtures/vitest-plugin-examples/multiple-workers/*-service"
   - "tools"
 
 # We update various dependencies on an infrequent recurring basis.
@@ -119,14 +122,17 @@ peerDependencyRules:
     react-dom: "18"
     "@types/react": "18"
     "@types/react-dom": "18"
+    # The latest unbuild and Remix releases work with TypeScript 6 but still
+    # declare TypeScript 5 peer ranges.
+    "unbuild>typescript": "6"
+    "@remix-run/cloudflare>typescript": "6"
+    "@remix-run/server-runtime>typescript": "6"
 
 patchedDependencies:
+  "@changesets/cli@3.1.0": "patches/@changesets__cli@3.1.0.patch"
   "@cloudflare/component-listbox@1.10.6": "patches/@cloudflare__component-listbox@1.10.6.patch"
   "toucan-js@4.0.0": "patches/toucan-js@4.0.0.patch"
   "postal-mime": "patches/postal-mime.patch"
-  # Remove the unused name-preservation helper import from declaration output.
-  # See https://github.com/sxzz/rolldown-plugin-dts/issues/369
-  "rolldown-plugin-dts@0.27.14": "patches/rolldown-plugin-dts@0.27.14.patch"
   "youch@4.1.0-beta.10": "patches/youch@4.1.0-beta.10.patch"
   "buffer-equal-constant-time@1.0.1": "patches/buffer-equal-constant-time@1.0.1.patch"
 
@@ -135,7 +141,7 @@ patchedDependencies:
 # ──────────────────────────────────────────────────────────────────────────────
 
 catalog:
-  cf: "1.0.0-beta.17"
+  cf: "1.0.0-rc.6"
   chalk: "5.3.0"
   command-exists: "1.2.9"
   dotenv: "16.3.1"
@@ -143,20 +149,20 @@ catalog:
   "@types/node": "22.15.17"
 
   "@vitest/ui": "5.0.4"
-  typescript: "5.8.3"
-  undici: "7.30.1"
+  typescript: "6.0.3"
+  undici: "8.13.1"
   # Override undici-types from @types/node so that the Cloudflare SDK typings match our installed
   # version of Undici
-  undici-types: "7.30.1"
+  undici-types: "8.13.1"
   vitest: "5.0.4"
   vite: "8.3.4"
-  "ws": "8.21.0"
+  "ws": "8.23.1"
   esbuild: "0.28.2"
-  tsdown: "0.22.14"
+  tsdown: "0.23.8"
   "@playwright/test": "1.61.0"
   playwright-chromium: "1.61.0"
-  "@cloudflare/workers-types": "^5.20261119.1"
-  workerd: "1.20261119.1"
+  "@cloudflare/workers-types": "5.20261208.1"
+  workerd: "1.20261208.1"
   jsonc-parser: "3.2.0"
   smol-toml: "1.9.0"
   msw: "2.14.6"

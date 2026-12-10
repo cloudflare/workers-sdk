@@ -165,7 +165,7 @@ jobs:
 
       - name: Report test retries
         if: ${{ !cancelled() && steps.changes.outputs.everything_but_markdown == 'true' }}
-        run: node -r esbuild-register tools/test/report-test-retries.ts
+        run: node tools/test/report-test-retries.ts
 
       - name: Upload Logs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -269,6 +269,9 @@ jobs:
         if: steps.check-frameworks.outputs.run_frameworks == 'true' && steps.changes.outputs.everything_but_markdown == 'true'
         uses: ./.github/actions/install-dependencies
         with:
+          # SolidStart 2 requires Node 24+ and its tests only run with pnpm.
+          # Keep the npm framework jobs on the repository's Node 22 pin for coverage.
+          node-version: ${{ matrix.pm.name == 'pnpm' && '24' || '' }}
           turbo-api: ${{ secrets.TURBO_API }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
           turbo-token: ${{ secrets.TURBO_TOKEN }}
@@ -344,7 +347,7 @@ jobs:
 
       - name: Report test retries
         if: ${{ !cancelled() && steps.check-frameworks.outputs.run_frameworks == 'true' && steps.changes.outputs.everything_but_markdown == 'true' }}
-        run: node -r esbuild-register tools/test/report-test-retries.ts
+        run: node tools/test/report-test-retries.ts
 
       - name: Upload Logs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

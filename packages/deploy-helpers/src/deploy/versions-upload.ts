@@ -5,15 +5,17 @@ import { blue, gray } from "@cloudflare/cli-shared-helpers/colors";
 import {
 	APIError,
 	formatTime,
-	getBindings,
-	getDurableObjectContainerApps,
-	hasDurableObjectExports,
 	ParseError,
 	printBindings,
 	retryOnAPIFailure,
 	UserError,
 	writeOutput,
 } from "@cloudflare/workers-utils";
+import {
+	getBindings,
+	getDurableObjectContainerApps,
+	hasDurableObjectExports,
+} from "@cloudflare/workers-utils/config";
 import { parseAndExpandDotEnv } from "@cloudflare/workers-utils/local-env";
 import { Response } from "undici";
 import { fetchResult, logger } from "../shared/context";
@@ -62,6 +64,7 @@ import type {
 	WorkerBuildResult,
 } from "../shared/types";
 import type { AssetUploadStats } from "./helpers/assets";
+import type { ProvisioningRecovery } from "./helpers/provision-bindings";
 import type { RetrieveSourceMapFunction } from "./helpers/sourcemap";
 import type { CfWorkerInit } from "@cloudflare/workers-utils";
 import type { FormData } from "undici";
@@ -73,6 +76,7 @@ export type VersionsUploadOptions = {
 	triggersDeployCommand: string;
 	d1ListCommand: string;
 	d1DeleteCommand: string;
+	provisioningRecovery?: ProvisioningRecovery;
 	queueCreateCommand: (queueName: string) => string;
 	versionsSecretPutCommand: string;
 	/**
@@ -135,7 +139,11 @@ async function uploadWorkerVersion(
 	const assetsOptions = resolveAssetOptions(props, config);
 
 	// Any validation that does not require API calls should go in validateWorkerProps()
-	const { name } = validateWorkerProps(props, config);
+	const { name } = validateWorkerProps(
+		props,
+		config,
+		options.versionsUploadCommand
+	);
 
 	// any validation that DOES require API calls should go in preUploadApiChecks()
 	const { workerTag, tags, aborted } = await preUploadApiChecks(
@@ -338,6 +346,7 @@ async function uploadWorkerVersion(
 					skipConfigWriteback: props.skipProvisioningConfigWriteback,
 					d1ListCommand: options.d1ListCommand,
 					d1DeleteCommand: options.d1DeleteCommand,
+					provisioningRecovery: options.provisioningRecovery,
 				}
 			);
 		}

@@ -8,6 +8,7 @@ import {
 } from "../api/startDevWorker/bundle-allowed-paths";
 import { logger } from "../logger";
 import { getSourceMappedString } from "../sourcemap";
+import { escapeTerminalControls } from "../utils/escape-terminal-controls";
 import type { EsbuildBundle } from "../dev/use-esbuild";
 import type Protocol from "devtools-protocol";
 
@@ -50,6 +51,7 @@ const mapConsoleAPIMessageTypeToConsoleMethod: {
 	endGroup: "groupEnd",
 };
 
+/** Render an inspector console event as terminal-safe Wrangler output. */
 export function logConsoleMessage(
 	evt: Protocol.Runtime.ConsoleAPICalledEvent
 ): void {
@@ -62,10 +64,11 @@ export function logConsoleMessage(
 			case "undefined":
 			case "symbol":
 			case "bigint":
-				if (typeof ro.value === "string") {
-					ro.value = getSourceMappedString(ro.value);
-				}
-				args.push(ro.value);
+				args.push(
+					typeof ro.value === "string"
+						? getSourceMappedString(ro.value)
+						: ro.value
+				);
 				break;
 			case "function":
 				args.push(`[Function: ${ro.description ?? "<no-description>"}]`);
@@ -178,6 +181,9 @@ export function logConsoleMessage(
 	}
 
 	const method = mapConsoleAPIMessageTypeToConsoleMethod[evt.type];
+	const displayArgs = args.map((value) =>
+		typeof value === "string" ? escapeTerminalControls(value) : value
+	);
 
 	if (method in console) {
 		switch (method) {
@@ -185,14 +191,14 @@ export function logConsoleMessage(
 				logger.console(
 					"dir",
 					// @ts-expect-error A spread argument must either have a tuple type or be passed to a rest parameter.
-					...args
+					...displayArgs
 				);
 				break;
 			case "table":
-				logger.table(args.map((value) => ({ value })));
+				logger.table(displayArgs.map((value) => ({ value })));
 				break;
 			default:
-				logger.console(method, ...args);
+				logger.console(method, ...displayArgs);
 				break;
 		}
 	} else {

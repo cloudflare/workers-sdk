@@ -2,16 +2,15 @@ import path from "node:path";
 import { convertToWranglerConfig } from "@cloudflare/config";
 import { verifyDockerInstalled } from "@cloudflare/containers-shared";
 import { maybeGetFile } from "@cloudflare/workers-shared/utils/helpers";
+import { getDockerPath, UserError } from "@cloudflare/workers-utils";
 import {
 	configFileName,
 	defaultWranglerConfig,
 	formatConfigSnippet,
 	getBindingTypeFriendlyName,
 	getDurableObjectExports,
-	getDockerPath,
 	isLiveDurableObjectExport,
-	UserError,
-} from "@cloudflare/workers-utils";
+} from "@cloudflare/workers-utils/config";
 import { parseAndExpandDotEnv } from "@cloudflare/workers-utils/local-env";
 import chalk from "chalk";
 import { syncAssets } from "../deploy/helpers/assets";
@@ -70,7 +69,7 @@ import type {
 	PreviewsConfig,
 	RawEnvironment,
 	Route,
-} from "@cloudflare/workers-utils";
+} from "@cloudflare/workers-utils/config";
 
 export type PreviewArgs = {
 	script?: string;
@@ -706,6 +705,7 @@ async function assemblePreviewDeploymentSettings(
 		secrets?: Record<string, string>;
 		cliVars?: Record<string, string>;
 		isNewPreview: boolean;
+		json?: boolean;
 	}
 ): Promise<CreatePreviewDeploymentRequestParams> {
 	const previews = config.previews as PreviewsConfig | undefined;
@@ -726,7 +726,8 @@ async function assemblePreviewDeploymentSettings(
 			config,
 			accountId,
 			options.assetsOptions.directory,
-			workerName
+			workerName,
+			{ json: options.json }
 		);
 		request.assets = {
 			jwt: assetsUploadResult.jwt,
@@ -1155,42 +1156,60 @@ async function runPreview(
 			throw e;
 		}
 	}
-	const isNewPreview = !existingPreview;
+	let isNewPreview = !existingPreview;
 	const previewRequest = assemblePreviewScriptSettings(config);
 
 	let previewResource: PreviewResource;
-	if (isNewPreview) {
-		previewResource = await createPreview(
+	if (!existingPreview) {
+		try {
+			previewResource = await createPreview(
+				config,
+				accountId,
+				workerName,
+				{ name: previewName, ...previewRequest },
+				{ ignoreBaseConfig }
+			);
+		} catch (e) {
+			/**
+			 * Error 100338 means a Preview with this name already exists.
+			 * Another build may have created it between our initial GET and POST,
+			 * so re-read the Preview and continue through the update path.
+			 */
+			if (!(e instanceof Error && "code" in e && e.code === 100338)) {
+				throw e;
+			}
+			previewResource = await getPreview(
+				config,
+				accountId,
+				workerName,
+				previewIdentifier
+			);
+			isNewPreview = false;
+		}
+	} else {
+		previewResource = existingPreview;
+	}
+
+	if (
+		isNewPreview &&
+		replaceTailConsumersAfterCreate &&
+		previewRequest.tail_consumers !== undefined
+	) {
+		previewResource = await editPreview(
 			config,
 			accountId,
 			workerName,
-			{ name: previewName, ...previewRequest },
-			{ ignoreBaseConfig }
+			previewIdentifier,
+			{ tail_consumers: previewRequest.tail_consumers }
 		);
-		if (
-			replaceTailConsumersAfterCreate &&
-			previewRequest.tail_consumers !== undefined
-		) {
-			previewResource = await editPreview(
-				config,
-				accountId,
-				workerName,
-				previewIdentifier,
-				{ tail_consumers: previewRequest.tail_consumers }
-			);
-		}
-	} else {
-		if (Object.keys(previewRequest).length > 0) {
-			previewResource = await editPreview(
-				config,
-				accountId,
-				workerName,
-				previewIdentifier,
-				previewRequest
-			);
-		} else {
-			previewResource = existingPreview as PreviewResource;
-		}
+	} else if (!isNewPreview && Object.keys(previewRequest).length > 0) {
+		previewResource = await editPreview(
+			config,
+			accountId,
+			workerName,
+			previewIdentifier,
+			previewRequest
+		);
 	}
 
 	const { scopedContainerConfig, normalisedContainerConfig } =
@@ -1218,6 +1237,7 @@ async function runPreview(
 			secrets,
 			cliVars: args.cliVars,
 			isNewPreview,
+			json: args.json,
 		}
 	);
 	const deployment = await createPreviewDeployment(

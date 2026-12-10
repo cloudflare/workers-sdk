@@ -1,11 +1,11 @@
+import { UserError } from "@cloudflare/workers-utils";
+import { toApiComplianceRegion } from "@cloudflare/workers-utils/compliance";
 import {
-	UserError,
 	type RawConfig,
 	type ContainerApp,
 	type DurableObjectContainerImage,
 	type Exports,
-} from "@cloudflare/workers-utils";
-import { toApiComplianceRegion } from "@cloudflare/workers-utils/compliance";
+} from "@cloudflare/workers-utils/config";
 import { isParsedUnsafeBinding } from "./schema";
 import type {
 	ParsedCloudflareConfig,
@@ -260,6 +260,16 @@ function convertTopLevel(config: ParsedWorkerConfig, result: RawConfig): void {
 	if (config.access !== undefined) {
 		result.access = config.access;
 	}
+	if (config.images?.urlTransformations !== undefined) {
+		const { enabled, allowedOrigins } = config.images.urlTransformations;
+		result.images = {
+			...result.images,
+			url_transformations: omitUndefined({
+				enabled,
+				allowed_origins: allowedOrigins,
+			}),
+		};
+	}
 	if (config.cache !== undefined) {
 		type RawCacheConfig = NonNullable<RawConfig["cache"]>;
 		const cache: RawCacheConfig = {
@@ -376,6 +386,7 @@ function convertBindingsAndAssets(
 	const pipelines: NonNullable<RawConfig["pipelines"]> = [];
 	const k2: NonNullable<RawConfig["k2"]> = [];
 	const flagship: NonNullable<RawConfig["flagship"]> = [];
+	const realtimekit: NonNullable<RawConfig["realtimekit"]> = [];
 	const aiSearch: NonNullable<RawConfig["ai_search"]> = [];
 	const aiSearchNamespaces: NonNullable<RawConfig["ai_search_namespaces"]> = [];
 	const agentMemory: NonNullable<RawConfig["agent_memory"]> = [];
@@ -389,6 +400,9 @@ function convertBindingsAndAssets(
 	const sendEmail: NonNullable<RawConfig["send_email"]> = [];
 	const vpcServices: NonNullable<RawConfig["vpc_services"]> = [];
 	const vpcNetworks: NonNullable<RawConfig["vpc_networks"]> = [];
+	const oidcTokens: NonNullable<RawConfig["oidc_tokens"]> = [];
+	const federatedCredentials: NonNullable<RawConfig["federated_credentials"]> =
+		[];
 	const workerLoaders: NonNullable<RawConfig["worker_loaders"]> = [];
 	const ratelimits: NonNullable<RawConfig["ratelimits"]> = [];
 	const services: NonNullable<RawConfig["services"]> = [];
@@ -541,6 +555,16 @@ function convertBindingsAndAssets(
 				);
 				break;
 			}
+			case "realtime-kit": {
+				realtimekit.push(
+					omitUndefined({
+						binding: name,
+						app_id: binding.id,
+						remote: binding.dev?.remote,
+					})
+				);
+				break;
+			}
 			case "hyperdrive": {
 				hyperdrive.push(
 					omitUndefined({
@@ -554,6 +578,7 @@ function convertBindingsAndAssets(
 			}
 			case "images": {
 				result.images = omitUndefined({
+					...result.images,
 					binding: name,
 					remote: binding.dev?.remote,
 				});
@@ -584,6 +609,13 @@ function convertBindingsAndAssets(
 				});
 				break;
 			}
+			case "otlp": {
+				result.otlp = omitUndefined({
+					binding: name,
+					remote: binding.dev?.remote,
+				});
+				break;
+			}
 			case "mtls-certificate": {
 				mtlsCertificates.push(
 					omitUndefined({
@@ -592,6 +624,70 @@ function convertBindingsAndAssets(
 						remote: binding.dev?.remote,
 					})
 				);
+				break;
+			}
+			case "oidc-token": {
+				oidcTokens.push(
+					omitUndefined({
+						binding: name,
+						audience: binding.audience,
+						alg: binding.alg,
+					})
+				);
+				break;
+			}
+			case "federated-credential": {
+				switch (binding.provider) {
+					case "aws":
+						federatedCredentials.push(
+							omitUndefined({
+								binding: name,
+								provider: binding.provider,
+								role_arn: binding.roleArn,
+								region: binding.region,
+								audience: binding.audience,
+							})
+						);
+						break;
+					case "gcp":
+						federatedCredentials.push(
+							omitUndefined({
+								binding: name,
+								provider: binding.provider,
+								workload_identity_provider: binding.workloadIdentityProvider,
+								service_account: binding.serviceAccount,
+								scopes: binding.scopes,
+								subject: binding.subject,
+								target_url: binding.targetUrl,
+								audience: binding.audience,
+							})
+						);
+						break;
+					case "anthropic":
+						federatedCredentials.push(
+							omitUndefined({
+								binding: name,
+								provider: binding.provider,
+								organization_id: binding.organizationId,
+								federation_rule_id: binding.federationRuleId,
+								service_account_id: binding.serviceAccountId,
+								workspace_id: binding.workspaceId,
+								audience: binding.audience,
+							})
+						);
+						break;
+					case "openai":
+						federatedCredentials.push(
+							omitUndefined({
+								binding: name,
+								provider: binding.provider,
+								identity_provider_id: binding.identityProviderId,
+								service_account_id: binding.serviceAccountId,
+								audience: binding.audience,
+							})
+						);
+						break;
+				}
 				break;
 			}
 			case "pipeline": {
@@ -790,6 +886,9 @@ function convertBindingsAndAssets(
 	if (flagship.length) {
 		result.flagship = flagship;
 	}
+	if (realtimekit.length) {
+		result.realtimekit = realtimekit;
+	}
 	if (aiSearch.length) {
 		result.ai_search = aiSearch;
 	}
@@ -819,6 +918,12 @@ function convertBindingsAndAssets(
 	}
 	if (vpcNetworks.length) {
 		result.vpc_networks = vpcNetworks;
+	}
+	if (oidcTokens.length) {
+		result.oidc_tokens = oidcTokens;
+	}
+	if (federatedCredentials.length) {
+		result.federated_credentials = federatedCredentials;
 	}
 	if (workerLoaders.length) {
 		result.worker_loaders = workerLoaders;

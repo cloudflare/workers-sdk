@@ -126,6 +126,7 @@ describe("WorkerConfigSchema", () => {
 					MY_ANALYTICS: { type: "analytics-sql" },
 					MY_IMAGES: { type: "images" },
 					MY_MEDIA: { type: "media" },
+					MY_OTLP: { type: "otlp" },
 					MY_STREAM: { type: "stream" },
 					MY_VERSION_METADATA: { type: "version-metadata" },
 				},
@@ -234,6 +235,47 @@ describe("WorkerConfigSchema", () => {
 			});
 
 			expect(result.success).toBe(false);
+		});
+
+		it("accepts Images URL transformations configuration", ({ expect }) => {
+			const result = WorkerConfigSchema.safeParse({
+				...baseConfig,
+				images: {
+					urlTransformations: {
+						enabled: true,
+						allowedOrigins: ["images.example.com/public", "*.example.org"],
+					},
+				},
+			});
+
+			expect(result.success).toBe(true);
+		});
+
+		it("rejects invalid Images URL transformations configuration", ({
+			expect,
+		}) => {
+			for (const images of [
+				{ urlTransformations: {} },
+				{ urlTransformations: { enabled: true, allowedOrigins: [] } },
+				{ urlTransformations: { enabled: true, allowedOrigins: ["a,b"] } },
+				{ urlTransformations: { enabled: true, allowedOrigins: ["*", "a"] } },
+				{
+					urlTransformations: {
+						enabled: true,
+						allowedOrigins: ["https://images.example.com"],
+					},
+				},
+				{
+					urlTransformations: {
+						enabled: true,
+						allowedOrigins: Array.from({ length: 11 }, (_, i) => `${i}.com`),
+					},
+				},
+				{ urlTransformations: { enabled: true }, binding: "IMAGES" },
+			]) {
+				const result = WorkerConfigSchema.safeParse({ ...baseConfig, images });
+				expect(result.success).toBe(false);
+			}
 		});
 
 		it("rejects remote at the binding root", ({ expect }) => {
@@ -1973,5 +2015,155 @@ describe("ExportSchema", () => {
 		}
 
 		expect(typeAssertions).toBeTypeOf("function");
+	});
+});
+
+describe("oidc-token bindings", () => {
+	it.for([
+		["a URL", "https://api.example.com"],
+		["a URI", "api://token-exchange"],
+		["2,048 characters", "a".repeat(2048)],
+	])("accepts an audience of %s", ([, audience], { expect }) => {
+		expect(
+			BindingSchema.safeParse({ type: "oidc-token", audience }).success
+		).toBe(true);
+	});
+
+	it.for([
+		["empty", ""],
+		["with a space", "has space"],
+		["with a tab", "tab\there"],
+		["of 2,049 characters", "a".repeat(2049)],
+		["with non-ASCII characters", "café"],
+	])("rejects an audience %s", ([, audience], { expect }) => {
+		expect(
+			BindingSchema.safeParse({ type: "oidc-token", audience }).success
+		).toBe(false);
+	});
+
+	it("rejects an alg other than ES256 or RS256", ({ expect }) => {
+		expect(
+			BindingSchema.safeParse({
+				type: "oidc-token",
+				audience: "https://api.example.com",
+				alg: "HS256",
+			}).success
+		).toBe(false);
+	});
+});
+
+describe("otlp bindings", () => {
+	it("accepts a binding with only a type", ({ expect }) => {
+		expect(BindingSchema.safeParse({ type: "otlp" }).success).toBe(true);
+	});
+
+	it("accepts dev.remote", ({ expect }) => {
+		expect(
+			BindingSchema.safeParse({ type: "otlp", dev: { remote: true } }).success
+		).toBe(true);
+	});
+
+	it("rejects unknown fields", ({ expect }) => {
+		expect(
+			BindingSchema.safeParse({ type: "otlp", endpoint: "https://example.com" })
+				.success
+		).toBe(false);
+	});
+
+	it("rejects more than one otlp binding on a Worker", ({ expect }) => {
+		const result = WorkerConfigSchema.safeParse({
+			...baseConfig,
+			env: { OTLP: { type: "otlp" }, OTHER_OTLP: { type: "otlp" } },
+		});
+
+		expect(result.success).toBe(false);
+	});
+});
+
+describe("federated credential bindings", () => {
+	const valid = {
+		aws: {
+			type: "federated-credential",
+			provider: "aws",
+			roleArn: "arn:aws:iam::123456789012:role/orders-worker",
+			region: "eu-west-1",
+		},
+		gcp: {
+			type: "federated-credential",
+			provider: "gcp",
+			workloadIdentityProvider:
+				"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+			serviceAccount: "vertex@my-project.iam.gserviceaccount.com",
+			scopes: ["https://www.googleapis.com/auth/cloud-platform"],
+			subject: "admin@example.com",
+		},
+		cloudRun: {
+			type: "federated-credential",
+			provider: "gcp",
+			workloadIdentityProvider:
+				"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+			serviceAccount: "orders@my-project.iam.gserviceaccount.com",
+			targetUrl: "https://orders-123.us-central1.run.app",
+		},
+		anthropic: {
+			type: "federated-credential",
+			provider: "anthropic",
+			organizationId: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+			federationRuleId: "fdrl_01AbCdEfGh",
+			serviceAccountId: "svac_01AbCdEfGh",
+			workspaceId: "wrkspc_01AbCdEfGh",
+			audience: "https://api.anthropic.com",
+		},
+		openai: {
+			type: "federated-credential",
+			provider: "openai",
+			identityProviderId: "idp_abc123",
+			serviceAccountId: "svcacct_abc123",
+		},
+	};
+
+	it.for(Object.entries(valid))(
+		"accepts a %s credential",
+		([, binding], { expect }) => {
+			expect(BindingSchema.safeParse(binding).success).toBe(true);
+		}
+	);
+
+	it.for([
+		["an AWS credential without a region", { ...valid.aws, region: undefined }],
+		["a GCP subject without scopes", { ...valid.gcp, scopes: undefined }],
+		["GCP scopes that aren't a list", { ...valid.gcp, scopes: "x" }],
+		[
+			"an Anthropic credential without a rule ID",
+			{ ...valid.anthropic, federationRuleId: undefined },
+		],
+		["an audience that isn't a string", { ...valid.openai, audience: 1 }],
+		[
+			"another provider's field",
+			{ ...valid.aws, serviceAccount: "x@y.iam.gserviceaccount.com" },
+		],
+		["an unknown provider", { ...valid.aws, provider: "azure" }],
+		[
+			"a Cloud Run URL without a service account",
+			{ ...valid.cloudRun, serviceAccount: undefined },
+		],
+		[
+			"a Cloud Run URL with scopes",
+			{
+				...valid.cloudRun,
+				scopes: ["https://www.googleapis.com/auth/cloud-platform"],
+			},
+		],
+		[
+			"a Cloud Run URL with a subject",
+			{ ...valid.cloudRun, subject: "admin@example.com" },
+		],
+		[
+			"a Cloud Run URL on another provider",
+			{ ...valid.aws, targetUrl: "https://orders-123.us-central1.run.app" },
+		],
+		["no provider", { ...valid.aws, provider: undefined }],
+	])("rejects %s", ([, binding], { expect }) => {
+		expect(BindingSchema.safeParse(binding).success).toBe(false);
 	});
 });

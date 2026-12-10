@@ -1,15 +1,12 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import {
+	ConfigValidationError,
 	convertToWranglerConfig,
 	loadAndParseConfig,
 	loadConfig,
 } from "@cloudflare/config";
-import {
-	formatZodError,
-	getCloudflareEnv,
-	UserError,
-} from "@cloudflare/workers-utils";
+import { getCloudflareEnv, UserError } from "@cloudflare/workers-utils";
 import { convertToolingConfig } from "./convert";
 import {
 	WORKER_CONFIG_FIELD_HINTS,
@@ -19,10 +16,11 @@ import {
 import { resolveWranglerConfig } from "./wrangler-definition";
 import type { ParsedWranglerConfig } from "./schema";
 import type {
+	LoadAndParseConfigResult,
 	ParsedCloudflareConfig,
 	ParsedWorkerConfig,
 } from "@cloudflare/config";
-import type { RawConfig } from "@cloudflare/workers-utils";
+import type { RawConfig } from "@cloudflare/workers-utils/config";
 
 export const CLOUDFLARE_CONFIG_FILENAME = "cloudflare.config.ts";
 export const WRANGLER_CONFIG_FILENAME = "wrangler.config.ts";
@@ -87,19 +85,23 @@ export async function loadNewConfig(options: {
 	const mode = args.env ?? getCloudflareEnv();
 
 	// ── Cloudflare config ───────────────────────────────────────────────
-	const configResult = await loadAndParseConfig(cloudflareConfigPath, {
-		isPreview,
-		mode,
-	});
-
-	if (!configResult.result.success) {
-		throw new UserError(
-			`Invalid \`${CLOUDFLARE_CONFIG_FILENAME}\`:\n${formatZodError(configResult.result.error)}`,
-			{ telemetryMessage: "new-config worker validation failed" }
-		);
+	let configResult: LoadAndParseConfigResult;
+	try {
+		configResult = await loadAndParseConfig(cloudflareConfigPath, {
+			isPreview,
+			mode,
+		});
+	} catch (e) {
+		if (e instanceof ConfigValidationError) {
+			throw new UserError(e.message, {
+				telemetryMessage: "new-config worker validation failed",
+				cause: e,
+			});
+		}
+		throw e;
 	}
 
-	if (configResult.result.data.worker === undefined) {
+	if (configResult.config.worker === undefined) {
 		throw new UserError(
 			`\`${CLOUDFLARE_CONFIG_FILENAME}\` must define a Worker using the \`worker\` property.`,
 			{ telemetryMessage: "new-config worker missing" }
@@ -107,8 +109,8 @@ export async function loadNewConfig(options: {
 	}
 
 	const parsedConfig: ParsedProjectConfig = {
-		...configResult.result.data,
-		worker: configResult.result.data.worker,
+		...configResult.config,
+		worker: configResult.config.worker,
 	};
 
 	// ── Wrangler (tooling) config ───────────────────────────────────────

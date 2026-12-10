@@ -5,7 +5,7 @@ export default defineConfig({
 		bin: "src/bin.ts",
 		index: "src/index.ts",
 	},
-	// Build both entry points together so their bundled dependencies are shared.
+	// Build the entry points together so their bundled dependencies are shared.
 	clean: true,
 	platform: "node",
 	outputOptions: { keepNames: true },

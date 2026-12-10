@@ -1,5 +1,6 @@
-import { configFileName, UserError } from "@cloudflare/workers-utils";
+import { UserError } from "@cloudflare/workers-utils";
 import { isNonInteractiveOrCI } from "@cloudflare/workers-utils";
+import { configFileName } from "@cloudflare/workers-utils/config";
 import dedent from "ts-dedent";
 import { createCommand } from "../../core/create-command";
 import { confirm } from "../../dialogs";
@@ -47,7 +48,7 @@ export const d1MigrationsApplyCommand = createCommand({
 		local: {
 			type: "boolean",
 			description:
-				"Execute commands/files against a local DB for use with wrangler dev",
+				"Execute commands/files against a local DB for use with wrangler dev (default)",
 		},
 		remote: {
 			type: "boolean",

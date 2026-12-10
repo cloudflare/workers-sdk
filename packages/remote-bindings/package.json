@@ -1,6 +1,6 @@
 {
 	"name": "@cloudflare/remote-bindings",
-	"version": "0.0.68",
+	"version": "0.0.79",
 	"private": true,
 	"homepage": "https://github.com/cloudflare/workers-sdk/tree/main/packages/remote-bindings#readme",
 	"bugs": {
@@ -21,11 +21,15 @@
 		".": {
 			"types": "./dist/index.d.mts",
 			"import": "./dist/index.mjs"
+		},
+		"./auth": {
+			"types": "./dist/auth.d.mts",
+			"import": "./dist/auth.mjs"
 		}
 	},
 	"scripts": {
 		"build": "tsdown",
-		"check:type": "tsc",
+		"check:type": "tsrs",
 		"dev": "tsdown --watch",
 		"test:ci": "vitest run --passWithNoTests",
 		"test:watch": "vitest"

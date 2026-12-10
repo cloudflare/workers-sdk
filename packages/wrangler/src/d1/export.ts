@@ -5,10 +5,11 @@ import {
 	spinner,
 	spinnerWhile,
 } from "@cloudflare/cli-shared-helpers/interactive";
-import { APIError, configFileName, UserError } from "@cloudflare/workers-utils";
+import { APIError, UserError } from "@cloudflare/workers-utils";
+import { configFileName } from "@cloudflare/workers-utils/config";
+import { fetch } from "@cloudflare/workers-utils/http-transport";
 import chalk from "chalk";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
-import { fetch } from "undici";
 import { fetchResult } from "../cfetch";
 import { createCommand } from "../core/create-command";
 import { getLocalPersistencePath } from "../dev/get-local-persistence-path";
@@ -18,7 +19,8 @@ import { readableRelative } from "../paths";
 import { requireAuth } from "../user";
 import { getDatabaseByNameOrBinding, getDatabaseInfoFromConfig } from "./utils";
 import type { Database, ExportPollingResponse, PollingFailure } from "./types";
-import type { ComplianceConfig, Config } from "@cloudflare/workers-utils";
+import type { ComplianceConfig } from "@cloudflare/workers-utils";
+import type { Config } from "@cloudflare/workers-utils/config";
 
 /**
  * Dump formats that the D1 export API accepts as `dump_options.compatibility`.
@@ -46,7 +48,8 @@ export const d1ExportCommand = createCommand({
 		},
 		local: {
 			type: "boolean",
-			description: "Export from your local DB you use with wrangler dev",
+			description:
+				"Export from your local DB you use with wrangler dev (default)",
 			conflicts: "remote",
 		},
 		remote: {

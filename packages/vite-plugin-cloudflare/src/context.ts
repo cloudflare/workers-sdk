@@ -1,5 +1,4 @@
 import assert from "node:assert";
-import { Miniflare } from "miniflare";
 import { createAuthForProfile, resolveAuthProfile } from "./auth";
 import { getInitialWorkerNameToExportTypesMap } from "./export-types";
 import { debuglog } from "./utils";
@@ -21,7 +20,7 @@ import type {
 } from "@cloudflare/config";
 import type { CloudflareAuth } from "@cloudflare/workers-auth/cf";
 import type { Logger } from "@cloudflare/workers-utils";
-import type { MiniflareOptions } from "miniflare";
+import type { Miniflare, MiniflareOptions } from "miniflare";
 import type * as vite from "vite";
 
 /**
@@ -38,7 +37,15 @@ export interface SharedContext {
 	/** Allowed hostnames for tunnel connections */
 	tunnelHostnames: Set<string>;
 	/** Auth instance shared by features within the same Vite project. */
-	auth?: CloudflareAuth;
+	auth?: {
+		instance: CloudflareAuth;
+		/**
+		 * `CLOUDFLARE_API_TOKEN` when `instance` was created, to detect a change.
+		 * `instance.getAPIToken()` can't, because it returns the current token,
+		 * or the stored OAuth token when the variable isn't set.
+		 */
+		apiToken: string | undefined;
+	};
 }
 
 /** An explicitly typed additional module emitted by a Vite environment. */
@@ -56,6 +63,7 @@ export class PluginContext {
 	#sharedContext: SharedContext;
 	#resolvedPluginConfig?: ResolvedPluginConfig;
 	#resolvedViteConfig?: vite.ResolvedConfig;
+	#previousOutputHadContainers = false;
 	#environmentNameToAdditionalModules = new Map<
 		string,
 		Map<string, ModuleType>
@@ -67,14 +75,24 @@ export class PluginContext {
 
 	getCloudflareAuth(profileDir: string, logger: Logger): CloudflareAuth {
 		const profile = resolveAuthProfile(profileDir, logger);
-		if (this.#sharedContext.auth?.getActiveProfile() !== profile) {
-			this.#sharedContext.auth = createAuthForProfile(profile, logger);
+		// The token can change when Vite restarts after an edit to a `.env` file.
+		// The new token may not reach the account selected with the old one, so
+		// replace the auth instead of keeping its selection.
+		const apiToken = process.env.CLOUDFLARE_API_TOKEN;
+		let auth = this.#sharedContext.auth;
+		if (
+			auth?.instance.getActiveProfile() !== profile ||
+			auth.apiToken !== apiToken
+		) {
+			auth = { instance: createAuthForProfile(profile, logger), apiToken };
+			this.#sharedContext.auth = auth;
 		}
-		return this.#sharedContext.auth;
+		return auth.instance;
 	}
 
 	/** Creates a new Miniflare instance or updates the existing instance */
 	async startOrUpdateMiniflare(options: MiniflareOptions): Promise<void> {
+		const { Miniflare } = await import("miniflare");
 		if (!this.#sharedContext.miniflare) {
 			debuglog("Creating new Miniflare instance");
 			this.#sharedContext.miniflare = new Miniflare(options);
@@ -191,6 +209,18 @@ export class PluginContext {
 
 	setResolvedViteConfig(resolvedViteConfig: vite.ResolvedConfig): void {
 		this.#resolvedViteConfig = resolvedViteConfig;
+	}
+
+	/**
+	 * Records that the Build Output tree cleaned at the start of this build held
+	 * Container output.
+	 */
+	setPreviousOutputHadContainers(): void {
+		this.#previousOutputHadContainers = true;
+	}
+
+	get previousOutputHadContainers(): boolean {
+		return this.#previousOutputHadContainers;
 	}
 
 	get resolvedViteConfig(): vite.ResolvedConfig {

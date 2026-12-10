@@ -5,14 +5,17 @@ import {
 	resolveDockerHost,
 } from "@cloudflare/containers-shared";
 import {
-	configFileName,
 	DEFAULT_COMPAT_DATE,
-	extractBindingsOfType,
-	formatConfigSnippet,
 	getDisableConfigWatching,
 	getDockerPath,
 	UserError,
 } from "@cloudflare/workers-utils";
+import { resolveCfComplianceRegion } from "@cloudflare/workers-utils/compliance";
+import {
+	configFileName,
+	extractBindingsOfType,
+	formatConfigSnippet,
+} from "@cloudflare/workers-utils/config";
 import { watch } from "chokidar";
 import { getWorkerRegistry, resolveDevRegistryPath } from "miniflare";
 import { getAssetsOptions, validateAssetsArgsAndConfig } from "../../assets";
@@ -30,6 +33,7 @@ import { logger, runWithLogLevel } from "../../logger";
 import { checkTypesDiff } from "../../type-generation/helpers";
 import { regenerateNewConfigTypes } from "../../type-generation/new-config";
 import {
+	isCfAuthActive,
 	loginOrRefreshIfRequired,
 	requireApiToken,
 	requireAuth,
@@ -55,7 +59,8 @@ import type {
 	WranglerStartDevWorkerInput,
 } from "./types";
 import type { LoginOrRefreshFailureReason } from "@cloudflare/workers-auth";
-import type { CfUnsafe, Config } from "@cloudflare/workers-utils";
+import type { CfUnsafe } from "@cloudflare/workers-utils";
+import type { Config } from "@cloudflare/workers-utils/config";
 import type { WorkerRegistry } from "miniflare";
 
 const getInspectorPort = memoizeGetPort(DEFAULT_INSPECTOR_PORT, "127.0.0.1");
@@ -560,6 +565,8 @@ async function resolveConfig(
 		experimental: {},
 		streamingTailConsumers: config.streaming_tail_consumers ?? [],
 		access: input.access ?? config.access,
+		imageUrlTransformations:
+			input.imageUrlTransformations ?? config.images?.url_transformations,
 	} satisfies StartDevWorkerOptions;
 
 	if (
@@ -828,6 +835,18 @@ export class ConfigController extends Controller {
 						useRedirectIfAvailable: true,
 					});
 				}
+			}
+			// `cf dev` gives `CLOUDFLARE_COMPLIANCE_REGION` precedence over the
+			// region in `cloudflare.config.ts`, as other cf commands do, rather
+			// than failing when they differ as Wrangler does. Wrangler's helpers
+			// accept the region resolved from the variable as the configured one.
+			if (isCfAuthActive() && newConfig) {
+				fileConfig = {
+					...fileConfig,
+					compliance_region: resolveCfComplianceRegion(
+						newConfig.parsedConfig.complianceRegion
+					),
+				};
 			}
 
 			let watchPaths: string[] = [];

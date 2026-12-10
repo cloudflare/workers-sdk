@@ -1,7 +1,9 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { EOL } from "node:os";
 import path from "node:path";
 import * as recast from "recast";
 import * as babelParser from "recast/parsers/babel";
+import * as babelTsParser from "recast/parsers/babel-ts";
 import * as typescriptParser from "recast/parsers/typescript";
 import type { Program } from "esprima";
 
@@ -11,6 +13,7 @@ import type { Program } from "esprima";
 // guards, and `types.visit`). Re-exported directly so `types` keeps its
 // namespace and can be used in type positions.
 export { print, types } from "recast";
+export { isAnalogStaticSite } from "./analog";
 
 /*
   CODEMOD TIPS & TRICKS
@@ -64,14 +67,32 @@ export function parseTs(src: string): recast.types.namedTypes.File {
 // Parse a provided file with recast and return an ast
 // Selects the correct parser based on the file extension
 export function parseFile(filePath: string) {
+	return (parseSourceFile(filePath)?.file.program ?? null) as Program | null;
+}
+
+// Unlike `parseFile`, returns the File node: recast only reprints a file's
+// leading and trailing whitespace, such as its final newline, from the File node.
+// Also returns the source, since recast doesn't record its line endings
+function parseSourceFile(
+	filePath: string
+): { file: recast.types.namedTypes.File; source: string } | null {
 	const lang = path.extname(filePath).slice(1);
-	const parser = lang === "js" ? babelParser : typescriptParser;
+	// The TypeScript parser doesn't accept JSX, which `.jsx` and `.tsx` files can contain
+	const parser =
+		lang === "js" || lang === "jsx"
+			? babelParser
+			: lang === "tsx"
+				? babelTsParser
+				: typescriptParser;
 
 	try {
 		const fileContents = readFileSync(path.resolve(filePath), "utf-8");
 
 		if (fileContents) {
-			return recast.parse(fileContents, { parser }).program as Program;
+			return {
+				file: recast.parse(fileContents, { parser }),
+				source: fileContents,
+			};
 		}
 	} catch {
 		throw new Error(`Error parsing file: ${filePath}`);
@@ -80,20 +101,39 @@ export function parseFile(filePath: string) {
 	return null;
 }
 
-// Transform a file with the provided transformer methods and write it back to disk
-export function transformFile(filePath: string, methods: recast.types.Visitor) {
-	const ast = parseFile(filePath);
+/**
+ * Transforms a file with the provided transformer methods, keeping its final
+ * newline and line-ending style. It doesn't write the result to disk.
+ *
+ * @param filePath The file to transform.
+ * @param methods The recast visitor that applies the transform.
+ * @returns The transformed source, or `null` for an empty file.
+ */
+export function transformFile(
+	filePath: string,
+	methods: recast.types.Visitor
+): string | null {
+	const parsed = parseSourceFile(filePath);
 
-	if (ast) {
-		recast.visit(ast, methods);
-		writeFileSync(filePath, recast.print(ast).code);
+	if (!parsed) {
+		return null;
 	}
+
+	recast.visit(parsed.file, methods);
+	// Use the file's first line ending rather than recast's default, the OS's.
+	// recast prints every line with one ending, so mixed endings are unified
+	const lineTerminator = /\r?\n/.exec(parsed.source)?.[0] ?? EOL;
+	return recast.print(parsed.file, { lineTerminator }).code;
 }
 
 /**
  * merges provided properties into a given object (updating the object itself), deeply merging them in case
  * some properties are objects themselves and concatenating them (de-duplicating string entries) in case
  * some properties are arrays
+ *
+ * objects and arrays are also merged into an existing value that isn't a literal, such as a variable or a call,
+ * by spreading it, so that `vite: viteConfig` keeps its settings as
+ * `vite: { ...viteConfig, plugins: [...(viteConfig?.plugins ?? []), cloudflare()] }`
  *
  * @param sourceObject the object into which merge the new properties
  * @param newProperties the new properties to add/merge
@@ -138,8 +178,91 @@ export function mergeObjectProperties(
 			return;
 		}
 
+		if (
+			existing.type === "ObjectProperty" &&
+			(newProp.value.type === "ObjectExpression" ||
+				newProp.value.type === "ArrayExpression") &&
+			!isLiteral(existing.value)
+		) {
+			// A shorthand such as `{ vite }` must be expanded to print as `vite: value`
+			existing.shorthand = false;
+			existing.value = spreadInto(existing.value as Expression, newProp.value);
+			return;
+		}
+
 		sourceObject.properties[indexOfExisting] = newProp;
 	});
+}
+
+type Expression = Parameters<typeof recast.types.builders.spreadElement>[0];
+
+/**
+ * merges new properties or elements into a value whose content isn't known without running the code,
+ * by spreading the value before them, including into its nested values that the new ones extend
+ *
+ * @param value the existing value, such as a variable or a call
+ * @param newValue the object or array to merge into it
+ * @returns the merged expression
+ */
+function spreadInto(
+	value: Expression,
+	newValue:
+		| recast.types.namedTypes.ObjectExpression
+		| recast.types.namedTypes.ArrayExpression
+): Expression {
+	const b = recast.types.builders;
+	if (newValue.type === "ArrayExpression") {
+		return b.arrayExpression([b.spreadElement(value), ...newValue.elements]);
+	}
+
+	// `value?.key` needs parentheses around values such as `isDev ? a : b` to keep its meaning
+	const object = [
+		"Identifier",
+		"MemberExpression",
+		"OptionalMemberExpression",
+		"CallExpression",
+	].includes(value.type)
+		? value
+		: b.parenthesizedExpression(value);
+
+	return b.objectExpression([
+		b.spreadElement(value),
+		...newValue.properties.map((prop) => {
+			if (
+				prop.type !== "ObjectProperty" ||
+				(prop.value.type !== "ObjectExpression" &&
+					prop.value.type !== "ArrayExpression")
+			) {
+				return prop;
+			}
+			const nested = b.optionalMemberExpression(
+				object,
+				prop.key,
+				prop.key.type !== "Identifier",
+				true
+			);
+			return b.objectProperty(
+				prop.key,
+				spreadInto(
+					prop.value.type === "ArrayExpression"
+						? b.logicalExpression("??", nested, b.arrayExpression([]))
+						: nested,
+					prop.value
+				)
+			);
+		}),
+	]);
+}
+
+/** whether a value is an object, array or primitive literal, which spreading wouldn't extend */
+function isLiteral(
+	value: recast.types.namedTypes.ObjectProperty["value"]
+): boolean {
+	return (
+		value.type === "ObjectExpression" ||
+		value.type === "ArrayExpression" ||
+		recast.types.namedTypes.Literal.check(value)
+	);
 }
 
 /**

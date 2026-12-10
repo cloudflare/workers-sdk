@@ -1,4 +1,4 @@
-import { ChildProcess, spawn } from "node:child_process";
+import { ChildProcess, execFileSync, spawn } from "node:child_process";
 import {
 	mkdirSync,
 	mkdtempSync,
@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, it, vi } from "vitest";
+import { mockConsoleMethods } from "../../../packages/workers-utils/src/test-helpers/mock";
 import {
 	computeTiers,
 	createDistTagRunner,
@@ -19,6 +20,7 @@ import {
 	getDistTag,
 	publishAllPackages,
 	publishTier,
+	runPublishCommand,
 	waitForPropagation,
 } from "../publish-packages";
 import type {
@@ -31,10 +33,92 @@ import type {
 
 vi.mock("node:child_process", async (importOriginal) => ({
 	...(await importOriginal<typeof import("node:child_process")>()),
+	execFileSync: vi.fn(),
 	spawn: vi.fn(),
 }));
 
 const REGISTRY = "https://registry.example.com";
+
+describe("runPublishCommand()", () => {
+	const std = mockConsoleMethods();
+
+	afterEach(() => {
+		vi.mocked(execFileSync).mockReset();
+		vi.mocked(spawn).mockReset();
+		vi.restoreAllMocks();
+		vi.unstubAllEnvs();
+	});
+
+	it("should run the production build before checking the registry", async ({
+		expect,
+	}) => {
+		vi.stubEnv("GITHUB_TOKEN", "changesets-token");
+		vi.stubEnv("CHANGESETS_OUTPUT", "/changesets/output.jsonl");
+		const buildError = new Error("Build failed");
+		const fetchSpy = vi
+			.spyOn(globalThis, "fetch")
+			.mockRejectedValue(new Error("Unexpected registry request"));
+		vi.mocked(execFileSync).mockImplementationOnce(() => {
+			throw buildError;
+		});
+
+		await expect(runPublishCommand([])).rejects.toBe(buildError);
+
+		expect(execFileSync).toHaveBeenCalledExactlyOnceWith(
+			"pnpm",
+			["run", "build"],
+			expect.objectContaining({
+				env: expect.objectContaining({ NODE_ENV: "production" }),
+			})
+		);
+		const buildEnv = vi.mocked(execFileSync).mock.calls[0]?.[2]?.env;
+		expect(buildEnv).not.toHaveProperty("GITHUB_TOKEN");
+		expect(buildEnv).not.toHaveProperty("CHANGESETS_OUTPUT");
+		expect(fetchSpy).not.toHaveBeenCalled();
+	});
+
+	it("should skip the build in dry-run mode", async ({ expect }) => {
+		await runPublishCommand(["--dry-run"]);
+
+		expect(execFileSync).not.toHaveBeenCalled();
+		expect(spawn).not.toHaveBeenCalled();
+		expect(std.out).toContain("Dry run: nothing was published.");
+	});
+
+	it("should hand off to Changesets git-tag after publishing", async ({
+		expect,
+	}) => {
+		const packages = findPublishablePackages(
+			resolve(__dirname, "../../../packages")
+		);
+		const registry = createFakeRegistry({
+			published: Object.fromEntries(
+				packages.map(({ name, version }) => [name, [version]])
+			),
+			distTags: Object.fromEntries(
+				packages.map(({ name, version }) => [name, { beta: version }])
+			),
+		});
+		vi.stubEnv("PUBLISH_REGISTRY", REGISTRY);
+		vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+			const response = await registry.fetchImpl(String(input));
+			return Response.json(await response.json(), { status: response.status });
+		});
+		vi.mocked(spawn).mockImplementationOnce(() => {
+			const child = new ChildProcess();
+			queueMicrotask(() => child.emit("close", 0));
+			return child;
+		});
+
+		await runPublishCommand([]);
+
+		expect(spawn).toHaveBeenCalledExactlyOnceWith(
+			"pnpm",
+			["exec", "changeset", "git-tag"],
+			{ stdio: "inherit" }
+		);
+	});
+});
 
 function makePackage(
 	name: string,
@@ -305,14 +389,15 @@ describe("the real workspace", () => {
 			    "@cloudflare/cli-shared-helpers",
 			    "@cloudflare/pages-shared",
 			    "@cloudflare/runtime-types",
+			    "@cloudflare/vitest-plugin",
 			    "@cloudflare/workers-auth",
 			    "wrangler",
 			  ],
 			  [
 			    "@cloudflare/autoconfig",
 			    "@cloudflare/containers-shared",
+			    "@cloudflare/test-server",
 			    "@cloudflare/vite-plugin",
-			    "@cloudflare/vitest-plugin",
 			  ],
 			  [
 			    "@cloudflare/deploy-helpers",
@@ -321,7 +406,7 @@ describe("the real workspace", () => {
 		`);
 	});
 
-	it("should publish wrangler before the packages that pin it", ({
+	it("should publish miniflare and wrangler before the packages that pin them", ({
 		expect,
 	}) => {
 		const packagesDir = resolve(__dirname, "../../../packages");
@@ -331,7 +416,7 @@ describe("the real workspace", () => {
 
 		expect(tierOf("wrangler")).toBeGreaterThan(tierOf("miniflare"));
 		expect(tierOf("@cloudflare/vitest-plugin")).toBeGreaterThan(
-			tierOf("wrangler")
+			tierOf("miniflare")
 		);
 	});
 });
@@ -1128,11 +1213,11 @@ describe("publishAllPackages()", () => {
 		);
 	});
 
-	it("should fail when `changeset tag` fails", async ({ expect }) => {
+	it("should fail when `changeset git-tag` fails", async ({ expect }) => {
 		const harness = createHarness({ tagExitCode: 1 });
 
 		await expect(harness.run()).rejects.toThrowErrorMatchingInlineSnapshot(
-			`[Error: \`changeset tag\` exited with code 1]`
+			`[Error: \`changeset git-tag\` exited with code 1]`
 		);
 	});
 });

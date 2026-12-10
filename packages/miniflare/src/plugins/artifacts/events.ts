@@ -27,27 +27,80 @@ export interface ArtifactsEventSubscriptionRoute {
 export function getArtifactsEventSubscriptions(
 	allWorkerOpts: ParsedWorkerOptions[]
 ): ArtifactsEventSubscriptionRoute[] {
-	const routes: ArtifactsEventSubscriptionRoute[] = [];
-	for (const { config } of allWorkerOpts) {
-		for (const [, workflow] of getExportsOfType(config, "workflow")) {
-			routes.push(
-				...workflowRoutes(config.name, workflow.name, workflow.events)
+	const routes = allWorkerOpts.flatMap(({ config }) => [
+		...getRoutesFromWorkflowExports(config),
+		...getRoutesFromWorkflowBindings(config),
+	]);
+	return disambiguateRouteIds(routes);
+}
+
+/** Builds Workflow service bindings and matching routes for a local namespace. */
+export function getArtifactsNamespaceEventBindings(
+	subscriptions: ArtifactsEventSubscriptionRoute[],
+	namespace: string
+): Worker_Binding[] {
+	const matching = subscriptions.filter(
+		(subscription) =>
+			subscription.namespace === undefined ||
+			subscription.namespace === namespace
+	);
+	const bindings: Worker_Binding[] = [];
+	const bindingsByWorkflow = new Map<string, string>();
+	const routes: ArtifactsEventRoute[] = [];
+	for (const subscription of matching) {
+		let binding = bindingsByWorkflow.get(subscription.workflowName);
+		if (binding === undefined) {
+			binding = `ARTIFACTS_EVENT_TARGET_${bindings.length}`;
+			bindingsByWorkflow.set(subscription.workflowName, binding);
+			bindings.push({
+				name: binding,
+				service: {
+					name: getWorkflowBindingServiceName(subscription.workflowName),
+					entrypoint: "WorkflowBinding",
+				},
+			});
+		}
+		routes.push({
+			id: subscription.id,
+			types: subscription.types,
+			...(subscription.repoName === undefined
+				? {}
+				: { repoName: subscription.repoName }),
+			target: { type: "workflow", binding },
+		});
+	}
+	return [{ name: "eventRoutes", json: JSON.stringify(routes) }, ...bindings];
+}
+
+function getRoutesFromWorkflowExports(
+	config: ParsedWorkerOptions["config"]
+): ArtifactsEventSubscriptionRoute[] {
+	return getExportsOfType(config, "workflow").flatMap(([, workflow]) =>
+		workflowRoutes(config.name, workflow.name, workflow.events)
+	);
+}
+
+function getRoutesFromWorkflowBindings(
+	config: ParsedWorkerOptions["config"]
+): ArtifactsEventSubscriptionRoute[] {
+	return getEnvBindingsOfType(config, "workflow").flatMap(([, binding]) => {
+		const events = binding.unsafeConfig?.events;
+		if (!events?.length) {
+			return [];
+		}
+		if (binding.worker !== config.name) {
+			throw new MiniflareCoreError(
+				"ERR_VALIDATION",
+				`Workflow "${binding.name}" in Worker "${config.name}" cannot declare events for another Worker's Workflow.`
 			);
 		}
-		for (const [, binding] of getEnvBindingsOfType(config, "workflow")) {
-			const events = binding.unsafeConfig?.events;
-			if (!events?.length) {
-				continue;
-			}
-			if (binding.worker !== config.name) {
-				throw new MiniflareCoreError(
-					"ERR_VALIDATION",
-					`Workflow "${binding.name}" in Worker "${config.name}" cannot declare events for another Worker's Workflow.`
-				);
-			}
-			routes.push(...workflowRoutes(config.name, binding.name, events));
-		}
-	}
+		return workflowRoutes(config.name, binding.name, events);
+	});
+}
+
+function disambiguateRouteIds(
+	routes: ArtifactsEventSubscriptionRoute[]
+): ArtifactsEventSubscriptionRoute[] {
 	const occurrences = new Map<string, number>();
 	return routes.map((route) => {
 		const occurrence = occurrences.get(route.id) ?? 0;
@@ -64,42 +117,6 @@ export function getArtifactsEventSubscriptions(
 				.slice(0, 32),
 		};
 	});
-}
-
-/** Builds Workflow service bindings and matching routes for a local namespace. */
-export function getArtifactsNamespaceEventBindings(
-	subscriptions: ArtifactsEventSubscriptionRoute[],
-	namespace: string
-): Worker_Binding[] {
-	const routes: ArtifactsEventRoute[] = [];
-	const bindings: Worker_Binding[] = [];
-	for (const subscription of subscriptions) {
-		if (
-			subscription.namespace !== undefined &&
-			subscription.namespace !== namespace
-		) {
-			continue;
-		}
-		const binding = `ARTIFACTS_EVENT_TARGET_${routes.length}`;
-		bindings.push({
-			name: binding,
-			service: {
-				name: getWorkflowBindingServiceName(subscription.workflowName),
-				entrypoint: "WorkflowBinding",
-			},
-		});
-		routes.push({
-			id: subscription.id,
-			types: subscription.types,
-			...(subscription.repoName === undefined
-				? {}
-				: { repoName: subscription.repoName }),
-			target: { type: "workflow", binding },
-		});
-	}
-	return routes.length === 0
-		? []
-		: [{ name: "eventRoutes", json: JSON.stringify(routes) }, ...bindings];
 }
 
 function workflowRoutes(

@@ -1,4 +1,6 @@
+import * as path from "node:path";
 import * as z from "zod";
+import { ConfigValidationError } from "./errors";
 import { loadConfig } from "./load";
 import { CloudflareConfigSchema, SettingsSchema } from "./schema";
 import type { ConfigContext } from "./definition";
@@ -26,15 +28,15 @@ export type ConfigSettingsParseResult =
 	| z.ZodSafeParseError<unknown>;
 
 export interface LoadAndParseConfigResult {
-	/** Zod result for the parsed configuration. */
-	result: ConfigParseResult;
+	/** The parsed configuration. */
+	config: ParsedCloudflareConfig;
 	/** Transitive deps imported while resolving the config (node_modules excluded). */
 	dependencies: Set<string>;
 }
 
 export interface LoadAndParseConfigSettingsResult {
-	/** Zod result containing only account and compliance settings. */
-	result: ConfigSettingsParseResult;
+	/** The parsed account and compliance settings. */
+	settings: ParsedSettings;
 	/** Transitive deps imported while resolving the config (node_modules excluded). */
 	dependencies: Set<string>;
 }
@@ -203,7 +205,14 @@ function prefixIssues(
 	}));
 }
 
-/** Resolve and parse the default configuration export. */
+/**
+ * Resolve and validate a config value, such as the default export of
+ * `cloudflare.config.ts`.
+ *
+ * Unlike {@link loadAndParseConfig}, this returns the validation result rather
+ * than throwing, because the value is not necessarily read from a file that an
+ * error could name.
+ */
 export async function resolveAndParseConfig(
 	input: unknown,
 	ctx: ConfigContext
@@ -247,7 +256,12 @@ export async function resolveAndParseConfig(
 		: result;
 }
 
-/** Resolve and parse only the account settings in a configuration definition. */
+/**
+ * Resolve and validate only the account settings in a config value.
+ *
+ * Like {@link resolveAndParseConfig}, this returns the validation result rather
+ * than throwing.
+ */
 export async function resolveAndParseConfigSettings(
 	input: unknown,
 	ctx: ConfigContext
@@ -256,22 +270,58 @@ export async function resolveAndParseConfigSettings(
 	return SettingsSchema.safeParse(resolved);
 }
 
-/** Load and parse `cloudflare.config.ts`'s default export. */
+/**
+ * Load `cloudflare.config.ts`, then resolve and validate its default export.
+ *
+ * @param configPath Path to the config file. Relative paths are resolved
+ *   against `process.cwd()`.
+ * @param ctx The context passed to config functions.
+ * @returns The parsed config and the files imported while loading it.
+ * @throws {ConfigValidationError} If the default export is not a valid config.
+ *   Errors loading the file, such as a missing default export, are thrown as
+ *   they are.
+ */
 export async function loadAndParseConfig(
 	configPath: string,
 	ctx: ConfigContext
 ): Promise<LoadAndParseConfigResult> {
+	// Resolve first, because config code may change the working directory
+	const absoluteConfigPath = path.resolve(configPath);
 	const { config, dependencies } = await loadConfig(configPath);
 	const result = await resolveAndParseConfig(config, ctx);
-	return { result, dependencies };
+	if (!result.success) {
+		throw new ConfigValidationError({
+			configPath: absoluteConfigPath,
+			issues: result.error.issues,
+		});
+	}
+	return { config: result.data, dependencies };
 }
 
-/** Load and parse only account settings from the default export. */
+/**
+ * Load `cloudflare.config.ts`, then resolve and validate only the account
+ * settings in its default export.
+ *
+ * @param configPath Path to the config file. Relative paths are resolved
+ *   against `process.cwd()`.
+ * @param ctx The context passed to config functions.
+ * @returns The parsed settings and the files imported while loading the config.
+ * @throws {ConfigValidationError} If the settings are invalid. Errors loading
+ *   the file, such as a missing default export, are thrown as they are.
+ */
 export async function loadAndParseConfigSettings(
 	configPath: string,
 	ctx: ConfigContext
 ): Promise<LoadAndParseConfigSettingsResult> {
+	// Resolve first, because config code may change the working directory
+	const absoluteConfigPath = path.resolve(configPath);
 	const { config, dependencies } = await loadConfig(configPath);
 	const result = await resolveAndParseConfigSettings(config, ctx);
-	return { result, dependencies };
+	if (!result.success) {
+		throw new ConfigValidationError({
+			configPath: absoluteConfigPath,
+			issues: result.error.issues,
+		});
+	}
+	return { settings: result.data, dependencies };
 }
