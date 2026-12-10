@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import * as recast from "recast";
-import { parseFile, parseTs } from "./index";
+import { parseTs, transformFile } from "./index";
+import type * as recast from "recast";
 
 /**
  * Writing code-mods often requires some trial and error.
@@ -12,7 +12,7 @@ import { parseFile, parseTs } from "./index";
  */
 
 /**
- * This function mocks the `transformFile` API but outputs it to the console and writes it
+ * Runs `transformFile` on a snippet, then prints the result to the console and writes it
  * to a dedicated output file for easier testing.
  */
 export const testTransform = (
@@ -30,11 +30,9 @@ export const testTransform = (
 		throw new Error(`Input file must be under dev-snippets/. Got: ${filePath}`);
 	}
 
-	const ast = parseFile(resolvedInput);
+	const code = transformFile(resolvedInput, methods);
 
-	if (ast) {
-		recast.visit(ast, methods);
-		const code = recast.print(ast).code;
+	if (code !== null) {
 		console.log(code);
 		const outputPath = join(
 			__dirname,

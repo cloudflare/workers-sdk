@@ -188,6 +188,14 @@ describe("mapWorkerMetadataBindings", () => {
 			expect(result.media).toEqual({ binding: "MEDIA" });
 		});
 
+		it("maps otlp binding", ({ expect }) => {
+			const bindings: WorkerMetadataBinding[] = [
+				{ type: "otlp", name: "OTLP" },
+			];
+			const result = mapWorkerMetadataBindings(bindings);
+			expect(result.otlp).toEqual({ binding: "OTLP" });
+		});
+
 		it("maps version_metadata binding", ({ expect }) => {
 			const bindings: WorkerMetadataBinding[] = [
 				{ type: "version_metadata", name: "VERSION" },
@@ -498,6 +506,22 @@ describe("mapWorkerMetadataBindings", () => {
 		});
 	});
 
+	describe("realtimekit", () => {
+		it("maps realtimekit binding", ({ expect }) => {
+			const bindings: WorkerMetadataBinding[] = [
+				{
+					type: "realtimekit",
+					name: "RTK",
+					app_id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+				},
+			];
+			const result = mapWorkerMetadataBindings(bindings);
+			expect(result.realtimekit).toEqual([
+				{ binding: "RTK", app_id: "2da1c5c6-8e8f-4119-b89e-18558e051486" },
+			]);
+		});
+	});
+
 	describe("pipelines", () => {
 		it("maps pipelines binding with stream", ({ expect }) => {
 			const bindings: WorkerMetadataBinding[] = [
@@ -604,6 +628,75 @@ describe("mapWorkerMetadataBindings", () => {
 			const result = mapWorkerMetadataBindings(bindings);
 			expect(result.vpc_services).toEqual([
 				{ binding: "VPC", service_id: "svc-123" },
+			]);
+		});
+	});
+
+	describe("oidc_tokens", () => {
+		it("maps oidc_token bindings, with alg only when set", ({ expect }) => {
+			const bindings: WorkerMetadataBinding[] = [
+				{
+					type: "oidc_token",
+					name: "API_TOKEN",
+					audience: "https://api.example.com",
+				},
+				{
+					type: "oidc_token",
+					name: "RSA_TOKEN",
+					audience: "api://token-exchange",
+					alg: "RS256",
+				},
+			];
+			const result = mapWorkerMetadataBindings(bindings);
+			expect(result.oidc_tokens).toEqual([
+				{ binding: "API_TOKEN", audience: "https://api.example.com" },
+				{
+					binding: "RSA_TOKEN",
+					audience: "api://token-exchange",
+					alg: "RS256",
+				},
+			]);
+		});
+	});
+
+	describe("federated_credentials", () => {
+		it("maps federated_credential bindings with the fields the API returns", ({
+			expect,
+		}) => {
+			const bindings: WorkerMetadataBinding[] = [
+				{
+					type: "federated_credential",
+					name: "ORDERS_AWS",
+					provider: "aws",
+					role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+					region: "eu-west-1",
+					audience: "sts.amazonaws.com",
+				},
+				{
+					type: "federated_credential",
+					name: "CLAUDE",
+					provider: "anthropic",
+					organization_id: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+					federation_rule_id: "fdrl_01AbCdEfGh",
+					audience: "https://api.anthropic.com",
+				},
+			];
+			const result = mapWorkerMetadataBindings(bindings);
+			expect(result.federated_credentials).toEqual([
+				{
+					binding: "ORDERS_AWS",
+					provider: "aws",
+					role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+					region: "eu-west-1",
+					audience: "sts.amazonaws.com",
+				},
+				{
+					binding: "CLAUDE",
+					provider: "anthropic",
+					organization_id: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+					federation_rule_id: "fdrl_01AbCdEfGh",
+					audience: "https://api.anthropic.com",
+				},
 			]);
 		});
 	});

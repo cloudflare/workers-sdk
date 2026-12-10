@@ -1,10 +1,10 @@
 import type {
-	ParsedInputWorkerConfig,
-	ParsedOutputWorkerConfig,
+	ParsedWorkerConfig,
+	ParsedBuildOutputWorkerConfig,
 } from "@cloudflare/config";
 import type { Binding } from "@cloudflare/workers-utils";
 
-type WorkerConfig = ParsedInputWorkerConfig | ParsedOutputWorkerConfig;
+type WorkerConfig = ParsedWorkerConfig | ParsedBuildOutputWorkerConfig;
 
 /** Bindings as declared in `cloudflare.config.ts`. */
 export type ConfigBindings = WorkerConfig["env"];
@@ -30,7 +30,7 @@ export function getRemoteBindings(
 			case "ai":
 				bindings[name] = { type: "ai", remote: binding.dev?.remote };
 				break;
-			case "analytics":
+			case "analytics-sql":
 				bindings[name] = {
 					type: "analytics",
 					remote: binding.dev?.remote,
@@ -95,6 +95,13 @@ export function getRemoteBindings(
 					remote: binding.dev?.remote,
 				};
 				break;
+			case "realtime-kit":
+				bindings[name] = {
+					type: "realtimekit",
+					app_id: binding.id,
+					remote: binding.dev?.remote,
+				};
+				break;
 			case "hyperdrive":
 				bindings[name] = {
 					type: "hyperdrive",
@@ -115,6 +122,9 @@ export function getRemoteBindings(
 			case "media":
 				bindings[name] = { type: "media", remote: binding.dev?.remote };
 				break;
+			case "otlp":
+				bindings[name] = { type: "otlp", remote: binding.dev?.remote };
+				break;
 			case "mtls-certificate":
 				bindings[name] = {
 					type: "mtls_certificate",
@@ -125,14 +135,14 @@ export function getRemoteBindings(
 			case "pipeline":
 				bindings[name] = {
 					type: "pipeline",
-					stream: binding.name,
+					stream: binding.streamId,
 					remote: binding.dev?.remote,
 				};
 				break;
 			case "k2":
 				bindings[name] = {
 					type: "k2",
-					stream: binding.stream,
+					stream: binding.id,
 					remote: binding.dev?.remote,
 				};
 				break;

@@ -1,6 +1,6 @@
 {
 	"name": "@cloudflare/kv-asset-handler",
-	"version": "0.5.0",
+	"version": "0.5.1",
 	"description": "Routes requests to KV assets",
 	"keywords": [
 		"assets",
@@ -31,8 +31,8 @@
 		"access": "public"
 	},
 	"scripts": {
-		"build": "tsup",
-		"check:type": "tsc",
+		"build": "tsdown",
+		"check:type": "tsrs",
 		"prepack": "npm run build",
 		"pretest": "npm run build",
 		"test": "vitest",
@@ -44,7 +44,7 @@
 		"@types/mime": "^3.0.4",
 		"@types/node": "catalog:default",
 		"mime": "^3.0.0",
-		"tsup": "8.3.0",
+		"tsdown": "catalog:default",
 		"vitest": "catalog:default"
 	},
 	"engines": {

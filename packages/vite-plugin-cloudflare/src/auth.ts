@@ -1,11 +1,12 @@
-import { createRequire } from "node:module";
 import { format } from "node:util";
 import { inputPrompt } from "@cloudflare/cli-shared-helpers/interactive";
+import { createRemoteBindingsAuth } from "@cloudflare/remote-bindings/auth";
 import {
 	createCfAuth,
 	createCfProfileStore,
 } from "@cloudflare/workers-auth/cf";
 import { isNonInteractiveOrCI } from "@cloudflare/workers-utils";
+import { PACKAGE_INFO } from "./package-info";
 import { debuglog } from "./utils";
 import type { RemoteBindingsAuth } from "@cloudflare/remote-bindings";
 import type { CloudflareAuth } from "@cloudflare/workers-auth/cf";
@@ -20,16 +21,23 @@ class AccountSelectionUnavailable extends Error {
 	}
 }
 
-const { version: packageVersion } = createRequire(import.meta.url)(
-	"../package.json"
-) as { version: string };
-
-export const USER_AGENT = `vite-plugin/${packageVersion}`;
+export const USER_AGENT = `vite-plugin/${PACKAGE_INFO.version}`;
 
 /**
  * Set up cf authentication using the profile associated with the Vite project.
  */
 export function createAuth(profileDir: string, logger: Logger) {
+	return createAuthForProfile(resolveAuthProfile(profileDir, logger), logger);
+}
+
+export function resolveAuthProfile(profileDir: string, logger: Logger): string {
+	return createCfProfileStore({ logger }).resolve({ cwd: profileDir });
+}
+
+export function createAuthForProfile(
+	profile: string,
+	logger: Logger
+): CloudflareAuth {
 	const context = {
 		logger,
 		userAgent: USER_AGENT,
@@ -51,7 +59,7 @@ export function createAuth(profileDir: string, logger: Logger) {
 			if (isNonInteractiveOrCI()) {
 				throw new AccountSelectionUnavailable();
 			}
-			return inputPrompt<string>({
+			const accountId = await inputPrompt<string>({
 				type: "select",
 				question,
 				label: "Account",
@@ -61,44 +69,54 @@ export function createAuth(profileDir: string, logger: Logger) {
 				})),
 				throwOnError: true,
 			});
+			logger.info(
+				[
+					"To use this account automatically in future, configure accountId in cloudflare.config.ts:",
+					"",
+					`  accountId: ${JSON.stringify(accountId)},`,
+					"",
+					"Alternatively, set the `CLOUDFLARE_ACCOUNT_ID` environment variable.",
+				].join("\n")
+			);
+			return accountId;
 		},
 		isNoDefaultValueProvidedError: (error: unknown) =>
 			error instanceof AccountSelectionUnavailable,
 	};
 	const auth = createCfAuth(context);
-	const profileStore = createCfProfileStore({ logger });
-	auth.setProfile(profileStore.resolve({ cwd: profileDir }));
+	auth.setProfile(profile);
 	return auth;
 }
 
 /**
  * Get the cf credentials for remote bindings sessions.
  *
- * @param profileDir - Directory used to resolve the cf auth profile.
- * @param accountId - The configured account ID, if any.
- * @param logger - Logger for the auth flow.
+ * The variables in the key can change when Vite restarts after an edit to a
+ * `.env` file, which restarts the session with the new credentials.
+ *
+ * @param options.profileDir - Directory used to resolve the cf auth profile.
+ * @param options.accountId - The configured account ID, if any.
+ * `CLOUDFLARE_ACCOUNT_ID` takes precedence over it.
+ * @param options.getAuth - Returns the auth instance shared by this Vite project.
  * @returns A hook resolving the account ID and API token, with a key
  * identifying those credentials.
  */
-export function getRemoteBindingsAuth(
-	profileDir: string,
-	accountId: string | undefined,
-	logger: Logger
-): RemoteBindingsAuth {
-	let auth: CloudflareAuth | undefined;
-	return {
-		hook: async () => {
-			// Only resolve the profile once a session actually needs credentials
-			auth ??= createAuth(profileDir, logger);
-			return {
-				accountId: await auth.requireAuth(
-					accountId ? { account_id: accountId } : {}
-				),
-				apiToken: auth.requireApiToken(),
-			};
-		},
-		key: JSON.stringify([profileDir, accountId]),
-	};
+export function getRemoteBindingsAuth({
+	profileDir,
+	accountId,
+	getAuth,
+}: {
+	profileDir: string;
+	accountId: string | undefined;
+	getAuth: () => CloudflareAuth;
+}): RemoteBindingsAuth {
+	const auth = getAuth();
+	return createRemoteBindingsAuth({
+		profileDir,
+		profile: auth.getActiveProfile(),
+		accountId,
+		getAuth: () => auth,
+	});
 }
 
 /** Adapt Vite's logger to the shared Cloudflare API logger interface. */
