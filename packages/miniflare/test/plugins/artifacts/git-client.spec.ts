@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
 import { getEventListeners } from "node:events";
 import {
@@ -18,6 +19,7 @@ import {
 	assertGitAvailable,
 	assertSupportedGitVersion,
 	GitClient,
+	parseCatFileBatch,
 	gitEnvironment,
 	runGit,
 } from "../../../src/plugins/artifacts/git-client";
@@ -164,7 +166,9 @@ test("Git client imports, reads and forks a local repository", async ({
 	const tag = (
 		await git(["rev-parse", "refs/tags/v1"], imported.repository)
 	).stdout.trim();
-	expect(await imported.readCommit(tag)).toBeNull();
+	await expect(imported.readCommit(tag)).rejects.toThrow(
+		"is a tag, not a commit"
+	);
 	expect(await imported.readBlob(tag)).toBeNull();
 	const blob = (
 		await git(["rev-parse", "HEAD:hello.txt"], source)
@@ -668,4 +672,28 @@ test("Git log follows the first-parent chain through merges", async ({
 	const history = await new GitClient(repository).log();
 	expect(history.map((commit) => commit.hash)).toEqual(expected);
 	expect(history.map((commit) => commit.hash)).not.toContain(feature);
+});
+
+test("parseCatFileBatch reads objects byte-exactly, including missing ones", ({
+	expect,
+}) => {
+	const commit = "tree t\nauthor a\n\nLine one\n\nLine \u00e9\n";
+	const bytes = Buffer.from(commit);
+	const objects = parseCatFileBatch(
+		Buffer.concat([
+			Buffer.from(`${"a".repeat(40)} commit ${bytes.length}\n`),
+			bytes,
+			Buffer.from(`\n${"b".repeat(40)} missing\n`),
+		])
+	);
+	expect(objects).toHaveLength(2);
+	expect(objects[0]).toMatchObject({ hash: "a".repeat(40), type: "commit" });
+	expect(Buffer.from(objects[0]?.content ?? []).toString()).toBe(commit);
+	expect(objects[1]).toMatchObject({ hash: "b".repeat(40), type: "missing" });
+});
+
+test("parseCatFileBatch rejects truncated objects", ({ expect }) => {
+	expect(() =>
+		parseCatFileBatch(Buffer.from(`${"a".repeat(40)} commit 99\nshort\n`))
+	).toThrow("Truncated");
 });

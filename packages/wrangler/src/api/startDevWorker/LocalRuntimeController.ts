@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import { prepareContainerImagesForDev } from "@cloudflare/containers-shared";
-import { configFileName, getDockerPath } from "@cloudflare/workers-utils";
+import { getDockerPath, getHostnameFromRoute } from "@cloudflare/workers-utils";
+import {
+	configFileName,
+	createArtifactsLocalDefaultWarner,
+} from "@cloudflare/workers-utils/config";
 import chalk from "chalk";
 import {
 	buildPublicUrl,
@@ -106,6 +110,24 @@ function getZoneForCfWorkerHeader(
 	return config.dev?.origin?.hostname;
 }
 
+function getRouteHostname(config: StartDevWorkerOptions): string | undefined {
+	const firstRouteTrigger = config.triggers?.find(
+		(t): t is Extract<Trigger, { type: "route" }> => t.type === "route"
+	);
+	if (firstRouteTrigger === undefined) {
+		return undefined;
+	}
+	// Keep `zone_name`, the only hostname a route such as `*/*` has
+	return getHostnameFromRoute(
+		"zone_name" in firstRouteTrigger
+			? {
+					pattern: firstRouteTrigger.pattern,
+					zone_name: firstRouteTrigger.zone_name,
+				}
+			: firstRouteTrigger.pattern
+	);
+}
+
 export async function convertToConfigBundle(
 	event: BundleCompleteEvent
 ): Promise<MF.ConfigBundle> {
@@ -115,6 +137,7 @@ export async function convertToConfigBundle(
 	const routes = [];
 	const queueConsumers = [];
 	const connectHandlers = [];
+	const artifactsEvents = [];
 	for (const trigger of event.config.triggers ?? []) {
 		if (trigger.type === "cron") {
 			crons.push(trigger.cron);
@@ -126,6 +149,8 @@ export async function convertToConfigBundle(
 		} else if (trigger.type === "connect") {
 			const { type: _, ...connectHandler } = trigger;
 			connectHandlers.push(connectHandler);
+		} else if (trigger.type === "artifacts-event") {
+			artifactsEvents.push(trigger.event);
 		}
 	}
 	if (event.bundle.entry.format === "service-worker") {
@@ -202,6 +227,7 @@ export async function convertToConfigBundle(
 		routes: event.config.dev.routeRequestsByRoutes ? routes : undefined,
 		queueConsumers,
 		connectHandlers,
+		artifactsEvents,
 		outboundService: event.config.dev.outboundService,
 		localProtocol: event.config.dev?.server?.secure ? "https" : "http",
 		localUpstream: event.config.dev?.origin?.hostname,
@@ -214,7 +240,9 @@ export async function convertToConfigBundle(
 		containerEngine: event.config.dev.containerEngine,
 		enableContainers: event.config.dev.enableContainers ?? true,
 		zone: getZoneForCfWorkerHeader(event.config),
+		routeHostname: getRouteHostname(event.config),
 		access: event.config.access,
+		imageUrlTransformations: event.config.imageUrlTransformations,
 		sendMetrics: event.config.sendMetrics,
 		publicUrl: event.config.dev?.server?.port
 			? buildPublicUrl({
@@ -265,6 +293,9 @@ export class LocalRuntimeController extends RuntimeController {
 	} | null = null;
 
 	#containerImagePreparationState?: ContainerImagePreparationState;
+
+	// Warns once per dev session, not on every config reload.
+	#warnForArtifactsLocalDefault = createArtifactsLocalDefaultWarner("wrangler");
 
 	// Used to store the information and abort handle for the
 	// current container that is being built
@@ -334,7 +365,7 @@ export class LocalRuntimeController extends RuntimeController {
 			complianceConfig: {
 				compliance_region: nextState.complianceRegion,
 			},
-			configFileName: nextState.configFileName,
+			dockerUnavailableHint: `To suppress this error if you do not intend on triggering any container instances, set dev.enable_containers to false in your ${nextState.configFileName} or pass --enable-containers=false.`,
 			registryConfigureCommand: "wrangler containers registries configure",
 		});
 		if (this.containerBeingBuilt) {
@@ -359,6 +390,19 @@ export class LocalRuntimeController extends RuntimeController {
 			const configBundle = await convertToConfigBundle(data);
 
 			if (data.config.dev?.remote !== false) {
+				this.#warnForArtifactsLocalDefault(
+					{
+						id: data.config.config ?? data.config.name ?? "",
+						bindings: Object.entries(configBundle.bindings ?? {}).flatMap(
+							([name, binding]) =>
+								binding.type === "artifacts"
+									? [{ name, remote: binding.remote }]
+									: []
+						),
+					},
+					(message) => logger.warn(message)
+				);
+
 				// note: remote bindings use (transitively) LocalRuntimeController, so we need to import
 				// from the module lazily in order to avoid circular dependency issues
 				const { maybeStartOrUpdateRemoteProxySession, pickRemoteBindings } =
@@ -375,8 +419,9 @@ export class LocalRuntimeController extends RuntimeController {
 						},
 						this.#remoteProxySessionData ?? null,
 						Object.keys(remoteBindings).length === 0
-							? // If there are no remote bindings (this is a local only session) there's no need to get auth data
-								undefined
+							? // Without remote bindings, keep the session's own hook. A new one,
+								// or none, would restart the session with no remote bindings.
+								this.#remoteProxySessionData?.auth
 							: data.config.dev.auth
 					);
 			}

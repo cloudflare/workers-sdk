@@ -1,6 +1,6 @@
 import assert from "node:assert";
 import { nonPrefixedNodeModules } from "@cloudflare/unenv-preset";
-import { CoreHeaders } from "miniflare";
+import { isObservabilityEnabled } from "@cloudflare/workers-utils/config";
 import * as vite from "vite";
 import { nodeBuiltinsRE } from "./nodejs-compat";
 import { additionalModuleRE } from "./plugins/additional-modules";
@@ -110,6 +110,7 @@ export class CloudflareDevEnvironment extends vite.DevEnvironment {
 		workerConfig: ResolvedWorkerConfig,
 		options: { isEntryWorker: boolean; isParentEnvironment: boolean }
 	): Promise<void> {
+		const { CoreHeaders } = await import("miniflare");
 		const response = await miniflare.dispatchFetch(
 			new URL(INIT_PATH, UNKNOWN_HOST),
 			{
@@ -150,6 +151,7 @@ export class CloudflareDevEnvironment extends vite.DevEnvironment {
 		// Wait for dependencies to be optimized before making the request
 		await this.depsOptimizer?.init();
 
+		const { CoreHeaders } = await import("miniflare");
 		const response = await miniflare.dispatchFetch(
 			new URL(GET_EXPORT_TYPES_PATH, UNKNOWN_HOST),
 			{
@@ -230,17 +232,19 @@ const resolveExtensions = [
 
 /**
  * Worker source maps are written to the Worker's build output rather than its
- * public assets, so emit them by default for readable stack traces. Users can
- * opt out with Vite's `build.sourcemap`.
+ * public assets. Stack traces are shown in Workers Observability, so emit them
+ * by default when the Worker enables it. Vite's `build.sourcemap` overrides the
+ * default.
  */
 function getWorkerSourcemap(
 	userConfig: vite.UserConfig,
-	environmentName: string
+	environmentName: string,
+	workerConfig: ResolvedWorkerConfig
 ): vite.BuildEnvironmentOptions["sourcemap"] {
 	return (
 		userConfig.environments?.[environmentName]?.build?.sourcemap ??
 		userConfig.build?.sourcemap ??
-		true
+		isObservabilityEnabled(workerConfig.observability)
 	);
 }
 
@@ -323,9 +327,8 @@ export function createCloudflareEnvironmentOptions({
 			target,
 			cssTarget: getWorkerCssTarget(userConfig, environmentName),
 			emitAssets: true,
-			manifest: isParentEnvironment,
 			outDir: getOutputDirectory(userConfig, environmentName),
-			sourcemap: getWorkerSourcemap(userConfig, environmentName),
+			sourcemap: getWorkerSourcemap(userConfig, environmentName, workerConfig),
 			copyPublicDir: false,
 			ssr: true,
 			...(isRolldown

@@ -31,9 +31,7 @@ export default mergeConfig(
 						},
 					],
 				},
-				wrangler: {
-					configPath: "./wrangler.jsonc",
-				},
+				config: true,
 			}),
 		],
 

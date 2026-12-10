@@ -11,16 +11,18 @@ import {
 import {
 	APIError,
 	formatTime,
-	getBindings,
 	getDockerPath,
-	getDurableObjectContainerApps,
-	hasDurableObjectExports,
 	parseNonHyphenedUuid,
 	printBindings,
 	retryOnAPIFailure,
 	UserError,
 	writeOutput,
 } from "@cloudflare/workers-utils";
+import {
+	getBindings,
+	getDurableObjectContainerApps,
+	hasDurableObjectExports,
+} from "@cloudflare/workers-utils/config";
 import { parseAndExpandDotEnv } from "@cloudflare/workers-utils/local-env";
 import { Response } from "undici";
 import { fetchPagedListResult, fetchResult, logger } from "../shared/context";
@@ -35,7 +37,11 @@ import {
 	printBundleSize,
 	type BundleSize,
 } from "./helpers/bundle-reporter";
-import { confirmLatestDeploymentOverwriteAndGetLatest } from "./helpers/confirm-latest-deployment-overwrite";
+import {
+	confirmLatestDeploymentOverwriteAndGetLatest,
+	getActiveTrafficSplit,
+	getLatestDeploymentForOverwrite,
+} from "./helpers/confirm-latest-deployment-overwrite";
 import {
 	getContainerMetadata,
 	getContainerMetadataForRolloutSkip,
@@ -51,7 +57,10 @@ import {
 	tagsAreEqual,
 	warnOnErrorUpdatingServiceAndEnvironmentTags,
 } from "./helpers/environments";
-import { EXPORTS_RECONCILIATION_ERROR_CODE } from "./helpers/error-codes";
+import {
+	EXPORTS_RECONCILIATION_ERROR_CODE,
+	WORKFLOW_CRON_REQUIRES_PAID_PLAN_CODE,
+} from "./helpers/error-codes";
 import { resolveExportsUploadPayload } from "./helpers/exports";
 import {
 	isExportsReconciliationErrorDetails,
@@ -59,6 +68,8 @@ import {
 	renderExportsReconciliationSuccess,
 } from "./helpers/exports-reconciliation";
 import { helpIfErrorIsSizeOrScriptStartup } from "./helpers/friendly-validator-errors";
+import { applyImagesUrlTransformations } from "./helpers/images-url-transformations";
+import { printOidcTokenIdentity } from "./helpers/oidc-tokens";
 import { collectPackageDependencies } from "./helpers/package-dependencies";
 import { parseBulkInputToObject } from "./helpers/parse-bulk-input";
 import { parseConfigPlacement } from "./helpers/placement";
@@ -86,6 +97,8 @@ import type {
 	WorkerBuildResult,
 } from "../shared/types";
 import type { AssetUploadStats } from "./helpers/assets";
+import type { ConfirmTrafficSplitReplacement } from "./helpers/confirm-latest-deployment-overwrite";
+import type { ProvisioningRecovery } from "./helpers/provision-bindings";
 import type { RetrieveSourceMapFunction } from "./helpers/sourcemap";
 import type {
 	ApiDeployment,
@@ -109,8 +122,11 @@ import type { FormData } from "undici";
 export type DeployOptions = {
 	deployCommand: string;
 	versionsDeployCommand: string;
+	/** Opt in to deciding whether to replace an active traffic split before deploy side effects. */
+	confirmTrafficSplitReplacement?: ConfirmTrafficSplitReplacement;
 	d1ListCommand: string;
 	d1DeleteCommand: string;
+	provisioningRecovery?: ProvisioningRecovery;
 	queueCreateCommand: (queueName: string) => string;
 	secretPutCommand: string;
 	workersDevConfigFieldName: string;
@@ -146,6 +162,7 @@ type DeployResult = {
 	sourceMapSize?: number;
 	versionId: string | null;
 	workerTag: string | null;
+	trafficSplitReplacementDeclined?: true;
 	assetUploadStats?: AssetUploadStats;
 	targets?: string[];
 	bundleSize?: BundleSize;
@@ -160,6 +177,9 @@ export default async function deploy(
 	// DO NOT put anything in this function, this is just a thin wrapper to call writeOutput at the end
 
 	const result = await deployWorker(props, config, buildResult, options);
+	if (result.trafficSplitReplacementDeclined) {
+		return result;
+	}
 
 	writeOutput({
 		type: "deploy",
@@ -193,7 +213,38 @@ async function deployWorker(
 	const assetsOptions = resolveAssetOptions(props, config);
 
 	// Any validation that does not require API calls should go in validateWorkerProps()
-	const { name } = validateWorkerProps({ ...props, assetsOptions }, config);
+	const { name } = validateWorkerProps(
+		{ ...props, assetsOptions },
+		config,
+		options.deployCommand
+	);
+	const scriptName = name;
+	let latestDeployment: ApiDeployment | undefined;
+
+	if (
+		options.confirmTrafficSplitReplacement &&
+		!props.dryRun &&
+		!props.dispatchNamespace &&
+		accountId &&
+		scriptName
+	) {
+		const confirmation = await confirmLatestDeploymentOverwriteAndGetLatest(
+			config,
+			accountId,
+			scriptName,
+			options.deployCommand,
+			options.versionsDeployCommand,
+			options.confirmTrafficSplitReplacement
+		);
+		latestDeployment = confirmation.latestDeployment;
+		if (!confirmation.confirmed) {
+			return {
+				versionId: null,
+				workerTag: null,
+				trafficSplitReplacementDeclined: true,
+			};
+		}
+	}
 
 	// any validation that DOES require API calls should go in preUploadApiChecks()
 	const { workerTag, tags, workerExists, aborted } = await preUploadApiChecks(
@@ -207,7 +258,8 @@ async function deployWorker(
 	}
 
 	let versionId: string | null = null;
-	const scriptName = name;
+	// A Worker's first upload creates its tag, so the upload response has it.
+	let uploadedWorkerTag = workerTag;
 
 	const start = Date.now();
 	const workerName = scriptName;
@@ -218,8 +270,12 @@ async function deployWorker(
 	const { format } = entry;
 	const { projectRoot } = entry;
 
-	let latestDeployment: ApiDeployment | undefined;
-	if (!props.dispatchNamespace && accountId && scriptName) {
+	if (
+		!options.confirmTrafficSplitReplacement &&
+		!props.dispatchNamespace &&
+		accountId &&
+		scriptName
+	) {
 		const confirmation = await confirmLatestDeploymentOverwriteAndGetLatest(
 			config,
 			accountId,
@@ -286,7 +342,11 @@ async function deployWorker(
 			});
 	// Durable Object lifecycle is expressed through either legacy `migrations`
 	// or the declarative `exports` map. Only one is sent on each upload.
-	const { migrations, exports } = await resolveExportsUploadPayload({
+	const {
+		migrations,
+		exports,
+		headers: exportsHeaders,
+	} = await resolveExportsUploadPayload({
 		scriptName,
 		isDryRun,
 		accountId,
@@ -302,7 +362,7 @@ async function deployWorker(
 					accountId,
 					assetsOptions.directory,
 					scriptName,
-					props.dispatchNamespace
+					{ dispatchNamespace: props.dispatchNamespace }
 				)
 			: undefined;
 	const assetsJwt = assetsUploadResult?.jwt;
@@ -485,6 +545,24 @@ async function deployWorker(
 		});
 	} else {
 		assert(accountId, "Missing accountId");
+		async function verifyTrafficSplitHasNotChanged(targetAccountId: string) {
+			const currentDeployment = await getLatestDeploymentForOverwrite(
+				config,
+				targetAccountId,
+				scriptName
+			);
+			if (
+				getActiveTrafficSplit(currentDeployment) &&
+				currentDeployment?.id !== latestDeployment?.id
+			) {
+				throw new UserError(
+					`A different traffic split became active while deploying. No traffic was changed by this deploy. Rerun \`${options.deployCommand}\` to review the current rollout.`,
+					{ telemetryMessage: "deploy active traffic split changed" }
+				);
+			}
+		}
+		const shouldRecheckTrafficSplit =
+			options.confirmTrafficSplitReplacement && !props.dispatchNamespace;
 		let provisionBindingsResult:
 			| Awaited<ReturnType<typeof provisionBindings>>
 			| undefined;
@@ -502,6 +580,7 @@ async function deployWorker(
 					skipConfigWriteback: props.skipProvisioningConfigWriteback,
 					d1ListCommand: options.d1ListCommand,
 					d1DeleteCommand: options.d1DeleteCommand,
+					provisioningRecovery: options.provisioningRecovery,
 				}
 			);
 		}
@@ -543,9 +622,10 @@ async function deployWorker(
 							{
 								method: "POST",
 								body: workerBundle,
-								headers: props.sendMetrics
-									? { metricsEnabled: "true" }
-									: undefined,
+								headers: {
+									...exportsHeaders,
+									...(props.sendMetrics && { metricsEnabled: "true" }),
+								},
 							},
 							new URLSearchParams({ bindings_inherit: "strict" })
 						),
@@ -561,6 +641,9 @@ async function deployWorker(
 					"code_update_strategy" in unsafeMetadata
 						? unsafeMetadata.code_update_strategy
 						: props.durableObjectsCodeUpdateStrategy;
+				if (shouldRecheckTrafficSplit) {
+					await verifyTrafficSplitHasNotChanged(accountId);
+				}
 				await createDeployment(
 					config,
 					accountId,
@@ -598,36 +681,40 @@ async function deployWorker(
 					startup_time_ms: versionResult.startup_time_ms,
 				};
 			} else {
-				const uploadResult = await retryOnAPIFailure(
-					async () =>
-						fetchResult<{
-							id: string | null;
-							etag: string | null;
-							pipeline_hash: string | null;
-							mutable_pipeline_id: string | null;
-							deployment_id: string | null;
-							startup_time_ms: number;
-							exports_reconciliation?: ExportsReconciliationResult;
-						}>(
-							config,
-							workerUrl,
-							{
-								method: "PUT",
-								body: workerBundle,
-								headers: props.sendMetrics
-									? { metricsEnabled: "true" }
-									: undefined,
+				const uploadResult = await retryOnAPIFailure(async () => {
+					if (shouldRecheckTrafficSplit) {
+						await verifyTrafficSplitHasNotChanged(accountId);
+					}
+					return fetchResult<{
+						id: string | null;
+						etag: string | null;
+						pipeline_hash: string | null;
+						mutable_pipeline_id: string | null;
+						deployment_id: string | null;
+						startup_time_ms: number;
+						tag?: string;
+						exports_reconciliation?: ExportsReconciliationResult;
+					}>(
+						config,
+						workerUrl,
+						{
+							method: "PUT",
+							body: workerBundle,
+							headers: {
+								...exportsHeaders,
+								...(props.sendMetrics && { metricsEnabled: "true" }),
 							},
-							new URLSearchParams({
-								// pass excludeScript so the whole body of the
-								// script doesn't get included in the response
-								excludeScript: "true",
-								bindings_inherit: "strict",
-							})
-						),
-					logger
-				);
+						},
+						new URLSearchParams({
+							// pass excludeScript so the whole body of the
+							// script doesn't get included in the response
+							excludeScript: "true",
+							bindings_inherit: "strict",
+						})
+					);
+				}, logger);
 				result = uploadResult;
+				uploadedWorkerTag ??= uploadResult.tag ?? null;
 				if (uploadResult.exports_reconciliation) {
 					renderExportsReconciliationSuccess(
 						uploadResult.exports_reconciliation
@@ -709,6 +796,22 @@ async function deployWorker(
 				throw new UserError(
 					renderExportsReconciliationError(err.meta.details),
 					{ telemetryMessage: "deploy do exports reconciliation failed" }
+				);
+			}
+
+			// Workflow exports are provisioned on deploy, so this can come back here
+			// as well as from `triggers deploy`.
+			if (
+				err instanceof APIError &&
+				err.code === WORKFLOW_CRON_REQUIRES_PAID_PLAN_CODE
+			) {
+				err.preventReport();
+				throw new UserError(
+					`A Workflow has "schedules" configured, but scheduled Workflows require a paid Workers plan.`,
+					{
+						cause: err,
+						telemetryMessage: "deploy workflow cron requires paid plan",
+					}
 				);
 			}
 
@@ -880,6 +983,7 @@ async function deployWorker(
 			);
 		}
 		deployWfpUserWorker(props.dispatchNamespace, versionId);
+		printOidcTokenIdentity(bindings, accountId, uploadedWorkerTag);
 		return { versionId, workerTag, assetUploadStats, bundleSize };
 	}
 	assert(accountId);
@@ -900,6 +1004,16 @@ async function deployWorker(
 		previewUrlsConfigFieldName: options.previewUrlsConfigFieldName,
 		previewUrlsConfigAssignment: options.previewUrlsConfigAssignment,
 	});
+
+	// Before the Images update, which can throw after the Worker is deployed.
+	printOidcTokenIdentity(bindings, accountId, uploadedWorkerTag);
+
+	await applyImagesUrlTransformations(
+		config,
+		accountId,
+		scriptName,
+		options.deployCommand
+	);
 
 	logger.log("Current Version ID:", versionId);
 

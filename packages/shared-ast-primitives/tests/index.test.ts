@@ -1,7 +1,84 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import * as recast from "recast";
 import parser from "recast/parsers/babel";
 import { describe, test } from "vitest";
-import { mergeObjectProperties } from "../src/index";
+import {
+	mergeObjectProperties,
+	parseFile,
+	parseJs,
+	parseTs,
+	transformFile,
+} from "../src/index";
+
+const svelteConfigWithSpread = `import adapter from "@sveltejs/adapter-auto";
+
+const config = {
+	kit: {
+		adapter: adapter(),
+		typescript: {
+			config: (config) => ({
+				...config,
+				include: [...config.include, "../drizzle.config.ts"]
+			})
+		}
+	}
+};
+
+export default config;
+`;
+
+describe("Svelte configuration parsing", () => {
+	test.for([
+		["JavaScript", parseJs],
+		["TypeScript", parseTs],
+	] as const)(
+		"preserves a %s configuration containing object spread",
+		([, parse], { expect }) => {
+			expect(
+				recast.print(parse(svelteConfigWithSpread), { lineTerminator: "\n" })
+					.code
+			).toBe(svelteConfigWithSpread);
+		}
+	);
+});
+
+describe("parseFile", () => {
+	test.for([
+		["jsx", "const app = new App();"],
+		["tsx", "const app: App = new App();"],
+	] as const)(
+		"parses JSX in a .%s file",
+		([extension, declaration], { expect }) => {
+			const file = join(
+				mkdtempSync(join(tmpdir(), "parse-file-")),
+				`index.${extension}`
+			);
+			writeFileSync(
+				file,
+				`${declaration}\napp.get(() => <h1>Hello</h1>);\nexport default app;\n`
+			);
+
+			expect(parseFile(file)?.body.at(-1)?.type).toBe(
+				"ExportDefaultDeclaration"
+			);
+		}
+	);
+});
+
+describe("transformFile", () => {
+	test.for(["\n", "\r\n"])(
+		"keeps the file's %j line endings and final newline",
+		(eol, { expect }) => {
+			const file = join(mkdtempSync(join(tmpdir(), "transform-file-")), "a.ts");
+			const source = `const config = {};${eol}export default config;${eol}`;
+			writeFileSync(file, source);
+
+			expect(transformFile(file, {})).toBe(source);
+		}
+	);
+});
 
 describe("mergeObjectProperties", () => {
 	const tests = [
@@ -165,3 +242,78 @@ const createObjectExpression = (
 		).declarations[0] as recast.types.namedTypes.VariableDeclarator
 	).init as recast.types.namedTypes.ObjectExpression;
 };
+
+describe("mergeObjectProperties with values that aren't literals", () => {
+	test("spreads a variable or a call to keep its settings", ({ expect }) => {
+		const sourceObj = parseObject(`{ vite, modules: getModules() }`);
+
+		mergeObjectProperties(
+			sourceObj,
+			parseObject(
+				`{ vite: { plugins: [cloudflare()] }, modules: ["nitro-cloudflare-dev"] }`
+			).properties as recast.types.namedTypes.ObjectProperty[]
+		);
+
+		expect(recast.print(sourceObj).code).toMatchInlineSnapshot(`
+			"{ vite: {
+			  ...vite,
+			  plugins: [...(vite?.plugins ?? []), cloudflare()]
+			}, modules: [...getModules(), "nitro-cloudflare-dev"] }"
+		`);
+	});
+
+	test("wraps a conditional value in parentheses to read its settings", ({
+		expect,
+	}) => {
+		const sourceObj = parseObject(`{ vite: isDev ? devConfig : prodConfig }`);
+
+		mergeObjectProperties(
+			sourceObj,
+			parseObject(`{ vite: { plugins: [cloudflare()] } }`)
+				.properties as recast.types.namedTypes.ObjectProperty[]
+		);
+
+		expect(recast.print(sourceObj).code).toMatchInlineSnapshot(`
+			"{ vite: {
+			  ...(isDev ? devConfig : prodConfig),
+			  plugins: [...((isDev ? devConfig : prodConfig)?.plugins ?? []), cloudflare()]
+			} }"
+		`);
+	});
+
+	test("spreads nested settings, including under keys that aren't identifiers", ({
+		expect,
+	}) => {
+		const sourceObj = parseObject(`{ vite: viteConfig }`);
+
+		mergeObjectProperties(
+			sourceObj,
+			parseObject(
+				`{ vite: { "build": { rollupOptions: { external: ["node:fs"] } } } }`
+			).properties as recast.types.namedTypes.ObjectProperty[]
+		);
+
+		expect(recast.print(sourceObj).code).toMatchInlineSnapshot(`
+			"{ vite: {
+			  ...viteConfig,
+
+			  "build": {
+			    ...viteConfig?.["build"],
+
+			    rollupOptions: {
+			      ...viteConfig?.["build"]?.rollupOptions,
+			      external: [...(viteConfig?.["build"]?.rollupOptions?.external ?? []), "node:fs"]
+			    }
+			  }
+			} }"
+		`);
+	});
+});
+
+function parseObject(code: string): recast.types.namedTypes.ObjectExpression {
+	const declaration = parseTs(`const obj = ${code};`).program
+		.body[0] as recast.types.namedTypes.VariableDeclaration;
+	return (
+		declaration.declarations[0] as recast.types.namedTypes.VariableDeclarator
+	).init as recast.types.namedTypes.ObjectExpression;
+}
