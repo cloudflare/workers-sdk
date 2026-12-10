@@ -3786,8 +3786,7 @@ function validateSshPublicKeys(
 	diagnostics: Diagnostics,
 	field: string,
 	value: unknown,
-	nameRequired: boolean,
-	rejectCommentSpaces: boolean
+	kind: "authorized_keys" | "trusted_user_ca_keys"
 ): void {
 	if (!Array.isArray(value)) {
 		diagnostics.errors.push(`${field} must be an array`);
@@ -3802,9 +3801,10 @@ function validateSshPublicKeys(
 			continue;
 		}
 
-		const hasValidName = nameRequired
-			? isRequiredProperty(key, "name", "string")
-			: isOptionalProperty(key, "name", "string");
+		const hasValidName =
+			kind === "authorized_keys"
+				? isRequiredProperty(key, "name", "string")
+				: isOptionalProperty(key, "name", "string");
 		if (!hasValidName) {
 			diagnostics.errors.push(`${fieldPath}.name must be a string`);
 		}
@@ -3818,13 +3818,15 @@ function validateSshPublicKeys(
 				`${fieldPath}.public_key is an unsupported key type. Please provide an ED25519 public key.`
 			);
 		} else if (
-			rejectCommentSpaces &&
-			key.public_key.trimEnd().split(" ").length > 3
+			kind === "authorized_keys" &&
+			key.public_key.split(" ").filter(Boolean).length > 3
 		) {
-			// The API accepts `<key type> <base64 key> [comment]`, separated by single
-			// spaces, so a comment containing a space is rejected with an opaque 400.
+			// The API rejects an authorized key with more than three space-separated
+			// fields (`<key type> <base64 key> [comment]`) with an opaque 400. A tab in
+			// the comment is accepted. This isn't checked for `trusted_user_ca_keys`,
+			// as the API's behaviour there wasn't verified.
 			diagnostics.errors.push(
-				`${fieldPath}.public_key must be in the format "<key type> <base64-encoded key> [comment]", separated by single spaces. The comment must not contain spaces.`
+				`${fieldPath}.public_key must be in the format "<key type> <base64-encoded key> [comment]". The comment must not contain spaces.`
 			);
 		}
 	}
@@ -4260,8 +4262,7 @@ function validateContainerApp(
 						diagnostics,
 						`${field}.authorized_keys`,
 						containerAppOptional.authorized_keys,
-						true,
-						true
+						"authorized_keys"
 					);
 				}
 				continue;
@@ -4557,8 +4558,7 @@ function validateContainerApp(
 					diagnostics,
 					`${field}.authorized_keys`,
 					containerAppOptional.authorized_keys,
-					true,
-					true
+					"authorized_keys"
 				);
 			}
 
@@ -4567,8 +4567,7 @@ function validateContainerApp(
 					diagnostics,
 					`${field}.trusted_user_ca_keys`,
 					containerAppOptional.trusted_user_ca_keys,
-					false,
-					false
+					"trusted_user_ca_keys"
 				);
 			}
 
