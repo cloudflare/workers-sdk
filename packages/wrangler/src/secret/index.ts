@@ -3,7 +3,11 @@ import {
 	isWorkerNotFoundError,
 	parseBulkInputToObject,
 } from "@cloudflare/deploy-helpers";
-import { APIError, UserError } from "@cloudflare/workers-utils";
+import {
+	APIError,
+	isNonInteractiveOrCI,
+	UserError,
+} from "@cloudflare/workers-utils";
 import { configFileName } from "@cloudflare/workers-utils/config";
 import { fetchResult } from "../cfetch";
 import { createCommand, createNamespace } from "../core/create-command";
@@ -68,15 +72,25 @@ async function createDraftWorker({
 	config,
 	accountId,
 	scriptName,
+	env,
 }: {
 	config: Config;
 	accountId: string;
 	scriptName: string;
+	env?: string;
 }) {
+	if (isNonInteractiveOrCI()) {
+		throw new UserError(
+			`Worker "${scriptName}"${env ? ` (env: ${env})` : ""} not found.\n\n` +
+				`Wrangler will not automatically create a new Worker in non-interactive mode.\n` +
+				`If this is a new Worker, deploy it first with \`wrangler deploy\` (or \`wrangler deploy --secrets-file <path>\`).\n` +
+				`Otherwise, check that the Worker name is correct and you're logged into the right account.`,
+			{ telemetryMessage: "secret create draft worker non interactive" }
+		);
+	}
 	const confirmation = await confirm(
 		`There doesn't seem to be a Worker called "${scriptName}". Do you want to create a new Worker with that name and add secrets to it?`,
-		// we want to default to true in non-interactive/CI contexts to preserve existing behaviour
-		{ defaultValue: true, fallbackValue: true }
+		{ defaultValue: false, fallbackValue: false }
 	);
 	if (!confirmation) {
 		logger.log("Aborting. No secrets added.");
@@ -224,6 +238,7 @@ export const secretPutCommand = createCommand({
 					config,
 					accountId,
 					scriptName,
+					env: args.env,
 				});
 				if (result === null) {
 					return;
@@ -263,6 +278,12 @@ export const secretDeleteCommand = createCommand({
 			type: "string",
 			requiresArg: true,
 		},
+		force: {
+			describe: "Skip confirmation prompt",
+			type: "boolean",
+			alias: "y",
+			default: false,
+		},
 	},
 	async handler(args, { config }) {
 		if (config.pages_build_output_dir) {
@@ -283,30 +304,45 @@ export const secretDeleteCommand = createCommand({
 
 		const accountId = await requireAuth(config);
 
-		if (
-			await confirm(
-				`Are you sure you want to permanently delete the secret ${args.key} on the Worker ${scriptName}?`
-			)
-		) {
-			logger.log(
-				`🌀 Deleting the secret ${args.key} on the Worker ${scriptName}`
+		let confirmed: boolean;
+		if (args.force) {
+			confirmed = true;
+		} else if (isNonInteractiveOrCI()) {
+			throw new UserError(
+				`Cannot permanently delete the secret "${args.key}" on the Worker "${scriptName}" in non-interactive mode without confirmation.\n` +
+					`Re-run with \`--force\` (\`-y\`) to confirm deletion.`,
+				{ telemetryMessage: "secret delete non interactive requires force" }
 			);
-
-			const url = `/accounts/${accountId}/workers/scripts/${scriptName}/secrets`;
-
-			await fetchResult(
-				config,
-				`${url}/${encodeURIComponent(args.key)}`,
-				{ method: "DELETE" },
-				new URLSearchParams({
-					url_encoded: "true",
-				})
+		} else {
+			confirmed = await confirm(
+				`Are you sure you want to permanently delete the secret ${args.key} on the Worker ${scriptName}?`,
+				{ defaultValue: false, fallbackValue: false }
 			);
-			metrics.sendMetricsEvent("delete encrypted variable", {
-				sendMetrics: config.send_metrics,
-			});
-			logger.log(`✨ Success! Deleted secret ${args.key}`);
 		}
+
+		if (!confirmed) {
+			logger.log("Aborting. Secret was not deleted.");
+			return;
+		}
+
+		logger.log(
+			`🌀 Deleting the secret ${args.key} on the Worker ${scriptName}`
+		);
+
+		const url = `/accounts/${accountId}/workers/scripts/${scriptName}/secrets`;
+
+		await fetchResult(
+			config,
+			`${url}/${encodeURIComponent(args.key)}`,
+			{ method: "DELETE" },
+			new URLSearchParams({
+				url_encoded: "true",
+			})
+		);
+		metrics.sendMetricsEvent("delete encrypted variable", {
+			sendMetrics: config.send_metrics,
+		});
+		logger.log(`✨ Success! Deleted secret ${args.key}`);
 	},
 });
 
@@ -506,6 +542,7 @@ export const secretBulkCommand = createCommand({
 					config,
 					accountId,
 					scriptName,
+					env: args.env,
 				});
 				if (draftWorkerResult === null) {
 					return;
