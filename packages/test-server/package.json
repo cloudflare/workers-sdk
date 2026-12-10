@@ -1,6 +1,6 @@
 {
 	"name": "@cloudflare/test-server",
-	"version": "0.1.6",
+	"version": "0.1.7",
 	"description": "Run a project's production build in tests.",
 	"homepage": "https://github.com/cloudflare/workers-sdk/tree/main/packages/test-server#readme",
 	"bugs": {

@@ -1,5 +1,22 @@
 # @cloudflare/vite-plugin
 
+## 2.0.2
+
+### Patch Changes
+
+- [#17510](https://github.com/cloudflare/workers-sdk/pull/17510) [`6e3a7dc`](https://github.com/cloudflare/workers-sdk/commit/6e3a7dcbf2afc5423def3080cca064da3a8b6d68) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-08
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17493](https://github.com/cloudflare/workers-sdk/pull/17493) [`ae23450`](https://github.com/cloudflare/workers-sdk/commit/ae23450163361877043f0fa73adec506e11194bd) Thanks [@jamesopstad](https://github.com/jamesopstad)! - Fix `vite dev` failing to start when the default entrypoint is declared in `exports`
+  
+  Previously, declaring `exports.default` (for example, to configure its cache settings) caused `vite dev` to fail with `SyntaxError: Unexpected token 'default'`. The dev server now starts correctly with this configuration.
+- Updated dependencies [[`6e3a7dc`](https://github.com/cloudflare/workers-sdk/commit/6e3a7dcbf2afc5423def3080cca064da3a8b6d68), [`6e3a7dc`](https://github.com/cloudflare/workers-sdk/commit/6e3a7dcbf2afc5423def3080cca064da3a8b6d68), [`5a5662a`](https://github.com/cloudflare/workers-sdk/commit/5a5662ada4f6d7c169aa2e0cee6bded00e604ef5), [`224c67b`](https://github.com/cloudflare/workers-sdk/commit/224c67ba0878b2208585ed590757426872aca3b3), [`74757e2`](https://github.com/cloudflare/workers-sdk/commit/74757e2953110351b5f5fe5f804dd3bcfa40b116), [`5a5662a`](https://github.com/cloudflare/workers-sdk/commit/5a5662ada4f6d7c169aa2e0cee6bded00e604ef5), [`4f21146`](https://github.com/cloudflare/workers-sdk/commit/4f21146bb1ba4c1c52bb64e143e35e8beab04f3f)]:
+  - @cloudflare/build-output-utils@1.0.1
+  - @cloudflare/config@1.1.0
+  - @cloudflare/runtime-types@1.0.2
+  - miniflare@5.20261208.0
+
 ## 2.0.1
 
 ### Patch Changes
