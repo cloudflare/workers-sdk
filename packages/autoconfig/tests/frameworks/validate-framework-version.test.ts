@@ -180,6 +180,9 @@ describe("Framework.validateFrameworkVersion()", () => {
 		{ id: "solid-start", target: "cf", version: "2.0.0", throws: false },
 		{ id: "solid-start", target: "cf", version: "1.3.2", throws: true },
 		{ id: "solid-start", target: "wrangler", version: "1.3.2", throws: false },
+		{ id: "svelte-kit", target: "cf", version: "3.4.0", throws: false },
+		{ id: "svelte-kit", target: "cf", version: "3.3.2", throws: true },
+		{ id: "svelte-kit", target: "wrangler", version: "2.20.3", throws: false },
 	] as const)(
 		"checks the $id version for $target ($version)",
 		({ id, target, version, throws }, { expect }) => {
