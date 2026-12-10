@@ -14,6 +14,7 @@ Reflect.deleteProperty(page, "sendEvents");
 if (page.top === page && sendEvents !== undefined) {
 	try {
 		record({
+			recordAfter: "DOMContentLoaded",
 			emit: (event) => sendEvents(JSON.stringify(event)),
 			recordCanvas: true,
 			inlineStylesheet: true,

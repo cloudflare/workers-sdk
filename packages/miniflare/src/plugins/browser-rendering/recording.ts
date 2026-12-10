@@ -82,6 +82,25 @@ type CdpMessage = {
 	sessionId?: string;
 };
 
+/**
+ * Record a browser session with rrweb over a second DevTools connection.
+ *
+ * A page opened after the recorder attaches is paused on start until the
+ * recorder is injected, so rrweb records it from its first document. A page
+ * that is already open is recorded only from its next navigation, as in
+ * production.
+ *
+ * @param options.wsEndpoint The browser's DevTools WebSocket URL.
+ * @param options.sessionId The Browser Run session ID, used to name the
+ * recording file.
+ * @param options.startTime The session's start time in milliseconds since the
+ * epoch, used to compute the recording's duration.
+ * @param options.directory The directory to save the recording in.
+ * @returns A handle to the recording, once the recorder is attached. The
+ * recording is saved when the browser closes the DevTools connection. A session
+ * in which no page sent events is not saved.
+ * @throws If the recorder can't attach within 5 seconds.
+ */
 export async function recordSession({
 	wsEndpoint,
 	sessionId,
@@ -273,6 +292,15 @@ export async function recordSession({
 	};
 }
 
+/**
+ * Read a saved recording in the shape that production's recording API returns.
+ *
+ * @param directory The directory that recordings are saved in.
+ * @param sessionId The Browser Run session ID.
+ * @returns The recording, or `undefined` when the session ID isn't a UUID or no
+ * recording was saved for it.
+ * @throws If the recording file can't be read or is malformed.
+ */
 export async function readRecording(
 	directory: string,
 	sessionId: string

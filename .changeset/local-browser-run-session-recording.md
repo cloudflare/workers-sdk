@@ -2,7 +2,7 @@
 "miniflare": minor
 ---
 
-Browser Run session can now be recorded locally.
+Record local Browser Run sessions with `recording: true`
 
 You can now record local Browser Run sessions by launching the browser with recording enabled:
 

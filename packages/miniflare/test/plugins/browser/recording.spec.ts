@@ -88,19 +88,27 @@ export default {
 			});
 		}
 
+		const domContentLoaded = searchParams.get("waitUntil") === "domcontentloaded";
 		const targetIds = [];
 		let page;
 		for (const url of searchParams.getAll("url")) {
 			const { targetId } = await send("Target.createTarget", { url: "about:blank" });
 			({ sessionId: page } = await send("Target.attachToTarget", { targetId, flatten: true }));
 			await send("Page.enable", {}, page);
-			const loaded = waitForEvent("Page.loadEventFired", page);
+			const loaded = waitForEvent(
+				domContentLoaded ? "Page.domContentEventFired" : "Page.loadEventFired",
+				page
+			);
 			await send("Page.navigate", { url }, page);
 			await loaded;
 			for (;;) {
 				const { result } = await send(
 					"Runtime.evaluate",
-					{ expression: 'location.href !== "about:blank" && document.readyState === "complete"' },
+					{
+						expression:
+							'location.href !== "about:blank" && document.readyState ' +
+							(domContentLoaded ? '!== "loading"' : '=== "complete"'),
+					},
 					page
 				);
 				if (result.value) break;
@@ -396,6 +404,48 @@ describe(
 				};
 				expect(res.status, JSON.stringify(body)).toBe(200);
 				expect(JSON.stringify(body.result.events)).toContain('\\"last\\"');
+			}
+		);
+
+		test(
+			"records a snapshot of a page closed before it finished loading",
+			BROWSER_RENDERING_RETRY,
+			async ({ expect }) => {
+				const server = await useServer((req, res) => {
+					if (req.url === "/never-loads.png") {
+						return;
+					}
+					res.setHeader("Content-Type", "text/html");
+					res.end(
+						`<h1>${FIXTURE_TEXT} ${req.url}</h1><img src="/never-loads.png">`
+					);
+				});
+				const mf = createBrowserMiniflare();
+				useDispose(mf);
+				const params = new URLSearchParams({
+					url: `${server.http.href}loading`,
+					recording: "true",
+					waitUntil: "domcontentloaded",
+				});
+				const sessionRes = await mf.dispatchFetch(
+					`https://localhost/?${params}`
+				);
+				const session = (await sessionRes.json()) as {
+					sessionId: string;
+					targetIds: string[];
+				};
+				expect(sessionRes.status).toBe(200);
+
+				const res = await waitForRecording(mf, session.sessionId);
+				const body = (await res.json()) as {
+					result: { events: Record<string, { type: number }[]> };
+				};
+				expect(res.status, JSON.stringify(body)).toBe(200);
+				const events = body.result.events[session.targetIds[0]];
+				expect(events.map(({ type }) => type)).not.toContain(1);
+				expect(
+					JSON.stringify(events.filter(({ type }) => type === 2))
+				).toContain(`${FIXTURE_TEXT} /loading`);
 			}
 		);
 
