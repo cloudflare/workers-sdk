@@ -1,5 +1,8 @@
 import { Buffer } from "node:buffer";
-import { analyseBundle } from "@cloudflare/deploy-helpers/startup-profile";
+import {
+	analyseBundle,
+	StartupModuleEvaluationError,
+} from "@cloudflare/deploy-helpers/startup-profile";
 import { FormData } from "undici";
 import { beforeEach, describe, it, vi } from "vitest";
 
@@ -12,6 +15,7 @@ interface MockSocket {
 	commands: InspectorCommand[];
 	terminated: boolean;
 	respond(id: number, result?: unknown): void;
+	respondWithError(id: number, message: string): void;
 }
 
 interface MockRuntime {
@@ -98,6 +102,13 @@ vi.mock("ws", async () => {
 					JSON.stringify(result === undefined ? { id } : { id, result }),
 					"utf8"
 				)
+			);
+		}
+
+		respondWithError(id: number, message: string): void {
+			this.emit(
+				"message",
+				Buffer.from(JSON.stringify({ id, error: { message } }), "utf8")
 			);
 		}
 
@@ -221,6 +232,32 @@ describe("startup profile lifecycle", () => {
 			"Profiler.start",
 			"Profiler.stop",
 		]);
+		expect(socket.terminated).toBe(true);
+		expect(miniflare.disposeCount).toBe(1);
+	});
+
+	it("reports a failed module evaluation even when the profile can't be collected", async ({
+		expect,
+	}) => {
+		lifecycle.dispatchResponse = new Response("boom", { status: 500 });
+		const result = analyseBundle(createWorkerBundle(), {
+			failOnModuleEvaluationError: true,
+		}).catch((error: unknown) => error);
+		const socket = await waitForCommandCount(1);
+		const miniflare = lifecycle.miniflares[0];
+
+		socket.respond(1);
+		await waitForCommandCount(2);
+		socket.respond(2);
+		await waitForCommandCount(3);
+		socket.respondWithError(3, "inspector went away");
+
+		const error = await result;
+		expect(error).toBeInstanceOf(StartupModuleEvaluationError);
+		expect((error as StartupModuleEvaluationError).message).toContain(
+			"failed during module evaluation (status 500)"
+		);
+		expect((error as StartupModuleEvaluationError).profile).toBeUndefined();
 		expect(socket.terminated).toBe(true);
 		expect(miniflare.disposeCount).toBe(1);
 	});

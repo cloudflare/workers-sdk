@@ -277,15 +277,20 @@ export async function analyseBundle(
 			const message = `Worker startup profiling failed during module evaluation (status ${response.status}).${unsupportedBindings}`;
 			let profile: Protocol.Profiler.Profile | undefined;
 			if (options.failOnModuleEvaluationError === true) {
-				// Keep the profile of the failed evaluation for debugging.
-				profile = (
-					await sendInspectorCommand<{ profile: Protocol.Profiler.Profile }>(
-						ws,
-						3,
-						"Profiler.stop",
-						abortController.signal
-					)
-				)?.profile;
+				// Keep the profile of the failed evaluation for debugging. Failing to
+				// collect it must never hide the evaluation error.
+				try {
+					profile = (
+						await sendInspectorCommand<{ profile: Protocol.Profiler.Profile }>(
+							ws,
+							3,
+							"Profiler.stop",
+							abortController.signal
+						)
+					)?.profile;
+				} catch {
+					profile = undefined;
+				}
 			}
 			throw new StartupModuleEvaluationError(message, profile);
 		}

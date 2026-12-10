@@ -11,7 +11,9 @@ import { runWrangler } from "./helpers/run-wrangler";
  * does, so `check startup --worker-bundle` can read it back.
  */
 async function writeWorkerBundle(path: string, workerBundle: FormData) {
-	const serialized = Buffer.from(await new Response(workerBundle).arrayBuffer());
+	const serialized = Buffer.from(
+		await new Response(workerBundle).arrayBuffer()
+	);
 	await writeFile(path, serialized);
 }
 
@@ -44,7 +46,7 @@ function createWorkerBundleWithMissingModule(): FormData {
 
 describe("check startup", () => {
 	runInTempDir();
-	const std = mockConsoleMethods();
+	mockConsoleMethods();
 
 	it("fails when the uploaded module graph is incomplete", async ({
 		expect,
