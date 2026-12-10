@@ -87,6 +87,7 @@ describe("normalizeAndValidateConfig()", () => {
 			vpc_services: [],
 			vpc_networks: [],
 			oidc_tokens: [],
+			federated_credentials: [],
 			services: [],
 			analytics_engine_datasets: [],
 			route: undefined,
@@ -11025,6 +11026,207 @@ describe("normalizeAndValidateConfig()", () => {
 				expect(diagnostics.renderWarnings()).toMatchInlineSnapshot(`
 					"Processing wrangler configuration:
 					  - Unexpected fields found in oidc_tokens[0] field: "subject""
+				`);
+			});
+		});
+
+		describe("[federated_credentials]", () => {
+			const validate = (federated_credentials: unknown[]) =>
+				normalizeAndValidateConfig(
+					{ federated_credentials } as unknown as RawConfig,
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+			it("should accept valid bindings for every provider", ({ expect }) => {
+				const bindings = [
+					{
+						binding: "ORDERS_AWS",
+						provider: "aws",
+						role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+						region: "eu-west-1",
+					},
+					{
+						binding: "VERTEX",
+						provider: "gcp",
+						workload_identity_provider:
+							"projects/123456789/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+					},
+					{
+						binding: "GMAIL",
+						provider: "gcp",
+						workload_identity_provider:
+							"projects/123456789/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+						service_account: "mailer@my-project.iam.gserviceaccount.com",
+						scopes: ["https://www.googleapis.com/auth/gmail.send"],
+						subject: "alerts@example.com",
+						audience: "https://example.com/workers",
+					},
+					{
+						binding: "ORDERS_RUN",
+						provider: "gcp",
+						workload_identity_provider:
+							"projects/123456789/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+						service_account: "orders@my-project.iam.gserviceaccount.com",
+						target_url: "https://orders-123456789.us-central1.run.app",
+					},
+					{
+						binding: "CLAUDE",
+						provider: "anthropic",
+						organization_id: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+						federation_rule_id: "fdrl_01AbCdEfGh",
+						service_account_id: "svac_01AbCdEfGh",
+						workspace_id: "wrkspc_01AbCdEfGh",
+					},
+					{
+						binding: "OPENAI",
+						provider: "openai",
+						identity_provider_id: "idp_abc123",
+						service_account_id: "svcacct_abc123",
+					},
+				];
+				const { config, diagnostics } = validate(bindings);
+
+				expect(config.federated_credentials).toEqual(bindings);
+				expect(diagnostics.hasErrors()).toBe(false);
+				expect(diagnostics.hasWarnings()).toBe(false);
+			});
+
+			it("should error on a missing or unsupported provider", ({ expect }) => {
+				const { diagnostics } = validate([
+					"not an object",
+					{ binding: "NO_PROVIDER" },
+					{ binding: "AZURE", provider: "azure" },
+					{
+						provider: "aws",
+						role_arn: "arn:aws:iam::123456789012:role/x",
+						region: "us-east-1",
+					},
+					{ binding: "INHERITED", provider: "constructor" },
+				]);
+
+				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - "federated_credentials" bindings should be objects, but got "not an object"
+					  - "federated_credentials[1]" bindings must have a "provider" field: one of "aws", "gcp", "anthropic", "openai", but got {"binding":"NO_PROVIDER"}.
+					  - "federated_credentials[2]" bindings have an unsupported "provider" field "azure". Supported: "aws", "gcp", "anthropic", "openai".
+					  - "federated_credentials[3]" bindings should have a string "binding" field but got {"provider":"aws","role_arn":"arn:aws:iam::123456789012:role/x","region":"us-east-1"}.
+					  - "federated_credentials[4]" bindings have an unsupported "provider" field "constructor". Supported: "aws", "gcp", "anthropic", "openai"."
+				`);
+			});
+
+			it("should error on invalid provider fields", ({ expect }) => {
+				const { diagnostics } = validate([
+					{ binding: "AWS_MISSING", provider: "aws" },
+					{
+						binding: "AWS_BAD",
+						provider: "aws",
+						role_arn: "arn:aws:iam::123456789012:role/x",
+						region: 1,
+						audience: true,
+					},
+					{
+						binding: "GCP_BAD",
+						provider: "gcp",
+						workload_identity_provider:
+							"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+						scopes: "https://www.googleapis.com/auth/cloud-platform",
+					},
+					{
+						binding: "GCP_SUBJECT",
+						provider: "gcp",
+						workload_identity_provider:
+							"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+						subject: "alerts@example.com",
+					},
+					{
+						binding: "RUN_NO_SA",
+						provider: "gcp",
+						workload_identity_provider:
+							"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+						target_url: "https://orders-1.us-central1.run.app",
+					},
+					{
+						binding: "RUN_SCOPES",
+						provider: "gcp",
+						workload_identity_provider:
+							"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+						service_account: "orders@my-project.iam.gserviceaccount.com",
+						scopes: ["https://www.googleapis.com/auth/cloud-platform"],
+						subject: "alerts@example.com",
+						target_url: "https://orders-1.us-central1.run.app",
+					},
+					{
+						binding: "RUN_BAD",
+						provider: "gcp",
+						workload_identity_provider:
+							"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+						service_account: "orders@my-project.iam.gserviceaccount.com",
+						target_url: 1,
+					},
+				]);
+
+				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - "federated_credentials[0]" bindings with provider "aws" must have a string "role_arn" field, but got {"binding":"AWS_MISSING","provider":"aws"}.
+					  - "federated_credentials[0]" bindings with provider "aws" must have a string "region" field, but got {"binding":"AWS_MISSING","provider":"aws"}.
+					  - "federated_credentials[1]" bindings with provider "aws" must have a string "region" field, but got {"binding":"AWS_BAD","provider":"aws","role_arn":"arn:aws:iam::123456789012:role/x","region":1,"audience":true}.
+					  - "federated_credentials[1]" bindings with provider "aws" must have a string for "audience" if one is set, but got {"binding":"AWS_BAD","provider":"aws","role_arn":"arn:aws:iam::123456789012:role/x","region":1,"audience":true}.
+					  - "federated_credentials[2]" bindings with provider "gcp" must have an array of strings for "scopes" if one is set, but got {"binding":"GCP_BAD","provider":"gcp","workload_identity_provider":"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare","scopes":"https://www.googleapis.com/auth/cloud-platform"}.
+					  - "federated_credentials[3]" bindings that set "subject" must also set "service_account" and "scopes", but got {"binding":"GCP_SUBJECT","provider":"gcp","workload_identity_provider":"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare","subject":"alerts@example.com"}.
+					  - "federated_credentials[4]" bindings that set "target_url" must also set "service_account", and can't set "scopes" or "subject", but got {"binding":"RUN_NO_SA","provider":"gcp","workload_identity_provider":"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare","target_url":"https://orders-1.us-central1.run.app"}.
+					  - "federated_credentials[5]" bindings that set "target_url" must also set "service_account", and can't set "scopes" or "subject", but got {"binding":"RUN_SCOPES","provider":"gcp","workload_identity_provider":"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare","service_account":"orders@my-project.iam.gserviceaccount.com","scopes":["https://www.googleapis.com/auth/cloud-platform"],"subject":"alerts@example.com","target_url":"https://orders-1.us-central1.run.app"}.
+					  - "federated_credentials[6]" bindings with provider "gcp" must have a string for "target_url" if one is set, but got {"binding":"RUN_BAD","provider":"gcp","workload_identity_provider":"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare","service_account":"orders@my-project.iam.gserviceaccount.com","target_url":1}."
+				`);
+			});
+
+			it("should leave field formats to the API", ({ expect }) => {
+				const { diagnostics } = validate([
+					{
+						binding: "AWS_GOV",
+						provider: "aws",
+						role_arn: "arn:aws-us-gov:iam::123456789012:role/x",
+						region: "us-gov-west-1",
+					},
+				]);
+
+				expect(diagnostics.hasErrors()).toBe(false);
+			});
+
+			it("should error on another provider's fields", ({ expect }) => {
+				const { diagnostics } = validate([
+					{
+						binding: "MIXED",
+						provider: "aws",
+						role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+						region: "eu-west-1",
+						service_account: "sa@my-project.iam.gserviceaccount.com",
+					},
+				]);
+
+				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - "federated_credentials[0]" bindings with provider "aws" have unsupported fields: "service_account"."
+				`);
+			});
+
+			it("should validate previews bindings", ({ expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						previews: {
+							federated_credentials: [{ binding: "AWS", provider: "aws" }],
+						},
+					} as unknown as RawConfig,
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - "previews.federated_credentials[0]" bindings with provider "aws" must have a string "role_arn" field, but got {"binding":"AWS","provider":"aws"}.
+					  - "previews.federated_credentials[0]" bindings with provider "aws" must have a string "region" field, but got {"binding":"AWS","provider":"aws"}."
 				`);
 			});
 		});

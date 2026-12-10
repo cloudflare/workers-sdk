@@ -780,6 +780,96 @@ export interface OidcTokenBinding extends OidcTokenBindingOptions {
 	type: "oidc-token";
 }
 
+/** The options of each `federatedCredential` provider, keyed by `provider`. */
+interface FederatedCredentialProviderOptions {
+	aws: {
+		/** The IAM role to assume, such as `arn:aws:iam::123456789012:role/orders-worker`. */
+		roleArn: string;
+		/** The AWS region of the STS endpoint that the role is assumed in, such as `us-east-1`. */
+		region: string;
+	};
+	gcp: {
+		/** The workload identity pool provider that trusts the Worker: `projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>`. */
+		workloadIdentityProvider: string;
+	} & (
+		| {
+				/** The service account to impersonate. Without it, requests use the federated token directly. */
+				serviceAccount?: string;
+				/**
+				 * The OAuth scopes of the access token.
+				 *
+				 * @default ["https://www.googleapis.com/auth/cloud-platform"]
+				 */
+				scopes?: string[];
+				subject?: never;
+				targetUrl?: never;
+		  }
+		| {
+				/** The service account that acts for `subject` through domain-wide delegation. */
+				serviceAccount: string;
+				/** The OAuth scopes a Workspace admin authorized for the service account. */
+				scopes: string[];
+				/** The Google Workspace user to act as through domain-wide delegation. */
+				subject: string;
+				targetUrl?: never;
+		  }
+		| {
+				/** The service account whose ID token the Cloud Run service gets. */
+				serviceAccount: string;
+				/** The private Cloud Run service URL to call, such as `https://orders-123456789012.us-central1.run.app`; the binding sends only to it. */
+				targetUrl: string;
+				scopes?: never;
+				subject?: never;
+		  }
+	);
+	anthropic: {
+		/** The Anthropic organization's ID, a UUID. */
+		organizationId: string;
+		/** The federation rule that trusts the Worker, `fdrl_…`. */
+		federationRuleId: string;
+		/** The service account that the rule targets, `svac_…`. */
+		serviceAccountId?: string;
+		/** The workspace to use, `wrkspc_…`; required when the rule covers several. */
+		workspaceId?: string;
+	};
+	openai: {
+		/** The OpenAI workload identity provider that trusts the Worker. */
+		identityProviderId: string;
+		/** The OpenAI service account to act as. */
+		serviceAccountId: string;
+	};
+}
+
+/** A provider a `federatedCredential` binding can get credentials from. */
+export type FederatedCredentialProvider =
+	keyof FederatedCredentialProviderOptions;
+
+export type FederatedCredentialBindingOptions<
+	TProvider extends FederatedCredentialProvider = FederatedCredentialProvider,
+> = TProvider extends FederatedCredentialProvider
+	? {
+			/** The provider whose credentials the binding uses, which picks its other options and runtime type. */
+			provider: TProvider;
+			/**
+			 * The `aud` claim of the OIDC token the binding exchanges.
+			 *
+			 * @default the provider's usual audience
+			 */
+			audience?: string;
+		} & FederatedCredentialProviderOptions[TProvider]
+	: never;
+
+/**
+ * A binding that sends requests to a provider's API with credentials that the
+ * platform gets by exchanging the Worker's OIDC identity; the Worker never
+ * holds them.
+ */
+export type FederatedCredentialBinding<
+	TProvider extends FederatedCredentialProvider = FederatedCredentialProvider,
+> = FederatedCredentialBindingOptions<TProvider> & {
+	type: "federated-credential";
+};
+
 export interface WorkerBindingOptions<
 	TWorker extends WorkerReference = WorkerReference,
 	TExportName extends WorkerEntrypointExportName<TWorker> | undefined =
@@ -934,6 +1024,15 @@ export interface Bindings {
 	>(
 		options: DurableObjectBindingOptions<TWorker, TExportName>
 	): DurableObjectBinding<TWorker, TExportName>;
+	/**
+	 * A binding that sends requests to a provider's API with credentials that
+	 * the platform gets by exchanging the Worker's OIDC identity. `provider`
+	 * picks the other options and the runtime type, such as
+	 * `AwsCredentialBinding` for `"aws"`.
+	 */
+	federatedCredential<TProvider extends FederatedCredentialProvider>(
+		options: FederatedCredentialBindingOptions<TProvider>
+	): FederatedCredentialBinding<TProvider>;
 	/**
 	 * A binding to a
 	 * [Flagship](https://developers.cloudflare.com/flagship/binding/) app for
@@ -1142,6 +1241,10 @@ export const bindings = {
 		...options,
 	}),
 	durableObject: (options) => ({ type: "durable-object", ...options }),
+	federatedCredential: (options) => ({
+		type: "federated-credential",
+		...options,
+	}),
 	flagship: (options) => ({ type: "flagship", ...options }),
 	realtimeKit: (options) => ({ type: "realtime-kit", ...options }),
 	hyperdrive: (options) => ({ type: "hyperdrive", ...options }),

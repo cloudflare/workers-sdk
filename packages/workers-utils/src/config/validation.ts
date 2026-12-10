@@ -16,7 +16,11 @@ import {
 	getDurableObjectExports,
 	isLiveDurableObjectExport,
 } from "./durable-object-exports";
-import { ARTIFACTS_EVENT_TYPES, WORKFLOW_JURISDICTIONS } from "./environment";
+import {
+	ARTIFACTS_EVENT_TYPES,
+	FEDERATED_CREDENTIAL_FIELDS,
+	WORKFLOW_JURISDICTIONS,
+} from "./environment";
 import { partitionExports } from "./exports";
 import {
 	all,
@@ -58,6 +62,7 @@ import type {
 	DispatchNamespaceOutbound,
 	DurableObjectExport,
 	Environment,
+	FederatedCredentialProvider,
 	Observability,
 	RawEnvironment,
 	Rule,
@@ -129,7 +134,8 @@ export type ConfigBindingFieldName =
 	| "worker_loaders"
 	| "vpc_services"
 	| "vpc_networks"
-	| "oidc_tokens";
+	| "oidc_tokens"
+	| "federated_credentials";
 
 export const friendlyBindingNames: Record<ConfigBindingFieldName, string> = {
 	data_blobs: "Data Blob",
@@ -175,6 +181,7 @@ export const friendlyBindingNames: Record<ConfigBindingFieldName, string> = {
 	vpc_services: "VPC Service",
 	vpc_networks: "VPC Network",
 	oidc_tokens: "OIDC Token",
+	federated_credentials: "Federated Credential",
 } as const;
 
 /**
@@ -224,6 +231,7 @@ const bindingTypeFriendlyNames: Record<Binding["type"], string> = {
 	vpc_service: "VPC Service",
 	vpc_network: "VPC Network",
 	oidc_token: "OIDC Token",
+	federated_credential: "Federated Credential",
 	media: "Media",
 	otlp: "OTLP",
 	assets: "Assets",
@@ -2213,6 +2221,16 @@ function normalizeAndValidateEnvironment(
 			validateBindingArray(envName, validateOidcTokenBinding),
 			[]
 		),
+		federated_credentials: notInheritable(
+			diagnostics,
+			topLevelEnv,
+			rawConfig,
+			rawEnv,
+			envName,
+			"federated_credentials",
+			validateBindingArray(envName, validateFederatedCredentialBinding),
+			[]
+		),
 		version_metadata: notInheritable(
 			diagnostics,
 			topLevelEnv,
@@ -3953,6 +3971,7 @@ const validateUnsafeBinding: ValidatorFn = (diagnostics, field, value) => {
 			"realtimekit",
 			"vpc_network",
 			"oidc_token",
+			"federated_credential",
 			"stream",
 			"media",
 			"otlp",
@@ -5749,6 +5768,118 @@ const validateOidcTokenBinding: ValidatorFn = (diagnostics, field, value) => {
 	return isValid;
 };
 
+const FEDERATED_CREDENTIAL_PROVIDERS = Object.keys(FEDERATED_CREDENTIAL_FIELDS);
+
+// Only the shape is checked here: the API validates each field's format, so
+// Wrangler doesn't reject values the API has since started accepting.
+const validateFederatedCredentialBinding: ValidatorFn = (
+	diagnostics,
+	field,
+	value
+) => {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) {
+		diagnostics.errors.push(
+			`"federated_credentials" bindings should be objects, but got ${JSON.stringify(
+				value
+			)}`
+		);
+		return false;
+	}
+	const entry = value as Record<string, unknown>;
+	const got = JSON.stringify(value);
+	let isValid = true;
+	if (!isRequiredProperty(entry, "binding", "string")) {
+		diagnostics.errors.push(
+			`"${field}" bindings should have a string "binding" field but got ${got}.`
+		);
+		isValid = false;
+	}
+	const providers = FEDERATED_CREDENTIAL_PROVIDERS.map((p) => `"${p}"`).join(
+		", "
+	);
+	if (!isRequiredProperty(entry, "provider", "string")) {
+		diagnostics.errors.push(
+			`"${field}" bindings must have a "provider" field: one of ${providers}, but got ${got}.`
+		);
+		return false;
+	}
+	const provider = entry.provider as string;
+	const fields = Object.hasOwn(FEDERATED_CREDENTIAL_FIELDS, provider)
+		? FEDERATED_CREDENTIAL_FIELDS[provider as FederatedCredentialProvider]
+		: undefined;
+	if (fields === undefined) {
+		diagnostics.errors.push(
+			`"${field}" bindings have an unsupported "provider" field "${provider}". Supported: ${providers}.`
+		);
+		return false;
+	}
+
+	// The API refuses another provider's fields, so they're errors, not warnings.
+	const known = new Set([
+		"binding",
+		"provider",
+		"audience",
+		...fields.required,
+		...fields.optional,
+	]);
+	const unknown = Object.keys(entry).filter((key) => !known.has(key));
+	if (unknown.length > 0) {
+		diagnostics.errors.push(
+			`"${field}" bindings with provider "${provider}" have unsupported fields: ${unknown.map((key) => `"${key}"`).join(", ")}.`
+		);
+		isValid = false;
+	}
+
+	for (const key of fields.required) {
+		if (!isRequiredProperty(entry, key, "string")) {
+			diagnostics.errors.push(
+				`"${field}" bindings with provider "${provider}" must have a string "${key}" field, but got ${got}.`
+			);
+			isValid = false;
+		}
+	}
+	for (const key of ["audience", ...fields.optional]) {
+		const isScopes = key === "scopes";
+		const valid = isScopes
+			? !hasProperty(entry, key) ||
+				(Array.isArray(entry.scopes) &&
+					entry.scopes.every((scope) => typeof scope === "string"))
+			: isOptionalProperty(entry, key, "string");
+		if (!valid) {
+			diagnostics.errors.push(
+				`"${field}" bindings with provider "${provider}" must have ${isScopes ? "an array of strings" : "a string"} for "${key}" if one is set, but got ${got}.`
+			);
+			isValid = false;
+		}
+	}
+
+	if (hasProperty(entry, "target_url")) {
+		// Cloud Run gets the service account's ID token for that service, not an access token.
+		if (
+			!hasProperty(entry, "service_account") ||
+			hasProperty(entry, "scopes") ||
+			hasProperty(entry, "subject")
+		) {
+			diagnostics.errors.push(
+				`"${field}" bindings that set "target_url" must also set "service_account", and can't set "scopes" or "subject", but got ${got}.`
+			);
+			isValid = false;
+		}
+	} else if (
+		// Domain-wide delegation acts through a service account, for the scopes a
+		// Workspace admin authorized for it.
+		hasProperty(entry, "subject") &&
+		!(hasProperty(entry, "service_account") && hasProperty(entry, "scopes"))
+	) {
+		diagnostics.errors.push(
+			`"${field}" bindings that set "subject" must also set "service_account" and "scopes", but got ${got}.`
+		);
+		isValid = false;
+	}
+
+	return isValid;
+};
+
 const validateVpcNetworkBinding: ValidatorFn = (diagnostics, field, value) => {
 	if (typeof value !== "object" || value === null) {
 		diagnostics.errors.push(
@@ -7018,6 +7149,7 @@ const validatePreviewsConfig =
 				"ratelimits",
 				"vpc_services",
 				"oidc_tokens",
+				"federated_credentials",
 				"version_metadata",
 				"containers",
 				"logpush",
@@ -7364,6 +7496,14 @@ const validatePreviewsConfig =
 				diagnostics,
 				`${field}.oidc_tokens`,
 				previews.oidc_tokens,
+				undefined
+			) && isValid;
+
+		isValid =
+			validateBindingArray(envName, validateFederatedCredentialBinding)(
+				diagnostics,
+				`${field}.federated_credentials`,
+				previews.federated_credentials,
 				undefined
 			) && isValid;
 

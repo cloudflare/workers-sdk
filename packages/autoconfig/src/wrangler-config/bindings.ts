@@ -23,6 +23,34 @@ import {
 } from "./helpers";
 import type { MigrationFollowUp, OutputObject, OutputValue } from "./types";
 
+/** The Wrangler and `cf` option names of each federated credential provider. */
+const FEDERATED_CREDENTIAL_OPTIONS: Record<
+	string,
+	ReadonlyArray<readonly [string, string]>
+> = {
+	aws: [
+		["role_arn", "roleArn"],
+		["region", "region"],
+	],
+	gcp: [
+		["workload_identity_provider", "workloadIdentityProvider"],
+		["service_account", "serviceAccount"],
+		["scopes", "scopes"],
+		["subject", "subject"],
+		["target_url", "targetUrl"],
+	],
+	anthropic: [
+		["organization_id", "organizationId"],
+		["federation_rule_id", "federationRuleId"],
+		["service_account_id", "serviceAccountId"],
+		["workspace_id", "workspaceId"],
+	],
+	openai: [
+		["identity_provider_id", "identityProviderId"],
+		["service_account_id", "serviceAccountId"],
+	],
+};
+
 /** Written in place of a legacy pipeline name, which isn't a stream ID. */
 const LEGACY_PIPELINE_STREAM_ID_PLACEHOLDER = "STREAM_ID";
 
@@ -571,6 +599,43 @@ export function convertBindings(
 		["audience", "audience"],
 		["alg", "alg"],
 	]);
+
+	for (const [index, entry] of getRecords(
+		source,
+		"federated_credentials"
+	).entries()) {
+		const sourcePath = pathFor("federated_credentials", index);
+		const mappings =
+			typeof entry.provider === "string" &&
+			Object.hasOwn(FEDERATED_CREDENTIAL_OPTIONS, entry.provider)
+				? FEDERATED_CREDENTIAL_OPTIONS[entry.provider]
+				: undefined;
+		if (mappings === undefined) {
+			report(
+				createFollowUp(
+					"invalid-binding",
+					`The federated credential binding at \`${sourcePath}\` has no supported \`provider\` and was not migrated.`,
+					{ sourcePath }
+				)
+			);
+			continue;
+		}
+		imports.add("bindings");
+		addBinding(
+			bindings,
+			entry.binding,
+			call(
+				"bindings.federatedCredential",
+				optionsFromRecord(entry, [
+					["provider", "provider"],
+					...mappings,
+					["audience", "audience"],
+				])
+			),
+			sourcePath,
+			report
+		);
+	}
 	convertArrayBindings(
 		"vpc_services",
 		"binding",
