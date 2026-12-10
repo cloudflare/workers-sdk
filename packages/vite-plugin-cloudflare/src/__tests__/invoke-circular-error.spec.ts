@@ -1,10 +1,26 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { cloudflare } from "@cloudflare/vite-plugin";
-import { removeDirSync } from "@cloudflare/workers-utils";
+import { removeDir } from "@cloudflare/workers-utils";
 import { createServer } from "vite";
 import { onTestFinished, test } from "vitest";
+
+const FIXTURES_ROOT = path.resolve(
+	__dirname,
+	"fixtures",
+	"invoke-circular-error"
+);
+
+function createRoot() {
+	fs.mkdirSync(FIXTURES_ROOT, { recursive: true });
+	const root = fs.realpathSync(
+		fs.mkdtempSync(path.join(FIXTURES_ROOT, "case-"))
+	);
+	// The dev server fails to start, so nothing disposes of the Miniflare
+	// instance holding files in `root`, which Windows then refuses to remove.
+	onTestFinished(() => removeDir(root).catch(() => {}));
+	return root;
+}
 
 /**
  * Regression test for #16339: an error thrown by a Vite plugin while
@@ -23,12 +39,7 @@ import { onTestFinished, test } from "vitest";
 test.for([false, true] as const)(
 	"a transform error (circular: %s) surfaces as the original error",
 	async (circular, { expect }) => {
-		const root = fs.realpathSync(
-			fs.mkdtempSync(
-				path.join(fs.realpathSync(os.tmpdir()), "invoke-error-16339-")
-			)
-		);
-		onTestFinished(() => removeDirSync(root));
+		const root = createRoot();
 
 		fs.mkdirSync(path.join(root, "src"), { recursive: true });
 		fs.writeFileSync(
@@ -90,12 +101,7 @@ test.for([false, true] as const)(
 test("a transform error whose toJSON method throws surfaces as the original error", async ({
 	expect,
 }) => {
-	const root = fs.realpathSync(
-		fs.mkdtempSync(
-			path.join(fs.realpathSync(os.tmpdir()), "invoke-error-tojson-16339-")
-		)
-	);
-	onTestFinished(() => removeDirSync(root));
+	const root = createRoot();
 
 	fs.mkdirSync(path.join(root, "src"), { recursive: true });
 	fs.writeFileSync(
