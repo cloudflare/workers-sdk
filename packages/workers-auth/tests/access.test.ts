@@ -131,6 +131,70 @@ describe("access", () => {
 			).toBeFalsy();
 		});
 
+		it("detects a 302 to a Cloudflare Access team login URL", async ({
+			expect,
+		}) => {
+			msw.use(
+				http.get("https://team-login.example/", () =>
+					HttpResponse.json(null, {
+						status: 302,
+						headers: {
+							location:
+								"https://team.cloudflareaccess.com/cdn-cgi/access/login/team-login.example?kid=123",
+						},
+					})
+				)
+			);
+
+			expect(await domainUsesAccess("team-login.example", silentLogger)).toBe(
+				true
+			);
+		});
+
+		const misleadingRedirects = [
+			[
+				"a hostname that only starts with a Cloudflare Access team domain",
+				"https://team.cloudflareaccess.com.evil.test/login",
+			],
+			[
+				"an unrelated host with the Access URL in its query string",
+				"https://unrelated.test/next?url=https://team.cloudflareaccess.com/",
+			],
+			[
+				"an unrelated host with the Access domain in its path",
+				"https://unrelated.test/team.cloudflareaccess.com/login",
+			],
+			[
+				"a host that merely ends with the Access domain text",
+				"https://evilcloudflareaccess.com/login",
+			],
+			[
+				"a non-HTTPS Access URL",
+				"http://team.cloudflareaccess.com/cdn-cgi/access/login/example",
+			],
+			[
+				"a URL with embedded credentials for another host",
+				"https://team.cloudflareaccess.com@evil.test/login",
+			],
+			["a value that is not a URL", "cloudflareaccess.com"],
+		] as const;
+
+		for (const [description, location] of misleadingRedirects) {
+			it(`does not treat a 302 to ${description} as Cloudflare Access`, async ({
+				expect,
+			}) => {
+				msw.use(
+					http.get("https://misleading-redirect.example/", () =>
+						HttpResponse.json(null, { status: 302, headers: { location } })
+					)
+				);
+
+				expect(
+					await domainUsesAccess("misleading-redirect.example", silentLogger)
+				).toBe(false);
+			});
+		}
+
 		it("forwards the preview token and caches token-authenticated probes separately", async ({
 			expect,
 		}) => {
@@ -148,7 +212,10 @@ describe("access", () => {
 					}
 					return HttpResponse.json(null, {
 						status: 302,
-						headers: { location: "unpublished.cloudflareaccess.com" },
+						headers: {
+							location:
+								"https://unpublished.cloudflareaccess.com/cdn-cgi/access/login/unpublished.workers.dev",
+						},
 					});
 				})
 			);
@@ -181,7 +248,10 @@ describe("access", () => {
 					}
 					return HttpResponse.json(null, {
 						status: 302,
-						headers: { location: "unpublished.cloudflareaccess.com" },
+						headers: {
+							location:
+								"https://unpublished.cloudflareaccess.com/cdn-cgi/access/login/unpublished.workers.dev",
+						},
 					});
 				})
 			);
