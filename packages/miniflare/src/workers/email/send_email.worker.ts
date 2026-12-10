@@ -212,7 +212,7 @@ export class SendEmailBinding extends WorkerEntrypoint<SendEmailEnv> {
 			builder.bcc,
 			builder.replyTo,
 		]) {
-			if (field === undefined) {
+			if (field === undefined || field === null) {
 				continue;
 			}
 			for (const address of Array.isArray(field) ? field : [field]) {

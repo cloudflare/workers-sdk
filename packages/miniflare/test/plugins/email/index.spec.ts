@@ -2344,7 +2344,7 @@ test("send() on a MessageBuilder returns a synthesized messageId", async ({
 	});
 });
 
-test.for(["cc", "bcc", "replyTo"])(
+test.for(["from", "to", "cc", "bcc", "replyTo"])(
 	"send() on a MessageBuilder rejects a %s EmailAddress without a name",
 	async (field, { expect }) => {
 		const mf = useMessageBuilderMiniflare({
