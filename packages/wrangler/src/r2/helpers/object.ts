@@ -259,35 +259,60 @@ const IMF_FIXDATE =
  * out, as it would be read in the machine's local time zone.
  */
 const ISO_8601 =
-	/^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})(T(?<hour>\d{2}):(?<minute>\d{2})(:(?<second>\d{2})(\.\d+)?)?(Z|[+-](?<offsetHour>\d{2}):(?<offsetMinute>\d{2})))?$/;
+	/^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})(T(?<hour>\d{2}):(?<minute>\d{2})(:(?<second>\d{2})(\.(?<fraction>\d+))?)?(Z|(?<offsetSign>[+-])(?<offsetHour>\d{2}):(?<offsetMinute>\d{2})))?$/;
 
 /**
- * Checks that the fields of a date matched by `IMF_FIXDATE` or `ISO_8601` name a
- * real moment, as `Date.parse()` silently rolls over values such as 31 February.
+ * Builds the time named by the fields of a date matched by `IMF_FIXDATE` or
+ * `ISO_8601`. It is built from the fields, rather than with `Date.parse()`,
+ * which rolls over values such as 31 February and reads some years below 100
+ * as 19xx or 20xx.
  *
  * @param fields the named groups of the match
- * @returns whether every field is in range, and the weekday, if any, matches
+ * @returns the time as milliseconds since the Unix epoch, or `NaN` if a field is
+ * out of range or the weekday doesn't match the date
  */
-function isRealDate(fields: Record<string, string | undefined>): boolean {
+function toEpochMilliseconds(
+	fields: Record<string, string | undefined>
+): number {
 	const year = Number(fields.year);
-	const month = fields.month?.match(/^\d+$/)
+	const month = /^\d+$/.test(fields.month ?? "")
 		? Number(fields.month) - 1
 		: MONTHS.indexOf(fields.month ?? "");
 	const day = Number(fields.day);
-	const date = new Date(Date.UTC(year, month, day));
-	date.setUTCFullYear(year);
+	const hour = Number(fields.hour ?? 0);
+	const minute = Number(fields.minute ?? 0);
+	const second = Number(fields.second ?? 0);
+	const millisecond = Number(
+		(fields.fraction ?? "").padEnd(3, "0").slice(0, 3)
+	);
+	const offsetHour = Number(fields.offsetHour ?? 0);
+	const offsetMinute = Number(fields.offsetMinute ?? 0);
+	if (
+		month < 0 ||
+		month > 11 ||
+		hour > 23 ||
+		minute > 59 ||
+		second > 59 ||
+		offsetHour > 23 ||
+		offsetMinute > 59
+	) {
+		return Number.NaN;
+	}
+	const date = new Date(0);
+	date.setUTCFullYear(year, month, day);
+	date.setUTCHours(hour, minute, second, millisecond);
+	if (
+		date.getUTCFullYear() !== year ||
+		date.getUTCMonth() !== month ||
+		date.getUTCDate() !== day ||
+		(fields.weekday !== undefined &&
+			WEEKDAYS[date.getUTCDay()] !== fields.weekday)
+	) {
+		return Number.NaN;
+	}
+	const offsetSign = fields.offsetSign === "-" ? -1 : 1;
 	return (
-		month >= 0 &&
-		month <= 11 &&
-		date.getUTCMonth() === month &&
-		date.getUTCDate() === day &&
-		Number(fields.hour ?? 0) <= 23 &&
-		Number(fields.minute ?? 0) <= 59 &&
-		Number(fields.second ?? 0) <= 59 &&
-		Number(fields.offsetHour ?? 0) <= 23 &&
-		Number(fields.offsetMinute ?? 0) <= 59 &&
-		(fields.weekday === undefined ||
-			WEEKDAYS[date.getUTCDay()] === fields.weekday)
+		date.getTime() - offsetSign * (offsetHour * 60 + offsetMinute) * 60_000
 	);
 }
 
@@ -296,8 +321,9 @@ function isRealDate(fields: Record<string, string | undefined>): boolean {
  * stores as `cacheExpiry`.
  *
  * Remote uploads send `--expires` verbatim as the `Expires` header, so local
- * uploads accept the dates that header takes: an HTTP-date, or an ISO 8601
- * date. A whole number is kept as epoch milliseconds, as before.
+ * uploads accept the dates that header is usually given: an HTTP-date in the
+ * IMF-fixdate format, or an ISO 8601 date. A whole number is kept as epoch
+ * milliseconds, as before.
  *
  * @param expires the value passed to `--expires`
  * @param telemetryMessage the telemetry label for the command being run
@@ -320,13 +346,13 @@ export function parseLocalExpires(
 		}
 	} else {
 		const match = IMF_FIXDATE.exec(value) ?? ISO_8601.exec(value);
-		if (match?.groups && isRealDate(match.groups)) {
-			time = Date.parse(value);
+		if (match?.groups) {
+			time = toEpochMilliseconds(match.groups);
 		}
 	}
 	if (Number.isNaN(time)) {
 		throw new UserError(
-			`The --expires value "${expires}" is not a valid date. Use an HTTP-date such as "Wed, 21 Oct 2026 07:28:00 GMT", an ISO 8601 date such as "2026-10-21", or milliseconds since the Unix epoch.`,
+			`The --expires value "${expires}" is not a valid date. Use an HTTP-date in the form "Wed, 21 Oct 2026 07:28:00 GMT", an ISO 8601 date such as "2026-10-21", or milliseconds since the Unix epoch.`,
 			{ telemetryMessage }
 		);
 	}

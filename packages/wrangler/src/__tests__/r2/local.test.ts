@@ -256,7 +256,7 @@ describe("r2", () => {
 						`r2 object put bucket-object-test/bad-expires --file ./payload --expires tomorrow`
 					)
 				).rejects.toThrowErrorMatchingInlineSnapshot(
-					`[Error: The --expires value "tomorrow" is not a valid date. Use an HTTP-date such as "Wed, 21 Oct 2026 07:28:00 GMT", an ISO 8601 date such as "2026-10-21", or milliseconds since the Unix epoch.]`
+					`[Error: The --expires value "tomorrow" is not a valid date. Use an HTTP-date in the form "Wed, 21 Oct 2026 07:28:00 GMT", an ISO 8601 date such as "2026-10-21", or milliseconds since the Unix epoch.]`
 				);
 				expect(std.out).not.toContain("Creating object");
 				std.getAndClearOut();
@@ -268,6 +268,7 @@ describe("r2", () => {
 				"Wed, 31 Feb 2026 07:28:00 GMT",
 				"Mon, 21 Oct 2026 07:28:00 GMT",
 				"99999999999999999999",
+				"Wednesday, 21-Oct-26 07:28:00 GMT",
 			])(
 				"should reject a local --expires value %j that is not a real date",
 				async (expires, { expect }) => {
@@ -297,7 +298,7 @@ describe("r2", () => {
 						`r2 bulk put bucket-object-test --filename ./list.json --expires "1 2"`
 					)
 				).rejects.toThrowErrorMatchingInlineSnapshot(
-					`[Error: The --expires value "1 2" is not a valid date. Use an HTTP-date such as "Wed, 21 Oct 2026 07:28:00 GMT", an ISO 8601 date such as "2026-10-21", or milliseconds since the Unix epoch.]`
+					`[Error: The --expires value "1 2" is not a valid date. Use an HTTP-date in the form "Wed, 21 Oct 2026 07:28:00 GMT", an ISO 8601 date such as "2026-10-21", or milliseconds since the Unix epoch.]`
 				);
 				expect(std.out).not.toContain("Starting bulk upload");
 				std.getAndClearOut();
