@@ -1,5 +1,6 @@
 ---
 "miniflare": patch
+"@cloudflare/workers-utils": patch
 ---
 
 Speed up matching module rules against long module paths
