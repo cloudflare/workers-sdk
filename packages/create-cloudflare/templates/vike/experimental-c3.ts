@@ -1,5 +1,6 @@
 import { logRaw } from "@cloudflare/cli-shared-helpers";
 import { runFrameworkGenerator } from "frameworks/index";
+import { pinVikeReact } from "frameworks/vike";
 import type { TemplateConfig } from "../../src/templates";
 import type { C3Context } from "types";
 
@@ -12,6 +13,7 @@ const generate = async (ctx: C3Context) => {
 		//       things lets up ensure that we can support the migration of existing vike projects)
 		"--no-git",
 	]);
+	pinVikeReact(ctx);
 
 	logRaw(""); // newline
 };

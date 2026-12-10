@@ -2,15 +2,15 @@ import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { argv } from "node:process";
-import dedent from "ts-dedent";
+import { dedent } from "ts-dedent";
 import {
 	DEFAULT_COMPAT_DATE_PATH,
 	updateDefaultCompatDate,
-} from "../deployments/update-default-compat-date";
-import { findPackages } from "../deployments/validate-changesets";
-import type { PackageJSON } from "../deployments/validate-changesets";
+} from "../deployments/update-default-compat-date.ts";
+import { findPackages } from "../deployments/validate-changesets.ts";
+import type { PackageJSON } from "../deployments/validate-changesets.ts";
 
-if (require.main === module) {
+if (import.meta.main) {
 	try {
 		console.log(dedent`
 			Generate Dependabot Changeset
@@ -44,7 +44,7 @@ function processArgs(): Args {
 	if (args[0] === process.execPath) {
 		args.shift();
 	}
-	if (args[0] === __filename) {
+	if (args[0] === import.meta.filename) {
 		args.shift();
 	}
 	if (args.length !== 4) {

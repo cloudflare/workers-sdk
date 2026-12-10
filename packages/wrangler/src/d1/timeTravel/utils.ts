@@ -107,7 +107,7 @@ export const convertTimestampToISO = (timestamp: string): string => {
 	}
 	if (parsedTimestamp < thirtyDaysAgo) {
 		throw new UserError(
-			`Invalid timestamp '${timestamp}'. Please provide a timestamp within the last 30 days`,
+			`Invalid timestamp '${timestamp}'. Please provide a timestamp within your plan's retention window: 7 days on Workers Free or 30 days on Workers Paid`,
 			{ telemetryMessage: "d1 time travel timestamp too old" }
 		);
 	}
