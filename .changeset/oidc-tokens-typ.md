@@ -4,6 +4,7 @@
 "@cloudflare/config": minor
 "@cloudflare/deploy-helpers": minor
 "@cloudflare/autoconfig": minor
+"@cloudflare/codemods": minor
 ---
 
 Add a `typ` option to `oidc_tokens` bindings for Workload Authorization Grants
