@@ -12069,6 +12069,43 @@ describe("normalizeAndValidateConfig()", () => {
 			`);
 		});
 
+		it.for(["wrangler.jsonc", "wrangler.json"])(
+			"should suggest a JSON snippet, not a TOML table, when the missing environment is in %s",
+			(configPath, { expect }) => {
+				const rawConfig: RawConfig = { name: "demo", env: { staging: {} } };
+				const { diagnostics } = normalizeAndValidateConfig(
+					rawConfig,
+					configPath,
+					configPath,
+					{ env: "prod" }
+				);
+				const errors = diagnostics.renderErrors();
+				expect(errors).toContain(
+					`Consider adding an environment configuration section to the ${configPath} file:`
+				);
+				expect(errors).not.toContain("[env.prod]");
+				expect(errors).toContain(
+					JSON.stringify({ env: { prod: {} } }, null, 2).replaceAll(
+						"\n",
+						"\n    "
+					)
+				);
+			}
+		);
+
+		it("should suggest a TOML table when the missing environment is in wrangler.toml", ({
+			expect,
+		}) => {
+			const rawConfig: RawConfig = { name: "demo", env: { staging: {} } };
+			const { diagnostics } = normalizeAndValidateConfig(
+				rawConfig,
+				"wrangler.toml",
+				"wrangler.toml",
+				{ env: "prod" }
+			);
+			expect(diagnostics.renderErrors()).toContain("[env.prod]");
+		});
+
 		it("should use top-level values for inheritable config fields", ({
 			expect,
 		}) => {
