@@ -24,6 +24,17 @@ const STORAGE_CANDIDATE_STALE_MS = 10_000;
 const WORKER_HEARTBEAT_MS = 10_000;
 const WORKER_STALE_MS = 90_000;
 
+/**
+ * Chokidar lets `CHOKIDAR_USEPOLLING` override the `usePolling` option, so a
+ * watcher asked to poll still watches natively when it is `0`, `false` or
+ * empty. A native watch that failed then has no polling replacement to fall
+ * back to.
+ */
+function isPollingDisabledByEnvironment(): boolean {
+	const value = process.env.CHOKIDAR_USEPOLLING?.toLowerCase();
+	return value === "" || value === "0" || value === "false";
+}
+
 export function getStorageCandidateName(instanceId: string): string {
 	return `${STORAGE_CANDIDATE_PREFIX}${instanceId}`;
 }
@@ -170,7 +181,7 @@ export class DevRegistry {
 				}
 				const reason = error instanceof Error ? error.message : String(error);
 				void this.retireWatcher();
-				if (usePolling) {
+				if (usePolling || isPollingDisabledByEnvironment()) {
 					this.log.warn(
 						`Unable to watch the dev registry at ${registryPath} for changes: ${reason}\n` +
 							"Service bindings to Workers in other dev sessions will not pick up their changes."
