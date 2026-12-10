@@ -6,6 +6,7 @@ import {
 	analyseBundle,
 	getBundleSize,
 	parseWorkerBundle,
+	StartupModuleEvaluationError,
 	summarizeStartupProfile,
 } from "@cloudflare/deploy-helpers/startup-profile";
 import { getWranglerTmpDir, UserError } from "@cloudflare/workers-utils";
@@ -77,7 +78,21 @@ async function checkStartupHandler(
 	const parsedWorkerBundle = await parseWorkerBundle(workerBundle);
 	const bundleSize = await getBundleSize(parsedWorkerBundle);
 	const cpuProfileResult = await spinnerWhile({
-		promise: analyseBundle(parsedWorkerBundle),
+		promise: analyseBundle(parsedWorkerBundle, {
+			failOnModuleEvaluationError: true,
+		}).catch(async (error: unknown) => {
+			// Keep the profile of a failed evaluation for debugging, but still fail.
+			if (
+				error instanceof StartupModuleEvaluationError &&
+				error.profile !== undefined
+			) {
+				await writeFile(outfile, JSON.stringify(error.profile));
+				logger.log(
+					`CPU Profile of the failed startup has been written to ${outfile}.`
+				);
+			}
+			throw error;
+		}),
 		startMessage: "Analysing",
 		endMessage: chalk.green("Startup phase analysed"),
 	});
