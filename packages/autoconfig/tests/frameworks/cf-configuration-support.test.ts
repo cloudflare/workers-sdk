@@ -7,7 +7,6 @@ import {
 const WRANGLER_ONLY_FRAMEWORKS = [
 	"analog",
 	"qwik",
-	"svelte-kit",
 	"vike",
 	"waku",
 ] as const;
@@ -62,6 +61,7 @@ describe("cf framework configuration support", () => {
 		"react-router",
 		"solid-start",
 		"static",
+		"svelte-kit",
 		"tanstack-start",
 		"vite",
 	] as const)("allows %s projects when targeting cf", (id, { expect }) => {
