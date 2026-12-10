@@ -21,12 +21,15 @@ export function globsToRegExps(
 	// change `lastIndex` as paths are matched, and we want to reuse `RegExp`s.
 	// So, reconstruct each `RegExp` without any flags.
 	const compile = (glob: string) => {
-		// A glob starting with `**/` already matches any prefix, so anchoring it
-		// at the start doesn't change what it matches. It does stop the engine
-		// retrying the match from every position in the path, which backtracks
-		// through the globstar and costs time quadratic in the path's length
-		// whenever the path doesn't match.
-		const prefix = glob.startsWith("**/") ? "^" : "";
+		// A glob starting with `**/*` (e.g. `**/*.wasm`) already matches any
+		// prefix, as the globstar consumes whole directories and the `*` the start
+		// of the file name. So anchoring it at the start doesn't change what it
+		// matches. It does stop the engine retrying the match from every position
+		// in the path, which backtracks through the globstar and costs time
+		// quadratic in the path's length whenever the path doesn't match.
+		// Globs whose first segment starts with a literal (e.g. `**/foo.txt`) are
+		// left unanchored, as they also match in the middle of a segment.
+		const prefix = /^\*\*\/\*(?!\*)/.test(glob) ? "^" : "";
 		return new RegExp(prefix + globToRegexp(glob, opts).source + suffix);
 	};
 	for (const glob of globs) {

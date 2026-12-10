@@ -77,9 +77,9 @@ test("module rules from `**/*.ext` globs stay cheap on non-matching specifiers",
 	]);
 
 	// Matching itself is unaffected: `**/` already matches any directory prefix
-	expect(rules.find((rule) => testRegExps(rule.include, "data.txt"))?.type).toBe(
-		"Text"
-	);
+	expect(
+		rules.find((rule) => testRegExps(rule.include, "data.txt"))?.type
+	).toBe("Text");
 	expect(
 		rules.find((rule) => testRegExps(rule.include, "/abs/path/to/data.sql"))
 			?.type
@@ -105,4 +105,37 @@ test("module rules from `**/*.ext` globs stay cheap on non-matching specifiers",
 	}
 	const perLookupMs = (performance.now() - start) / iterations;
 	expect(perLookupMs).toBeLessThan(0.1);
+});
+
+test("globsToRegExps/testRegExps: anchoring `**/*` globs doesn't change what they match", ({
+	expect,
+}) => {
+	// `**/*.ext` globs are anchored at the start, which avoids quadratic
+	// backtracking on paths that don't match (https://github.com/cloudflare/workers-sdk/issues/16271)
+	const anchored = globsToRegExps(["**/*.wasm", "**/*.wasm?module"], {
+		endAnchor: true,
+	});
+	for (const regExp of anchored.include) {
+		expect(regExp.source.startsWith("^")).toBe(true);
+	}
+	expect(testRegExps(anchored, "foo.wasm")).toBe(true);
+	expect(testRegExps(anchored, "barfoo.wasm")).toBe(true);
+	expect(testRegExps(anchored, "/abs/path/to/foo.wasm")).toBe(true);
+	expect(testRegExps(anchored, "a/b/foo.wasm?module")).toBe(true);
+	expect(testRegExps(anchored, "foo.wasm.js")).toBe(false);
+	expect(testRegExps(anchored, "src/index.ts")).toBe(false);
+
+	// Globs that start with a literal can match from the middle of a segment, so
+	// they're left unanchored to keep matching what they always matched
+	const literal = globsToRegExps(["**/foo.txt"], { endAnchor: true });
+	expect(literal.include[0].source.startsWith("^")).toBe(false);
+	expect(testRegExps(literal, "foo.txt")).toBe(true);
+	expect(testRegExps(literal, "a/foo.txt")).toBe(true);
+	expect(testRegExps(literal, "barfoo.txt")).toBe(true);
+
+	// Excludes are anchored the same way
+	const withExclude = globsToRegExps(["**/*.js", "!**/*.test.js"]);
+	expect(withExclude.exclude[0].source.startsWith("^")).toBe(true);
+	expect(testRegExps(withExclude, "src/a.js")).toBe(true);
+	expect(testRegExps(withExclude, "src/a.test.js")).toBe(false);
 });
