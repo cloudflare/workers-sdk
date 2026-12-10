@@ -571,6 +571,38 @@ describe("createTestServer", () => {
 		);
 	});
 
+	it("runs remote bindings locally when remote bindings are disabled", async ({
+		expect,
+	}) => {
+		await writeBuild({
+			projectDir: "app",
+			workers: {
+				default: {
+					config: {
+						name: "app",
+						env: { KV: { type: "kv", id: "abc", dev: { remote: true } } },
+					},
+					script: `export default {
+						async fetch(request, env) {
+							await env.KV.put("key", "local");
+							return new Response(await env.KV.get("key"));
+						},
+					};`,
+				},
+			},
+		});
+		const server = createTestServer({
+			workers: [{ projectDir: "app" }],
+			remoteBindings: false,
+		});
+		onTestFinished(server.close);
+
+		await server.listen();
+
+		expect(maybeStartOrUpdateRemoteProxySession).not.toHaveBeenCalled();
+		expect(await (await server.fetch("/")).text()).toBe("local");
+	});
+
 	it("disposes the remote sessions when the runtime fails to start", async ({
 		expect,
 	}) => {
