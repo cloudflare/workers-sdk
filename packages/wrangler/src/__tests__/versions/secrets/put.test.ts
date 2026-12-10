@@ -91,6 +91,17 @@ describe("versions secret put", () => {
 
 	describe("(non-interactive)", () => {
 		const mockStdIn = useMockStdin({ isTTY: false });
+		test("errors when stdin has no data (non-interactive)", async ({
+			expect,
+		}) => {
+			mockStdIn.send();
+			await expect(
+				runWrangler("versions secret put NEW_SECRET --name script-name")
+			).rejects.toThrowErrorMatchingInlineSnapshot(
+				`[Error: No secret value was provided on stdin. Pipe the secret value into this command, or run it in an interactive terminal to be prompted for it.]`
+			);
+		});
+
 		test("can add a new secret (non-interactive)", async ({ expect }) => {
 			mockPatchLatestVersion(expect, (patch) => {
 				expectSecretPatch(expect, patch, { NEW_SECRET: "the-secret" });

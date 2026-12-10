@@ -161,6 +161,15 @@ describe("wrangler preview", () => {
 		describe("put", () => {
 			const mockStdIn = useMockStdin({ isTTY: false });
 
+			test("errors when stdin has no data", async ({ expect }) => {
+				mockStdIn.send();
+				await expect(
+					runWrangler(
+						"preview secret put API_KEY --name test-preview --worker-name test-worker"
+					)
+				).rejects.toThrow(/No secret value was provided on stdin/);
+			});
+
 			test("creates a new Preview deployment with the secret", async ({
 				expect,
 			}) => {

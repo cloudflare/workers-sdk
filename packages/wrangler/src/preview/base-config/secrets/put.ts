@@ -6,7 +6,10 @@ import { createCommand } from "../../../core/create-command";
 import { prompt } from "../../../dialogs";
 import { logger } from "../../../logger";
 import { requireAuth } from "../../../user";
-import { readFromStdin, trimTrailingWhitespace } from "../../../utils/std";
+import {
+	readSecretFromStdin,
+	trimTrailingWhitespace,
+} from "../../../utils/std";
 import { toSecretBindingsPatch } from "../../secrets";
 import { rejectUnsupportedPreviewArgs } from ".";
 
@@ -39,11 +42,11 @@ export const previewBaseConfigSecretPutCommand = createCommand({
 	handler: async function previewBaseConfigSecretPutHandler(args, { config }) {
 		const workerName = resolveWorkerName(args, config);
 		const accountId = await requireAuth(config);
-		const secretValue = trimTrailingWhitespace(
-			process.stdin.isTTY
-				? await prompt("Enter a secret value:", { isSecret: true })
-				: await readFromStdin()
-		);
+		const secretValue = process.stdin.isTTY
+			? trimTrailingWhitespace(
+					await prompt("Enter a secret value:", { isSecret: true })
+				)
+			: await readSecretFromStdin();
 
 		logger.log(
 			`🌀 Creating the secret for the Preview base config on the Worker "${workerName}"${args.env ? ` (${args.env})` : ""}`

@@ -1,9 +1,29 @@
+import { UserError } from "@cloudflare/workers-utils";
+
 /**
  * Remove trailing white space from inputs.
  * Matching Wrangler legacy behavior with handling inputs
  */
 export function trimTrailingWhitespace(str: string) {
 	return str.trimEnd();
+}
+
+/**
+ * Read a secret value piped into stdin.
+ *
+ * Trailing whitespace is removed, as for an interactively entered value.
+ * Nothing piped in (for example when stdin is closed) would otherwise upload an
+ * empty secret and report success, so it is reported as an error instead.
+ */
+export async function readSecretFromStdin(): Promise<string> {
+	const secretValue = trimTrailingWhitespace(await readFromStdin());
+	if (!secretValue) {
+		throw new UserError(
+			"No secret value was provided on stdin. Pipe the secret value into this command, or run it in an interactive terminal to be prompted for it.",
+			{ telemetryMessage: "secret stdin missing value" }
+		);
+	}
+	return secretValue;
 }
 
 /**

@@ -19,7 +19,7 @@ import { logger } from "../../logger";
 import * as metrics from "../../metrics";
 import { parseBulkInputToObject } from "../../secret";
 import { requireAuth } from "../../user";
-import { readFromStdin, trimTrailingWhitespace } from "../../utils/std";
+import { readSecretFromStdin, trimTrailingWhitespace } from "../../utils/std";
 import { PAGES_CONFIG_CACHE_FILENAME } from "../constants";
 import { EXIT_CODE_INVALID_PAGES_CONFIG } from "../errors";
 import type { PagesProject } from "../download-config";
@@ -157,11 +157,11 @@ export const pagesSecretPutCommand = createCommand({
 			args.projectName
 		);
 
-		const secretValue = trimTrailingWhitespace(
-			isInteractive()
-				? await prompt("Enter a secret value:", { isSecret: true })
-				: await readFromStdin()
-		);
+		const secretValue = isInteractive()
+			? trimTrailingWhitespace(
+					await prompt("Enter a secret value:", { isSecret: true })
+				)
+			: await readSecretFromStdin();
 
 		logger.log(
 			`🌀 Creating the secret for the Pages project "${project.name}" (${env})`

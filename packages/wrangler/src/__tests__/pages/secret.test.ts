@@ -212,6 +212,32 @@ describe("wrangler pages secret", () => {
 				expect(std.err).toMatchInlineSnapshot(`""`);
 			});
 
+			it("should error if stdin has no data", async ({ expect }) => {
+				msw.use(
+					http.get("*/accounts/:accountId/pages/projects/:project", async () =>
+						HttpResponse.json(
+							createFetchResult({
+								name: "some-project-name",
+								deployment_configs: {
+									production: { wrangler_config_hash: "wch" },
+									preview: {},
+								},
+							})
+						)
+					),
+					http.patch(
+						"*/accounts/:accountId/pages/projects/:project",
+						async () => {
+							throw new Error("the secret must not be uploaded");
+						}
+					)
+				);
+				mockStdIn.send();
+				await expect(
+					runWrangler("pages secret put the-key --project some-project-name")
+				).rejects.toThrow(/No secret value was provided on stdin/);
+			});
+
 			it("should create a secret, from piped input", async ({ expect }) => {
 				mockProjectRequests(expect, { name: "the-key", text: "the-secret" });
 				// Pipe the secret in as three chunks to test that we reconstitute it correctly.
