@@ -581,6 +581,7 @@ async function deployWorker(
 					d1ListCommand: options.d1ListCommand,
 					d1DeleteCommand: options.d1DeleteCommand,
 					provisioningRecovery: options.provisioningRecovery,
+					dispatchNamespace: props.dispatchNamespace,
 				}
 			);
 		}

@@ -1,5 +1,6 @@
 import { rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { getSettings } from "@cloudflare/deploy-helpers";
 import {
 	readWranglerConfig,
 	runInTempDir,
@@ -122,6 +123,94 @@ describe("resource provisioning", () => {
 		`);
 		expect(std.err).toMatchInlineSnapshot(`""`);
 		expect(std.warn).toMatchInlineSnapshot(`""`);
+	});
+
+	describe("with --dispatch-namespace", () => {
+		beforeEach(() => {
+			writeWranglerConfig({
+				main: "index.js",
+				vars: { MY_VAR: "value" },
+				kv_namespaces: [{ binding: "KV" }],
+			});
+		});
+
+		it("should inherit bindings from the dispatch namespace Worker's settings", async ({
+			expect,
+		}) => {
+			mockServiceScriptData({
+				dispatchNamespace: "my-namespace",
+				script: { id: "test-name" },
+			});
+			msw.use(
+				http.get(
+					"*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/secrets",
+					() => HttpResponse.json(createFetchResult([]))
+				),
+				http.get(
+					"*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/settings",
+					() =>
+						HttpResponse.json(
+							createFetchResult({
+								bindings: [
+									{ type: "kv_namespace", name: "KV", namespace_id: "kv-id" },
+								],
+							})
+						)
+				)
+			);
+			mockUploadWorkerRequest({
+				useOldUploadApi: true,
+				expectedDispatchNamespace: "my-namespace",
+				expectedBindings: [
+					{ name: "MY_VAR", type: "plain_text", text: "value" },
+					{ name: "KV", type: "inherit" },
+				],
+			});
+
+			await runWrangler(
+				"deploy --dispatch-namespace my-namespace --x-auto-create=false"
+			);
+			expect(std.out).toContain("env.KV (inherited)");
+		});
+
+		it("should not fetch secrets for a new Worker in a dispatch namespace", async ({
+			expect,
+		}) => {
+			writeWranglerConfig({ main: "index.js", vars: { MY_VAR: "value" } });
+			mockServiceScriptData({ dispatchNamespace: "my-namespace" });
+			let secretsFetched = false;
+			let settingsFetched = false;
+			msw.use(
+				http.get(
+					"*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/secrets",
+					() => {
+						secretsFetched = true;
+						return HttpResponse.json(createFetchResult([]));
+					}
+				),
+				http.get(
+					"*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/settings",
+					() => {
+						settingsFetched = true;
+						return HttpResponse.json(
+							createFetchResult(null, false, [
+								{ code: 10007, message: "workers.api.error.script_not_found" },
+							]),
+							{ status: 404 }
+						);
+					}
+				)
+			);
+			mockUploadWorkerRequest({
+				useOldUploadApi: true,
+				expectedDispatchNamespace: "my-namespace",
+			});
+
+			await runWrangler("deploy --dispatch-namespace my-namespace");
+			expect(std.out).toContain("Uploaded test-name");
+			expect(secretsFetched).toBe(false);
+			expect(settingsFetched).toBe(true);
+		});
 	});
 
 	it("auto-provisions Queue, Dispatch Namespace, and Flagship bindings", async ({
@@ -2729,3 +2818,39 @@ function mockCreateAgentMemoryNamespace(
 		)
 	);
 }
+
+describe("getSettings", () => {
+	mockAccountId();
+	mockApiToken();
+
+	it("should fetch settings from the dispatch namespace when one is given", async ({
+		expect,
+	}) => {
+		msw.use(
+			http.get(
+				"*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/settings",
+				({ params }) => {
+					expect(params.namespace).toBe("my-namespace");
+					expect(params.scriptName).toBe("test-name");
+					return HttpResponse.json(
+						createFetchResult({
+							bindings: [
+								{ type: "kv_namespace", name: "KV", namespace_id: "kv-id" },
+							],
+						})
+					);
+				}
+			)
+		);
+
+		const settings = await getSettings(
+			{},
+			"some-account-id",
+			"test-name",
+			"my-namespace"
+		);
+		expect(settings.bindings).toEqual([
+			{ type: "kv_namespace", name: "KV", namespace_id: "kv-id" },
+		]);
+	});
+});
