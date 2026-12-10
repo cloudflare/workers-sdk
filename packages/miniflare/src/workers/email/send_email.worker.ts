@@ -4,12 +4,17 @@ import { LogLevel } from "miniflare:shared";
 import PostalMime from "postal-mime";
 import { CoreBindings } from "../core/constants";
 import { extractEmailAddress, formatEmailAddress } from "./address";
-import { captureRawForJsonRow, captureTextAndHtmlForJsonRow } from "./capture";
+import {
+	base64ToBytes,
+	captureRawForJsonRow,
+	captureTextAndHtmlForJsonRow,
+} from "./capture";
 import {
 	contentByteLength,
 	getParsedEmailCaptureFields,
 } from "./capture-metadata";
 import { type MiniflareEmailMessage as EmailMessage } from "./email.worker";
+import { normalizeBase64 } from "./input-validation";
 import { logEmailToLoopback, storeEmailTempFile } from "./loopback";
 import {
 	messageIdToStorageId,
@@ -39,6 +44,26 @@ function getAttachmentExtension(filename: string): string {
 		/^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(extension)
 		? extension
 		: "bin";
+}
+
+/**
+ * Returns the bytes a MessageBuilder attachment carries.
+ *
+ * The binding documents string content as base64, so the local capture has to
+ * decode it to match what production sends. A string that is not valid base64
+ * is kept as-is, as before, so capture does not start failing for it.
+ *
+ * @param content - Attachment content passed to `send()`.
+ * @returns The decoded bytes, or `content` unchanged.
+ */
+function decodeAttachmentContent(
+	content: string | ArrayBuffer | ArrayBufferView
+): string | ArrayBuffer | ArrayBufferView {
+	if (typeof content !== "string") {
+		return content;
+	}
+	const normalized = normalizeBase64(content);
+	return normalized === undefined ? content : base64ToBytes(normalized);
 }
 
 /**
@@ -336,13 +361,16 @@ export class SendEmailBinding extends WorkerEntrypoint<SendEmailEnv> {
 			const ccRecipients = normalizeRecipients(builder.cc);
 			const bccRecipients = normalizeRecipients(builder.bcc);
 
+			const attachmentContents = (builder.attachments ?? []).map((attachment) =>
+				decodeAttachmentContent(attachment.content)
+			);
 			const sentAttachments: StoredEmailAttachment[] = (
 				builder.attachments ?? []
-			).map((attachment) => ({
+			).map((attachment, index) => ({
 				filename: attachment.filename,
 				contentType: attachment.type,
 				disposition: attachment.disposition ?? "attachment",
-				size: contentByteLength(attachment.content),
+				size: contentByteLength(attachmentContents[index]),
 			}));
 
 			// Complete the workerd-side capture before resolving send()
@@ -400,7 +428,7 @@ export class SendEmailBinding extends WorkerEntrypoint<SendEmailEnv> {
 							const extension = getAttachmentExtension(attachment.filename);
 
 							const attachmentPath = await this.storeTempFile(
-								attachment.content,
+								attachmentContents[index],
 								extension,
 								"email-attachment",
 								`${id}-${index + 1}`

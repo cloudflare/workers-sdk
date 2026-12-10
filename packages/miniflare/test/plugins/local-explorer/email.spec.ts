@@ -1454,7 +1454,8 @@ describe("Local Explorer email API", () => {
 					filename: "hello.txt",
 					contentType: "text/plain",
 					disposition: "attachment",
-					size: 8,
+					// "SGVsbG8=" decodes to the five bytes of "Hello".
+					size: 5,
 				},
 			],
 		});
@@ -1522,7 +1523,7 @@ describe("Local Explorer email API", () => {
 					filename: "hello.txt",
 					contentType: "text/plain",
 					disposition: "attachment",
-					size: 8,
+					size: 5,
 				},
 			],
 		});
