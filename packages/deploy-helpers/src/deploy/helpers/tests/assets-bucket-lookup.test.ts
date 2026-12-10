@@ -39,7 +39,7 @@ vi.mock("node:fs", async (importOriginal) => {
 
 vi.mock("../hash", () => ({
 	createFileHasher: async () => (filepath: string) => {
-		const name = filepath.split("/").pop() ?? "";
+		const name = filepath.split(/[\\/]/).pop() ?? "";
 		// Two files sharing a hash, to pin down which entry the bucket mapping
 		// resolves a duplicate hash to.
 		if (name === "dup-a.txt" || name === "dup-b.txt") {
