@@ -384,6 +384,7 @@ describe("unstable_getMiniflareWorkerOptions", () => {
 								success_retention: "3 days",
 								error_retention: 86400000,
 							},
+							type: "example",
 						},
 					],
 				},

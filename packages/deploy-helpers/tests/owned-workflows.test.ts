@@ -38,6 +38,27 @@ describe("getWorkflowsOwnedByScript", () => {
 			{ name: "orders", jurisdiction: "us" },
 		]);
 	});
+
+	it("keeps the type of a Workflow declared only by a binding", ({
+		expect,
+	}) => {
+		expect(
+			getWorkflowsOwnedByScript(
+				{
+					workflows: [
+						{
+							binding: "GREETING",
+							name: "greeting",
+							class_name: "GreetingWorkflow",
+							type: "example",
+						},
+					],
+					exports: {},
+				},
+				"my-worker"
+			)
+		).toMatchObject([{ name: "greeting", type: "example" }]);
+	});
 });
 
 describe("validateOwnedWorkflowDeclarations", () => {
@@ -65,6 +86,31 @@ describe("validateOwnedWorkflowDeclarations", () => {
 				"my-worker"
 			)
 		).not.toThrow();
+	});
+
+	it("errors when a binding sets the type of a Workflow declared in exports", ({
+		expect,
+	}) => {
+		expect(() =>
+			validateOwnedWorkflowDeclarations(
+				{
+					workflows: [
+						{
+							binding: "GREETING",
+							name: "greeting",
+							class_name: "GreetingWorkflow",
+							type: "example",
+						},
+					],
+					exports: {
+						GreetingWorkflow: { type: "workflow", name: "greeting" },
+					},
+				},
+				"my-worker"
+			)
+		).toThrow(
+			'"workflows[0].type" configures the Workflow "greeting", which "exports.GreetingWorkflow" declares. Workflow exports cannot set a type yet, so declare this Workflow only in "workflows" to set its type.'
+		);
 	});
 
 	it("errors when a binding and an export declare the same Workflow with different classes", ({

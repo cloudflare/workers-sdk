@@ -180,6 +180,35 @@ describe("Workflow event migration", () => {
 	});
 });
 
+describe("Workflow type migration", () => {
+	it("reports a Workflow type instead of migrating it", ({ expect }) => {
+		const result = convert({
+			name: "app",
+			compatibility_date: "2026-09-23",
+			workflows: [
+				{
+					binding: "JOBS",
+					name: "jobs",
+					class_name: "Jobs",
+					type: "example",
+				},
+			],
+		});
+		expect(
+			result.followUps.filter(({ code }) => code !== "self-binding")
+		).toMatchObject([
+			{
+				code: "unsupported-workflow-type",
+				blocking: true,
+				sourcePath: "workflows.0",
+				message: expect.stringContaining("`jobs`"),
+			},
+		]);
+		expect(result.output).toContain("Jobs: exports.workflow({");
+		expect(result.output).not.toContain('"example"');
+	});
+});
+
 describe("Wrangler Worker configuration conversion", () => {
 	it("converts core settings, triggers, bindings, and exports", ({
 		expect,

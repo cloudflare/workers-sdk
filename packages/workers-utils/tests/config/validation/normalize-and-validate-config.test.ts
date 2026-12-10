@@ -9930,6 +9930,54 @@ describe("normalizeAndValidateConfig()", () => {
 				`);
 			});
 
+			it("should accept a workflow type and keep it unchanged", ({
+				expect,
+			}) => {
+				const workflow = {
+					binding: "MY_WORKFLOW",
+					name: "my-workflow",
+					class_name: "MyWorkflow",
+					type: "example",
+				};
+				const { config, diagnostics } = normalizeAndValidateConfig(
+					{ workflows: [workflow] },
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(config.workflows).toEqual([workflow]);
+				expect(diagnostics.hasErrors()).toBe(false);
+				expect(diagnostics.hasWarnings()).toBe(false);
+			});
+
+			it.for([
+				{ name: "an empty string", type: "" },
+				{ name: "a number", type: 1 },
+				{ name: "an object", type: { name: "example" } },
+			])("should error if a workflow type is $name", ({ type }, { expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						workflows: [
+							{
+								binding: "MY_WORKFLOW",
+								name: "my-workflow",
+								class_name: "MyWorkflow",
+								// @ts-expect-error purposely using an invalid value
+								type,
+							},
+						],
+					},
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.renderErrors()).toContain(
+					`"workflows[0]" bindings "type" field must be a non-empty string, but got ${JSON.stringify(type)}.`
+				);
+			});
+
 			it("should accept valid workflow bindings", ({ expect }) => {
 				const { diagnostics } = normalizeAndValidateConfig(
 					{

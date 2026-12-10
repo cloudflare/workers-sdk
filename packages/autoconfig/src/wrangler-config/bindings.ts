@@ -744,6 +744,15 @@ export function convertBindings(
 				);
 				continue;
 			}
+			if (hasOwn(entry, "type")) {
+				report(
+					createFollowUp(
+						"unsupported-workflow-type",
+						`The Workflow \`${String(entry.name)}\` at \`${sourcePath}\` sets \`type\`, which the new configuration cannot express yet, so its type was not migrated.`,
+						{ sourcePath }
+					)
+				);
+			}
 
 			// A Workflow defined by another Worker keeps its settings on that
 			// Worker's export; this Worker only binds to it. A Workflow this Worker

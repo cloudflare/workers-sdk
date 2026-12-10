@@ -3434,6 +3434,25 @@ function validateWorkflowJurisdiction(
 }
 
 /**
+ * Check the optional `type` setting of a Workflow binding. Its values are
+ * validated by the Workflows API, so only its shape is checked here.
+ */
+function validateWorkflowType(
+	diagnostics: Diagnostics,
+	field: string,
+	value: Record<string, unknown>
+): boolean {
+	const { type } = value;
+	if (type === undefined || (typeof type === "string" && type.length > 0)) {
+		return true;
+	}
+	diagnostics.errors.push(
+		`"${field}" bindings "type" field must be a non-empty string, but got ${JSON.stringify(type)}.`
+	);
+	return false;
+}
+
+/**
  * Check that the given field is a valid "workflow" binding object.
  */
 const validateWorkflowBinding: ValidatorFn = (diagnostics, field, value) => {
@@ -3506,6 +3525,7 @@ const validateWorkflowBinding: ValidatorFn = (diagnostics, field, value) => {
 	isValid =
 		validateWorkflowJurisdiction(diagnostics, field, "bindings", settings) &&
 		isValid;
+	isValid = validateWorkflowType(diagnostics, field, settings) && isValid;
 
 	validateAdditionalProperties(diagnostics, field, Object.keys(value), [
 		"binding",
@@ -3517,6 +3537,7 @@ const validateWorkflowBinding: ValidatorFn = (diagnostics, field, value) => {
 		"schedules",
 		"default_retention",
 		"jurisdiction",
+		"type",
 	]);
 
 	return isValid;

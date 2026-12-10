@@ -1059,6 +1059,11 @@ export type WorkflowBinding = {
 	 * when the Workflow is created and cannot be changed afterwards.
 	 */
 	jurisdiction?: WorkflowJurisdiction;
+	/**
+	 * Optional type of the Workflow. Wrangler sends it to the Workflows API, which validates it and
+	 * refuses to change the type of an existing Workflow. When omitted, the Workflow keeps its type.
+	 */
+	type?: string;
 };
 
 type ConnectHandlerConfigBase = {
