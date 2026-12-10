@@ -4,7 +4,10 @@ export const mswAccessHandlers = [
 	http.get("https://access-protected.com/", () => {
 		return HttpResponse.json(null, {
 			status: 302,
-			headers: { location: "access-protected-com.cloudflareaccess.com" },
+			headers: {
+				location:
+					"https://access-protected-com.cloudflareaccess.com/cdn-cgi/access/login/access-protected.com",
+			},
 		});
 	}),
 	http.get("https://not-access-protected.com/", () => {

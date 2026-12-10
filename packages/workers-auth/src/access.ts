@@ -22,6 +22,27 @@ function buildProbeUrl(domain: string, previewToken?: string): string {
 }
 
 /**
+ * Whether a redirect `Location` points at a Cloudflare Access team domain,
+ * i.e. an `https:` URL whose host is `<team>.cloudflareaccess.com`.
+ *
+ * The URL is parsed rather than substring-matched so that lookalike hosts
+ * (`team.cloudflareaccess.com.example.test`) and unrelated URLs that merely
+ * mention the Access domain (e.g. in a query string) are not mistaken for an
+ * Access login redirect.
+ */
+function isCloudflareAccessRedirect(location: string | null): boolean {
+	if (!location) {
+		return false;
+	}
+	try {
+		const { protocol, hostname } = new URL(location);
+		return protocol === "https:" && hostname.endsWith(".cloudflareaccess.com");
+	} catch {
+		return false;
+	}
+}
+
+/**
  * Clear internal caches. Exported for use in tests only.
  */
 export function clearAccessCaches(): void {
@@ -34,9 +55,10 @@ export function clearAccessCaches(): void {
 /**
  * Probe a domain to detect whether it is sitting behind Cloudflare Access.
  *
- * A 302 to `cloudflareaccess.com` is the canonical signal. Service-auth-only
- * Access applications return a hard 403 instead and are therefore not detected
- * here — see {@link getAccessHeaders} for how this is handled.
+ * A 302 to an `https://<team>.cloudflareaccess.com` URL is the canonical
+ * signal. Service-auth-only Access applications return a hard 403 instead and
+ * are therefore not detected here — see {@link getAccessHeaders} for how this
+ * is handled.
  *
  * When `previewToken` is supplied it is added as the `cf_workers_preview_token`
  * query parameter so the probe activates an unpublished worker's edge-preview
@@ -73,10 +95,9 @@ export async function domainUsesAccess(
 			signal: controller.signal,
 		});
 		clearTimeout(cancel);
-		const usesAccess = !!(
+		const usesAccess =
 			output.status === 302 &&
-			output.headers.get("location")?.includes("cloudflareaccess.com")
-		);
+			isCloudflareAccessRedirect(output.headers.get("location"));
 		// A token-bearing probe can miss Access if its preview route isn't live
 		// yet, and refreshed tokens reuse the same host. Only cache positive
 		// results for those probes so a later token is probed again.

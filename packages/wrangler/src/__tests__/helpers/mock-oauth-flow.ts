@@ -119,7 +119,9 @@ export const mockOAuthFlow = () => {
 					};
 					if (usesAccess) {
 						status = 302;
-						headers = { location: "cloudflareaccess.com" };
+						headers = {
+							location: `https://team.cloudflareaccess.com/cdn-cgi/access/login/${domain}`,
+						};
 					}
 					return HttpResponse.json(null, { status: status, headers });
 				},
