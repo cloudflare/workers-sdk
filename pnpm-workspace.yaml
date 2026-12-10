@@ -45,8 +45,8 @@ catalog:
   tsdown: "0.22.14"
   "@types/node": 22.15.17
   typescript: 6.0.3
-  undici: 7.30.2
-  undici-types: 7.30.2
+  undici: 8.13.1
+  undici-types: 8.13.1
   vitest: 5.0.4
   vite: 8.3.4
   esbuild: 0.28.2

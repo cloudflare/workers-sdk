@@ -57,7 +57,7 @@
 		"@cloudflare/remote-bindings": "workspace:*",
 		"@cloudflare/workers-shared": "workspace:*",
 		"@cloudflare/workers-tsconfig": "workspace:*",
-		"@cloudflare/workers-types": "5.20261201.1",
+		"@cloudflare/workers-types": "5.20261208.1",
 		"@cloudflare/workers-utils": "0.64.0",
 		"@remix-run/node-fetch-server": "1.0.0",
 		"@types/node": "22.15.17",
