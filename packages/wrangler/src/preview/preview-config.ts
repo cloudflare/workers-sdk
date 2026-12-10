@@ -1,5 +1,6 @@
 import { extractConfigBindings } from "@cloudflare/deploy-helpers";
 import { UserError } from "@cloudflare/workers-utils";
+import { FEDERATED_CREDENTIAL_FIELDS } from "@cloudflare/workers-utils/config";
 import { omitNullish } from "../utils/omit-nullish";
 import type {
 	Binding,
@@ -9,10 +10,22 @@ import type {
 import type {
 	Config,
 	Environment,
+	FederatedCredential,
+	FederatedCredentialProvider,
 	PreviewsConfig,
 } from "@cloudflare/workers-utils/config";
 
 export const REPLACE_ME = "<REPLACE_ME>";
+
+// The fields naming the provider's identity, which `<REPLACE_ME>` stands in
+// for, as it does for other bindings' resource IDs.
+const FEDERATED_CREDENTIAL_IDS: Record<FederatedCredentialProvider, string[]> =
+	{
+		aws: ["role_arn"],
+		gcp: ["workload_identity_provider"],
+		anthropic: ["organization_id", "federation_rule_id"],
+		openai: ["identity_provider_id", "service_account_id"],
+	};
 
 export type PreviewTopLevelSettings = {
 	[
@@ -490,6 +503,9 @@ export function convertBinding(
 		case "media":
 			config = { media: { binding: name } };
 			break;
+		case "otlp":
+			config = { otlp: { binding: name } };
+			break;
 		case "send_email":
 			config = {
 				send_email: [
@@ -753,6 +769,19 @@ export function convertBinding(
 				],
 			};
 			break;
+		case "realtimekit":
+			if (binding.app_id === undefined) {
+				break;
+			}
+			config = {
+				realtimekit: [
+					{
+						binding: name,
+						app_id: usePlaceholderValue ? REPLACE_ME : binding.app_id,
+					},
+				],
+			};
+			break;
 		case "ratelimit":
 			if (binding.namespace_id === undefined || binding.simple === undefined) {
 				break;
@@ -785,6 +814,50 @@ export function convertBinding(
 		case "worker_loader":
 			config = { worker_loaders: [{ binding: name }] };
 			break;
+		case "oidc_token":
+			if (binding.audience === undefined) {
+				break;
+			}
+			config = {
+				oidc_tokens: [
+					{
+						binding: name,
+						audience: usePlaceholderValue ? REPLACE_ME : binding.audience,
+						...((binding.alg === "ES256" || binding.alg === "RS256") && {
+							alg: binding.alg,
+						}),
+					},
+				],
+			};
+			break;
+		case "federated_credential": {
+			if (
+				binding.provider === undefined ||
+				!Object.hasOwn(FEDERATED_CREDENTIAL_FIELDS, binding.provider)
+			) {
+				break;
+			}
+			const provider = binding.provider as FederatedCredentialProvider;
+			const { required, optional } = FEDERATED_CREDENTIAL_FIELDS[provider];
+			const credential: Record<string, unknown> = { binding: name, provider };
+			// Only the fields Wrangler knows, so a field the API adds later doesn't
+			// make the pulled config invalid.
+			for (const key of [...required, ...optional, "audience"]) {
+				const value = binding[key as keyof Binding];
+				if (value !== undefined) {
+					credential[key] = value;
+				}
+			}
+			for (const id of FEDERATED_CREDENTIAL_IDS[provider]) {
+				if (usePlaceholderValue || credential[id] === undefined) {
+					credential[id] = REPLACE_ME;
+				}
+			}
+			config = {
+				federated_credentials: [credential as unknown as FederatedCredential],
+			};
+			break;
+		}
 		default:
 			break;
 	}

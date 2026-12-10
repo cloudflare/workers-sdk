@@ -12,10 +12,10 @@ import {
 	UserError,
 } from "@cloudflare/workers-utils";
 import { configFileName } from "@cloudflare/workers-utils/config";
+import { fetch } from "@cloudflare/workers-utils/http-transport";
 import chalk from "chalk";
 import md5File from "md5-file";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
-import { fetch } from "undici";
 import { fetchResult } from "../cfetch";
 import { createCommand } from "../core/create-command";
 import { getLocalPersistencePath } from "../dev/get-local-persistence-path";
@@ -79,7 +79,7 @@ export const d1ExecuteCommand = createCommand({
 		local: {
 			type: "boolean",
 			description:
-				"Execute commands/files against a local DB for use with wrangler dev",
+				"Execute commands/files against a local DB for use with wrangler dev (default)",
 		},
 		remote: {
 			type: "boolean",

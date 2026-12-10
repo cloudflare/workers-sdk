@@ -25,12 +25,19 @@ class Counter extends DurableObject {
 	}
 }
 
+class Chat extends DurableObject {
+	post(text: string): string {
+		return text;
+	}
+}
+
 class GreetingWorkflow extends WorkflowEntrypoint {}
 
 const entrypoint = {
 	default: { fetch: () => new Response() },
 	Admin,
 	Counter,
+	Chat,
 	GreetingWorkflow,
 };
 
@@ -40,6 +47,7 @@ const auxiliary = defineWorker({
 	entrypoint,
 	exports: {
 		Counter: workerExports.durableObject({ storage: "sqlite" }),
+		Chat: workerExports.durableObject({ storage: "sqlite" }),
 		GreetingWorkflow: workerExports.workflow({ name: "greeting" }),
 	},
 });
@@ -116,7 +124,7 @@ export type WorkerExportNameTest = Assert<
 	Equal<WorkerBinding<Auxiliary>["exportName"], "Admin" | undefined>
 >;
 export type DurableObjectExportNameTest = Assert<
-	Equal<DurableObjectBinding<Auxiliary>["exportName"], "Counter">
+	Equal<DurableObjectBinding<Auxiliary>["exportName"], "Counter" | "Chat">
 >;
 export type WorkflowExportNameTest = Assert<
 	Equal<WorkflowBinding<Auxiliary>["exportName"], "GreetingWorkflow">

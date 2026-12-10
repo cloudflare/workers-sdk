@@ -189,7 +189,7 @@ describe("framework test isolation", () => {
 		const script = `
 			const fs = require('node:fs');
 			const path = require('node:path');
-			const keys = ['npm_config_cache', 'npm_config_store_dir', 'PNPM_HOME', 'YARN_CACHE_FOLDER'];
+			const keys = ['npm_config_cache', 'npm_config_store_dir', 'PNPM_HOME', 'YARN_CACHE_FOLDER', 'XDG_CACHE_HOME'];
 			const dirs = keys.map(key => process.env[key]);
 			for (const dir of dirs) {
 				fs.mkdirSync(dir, { recursive: true });
@@ -215,6 +215,7 @@ describe("framework test isolation", () => {
 			join(`${project}-package-cache`, "pnpm", "store"),
 			join(`${project}-package-cache`, "pnpm"),
 			join(`${project}-package-cache`, "yarn"),
+			join(`${project}-package-cache`, "xdg"),
 		]);
 		execFileSync("git", ["init"], { cwd: project });
 		execFileSync("git", ["add", "."], { cwd: project });

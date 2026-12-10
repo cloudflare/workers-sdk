@@ -10,6 +10,7 @@ import {
 	getDockerPath,
 	UserError,
 } from "@cloudflare/workers-utils";
+import { resolveCfComplianceRegion } from "@cloudflare/workers-utils/compliance";
 import {
 	configFileName,
 	extractBindingsOfType,
@@ -32,6 +33,7 @@ import { logger, runWithLogLevel } from "../../logger";
 import { checkTypesDiff } from "../../type-generation/helpers";
 import { regenerateNewConfigTypes } from "../../type-generation/new-config";
 import {
+	isCfAuthActive,
 	loginOrRefreshIfRequired,
 	requireApiToken,
 	requireAuth,
@@ -563,6 +565,8 @@ async function resolveConfig(
 		experimental: {},
 		streamingTailConsumers: config.streaming_tail_consumers ?? [],
 		access: input.access ?? config.access,
+		imageUrlTransformations:
+			input.imageUrlTransformations ?? config.images?.url_transformations,
 	} satisfies StartDevWorkerOptions;
 
 	if (
@@ -831,6 +835,18 @@ export class ConfigController extends Controller {
 						useRedirectIfAvailable: true,
 					});
 				}
+			}
+			// `cf dev` gives `CLOUDFLARE_COMPLIANCE_REGION` precedence over the
+			// region in `cloudflare.config.ts`, as other cf commands do, rather
+			// than failing when they differ as Wrangler does. Wrangler's helpers
+			// accept the region resolved from the variable as the configured one.
+			if (isCfAuthActive() && newConfig) {
+				fileConfig = {
+					...fileConfig,
+					compliance_region: resolveCfComplianceRegion(
+						newConfig.parsedConfig.complianceRegion
+					),
+				};
 			}
 
 			let watchPaths: string[] = [];

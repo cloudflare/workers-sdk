@@ -108,6 +108,7 @@ describe("prepareContainerImagesForCfConfig", () => {
 			.mockResolvedValue({ aborted: false });
 		vi.stubEnv("CLOUDFLARE_API_TOKEN", "my-token");
 		vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "abc123");
+		vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", undefined);
 	});
 
 	afterEach(() => {
@@ -203,7 +204,7 @@ describe("prepareContainerImagesForCfConfig", () => {
 				apiBase:
 					"https://api.cloudflare.com/client/v4/accounts/standard-account/containers",
 				image: "registry.cloudflare.com/standard-account/standard:latest",
-				complianceRegion: undefined,
+				complianceRegion: "public",
 			},
 			{
 				apiBase:
@@ -212,6 +213,46 @@ describe("prepareContainerImagesForCfConfig", () => {
 				complianceRegion: "fedramp_high",
 			},
 		]);
+	});
+
+	test("prefers the account and region environment variables to the configured settings", async ({
+		expect,
+	}) => {
+		vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "env-account");
+		vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", "fedramp-high");
+		let apiBase: string | undefined;
+		vi.mocked(prepareContainerImagesForDev).mockImplementation(async () => {
+			apiBase = OpenAPI.BASE;
+			return { aborted: false };
+		});
+
+		await prepareContainerImagesForCfConfig({
+			dockerPath: "docker",
+			containerOptions: [
+				{
+					class_name: "FedRampDO",
+					image_uri: "registry.fed.cloudflare.com/fedramp:latest",
+					image_tag: "registry.fed.cloudflare.com/fedramp:latest",
+				},
+			],
+			settings: { accountId: "configured-account", complianceRegion: "public" },
+			logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+		});
+
+		expect(apiBase).toBe(
+			"https://api.fed.cloudflare.com/client/v4/accounts/env-account/containers"
+		);
+		expect(prepareContainerImagesForDev).toHaveBeenCalledWith(
+			expect.objectContaining({
+				containerOptions: [
+					{
+						class_name: "FedRampDO",
+						image_uri: "registry.fed.cloudflare.com/env-account/fedramp:latest",
+						image_tag: "registry.fed.cloudflare.com/fedramp:latest",
+					},
+				],
+			})
+		);
 	});
 
 	test("prepares the sidecar for an image-free Container without registry credentials", async ({

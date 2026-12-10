@@ -22,6 +22,7 @@ export {
 } from "./parse";
 
 export * from "./errors";
+export { createAssetsCopyFilter } from "./assets-copy-filter";
 export { assertNever } from "./assert-never";
 
 export {
@@ -34,7 +35,7 @@ export * from "./constants";
 
 export { mapWorkerMetadataBindings } from "./map-worker-metadata-bindings";
 
-export { printBindings } from "./print-bindings";
+export { describeFederatedCredential, printBindings } from "./print-bindings";
 export type { PrintBindingsOptions } from "./print-bindings";
 
 export {
@@ -103,6 +104,8 @@ export { formatTime } from "./format-time";
 export {
 	getHostFromRoute,
 	getHostFromUrl,
+	getHostnameFromRoute,
+	getWorkerRouteHostname,
 	getWorkerZone,
 	getZoneFromRoute,
 } from "./route-utils";
@@ -132,9 +135,12 @@ export {
 	compareMigrationPaths,
 	getD1MigrationFiles,
 	normalizeRelativePath,
+	readD1Migrations,
 } from "./d1-migrations";
 export type {
 	D1MigrationFile,
 	GetD1MigrationFilesOptions,
+	ReadD1MigrationsOptions,
 } from "./d1-migrations";
+export type { D1Migration } from "./apply-d1-migrations";
 export { normalizeSqlLineEndings, splitSqlQuery } from "./d1-splitter";

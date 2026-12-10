@@ -1,6 +1,6 @@
 {
 	"name": "@cloudflare/vite-plugin",
-	"version": "2.0.0-rc.3",
+	"version": "2.0.2",
 	"description": "Cloudflare plugin for Vite",
 	"keywords": [
 		"cloudflare",
@@ -37,7 +37,7 @@
 	},
 	"scripts": {
 		"build": "tsdown",
-		"check:type": "tsc --build",
+		"check:type": "tsrs --build",
 		"dev": "tsdown --watch",
 		"test": "vitest run",
 		"test:ci": "pnpm test",
@@ -87,10 +87,6 @@
 		"vite": "^7.0.0 || ^8.0.0"
 	},
 	"workers-sdk": {
-		"prerelease": true,
-		"npmPrerelease": {
-			"tag": "rc",
-			"numbered": true
-		}
+		"prerelease": true
 	}
 }

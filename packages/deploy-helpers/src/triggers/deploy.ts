@@ -37,7 +37,11 @@ import {
 	ensureQueuesExistByConfig,
 	updateQueueConsumers,
 } from "./queue-consumers";
-import { getWorkerSubdomain, getWorkersDevSubdomain } from "./subdomain";
+import {
+	getWorkerSubdomain,
+	getWorkersDevSubdomain,
+	getWorkersDevSubdomainIfAccessible,
+} from "./subdomain";
 import { getZoneForRoute } from "./zones";
 import type { JsonLike } from "../deploy/helpers/diff-json";
 import type { TriggerDeployment, TriggerProps } from "../shared/types";
@@ -332,7 +336,7 @@ export async function triggersDeploy(
 	}
 
 	if (!wantWorkersDev && ownedWorkflows.length > 0) {
-		await getWorkersDevSubdomain(config, accountId, {
+		await getWorkersDevSubdomainIfAccessible(config, accountId, {
 			configPath: config.configPath,
 			registrationContext: "workflows",
 		});
@@ -1090,7 +1094,9 @@ async function subdomainDeploy(
 
 	const { workers_dev: wantWorkersDev, preview_urls: wantPreviews } =
 		getSubdomainValues(config.workers_dev, config.preview_urls, routes);
-	const before = await getWorkerSubdomain(config, accountId, scriptName);
+	const before = await getWorkerSubdomain(config, accountId, scriptName, {
+		fallbackToScriptOnNotFound: firstDeploy,
+	});
 
 	// workers.dev URL is only set if we want to deploy to workers.dev.
 	if (wantWorkersDev) {

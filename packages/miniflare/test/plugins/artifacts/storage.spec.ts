@@ -1,12 +1,16 @@
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import path from "node:path";
 import { Miniflare } from "miniflare";
 import { test } from "vitest";
 import { GitClient, runGit } from "../../../src/plugins/artifacts/git-client";
 import { startGitSidecar } from "../../../src/plugins/artifacts/git-sidecar";
 import {
+	acquireNamespaceOwnership,
 	assertSupportedGitLayout,
+	hasLiveExternalNamespaceOwner,
+	NamespaceOwnedByOtherProcessError,
 	repositoryDirectory,
 	repositoryPath,
 } from "../../../src/plugins/artifacts/storage";
@@ -187,4 +191,83 @@ test("artifacts: long Git storage roots can initialize and repack repositories",
 	} finally {
 		await sidecar.close();
 	}
+});
+
+test("artifacts: namespace ownership lease serializes concurrent callers, reclaims stale locks, and protects successors", async ({
+	expect,
+}) => {
+	const persist = await useTmp();
+	const ownerPath = path.join(persist, "owner.json");
+
+	// Corrupt owner.json is reclaimed cleanly.
+	await writeFile(ownerPath, "{not valid json");
+	const first = await acquireNamespaceOwnership(persist, "owner-1", {
+		namespace: "default",
+	});
+	expect(await hasLiveExternalNamespaceOwner(persist, "owner-2")).toBe(true);
+	expect(await hasLiveExternalNamespaceOwner(persist, "owner-1")).toBe(false);
+
+	// Concurrent second owner fails with PID and lock path in the error.
+	await expect(
+		acquireNamespaceOwnership(persist, "owner-2", { namespace: "default" })
+	).rejects.toThrow(NamespaceOwnedByOtherProcessError);
+	await expect(
+		acquireNamespaceOwnership(persist, "owner-2", { namespace: "default" })
+	).rejects.toThrow(new RegExp(`PID ${process.pid}.*owner\\.json`));
+
+	// waitTimeoutMs waits for a short-lived holder to release.
+	const waiting = acquireNamespaceOwnership(persist, "owner-2", {
+		namespace: "default",
+		waitTimeoutMs: 1_000,
+	});
+	setTimeout(() => {
+		void first.release();
+	}, 50);
+	const second = await waiting;
+
+	// A second release on the superseded first lease leaves the successor's lock intact.
+	await first.release();
+	expect(await hasLiveExternalNamespaceOwner(persist, "owner-3")).toBe(true);
+
+	// Binding a live port keeps the lock alive; closing that port makes it stale
+	// even while the same PID is still running (covering PID reuse after reboot).
+	const server = createServer();
+	await new Promise<void>((resolve) =>
+		server.listen(0, "127.0.0.1", () => resolve())
+	);
+	const address = server.address();
+	const port = typeof address === "object" && address ? address.port : 0;
+	await second.setPort(port);
+	expect(await hasLiveExternalNamespaceOwner(persist, "owner-3")).toBe(true);
+
+	await new Promise<void>((resolve, reject) =>
+		server.close((error) => (error ? reject(error) : resolve()))
+	);
+	expect(await hasLiveExternalNamespaceOwner(persist, "owner-3")).toBe(false);
+
+	// Concurrent reclaimers racing over the stale lock produce exactly one winner.
+	const settled = await Promise.allSettled([
+		acquireNamespaceOwnership(persist, "owner-a", { namespace: "default" }),
+		acquireNamespaceOwnership(persist, "owner-b", { namespace: "default" }),
+		acquireNamespaceOwnership(persist, "owner-c", { namespace: "default" }),
+	]);
+	const winners = settled.filter(
+		(
+			result
+		): result is PromiseFulfilledResult<
+			Awaited<ReturnType<typeof acquireNamespaceOwnership>>
+		> => result.status === "fulfilled"
+	);
+	const losers = settled.filter((result) => result.status === "rejected");
+	expect(winners).toHaveLength(1);
+	expect(losers).toHaveLength(2);
+	await winners[0].value.release();
+
+	// Releasing the stale `second` lease after `winners[0]` acquired does not
+	// fail or interfere with a subsequent owner.
+	await second.release();
+	const finalLease = await acquireNamespaceOwnership(persist, "owner-final", {
+		namespace: "default",
+	});
+	await finalLease.release();
 });
