@@ -259,6 +259,7 @@ export const KnownBindingSchema = z.discriminatedUnion("type", [
 			.max(2048)
 			.regex(/^[\x21-\x7e]+$/),
 		alg: z.enum(["ES256", "RS256"]).optional(),
+		typ: z.enum(["JWT", "oauth-wag+jwt"]).optional(),
 	}),
 	// Only the shape: the API validates each field's format.
 	z.discriminatedUnion("provider", [

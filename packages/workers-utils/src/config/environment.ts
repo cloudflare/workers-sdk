@@ -2001,6 +2001,11 @@ export interface EnvironmentNonInheritable {
 		audience: string;
 		/** The JWS algorithm that signs the tokens. Defaults to ES256; use RS256 for verifiers that only accept RS256. */
 		alg?: "ES256" | "RS256";
+		/**
+		 * The `typ` header of the tokens. Defaults to JWT, an OIDC token. Use oauth-wag+jwt for a Workload Authorization Grant,
+		 * which an OAuth authorization server accepts in place of a stored credential; the audience is then that server's issuer, an https URL.
+		 */
+		typ?: "JWT" | "oauth-wag+jwt";
 	}[];
 
 	/**

@@ -633,7 +633,9 @@ describe("mapWorkerMetadataBindings", () => {
 	});
 
 	describe("oidc_tokens", () => {
-		it("maps oidc_token bindings, with alg only when set", ({ expect }) => {
+		it("maps oidc_token bindings, with alg and typ only when set", ({
+			expect,
+		}) => {
 			const bindings: WorkerMetadataBinding[] = [
 				{
 					type: "oidc_token",
@@ -646,6 +648,12 @@ describe("mapWorkerMetadataBindings", () => {
 					audience: "api://token-exchange",
 					alg: "RS256",
 				},
+				{
+					type: "oidc_token",
+					name: "AS_GRANT",
+					audience: "https://auth.example.com",
+					typ: "oauth-wag+jwt",
+				},
 			];
 			const result = mapWorkerMetadataBindings(bindings);
 			expect(result.oidc_tokens).toEqual([
@@ -654,6 +662,11 @@ describe("mapWorkerMetadataBindings", () => {
 					binding: "RSA_TOKEN",
 					audience: "api://token-exchange",
 					alg: "RS256",
+				},
+				{
+					binding: "AS_GRANT",
+					audience: "https://auth.example.com",
+					typ: "oauth-wag+jwt",
 				},
 			]);
 		});

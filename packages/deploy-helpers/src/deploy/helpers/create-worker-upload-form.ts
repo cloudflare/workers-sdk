@@ -608,12 +608,13 @@ export function createWorkerUploadForm(
 		});
 	});
 
-	oidc_tokens.forEach(({ binding, audience, alg }) => {
+	oidc_tokens.forEach(({ binding, audience, alg, typ }) => {
 		metadataBindings.push({
 			name: binding,
 			type: "oidc_token",
 			audience,
 			...(alg !== undefined && { alg }),
+			...(typ !== undefined && { typ }),
 		});
 	});
 

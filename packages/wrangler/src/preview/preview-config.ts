@@ -826,6 +826,9 @@ export function convertBinding(
 						...((binding.alg === "ES256" || binding.alg === "RS256") && {
 							alg: binding.alg,
 						}),
+						...((binding.typ === "JWT" || binding.typ === "oauth-wag+jwt") && {
+							typ: binding.typ,
+						}),
 					},
 				],
 			};

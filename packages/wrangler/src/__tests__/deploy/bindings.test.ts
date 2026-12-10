@@ -2421,6 +2421,72 @@ describe("deploy", () => {
 				);
 			});
 
+			it("should upload typ and say that the Worker's bindings issue Workload Authorization Grants", async ({
+				expect,
+			}) => {
+				writeWranglerConfig({
+					oidc_tokens: [
+						{
+							binding: "AS_GRANT",
+							audience: "https://auth.example.com",
+							typ: "oauth-wag+jwt",
+						},
+					],
+				});
+				writeWorkerSource();
+				mockServiceScriptData({
+					scriptName: "test-name",
+					script: { id: "test-name", tag: "abc123" },
+				});
+				mockSubDomainRequest();
+				mockUploadWorkerRequest({
+					expectedBindings: [
+						{
+							name: "AS_GRANT",
+							type: "oidc_token",
+							audience: "https://auth.example.com",
+							typ: "oauth-wag+jwt",
+						},
+					],
+				});
+
+				await runWrangler("deploy index.js");
+				expect(std.out).toContain(
+					"env.AS_GRANT (https://auth.example.com, oauth-wag+jwt)"
+				);
+				expect(std.out).toContain(
+					"Workload Authorization Grants for this Worker:\n  Issuer:  https://oidc.cloudflare.com/accounts/some-account-id\n  Subject: worker:abc123"
+				);
+				expect(std.out).not.toContain("OIDC tokens");
+			});
+
+			it("should name both when the Worker's bindings issue OIDC tokens and grants", async ({
+				expect,
+			}) => {
+				writeWranglerConfig({
+					oidc_tokens: [
+						{ binding: "API_TOKEN", audience: "https://api.example.com" },
+						{
+							binding: "AS_GRANT",
+							audience: "https://auth.example.com",
+							typ: "oauth-wag+jwt",
+						},
+					],
+				});
+				writeWorkerSource();
+				mockServiceScriptData({
+					scriptName: "test-name",
+					script: { id: "test-name", tag: "abc123" },
+				});
+				mockSubDomainRequest();
+				mockUploadWorkerRequest();
+
+				await runWrangler("deploy index.js");
+				expect(std.out).toContain(
+					"OIDC tokens and Workload Authorization Grants for this Worker:\n  Issuer:  https://oidc.cloudflare.com/accounts/some-account-id\n  Subject: worker:abc123"
+				);
+			});
+
 			it("should not print OIDC token details without the binding", async ({
 				expect,
 			}) => {

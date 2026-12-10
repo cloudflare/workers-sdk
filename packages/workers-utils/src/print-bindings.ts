@@ -419,11 +419,13 @@ export function printBindings(
 
 	if (oidc_tokens.length > 0) {
 		output.push(
-			...oidc_tokens.map(({ binding, audience, alg }) => {
+			...oidc_tokens.map(({ binding, audience, alg, typ }) => {
 				return {
 					name: binding,
 					type: getBindingTypeFriendlyName("oidc_token"),
-					value: alg === undefined ? audience : `${audience}, ${alg}`,
+					value: [audience, alg, typ]
+						.filter((part) => part !== undefined)
+						.join(", "),
 					// No local signer yet, and a remote proxy session would issue tokens
 					// for the proxy Worker's identity, not this one's.
 					mode: getMode(),

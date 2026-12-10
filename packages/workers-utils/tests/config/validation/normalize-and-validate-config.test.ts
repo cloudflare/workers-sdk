@@ -10919,6 +10919,11 @@ describe("normalizeAndValidateConfig()", () => {
 								audience: "api://token-exchange",
 								alg: "RS256",
 							},
+							{
+								binding: "AS_GRANT",
+								audience: "https://auth.example.com",
+								typ: "oauth-wag+jwt",
+							},
 						],
 					} as RawConfig,
 					undefined,
@@ -10932,6 +10937,11 @@ describe("normalizeAndValidateConfig()", () => {
 						binding: "RSA_TOKEN",
 						audience: "api://token-exchange",
 						alg: "RS256",
+					},
+					{
+						binding: "AS_GRANT",
+						audience: "https://auth.example.com",
+						typ: "oauth-wag+jwt",
 					},
 				]);
 				expect(diagnostics.hasErrors()).toBe(false);
@@ -10984,6 +10994,16 @@ describe("normalizeAndValidateConfig()", () => {
 								audience: "https://api.example.com",
 								alg: "HS256",
 							},
+							{
+								binding: "LOWERCASE_TYP",
+								audience: "https://auth.example.com",
+								typ: "jwt",
+							},
+							{
+								binding: "ACCESS_TOKEN",
+								audience: "https://auth.example.com",
+								typ: "at+jwt",
+							},
 						],
 					} as unknown as RawConfig,
 					undefined,
@@ -11002,7 +11022,9 @@ describe("normalizeAndValidateConfig()", () => {
 					  - "oidc_tokens[4]" bindings must have an "audience" field of 1 to 2048 printable ASCII characters with no whitespace, but got {"binding":"SPACE","audience":"https://api.example.com "}.
 					  - "oidc_tokens[5]" bindings must have an "audience" field of 1 to 2048 printable ASCII characters with no whitespace, but got {"binding":"NON_ASCII","audience":"https://api.exämple.com"}.
 					  - "oidc_tokens[6]" bindings must have an "alg" field of "ES256" or "RS256" if one is set, but got {"binding":"LOWERCASE_ALG","audience":"https://api.example.com","alg":"rs256"}.
-					  - "oidc_tokens[7]" bindings must have an "alg" field of "ES256" or "RS256" if one is set, but got {"binding":"HMAC","audience":"https://api.example.com","alg":"HS256"}."
+					  - "oidc_tokens[7]" bindings must have an "alg" field of "ES256" or "RS256" if one is set, but got {"binding":"HMAC","audience":"https://api.example.com","alg":"HS256"}.
+					  - "oidc_tokens[8]" bindings must have a "typ" field of "JWT" or "oauth-wag+jwt" if one is set, but got {"binding":"LOWERCASE_TYP","audience":"https://auth.example.com","typ":"jwt"}.
+					  - "oidc_tokens[9]" bindings must have a "typ" field of "JWT" or "oauth-wag+jwt" if one is set, but got {"binding":"ACCESS_TOKEN","audience":"https://auth.example.com","typ":"at+jwt"}."
 				`);
 			});
 
