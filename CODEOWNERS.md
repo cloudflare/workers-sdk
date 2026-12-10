@@ -59,7 +59,7 @@ PR opened/updated/reviewed
 
 Located at the repo root. Defines who owns what using path patterns and team handles. See the comments in the file itself for syntax details and a template for adding new product teams.
 
-**Note on `\*/**`patterns:** The`-shared`packages use`\*/**`instead of`**` so that root-level files (`CHANGELOG.md`, `package.json`) are excluded from AND rules. This allows the changeset release PR to be approved by the wrangler team alone. Source code in subdirectories still requires product team approval.
+**Note on `*/**/*` patterns:** The `-shared` packages use `*/**/*` to require a subdirectory before the file. A trailing `/**` can match zero path components, so `*/**` also matches root-level files. Excluding root-level files (`CHANGELOG.md`, `package.json`) from AND rules allows the changeset release PR to be approved by the wrangler team alone. Source code in subdirectories still requires product team approval.
 
 ### `codeowners.toml` — Advanced Configuration
 
@@ -114,7 +114,7 @@ All three teams must approve: `@cloudflare/wrangler` + `@cloudflare/d1` + `@clou
 
 ### Changeset release PR
 
-The automated changeset release PR modifies `CHANGELOG.md` and `package.json` files across packages. These files are explicitly owned by `@cloudflare/wrangler` only (via `**/CHANGELOG.md` and `**/package.json` rules), and the `-shared` package AND rules use `*/**` patterns that exclude root-level files. This means only wrangler team approval is needed for releases.
+The automated changeset release PR modifies `CHANGELOG.md` and `package.json` files across packages. These files are explicitly owned by `@cloudflare/wrangler` only (via `**/CHANGELOG.md` and `**/package.json` rules), and the `-shared` package AND rules use `*/**/*` patterns that exclude root-level files. This means only wrangler team approval is needed for releases.
 
 ### PR touches ignored paths only
 
@@ -151,12 +151,12 @@ To add ownership for a new product team, add AND rules to `.codeowners`:
 & packages/miniflare/test/plugins/<feature>/** @cloudflare/<team>
 ```
 
-For standalone packages (like `packages/*-shared/`), use `*/**` instead of `**` to exclude root-level release files from AND rules:
+For standalone packages (like `packages/*-shared/`), use `*/**/*` to exclude root-level release files from AND rules:
 
 ```bash
 # Product: <Name> (AND: requires wrangler + <team>)
-# */** excludes root-level files (CHANGELOG.md, package.json) from AND rules
-& packages/<name>-shared/*/** @cloudflare/<team>
+# */**/* excludes root-level files (CHANGELOG.md, package.json) from AND rules
+& packages/<name>-shared/*/**/* @cloudflare/<team>
 ```
 
 **Teams ready to add** (have source paths but no ownership entries yet):
