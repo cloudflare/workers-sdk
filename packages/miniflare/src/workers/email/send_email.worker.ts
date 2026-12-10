@@ -3,7 +3,11 @@ import { $, blue } from "kleur/colors";
 import { LogLevel } from "miniflare:shared";
 import PostalMime from "postal-mime";
 import { CoreBindings } from "../core/constants";
-import { extractEmailAddress, formatEmailAddress } from "./address";
+import {
+	assertEmailAddress,
+	extractEmailAddress,
+	formatEmailAddress,
+} from "./address";
 import {
 	captureRawForJsonRow,
 	captureTextAndHtmlForJsonRow,
@@ -200,6 +204,22 @@ export class SendEmailBinding extends WorkerEntrypoint<SendEmailEnv> {
 	 * Validates MessageBuilder against binding configuration
 	 */
 	private validateMessageBuilder(builder: MessageBuilder): void {
+		// Reject malformed addresses before anything is sent or captured
+		for (const field of [
+			builder.from,
+			builder.to,
+			builder.cc,
+			builder.bcc,
+			builder.replyTo,
+		]) {
+			if (field === undefined) {
+				continue;
+			}
+			for (const address of Array.isArray(field) ? field : [field]) {
+				assertEmailAddress(address);
+			}
+		}
+
 		// Check sender is allowed
 		const fromEmail = extractEmailAddress(builder.from);
 		this.checkSenderAllowed(fromEmail);
