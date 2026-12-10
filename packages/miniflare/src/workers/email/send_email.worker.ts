@@ -208,11 +208,11 @@ export class SendEmailBinding extends WorkerEntrypoint<SendEmailEnv> {
 	private validateMessageBuilder(builder: MessageBuilder): void {
 		// Reject malformed addresses before anything is sent or captured
 		assertEmailAddress(builder.from);
-		if (builder.replyTo !== undefined && builder.replyTo !== null) {
+		if (builder.replyTo !== undefined) {
 			assertEmailAddress(builder.replyTo);
 		}
 		for (const field of [builder.to, builder.cc, builder.bcc]) {
-			if (field === undefined || field === null) {
+			if (field === undefined) {
 				continue;
 			}
 			for (const address of Array.isArray(field) ? field : [field]) {
