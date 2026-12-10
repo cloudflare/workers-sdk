@@ -86,10 +86,17 @@ async function checkStartupHandler(
 				error instanceof StartupModuleEvaluationError &&
 				error.profile !== undefined
 			) {
-				await writeFile(outfile, JSON.stringify(error.profile));
-				logger.log(
-					`CPU Profile of the failed startup has been written to ${outfile}.`
-				);
+				try {
+					await writeFile(outfile, JSON.stringify(error.profile));
+					logger.log(
+						`CPU Profile of the failed startup has been written to ${outfile}.`
+					);
+				} catch (writeError) {
+					// Never let a failure to save the profile hide the evaluation error.
+					logger.debug(
+						`Failed to write the CPU profile of the failed startup to ${outfile}: ${writeError}`
+					);
+				}
 			}
 			throw error;
 		}),
