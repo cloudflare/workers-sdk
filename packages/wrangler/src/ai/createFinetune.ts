@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { UserError } from "@cloudflare/workers-utils";
+import { ParseError, UserError } from "@cloudflare/workers-utils";
 import { FormData } from "undici";
 import { fetchResult } from "../cfetch";
 import { createCommand } from "../core/create-command";
@@ -66,26 +66,20 @@ export const aiFineTuneCreateCommand = createCommand({
 			);
 		}
 
-		let finetune: Finetune;
-		try {
-			finetune = await fetchResult<Finetune>(
-				config,
-				`/accounts/${accountId}/ai/finetunes`,
-				{
-					method: "POST",
-					body: JSON.stringify({
-						model: model_name,
-						name: finetune_name,
-						description: "",
-					}),
-				}
-			);
-		} catch (e) {
-			throw new UserError(
-				`🚨 Finetune couldn't be created: ${getErrorMessage(e as Message)}`,
-				{ cause: e, telemetryMessage: "ai finetune create request failed" }
-			);
-		}
+		// Let API errors propagate as-is so Wrangler's error handling can
+		// recognise them (e.g. authentication errors).
+		const finetune = await fetchResult<Finetune>(
+			config,
+			`/accounts/${accountId}/ai/finetunes`,
+			{
+				method: "POST",
+				body: JSON.stringify({
+					model: model_name,
+					name: finetune_name,
+					description: "",
+				}),
+			}
+		);
 
 		for (const file of files) {
 			if (requiredAssets.includes(file.name)) {
@@ -104,11 +98,17 @@ export const aiFineTuneCreateCommand = createCommand({
 						}
 					);
 				} catch (e) {
+					// The finetune already exists at this point, so tell the user
+					// which one was left without its assets.
+					const note = `The finetune "${finetune_name}" (id: ${finetune.id}) was created, but uploading its assets failed.`;
+					if (e instanceof ParseError) {
+						e.notes.push({ text: note });
+						throw e;
+					}
 					throw new UserError(
 						`🚨 Couldn't upload file "${filePath}": ${getErrorMessage(
 							e as Message
-						)}\n` +
-							`The finetune "${finetune_name}" (id: ${finetune.id}) was created but is missing its assets.`,
+						)}\n${note}`,
 						{ cause: e, telemetryMessage: "ai finetune create upload failed" }
 					);
 				}

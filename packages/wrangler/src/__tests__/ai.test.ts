@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, it } from "vitest";
@@ -1102,3 +1103,133 @@ function mockAIPaginatedRequest() {
 		)
 	);
 }
+
+describe("ai finetune create", () => {
+	mockAccountId();
+	mockApiToken();
+	runInTempDir();
+	const std = mockConsoleMethods();
+	const MODEL = "@cf/mistral/mistral-7b-instruct-v0.2-lora";
+
+	function writeAssets() {
+		fs.mkdirSync("assets");
+		fs.writeFileSync("assets/adapter_config.json", "{}");
+		fs.writeFileSync("assets/adapter_model.safetensors", "data");
+	}
+
+	/** Mocks the create and upload endpoints, recording which files get uploaded. */
+	function mockFinetuneApi({ failUpload = false } = {}) {
+		const requests = { created: 0, uploaded: [] as string[] };
+		msw.use(
+			http.post("*/accounts/:accountId/ai/finetunes", () => {
+				requests.created++;
+				return HttpResponse.json(
+					createFetchResult({ id: "ft-id-123", name: "my-ft", description: "" })
+				);
+			}),
+			http.post(
+				"*/accounts/:accountId/ai/finetunes/:id/finetune-assets",
+				async ({ request, params }) => {
+					if (failUpload) {
+						return HttpResponse.json(
+							createFetchResult(null, false, [
+								{ code: 1000, message: "upload failed" },
+							]),
+							{ status: 500 }
+						);
+					}
+					const form = await request.formData();
+					requests.uploaded.push(`${params.id}:${form.get("file_name")}`);
+					return HttpResponse.json(createFetchResult(null));
+				}
+			)
+		);
+		return requests;
+	}
+
+	it("should create the finetune and upload both assets", async ({
+		expect,
+	}) => {
+		writeAssets();
+		const requests = mockFinetuneApi();
+		await runWrangler(`ai finetune create ${MODEL} my-ft ./assets`);
+		expect(requests.created).toBe(1);
+		expect(requests.uploaded.sort()).toEqual([
+			"ft-id-123:adapter_config.json",
+			"ft-id-123:adapter_model.safetensors",
+		]);
+		expect(std.out).toContain(
+			'✅ Assets uploaded, finetune "my-ft" is ready to use.'
+		);
+		expect(std.err).toBe("");
+	});
+
+	it("should not create a finetune when the folder does not exist", async ({
+		expect,
+	}) => {
+		const requests = mockFinetuneApi();
+		await expect(
+			runWrangler(`ai finetune create ${MODEL} my-ft ./does-not-exist`)
+		).rejects.toThrowErrorMatchingInlineSnapshot(
+			`[Error: 🚨 Folder does not exist: Error: ENOENT: no such file or directory, scandir './does-not-exist']`
+		);
+		expect(requests.created).toBe(0);
+	});
+
+	it("should not create a finetune when assets are missing", async ({
+		expect,
+	}) => {
+		fs.mkdirSync("assets");
+		fs.writeFileSync("assets/adapter_config.json", "{}");
+		const requests = mockFinetuneApi();
+		await expect(
+			runWrangler(`ai finetune create ${MODEL} my-ft ./assets`)
+		).rejects.toThrowErrorMatchingInlineSnapshot(
+			`[Error: 🚨 Asset missing. Required assets: adapter_config.json, adapter_model.safetensors]`
+		);
+		expect(requests.created).toBe(0);
+	});
+
+	it("should surface the API error when the finetune cannot be created", async ({
+		expect,
+	}) => {
+		writeAssets();
+		msw.use(
+			http.post("*/accounts/:accountId/ai/finetunes", () =>
+				HttpResponse.json(
+					createFetchResult(null, false, [
+						{ code: 1000, message: "create failed" },
+					]),
+					{ status: 400 }
+				)
+			)
+		);
+		await expect(
+			runWrangler(`ai finetune create ${MODEL} my-ft ./assets`)
+		).rejects.toThrowErrorMatchingInlineSnapshot(
+			`[APIError: A request to the Cloudflare API (/accounts/some-account-id/ai/finetunes) failed.]`
+		);
+	});
+
+	it("should name the created finetune when an upload fails", async ({
+		expect,
+	}) => {
+		writeAssets();
+		const requests = mockFinetuneApi({ failUpload: true });
+		await expect(
+			runWrangler(`ai finetune create ${MODEL} my-ft ./assets`)
+		).rejects.toThrow();
+		expect(requests.created).toBe(1);
+		expect(std.err).toMatchInlineSnapshot(`
+			"[31mX [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/some-account-id/ai/finetunes/ft-id-123/finetune-assets) failed.[0m
+
+			  upload failed [code: 1000]
+			  The finetune "my-ft" (id: ft-id-123) was created, but uploading its assets failed.
+
+			  If you think this is a bug, please open an issue at:
+			  [4mhttps://github.com/cloudflare/workers-sdk/issues/new/choose[0m
+
+			"
+		`);
+	});
+});
