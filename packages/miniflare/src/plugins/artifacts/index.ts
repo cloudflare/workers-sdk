@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import SCRIPT from "worker:artifacts/binding";
 import SCRIPT_WRAPPED_BINDING from "worker:artifacts/wrapped-binding";
+import { ArtifactsHeaders } from "../../workers/artifacts/headers";
 import {
 	buildRemoteProxyProps,
 	getEnvBindingsOfType,
@@ -216,7 +217,7 @@ async function createLocalNamespaceRuntime(
 			address: sidecar.address,
 			http: {
 				injectRequestHeaders: [
-					{ name: "X-Local-Artifacts-Backend", value: sidecar.secret },
+					{ name: ArtifactsHeaders.BACKEND_SECRET, value: sidecar.secret },
 				],
 			},
 		},
