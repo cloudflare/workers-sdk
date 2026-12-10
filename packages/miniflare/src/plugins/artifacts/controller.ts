@@ -1,20 +1,35 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { GitRelay } from "./git-relay";
+import { acquireNamespaceOwnership } from "./storage";
 import type { SocketPorts } from "../../runtime";
 import type { Log } from "../../shared";
 import type { GitSidecar } from "./git-sidecar";
+import type { NamespaceOwnershipLease } from "./storage";
 
 export interface LocalArtifactsBackend {
 	sidecar: GitSidecar;
 	port: number;
+	/** The port returned in Git remote URLs. */
+	advertisedPort: number;
 }
 
 export interface LocalArtifactsBackendOptions {
 	namespace?: string;
 	portFile?: string;
 	socketName?: string;
+	/**
+	 * Keep the recorded port when another process holds it. Remote URLs then
+	 * name the process serving this storage, such as `wrangler dev`, rather
+	 * than a short-lived instance's fallback port.
+	 */
+	keepRecordedPort?: boolean;
+	/** Namespace persistence directory used to hold the exclusive owner lock. */
+	ownerPersistPath?: string;
+	/** How long to wait for an existing live owner (e.g. a short-lived CLI call) to release. */
+	waitForOwnerMs?: number;
 }
 
 interface Backend extends LocalArtifactsBackend {
@@ -25,6 +40,7 @@ interface Backend extends LocalArtifactsBackend {
 // Node binding proxies make synchronous calls. The Git backend must run on
 // another thread, otherwise those calls prevent it from answering workerd.
 export class ArtifactsController {
+	readonly ownerId = randomUUID();
 	#backends = new Map<string, Promise<Backend>>();
 	// Keep the old roots alive until workerd accepts the replacement config.
 	#activeRoots = new Set<string>();
@@ -87,6 +103,7 @@ export class ArtifactsController {
 	 * @param options.portFile Reuses the Git port recorded here, if it's free.
 	 * @param options.socketName The workerd socket Git connections are forwarded
 	 * to, once `commitUpdate()` gives its port.
+	 * @param options.keepRecordedPort Advertises the recorded port even if it's taken.
 	 */
 	get(
 		root: string,
@@ -116,21 +133,49 @@ export class ArtifactsController {
 
 	async #start(
 		root: string,
-		{ namespace, portFile, socketName }: LocalArtifactsBackendOptions,
+		{
+			namespace,
+			portFile,
+			socketName,
+			keepRecordedPort,
+			ownerPersistPath,
+			waitForOwnerMs,
+		}: LocalArtifactsBackendOptions,
 		onExit: () => void
 	): Promise<Backend> {
-		const relay = await listenForGit(portFile);
+		const lease =
+			ownerPersistPath !== undefined
+				? await acquireNamespaceOwnership(ownerPersistPath, this.ownerId, {
+						namespace,
+						waitTimeoutMs: waitForOwnerMs,
+					})
+				: undefined;
+		let relay: GitRelay;
+		let advertisedPort: number;
+		try {
+			({ relay, advertisedPort } = await listenForGit(
+				portFile,
+				keepRecordedPort ?? false
+			));
+		} catch (error) {
+			await lease?.release();
+			throw error;
+		}
 		this.#relays.add(relay);
 		try {
+			await lease?.setPort(relay.port);
 			return await this.#startSidecar(
 				root,
 				relay,
+				advertisedPort,
 				namespace,
 				socketName,
+				lease,
 				onExit
 			);
 		} catch (error) {
 			await this.#closeRelay(relay);
+			await lease?.release();
 			throw error;
 		}
 	}
@@ -138,8 +183,10 @@ export class ArtifactsController {
 	async #startSidecar(
 		root: string,
 		relay: GitRelay,
+		advertisedPort: number,
 		namespace: string | undefined,
 		socketName: string | undefined,
+		lease: NamespaceOwnershipLease | undefined,
 		onExit: () => void
 	): Promise<Backend> {
 		const { port } = relay;
@@ -162,8 +209,9 @@ export class ArtifactsController {
 			});
 			worker.once("exit", (code) => {
 				onExit();
-				// Frees the port for the backend that replaces this one.
+				// Frees the port and ownership lock for the backend that replaces this one.
 				void closeRelay();
+				void lease?.release();
 				if (!stopping) {
 					this.getLog?.().warn(
 						`Local Artifacts Git backend exited (${code}). Restart the dev server or reload its configuration to reconnect.`
@@ -172,12 +220,14 @@ export class ArtifactsController {
 			});
 			return {
 				port,
+				advertisedPort,
 				relay,
 				socketName,
 				sidecar: {
 					...endpoint,
 					async close() {
 						if (worker.threadId === -1) {
+							await lease?.release();
 							return;
 						}
 						stopping = true;
@@ -194,6 +244,7 @@ export class ArtifactsController {
 						worker.postMessage("close");
 						await exited;
 						await closeRelay();
+						await lease?.release();
 					},
 				},
 			};
@@ -239,19 +290,24 @@ export class ArtifactsController {
  * Clones keep their `origin` URL, so listen on the port this storage directory
  * had last time. Fall back to any free port if another process now holds it.
  */
-async function listenForGit(portFile: string | undefined): Promise<GitRelay> {
+async function listenForGit(
+	portFile: string | undefined,
+	keepRecordedPort: boolean
+): Promise<{ relay: GitRelay; advertisedPort: number }> {
 	if (portFile === undefined) {
-		return GitRelay.listen();
+		const relay = await GitRelay.listen();
+		return { relay, advertisedPort: relay.port };
 	}
 	const previous = Number.parseInt(
 		await readFile(portFile, "utf8").catch(() => ""),
 		10
 	);
-	const relay = await GitRelay.listen(
-		Number.isInteger(previous) && previous > 0 && previous < 65536
-			? previous
-			: undefined
-	);
+	const recorded =
+		Number.isInteger(previous) && previous > 0 && previous < 65536;
+	const relay = await GitRelay.listen(recorded ? previous : undefined);
+	if (recorded && keepRecordedPort) {
+		return { relay, advertisedPort: previous };
+	}
 	try {
 		if (relay.port !== previous) {
 			await mkdir(path.dirname(portFile), { recursive: true });
@@ -261,7 +317,7 @@ async function listenForGit(portFile: string | undefined): Promise<GitRelay> {
 		await relay.close();
 		throw error;
 	}
-	return relay;
+	return { relay, advertisedPort: relay.port };
 }
 
 type SidecarStartupMessage =
