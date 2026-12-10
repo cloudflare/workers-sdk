@@ -295,6 +295,34 @@ describe("wrangler secret", () => {
 				expect(std.err).toMatchInlineSnapshot(`""`);
 			});
 
+			it.for([
+				{ description: "nothing is piped in", chunks: [] },
+				{ description: "only whitespace is piped in", chunks: [" \n", "\t\n"] },
+			])(
+				"should error, and upload nothing, if $description",
+				async ({ chunks }, { expect }) => {
+					// Stdin ends after these chunks, as it does at once when nothing is piped in.
+					mockStdIn.send(...chunks);
+					let putRequestMade = false;
+					msw.use(
+						http.put(
+							"*/accounts/:accountId/workers/scripts/:scriptName/secrets",
+							() => {
+								putRequestMade = true;
+								return HttpResponse.json(createFetchResult(null));
+							}
+						)
+					);
+					await expect(
+						runWrangler("secret put the-key --name script-name")
+					).rejects.toThrow(/stdin/i);
+
+					expect(putRequestMade).toBe(false);
+					expect(std.out).not.toContain("Creating the secret");
+					expect(std.out).not.toContain("Success");
+				}
+			);
+
 			it("should error if the piped input fails", async ({ expect }) => {
 				mockPutRequest(expect, { name: "the-key", text: "the-secret" });
 				mockStdIn.throwError(new Error("Error in stdin stream"));

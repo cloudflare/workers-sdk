@@ -157,6 +157,22 @@ describe("wrangler preview", () => {
 		describe("put", () => {
 			const mockStdIn = useMockStdin({ isTTY: false });
 
+			test("errors before making API calls when no secret value is piped in", async ({
+				expect,
+			}) => {
+				// Stdin ends at once with no data, as it does when nothing is piped in.
+				mockStdIn.send();
+				let requested = false;
+				mockPatchWorker(() => {
+					requested = true;
+				});
+
+				await expect(
+					runWrangler("preview base-config secret put API_KEY")
+				).rejects.toThrow(/stdin/i);
+				expect(requested).toBe(false);
+			});
+
 			test("patches the base config with the secret", async ({ expect }) => {
 				mockStdIn.send("base-config-secret");
 				let requestUrl: string | undefined;
