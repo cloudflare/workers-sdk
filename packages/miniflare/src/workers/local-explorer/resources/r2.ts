@@ -371,9 +371,17 @@ export async function deleteR2Object(
 }
 
 /**
+ * R2's error code for an object key that does not exist.
+ */
+const NO_SUCH_OBJECT_KEY = 10007;
+
+/**
  * Delete one or more objects from an R2 bucket.
  *
- * Accepts an array of object keys to delete.
+ * Accepts an array of object keys to delete. Like the Cloudflare API, the keys
+ * that exist are always deleted, but if any key does not exist the response is
+ * HTTP 200 with `success: false`, `result: null` and one error per missing
+ * key.
  *
  * @see https://developers.cloudflare.com/api/resources/r2/subresources/buckets/subresources/objects/methods/delete/
  */
@@ -391,12 +399,38 @@ export async function deleteR2Objects(
 		);
 	}
 
+	// R2's delete does not say which keys existed, so look each one up first.
+	const lookups = await Promise.all(
+		keys.map((key) =>
+			sendR2GetRequest(c, bucket_name, { method: "head", object: key })
+		)
+	);
+	let missingCount = 0;
+	for (const lookup of lookups) {
+		if (lookup.status === 404) {
+			missingCount++;
+		} else if (!lookup.ok) {
+			return toR2ErrorResponse(lookup);
+		}
+	}
+
 	const response = await sendR2PutRequest(c, bucket_name, {
 		method: "delete",
 		objects: keys,
 	});
 	if (!response.ok) {
 		return toR2ErrorResponse(response);
+	}
+	if (missingCount > 0) {
+		return c.json({
+			success: false,
+			errors: Array.from({ length: missingCount }, () => ({
+				code: NO_SUCH_OBJECT_KEY,
+				message: "The specified key does not exist.",
+			})),
+			messages: [],
+			result: null,
+		});
 	}
 	return c.json(wrapResponse(keys.map((key) => ({ key }))));
 }

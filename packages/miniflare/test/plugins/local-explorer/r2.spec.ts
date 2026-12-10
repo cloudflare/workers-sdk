@@ -415,8 +415,10 @@ describe("R2 API", () => {
 			expect(await r2.head("delete-me-2.txt")).toBeNull();
 		});
 
-		test("succeeds even if objects do not exist", async ({ expect }) => {
-			// R2 delete is idempotent
+		test("reports objects that do not exist as failures", async ({
+			expect,
+		}) => {
+			// Like the Cloudflare API, a missing key is a failure of the request
 			const response = await mf.dispatchFetch(
 				`${BASE_URL}/r2/buckets/test-bucket/objects`,
 				{
@@ -427,10 +429,22 @@ describe("R2 API", () => {
 			);
 
 			expect(response.status).toBe(200);
-			expect(await response.json()).toMatchObject({ success: true });
+			expect(await response.json()).toMatchObject({
+				success: false,
+				result: null,
+				errors: [{ code: 10007 }, { code: 10007 }],
+			});
 		});
 
 		test("deletes from an unlisted bucket", async ({ expect }) => {
+			const putResponse = await dispatchFetchWithRetry(
+				mf,
+				`${BASE_URL}/r2/buckets/NON_EXISTENT/objects/some-key.txt`,
+				{ method: "PUT", body: "content" }
+			);
+			expect(putResponse.status).toBe(200);
+			await putResponse.json();
+
 			const response = await dispatchFetchWithRetry(
 				mf,
 				`${BASE_URL}/r2/buckets/NON_EXISTENT/objects`,
