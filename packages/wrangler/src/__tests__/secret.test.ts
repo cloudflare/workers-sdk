@@ -295,6 +295,22 @@ describe("wrangler secret", () => {
 				expect(std.err).toMatchInlineSnapshot(`""`);
 			});
 
+			it("should error if stdin has no data", async ({ expect }) => {
+				mockStdIn.send();
+				await expect(
+					runWrangler("secret put the-key --name script-name")
+				).rejects.toThrow(/No secret value was provided on stdin/);
+				expect(std.out).not.toContain("Success");
+			});
+
+			it("should error if stdin is whitespace only", async ({ expect }) => {
+				mockStdIn.send(" \n\t ");
+				await expect(
+					runWrangler("secret put the-key --name script-name")
+				).rejects.toThrow(/No secret value was provided on stdin/);
+				expect(std.out).not.toContain("Success");
+			});
+
 			it("should error if the piped input fails", async ({ expect }) => {
 				mockPutRequest(expect, { name: "the-key", text: "the-secret" });
 				mockStdIn.throwError(new Error("Error in stdin stream"));
