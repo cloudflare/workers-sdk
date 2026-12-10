@@ -74,7 +74,8 @@
 				"$TURBO_DEFAULT$",
 				"$TURBO_ROOT$/tools/test/vitest-shard.cjs",
 				"$TURBO_ROOT$/tools/test/vitest-duration-sequencer.ts",
-				"$TURBO_ROOT$/tools/test/vitest-shard-estimates.ts"
+				"$TURBO_ROOT$/tools/test/vitest-shard-estimates.ts",
+				"$TURBO_ROOT$/tools/test/vitest-shard-estimates.json"
 			],
 			"env": ["CI_TEST_SHARD", "VITEST", "NODE_DEBUG", "MINIFLARE_WORKERD_PATH"]
 		},
