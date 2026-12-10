@@ -102,6 +102,12 @@ function serializeInvokeResult(result: unknown): string {
 		const serializableError: Record<string, unknown> = {};
 
 		for (const [key, value] of Object.entries(error)) {
+			// JSON drops functions, except a `toJSON` method, which it calls and which
+			// may be what threw, so skip them all
+			if (typeof value === "function") {
+				continue;
+			}
+
 			try {
 				JSON.stringify(value);
 				serializableError[key] = value;

@@ -86,3 +86,68 @@ test.for([false, true] as const)(
 		expect((error as Error).message).not.toContain("is not valid JSON");
 	}
 );
+
+test("a transform error whose toJSON method throws surfaces as the original error", async ({
+	expect,
+}) => {
+	const root = fs.realpathSync(
+		fs.mkdtempSync(
+			path.join(fs.realpathSync(os.tmpdir()), "invoke-error-tojson-16339-")
+		)
+	);
+	onTestFinished(() => removeDirSync(root));
+
+	fs.mkdirSync(path.join(root, "src"), { recursive: true });
+	fs.writeFileSync(
+		path.join(root, "src/index.ts"),
+		"import { word } from './word';\nexport default { fetch: () => new Response(word) };\n"
+	);
+	fs.writeFileSync(
+		path.join(root, "src/word.ts"),
+		"export const word = 'ok';\n"
+	);
+
+	const failingTransform = {
+		name: "failing-transform",
+		transform(_code: string, id: string) {
+			if (!id.endsWith("/word.ts")) {
+				return undefined;
+			}
+			const error = new Error("word.ts could not be transformed");
+			// An own `toJSON` method is copied onto the invoke result with the
+			// error's other properties, and is called whenever it is serialized.
+			(error as unknown as { toJSON: () => never }).toJSON = () => {
+				throw new Error("toJSON failed");
+			};
+			throw error;
+		},
+	};
+
+	let error: unknown;
+	try {
+		const server = await createServer({
+			root,
+			configFile: false,
+			logLevel: "silent",
+			plugins: [
+				cloudflare({
+					config: (loadedConfig) => ({
+						...loadedConfig,
+						worker: {
+							...loadedConfig.worker,
+							name: "invoke-error-tojson",
+							entrypoint: "./src/index.ts",
+						},
+					}),
+				}),
+				failingTransform,
+			],
+		});
+		await server.close();
+	} catch (thrown) {
+		error = thrown;
+	}
+
+	expect(error).toBeInstanceOf(Error);
+	expect((error as Error).message).toBe("word.ts could not be transformed");
+});
