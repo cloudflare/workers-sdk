@@ -1,3 +1,4 @@
+import "./http/startup-proxy";
 import assert from "node:assert";
 import crypto from "node:crypto";
 import dgram from "node:dgram";
@@ -12,6 +13,10 @@ import util from "node:util";
 import zlib from "node:zlib";
 import { checkMacOSVersion } from "@cloudflare/cli-shared-helpers";
 import { removeDir, removeDirSync } from "@cloudflare/workers-utils/fs-helpers";
+import {
+	getDefaultHttpDispatcher,
+	getRequestDispatcher,
+} from "@cloudflare/workers-utils/http-transport";
 import { formatZodError } from "@cloudflare/workers-utils/zod-format";
 import {
 	WorkflowInstanceIntrospectorHandle,
@@ -19,7 +24,7 @@ import {
 } from "@cloudflare/workflows-shared/src/introspection";
 import { $ as colors$, bold, dim, green, yellow } from "kleur/colors";
 import stoppable from "stoppable";
-import { Agent, getGlobalDispatcher, Pool } from "undici";
+import { Agent, EnvHttpProxyAgent, getGlobalDispatcher, Pool } from "undici";
 import SCRIPT_DEV_REGISTRY_PROXY from "worker:core/dev-registry-proxy";
 import SCRIPT_MINIFLARE_SHARED from "worker:shared/index";
 import SCRIPT_MINIFLARE_ZOD from "worker:shared/zod";
@@ -41,6 +46,7 @@ import {
 	Request,
 	Response,
 } from "./http";
+import { getStartupProxyOptions } from "./http/startup-proxy";
 import {
 	D1_PLUGIN_NAME,
 	DURABLE_OBJECTS_PLUGIN_NAME,
@@ -911,6 +917,7 @@ export class Miniflare {
 	// Fetches `/cdn-cgi/image/` sources from `publicUrl`, accepting the dev
 	// server's self-signed certificate
 	#imageSourceDispatcher?: Dispatcher;
+	#startupProxyDispatcher?: EnvHttpProxyAgent;
 	#dispatchConnectTcpSockets = new Set<net.Socket>();
 	#dispatchConnectDatagramSockets = new Set<dgram.Socket>();
 	#proxyClient?: ProxyClient;
@@ -1328,6 +1335,7 @@ export class Miniflare {
 		const headers = new Headers(request.headers);
 		headers.delete("host");
 		this.#imageSourceDispatcher ??= new Agent({
+			allowH2: false,
 			connect: { rejectUnauthorized: false },
 		});
 		const res = await fetch(target, {
@@ -2167,7 +2175,9 @@ export class Miniflare {
 
 		await this.#loadExternalPlugins(this.#workerOpts);
 
-		sharedOpts.cf = await setupCf(this.#log, sharedOpts.cf);
+		sharedOpts.cf = await setupCf(this.#log, sharedOpts.cf, () =>
+			this.#getExternalDispatcher()
+		);
 		this.#cfObject = sharedOpts.cf;
 
 		// Bindings to Workers outside this instance go through the dev registry
@@ -2958,6 +2968,7 @@ export class Miniflare {
 			// leaking sockets from the old Pool.
 			void this.#runtimeDispatcher?.close().catch(() => {});
 			this.#runtimeDispatcher = new Pool(this.#runtimeEntryURL, {
+				allowH2: false,
 				connect: { rejectUnauthorized: false },
 				// Close idle client sockets before workerd's 5s idle timeout
 				keepAliveTimeout: 1_000,
@@ -2979,7 +2990,8 @@ export class Miniflare {
 			this.#devRegistryPort = devRegistryPort;
 			if (devRegistryPort !== undefined) {
 				this.#devRegistryDispatcher = new Pool(
-					new URL(`http://127.0.0.1:${devRegistryPort}`)
+					new URL(`http://127.0.0.1:${devRegistryPort}`),
+					{ allowH2: false }
 				);
 			} else {
 				this.#devRegistryDispatcher = undefined;
@@ -3299,6 +3311,17 @@ export class Miniflare {
 		return this.#runtimeMutex.runWith(() => this.#setOptions(opts));
 	}
 
+	#getExternalDispatcher(): Dispatcher {
+		const globalDispatcher = getGlobalDispatcher();
+		const startupProxyOptions = getStartupProxyOptions(globalDispatcher);
+		return startupProxyOptions
+			? (this.#startupProxyDispatcher ??= new EnvHttpProxyAgent({
+					...startupProxyOptions,
+					allowH2: false,
+				}))
+			: getDefaultHttpDispatcher(globalDispatcher);
+	}
+
 	dispatchFetch: DispatchFetch = async (input, init, options) => {
 		this.#checkDisposed();
 		await this.ready;
@@ -3321,7 +3344,7 @@ export class Miniflare {
 
 		const cfBlob = forward.cf ? { ...fallbackCf, ...forward.cf } : undefined;
 		const dispatcher = new DispatchFetchDispatcher(
-			getGlobalDispatcher(),
+			getRequestDispatcher(forward) ?? this.#getExternalDispatcher(),
 			this.#runtimeDispatcher,
 			actualRuntimeOrigin,
 			userRuntimeOrigin,
@@ -4092,6 +4115,7 @@ export class Miniflare {
 		try {
 			await this.#runtimeDispatcher?.close();
 		} catch {}
+		await this.#startupProxyDispatcher?.destroy();
 		// Also close the dev-registry dispatcher (same issue as above).
 		try {
 			await this.#devRegistryDispatcher?.close();
