@@ -6974,7 +6974,33 @@ describe("normalizeAndValidateConfig()", () => {
 				);
 			});
 
-			it("should not check the comment of a trusted_user_ca_keys public_key for spaces, nor a trailing space", ({
+			it("should error if a trusted_user_ca_keys public_key comment contains a space", ({
+				expect,
+			}) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						name: "test-worker",
+						containers: [
+							{
+								class_name: "test-class",
+								image: "registry.cloudflare.com/test:latest",
+								trusted_user_ca_keys: [
+									{ public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1 my ca" },
+								],
+							},
+						],
+					} as unknown as RawConfig,
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.renderErrors()).toContain(
+					"containers.trusted_user_ca_keys[0].public_key must be in the format"
+				);
+			});
+
+			it("should not newly reject trailing whitespace after an SSH public key", ({
 				expect,
 			}) => {
 				const { diagnostics } = normalizeAndValidateConfig(
@@ -6992,7 +7018,7 @@ describe("normalizeAndValidateConfig()", () => {
 									},
 								],
 								trusted_user_ca_keys: [
-									{ public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1 my ca" },
+									{ public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1 ca " },
 								],
 							},
 						],
