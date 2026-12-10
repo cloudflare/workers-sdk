@@ -213,9 +213,6 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 				target === "cf"
 					? {
 							name: "@sveltejs/kit",
-							// 3.4.0 is required by @sveltejs/adapter-cloudflare@10.0.0, the first
-							// version that builds with `cloudflare.config.ts`
-							// See: https://github.com/sveltejs/kit/pull/17707
 							minimumVersion: "3.4.0",
 							maximumKnownMajorVersion: "3",
 						}
