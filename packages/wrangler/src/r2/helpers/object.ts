@@ -232,3 +232,26 @@ export function validateAndReturnBucketAndKey(objectPath: string): {
 
 	return { bucket, key };
 }
+
+/**
+ * Converts an `--expires` value into the epoch milliseconds a local R2 bucket
+ * stores as `cacheExpiry`.
+ *
+ * Remote uploads send `--expires` verbatim as the `Expires` header, so local
+ * uploads accept the same date formats: HTTP-dates and ISO 8601 strings. A value
+ * made only of digits is kept as epoch milliseconds, as before.
+ *
+ * @param expires the value passed to `--expires`
+ * @returns the expiry as milliseconds since the Unix epoch
+ */
+export function parseLocalExpires(expires: string): number {
+	const trimmed = expires.trim();
+	const time = /^\d+$/.test(trimmed) ? Number(trimmed) : Date.parse(trimmed);
+	if (Number.isNaN(time)) {
+		throw new UserError(
+			`The --expires value "${expires}" is not a valid date. Use an HTTP-date such as "Wed, 21 Oct 2026 07:28:00 GMT", an ISO 8601 date such as "2026-10-21", or milliseconds since the Unix epoch.`,
+			{ telemetryMessage: "r2 object put invalid expires" }
+		);
+	}
+	return time;
+}

@@ -247,6 +247,20 @@ describe("r2", () => {
 				`);
 			});
 
+			it("should reject a local --expires value that is not a date", async ({
+				expect,
+			}) => {
+				fs.writeFileSync("payload", "hello");
+				await expect(() =>
+					runWrangler(
+						`r2 object put bucket-object-test/bad-expires --file ./payload --expires tomorrow`
+					)
+				).rejects.toThrowErrorMatchingInlineSnapshot(
+					`[Error: The --expires value "tomorrow" is not a valid date. Use an HTTP-date such as "Wed, 21 Oct 2026 07:28:00 GMT", an ISO 8601 date such as "2026-10-21", or milliseconds since the Unix epoch.]`
+				);
+				std.getAndClearOut();
+			});
+
 			it("should delete R2 object from local bucket", async ({ expect }) => {
 				fs.writeFileSync("wormhole-img.png", "passageway");
 				await runWrangler(
