@@ -20,8 +20,9 @@ export function globsToRegExps(
 	// When `endAnchor` is true, we re-add the trailing "$" that was stripped.
 	// Without it, a pattern like `**/*.wasm` incorrectly matches `foo.wasm.js`
 	// since the regex matches `foo.wasm` anywhere inside the string. The leading
-	// "^" is intentionally kept absent so the pattern can match anywhere within
-	// an absolute path (e.g. `**/*.wasm` still matches `/abs/path/to/foo.wasm`).
+	// "^" is kept absent by default so the pattern can match anywhere within an
+	// absolute path (e.g. `foo.txt` still matches `/abs/path/to/foo.txt`). It's
+	// only added back where that can't change what matches (see `compile`).
 	const suffix = endAnchor ? "$" : "";
 	// ...however, we don't actually want to include the "g" flag, since it will
 	// change `lastIndex` as paths are matched, and we want to reuse `RegExp`s.
