@@ -46,6 +46,7 @@ assert(statSync(wranglerPath).isDirectory());
 
 let tests = globSync("e2e/**/*.test.ts", {
 	cwd: wranglerPath,
+	ignore: ["e2e/autoconfig/frameworks.test.ts"],
 });
 
 // Apply sharding if E2E_SHARD and E2E_SHARD_COUNT are set.

@@ -4723,6 +4723,9 @@ importers:
       '@cloudflare/dev-helpers':
         specifier: workspace:*
         version: link:../dev-helpers
+      '@cloudflare/mock-npm-registry':
+        specifier: workspace:*
+        version: link:../mock-npm-registry
       '@cloudflare/pages-functions':
         specifier: workspace:*
         version: link:../pages-functions

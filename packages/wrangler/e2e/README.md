@@ -18,6 +18,24 @@ You can also run the turbo task directly if you want more fine grained control a
 pnpm test:e2e -F wrangler -- <extra-vitest-params>
 ```
 
+## Framework autoconfig
+
+The framework starter suite exercises `wrangler setup`, then builds and serves
+the resulting applications using their configured scripts. Run it separately on
+Node.js 24 (required by the SolidStart starter):
+
+```sh
+pnpm exec turbo test:e2e:autoconfig --filter=wrangler
+```
+
+Use `-- -t SvelteKit` to focus the suite on one framework. To also deploy to a
+disposable Cloudflare test account, set `WRANGLER_AUTOCONFIG_DEPLOY_TESTS=true`
+and provide the credentials below.
+
+The Nuxt UI and Next.js starters disable remote fonts and Cache Components,
+respectively, after setup so preview tests exercise the generated Workers
+configuration without depending on those starter-specific features.
+
 ## Configuration
 
 You can configure how these e2e tests are run:

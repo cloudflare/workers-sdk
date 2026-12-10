@@ -78,6 +78,22 @@
 			],
 			"env": ["CI_TEST_SHARD", "VITEST", "NODE_DEBUG", "MINIFLARE_WORKERD_PATH"]
 		},
+		"test:e2e:autoconfig": {
+			"cache": false,
+			"dependsOn": ["build"],
+			"passThroughEnv": [
+				"CLOUDFLARE_ACCOUNT_ID",
+				"CLOUDFLARE_API_TOKEN",
+				"COREPACK_HOME",
+				"TMPDIR",
+				"XDG_CONFIG_HOME",
+				"NPM_CONFIG_USERCONFIG",
+				"npm_config_userconfig",
+				"npm_config_registry",
+				"WRANGLER_AUTOCONFIG_DEPLOY_TESTS",
+				"WRANGLER_AUTOCONFIG_SHARD"
+			]
+		},
 		"test:e2e": {
 			"inputs": ["e2e/**"],
 			"dependsOn": ["build"],
