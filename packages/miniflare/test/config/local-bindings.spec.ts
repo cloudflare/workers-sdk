@@ -1,5 +1,8 @@
 import { describe, test, vi } from "vitest";
-import { resolveLocalBindings } from "../../src/config/local-bindings";
+import {
+	resolveLocalBindings,
+	warnForUndeclaredDevVars,
+} from "../../src/config/local-bindings";
 
 describe("resolveLocalBindings", () => {
 	const env = {
@@ -106,4 +109,35 @@ describe("resolveLocalBindings", () => {
 			expect(resolveOptions.logger.warn).not.toHaveBeenCalled();
 		}
 	);
+});
+
+describe("warnForUndeclaredDevVars", () => {
+	test("warns about keys that no Worker declares as a secret", ({ expect }) => {
+		const logger = { warn: vi.fn() };
+		warnForUndeclaredDevVars(
+			{ SECRET: "a", OTHER_SECRET: "b", TEXT: "c", UNDECLARED: "d" },
+			[
+				{
+					SECRET: { type: "secret" },
+					TEXT: { type: "text", value: "configured" },
+				},
+				{ OTHER_SECRET: { type: "secret" } },
+				undefined,
+			],
+			logger
+		);
+		expect(logger.warn).toHaveBeenCalledWith(
+			"`.dev.vars` contains keys that aren't declared as secrets, so they won't be available on `env`: TEXT, UNDECLARED. Declare them with `bindings.secret()` in the Worker's `env` to use them."
+		);
+	});
+
+	test("doesn't warn when every key is declared or there's no `.dev.vars`", ({
+		expect,
+	}) => {
+		const logger = { warn: vi.fn() };
+		const env = { SECRET: { type: "secret" as const } };
+		warnForUndeclaredDevVars({ SECRET: "a" }, [env], logger);
+		warnForUndeclaredDevVars(undefined, [env], logger);
+		expect(logger.warn).not.toHaveBeenCalled();
+	});
 });

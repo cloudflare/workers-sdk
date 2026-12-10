@@ -31,6 +31,7 @@ import {
 	parseModuleFallbackRequest,
 	resolveLocalBindings,
 	Response as MiniflareResponse,
+	warnForUndeclaredDevVars,
 } from "miniflare";
 import { getAssetsConfig } from "./asset-config";
 import { createLogger, getRemoteBindingsAuth } from "./auth";
@@ -980,6 +981,13 @@ function resolveLocalBindingsByWorkerName(
 	projectRoot: string,
 	logger: vite.Logger
 ): Map<string, MiniflareEnv> {
+	// The Workers share the `.dev.vars` file, so only warn about keys that none
+	// of them declares
+	warnForUndeclaredDevVars(
+		devVars,
+		workerConfigs.map((config) => config.env),
+		logger
+	);
 	const resolvedLocalBindingsByWorkerName = new Map<string, MiniflareEnv>();
 	for (const config of workerConfigs) {
 		if (remoteBindings) {
