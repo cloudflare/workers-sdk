@@ -28,7 +28,7 @@ describe("Vite-plugin fallback commands", () => {
 	mockConsoleMethods();
 	const context = createMockContext();
 
-	async function seedProject(vitePlus = false, version = "2.0.0-beta.v.13") {
+	async function seedProject(vitePlus = false, version = "2.0.0") {
 		const packageName = vitePlus ? "vite-plus" : "vite";
 		const command = vitePlus ? "vp" : "vite";
 		await seed({
@@ -107,13 +107,75 @@ export default { plugins: [cloudflare()] };`,
 		});
 	});
 
+	it.for([
+		{
+			name: "preserves native-loader scripts for plain Vite on Node 22.7",
+			vitePlus: false,
+			nodeVersion: "22.7.0",
+			usePackageScripts: true,
+		},
+		{
+			name: "uses fallback commands for plain Vite before Node 22.7",
+			vitePlus: false,
+			nodeVersion: "22.6.0",
+			usePackageScripts: false,
+		},
+		{
+			name: "keeps the Vite+ runner even when native-loader scripts are present",
+			vitePlus: true,
+			nodeVersion: "22.7.0",
+			usePackageScripts: false,
+		},
+	])(
+		"$name in a BOM-prefixed manifest",
+		async ({ vitePlus, nodeVersion, usePackageScripts }, { expect }) => {
+			const binary = await seedProject(vitePlus);
+			await seed({
+				"package.json":
+					"\uFEFF" +
+					JSON.stringify({
+						devDependencies: {
+							"@cloudflare/vite-plugin": "beta",
+							...(vitePlus ? { "vite-plus": "1.5.0" } : {}),
+						},
+						scripts: {
+							dev: "vite --configLoader native",
+							build: "vite build --configLoader native",
+						},
+					}),
+				"vite.config.js": "export default {};",
+			});
+			await omitFrameworkCommands();
+			const originalNodeVersion = process.versions.node;
+			Object.defineProperty(process.versions, "node", { value: nodeVersion });
+			try {
+				const details = await getDetailsForAutoConfig({ context });
+				expect(details).toMatchObject({
+					devCommand: usePackageScripts
+						? "npm run dev --"
+						: `${invocation(binary)} dev`,
+					buildCommand: usePackageScripts
+						? "npm run build --"
+						: `${invocation(binary)} build`,
+				});
+			} finally {
+				Object.defineProperty(process.versions, "node", {
+					value: originalNodeVersion,
+				});
+			}
+		}
+	);
+
 	it("uses native commands for a configured unsupported framework", async ({
 		expect,
 	}) => {
 		const binary = await seedProject();
 		await seed({
 			"package.json": JSON.stringify({
-				dependencies: { hono: "4", "@cloudflare/vite-plugin": "beta" },
+				dependencies: {
+					"@shopify/hydrogen": "2026.1.0",
+					"@cloudflare/vite-plugin": "beta",
+				},
 				scripts: { dev: "cf dev", build: "cf build" },
 			}),
 		});
@@ -139,6 +201,8 @@ export default { plugins: [cloudflare()] };`,
 			outputDir: "dist",
 			commandError: undefined,
 		});
+		// The static framework found first doesn't carry over to Vite
+		expect(details.staticSite).toBeUndefined();
 	});
 
 	it.for(["config", "cache", "functions"] as const)(
@@ -230,10 +294,7 @@ export default { plugins: [cloudflare()] };`,
 		);
 	});
 
-	it.for([
-		["hono", "hono", "4"],
-		["hydrogen", "@shopify/hydrogen", "2026.1.0"],
-	] as const)(
+	it.for([["hydrogen", "@shopify/hydrogen", "2026.1.0"]] as const)(
 		"does not auto-configure unsupported %s through Vite",
 		async ([id, pkg, version], { expect }) => {
 			await seedProject();
@@ -258,10 +319,7 @@ export default { plugins: [cloudflare()] };`,
 		}
 	);
 
-	it.for([
-		["angular", "@angular/cli", "22"],
-		["nuxt", "nuxt", "4"],
-	] as const)(
+	it.for([["angular", "@angular/cli", "22"]] as const)(
 		"retains the cf support check for %s",
 		async ([id, pkg, version], { expect }) => {
 			await seedProject();
@@ -296,7 +354,7 @@ export default { plugins: [cloudflare()] };`,
 
 		expect(details).toMatchObject({
 			configured: false,
-			framework: { id: "static" },
+			framework: { id: "gatsby" },
 			devCommand: undefined,
 			buildCommand: undefined,
 		});
@@ -307,6 +365,8 @@ export default { plugins: [cloudflare()] };`,
 		"2.0.0-beta.1",
 		"2.0.0-beta.v.12",
 		"2.0.0-beta.v.12+build.100",
+		"2.0.0-beta.v.13",
+		"2.0.0-rc.10",
 		"3.0.0-beta.1",
 		"invalid",
 	])(
@@ -316,7 +376,7 @@ export default { plugins: [cloudflare()] };`,
 			const details = await getDetailsForAutoConfig({ context });
 			expect(details.commandError?.code).toBe("vite-plugin-incompatible");
 			expect(() => assertProjectCommandsAvailable(details)).toThrow(
-				"cf requires @cloudflare/vite-plugin >=2.0.0-beta.v.13 <3"
+				"cf requires @cloudflare/vite-plugin ^2.0.0"
 			);
 		}
 	);
@@ -333,7 +393,7 @@ export default { plugins: [cloudflare()] };`,
 			"child/node_modules/@cloudflare/vite-plugin/package.json": JSON.stringify(
 				{
 					name: "@cloudflare/vite-plugin",
-					version: "2.0.0-beta.v.13",
+					version: "2.0.0",
 				}
 			),
 		});
@@ -373,13 +433,13 @@ export default { plugins: [cloudflare()] };`,
 				},
 			}),
 			"node_modules/@cloudflare/vite-plugin/package.json": JSON.stringify({
-				version: "2.0.0-beta.v.13",
+				version: "2.0.0",
 			}),
 		});
 
 		const details = await getDetailsForAutoConfig({ context });
 		expect(details.commandError?.message).toContain(
-			"npm install --save-dev @cloudflare/vite-plugin@^2.0.0-rc.0 vite-plus"
+			"npm install --save-dev @cloudflare/vite-plugin@^2.0.0 vite-plus"
 		);
 	});
 
@@ -398,7 +458,7 @@ export default { plugins: [cloudflare()] };`,
 			const details = await getDetailsForAutoConfig({ context });
 			expect(details.packageManager.type).toBe(manager);
 			expect(details.commandError?.message).toContain(
-				`Run ${manager} ${command} @cloudflare/vite-plugin@^2.0.0-rc.0 vite.`
+				`Run ${manager} ${command} @cloudflare/vite-plugin@^2.0.0 vite.`
 			);
 		}
 	);
@@ -427,7 +487,7 @@ export default { plugins: [cloudflare()] };`,
 			expect(details.isWorkspaceRoot).toBe(true);
 			expect(details.packageManager.type).toBe(manager);
 			expect(details.commandError?.message).toContain(
-				`Run ${manager} ${command} @cloudflare/vite-plugin@^2.0.0-rc.0 vite ${flag}.`
+				`Run ${manager} ${command} @cloudflare/vite-plugin@^2.0.0 vite ${flag}.`
 			);
 		}
 	);
@@ -465,6 +525,35 @@ export default { plugins: [cloudflare()] };`,
 			expect(missing.commandError?.code).toBe("vite-plugin-not-installed");
 		}
 	);
+
+	it("keeps the workspace Vite+ runner instead of legacy native-loader scripts", async ({
+		expect,
+	}) => {
+		const binary = await seedProject(true);
+		await seed({
+			"package.json": JSON.stringify({
+				workspaces: ["apps/*"],
+				devDependencies: { "vite-plus": "*" },
+			}),
+			"apps/site/package.json": JSON.stringify({
+				name: "site",
+				devDependencies: { "@cloudflare/vite-plugin": "beta" },
+				scripts: {
+					dev: "vite --configLoader native",
+					build: "vite build --configLoader native",
+				},
+			}),
+			"apps/site/cloudflare.config.ts": "export default {};",
+			"apps/site/vite.config.js": "export default {};",
+		});
+		const projectPath = resolve("apps/site");
+		await omitFrameworkCommands(projectPath);
+		const details = await getDetailsForAutoConfig({ projectPath, context });
+		expect(details).toMatchObject({
+			devCommand: `${invocation(binary)} dev`,
+			buildCommand: `${invocation(binary)} build`,
+		});
+	});
 
 	it.for([false, true])(
 		"uses a custom config with an app plugin declaration and root tooling (Vite+: %s)",
@@ -697,7 +786,7 @@ export default { plugins: [cloudflare()] };`,
 		const details = await getDetailsForAutoConfig({ context });
 		expect(details.framework?.id).toBe("astro");
 		expect(() => assertProjectCommandsAvailable(details)).toThrow(
-			"cf requires @cloudflare/vite-plugin >=2.0.0-beta.v.13 <3"
+			"cf requires @cloudflare/vite-plugin ^2.0.0"
 		);
 	});
 
@@ -744,13 +833,7 @@ export default { plugins: [cloudflare()] };`,
 		}
 	);
 
-	it.for([
-		"2.0.0-beta.v.13",
-		"2.0.0-beta.v.14",
-		"2.0.0-beta.v.100+build.1",
-		"2.0.0",
-		"2.1.0-alpha.1",
-	])(
+	it.for(["2.0.0", "2.0.0+build.1", "2.1.0", "2.1.0-alpha.1"])(
 		"accepts plugin %s with cf profile support",
 		async (version, { expect }) => {
 			await seedProject(false, version);

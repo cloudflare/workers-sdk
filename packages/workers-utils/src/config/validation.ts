@@ -109,6 +109,7 @@ export type ConfigBindingFieldName =
 	| "images"
 	| "stream"
 	| "media"
+	| "otlp"
 	| "version_metadata"
 	| "unsafe"
 	| "vars"
@@ -124,9 +125,11 @@ export type ConfigBindingFieldName =
 	| "assets"
 	| "unsafe_hello_world"
 	| "flagship"
+	| "realtimekit"
 	| "worker_loaders"
 	| "vpc_services"
-	| "vpc_networks";
+	| "vpc_networks"
+	| "oidc_tokens";
 
 export const friendlyBindingNames: Record<ConfigBindingFieldName, string> = {
 	data_blobs: "Data Blob",
@@ -151,6 +154,7 @@ export const friendlyBindingNames: Record<ConfigBindingFieldName, string> = {
 	images: "Images",
 	stream: "Stream",
 	media: "Media",
+	otlp: "OTLP",
 	version_metadata: "Worker Version Metadata",
 	unsafe: "Unsafe Metadata",
 	vars: "Environment Variable",
@@ -166,9 +170,11 @@ export const friendlyBindingNames: Record<ConfigBindingFieldName, string> = {
 	assets: "Assets",
 	unsafe_hello_world: "Hello World",
 	flagship: "Flagship",
+	realtimekit: "RealtimeKit",
 	worker_loaders: "Worker Loader",
 	vpc_services: "VPC Service",
 	vpc_networks: "VPC Network",
+	oidc_tokens: "OIDC Token",
 } as const;
 
 /**
@@ -176,9 +182,8 @@ export const friendlyBindingNames: Record<ConfigBindingFieldName, string> = {
  * These are mostly (but not always) non-plural versions of friendlyBindingNames
  */
 const bindingTypeFriendlyNames: Record<Binding["type"], string> = {
-	// The 3 binding types below are all rendered as "Environment Variable" to preserve existing behaviour (friendlyBindingNames.vars)
 	plain_text: "Environment Variable",
-	secret_text: "Environment Variable",
+	secret_text: "Secret",
 	json: "Environment Variable",
 	kv_namespace: "KV Namespace",
 	send_email: "Send Email",
@@ -213,11 +218,14 @@ const bindingTypeFriendlyNames: Record<Binding["type"], string> = {
 	logfwdr: "logfwdr",
 	unsafe_hello_world: "Hello World",
 	flagship: "Flagship",
+	realtimekit: "RealtimeKit",
 	ratelimit: "Rate Limit",
 	worker_loader: "Worker Loader",
 	vpc_service: "VPC Service",
 	vpc_network: "VPC Network",
+	oidc_token: "OIDC Token",
 	media: "Media",
+	otlp: "OTLP",
 	assets: "Assets",
 	inherit: "Inherited",
 } as const;
@@ -325,6 +333,17 @@ export function normalizeAndValidateConfig(
 		// Remove the field so it is not also reported as an unexpected top-level field.
 		delete (rawConfig as Record<string, unknown>).legacy_env;
 	}
+
+	deprecated(
+		diagnostics,
+		rawConfig,
+		// @ts-expect-error Removed from the config type
+		"type",
+		`The "type" field was removed in Wrangler v4 and is no longer needed, so please remove it. Wrangler bundles JavaScript, TypeScript, JSX, and modules out of the box. For a custom build step, use \`build.command\` instead.`,
+		true,
+		"Removed",
+		"warning"
+	);
 
 	validateOptionalProperty(
 		diagnostics,
@@ -1546,6 +1565,17 @@ function normalizeAndValidateEnvironment(
 		"error"
 	);
 
+	deprecated(
+		diagnostics,
+		rawEnv,
+		// @ts-expect-error Removed from the config type
+		"zone_id",
+		`The "zone_id" field was removed in Wrangler v4, so please remove it. Wrangler infers each route's zone from its pattern. If a route needs an explicit zone (such as an SSL for SaaS wildcard route), set \`zone_id\` on that route instead, as \`{ pattern, zone_id }\`.`,
+		true,
+		"Removed",
+		"warning"
+	);
+
 	if (topLevelEnv === undefined || rawConfig?.unsafe === undefined) {
 		experimental(diagnostics, rawEnv, "unsafe");
 	}
@@ -2053,6 +2083,16 @@ function normalizeAndValidateEnvironment(
 			validateNamedSimpleBinding(envName),
 			undefined
 		),
+		otlp: notInheritable(
+			diagnostics,
+			topLevelEnv,
+			rawConfig,
+			rawEnv,
+			envName,
+			"otlp",
+			validateNamedSimpleBinding(envName),
+			undefined
+		),
 		pipelines: notInheritable(
 			diagnostics,
 			topLevelEnv,
@@ -2113,6 +2153,16 @@ function normalizeAndValidateEnvironment(
 			validateBindingArray(envName, validateFlagshipBinding),
 			[]
 		),
+		realtimekit: notInheritable(
+			diagnostics,
+			topLevelEnv,
+			rawConfig,
+			rawEnv,
+			envName,
+			"realtimekit",
+			validateBindingArray(envName, validateRealtimeKitBinding),
+			[]
+		),
 		worker_loaders: notInheritable(
 			diagnostics,
 			topLevelEnv,
@@ -2151,6 +2201,16 @@ function normalizeAndValidateEnvironment(
 			envName,
 			"vpc_networks",
 			validateBindingArray(envName, validateVpcNetworkBinding),
+			[]
+		),
+		oidc_tokens: notInheritable(
+			diagnostics,
+			topLevelEnv,
+			rawConfig,
+			rawEnv,
+			envName,
+			"oidc_tokens",
+			validateBindingArray(envName, validateOidcTokenBinding),
 			[]
 		),
 		version_metadata: notInheritable(
@@ -3890,9 +3950,12 @@ const validateUnsafeBinding: ValidatorFn = (diagnostics, field, value) => {
 			"worker_loader",
 			"vpc_service",
 			"flagship",
+			"realtimekit",
 			"vpc_network",
+			"oidc_token",
 			"stream",
 			"media",
+			"otlp",
 			"artifacts",
 		];
 
@@ -5614,6 +5677,78 @@ const validateVpcServiceBinding: ValidatorFn = (diagnostics, field, value) => {
 	return isValid;
 };
 
+/** The JWS algorithms an OIDC token binding can sign with. */
+const OIDC_TOKEN_ALGS = ["ES256", "RS256"];
+
+/** Matches the Workers OIDC issuer's limit on the `aud` claim. */
+const OIDC_TOKEN_MAX_AUDIENCE_LENGTH = 2048;
+
+/**
+ * Whether an OIDC token audience is accepted at upload: 1 to 2048 printable
+ * ASCII characters with no whitespace. Verifiers compare `aud` byte for byte,
+ * so a stray space or lookalike character would silently never match.
+ *
+ * @param audience - The configured audience
+ * @returns Whether the audience is valid
+ */
+function isValidOidcTokenAudience(audience: string): boolean {
+	return (
+		audience.length > 0 &&
+		audience.length <= OIDC_TOKEN_MAX_AUDIENCE_LENGTH &&
+		/^[\x21-\x7e]+$/.test(audience)
+	);
+}
+
+const validateOidcTokenBinding: ValidatorFn = (diagnostics, field, value) => {
+	if (typeof value !== "object" || value === null) {
+		diagnostics.errors.push(
+			`"oidc_tokens" bindings should be objects, but got ${JSON.stringify(
+				value
+			)}`
+		);
+		return false;
+	}
+	let isValid = true;
+	if (!isRequiredProperty(value, "binding", "string")) {
+		diagnostics.errors.push(
+			`"${field}" bindings should have a string "binding" field but got ${JSON.stringify(
+				value
+			)}.`
+		);
+		isValid = false;
+	}
+	if (
+		!isRequiredProperty(value, "audience", "string") ||
+		!isValidOidcTokenAudience(value.audience)
+	) {
+		diagnostics.errors.push(
+			`"${field}" bindings must have an "audience" field of 1 to ${OIDC_TOKEN_MAX_AUDIENCE_LENGTH} printable ASCII characters with no whitespace, but got ${JSON.stringify(
+				value
+			)}.`
+		);
+		isValid = false;
+	}
+	if (
+		hasProperty(value, "alg") &&
+		!isRequiredProperty(value, "alg", "string", OIDC_TOKEN_ALGS)
+	) {
+		diagnostics.errors.push(
+			`"${field}" bindings must have an "alg" field of ${OIDC_TOKEN_ALGS.map((alg) => `"${alg}"`).join(" or ")} if one is set, but got ${JSON.stringify(
+				value
+			)}.`
+		);
+		isValid = false;
+	}
+
+	validateAdditionalProperties(diagnostics, field, Object.keys(value), [
+		"binding",
+		"audience",
+		"alg",
+	]);
+
+	return isValid;
+};
+
 const validateVpcNetworkBinding: ValidatorFn = (diagnostics, field, value) => {
 	if (typeof value !== "object" || value === null) {
 		diagnostics.errors.push(
@@ -6647,6 +6782,44 @@ const validateFlagshipBinding: ValidatorFn = (diagnostics, field, value) => {
 	return isValid;
 };
 
+const validateRealtimeKitBinding: ValidatorFn = (diagnostics, field, value) => {
+	if (typeof value !== "object" || value === null) {
+		diagnostics.errors.push(
+			`"realtimekit" bindings should be objects, but got ${JSON.stringify(value)}`
+		);
+		return false;
+	}
+	let isValid = true;
+	if (!isRequiredProperty(value, "binding", "string")) {
+		diagnostics.errors.push(
+			`"${field}" bindings must have a string "binding" field but got ${JSON.stringify(
+				value
+			)}.`
+		);
+		isValid = false;
+	}
+	if (!isRequiredProperty(value, "app_id", "string")) {
+		diagnostics.errors.push(
+			`"${field}" bindings must have a string "app_id" field but got ${JSON.stringify(
+				value
+			)}.`
+		);
+		isValid = false;
+	}
+
+	validateAdditionalProperties(diagnostics, field, Object.keys(value), [
+		"binding",
+		"app_id",
+		"remote",
+	]);
+
+	if (!isRemoteValid(value, field, diagnostics)) {
+		isValid = false;
+	}
+
+	return isValid;
+};
+
 const validateWorkerLoaderBinding: ValidatorFn = (
 	diagnostics,
 	field,
@@ -6833,15 +7006,18 @@ const validatePreviewsConfig =
 				"images",
 				"stream",
 				"media",
+				"otlp",
 				"pipelines",
 				"k2",
 				"secrets_store_secrets",
 				"artifacts",
 				"unsafe_hello_world",
 				"flagship",
+				"realtimekit",
 				"worker_loaders",
 				"ratelimits",
 				"vpc_services",
+				"oidc_tokens",
 				"version_metadata",
 				"containers",
 				"logpush",
@@ -7093,6 +7269,16 @@ const validatePreviewsConfig =
 				) && isValid;
 		}
 
+		if (previews.otlp !== undefined) {
+			isValid =
+				validateNamedSimpleBinding(envName)(
+					diagnostics,
+					`${field}.otlp`,
+					previews.otlp,
+					undefined
+				) && isValid;
+		}
+
 		isValid =
 			validateBindingArray(envName, validatePipelineBinding)(
 				diagnostics,
@@ -7142,6 +7328,14 @@ const validatePreviewsConfig =
 			) && isValid;
 
 		isValid =
+			validateBindingArray(envName, validateRealtimeKitBinding)(
+				diagnostics,
+				`${field}.realtimekit`,
+				previews.realtimekit,
+				undefined
+			) && isValid;
+
+		isValid =
 			validateBindingArray(envName, validateWorkerLoaderBinding)(
 				diagnostics,
 				`${field}.worker_loaders`,
@@ -7162,6 +7356,14 @@ const validatePreviewsConfig =
 				diagnostics,
 				`${field}.vpc_services`,
 				previews.vpc_services,
+				undefined
+			) && isValid;
+
+		isValid =
+			validateBindingArray(envName, validateOidcTokenBinding)(
+				diagnostics,
+				`${field}.oidc_tokens`,
+				previews.oidc_tokens,
 				undefined
 			) && isValid;
 

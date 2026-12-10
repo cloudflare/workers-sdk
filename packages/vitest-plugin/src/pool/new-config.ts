@@ -1,10 +1,14 @@
 import { existsSync } from "node:fs";
 import {
+	ConfigValidationError,
 	loadAndParseConfig,
 	SINGLETON_BINDING_TYPES,
 } from "@cloudflare/config";
 import { createMiniflareExports } from "@cloudflare/containers-shared";
-import { formatZodError, getWorkerZone } from "@cloudflare/workers-utils";
+import {
+	getWorkerRouteHostname,
+	getWorkerZone,
+} from "@cloudflare/workers-utils";
 import { loadDevVars, loadEnv } from "@cloudflare/workers-utils/local-env";
 import { Log, LogLevel, resolveLocalBindings } from "miniflare";
 import type {
@@ -59,18 +63,23 @@ export async function loadNewConfig(
 		);
 	}
 
-	const { result } = await loadAndParseConfig(configPath, {
-		isPreview: false,
-		mode,
-	});
-
-	if (!result.success) {
-		throw new TypeError(
-			`Invalid \`${NEW_CONFIG_FILENAME}\`:\n${formatZodError(result.error)}`
-		);
+	let config: ParsedCloudflareConfig;
+	try {
+		({ config } = await loadAndParseConfig(configPath, {
+			isPreview: false,
+			mode,
+		}));
+	} catch (e) {
+		// `parseProjectOptions()` would report the error's `issues` as invalid
+		// pool options. Vitest also prints an error's `cause` after it, which
+		// would repeat the message.
+		if (e instanceof ConfigValidationError) {
+			throw new TypeError(e.message);
+		}
+		throw e;
 	}
 
-	const worker = result.data.worker;
+	const worker = config.worker;
 
 	if (worker === undefined) {
 		throw new TypeError(
@@ -84,11 +93,11 @@ export async function loadNewConfig(
 	]);
 	return {
 		settings: {
-			accountId: result.data.accountId,
-			complianceRegion: result.data.complianceRegion,
+			accountId: config.accountId,
+			complianceRegion: config.complianceRegion,
 		},
 		worker,
-		containers: result.data.containers ?? [],
+		containers: config.containers ?? [],
 		mode,
 		localEnv: localEnv.values,
 		devVars,
@@ -248,6 +257,8 @@ export function mergeCloudflareConfigWorker(
 		dev: {
 			...userWorker.dev,
 			zone: userWorker.dev?.zone ?? getWorkerZone(worker),
+			routeHostname:
+				userWorker.dev?.routeHostname ?? getWorkerRouteHostname(worker),
 			remoteProxyConnectionString:
 				userRemoteProxyConnectionString ?? remoteProxyConnectionString,
 		},

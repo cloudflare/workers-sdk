@@ -2,6 +2,7 @@ import path from "node:path";
 import { dedent } from "ts-dedent";
 import { UserError } from "../errors";
 import { getGlobalConfigPath } from "../global-wrangler-config-path";
+import { getCloudflareComplianceRegionFromEnv } from "./compliance-region";
 import {
 	getBooleanEnvironmentVariableFactory,
 	getEnvironmentVariableFactory,
@@ -117,20 +118,19 @@ export const COMPLIANCE_REGION_CONFIG_UNKNOWN: ComplianceConfig = {
 	compliance_region: undefined,
 };
 
-const getCloudflareComplianceRegionFromEnv = getEnvironmentVariableFactory({
-	variableName: "CLOUDFLARE_COMPLIANCE_REGION",
-	choices: ["public", "fedramp_high"] as const,
-});
-
 /**
  * Set `CLOUDFLARE_COMPLIANCE_REGION` environment variable to "fedramp_high"
- * or set the `compliance_region` property in the Wrangler configuration
- * to tell Wrangler to run in FedRAMP High compliance region mode, rather than "public" mode.
+ * or "fedramp-high", or set the `compliance_region` property in the Wrangler
+ * configuration to tell Wrangler to run in FedRAMP High compliance region mode,
+ * rather than "public" mode.
  */
 export const getCloudflareComplianceRegion = (
 	complianceConfig: ComplianceConfig
 ) => {
-	const complianceRegionFromEnv = getCloudflareComplianceRegionFromEnv();
+	const regionFromEnv = getCloudflareComplianceRegionFromEnv();
+	// `cloudflare.config.ts` writes the region as `fedramp-high`.
+	const complianceRegionFromEnv =
+		regionFromEnv === "fedramp-high" ? "fedramp_high" : regionFromEnv;
 	if (
 		complianceRegionFromEnv !== undefined &&
 		complianceConfig?.compliance_region !== undefined &&
@@ -139,7 +139,7 @@ export const getCloudflareComplianceRegion = (
 		throw new UserError(
 			dedent`
 			The compliance region has been set to different values in two places:
-			 - \`CLOUDFLARE_COMPLIANCE_REGION\` environment variable: \`${complianceRegionFromEnv}\`
+			 - \`CLOUDFLARE_COMPLIANCE_REGION\` environment variable: \`${regionFromEnv}\`
 			 - \`compliance_region\` configuration property: \`${complianceConfig.compliance_region}\`
 			`,
 			{ telemetryMessage: false }

@@ -8,28 +8,33 @@ import type {
 import type { Json } from "./utils";
 import type { PipelineRecord } from "cloudflare:pipelines";
 
-// JSDoc is derived from `packages/workers-utils/src/config/environment.ts` — keep both in sync.
-
 // ═══════════════════════════════════════════════════════════════════════════
 // BINDING TYPES
 // ═══════════════════════════════════════════════════════════════════════════
 
 /** Options that control a binding during local development. */
 export interface BindingDevOptions {
-	/** Whether the binding should connect to the remote resource. */
+	/**
+	 * Whether the binding connects to the remote resource instead of a local
+	 * simulation. Refer to
+	 * [Remote bindings](https://developers.cloudflare.com/workers/local-development/#remote-bindings).
+	 */
 	remote?: boolean;
 }
 
 export interface AgentMemoryBindingOptions {
-	/** The user-chosen namespace name. Must exist in Cloudflare at deploy time. */
+	/**
+	 * The name of the namespace, which must exist when the Worker is deployed.
+	 */
 	namespace: string;
 	/** Options that only apply during local development. */
 	dev?: BindingDevOptions;
 }
 
 /**
- * Agent Memory namespace binding. Each binding is scoped to a namespace and
- * allows agents to persist and recall memory.
+ * A binding to an
+ * [Agent Memory](https://developers.cloudflare.com/agent-memory/api/workers-api/)
+ * namespace, which agents use to persist and recall memory.
  */
 export interface AgentMemoryBinding extends AgentMemoryBindingOptions {
 	type: "agent-memory";
@@ -41,18 +46,16 @@ export interface AiBindingOptions {
 }
 
 /**
- * Binding to the Workers AI project.
- *
- * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#workers-ai
+ * A binding to
+ * [Workers AI](https://developers.cloudflare.com/workers-ai/configuration/bindings/).
  */
 export interface AiBinding extends AiBindingOptions {
 	type: "ai";
 }
 
 /**
- * Binding to the Workers AI project.
- *
- * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#workers-ai
+ * A binding to
+ * [Workers AI](https://developers.cloudflare.com/workers-ai/configuration/bindings/).
  */
 export interface TypedAiBinding<
 	TAiModelList extends AiModelListType = AiModels,
@@ -62,70 +65,74 @@ export interface TypedAiBinding<
 }
 
 export interface AiSearchBindingOptions {
-	/** The user-chosen instance name. Must exist in Cloudflare at deploy time. */
+	/** The name of the instance, which must exist when the Worker is deployed. */
 	name: string;
 	/** Options that only apply during local development. */
 	dev?: BindingDevOptions;
 }
 
 /**
- * AI Search instance binding. Each binding is bound directly to a single
- * pre-existing instance within the "default" namespace.
+ * A binding to an
+ * [AI Search](https://developers.cloudflare.com/ai-search/api/search/workers-binding/)
+ * instance in the `"default"` namespace.
  */
 export interface AiSearchBinding extends AiSearchBindingOptions {
 	type: "ai-search";
 }
 
 export interface AiSearchNamespaceBindingOptions {
-	/** The user-chosen namespace name. Must exist in Cloudflare at deploy time. */
+	/**
+	 * The name of the namespace, which must exist when the Worker is deployed.
+	 */
 	namespace: string;
 	/** Options that only apply during local development. */
 	dev?: BindingDevOptions;
 }
 
 /**
- * AI Search namespace binding. Each binding is scoped to a namespace and
- * allows dynamic instance CRUD within it.
+ * A binding to an
+ * [AI Search namespace](https://developers.cloudflare.com/ai-search/api/namespaces/workers-binding/),
+ * which can create and manage the instances in it.
  */
 export interface AiSearchNamespaceBinding extends AiSearchNamespaceBindingOptions {
 	type: "ai-search-namespace";
 }
 
 export interface AnalyticsEngineDatasetBindingOptions {
-	/** The name of this dataset to write to. */
+	/** The name of the dataset to write to. */
 	name?: string;
 	/** Options that only apply during local development. */
 	dev?: BindingDevOptions;
 }
 
 /**
- * Binding to an Analytics Engine dataset.
- *
- * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#analytics-engine-datasets
+ * A binding to an
+ * [Analytics Engine](https://developers.cloudflare.com/analytics/analytics-engine/)
+ * dataset.
  */
 export interface AnalyticsEngineDatasetBinding extends AnalyticsEngineDatasetBindingOptions {
 	type: "analytics-engine-dataset";
 }
 
 export interface ArtifactsBindingOptions {
-	/** The namespace to use. */
+	/** The name of the namespace. */
 	namespace: string;
 	/** Options that only apply during local development. */
 	dev?: BindingDevOptions;
 }
 
 /**
- * Binding to an Artifacts instance. Artifacts provides git-compatible file
- * storage on Cloudflare Workers.
+ * A binding to an
+ * [Artifacts](https://developers.cloudflare.com/artifacts/api/workers-binding/)
+ * namespace, which provides Git-compatible file storage.
  */
 export interface ArtifactsBinding extends ArtifactsBindingOptions {
 	type: "artifacts";
 }
 
 /**
- * Binding to the Worker's static assets.
- *
- * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#assets
+ * A binding to the Worker's
+ * [static assets](https://developers.cloudflare.com/workers/static-assets/binding/).
  */
 export interface AssetsBinding {
 	type: "assets";
@@ -137,9 +144,8 @@ export interface BrowserBindingOptions {
 }
 
 /**
- * Binding to a headless browser usable from the Worker.
- *
- * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#browser-rendering
+ * A binding to a headless browser in
+ * [Browser Run](https://developers.cloudflare.com/browser-run/reference/browser-binding-api/).
  */
 export interface BrowserBinding extends BrowserBindingOptions {
 	type: "browser";
@@ -151,42 +157,49 @@ export interface AnalyticsSqlBindingOptions {
 }
 
 /**
- * An Analytics SQL binding.
- *
- * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#analytics-sql
+ * A binding to
+ * [Analytics SQL](https://developers.cloudflare.com/workers/runtime-apis/bindings/analytics-sql/)
+ * for querying analytics datasets.
  */
 export interface AnalyticsSqlBinding extends AnalyticsSqlBindingOptions {
 	type: "analytics-sql";
 }
 
 export interface D1BindingOptions {
-	/** The UUID of this D1 database (not required). */
+	/** The ID of the database. */
 	id?: string;
-	/** The name of this D1 database. */
+	/** The name of the database. */
 	name?: string;
-	/** The jurisdiction where an automatically provisioned D1 database will be created. */
+	/**
+	 * The jurisdiction that an automatically provisioned database is created in.
+	 */
 	jurisdiction?: string;
 	/** Options that only apply during local development. */
 	dev?: BindingDevOptions;
 }
 
 /**
- * Binding to a D1 database.
- *
- * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#d1-databases
+ * A binding to a
+ * [D1 database](https://developers.cloudflare.com/d1/worker-api/).
  */
 export interface D1Binding extends D1BindingOptions {
 	type: "d1";
 }
 
 export interface DispatchNamespaceBindingOptions {
-	/** The namespace to bind to. */
+	/** The name of the dispatch namespace. */
 	namespace?: string;
-	/** Details about the outbound Worker which will handle outbound requests from your namespace. */
+	/**
+	 * The [outbound Worker](https://developers.cloudflare.com/cloudflare-for-platforms/workers-for-platforms/configuration/outbound-workers/)
+	 * that handles outbound requests from Workers in the namespace.
+	 */
 	outbound?: {
-		/** Name of the Worker handling the outbound requests. */
+		/** The name of the outbound Worker. */
 		worker: string;
-		/** (Optional) List of parameter names, for sending context from your dispatch Worker to the outbound handler. */
+		/**
+		 * The names of parameters that the dispatch Worker can send to the outbound
+		 * Worker.
+		 */
 		parameters?: string[];
 	};
 	/** Options that only apply during local development. */
@@ -194,9 +207,9 @@ export interface DispatchNamespaceBindingOptions {
 }
 
 /**
- * Binding to a Workers for Platforms dispatch namespace.
- *
- * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#dispatch-namespace-bindings-workers-for-platforms
+ * A binding to a
+ * [Workers for Platforms](https://developers.cloudflare.com/cloudflare-for-platforms/workers-for-platforms/configuration/dynamic-dispatch/)
+ * dispatch namespace.
  */
 export interface DispatchNamespaceBinding extends DispatchNamespaceBindingOptions {
 	type: "dispatch-namespace";
@@ -225,17 +238,20 @@ export interface DurableObjectBindingOptions<
 	TExportName extends DurableObjectExportName<TWorker> =
 		DurableObjectExportName<TWorker>,
 > {
-	/** The name or config of the Worker that defines the Durable Object class. */
+	/**
+	 * The name or definition of the Worker that exports the class. Pass the
+	 * definition for typed bindings. For this Worker's own exports, use
+	 * `ctx.exports` instead.
+	 */
 	worker: TWorker;
 	/** The exported class name of the Durable Object. */
 	exportName: TExportName;
 }
 
 /**
- * Binding to a Durable Object class. `worker` is the name or config of the
- * Worker that defines the class; `exportName` is the exported class name.
- *
- * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#durable-objects
+ * A binding to a
+ * [Durable Object](https://developers.cloudflare.com/durable-objects/api/)
+ * class.
  */
 export interface DurableObjectBinding<
 	TWorker extends WorkerReference = WorkerReference,
@@ -246,15 +262,37 @@ export interface DurableObjectBinding<
 }
 
 export interface FlagshipBindingOptions {
-	/** The Flagship app ID to bind to. */
+	/** The ID of the Flagship app. */
 	id?: string;
 	/** Options that only apply during local development. */
 	dev?: BindingDevOptions;
 }
 
-/** Binding to a Flagship feature-flag service. */
+/**
+ * A binding to a
+ * [Flagship](https://developers.cloudflare.com/flagship/binding/) app for
+ * evaluating feature flags.
+ */
 export interface FlagshipBinding extends FlagshipBindingOptions {
 	type: "flagship";
+}
+
+export interface RealtimeKitBindingOptions {
+	/** The ID of the RealtimeKit app. */
+	id: string;
+	/**
+	 * Options that only apply during local development. RealtimeKit has no local
+	 * simulator, so set `remote` to `true` to use the remote app.
+	 */
+	dev?: BindingDevOptions;
+}
+
+/**
+ * A binding to a
+ * [RealtimeKit](https://developers.cloudflare.com/realtime/realtimekit/) app.
+ */
+export interface RealtimeKitBinding extends RealtimeKitBindingOptions {
+	type: "realtime-kit";
 }
 
 export interface HyperdriveBindingOptions {
@@ -268,9 +306,8 @@ export interface HyperdriveBindingOptions {
 }
 
 /**
- * Binding to a Hyperdrive configuration.
- *
- * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#hyperdrive
+ * A binding to a [Hyperdrive](https://developers.cloudflare.com/hyperdrive/)
+ * configuration.
  */
 export interface HyperdriveBinding extends HyperdriveBindingOptions {
 	type: "hyperdrive";
@@ -282,17 +319,16 @@ export interface ImagesBindingOptions {
 }
 
 /**
- * Binding to Cloudflare Images.
- *
- * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#images
+ * A binding to
+ * [Cloudflare Images](https://developers.cloudflare.com/images/optimization/binding/).
  */
 export interface ImagesBinding extends ImagesBindingOptions {
 	type: "images";
 }
 
 /**
- * Inline JSON value made available to the Worker on `env` under the
- * binding name.
+ * A JSON
+ * [environment variable](https://developers.cloudflare.com/workers/configuration/environment-variables/).
  */
 export interface JsonBinding<T extends Json = Json> {
 	type: "json";
@@ -310,18 +346,16 @@ export interface KvBindingOptions {
 }
 
 /**
- * Binding to a Workers KV namespace.
- *
- * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#kv-namespaces
+ * A binding to a [Workers KV](https://developers.cloudflare.com/kv/api/)
+ * namespace.
  */
 export interface KvBinding extends KvBindingOptions {
 	type: "kv";
 }
 
 /**
- * Binding to a Workers KV namespace.
- *
- * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#kv-namespaces
+ * A binding to a [Workers KV](https://developers.cloudflare.com/kv/api/)
+ * namespace.
  */
 export interface TypedKvBinding<
 	TKey extends string = string,
@@ -331,11 +365,11 @@ export interface TypedKvBinding<
 }
 
 export interface LogfwdrBindingOptions {
-	/** The destination for this logged message. */
+	/** The destination to forward logs to. */
 	destination: string;
 }
 
-/** Binding for forwarding logs to logfwdr. */
+/** A binding that forwards logs to logfwdr. */
 export interface LogfwdrBinding extends LogfwdrBindingOptions {
 	type: "logfwdr";
 }
@@ -345,50 +379,89 @@ export interface MediaBindingOptions {
 	dev?: BindingDevOptions;
 }
 
-/** Binding to Cloudflare Media Transformations. */
+/**
+ * A binding to
+ * [Media Transformations](https://developers.cloudflare.com/stream/transform-videos/bindings/).
+ */
 export interface MediaBinding extends MediaBindingOptions {
 	type: "media";
 }
 
+export interface OtlpBindingOptions {
+	/** OTLP has no local simulator. Set remote to true to send traces to Observability during development. */
+	dev?: BindingDevOptions;
+}
+
+/** Binding that sends OpenTelemetry (OTLP) traces from the Worker to Observability. */
+export interface OtlpBinding extends OtlpBindingOptions {
+	type: "otlp";
+}
+
+/** An OTLP `ExportTraceServiceRequest`: protobuf bytes, OTLP/JSON text, or an OTLP/JSON object. */
+export type OtlpIngestPayload =
+	| Uint8Array
+	| ArrayBuffer
+	| string
+	| Record<string, unknown>;
+
+/** Options for `OtlpIngester.ingest()`. */
+export interface OtlpIngestOptions {
+	/** Encoding of byte payloads. Defaults to protobuf for bytes and JSON for strings and objects. */
+	contentType?: "application/x-protobuf" | "application/json";
+}
+
+/** The OTLP binding's RPC interface. Keep in sync with `OTLP_BINDING_TYPE` in Wrangler's type generation. */
+export interface OtlpIngester {
+	/**
+	 * Ingests one OTLP traces export request.
+	 * @param payload - The export request to ingest.
+	 * @param options - How to decode the payload.
+	 * @returns An empty response with the same status as OTLP/HTTP `POST /v1/traces`.
+	 */
+	ingest(
+		payload: OtlpIngestPayload,
+		options?: OtlpIngestOptions | null
+	): Promise<Response>;
+}
+
 export interface MtlsCertificateBindingOptions {
-	/** The UUID of the uploaded mTLS certificate. */
+	/** The ID of the uploaded certificate. */
 	id: string;
 	/** Options that only apply during local development. */
 	dev?: BindingDevOptions;
 }
 
 /**
- * Binding to an uploaded mTLS certificate.
- *
- * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#mtls-certificates
+ * A binding to an uploaded
+ * [mTLS certificate](https://developers.cloudflare.com/workers/runtime-apis/bindings/mtls/).
  */
 export interface MtlsCertificateBinding extends MtlsCertificateBindingOptions {
 	type: "mtls-certificate";
 }
 
 export interface PipelineBindingOptions {
-	/**
-	 * The ID of the Pipelines stream to write to
-	 */
+	/** The ID of the stream to write to. */
 	streamId: string;
-	/** @deprecated Renamed to `streamId`, which takes the stream's ID rather than its name. */
-	name?: never;
 	/** Options that only apply during local development. */
 	dev?: BindingDevOptions;
 }
 
 export interface K2BindingOptions {
-	/**
-	 * The ID of the K2 stream to write to
-	 */
+	/** The ID of the stream to write to. */
 	id: string;
-	/** @deprecated Renamed to `id`. */
-	stream?: never;
-	/** Always uses the real stream in development. Set remote to true to suppress the usage warning; false is unsupported. */
+	/**
+	 * Options that only apply during local development. The binding always uses
+	 * the remote stream, so set `remote` to `true` to suppress the warning.
+	 * `false` is not supported.
+	 */
 	dev?: BindingDevOptions;
 }
 
-/** A producer binding to a K2 stream created using the Dashboard or API. */
+/**
+ * A producer binding to a
+ * [K2](https://developers.cloudflare.com/k2/features/produce/#produce-from-a-worker)
+ * stream.
+ */
 export interface K2Binding extends K2BindingOptions {
 	type: "k2";
 }
@@ -420,12 +493,18 @@ export interface K2Producer {
 	): Promise<K2ProduceResult>;
 }
 
-/** Binding to a Cloudflare Pipeline. */
+/**
+ * A binding that writes to a
+ * [Pipelines stream](https://developers.cloudflare.com/basin-pipelines/streams/writing-to-streams/).
+ */
 export interface PipelineBinding extends PipelineBindingOptions {
 	type: "pipeline";
 }
 
-/** Binding to a Cloudflare Pipeline. */
+/**
+ * A binding that writes to a
+ * [Pipelines stream](https://developers.cloudflare.com/basin-pipelines/streams/writing-to-streams/).
+ */
 export interface TypedPipelineBinding<
 	TRecord extends PipelineRecord = PipelineRecord,
 > extends PipelineBinding {
@@ -434,7 +513,7 @@ export interface TypedPipelineBinding<
 }
 
 export interface QueueBindingOptions {
-	/** The name of this Queue. */
+	/** The name of the queue. */
 	name?: string;
 	/** The number of seconds to wait before delivering a message. */
 	deliveryDelay?: number;
@@ -443,18 +522,16 @@ export interface QueueBindingOptions {
 }
 
 /**
- * Producer binding to a Cloudflare Queue.
- *
- * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#queues
+ * A producer binding to a
+ * [queue](https://developers.cloudflare.com/queues/configuration/javascript-apis/).
  */
 export interface QueueBinding extends QueueBindingOptions {
 	type: "queue";
 }
 
 /**
- * Producer binding to a Cloudflare Queue.
- *
- * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#queues
+ * A producer binding to a
+ * [queue](https://developers.cloudflare.com/queues/configuration/javascript-apis/).
  */
 export interface TypedQueueBinding<TBody = unknown> extends QueueBinding {
 	/** @internal Carries type parameters for inference */
@@ -462,81 +539,86 @@ export interface TypedQueueBinding<TBody = unknown> extends QueueBinding {
 }
 
 export interface R2BindingOptions {
-	/** The name of this R2 bucket at the edge. */
+	/** The name of the bucket. */
 	name?: string;
-	/** The jurisdiction that the bucket exists in. Default if not present. */
+	/** The jurisdiction that the bucket is in. */
 	jurisdiction?: string;
-	/** Settings that only apply to local development. */
+	/** Options that only apply during local development. */
 	dev?: BindingDevOptions & {
-		/** EXPERIMENTAL: credentials for the local S3-compatible endpoint. */
+		/**
+		 * Credentials for the local S3-compatible endpoint. This option is
+		 * experimental.
+		 */
 		experimentalS3Credentials?: {
+			/** The access key ID. */
 			accessKeyId: string;
+			/** The secret access key. */
 			secretAccessKey: string;
 		};
 	};
 }
 
 /**
- * Binding to an R2 bucket.
- *
- * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#r2-buckets
+ * A binding to an
+ * [R2 bucket](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/).
  */
 export interface R2Binding extends R2BindingOptions {
 	type: "r2";
 }
 
 export interface RateLimitBindingOptions {
-	/** The namespace ID for this rate limiter. */
+	/** The ID of the rate limiting namespace. */
 	namespace: string;
-	/** Simple rate limiting configuration. */
+	/** The rate limit to apply. */
 	simple: {
 		/** The maximum number of requests allowed in the time period. */
 		limit: number;
-		/** The time period in seconds (10 for ten seconds, 60 for one minute). */
+		/** The length of the period, in seconds. */
 		period: 10 | 60;
 	};
 }
 
-/** Binding to a rate limiter. */
+/**
+ * A binding to a
+ * [rate limiter](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/).
+ */
 export interface RateLimitBinding extends RateLimitBindingOptions {
 	type: "rate-limit";
 }
 
 /**
- * Declares a secret that is required by your Worker, exposed on `env` under
- * the binding name.
- *
- * When defined, this binding:
- * - Replaces .dev.vars/.env/process.env inference for type generation
- * - Enables local dev validation with warnings for missing secrets
- *
- * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#secrets-configuration-property
+ * A [secret](https://developers.cloudflare.com/workers/configuration/secrets/)
+ * that the Worker requires. Secret values are set outside the config.
  */
 export interface SecretBinding {
 	type: "secret";
 }
 
 export interface SecretsStoreSecretBindingOptions {
-	/** ID of the secret store. */
+	/** The ID of the Secrets Store. */
 	storeId: string;
-	/** Name of the secret. */
+	/** The name of the secret. */
 	secretName: string;
 }
 
-/** Binding to a Secrets Store secret. */
+/**
+ * A binding to a
+ * [Secrets Store](https://developers.cloudflare.com/secrets-store/integrations/workers/)
+ * secret.
+ */
 export interface SecretsStoreSecretBinding extends SecretsStoreSecretBindingOptions {
 	type: "secrets-store-secret";
 }
 
 type SendEmailDestinationOptions =
 	| {
-			/** If this binding should be restricted to a specific verified address. */
+			/** The only verified address that the binding can send email to. */
 			destinationAddress: string;
 			allowedDestinationAddresses?: never;
 	  }
 	| {
 			destinationAddress?: never;
-			/** If this binding should be restricted to a set of verified addresses. */
+			/** The only verified addresses that the binding can send email to. */
 			allowedDestinationAddresses: string[];
 	  }
 	| {
@@ -545,16 +627,16 @@ type SendEmailDestinationOptions =
 	  };
 
 export type SendEmailBindingOptions = SendEmailDestinationOptions & {
-	/** If this binding should be restricted to a set of sender addresses. */
+	/** The only addresses that the binding can send email from. */
 	allowedSenderAddresses?: string[];
 	/** Options that only apply during local development. */
 	dev?: BindingDevOptions;
 };
 
 /**
- * Binding for sending email from inside the Worker.
- *
- * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#email-bindings
+ * A binding for
+ * [sending email](https://developers.cloudflare.com/email-service/configuration/send-bindings/)
+ * from the Worker.
  */
 export type SendEmailBinding = SendEmailBindingOptions & {
 	type: "send-email";
@@ -565,16 +647,17 @@ export interface StreamBindingOptions {
 	dev?: BindingDevOptions;
 }
 
-/** Binding to Cloudflare Stream. */
+/**
+ * A binding to
+ * [Cloudflare Stream](https://developers.cloudflare.com/stream/manage-video-library/bindings/).
+ */
 export interface StreamBinding extends StreamBindingOptions {
 	type: "stream";
 }
 
 /**
- * Inline string value made available to the Worker on `env` under the
- * binding name.
- *
- * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#environment-variables
+ * A text
+ * [environment variable](https://developers.cloudflare.com/workers/configuration/environment-variables/).
  */
 export interface TextBinding<T extends string = string> {
 	type: "text";
@@ -583,52 +666,58 @@ export interface TextBinding<T extends string = string> {
 }
 
 interface UnsafeBindingOptions {
-	/** Local-dev plugin configuration for this unsafe binding. */
+	/** Options that only apply during local development. */
 	dev?: {
-		/** The plugin package that provides the binding's local-dev implementation. */
+		/** The plugin that provides the binding during local development. */
 		plugin: {
+			/** The name of the plugin's package. */
 			package: string;
+			/** The name of the plugin. */
 			name: string;
 		};
-		/** Plugin-specific options. */
+		/** Options passed to the plugin. */
 		options?: Record<string, unknown>;
 	};
 	[key: string]: unknown;
 }
 
 /**
- * Escape-hatch binding for runtime features that aren't directly supported
- * by this configuration. Included in the Worker's upload metadata without
- * changes.
+ * A binding that this config does not model, passed through without validation.
  */
 export interface UnsafeBinding extends UnsafeBindingOptions {
 	type: `unsafe:${string}`;
 }
 
 export interface VectorizeBindingOptions {
-	/** The name of the Vectorize index. */
+	/** The name of the index. */
 	name: string;
 	/** Options that only apply during local development. */
 	dev?: BindingDevOptions;
 }
 
 /**
- * Binding to a Vectorize index.
- *
- * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#vectorize-indexes
+ * A binding to a
+ * [Vectorize](https://developers.cloudflare.com/vectorize/reference/client-api/)
+ * index.
  */
 export interface VectorizeBinding extends VectorizeBindingOptions {
 	type: "vectorize";
 }
 
-/** Binding to the Worker version's metadata. */
+/**
+ * A binding to the Worker version's
+ * [metadata](https://developers.cloudflare.com/workers/runtime-apis/bindings/version-metadata/).
+ */
 export interface VersionMetadataBinding {
 	type: "version-metadata";
 }
 
 export type VpcNetworkBindingOptions =
 	| {
-			/** The tunnel ID of the Cloudflare Tunnel to route traffic through. Mutually exclusive with `networkId`. */
+			/**
+			 * The ID of the Cloudflare Tunnel to route traffic through. Mutually
+			 * exclusive with `networkId`.
+			 */
 			tunnelId: string;
 			networkId?: never;
 			/** Options that only apply during local development. */
@@ -636,27 +725,59 @@ export type VpcNetworkBindingOptions =
 	  }
 	| {
 			tunnelId?: never;
-			/** The network ID to route traffic through. Mutually exclusive with `tunnelId`. */
+			/**
+			 * The ID of the network to route traffic through. Mutually exclusive with
+			 * `tunnelId`.
+			 */
 			networkId: string;
 			/** Options that only apply during local development. */
 			dev?: BindingDevOptions;
 	  };
 
-/** Binding to a VPC network. */
+/**
+ * A binding to a
+ * [VPC network](https://developers.cloudflare.com/workers-vpc/configuration/vpc-networks/).
+ */
 export type VpcNetworkBinding = VpcNetworkBindingOptions & {
 	type: "vpc-network";
 };
 
 export interface VpcServiceBindingOptions {
-	/** The service ID of the VPC connectivity service. */
+	/** The ID of the VPC service. */
 	id: string;
 	/** Options that only apply during local development. */
 	dev?: BindingDevOptions;
 }
 
-/** Binding to a VPC service. */
+/**
+ * A binding to a
+ * [VPC service](https://developers.cloudflare.com/workers-vpc/configuration/vpc-services/).
+ */
 export interface VpcServiceBinding extends VpcServiceBindingOptions {
 	type: "vpc-service";
+}
+
+export interface OidcTokenBindingOptions {
+	/**
+	 * The audience (`aud` claim) of the tokens that the binding issues. It must
+	 * be 1 to 2048 printable ASCII characters, with no whitespace.
+	 */
+	audience: string;
+	/**
+	 * The JWS algorithm that signs the tokens. Use `"RS256"` for verifiers that
+	 * only accept RS256.
+	 *
+	 * @default "ES256"
+	 */
+	alg?: "ES256" | "RS256";
+}
+
+/**
+ * A binding that issues short-lived OpenID Connect tokens for the Worker's
+ * identity.
+ */
+export interface OidcTokenBinding extends OidcTokenBindingOptions {
+	type: "oidc-token";
 }
 
 export interface WorkerBindingOptions<
@@ -665,22 +786,22 @@ export interface WorkerBindingOptions<
 		| WorkerEntrypointExportName<TWorker>
 		| undefined,
 > {
-	/** The name or config of the bound Worker. */
+	/**
+	 * The name or definition of the Worker to bind to. Pass the definition for
+	 * typed bindings. For this Worker's own exports, use `ctx.exports` instead.
+	 */
 	worker: TWorker;
-	/** The named export to bind to (defaults to the default export). */
+	/** The name of the export to bind to. Defaults to the default export. */
 	exportName?: TExportName;
-	/** Optional properties that will be made available to the service via `ctx.props`. */
+	/** Properties made available to the bound Worker as `ctx.props`. */
 	props?: Record<string, unknown>;
 	/** Options that only apply during local development. */
 	dev?: BindingDevOptions;
 }
 
 /**
- * Service binding (Worker-to-Worker). `worker` is the name or config of the
- * bound Worker; `exportName` selects a named `WorkerEntrypoint` export
- * (defaults to the default export).
- *
- * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#service-bindings
+ * A binding to a
+ * [Worker](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/).
  */
 export interface WorkerBinding<
 	TWorker extends WorkerReference = WorkerReference,
@@ -691,7 +812,10 @@ export interface WorkerBinding<
 	type: "worker";
 }
 
-/** Binding to a Worker Loader. */
+/**
+ * A binding to a
+ * [Worker Loader](https://developers.cloudflare.com/workers/runtime-apis/bindings/worker-loader/).
+ */
 export interface WorkerLoaderBinding {
 	type: "worker-loader";
 }
@@ -702,16 +826,19 @@ export interface WorkflowBindingOptions<
 > {
 	/** The name of the Workflow. */
 	name: string;
-	/** The name or config of the Worker that defines the Workflow. */
+	/**
+	 * The name or definition of the Worker that exports the Workflow. Pass the
+	 * definition for typed bindings. For this Worker's own exports, use
+	 * `ctx.exports` instead.
+	 */
 	worker: TWorker;
 	/** The exported class name of the Workflow. */
 	exportName: TExportName;
 }
 
 /**
- * Binding to a Workflow. `name` identifies the Workflow, `worker` is the name
- * or config of the Worker that defines it, and `exportName` is the exported
- * `WorkflowEntrypoint` class name.
+ * A binding to a
+ * [Workflow](https://developers.cloudflare.com/workflows/build/workers-api/).
  */
 export interface WorkflowBinding<
 	TWorker extends WorkerReference = WorkerReference,
@@ -724,82 +851,82 @@ export interface WorkflowBinding<
 // BINDINGS API
 // ═══════════════════════════════════════════════════════════════════════════
 
+/** The methods of the `bindings` builder. */
 export interface Bindings {
 	/**
-	 * Agent Memory namespace binding. Each binding is scoped to a namespace and
-	 * allows agents to persist and recall memory.
+	 * A binding to an
+	 * [Agent Memory](https://developers.cloudflare.com/agent-memory/api/workers-api/)
+	 * namespace, which agents use to persist and recall memory.
 	 */
 	agentMemory(options: AgentMemoryBindingOptions): AgentMemoryBinding;
 	/**
-	 * Binding to the Workers AI project.
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#workers-ai
+	 * A binding to
+	 * [Workers AI](https://developers.cloudflare.com/workers-ai/configuration/bindings/).
 	 */
 	ai<TAiModelList extends AiModelListType = AiModels>(
 		options?: AiBindingOptions
 	): TypedAiBinding<TAiModelList>;
 	/**
-	 * AI Search instance binding. Each binding is bound directly to a single
-	 * pre-existing instance within the "default" namespace.
+	 * A binding to an
+	 * [AI Search](https://developers.cloudflare.com/ai-search/api/search/workers-binding/)
+	 * instance in the `"default"` namespace.
 	 */
 	aiSearch(options: AiSearchBindingOptions): AiSearchBinding;
 	/**
-	 * AI Search namespace binding. Each binding is scoped to a namespace and
-	 * allows dynamic instance CRUD within it.
+	 * A binding to an
+	 * [AI Search namespace](https://developers.cloudflare.com/ai-search/api/namespaces/workers-binding/),
+	 * which can create and manage the instances in it.
 	 */
 	aiSearchNamespace(
 		options: AiSearchNamespaceBindingOptions
 	): AiSearchNamespaceBinding;
 	/**
-	 * Binding to an Analytics Engine dataset.
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#analytics-engine-datasets
+	 * A binding to an
+	 * [Analytics Engine](https://developers.cloudflare.com/analytics/analytics-engine/)
+	 * dataset.
 	 */
 	analyticsEngineDataset(
 		options?: AnalyticsEngineDatasetBindingOptions
 	): AnalyticsEngineDatasetBinding;
 	/**
-	 * Binding to an Artifacts instance. Artifacts provides git-compatible file
-	 * storage on Cloudflare Workers.
+	 * A binding to an
+	 * [Artifacts](https://developers.cloudflare.com/artifacts/api/workers-binding/)
+	 * namespace, which provides Git-compatible file storage.
 	 */
 	artifacts(options: ArtifactsBindingOptions): ArtifactsBinding;
 	/**
-	 * Binding to the Worker's static assets.
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#assets
+	 * A binding to the Worker's
+	 * [static assets](https://developers.cloudflare.com/workers/static-assets/binding/).
 	 */
 	assets(): AssetsBinding;
 	/**
-	 * Binding to a headless browser usable from the Worker.
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#browser-rendering
+	 * A binding to a headless browser in
+	 * [Browser Run](https://developers.cloudflare.com/browser-run/reference/browser-binding-api/).
 	 */
 	browser(options?: BrowserBindingOptions): BrowserBinding;
 	/**
-	 * Binding to Analytics SQL.
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#analytics-sql
+	 * A binding to
+	 * [Analytics SQL](https://developers.cloudflare.com/workers/runtime-apis/bindings/analytics-sql/)
+	 * for querying analytics datasets.
 	 */
 	analyticsSql(options?: AnalyticsSqlBindingOptions): AnalyticsSqlBinding;
 	/**
-	 * Binding to a D1 database.
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#d1-databases
+	 * A binding to a
+	 * [D1 database](https://developers.cloudflare.com/d1/worker-api/).
 	 */
 	d1(options?: D1BindingOptions): D1Binding;
 	/**
-	 * Binding to a Workers for Platforms dispatch namespace.
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#dispatch-namespace-bindings-workers-for-platforms
+	 * A binding to a
+	 * [Workers for Platforms](https://developers.cloudflare.com/cloudflare-for-platforms/workers-for-platforms/configuration/dynamic-dispatch/)
+	 * dispatch namespace.
 	 */
 	dispatchNamespace(
 		options?: DispatchNamespaceBindingOptions
 	): DispatchNamespaceBinding;
 	/**
-	 * Binding to a Durable Object class. `worker` is the name or config of the
-	 * Worker that defines the class; `exportName` is the exported class name.
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#durable-objects
+	 * A binding to a
+	 * [Durable Object](https://developers.cloudflare.com/durable-objects/api/)
+	 * class.
 	 */
 	durableObject<
 		TWorker extends WorkerReference,
@@ -807,115 +934,143 @@ export interface Bindings {
 	>(
 		options: DurableObjectBindingOptions<TWorker, TExportName>
 	): DurableObjectBinding<TWorker, TExportName>;
-	/** Binding to a Flagship feature-flag service. */
+	/**
+	 * A binding to a
+	 * [Flagship](https://developers.cloudflare.com/flagship/binding/) app for
+	 * evaluating feature flags.
+	 */
 	flagship(options?: FlagshipBindingOptions): FlagshipBinding;
 	/**
-	 * Binding to a Hyperdrive configuration.
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#hyperdrive
+	 * A binding to a
+	 * [RealtimeKit](https://developers.cloudflare.com/realtime/realtimekit/) app.
+	 */
+	realtimeKit(options: RealtimeKitBindingOptions): RealtimeKitBinding;
+	/**
+	 * A binding to a [Hyperdrive](https://developers.cloudflare.com/hyperdrive/)
+	 * configuration.
 	 */
 	hyperdrive(options: HyperdriveBindingOptions): HyperdriveBinding;
 	/**
-	 * Binding to Cloudflare Images.
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#images
+	 * A binding to
+	 * [Cloudflare Images](https://developers.cloudflare.com/images/optimization/binding/).
 	 */
 	images(options?: ImagesBindingOptions): ImagesBinding;
 	/**
-	 * Inline JSON value made available to the Worker on `env` under the
-	 * binding name.
+	 * A JSON
+	 * [environment variable](https://developers.cloudflare.com/workers/configuration/environment-variables/).
 	 */
 	json<T extends Json>(value: T): JsonBinding<T>;
 	/**
-	 * Binding to a Workers KV namespace.
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#kv-namespaces
+	 * A binding to a [Workers KV](https://developers.cloudflare.com/kv/api/)
+	 * namespace.
 	 */
 	kv<TKey extends string = string>(
 		options?: KvBindingOptions
 	): TypedKvBinding<TKey>;
-	/** Binding for forwarding logs to logfwdr. */
+	/** A binding that forwards logs to logfwdr. */
 	logfwdr(options: LogfwdrBindingOptions): LogfwdrBinding;
-	/** Binding to Cloudflare Media Transformations. */
-	media(options?: MediaBindingOptions): MediaBinding;
 	/**
-	 * Binding to an uploaded mTLS certificate.
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#mtls-certificates
+	 * A binding to
+	 * [Media Transformations](https://developers.cloudflare.com/stream/transform-videos/bindings/).
+	 */
+	media(options?: MediaBindingOptions): MediaBinding;
+	/** Binding that sends OpenTelemetry (OTLP) traces from the Worker to Observability. */
+	otlp(options?: OtlpBindingOptions): OtlpBinding;
+	/**
+	 * A binding to an uploaded
+	 * [mTLS certificate](https://developers.cloudflare.com/workers/runtime-apis/bindings/mtls/).
 	 */
 	mtlsCertificate(
 		options: MtlsCertificateBindingOptions
 	): MtlsCertificateBinding;
-	/** Binding to a Cloudflare Pipeline. */
+	/**
+	 * A binding that writes to a
+	 * [Pipelines stream](https://developers.cloudflare.com/basin-pipelines/streams/writing-to-streams/).
+	 */
 	pipeline<TRecord extends PipelineRecord = PipelineRecord>(
 		options: PipelineBindingOptions
 	): TypedPipelineBinding<TRecord>;
-	/** A producer binding to a K2 stream created using the Dashboard or API. */
+	/**
+	 * A producer binding to a
+	 * [K2](https://developers.cloudflare.com/k2/features/produce/#produce-from-a-worker)
+	 * stream.
+	 */
 	k2(options: K2BindingOptions): K2Binding;
 	/**
-	 * Producer binding to a Cloudflare Queue.
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#queues
+	 * A binding that issues short-lived OpenID Connect tokens for the Worker's
+	 * identity.
+	 */
+	oidcToken(options: OidcTokenBindingOptions): OidcTokenBinding;
+	/**
+	 * A producer binding to a
+	 * [queue](https://developers.cloudflare.com/queues/configuration/javascript-apis/).
 	 */
 	queue<TBody = unknown>(
 		options?: QueueBindingOptions
 	): TypedQueueBinding<TBody>;
 	/**
-	 * Binding to an R2 bucket.
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#r2-buckets
+	 * A binding to an
+	 * [R2 bucket](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/).
 	 */
 	r2(options?: R2BindingOptions): R2Binding;
-	/** Binding to a rate limiter. */
+	/**
+	 * A binding to a
+	 * [rate limiter](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/).
+	 */
 	rateLimit(options: RateLimitBindingOptions): RateLimitBinding;
 	/**
-	 * Declares a secret that is required by your Worker, exposed on `env` under
-	 * the binding name.
-	 *
-	 * When defined, this binding:
-	 * - Replaces .dev.vars/.env/process.env inference for type generation
-	 * - Enables local dev validation with warnings for missing secrets
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#secrets-configuration-property
+	 * A [secret](https://developers.cloudflare.com/workers/configuration/secrets/)
+	 * that the Worker requires. Secret values are set outside the config.
 	 */
 	secret(): SecretBinding;
-	/** Binding to a Secrets Store secret. */
+	/**
+	 * A binding to a
+	 * [Secrets Store](https://developers.cloudflare.com/secrets-store/integrations/workers/)
+	 * secret.
+	 */
 	secretsStoreSecret(
 		options: SecretsStoreSecretBindingOptions
 	): SecretsStoreSecretBinding;
 	/**
-	 * Binding for sending email from inside the Worker.
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#email-bindings
+	 * A binding for
+	 * [sending email](https://developers.cloudflare.com/email-service/configuration/send-bindings/)
+	 * from the Worker.
 	 */
 	sendEmail(options?: SendEmailBindingOptions): SendEmailBinding;
-	/** Binding to Cloudflare Stream. */
+	/**
+	 * A binding to
+	 * [Cloudflare Stream](https://developers.cloudflare.com/stream/manage-video-library/bindings/).
+	 */
 	stream(options?: StreamBindingOptions): StreamBinding;
 	/**
-	 * Inline string value made available to the Worker on `env` under the
-	 * binding name.
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#environment-variables
+	 * A text
+	 * [environment variable](https://developers.cloudflare.com/workers/configuration/environment-variables/).
 	 */
 	text<T extends string>(value: T): TextBinding<T>;
 	/**
-	 * Binding to a Vectorize index.
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#vectorize-indexes
+	 * A binding to a
+	 * [Vectorize](https://developers.cloudflare.com/vectorize/reference/client-api/)
+	 * index.
 	 */
 	vectorize(options: VectorizeBindingOptions): VectorizeBinding;
-	/** Binding to the Worker version's metadata. */
+	/**
+	 * A binding to the Worker version's
+	 * [metadata](https://developers.cloudflare.com/workers/runtime-apis/bindings/version-metadata/).
+	 */
 	versionMetadata(): VersionMetadataBinding;
-	/** Binding to a VPC network. */
+	/**
+	 * A binding to a
+	 * [VPC network](https://developers.cloudflare.com/workers-vpc/configuration/vpc-networks/).
+	 */
 	vpcNetwork(options: VpcNetworkBindingOptions): VpcNetworkBinding;
-	/** Binding to a VPC service. */
+	/**
+	 * A binding to a
+	 * [VPC service](https://developers.cloudflare.com/workers-vpc/configuration/vpc-services/).
+	 */
 	vpcService(options: VpcServiceBindingOptions): VpcServiceBinding;
 	/**
-	 * Service binding (Worker-to-Worker). `worker` is the name or config of the
-	 * bound Worker; `exportName` selects a named `WorkerEntrypoint` export
-	 * (defaults to the default export).
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#service-bindings
+	 * A binding to a
+	 * [Worker](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/).
 	 */
 	worker<
 		TWorker extends WorkerReference,
@@ -924,12 +1079,14 @@ export interface Bindings {
 	>(
 		options: WorkerBindingOptions<TWorker, TExportName>
 	): WorkerBinding<TWorker, NoInfer<TExportName>>;
-	/** Binding to a Worker Loader. */
+	/**
+	 * A binding to a
+	 * [Worker Loader](https://developers.cloudflare.com/workers/runtime-apis/bindings/worker-loader/).
+	 */
 	workerLoader(): WorkerLoaderBinding;
 	/**
-	 * Create a Workflow binding.
-	 * `worker` may be a Worker config reference or a Worker name.
-	 * `exportName` must be a valid `WorkflowEntrypoint` export for the given Worker.
+	 * A binding to a
+	 * [Workflow](https://developers.cloudflare.com/workflows/build/workers-api/).
 	 */
 	workflow<
 		TWorker extends WorkerReference,
@@ -939,6 +1096,30 @@ export interface Bindings {
 	): WorkflowBinding<TWorker, NoInfer<TExportName>>;
 }
 
+/**
+ * The builder for a Worker's `env`. Refer to
+ * [Declare bindings](https://developers.cloudflare.com/cf/projects/cloudflare-config/#declare-bindings).
+ *
+ * @example
+ * ```ts
+ * import { bindings, defineConfig } from "cf/config";
+ * import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
+ *
+ * export default defineConfig({
+ *   worker: {
+ *     name: "my-worker",
+ *     compatibilityDate: "2026-12-01",
+ *     entrypoint,
+ *     env: {
+ *       API_ORIGIN: bindings.text("https://api.example.com"),
+ *       DATABASE: bindings.d1({ name: "my-database" }),
+ *       JOBS: bindings.queue({ name: "my-queue" }),
+ *       API_KEY: bindings.secret(),
+ *     },
+ *   },
+ * });
+ * ```
+ */
 export const bindings = {
 	agentMemory: (options) => ({ type: "agent-memory", ...options }),
 	ai: (options) => ({ type: "ai", ...options }),
@@ -962,15 +1143,18 @@ export const bindings = {
 	}),
 	durableObject: (options) => ({ type: "durable-object", ...options }),
 	flagship: (options) => ({ type: "flagship", ...options }),
+	realtimeKit: (options) => ({ type: "realtime-kit", ...options }),
 	hyperdrive: (options) => ({ type: "hyperdrive", ...options }),
 	images: (options) => ({ type: "images", ...options }),
 	json: (value) => ({ type: "json", value }),
 	kv: (options) => ({ type: "kv", ...options }),
 	logfwdr: (options) => ({ type: "logfwdr", ...options }),
 	media: (options) => ({ type: "media", ...options }),
+	otlp: (options) => ({ type: "otlp", ...options }),
 	mtlsCertificate: (options) => ({ type: "mtls-certificate", ...options }),
 	pipeline: (options) => ({ type: "pipeline", ...options }),
 	k2: (options) => ({ type: "k2", ...options }),
+	oidcToken: (options) => ({ type: "oidc-token", ...options }),
 	queue: (options) => ({ type: "queue", ...options }),
 	rateLimit: (options) => ({ type: "rate-limit", ...options }),
 	r2: (options) => ({ type: "r2", ...options }),

@@ -32,6 +32,7 @@ import {
 	readAuthConfigFile,
 	readAuthCredentials,
 	requireAuth,
+	withCfAuth,
 	writeAuthConfigFile,
 	writeAuthCredentials,
 } from "../user";
@@ -351,7 +352,7 @@ describe("User", () => {
 			await expect(runWrangler("login")).rejects
 				.toThrowErrorMatchingInlineSnapshot(`
 			[Error: OAuth login is not supported in the \`fedramp_high\` compliance region.
-			Please use a Cloudflare API token (\`CLOUDFLARE_API_TOKEN\` environment variable) or remove the \`CLOUDFLARE_API_ENVIRONMENT\` environment variable.]
+			Please use a Cloudflare API token (\`CLOUDFLARE_API_TOKEN\` environment variable) or remove the \`CLOUDFLARE_COMPLIANCE_REGION\` environment variable.]
 		`);
 		});
 
@@ -2227,6 +2228,17 @@ describe("User", () => {
 
 			const result = getActiveAccountId({ account_id: "from-config" });
 			expect(result).toBe("from-config");
+		});
+
+		it("should prefer env var over config.account_id under cf-wrangler", ({
+			expect,
+		}) => {
+			vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "from-env");
+
+			const result = withCfAuth("default", () =>
+				getActiveAccountId({ account_id: "from-config" })
+			);
+			expect(result).toBe("from-env");
 		});
 
 		it("should prefer env var over cache", ({ expect }) => {

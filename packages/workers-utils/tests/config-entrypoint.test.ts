@@ -33,6 +33,7 @@ test("published config entry points share runtime values", ({ expect }) => {
 		if (
 			[
 				"readConfig",
+				"isObservabilityEnabled",
 				"getAssetsOptions",
 				"resolveAssetOptions",
 				"validateAssetsOptions",

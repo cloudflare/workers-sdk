@@ -40,20 +40,20 @@ describe("asset upload output", () => {
 		expect(std.out).toContain("Success! Uploaded 1 file");
 	});
 
-	it.for([[], ["asset-hash"]])(
-		"does not print asset progress in quiet mode (bucket=%j)",
-		async (bucket, { expect }) => {
+	it.for([
+		{ bucket: [], json: false },
+		{ bucket: ["asset-hash"], json: false },
+		{ bucket: ["asset-hash"], json: true },
+	])(
+		"does not print asset progress in quiet mode (bucket=$bucket, json=$json)",
+		async ({ bucket, json }, { expect }) => {
 			mocks.fetchResult
 				.mockResolvedValueOnce({ buckets: [bucket], jwt: "session-token" })
 				.mockResolvedValueOnce({ jwt: "completion-token" });
-			const result = await syncAssets(
-				{},
-				"account-id",
-				"assets",
-				"worker",
-				undefined,
-				{ quiet: true }
-			);
+			const result = await syncAssets({}, "account-id", "assets", "worker", {
+				quiet: true,
+				json,
+			});
 			expect(std.out).toBe("");
 			expect(std.info).toBe("");
 			expect(std.debug).toBe("");
@@ -69,7 +69,7 @@ describe("asset upload output", () => {
 	}) => {
 		mocks.fetchResult.mockResolvedValue({ buckets: [], jwt: "session-token" });
 		await Promise.all([
-			syncAssets({}, "account-id", "assets", "quiet-worker", undefined, {
+			syncAssets({}, "account-id", "assets", "quiet-worker", {
 				quiet: true,
 			}),
 			syncAssets({}, "account-id", "assets", "normal-worker"),
@@ -83,7 +83,7 @@ describe("asset upload output", () => {
 		const error = new Error("Asset upload failed");
 		mocks.fetchResult.mockRejectedValueOnce(error);
 		await expect(
-			syncAssets({}, "account-id", "assets", "worker", undefined, {
+			syncAssets({}, "account-id", "assets", "worker", {
 				quiet: true,
 			})
 		).rejects.toBe(error);

@@ -1,8 +1,8 @@
 import { isInteractive } from "@cloudflare/workers-utils";
 import { configFormat } from "@cloudflare/workers-utils/config";
+import { fetch } from "@cloudflare/workers-utils/http-transport";
 import chalk from "chalk";
 import ci from "ci-info";
-import { fetch } from "undici";
 import { telemetryCurrentAgentSkillsInstalled } from "../agents-skills-install";
 import { logger } from "../logger";
 import { sniffUserAgent } from "../package-manager";

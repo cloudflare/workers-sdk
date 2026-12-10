@@ -1,2 +1,6 @@
 /*
 	X-Header: Custom-Value!!!
+	X-Rule-Order: wildcard
+
+/
+	! X-Rule-Order

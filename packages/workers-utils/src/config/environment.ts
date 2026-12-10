@@ -830,10 +830,11 @@ interface EnvironmentInheritable {
 	/**
 	 * Include source maps when uploading this worker.
 	 *
-	 * Defaults to `true` for `wrangler deploy`, `wrangler versions upload`,
-	 * `wrangler preview` and `wrangler build --experimental-cf-build-output`,
-	 * where source maps that can't be resolved are skipped rather than failing
-	 * the upload.
+	 * When unset, `wrangler deploy`, `wrangler versions upload`,
+	 * `wrangler preview` and `wrangler build --experimental-cf-build-output`
+	 * include source maps only if the Worker enables `observability` (logs,
+	 * traces or Issues), and skip any that can't be resolved rather than
+	 * failing the upload.
 	 *
 	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#source-maps
 	 *
@@ -1587,9 +1588,11 @@ export interface EnvironmentNonInheritable {
 					/** Whether URL transformations are enabled for this Worker */
 					enabled: boolean;
 					/**
-					 * Origins that images may be fetched from, in addition to the Worker's own zone,
-					 * e.g. `"images.example.com"`, `"*.example.com"` or `"example.com/images"`.
-					 * Don't include the protocol. Use `["*"]` to allow any origin. At most 10 entries.
+					 * Origins that images may be fetched from, e.g. `"images.example.com"`,
+					 * `"*.example.com"` or `"images.example.com/uploads/"`, without the protocol.
+					 * When set, only these origins are allowed; the Worker's own zone isn't implied.
+					 * Use `["*"]` to allow any origin, which is less secure as anyone can then
+					 * use this Worker to transform images from any site. At most 10 entries.
 					 */
 					allowed_origins?: string[];
 				};
@@ -1609,6 +1612,24 @@ export interface EnvironmentNonInheritable {
 		| {
 				binding: string;
 				/** Whether the Media binding should be remote or not */
+				remote?: boolean;
+		  }
+		| undefined;
+
+	/**
+	 * Binding that sends OpenTelemetry (OTLP) traces from the Worker to Observability.
+	 *
+	 * NOTE: This field is not automatically inherited from the top level environment,
+	 * and so must be specified in every named environment.
+	 *
+	 * @default {}
+	 * @nonInheritable
+	 */
+	otlp:
+		| {
+				/** The binding name used to refer to the OTLP binding in the Worker. */
+				binding: string;
+				/** OTLP has no local simulator. Set to `true` to send traces to Observability during local development. */
 				remote?: boolean;
 		  }
 		| undefined;
@@ -1861,6 +1882,26 @@ export interface EnvironmentNonInheritable {
 	}[];
 
 	/**
+	 * Specifies RealtimeKit app bindings that are bound to this Worker environment.
+	 *
+	 * NOTE: This field is not automatically inherited from the top level environment,
+	 * and so must be specified in every named environment.
+	 *
+	 * @default []
+	 * @nonInheritable
+	 */
+	realtimekit: {
+		/** The binding name used to refer to the bound RealtimeKit app. */
+		binding: string;
+
+		/** The ID of the RealtimeKit app to bind to. */
+		app_id: string;
+
+		/** RealtimeKit has no local simulator. Set to `true` to use the remote RealtimeKit app during local dev. */
+		remote?: boolean;
+	}[];
+
+	/**
 	 * Specifies rate limit bindings that are bound to this Worker environment.
 	 *
 	 * NOTE: This field is not automatically inherited from the top level environment,
@@ -1942,6 +1983,25 @@ export interface EnvironmentNonInheritable {
 				remote?: boolean;
 		  }
 	)[];
+
+	/**
+	 * Specifies OIDC token bindings. Each one issues short-lived OpenID Connect
+	 * tokens for this Worker's identity, for a single audience.
+	 *
+	 * NOTE: This field is not automatically inherited from the top level environment,
+	 * and so must be specified in every named environment.
+	 *
+	 * @default []
+	 * @nonInheritable
+	 */
+	oidc_tokens: {
+		/** The binding name used to refer to the OIDC token binding in the Worker. */
+		binding: string;
+		/** The `aud` claim of every token the binding issues: 1 to 2048 printable ASCII characters, with no whitespace. */
+		audience: string;
+		/** The JWS algorithm that signs the tokens. Defaults to ES256; use RS256 for verifiers that only accept RS256. */
+		alg?: "ES256" | "RS256";
+	}[];
 }
 
 /**

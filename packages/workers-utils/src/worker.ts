@@ -175,6 +175,14 @@ export interface CfMediaBinding {
 }
 
 /**
+ * A binding that sends OpenTelemetry (OTLP) traces to Observability
+ */
+export interface CfOtlpBinding {
+	binding: string;
+	remote?: boolean;
+}
+
+/**
  * A binding to Cloudflare Stream
  */
 export interface CfStreamBinding {
@@ -307,6 +315,12 @@ export interface CfFlagship {
 	remote?: boolean;
 }
 
+export interface CfRealtimeKit {
+	binding: string;
+	app_id: string;
+	remote?: boolean;
+}
+
 export interface CfWorkerLoader {
 	binding: string;
 }
@@ -373,6 +387,13 @@ export interface CfVpcNetwork {
 	tunnel_id?: string;
 	network_id?: string;
 	remote?: boolean;
+}
+
+/** A binding that issues OIDC tokens for the Worker's identity, for one audience. */
+export interface CfOidcToken {
+	binding: string;
+	audience: string;
+	alg?: "ES256" | "RS256";
 }
 
 export interface CfAnalyticsEngineDataset {

@@ -182,8 +182,7 @@ describe("previewBuildOutput", () => {
 			"account-id",
 			"/tmp/assets",
 			"preview-worker",
-			undefined,
-			{ quiet: true }
+			{ json: undefined, quiet: true }
 		);
 		expect(result.isNewPreview).toBe(true);
 	});
@@ -207,12 +206,20 @@ describe("previewBuildOutput", () => {
 		expect,
 	}) => {
 		mocks.getPreview.mockRejectedValueOnce({ code: 10007 });
-		await uploadPreview(buildOutputConfig(), undefined, {
-			log: false,
-			json: true,
-		});
+		await uploadPreview(
+			buildOutputConfig({ assets: {} }),
+			{ directory: "/tmp/assets" },
+			{ log: false, json: true }
+		);
 		expect(mocks.confirm).not.toHaveBeenCalled();
 		expect(mocks.createPreviewParentWorker).toHaveBeenCalledOnce();
+		expect(mocks.syncAssets).toHaveBeenCalledWith(
+			expect.anything(),
+			"account-id",
+			"/tmp/assets",
+			"preview-worker",
+			{ json: true, quiet: true }
+		);
 		expect(std.out).toBe("");
 	});
 

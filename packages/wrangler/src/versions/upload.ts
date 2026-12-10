@@ -12,6 +12,7 @@ import { fetchPagedListResult, fetchResult } from "../cfetch";
 import { fillOpenAPIConfiguration } from "../cloudchamber/common";
 import { containersScope } from "../containers";
 import { createCommand } from "../core/create-command";
+import { provisioningRecovery } from "../deploy/provisioning-recovery";
 import { buildDurableObjectContainerImages } from "../deployment-bundle/build-container-images";
 import { assertNoCloudflareBuildOutput } from "../deployment-bundle/cf-build-output-guard";
 import {
@@ -111,6 +112,7 @@ export const versionsUploadCommand = createCommand({
 					triggersDeployCommand: "wrangler triggers deploy",
 					d1ListCommand: "wrangler d1 list",
 					d1DeleteCommand: "wrangler d1 delete <database-name>",
+					provisioningRecovery,
 					queueCreateCommand: (queueName) =>
 						`wrangler queues create ${queueName}`,
 					versionsSecretPutCommand: "wrangler versions secret put",

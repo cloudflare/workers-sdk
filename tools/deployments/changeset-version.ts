@@ -71,7 +71,7 @@ function setPkg(filePath: string, newPkg: PackageJSON): void {
 	writeFileSync(filePath, `${JSON.stringify(newPkg, null, "\t")}\n`);
 }
 
-const rootPath = resolve(__dirname, "../..");
+const rootPath = resolve(import.meta.dirname, "../..");
 const packagesPath = join(rootPath, "packages");
 
 export function getNpmPrereleaseConfig(
@@ -402,6 +402,6 @@ function main(): void {
 	console.log("Done.");
 }
 
-if (require.main === module) {
+if (import.meta.main) {
 	main();
 }

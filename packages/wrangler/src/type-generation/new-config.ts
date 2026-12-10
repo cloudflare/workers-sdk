@@ -3,9 +3,8 @@ import path from "node:path";
 // `@cloudflare/config` is statically imported here. See new-config.ts for
 // documentation of the upstream build warnings this triggers.
 import { generateTypes } from "@cloudflare/config";
-import { RUNTIME_TYPES_MARKER } from "@cloudflare/runtime-types";
+import { appendRuntimeTypes } from "@cloudflare/runtime-types";
 import { logger } from "../logger";
-import { generateRuntimeTypes } from "./runtime";
 import type { NormalizedTypes } from "../experimental-config/load";
 import type { ParsedWorkerConfig } from "@cloudflare/config";
 
@@ -38,27 +37,18 @@ export async function regenerateNewConfigTypes(options: {
 
 	let content: string;
 	try {
-		const outputDir = path.dirname(path.resolve(NEW_CONFIG_TYPES_OUTPUT_PATH));
-		const relativeConfigPath = path
-			.relative(outputDir, options.cloudflareConfigPath)
-			.replaceAll("\\", "/");
-		const configImportPath = relativeConfigPath.startsWith(".")
-			? relativeConfigPath
-			: `./${relativeConfigPath}`;
 		content = generateTypes({
-			configPath: configImportPath,
+			configPath: options.cloudflareConfigPath,
+			outputPath: NEW_CONFIG_TYPES_OUTPUT_PATH,
 			packageName: "cf/config",
 		});
 
 		if (options.types.includeRuntime) {
-			const { runtimeHeader, runtimeTypes } = await generateRuntimeTypes({
-				config: {
-					compatibility_date: options.workerConfig.compatibilityDate,
-					compatibility_flags: options.workerConfig.compatibilityFlags ?? [],
-				},
+			content = await appendRuntimeTypes(content, {
+				compatibilityDate: options.workerConfig.compatibilityDate,
+				compatibilityFlags: options.workerConfig.compatibilityFlags ?? [],
 				existingContent: existing,
 			});
-			content += `\n${runtimeHeader}\n${RUNTIME_TYPES_MARKER}\n${runtimeTypes}`;
 		}
 	} catch (e) {
 		logger.error(e);

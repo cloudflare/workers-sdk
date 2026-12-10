@@ -714,6 +714,7 @@ async function assemblePreviewDeploymentSettings(
 		secrets?: Record<string, string>;
 		cliVars?: Record<string, string>;
 		isNewPreview: boolean;
+		json?: boolean;
 		quiet?: boolean;
 	}
 ): Promise<CreatePreviewDeploymentRequestParams> {
@@ -736,8 +737,7 @@ async function assemblePreviewDeploymentSettings(
 			accountId,
 			options.assetsOptions.directory,
 			workerName,
-			undefined,
-			{ quiet: options.quiet }
+			{ json: options.json, quiet: options.quiet }
 		);
 		request.assets = {
 			jwt: assetsUploadResult.jwt,
@@ -1268,6 +1268,7 @@ async function runPreview(
 			secrets,
 			cliVars: args.cliVars,
 			isNewPreview,
+			json: args.json,
 			quiet: args.log === false,
 		}
 	);

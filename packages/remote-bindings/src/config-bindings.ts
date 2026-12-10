@@ -95,6 +95,13 @@ export function getRemoteBindings(
 					remote: binding.dev?.remote,
 				};
 				break;
+			case "realtime-kit":
+				bindings[name] = {
+					type: "realtimekit",
+					app_id: binding.id,
+					remote: binding.dev?.remote,
+				};
+				break;
 			case "hyperdrive":
 				bindings[name] = {
 					type: "hyperdrive",
@@ -114,6 +121,9 @@ export function getRemoteBindings(
 				break;
 			case "media":
 				bindings[name] = { type: "media", remote: binding.dev?.remote };
+				break;
+			case "otlp":
+				bindings[name] = { type: "otlp", remote: binding.dev?.remote };
 				break;
 			case "mtls-certificate":
 				bindings[name] = {

@@ -853,6 +853,50 @@ describe("resolvePluginConfig", () => {
 		expect(result.localEnv.values.CLOUDFLARE_ACCOUNT_ID).toBeUndefined();
 	});
 
+	test("updates Cloudflare-prefixed values in process.env when the config is reloaded", async ({
+		expect,
+	}) => {
+		writeEntryConfig();
+		const envFile = path.join(root, ".env.production");
+		fs.writeFileSync(
+			envFile,
+			"CLOUDFLARE_ACCOUNT_ID=first-account\nCLOUDFLARE_API_TOKEN=first-token"
+		);
+		vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", undefined);
+		vi.stubEnv("CLOUDFLARE_API_TOKEN", undefined);
+		await resolvePluginConfig({}, { root }, buildEnv);
+
+		// Vite reloads the config in the same process when an environment file changes
+		fs.writeFileSync(envFile, "CLOUDFLARE_ACCOUNT_ID=second-account");
+		const result = await resolvePluginConfig({}, { root }, buildEnv);
+
+		expect(result.localEnv.values.CLOUDFLARE_ACCOUNT_ID).toBe("second-account");
+		expect(process.env.CLOUDFLARE_ACCOUNT_ID).toBe("second-account");
+		expect(process.env.CLOUDFLARE_API_TOKEN).toBeUndefined();
+	});
+
+	test("keeps Cloudflare-prefixed values not copied from environment files when the config is reloaded", async ({
+		expect,
+	}) => {
+		writeEntryConfig();
+		const envFile = path.join(root, ".env.production");
+		fs.writeFileSync(
+			envFile,
+			"CLOUDFLARE_ACCOUNT_ID=file-account\nCLOUDFLARE_API_TOKEN=file-token"
+		);
+		vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "shell-account");
+		vi.stubEnv("CLOUDFLARE_API_TOKEN", undefined);
+		await resolvePluginConfig({}, { root }, buildEnv);
+
+		vi.stubEnv("CLOUDFLARE_API_TOKEN", "later-token");
+		fs.writeFileSync(envFile, "");
+		const result = await resolvePluginConfig({}, { root }, buildEnv);
+
+		expect(result.localEnv.values.CLOUDFLARE_ACCOUNT_ID).toBe("shell-account");
+		expect(process.env.CLOUDFLARE_ACCOUNT_ID).toBe("shell-account");
+		expect(process.env.CLOUDFLARE_API_TOKEN).toBe("later-token");
+	});
+
 	test("rejects duplicate Vite environment names", async ({ expect }) => {
 		writeEntryConfig();
 		writeSource("src/aux.ts");
@@ -1037,6 +1081,51 @@ describe("resolvePluginConfig", () => {
 		expect(result.type).toBe("preview");
 		expect(result.localEnv.values.PREVIEW_MODE_VALUE).toBe("build-mode");
 		expect(result.devVars?.PREVIEW_SECRET).toBe("build-mode");
+		if (result.type === "preview") {
+			expect(result.mode).toBe("staging");
+		}
+	});
+
+	test("preview loads local env without a mode when Build Output records none", async ({
+		expect,
+	}) => {
+		fs.writeFileSync(path.join(root, ".env"), "PREVIEW_MODE_VALUE=no-mode");
+		fs.writeFileSync(
+			path.join(root, ".env.production"),
+			"PREVIEW_MODE_VALUE=preview-mode"
+		);
+		fs.writeFileSync(path.join(root, ".dev.vars"), "PREVIEW_SECRET=no-mode");
+		fs.writeFileSync(
+			path.join(root, ".dev.vars.production"),
+			"PREVIEW_SECRET=preview-mode"
+		);
+		readBuildOutputPreviewMock.mockResolvedValue({
+			rootConfig: { buildContext: { isPreview: false } },
+			containers: [],
+			workers: [
+				{
+					config: {
+						name: "preview-worker",
+						compatibilityDate: "2024-12-30",
+					},
+					assetsDir: undefined,
+					bundle: undefined,
+				},
+			],
+		});
+
+		const result = await resolvePluginConfig(
+			{} satisfies PluginConfig,
+			{ root },
+			{ mode: "production", command: "serve", isPreview: true }
+		);
+
+		expect(result.type).toBe("preview");
+		expect(result.localEnv.values.PREVIEW_MODE_VALUE).toBe("no-mode");
+		expect(result.devVars?.PREVIEW_SECRET).toBe("no-mode");
+		if (result.type === "preview") {
+			expect(result.mode).toBeUndefined();
+		}
 	});
 
 	test("preview uses all Workers read from Build Output", async ({

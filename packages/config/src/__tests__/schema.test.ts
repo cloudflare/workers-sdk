@@ -126,6 +126,7 @@ describe("WorkerConfigSchema", () => {
 					MY_ANALYTICS: { type: "analytics-sql" },
 					MY_IMAGES: { type: "images" },
 					MY_MEDIA: { type: "media" },
+					MY_OTLP: { type: "otlp" },
 					MY_STREAM: { type: "stream" },
 					MY_VERSION_METADATA: { type: "version-metadata" },
 				},
@@ -2014,5 +2015,67 @@ describe("ExportSchema", () => {
 		}
 
 		expect(typeAssertions).toBeTypeOf("function");
+	});
+});
+
+describe("oidc-token bindings", () => {
+	it.for([
+		["a URL", "https://api.example.com"],
+		["a URI", "api://token-exchange"],
+		["2,048 characters", "a".repeat(2048)],
+	])("accepts an audience of %s", ([, audience], { expect }) => {
+		expect(
+			BindingSchema.safeParse({ type: "oidc-token", audience }).success
+		).toBe(true);
+	});
+
+	it.for([
+		["empty", ""],
+		["with a space", "has space"],
+		["with a tab", "tab\there"],
+		["of 2,049 characters", "a".repeat(2049)],
+		["with non-ASCII characters", "café"],
+	])("rejects an audience %s", ([, audience], { expect }) => {
+		expect(
+			BindingSchema.safeParse({ type: "oidc-token", audience }).success
+		).toBe(false);
+	});
+
+	it("rejects an alg other than ES256 or RS256", ({ expect }) => {
+		expect(
+			BindingSchema.safeParse({
+				type: "oidc-token",
+				audience: "https://api.example.com",
+				alg: "HS256",
+			}).success
+		).toBe(false);
+	});
+});
+
+describe("otlp bindings", () => {
+	it("accepts a binding with only a type", ({ expect }) => {
+		expect(BindingSchema.safeParse({ type: "otlp" }).success).toBe(true);
+	});
+
+	it("accepts dev.remote", ({ expect }) => {
+		expect(
+			BindingSchema.safeParse({ type: "otlp", dev: { remote: true } }).success
+		).toBe(true);
+	});
+
+	it("rejects unknown fields", ({ expect }) => {
+		expect(
+			BindingSchema.safeParse({ type: "otlp", endpoint: "https://example.com" })
+				.success
+		).toBe(false);
+	});
+
+	it("rejects more than one otlp binding on a Worker", ({ expect }) => {
+		const result = WorkerConfigSchema.safeParse({
+			...baseConfig,
+			env: { OTLP: { type: "otlp" }, OTHER_OTLP: { type: "otlp" } },
+		});
+
+		expect(result.success).toBe(false);
 	});
 });

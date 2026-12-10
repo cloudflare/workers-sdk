@@ -1,6 +1,6 @@
 {
 	"name": "@cloudflare/autoconfig",
-	"version": "0.13.4",
+	"version": "0.18.0",
 	"description": "Framework autoconfig detection and configuration for Cloudflare Workers",
 	"license": "MIT OR Apache-2.0",
 	"repository": {
@@ -17,13 +17,17 @@
 	"types": "dist/index.d.ts",
 	"exports": {
 		".": {
-			"import": "./dist/index.js",
-			"types": "./dist/index.d.ts"
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		},
+		"./wrangler-to-cf": {
+			"types": "./dist/wrangler-to-cf.d.ts",
+			"import": "./dist/wrangler-to-cf.js"
 		}
 	},
 	"scripts": {
 		"build": "tsdown",
-		"check:type": "tsc -p ./tsconfig.json",
+		"check:type": "tsrs -p ./tsconfig.json",
 		"dev": "tsdown --watch",
 		"test": "vitest",
 		"test:ci": "vitest run"
@@ -39,6 +43,7 @@
 		"@netlify/build-info": "11.3.1",
 		"@types/esprima": "^4.0.3",
 		"@types/node": "catalog:default",
+		"@types/semver": "^7.5.1",
 		"chalk": "catalog:default",
 		"empathic": "^2.0.0",
 		"esbuild": "catalog:default",
@@ -46,10 +51,13 @@
 		"jsonc-parser": "catalog:default",
 		"recast": "0.23.11",
 		"semiver": "^1.1.0",
+		"semver": "^7.7.1",
+		"tinyglobby": "catalog:default",
 		"ts-dedent": "^2.2.0",
 		"tsdown": "catalog:default",
 		"typescript": "catalog:default",
-		"vitest": "catalog:default"
+		"vitest": "catalog:default",
+		"yaml": "^2.8.3"
 	},
 	"volta": {
 		"extends": "../../package.json"

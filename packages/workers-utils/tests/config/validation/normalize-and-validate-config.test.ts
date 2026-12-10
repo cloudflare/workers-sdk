@@ -82,9 +82,11 @@ describe("normalizeAndValidateConfig()", () => {
 			artifacts: [],
 			unsafe_hello_world: [],
 			flagship: [],
+			realtimekit: [],
 			ratelimits: [],
 			vpc_services: [],
 			vpc_networks: [],
+			oidc_tokens: [],
 			services: [],
 			analytics_engine_datasets: [],
 			route: undefined,
@@ -142,6 +144,7 @@ describe("normalizeAndValidateConfig()", () => {
 			compliance_region: undefined,
 			images: undefined,
 			media: undefined,
+			otlp: undefined,
 			stream: undefined,
 			previews: undefined,
 			access: undefined,
@@ -4902,6 +4905,90 @@ describe("normalizeAndValidateConfig()", () => {
 			});
 		});
 
+		describe("[otlp]", () => {
+			it("should accept a binding", ({ expect }) => {
+				const { config, diagnostics } = normalizeAndValidateConfig(
+					{ otlp: { binding: "OTLP" } } as unknown as RawConfig,
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(config.otlp).toEqual({ binding: "OTLP" });
+				expect(diagnostics.hasErrors()).toBe(false);
+				expect(diagnostics.hasWarnings()).toBe(false);
+			});
+
+			it("should error if otlp is an array", ({ expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{ otlp: [] } as unknown as RawConfig,
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.hasWarnings()).toBe(false);
+				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - The field "otlp" should be an object but got []."
+				`);
+			});
+
+			it("should error if otlp has no binding", ({ expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{ otlp: {} } as unknown as RawConfig,
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.hasWarnings()).toBe(false);
+				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - binding should have a string "binding" field."
+				`);
+			});
+
+			it("should warn about unexpected fields", ({ expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						otlp: { binding: "OTLP", endpoint: "https://example.com" },
+					} as unknown as RawConfig,
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.hasErrors()).toBe(false);
+				expect(diagnostics.renderWarnings()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - Unexpected fields found in otlp field: "endpoint""
+				`);
+			});
+
+			it("should not inherit otlp from the top level", ({ expect }) => {
+				const { config, diagnostics } = normalizeAndValidateConfig(
+					{
+						otlp: { binding: "OTLP" },
+						env: { staging: {} },
+					} as unknown as RawConfig,
+					undefined,
+					undefined,
+					{ env: "staging" }
+				);
+
+				expect(config.otlp).toBeUndefined();
+				expect(diagnostics.renderWarnings()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+
+					  - "env.staging" environment configuration
+					    - "otlp" exists at the top level, but not on "env.staging".
+					      This is not what you probably want, since "otlp" is not inherited by environments.
+					      Please add "otlp" to "env.staging"."
+				`);
+			});
+		});
+
 		// Stream
 		describe("[stream]", () => {
 			it("should error if stream is an array", ({ expect }) => {
@@ -9573,6 +9660,108 @@ describe("normalizeAndValidateConfig()", () => {
 			});
 		});
 
+		describe("[realtimekit]", () => {
+			it("should error if realtimekit is an object", ({ expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					// @ts-expect-error purposely using an invalid value
+					{ realtimekit: {} },
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.hasWarnings()).toBe(false);
+				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - The field "realtimekit" should be an array but got {}."
+				`);
+			});
+
+			it("should accept valid realtimekit bindings", ({ expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						realtimekit: [
+							{
+								binding: "RTK",
+								app_id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+								remote: true,
+							},
+						],
+					},
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.hasErrors()).toBe(false);
+				expect(diagnostics.hasWarnings()).toBe(false);
+			});
+
+			it("should error if realtimekit bindings are not valid", ({ expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						realtimekit: [
+							// @ts-expect-error purposely using an invalid value
+							{},
+							// @ts-expect-error purposely omitting the required app_id
+							{ binding: "VALID" },
+							// @ts-expect-error purposely using an invalid value
+							{ binding: 2000, app_id: 2111 },
+							{
+								binding: "BINDING_2",
+								app_id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+								// @ts-expect-error purposely using an invalid value
+								remote: "yes",
+							},
+							{
+								binding: "BINDING_3",
+								app_id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+							},
+						],
+					},
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.hasWarnings()).toBe(false);
+				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - "realtimekit[0]" bindings must have a string "binding" field but got {}.
+					  - "realtimekit[0]" bindings must have a string "app_id" field but got {}.
+					  - "realtimekit[1]" bindings must have a string "app_id" field but got {"binding":"VALID"}.
+					  - "realtimekit[2]" bindings must have a string "binding" field but got {"binding":2000,"app_id":2111}.
+					  - "realtimekit[2]" bindings must have a string "app_id" field but got {"binding":2000,"app_id":2111}.
+					  - "realtimekit[3]" should, optionally, have a boolean "remote" field but got {"binding":"BINDING_2","app_id":"2da1c5c6-8e8f-4119-b89e-18558e051486","remote":"yes"}."
+				`);
+			});
+
+			it("should warn on unexpected fields", ({ expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						realtimekit: [
+							{
+								binding: "RTK",
+								app_id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+								// @ts-expect-error purposely using an invalid field
+								account_id: "some-account",
+							},
+						],
+					},
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.hasErrors()).toBe(false);
+				expect(diagnostics.hasWarnings()).toBe(true);
+				expect(diagnostics.renderWarnings()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - Unexpected fields found in realtimekit[0] field: "account_id""
+				`);
+			});
+		});
+
 		describe("[workflows]", () => {
 			it("should error if workflows is an object", ({ expect }) => {
 				const { diagnostics } = normalizeAndValidateConfig(
@@ -10714,6 +10903,128 @@ describe("normalizeAndValidateConfig()", () => {
 					  - "vpc_services[2]" bindings should have a string "binding" field but got {"binding":null,"service_id":123,"invalid":true}.
 					  - "vpc_services[2]" bindings must have a "service_id" field but got {"binding":null,"service_id":123,"invalid":true}.
 					  - "vpc_services[3]" bindings must have a "service_id" field but got {"binding":"MISSING_SERVICE_ID"}."
+				`);
+			});
+		});
+
+		describe("[oidc_tokens]", () => {
+			it("should accept valid bindings", ({ expect }) => {
+				const { config, diagnostics } = normalizeAndValidateConfig(
+					{
+						oidc_tokens: [
+							{ binding: "API_TOKEN", audience: "https://api.example.com" },
+							{
+								binding: "RSA_TOKEN",
+								audience: "api://token-exchange",
+								alg: "RS256",
+							},
+						],
+					} as RawConfig,
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(config.oidc_tokens).toEqual([
+					{ binding: "API_TOKEN", audience: "https://api.example.com" },
+					{
+						binding: "RSA_TOKEN",
+						audience: "api://token-exchange",
+						alg: "RS256",
+					},
+				]);
+				expect(diagnostics.hasErrors()).toBe(false);
+				expect(diagnostics.hasWarnings()).toBe(false);
+			});
+
+			it("should accept an audience of the maximum length", ({ expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						oidc_tokens: [{ binding: "TOKEN", audience: "a".repeat(2048) }],
+					} as RawConfig,
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.hasErrors()).toBe(false);
+			});
+
+			it("should error if the audience is too long", ({ expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						oidc_tokens: [{ binding: "TOKEN", audience: "a".repeat(2049) }],
+					} as RawConfig,
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.hasErrors()).toBe(true);
+			});
+
+			it("should error if oidc_tokens bindings are not valid", ({ expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						oidc_tokens: [
+							{},
+							{ binding: "VALID", audience: "https://api.example.com" },
+							{ binding: 123, audience: 456 },
+							{ binding: "EMPTY_AUDIENCE", audience: "" },
+							{ binding: "SPACE", audience: "https://api.example.com " },
+							{ binding: "NON_ASCII", audience: "https://api.exämple.com" },
+							{
+								binding: "LOWERCASE_ALG",
+								audience: "https://api.example.com",
+								alg: "rs256",
+							},
+							{
+								binding: "HMAC",
+								audience: "https://api.example.com",
+								alg: "HS256",
+							},
+						],
+					} as unknown as RawConfig,
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.hasErrors()).toBe(true);
+				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - "oidc_tokens[0]" bindings should have a string "binding" field but got {}.
+					  - "oidc_tokens[0]" bindings must have an "audience" field of 1 to 2048 printable ASCII characters with no whitespace, but got {}.
+					  - "oidc_tokens[2]" bindings should have a string "binding" field but got {"binding":123,"audience":456}.
+					  - "oidc_tokens[2]" bindings must have an "audience" field of 1 to 2048 printable ASCII characters with no whitespace, but got {"binding":123,"audience":456}.
+					  - "oidc_tokens[3]" bindings must have an "audience" field of 1 to 2048 printable ASCII characters with no whitespace, but got {"binding":"EMPTY_AUDIENCE","audience":""}.
+					  - "oidc_tokens[4]" bindings must have an "audience" field of 1 to 2048 printable ASCII characters with no whitespace, but got {"binding":"SPACE","audience":"https://api.example.com "}.
+					  - "oidc_tokens[5]" bindings must have an "audience" field of 1 to 2048 printable ASCII characters with no whitespace, but got {"binding":"NON_ASCII","audience":"https://api.exämple.com"}.
+					  - "oidc_tokens[6]" bindings must have an "alg" field of "ES256" or "RS256" if one is set, but got {"binding":"LOWERCASE_ALG","audience":"https://api.example.com","alg":"rs256"}.
+					  - "oidc_tokens[7]" bindings must have an "alg" field of "ES256" or "RS256" if one is set, but got {"binding":"HMAC","audience":"https://api.example.com","alg":"HS256"}."
+				`);
+			});
+
+			it("should warn about unexpected fields", ({ expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						oidc_tokens: [
+							{
+								binding: "TOKEN",
+								audience: "https://api.example.com",
+								subject: "worker:someone-else",
+							},
+						],
+					} as unknown as RawConfig,
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.hasErrors()).toBe(false);
+				expect(diagnostics.renderWarnings()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - Unexpected fields found in oidc_tokens[0] field: "subject""
 				`);
 			});
 		});
@@ -11895,6 +12206,61 @@ describe("normalizeAndValidateConfig()", () => {
 				  - "env.ENV1" environment configuration
 				    - [1mRemoved[0m: "node_compat":
 				      The "node_compat" field is no longer supported as of Wrangler v4. Instead, use the \`nodejs_compat\` compatibility flag. This includes the functionality from legacy \`node_compat\` polyfills and natively implemented Node.js APIs. See https://developers.cloudflare.com/workers/runtime-apis/nodejs for more information."
+			`);
+		});
+
+		it("should warn with a removal message on top-level type without flagging unexpected fields", ({
+			expect,
+		}) => {
+			const { diagnostics } = normalizeAndValidateConfig(
+				// @ts-expect-error type has been removed
+				{ name: "test-worker", type: "javascript" },
+				undefined,
+				undefined,
+				{}
+			);
+			expect(diagnostics.hasErrors()).toBe(false);
+			expect(diagnostics.hasUnexpectedFieldsInTree()).toBe(false);
+			expect(diagnostics.renderWarnings()).toMatchInlineSnapshot(`
+				"Processing wrangler configuration:
+				  - [1mRemoved[0m: "type":
+				    The "type" field was removed in Wrangler v4 and is no longer needed, so please remove it. Wrangler bundles JavaScript, TypeScript, JSX, and modules out of the box. For a custom build step, use \`build.command\` instead."
+			`);
+		});
+
+		it("should warn with a removal message on top-level and env zone_id without flagging unexpected fields", ({
+			expect,
+		}) => {
+			const topLevel = normalizeAndValidateConfig(
+				// @ts-expect-error top-level zone_id has been removed
+				{ name: "test-worker", zone_id: "zone-123" },
+				undefined,
+				undefined,
+				{}
+			);
+			expect(topLevel.diagnostics.hasErrors()).toBe(false);
+			expect(topLevel.diagnostics.hasUnexpectedFieldsInTree()).toBe(false);
+			expect(topLevel.diagnostics.renderWarnings()).toMatchInlineSnapshot(`
+				"Processing wrangler configuration:
+				  - [1mRemoved[0m: "zone_id":
+				    The "zone_id" field was removed in Wrangler v4, so please remove it. Wrangler infers each route's zone from its pattern. If a route needs an explicit zone (such as an SSL for SaaS wildcard route), set \`zone_id\` on that route instead, as \`{ pattern, zone_id }\`."
+			`);
+
+			const namedEnv = normalizeAndValidateConfig(
+				// @ts-expect-error env zone_id has been removed
+				{ name: "test-worker", env: { ENV1: { zone_id: "zone-456" } } },
+				undefined,
+				undefined,
+				{ env: "ENV1" }
+			);
+			expect(namedEnv.diagnostics.hasErrors()).toBe(false);
+			expect(namedEnv.diagnostics.hasUnexpectedFieldsInTree()).toBe(false);
+			expect(namedEnv.diagnostics.renderWarnings()).toMatchInlineSnapshot(`
+				"Processing wrangler configuration:
+
+				  - "env.ENV1" environment configuration
+				    - [1mRemoved[0m: "zone_id":
+				      The "zone_id" field was removed in Wrangler v4, so please remove it. Wrangler infers each route's zone from its pattern. If a route needs an explicit zone (such as an SSL for SaaS wildcard route), set \`zone_id\` on that route instead, as \`{ pattern, zone_id }\`."
 			`);
 		});
 
