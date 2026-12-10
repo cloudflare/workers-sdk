@@ -262,6 +262,28 @@ describe("r2", () => {
 				std.getAndClearOut();
 			});
 
+			it.for([
+				"2026-02-31",
+				"2026-10-21T25:00:00Z",
+				"Wed, 31 Feb 2026 07:28:00 GMT",
+				"Mon, 21 Oct 2026 07:28:00 GMT",
+				"99999999999999999999",
+			])(
+				"should reject a local --expires value %j that is not a real date",
+				async (expires, { expect }) => {
+					fs.writeFileSync("payload", "hello");
+					await expect(() =>
+						runWrangler(
+							`r2 object put bucket-object-test/bad-expires --file ./payload --expires "${expires}"`
+						)
+					).rejects.toThrowError(
+						`The --expires value "${expires}" is not a valid date.`
+					);
+					expect(std.out).not.toContain("Creating object");
+					std.getAndClearOut();
+				}
+			);
+
 			it("should reject a local bulk put --expires value that is not a date", async ({
 				expect,
 			}) => {

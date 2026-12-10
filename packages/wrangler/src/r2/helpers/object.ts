@@ -233,9 +233,25 @@ export function validateAndReturnBucketAndKey(objectPath: string): {
 	return { bucket, key };
 }
 
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = [
+	"Jan",
+	"Feb",
+	"Mar",
+	"Apr",
+	"May",
+	"Jun",
+	"Jul",
+	"Aug",
+	"Sep",
+	"Oct",
+	"Nov",
+	"Dec",
+];
+
 /** An HTTP-date in the IMF-fixdate format, e.g. "Wed, 21 Oct 2026 07:28:00 GMT". */
 const IMF_FIXDATE =
-	/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+	/^(?<weekday>[A-Z][a-z]{2}), (?<day>\d{2}) (?<month>[A-Z][a-z]{2}) (?<year>\d{4}) (?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2}) GMT$/;
 
 /**
  * An ISO 8601 date, e.g. "2026-10-21", or a date-time with an explicit time
@@ -243,7 +259,37 @@ const IMF_FIXDATE =
  * out, as it would be read in the machine's local time zone.
  */
 const ISO_8601 =
-	/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/;
+	/^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})(T(?<hour>\d{2}):(?<minute>\d{2})(:(?<second>\d{2})(\.\d+)?)?(Z|[+-](?<offsetHour>\d{2}):(?<offsetMinute>\d{2})))?$/;
+
+/**
+ * Checks that the fields of a date matched by `IMF_FIXDATE` or `ISO_8601` name a
+ * real moment, as `Date.parse()` silently rolls over values such as 31 February.
+ *
+ * @param fields the named groups of the match
+ * @returns whether every field is in range, and the weekday, if any, matches
+ */
+function isRealDate(fields: Record<string, string | undefined>): boolean {
+	const year = Number(fields.year);
+	const month = fields.month?.match(/^\d+$/)
+		? Number(fields.month) - 1
+		: MONTHS.indexOf(fields.month ?? "");
+	const day = Number(fields.day);
+	const date = new Date(Date.UTC(year, month, day));
+	date.setUTCFullYear(year);
+	return (
+		month >= 0 &&
+		month <= 11 &&
+		date.getUTCMonth() === month &&
+		date.getUTCDate() === day &&
+		Number(fields.hour ?? 0) <= 23 &&
+		Number(fields.minute ?? 0) <= 59 &&
+		Number(fields.second ?? 0) <= 59 &&
+		Number(fields.offsetHour ?? 0) <= 23 &&
+		Number(fields.offsetMinute ?? 0) <= 59 &&
+		(fields.weekday === undefined ||
+			WEEKDAYS[date.getUTCDay()] === fields.weekday)
+	);
+}
 
 /**
  * Converts an `--expires` value into the epoch milliseconds a local R2 bucket
@@ -256,7 +302,7 @@ const ISO_8601 =
  * @param expires the value passed to `--expires`
  * @param telemetryMessage the telemetry label for the command being run
  * @returns the expiry as milliseconds since the Unix epoch
- * @throws {UserError} if the value is in none of those formats
+ * @throws {UserError} if the value is not a real date in one of those formats
  */
 export function parseLocalExpires(
 	expires: string,
@@ -265,9 +311,18 @@ export function parseLocalExpires(
 	const value = expires.trim();
 	let time = Number.NaN;
 	if (/^-?\d+$/.test(value)) {
-		time = Number(value);
-	} else if (IMF_FIXDATE.test(value) || ISO_8601.test(value)) {
-		time = Date.parse(value);
+		const milliseconds = Number(value);
+		if (
+			Number.isSafeInteger(milliseconds) &&
+			!Number.isNaN(new Date(milliseconds).getTime())
+		) {
+			time = milliseconds;
+		}
+	} else {
+		const match = IMF_FIXDATE.exec(value) ?? ISO_8601.exec(value);
+		if (match?.groups && isRealDate(match.groups)) {
+			time = Date.parse(value);
+		}
 	}
 	if (Number.isNaN(time)) {
 		throw new UserError(
