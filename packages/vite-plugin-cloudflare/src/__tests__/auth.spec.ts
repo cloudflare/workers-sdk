@@ -58,15 +58,44 @@ test("plugin contexts share auth until the Vite project is disposed", async ({
 	expect(createCfAuth).toHaveBeenCalledTimes(2);
 });
 
+test("plugin contexts create new auth when CLOUDFLARE_API_TOKEN changes", ({
+	expect,
+	onTestFinished,
+}) => {
+	onTestFinished(() => {
+		vi.unstubAllEnvs();
+	});
+	vi.mocked(createCfAuth).mockClear();
+	const context = new PluginContext({
+		restartingDevServerCount: 0,
+		tunnelHostnames: new Set<string>(),
+	});
+	const logger = createLogger(createViteLogger("silent"));
+	vi.stubEnv("CLOUDFLARE_API_TOKEN", "first-token");
+	context.getCloudflareAuth("/project", logger);
+	// The same token reuses the auth
+	context.getCloudflareAuth("/project", logger);
+	expect(createCfAuth).toHaveBeenCalledOnce();
+
+	// The token changes, such as when Vite restarts after an edit to a `.env`
+	// file, so the new auth selects an account the new token can reach
+	vi.stubEnv("CLOUDFLARE_API_TOKEN", "second-token");
+	context.getCloudflareAuth("/project", logger);
+	expect(createCfAuth).toHaveBeenCalledTimes(2);
+});
+
 test("remote bindings auth uses the cf profile for the project", async ({
 	expect,
 }) => {
 	const logger = createLogger(createViteLogger("silent"));
 	const getAuth = () => createAuth("/project", logger);
-	const auth = getRemoteBindingsAuth("/project", "account-id", getAuth);
-	assert(typeof auth.hook === "function");
+	const auth = getRemoteBindingsAuth({
+		profileDir: "/project",
+		accountId: "account-id",
+		getAuth,
+	});
 
-	await expect(auth.hook()).resolves.toEqual({
+	await expect(auth.hook({ complianceRegion: undefined })).resolves.toEqual({
 		accountId: "cf-account-id",
 		apiToken: { apiToken: "cf-token" },
 	});
@@ -76,11 +105,19 @@ test("remote bindings auth uses the cf profile for the project", async ({
 		account_id: "account-id",
 	});
 	// The key identifies the credentials, so a rebuilt hook keeps the session
-	expect(getRemoteBindingsAuth("/project", "account-id", getAuth).key).toBe(
-		auth.key
-	);
 	expect(
-		getRemoteBindingsAuth("/project", "other-account", getAuth).key
+		getRemoteBindingsAuth({
+			profileDir: "/project",
+			accountId: "account-id",
+			getAuth,
+		}).key
+	).toBe(auth.key);
+	expect(
+		getRemoteBindingsAuth({
+			profileDir: "/project",
+			accountId: "other-account",
+			getAuth,
+		}).key
 	).not.toBe(auth.key);
 });
 

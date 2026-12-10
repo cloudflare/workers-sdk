@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { isNonInteractiveOrCI, UserError } from "@cloudflare/workers-utils";
-import { fetch } from "undici";
+import { fetch } from "@cloudflare/workers-utils/http-transport";
 import {
 	getAccessClientIdFromEnv,
 	getAccessClientSecretFromEnv,

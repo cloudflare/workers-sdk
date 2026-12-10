@@ -1,6 +1,5 @@
 import * as path from "node:path";
 import {
-	cleanBuildOutputDir,
 	getWorkerAssetsDir,
 	getWorkerBundleDir,
 } from "@cloudflare/build-output-utils";
@@ -114,10 +113,6 @@ export const configPlugin = createPlugin("config", (ctx) => {
 				...environmentNameToWorkerMap.keys(),
 				...[...environmentNameToChildEnvironmentNamesMap.values()].flat(),
 			]);
-
-			if (ctx.resolvedViteConfig.command === "build") {
-				await cleanBuildOutputDir(ctx.resolvedViteConfig.root);
-			}
 		},
 	};
 });

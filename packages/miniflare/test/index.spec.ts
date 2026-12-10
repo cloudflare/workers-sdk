@@ -7,6 +7,7 @@ import { once } from "node:events";
 import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import http from "node:http";
+import { createSecureServer } from "node:http2";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -28,6 +29,7 @@ import {
 } from "miniflare";
 import { afterEach, test, vi } from "vitest";
 import { WebSocketServer } from "ws";
+import { CERT, KEY } from "../src/http/cert";
 import { assertIsV2ModuleFallbackProtocol } from "../src/plugins/core/module-fallback";
 import { MAX_EMAIL_BODY_BYTES } from "../src/workers/email/capture";
 import {
@@ -246,8 +248,8 @@ test("Miniflare: accepts mixed pipelines record", () => {
 					compatibilityDate: "2025-05-01",
 					manifest: singleModuleManifest(""),
 					env: {
-						LOCAL_PIPELINE: { type: "pipeline", name: "local-pipeline" },
-						REMOTE_PIPELINE: { type: "pipeline", name: "remote-pipeline" },
+						LOCAL_PIPELINE: { type: "pipeline", streamId: "local-pipeline" },
+						REMOTE_PIPELINE: { type: "pipeline", streamId: "remote-pipeline" },
 					},
 				},
 			},
@@ -1244,6 +1246,76 @@ test("Miniflare: service binding to disk", async ({ expect }) => {
 	expect(res.status).toBe(204);
 	expect(await fs.readFile(testPath, "utf8")).toBe("✏️");
 });
+test("Miniflare: fails calls to Workers that aren't running", async ({
+	expect,
+}) => {
+	const mf = new Miniflare({
+		// Keeps Workers in other dev sessions out of reach
+		enableDevRegistry: false,
+		workers: [
+			{
+				config: {
+					name: "app",
+					compatibilityDate: "2025-05-01",
+					env: {
+						API: { type: "worker", worker: "missing" },
+						COUNTER: {
+							type: "durable-object",
+							worker: "missing",
+							exportName: "Counter",
+						},
+						FLOW: {
+							type: "workflow",
+							name: "flow",
+							worker: "missing",
+							exportName: "Flow",
+						},
+					},
+					tailConsumers: [{ worker: "missing" }],
+					manifest: singleModuleManifest(`
+						export default {
+							async fetch(request, env) {
+								if (new URL(request.url).pathname === "/flow") {
+									const flow = await env.FLOW.get("flow");
+									return Response.json(await flow.status());
+								}
+								const api = await env.API.fetch("http://api/");
+								let counter;
+								try {
+									const id = env.COUNTER.idFromName("a");
+									const response = await env.COUNTER.get(id).fetch("http://counter/");
+									counter = [response.status, await response.text()];
+								} catch (error) {
+									counter = error.message;
+								}
+								// Its run fails when the Engine calls the Workflow's Worker
+								await env.FLOW.create({ id: "flow" });
+								return Response.json({ api: [api.status, await api.text()], counter });
+							}
+						};
+					`),
+				},
+			},
+		],
+	});
+	useDispose(mf);
+
+	const response = await mf.dispatchFetch("http://localhost/");
+	const notFound =
+		'Worker "missing" not found. Make sure it is running locally.';
+	expect(await response.json()).toEqual({
+		api: [503, notFound],
+		counter: [503, notFound],
+	});
+	await vi.waitFor(async () => {
+		const flow = await mf.dispatchFetch("http://localhost/flow");
+		expect(await flow.json()).toMatchObject({
+			status: "errored",
+			error: { message: notFound },
+		});
+	});
+});
+
 test("Miniflare: service binding to named entrypoint", async ({ expect }) => {
 	const mf = new Miniflare({
 		workers: [
@@ -1832,6 +1904,144 @@ test("Miniflare: handles redirect responses", async ({ expect }) => {
 	// External server redirects back to worker running in `workerd`
 	expect(await res.text()).toBe("end:https://custom.mf/external-redirected");
 });
+
+test.for([undefined, "", "Bearer app-token"])(
+	"Miniflare: preserves application Authorization %s for runtime authentication",
+	async (authorization, { expect }) => {
+		const mf = new Miniflare({
+			workers: [
+				{
+					config: {
+						name: "",
+						compatibilityDate: "2024-01-01",
+						manifest: singleModuleManifest(`export default {
+					fetch(request) { return Response.json(request.headers.get("Authorization")); }
+				}`),
+					},
+				},
+			],
+		});
+		useDispose(mf);
+		const unsafeRuntimeRequestAuthorization = vi.fn(
+			(value: string | null) => `Runtime ${JSON.stringify(value)}`
+		);
+		const res = await mf.dispatchFetch(
+			"https://custom.mf/",
+			{
+				headers:
+					authorization === undefined ? {} : { Authorization: authorization },
+			},
+			{ unsafeRuntimeRequestAuthorization }
+		);
+		expect(await res.json()).toBe(
+			`Runtime ${JSON.stringify(authorization ?? null)}`
+		);
+		expect(unsafeRuntimeRequestAuthorization).toHaveBeenCalledExactlyOnceWith(
+			authorization ?? null
+		);
+	}
+);
+
+test.for(["HTTP", "WebSocket"])(
+	"Miniflare: authenticates %s runtime dispatches across redirects",
+	async (transport, { expect }) => {
+		const externalRequests: http.IncomingHttpHeaders[] = [];
+		const { http: externalUrl } = await useServer((req, res) => {
+			externalRequests.push(req.headers);
+			res.writeHead(302, { Location: "https://custom.mf/callback" });
+			res.end();
+		});
+		const mf = new Miniflare({
+			workers: [
+				{
+					config: {
+						name: "",
+						compatibilityDate: "2024-01-01",
+						manifest: singleModuleManifest(`export default {
+						fetch(request) {
+							const url = new URL(request.url);
+							if (url.pathname === "/start") {
+								return Response.redirect(new URL("/same-origin", url));
+							}
+							if (url.pathname === "/same-origin") {
+								return Response.redirect(${JSON.stringify(externalUrl.href)});
+							}
+							const payload = { authorization: request.headers.get("Authorization"), url: request.url };
+							if (request.headers.get("Upgrade") === "websocket") {
+								const pair = new WebSocketPair();
+								pair[1].accept();
+								pair[1].send(JSON.stringify(payload));
+								pair[1].close(1000, "done");
+								return new Response(null, { status: 101, webSocket: pair[0] });
+							}
+							return Response.json(payload);
+						}
+					}`),
+					},
+				},
+			],
+		});
+		useDispose(mf);
+		const unsafeRuntimeRequestAuthorization = vi.fn(
+			(authorization: string | null) =>
+				`Runtime secret ${JSON.stringify(authorization)}`
+		);
+		const res = await mf.dispatchFetch(
+			"https://custom.mf/start",
+			{
+				headers: {
+					Authorization: "Bearer app-token",
+					Cookie: "app-cookie=present",
+					...(transport === "WebSocket" ? { Upgrade: "websocket" } : {}),
+				},
+			},
+			{ unsafeRuntimeRequestAuthorization }
+		);
+		const expected = {
+			authorization: "Runtime secret null",
+			url: "https://custom.mf/callback",
+		};
+		if (transport === "WebSocket") {
+			expect(res.status).toBe(101);
+			const webSocket = res.webSocket;
+			assert(webSocket);
+			const message = new DeferredPromise<MessageEvent>();
+			webSocket.addEventListener("message", message.resolve);
+			webSocket.accept();
+			const { data } = await message;
+			assert(typeof data === "string");
+			expect(JSON.parse(data)).toEqual(expected);
+		} else {
+			expect(res.status).toBe(200);
+			expect(await res.json()).toEqual(expected);
+		}
+		expect(unsafeRuntimeRequestAuthorization.mock.calls).toEqual([
+			["Bearer app-token"],
+			["Bearer app-token"],
+			[null],
+		]);
+		expect(externalRequests).toHaveLength(1);
+		expect(externalRequests[0].authorization).toBeUndefined();
+		expect(externalRequests[0].cookie).toBeUndefined();
+		expect(JSON.stringify(externalRequests)).not.toContain("secret");
+		expect(
+			Object.keys(externalRequests[0]).filter((key) => key.startsWith("mf-"))
+		).toEqual([]);
+
+		// Authentication belongs to this dispatch, not the Miniflare instance.
+		const unauthenticated = await mf.dispatchFetch(
+			"https://custom.mf/callback",
+			{
+				headers: { Authorization: "Bearer app-token" },
+			}
+		);
+		expect(await unauthenticated.json()).toEqual({
+			authorization: "Bearer app-token",
+			url: "https://custom.mf/callback",
+		});
+		expect(unsafeRuntimeRequestAuthorization).toHaveBeenCalledTimes(3);
+	}
+);
 
 test("Miniflare: custom upstream as origin (with colons)", async ({
 	expect,
@@ -2582,6 +2792,70 @@ This is a random email body.
 
 	res = await mf.dispatchFetch("http://localhost");
 	expect(await res.text()).toBe("true");
+});
+
+test("Miniflare: manually triggered email handler - exposes canBeForwarded on ForwardableEmailMessage", async ({
+	expect,
+}) => {
+	const log = new TestLog();
+
+	const mf = new Miniflare({
+		log,
+		unsafeTriggerHandlers: true,
+		workers: [
+			{
+				config: {
+					name: "",
+					compatibilityDate: "2025-05-01",
+					manifest: singleModuleManifest(`
+			let messageDetails = null;
+			export default {
+				fetch() {
+					return Response.json(messageDetails);
+				},
+				async email(emailMessage) {
+					messageDetails = {
+						canBeForwarded: emailMessage.canBeForwarded,
+						hasCanBeForwarded: "canBeForwarded" in emailMessage,
+						rawSize: emailMessage.rawSize,
+					};
+				}
+			}`),
+				},
+			},
+		],
+	});
+	useDispose(mf);
+
+	let res = await mf.dispatchFetch("http://localhost");
+	expect(await res.json()).toBe(null);
+
+	res = await mf.dispatchFetch(
+		"http://localhost/cdn-cgi/local/email?from=someone@example.com&to=someone-else@example.com",
+		{
+			body: `From: someone <someone@example.com>
+To: someone else <someone-else@example.com>
+Message-ID: <im-a-random-message-id@example.com>
+MIME-Version: 1.0
+Content-Type: text/plain
+
+This is a random email body.
+`,
+			method: "POST",
+		}
+	);
+	expect(await res.text()).toBe("Worker successfully processed email");
+	expect(res.status).toBe(200);
+
+	res = await mf.dispatchFetch("http://localhost");
+	const details = (await res.json()) as {
+		canBeForwarded: boolean;
+		hasCanBeForwarded: boolean;
+		rawSize: number;
+	};
+	expect(details.canBeForwarded).toBe(true);
+	expect(details.hasCanBeForwarded).toBe(true);
+	expect(details.rawSize).toBeGreaterThan(0);
 });
 
 test("Miniflare: manually triggered email handler - invalid email, no message id", async ({
@@ -3568,6 +3842,106 @@ test("Miniflare: unsafeEvictDurableObject() resets in-memory state and preserves
 	});
 });
 
+test("Miniflare: unsafeEvictDurableObject() does not block the Node.js event loop while the Durable Object awaits Node.js", async ({
+	expect,
+}) => {
+	// Eviction waits for the Durable Object's `waitUntil()` work. If that work
+	// awaits a Node.js service binding, a synchronous (`Atomics.wait()`) proxy
+	// call would block Node.js from ever answering it, until workerd gave up
+	// after 30 seconds.
+	const mf = new Miniflare({
+		workers: [
+			{
+				config: {
+					name: "do-worker",
+					compatibilityDate: "2025-05-01",
+					manifest: singleModuleManifest(`
+			export class Busy {
+				constructor(ctx, env) {
+					this.ctx = ctx;
+					this.env = env;
+				}
+
+				fetch() {
+					this.ctx.waitUntil(this.env.NODE.fetch("http://node/"));
+					return new Response("started");
+				}
+			}
+
+			export default {
+				fetch(_request, env) {
+					return env.BUSY.get(env.BUSY.idFromName("busy")).fetch("http://busy");
+				}
+			};
+		`),
+					env: {
+						BUSY: {
+							type: "durable-object",
+							worker: "do-worker",
+							exportName: "Busy",
+						},
+						NODE: {
+							type: "node-handler",
+							handler: (_req, res) => {
+								setTimeout(() => res.end("done"), 300);
+							},
+						},
+					},
+					exports: {
+						Busy: { type: "durable-object", storage: "sqlite" },
+					},
+				},
+			},
+		],
+	});
+	useDispose(mf);
+
+	const response = await mf.dispatchFetch("http://localhost");
+	expect(await response.text()).toBe("started");
+
+	let ticks = 0;
+	const interval = setInterval(() => ticks++, 10);
+	const start = Date.now();
+	try {
+		await mf.unsafeEvictDurableObject("do-worker", "Busy", { name: "busy" });
+	} finally {
+		clearInterval(interval);
+	}
+	expect(Date.now() - start).toBeLessThan(5000);
+	expect(ticks).toBeGreaterThan(5);
+});
+
+test("Miniflare: unsafeEvictDurableObject() rejects for a Durable Object that is not running", async ({
+	expect,
+}) => {
+	const mf = new Miniflare({
+		workers: [
+			{
+				config: {
+					name: "do-worker",
+					compatibilityDate: "2025-05-01",
+					manifest: singleModuleManifest(`
+			export class Counter {
+				fetch() {
+					return new Response("ok");
+				}
+			}
+			export default { fetch: () => new Response("ok") };
+		`),
+					exports: {
+						Counter: { type: "durable-object", storage: "legacy-kv" },
+					},
+				},
+			},
+		],
+	});
+	useDispose(mf);
+
+	await expect(
+		mf.unsafeEvictDurableObject("do-worker", "Counter", { name: "cold" })
+	).rejects.toThrow(/not currently running/);
+});
+
 test("Miniflare: allows direct access to workers", async ({ expect }) => {
 	const mf = new Miniflare({
 		workers: [
@@ -4349,6 +4723,159 @@ test("Miniflare: logs post-restart callback failures", async ({ expect }) => {
 	const response = await mf.dispatchFetch("http://placeholder/");
 	expect(await response.text()).toBe("ok");
 });
+
+test.for(["Miniflare first", "Undici first"])(
+	"Miniflare: SDK requests default to HTTP/1.1 (%s)",
+	async (importOrder, { onTestFinished }) => {
+		const server = createSecureServer({
+			cert: CERT,
+			key: KEY,
+			allowHTTP1: true,
+		});
+		server.on("request", (request, response) => {
+			response.end(request.httpVersion);
+		});
+		server.listen(0, "127.0.0.1");
+		await once(server, "listening");
+		onTestFinished(() => util.promisify(server.close).call(server));
+		const address = server.address();
+		assert(address && typeof address !== "string");
+		const destination = `https://127.0.0.1:${address.port}/`;
+		const caPath = path.join(await useTmp(), "ca.pem");
+		await fs.writeFile(caPath, CERT);
+		const options = {
+			cf: false,
+			workers: [
+				{
+					config: {
+						name: "",
+						compatibilityDate: "2025-05-01",
+						manifest: singleModuleManifest(`export default {
+						fetch() { return Response.redirect(${JSON.stringify(destination)}); }
+					}`),
+					},
+				},
+			],
+		};
+		const execFile = util.promisify(childProcess.execFile);
+		await execFile(
+			process.execPath,
+			[path.join(FIXTURES_PATH, "http-version.cjs")],
+			{
+				env: {
+					...process.env,
+					IMPORT_ORDER: importOrder,
+					DESTINATION: destination,
+					MINIFLARE_OPTIONS: JSON.stringify(options),
+					NODE_EXTRA_CA_CERTS: caPath,
+					NODE_USE_ENV_PROXY: "0",
+				},
+				timeout: 15_000,
+			}
+		);
+	}
+);
+
+test.skipIf(!process.allowedNodeEnvironmentFlags.has("--use-env-proxy")).for([
+	{ mode: "env", undiciFirst: false, custom: "none" },
+	{ mode: "env", undiciFirst: true, custom: "none" },
+	{ mode: "flag", undiciFirst: false, custom: "none" },
+	{ mode: "off", undiciFirst: false, custom: "none" },
+	{ mode: "env", undiciFirst: true, custom: "before" },
+	{ mode: "env", undiciFirst: false, custom: "after" },
+	{ mode: "env", undiciFirst: false, custom: "none", replaceHttpAgent: true },
+	{
+		mode: "env",
+		undiciFirst: false,
+		custom: "none",
+		replaceHttpAgent: true,
+		clearProxyEnv: true,
+	},
+])(
+	"Miniflare: external redirect proxy (mode=$mode, Undici first=$undiciFirst, custom dispatcher=$custom, replace HTTP agent=$replaceHttpAgent, clear proxy env=$clearProxyEnv)",
+	async (
+		{ mode, undiciFirst, custom, replaceHttpAgent, clearProxyEnv },
+		{ onTestFinished }
+	) => {
+		const { http: destination } = await useServer((req, res) => {
+			res.end("direct");
+		});
+		const proxy = http.createServer((request, response) => {
+			if (request.url !== destination.href) {
+				response.statusCode = 502;
+			}
+			response.end("proxied");
+		});
+		proxy.on("connect", (request, socket) => {
+			if (request.url !== destination.host) {
+				socket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n");
+				return;
+			}
+			socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+			socket.once("data", () => {
+				socket.end(
+					"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nproxied"
+				);
+			});
+		});
+		proxy.listen(0, "127.0.0.1");
+		await once(proxy, "listening");
+		onTestFinished(() => util.promisify(proxy.close).call(proxy));
+		const address = proxy.address();
+		assert(address && typeof address !== "string");
+		const proxyURL = `http://127.0.0.1:${address.port}`;
+		const cfPath =
+			mode === "env" && !undiciFirst && custom === "none" && !clearProxyEnv
+				? path.join(await useTmp(), "cf.json")
+				: false;
+		const options = {
+			cf: cfPath,
+			workers: [
+				{
+					config: {
+						name: "",
+						compatibilityDate: "2025-05-01",
+						manifest: singleModuleManifest(`export default {
+							fetch() { return Response.redirect(${JSON.stringify(destination.href)}); }
+						}`),
+					},
+				},
+			],
+		};
+		const execFile = util.promisify(childProcess.execFile);
+		await execFile(
+			process.execPath,
+			[
+				...(mode === "flag" ? ["--use-env-proxy"] : []),
+				path.join(FIXTURES_PATH, "external-redirect-proxy.cjs"),
+			],
+			{
+				env: {
+					...process.env,
+					NODE_OPTIONS: "",
+					DESTINATION: destination.href,
+					PROXY_URL: proxyURL,
+					MINIFLARE_OPTIONS: JSON.stringify(options),
+					PROXY_TEST_CASE: JSON.stringify({
+						mode,
+						custom,
+						undiciFirst,
+						replaceHttpAgent,
+						clearProxyEnv,
+					}),
+					NODE_USE_ENV_PROXY: mode === "env" ? "1" : "0",
+					HTTP_PROXY: proxyURL,
+					http_proxy: proxyURL,
+					HTTPS_PROXY: proxyURL,
+					https_proxy: proxyURL,
+					NO_PROXY: "",
+					no_proxy: "",
+				},
+				timeout: 15_000,
+			}
+		);
+	}
+);
 
 test("Miniflare: exits cleanly", async ({ expect }) => {
 	const miniflarePath = require.resolve("miniflare");
@@ -5458,9 +5985,13 @@ test("Miniflare: dispatchFetch() replays a known-length body after HTTP 421", as
 					name: "",
 					compatibilityDate: "2025-05-01",
 					manifest: singleModuleManifest(`export default {
+			attempt: 0,
 			async fetch(request) {
 				const body = await request.text();
-				return new Response("body=" + body, { status: 421 });
+				const attempt = ++this.attempt;
+				return Response.json({ attempt, length: request.headers.get("content-length"), body }, {
+					status: attempt === 1 ? 421 : 200,
+				});
 			}
 		}`),
 				},
@@ -5474,7 +6005,6 @@ test("Miniflare: dispatchFetch() replays a known-length body after HTTP 421", as
 		body: "{}",
 		redirect: "manual",
 	});
-	expect(res.status).toBe(421);
-	expect(res.headers.get("location")).toBeNull();
-	expect(await res.text()).toBe("body={}");
+	expect(res.status).toBe(200);
+	expect(await res.json()).toEqual({ attempt: 2, length: "2", body: "{}" });
 });

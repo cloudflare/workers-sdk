@@ -3,4 +3,5 @@ export {
 	RUNTIME_HEADER_COMMENT_PREFIX,
 	RUNTIME_TYPES_MARKER,
 } from "./header";
-export { generateRuntimeTypes } from "./runtime";
+export { appendRuntimeTypes, generateRuntimeTypes } from "./runtime";
+export type { RuntimeTypesOptions } from "./runtime";

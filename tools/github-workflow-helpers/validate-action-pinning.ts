@@ -92,9 +92,9 @@ export function validateActionPinning(repoRoot: string): string[] {
 	return errors;
 }
 
-if (require.main === module) {
+if (import.meta.main) {
 	console.log("::group::Checking GitHub Action pinning");
-	const repoRoot = resolve(__dirname, "../..");
+	const repoRoot = resolve(import.meta.dirname, "../..");
 	const errors = validateActionPinning(repoRoot);
 	if (errors.length > 0) {
 		console.error(

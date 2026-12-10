@@ -7,9 +7,7 @@ import {
 const WRANGLER_ONLY_FRAMEWORKS = [
 	"analog",
 	"angular",
-	"nuxt",
 	"qwik",
-	"solid-start",
 	"svelte-kit",
 	"vike",
 	"waku",
@@ -41,7 +39,9 @@ describe("cf framework configuration support", () => {
 	it.for([
 		"astro",
 		"next",
+		"nuxt",
 		"react-router",
+		"solid-start",
 		"static",
 		"tanstack-start",
 		"vite",

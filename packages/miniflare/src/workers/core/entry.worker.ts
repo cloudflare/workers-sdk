@@ -10,9 +10,11 @@ import {
 } from "./constants";
 import { handleEmail } from "./email";
 import { STATUS_CODES } from "./http";
+import { handleImageTransform, isImageTransformPath } from "./image-transform";
 import { matchRoutes } from "./routing";
 import { handleScheduled } from "./scheduled";
 import type { EmailStoreService } from "../email/storage";
+import type { ImageUrlTransformationsConfig } from "./image-transform";
 import type { WorkerRoute } from "./routing";
 import type { Colorize } from "kleur/colors";
 
@@ -29,14 +31,16 @@ type Env = {
 	[CoreBindings.TEXT_CUSTOM_SERVICE]: string;
 	[CoreBindings.TEXT_UPSTREAM_URL]?: string;
 	[CoreBindings.JSON_CF_BLOB]: IncomingRequestCfProperties;
-	[CoreBindings.TEXT_FALLBACK_WORKER_NAME]: string;
 	[CoreBindings.JSON_ROUTES]: WorkerRoute[];
+	[CoreBindings.JSON_CDN_CGI_ALLOWED_HOSTS]: string[];
 	[CoreBindings.JSON_LOG_LEVEL]: LogLevel;
 	[CoreBindings.DURABLE_OBJECT_NAMESPACE_PROXY]: DurableObjectNamespace;
 	[CoreBindings.DATA_PROXY_SHARED_SECRET]?: ArrayBuffer;
 	[CoreBindings.TRIGGER_HANDLERS]: boolean;
 	[CoreBindings.LOG_REQUESTS]: boolean;
 	[CoreBindings.STRIP_DISABLE_PRETTY_ERROR]: boolean;
+	[CoreBindings.IMAGE_URL_TRANSFORMATIONS_PASSTHROUGH]: boolean;
+	[CoreBindings.IMAGE_URL_TRANSFORMATIONS_FETCH_VIA_PUBLIC_URL]: boolean;
 } & {
 	[K in `${typeof CoreBindings.SERVICE_USER_ROUTE_PREFIX}${string}`]:
 		| Fetcher
@@ -45,6 +49,10 @@ type Env = {
 	[K in `${typeof CoreBindings.JSON_ACCESS_BLOB_PREFIX}${string}`]:
 		| { app_aud: string; jwt_claims?: Record<string, unknown> }
 		| undefined;
+} & {
+	[
+		K in `${typeof CoreBindings.JSON_IMAGE_URL_TRANSFORMATIONS_PREFIX}${string}`
+	]: ImageUrlTransformationsConfig | undefined;
 };
 
 const encoder = new TextEncoder();
@@ -207,7 +215,8 @@ function isCdnCgiRequest(url: string | null): boolean {
 function validateCdnCgiRequest(
 	request: Request,
 	routes: WorkerRoute[],
-	upstreamUrl: string | undefined
+	upstreamUrl: string | undefined,
+	allowedHosts: string[]
 ): void {
 	if (
 		!isCdnCgiRequest(request.url) &&
@@ -216,11 +225,18 @@ function validateCdnCgiRequest(
 		return;
 	}
 
-	// Subdomain matching should only apply to wildcard routes (e.g.
-	// "*.example.com/*"). Exact routes and the configured upstream hostname
-	// must match the request hostname exactly.
+	// Subdomain matching applies to wildcard routes (e.g. "*.example.com/*")
+	// and additional allowed hosts with a leading dot. Exact routes, other
+	// allowed hosts, and the configured upstream hostname must match exactly.
 	const exactHostnames = new Set<string>();
 	const wildcardHostnames = new Set<string>();
+	for (const hostname of allowedHosts) {
+		if (hostname.startsWith(".")) {
+			wildcardHostnames.add(hostname.slice(1));
+		} else {
+			exactHostnames.add(hostname);
+		}
+	}
 	for (const route of routes) {
 		// route.hostname has already had the leading "*" stripped by parseRoutes,
 		// but wildcard routes still carry a leading "." (e.g., "*.example.com" -> ".example.com")
@@ -275,8 +291,8 @@ function validateCdnCgiRequest(
 
 /**
  * Checks whether a hostname is allowed.
- * - exactHostnames: must match exactly (configured non-wildcard routes, upstream)
- * - wildcardHostnames: also match any subdomain (for wildcard routes like *.example.com)
+ * - exactHostnames: must match exactly (non-wildcard routes, upstream, allowed hosts)
+ * - wildcardHostnames: also match any subdomain (wildcard routes, allowed hosts with a leading dot)
  *
  * Localhost hostnames are always allowed.
  */
@@ -285,7 +301,10 @@ function isHostnameAllowed(
 	exactHostnames: Set<string>,
 	wildcardHostnames: Set<string>
 ): boolean {
-	if (LOCALHOST_HOSTNAMES.includes(hostname)) {
+	if (
+		LOCALHOST_HOSTNAMES.includes(hostname) ||
+		hostname.endsWith(".localhost")
+	) {
 		return true;
 	}
 	if (exactHostnames.has(hostname)) {
@@ -499,8 +518,12 @@ function handleProxy(request: Request, env: Env) {
 	return stub.fetch(request);
 }
 
-export default <ExportedHandler<Env>>{
-	async fetch(request, env, ctx) {
+const handler = {
+	async fetch(
+		request: Request<unknown, IncomingRequestCfProperties>,
+		env: Env,
+		ctx: ExecutionContext
+	): Promise<Response> {
 		const startTime = Date.now();
 
 		const clientIp = request.cf?.clientIp as string;
@@ -526,7 +549,8 @@ export default <ExportedHandler<Env>>{
 
 		// Restrict /cdn-cgi/* requests to allowed hostnames.
 		// These endpoints should be served only when the browser-sent Host and
-		// Origin headers match localhost, a configured route, or the configured upstream.
+		// Origin headers match localhost, a configured route, the configured upstream,
+		// or an additional allowed host.
 		// This must happen before getUserRequest() so we validate the
 		// original browser-sent headers, not Miniflare-rewritten ones.
 		const requestUrl = new URL(request.url);
@@ -534,7 +558,8 @@ export default <ExportedHandler<Env>>{
 			validateCdnCgiRequest(
 				request,
 				env[CoreBindings.JSON_ROUTES],
-				env[CoreBindings.TEXT_UPSTREAM_URL]
+				env[CoreBindings.TEXT_UPSTREAM_URL],
+				env[CoreBindings.JSON_CDN_CGI_ALLOWED_HOSTS]
 			);
 		} catch (e) {
 			if (e instanceof HttpError) {
@@ -655,6 +680,31 @@ export default <ExportedHandler<Env>>{
 				return await r2S3Service.fetch(s3Request);
 			}
 
+			if (
+				isImageTransformPath(url.pathname) &&
+				!env[CoreBindings.IMAGE_URL_TRANSFORMATIONS_PASSTHROUGH]
+			) {
+				let response = await handleImageTransform(
+					request,
+					url,
+					env[
+						`${CoreBindings.JSON_IMAGE_URL_TRANSFORMATIONS_PREFIX}${routeTarget}`
+					],
+					env,
+					ctx,
+					(sourceRequest) =>
+						handler.fetch(
+							sourceRequest as Request<unknown, IncomingRequestCfProperties>,
+							env,
+							ctx
+						)
+				);
+				if (env[CoreBindings.LOG_REQUESTS]) {
+					response = maybeLogRequest(request, response, env, ctx, startTime);
+				}
+				return response;
+			}
+
 			// Inject per-worker Cloudflare Access blob header so workerd populates ctx.access
 			const accessBlob =
 				env[`${CoreBindings.JSON_ACCESS_BLOB_PREFIX}${routeTarget}`];
@@ -678,5 +728,7 @@ export default <ExportedHandler<Env>>{
 		}
 	},
 };
+
+export default handler satisfies ExportedHandler<Env>;
 
 export { ProxyServer } from "./proxy.worker";

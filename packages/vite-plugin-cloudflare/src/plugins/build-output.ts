@@ -1,7 +1,10 @@
 import assert from "node:assert";
+import { existsSync } from "node:fs";
 import * as path from "node:path";
 import {
+	cleanBuildOutputDir,
 	DEFAULT_WORKER_DIRECTORY_NAME,
+	getContainersDir,
 	getWorkerBundleDir,
 	writeRootConfig as writeBuildOutputRootConfig,
 	writeWorkerConfig as writeBuildOutputWorkerConfig,
@@ -13,10 +16,32 @@ import { buildApp } from "../build";
 import { isPreviewBuild } from "../build-output-env";
 import { MAIN_ENTRY_NAME } from "../cloudflare-environment";
 import { assertIsNotPreview } from "../context";
+import { PACKAGE_INFO } from "../package-info";
 import { resolveDevOnly } from "../plugin-config";
 import { createPlugin } from "../utils";
 import type { AdditionalModuleMetadata } from "../context";
 import type { ModuleType } from "@cloudflare/config";
+
+/** Cleans the Build Output directory before any environment is built. */
+export const buildOutputCleanPlugin = createPlugin(
+	"build-output-clean",
+	(ctx) => {
+		return {
+			// Runs ahead of other plugins' `pre` `buildApp` hooks
+			enforce: "pre",
+			buildApp: {
+				order: "pre",
+				async handler(builder) {
+					// Lets the build remove stale Container image tags
+					if (existsSync(getContainersDir(builder.config.root))) {
+						ctx.setPreviousOutputHadContainers();
+					}
+					await cleanBuildOutputDir(builder.config.root);
+				},
+			},
+		};
+	}
+);
 
 /** Emits Workers using the Build Output Specification after every environment has built. */
 export const buildOutputPlugin = createPlugin("build-output", (ctx) => {
@@ -92,6 +117,7 @@ export const buildOutputPlugin = createPlugin("build-output", (ctx) => {
 					containers: ctx.resolvedPluginConfig.containers,
 					root: builder.config.root,
 					pathToDocker: getDockerPath(),
+					previousOutputHadContainers: ctx.previousOutputHadContainers,
 				});
 				await writeRootConfig();
 			},
@@ -209,13 +235,14 @@ export const buildOutputPlugin = createPlugin("build-output", (ctx) => {
 			return;
 		}
 
-		await writeBuildOutputRootConfig(
-			ctx.resolvedViteConfig.root,
-			ctx.resolvedPluginConfig.settings,
-			{
+		await writeBuildOutputRootConfig({
+			root: ctx.resolvedViteConfig.root,
+			settings: ctx.resolvedPluginConfig.settings,
+			buildContext: {
 				isPreview: isPreviewBuild(),
 				mode: ctx.resolvedViteConfig.mode,
-			}
-		);
+			},
+			producer: { name: PACKAGE_INFO.name, version: PACKAGE_INFO.version },
+		});
 	}
 });

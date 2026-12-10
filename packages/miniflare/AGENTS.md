@@ -13,7 +13,8 @@ Local dev simulator for Cloudflare Workers, powered by workerd runtime. Main cla
 - `src/workers/d1/export.ts` — shared local export pragma recognition and dedicated RPC export adaptation; keeps the legacy export response separate from ordinary query contracts
 - `src/workers/shared/` — Shared utilities across embedded workers
 - `src/workers/core/dev-registry-proxy.worker.ts` — Proxy worker for cross-process service bindings via debug port RPC
-- `src/workers/core/dev-registry-proxy-shared.worker.ts` — Shared proxy logic (registry Map, DO proxy class, tail serializers)
+- `src/workers/core/dev-registry-proxy-shared.worker.ts` — Shared proxy logic (registry Map, DO proxy class). Tail event serializers live in `@cloudflare/workers-utils/tail-events`
+- `src/plugins/browser-rendering/quick-actions/` — Browser Run `quickAction()` support; the binding Worker forwards calls to the loopback, where puppeteer drives a dedicated Chrome from Node.js
 - `src/shared/dev-registry.ts` — Filesystem-based worker registry (chokidar watch, heartbeat, stale cleanup)
 - `src/shared/persist-root-lock.ts` — Token-safe startup serialisation for shared persistent storage
 - `src/shared/DEV_REGISTRY.md` — Full architecture doc for the dev registry
@@ -45,7 +46,7 @@ Local dev simulator for Cloudflare Workers, powered by workerd runtime. Main cla
 ## Testing
 
 - Test files use `.spec.ts` (NOT `.test.ts`)
-- `pool: "forks"`, `maxWorkers: 1` (limits test files to one worker)
+- `vitest.config.mts` is authoritative for the pool, worker count, and timeouts. Test files run in parallel; `concurrent: false` only serializes tests within a file.
 - Does NOT extend `vitest.shared.ts` — own full vitest config
 - Timeouts: 30s test, 30s hook
 - `globals: true`
@@ -54,10 +55,16 @@ Local dev simulator for Cloudflare Workers, powered by workerd runtime. Main cla
 - `useServer()` — temp HTTP server with auto-cleanup
 - `TestLog` — captures log entries by level
 
+### Browser tests
+
+- Tests that launch real Chrome should warm it in `beforeAll`, using `CHROME_INSTALL_TIMEOUT` and `retryBrowserStartup()` from `test/test-shared/browser.ts`. The first launch may download Chrome, and even a cached install can exceed Chrome's readiness deadline on a loaded runner. Increasing the hook timeout does not extend that deadline.
+- Check the warm-up response inside the retry callback and include its body in the failure message. Quick actions return launch failures as error responses, so checking only the status hides the error needed to recognize a transient startup failure.
+- Keep retries limited to recognized startup failures. Unrelated warm-up failures and functional assertions must still fail immediately. Dispose any Miniflare instances created for individual warm-up attempts before retrying.
+
 ## Generated Files
 
 - `src/runtime/config/generated/workerd.ts` — generated Cap'n Proto types, do not edit directly
-- `src/workers/local-explorer/openapi.local.json` — generated from `scripts/openapi-filter-config.ts`, modify the config not the output
+- `src/workers/local-explorer/openapi.local.json` — generated from `scripts/openapi-filter-config.mts`, modify the config not the output
 
 ## Version Pinning
 
