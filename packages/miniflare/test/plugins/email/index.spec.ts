@@ -2573,6 +2573,39 @@ test.for(["from", "to", "cc", "bcc", "replyTo"])(
 	}
 );
 
+test("send() on a MessageBuilder rejects an EmailAddress without an email", async ({
+	expect,
+}) => {
+	const mf = useMessageBuilderMiniflare({
+		workerScript: dedent /* javascript */ `
+			export default {
+				async fetch(request, env) {
+					try {
+						await env.SEND_EMAIL.send(await request.json());
+						return new Response("sent");
+					} catch (e) {
+						return new Response(\`\${e.name}: \${e.message}\`);
+					}
+				},
+			};
+		`,
+	});
+
+	const res = await mf.dispatchFetch("http://localhost", {
+		method: "POST",
+		body: JSON.stringify({
+			from: "sender@sender.domain",
+			to: { name: "Recipient" },
+			subject: "s",
+			text: "t",
+		}),
+	});
+
+	expect(await res.text()).toBe(
+		"TypeError: Incorrect type for the 'email' field on 'EmailAddress': the provided value is not of type 'string'."
+	);
+});
+
 test.for(["to", "cc", "bcc", "replyTo"])(
 	"send() on a MessageBuilder rejects a null %s",
 	async (field, { expect }) => {
