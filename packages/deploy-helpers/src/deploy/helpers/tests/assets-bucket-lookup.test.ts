@@ -1,12 +1,9 @@
 import { Readable } from "node:stream";
-import { beforeEach, describe, expect, test, vi } from "vitest";
-import type {
-	ComplianceConfig,
-	Logger,
-} from "@cloudflare/workers-utils";
+import { beforeEach, describe, test, vi } from "vitest";
 import { initDeployHelpersContext } from "../../../shared/context";
 import { syncAssets } from "../assets";
 import type { DeployHelpersContext } from "../../../shared/types";
+import type { ComplianceConfig, Logger } from "@cloudflare/workers-utils";
 
 // A fake assets directory: buildAssetManifest reads it with mocked fs calls, so
 // a manifest with far more entries than any real test fixture could afford can
@@ -26,7 +23,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 			isDirectory: () => false,
 			size: 1,
 		})) as unknown as typeof actual.stat,
-		readFile: (async () => Buffer.from("x")) as unknown as typeof actual.readFile,
+		readFile: (async () =>
+			Buffer.from("x")) as unknown as typeof actual.readFile,
 	};
 });
 
@@ -108,44 +106,49 @@ describe("syncAssets bucket mapping", () => {
 		} as unknown as DeployHelpersContext);
 	});
 
-	test("scales independently of the asset manifest size", { timeout: 300_000 }, async () => {
-		state.files = Array.from({ length: 120_000 }, (_, i) => `file-${i}.js`);
+	test(
+		"scales independently of the asset manifest size",
+		{ timeout: 300_000 },
+		async ({ expect }) => {
+			state.files = Array.from({ length: 120_000 }, (_, i) => `file-${i}.js`);
 
-		const startedAt = performance.now();
-		const result = await syncAssets(
-			{} as ComplianceConfig,
-			"account-id",
-			"/fake/assets",
-			"worker-name"
-		);
-		const seconds = (performance.now() - startedAt) / 1000;
+			const startedAt = performance.now();
+			const result = await syncAssets(
+				{} as ComplianceConfig,
+				"account-id",
+				"/fake/assets",
+				"worker-name"
+			);
+			const seconds = (performance.now() - startedAt) / 1000;
 
-		expect(result.jwt).toBe(COMPLETION_JWT);
-		expect(result.assetUploadStats.assetUploadFileCount).toBe(120_000);
-		// Mapping the requested hashes onto manifest entries must not rescan the
-		// manifest once per hash; with 120k entries that adds minutes.
-		// https://github.com/cloudflare/workers-sdk/issues/16713
-		expect(
-			seconds,
-			`mapping 120k requested hashes onto a 120k entry manifest took ${seconds}s; expected an indexed lookup, not a scan per hash`
-		).toBeLessThan(15);
-	});
+			expect(result.jwt).toBe(COMPLETION_JWT);
+			expect(result.assetUploadStats.assetUploadFileCount).toBe(120_000);
+			// Mapping the requested hashes onto manifest entries must not rescan the
+			// manifest once per hash; with 120k entries that adds minutes.
+			// https://github.com/cloudflare/workers-sdk/issues/16713
+			expect(seconds).toBeLessThan(15);
+		}
+	);
 
-	test("resolves a duplicate hash to the first manifest entry with it", { timeout: 60_000 }, async () => {
-		state.files = ["dup-a.txt", "dup-b.txt"];
+	test(
+		"resolves a duplicate hash to the first manifest entry with it",
+		{ timeout: 60_000 },
+		async ({ expect }) => {
+			state.files = ["dup-a.txt", "dup-b.txt"];
 
-		const result = await syncAssets(
-			{} as ComplianceConfig,
-			"account-id",
-			"/fake/assets",
-			"worker-name"
-		);
+			const result = await syncAssets(
+				{} as ComplianceConfig,
+				"account-id",
+				"/fake/assets",
+				"worker-name"
+			);
 
-		// Only one file was requested, and it must be the first entry the
-		// manifest has for that hash, not the last.
-		expect(result.assetUploadStats.assetUploadFileCount).toBe(1);
-		const lines = state.infoLogs.flat().join("\n");
-		expect(lines).toContain("+ /dup-a.txt");
-		expect(lines).not.toContain("dup-b.txt");
-	});
+			// Only one file was requested, and it must be the first entry the
+			// manifest has for that hash, not the last.
+			expect(result.assetUploadStats.assetUploadFileCount).toBe(1);
+			const lines = state.infoLogs.flat().join("\n");
+			expect(lines).toContain("+ /dup-a.txt");
+			expect(lines).not.toContain("dup-b.txt");
+		}
+	);
 });
