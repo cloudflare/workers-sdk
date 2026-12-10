@@ -18,6 +18,7 @@ import * as walk from "empathic/walk";
 import dedent from "ts-dedent";
 import { isFrameworkSupported, isKnownFramework } from "../frameworks";
 import { staticFramework } from "../frameworks/all-frameworks";
+import { isVoidProject } from "../frameworks/void";
 import type { AutoConfigContext, AutoConfigTarget } from "../context";
 import type { WranglerConfig } from "../types";
 import type { PackageManager } from "@cloudflare/workers-utils";
@@ -118,11 +119,14 @@ export async function detectFramework(
 				existsSync(join(workspaceRoot, lockFile))
 			));
 
-	const maybeDetectedFramework = maybeFindDetectedFramework(
-		buildSettings,
-		context,
-		target
-	);
+	// @netlify/build-info doesn't know Void, and reports the framework a Void app wraps instead
+	const maybeDetectedFramework = isVoidProject(projectPath)
+		? {
+				framework: { id: "void", name: "Void" },
+				// `void deploy` builds the app, into `dist` unless a framework it wraps builds elsewhere
+				dist: "dist",
+			}
+		: maybeFindDetectedFramework(buildSettings, context, target);
 	if (maybeDetectedFramework && target === "cf") {
 		const frameworkId = maybeDetectedFramework.framework.id;
 		const frameworkIsSupported =

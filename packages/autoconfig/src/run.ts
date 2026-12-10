@@ -289,6 +289,10 @@ export async function runAutoConfig(
 		return autoConfigSummary;
 	}
 
+	if (dryRunConfigurationResults.deployedByFramework) {
+		return autoConfigSummary;
+	}
+
 	if (!skipConfirmations) {
 		const newProjectFiles = [
 			scaffold?.createPackageJson && "package.json",
@@ -1012,8 +1016,10 @@ export async function buildOperationsSummary(
 		logger.log("");
 	}
 	const { packageJson, projectPath } = autoConfigDetails;
+	// A framework that deploys the project itself needs no packages or scripts
 	const hasPackageJson =
-		packageJson !== undefined || scaffold?.createPackageJson;
+		!configurationResults.deployedByFramework &&
+		(packageJson !== undefined || scaffold?.createPackageJson);
 	const appPackages =
 		hasPackageJson && target === "cf"
 			? getCfPackagesToInstall(

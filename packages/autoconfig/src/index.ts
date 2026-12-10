@@ -22,6 +22,7 @@ export type {
 } from "./frameworks/framework-class";
 
 export { isFrameworkSupported } from "./frameworks";
+export { isVoidProject } from "./frameworks/void";
 
 export type {
 	FrameworkInfo,

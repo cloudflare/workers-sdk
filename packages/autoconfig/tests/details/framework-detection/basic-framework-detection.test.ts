@@ -33,6 +33,32 @@ describe("detectFramework() / basic framework detection", () => {
 		expect(result.detectedFramework?.framework.name).toBe("Astro");
 	});
 
+	it("detects Void instead of Vite or the framework a Void app wraps", async ({
+		expect,
+	}) => {
+		await seed({
+			"package.json": JSON.stringify({
+				scripts: { build: "vite build" },
+				devDependencies: {
+					"@react-router/dev": "7",
+					vite: "8",
+					void: "1",
+				},
+			}),
+			"package-lock.json": JSON.stringify({ lockfileVersion: 3 }),
+			"vite.config.ts": `import { voidPlugin } from "void";\n\nexport default { plugins: [voidPlugin()] };\n`,
+		});
+
+		for (const target of ["cf", "wrangler"] as const) {
+			const result = await detectFramework(process.cwd(), context, { target });
+
+			expect(result.detectedFramework).toEqual({
+				framework: { id: "void", name: "Void" },
+				dist: "dist",
+			});
+		}
+	});
+
 	it("includes buildCommand in detectedFramework when available", async ({
 		expect,
 	}) => {
