@@ -2636,7 +2636,7 @@ test.for(["to", "cc", "bcc", "replyTo"])(
 		});
 
 		expect(await res.text()).toBe(
-			"TypeError: Incorrect type: the provided value is not of type 'string or EmailAddress'."
+			"TypeError: Cannot initialize EmailAddress with required members from an undefined or null value."
 		);
 	}
 );
@@ -2671,7 +2671,7 @@ test.for(["from", "replyTo"])(
 		});
 
 		expect(await res.text()).toBe(
-			"TypeError: Incorrect type: the provided value is not of type 'string or EmailAddress'."
+			"TypeError: Incorrect type for the 'name' field on 'EmailAddress': the provided value is not of type 'string'."
 		);
 	}
 );

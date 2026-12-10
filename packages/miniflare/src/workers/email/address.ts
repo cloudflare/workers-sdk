@@ -36,16 +36,18 @@ export function assertEmailAddress(address: string | EmailAddress): void {
 	if (typeof address === "string") {
 		return;
 	}
-	if (
-		typeof address !== "object" ||
-		address === null ||
-		Array.isArray(address)
-	) {
+	if (address === undefined || address === null) {
+		throw new TypeError(
+			"Cannot initialize EmailAddress with required members from an undefined or null value."
+		);
+	}
+	if (typeof address !== "object") {
 		throw new TypeError(
 			"Incorrect type: the provided value is not of type 'string or EmailAddress'."
 		);
 	}
-	for (const field of ["email", "name"] as const) {
+	// Like production, an array is read as an object, so it fails on `name`.
+	for (const field of ["name", "email"] as const) {
 		if (typeof address[field] !== "string") {
 			throw new TypeError(
 				`Incorrect type for the '${field}' field on 'EmailAddress': the provided value is not of type 'string'.`
