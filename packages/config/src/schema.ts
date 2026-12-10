@@ -1,6 +1,11 @@
 import * as z from "zod";
 import { WORKFLOW_JURISDICTIONS } from "./exports";
-import type { SendEmailBinding, VpcNetworkBinding } from "./bindings";
+import { ARTIFACTS_EVENT_TYPES } from "./workflow-events";
+import type {
+	FederatedCredentialBinding,
+	SendEmailBinding,
+	VpcNetworkBinding,
+} from "./bindings";
 import type { Settings } from "./types";
 import type { ContainerConfig, WorkerConfig } from "./types";
 
@@ -29,8 +34,8 @@ export const BrowserBindingSchema = z.strictObject({
 	dev: RemoteBindingDevSchema.optional(),
 });
 
-export const AnalyticsSQLBindingSchema = z.strictObject({
-	type: z.literal("analytics"),
+export const AnalyticsSqlBindingSchema = z.strictObject({
+	type: z.literal("analytics-sql"),
 	dev: RemoteBindingDevSchema.optional(),
 });
 
@@ -53,14 +58,27 @@ export const D1BindingSchema = z.strictObject({
 	type: z.literal("d1"),
 	name: z.string().optional(),
 	id: z.string().optional(),
+	jurisdiction: z.string().optional(),
 	dev: RemoteBindingDevSchema.optional(),
 });
 
-export const KVBindingSchema = z.strictObject({
+export const KvBindingSchema = z.strictObject({
 	type: z.literal("kv"),
 	id: z.string().optional(),
 	// TODO: name support not yet implemented
 	// name: z.string().optional(),
+	dev: RemoteBindingDevSchema.optional(),
+});
+
+const PipelineBindingSchema = z.strictObject({
+	type: z.literal("pipeline"),
+	streamId: z.string(),
+	dev: RemoteBindingDevSchema.optional(),
+});
+
+const K2BindingSchema = z.strictObject({
+	type: z.literal("k2"),
+	id: z.string(),
 	dev: RemoteBindingDevSchema.optional(),
 });
 
@@ -95,6 +113,12 @@ export const AnalyticsEngineDatasetBindingSchema = z.strictObject({
 export const FlagshipBindingSchema = z.strictObject({
 	type: z.literal("flagship"),
 	id: z.string().optional(),
+	dev: RemoteBindingDevSchema.optional(),
+});
+
+export const RealtimeKitBindingSchema = z.strictObject({
+	type: z.literal("realtime-kit"),
+	id: z.string(),
 	dev: RemoteBindingDevSchema.optional(),
 });
 
@@ -134,7 +158,7 @@ export const KnownBindingSchema = z.discriminatedUnion("type", [
 	}),
 	z.strictObject({ type: z.literal("assets") }),
 	BrowserBindingSchema,
-	AnalyticsSQLBindingSchema,
+	AnalyticsSqlBindingSchema,
 	D1BindingSchema,
 	z.strictObject({
 		type: z.literal("dispatch-namespace"),
@@ -153,16 +177,21 @@ export const KnownBindingSchema = z.discriminatedUnion("type", [
 		exportName: z.string(),
 	}),
 	FlagshipBindingSchema,
+	RealtimeKitBindingSchema,
 	HyperdriveBindingSchema,
 	z.strictObject({
 		type: z.literal("images"),
 		dev: RemoteBindingDevSchema.optional(),
 	}),
 	z.strictObject({ type: z.literal("json"), value: z.json() }),
-	KVBindingSchema,
+	KvBindingSchema,
 	z.strictObject({ type: z.literal("logfwdr"), destination: z.string() }),
 	z.strictObject({
 		type: z.literal("media"),
+		dev: RemoteBindingDevSchema.optional(),
+	}),
+	z.strictObject({
+		type: z.literal("otlp"),
 		dev: RemoteBindingDevSchema.optional(),
 	}),
 	z.strictObject({
@@ -170,16 +199,8 @@ export const KnownBindingSchema = z.discriminatedUnion("type", [
 		id: z.string(),
 		dev: RemoteBindingDevSchema.optional(),
 	}),
-	z.strictObject({
-		type: z.literal("pipeline"),
-		name: z.string(),
-		dev: RemoteBindingDevSchema.optional(),
-	}),
-	z.strictObject({
-		type: z.literal("k2"),
-		stream: z.string(),
-		dev: RemoteBindingDevSchema.optional(),
-	}),
+	PipelineBindingSchema,
+	K2BindingSchema,
 	QueueBindingSchema,
 	z.strictObject({
 		type: z.literal("rate-limit"),
@@ -229,6 +250,72 @@ export const KnownBindingSchema = z.discriminatedUnion("type", [
 		id: z.string(),
 		dev: RemoteBindingDevSchema.optional(),
 	}),
+	z.strictObject({
+		type: z.literal("oidc-token"),
+		// The same rule as Wrangler's validation and the API: printable ASCII, no whitespace.
+		audience: z
+			.string()
+			.min(1)
+			.max(2048)
+			.regex(/^[\x21-\x7e]+$/),
+		alg: z.enum(["ES256", "RS256"]).optional(),
+	}),
+	// Only the shape: the API validates each field's format.
+	z.discriminatedUnion("provider", [
+		z.strictObject({
+			type: z.literal("federated-credential"),
+			provider: z.literal("aws"),
+			roleArn: z.string(),
+			region: z.string(),
+			audience: z.string().optional(),
+		}),
+		z
+			.strictObject({
+				type: z.literal("federated-credential"),
+				provider: z.literal("gcp"),
+				workloadIdentityProvider: z.string(),
+				serviceAccount: z.string().optional(),
+				scopes: z.array(z.string()).optional(),
+				subject: z.string().optional(),
+				targetUrl: z.string().optional(),
+				audience: z.string().optional(),
+			})
+			.refine(
+				(value) =>
+					value.targetUrl === undefined ||
+					(value.serviceAccount !== undefined &&
+						value.scopes === undefined &&
+						value.subject === undefined),
+				{
+					message: `"federated-credential" bindings with provider "gcp" that set "targetUrl" must also set "serviceAccount", and can't set "scopes" or "subject"`,
+				}
+			)
+			.refine(
+				(value): value is FederatedCredentialBinding<"gcp"> =>
+					value.targetUrl !== undefined ||
+					value.subject === undefined ||
+					(value.serviceAccount !== undefined && value.scopes !== undefined),
+				{
+					message: `"federated-credential" bindings with provider "gcp" that set "subject" must also set "serviceAccount" and "scopes"`,
+				}
+			),
+		z.strictObject({
+			type: z.literal("federated-credential"),
+			provider: z.literal("anthropic"),
+			organizationId: z.string(),
+			federationRuleId: z.string(),
+			serviceAccountId: z.string().optional(),
+			workspaceId: z.string().optional(),
+			audience: z.string().optional(),
+		}),
+		z.strictObject({
+			type: z.literal("federated-credential"),
+			provider: z.literal("openai"),
+			identityProviderId: z.string(),
+			serviceAccountId: z.string(),
+			audience: z.string().optional(),
+		}),
+	]),
 	z
 		.strictObject({
 			type: z.literal("vpc-network"),
@@ -313,9 +400,10 @@ export const SINGLETON_BINDING_TYPES: ReadonlySet<string> = new Set([
 	"ai",
 	"assets",
 	"browser",
-	"analytics",
+	"analytics-sql",
 	"images",
 	"media",
+	"otlp",
 	"stream",
 	"version-metadata",
 ]);
@@ -368,12 +456,12 @@ const ContainerImageLocalReferenceSchema = z.strictObject({
 	localReference: z.string().min(1),
 });
 
-const InputContainerImageSchema = z.union([
+const ContainerImageSchema = z.union([
 	ContainerImageDockerfileSchema,
 	ContainerImageReferenceSchema,
 ]);
 
-const OutputContainerImageSchema = z.union([
+const BuildOutputContainerImageSchema = z.union([
 	ContainerImageReferenceSchema,
 	ContainerImageLocalReferenceSchema,
 ]);
@@ -482,7 +570,7 @@ const BaseContainerSchema = z.strictObject({
 
 const StandardContainerBaseSchema = BaseContainerSchema.extend({
 	observability: StandardContainerObservabilitySchema.optional(),
-	maxInstances: z.number().int().nonnegative().default(20),
+	maxInstances: z.number().int().nonnegative().optional(),
 	instanceType: z
 		.union([
 			z.enum([
@@ -536,35 +624,37 @@ const DurableObjectContainerBaseSchema = BaseContainerSchema.extend({
 });
 
 /**
- * Input Container schema — parses user-authored `cloudflare.config.ts`
- * Container objects. Dockerfiles are built by the consuming build tool.
+ * Container schema — parses Container objects from user-authored
+ * `cloudflare.config.ts` files. Dockerfiles are built by the consuming build
+ * tool.
  */
-export const InputContainerSchema = z.union([
+export const ContainerConfigSchema = z.union([
 	StandardContainerBaseSchema.extend({
-		image: InputContainerImageSchema,
+		image: ContainerImageSchema,
 	}).superRefine(validateContainerRelationships),
 	DurableObjectContainerBaseSchema.extend({
-		images: z.record(z.string(), InputContainerImageSchema).optional(),
+		images: z.record(z.string(), ContainerImageSchema).optional(),
 	}),
 ]);
 
-export type ParsedInputContainerConfig = z.output<typeof InputContainerSchema>;
+export type ParsedContainerConfig = z.output<typeof ContainerConfigSchema>;
 
 /**
- * Output Container schema — parses `container.config.json` files in the Build
- * Output Specification, after any Dockerfile has been built into a local image reference.
+ * Build output Container schema — parses `container.config.json` files in the
+ * Build Output Specification, after any Dockerfile has been built into a local
+ * image reference.
  */
-export const OutputContainerSchema = z.union([
+export const BuildOutputContainerConfigSchema = z.union([
 	StandardContainerBaseSchema.extend({
-		image: OutputContainerImageSchema,
+		image: BuildOutputContainerImageSchema,
 	}).superRefine(validateContainerRelationships),
 	DurableObjectContainerBaseSchema.extend({
-		images: z.record(z.string(), OutputContainerImageSchema).optional(),
+		images: z.record(z.string(), BuildOutputContainerImageSchema).optional(),
 	}),
 ]);
 
-export type ParsedOutputContainerConfig = z.output<
-	typeof OutputContainerSchema
+export type ParsedBuildOutputContainerConfig = z.output<
+	typeof BuildOutputContainerConfigSchema
 >;
 
 // `state` defaults to `"created"` (live) when omitted. Tombstones use one of
@@ -612,8 +702,20 @@ const WorkflowRetentionSchema = z.union([
 	z.string().min(1),
 ]);
 
+export const ArtifactsEventTypeSchema = z.enum(ARTIFACTS_EVENT_TYPES);
+export const ArtifactsEventSubscriptionSchema = z.strictObject({
+	type: ArtifactsEventTypeSchema,
+	filter: z
+		.strictObject({
+			namespace: z.string().min(1).optional(),
+			repoName: z.string().min(1).optional(),
+		})
+		.optional(),
+});
+
 export const WorkflowExportSchema = z.strictObject({
 	type: z.literal("workflow"),
+	events: z.array(ArtifactsEventSubscriptionSchema).optional(),
 	name: z.string(),
 	limits: z
 		.strictObject({ steps: z.number().int().min(1).optional() })
@@ -705,6 +807,32 @@ const AccessSchema = z.strictObject({
 		.optional(),
 });
 
+const ImagesSchema = z.strictObject({
+	urlTransformations: z
+		.strictObject({
+			enabled: z.boolean(),
+			allowedOrigins: z
+				.array(
+					z
+						.string()
+						.min(1)
+						.refine((origin) => !origin.includes(","), {
+							message: "Allowed origins must not contain commas",
+						})
+						.refine((origin) => !/^https?:\/\//i.test(origin), {
+							message: "Allowed origins must be hostnames without a protocol",
+						})
+				)
+				.min(1)
+				.max(10)
+				.refine((origins) => origins.length === 1 || !origins.includes("*"), {
+					message: 'Allowed origins must not combine "*" with other origins',
+				})
+				.optional(),
+		})
+		.optional(),
+});
+
 const PlacementSchema = z.union([
 	z.strictObject({
 		mode: z.enum(["off", "smart"]),
@@ -726,7 +854,12 @@ const PlacementSchema = z.union([
 
 export const TailConsumerSchema = z.strictObject({
 	worker: z.string(),
-	streaming: z.boolean().optional(),
+});
+
+export const ExperimentalSchema = z.strictObject({
+	streamingTailConsumers: z.array(TailConsumerSchema).optional(),
+	/** @internal */
+	firstPartyWorker: z.boolean().optional(),
 });
 
 const TriggerSchema = z.discriminatedUnion("type", [
@@ -745,7 +878,7 @@ const TriggerSchema = z.discriminatedUnion("type", [
 		deadLetterQueue: z.string().optional(),
 		maxBatchSize: z.number().optional(),
 		maxBatchTimeout: z.number().optional(),
-		maxConcurrency: z.number().nullable().optional(),
+		maxConcurrency: z.number().optional(),
 		maxRetries: z.number().optional(),
 		retryDelay: z.number().optional(),
 		visibilityTimeoutMs: z.number().optional(),
@@ -804,8 +937,8 @@ const DomainSchema = z.union([
 ]);
 
 /**
- * Base Worker schema — the set of fields shared between the input
- * (user-authored) and output (on-disk) Worker configs.
+ * Base Worker schema — the set of fields shared between the user-authored
+ * Worker config and the Worker config in the build output.
  */
 const BaseWorkerSchema = z.strictObject({
 	name: z.string(),
@@ -821,48 +954,70 @@ const BaseWorkerSchema = z.strictObject({
 	logpush: z.boolean().optional(),
 	observability: ObservabilitySchema.optional(),
 	access: AccessSchema.optional(),
+	images: ImagesSchema.optional(),
 	workersDev: z.boolean().optional(),
 	previewUrls: z.boolean().optional(),
-	firstPartyWorker: z.boolean().optional(),
+	experimental: ExperimentalSchema.optional(),
 	unsafe: UnsafeSchema.optional(),
 	// TODO: support previews
 	env: EnvSchema,
 	exports: z.record(z.string(), ExportSchema).optional(),
 });
 
+/** Add a location hint when an unknown field is recognized in another schema. */
+function misplacedFieldError(
+	issue: z.core.$ZodRawIssue,
+	targetShape: z.ZodRawShape,
+	location: string
+): string | undefined {
+	if (issue.code !== "unrecognized_keys") {
+		return;
+	}
+
+	const hints = issue.keys
+		.filter((key) => Object.hasOwn(targetShape, key))
+		.map((key) => `${JSON.stringify(key)} belongs ${location}.`);
+	if (hints.length === 0) {
+		return;
+	}
+
+	const keys = issue.keys.map((key) => JSON.stringify(key)).join(", ");
+	return `Unrecognized key${issue.keys.length === 1 ? "" : "s"}: ${keys}. ${hints.join(" ")}`;
+}
+
 /**
- * Input Worker schema — parses Worker definitions from user-authored
- * `cloudflare.config.ts` files. Adds an optional string `entrypoint` field to
- * the base schema.
+ * Worker schema — parses resolved Worker definitions, including standalone
+ * Worker options. The config loader resolves `defineWorker()` references and
+ * module entrypoints before parsing. Adds an optional string `entrypoint` field
+ * to the base schema.
  */
-export const InputWorkerSchema = BaseWorkerSchema.extend({
+export const WorkerConfigSchema = BaseWorkerSchema.extend({
 	entrypoint: z.string().optional(),
 });
 
-export type InputWorkerConfig = z.input<typeof InputWorkerSchema>;
-export type ParsedInputWorkerConfig = z.output<typeof InputWorkerSchema>;
+export type ParsedWorkerConfig = z.output<typeof WorkerConfigSchema>;
 
 /**
- * Input settings schema — parses the account settings at the top level of
+ * Settings schema — parses the account settings at the top level of
  * `cloudflare.config.ts`.
  */
-export const InputSettingsSchema = z.object({
+export const SettingsSchema = z.object({
 	accountId: z.string().optional(),
 	complianceRegion: z.enum(["public", "fedramp-high"]).optional(),
 });
 
-export type ParsedInputSettingsConfig = z.output<typeof InputSettingsSchema>;
+export type ParsedSettings = z.output<typeof SettingsSchema>;
 
 /** Validate relationships after resource definitions have been resolved to names. */
-function validateInputConfigRelationships(
+function validateConfigRelationships(
 	config: {
-		worker?: ParsedInputWorkerConfig;
-		containers: ParsedInputContainerConfig[];
+		worker?: ParsedWorkerConfig;
+		containers?: ParsedContainerConfig[];
 	},
 	ctx: z.RefinementCtx
 ): void {
 	const firstIndexByName = new Map<string, number>();
-	for (const [index, container] of config.containers.entries()) {
+	for (const [index, container] of (config.containers ?? []).entries()) {
 		const firstIndex = firstIndexByName.get(container.name);
 		if (firstIndex !== undefined) {
 			ctx.addIssue({
@@ -909,16 +1064,32 @@ function validateInputConfigRelationships(
 	}
 }
 
-/** The resolved project configuration, including relationships between resources. */
-export const InputConfigSchema = z
-	.strictObject({
-		...InputSettingsSchema.shape,
-		worker: InputWorkerSchema.optional(),
-		containers: z.array(InputContainerSchema).default([]),
-	})
-	.superRefine(validateInputConfigRelationships);
+/** Project-level placement hints do not apply to standalone Worker configs. */
+const CloudflareConfigWorkerSchema = z.strictObject(WorkerConfigSchema.shape, {
+	error: (issue): string | undefined =>
+		misplacedFieldError(
+			issue,
+			CloudflareConfigSchema.shape,
+			'at the top level of the config, outside "worker"'
+		),
+});
 
-export type ParsedInputConfig = z.output<typeof InputConfigSchema>;
+/** The resolved project configuration, including relationships between resources. */
+export const CloudflareConfigSchema = z
+	.strictObject(
+		{
+			...SettingsSchema.shape,
+			worker: CloudflareConfigWorkerSchema.optional(),
+			containers: z.array(ContainerConfigSchema).optional(),
+		},
+		{
+			error: (issue): string | undefined =>
+				misplacedFieldError(issue, WorkerConfigSchema.shape, 'inside "worker"'),
+		}
+	)
+	.superRefine(validateConfigRelationships);
+
+export type ParsedCloudflareConfig = z.output<typeof CloudflareConfigSchema>;
 
 const BuildContextSchema = z.strictObject({
 	isPreview: z.boolean(),
@@ -926,16 +1097,34 @@ const BuildContextSchema = z.strictObject({
 });
 
 /**
- * The shape of the root `config.json` in the Build Output Specification.
- * Account settings remain at the top level while build context is grouped
- * under `buildContext`.
+ * The tool that wrote a Build Output Specification tree, such as a framework
+ * adapter or build plugin. Used only in diagnostics, never for deploy
+ * behaviour.
  */
-export const OutputRootConfigSchema = z.strictObject({
-	...InputSettingsSchema.shape,
+export const BuildOutputProducerSchema = z.strictObject({
+	name: z.string(),
+	version: z.string(),
+});
+
+export type ParsedBuildOutputProducer = z.output<
+	typeof BuildOutputProducerSchema
+>;
+
+/**
+ * The shape of the root `config.json` in the Build Output Specification.
+ * Account settings are grouped under `settings` and build context under
+ * `buildContext`. `settings` is omitted when there are none. `producer` is
+ * optional because it doesn't affect what gets deployed.
+ */
+export const BuildOutputRootConfigSchema = z.strictObject({
+	producer: BuildOutputProducerSchema.optional(),
+	settings: z.strictObject(SettingsSchema.shape).optional(),
 	buildContext: BuildContextSchema,
 });
 
-export type ParsedOutputRootConfig = z.output<typeof OutputRootConfigSchema>;
+export type ParsedBuildOutputRootConfig = z.output<
+	typeof BuildOutputRootConfigSchema
+>;
 
 export const ModuleTypeSchema = z.enum([
 	"esm",
@@ -981,18 +1170,20 @@ const ManifestSchema = z
 	});
 
 /**
- * Output Worker schema — the shape of the Worker's `worker.config.json` in the
+ * Build output Worker schema — the shape of the Worker's `worker.config.json` in the
  * Build Output Specification. Adds an optional `manifest` field to the base
  * schema.
  */
-export const OutputWorkerSchema = BaseWorkerSchema.extend({
+export const BuildOutputWorkerConfigSchema = BaseWorkerSchema.extend({
 	manifest: ManifestSchema.optional(),
 });
 
-export type ParsedOutputWorkerConfig = z.output<typeof OutputWorkerSchema>;
+export type ParsedBuildOutputWorkerConfig = z.output<
+	typeof BuildOutputWorkerConfigSchema
+>;
 
 /**
- * Bidirectional drift check between {@link InputWorkerSchema} and the
+ * Bidirectional drift check between {@link WorkerConfigSchema} and the
  * public {@link WorkerConfig} interface. The public `entrypoint` type accepts a
  * `WorkerModule` namespace, which the config loader replaces with its string
  * specifier before parsing. Excludes `env` and `exports`, which deliberately
@@ -1003,7 +1194,7 @@ export type ParsedOutputWorkerConfig = z.output<typeof OutputWorkerSchema>;
  * - `exports`: see the separate resolved-reference drift check below.
  */
 type _ComparableInput = Omit<
-	z.input<typeof InputWorkerSchema>,
+	z.input<typeof WorkerConfigSchema>,
 	"env" | "exports"
 >;
 type _ComparableWorkerConfig = Omit<
@@ -1047,13 +1238,13 @@ type _ResolvedWorkerConfigEnv =
  * differently between the public definitions and the schema.
  */
 type _AssertSchemaEnvMatchesWorkerConfig = [
-	_ResolvedWorkerConfigEnv extends z.input<typeof InputWorkerSchema>["env"]
+	_ResolvedWorkerConfigEnv extends z.input<typeof WorkerConfigSchema>["env"]
 		? true
 		: false,
-	z.output<typeof InputWorkerSchema>["env"] extends _ResolvedWorkerConfigEnv
+	z.output<typeof WorkerConfigSchema>["env"] extends _ResolvedWorkerConfigEnv
 		? true
 		: false,
-	_ResolvedWorkerConfigEnv extends z.output<typeof InputWorkerSchema>["env"]
+	_ResolvedWorkerConfigEnv extends z.output<typeof WorkerConfigSchema>["env"]
 		? true
 		: false,
 ];
@@ -1082,17 +1273,17 @@ type _ResolvedWorkerConfigExports =
  */
 type _AssertSchemaExportsMatchWorkerConfig = [
 	_ResolvedWorkerConfigExports extends z.input<
-		typeof InputWorkerSchema
+		typeof WorkerConfigSchema
 	>["exports"]
 		? true
 		: false,
 	z.output<
-		typeof InputWorkerSchema
+		typeof WorkerConfigSchema
 	>["exports"] extends _ResolvedWorkerConfigExports
 		? true
 		: false,
 	_ResolvedWorkerConfigExports extends z.output<
-		typeof InputWorkerSchema
+		typeof WorkerConfigSchema
 	>["exports"]
 		? true
 		: false,
@@ -1102,24 +1293,24 @@ const _assertSchemaExportsMatchWorkerConfig: _AssertSchemaExportsMatchWorkerConf
 void _assertSchemaExportsMatchWorkerConfig;
 
 /**
- * Bidirectional drift check between {@link InputContainerSchema} and the
+ * Bidirectional drift check between {@link ContainerConfigSchema} and the
  * public {@link ContainerConfig} interface.
  */
 type _AssertInputContainerSchemaMatchesConfig = [
-	z.input<typeof InputContainerSchema> extends ContainerConfig ? true : false,
-	ContainerConfig extends z.input<typeof InputContainerSchema> ? true : false,
+	z.input<typeof ContainerConfigSchema> extends ContainerConfig ? true : false,
+	ContainerConfig extends z.input<typeof ContainerConfigSchema> ? true : false,
 ];
 const _assertInputContainerSchemaMatchesConfig: _AssertInputContainerSchemaMatchesConfig =
 	[true, true];
 void _assertInputContainerSchemaMatchesConfig;
 
 /**
- * Bidirectional drift check between {@link InputSettingsSchema} and the public
+ * Bidirectional drift check between {@link SettingsSchema} and the public
  * {@link Settings} interface.
  */
 type _AssertInputSettingsSchemaMatchesConfig = [
-	z.input<typeof InputSettingsSchema> extends Settings ? true : false,
-	Settings extends z.input<typeof InputSettingsSchema> ? true : false,
+	z.input<typeof SettingsSchema> extends Settings ? true : false,
+	Settings extends z.input<typeof SettingsSchema> ? true : false,
 ];
 const _assertInputSettingsSchemaMatchesConfig: _AssertInputSettingsSchemaMatchesConfig =
 	[true, true];

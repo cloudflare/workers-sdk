@@ -1,9 +1,16 @@
+import * as path from "node:path";
 import { describe, it } from "vitest";
 import { generateTypes } from "../generate";
 
+// The config and generated file share a directory unless a test says otherwise.
+const OUTPUT_PATH = "index.d.ts";
+
 describe("generateTypes", () => {
 	it("defaults the package import to @cloudflare/config", ({ expect }) => {
-		const out = generateTypes({ configPath: "./cloudflare.config.ts" });
+		const out = generateTypes({
+			configPath: "./cloudflare.config.ts",
+			outputPath: OUTPUT_PATH,
+		});
 		expect(out).toContain(`import("@cloudflare/config").UnwrapConfig`);
 		expect(out).toContain(`import("./cloudflare.config").default`);
 		expect(out).toContain(
@@ -14,6 +21,7 @@ describe("generateTypes", () => {
 	it("accepts a custom packageName", ({ expect }) => {
 		const out = generateTypes({
 			configPath: "./cloudflare.config.ts",
+			outputPath: OUTPUT_PATH,
 			packageName: "cf/config",
 		});
 		expect(out).toContain(`import("cf/config").UnwrapConfig`);
@@ -24,15 +32,47 @@ describe("generateTypes", () => {
 		expect,
 	}) => {
 		for (const ext of ["ts", "js", "mts", "mjs"]) {
-			const out = generateTypes({ configPath: `./cloudflare.config.${ext}` });
+			const out = generateTypes({
+				configPath: `./cloudflare.config.${ext}`,
+				outputPath: OUTPUT_PATH,
+			});
 			expect(out).toContain(`import("./cloudflare.config").default`);
 		}
+	});
+
+	it("imports the config relative to the generated file", ({ expect }) => {
+		const root = path.resolve("project");
+		const out = generateTypes({
+			configPath: path.join(root, "cloudflare.config.ts"),
+			outputPath: path.join(root, ".cloudflare", "types", "index.d.ts"),
+		});
+		expect(out).toContain(`import("../../cloudflare.config").default`);
+	});
+
+	it("resolves relative paths from the current directory", ({ expect }) => {
+		const out = generateTypes({
+			configPath: path.join("app", "cloudflare.config.ts"),
+			outputPath: path.join(".cloudflare", "types", "index.d.ts"),
+		});
+		expect(out).toContain(`import("../../app/cloudflare.config").default`);
+	});
+
+	it("makes paths into dot-directories explicitly relative", ({ expect }) => {
+		const root = path.resolve("project");
+		const out = generateTypes({
+			configPath: path.join(root, ".config", "cloudflare.config.ts"),
+			outputPath: path.join(root, "index.d.ts"),
+		});
+		expect(out).toContain(`import("./.config/cloudflare.config").default`);
 	});
 
 	it("calculates the inferred env in a type alias before the interface extension", ({
 		expect,
 	}) => {
-		const out = generateTypes({ configPath: "./cloudflare.config.ts" });
+		const out = generateTypes({
+			configPath: "./cloudflare.config.ts",
+			outputPath: OUTPUT_PATH,
+		});
 		expect(out).toContain(
 			`type __Env = import("@cloudflare/config").InferEnv<__WorkerConfig>;`
 		);
@@ -42,7 +82,10 @@ describe("generateTypes", () => {
 	it("emits a global script (no top-level import/export, no declare global)", ({
 		expect,
 	}) => {
-		const out = generateTypes({ configPath: "./cloudflare.config.ts" });
+		const out = generateTypes({
+			configPath: "./cloudflare.config.ts",
+			outputPath: OUTPUT_PATH,
+		});
 		// No top-level `import`/`export` statements — otherwise the file becomes a
 		// module and appended runtime types (ambient globals) would be scoped.
 		for (const line of out.split("\n")) {

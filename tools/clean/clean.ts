@@ -12,6 +12,6 @@ export function clean(paths: string[]): void {
 	}
 }
 
-if (require.main === module) {
+if (import.meta.main) {
 	clean(process.argv.slice(2));
 }

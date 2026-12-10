@@ -6,7 +6,7 @@ import { mockConsoleMethods } from "../../helpers/mock-console";
 import type { SerializedError } from "../../../api/startDevWorker/events";
 
 describe("ProxyController", () => {
-	mockConsoleMethods();
+	const std = mockConsoleMethods();
 
 	test("ProxyWorker error reports preserve message/name/stack across the JSON channel", async ({
 		expect,
@@ -33,33 +33,37 @@ describe("ProxyController", () => {
 		expect(event.cause.stack).toBe(original.stack);
 	});
 
-	test("Runtime.exceptionThrown dispatches a typed runtimeError event", async ({
+	test("Runtime.exceptionThrown escapes display output but preserves the typed runtimeError event", async ({
 		expect,
 	}) => {
 		const bus = new FakeBus();
 		const controller = new ProxyController(bus);
 		const waited = bus.waitFor("runtimeError");
+		const text = "Uncaught Error: boom\u0007";
+		const stack = "Error: boom\u009b\n    at fetch (index.js:1:1)";
 		controller.onInspectorProxyWorkerMessage({
 			method: "Runtime.exceptionThrown",
 			params: {
 				timestamp: 0,
 				exceptionDetails: {
 					exceptionId: 1,
-					text: "Uncaught Error: boom",
+					text,
 					lineNumber: 0,
 					columnNumber: 0,
 					exception: {
 						type: "object",
 						subtype: "error",
-						description: "Error: boom\n    at fetch (index.js:1:1)",
+						description: stack,
 					},
 				},
 			},
 		});
 		const event = await waited;
 		expect(event.source).toBe("ProxyController");
-		expect(event.text).toBe("Uncaught Error: boom");
-		expect(event.stack).toContain("Error: boom");
-		expect(event.exceptionDetails?.exceptionId).toBe(1);
+		expect(event.text).toBe(text);
+		expect(event.stack).toBe(stack);
+		expect(event.exceptionDetails?.exception?.description).toBe(stack);
+		expect(std.err).toContain("Uncaught Error: boom/u0007 Error: boom/u009b");
+		expect(std.err).toContain("at fetch (index.js:1:1)");
 	});
 });
