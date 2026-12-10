@@ -534,19 +534,18 @@ export function normalizeAndValidateConfig(
 							Object.keys(rawConfig.env)
 						)}\n`
 					: "";
+				const format = configFormat(configPath);
+				const envSnippet =
+					format === "json" || format === "jsonc"
+						? formatConfigSnippet({ env: { [envName]: {} } }, configPath)
+						: `[env.${envName}]`;
 				const message =
 					`No environment found in configuration with name "${envName}".\n` +
 					`Before using \`--env=${envName}\` there should be an equivalent environment section in the configuration.\n` +
 					`${envNames}\n` +
 					`Consider adding an environment configuration section to the ${configFileName(configPath)} file:\n` +
 					"```\n" +
-					// Without a config file there is no format to match, so keep suggesting a TOML table.
-					(configFormat(configPath) === "none"
-						? `[env.${envName}]`
-						: formatConfigSnippet(
-								{ env: { [envName]: {} } },
-								configPath
-							).trimEnd()) +
+					envSnippet +
 					"\n```\n";
 
 				if (envNames.length > 0) {
