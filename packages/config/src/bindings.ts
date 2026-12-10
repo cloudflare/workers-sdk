@@ -930,7 +930,7 @@ export interface Bindings {
 	 */
 	durableObject<
 		TWorker extends WorkerReference,
-		TExportName extends DurableObjectExportName<TWorker>,
+		const TExportName extends DurableObjectExportName<TWorker>,
 	>(
 		options: DurableObjectBindingOptions<TWorker, TExportName>
 	): DurableObjectBinding<TWorker, TExportName>;
