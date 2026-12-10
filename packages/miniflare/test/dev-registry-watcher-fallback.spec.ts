@@ -55,45 +55,48 @@ async function startBoundToExternalService(
 }
 
 describe("dev registry watcher fallback", { concurrent: false }, () => {
-	test("polls the registry once native watches are refused", async ({
-		expect,
-	}) => {
-		refuseNativeWatches();
-		const unsafeDevRegistryPath = await useTmp();
-		const log = new TestLog();
+	// Windows polls the registry from the start, so there is no native watch to
+	// refuse and no fallback to observe.
+	test.skipIf(process.platform === "win32")(
+		"polls the registry once native watches are refused",
+		async ({ expect }) => {
+			refuseNativeWatches();
+			const unsafeDevRegistryPath = await useTmp();
+			const log = new TestLog();
 
-		const a = await startBoundToExternalService(unsafeDevRegistryPath, log);
-		expect(log.logsAtLevel(LogLevel.WARN)).toEqual([
-			expect.stringContaining("Polling it for changes instead."),
-		]);
+			const a = await startBoundToExternalService(unsafeDevRegistryPath, log);
+			expect(log.logsAtLevel(LogLevel.WARN)).toEqual([
+				expect.stringContaining("Polling it for changes instead."),
+			]);
 
-		// `b` starts after `a`, so `a` only finds it if it keeps watching.
-		const b = new Miniflare({
-			unsafeDevRegistryPath,
-			workers: [
-				{
-					dev: { unsafeRegisterWorker: true },
-					config: {
-						name: "b",
-						compatibilityDate: "2025-05-01",
-						manifest: singleModuleManifest(
-							`export default { fetch() { return new Response("hello from b"); } };`
-						),
+			// `b` starts after `a`, so `a` only finds it if it keeps watching.
+			const b = new Miniflare({
+				unsafeDevRegistryPath,
+				workers: [
+					{
+						dev: { unsafeRegisterWorker: true },
+						config: {
+							name: "b",
+							compatibilityDate: "2025-05-01",
+							manifest: singleModuleManifest(
+								`export default { fetch() { return new Response("hello from b"); } };`
+							),
+						},
 					},
-				},
-			],
-		});
-		useDispose(b);
-		await b.ready;
+				],
+			});
+			useDispose(b);
+			await b.ready;
 
-		await vi.waitFor(
-			async () => {
-				const res = await a.dispatchFetch("http://localhost");
-				expect(await res.text()).toBe("hello from b");
-			},
-			{ timeout: 15_000, interval: 250 }
-		);
-	});
+			await vi.waitFor(
+				async () => {
+					const res = await a.dispatchFetch("http://localhost");
+					expect(await res.text()).toBe("hello from b");
+				},
+				{ timeout: 15_000, interval: 250 }
+			);
+		}
+	);
 
 	test("warns instead of retrying when the environment disables polling", async ({
 		expect,
