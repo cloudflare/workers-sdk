@@ -456,7 +456,44 @@ describe("artifacts", () => {
 				id:          tok_123
 				scope:       read
 				expires_at:  2026-04-24T10:00:00.000Z
-				plaintext:   art_v1_token?expires=1760000000"
+				token:       art_v1_token?expires=1760000000"
+			`);
+		});
+
+		it("should prefer the token field when returned by the API in human mode", async ({
+			expect,
+		}) => {
+			msw.use(
+				http.post(
+					"*/accounts/:accountId/artifacts/namespaces/:namespace/tokens",
+					({ params }) => {
+						expect(params.accountId).toBe("some-account-id");
+						expect(params.namespace).toBe("default");
+						return HttpResponse.json(
+							createFetchResult({
+								id: "tok_456",
+								token: "art_v2_x_token?expires=1760000000",
+								scope: "write",
+								expires_at: "2026-04-24T10:00:00.000Z",
+							})
+						);
+					}
+				)
+			);
+
+			await runWrangler(
+				"artifacts repos issue-token starter-repo --namespace default --scope write --ttl 3600"
+			);
+
+			expect(std.out).toMatchInlineSnapshot(`
+				"
+				 ⛅️ wrangler x.x.x
+				──────────────────
+				Issued a write token for repo "starter-repo" in namespace "default".
+				id:          tok_456
+				scope:       write
+				expires_at:  2026-04-24T10:00:00.000Z
+				token:       art_v2_x_token?expires=1760000000"
 			`);
 		});
 	});
