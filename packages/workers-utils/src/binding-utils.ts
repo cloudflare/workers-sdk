@@ -134,7 +134,9 @@ export function convertConfigToBindings(
 				break;
 			}
 			case "workflows": {
-				for (const { binding, ...x } of info) {
+				// The Workflow's own `type` is deployed with the Workflow, not with the
+				// binding, and must not replace the binding's `type`.
+				for (const { binding, type: _workflowType, ...x } of info) {
 					output[binding] = { type: "workflow", ...x };
 				}
 				break;

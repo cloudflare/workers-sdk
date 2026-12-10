@@ -4,6 +4,15 @@ import type { Config, WorkflowBinding } from "@cloudflare/workers-utils/config";
 
 export type OwnedWorkflow = Omit<WorkflowBinding, "binding" | "script_name">;
 
+/** The Workflow settings that only the Worker defining the Workflow can set. */
+export const WORKFLOW_SETTING_KEYS = [
+	"limits",
+	"concurrency",
+	"schedules",
+	"default_retention",
+	"jurisdiction",
+] as const;
+
 export function isWorkflowDefinedInThisScript(
 	workflow: Config["workflows"][number],
 	scriptName: string
@@ -91,18 +100,18 @@ export function validateOwnedWorkflowDeclarations(
 				`"workflows[${index}]" and "exports.${className}" both declare the Workflow "${workflow.name}", but with different classes ("${workflow.class_name}" and "${className}").`
 			);
 		}
-		for (const key of [
-			"limits",
-			"concurrency",
-			"schedules",
-			"default_retention",
-			"jurisdiction",
-		] as const) {
+		for (const key of WORKFLOW_SETTING_KEYS) {
 			if (workflow[key] !== undefined) {
 				errors.push(
 					`"workflows[${index}].${key}" configures the Workflow "${workflow.name}", which "exports.${className}" declares. Set "${key}" on the export instead.`
 				);
 			}
+		}
+		// A Workflow export cannot carry `type`, because `type` is its discriminator.
+		if (workflow.type !== undefined) {
+			errors.push(
+				`"workflows[${index}].type" configures the Workflow "${workflow.name}", which "exports.${className}" declares. Workflow exports cannot set a type yet, so declare this Workflow only in "workflows" to set its type.`
+			);
 		}
 	}
 	if (errors.length > 0) {
