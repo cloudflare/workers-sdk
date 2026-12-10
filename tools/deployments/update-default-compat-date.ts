@@ -2,7 +2,7 @@
  * Keeps the default compatibility date in sync with the pinned `workerd`.
  *
  * `DEFAULT_COMPAT_DATE` in `@cloudflare/workers-utils` is the compatibility date
- * that Wrangler, C3, the Vite plugin and friends fall back to when the user has
+ * that Wrangler, the Vite plugin and friends fall back to when the user has
  * not specified one. It is committed rather than computed at runtime so that it
  * is fixed for a given release, and it is derived from the `workerd` version
  * pinned in the pnpm catalog rather than from the current date, because workerd

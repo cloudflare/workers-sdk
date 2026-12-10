@@ -22,8 +22,6 @@ Prioritize these components and their shared dependencies:
   `packages/pages-functions/`, and `packages/kv-asset-handler/`: shared runtime
   logic, routing, middleware, and asset serving, including code deployed to
   production.
-- `packages/create-cloudflare/`: project creation, handling of downloaded
-  templates, and invocation of external tools.
 
 The `workerd` runtime, V8, Node.js, and third-party dependencies are maintained
 outside this repository. Focus on this repository's integration with them; an

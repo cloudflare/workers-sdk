@@ -146,25 +146,6 @@ describe("Version Packages CI alerts", () => {
 		);
 	});
 
-	it.for([
-		"C3 E2E (pnpm, Linux) - frameworks",
-		"C3 E2E (pnpm, Linux, experimental) - frameworks",
-		"C3 E2E (pnpm@11.5.1, Linux) - frameworks",
-		"C3 E2E (npm, Linux) - frameworks",
-	])("suppresses cancellation-only %s summaries", async (name, { expect }) => {
-		fetchMock.mockResolvedValueOnce(
-			suiteResponse([
-				{ name, conclusion: "failure" },
-				{ name: `${name} 1/2`, conclusion: "success" },
-				{ name: `${name} 2/2`, conclusion: "cancelled" },
-			])
-		);
-
-		await handleCheck(name);
-
-		expect(sendMessageMock).not.toHaveBeenCalled();
-	});
-
 	it.for(["failure", "timed_out", "skipped", null])(
 		"retains the summary alert when a partition concluded %s",
 		async (conclusion, { expect }) => {
@@ -184,58 +165,6 @@ describe("Version Packages CI alerts", () => {
 		}
 	);
 
-	it("checks framework shards across package managers", async ({ expect }) => {
-		fetchMock.mockResolvedValueOnce(
-			suiteResponse([
-				{ name: "C3 E2E (npm, Linux) - frameworks 1/1", conclusion: "success" },
-				{
-					name: "C3 E2E (pnpm, Linux) - frameworks 1/1",
-					conclusion: "cancelled",
-				},
-			])
-		);
-
-		await handleCheck("C3 E2E (npm, Linux) - frameworks");
-
-		expect(sendMessageMock).not.toHaveBeenCalled();
-	});
-
-	it("retains a C3 summary alert when another package manager's shard failed", async ({
-		expect,
-	}) => {
-		fetchMock.mockResolvedValueOnce(
-			suiteResponse([
-				{
-					name: "C3 E2E (npm, Linux) - frameworks 1/1",
-					conclusion: "cancelled",
-				},
-				{
-					name: "C3 E2E (pnpm, Linux) - frameworks 1/1",
-					conclusion: "failure",
-				},
-			])
-		);
-
-		await handleCheck("C3 E2E (npm, Linux) - frameworks");
-
-		expect(sendMessageMock).toHaveBeenCalledOnce();
-	});
-
-	it("retains an alert when only unrelated C3 jobs were cancelled", async ({
-		expect,
-	}) => {
-		fetchMock.mockResolvedValueOnce(
-			suiteResponse([
-				{ name: "C3 E2E (npm, Linux) - frameworks 1/1", conclusion: "success" },
-				{ name: "C3 E2E (npm, Linux) - cli", conclusion: "cancelled" },
-			])
-		);
-
-		await handleCheck("C3 E2E (npm, Linux) - frameworks");
-
-		expect(sendMessageMock).toHaveBeenCalledOnce();
-	});
-
 	it("retains an alert when dependency results are missing", async ({
 		expect,
 	}) => {
@@ -248,7 +177,6 @@ describe("Version Packages CI alerts", () => {
 
 	it.for([
 		["Test partition (Linux, runtime, 1)", "failure"],
-		["C3 E2E (pnpm, Linux) - frameworks 1/3", "failure"],
 		["Tests", "timed_out"],
 	])(
 		"alerts directly for %s with conclusion %s",

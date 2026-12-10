@@ -42,7 +42,6 @@ export class Qwik extends Framework {
 
 			// Qwik's starter uses TypeScript 5.4, which cannot compile Workers
 			// types v5. Reinstall the adapter's compatible types after setup.
-			// Keep the range in sync with packages/create-cloudflare/templates/qwik/workers/c3.ts.
 			await installPackages(
 				packageManager.type,
 				["@cloudflare/workers-types@^4.20251228.0"],

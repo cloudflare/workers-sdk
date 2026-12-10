@@ -2,7 +2,6 @@
 "@cloudflare/deploy-helpers": minor
 "@cloudflare/workers-auth": minor
 "@cloudflare/workers-utils": minor
-"create-cloudflare": minor
 "miniflare": patch
 "wrangler": minor
 ---

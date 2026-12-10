@@ -44,7 +44,7 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
 - Actions
   - Builds all the packages.
   - Runs formatting, linting and type checks.
-  - Runs fixture tests, Wrangler unit tests, C3 unit tests, Miniflare unit tests, and Oxlint + Oxfmt checks.
+  - Runs fixture tests, Wrangler unit tests, Miniflare unit tests, and Oxlint + Oxfmt checks.
   - Adds the PR to a GitHub project
   - Makes sure that Wrangler's warning for old Node.js versions works.
 - Test scheduling
@@ -104,7 +104,7 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
 - Triggers
   - Updates to PRs.
 - Actions
-  - Creates an installable pre-release of any package containing `{ "workers-sdk": { "prerelease": true } }` in its `package.json` (e.g. Wrangler, C3, and Miniflare) on every PR.
+  - Creates an installable pre-release of any package containing `{ "workers-sdk": { "prerelease": true } }` in its `package.json` (e.g. Wrangler and Miniflare) on every PR.
   - Adds a comment to the PR with links to the pre-releases.
 
 ## Housekeeping actions
@@ -128,12 +128,10 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
   - Posts the report and structured summary as a maintainer-facing comment on the issue and applies the suggested labels (validated against existing repo labels). The comment carries a hidden marker so that re-triage updates the existing comment (via `gh`) rather than posting a duplicate. Comments and labels are attributed to the workers-devprod bot via `GH_ACCESS_TOKEN`.
   - The AI agent itself runs sandboxed (no shell or network access); all GitHub writes happen in workflow steps from the generated files.
 
-### Generate changesets for dependabot PRs (c3-dependabot-versioning-prs.yml and miniflare-dependabot-versioning-prs.yml)
+### Generate changesets for dependabot PRs (miniflare-dependabot-versioning-prs.yml)
 
 - Triggers
-  - Updates to PRs, by the dependabot user, which update one of:
-    - frameworks dependencies in C3,
-    - miniflare.
+  - Updates to PRs from Dependabot that update Miniflare dependencies.
 - Actions
   - Generates changesets for the affected package.
 
@@ -185,23 +183,6 @@ Runs are queued so Version PR updates cannot race on the action's temporary bran
   - PR and merge queue runs can only restore caches saved on their own ref or on `main`, and `test-and-check.yml` never runs on `main`. Without this workflow every new PR downloads Chromium, which took ~9 minutes on macOS.
   - The pnpm store is not cached. Restoring it took longer than downloading the packages on every OS (run 47868810603).
 
-## C3 related actions
-
-### C3 E2E Tests (c3-e2e.yml)
-
-- Triggers
-  - Updates to PRs.
-  - PRs in the merge queue.
-- Actions
-  - Runs C3 E2E tests without Cloudflare API credentials.
-  - Runs framework tests when C3 changes, on release PRs, in the merge queue, or with `run-c3-frameworks-tests`.
-  - Runs framework cases in parallel shards. Required framework checks wait for all shards to succeed.
-  - Framework tests default to one retry.
-  - Uploads test logs, Vitest results, Turbo summaries, and retry reports.
-  - `ci:no-turbo-cache` disables Turbo caching for tests and builds; apply it before pushing.
-
-See [C3 E2E instructions](../../packages/create-cloudflare/e2e/README.md) for local testing and configuration.
-
 ### Rerun Code Owners (rerun-codeowners.yml + rerun-codeowners-privileged.yml)
 
 - Triggers
@@ -213,8 +194,7 @@ See [C3 E2E instructions](../../packages/create-cloudflare/e2e/README.md) for lo
 ### Rerun Remote Tests (rerun-remote-tests.yml)
 
 - Triggers
-  - The `ci:run-remote-tests` or `run-c3-frameworks-tests` label is added to or removed from a PR.
+  - The `ci:run-remote-tests` label is added to or removed from a PR.
 - Actions
   - `ci:run-remote-tests` re-runs the Wrangler and Vite E2E workflows so they pick up the label change and pass (or withhold) API credentials to the test steps.
-  - `run-c3-frameworks-tests` re-runs only the C3 E2E workflow.
   - Uses `pull_request_target` to get a privileged token even for fork PRs (safe because no untrusted code is checked out).

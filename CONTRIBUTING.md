@@ -346,10 +346,9 @@ Once built, you can find the preview link for these applications in the [Deploy 
 
 ## PR Tests
 
-Every PR should include tests for the functionality that's being added. Most changes will be to [Wrangler](packages/wrangler/src/__tests__) (using Vitest), [Miniflare](packages/miniflare/test) (using Ava), or [C3](packages/create-cloudflare/src/__tests__) (using Vitest), and should include unit tests within the testing harness of those packages. For documentation on how these testing frameworks work, see:
+Every PR should include tests for the functionality that's being added. Most changes will be to [Wrangler](packages/wrangler/src/__tests__) (using Vitest) or [Miniflare](packages/miniflare/test) (using Vitest), and should include unit tests within the testing harness of those packages. For documentation on how these testing frameworks work, see:
 
 - Vitest: <https://vitest.dev/guide>
-- Ava: <https://github.com/avajs/ava?tab=readme-ov-file#documentation>
 
 If your PR includes functionality that's difficult to unit test, you can add a fixture test by creating a new package in the `fixtures/` folder. This allows for adding a test that requires a specific filesystem or worker setup (for instance, `fixtures/no-bundle-import` tests the interaction of Wrangler with a specific set of JS, WASM, text, and binary modules on the filesystem). When adding a fixture test, include a `vitest.config.mts` file within the new package, which will ensure it's run as part of the `workers-sdk` CI. You should merge your own configuration with the default config from the root of the repo.
 
@@ -382,14 +381,14 @@ Remote E2E tests run automatically in these cases:
 - **Version Packages PRs** (branch `changeset-release/main`) — acts as a pre-release safety net, catching remote-test failures before packages are published.
 - **Merge queue** — final check before code lands on `main`.
 
-If you need remote E2E tests on your PR (e.g. you're changing deployment logic or binding behavior), apply the **`ci:run-remote-tests`** label. This triggers a re-run of the Wrangler and Vite E2E workflows with API credentials enabled. C3 E2E tests do not receive Cloudflare API credentials.
+If you need remote E2E tests on your PR (e.g. you're changing deployment logic or binding behavior), apply the **`ci:run-remote-tests`** label. This triggers a re-run of the Wrangler and Vite E2E workflows with API credentials enabled.
 
 > [!NOTE]
 > Remote tests cannot run on PRs from forks because GitHub does not expose repository secrets to fork PRs. Applying the `ci:run-remote-tests` label to a fork PR will fail its Wrangler and Vite E2E checks until the label is removed.
 
 ## Running E2E tests locally
 
-A large number of Wrangler, C3 & Vite's E2E tests don't require any authentication, and can be run with no Cloudflare account credentials. These can be run as follows, optionally providing [`CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` environment variables.](#creating-an-api-token):
+A large number of Wrangler and Vite E2E tests don't require any authentication, and can be run with no Cloudflare account credentials. These can be run as follows, optionally providing [`CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` environment variables.](#creating-an-api-token):
 
 - **Vite:** `pnpm test:e2e -F @cloudflare/vite-plugin`
 
@@ -398,10 +397,6 @@ A large number of Wrangler, C3 & Vite's E2E tests don't require any authenticati
   ```sh
   pnpm test:e2e -F @cloudflare/vite-plugin [file-pattern] --bail=1
   ```
-
-- **C3:** `pnpm test:e2e -F create-cloudflare`
-
-  See [C3 E2E tests README](packages/create-cloudflare/e2e/README.md) for more information.
 
 - **Wrangler:** `pnpm test:e2e -F wrangler` or `pnpm test:e2e:wrangler`
 
@@ -425,9 +420,6 @@ Once you've created the token, you can use it when running E2E tests to test aga
 ```sh
 # Vite
 CLOUDFLARE_ACCOUNT_ID="<Account ID for the token you just created>" CLOUDFLARE_API_TOKEN="<Token you just created>" pnpm test:e2e -F @cloudflare/vite-plugin
-
-# C3
-CLOUDFLARE_ACCOUNT_ID="<Account ID for the token you just created>" CLOUDFLARE_API_TOKEN="<Token you just created>" pnpm test:e2e -F @create-cloudflare
 
 # Wrangler
 CLOUDFLARE_ACCOUNT_ID="<Account ID for the token you just created>" CLOUDFLARE_API_TOKEN="<Token you just created>" pnpm test:e2e:wrangler

@@ -129,8 +129,6 @@ export default defineConfig({
 		"**/*.cjs",
 		"**/*.mjs",
 		"fixtures/**",
-		"packages/create-cloudflare/**/templates/**/*.*",
-		"!packages/create-cloudflare/**/templates*/**/c3.ts",
 		// TODO: we really should be linting this folder
 		"packages/wrangler/templates/**",
 		// Ignore generated files
@@ -167,7 +165,6 @@ export default defineConfig({
 		{
 			files: [
 				"packages/cli/**",
-				"packages/create-cloudflare/**",
 				"packages/miniflare/**",
 				"packages/wrangler/**",
 				"packages/workers-utils/**",
@@ -244,8 +241,6 @@ export default defineConfig({
 				"packages/wrangler/scripts/**",
 				"packages/miniflare/scripts/**",
 				"packages/cli/src/__tests__/**",
-				"packages/create-cloudflare/scripts/**",
-				"packages/create-cloudflare/src/__tests__/**",
 				"packages/workers-utils/tests/**",
 				"packages/vite-plugin-cloudflare/e2e/**",
 			],
@@ -483,7 +478,6 @@ export default defineConfig({
 		{
 			files: [
 				"packages/cli/__tests__/cli.test.ts",
-				"packages/create-cloudflare/e2e/tests/cli/cli.test.ts",
 				"packages/miniflare/test/index.spec.ts",
 				"packages/miniflare/test/plugins/local-explorer/email.spec.ts",
 				"packages/workers-utils/tests/config/patch-config.test.ts",

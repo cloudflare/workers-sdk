@@ -38,7 +38,6 @@ export function maybeAddAgentHint(
  *
  * Keep the message in sync with:
  * - packages/wrangler/src/dev/start-dev.ts (printLocalExplorerAgentHint)
- * - packages/create-cloudflare/src/agents-md.ts (Local Explorer section)
  *
  * @param server - The Vite dev or preview server (must have `resolvedUrls` populated)
  * @param mode - Whether this is a "dev" or "preview" session

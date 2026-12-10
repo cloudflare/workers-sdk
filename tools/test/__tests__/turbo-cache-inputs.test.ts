@@ -17,7 +17,6 @@ const packages = {
 	tools: "@cloudflare/tools",
 	"fixtures/node-env": "@fixture/node-env",
 	"packages/workers-auth": "@cloudflare/workers-auth",
-	"packages/create-cloudflare": "create-cloudflare",
 	"packages/vite-plugin-cloudflare": "@cloudflare/vite-plugin",
 	"packages/vitest-plugin": "@cloudflare/vitest-plugin",
 };
@@ -92,26 +91,6 @@ describe("Turbo test cache inputs", () => {
 			path.join(root, "tools/turbo.json"),
 			readFileSync(path.join(repository, "tools/turbo.json"))
 		);
-		writeFileSync(
-			path.join(root, "packages/create-cloudflare/turbo.json"),
-			readFileSync(
-				path.join(repository, "packages/create-cloudflare/turbo.json")
-			)
-		);
-		mkdirSync(path.join(root, "packages/create-cloudflare/e2e"));
-		writeFileSync(
-			path.join(root, "packages/create-cloudflare/e2e/test.ts"),
-			"export {};\n"
-		);
-		writeFileSync(
-			path.join(root, "packages/create-cloudflare/vitest-e2e.config.mts"),
-			"export {};\n"
-		);
-		mkdirSync(path.join(root, "tools/test"));
-		writeFileSync(
-			path.join(root, "tools/test/vitest-shard.cjs"),
-			"exports.parseTestShard = () => {};\n"
-		);
 		writeFileSync(path.join(root, "vitest.shared.ts"), "export {};\n");
 		mkdirSync(path.join(root, "fixtures/shared/src"), { recursive: true });
 		writeFileSync(
@@ -152,24 +131,20 @@ describe("Turbo test cache inputs", () => {
 
 	afterEach(() => clean([root]));
 
-	function plan(
-		nodeVersion = "v22.22.1",
-		task = "test:ci",
-		env: Record<string, string> = {}
-	): Task[] {
+	function plan(nodeVersion = "v22.22.1"): Task[] {
 		const result = spawnSync(
 			process.execPath,
 			[
 				require.resolve("turbo/bin/turbo"),
 				"run",
-				task,
+				"test:ci",
 				"--dry=json",
 				"--no-daemon",
 			],
 			{
 				cwd: root,
 				encoding: "utf8",
-				env: { ...process.env, NODE_VERSION: nodeVersion, ...env },
+				env: { ...process.env, NODE_VERSION: nodeVersion },
 			}
 		);
 		if (result.status !== 0) {
@@ -213,20 +188,6 @@ describe("Turbo test cache inputs", () => {
 		}
 	});
 
-	it.for(["E2E_FRAMEWORK_SHARD", "E2E_TEST_RETRIES"])(
-		"hashes C3's %s selection without invalidating builds",
-		(key, { expect }) => {
-			const values =
-				key === "E2E_FRAMEWORK_SHARD" ? ["1/3", "2/3"] : ["0", "1"];
-			const before = plan(undefined, "test:e2e", { [key]: values[0] });
-			const after = plan(undefined, "test:e2e", { [key]: values[1] });
-			expect(hashes(after, "build")).toEqual(hashes(before, "build"));
-			expect(hashes(after, "test:e2e")["create-cloudflare#test:e2e"]).not.toBe(
-				hashes(before, "test:e2e")["create-cloudflare#test:e2e"]
-			);
-		}
-	);
-
 	// Tools tests check the Wrangler and Miniflare shard estimates and
 	// partitions against these packages' test files.
 	it.for([
@@ -252,25 +213,6 @@ describe("Turbo test cache inputs", () => {
 			const after = plan();
 			expect(hashes(after, "test:ci")["@cloudflare/tools#test:ci"]).not.toBe(
 				hashes(before, "test:ci")["@cloudflare/tools#test:ci"]
-			);
-		}
-	);
-
-	it.for([
-		"packages/create-cloudflare/vitest-e2e.config.mts",
-		"tools/test/vitest-shard.cjs",
-		"packages/create-cloudflare/e2e/test.ts",
-	])(
-		"invalidates C3 E2E tests when %s changes without invalidating its build",
-		(file, { expect }) => {
-			const before = plan(undefined, "test:e2e");
-			writeFileSync(path.join(root, file), "export const changed = true;\n");
-			const after = plan(undefined, "test:e2e");
-			expect(hashes(after, "build")["create-cloudflare#build"]).toBe(
-				hashes(before, "build")["create-cloudflare#build"]
-			);
-			expect(hashes(after, "test:e2e")["create-cloudflare#test:e2e"]).not.toBe(
-				hashes(before, "test:e2e")["create-cloudflare#test:e2e"]
 			);
 		}
 	);

@@ -368,11 +368,7 @@ async function isCancelledTestSummary(
 		repo: string;
 	}
 ): Promise<boolean> {
-	if (
-		checkRun.conclusion !== "failure" ||
-		(checkRun.name !== "Tests" &&
-			!/^C3 E2E \(.+\) - frameworks$/.test(checkRun.name))
-	) {
+	if (checkRun.conclusion !== "failure" || checkRun.name !== "Tests") {
 		return false;
 	}
 
@@ -410,13 +406,9 @@ async function isCancelledTestSummary(
 				check_runs: CheckResult[];
 				total_count: number;
 			}>();
-			// Each C3 summary depends on the entire framework shard matrix,
-			// including the shards for other package managers.
 			dependencies.push(
 				...check_runs.filter((check) =>
-					checkRun.name === "Tests"
-						? check.name.startsWith("Test partition (")
-						: /^C3 E2E \(.+\) - frameworks \d+\/\d+$/.test(check.name)
+					check.name.startsWith("Test partition (")
 				)
 			);
 			fetchedCount += check_runs.length;
