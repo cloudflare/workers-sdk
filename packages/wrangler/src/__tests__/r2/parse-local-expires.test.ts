@@ -29,7 +29,7 @@ describe("parseLocalExpires", () => {
 		"Wed, 21 Oct 2026 07:28:00 UTC",
 		"99999999999999999999",
 	])("rejects %j", (expires, { expect }) => {
-		expect(() => parseLocalExpires(expires, LABEL)).toThrowError(
+		expect(() => parseLocalExpires(expires, LABEL)).toThrow(
 			`The --expires value "${expires}" is not a valid date.`
 		);
 	});

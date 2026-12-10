@@ -277,7 +277,7 @@ describe("r2", () => {
 						runWrangler(
 							`r2 object put bucket-object-test/bad-expires --file ./payload --expires "${expires}"`
 						)
-					).rejects.toThrowError(
+					).rejects.toThrow(
 						`The --expires value "${expires}" is not a valid date.`
 					);
 					expect(std.out).not.toContain("Creating object");
