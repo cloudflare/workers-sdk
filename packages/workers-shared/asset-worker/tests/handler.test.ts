@@ -1,10 +1,18 @@
+import { createExecutionContext } from "cloudflare:test";
+import { exports } from "cloudflare:workers";
 import { describe, it, vi } from "vitest";
+import { HEADER_SIZE } from "../../utils/constants";
 import { mockJaegerBinding } from "../../utils/tracing";
+import manifest from "../fixtures/AssetManifest.bin";
 import { Analytics } from "../src/analytics";
 import { SEC_FETCH_MODE_NAVIGATE_HEADER_PREFERS_ASSET_SERVING } from "../src/compatibility-flags";
 import { normalizeConfiguration } from "../src/configuration";
 import { canFetch, handleRequest } from "../src/handler";
+import LegacyAssetWorker, { AssetWorkerNative } from "../src/worker";
 import type { AssetConfig } from "../../utils/types";
+import type { ReadyAnalytics } from "../src/types";
+import type { AssetMetadata } from "../src/utils/kv";
+import type { SharedBindings } from "../src/worker";
 
 const mockEnv = {
 	JAEGER: mockJaegerBinding(),
@@ -1033,49 +1041,78 @@ describe("[Asset Worker] `handleRequest`", () => {
 			expect(response.status).toBe(200);
 		});
 
-		it("should prevent external redirects via double slash", async ({
-			expect,
-		}) => {
-			const configuration: AssetConfig = normalizeConfiguration({
-				html_handling: "none",
-				not_found_handling: "none",
-				redirects: {
-					version: 1,
-					staticRules: {},
-					rules: {
-						"/foo/*": {
-							status: 302,
-							to: "/:splat",
+		it.for(["http", "https"])(
+			"should preserve scheme-less redirect targets on %s requests",
+			async (protocol, { expect }) => {
+				const configuration = normalizeConfiguration({
+					redirects: {
+						version: 1,
+						staticRules: {},
+						rules: {
+							"/old/*": {
+								status: 302,
+								to: "//other.example/:splat?next=https://example.com/a//b#section//one",
+							},
 						},
 					},
-				},
-			});
-			const exists = vi.fn().mockReturnValue(null);
-			const getByETag = vi.fn().mockReturnValue({
-				readableStream: new ReadableStream(),
-				contentType: "text/html",
-			});
+				});
+				const response = await handleRequest(
+					new Request(`${protocol}://example.com/old//images/logo.png`),
+					// @ts-expect-error Empty config default to using mocked jaeger
+					mockEnv,
+					configuration,
+					vi.fn().mockReturnValue(null),
+					vi.fn(),
+					analytics
+				);
 
-			// Test the vulnerability: double slash should not create external redirect
-			const response = await handleRequest(
-				new Request("https://example.com/foo//google.com"),
-				// @ts-expect-error Empty config default to using mocked jaeger
-				mockEnv,
-				configuration,
-				exists,
-				getByETag,
-				analytics
-			);
+				expect(response.status).toBe(302);
+				expect(response.headers.get("Location")).toBe(
+					`${protocol}://other.example//images/logo.png?next=https://example.com/a//b#section//one`
+				);
+			}
+		);
 
-			expect(response.status).toBe(302);
-			const location = response.headers.get("Location");
+		it.for(["/:splat", "///:splat", "//\\:splat"])(
+			"should prevent unintended external redirects for %s",
+			async (to, { expect }) => {
+				const configuration: AssetConfig = normalizeConfiguration({
+					html_handling: "none",
+					not_found_handling: "none",
+					redirects: {
+						version: 1,
+						staticRules: {},
+						rules: {
+							"/foo/*": {
+								status: 302,
+								to,
+							},
+						},
+					},
+				});
+				const exists = vi.fn().mockReturnValue(null);
+				const getByETag = vi.fn().mockReturnValue({
+					readableStream: new ReadableStream(),
+					contentType: "text/html",
+				});
 
-			// SECURITY: Location should be relative, not absolute
-			// The vulnerability would cause: location to be "https://google.com"
-			// The fix should make: location be ".//google.com" (relative)
-			expect(location).toBe("/google.com");
-			expect(location).not.toMatch(/^https?:\/\//);
-		});
+				const response = await handleRequest(
+					new Request("https://example.com/foo//google.com"),
+					// @ts-expect-error Empty config default to using mocked jaeger
+					mockEnv,
+					configuration,
+					exists,
+					getByETag,
+					analytics
+				);
+
+				expect(response.status).toBe(302);
+				const location = response.headers.get("Location");
+
+				expect(location).toBe("/google.com");
+				expect(location).not.toMatch(/^https?:\/\//);
+			}
+		);
 	});
 });
 
@@ -1632,4 +1669,172 @@ describe("[Asset Worker] `handleRequest` analytics", () => {
 			expect(analytics.getData("servedBy")).toBe(expectedServedBy);
 		}
 	);
+});
+
+describe("asset handler entrypoints", () => {
+	it("canonicalizes an asset URL through the native entrypoint binding", async ({
+		expect,
+	}) => {
+		const worker = exports.AssetWorkerNative({
+			props: {
+				CONFIG: { base_path: "/native" },
+				ASSETS_MANIFEST: manifest,
+			},
+		});
+
+		// A canonical redirect requires a manifest hit but no KV read.
+		const response = await worker.fetch("https://example.com/native/%70ath1", {
+			redirect: "manual",
+		});
+
+		expect(response.status).toBe(307);
+		expect(response.headers.get("location")).toBe("/native/path1");
+	});
+
+	function assetNamespace(body: string) {
+		return {
+			async getWithMetadata(
+				key: string
+			): Promise<
+				KVNamespaceGetWithMetadataResult<ReadableStream, AssetMetadata>
+			> {
+				// The manifest fixture maps /path1 to this content hash.
+				const hit = key === "0123456789abcdef0123456789abcdef";
+				return {
+					value: hit ? new Response(body).body : null,
+					metadata: hit ? { contentType: "text/plain" } : null,
+					cacheStatus: null,
+				};
+			},
+		} as unknown as KVNamespace;
+	}
+
+	const bindings: SharedBindings = {
+		JAEGER: mockJaegerBinding(),
+		ENVIRONMENT: "staging",
+		UNSAFE_PERFORMANCE: performance,
+		ANALYTICS: { logEvent: vi.fn() },
+		EXPERIMENT_ANALYTICS: { logEvent: vi.fn() },
+		COLO_METADATA: { coloId: 1, metalId: 2, coloTier: 1, coloRegion: "test" },
+		VERSION_METADATA: { id: "test", tag: "test", timestamp: "" },
+		SENTRY_DSN: "",
+		SENTRY_ACCESS_CLIENT_ID: "",
+		SENTRY_ACCESS_CLIENT_SECRET: "",
+	};
+
+	it("serves each deployment through the named and default entrypoints", async ({
+		expect,
+	}) => {
+		const workers = ["first", "empty", "second"].map((body) => {
+			const props = {
+				CONFIG: { base_path: "/" + body },
+				ASSETS_MANIFEST:
+					body === "empty" ? manifest.slice(0, HEADER_SIZE) : manifest,
+				ASSETS_KV_NAMESPACE: assetNamespace(body),
+			};
+			return {
+				body,
+				native: new AssetWorkerNative(
+					Object.assign(createExecutionContext(), { props }),
+					bindings
+				),
+				legacy: new LegacyAssetWorker(createExecutionContext(), {
+					...bindings,
+					...props,
+				}),
+			};
+		});
+		for (const { body, native, legacy } of [...workers, ...workers]) {
+			for (const path of ["path1", "missing"]) {
+				const request = new Request(`https://example.com/${body}/${path}`);
+				const response = await native.fetch(request);
+				const reference = await legacy.fetch(request);
+				const hit = path === "path1" && body !== "empty";
+				expect(response.status).toBe(hit ? 200 : 404);
+				expect(response.status).toBe(reference.status);
+				expect([...response.headers]).toEqual([...reference.headers]);
+				const text = await response.text();
+				expect(text).toBe(await reference.text());
+				expect(text).toBe(hit ? body : "");
+			}
+		}
+	});
+
+	it("applies the same configured redirect through both entrypoints", async ({
+		expect,
+	}) => {
+		const props = {
+			ASSETS_MANIFEST: manifest,
+			ASSETS_KV_NAMESPACE: assetNamespace("first"),
+			CONFIG: {
+				redirects: {
+					version: 1 as const,
+					staticRules: { "/old": { status: 301, to: "/new", lineNumber: 1 } },
+					rules: {},
+				},
+			},
+		};
+		const request = new Request("https://example.com/old");
+		for (const worker of [
+			new AssetWorkerNative(
+				Object.assign(createExecutionContext(), { props }),
+				bindings
+			),
+			new LegacyAssetWorker(createExecutionContext(), {
+				...bindings,
+				...props,
+			}),
+		]) {
+			const response = await worker.fetch(request);
+			expect(response.status).toBe(301);
+			expect(response.headers.get("location")).toMatch(/\/new$/);
+			expect(await response.text()).toBe("");
+		}
+	});
+
+	it("records the serving entrypoint and its version cohort", async ({
+		expect,
+	}) => {
+		const logEvent = vi.fn<ReadyAnalytics["logEvent"]>();
+		const shared = { ...bindings, ANALYTICS: { logEvent } };
+		const props = { CONFIG: {}, ASSETS_MANIFEST: manifest };
+		const request = new Request("https://example.com/missing");
+		await new LegacyAssetWorker(createExecutionContext(), {
+			...shared,
+			...props,
+			ASSETS_KV_NAMESPACE: assetNamespace("first"),
+		}).fetch(request);
+		await new AssetWorkerNative(
+			Object.assign(createExecutionContext(), {
+				props,
+				version: { cohort: "paid" },
+			}),
+			shared
+		).fetch(request);
+		expect(
+			logEvent.mock.calls.map(([event]) => [
+				event.doubles?.[6],
+				event.blobs?.[8],
+			])
+		).toEqual([
+			[1, "unknown"],
+			[2, "paid"],
+		]);
+	});
+
+	it("requires a namespace only when a manifest entry is served", async ({
+		expect,
+	}) => {
+		const props = { CONFIG: {}, ASSETS_MANIFEST: manifest };
+		const worker = new AssetWorkerNative(
+			Object.assign(createExecutionContext(), { props }),
+			bindings
+		);
+		expect(
+			(await worker.fetch(new Request("https://example.com/missing"))).status
+		).toBe(404);
+		expect(
+			(await worker.fetch(new Request("https://example.com/path1"))).status
+		).toBe(500);
+	});
 });

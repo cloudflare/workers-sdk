@@ -1,6 +1,8 @@
 import { once } from "node:events";
 import http from "node:http";
 import net from "node:net";
+import { buffer, text } from "node:stream/consumers";
+import { gunzipSync } from "node:zlib";
 import { DeferredPromise, Headers, Miniflare, Response } from "miniflare";
 import {
 	afterEach,
@@ -31,13 +33,28 @@ describe("handleWebSocket", () => {
 		}
 	}`;
 
-	beforeEach(() => {
-		miniflare = undefined;
-		httpServer = http.createServer((_req, res) => res.end("OK"));
-		httpServer.on("connection", (socket) => {
+	const REJECTION_BODY = "unauthorized".repeat(512);
+	const REJECTING_WORKER_SCRIPT = `export default {
+		fetch() {
+			return new Response(${JSON.stringify(REJECTION_BODY)}, {
+				status: 401,
+				headers: { "x-worker-response": "denied" },
+			});
+		}
+	}`;
+
+	function createTestServer(options: http.ServerOptions = {}) {
+		const server = http.createServer(options, (_req, res) => res.end("OK"));
+		server.on("connection", (socket) => {
 			serverSockets.add(socket);
 			socket.on("close", () => serverSockets.delete(socket));
 		});
+		return server;
+	}
+
+	beforeEach(() => {
+		miniflare = undefined;
+		httpServer = createTestServer();
 	});
 
 	/**
@@ -321,6 +338,29 @@ describe("handleWebSocket", () => {
 		]);
 		expect(headers.get("cookie")).toBe("session=abc; theme=dark");
 	});
+
+	test.for([
+		["/live?token=a%2Fb&token=+", "/live?token=a%2Fb&token=+"],
+		["//attacker.example/live", "//attacker.example/live"],
+		["///attacker.example:8000/live", "///attacker.example:8000/live"],
+		[String.raw`/\attacker.example/live`, "//attacker.example/live"],
+		[
+			"/%2f%5C/live?next=//attacker.example&empty=&flag",
+			"/%2f%5C/live?next=//attacker.example&empty=&flag",
+		],
+	])(
+		"keeps upgrade target %s on the server origin",
+		async ([target, expected], { expect }) => {
+			const mf = await listen();
+			const url = await dispatchUpgrade(
+				expect,
+				mf,
+				{ Host: `127.0.0.1:${port}` },
+				target
+			);
+			expect(`${url}`).toBe(`http://127.0.0.1:${port}${expected}`);
+		}
+	);
 
 	test("falls back to `http://` when no `X-Forwarded-Proto` header is set", async ({
 		expect,
@@ -640,18 +680,16 @@ describe("handleWebSocket", () => {
 		socket.destroy();
 	});
 
-	test("destroys an unclaimed upgrade when the Worker does not route it", async () => {
-		const mf = await listen();
-		vi.spyOn(mf, "dispatchFetch").mockResolvedValue(
-			new Response("not found", { status: 404 })
-		);
+	test("sends the full Worker rejection and closes the socket under backpressure", async ({
+		expect,
+	}) => {
+		httpServer = createTestServer({ highWaterMark: 4096 });
+		startMiniflare(REJECTING_WORKER_SCRIPT);
+		await listen();
 
 		const socket = await connect();
-		const closed = new Promise<void>((resolve) =>
-			socket.on("close", () => resolve())
-		);
 		socket.write(
-			"GET /unrouted HTTP/1.1\r\n" +
+			"GET / HTTP/1.1\r\n" +
 				`Host: 127.0.0.1:${port}\r\n` +
 				"Upgrade: websocket\r\n" +
 				"Connection: Upgrade\r\n" +
@@ -659,6 +697,146 @@ describe("handleWebSocket", () => {
 				"Sec-WebSocket-Version: 13\r\n\r\n"
 		);
 
-		await closed;
+		const raw = await text(socket);
+		const [headers, body] = raw.split("\r\n\r\n", 2);
+		expect(headers).toMatch(/^HTTP\/1\.1 401 /);
+		expect(headers).toContain("\r\nx-worker-response: denied");
+		expect(headers).toMatch(/\r\nconnection: close(\r\n|$)/i);
+		expect(body).toBe(REJECTION_BODY);
+	});
+
+	test("sends the Worker's redirect unchanged instead of following it", async ({
+		expect,
+	}) => {
+		startMiniflare(`export default {
+			fetch(request) {
+				if (new URL(request.url).pathname === "/login") {
+					return new Response("<h1>login page</h1>", {
+						headers: { "content-type": "text/html" },
+					});
+				}
+				return new Response(null, {
+					status: 302,
+					headers: { Location: "/login" },
+				});
+			}
+		}`);
+		await listen();
+
+		const socket = await connect();
+		socket.write(
+			"GET / HTTP/1.1\r\n" +
+				`Host: 127.0.0.1:${port}\r\n` +
+				"Upgrade: websocket\r\n" +
+				"Connection: Upgrade\r\n" +
+				"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
+				"Sec-WebSocket-Version: 13\r\n\r\n"
+		);
+
+		const raw = await text(socket);
+		expect(raw).toMatch(/^HTTP\/1\.1 302 /);
+		expect(raw).toContain("\r\nlocation: /login\r\n");
+		expect(raw).not.toContain("<h1>login page</h1>");
+	});
+
+	test.for([204, 205, 304])(
+		"sends the Worker's bodyless %s response and closes the upgrade socket",
+		async (status, { expect }) => {
+			startMiniflare(`export default {
+				fetch() {
+					return new Response(null, {
+						status: ${status},
+						headers: { Location: "/target", "x-worker-response": "bodyless" },
+					});
+				}
+			}`);
+			await listen();
+
+			const socket = await connect();
+			const closed = once(socket, "close");
+			socket.write(
+				"GET / HTTP/1.1\r\n" +
+					`Host: 127.0.0.1:${port}\r\n` +
+					"Upgrade: websocket\r\n" +
+					"Connection: Upgrade\r\n" +
+					"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
+					"Sec-WebSocket-Version: 13\r\n\r\n"
+			);
+			const raw = await text(socket);
+			await closed;
+			const [headers, body] = raw.split("\r\n\r\n", 2);
+			expect(headers).toMatch(new RegExp(`^HTTP/1\\.1 ${status} `));
+			expect(headers).toContain("\r\nlocation: /target");
+			expect(headers).toContain("\r\nx-worker-response: bodyless");
+			expect(headers).toMatch(/\r\nconnection: close(\r\n|$)/i);
+			expect(body).toBe("");
+			expect(socket.destroyed).toBe(true);
+			expect((await fetch(`http://127.0.0.1:${port}/`)).status).toBe(200);
+		}
+	);
+
+	test("reports the Worker's compressed 401 as an unexpected response to a WebSocket client", async ({
+		expect,
+	}) => {
+		startMiniflare(`export default {
+			fetch() {
+				return new Response("unauthorized", {
+					status: 401,
+					headers: { "Content-Encoding": "gzip" },
+				});
+			}
+		}`);
+		await listen();
+
+		const client = new WebSocket(`ws://127.0.0.1:${port}/`, {
+			headers: { "Accept-Encoding": "gzip" },
+		});
+		onTestFinished(() => client.terminate());
+		const upgradeResponse = await new Promise<http.IncomingMessage>(
+			(resolve, reject) => {
+				client.once("unexpected-response", (_request, response) =>
+					resolve(response)
+				);
+				client.once("error", reject);
+			}
+		);
+		expect(upgradeResponse.statusCode).toBe(401);
+		expect(upgradeResponse.headers["content-encoding"]).toBe("gzip");
+		expect(gunzipSync(await buffer(upgradeResponse)).toString()).toBe(
+			"unauthorized"
+		);
+	});
+
+	test("sends the Worker rejection after a completed keep-alive response on the same socket", async ({
+		expect,
+	}) => {
+		startMiniflare(REJECTING_WORKER_SCRIPT);
+		await listen();
+		const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+		onTestFinished(() => agent.destroy());
+
+		function get(path: string, headers?: http.OutgoingHttpHeaders) {
+			return new Promise<http.IncomingMessage>((resolve, reject) => {
+				http
+					.get({ hostname: "127.0.0.1", port, path, agent, headers }, resolve)
+					.once("error", reject);
+			});
+		}
+
+		const page = await get("/ok");
+		const socket = page.socket;
+		expect(page.statusCode).toBe(200);
+		expect(await text(page)).toBe("OK");
+
+		const rejection = await get("/reject", {
+			Upgrade: "websocket",
+			Connection: "Upgrade",
+			"Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+			"Sec-WebSocket-Version": "13",
+		});
+		expect(rejection.socket).toBe(socket);
+		expect(rejection.statusCode).toBe(401);
+		expect(rejection.headers["x-worker-response"]).toBe("denied");
+		expect(await text(rejection)).toBe(REJECTION_BODY);
 	});
 });

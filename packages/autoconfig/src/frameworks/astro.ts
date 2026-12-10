@@ -3,30 +3,79 @@ import {
 	readFileSync as fsReadFileSync,
 	writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { updateStatus } from "@cloudflare/cli-shared-helpers";
 import { blue, brandColor, dim } from "@cloudflare/cli-shared-helpers/colors";
 import { runCommand } from "@cloudflare/cli-shared-helpers/command";
 import { installPackages } from "@cloudflare/cli-shared-helpers/packages";
 import {
 	mergeObjectProperties,
+	parseFile,
 	transformFile,
 } from "@cloudflare/shared-ast-primitives";
 import { parseJSONC } from "@cloudflare/workers-utils";
 import * as recast from "recast";
 import semiver from "semiver";
+import { AutoConfigFrameworkConfigurationError } from "../errors";
 import { Framework } from "./framework-class";
+import { getStaticPropertyName } from "./utils/vite-config";
 import type { AutoConfigContext } from "../context";
 import type {
 	ConfigurationOptions,
 	ConfigurationResults,
+	StaticSite,
+	StaticSiteDetectionOptions,
 } from "./framework-class";
 import type { PackageManager } from "@cloudflare/workers-utils";
+import type { Program } from "esprima";
 
 export class Astro extends Framework {
 	override readonly supportsMode = true;
 
+	override findStaticSite(
+		projectPath: string,
+		options?: StaticSiteDetectionOptions
+	): StaticSite | undefined {
+		// Wrangler always sets up Astro with the adapter, so only cf reads the config for a static site
+		if (options?.target !== "cf") {
+			return undefined;
+		}
+		const configPaths = getAstroConfigPaths(projectPath);
+		// Astro reads only one of them, so cf can't tell which settings apply
+		if (configPaths.length > 1) {
+			throw new AutoConfigFrameworkConfigurationError(
+				`cf can't determine which Astro config to migrate: ${configPaths
+					.map((configPath) => `\`${basename(configPath)}\``)
+					.join(", ")}.`,
+				{ telemetryMessage: "autoconfig astro multiple config files" }
+			);
+		}
+		const [configPath] = configPaths;
+		const config =
+			configPath === undefined ? undefined : readAstroConfig(configPath);
+		if (
+			config === undefined ||
+			config.get("output") !== "static" ||
+			config.has("adapter") ||
+			// `root` moves the folders that Astro reads and writes
+			config.has("root")
+		) {
+			return undefined;
+		}
+		const outDir = config.get("outDir");
+		if (outDir === undefined) {
+			// An `outDir` that isn't a string can't be read without running the config
+			return config.has("outDir") ? undefined : {};
+		}
+		const directory =
+			relative(projectPath, resolve(projectPath, outDir)) || ".";
+		return directory.startsWith("..") || isAbsolute(directory)
+			? undefined
+			: { outputDir: directory };
+	}
+
 	async configure({
+		target,
 		outputDir,
 		dryRun,
 		packageManager,
@@ -36,53 +85,96 @@ export class Astro extends Framework {
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		const astroVersion = this.frameworkVersion;
 
-		const { npx } = packageManager;
-		if (!dryRun) {
-			if (semiver(astroVersion, "6.0.0") >= 0) {
-				// For Astro 6.0.0+ use the native `astro add cloudflare` command
-				await runCommand([npx, "astro", "add", "cloudflare", "-y"], {
-					silent: true,
-					startText: "Installing adapter",
-					doneText: `${brandColor("installed")} ${dim(
-						`via \`${npx} astro add cloudflare\``
-					)}`,
-				});
-			} else {
-				// For older versions of Astro we need to apply manual configuration since `astro add cloudflare`
-				// tries to install the latest version of the adapter causing conflicts
+		if (target === "wrangler") {
+			if (!dryRun) {
+				if (semiver(astroVersion, "6.0.0") >= 0) {
+					// For Astro 6.0.0+ use the native `astro add cloudflare` command
+					await runCommand(
+						[packageManager.npx, "astro", "add", "cloudflare", "-y"],
+						{
+							silent: true,
+							startText: "Installing adapter",
+							doneText: `${brandColor("installed")} ${dim(
+								`via \`${packageManager.npx} astro add cloudflare\``
+							)}`,
+						}
+					);
+				} else {
+					// For older versions of Astro we need to apply manual configuration since `astro add cloudflare`
+					// tries to install the latest version of the adapter causing conflicts
 
-				// Note: here the Astro version can only be 5 or 4 because of the minimum version validation
-				const astroMajorVersion = semiver(astroVersion, "5.0.0") >= 0 ? 5 : 4;
-				await configureAstroLegacy(
-					projectPath,
-					isWorkspaceRoot,
-					packageManager,
-					astroMajorVersion,
-					context
-				);
+					// Note: here the Astro version can only be 5 or 4 because of the minimum version validation
+					const astroMajorVersion = semiver(astroVersion, "5.0.0") >= 0 ? 5 : 4;
+					await configureAstroLegacy(
+						projectPath,
+						isWorkspaceRoot,
+						packageManager,
+						astroMajorVersion,
+						context
+					);
+				}
+
+				writeFileSync("public/.assetsignore", "_worker.js\n_routes.json");
 			}
 
-			writeFileSync("public/.assetsignore", "_worker.js\n_routes.json");
-		}
-
-		if (semiver(astroVersion, "6.0.0") < 0) {
-			// Before version 6 Astro required a wrangler config file
-			return {
-				buildTool: "wrangler",
-				workerConfig: {
-					entrypoint: `${outputDir}/_worker.js/index.js`,
-					compatibilityFlags: ["global_fetch_strictly_public"],
-					env: {
-						ASSETS: { type: "assets" },
+			if (semiver(astroVersion, "6.0.0") < 0) {
+				// Before version 6 Astro required a wrangler config file
+				return {
+					buildTool: "wrangler",
+					workerConfig: {
+						entrypoint: `${outputDir}/_worker.js/index.js`,
+						compatibilityFlags: ["global_fetch_strictly_public"],
+						env: {
+							ASSETS: { type: "assets" },
+						},
 					},
-				},
-				buildConfig: { assetsDirectory: outputDir },
+					buildConfig: { assetsDirectory: outputDir },
+				};
+			}
+
+			// From version 6 Astro doesn't need a wrangler config file but generates a redirected config on build
+			return {
+				workerConfig: null,
 			};
 		}
 
-		// From version 6 Astro doesn't need a wrangler config file but generates a redirected config on build
+		if (Number(astroVersion.split(".")[0]) < 7) {
+			throw new AutoConfigFrameworkConfigurationError(
+				`cf only supports Astro 7 or later, but this project uses Astro ${JSON.stringify(
+					astroVersion
+				)}. Please update Astro and try again, or continue using Wrangler if you are not ready to upgrade.`,
+				{ telemetryMessage: "autoconfig framework version unsupported" }
+			);
+		}
+
+		if (!dryRun) {
+			// Only the Astro beta's `astro add` writes `cloudflare.config.ts`, so run it
+			// without installing it: the project's stable Astro works with the adapter beta
+			await runCommand(
+				[
+					...packageManager.dlx,
+					"astro@beta",
+					"add",
+					"@astrojs/cloudflare@beta",
+					"-y",
+				],
+				{
+					cwd: projectPath,
+					silent: true,
+					startText: "Installing the Cloudflare adapter beta version",
+					doneText: `${brandColor("installed")} ${dim(
+						`via \`${packageManager.dlx.join(" ")} astro@beta add @astrojs/cloudflare@beta\``
+					)}`,
+				}
+			);
+		}
+
 		return {
+			// The Cloudflare adapter builds with the Cloudflare Vite plugin
+			buildTool: "vite",
+			// `astro add` owns the Cloudflare configuration.
 			workerConfig: null,
+			createsCloudflareConfig: true,
 		};
 	}
 
@@ -99,16 +191,93 @@ export class Astro extends Framework {
  * @throws Error if no config file is found
  */
 function findAstroConfigFile(projectPath: string): string {
-	const extensions = ["mjs", "mts", "ts", "js"];
-	for (const ext of extensions) {
-		const configPath = join(projectPath, `astro.config.${ext}`);
-		if (existsSync(configPath)) {
-			return configPath;
-		}
+	const [configPath] = getAstroConfigPaths(projectPath);
+	if (configPath === undefined) {
+		throw new Error(
+			"Could not find Astro config file (astro.config.mjs, astro.config.mts, astro.config.ts, or astro.config.js)"
+		);
 	}
-	throw new Error(
-		"Could not find Astro config file (astro.config.mjs, astro.config.mts, astro.config.ts, or astro.config.js)"
-	);
+	return configPath;
+}
+
+/**
+ * Gets the paths of every Astro config file in the project directory.
+ *
+ * @param projectPath The path of the project
+ * @returns The paths, checking astro.config.mjs, astro.config.mts, astro.config.ts, and
+ * astro.config.js in that order
+ */
+function getAstroConfigPaths(projectPath: string): string[] {
+	return ["mjs", "mts", "ts", "js"]
+		.map((ext) => join(projectPath, `astro.config.${ext}`))
+		.filter((configPath) => existsSync(configPath));
+}
+
+/**
+ * Reads the settings that an Astro config exports, without running it.
+ *
+ * @param configPath The path of the Astro config file
+ * @returns Each setting's value, or `undefined` for one that isn't a string. Returns `undefined`
+ * instead if the config can't be read without running it.
+ */
+function readAstroConfig(
+	configPath: string
+): Map<string, string | undefined> | undefined {
+	let program: Program | null = null;
+	try {
+		program = parseFile(configPath);
+	} catch {}
+	if (program === null) {
+		return undefined;
+	}
+
+	let config: recast.types.namedTypes.ObjectExpression | undefined;
+	recast.visit(program, {
+		visitExportDefaultDeclaration({ node }) {
+			let declaration = node.declaration;
+			if (
+				declaration.type === "TSAsExpression" ||
+				declaration.type === "TSSatisfiesExpression"
+			) {
+				declaration = declaration.expression;
+			}
+			// `defineConfig({ ... })`. Another call, such as a merge, can set more than its first argument
+			if (
+				declaration.type === "CallExpression" &&
+				declaration.callee.type === "Identifier" &&
+				declaration.callee.name === "defineConfig" &&
+				declaration.arguments.length === 1 &&
+				declaration.arguments[0]?.type === "ObjectExpression"
+			) {
+				declaration = declaration.arguments[0];
+			}
+			if (declaration.type === "ObjectExpression") {
+				config = declaration;
+			}
+			return false;
+		},
+	});
+
+	if (config === undefined) {
+		return undefined;
+	}
+	const settings = new Map<string, string | undefined>();
+	for (const property of config.properties) {
+		const name = getStaticPropertyName(property);
+		// A spread or computed setting can't be read without running the config
+		if (name === undefined) {
+			return undefined;
+		}
+		// As in any object literal, a repeated setting takes its last value
+		settings.set(
+			name,
+			property.type === "ObjectProperty" &&
+				property.value.type === "StringLiteral"
+				? property.value.value
+				: undefined
+		);
+	}
+	return settings;
 }
 
 /**
@@ -129,7 +298,7 @@ function updateAstroConfig(
 	// Track the adapter identifier name (either from existing import or the one we add)
 	let adapterIdentifier = "cloudflare";
 
-	transformFile(configPath, {
+	const code = transformFile(configPath, {
 		// First pass: check for existing cloudflare import and add if missing
 		visitProgram(path) {
 			const body = path.node.body;
@@ -228,6 +397,9 @@ function updateAstroConfig(
 			return false;
 		},
 	});
+	if (code !== null) {
+		writeFileSync(configPath, code);
+	}
 }
 
 /**

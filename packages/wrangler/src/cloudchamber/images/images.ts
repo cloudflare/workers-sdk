@@ -3,7 +3,7 @@ import {
 	ImageRegistriesService,
 } from "@cloudflare/containers-shared";
 import { isNonInteractiveOrCI } from "@cloudflare/workers-utils";
-import { fetch } from "undici";
+import { fetch } from "@cloudflare/workers-utils/http-transport";
 import { createCommand, createNamespace } from "../../core/create-command";
 import { logger } from "../../logger";
 import { getOrSelectAccountId } from "../../user";
@@ -21,7 +21,8 @@ import type {
 	StrictYargsOptionsToInterface,
 } from "../../yargs-types";
 import type { ImageRegistryPermissions } from "@cloudflare/containers-shared";
-import type { ComplianceConfig, Config } from "@cloudflare/workers-utils";
+import type { ComplianceConfig } from "@cloudflare/workers-utils";
+import type { Config } from "@cloudflare/workers-utils/config";
 
 interface CatalogWithTagsResponse {
 	repositories: Record<string, string[]>;
