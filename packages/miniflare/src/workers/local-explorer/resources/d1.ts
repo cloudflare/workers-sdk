@@ -90,9 +90,10 @@ export async function rawD1Database(
 		method: "POST",
 		headers: {
 			"Content-Type": "application/json",
+			[SharedHeaders.NAMESPACE]: databaseId,
 			// Headers lose leading and trailing spaces, which an ID may have, so the
-			// D1 entry Worker decodes this to the exact ID.
-			[SharedHeaders.NAMESPACE]: encodeURIComponent(databaseId),
+			// D1 entry Worker prefers this encoded copy of the exact ID.
+			[SharedHeaders.NAMESPACE_ENCODED]: encodeURIComponent(databaseId),
 		},
 		body: JSON.stringify(queries.length === 1 ? queries[0] : queries),
 	});

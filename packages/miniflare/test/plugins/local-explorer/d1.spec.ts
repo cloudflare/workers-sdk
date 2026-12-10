@@ -405,9 +405,12 @@ test("addresses arbitrary database IDs without a D1 binding", async ({
 	}
 });
 
-test("addresses database IDs with leading and trailing spaces exactly", async ({
-	expect,
-}) => {
+test.for([
+	// Headers lose leading and trailing spaces
+	" spaced-db ",
+	// A literal percent escape must not be decoded
+	"tenant%2Bdev",
+])("addresses the database ID %j exactly", async (id, { expect }) => {
 	const mf = new Miniflare({
 		inspectorPort: 0,
 		unsafeLocalExplorer: true,
@@ -419,7 +422,7 @@ test("addresses database IDs with leading and trailing spaces exactly", async ({
 					manifest: singleModuleManifest(
 						`export default { fetch() { return new Response("user worker"); } }`
 					),
-					env: { DB: { type: "d1", id: " spaced-db " } },
+					env: { DB: { type: "d1", id } },
 				},
 			},
 		],
@@ -430,10 +433,10 @@ test("addresses database IDs with leading and trailing spaces exactly", async ({
 		await db.prepare("CREATE TABLE entries (value TEXT NOT NULL)").run();
 		await db.prepare("INSERT INTO entries VALUES ('from-binding')").run();
 
-		// The explorer must open the binding's database, not "spaced-db"
+		// The explorer must open the binding's database, not one with a similar ID
 		const response = await dispatchFetchWithRetry(
 			mf,
-			`${BASE_URL}/d1/database/${encodeURIComponent(" spaced-db ")}/raw`,
+			`${BASE_URL}/d1/database/${encodeURIComponent(id)}/raw`,
 			{
 				method: "POST",
 				headers: { "Content-Type": "application/json" },

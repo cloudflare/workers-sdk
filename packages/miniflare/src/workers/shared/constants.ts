@@ -2,6 +2,10 @@ export const SharedHeaders = {
 	LOG_LEVEL: "MF-Log-Level",
 	LOG_ONCE: "MF-Log-Once",
 	NAMESPACE: "MF-Namespace",
+	// `NAMESPACE`, URI-encoded so it keeps leading and trailing spaces. It is
+	// a separate header so `NAMESPACE` stays literal for other Miniflare
+	// versions sharing the same storage.
+	NAMESPACE_ENCODED: "MF-Namespace-Encoded",
 } as const;
 
 export const SharedBindings = {
