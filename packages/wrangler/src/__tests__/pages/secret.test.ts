@@ -231,6 +231,20 @@ describe("wrangler pages secret", () => {
 				expect(std.err).toMatchInlineSnapshot(`""`);
 			});
 
+			it("should error, and upload nothing, if no secret value is piped in", async ({
+				expect,
+			}) => {
+				mockProjectRequests(expect, { name: "the-key", text: "" });
+				// Stdin ends at once with no data, as it does when nothing is piped in.
+				mockStdIn.send();
+				await expect(
+					runWrangler("pages secret put the-key --project some-project-name")
+				).rejects.toThrow(/stdin/i);
+
+				expect(std.out).not.toContain("Creating the secret");
+				expect(std.out).not.toContain("Success");
+			});
+
 			it("should error if the piped input fails", async ({ expect }) => {
 				mockProjectRequests(expect, { name: "the-key", text: "the-secret" });
 				mockStdIn.throwError(new Error("Error in stdin stream"));
