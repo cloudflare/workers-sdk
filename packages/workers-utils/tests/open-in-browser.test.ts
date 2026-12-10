@@ -57,6 +57,37 @@ describe("openInBrowser", () => {
 		);
 	});
 
+	it("logs a warning and the URL when open() rejects with ENOTDIR", async ({
+		expect,
+	}) => {
+		const enotdirError = Object.assign(new Error("spawn ENOTDIR"), {
+			code: "ENOTDIR",
+		});
+		mockOpen.mockRejectedValue(enotdirError);
+
+		await expect(
+			openInBrowser("https://example.com", logger)
+		).resolves.toBeUndefined();
+		expect(logger.warn).toHaveBeenCalledWith(
+			expect.stringContaining("https://example.com")
+		);
+	});
+
+	it("logs a warning and the URL when open() throws ENOTDIR synchronously", async ({
+		expect,
+	}) => {
+		mockOpen.mockImplementation(() => {
+			throw Object.assign(new Error("spawn ENOTDIR"), { code: "ENOTDIR" });
+		});
+
+		await expect(
+			openInBrowser("https://example.com", logger)
+		).resolves.toBeUndefined();
+		expect(logger.warn).toHaveBeenCalledWith(
+			expect.stringContaining("https://example.com")
+		);
+	});
+
 	it("re-throws non-ENOENT errors from open()", async ({ expect }) => {
 		const permError = Object.assign(new Error("EPERM"), { code: "EPERM" });
 		mockOpen.mockRejectedValue(permError);
