@@ -151,7 +151,7 @@ import { d1TimeTravelInfoCommand } from "./d1/timeTravel/info";
 import { d1TimeTravelRestoreCommand } from "./d1/timeTravel/restore";
 import { deleteCommand } from "./delete";
 import { deployCommand } from "./deploy";
-import { dev } from "./dev";
+import { createDevCommand } from "./dev";
 import { getDefaultEnvFiles, loadDotEnv } from "./dev/dev-vars";
 import {
 	dispatchNamespaceCreateCommand,
@@ -927,7 +927,7 @@ export function createCLIParser(argv: string[]) {
 	registry.define([
 		{
 			command: "wrangler dev",
-			definition: dev,
+			definition: createDevCommand(argv),
 		},
 	]);
 	registry.registerNamespace("dev");
