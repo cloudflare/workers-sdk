@@ -5,7 +5,7 @@ import { logger } from "../../logger";
 import * as metrics from "../../metrics";
 import { requireAuth } from "../../user";
 import { getLegacyScriptName } from "../../utils/getLegacyScriptName";
-import { readFromStdin, trimTrailingWhitespace } from "../../utils/std";
+import { readSecretFromStdin, trimTrailingWhitespace } from "../../utils/std";
 import { patchLatestWorkerVersionWithSecrets } from "./index";
 
 export const versionsSecretPutCommand = createCommand({
@@ -65,7 +65,7 @@ export const versionsSecretPutCommand = createCommand({
 		const secretValue = trimTrailingWhitespace(
 			isInteractive
 				? await prompt("Enter a secret value:", { isSecret: true })
-				: await readFromStdin()
+				: await readSecretFromStdin()
 		);
 
 		logger.log(
