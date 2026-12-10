@@ -610,6 +610,28 @@ export default defineConfig(() => ({
 			);
 		});
 
+		it("should add the Cloudflare plugin to a Vite+ lazyPlugins array (#17518)", async ({
+			expect,
+		}) => {
+			await writeFile(
+				"vite.config.ts",
+				`
+import { defineConfig, lazyPlugins } from 'vite-plus';
+import react from '@vitejs/plugin-react';
+
+export default defineConfig({
+  plugins: lazyPlugins(() => [react()]),
+});
+`
+			);
+
+			transformViteConfig(".");
+
+			const result = readFileSync("vite.config.ts", "utf8");
+			expect(result).toContain("@cloudflare/vite-plugin");
+			expect(result).toContain("cloudflare()");
+		});
+
 		it("should successfully transform valid vite config", async ({
 			expect,
 		}) => {
