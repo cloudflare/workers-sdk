@@ -32,7 +32,6 @@ import { voidPlugin } from "void";
 export default defineConfig({ plugins: [voidPlugin()] });
 `;
 
-/** The files of a Void app as `void init` creates it, with its dependencies installed */
 const VOID_APP = {
 	"package.json": VOID_PACKAGE_JSON,
 	"package-lock.json": JSON.stringify({ lockfileVersion: 3 }),
@@ -49,12 +48,6 @@ const VOID_APP = {
 	}),
 };
 
-/**
- * Builds the options passed to `configure()`.
- *
- * @param packageManager The project's package manager
- * @returns The configuration options
- */
 function getOptions(packageManager: PackageManager) {
 	return {
 		target: "wrangler" as const,

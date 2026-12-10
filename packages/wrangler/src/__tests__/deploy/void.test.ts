@@ -21,7 +21,6 @@ vi.mock("../../package-manager", async (importOriginal) => ({
 	},
 }));
 
-/** Writes the files of a Void app as `void init` creates it. */
 async function seedVoidApp() {
 	await seed({
 		"package.json": JSON.stringify({
@@ -39,7 +38,6 @@ async function seedVoidApp() {
 	});
 }
 
-/** No configuration file or argument selects what to deploy. */
 const NOTHING_SELECTED = {
 	config: { userConfigPath: undefined },
 	explicitConfigPath: undefined,

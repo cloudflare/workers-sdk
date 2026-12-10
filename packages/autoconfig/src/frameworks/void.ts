@@ -7,18 +7,13 @@ import type {
 	ConfigurationResults,
 } from "./framework-class";
 
-/** The files Void reads its settings from: `void.config.ts`, or the legacy `void.json` */
 const VOID_CONFIG_FILES = ["void.config.ts", "void.json"];
 
-/**
- * The configuration files where Void apps add `voidPlugin()`: the Vite config, or the config of
- * a framework that sets its Vite plugins itself, such as Astro or Nuxt
- */
+/** Astro and Nuxt set Vite plugins in their own config, so Void apps on them add `voidPlugin()` there */
 const PLUGIN_CONFIG_FILES = ["vite", "astro", "nuxt"].flatMap((name) =>
 	["js", "mjs", "cjs", "ts", "mts", "cts"].map((ext) => `${name}.config.${ext}`)
 );
 
-/** An import of the `void` package itself, which exports `voidPlugin()` */
 const VOID_IMPORT =
 	/\bfrom\s*["']void["']|\b(?:import|require)\s*\(\s*["']void["']\s*\)/;
 

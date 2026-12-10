@@ -3,16 +3,12 @@ import { UserError } from "@cloudflare/workers-utils";
 import { getPackageManager } from "../package-manager";
 import type { Config } from "@cloudflare/workers-utils/config";
 
-/** Wrangler commands that refuse to deploy a Void app. */
 type GuardedCommand = "deploy" | "versions upload";
 
 interface ProjectSelection {
 	config: Pick<Config, "userConfigPath">;
-	/** The `--config` argument, when the user passed one. */
 	explicitConfigPath: string | undefined;
-	/** The resolved script argument, when the command received one. */
 	scriptPath: string | undefined;
-	/** The `--assets` argument, when the user passed one. */
 	assetsPath: string | undefined;
 }
 
