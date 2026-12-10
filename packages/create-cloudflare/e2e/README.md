@@ -53,7 +53,7 @@ CI publishes per-attempt logs, Vitest's `results.json`, Turbo summaries, and a r
 
 Treat a recovered attempt as evidence of a reliability problem, even when CI passes. Keep the single retry while addressing the cause; reduce an allowance only after repeated fresh runs support doing so. A repeatable regression should fail the check, and another attempt should not be used to hide it.
 
-Each attempt shares an absolute package-manager cache across its child processes, outside the generated project. This prevents C3's Git initialization from committing cache contents while isolating concurrent installs. The fixture removes both the project and its cache after the attempt. Wrangler's test configuration uses an automatically assigned inspector port to avoid collisions between concurrent preview sessions.
+Each attempt shares absolute package-manager and generator caches across its child processes, outside the generated project. This prevents C3's Git initialization from committing cache contents while isolating concurrent installs and template downloads. The fixture removes both the project and its caches after the attempt. Wrangler's test configuration uses an automatically assigned inspector port to avoid collisions between concurrent preview sessions.
 
 ### Running in experimental mode
 

@@ -1,6 +1,7 @@
 {
 	"extends": "@cloudflare/workers-tsconfig/tsconfig.json",
 	"compilerOptions": {
+		"rootDir": "lib",
 		"target": "ES2020",
 		"useDefineForClassFields": true,
 		"lib": ["ES2020", "DOM", "DOM.Iterable"],
@@ -14,6 +15,5 @@
 		"allowSyntheticDefaultImports": true,
 		"strict": true
 	},
-	"include": ["lib"],
-	"references": [{ "path": "./tsconfig.node.json" }]
+	"include": ["lib"]
 }

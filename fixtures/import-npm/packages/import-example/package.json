@@ -5,17 +5,17 @@
 	"author": "",
 	"main": "src/index.js",
 	"scripts": {
-		"check:type": "tsc",
+		"check:type": "tsrs",
 		"test:ci": "vitest run",
 		"test:watch": "vitest",
-		"type:tests": "tsc -p ./tests/tsconfig.json"
+		"type:tests": "tsrs -p ./tests/tsconfig.json"
 	},
 	"dependencies": {
 		"@fixture/import-wasm-static": "../../../../fixtures/import-wasm-static"
 	},
 	"devDependencies": {
 		"@cloudflare/workers-tsconfig": "../../../../packages/workers-tsconfig",
-		"undici": "^7.18.2",
+		"undici": "8.13.1",
 		"wrangler": "../../../../packages/wrangler"
 	}
 }

@@ -1,18 +1,23 @@
 import { Blob } from "node:buffer";
 import { execFile } from "node:child_process";
 import http from "node:http";
+import https from "node:https";
+import net from "node:net";
+import { setImmediate } from "node:timers/promises";
 import { URLSearchParams } from "node:url";
 import { promisify } from "node:util";
+import { gunzipSync } from "node:zlib";
 import {
 	DeferredPromise,
 	DispatchFetchDispatcher,
 	fetch,
 	FormData,
+	Miniflare,
 } from "miniflare";
 import { errors, MockAgent, Pool } from "undici";
-import { assert, onTestFinished, test } from "vitest";
+import { assert, onTestFinished, test, vi } from "vitest";
 import { WebSocketServer } from "ws";
-import { useServer } from "../test-shared";
+import { singleModuleManifest, useDispose, useServer } from "../test-shared";
 import type { CloseEvent, MessageEvent } from "miniflare";
 import type { AddressInfo } from "node:net";
 
@@ -293,6 +298,329 @@ test("fetch: returns regular response if no WebSocket response returned", async 
 	expect(res.headers.get("Content-Type")).toBe("text/html");
 	expect(await res.text()).toBe("<p>Not Found</p>");
 });
+
+test.for(["follow", "manual"] as const)(
+	"fetch: respects WebSocket redirect mode %s and limits redirect loops",
+	async (redirect, { expect }) => {
+		let requests = 0;
+		const server = await useServer((_req, res) => {
+			requests++;
+			res.writeHead(302, { Location: "/loop" });
+			res.end();
+		});
+		const response = fetch(server.http, {
+			headers: { Upgrade: "websocket" },
+			redirect,
+		});
+		if (redirect === "follow") {
+			await expect(response).rejects.toThrow("Maximum redirects exceeded");
+			expect(requests).toBe(11);
+		} else {
+			const res = await response;
+			expect(res.status).toBe(302);
+			expect(res.headers.get("Location")).toBe("/loop");
+			await res.text();
+			expect(requests).toBe(1);
+		}
+	}
+);
+
+test("fetch: handles bodyless WebSocket replies without crashing the process", async ({
+	expect,
+}) => {
+	const upstream = await useServer((req, res) => {
+		if (req.url === "/target") {
+			res.end("redirected");
+		} else {
+			res.writeHead(Number(req.url?.slice(1)), { Location: "/target" });
+			res.end();
+		}
+	});
+	// Response construction errors in a socket listener must reject dispatch,
+	// rather than escaping the promise and terminating the calling process.
+	const result = await promisify(execFile)(
+		process.execPath,
+		[
+			"--input-type=module",
+			"-e",
+			`
+import assert from "node:assert/strict";
+const { fetch } = await import(process.argv[2]);
+for (const status of [204, 205, 304]) {
+  for (const redirect of ["manual", "follow"]) {
+    const res = await fetch(new URL("/" + status, process.argv[1]), {
+      headers: { Upgrade: "websocket" }, redirect,
+    });
+    const followed = status === 304 && redirect === "follow";
+    assert.equal(res.status, followed ? 200 : status);
+    assert.equal(await res.text(), followed ? "redirected" : "");
+    if (!followed) assert.equal(res.body, null);
+  }
+}
+await assert.rejects(fetch(new URL("/700", process.argv[1]), {
+  headers: { Upgrade: "websocket" },
+}), RangeError);
+console.log("bodyless replies handled safely");
+`,
+			upstream.http.href,
+			new URL("../../dist/src/index.js", import.meta.url).href,
+		],
+		{ timeout: 10_000 }
+	);
+	expect(result.stdout.trim()).toBe("bodyless replies handled safely");
+	expect(result.stderr).toBe("");
+});
+
+test("fetch: closes intermediate WebSocket redirect connections promptly", async ({
+	expect,
+}) => {
+	let intermediateClosed = false;
+	const server = http.createServer({ keepAliveTimeout: 60_000 }, (req, res) => {
+		if (req.url === "/") {
+			req.socket.once("close", () => {
+				intermediateClosed = true;
+			});
+			res.writeHead(302, {
+				Location: "/target",
+				"Content-Length": "0",
+				Connection: "keep-alive",
+			});
+			res.end();
+		} else {
+			res.end("redirected");
+		}
+	});
+	const port = await new Promise<number>((resolve) => {
+		server.listen(0, "127.0.0.1", () => {
+			onTestFinished(
+				() =>
+					new Promise<void>((resolve, reject) => {
+						server.closeAllConnections();
+						server.close((error) => (error ? reject(error) : resolve()));
+					})
+			);
+			resolve((server.address() as AddressInfo).port);
+		});
+	});
+	const res = await fetch(`http://127.0.0.1:${port}`, {
+		headers: { Upgrade: "websocket" },
+	});
+	expect(await res.text()).toBe("redirected");
+	await expect.poll(() => intermediateClosed, { timeout: 1_000 }).toBe(true);
+});
+
+test.for([
+	{
+		from: "http://worker.test",
+		to: "https://worker.test",
+		preserve: true,
+		preserveHost: true,
+	},
+	{
+		from: "http://worker.test:80",
+		to: "https://worker.test:443",
+		preserve: true,
+		preserveHost: true,
+	},
+	{
+		from: "http://worker.test:8080",
+		to: "https://worker.test:8080",
+		preserve: true,
+		preserveHost: true,
+	},
+	{
+		from: "https://worker.test",
+		to: "http://worker.test",
+		preserve: false,
+		preserveHost: true,
+	},
+	{
+		from: "http://worker.test:8080",
+		to: "https://worker.test:8443",
+		preserve: false,
+		preserveHost: false,
+	},
+	{
+		from: "http://worker.test",
+		to: "https://other.test",
+		preserve: false,
+		preserveHost: false,
+	},
+])(
+	"fetch: preserves WebSocket redirect credentials=$preserve from $from to $to",
+	async ({ from, to, preserve, preserveHost }, { expect }) => {
+		const server = await useServer((req, res) => {
+			if (req.url === "/") {
+				res.writeHead(302, { Location: new URL("/target", to).href });
+				res.end();
+			} else {
+				res.end(
+					JSON.stringify({
+						authorization: req.headers.authorization ?? null,
+						cookie: req.headers.cookie ?? null,
+						host: req.headers.host,
+					})
+				);
+			}
+		});
+		// Route the logical origins to loopback without binding privileged ports or
+		// requiring certificates; the real WebSocket client still makes each request.
+		const request = http.request;
+		function routeRequest(options: http.RequestOptions) {
+			return request({
+				...options,
+				protocol: "http:",
+				host: "127.0.0.1",
+				port: server.http.port,
+				defaultPort: 80,
+				createConnection: undefined,
+				agent: false,
+			});
+		}
+		const plain = vi
+			.spyOn(http, "request")
+			.mockImplementation((options) =>
+				routeRequest(options as http.RequestOptions)
+			);
+		const secure = vi
+			.spyOn(https, "request")
+			.mockImplementation((options) =>
+				routeRequest(options as https.RequestOptions)
+			);
+		onTestFinished(() => {
+			plain.mockRestore();
+			secure.mockRestore();
+		});
+		const res = await fetch(from, {
+			headers: {
+				Upgrade: "websocket",
+				Authorization: "Bearer app-token",
+				Cookie: "app-cookie=present",
+				Host: "app-host.test",
+			},
+		});
+		expect(await res.json()).toEqual({
+			authorization: preserve ? "Bearer app-token" : null,
+			cookie: preserve ? "app-cookie=present" : null,
+			host: preserveHost ? "app-host.test" : server.http.host,
+		});
+	}
+);
+
+test.for([false, true])(
+	"dispatchFetch: strips WebSocket credentials when a TLS upgrade leaves the runtime (authenticate=%s)",
+	async (authenticate, { expect }) => {
+		const externalRequests: http.IncomingHttpHeaders[] = [];
+		const external = await useServer((req, res) => {
+			externalRequests.push(req.headers);
+			res.writeHead(302, { Location: "http://worker.test/callback" });
+			res.end();
+		});
+		const mf = new Miniflare({
+			cf: false,
+			workers: [
+				{
+					config: {
+						name: "",
+						compatibilityDate: "2025-01-01",
+						manifest: singleModuleManifest(`export default {
+							fetch(request) {
+								if (new URL(request.url).pathname === "/start") {
+									return Response.redirect("https://worker.test/target");
+								}
+								return Response.json({
+									authorization: request.headers.get("Authorization"),
+									cookie: request.headers.get("Cookie"),
+								});
+							}
+						}`),
+					},
+				},
+			],
+		});
+		useDispose(mf);
+		await mf.ready;
+
+		// Keep the external HTTPS hop on loopback, while letting dispatchFetch
+		// perform its real origin routing and per-hop runtime authentication.
+		const request = http.request;
+		const secure = vi.spyOn(https, "request").mockImplementation((options) =>
+			request({
+				...(options as https.RequestOptions),
+				protocol: "http:",
+				host: "127.0.0.1",
+				port: external.http.port,
+				defaultPort: 80,
+				createConnection: undefined,
+				agent: false,
+			})
+		);
+		onTestFinished(() => secure.mockRestore());
+		const unsafeRuntimeRequestAuthorization = vi.fn(
+			(authorization: string | null) =>
+				`Runtime secret ${JSON.stringify(authorization)}`
+		);
+		const res = await mf.dispatchFetch(
+			"http://worker.test/start",
+			{
+				headers: {
+					Upgrade: "websocket",
+					Authorization: "Bearer app-token",
+					Cookie: "app-cookie=present",
+				},
+			},
+			authenticate ? { unsafeRuntimeRequestAuthorization } : undefined
+		);
+		expect(await res.json()).toEqual({
+			authorization: authenticate ? "Runtime secret null" : null,
+			cookie: null,
+		});
+		expect(externalRequests).toHaveLength(1);
+		expect(externalRequests[0].authorization).toBeUndefined();
+		expect(externalRequests[0].cookie).toBeUndefined();
+		expect(JSON.stringify(externalRequests)).not.toContain("secret");
+		expect(
+			Object.keys(externalRequests[0]).filter((name) => name.startsWith("mf-"))
+		).toEqual([]);
+		expect(unsafeRuntimeRequestAuthorization.mock.calls).toEqual(
+			authenticate ? [["Bearer app-token"], [null]] : []
+		);
+	}
+);
+
+test("fetch: DispatchFetchDispatcher normalizes object header values", async ({
+	expect,
+}) => {
+	const server = await useServer((req, res) => {
+		res.end(JSON.stringify(req.headersDistinct));
+	});
+	const origin = server.http.origin;
+	const runtimeDispatcher = new Pool(origin);
+	onTestFinished(() => runtimeDispatcher.close());
+	const dispatcher = new DispatchFetchDispatcher(
+		runtimeDispatcher,
+		runtimeDispatcher,
+		origin,
+		origin
+	);
+	const { body } = await dispatcher.request({
+		origin,
+		path: "/",
+		method: "GET",
+		headers: {
+			"x-zero": 0,
+			"x-empty": "",
+			"x-undefined": undefined,
+			"x-multiple": ["first", "second"],
+		},
+	});
+	const headers = await body.json();
+	expect(headers).toHaveProperty("x-zero", ["0"]);
+	expect(headers).toHaveProperty("x-empty", [""]);
+	expect(headers).not.toHaveProperty("x-undefined");
+	expect(headers).toHaveProperty("x-multiple", ["first, second"]);
+});
+
 test.for(["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH"])(
 	"fetch: DispatchFetchDispatcher reuses connections across %s requests",
 	async (method, { expect }) => {
@@ -456,3 +784,120 @@ test.for(["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH"])(
 		expect(sockets.size).toBe(2);
 	}
 );
+
+test("fetch: closes the runtime connection once a rejected WebSocket upgrade body is read", async ({
+	expect,
+}) => {
+	const mf = new Miniflare({
+		host: "127.0.0.1",
+		cf: false,
+		workers: [
+			{
+				config: {
+					name: "",
+					compatibilityDate: "2025-01-01",
+					manifest: singleModuleManifest(`export default {
+						fetch() {
+							return new Response("unauthorized", { status: 401 });
+						}
+					}`),
+				},
+			},
+		],
+	});
+	useDispose(mf);
+	await mf.ready;
+
+	const before = new Set(
+		(
+			process as unknown as { _getActiveHandles(): unknown[] }
+		)._getActiveHandles()
+	);
+	const res = await mf.dispatchFetch("http://127.0.0.1/", {
+		headers: {
+			Upgrade: "websocket",
+			Connection: "Upgrade",
+			"Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+			"Sec-WebSocket-Version": "13",
+		},
+	});
+	expect(res.status).toBe(401);
+	expect(await res.text()).toBe("unauthorized");
+	await setImmediate();
+	const dangling = (process as unknown as { _getActiveHandles(): unknown[] })
+		._getActiveHandles()
+		.filter(
+			(handle): handle is net.Socket =>
+				handle instanceof net.Socket && !before.has(handle) && !handle.destroyed
+		);
+	expect(
+		dangling,
+		"no socket to the runtime may linger once the response body is consumed"
+	).toEqual([]);
+});
+
+test("dispatchFetch: keeps Content-Encoding on a compressed WebSocket upgrade rejection", async ({
+	expect,
+}) => {
+	const mf = new Miniflare({
+		host: "127.0.0.1",
+		cf: false,
+		workers: [
+			{
+				config: {
+					name: "",
+					compatibilityDate: "2025-01-01",
+					manifest: singleModuleManifest(`export default {
+						fetch() {
+							return new Response("unauthorized", {
+								status: 401,
+								headers: { "Content-Encoding": "gzip" },
+							});
+						}
+					}`),
+				},
+			},
+		],
+	});
+	useDispose(mf);
+
+	const res = await mf.dispatchFetch("http://127.0.0.1/", {
+		headers: { Upgrade: "websocket", "Accept-Encoding": "gzip" },
+	});
+	expect(res.status).toBe(401);
+	expect(res.headers.get("Content-Encoding")).toBe("gzip");
+	expect(gunzipSync(await res.arrayBuffer()).toString()).toBe("unauthorized");
+});
+
+test("dispatchFetch: removes Content-Encoding from a successful WebSocket upgrade", async ({
+	expect,
+}) => {
+	const mf = new Miniflare({
+		host: "127.0.0.1",
+		cf: false,
+		workers: [
+			{
+				config: {
+					name: "",
+					compatibilityDate: "2025-01-01",
+					manifest: singleModuleManifest(`export default {
+						fetch() {
+							const [client, server] = Object.values(new WebSocketPair());
+							server.accept();
+							return new Response(null, { status: 101, webSocket: client });
+						}
+					}`),
+				},
+			},
+		],
+	});
+	useDispose(mf);
+
+	// Accepting gzip makes Miniflare's entry Worker add the header.
+	const res = await mf.dispatchFetch("http://127.0.0.1/", {
+		headers: { Upgrade: "websocket", "Accept-Encoding": "gzip" },
+	});
+	expect(res.status).toBe(101);
+	expect(res.headers.get("Content-Encoding")).toBe(null);
+	expect(res.headers.get("MF-Content-Encoding")).toBe("gzip");
+});

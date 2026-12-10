@@ -20,7 +20,7 @@ const {
 	maybeStartOrUpdateRemoteProxySession: vi.fn(),
 	requireAuth: vi.fn(async () => "cf-account-id"),
 	resolveProfile: vi.fn(() => ({ name: "cf-profile" })),
-	state: { wranglerImported: false },
+	state: { wranglerHelpersImported: false },
 }));
 
 vi.mock("@cloudflare/remote-bindings", () => ({
@@ -77,6 +77,8 @@ test("loads cloudflare.config.ts from the project root", async ({
 					entrypoint: "./index.ts",
 					env: {
 						MY_TEXT: { type: "text", value: "from the new config" },
+						// Assets bindings have no directory in \`cloudflare.config.ts\`
+						ASSETS: { type: "assets" },
 					},
 				},
 			};
@@ -669,6 +671,11 @@ describe("validation", () => {
 		expect(await result.exitCode).toBe(1);
 		expect(result.stderr).toMatch("Invalid `cloudflare.config.ts`");
 		expect(result.stderr).toMatch("→ at worker.compatibilityDate");
+		// Reported once, and not as invalid pool options
+		expect(result.stderr.split("Invalid `cloudflare.config.ts`")).toHaveLength(
+			2
+		);
+		expect(result.stderr).not.toMatch("Unexpected options in project");
 	});
 });
 
@@ -678,14 +685,14 @@ describe("remote bindings", () => {
 	let project: TestProject;
 
 	beforeEach(() => {
-		// Records whether Wrangler was imported. Registered after
+		// Records whether Wrangler config helpers were imported. Registered after
 		// `vi.resetModules()`, so it runs again on each test's first import.
 		vi.resetModules();
-		vi.doMock("wrangler", () => {
-			state.wranglerImported = true;
+		vi.doMock("@cloudflare/dev-helpers/miniflare-options", () => {
+			state.wranglerHelpersImported = true;
 			return {};
 		});
-		state.wranglerImported = false;
+		state.wranglerHelpersImported = false;
 		project = {
 			name: "test",
 			config: { root: process.cwd() },
@@ -699,7 +706,7 @@ describe("remote bindings", () => {
 		});
 	});
 
-	it("uses cf credentials with `config`, without Wrangler", async ({
+	it("uses cf credentials with `config`, without loading Wrangler config helpers", async ({
 		expect,
 	}) => {
 		// A config function, so the account follows the mode between parses
@@ -742,17 +749,17 @@ describe("remote bindings", () => {
 		// the account changes
 		expect(sameAuth.key).toBe(auth.key);
 		expect(stagingAuth.key).not.toBe(auth.key);
-		await expect(auth.hook()).resolves.toEqual({
+		await expect(auth.hook({ complianceRegion: undefined })).resolves.toEqual({
 			accountId: "cf-account-id",
 			apiToken: { apiToken: "cf-token" },
 		});
-		await stagingAuth.hook();
+		await stagingAuth.hook({ complianceRegion: undefined });
 		expect(requireAuth.mock.calls).toEqual([
 			[{ account_id: "test-account" }],
 			[{ account_id: "staging-account" }],
 		]);
 		expect(resolveProfile).toHaveBeenCalledWith({ cwd: process.cwd() });
-		expect(state.wranglerImported).toBe(false);
+		expect(state.wranglerHelpersImported).toBe(false);
 	});
 
 	it("rejects `miniflare` remote bindings on another proxy session", async ({

@@ -9,10 +9,7 @@ available on PATH. Miniflare checks the Git version at local startup and gives
 installation or upgrade instructions if needed. A Node worker thread runs the
 native Git backend. Like every other binding, an Artifacts binding uses the
 remote proxy only when `dev.remote` is `true` and the Worker has a remote proxy
-connection string; otherwise it uses local storage. The tools resolve the
-Artifacts default (deployed unless `remote: false`) before they reach
-Miniflare: Wrangler sets `dev.remote` when converting its config, and
-`resolveLocalBindings()` does it for `cloudflare.config.ts`. We plan to
+connection string; otherwise it uses local storage. We plan to
 open-source a JavaScript Git engine in the future; it is not included in this
 version.
 
@@ -30,7 +27,7 @@ sequenceDiagram
     Dev->>MF: Configure Artifacts binding
     MF->>Plugin: getBindings()
     Plugin->>Plugin: Select local and validate namespace
-    Plugin-->>MF: Bind to local namespace entrypoint
+    Plugin-->>MF: Wrapped binding around the local namespace entrypoint
     MF->>Plugin: getServices()
     Plugin->>Plugin: Verify host Git is available on PATH
     Plugin->>Controller: get(Git storage path)
@@ -41,16 +38,48 @@ sequenceDiagram
     MF->>Workerd: Start configured services and socket
 ```
 
-`getBindings()` routes each local binding to a namespace-scoped service.
+`getBindings()` routes each local binding to a namespace-scoped service through
+a wrapped binding (`wrapped-binding.worker.ts`) that runs in the caller's
+isolate. The binding Worker and Durable Object return `{ ok, value | error }`
+outcomes, and the wrapper throws `ArtifactsError` there: an exception thrown
+across a workerd RPC boundary is logged as uncaught under `--verbose`, which
+Workers Vitest enables, even when the caller catches it.
 `getServices()` creates the binding Worker, namespace Durable Object, persistent
 metadata disk, internal Git backend service, and Git socket. The controller
 reuses a sidecar per Git storage path and closes it when Miniflare is disposed.
+Git clients don't connect to workerd directly: the controller listens on the
+namespace's Git port (`git-relay.ts`) and forwards each connection to the Git
+socket, which workerd binds to a port of its own choosing. Choosing a free port
+for workerd to bind later would let another process take it first. The
+controller records the Git port in `git-port` next to the namespace's storage
+and listens on it again on the next start while it is free, so clones keep
+their `origin`.
 The socket used by Git clients and the sidecar's private HTTP listener are
 **different endpoints**. If the sidecar exits after startup, the controller
 forgets its endpoint and warns; an explicit Miniflare configuration reload
 reconnects, but existing workerd connections do not recover automatically.
 Restart the dev server or reload its configuration if Git operations stop
 working after a sidecar exit.
+
+## Local Explorer API
+
+Ordinary dev sessions only host Artifacts namespaces bound by their Workers.
+With `unsafeEnableSharedStorage` (as `cf --local` uses), Miniflare also
+discovers namespaces recorded in `namespace.json` under `<persist>/artifacts/`
+plus `default`. If a live peer in the dev registry already hosts a namespace on
+the same canonical Artifacts persistence root, Miniflare skips starting local
+metadata/Git storage for that namespace and forwards explorer RPC calls directly
+to the peer's `LocalArtifactsExplorer` entrypoint, keeping one storage owner per
+namespace. If Git is unavailable, only locally-started unbound namespaces are
+skipped, and the Artifacts routes return `503` when no namespace is available.
+
+Each locally hosted namespace advertises its service name in the dev registry
+and exposes a `LocalArtifactsExplorer` entrypoint, which reuses the binding's
+operations and adds REST-only views: repository IDs, namespace summaries, fork
+object counts, and token revocation by ID. Locally-started unbound namespaces
+keep the recorded Git port in their remote URLs even when another process holds
+it, so a standalone `cf --local` returns the URL a later dev server serves, and
+never rewrites `git-port`.
 
 ## Local binding RPC
 
@@ -141,7 +170,10 @@ secret; the client's `Authorization` header is removed before that hop. For a
 successful push, the Durable Object refreshes repository metadata before
 returning the response. The sidecar uses native `git http-backend` for Git smart
 HTTP rather than reproducing Git's pack protocol. All native Git commands
-(including the HTTP backend) override repository-local hook configuration.
+override repository-local hook configuration. The HTTP backend instead points
+`core.hooksPath` at a private directory with one `pre-receive` hook, which
+rejects pushes containing a blob over the 32 MiB per-file limit; reads of a
+larger blob written outside the binding fail with `MEMORY_LIMIT`.
 A failed deletion leaves an inaccessible, persisted tombstone, so retrying
 `delete()` or creating the same name can finish native Git cleanup even after a
 process restart.

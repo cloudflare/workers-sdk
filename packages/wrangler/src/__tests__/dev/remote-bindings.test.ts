@@ -24,7 +24,7 @@ import { runWrangler } from "../helpers/run-wrangler";
 import type { Binding } from "../../api";
 import type { StartDevOptions } from "../../dev";
 import type { StartRemoteProxySessionOptions } from "@cloudflare/remote-bindings";
-import type { RawConfig } from "@cloudflare/workers-utils";
+import type { RawConfig } from "@cloudflare/workers-utils/config";
 import type { RemoteProxyConnectionString, V4WorkerOptions } from "miniflare";
 
 const devReadyTimeout = process.platform === "win32" ? 30_000 : 5_000;
@@ -402,6 +402,49 @@ describe("dev with remote bindings", { concurrent: false, retry: 2 }, () => {
 			],
 		},
 		{
+			name: "realtimekit app",
+			config: {
+				realtimekit: [
+					{
+						binding: "RTK",
+						app_id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+						remote: true,
+					},
+				],
+			},
+			expectedProxyWorkerBindings: {
+				RTK: {
+					app_id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+					remote: true,
+					type: "realtimekit",
+				},
+			},
+			expectedWorkerOptions: [
+				expect.objectContaining({
+					realtimekit: {
+						RTK: {
+							app_id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+							remoteProxyConnectionString,
+						},
+					},
+				}),
+			],
+		},
+		{
+			name: "otlp",
+			config: {
+				otlp: { binding: "OTLP", remote: true },
+			},
+			expectedProxyWorkerBindings: {
+				OTLP: { remote: true, type: "otlp" },
+			},
+			expectedWorkerOptions: [
+				expect.objectContaining({
+					otlp: { binding: "OTLP", remoteProxyConnectionString },
+				}),
+			],
+		},
+		{
 			name: "r2 bucket",
 			config: {
 				r2_buckets: [
@@ -543,7 +586,6 @@ describe("dev with remote bindings", { concurrent: false, retry: 2 }, () => {
 					artifacts: {
 						MY_ARTIFACTS: {
 							namespace: "default",
-							remote: true,
 							remoteProxyConnectionString,
 						},
 					},
@@ -644,7 +686,6 @@ describe("dev with remote bindings", { concurrent: false, retry: 2 }, () => {
 		expect(proxyWorkerBindings).toEqual(undefined);
 
 		// Let's make a fetch to the worker to prove it's running before we update the config to add the bindings
-		// This also should give the config file watching time to settle.
 		const url = match?.groups?.url;
 		if (url === undefined) {
 			throw new Error("No URL found in output");
@@ -709,7 +750,8 @@ describe("dev with remote bindings", { concurrent: false, retry: 2 }, () => {
 			() => std.out.match(/Ready on (?<url>http:\/\/[^:]+:\d{4}.+)/),
 			{ timeout: devReadyTimeout }
 		);
-		// Give the config file watching time to settle
+		// By the time `wrangler dev` is ready it is watching the config file, so
+		// the edits below need no delay before them.
 		const url = match?.groups?.url;
 		assert(url);
 		expect((await fetch(url)).ok).toBe(true);
@@ -740,41 +782,51 @@ describe("dev with remote bindings", { concurrent: false, retry: 2 }, () => {
 		await wranglerStopped;
 	});
 
-	it("routes Artifacts remotely when remote is omitted", async ({ expect }) => {
+	it("routes Artifacts locally when remote is omitted, warning once across config reloads", async ({
+		expect,
+	}) => {
+		const writeConfig = (vars: Record<string, string>) =>
+			seed({
+				"wrangler.jsonc": JSON.stringify({
+					name: "worker",
+					main: "index.js",
+					compatibility_date: "2025-01-01",
+					artifacts: [{ binding: "MY_ARTIFACTS", namespace: "default" }],
+					vars,
+				}),
+			});
+		await writeConfig({});
 		await seed({
-			"wrangler.jsonc": JSON.stringify({
-				name: "worker",
-				main: "index.js",
-				compatibility_date: "2025-01-01",
-				artifacts: [{ binding: "MY_ARTIFACTS", namespace: "default" }],
-			}),
 			"index.js": `export default { fetch() { return new Response("hello") } }`,
 		});
-		const wranglerStopped = runWrangler("dev --port=0 --inspector-port=0");
+		const wranglerStopped = runWrangler("dev --port=0 --inspector-port=0", {
+			// Config changes only reload when config watching is enabled
+			WRANGLER_CI_DISABLE_CONFIG_WATCHING: "false",
+		});
 		await vi.waitFor(() => expect(std.out).toMatch(/Ready/), {
 			timeout: devReadyTimeout,
 		});
-		expect(startRemoteProxySessionCallCount).toBe(1);
-		expect(proxyWorkerBindings).toEqual({
-			MY_ARTIFACTS: expect.objectContaining({
-				type: "artifacts",
-				namespace: "default",
-			}),
-		});
+		expect(startRemoteProxySessionCallCount).toBe(0);
 		expect(workerOptions).toEqual([
 			expect.objectContaining({
 				artifacts: {
 					MY_ARTIFACTS: {
 						namespace: "default",
-						remote: undefined,
-						remoteProxyConnectionString,
+						remoteProxyConnectionString: undefined,
 					},
 				},
 			}),
 		]);
-		expect(std.warn).toContain(
-			"Artifacts binding MY_ARTIFACTS uses the deployed resource. Set `remote: false` to use the local simulator, or `remote: true` to silence this warning."
+
+		// A config reload doesn't repeat the warning.
+		await writeConfig({ EDIT: "1" });
+		await vi.waitFor(
+			() => expect(workerOptions[0]).toMatchObject({ bindings: { EDIT: "1" } }),
+			{ timeout: devReadyTimeout }
 		);
+		const warning =
+			"Artifacts binding MY_ARTIFACTS uses the local simulator by default. Set `remote: true` to use deployed repos, or `remote: false` to silence this warning.";
+		expect(std.warn.split(warning)).toHaveLength(2);
 		await stopWrangler();
 		await wranglerStopped;
 	});

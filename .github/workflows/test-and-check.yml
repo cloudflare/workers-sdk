@@ -27,13 +27,13 @@ jobs:
     steps:
       - run: curl -X POST https://devprod-status-bot.devprod.workers.dev/pr-project/workers-sdk/${{ github.event.number }}
 
-  check:
+  check-repo:
     timeout-minutes: 30
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-checks
       cancel-in-progress: ${{ github.head_ref != 'changeset-release/main' }}
 
-    name: "Checks"
+    name: "Checks (repository, types, and lint)"
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repo
@@ -51,38 +51,77 @@ jobs:
           turbo-signature: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
 
       - name: Check the changesets
-        run: node -r esbuild-register tools/deployments/validate-changesets.ts
+        run: node tools/deployments/validate-changesets.ts
 
-      - name: Check for errors
-        run: pnpm run check --summarize
+      - name: Check repository
+        run: pnpm run check:repo
         env:
           CI_OS: ${{ runner.os }}
           NODE_OPTIONS: "--max_old_space_size=8192"
 
+      - name: Check lint and formatting
+        run: pnpm exec dotenv -- turbo check:lint check:format
+        env:
+          CI_OS: ${{ runner.os }}
+          NODE_OPTIONS: "--max_old_space_size=8192"
+
+      # The repository check above builds the packages before these checks run.
+      - name: Check Wrangler build output
+        run: node tools/test/check-built-entry-points.ts wrangler
+
+      - name: Check Vite plugin build output
+        run: node tools/test/check-built-entry-points.ts vite-plugin-cloudflare
+
+      # One tsrs run checks every package's type-check projects in a few
+      # seconds, so it shares this job's build instead of needing its own runners.
+      # This step and the ones after it run even when an earlier check failed, so
+      # one failure doesn't hide the others. It runs before the OpenAPI check,
+      # which regenerates files in place.
+      - name: Check types
+        if: ${{ !cancelled() }}
+        run: pnpm run check:type
+        env:
+          CI_OS: ${{ runner.os }}
+
       - name: Filter changed paths
+        if: ${{ !cancelled() }}
         uses: dorny/paths-filter@fbd0ab8f3e69293af611ebaee6363fc25e6d187d # v4.0.1
         id: changes
         with:
+          # Detect changes with local git: a single transient GitHub API error would fail the job
+          token: ""
           filters: |
             miniflare_openapi:
               - 'packages/miniflare/src/workers/local-explorer/openapi.local.json'
               - 'packages/miniflare/src/workers/local-explorer/generated/**'
-              - 'packages/miniflare/scripts/openapi-filter-config.ts'
-              - 'packages/miniflare/scripts/filter-openapi.ts'
-              - 'packages/miniflare/scripts/check-generate-api.ts'
+              - 'packages/miniflare/scripts/openapi-filter-config.mts'
+              - 'packages/miniflare/scripts/filter-openapi.mts'
+              - 'packages/miniflare/scripts/check-generate-api.mts'
               - 'packages/miniflare/openapi-ts.config.ts'
 
       - name: Check generated OpenAPI types are up to date
-        if: steps.changes.outputs.miniflare_openapi == 'true'
+        if: ${{ !cancelled() && steps.changes.outputs.miniflare_openapi == 'true' }}
         run: pnpm -F miniflare check:generate-api
 
       # Check for old Node.js version warnings and errors
       - name: Use Node.js v20
+        if: ${{ !cancelled() }}
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
           node-version: 20
 
-      - name: Check for error message on Node.js < v22.12
+      - name: Check for error message on Node.js v20
+        if: ${{ !cancelled() }}
+        run: node packages/wrangler/src/__tests__/test-old-node-version.js error
+
+      - name: Use Node.js v22.18
+        if: ${{ !cancelled() }}
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: "22.18.0"
+
+      - name: Check for error message just below the Node.js minimum
+        if: ${{ !cancelled() }}
         run: node packages/wrangler/src/__tests__/test-old-node-version.js error
 
       - name: Upload turbo logs
@@ -91,6 +130,59 @@ jobs:
         with:
           name: turbo-runs-checks
           path: .turbo/runs
+
+  # Packing and type-checking the published packages takes ~40s, which made
+  # the repository checks job the slowest job in cached runs.
+  check-packed-types:
+    timeout-minutes: 30
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-check-packed-types
+      cancel-in-progress: ${{ github.head_ref != 'changeset-release/main' }}
+
+    name: "Checks (packed types)"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Install Dependencies
+        uses: ./.github/actions/install-dependencies
+        with:
+          filter: wrangler... miniflare... @cloudflare/workers-sdk
+          turbo-api: ${{ secrets.TURBO_API }}
+          turbo-team: ${{ secrets.TURBO_TEAM }}
+          turbo-token: ${{ secrets.TURBO_TOKEN }}
+          turbo-signature: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
+
+      # Builds every package that `test:packed-types` packs.
+      - name: Build Wrangler and Miniflare
+        run: pnpm exec dotenv -- turbo build --filter=wrangler --filter=miniflare
+        env:
+          CI_OS: ${{ runner.os }}
+
+      - name: Check packed Wrangler and Miniflare types
+        run: pnpm run test:packed-types
+
+  # Keep one stable required check for the repository checks.
+  check:
+    needs: [check-repo, check-packed-types]
+    if: always()
+    timeout-minutes: 5
+    name: "Checks"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all checks to pass
+        env:
+          REPO_RESULT: ${{ needs.check-repo.result }}
+          PACKED_TYPES_RESULT: ${{ needs.check-packed-types.result }}
+        run: |
+          if [ "$REPO_RESULT" != "success" ] || [ "$PACKED_TYPES_RESULT" != "success" ]; then
+            echo "Checks did not all pass: repository=$REPO_RESULT packed-types=$PACKED_TYPES_RESULT"
+            exit 1
+          fi
 
   test-partitions:
     timeout-minutes: 30
@@ -102,64 +194,284 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - macos-latest
-          - ubuntu-latest
-          - windows-latest
-        suite:
-          - packages-and-tools
-          - integrations
-          - runtime
-          - fixtures
-          - dev-registry
-        shard: [1, 2]
-        exclude:
-          # The other packages run once per OS; tools and release source maps
-          # are tested on Linux only.
-          # dev-registry starts independently to avoid a long tail of fixtures.
-          - suite: packages-and-tools
-            shard: 2
-          - suite: integrations
-            shard: 2
-          - suite: dev-registry
-            shard: 2
+        # One row per partition. `shards` is the partition count for that suite on
+        # that OS: runtime uses Vitest file shards, fixtures use whole-package shards
+        # balanced by `tools/test/run-fixture-shard.ts`. Counts keep each partition
+        # near the same wall time; macOS and Windows runners are slower than Linux.
+        # macOS uses paid `macos-latest-xlarge` runners: standard macOS runners
+        # spent 2-4 minutes installing dependencies even with a warm cache. They are
+        # arm64 like `macos-latest`, so they share its cache keys.
+        # dev-registry runs alone so it cannot queue behind other fixtures.
         include:
-          - os: macos-latest
-            description: macOS
-            runtime-shards: 2
-          - os: ubuntu-latest
-            description: Linux
-            runtime-shards: 2
-          - os: windows-latest
-            description: Windows
-            runtime-shards: 3
-          # The Windows runtime partitions take longer than the other OSes.
-          - os: windows-latest
-            description: Windows
-            suite: runtime
-            shard: 3
-            runtime-shards: 3
-
+          - {
+              os: ubuntu-latest,
+              description: Linux,
+              suite: packages-and-tools,
+              shard: 1,
+              shards: 1,
+            }
+          - {
+              os: ubuntu-latest,
+              description: Linux,
+              suite: integrations,
+              shard: 1,
+              shards: 1,
+            }
+          - {
+              os: ubuntu-latest,
+              description: Linux,
+              suite: runtime,
+              shard: 1,
+              shards: 3,
+            }
+          - {
+              os: ubuntu-latest,
+              description: Linux,
+              suite: runtime,
+              shard: 2,
+              shards: 3,
+            }
+          - {
+              os: ubuntu-latest,
+              description: Linux,
+              suite: runtime,
+              shard: 3,
+              shards: 3,
+            }
+          - {
+              os: ubuntu-latest,
+              description: Linux,
+              suite: fixtures,
+              shard: 1,
+              shards: 3,
+            }
+          - {
+              os: ubuntu-latest,
+              description: Linux,
+              suite: fixtures,
+              shard: 2,
+              shards: 3,
+            }
+          - {
+              os: ubuntu-latest,
+              description: Linux,
+              suite: fixtures,
+              shard: 3,
+              shards: 3,
+            }
+          - {
+              os: ubuntu-latest,
+              description: Linux,
+              suite: dev-registry,
+              shard: 1,
+              shards: 1,
+            }
+          - {
+              os: macos-latest-xlarge,
+              description: macOS,
+              suite: packages-and-tools,
+              shard: 1,
+              shards: 1,
+            }
+          - {
+              os: macos-latest-xlarge,
+              description: macOS,
+              suite: integrations,
+              shard: 1,
+              shards: 1,
+            }
+          - {
+              os: macos-latest-xlarge,
+              description: macOS,
+              suite: runtime,
+              shard: 1,
+              shards: 4,
+            }
+          - {
+              os: macos-latest-xlarge,
+              description: macOS,
+              suite: runtime,
+              shard: 2,
+              shards: 4,
+            }
+          - {
+              os: macos-latest-xlarge,
+              description: macOS,
+              suite: runtime,
+              shard: 3,
+              shards: 4,
+            }
+          - {
+              os: macos-latest-xlarge,
+              description: macOS,
+              suite: runtime,
+              shard: 4,
+              shards: 4,
+            }
+          - {
+              os: macos-latest-xlarge,
+              description: macOS,
+              suite: fixtures,
+              shard: 1,
+              shards: 3,
+            }
+          - {
+              os: macos-latest-xlarge,
+              description: macOS,
+              suite: fixtures,
+              shard: 2,
+              shards: 3,
+            }
+          - {
+              os: macos-latest-xlarge,
+              description: macOS,
+              suite: fixtures,
+              shard: 3,
+              shards: 3,
+            }
+          - {
+              os: macos-latest-xlarge,
+              description: macOS,
+              suite: dev-registry,
+              shard: 1,
+              shards: 1,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: packages-and-tools,
+              shard: 1,
+              shards: 1,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: integrations,
+              shard: 1,
+              shards: 1,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: runtime,
+              shard: 1,
+              shards: 7,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: runtime,
+              shard: 2,
+              shards: 7,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: runtime,
+              shard: 3,
+              shards: 7,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: runtime,
+              shard: 4,
+              shards: 7,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: runtime,
+              shard: 5,
+              shards: 7,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: runtime,
+              shard: 6,
+              shards: 7,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: runtime,
+              shard: 7,
+              shards: 7,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: fixtures,
+              shard: 1,
+              shards: 3,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: fixtures,
+              shard: 2,
+              shards: 3,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: fixtures,
+              shard: 3,
+              shards: 3,
+            }
+          - {
+              os: windows-latest,
+              description: Windows,
+              suite: dev-registry,
+              shard: 1,
+              shards: 1,
+            }
     runs-on: ${{ matrix.os }}
     steps:
+      # Tests do not read the repository's history. The path filter below
+      # fetches the base commits it needs, so a full-history checkout only
+      # added time: ~24s on Windows.
       - name: Checkout Repo
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
 
       - name: Filter changed paths
         uses: dorny/paths-filter@fbd0ab8f3e69293af611ebaee6363fc25e6d187d # v4.0.1
         id: changes
         with:
+          # Detect changes with local git: a single transient GitHub API error would fail the job
+          token: ""
           filters: |
             everything_but_markdown:
               - '!**/*.md'
 
+      # Fixture partitions install only their shard's fixtures and workspace
+      # dependencies. This runs on the runner's own Node.js, before anything
+      # is installed, so the script must not import installed packages.
+      - name: Select fixture dependencies
+        if: steps.changes.outputs.everything_but_markdown == 'true' && (matrix.suite == 'fixtures' || matrix.suite == 'dev-registry')
+        id: fixture-install
+        shell: bash
+        env:
+          FIXTURE_GROUP: ${{ matrix.suite == 'dev-registry' && 'dev-registry' || 'remaining' }}
+          TEST_SHARD: ${{ format('{0}/{1}', matrix.shard, matrix.shards) }}
+        # Assign first so that a selection error fails this step, instead of
+        # falling back to a full install.
+        run: |
+          filter=$(node tools/test/fixture-shard.mts --group="$FIXTURE_GROUP" --shard="$TEST_SHARD")
+          echo "filter=$filter" >> "$GITHUB_OUTPUT"
+
+      # Runtime partitions only need Wrangler, Miniflare, and their workspace
+      # dependencies: 1,320 of 2,062 packages. Linking and building
+      # dependencies is slowest on Windows and macOS.
       - name: Install Dependencies
         if: steps.changes.outputs.everything_but_markdown == 'true'
         uses: ./.github/actions/install-dependencies
         with:
+          filter: ${{ matrix.suite == 'runtime' && 'wrangler... miniflare... @cloudflare/workers-sdk' || steps.fixture-install.outputs.filter || '' }}
           turbo-api: ${{ secrets.TURBO_API }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
           turbo-token: ${{ secrets.TURBO_TOKEN }}
@@ -197,6 +509,20 @@ jobs:
             ~/.cache/.wrangler/chrome
             ~/Library/Caches/.wrangler/chrome
             ~/AppData/Local/xdg.cache/.wrangler/chrome
+
+      # Playwright browsers for the fixtures with browser tests. Downloading them
+      # took up to 9 minutes on macOS. `warm-caches.yml` saves them on `main`
+      # with the same key and paths; PR runs only restore.
+      - name: Restore Playwright browsers
+        if: steps.changes.outputs.everything_but_markdown == 'true' && matrix.suite == 'fixtures'
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: playwright-${{ runner.os }}-
+          path: |
+            ~/.cache/ms-playwright
+            ~/Library/Caches/ms-playwright
+            ~/AppData/Local/ms-playwright
 
       - name: Run tests (tools only)
         # tools _only_ needs to be tested on Linux because they're only intended to run in CI
@@ -241,14 +567,14 @@ jobs:
 
       - name: Run tests (Wrangler and Miniflare shard)
         if: steps.changes.outputs.everything_but_markdown == 'true' && matrix.suite == 'runtime'
-        # Use Vitest's complete file partition: three shards on Windows, two elsewhere.
+        # Use Vitest's complete file partition, sized per OS in the matrix.
         # Keep Miniflare's single worker and Wrangler's per-file isolation.
         run: |
           mkdir -p .turbo/ci-logs
           pnpm run test:ci:logged .turbo/ci-logs/runtime.log run test:ci --summarize --log-order=stream --concurrency=2 --filter=wrangler --filter=miniflare
         shell: bash
         env:
-          CI_TEST_SHARD: ${{ format('{0}/{1}', matrix.shard, matrix.runtime-shards) }}
+          CI_TEST_SHARD: ${{ format('{0}/{1}', matrix.shard, matrix.shards) }}
           NODE_OPTIONS: "--max_old_space_size=8192"
           WRANGLER_LOG_PATH: ${{ runner.temp }}/wrangler-debug-logs/
           TEST_REPORT_PATH: ${{ runner.temp }}/test-report/packages/index.html
@@ -269,13 +595,13 @@ jobs:
         if: steps.changes.outputs.everything_but_markdown == 'true' && matrix.suite == 'fixtures'
         # Browser Run fixture is disabled on Ubuntu because of https://pptr.dev/troubleshooting#issues-with-apparmor-on-ubuntu
         # Partition whole packages so their custom test scripts still run in full.
-        # Each runner keeps concurrency=2 to limit workerd resource contention.
+        # Each runner runs three fixtures at a time (`tools/test/run-fixture-shard.ts`).
         run: |
           mkdir -p .turbo/ci-logs
-          pnpm run test:ci:logged .turbo/ci-logs/fixtures.log run test:ci:fixtures --group=remaining --shard="$TEST_SHARD/2"
+          pnpm run test:ci:logged .turbo/ci-logs/fixtures.log run test:ci:fixtures --group=remaining --shard="$TEST_SHARD"
         shell: bash
         env:
-          TEST_SHARD: ${{ matrix.shard }}
+          TEST_SHARD: ${{ format('{0}/{1}', matrix.shard, matrix.shards) }}
           NODE_OPTIONS: "--max_old_space_size=8192"
           WRANGLER_LOG_PATH: ${{ runner.temp }}/wrangler-debug-logs/
           TEST_REPORT_PATH: ${{ runner.temp }}/test-report/index.html
@@ -330,7 +656,7 @@ jobs:
 
       - name: Report test retries
         if: always() && steps.changes.outputs.everything_but_markdown == 'true'
-        run: node -r esbuild-register tools/test/report-test-retries.ts
+        run: node tools/test/report-test-retries.ts
 
       - name: Upload turbo logs
         if: always()
