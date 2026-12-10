@@ -68,6 +68,7 @@ const deploymentResource = {
 
 const buildResult: PreviewBuildOutput["buildResult"] = {
 	resolvedEntryPointPath: "/tmp/index.js",
+	mainModuleName: "index.js",
 	bundleType: "esm",
 	content: "export default {};",
 	modules: [],
@@ -599,6 +600,7 @@ describe("previewBuildOutput", () => {
 				buildResult: {
 					...buildResult,
 					resolvedEntryPointPath: "/tmp/bundle/server/index.js",
+					mainModuleName: "server/index.js",
 					content: 'import "./chunk.js";',
 					modules: [
 						{

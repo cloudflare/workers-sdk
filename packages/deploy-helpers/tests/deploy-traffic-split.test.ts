@@ -85,6 +85,7 @@ const buildResult = {
 	dependencies: {},
 	modules: [],
 	resolvedEntryPointPath: "index.js",
+	mainModuleName: "index.js",
 	sourceMaps: undefined,
 } satisfies WorkerBuildResult;
 const confirmTrafficSplitReplacement =

@@ -186,6 +186,7 @@ describe("deploy container source", () => {
 			dependencies: {},
 			modules: [],
 			resolvedEntryPointPath: "index.js",
+			mainModuleName: "index.js",
 			sourceMaps: undefined,
 		} satisfies WorkerBuildResult;
 
