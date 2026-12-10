@@ -1,7 +1,7 @@
 {
 	"name": "@cloudflare/build-output-utils",
-	"version": "0.9.10",
-	"description": "Utilities for reading and writing the Build Output Specification directory. This is not yet stable enough for external use — APIs may change without notice.",
+	"version": "1.0.1",
+	"description": "Utilities for reading and writing the Build Output Specification directory.",
 	"homepage": "https://github.com/cloudflare/workers-sdk/tree/main/packages/build-output-utils#readme",
 	"bugs": {
 		"url": "https://github.com/cloudflare/workers-sdk/issues"
@@ -25,7 +25,7 @@
 	},
 	"scripts": {
 		"build": "tsdown",
-		"check:type": "tsc",
+		"check:type": "tsrs",
 		"dev": "tsdown --watch",
 		"test:ci": "vitest run",
 		"test:watch": "vitest"
@@ -37,7 +37,7 @@
 		"@cloudflare/workers-tsconfig": "workspace:*",
 		"@cloudflare/workers-types": "catalog:default",
 		"@cloudflare/workers-utils": "workspace:*",
-		"tsdown": "0.16.3",
+		"tsdown": "catalog:default",
 		"typescript": "catalog:default",
 		"vitest": "catalog:default"
 	},

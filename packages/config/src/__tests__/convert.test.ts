@@ -1,6 +1,6 @@
 import { describe, it } from "vitest";
 import { convertToWranglerConfig } from "../convert";
-import type { ParsedInputConfig } from "../schema";
+import type { ParsedCloudflareConfig } from "../schema";
 
 const baseWorker = {
 	name: "my-worker",
@@ -19,7 +19,7 @@ describe("convertToWranglerConfig", () => {
 					workersDev: true,
 					previewUrls: false,
 					logpush: true,
-					firstPartyWorker: false,
+					experimental: { firstPartyWorker: false },
 				},
 				containers: [],
 			});
@@ -128,6 +128,47 @@ describe("convertToWranglerConfig", () => {
 			});
 		});
 
+		it("maps Images URL transformations without a binding", ({ expect }) => {
+			const result = convertToWranglerConfig({
+				worker: {
+					...baseWorker,
+					images: { urlTransformations: { enabled: true } },
+				},
+				containers: [],
+			});
+
+			expect(result.images).toEqual({
+				url_transformations: { enabled: true },
+			});
+		});
+
+		it("merges Images URL transformations with the Images binding", ({
+			expect,
+		}) => {
+			const result = convertToWranglerConfig({
+				worker: {
+					...baseWorker,
+					images: {
+						urlTransformations: {
+							enabled: true,
+							allowedOrigins: ["*.example.com"],
+						},
+					},
+					env: { IMAGES: { type: "images", dev: { remote: true } } },
+				},
+				containers: [],
+			});
+
+			expect(result.images).toEqual({
+				binding: "IMAGES",
+				remote: true,
+				url_transformations: {
+					enabled: true,
+					allowed_origins: ["*.example.com"],
+				},
+			});
+		});
+
 		it("passes cache through unchanged", ({ expect }) => {
 			expect(
 				convertToWranglerConfig({
@@ -210,9 +251,10 @@ describe("convertToWranglerConfig", () => {
 					env: {
 						MY_AI: { type: "ai" },
 						MY_BROWSER: { type: "browser" },
-						MY_ANALYTICS: { type: "analytics" },
+						MY_ANALYTICS: { type: "analytics-sql" },
 						MY_IMAGES: { type: "images" },
 						MY_MEDIA: { type: "media" },
+						MY_OTLP: { type: "otlp" },
 						MY_STREAM: { type: "stream" },
 						MY_VM: { type: "version-metadata" },
 					},
@@ -224,6 +266,7 @@ describe("convertToWranglerConfig", () => {
 			expect(result.analytics).toEqual({ binding: "MY_ANALYTICS" });
 			expect(result.images).toEqual({ binding: "MY_IMAGES" });
 			expect(result.media).toEqual({ binding: "MY_MEDIA" });
+			expect(result.otlp).toEqual({ binding: "MY_OTLP" });
 			expect(result.stream).toEqual({ binding: "MY_STREAM" });
 			expect(result.version_metadata).toEqual({ binding: "MY_VM" });
 		});
@@ -239,6 +282,17 @@ describe("convertToWranglerConfig", () => {
 				containers: [],
 			});
 			expect(result.ai).toEqual({ binding: "MY_AI", remote: true });
+		});
+
+		it("includes the remote flag on otlp", ({ expect }) => {
+			const result = convertToWranglerConfig({
+				worker: {
+					...baseWorker,
+					env: { OTLP: { type: "otlp", dev: { remote: true } } },
+				},
+				containers: [],
+			});
+			expect(result.otlp).toEqual({ binding: "OTLP", remote: true });
 		});
 	});
 
@@ -421,16 +475,17 @@ describe("convertToWranglerConfig", () => {
 			]);
 		});
 
-		it("maps pipeline.name to stream", ({ expect }) => {
+		it("maps pipeline.streamId to stream", ({ expect }) => {
+			const streamId = "0123456789abcdef0123456789abcdef";
 			const result = convertToWranglerConfig({
 				worker: {
 					...baseWorker,
-					env: { MY_PIPE: { type: "pipeline", name: "pipe-1" } },
+					env: { MY_PIPE: { type: "pipeline", streamId } },
 				},
 				containers: [],
 			});
 			expect(result.pipelines).toEqual([
-				{ binding: "MY_PIPE", stream: "pipe-1" },
+				{ binding: "MY_PIPE", stream: streamId },
 			]);
 		});
 
@@ -454,6 +509,31 @@ describe("convertToWranglerConfig", () => {
 				containers: [],
 			});
 			expect(result.flagship).toEqual([{ binding: "F" }]);
+		});
+
+		it("maps realtimeKit.id to app_id and dev.remote to remote", ({
+			expect,
+		}) => {
+			const result = convertToWranglerConfig({
+				worker: {
+					...baseWorker,
+					env: {
+						RTK: {
+							type: "realtime-kit",
+							id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+							dev: { remote: true },
+						},
+					},
+				},
+				containers: [],
+			});
+			expect(result.realtimekit).toEqual([
+				{
+					binding: "RTK",
+					app_id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+					remote: true,
+				},
+			]);
 		});
 
 		it("maps ai-search.name to instance_name", ({ expect }) => {
@@ -638,6 +718,119 @@ describe("convertToWranglerConfig", () => {
 			});
 			expect(result.vpc_services).toEqual([
 				{ binding: "V", service_id: "svc-1" },
+			]);
+		});
+
+		it("maps oidc-token to oidc_tokens, with alg only when set", ({
+			expect,
+		}) => {
+			const result = convertToWranglerConfig({
+				worker: {
+					...baseWorker,
+					env: {
+						API_TOKEN: {
+							type: "oidc-token",
+							audience: "https://api.example.com",
+						},
+						RSA_TOKEN: {
+							type: "oidc-token",
+							audience: "api://token-exchange",
+							alg: "RS256",
+						},
+					},
+				},
+				containers: [],
+			});
+			expect(result.oidc_tokens).toEqual([
+				{ binding: "API_TOKEN", audience: "https://api.example.com" },
+				{
+					binding: "RSA_TOKEN",
+					audience: "api://token-exchange",
+					alg: "RS256",
+				},
+			]);
+		});
+
+		it("maps each federated credential to federated_credentials", ({
+			expect,
+		}) => {
+			const result = convertToWranglerConfig({
+				worker: {
+					...baseWorker,
+					env: {
+						ORDERS_AWS: {
+							type: "federated-credential",
+							provider: "aws",
+							roleArn: "arn:aws:iam::123456789012:role/orders-worker",
+							region: "eu-west-1",
+						},
+						VERTEX: {
+							type: "federated-credential",
+							provider: "gcp",
+							workloadIdentityProvider:
+								"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+							scopes: ["https://www.googleapis.com/auth/cloud-platform"],
+						},
+						ORDERS_RUN: {
+							type: "federated-credential",
+							provider: "gcp",
+							workloadIdentityProvider:
+								"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+							serviceAccount: "orders@my-project.iam.gserviceaccount.com",
+							targetUrl: "https://orders-123.us-central1.run.app",
+						},
+						CLAUDE: {
+							type: "federated-credential",
+							provider: "anthropic",
+							organizationId: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+							federationRuleId: "fdrl_01AbCdEfGh",
+							audience: "https://example.com/claude",
+						},
+						OPENAI: {
+							type: "federated-credential",
+							provider: "openai",
+							identityProviderId: "idp_abc123",
+							serviceAccountId: "svcacct_abc123",
+						},
+					},
+				},
+				containers: [],
+			});
+			expect(result.federated_credentials).toEqual([
+				{
+					binding: "ORDERS_AWS",
+					provider: "aws",
+					role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+					region: "eu-west-1",
+				},
+				{
+					binding: "VERTEX",
+					provider: "gcp",
+					workload_identity_provider:
+						"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+					scopes: ["https://www.googleapis.com/auth/cloud-platform"],
+				},
+				{
+					binding: "ORDERS_RUN",
+					provider: "gcp",
+					workload_identity_provider:
+						"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+					service_account: "orders@my-project.iam.gserviceaccount.com",
+					target_url: "https://orders-123.us-central1.run.app",
+				},
+				{
+					binding: "CLAUDE",
+					provider: "anthropic",
+					organization_id: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+					federation_rule_id: "fdrl_01AbCdEfGh",
+					audience: "https://example.com/claude",
+				},
+				{
+					binding: "OPENAI",
+					provider: "openai",
+					identity_provider_id: "idp_abc123",
+					service_account_id: "svcacct_abc123",
+				},
 			]);
 		});
 
@@ -1209,7 +1402,7 @@ describe("convertToWranglerConfig", () => {
 				exports: {
 					FutureExport: { type: "future" },
 				},
-			} as unknown as NonNullable<ParsedInputConfig["worker"]>;
+			} as unknown as NonNullable<ParsedCloudflareConfig["worker"]>;
 
 			expect(() =>
 				convertToWranglerConfig({ worker: config, containers: [] })
@@ -1583,7 +1776,7 @@ describe("convertToWranglerConfig", () => {
 	});
 
 	describe("tail consumers", () => {
-		it("maps non-streaming consumers to tail_consumers", ({ expect }) => {
+		it("maps tailConsumers to tail_consumers", ({ expect }) => {
 			const result = convertToWranglerConfig({
 				worker: {
 					...baseWorker,
@@ -1595,11 +1788,15 @@ describe("convertToWranglerConfig", () => {
 			expect(result.streaming_tail_consumers).toBeUndefined();
 		});
 
-		it("maps streaming consumers to streaming_tail_consumers", ({ expect }) => {
+		it("maps experimental.streamingTailConsumers to streaming_tail_consumers", ({
+			expect,
+		}) => {
 			const result = convertToWranglerConfig({
 				worker: {
 					...baseWorker,
-					tailConsumers: [{ worker: "stream-worker", streaming: true }],
+					experimental: {
+						streamingTailConsumers: [{ worker: "stream-worker" }],
+					},
 				},
 				containers: [],
 			});
@@ -1609,15 +1806,14 @@ describe("convertToWranglerConfig", () => {
 			expect(result.tail_consumers).toBeUndefined();
 		});
 
-		it("splits a mixed list of consumers into the two arrays", ({ expect }) => {
+		it("maps both kinds of consumer side by side", ({ expect }) => {
 			const result = convertToWranglerConfig({
 				worker: {
 					...baseWorker,
-					tailConsumers: [
-						{ worker: "a" },
-						{ worker: "b", streaming: true },
-						{ worker: "c", streaming: false },
-					],
+					tailConsumers: [{ worker: "a" }, { worker: "c" }],
+					experimental: {
+						streamingTailConsumers: [{ worker: "b" }, { worker: "a" }],
+					},
 				},
 				containers: [],
 			});
@@ -1625,7 +1821,23 @@ describe("convertToWranglerConfig", () => {
 				{ service: "a" },
 				{ service: "c" },
 			]);
-			expect(result.streaming_tail_consumers).toEqual([{ service: "b" }]);
+			expect(result.streaming_tail_consumers).toEqual([
+				{ service: "b" },
+				{ service: "a" },
+			]);
+		});
+
+		it("omits both fields when the lists are empty", ({ expect }) => {
+			const result = convertToWranglerConfig({
+				worker: {
+					...baseWorker,
+					tailConsumers: [],
+					experimental: { streamingTailConsumers: [] },
+				},
+				containers: [],
+			});
+			expect(result).not.toHaveProperty("tail_consumers");
+			expect(result).not.toHaveProperty("streaming_tail_consumers");
 		});
 	});
 
@@ -1639,6 +1851,32 @@ describe("convertToWranglerConfig", () => {
 			});
 
 			expect(result).not.toHaveProperty("containers");
+		});
+
+		it("omits containers when the config has no containers", ({ expect }) => {
+			const result = convertToWranglerConfig({ worker: baseWorker });
+
+			expect(result).not.toHaveProperty("containers");
+		});
+
+		it("omits max_instances when maxInstances isn't set", ({ expect }) => {
+			const result = convertToWranglerConfig({
+				worker: baseWorker,
+				containers: [
+					{
+						name: "default-capacity",
+						image: { reference: "registry.example.com/image:tag" },
+					},
+				],
+			});
+
+			expect(result.containers).toEqual([
+				{
+					name: "default-capacity",
+					image: "registry.example.com/image:tag",
+				},
+			]);
+			expect(result.containers?.[0]).not.toHaveProperty("max_instances");
 		});
 
 		it("converts standard Container exports to Wrangler containers", ({
@@ -1675,7 +1913,7 @@ describe("convertToWranglerConfig", () => {
 					targetInstancePercentage: 50,
 				},
 				unsafe: { experimental: true },
-			} satisfies ParsedInputConfig["containers"][number];
+			} satisfies NonNullable<ParsedCloudflareConfig["containers"]>[number];
 			const referencedContainer = {
 				name: "referenced-container",
 				image: { reference: "registry.example.com/image:tag" },
@@ -1684,7 +1922,7 @@ describe("convertToWranglerConfig", () => {
 					enabled: true,
 					targetInstanceCount: 2,
 				},
-			} satisfies ParsedInputConfig["containers"][number];
+			} satisfies NonNullable<ParsedCloudflareConfig["containers"]>[number];
 			const result = convertToWranglerConfig({
 				worker: baseWorker,
 				containers: [dockerfileContainer, referencedContainer],

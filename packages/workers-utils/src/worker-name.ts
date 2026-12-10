@@ -95,21 +95,30 @@ export function toValidWorkerName(input: string): string {
  *
  * The name is determined by (in order of precedence):
  * 1. The WRANGLER_CI_OVERRIDE_NAME environment variable (for CI environments)
- * 2. The provided project/worker name (if non-empty)
- * 3. The directory basename of the project path
+ * 2. The name in the Wrangler config (if non-empty)
+ * 3. The provided project/worker name (if non-empty)
+ * 4. The directory basename of the project path
  *
- * The resulting name is sanitized to be a valid worker name.
+ * The resulting name is sanitized to be a valid worker name, except for the Wrangler config's
+ * name, which is kept as written because it names an existing Worker.
  *
  * @param projectOrWorkerName An optional project or worker name to use
  * @param projectPath The path to the project directory (used as fallback)
- * @returns A valid worker name
+ * @param options Optional settings
+ * @param options.wranglerConfigName The `name` in the project's Wrangler config, if any
+ * @returns The worker name
  */
 export function getWorkerName(
 	projectOrWorkerName = "",
-	projectPath: string
+	projectPath: string,
+	{ wranglerConfigName }: { wranglerConfigName?: string } = {}
 ): string {
+	const ciOverrideName = getCIOverrideName();
+	if (ciOverrideName === undefined && wranglerConfigName) {
+		return wranglerConfigName;
+	}
 	const rawName =
-		getCIOverrideName() ?? (projectOrWorkerName || basename(projectPath));
+		ciOverrideName ?? (projectOrWorkerName || basename(projectPath));
 
 	return toValidWorkerName(rawName);
 }

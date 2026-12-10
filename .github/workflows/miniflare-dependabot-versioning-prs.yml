@@ -47,7 +47,7 @@ jobs:
         # - PackageJSON: The path to the package JSON being updated by Dependabot
         # - Changeset prefix: The prefix to go on the front of the filename of the generated changeset
         run: >-
-          node -r esbuild-register tools/dependabot/generate-dependabot-pr-changesets.ts
+          node tools/dependabot/generate-dependabot-pr-changesets.ts
           "$PR_NUMBER"
           miniflare,wrangler
           packages/miniflare/package.json

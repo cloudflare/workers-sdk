@@ -58,12 +58,15 @@ jobs:
           PR_NUMBER: ${{ inputs.pr-number }}
 
       - name: Install Dependencies
-        # Defense in depth: do not pass Turbo remote cache credentials and
-        # disable the pnpm store cache so release builds always resolve
-        # packages from the registry and rebuild every task from source,
-        # rather than restoring from a (potentially poisoned) cache.
+        # Defense in depth: do not pass Turbo remote cache credentials, so
+        # release builds rebuild every task from source rather than restoring
+        # from a (potentially poisoned) cache. The install action never caches
+        # the pnpm store, so packages always come from the registry.
         uses: ./.github/actions/install-dependencies
         with:
+          # The action comes from the checked-out PR. Hotfixes for older release
+          # branches still get an action that caches the pnpm store unless this
+          # is set; newer actions ignore it with a warning.
           disable-cache: "true"
 
       - name: Build all packages

@@ -5,5 +5,5 @@
 		"types": ["node"],
 		"jsx": "preserve"
 	},
-	"include": ["../*.d.ts", "**/*.ts", "**/*.tsx", "**/*.js"]
+	"include": ["../*.d.ts", "../src/*.d.ts", "**/*.ts", "**/*.tsx", "**/*.js"]
 }
