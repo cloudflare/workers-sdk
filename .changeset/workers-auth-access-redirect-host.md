@@ -1,6 +1,9 @@
 ---
 "@cloudflare/workers-auth": patch
 "wrangler": patch
+"@cloudflare/vite-plugin": patch
+"@cloudflare/vitest-plugin": patch
+"@cloudflare/test-server": patch
 ---
 
 Only treat a 302 to an `https://<team>.cloudflareaccess.com` URL as a Cloudflare Access redirect
