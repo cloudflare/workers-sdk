@@ -16,30 +16,31 @@ const generate = async (ctx: C3Context) => {
 		pm,
 	]);
 
-	logRaw(""); // newline
+	logRaw("");
 };
 
-const envInterfaceName = "CloudflareBindings";
 const config: TemplateConfig = {
 	configVersion: 1,
 	id: "hono",
 	frameworkCli: "create-hono",
+	// The cf CLI in Hono's Workers starter requires these Node.js versions.
+	frameworkCliNodeVersion: "^22.23.0 || ^24.22.0 || ^26.12.0",
 	displayName: "Hono",
-	copyFiles: {
-		path: "./templates",
-	},
 	platform: "workers",
 	languages: ["ts"],
 	path: "templates/hono/workers",
 	generate,
-	transformPackageJson: async () => ({
-		scripts: {
-			"cf-typegen": `wrangler types --env-interface ${envInterfaceName}`,
-		},
-	}),
+	transformPackageJson: async () => {
+		const { npm } = detectPackageManager();
+		return {
+			scripts: {
+				"cf-typegen": "cf workers types",
+				preview: `${npm} run build && vite preview`,
+			},
+		};
+	},
 	devScript: "dev",
 	deployScript: "deploy",
-	previewScript: "dev",
-	envInterfaceName,
+	previewScript: "preview",
 };
 export default config;

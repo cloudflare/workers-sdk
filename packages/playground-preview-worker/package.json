@@ -1,19 +1,19 @@
 {
 	"name": "@cloudflare/playground-preview-worker",
-	"version": "0.3.5",
+	"version": "0.3.6",
 	"private": true,
 	"scripts": {
 		"build-middleware": "pnpm run build-middleware:common && pnpm run build-middleware:loader",
 		"build-middleware:common": "pnpm dlx esbuild ../wrangler/templates/middleware/common.ts --outfile=src/middleware/common.module.template",
 		"build-middleware:loader": "pnpm dlx esbuild ../wrangler/templates/middleware/loader-modules.ts --outfile=src/middleware/loader.module.template",
-		"check:type": "tsc",
+		"check:type": "tsrs",
 		"deploy": "wrangler deploy",
 		"deploy:testing": "wrangler deploy -e testing",
 		"start": "wrangler dev",
 		"test:e2e": "vitest run --test-timeout 30000"
 	},
 	"dependencies": {
-		"hono": "^4.12.5",
+		"hono": "^4.13.11",
 		"zod": "catalog:default"
 	},
 	"devDependencies": {

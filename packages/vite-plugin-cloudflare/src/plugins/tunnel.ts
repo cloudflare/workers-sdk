@@ -1,14 +1,15 @@
 import { isDeepStrictEqual } from "node:util";
 import { resolveNamedTunnel, startTunnel } from "@cloudflare/workers-utils";
+import { resolveCfComplianceRegion } from "@cloudflare/workers-utils/compliance";
 import getPort from "get-port";
-import { buildPublicUrl } from "miniflare";
 import colors from "picocolors";
 import encodeQR from "qr";
-import { createAuth, createLogger, USER_AGENT } from "../auth";
+import { createLogger, USER_AGENT } from "../auth";
 import { assertIsNotPreview, assertIsPreview } from "../context";
-import { createPlugin, debuglog, toApiComplianceRegion } from "../utils";
+import { createPlugin, debuglog } from "../utils";
 import type { PluginContext } from "../context";
-import type { Config, Tunnel } from "@cloudflare/workers-utils";
+import type { CloudflareAuth } from "@cloudflare/workers-auth/cf";
+import type { Tunnel } from "@cloudflare/workers-utils";
 import type * as vite from "vite";
 
 function createPublicExposureWarning(
@@ -129,8 +130,12 @@ export class TunnelManager {
 		shortcutPressed?: boolean;
 		allowedHosts: true | string[] | undefined;
 		accountId: string | undefined;
-		complianceRegion: Config["compliance_region"];
-		profileDir: string;
+		/**
+		 * The configured `complianceRegion`, if any.
+		 * `CLOUDFLARE_COMPLIANCE_REGION` takes precedence over it, as in cf.
+		 */
+		complianceRegion: "public" | "fedramp-high" | undefined;
+		getAuth: () => CloudflareAuth;
 	}): Promise<string[] | null> {
 		const abortController = new AbortController();
 		const allowedMail = normalizeAllowedMail(options.allowedMail);
@@ -159,12 +164,13 @@ export class TunnelManager {
 			let namedTunnel;
 			if (options.name !== undefined) {
 				const logger = createLogger(this.#logger);
-				const auth = createAuth(options.profileDir, logger);
+				const auth = options.getAuth();
+				const complianceRegion = resolveCfComplianceRegion(
+					options.complianceRegion
+				);
 				const accountId = await auth.requireAuth({
 					...(options.accountId ? { account_id: options.accountId } : {}),
-					...(options.complianceRegion
-						? { compliance_region: options.complianceRegion }
-						: {}),
+					compliance_region: complianceRegion,
 				});
 				namedTunnel = await resolveNamedTunnel(
 					options.name,
@@ -173,7 +179,7 @@ export class TunnelManager {
 						abortSignal: abortController.signal,
 						accountId,
 						apiToken: auth.requireApiToken(),
-						complianceRegion: options.complianceRegion,
+						complianceRegion,
 						logger,
 						userAgent: USER_AGENT,
 					}
@@ -453,6 +459,7 @@ export async function resolvePreviewTunnelOrigin(server: vite.PreviewServer) {
 		}
 	}
 
+	const { buildPublicUrl } = await import("miniflare");
 	return new URL(
 		buildPublicUrl({
 			hostname: host,
@@ -483,12 +490,14 @@ export async function setupDevTunnel(
 		name: tunnel.name,
 		allowedMail: tunnel.allowedMail,
 		accountId: ctx.resolvedPluginConfig.settings.accountId,
-		complianceRegion: toApiComplianceRegion(
-			ctx.resolvedPluginConfig.settings.complianceRegion
-		),
-		profileDir: server.config.root,
+		complianceRegion: ctx.resolvedPluginConfig.settings.complianceRegion,
 		// We will restart the server with the tunnel hostnames in allowedHosts if needed
 		allowedHosts: true,
+		getAuth: () =>
+			ctx.getCloudflareAuth(
+				server.config.root,
+				createLogger(server.config.logger)
+			),
 	});
 
 	if (!publicUrls) {
@@ -559,10 +568,12 @@ export async function setupPreviewTunnel(
 		allowedMail: tunnel.allowedMail,
 		allowedHosts: preview?.allowedHosts,
 		accountId: ctx.resolvedPluginConfig.settings.accountId,
-		complianceRegion: toApiComplianceRegion(
-			ctx.resolvedPluginConfig.settings.complianceRegion
-		),
-		profileDir: server.config.root,
+		complianceRegion: ctx.resolvedPluginConfig.settings.complianceRegion,
+		getAuth: () =>
+			ctx.getCloudflareAuth(
+				server.config.root,
+				createLogger(server.config.logger)
+			),
 	});
 
 	if (!publicUrls) {

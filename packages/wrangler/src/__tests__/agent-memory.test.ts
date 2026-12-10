@@ -408,7 +408,7 @@ describe("agent-memory namespace commands", () => {
 				() => {
 					return HttpResponse.json(
 						createFetchResult(null, false, [
-							{ code: 1002, message: "namespace already exists" },
+							{ code: 10008, message: "namespace already exists" },
 						]),
 						{ status: 409 }
 					);

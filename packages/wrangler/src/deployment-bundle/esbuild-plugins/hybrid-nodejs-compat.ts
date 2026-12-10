@@ -50,7 +50,12 @@ export function nodejsHybridPlugin({
 
 			errorOnServiceWorkerFormat(build, nodeJsModuleRegexp);
 			handleRequireCallsToNodeJSBuiltins(build, nodeJsModuleRegexp);
-			handleUnenvAliasedPackages(build, alias, external);
+			handleUnenvAliasedPackages(
+				build,
+				alias,
+				external,
+				nonPrefixedNodeModules
+			);
 			handleNodeJSGlobals(build, inject, polyfill);
 		},
 	};
@@ -138,15 +143,30 @@ function handleRequireCallsToNodeJSBuiltins(
  * @param build ESBuild PluginBuild.
  * @param alias Aliases resolved to absolute paths.
  * @param external external modules.
+ * @param nonPrefixedNodeModules Node.js built-in modules importable without the `node:` prefix.
  */
 function handleUnenvAliasedPackages(
 	build: PluginBuild,
 	alias: Record<string, string>,
-	external: readonly string[]
+	external: readonly string[],
+	nonPrefixedNodeModules: readonly string[]
 ) {
 	// esbuild expects alias paths to be absolute
 	const aliasAbsolute: Record<string, string> = {};
+	// Aliases to native modules that workerd provides, left as external imports
+	const nativeAliases = new Set<string>();
 	for (const [module, unresolvedAlias] of Object.entries(alias)) {
+		// Native Node.js modules are provided by workerd at runtime, so they must not be resolved
+		// against the host Node.js, which may not provide them (e.g. `_stream_wrap` in Node.js 26).
+		// Bare names outside `nonPrefixedNodeModules` (e.g. `sqlite`) are npm packages, not built-ins.
+		const isNodeBuiltin =
+			unresolvedAlias.startsWith("node:") ||
+			nonPrefixedNodeModules.includes(unresolvedAlias);
+		if (isNodeBuiltin && external.includes(unresolvedAlias)) {
+			aliasAbsolute[module] = unresolvedAlias;
+			nativeAliases.add(module);
+			continue;
+		}
 		try {
 			aliasAbsolute[module] = require.resolve(unresolvedAlias);
 		} catch {
@@ -173,10 +193,10 @@ function handleUnenvAliasedPackages(
 			};
 		}
 
-		// Resolve the alias to its absolute path and potentially mark it as external
+		// Resolve the alias to its absolute path, or keep native modules as external imports
 		return {
 			path: aliasAbsolute[args.path],
-			external: external.includes(unresolvedAlias),
+			external: nativeAliases.has(args.path),
 		};
 	});
 

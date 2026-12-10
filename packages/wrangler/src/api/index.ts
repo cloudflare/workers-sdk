@@ -87,6 +87,7 @@ export type {
 	Unstable_RawEnvironment,
 	GetPlatformProxyOptions,
 	PlatformProxy,
+	PlatformProxyCfProperties,
 	SourcelessWorkerOptions,
 	Unstable_MiniflareWorkerOptions,
 } from "./integrations";

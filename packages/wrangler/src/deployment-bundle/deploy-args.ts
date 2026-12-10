@@ -144,7 +144,7 @@ export const sharedDeployVersionsArgs = {
 	},
 	"upload-source-maps": {
 		describe:
-			"Include source maps when uploading this Worker (defaults to true)",
+			"Include source maps when uploading this Worker (defaults to true when observability is enabled)",
 		type: "boolean",
 	},
 	"node-compat": {
