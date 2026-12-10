@@ -1,4 +1,12 @@
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	readdirSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs, stripVTControlCharacters } from "node:util";
 import type { ShardEstimates } from "./vitest-duration-sequencer.ts";
@@ -36,6 +44,19 @@ interface VitestSamples {
 	overheadFiles: number;
 }
 
+// Same-repository runs to sample. 40 runs usually span a few hours of activity,
+// so the lookback only bounds the query.
+const MAX_RUNS = 40;
+const LOOKBACK_DAYS = 14;
+// Each test partition uploads its Turbo log and run summary as
+// `turbo-runs-<runner>-<suite>-<shard>`. Linux timings are not used: Linux
+// shards use the macOS Vitest estimates and the Windows fixture estimates.
+const ARTIFACT_PATTERNS = [
+	"turbo-runs-macos-*-runtime-*",
+	"turbo-runs-windows-*-runtime-*",
+	"turbo-runs-windows-*-fixtures-*",
+	"turbo-runs-windows-*-dev-registry-*",
+];
 // A table is only replaced when enough runs executed its tests: a single run
 // can be skewed by a slow runner or by the PR that triggered it.
 const MIN_RUNS = 3;
@@ -396,12 +417,86 @@ function listFiles(dir: string) {
 		: [];
 }
 
+/** A workflow run as listed by the GitHub REST API. */
+interface WorkflowRun {
+	id: number;
+	head_repository: { full_name: string } | null;
+}
+
+/**
+ * Pick the runs to sample from a page of workflow runs, newest first. Runs from
+ * forks are skipped, since anyone could upload skewed timings.
+ *
+ * @param runs Runs from the GitHub REST API.
+ * @param repository `owner/name` of this repository.
+ * @returns IDs of at most `MAX_RUNS` runs.
+ */
+export function selectRuns(runs: WorkflowRun[], repository: string): number[] {
+	return runs
+		.filter((run) => run.head_repository?.full_name === repository)
+		.slice(0, MAX_RUNS)
+		.map((run) => run.id);
+}
+
+/**
+ * Download the `turbo-runs-*` artifacts of recent completed `test-and-check.yml`
+ * runs with the GitHub CLI, one folder per run.
+ *
+ * @param repository `owner/name` of the repository to read runs from.
+ * @param dir Directory to download into.
+ */
+function downloadArtifacts(repository: string, dir: string) {
+	const since = new Date(Date.now() - LOOKBACK_DAYS * 24 * 60 * 60 * 1000)
+		.toISOString()
+		.slice(0, 10);
+	const { workflow_runs } = JSON.parse(
+		execFileSync(
+			"gh",
+			[
+				"api",
+				"--method=GET",
+				`repos/${repository}/actions/workflows/test-and-check.yml/runs`,
+				"-f",
+				"status=completed",
+				"-f",
+				`created=>=${since}`,
+				"-F",
+				"per_page=100",
+			],
+			{ encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }
+		)
+	) as { workflow_runs: WorkflowRun[] };
+	for (const run of selectRuns(workflow_runs, repository)) {
+		const result = spawnSync(
+			"gh",
+			[
+				"run",
+				"download",
+				String(run),
+				`--repo=${repository}`,
+				`--dir=${path.join(dir, String(run))}`,
+				...ARTIFACT_PATTERNS.map((pattern) => `--pattern=${pattern}`),
+			],
+			{ stdio: ["ignore", "ignore", "inherit"] }
+		);
+		if (result.error) {
+			throw result.error;
+		}
+		// `gh` fails when a run uploaded no matching artifacts, e.g. a cancelled run.
+		if (result.status !== 0) {
+			console.log(`No test logs in run ${run}`);
+		}
+	}
+}
+
 function writeJson(file: string, value: unknown) {
 	writeFileSync(file, `${JSON.stringify(value, null, "\t")}\n`);
 }
 
-// Rewrites the estimate files in place and writes a Markdown summary for the
-// pull request that `.github/workflows/refresh-shard-estimates.yml` opens.
+// Downloads recent CI artifacts with the GitHub CLI, rewrites the estimate
+// files in place, and prints a Markdown summary, or writes it to `--summary`
+// for the pull request that `.github/workflows/refresh-shard-estimates.yml`
+// opens. `--artifacts=<dir>` reuses an earlier download instead.
 if (import.meta.main) {
 	const { values } = parseArgs({
 		options: {
@@ -409,8 +504,13 @@ if (import.meta.main) {
 			summary: { type: "string" },
 		},
 	});
-	if (!values.artifacts || !values.summary) {
-		throw new Error("Expected --artifacts=<dir> --summary=<file>");
+	let artifacts = values.artifacts;
+	if (artifacts === undefined) {
+		artifacts = mkdtempSync(path.join(tmpdir(), "shard-artifacts-"));
+		const repository =
+			process.env.GITHUB_REPOSITORY ?? "cloudflare/workers-sdk";
+		console.log(`Downloading CI artifacts to ${artifacts}`);
+		downloadArtifacts(repository, artifacts);
 	}
 	const root = path.resolve(import.meta.dirname, "../..");
 	const vitestFile = path.join(
@@ -421,11 +521,15 @@ if (import.meta.main) {
 		import.meta.dirname,
 		"fixture-shard-estimates.json"
 	);
-	const result = refreshEstimates(root, values.artifacts, {
+	const result = refreshEstimates(root, artifacts, {
 		vitest: JSON.parse(readFileSync(vitestFile, "utf8")),
 		fixtures: JSON.parse(readFileSync(fixturesFile, "utf8")),
 	});
 	writeJson(vitestFile, result.vitest);
 	writeJson(fixturesFile, result.fixtures);
-	writeFileSync(values.summary, `${result.summary}\n`);
+	if (values.summary) {
+		writeFileSync(values.summary, `${result.summary}\n`);
+	} else {
+		console.log(result.summary);
+	}
 }

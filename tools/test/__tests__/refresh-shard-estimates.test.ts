@@ -7,6 +7,7 @@ import {
 	parseFixtureSummary,
 	parseVitestLog,
 	refreshEstimates,
+	selectRuns,
 } from "../refresh-shard-estimates";
 import type {
 	FixtureEstimates,
@@ -105,6 +106,22 @@ describe("parseVitestLog", () => {
 			"miniflare:test:ci: Error: Missing built entry point",
 		].join("\n");
 		expect(parseVitestLog(log).size).toBe(0);
+	});
+});
+
+describe("selectRuns", () => {
+	it("keeps the newest 40 runs from this repository", ({ expect }) => {
+		const runs = [
+			{ id: 1, head_repository: { full_name: "someone/workers-sdk" } },
+			{ id: 2, head_repository: null },
+			...Array.from({ length: 45 }, (_, index) => ({
+				id: 100 + index,
+				head_repository: { full_name: "cloudflare/workers-sdk" },
+			})),
+		];
+		const selected = selectRuns(runs, "cloudflare/workers-sdk");
+		expect(selected).toHaveLength(40);
+		expect(selected[0]).toBe(100);
 	});
 });
 

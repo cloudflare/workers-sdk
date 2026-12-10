@@ -45,34 +45,13 @@ jobs:
         with:
           filter: "@cloudflare/workers-sdk"
 
-      # Each test partition uploads its Turbo log and run summary as
-      # `turbo-runs-<runner>-<suite>-<shard>`. Linux timings are not used: Linux
-      # shards use the macOS Vitest estimates and the Windows fixture estimates.
-      # Runs from forks are skipped, since anyone could upload skewed timings.
-      - name: Download recent test logs
-        env:
-          ARTIFACTS: ${{ runner.temp }}/shard-artifacts
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          since=$(date -u -d "14 days ago" +%Y-%m-%d)
-          runs=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/test-and-check.yml/runs" \
-            -f status=completed -f "created=>=$since" -F per_page=100 \
-            --jq '[.workflow_runs[] | select(.head_repository.full_name == env.GITHUB_REPOSITORY) | .id][:40][]')
-          for run in $runs; do
-            gh run download "$run" --dir "$ARTIFACTS/$run" \
-              --pattern "turbo-runs-macos-*-runtime-*" \
-              --pattern "turbo-runs-windows-*-runtime-*" \
-              --pattern "turbo-runs-windows-*-fixtures-*" \
-              --pattern "turbo-runs-windows-*-dev-registry-*" \
-              || echo "No test logs in run $run"
-          done
-          mkdir -p "$ARTIFACTS"
-
+      # Downloads the test logs of recent same-repository `test-and-check.yml`
+      # runs with the GitHub CLI and rewrites the estimate files.
       - name: Rebuild estimates
         env:
-          ARTIFACTS: ${{ runner.temp }}/shard-artifacts
+          GH_TOKEN: ${{ github.token }}
           SUMMARY: ${{ runner.temp }}/shard-summary.md
-        run: node tools/test/refresh-shard-estimates.ts --artifacts="$ARTIFACTS" --summary="$SUMMARY"
+        run: node tools/test/refresh-shard-estimates.ts --summary="$SUMMARY"
 
       # Pushes with a personal access token rather than `GITHUB_TOKEN`, so the
       # pull request triggers `test-and-check.yml` and shows the new balance.
