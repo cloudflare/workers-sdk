@@ -28,12 +28,9 @@ import {
 	WORKER_NAME_PREFIX,
 } from "./helpers";
 import { createLoopbackHandler } from "./loopback";
+import { waitForMiniflareReady } from "./miniflare-startup";
 import { handleModuleFallbackRequest } from "./module-fallback";
-import type {
-	ProjectWorkers,
-	WorkersPoolOptions,
-	WorkersPoolOptionsWithDefines,
-} from "./config";
+import type { ProjectWorkers, WorkersPoolOptionsWithDefines } from "./config";
 import type {
 	MiniflareOptions,
 	WorkerdStructuredLog,
@@ -90,6 +87,11 @@ const ignoreMessages = [
 	"disconnected: peer disconnected without gracefully ending TLS session",
 	"CODE_MOVED for unknown code block",
 	"broken.outputGateBroken; jsg.Error: Instance dispose",
+	// The expected result of a step throwing `NonRetryableError` or of
+	// `terminate()`. Other `Aborting engine` reasons stay visible: for some
+	// (e.g. a step output that is not serialisable) this is the only output.
+	"broken.outputGateBroken; jsg.Error: Aborting engine: A step threw a NonRetryableError",
+	"broken.outputGateBroken; jsg.Error: Aborting engine: User called terminate",
 ];
 function handleStructuredLogs({ level, message }: WorkerdStructuredLog): void {
 	if (ignoreMessages.some((ignore) => message.includes(ignore))) {
@@ -544,7 +546,7 @@ function getModuleFallbackService(ctx: Vitest): ModuleFallbackService {
 async function buildProjectMiniflareOptions(
 	ctx: Vitest,
 	project: TestProject,
-	customOptions: WorkersPoolOptions,
+	customOptions: WorkersPoolOptionsWithDefines,
 	main: string | undefined
 ): Promise<MiniflareOptions> {
 	const moduleFallbackService = getModuleFallbackService(ctx);
@@ -584,6 +586,7 @@ async function buildProjectMiniflareOptions(
 		...SHARED_MINIFLARE_OPTIONS,
 		verbose: customOptions.verbose ?? true,
 		inspectorPort,
+		containerEngine: customOptions.containerEngine,
 		unsafeModuleFallbackService: moduleFallbackService,
 		workers: [runnerWorker, ...auxiliaryWorkers],
 	};
@@ -607,9 +610,7 @@ export async function getProjectMiniflare(
 			`Starting inspector on port ${mfOptions.inspectorPort} for ${getRelativeProjectPath(project)}`
 		);
 	}
-	const mf = new Miniflare(mfOptions);
-	await mf.ready;
-	return mf;
+	return waitForMiniflareReady(new Miniflare(mfOptions));
 }
 
 export function maybeGetResolvedMainPath(

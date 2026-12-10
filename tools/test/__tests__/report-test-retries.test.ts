@@ -223,11 +223,7 @@ describe("test retry reports", () => {
 		const summaryPath = path.join(root, "summary.md");
 		const result = spawnSync(
 			process.execPath,
-			[
-				"-r",
-				require.resolve("esbuild-register"),
-				path.resolve(__dirname, "../report-test-retries.ts"),
-			],
+			[path.resolve(__dirname, "../report-test-retries.ts")],
 			{
 				cwd: root,
 				encoding: "utf8",

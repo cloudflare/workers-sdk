@@ -1,4 +1,6 @@
 import * as path from "node:path";
+import { ConfigValidationError } from "@cloudflare/config";
+import { UserError } from "@cloudflare/workers-utils";
 import { runInTempDir, seed } from "@cloudflare/workers-utils/test-helpers";
 import { describe, it, vi } from "vitest";
 import { loadNewConfig } from "../../experimental-config/load";
@@ -227,11 +229,11 @@ describe("loadNewConfig", () => {
 
 			const result = await loadNewConfig({ cwd: process.cwd(), args: {} });
 
-			expect(result.parsedConfig.containers.map(({ name }) => name)).toEqual([
+			expect(result.parsedConfig.containers?.map(({ name }) => name)).toEqual([
 				"api",
 				"sessions",
 			]);
-			expect(result.parsedConfig.containers[0]).toMatchObject({
+			expect(result.parsedConfig.containers?.[0]).toMatchObject({
 				name: "api",
 				image: { reference: "registry.example.com/api:latest" },
 			});
@@ -269,7 +271,6 @@ describe("loadNewConfig", () => {
 				{
 					name: "api",
 					image: "registry.example.com/api:latest",
-					max_instances: 20,
 				},
 			]);
 		});
@@ -302,11 +303,25 @@ describe("loadNewConfig", () => {
 					'export default { worker: { name: "bad", compatibilityDate: 12345 } };',
 			});
 
-			await expect(
-				loadNewConfig({ cwd: process.cwd(), args: {} })
-			).rejects.toMatchObject({
+			const error: unknown = await loadNewConfig({
+				cwd: process.cwd(),
+				args: {},
+			}).catch((e: unknown) => e);
+
+			expect(error).toBeInstanceOf(UserError);
+			expect(error).toMatchObject({
 				message: expect.stringContaining("Invalid `cloudflare.config.ts`"),
 				telemetryMessage: "new-config worker validation failed",
+			});
+			// The original error stays available for its structured issues
+			const cause = (error as UserError).cause;
+			expect(cause).toBeInstanceOf(ConfigValidationError);
+			expect(cause).toMatchObject({
+				message: (error as UserError).message,
+				configPath: path.resolve("cloudflare.config.ts"),
+				issues: [
+					expect.objectContaining({ path: ["worker", "compatibilityDate"] }),
+				],
 			});
 		});
 

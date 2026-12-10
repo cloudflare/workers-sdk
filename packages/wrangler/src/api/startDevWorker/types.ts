@@ -13,17 +13,16 @@ import type {
 	CfAccount,
 	CfModule,
 	CfScriptFormat,
-	Config,
 	File,
 	Hook,
 	HookValues,
 	LogLevel,
 	NodeJSCompatMode,
-	Rule,
 	ServiceFetch,
 	StartDevWorkerInput,
 	Trigger,
 } from "@cloudflare/workers-utils";
+import type { Config, Rule } from "@cloudflare/workers-utils/config";
 import type { DispatchFetch, Miniflare, WorkerdStructuredLog } from "miniflare";
 import type * as undici from "undici";
 
@@ -49,7 +48,10 @@ export interface Worker {
 	config: StartDevWorkerOptions;
 	setConfig: ConfigController["set"];
 	patchConfig: ConfigController["patch"];
-	fetch: DispatchFetch;
+	fetch: (
+		input: Parameters<DispatchFetch>[0],
+		init?: Parameters<DispatchFetch>[1]
+	) => ReturnType<DispatchFetch>;
 	scheduled: MiniflareWorker["scheduled"];
 	queue: MiniflareWorker["queue"];
 	dispose(): Promise<void>;

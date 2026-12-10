@@ -145,7 +145,7 @@ describe("createWorkerUploadForm — bindings", () => {
 			expect(getBindings(form)).toContainEqual({
 				name: "MY_DB",
 				type: "d1",
-				id: "db-123",
+				database_id: "db-123",
 			});
 		});
 
@@ -435,6 +435,101 @@ describe("createWorkerUploadForm — bindings", () => {
 		});
 	});
 
+	describe("realtimekit bindings", () => {
+		it("should upload only the app_id, omitting the local-dev remote flag", ({
+			expect,
+		}) => {
+			const bindings: StartDevWorkerInput["bindings"] = {
+				RTK: {
+					type: "realtimekit",
+					app_id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+					remote: true,
+				},
+			};
+			const form = createWorkerUploadForm(createEsmWorker(), bindings);
+			expect(getBindings(form)).toContainEqual({
+				name: "RTK",
+				type: "realtimekit",
+				app_id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+			});
+		});
+	});
+
+	describe("oidc_token bindings", () => {
+		it("should include the audience and omit an unset alg", ({ expect }) => {
+			const bindings: StartDevWorkerInput["bindings"] = {
+				API_TOKEN: { type: "oidc_token", audience: "https://api.example.com" },
+			};
+			const form = createWorkerUploadForm(createEsmWorker(), bindings);
+			expect(getBindings(form)).toContainEqual({
+				name: "API_TOKEN",
+				type: "oidc_token",
+				audience: "https://api.example.com",
+			});
+		});
+
+		it("should include alg when set", ({ expect }) => {
+			const bindings: StartDevWorkerInput["bindings"] = {
+				RSA_TOKEN: {
+					type: "oidc_token",
+					audience: "api://token-exchange",
+					alg: "RS256",
+				},
+			};
+			const form = createWorkerUploadForm(createEsmWorker(), bindings);
+			expect(getBindings(form)).toContainEqual({
+				name: "RSA_TOKEN",
+				type: "oidc_token",
+				audience: "api://token-exchange",
+				alg: "RS256",
+			});
+		});
+	});
+
+	describe("federated_credential bindings", () => {
+		it("should upload the provider and its fields flat, omitting unset ones", ({
+			expect,
+		}) => {
+			const bindings: StartDevWorkerInput["bindings"] = {
+				ORDERS_AWS: {
+					type: "federated_credential",
+					provider: "aws",
+					role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+					region: "eu-west-1",
+				},
+				GMAIL: {
+					type: "federated_credential",
+					provider: "gcp",
+					workload_identity_provider:
+						"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+					service_account: "mailer@my-project.iam.gserviceaccount.com",
+					scopes: ["https://www.googleapis.com/auth/gmail.send"],
+					subject: "alerts@example.com",
+					audience: "https://example.com/workers",
+				},
+			};
+			const form = createWorkerUploadForm(createEsmWorker(), bindings);
+			expect(getBindings(form)).toContainEqual({
+				name: "ORDERS_AWS",
+				type: "federated_credential",
+				provider: "aws",
+				role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+				region: "eu-west-1",
+			});
+			expect(getBindings(form)).toContainEqual({
+				name: "GMAIL",
+				type: "federated_credential",
+				provider: "gcp",
+				workload_identity_provider:
+					"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+				service_account: "mailer@my-project.iam.gserviceaccount.com",
+				scopes: ["https://www.googleapis.com/auth/gmail.send"],
+				subject: "alerts@example.com",
+				audience: "https://example.com/workers",
+			});
+		});
+	});
+
 	describe("singleton bindings", () => {
 		it.for([
 			{ bindingName: "BROWSER", type: "browser" as const },
@@ -442,6 +537,7 @@ describe("createWorkerUploadForm — bindings", () => {
 			{ bindingName: "IMAGES", type: "images" as const },
 			{ bindingName: "STREAM", type: "stream" as const },
 			{ bindingName: "MEDIA", type: "media" as const },
+			{ bindingName: "OTLP", type: "otlp" as const },
 			{ bindingName: "VERSION", type: "version_metadata" as const },
 			{ bindingName: "ASSETS", type: "assets" as const },
 		])("should include $type binding", ({ bindingName, type }, { expect }) => {

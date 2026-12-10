@@ -12,7 +12,7 @@ import {
 	previewContainerAppName,
 	resolveWorkerName,
 } from "@cloudflare/deploy-helpers";
-import { defaultWranglerConfig } from "@cloudflare/workers-utils";
+import { defaultWranglerConfig } from "@cloudflare/workers-utils/config";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeEach, describe, test, vi } from "vitest";
@@ -31,7 +31,11 @@ import {
 	writeWranglerConfig,
 } from "./helpers/write-wrangler-config";
 import type { OutputEntry } from "../output";
-import type { Config, PreviewsConfig, Route } from "@cloudflare/workers-utils";
+import type {
+	Config,
+	PreviewsConfig,
+	Route,
+} from "@cloudflare/workers-utils/config";
 
 const NO_ACTIVE_PREVIEW_URLS_MESSAGE =
 	"Note: This Preview deployment has no active URLs.";
@@ -972,6 +976,54 @@ describe("wrangler preview", () => {
 			});
 		});
 
+		test("should extract oidc_tokens, keeping alg only when set", ({
+			expect,
+		}) => {
+			const config = configWithPreviews({
+				oidc_tokens: [
+					{ binding: "API_TOKEN", audience: "https://api.example.com" },
+					{
+						binding: "ENTRA_TOKEN",
+						audience: "api://AzureADTokenExchange",
+						alg: "RS256",
+					},
+				],
+			});
+			const bindings = extractConfigBindings(config);
+			expect(bindings).toEqual({
+				API_TOKEN: { type: "oidc_token", audience: "https://api.example.com" },
+				ENTRA_TOKEN: {
+					type: "oidc_token",
+					audience: "api://AzureADTokenExchange",
+					alg: "RS256",
+				},
+			});
+		});
+
+		test("should extract federated_credentials with their provider fields", ({
+			expect,
+		}) => {
+			const config = configWithPreviews({
+				federated_credentials: [
+					{
+						binding: "ORDERS_AWS",
+						provider: "aws",
+						role_arn: "arn:aws:iam::123456789012:role/orders-preview",
+						region: "eu-west-1",
+					},
+				],
+			});
+			const bindings = extractConfigBindings(config);
+			expect(bindings).toEqual({
+				ORDERS_AWS: {
+					type: "federated_credential",
+					provider: "aws",
+					role_arn: "arn:aws:iam::123456789012:role/orders-preview",
+					region: "eu-west-1",
+				},
+			});
+		});
+
 		test("should return empty object when no previews block", ({ expect }) => {
 			const config = { ...defaultWranglerConfig, previews: undefined };
 			const bindings = extractConfigBindings(config);
@@ -1025,6 +1077,14 @@ describe("wrangler preview", () => {
 				stream: { binding: "MY_STREAM" },
 				version_metadata: { binding: "MY_VERSION_METADATA" },
 				flagship: [{ binding: "MY_FLAGS", app_id: "flagship-app-id" }],
+				oidc_tokens: [
+					{ binding: "MY_TOKEN", audience: "https://api.example.com" },
+					{
+						binding: "MY_RSA_TOKEN",
+						audience: "api://token-exchange",
+						alg: "RS256",
+					},
+				],
 			});
 			const bindings = extractConfigBindings(config);
 			expect(bindings).toMatchObject({
@@ -1037,7 +1097,14 @@ describe("wrangler preview", () => {
 				MY_STREAM: { type: "stream" },
 				MY_VERSION_METADATA: { type: "version_metadata" },
 				MY_FLAGS: { type: "flagship", app_id: "flagship-app-id" },
+				MY_TOKEN: { type: "oidc_token", audience: "https://api.example.com" },
+				MY_RSA_TOKEN: {
+					type: "oidc_token",
+					audience: "api://token-exchange",
+					alg: "RS256",
+				},
 			});
+			expect(bindings.MY_TOKEN).not.toHaveProperty("alg");
 		});
 
 		test("should pass cross_account_grant on service bindings", ({
@@ -4424,6 +4491,235 @@ describe("wrangler preview", () => {
 			);
 		});
 
+		test("should keep stdout to the JSON payload when uploading assets with --json", async ({
+			expect,
+		}) => {
+			mkdirSync("public", { recursive: true });
+			writeFileSync("public/index.html", "<h1>Hello</h1>");
+			writeFileSync(
+				"wrangler.json",
+				JSON.stringify({
+					name: "test-worker",
+					main: "src/index.ts",
+					compatibility_date: "2025-01-01",
+					assets: { directory: "public" },
+					previews: {},
+				})
+			);
+			let deploymentRequestBody: Record<string, unknown> | undefined;
+			msw.use(
+				http.get(
+					`*/accounts/:accountId/workers/workers/:workerId/previews/:previewId`,
+					() =>
+						HttpResponse.json(
+							{
+								success: false,
+								result: null,
+								errors: [{ code: 10025, message: "Preview not found" }],
+							},
+							{ status: 404 }
+						)
+				),
+				http.post(
+					`*/accounts/:accountId/workers/workers/:workerId/previews`,
+					() =>
+						HttpResponse.json(
+							{
+								success: true,
+								result: {
+									id: "preview-id-assets",
+									name: "test-preview",
+									slug: "test-preview",
+									urls: ["https://test-preview.test-worker.cloudflare.app"],
+									worker_name: "test-worker",
+									created_on: new Date().toISOString(),
+								},
+							},
+							{ status: 201 }
+						)
+				),
+				http.post(
+					`*/accounts/:accountId/workers/scripts/:workerId/assets-upload-session`,
+					async ({ request }) => {
+						const { manifest } = (await request.json()) as {
+							manifest: Record<string, { hash: string; size: number }>;
+						};
+						return HttpResponse.json({
+							success: true,
+							result: {
+								buckets: [Object.values(manifest).map(({ hash }) => hash)],
+								jwt: "assets-jwt-from-session",
+							},
+						});
+					}
+				),
+				http.post(`*/accounts/:accountId/workers/assets/upload`, () =>
+					HttpResponse.json(
+						{
+							success: true,
+							result: { jwt: "assets-completion-jwt" },
+						},
+						{ status: 201 }
+					)
+				),
+				http.post(
+					`*/accounts/:accountId/workers/workers/:workerId/previews/:previewId/deployments`,
+					async ({ request }) => {
+						deploymentRequestBody = await readPreviewDeploymentRequest(request);
+						return HttpResponse.json(
+							{
+								success: true,
+								result: {
+									id: "deployment-id-assets",
+									preview_id: "preview-id-assets",
+									preview_name: "test-preview",
+									urls: ["https://assets123.test-worker.cloudflare.app"],
+									compatibility_date: "2025-01-01",
+									env: {},
+									created_on: new Date().toISOString(),
+								},
+							},
+							{ status: 201 }
+						);
+					}
+				)
+			);
+
+			await runWrangler("preview --name test-preview --json");
+
+			expect(deploymentRequestBody?.assets).toMatchObject({
+				jwt: "assets-completion-jwt",
+			});
+			// console.info writes to stdout too, so anything logged there would
+			// corrupt the payload for whoever parses it.
+			expect(std.info).toBe("");
+			expect(JSON.parse(std.out)).toMatchObject({
+				preview: { urls: ["https://test-preview.test-worker.cloudflare.app"] },
+				deployment: { urls: ["https://assets123.test-worker.cloudflare.app"] },
+			});
+		});
+
+		test("should keep stdout to the JSON payload when the asset upload session is retried with --json", async ({
+			expect,
+		}) => {
+			mkdirSync("public", { recursive: true });
+			writeFileSync("public/index.html", "<h1>Hello</h1>");
+			writeFileSync(
+				"wrangler.json",
+				JSON.stringify({
+					name: "test-worker",
+					main: "src/index.ts",
+					compatibility_date: "2025-01-01",
+					assets: { directory: "public" },
+					previews: {},
+				})
+			);
+			let uploadSessionAttempts = 0;
+			let deploymentRequestBody: Record<string, unknown> | undefined;
+			msw.use(
+				http.get(
+					`*/accounts/:accountId/workers/workers/:workerId/previews/:previewId`,
+					() =>
+						HttpResponse.json(
+							{
+								success: false,
+								result: null,
+								errors: [{ code: 10025, message: "Preview not found" }],
+							},
+							{ status: 404 }
+						)
+				),
+				http.post(
+					`*/accounts/:accountId/workers/workers/:workerId/previews`,
+					() =>
+						HttpResponse.json(
+							{
+								success: true,
+								result: {
+									id: "preview-id-assets",
+									name: "test-preview",
+									slug: "test-preview",
+									urls: ["https://test-preview.test-worker.cloudflare.app"],
+									worker_name: "test-worker",
+									created_on: new Date().toISOString(),
+								},
+							},
+							{ status: 201 }
+						)
+				),
+				http.post(
+					`*/accounts/:accountId/workers/scripts/:workerId/assets-upload-session`,
+					async ({ request }) => {
+						uploadSessionAttempts++;
+						if (uploadSessionAttempts === 1) {
+							return HttpResponse.json(
+								{
+									success: false,
+									result: null,
+									errors: [{ code: 10013, message: "service unavailable" }],
+								},
+								{ status: 503, headers: { "Retry-After": "0" } }
+							);
+						}
+						const { manifest } = (await request.json()) as {
+							manifest: Record<string, { hash: string; size: number }>;
+						};
+						return HttpResponse.json({
+							success: true,
+							result: {
+								buckets: [Object.values(manifest).map(({ hash }) => hash)],
+								jwt: "assets-jwt-from-session",
+							},
+						});
+					}
+				),
+				http.post(`*/accounts/:accountId/workers/assets/upload`, () =>
+					HttpResponse.json(
+						{
+							success: true,
+							result: { jwt: "assets-completion-jwt" },
+						},
+						{ status: 201 }
+					)
+				),
+				http.post(
+					`*/accounts/:accountId/workers/workers/:workerId/previews/:previewId/deployments`,
+					async ({ request }) => {
+						deploymentRequestBody = await readPreviewDeploymentRequest(request);
+						return HttpResponse.json(
+							{
+								success: true,
+								result: {
+									id: "deployment-id-assets",
+									preview_id: "preview-id-assets",
+									preview_name: "test-preview",
+									urls: ["https://assets123.test-worker.cloudflare.app"],
+									compatibility_date: "2025-01-01",
+									env: {},
+									created_on: new Date().toISOString(),
+								},
+							},
+							{ status: 201 }
+						);
+					}
+				)
+			);
+
+			await runWrangler("preview --name test-preview --json");
+
+			expect(uploadSessionAttempts).toBe(2);
+			expect(deploymentRequestBody?.assets).toMatchObject({
+				jwt: "assets-completion-jwt",
+			});
+			// The retry's `Retry-After` notice is logged with `info`, which would
+			// corrupt the payload on stdout.
+			expect(std.info).toBe("");
+			expect(JSON.parse(std.out)).toMatchObject({
+				preview: { urls: ["https://test-preview.test-worker.cloudflare.app"] },
+				deployment: { urls: ["https://assets123.test-worker.cloudflare.app"] },
+			});
+		});
+
 		test("should include the assets binding in env using the configured binding name", async ({
 			expect,
 		}) => {
@@ -6160,11 +6456,48 @@ describe("wrangler preview", () => {
 		});
 
 		test.for([
-			{ label: "enabled", uploadSourceMaps: true },
-			{ label: "unset", uploadSourceMaps: undefined },
+			{
+				label: "include source maps when upload_source_maps is enabled",
+				uploadSourceMaps: true,
+				observability: undefined,
+				included: true,
+			},
+			{
+				label:
+					"include source maps when upload_source_maps is unset and observability is enabled",
+				uploadSourceMaps: undefined,
+				observability: { enabled: true },
+				included: true,
+			},
+			{
+				label:
+					"not include source maps when upload_source_maps and observability are unset",
+				uploadSourceMaps: undefined,
+				observability: undefined,
+				included: false,
+			},
+			{
+				label:
+					"include source maps when only the Preview enables observability",
+				uploadSourceMaps: undefined,
+				observability: undefined,
+				previewObservability: { enabled: true },
+				included: true,
+			},
+			{
+				label:
+					"not include source maps when the Preview disables the Worker's observability",
+				uploadSourceMaps: undefined,
+				observability: { enabled: true },
+				previewObservability: { enabled: false },
+				included: false,
+			},
 		])(
-			"should include source maps in deployment modules when upload_source_maps is $label",
-			async ({ uploadSourceMaps }, { expect }) => {
+			"should $label",
+			async (
+				{ uploadSourceMaps, observability, previewObservability, included },
+				{ expect }
+			) => {
 				writeFileSync(
 					"wrangler.json",
 					JSON.stringify({
@@ -6172,7 +6505,8 @@ describe("wrangler preview", () => {
 						main: "src/index.ts",
 						compatibility_date: "2025-01-01",
 						upload_source_maps: uploadSourceMaps,
-						previews: {},
+						observability,
+						previews: { observability: previewObservability },
 					})
 				);
 
@@ -6244,6 +6578,11 @@ describe("wrangler preview", () => {
 					module.name.endsWith(".map")
 				);
 
+				if (!included) {
+					expect(deploymentRequestBody?.modules).toBeDefined();
+					expect(sourceMap).toBeUndefined();
+					return;
+				}
 				expect(sourceMap?.content_type).toBe("application/source-map");
 				expect(JSON.parse(decodeModuleContent(sourceMap))).toEqual(
 					expect.objectContaining({ version: 3 })

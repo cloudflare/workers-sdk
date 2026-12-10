@@ -1,4 +1,3 @@
-import assert from "node:assert";
 import {
 	createCfProfileStore,
 	writeAuthConfigFile,
@@ -6,12 +5,13 @@ import {
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { createLogger as createViteLogger } from "vite";
 import { afterEach, beforeEach, describe, it, vi } from "vitest";
-import { createLogger, getRemoteBindingsAuth } from "../auth";
+import { createAuth, createLogger, getRemoteBindingsAuth } from "../auth";
 
 describe("remote bindings auth profiles", () => {
 	runInTempDir();
 	const logger = createLogger(createViteLogger("silent"));
 	const accountId = "0123456789abcdef0123456789abcdef";
+	const getAuth = () => createAuth(process.cwd(), logger);
 
 	beforeEach(() => {
 		vi.stubEnv("CLOUDFLARE_API_TOKEN", undefined);
@@ -38,24 +38,38 @@ describe("remote bindings auth profiles", () => {
 		"should change the authentication key when the environment profile changes to %s",
 		async (profile, { expect }) => {
 			vi.stubEnv("CLOUDFLARE_AUTH_PROFILE", "work");
-			const workAuth = getRemoteBindingsAuth(process.cwd(), accountId, logger);
-			assert(typeof workAuth.hook === "function");
-			await expect(workAuth.hook()).resolves.toEqual({
+			const workAuth = getRemoteBindingsAuth({
+				profileDir: process.cwd(),
+				accountId,
+				getAuth,
+			});
+			await expect(
+				workAuth.hook({ complianceRegion: undefined })
+			).resolves.toEqual({
 				accountId,
 				apiToken: { apiToken: "work-token" },
 			});
 
 			vi.stubEnv("CLOUDFLARE_AUTH_PROFILE", profile);
-			const nextAuth = getRemoteBindingsAuth(process.cwd(), accountId, logger);
-			assert(typeof nextAuth.hook === "function");
+			const nextAuth = getRemoteBindingsAuth({
+				profileDir: process.cwd(),
+				accountId,
+				getAuth,
+			});
 			expect(nextAuth.key).not.toBe(workAuth.key);
-			await expect(nextAuth.hook()).resolves.toEqual({
+			await expect(
+				nextAuth.hook({ complianceRegion: undefined })
+			).resolves.toEqual({
 				accountId,
 				apiToken: { apiToken: `${profile ?? "personal"}-token` },
 			});
-			expect(getRemoteBindingsAuth(process.cwd(), accountId, logger).key).toBe(
-				nextAuth.key
-			);
+			expect(
+				getRemoteBindingsAuth({
+					profileDir: process.cwd(),
+					accountId,
+					getAuth,
+				}).key
+			).toBe(nextAuth.key);
 		}
 	);
 
@@ -63,23 +77,27 @@ describe("remote bindings auth profiles", () => {
 		expect,
 	}) => {
 		vi.stubEnv("CLOUDFLARE_AUTH_PROFILE", "work");
-		const workAuth = getRemoteBindingsAuth(process.cwd(), accountId, logger);
-		vi.stubEnv("CLOUDFLARE_AUTH_PROFILE", "personal");
-		const personalAuth = getRemoteBindingsAuth(
-			process.cwd(),
+		const workAuth = getRemoteBindingsAuth({
+			profileDir: process.cwd(),
 			accountId,
-			logger
-		);
-		assert(
-			typeof workAuth.hook === "function" &&
-				typeof personalAuth.hook === "function"
-		);
+			getAuth,
+		});
+		vi.stubEnv("CLOUDFLARE_AUTH_PROFILE", "personal");
+		const personalAuth = getRemoteBindingsAuth({
+			profileDir: process.cwd(),
+			accountId,
+			getAuth,
+		});
 
-		await expect(workAuth.hook()).resolves.toEqual({
+		await expect(
+			workAuth.hook({ complianceRegion: undefined })
+		).resolves.toEqual({
 			accountId,
 			apiToken: { apiToken: "work-token" },
 		});
-		await expect(personalAuth.hook()).resolves.toEqual({
+		await expect(
+			personalAuth.hook({ complianceRegion: undefined })
+		).resolves.toEqual({
 			accountId,
 			apiToken: { apiToken: "personal-token" },
 		});

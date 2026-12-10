@@ -4,8 +4,10 @@ import ci from "ci-info";
 import * as esbuild from "esbuild";
 import { dedent } from "ts-dedent";
 import { defineConfig } from "vitest/config";
+import { createDurationShardSequencer } from "../../tools/test/vitest-duration-sequencer";
+import { wranglerShardEstimates } from "../../tools/test/vitest-shard-estimates";
 import { getVitestShard } from "../../tools/test/vitest-shard.cjs";
-import type { PluginOption } from "vite";
+import type { Plugin } from "vitest/config";
 
 const TEMPLATES_DIR = path.join(import.meta.dirname, "templates");
 
@@ -55,7 +57,7 @@ function embedWorkersPlugin() {
 				export default ${absoluteScriptPath};
 			`;
 		},
-	} satisfies PluginOption;
+	} satisfies Plugin;
 }
 
 export default defineConfig({
@@ -66,7 +68,12 @@ export default defineConfig({
 		// Windows CI runs Miniflare alongside Wrangler. Leave capacity for its
 		// workerd instances and native Git processes instead of saturating the runner.
 		maxWorkers: ci.isCI && process.platform === "win32" ? 2 : undefined,
-		shard: getVitestShard(),
+		// Vitest reads `shard` from inline test config but only types it as a CLI option.
+		...{ shard: getVitestShard() },
+		// Balance CI shards by estimated duration rather than file count.
+		sequence: {
+			sequencer: createDurationShardSequencer(wranglerShardEstimates),
+		},
 		retry: 0,
 		include: ["**/__tests__/**/*.test.ts", "**/__tests__/**/*.test.tsx"],
 		// eslint-disable-next-line turbo/no-undeclared-env-vars -- TEST_REPORT_PATH is optionally set by CI
