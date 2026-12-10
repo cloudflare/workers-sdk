@@ -138,9 +138,9 @@ export interface PluginConfig extends EntryWorkerOptions {
 	remoteBindings?: boolean;
 	/**
 	 * Whether to run Containers locally during dev and preview. Defaults to
-	 * `true`. Set to `false` to work without Docker: images aren't built or
-	 * pulled, and Durable Objects that use a Container run without one, so
-	 * `ctx.container` is `undefined`. Builds, including pages they prerender,
+	 * `true`. Set to `false` to work without Docker, skipping image builds and
+	 * pulls. This makes `ctx.container` return `undefined` in Durable Objects
+	 * and code that uses it will fail. Builds, including pages they prerender,
 	 * are unaffected.
 	 */
 	containers?: boolean;

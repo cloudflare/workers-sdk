@@ -159,8 +159,8 @@ async function resolveWorker(
 	if ("miniflareConfig" in input) {
 		let config = input.miniflareConfig;
 		if (!enableContainers && config.exports !== undefined) {
-			// As in Build Output Workers, Durable Objects that use a Container run
-			// without one
+			// `containers: false` covers test-only Workers too, so drop their
+			// Durable Objects' Containers as for Build Output Workers
 			config = {
 				...config,
 				exports: Object.fromEntries(
@@ -402,7 +402,7 @@ async function prepareContainers(
 			logger: ctx.logger,
 			operation: "running tests",
 			dockerUnavailableHint:
-				"To run these tests without Docker, pass `containers: false` to `createTestServer()`. Durable Objects that use a Container then run without one.",
+				"To run these tests without Docker, pass `containers: false` to `createTestServer()`. This makes `ctx.container` return `undefined` in Durable Objects and code that uses it will fail.",
 		});
 		ctx.preparedContainerImages.add(preparationKey);
 	}

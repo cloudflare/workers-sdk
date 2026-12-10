@@ -12,7 +12,7 @@ export const CLI_DISPLAY_NAME = "cf";
 
 /** Added to the error shown when Docker is needed for Containers but can't be reached */
 export const DOCKER_UNAVAILABLE_HINT =
-	"To run without Docker, pass `containers: false` to the Cloudflare Vite plugin. Durable Objects that use a Container then run without one.";
+	"To run without Docker, pass `containers: false` to the Cloudflare Vite plugin. This makes `ctx.container` return `undefined` in Durable Objects and code that uses it will fail.";
 
 export const kRequestType = Symbol("kRequestType");
 

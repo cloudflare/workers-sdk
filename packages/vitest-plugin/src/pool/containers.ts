@@ -414,7 +414,7 @@ export function getCloudflareConfigContainerConfiguration(
 		}),
 		registryConfigureCommand: "cf containers registries create",
 		dockerUnavailableHint:
-			"To run these tests without Docker, pass `containers: false` to `cloudflareTest()`. Durable Objects that use a Container then run without one.",
+			"To run these tests without Docker, pass `containers: false` to `cloudflareTest()`. This makes `ctx.container` return `undefined` in Durable Objects and code that uses it will fail.",
 		planInputs: [
 			configPath,
 			settings.complianceRegion,

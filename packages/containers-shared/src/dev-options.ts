@@ -324,7 +324,8 @@ export function createContainerPreviewPlanForCfConfig(options: {
  *
  * @param options - Worker exports, the runtime options of their Container plan,
  *   and whether local Containers are enabled (defaults to `true`). When they
- *   are disabled, Container-backed Durable Objects run without a Container.
+ *   are disabled, no export gets a Container, so `ctx.container` is
+ *   `undefined` in every Durable Object.
  * @returns Exports accepted by Miniflare's native Worker config schema.
  * @throws If a Container-backed Durable Object export has no runtime options.
  */
