@@ -36,7 +36,11 @@ export function assertEmailAddress(address: string | EmailAddress): void {
 	if (typeof address === "string") {
 		return;
 	}
-	if (typeof address !== "object" || address === null) {
+	if (
+		typeof address !== "object" ||
+		address === null ||
+		Array.isArray(address)
+	) {
 		throw new TypeError(
 			"Incorrect type: the provided value is not of type 'string or EmailAddress'."
 		);
