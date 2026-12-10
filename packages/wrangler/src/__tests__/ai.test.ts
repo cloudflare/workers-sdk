@@ -1138,6 +1138,7 @@ describe("ai finetune create", () => {
 							{ status: 500 }
 						);
 					}
+					// eslint-disable-next-line @typescript-eslint/no-deprecated -- formData() is the standard Web API; only deprecated on undici's server-side types
 					const form = await request.formData();
 					requests.uploaded.push(`${params.id}:${form.get("file_name")}`);
 					return HttpResponse.json(createFetchResult(null));
