@@ -59,7 +59,7 @@ PR opened/updated/reviewed
 
 Located at the repo root. Defines who owns what using path patterns and team handles. See the comments in the file itself for syntax details and a template for adding new product teams.
 
-**Note on `*/**/*` patterns:** The `-shared` packages use `*/**/*` to require a subdirectory before the file. A trailing `/**` can match zero path components, so `*/**` also matches root-level files. Excluding root-level files (`CHANGELOG.md`, `package.json`) from AND rules allows the changeset release PR to be approved by the wrangler team alone. Source code in subdirectories still requires product team approval.
+**Note on `*/**/*` patterns:** The `-shared` packages use `*/**/*` to require a subdirectory before the file. A trailing `/**` can match zero path components, so `*/**` also matches root-level files. Excluding root-level release files (`CHANGELOG.md`, `package.json`) from AND rules allows the changeset release PR to be approved by the wrangler team alone. Source code in subdirectories still requires product team approval, and explicit AND rules protect the package-root `index.ts` entry points in `containers-shared` and `workers-shared`.
 
 ### `codeowners.toml` — Advanced Configuration
 
@@ -157,6 +157,8 @@ For standalone packages (like `packages/*-shared/`), use `*/**/*` to exclude roo
 # Product: <Name> (AND: requires wrangler + <team>)
 # */**/* excludes root-level files (CHANGELOG.md, package.json) from AND rules
 & packages/<name>-shared/*/**/* @cloudflare/<team>
+# If the package has a root entry point, protect it explicitly.
+& packages/<name>-shared/index.ts @cloudflare/<team>
 ```
 
 **Teams ready to add** (have source paths but no ownership entries yet):
