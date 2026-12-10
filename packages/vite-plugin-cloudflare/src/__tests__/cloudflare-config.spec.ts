@@ -5,22 +5,13 @@ import { afterEach, beforeEach, describe, test, vi } from "vitest";
 import { resolvePluginConfig } from "../plugin-config";
 import type { WorkersResolvedConfig } from "../plugin-config";
 
-const {
-	RUNTIME_MARKER,
-	FAKE_RUNTIME_HEADER,
-	FAKE_RUNTIME_TYPES,
-	generateRuntimeTypesMock,
-} = vi.hoisted(() => ({
-	RUNTIME_MARKER: "// Begin runtime types",
-	FAKE_RUNTIME_HEADER:
-		"// Runtime types generated with workerd@1.0.0 2024-12-30 ",
+const { FAKE_RUNTIME_TYPES, appendRuntimeTypesMock } = vi.hoisted(() => ({
 	FAKE_RUNTIME_TYPES: "declare type __FakeRuntimeType = true;",
-	generateRuntimeTypesMock: vi.fn(),
+	appendRuntimeTypesMock: vi.fn(),
 }));
 
 vi.mock("@cloudflare/runtime-types", () => ({
-	RUNTIME_TYPES_MARKER: RUNTIME_MARKER,
-	generateRuntimeTypes: generateRuntimeTypesMock,
+	appendRuntimeTypes: appendRuntimeTypesMock,
 }));
 
 const viteEnv = { mode: "development", command: "serve" as const };
@@ -34,12 +25,10 @@ describe("cloudflare.config.ts", () => {
 	}
 
 	beforeEach(() => {
-		generateRuntimeTypesMock.mockReset();
-		generateRuntimeTypesMock.mockResolvedValue({
-			runtimeHeader: FAKE_RUNTIME_HEADER,
-			runtimeTypes: FAKE_RUNTIME_TYPES,
-			isCached: false,
-		});
+		appendRuntimeTypesMock.mockReset();
+		appendRuntimeTypesMock.mockImplementation(
+			async (content: string) => `${content}\n${FAKE_RUNTIME_TYPES}`
+		);
 		fs.mkdirSync(FIXTURES_ROOT, { recursive: true });
 		root = fs.realpathSync(fs.mkdtempSync(path.join(FIXTURES_ROOT, "case-")));
 	});
@@ -73,6 +62,93 @@ describe("cloudflare.config.ts", () => {
 			expect(result.configPaths).toEqual(new Set());
 		}
 	});
+
+	test("explains when a top-level field is placed under worker", async ({
+		expect,
+	}) => {
+		fs.writeFileSync(
+			path.join(root, "cloudflare.config.ts"),
+			`export default {
+				worker: {
+					name: "test",
+					compatibilityDate: "2026-11-23",
+					accountId: "xyz",
+				},
+			};`
+		);
+
+		await expect(resolvePluginConfig({}, { root }, viteEnv)).rejects
+			.toThrowErrorMatchingInlineSnapshot(`
+			[ConfigValidationError: Invalid \`cloudflare.config.ts\`:
+			✖ Unrecognized key: "accountId". "accountId" belongs at the top level of the config, outside "worker".
+			  → at worker]
+		`);
+	});
+
+	test("does not suggest the top level for an unknown field under worker", async ({
+		expect,
+	}) => {
+		fs.writeFileSync(
+			path.join(root, "cloudflare.config.ts"),
+			`export default {
+				worker: {
+					name: "test",
+					compatibilityDate: "2026-11-23",
+					unknownSetting: true,
+				},
+			};`
+		);
+
+		await expect(resolvePluginConfig({}, { root }, viteEnv)).rejects
+			.toThrowErrorMatchingInlineSnapshot(`
+			[ConfigValidationError: Invalid \`cloudflare.config.ts\`:
+			✖ Unrecognized key: "unknownSetting"
+			  → at worker]
+		`);
+	});
+
+	test.for([
+		["auxiliary", "accountId"],
+		["prerender", "accountId"],
+		["auxiliary", "worker"],
+		["prerender", "worker"],
+	] as const)(
+		"does not suggest the project root for a %s Worker with an invalid %s field",
+		async ([workerType, key], { expect }) => {
+			seedWorker();
+			const workerConfig = {
+				name: "non-entry-worker",
+				compatibilityDate: "2026-11-23",
+				entrypoint: "./src/index.ts",
+			};
+			const config =
+				key === "worker"
+					? { worker: workerConfig }
+					: { ...workerConfig, accountId: "xyz" };
+			const pluginConfig =
+				workerType === "auxiliary"
+					? { auxiliaryWorkers: [{ config }] }
+					: { prerenderWorker: { config } };
+
+			await expect(
+				resolvePluginConfig(
+					// @ts-expect-error Exercise runtime validation for a project config passed as a standalone Worker.
+					pluginConfig,
+					{ root },
+					viteBuildEnv
+				)
+			).rejects.toMatchObject({
+				issues: expect.arrayContaining([
+					{
+						code: "unrecognized_keys",
+						keys: [key],
+						path: [],
+						message: `Unrecognized key: "${key}"`,
+					},
+				]),
+			});
+		}
+	);
 
 	test("is the default config source", async ({ expect }) => {
 		seedWorker();
@@ -139,7 +215,7 @@ describe("cloudflare.config.ts", () => {
 		});
 	});
 
-	test("generates types from the config file before applying the entry customizer", async ({
+	test("generates types from the config file before applying the customizer", async ({
 		expect,
 	}) => {
 		seedWorker({
@@ -148,9 +224,18 @@ describe("cloudflare.config.ts", () => {
 
 		const result = (await resolvePluginConfig(
 			{
-				config: {
-					compatibilityDate: "2025-01-15",
-					env: { PLUGIN_ONLY: { type: "text", value: "plugin" } },
+				config(loadedConfig) {
+					return {
+						...loadedConfig,
+						worker: {
+							...loadedConfig.worker,
+							compatibilityDate: "2025-01-15",
+							env: {
+								...loadedConfig.worker.env,
+								PLUGIN_ONLY: { type: "text", value: "plugin" },
+							},
+						},
+					};
 				},
 			},
 			{ root },
@@ -163,15 +248,17 @@ describe("cloudflare.config.ts", () => {
 			PLUGIN_ONLY: { type: "text", value: "plugin" },
 		});
 		expect(entry?.config.compatibilityDate).toBe("2025-01-15");
-		expect(generateRuntimeTypesMock).toHaveBeenCalledWith({
-			compatibilityDate: "2024-12-30",
-			compatibilityFlags: [],
-			existingContent: undefined,
-		});
+		expect(appendRuntimeTypesMock).toHaveBeenCalledWith(
+			expect.stringContaining('import("cf/config")'),
+			{
+				compatibilityDate: "2024-12-30",
+				compatibilityFlags: [],
+				existingContent: undefined,
+			}
+		);
 		const content = fs.readFileSync(typesPath(), "utf8");
 		expect(content).toContain('import("cf/config")');
 		expect(content).toContain('import("../../cloudflare.config").default');
-		expect(content).toContain(RUNTIME_MARKER);
 		expect(content).toContain(FAKE_RUNTIME_TYPES);
 	});
 
@@ -191,14 +278,14 @@ describe("cloudflare.config.ts", () => {
 			viteEnv
 		);
 		const content = fs.readFileSync(typesPath(), "utf8");
-		expect(content).not.toContain(RUNTIME_MARKER);
-		expect(generateRuntimeTypesMock).not.toHaveBeenCalled();
+		expect(content).not.toContain(FAKE_RUNTIME_TYPES);
+		expect(appendRuntimeTypesMock).not.toHaveBeenCalled();
 	});
 
 	test("generates types during build", async ({ expect }) => {
 		seedWorker();
 		await resolvePluginConfig({}, { root }, viteBuildEnv);
 		expect(fs.existsSync(typesPath())).toBe(true);
-		expect(generateRuntimeTypesMock).toHaveBeenCalledOnce();
+		expect(appendRuntimeTypesMock).toHaveBeenCalledOnce();
 	});
 });

@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import http from "node:http";
+import { text } from "node:stream/consumers";
 import { Sha256 } from "@aws-crypto/sha256-js";
 import {
 	AbortMultipartUploadCommand,
@@ -192,9 +194,11 @@ async function expectError(
 	status: number,
 	code: string,
 	expect: ExpectStatic
-) {
+): Promise<string> {
 	expect(res.status).toBe(status);
-	expect(await res.text()).toContain(`<Code>${code}</Code>`);
+	const text = await res.text();
+	expect(text).toContain(`<Code>${code}</Code>`);
+	return text;
 }
 
 test("rejects anonymous requests", async ({ expect }) => {
@@ -204,6 +208,107 @@ test("rejects anonymous requests", async ({ expect }) => {
 		"<Code>InvalidArgument</Code><Message>Authorization</Message>"
 	);
 });
+
+test.for([undefined, "", "identity", "gzip"])(
+	"verifies signatures against the original Accept-Encoding: %s",
+	async (acceptEncoding, { expect }) => {
+		const url = s3Url("bucket/signed-encoding.txt");
+		await (await bucket()).put("signed-encoding.txt", "signed encoding");
+		const signer = new SignatureV4({
+			credentials: CREDENTIALS,
+			region: "auto",
+			service: "s3",
+			sha256: Sha256,
+			uriEscapePath: false,
+		});
+		const signed = await signer.sign(
+			{
+				method: "GET",
+				protocol: url.protocol,
+				hostname: url.hostname,
+				path: url.pathname,
+				headers: {
+					host: url.host,
+					...(acceptEncoding !== undefined
+						? { "accept-encoding": acceptEncoding }
+						: {}),
+				},
+			},
+			{ signableHeaders: new Set(["accept-encoding"]) }
+		);
+		if (acceptEncoding === undefined) {
+			expect(signed.headers.authorization).not.toContain("accept-encoding");
+		} else {
+			expect(signed.headers.authorization).toContain(
+				"SignedHeaders=accept-encoding;"
+			);
+		}
+		const response = await new Promise<http.IncomingMessage>(
+			(resolve, reject) => {
+				http.get(url, { headers: signed.headers }, resolve).on("error", reject);
+			}
+		);
+		const body = await text(response);
+		expect(response.statusCode).toBe(200);
+		expect(body).toBe("signed encoding");
+	}
+);
+
+test.for([
+	{
+		name: "repeated lines signed with comma-space",
+		header: ["one", "two"],
+		signedValue: "one, two",
+	},
+	{
+		name: "single line containing a bare comma",
+		header: "one,two",
+		signedValue: "one,two",
+	},
+	{
+		name: "single line containing comma-space",
+		header: "one, two",
+		signedValue: "one, two",
+	},
+])(
+	"verifies signatures for comma-separated header values: $name",
+	async (options, { expect }) => {
+		const url = s3Url("bucket/repeated-headers.txt");
+		await (await bucket()).put("repeated-headers.txt", "repeated headers");
+		const signer = new SignatureV4({
+			credentials: CREDENTIALS,
+			region: "auto",
+			service: "s3",
+			sha256: Sha256,
+			uriEscapePath: false,
+		});
+		const signed = await signer.sign({
+			method: "GET",
+			protocol: url.protocol,
+			hostname: url.hostname,
+			path: url.pathname,
+			headers: {
+				host: url.host,
+				"x-test-header": options.signedValue,
+			},
+		});
+		expect(signed.headers.authorization).toContain(";x-test-header,");
+		const response = await new Promise<http.IncomingMessage>(
+			(resolve, reject) => {
+				http
+					.get(
+						url,
+						{ headers: { ...signed.headers, "x-test-header": options.header } },
+						resolve
+					)
+					.on("error", reject);
+			}
+		);
+		const body = await text(response);
+		expect(response.statusCode).toBe(200);
+		expect(body).toBe("repeated headers");
+	}
+);
 
 test("rejects a wrong secret with SignatureDoesNotMatch", async ({
 	expect,
@@ -820,6 +925,297 @@ test("verifies Content-MD5", async ({ expect }) => {
 	await expectError(invalid, 400, "InvalidDigest", expect);
 });
 
+test("verifies x-amz-checksum-sha256 against the body", async ({ expect }) => {
+	const body = "data";
+	const goodDigest = crypto.createHash("sha256").update(body).digest("base64");
+	const otherDigest = crypto
+		.createHash("sha256")
+		.update("other")
+		.digest("base64");
+
+	const good = await s3Fetch("bucket/checksum-sha256.txt", {
+		method: "PUT",
+		body,
+		headers: { "x-amz-checksum-sha256": goodDigest },
+	});
+	expect(good.status).toBe(200);
+
+	const bad = await s3Fetch("bucket/checksum-sha256-bad.txt", {
+		method: "PUT",
+		body,
+		headers: { "x-amz-checksum-sha256": otherDigest },
+	});
+	expect(await expectError(bad, 400, "BadDigest", expect)).toContain(
+		"<Message>The SHA-256 checksum you specified did not match what we received."
+	);
+	// Mismatched checksum must not store the object
+	expect(await (await bucket()).head("checksum-sha256-bad.txt")).toBeNull();
+
+	const invalid = await s3Fetch("bucket/checksum-sha256.txt", {
+		method: "PUT",
+		body,
+		headers: { "x-amz-checksum-sha256": "not-base64!!!" },
+	});
+	await expectError(invalid, 400, "InvalidDigest", expect);
+});
+
+test("verifies x-amz-checksum-sha1 and CRC headers on PutObject", async ({
+	expect,
+}) => {
+	const body = "123456789";
+	const sha1 = crypto.createHash("sha1").update(body).digest("base64");
+	// IEEE CRC-32 of "123456789" is 0xCBF43926
+	const crc32 = Buffer.from([0xcb, 0xf4, 0x39, 0x26]).toString("base64");
+	// Castagnoli CRC-32C of "123456789" is 0xE3069283
+	const crc32c = Buffer.from([0xe3, 0x06, 0x92, 0x83]).toString("base64");
+
+	for (const [header, value, badLength, algorithm] of [
+		["x-amz-checksum-sha1", sha1, 20, "SHA-1"],
+		["x-amz-checksum-crc32", crc32, 4, "CRC32"],
+		["x-amz-checksum-crc32c", crc32c, 4, "CRC32C"],
+	] as const) {
+		const good = await s3Fetch(`bucket/checksum-${header}.txt`, {
+			method: "PUT",
+			body,
+			headers: { [header]: value },
+		});
+		expect(good.status).toBe(200);
+
+		const bad = await s3Fetch(`bucket/checksum-${header}-bad.txt`, {
+			method: "PUT",
+			body,
+			headers: { [header]: Buffer.alloc(badLength, 0).toString("base64") },
+		});
+		expect(await expectError(bad, 400, "BadDigest", expect)).toContain(
+			`<Message>The ${algorithm} checksum you specified did not match what we received.`
+		);
+	}
+});
+
+test("treats empty CRC checksum headers as absent", async ({ expect }) => {
+	const body = "123456789";
+	const sha256 = crypto.createHash("sha256").update(body).digest("base64");
+	const crc32 = Buffer.from([0xcb, 0xf4, 0x39, 0x26]).toString("base64");
+
+	for (const header of [
+		"x-amz-checksum-crc32",
+		"x-amz-checksum-crc32c",
+		"x-amz-checksum-crc64nvme",
+	]) {
+		const res = await s3Fetch(`bucket/empty-${header}.txt`, {
+			method: "PUT",
+			body,
+			headers: { [header]: "" },
+		});
+		expect(res.status).toBe(200);
+	}
+
+	// An empty CRC header doesn't count toward the one-checksum limit
+	const withSha256 = await s3Fetch("bucket/empty-crc32-sha256.txt", {
+		method: "PUT",
+		body,
+		headers: { "x-amz-checksum-crc32": "", "x-amz-checksum-sha256": sha256 },
+	});
+	expect(withSha256.status).toBe(200);
+
+	// An empty SHA header is still present, and isn't a valid digest
+	const emptySha256 = await s3Fetch("bucket/empty-sha256.txt", {
+		method: "PUT",
+		body,
+		headers: { "x-amz-checksum-sha256": "" },
+	});
+	await expectError(emptySha256, 400, "InvalidDigest", expect);
+
+	const uploadId = await createUpload(s3(), "part-empty-crc.txt");
+	const part = await s3Fetch(partPath("part-empty-crc.txt", uploadId, 1), {
+		method: "PUT",
+		body,
+		headers: { "x-amz-checksum-crc32": crc32, "x-amz-checksum-crc32c": "" },
+	});
+	expect(part.status).toBe(200);
+});
+
+test("rejects SHA checksum headers on UploadPart with NotImplemented", async ({
+	expect,
+}) => {
+	const client = s3();
+	const created = await client.send(
+		new CreateMultipartUploadCommand({
+			Bucket: "bucket",
+			Key: "part-checksum.txt",
+		})
+	);
+	assert(created.UploadId !== undefined);
+
+	const digest = crypto.createHash("sha256").update("part").digest("base64");
+	const res = await s3Fetch(
+		`bucket/part-checksum.txt?partNumber=1&uploadId=${encodeURIComponent(created.UploadId)}`,
+		{
+			method: "PUT",
+			body: "part",
+			headers: { "x-amz-checksum-sha256": digest },
+		}
+	);
+	await expectError(res, 501, "NotImplemented", expect);
+});
+
+async function createUpload(client: S3Client, key: string): Promise<string> {
+	const created = await client.send(
+		new CreateMultipartUploadCommand({ Bucket: "bucket", Key: key })
+	);
+	assert(created.UploadId !== undefined);
+	return created.UploadId;
+}
+
+function partPath(key: string, uploadId: string, partNumber: number): string {
+	return `bucket/${key}?partNumber=${partNumber}&uploadId=${encodeURIComponent(uploadId)}`;
+}
+
+test("verifies CRC checksum headers on UploadPart", async ({ expect }) => {
+	const uploadId = await createUpload(s3(), "part-crc.txt");
+	const body = "123456789";
+	for (const [header, digest] of [
+		// IEEE CRC-32 and Castagnoli CRC-32C of "123456789"
+		["x-amz-checksum-crc32", [0xcb, 0xf4, 0x39, 0x26]],
+		["x-amz-checksum-crc32c", [0xe3, 0x06, 0x92, 0x83]],
+	] as const) {
+		const good = await s3Fetch(partPath("part-crc.txt", uploadId, 1), {
+			method: "PUT",
+			body,
+			headers: { [header]: Buffer.from(digest).toString("base64") },
+		});
+		expect(good.status).toBe(200);
+
+		const bad = await s3Fetch(partPath("part-crc.txt", uploadId, 2), {
+			method: "PUT",
+			body,
+			headers: { [header]: Buffer.alloc(4, 0).toString("base64") },
+		});
+		await expectError(bad, 400, "BadDigest", expect);
+
+		const wrongLength = await s3Fetch(partPath("part-crc.txt", uploadId, 3), {
+			method: "PUT",
+			body,
+			headers: { [header]: Buffer.alloc(8, 0).toString("base64") },
+		});
+		await expectError(wrongLength, 400, "InvalidDigest", expect);
+	}
+});
+
+test("accepts checksums computed by the AWS SDK", async ({ expect }) => {
+	// Newer SDKs send CRC32 on every upload by default; the pinned one only
+	// sends a checksum when asked, so ask for each algorithm explicitly
+	const client = s3();
+	const sent: string[] = [];
+	client.middlewareStack.add(
+		(next) => async (args) => {
+			const { headers } = args.request as { headers: Record<string, string> };
+			sent.push(
+				...Object.keys(headers).filter((name) =>
+					name.startsWith("x-amz-checksum-")
+				)
+			);
+			return next(args);
+		},
+		{ step: "finalizeRequest" }
+	);
+
+	const body = "checksummed by the SDK";
+	for (const ChecksumAlgorithm of [
+		"CRC32",
+		"CRC32C",
+		"SHA1",
+		"SHA256",
+	] as const) {
+		const key = `sdk-checksum-${ChecksumAlgorithm}.txt`;
+		await client.send(
+			new PutObjectCommand({
+				Bucket: "bucket",
+				Key: key,
+				Body: body,
+				ChecksumAlgorithm,
+			})
+		);
+		const object = await (await bucket()).get(key);
+		expect(await object?.text()).toBe(body);
+	}
+
+	const uploadId = await createUpload(client, "sdk-checksum-part.txt");
+	for (const [PartNumber, ChecksumAlgorithm] of [
+		[1, "CRC32"],
+		[2, "CRC32C"],
+	] as const) {
+		const part = await client.send(
+			new UploadPartCommand({
+				Bucket: "bucket",
+				Key: "sdk-checksum-part.txt",
+				UploadId: uploadId,
+				PartNumber,
+				Body: body,
+				ChecksumAlgorithm,
+			})
+		);
+		expect(part.ETag).toBeDefined();
+	}
+
+	expect(sent).toEqual([
+		"x-amz-checksum-crc32",
+		"x-amz-checksum-crc32c",
+		"x-amz-checksum-sha1",
+		"x-amz-checksum-sha256",
+		"x-amz-checksum-crc32",
+		"x-amz-checksum-crc32c",
+	]);
+});
+
+test("rejects more than one checksum per request", async ({ expect }) => {
+	const body = "123456789";
+	const md5 = crypto.createHash("md5").update(body).digest("base64");
+	const sha256 = crypto.createHash("sha256").update(body).digest("base64");
+	const crc32 = Buffer.from([0xcb, 0xf4, 0x39, 0x26]).toString("base64");
+
+	// PutObject counts Content-MD5 and every algorithm except CRC64NVME
+	const putObjectPairs: Record<string, string>[] = [
+		{ "Content-MD5": md5, "x-amz-checksum-crc32": crc32 },
+		{ "x-amz-checksum-crc32": crc32, "x-amz-checksum-sha256": sha256 },
+	];
+	for (const headers of putObjectPairs) {
+		const res = await s3Fetch("bucket/checksum-multi.txt", {
+			method: "PUT",
+			body,
+			headers,
+		});
+		await expectError(res, 400, "InvalidRequest", expect);
+	}
+	expect(await (await bucket()).head("checksum-multi.txt")).toBeNull();
+
+	// UploadPart counts CRC64NVME but not Content-MD5. CRC64NVME isn't verified
+	// locally, and R2 rejects the pair before checking it, so any value works.
+	const uploadId = await createUpload(s3(), "part-checksum-multi.txt");
+	const withCrc64 = await s3Fetch(
+		partPath("part-checksum-multi.txt", uploadId, 1),
+		{
+			method: "PUT",
+			body,
+			headers: {
+				"x-amz-checksum-crc32": crc32,
+				"x-amz-checksum-crc64nvme": Buffer.alloc(8, 0).toString("base64"),
+			},
+		}
+	);
+	await expectError(withCrc64, 400, "InvalidRequest", expect);
+
+	const withMd5 = await s3Fetch(
+		partPath("part-checksum-multi.txt", uploadId, 1),
+		{
+			method: "PUT",
+			body,
+			headers: { "Content-MD5": md5, "x-amz-checksum-crc32": crc32 },
+		}
+	);
+	expect(withMd5.status).toBe(200);
+});
+
 test("validates x-amz-storage-class", async ({ expect }) => {
 	const ok = await s3Fetch("bucket/sc.txt", {
 		method: "PUT",
@@ -1167,6 +1563,25 @@ test("DeleteObjects validates Quiet but ignores it", async ({ expect }) => {
 	await expectError(invalid, 400, "MalformedXML", expect);
 });
 
+test.for([
+	{
+		operation: "DeleteObjects",
+		url: "bucket?delete",
+		body: "<Delete><Object></Delete>",
+	},
+	{
+		operation: "CompleteMultipartUpload",
+		url: "bucket/key?uploadId=unused",
+		body: "<CompleteMultipartUpload><Part></CompleteMultipartUpload>",
+	},
+])(
+	"$operation rejects invalid XML syntax",
+	async ({ url, body }, { expect }) => {
+		const res = await s3Fetch(url, { method: "POST", body });
+		await expectError(res, 400, "MalformedXML", expect);
+	}
+);
+
 test("DeleteObjects rejects malformed XML", async ({ expect }) => {
 	const res = await s3Fetch("bucket?delete", {
 		method: "POST",
@@ -1197,6 +1612,24 @@ test("DeleteObjects rejects malformed XML", async ({ expect }) => {
 	});
 	await expectError(tooMany, 400, "MalformedXML", expect);
 });
+
+test.for(["<Extra></Extra>", "<Extra/>"])(
+	"DeleteObjects rejects an additional XML root: %s",
+	async (extraRoot, { expect }) => {
+		const r2 = await bucket();
+		const key = "batch/extra-root.txt";
+		await r2.put(key, "original");
+
+		const res = await s3Fetch("bucket?delete", {
+			method: "POST",
+			body: `<Delete><Object><Key>${key}</Key></Object></Delete>${extraRoot}`,
+		});
+		await expectError(res, 400, "MalformedXML", expect);
+
+		const object = await r2.get(key);
+		expect(await object?.text()).toBe("original");
+	}
+);
 
 test("CopyObject copies an object, preserving metadata", async ({ expect }) => {
 	const r2 = await bucket();
@@ -1461,6 +1894,30 @@ test("multipart upload lifecycle", async ({ expect }) => {
 		expect
 	);
 });
+
+test.for(["<Extra></Extra>", "<Extra/>"])(
+	"CompleteMultipartUpload rejects an additional XML root: %s",
+	async (extraRoot, { expect }) => {
+		const r2 = await bucket();
+		const key = "mp/extra-root.bin";
+		await r2.put(key, "original");
+		const upload = await r2.createMultipartUpload(key);
+		const part = await upload.uploadPart(1, "replacement");
+
+		const res = await s3Fetch(
+			`bucket/${key}?uploadId=${encodeURIComponent(upload.uploadId)}`,
+			{
+				method: "POST",
+				body: `<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>"${part.etag}"</ETag></Part></CompleteMultipartUpload>${extraRoot}`,
+			}
+		);
+		await expectError(res, 400, "MalformedXML", expect);
+
+		const object = await r2.get(key);
+		expect(await object?.text()).toBe("original");
+		await upload.abort();
+	}
+);
 
 test("multipart error cases", async ({ expect }) => {
 	const client = s3();

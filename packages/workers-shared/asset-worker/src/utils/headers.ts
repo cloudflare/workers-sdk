@@ -9,7 +9,7 @@ import { generateRulesMatcher, replacer } from "./rules-engine";
 import type { JaegerTracing } from "../../../utils/types";
 import type { AssetIntentWithResolver } from "../handler";
 import type { NormalizedAssetConfig } from "../types";
-import type { Env } from "../worker";
+import type { SharedBindings } from "../worker";
 
 /**
  * Returns a Headers object that contains additional headers (to those
@@ -65,7 +65,7 @@ export function attachCustomHeaders(
 	request: Request,
 	response: Response,
 	configuration: NormalizedAssetConfig,
-	env: Env
+	env: SharedBindings
 ) {
 	const jaeger: JaegerTracing = env.JAEGER ?? mockJaegerBinding();
 	return jaeger.enterSpan("add_headers", (span) => {

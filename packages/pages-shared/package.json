@@ -1,6 +1,6 @@
 {
 	"name": "@cloudflare/pages-shared",
-	"version": "0.13.203",
+	"version": "0.13.228",
 	"repository": {
 		"type": "git",
 		"url": "https://github.com/cloudflare/workers-sdk.git",
@@ -14,8 +14,8 @@
 		"metadata-generator/**/*"
 	],
 	"scripts": {
-		"build": "node -r esbuild-register ./scripts/build.ts",
-		"check:type": "tsc",
+		"build": "node ./scripts/build.mts",
+		"check:type": "tsrs",
 		"prepack": "npm run build",
 		"test": "vitest run",
 		"test:ci": "vitest run"

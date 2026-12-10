@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import dedent from "ts-dedent";
-import { afterAll, assert, beforeAll, describe, it } from "vitest";
+import { fetch } from "undici";
+import { afterAll, assert, beforeAll, describe, it, vi } from "vitest";
 import { CLOUDFLARE_ACCOUNT_ID } from "../helpers/account-id";
 import {
 	importMiniflare,
@@ -10,7 +12,7 @@ import {
 } from "../helpers/e2e-wrangler-test";
 import { generateResourceName } from "../helpers/generate-resource-name";
 import type { RemoteProxySession, StartDevWorkerInput } from "../../src/api";
-import type { RawConfig } from "@cloudflare/workers-utils";
+import type { RawConfig } from "@cloudflare/workers-utils/config";
 import type {
 	Awaitable,
 	MiniflareOptions,
@@ -529,7 +531,7 @@ const testCases: TestCase[] = [
 			miniflareConfig: (connection) => ({
 				PIPELINE: {
 					type: "pipeline",
-					name: "preserve-e2e-pipelines",
+					streamId: "preserve-e2e-pipelines",
 					dev: { remote: remote(connection) },
 				},
 			}),
@@ -538,6 +540,23 @@ const testCases: TestCase[] = [
 			expect.stringContaining(`Data sent to env.PIPELINE`),
 		],
 		worksWithoutRemoteBindings: true,
+	},
+	{
+		name: "OTLP",
+		scriptPath: "otlp.js",
+		setup: () => ({
+			remoteProxySessionConfig: {
+				bindings: {
+					OTLP: { type: "otlp" },
+				},
+			},
+			miniflareConfig: (connection) => ({
+				OTLP: { type: "otlp", dev: { remote: remote(connection) } },
+			}),
+		}),
+		getExpectFetchToMatch: (expect) => [
+			expect.stringMatching(/^OTLP ingest status: 2\d{2}$/),
+		],
 	},
 	{
 		name: "Email",
@@ -809,6 +828,86 @@ if (!CLOUDFLARE_ACCOUNT_ID) {
 		});
 	});
 
+	// Separate describe block for Analytics Engine because `writeDataPoint()`
+	// returns nothing, so the only way to check the write reached the real
+	// dataset is to query it back through the SQL API.
+	describe("Remote bindings (Analytics Engine)", () => {
+		it("writes data points to the remote dataset", async ({ expect }) => {
+			const apiToken = process.env.CLOUDFLARE_API_TOKEN;
+			assert(apiToken, "CLOUDFLARE_API_TOKEN environment variable is required");
+
+			const helper = new WranglerE2ETestHelper();
+			await helper.seed(path.resolve(__dirname, "./workers"));
+
+			// Datasets are created on first write and can't be deleted, so reuse one
+			// and tell runs apart with a unique marker.
+			const dataset = "wrangler_e2e_remote_bindings";
+			const marker = randomUUID();
+
+			const remoteProxySession = await startRemoteProxySession({
+				ANALYTICS_ENGINE: { type: "analytics_engine", dataset },
+			});
+			const mf = new Miniflare({
+				workers: [
+					{
+						config: {
+							name: "",
+							compatibilityDate: "2025-09-06",
+							manifest: createManifest(helper.tmpPath, ["analytics-engine.js"]),
+							env: {
+								ANALYTICS_ENGINE: {
+									type: "analytics-engine-dataset",
+									name: dataset,
+									dev: { remote: true },
+								},
+							},
+						},
+						dev: {
+							remoteProxyConnectionString:
+								remoteProxySession.remoteProxyConnectionString,
+						},
+					},
+				],
+			});
+
+			try {
+				const resp = await mf.dispatchFetch(
+					`http://example.com/?marker=${marker}`
+				);
+				expect(await resp.text()).toBe(
+					"Data point written to env.ANALYTICS_ENGINE"
+				);
+
+				// Data points take a little while to become queryable. The SQL API
+				// returns raw query results rather than the usual v4 API envelope,
+				// so this can't use Wrangler's `fetchResult()`.
+				await vi.waitFor(
+					async () => {
+						const response = await fetch(
+							`https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/analytics_engine/sql`,
+							{
+								method: "POST",
+								headers: { Authorization: `Bearer ${apiToken}` },
+								body: `SELECT count() AS count FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '1' HOUR AND blob1 = '${marker}' FORMAT JSON`,
+							}
+						);
+						const body = await response.text();
+						expect(response.status, body).toBe(200);
+
+						const result = JSON.parse(body) as {
+							data: { count: string | number }[];
+						};
+						expect(Number(result.data[0]?.count)).toBe(1);
+					},
+					{ interval: 5_000, timeout: 120_000 }
+				);
+			} finally {
+				await mf.dispose();
+				await remoteProxySession.dispose();
+			}
+		}, 180_000);
+	});
+
 	// Separate describe block for mTLS because it needs a custom remote-binding
 	// proxy worker pre-deployed with `mtls_certificates` configured. That can't
 	// be done via runtime `bindings:` alone, so it can't share the standard
@@ -888,6 +987,184 @@ if (!CLOUDFLARE_ACCOUNT_ID) {
 			expect(respText).toEqual(
 				expect.not.stringMatching(/No required SSL certificate was sent/)
 			);
+		});
+	});
+
+	// Separate describe block because oidc_tokens is enabled per account, so a
+	// failed deploy must not fail the shared setup of the other test cases. The
+	// binding isn't available in remote dev, so this deploys a Worker with one
+	// and calls it through a remote service binding.
+	describe("Remote bindings (oidc_tokens)", () => {
+		it("issues tokens for the identity that wrangler deploy printed", async ({
+			expect,
+		}) => {
+			const helper = new WranglerE2ETestHelper();
+			await helper.seed(path.resolve(__dirname, "./workers"));
+
+			const workerName = generateResourceName();
+			const audience = "https://wrangler-e2e.example.com";
+			const wranglerConfig: RawConfig = {
+				name: workerName,
+				main: "oidc-worker.js",
+				oidc_tokens: [{ binding: "OIDC", audience }],
+			};
+			await helper.seed({
+				"oidc-worker.js": dedent /* javascript */ `
+					export default {
+						async fetch(request, env) {
+							const token = await env.OIDC.getToken();
+							const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+							const claims = JSON.parse(atob(payload));
+							// The token is a bearer credential, so only its identity claims leave this Worker.
+							return Response.json({ iss: claims.iss, sub: claims.sub, aud: claims.aud });
+						},
+					};
+				`,
+				"oidc-wrangler.json": JSON.stringify(wranglerConfig, null, 2),
+			});
+			const { stdout } = await helper.worker({
+				workerName,
+				configPath: "oidc-wrangler.json",
+			});
+			// Verifiers' trust policies are written from this output.
+			const issuer = stdout.match(/Issuer:\s+(?<value>\S+)/)?.groups?.value;
+			const subject = stdout.match(/Subject:\s+(?<value>\S+)/)?.groups?.value;
+			assert(issuer && subject, `Cannot find the OIDC identity in ${stdout}`);
+
+			const remoteProxySession = await startRemoteProxySession({
+				OIDC_WORKER: { type: "service", service: workerName },
+			});
+			helper.onTeardown(() => remoteProxySession.dispose());
+			const mf = new Miniflare({
+				workers: [
+					{
+						config: {
+							name: "",
+							compatibilityDate: "2025-09-06",
+							manifest: createManifest(helper.tmpPath, ["oidc-token.js"]),
+							env: {
+								OIDC_WORKER: {
+									type: "worker",
+									worker: workerName,
+									dev: { remote: true },
+								},
+							},
+						},
+						dev: {
+							remoteProxyConnectionString:
+								remoteProxySession.remoteProxyConnectionString,
+						},
+					},
+				],
+			});
+			helper.onTeardown(() => mf.dispose());
+
+			const text = await vi.waitFor(
+				async () => {
+					const body = await (
+						await mf.dispatchFetch("http://example.com/")
+					).text();
+					// A newly deployed Worker can take a few seconds to reach the service binding.
+					if (body === "Worker not found.") {
+						throw new Error(body);
+					}
+					return body;
+				},
+				{ interval: 2_000, timeout: 30_000 }
+			);
+			expect(JSON.parse(text)).toEqual({
+				iss: issuer,
+				sub: subject,
+				aud: audience,
+			});
+		});
+	});
+
+	// Separate describe block for the same reasons as oidc_tokens. The binding
+	// rejects hosts outside AWS before any token exchange, so the role can be fake.
+	describe("Remote bindings (federated_credentials)", () => {
+		it("rejects an AWS credential request to a non-AWS host", async ({
+			expect,
+		}) => {
+			const helper = new WranglerE2ETestHelper();
+			await helper.seed(path.resolve(__dirname, "./workers"));
+
+			const workerName = generateResourceName();
+			const wranglerConfig: RawConfig = {
+				name: workerName,
+				main: "credential-worker.js",
+				federated_credentials: [
+					{
+						binding: "AWS",
+						provider: "aws",
+						role_arn: "arn:aws:iam::123456789012:role/wrangler-e2e",
+						region: "us-east-1",
+					},
+				],
+			};
+			await helper.seed({
+				"credential-worker.js": dedent /* javascript */ `
+					export default {
+						async fetch(request, env) {
+							try {
+								const response = await env.AWS.fetch("https://example.com/");
+								return new Response(await response.text(), { status: 500 });
+							} catch (error) {
+								return new Response(String(error?.message ?? error));
+							}
+						},
+					};
+				`,
+				"credential-wrangler.json": JSON.stringify(wranglerConfig, null, 2),
+			});
+			await helper.worker({
+				workerName,
+				configPath: "credential-wrangler.json",
+			});
+
+			const remoteProxySession = await startRemoteProxySession({
+				CREDENTIAL_WORKER: { type: "service", service: workerName },
+			});
+			helper.onTeardown(() => remoteProxySession.dispose());
+			const mf = new Miniflare({
+				workers: [
+					{
+						config: {
+							name: "",
+							compatibilityDate: "2025-09-06",
+							manifest: createManifest(helper.tmpPath, [
+								"federated-credential.js",
+							]),
+							env: {
+								CREDENTIAL_WORKER: {
+									type: "worker",
+									worker: workerName,
+									dev: { remote: true },
+								},
+							},
+						},
+						dev: {
+							remoteProxyConnectionString:
+								remoteProxySession.remoteProxyConnectionString,
+						},
+					},
+				],
+			});
+			helper.onTeardown(() => mf.dispose());
+
+			const text = await vi.waitFor(
+				async () => {
+					const body = await (
+						await mf.dispatchFetch("http://example.com/")
+					).text();
+					if (body === "Worker not found.") {
+						throw new Error(body);
+					}
+					return body;
+				},
+				{ interval: 2_000, timeout: 30_000 }
+			);
+			expect(text).toContain("aws_host_not_allowed");
 		});
 	});
 }

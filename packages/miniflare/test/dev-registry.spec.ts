@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { watch } from "chokidar";
-import { getWorkerRegistry, Miniflare } from "miniflare";
+import { DeferredPromise, getWorkerRegistry, Miniflare } from "miniflare";
 import { describe, onTestFinished, test, vi } from "vitest";
 import { DevRegistry } from "../src/shared/dev-registry";
 import {
@@ -1661,6 +1661,127 @@ describe("DevRegistry", { concurrent: false }, () => {
 		);
 	});
 
+	test("cross-process bindings and tail consumers survive a local workerd crash restart", async ({
+		expect,
+	}) => {
+		const unsafeDevRegistryPath = await useTmp();
+
+		const remote = new Miniflare({
+			unsafeDevRegistryPath,
+			workers: [
+				{
+					dev: { unsafeRegisterWorker: true },
+					config: {
+						name: "remote-worker",
+						compatibilityDate: "2025-05-01",
+						compatibilityFlags: ["experimental"],
+						manifest: singleModuleManifest(`
+				import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
+				const tailedLogs = [];
+				export class MyDurableObject extends DurableObject {
+					ping() { return "object pong"; }
+				}
+				export default class extends WorkerEntrypoint {
+					ping() { return "service pong"; }
+					fetch() { return Response.json(tailedLogs); }
+					tail(events) {
+						for (const event of events) {
+							for (const log of event.logs) tailedLogs.push(log.message[0]);
+						}
+					}
+				}
+			`),
+						exports: {
+							MyDurableObject: { type: "durable-object", storage: "sqlite" },
+						},
+					},
+				},
+			],
+		});
+		useDispose(remote);
+		await remote.ready;
+
+		const runtimeRestarted = new DeferredPromise<void>();
+		const local = new Miniflare({
+			unsafeDevRegistryPath,
+			unsafeHandleRuntimeRestart: () => runtimeRestarted.resolve(),
+			handleStructuredLogs: () => {},
+			workers: [
+				{
+					config: {
+						name: "local-worker",
+						compatibilityDate: "2025-05-01",
+						compatibilityFlags: ["experimental"],
+						manifest: singleModuleManifest(`
+				import { abortIsolate } from "cloudflare:workers";
+				export default {
+					async fetch(request, env) {
+						const url = new URL(request.url);
+						if (url.searchParams.get("crash")) {
+							abortIsolate("test crash");
+						}
+						console.log("tail mark: " + url.searchParams.get("mark"));
+						try {
+							const service = await env.SERVICE.ping();
+							const object = await env.DO.get(env.DO.idFromName("a")).ping();
+							return new Response(service + ", " + object);
+						} catch (e) {
+							return new Response(e.message, { status: 500 });
+						}
+					}
+				}
+			`),
+						env: {
+							SERVICE: { type: "worker", worker: "remote-worker" },
+							DO: {
+								type: "durable-object",
+								worker: "remote-worker",
+								exportName: "MyDurableObject",
+							},
+						},
+						tailConsumers: [{ worker: "remote-worker" }],
+					},
+				},
+			],
+		});
+		useDispose(local);
+
+		const tailedLogs = async () => {
+			const res = await remote.dispatchFetch("http://placeholder");
+			return (await res.json()) as string[];
+		};
+
+		await vi.waitFor(
+			async () => {
+				const res = await local.dispatchFetch(
+					"http://placeholder/?mark=before"
+				);
+				expect(await res.text()).toBe("service pong, object pong");
+				expect(res.status).toBe(200);
+				expect(await tailedLogs()).toContain("tail mark: before");
+			},
+			{ timeout: 10_000, interval: 100 }
+		);
+
+		await expect(
+			local.dispatchFetch("http://placeholder/?crash=1")
+		).rejects.toThrow();
+		await runtimeRestarted;
+
+		// The restarted runtime is assembled from the same options as the first
+		// one, so its bindings and tail consumer must still route through the dev
+		// registry proxy to `remote-worker`, not through the proxy to itself.
+		const res = await local.dispatchFetch("http://placeholder/?mark=after");
+		expect(await res.text()).toBe("service pong, object pong");
+		expect(res.status).toBe(200);
+		await vi.waitFor(
+			async () => {
+				expect(await tailedLogs()).toContain("tail mark: after");
+			},
+			{ timeout: 10_000, interval: 100 }
+		);
+	});
+
 	test("scheduled to default entrypoint", async ({ expect }) => {
 		const unsafeDevRegistryPath = await useTmp();
 		const remote = new Miniflare({
@@ -1816,6 +1937,94 @@ describe("DevRegistry", { concurrent: false }, () => {
 		const result2 = await res2.text();
 
 		expect(result2).toEqual(`["DevReg: log event"]`);
+	});
+
+	test("tail events keep Date and bigint values across instances", async ({
+		expect,
+	}) => {
+		const unsafeDevRegistryPath = await useTmp();
+		const remote = new Miniflare({
+			unsafeDevRegistryPath,
+			workers: [
+				{
+					dev: { unsafeRegisterWorker: true },
+					config: {
+						name: "remote-worker",
+						compatibilityDate: "2025-05-01",
+						compatibilityFlags: ["experimental"],
+						manifest: singleModuleManifest(`
+				let resolve;
+				const promise = new Promise((res) => (resolve = res));
+				export default {
+					async fetch() {
+						try {
+							const event = await Promise.race([
+								promise,
+								new Promise((_, cancel) => setTimeout(cancel, 1000))
+							]);
+							const { at, count } = event[0].diagnosticsChannelEvents[0].message;
+							return Response.json({
+								at: at instanceof Date ? at.toISOString() : typeof at,
+								count: typeof count === "bigint" ? count.toString() : typeof count,
+							});
+						} catch {
+							return new Response("No tail event received", { status: 500 });
+						}
+					},
+					tail(e) {
+						resolve(e);
+					}
+				};
+			`),
+					},
+				},
+			],
+		});
+		useDispose(remote);
+
+		await remote.ready;
+
+		const local = new Miniflare({
+			unsafeDevRegistryPath,
+			handleStructuredLogs: () => {},
+			workers: [
+				{
+					config: {
+						name: "local-worker",
+						compatibilityDate: "2025-05-01",
+						compatibilityFlags: ["experimental", "nodejs_compat"],
+						manifest: singleModuleManifest(`
+				import diagnosticsChannel from "node:diagnostics_channel";
+				export default {
+					async fetch(request, env) {
+						if (request.url.includes("remote-worker")) {
+							return env.remote.fetch(request)
+						}
+						diagnosticsChannel
+							.channel("dev-registry-test")
+							.publish({ at: new Date(0), count: 9007199254740993n });
+						return new Response("Hello from local-worker!");
+					}
+				}
+			`),
+						tailConsumers: [{ worker: "remote-worker" }],
+						env: {
+							remote: { type: "worker", worker: "remote-worker" },
+						},
+					},
+				},
+			],
+		});
+		useDispose(local);
+
+		const res = await local.dispatchFetch("http://example.com");
+		expect(await res.text()).toBe("Hello from local-worker!");
+
+		const res2 = await local.dispatchFetch("http://example.com/remote-worker");
+		expect(await res2.json()).toEqual({
+			at: "1970-01-01T00:00:00.000Z",
+			count: "9007199254740993",
+		});
 	});
 
 	test("tail to unknown worker", async ({ expect }) => {

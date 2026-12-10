@@ -1,14 +1,16 @@
 import assert from "node:assert";
 import {
 	APIError,
-	experimental_patchConfig,
-	experimental_readRawConfig,
 	INHERIT_SYMBOL,
 	isNonInteractiveOrCI,
-	PatchConfigError,
 	printBindings,
 	UserError,
 } from "@cloudflare/workers-utils";
+import {
+	experimental_patchConfig,
+	experimental_readRawConfig,
+	PatchConfigError,
+} from "@cloudflare/workers-utils/config";
 import dedent from "ts-dedent";
 import {
 	fetchListResult,
@@ -29,11 +31,10 @@ import type {
 	CfKvNamespace,
 	CfR2Bucket,
 	ComplianceConfig,
-	Config,
-	RawConfig,
 	StartDevWorkerInput,
 	WorkerMetadataBinding,
 } from "@cloudflare/workers-utils";
+import type { Config, RawConfig } from "@cloudflare/workers-utils/config";
 
 export type Settings = {
 	bindings: Array<WorkerMetadataBinding>;
@@ -52,6 +53,7 @@ type ConcreteDatabase = {
 type DatabaseInfo = {
 	uuid: string;
 	name: string;
+	jurisdiction?: string;
 };
 
 type R2BucketInfo = {
@@ -629,7 +631,8 @@ class D1Handler extends ProvisionResourceHandler<
 			this.accountId,
 			name,
 			this.d1ListCommand,
-			this.d1DeleteCommand
+			this.d1DeleteCommand,
+			this.binding.jurisdiction
 		);
 		return db.uuid;
 	}
@@ -650,6 +653,27 @@ class D1Handler extends ProvisionResourceHandler<
 			accountId
 		);
 	}
+	private throwIfJurisdictionMismatch(db: DatabaseInfo): void {
+		const requestedJurisdiction = this.binding.jurisdiction;
+		if (!requestedJurisdiction || requestedJurisdiction === db.jurisdiction) {
+			return;
+		}
+
+		const existingJurisdiction = db.jurisdiction ?? "default";
+		const matchingConfigAction = db.jurisdiction
+			? `set "jurisdiction" to "${db.jurisdiction}"`
+			: `remove "jurisdiction"`;
+		throw new UserError(
+			dedent`
+				D1 database "${db.name}" (${db.uuid}) is in jurisdiction "${existingJurisdiction}", but the "${this.bindingName}" binding specifies jurisdiction "${requestedJurisdiction}".
+
+				A D1 database's jurisdiction cannot be changed after creation. Either:
+				  - ${matchingConfigAction} in your configuration to keep using this database, or
+				  - set a new "database_name" for this binding so a new database is provisioned in "${requestedJurisdiction}" (then migrate your data).
+			`,
+			{ telemetryMessage: "d1 provision jurisdiction mismatch" }
+		);
+	}
 	async canInherit(settings: Settings | undefined): Promise<boolean> {
 		const maybeInherited = settings?.bindings.find(
 			(existing) =>
@@ -657,20 +681,29 @@ class D1Handler extends ProvisionResourceHandler<
 		) as Extract<WorkerMetadataBinding, { type: "d1" }> | undefined;
 		// A D1 binding with the same binding name exists is already present on the worker...
 		if (maybeInherited) {
-			// ...and the user hasn't specified a name in their config, so we don't need to check if the database_name matches.
-			if (!this.binding.database_name) {
+			// ...and the user hasn't specified a name or jurisdiction in their config, so we don't need to check the database metadata.
+			if (!this.binding.database_name && !this.binding.jurisdiction) {
 				return true;
 			}
 
-			// ...and the user HAS specified a name in their config, so we need to check if the database_name they provided
-			// matches the database_name of the existing binding (which isn't present in settings, so we'll need to make an API call to check).
+			// ...and the user HAS specified a name or jurisdiction in their config, so we need to check if the provided values
+			// match the existing binding (which aren't present in settings, so we'll need to make an API call to check).
 			const dbFromId = await getDatabaseInfoFromIdOrName(
 				this.complianceConfig,
 				this.accountId,
 				maybeInherited.id
 			);
-			if (this.binding.database_name === dbFromId.name) {
+			const nameMatches =
+				!this.binding.database_name ||
+				this.binding.database_name === dbFromId.name;
+			const jurisdictionMatches =
+				!this.binding.jurisdiction ||
+				this.binding.jurisdiction === dbFromId.jurisdiction;
+			if (nameMatches && jurisdictionMatches) {
 				return true;
+			}
+			if (nameMatches) {
+				this.throwIfJurisdictionMismatch(dbFromId);
 			}
 		}
 		return false;
@@ -688,6 +721,7 @@ class D1Handler extends ProvisionResourceHandler<
 				this.accountId,
 				this.binding.database_name
 			);
+			this.throwIfJurisdictionMismatch(db);
 
 			// This database_name exists! We don't need to provision it.
 			return db.uuid;
@@ -729,7 +763,11 @@ const HANDLERS = {
 				accountId,
 				true
 			);
-			return preExistingKV.map((ns) => ({ title: ns.title, value: ns.id }));
+			return preExistingKV.map((ns) => ({
+				title: ns.title,
+				value: ns.id,
+				id: ns.id,
+			}));
 		},
 		toConfig: (
 			bindingName: string,
@@ -755,7 +793,11 @@ const HANDLERS = {
 				true,
 				1000
 			);
-			return preExisting.map((db) => ({ title: db.name, value: db.uuid }));
+			return preExisting.map((db) => ({
+				title: db.name,
+				value: db.uuid,
+				id: db.uuid,
+			}));
 		},
 		toConfig: (
 			bindingName: string,
@@ -857,6 +899,7 @@ const HANDLERS = {
 			return queues.map((queue) => ({
 				title: queue.queue_name,
 				value: queue.queue_name,
+				id: queue.queue_id,
 			}));
 		},
 		toConfig: (
@@ -884,6 +927,7 @@ const HANDLERS = {
 			return namespaces.map((namespace) => ({
 				title: namespace.namespace_name,
 				value: namespace.namespace_name,
+				id: namespace.namespace_id,
 			}));
 		},
 		toConfig: (
@@ -1298,6 +1342,7 @@ export async function provisionBindings(
 		skipConfigWriteback?: boolean;
 		d1ListCommand: string;
 		d1DeleteCommand: string;
+		provisioningRecovery?: ProvisioningRecovery;
 	}
 ): Promise<ProvisionBindingsResult> {
 	const configPath = config.userConfigPath ?? config.configPath;
@@ -1359,9 +1404,9 @@ export async function provisionBindings(
 			await runProvisioningFlow(
 				resource,
 				existingResources[resource.resourceType],
-				HANDLERS[resource.resourceType].name,
 				scriptName,
-				autoCreate
+				autoCreate,
+				options.provisioningRecovery
 			);
 			resolvedResources.push(resource);
 		}
@@ -1442,16 +1487,18 @@ function printDivider() {
 type NormalisedResourceInfo = {
 	/** The name of the resource */
 	title: string;
-	/** The id of the resource */
+	/** The ID or name used to connect this resource. */
 	value: string;
+	/** The resource's separate ID, when returned by the listing. */
+	id?: string;
 };
 
 async function runProvisioningFlow(
 	item: PendingResource,
 	preExisting: NormalisedResourceInfo[],
-	friendlyBindingName: string,
 	scriptName: string,
-	autoCreate: boolean
+	autoCreate: boolean,
+	provisioningRecovery: ProvisioningRecovery | undefined
 ) {
 	const NEW_OPTION_VALUE = "__WRANGLER_INTERNAL_NEW";
 	const SEARCH_OPTION_VALUE = "__WRANGLER_INTERNAL_SEARCH";
@@ -1466,17 +1513,33 @@ async function runProvisioningFlow(
 	}
 
 	const defaultName = autoProvisionedResourceName(scriptName, item.binding);
+	const friendlyBindingName = HANDLERS[item.resourceType].name;
 	logger.log("Provisioning", item.binding, `(${friendlyBindingName})...`);
+
+	async function provision(name: string) {
+		logger.log(`🌀 Creating new ${friendlyBindingName} "${name}"...`);
+		try {
+			await item.handler.provision(name);
+		} catch (error) {
+			if (error instanceof APIError) {
+				throw explainResourceNameError(
+					error,
+					item,
+					scriptName,
+					name,
+					preExisting,
+					provisioningRecovery
+				);
+			}
+			throw error;
+		}
+	}
 
 	if (item.handler.name) {
 		logger.log("Resource name found in config:", item.handler.name);
-		logger.log(
-			`🌀 Creating new ${friendlyBindingName} "${item.handler.name}"...`
-		);
-		await item.handler.provision(item.handler.name);
+		await provision(item.handler.name);
 	} else if (autoCreate) {
-		logger.log(`🌀 Creating new ${friendlyBindingName} "${defaultName}"...`);
-		await item.handler.provision(defaultName);
+		await provision(defaultName);
 	} else {
 		let action: string = NEW_OPTION_VALUE;
 
@@ -1500,8 +1563,7 @@ async function runProvisioningFlow(
 					defaultValue: defaultName,
 				}
 			);
-			logger.log(`🌀 Creating new ${friendlyBindingName} "${name}"...`);
-			await item.handler.provision(name);
+			await provision(name);
 		} else if (action === SEARCH_OPTION_VALUE) {
 			// Search through pre-existing resources that weren't listed.
 			let foundResource: NormalisedResourceInfo | undefined;
@@ -1527,6 +1589,91 @@ async function runProvisioningFlow(
 
 	logger.log(`✨ ${item.binding} provisioned 🎉`);
 	printDivider();
+}
+
+type ResourceWithNameError = Exclude<
+	PendingResource["resourceType"],
+	"flagship"
+>;
+
+/** CLI commands and config fields to show for resource name errors. */
+export type ProvisioningRecovery = Record<
+	ResourceWithNameError,
+	{
+		inspectCommand: (name: string, jurisdiction?: string) => string;
+		setting: string;
+		createCommand?: string;
+	}
+>;
+
+const RESOURCE_NAME_ERRORS: Record<
+	ResourceWithNameError,
+	{ status: number; code: number; problem?: (name: string) => string }
+> = {
+	kv_namespace: { status: 400, code: 10014 },
+	d1: { status: 409, code: 7502 },
+	r2_bucket: { status: 409, code: 10004 },
+	ai_search_namespace: { status: 409, code: 7064 },
+	agent_memory: { status: 409, code: 10008 },
+	queue: { status: 409, code: 11009 },
+	// Duplicate and invalid names share the same API response.
+	dispatch_namespace: {
+		status: 400,
+		code: 100120,
+		problem: (name) =>
+			`The dispatch namespace name "${name}" is invalid or already in use.`,
+	},
+};
+
+function explainResourceNameError(
+	error: APIError,
+	item: PendingResource,
+	scriptName: string,
+	name: string,
+	preExisting: NormalisedResourceInfo[],
+	provisioningRecovery: ProvisioningRecovery | undefined
+): UserError | APIError {
+	const { resourceType, handler } = item;
+	if (!provisioningRecovery || resourceType === "flagship") {
+		return error;
+	}
+
+	const match = RESOURCE_NAME_ERRORS[resourceType];
+	if (error.status !== match.status || error.code !== match.code) {
+		return error;
+	}
+
+	const resource = HANDLERS[resourceType].name;
+	const { inspectCommand, setting, createCommand } =
+		provisioningRecovery[resourceType];
+	const jurisdiction =
+		handler instanceof R2Handler ? handler.binding.jurisdiction : undefined;
+	const problem =
+		match.problem?.(name) ??
+		`The ${resource} "${name}" already exists. A previous deploy may have created it before the Worker upload failed.`;
+	const existingId = preExisting.find((entry) => entry.title === name)?.id;
+	const idLine = existingId ? `\nExisting resource ID: \`${existingId}\`` : "";
+
+	const recoverySteps = createCommand
+		? `If this is the resource you want, set '${setting}' on the "${item.binding}" binding in your project config to ${existingId ? "the ID above" : "its ID"}. ` +
+			`To use a new resource, create one with an unused name using \`${createCommand}\` and set '${setting}' to the returned ID.`
+		: `If this is the ${resource} you want, set '${setting}' to "${name}" on the "${item.binding}" binding in your project config. ` +
+			"Otherwise, set a valid, unused name.";
+
+	return new UserError(
+		dedent`
+			Couldn't provision ${resource} binding "${item.binding}" for Worker "${scriptName}".
+			${problem}${idLine}
+
+			Look for it with \`${inspectCommand(name, jurisdiction)}\`
+
+			${recoverySteps} Then retry your command.
+		`,
+		{
+			cause: error,
+			telemetryMessage: "deploy provision resource name error",
+		}
+	);
 }
 
 /**
@@ -1621,14 +1768,15 @@ async function listFlagshipApps(
 	);
 }
 
-// Keep the D1 error copy below in sync with the CLI copy in
+// Keep the D1 limit error copy below in sync with the CLI copy in
 // packages/wrangler/src/d1/create.ts.
 async function createD1Database(
 	complianceConfig: ComplianceConfig,
 	accountId: string,
 	name: string,
 	d1ListCommand: string,
-	d1DeleteCommand: string
+	d1DeleteCommand: string,
+	jurisdiction?: string
 ) {
 	try {
 		return await fetchResult<DatabaseCreationResult>(
@@ -1639,17 +1787,14 @@ async function createD1Database(
 				headers: {
 					"Content-Type": "application/json",
 				},
-				body: JSON.stringify({ name }),
+				body: JSON.stringify({
+					name,
+					...(jurisdiction && { jurisdiction }),
+				}),
 			}
 		);
 	} catch (e) {
 		const errorCode = (e as { code: number }).code;
-
-		if (errorCode === 7502) {
-			throw new UserError("A database with that name already exists", {
-				telemetryMessage: "d1 create database already exists",
-			});
-		}
 
 		if (errorCode === 7406) {
 			throw new UserError(

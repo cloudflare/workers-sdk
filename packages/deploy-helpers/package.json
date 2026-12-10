@@ -1,6 +1,6 @@
 {
 	"name": "@cloudflare/deploy-helpers",
-	"version": "0.24.1",
+	"version": "0.35.0",
 	"description": "Internal deploy helpers for workers-sdk. Not intended for external use — APIs may change without notice.",
 	"homepage": "https://github.com/cloudflare/workers-sdk/tree/main/packages/deploy-helpers#readme",
 	"bugs": {
@@ -19,37 +19,36 @@
 	"sideEffects": false,
 	"exports": {
 		".": {
-			"import": "./dist/index.mjs",
-			"types": "./dist/index.d.mts"
+			"types": "./dist/index.d.mts",
+			"import": "./dist/index.mjs"
 		},
 		"./context": {
-			"import": "./dist/context.mjs",
-			"types": "./dist/context.d.mts"
+			"types": "./dist/context.d.mts",
+			"import": "./dist/context.mjs"
 		},
 		"./create-worker-upload-form": {
-			"import": "./dist/create-worker-upload-form.mjs",
-			"types": "./dist/create-worker-upload-form.d.mts"
+			"types": "./dist/create-worker-upload-form.d.mts",
+			"import": "./dist/create-worker-upload-form.mjs"
 		},
 		"./startup-profile": {
-			"import": "./dist/startup-profile.mjs",
-			"types": "./dist/startup-profile.d.mts"
+			"types": "./dist/startup-profile.d.mts",
+			"import": "./dist/startup-profile.mjs"
 		}
 	},
 	"scripts": {
-		"build": "tsup",
-		"check:type": "tsc -p ./tsconfig.json",
+		"build": "tsdown",
+		"check:type": "tsrs -p ./tsconfig.json",
 		"deploy": "echo 'no deploy'",
-		"dev": "concurrently -c black,blue --kill-others-on-fail false \"pnpm tsup --watch src\" \"pnpm run check:type --watch --preserveWatchOutput\"",
+		"dev": "concurrently -c black,blue --kill-others-on-fail false \"pnpm tsdown --watch\" \"pnpm exec tsc -p tsconfig.json --watch --preserveWatchOutput\"",
 		"test": "vitest",
 		"test:ci": "vitest run",
-		"type:tests": "tsc -p ./tests/tsconfig.json"
+		"type:tests": "tsrs -p ./tests/tsconfig.json"
 	},
 	"dependencies": {
 		"@cloudflare/cli-shared-helpers": "workspace:*",
 		"@cloudflare/config": "workspace:*",
 		"@cloudflare/containers-shared": "workspace:*",
 		"@cloudflare/workers-utils": "workspace:*",
-		"blake3-wasm": "2.1.5",
 		"chalk": "catalog:default",
 		"command-exists": "catalog:default",
 		"devtools-protocol": "0.0.1182435",
@@ -63,6 +62,7 @@
 	"devDependencies": {
 		"@cloudflare/workers-shared": "workspace:*",
 		"@cloudflare/workers-tsconfig": "workspace:*",
+		"@cloudflare/workers-types": "catalog:default",
 		"@cspotcode/source-map-support": "0.8.1",
 		"@types/command-exists": "^1.2.0",
 		"@types/json-diff": "^1.0.3",
@@ -72,9 +72,12 @@
 		"esbuild": "catalog:default",
 		"json-diff": "^1.0.6",
 		"ts-dedent": "^2.2.0",
-		"tsup": "8.3.0",
+		"tsdown": "catalog:default",
 		"typescript": "catalog:default",
 		"vitest": "catalog:default"
+	},
+	"engines": {
+		"node": ">=22.19.0"
 	},
 	"volta": {
 		"extends": "../../package.json"
