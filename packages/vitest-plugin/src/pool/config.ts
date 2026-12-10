@@ -236,8 +236,14 @@ function parseWorkerOptions(
 	rootPath: string,
 	value: Record<string, unknown>,
 	withoutScript: boolean,
-	zodPath: (string | number)[]
+	zodPath: (string | number)[],
+	developmentLogger: Logger
 ): LegacyWorkerOptions {
+	if (Object.hasOwn(value, "cache")) {
+		(developmentLogger.once ?? developmentLogger).warn(
+			`\`${zodPath.join(".")}.cache\` is deprecated. Use \`cacheAPI\` instead.`
+		);
+	}
 	normalizeMiniflareWorkerOptions(value);
 
 	// If this worker shouldn't have a configurable script, remove all script data
@@ -610,6 +616,28 @@ async function parseCustomPoolOptions(
 	const options = WorkersPoolOptionsSchema.parse(
 		value
 	) as WorkersPoolOptionsWithDefines;
+	const logger = developmentLogger.once ?? developmentLogger;
+	for (const option of Object.keys(value as object)) {
+		if (Object.hasOwn(WorkersPoolOptionsSchema.shape, option)) {
+			continue;
+		}
+		if (option === "isolatedStorage" || option === "singleWorker") {
+			const guidance =
+				option === "isolatedStorage"
+					? "Remove it. Storage isolation follows Vitest's per-file isolation settings."
+					: "Remove it. Set Vitest's `maxWorkers` to 1 if you need to run one worker at a time.";
+			logger.warn(
+				`cloudflareTest() ignores the removed \`${option}\` option. ${guidance}`
+			);
+		} else if (
+			option !== "poolOptions" ||
+			!warnLegacyPoolOptions(value, logger)
+		) {
+			logger.warn(
+				`cloudflareTest() ignores the unknown option ${JSON.stringify(option)}. Check its spelling or remove it.`
+			);
+		}
+	}
 	options.miniflare ??= {};
 	const miniflareModuleRules = options.miniflare.modulesRules;
 
@@ -623,7 +651,8 @@ async function parseCustomPoolOptions(
 			rootPath,
 			options.miniflare,
 			/* withoutScript */ true, // (script provided by runner)
-			["miniflare"]
+			["miniflare"],
+			developmentLogger
 		);
 	} catch (e) {
 		coalesceZodErrors(errorRef, e);
@@ -641,7 +670,8 @@ async function parseCustomPoolOptions(
 					workerRootPath,
 					worker,
 					/* withoutScript */ false,
-					["miniflare", "workers", i]
+					["miniflare", "workers", i],
+					developmentLogger
 				);
 				parsed.rootPath = workerRootPath;
 				return parsed;
@@ -861,6 +891,26 @@ async function parseCustomPoolOptions(
 	);
 
 	return options;
+}
+
+/** Warns when Vitest config still uses the old Workers pool option wrapper. */
+export function warnLegacyPoolOptions(
+	value: unknown,
+	logger: Pick<Logger, "warn"> = log
+): boolean {
+	const poolOptions = (value as { poolOptions?: unknown } | undefined)
+		?.poolOptions;
+	if (
+		poolOptions !== null &&
+		typeof poolOptions === "object" &&
+		Object.hasOwn(poolOptions, "workers")
+	) {
+		logger.warn(
+			"The Workers Vitest plugin ignores `poolOptions.workers`. Remove the wrapper and pass Workers options directly to `cloudflareTest({ ... })`."
+		);
+		return true;
+	}
+	return false;
 }
 
 export async function parseProjectOptions(

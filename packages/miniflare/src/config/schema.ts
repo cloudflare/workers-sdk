@@ -808,6 +808,12 @@ export const InstanceOptionsSchema = z.strictObject({
 	unsafeHandleRuntimeRestart: z
 		.custom<() => Awaitable<void>>((value) => typeof value === "function")
 		.optional(),
+	/** Handle an unexpected workerd exit after startup instead of restarting it. */
+	unsafeHandleRuntimeExit: z
+		.custom<(code: number | null, signal: NodeJS.Signals | null) => void>(
+			(value) => typeof value === "function"
+		)
+		.optional(),
 	unsafeProxySharedSecret: z.string().optional(),
 	unsafeModuleFallbackService: z
 		.custom<(request: Request, miniflare: Miniflare) => Awaitable<Response>>()
