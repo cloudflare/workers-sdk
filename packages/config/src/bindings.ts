@@ -1023,7 +1023,7 @@ export interface Bindings {
 		TExportName extends DurableObjectExportName<TWorker>,
 	>(
 		options: DurableObjectBindingOptions<TWorker, TExportName>
-	): DurableObjectBinding<TWorker, TExportName>;
+	): DurableObjectBinding<TWorker, NoInfer<TExportName>>;
 	/**
 	 * A binding that sends requests to a provider's API with credentials that
 	 * the platform gets by exchanging the Worker's OIDC identity. `provider`
