@@ -48,7 +48,7 @@ import {
 	validateTypedArray,
 	validateUniqueNameProperty,
 } from "./validation-helpers";
-import { configFileName, formatConfigSnippet } from ".";
+import { configFileName, configFormat, formatConfigSnippet } from ".";
 import type { ComplianceConfig } from "../compliance";
 import type { Binding } from "../types";
 import type { Config, DevConfig, RawConfig, RawDevConfig } from "./config";
@@ -539,9 +539,15 @@ export function normalizeAndValidateConfig(
 					`Before using \`--env=${envName}\` there should be an equivalent environment section in the configuration.\n` +
 					`${envNames}\n` +
 					`Consider adding an environment configuration section to the ${configFileName(configPath)} file:\n` +
-					"```\n[env." +
-					envName +
-					"]\n```\n";
+					"```\n" +
+					// Without a config file there is no format to match, so keep suggesting a TOML table.
+					(configFormat(configPath) === "none"
+						? `[env.${envName}]`
+						: formatConfigSnippet(
+								{ env: { [envName]: {} } },
+								configPath
+							).trimEnd()) +
+					"\n```\n";
 
 				if (envNames.length > 0) {
 					diagnostics.errors.push(message);
