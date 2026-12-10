@@ -301,6 +301,9 @@ function convertObservability(
 	if (observability.issues !== undefined) {
 		out.issues = { enabled: observability.issues.enabled };
 	}
+	if (observability.profiling !== undefined) {
+		out.profiling = { enabled: observability.profiling.enabled };
+	}
 	if (observability.logs !== undefined) {
 		const logs: NonNullable<NonNullable<RawConfig["observability"]>["logs"]> =
 			{};

@@ -779,6 +779,7 @@ const ObservabilitySchema = z.strictObject({
 	headSamplingRate: z.number().optional(),
 	redactQueryString: z.boolean().optional(),
 	issues: z.strictObject({ enabled: z.boolean().optional() }).optional(),
+	profiling: z.strictObject({ enabled: z.boolean().optional() }).optional(),
 	logs: z
 		.strictObject({
 			enabled: z.boolean().optional(),
