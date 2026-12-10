@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { cloudflare } from "@cloudflare/vite-plugin";
-import { removeDir } from "@cloudflare/workers-utils";
+import { removeDirSync } from "@cloudflare/workers-utils";
 import { createServer } from "vite";
 import { onTestFinished, test } from "vitest";
 
@@ -16,9 +16,7 @@ function createRoot() {
 	const root = fs.realpathSync(
 		fs.mkdtempSync(path.join(FIXTURES_ROOT, "case-"))
 	);
-	// The dev server fails to start, so nothing disposes of the Miniflare
-	// instance holding files in `root`, which Windows then refuses to remove.
-	onTestFinished(() => removeDir(root).catch(() => {}));
+	onTestFinished(() => removeDirSync(root));
 	return root;
 }
 
@@ -73,6 +71,9 @@ test.for([false, true] as const)(
 				logLevel: "silent",
 				plugins: [
 					cloudflare({
+						// The dev server fails to start, so nothing disposes of its Miniflare
+						// instance. Keep its state out of `root` so that Windows can remove it.
+						persistState: false,
 						config: (loadedConfig) => ({
 							...loadedConfig,
 							worker: {
@@ -137,6 +138,9 @@ test("a transform error whose toJSON method throws surfaces as the original erro
 			logLevel: "silent",
 			plugins: [
 				cloudflare({
+					// The dev server fails to start, so nothing disposes of its Miniflare
+					// instance. Keep its state out of `root` so that Windows can remove it.
+					persistState: false,
 					config: (loadedConfig) => ({
 						...loadedConfig,
 						worker: {
