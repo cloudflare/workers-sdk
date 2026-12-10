@@ -1794,6 +1794,14 @@ export class Miniflare {
 		socket: Duplex,
 		head: Buffer
 	) => {
+		// Node removes its own error handler from a socket before emitting
+		// `upgrade`, so we must handle errors (e.g. a peer reset) ourselves.
+		// Otherwise, they'd be thrown as an unhandled `error` event, crashing the
+		// process.
+		socket.on("error", (error) => {
+			this.#log.debug(`Loopback upgrade socket error: ${error}`);
+		});
+
 		// Try handle the request in a worker
 		const response = await this.#handleLoopback(req);
 
