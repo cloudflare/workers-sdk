@@ -3816,6 +3816,12 @@ function validateSshPublicKeys(
 			diagnostics.errors.push(
 				`${fieldPath}.public_key is an unsupported key type. Please provide an ED25519 public key.`
 			);
+		} else if (key.public_key.split(" ").length > 3) {
+			// The API accepts `<key type> <base64 key> [comment]`, separated by single
+			// spaces, so a comment containing a space is rejected with an opaque 400.
+			diagnostics.errors.push(
+				`${fieldPath}.public_key must be in the format "<key type> <base64-encoded key> [comment]". The comment must not contain spaces.`
+			);
 		}
 	}
 }
