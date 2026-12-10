@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { runInTempDir, seed } from "@cloudflare/workers-utils/test-helpers";
 import { createServer } from "vite";
-import { beforeEach, describe, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, test, vi } from "vitest";
 
 describe("HTML asset path casing", () => {
 	runInTempDir();
@@ -16,6 +16,7 @@ describe("HTML asset path casing", () => {
 			vi.stubEnv("PWD", root);
 		}
 	});
+	afterEach(() => vi.unstubAllEnvs());
 
 	test("matches every HTML asset path segment case-sensitively in dev", async ({
 		expect,
