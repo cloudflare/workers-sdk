@@ -6654,6 +6654,67 @@ describe("normalizeAndValidateConfig()", () => {
 				);
 			});
 
+			it("should error if a Durable Object-managed container authorized_keys public_key comment contains a space", ({
+				expect,
+			}) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						name: "test-worker",
+						containers: [
+							{
+								class_name: "test-class",
+								image: "registry.cloudflare.com/test:latest",
+								scheduling_policy: "durable_object",
+								authorized_keys: [
+									{
+										name: "laptop",
+										public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1 my laptop",
+									},
+								],
+							},
+						],
+					} as unknown as RawConfig,
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.renderErrors()).toContain(
+					"containers.authorized_keys[0].public_key must be in the format"
+				);
+			});
+
+			it("should not check the comment of a trusted_user_ca_keys public_key for spaces, nor a trailing space", ({
+				expect,
+			}) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						name: "test-worker",
+						containers: [
+							{
+								class_name: "test-class",
+								image: "registry.cloudflare.com/test:latest",
+								authorized_keys: [
+									{ name: "one", public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1 " },
+									{
+										name: "two",
+										public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1 probe\n",
+									},
+								],
+								trusted_user_ca_keys: [
+									{ public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1 my ca" },
+								],
+							},
+						],
+					} as unknown as RawConfig,
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.hasErrors()).toBe(false);
+			});
+
 			it("should accept authorized_keys comments without spaces, including tabs", ({
 				expect,
 			}) => {
@@ -6675,8 +6736,7 @@ describe("normalizeAndValidateConfig()", () => {
 									// a tab in the comment is accepted by the API
 									{
 										name: "three",
-										public_key:
-											"ssh-ed25519 AAAAC3NzaC1lZDI1 my\tprobe",
+										public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1 my\tprobe",
 									},
 								],
 							},

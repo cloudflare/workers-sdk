@@ -3786,7 +3786,8 @@ function validateSshPublicKeys(
 	diagnostics: Diagnostics,
 	field: string,
 	value: unknown,
-	nameRequired: boolean
+	nameRequired: boolean,
+	rejectCommentSpaces: boolean
 ): void {
 	if (!Array.isArray(value)) {
 		diagnostics.errors.push(`${field} must be an array`);
@@ -3816,11 +3817,14 @@ function validateSshPublicKeys(
 			diagnostics.errors.push(
 				`${fieldPath}.public_key is an unsupported key type. Please provide an ED25519 public key.`
 			);
-		} else if (key.public_key.split(" ").length > 3) {
+		} else if (
+			rejectCommentSpaces &&
+			key.public_key.trimEnd().split(" ").length > 3
+		) {
 			// The API accepts `<key type> <base64 key> [comment]`, separated by single
 			// spaces, so a comment containing a space is rejected with an opaque 400.
 			diagnostics.errors.push(
-				`${fieldPath}.public_key must be in the format "<key type> <base64-encoded key> [comment]". The comment must not contain spaces.`
+				`${fieldPath}.public_key must be in the format "<key type> <base64-encoded key> [comment]", separated by single spaces. The comment must not contain spaces.`
 			);
 		}
 	}
@@ -4256,6 +4260,7 @@ function validateContainerApp(
 						diagnostics,
 						`${field}.authorized_keys`,
 						containerAppOptional.authorized_keys,
+						true,
 						true
 					);
 				}
@@ -4552,6 +4557,7 @@ function validateContainerApp(
 					diagnostics,
 					`${field}.authorized_keys`,
 					containerAppOptional.authorized_keys,
+					true,
 					true
 				);
 			}
@@ -4561,6 +4567,7 @@ function validateContainerApp(
 					diagnostics,
 					`${field}.trusted_user_ca_keys`,
 					containerAppOptional.trusted_user_ca_keys,
+					false,
 					false
 				);
 			}
