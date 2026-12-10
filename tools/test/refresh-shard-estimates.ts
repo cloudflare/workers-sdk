@@ -466,6 +466,7 @@ function downloadArtifacts(repository: string, dir: string) {
 			{ encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }
 		)
 	) as { workflow_runs: WorkflowRun[] };
+	let downloaded = 0;
 	for (const run of selectRuns(workflow_runs, repository)) {
 		const result = spawnSync(
 			"gh",
@@ -485,7 +486,17 @@ function downloadArtifacts(repository: string, dir: string) {
 		// `gh` fails when a run uploaded no matching artifacts, e.g. a cancelled run.
 		if (result.status !== 0) {
 			console.log(`No test logs in run ${run}`);
+		} else {
+			downloaded++;
 		}
+	}
+	// Some runs always have logs, so none at all means the downloads are broken
+	// (rate limits, network, permissions). Without this the refresh would keep
+	// every table and pass as if the estimates were unchanged.
+	if (downloaded === 0) {
+		throw new Error(
+			`No recent ${repository} test-and-check.yml run had downloadable test logs`
+		);
 	}
 }
 
