@@ -66,8 +66,6 @@ import {
 	getCustomFetchServiceName,
 	getCustomNodeServiceName,
 	getUserServiceName,
-	OBSERVABILITY_COLLECTOR_SERVICE_NAME,
-	OBSERVABILITY_COMPAT_FLAGS,
 	SERVICE_ENTRY,
 	SERVICE_LOCAL_EXPLORER,
 } from "./constants";
@@ -82,7 +80,7 @@ import {
 	convertManifestModule,
 	withSourceURL,
 } from "./modules";
-import { getObservabilityServices } from "./observability";
+import { getObservabilityServices, type TracedServices } from "./observability";
 import { PROXY_SECRET } from "./proxy";
 import type {
 	Extension,
@@ -106,6 +104,8 @@ import type {
 	WorkflowOption,
 } from "../shared";
 import type { BindingIdMap } from "./types";
+
+export type { TracedServices };
 
 // `workerd`'s `trustBrowserCas` should probably be named `trustSystemCas`.
 // Rather than using a bundled CA store like Node, it uses
@@ -566,50 +566,18 @@ export const CORE_PLUGIN: Plugin = {
 
 		const services: Service[] = [];
 		const extensions: Extension[] = [];
-		// When local observability is on, attach the collector to every user worker
-		// (as a streaming tail consumer) and add the compatibility flags workerd
-		// needs to emit those tail events. This is done here so wrangler and the
-		// Vite plugin don't each have to repeat it.
-		const observabilityEnabled =
-			sharedOptions.unsafeObservability === true &&
-			dev?.unsafeRegisterWorker !== false;
-		const streamingTailConsumers = observabilityEnabled
-			? [
-					...(config.experimental?.streamingTailConsumers ?? []),
-					// Pass the worker's name to the collector via binding props. workerd
-					// doesn't populate the tail onset's `scriptName` locally, so this is
-					// how the collector attributes each captured invocation to its worker
-					// (each worker streams to the collector with its own props).
-					{
-						worker: OBSERVABILITY_COLLECTOR_SERVICE_NAME,
-						props: { worker: config.name },
-					},
-				]
-			: (config.experimental?.streamingTailConsumers ?? []);
 		// workerd rejects a compatibility flag that the compatibility date already
 		// enables by default ("does not need to be specified anymore"), which
 		// would stop the worker starting up. Strip them per service rather than on
 		// the shared worker config: the Workflows plugin copies these flags into
 		// its engine worker, which pairs them with an older hardcoded compatibility
 		// date that still needs the flag.
-		const userFlags = config.compatibilityFlags
+		const compatibilityFlags = config.compatibilityFlags
 			? stripRedundantNodejsCompatFlags(
 					compatibilityDate,
 					config.compatibilityFlags
 				)
 			: undefined;
-		// Only add the flags the worker doesn't already declare. A worker that sets
-		// e.g. `streaming_tail_worker` itself (some do) would otherwise have it
-		// listed twice, which workerd rejects ("specified multiple times").
-		const existingFlags = userFlags ?? [];
-		const compatibilityFlags = observabilityEnabled
-			? [
-					...existingFlags,
-					...OBSERVABILITY_COMPAT_FLAGS.filter(
-						(flag) => !existingFlags.includes(flag)
-					),
-				]
-			: userFlags;
 
 		services.push({
 			name: serviceName,
@@ -639,9 +607,9 @@ export const CORE_PLUGIN: Plugin = {
 				tails: (config.tailConsumers ?? []).map<ServiceDesignator>(
 					getTailServiceDesignator
 				),
-				streamingTails: streamingTailConsumers.map<ServiceDesignator>(
-					getTailServiceDesignator
-				),
+				streamingTails: (
+					config.experimental?.streamingTailConsumers ?? []
+				).map<ServiceDesignator>(getTailServiceDesignator),
 				containerEngine,
 				...(config.access?.dev
 					? {
@@ -770,6 +738,11 @@ export interface GlobalServicesOptions {
 	allWorkerOpts?: ParsedWorkerOptions[];
 	/** Local Artifacts namespaces the explorer can manage */
 	artifactsExplorerNamespaces?: LocalArtifactsExplorerNamespaces;
+	/**
+	 * The services whose spans the observability collector keeps, mapped to the
+	 * worker name each one's spans are attributed to
+	 */
+	tracedServices: TracedServices;
 }
 function getFirstRouteHostname(
 	routes: string[] | undefined
@@ -790,6 +763,7 @@ export function getGlobalServices({
 	workflowExporters,
 	allWorkerOpts,
 	artifactsExplorerNamespaces,
+	tracedServices,
 }: GlobalServicesOptions): Service[] {
 	// Collect list of workers we could route to, then parse and sort all routes
 	const workerNames = [...allWorkerRoutes.keys()];
@@ -1100,13 +1074,14 @@ export function getGlobalServices({
 	}
 
 	// Register the trace collector service. It's attached to each user worker's
-	// tail above.
+	// tail above, and receives the spans of the services in `tracedServices`.
 	if (sharedOptions.unsafeObservability) {
 		services.push(
 			...getObservabilityServices(
 				tmpPath,
 				sharedOptions.isolatedResourcePersistencePath,
-				sharedOptions.unsafeRuntimeEnv
+				sharedOptions.unsafeRuntimeEnv,
+				tracedServices
 			)
 		);
 	}

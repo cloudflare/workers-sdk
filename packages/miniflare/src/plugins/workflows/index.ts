@@ -2,11 +2,7 @@ import fs from "node:fs/promises";
 import SCRIPT_WORKFLOWS_BINDING from "worker:workflows/binding";
 import SCRIPT_WORKFLOWS_WRAPPED_BINDING from "worker:workflows/wrapped-binding";
 import { MiniflareCoreError } from "../../shared";
-import {
-	getUserServiceName,
-	OBSERVABILITY_COLLECTOR_SERVICE_NAME,
-	OBSERVABILITY_COMPAT_FLAGS,
-} from "../core";
+import { getUserServiceName } from "../core";
 import {
 	getEnvBindingsOfType,
 	getExportsOfType,
@@ -15,7 +11,7 @@ import {
 	ProxyNodeBinding,
 	SERVICE_DEV_REGISTRY_PROXY,
 } from "../shared";
-import type { Service, ServiceDesignator } from "../../runtime";
+import type { Service } from "../../runtime";
 import type { ParsedWorkerOptions, Plugin, WorkflowExporters } from "../shared";
 
 export const WORKFLOWS_PLUGIN_NAME = "workflows";
@@ -180,36 +176,12 @@ export const WORKFLOWS_PLUGIN: Plugin = {
 			disk: { path: persistPath, writable: true },
 		};
 
-		// The engine service is built here, not through the core plugin's
-		// per-user-worker path, so tail it explicitly or workflow invocations are
-		// invisible in the Local Explorer.
-		const observabilityEnabled = sharedOptions.unsafeObservability === true;
+		// The engine's spans and logs reach the collector over OTLP (see
+		// getTracedServices() in src/index.ts).
 		const engineCompatibilityFlags = [
 			"experimental",
 			...(config.compatibilityFlags ?? []),
 		];
-		if (observabilityEnabled) {
-			engineCompatibilityFlags.push(
-				...OBSERVABILITY_COMPAT_FLAGS.filter(
-					(flag) => !engineCompatibilityFlags.includes(flag)
-				)
-			);
-		}
-		// Mirrors core's designator shape (prefixed name, JSON props); `worker`
-		// is the name invocations are attributed to.
-		const getStreamingTails = (
-			worker: string
-		): { streamingTails?: ServiceDesignator[] } =>
-			observabilityEnabled
-				? {
-						streamingTails: [
-							{
-								name: getUserServiceName(OBSERVABILITY_COLLECTOR_SERVICE_NAME),
-								props: { json: JSON.stringify({ worker }) },
-							},
-						],
-					}
-				: {};
 		const engineWorker = {
 			compatibilityDate: "2024-10-22",
 			compatibilityFlags: Array.from(new Set(engineCompatibilityFlags)),
@@ -230,7 +202,6 @@ export const WORKFLOWS_PLUGIN: Plugin = {
 				name: getWorkflowBindingServiceName(binding.name),
 				worker: {
 					...engineWorker,
-					...getStreamingTails(binding.name),
 					durableObjectNamespaces: [
 						{
 							className: "Engine",
@@ -316,7 +287,6 @@ export const WORKFLOWS_PLUGIN: Plugin = {
 			name: getWorkflowsEngineServiceName(config.name),
 			worker: {
 				...engineWorker,
-				...getStreamingTails(config.name),
 				bindings: [{ name: "STEP_LIMITS", json: JSON.stringify(stepLimits) }],
 			},
 		};
@@ -325,7 +295,6 @@ export const WORKFLOWS_PLUGIN: Plugin = {
 				name: getWorkflowBindingServiceName(workflow.name),
 				worker: {
 					...engineWorker,
-					...getStreamingTails(workflow.name),
 					durableObjectStorage: {
 						localDisk: WORKFLOWS_STORAGE_SERVICE_NAME,
 					},
