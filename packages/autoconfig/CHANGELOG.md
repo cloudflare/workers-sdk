@@ -1,5 +1,52 @@
 # @cloudflare/autoconfig
 
+## 0.19.0
+
+### Minor Changes
+
+- [#17415](https://github.com/cloudflare/workers-sdk/pull/17415) [`5a5662a`](https://github.com/cloudflare/workers-sdk/commit/5a5662ada4f6d7c169aa2e0cee6bded00e604ef5) Thanks [@edevil](https://github.com/edevil)! - Add the `federated_credentials` binding
+  
+  A federated credential binding exchanges the Worker's OIDC identity for short-lived credentials with a cloud or AI provider, and signs or authenticates the Worker's requests to that provider. No long-lived keys are stored as secrets. Each binding names a `provider` (`aws`, `gcp`, `anthropic` or `openai`) and that provider's fields. In `cloudflare.config.ts`, with `bindings` from `cf/config`:
+  
+  ```ts
+  env: {
+  	ORDERS_AWS: bindings.federatedCredential({
+  		provider: "aws",
+  		roleArn: "arn:aws:iam::123456789012:role/orders-worker",
+  		region: "eu-west-1",
+  	}),
+  },
+  ```
+  
+  Or in a Wrangler config:
+  
+  ```jsonc
+  "federated_credentials": [
+  	{
+  		"binding": "ORDERS_AWS",
+  		"provider": "aws",
+  		"role_arn": "arn:aws:iam::123456789012:role/orders-worker",
+  		"region": "eu-west-1"
+  	}
+  ]
+  ```
+  
+  `env.ORDERS_AWS.fetch(request)` sends the request with credentials for the role. Wrangler validates each provider's fields, uploads the binding, generates its type (`AwsCredentialBinding`, `GcpCredentialBinding`, `AnthropicCredentialBinding` or `OpenAiCredentialBinding`), and prints it in the bindings table. `audience` is optional and defaults to the provider's standard audience. A `gcp` entry with `target_url` and `service_account` calls that private Cloud Run service with the service account's ID token instead, and sends only to it. In `cloudflare.config.ts`, the binding's runtime type follows `provider`, and the `wrangler-to-cf` codemod converts `federated_credentials` entries. The binding isn't available in local or remote development yet. Accounts must be enabled for the binding before they can deploy it.
+
+### Patch Changes
+
+- [#17510](https://github.com/cloudflare/workers-sdk/pull/17510) [`6e3a7dc`](https://github.com/cloudflare/workers-sdk/commit/6e3a7dcbf2afc5423def3080cca064da3a8b6d68) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-08
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17497](https://github.com/cloudflare/workers-sdk/pull/17497) [`39ae21d`](https://github.com/cloudflare/workers-sdk/commit/39ae21db18d9a26cc342c5e48d4f174cffe402bf) Thanks [@jamesopstad](https://github.com/jamesopstad)! - Recommend `cf deploy` flags for a Wrangler Durable Object code update strategy
+  
+  `cloudflare.config.ts` can't express `durable_objects.code_update_strategy`, so migrating a Wrangler config still reports it for manual follow-up. The follow-up now gives the `cf deploy` command that keeps the strategy, for example `cf deploy --durable-objects-code-update-mode deferred --durable-objects-code-update-max-delay 30`, and adds `--mode <name>` for a strategy set in a Wrangler environment.
+- Updated dependencies [[`6e3a7dc`](https://github.com/cloudflare/workers-sdk/commit/6e3a7dcbf2afc5423def3080cca064da3a8b6d68), [`5a5662a`](https://github.com/cloudflare/workers-sdk/commit/5a5662ada4f6d7c169aa2e0cee6bded00e604ef5), [`4f21146`](https://github.com/cloudflare/workers-sdk/commit/4f21146bb1ba4c1c52bb64e143e35e8beab04f3f)]:
+  - @cloudflare/workers-utils@0.64.0
+  - @cloudflare/cli-shared-helpers@0.4.5
+  - @cloudflare/config@1.1.0
+
 ## 0.18.0
 
 ### Minor Changes
