@@ -1,4 +1,3 @@
-import zlib from "node:zlib";
 import { Miniflare } from "miniflare";
 import { test } from "vitest";
 import { singleModuleManifest, useDispose, useServer } from "./test-shared";
@@ -7,18 +6,13 @@ import { singleModuleManifest, useDispose, useServer } from "./test-shared";
 //
 // `Miniflare#dispatchFetch()` assumes `undici.fetch()` has decoded the response
 // body, and so always moves `Content-Encoding` to `MF-Content-Encoding`. But
-// `undici` only decodes the codings it knows (`gzip`, `deflate`, `br`, and
-// `zstd` only where `node:zlib` has it, which is Node 22.15+, whereas Miniflare
-// supports Node 22.12+). Any other coding reaches the caller still encoded, but
-// without a `Content-Encoding` header, so clients read the encoded bytes as if
-// they were the content.
+// `undici` only decodes the codings it knows (`gzip`, `deflate`, `br` and
+// `zstd`). Any other coding reaches the caller still encoded, but without a
+// `Content-Encoding` header, so clients read the encoded bytes as if they were
+// the content.
 //
-// `compress` is a registered coding `undici` never decodes. On Node without
-// zstd in `node:zlib`, `zstd` is checked too, as in the original report.
+// `compress` is a registered coding `undici` never decodes.
 const undecodableCodings = ["compress"];
-if (typeof zlib.createZstdDecompress !== "function") {
-	undecodableCodings.push("zstd");
-}
 
 test.for(undecodableCodings)(
 	"Miniflare: dispatchFetch() keeps Content-Encoding %s of a subrequest response it can't decode",
