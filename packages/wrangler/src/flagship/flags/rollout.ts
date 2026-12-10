@@ -61,14 +61,6 @@ export const flagshipFlagsRolloutCommand = createCommand({
 			alias: "from",
 			description: "Fallback variation for the remaining traffic",
 		},
-		force: {
-			type: "boolean",
-			alias: "y",
-			default: false,
-			deprecated: true,
-			description:
-				"No longer needed, because rollouts no longer replace targeting rules",
-		},
 		json: {
 			type: "boolean",
 			default: false,

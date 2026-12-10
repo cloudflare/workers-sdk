@@ -55,14 +55,6 @@ export const flagshipFlagsSplitCommand = createCommand({
 			alias: "default",
 			description: "Fallback variation when bucketing cannot run",
 		},
-		force: {
-			type: "boolean",
-			alias: "y",
-			default: false,
-			deprecated: true,
-			description:
-				"No longer needed, because splits no longer replace targeting rules",
-		},
 		json: {
 			type: "boolean",
 			default: false,

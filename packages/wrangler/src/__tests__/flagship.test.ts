@@ -1064,26 +1064,7 @@ describe("flagship", () => {
 				});
 			});
 
-			it("preserves targeting rules when the deprecated --force is passed", async ({
-				expect,
-			}) => {
-				const body = mockFlagAndCapture([proRule]);
-				await runWrangler(
-					"flagship flags rollout app-1 new-ui --to on --percentage 25 --force"
-				);
-				const sent = (await body) as { rules: unknown[] };
-				expect(sent.rules).toEqual([
-					proRule,
-					{
-						priority: 2,
-						conditions: [],
-						serve_variation: "on",
-						rollout: { percentage: 25 },
-					},
-				]);
-			});
-
-			it("does not require --force with --json", async ({ expect }) => {
+			it("runs without a prompt with --json", async ({ expect }) => {
 				const body = mockFlagAndCapture([proRule]);
 				await runWrangler(
 					"flagship flags rollout app-1 new-ui --to on --percentage 25 --json"
@@ -2547,7 +2528,7 @@ describe("flagship", () => {
 				"flagship flags create app-1 new-ui --type boolean --local"
 			);
 			await runWrangler(
-				"flagship flags rollout app-1 new-ui --to on --percentage 100 --force --local"
+				"flagship flags rollout app-1 new-ui --to on --percentage 100 --local"
 			);
 
 			await runWrangler(
