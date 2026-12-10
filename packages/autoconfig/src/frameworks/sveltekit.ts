@@ -4,7 +4,7 @@ import { runCommand } from "@cloudflare/cli-shared-helpers/command";
 import { installPackages } from "@cloudflare/cli-shared-helpers/packages";
 import { transformFile } from "@cloudflare/shared-ast-primitives";
 import { Framework } from "./framework-class";
-import { getViteConfigPath } from "./utils/vite-config";
+import { getStaticPropertyName, getViteConfigPath } from "./utils/vite-config";
 import type { AutoConfigContext } from "../context";
 import type {
 	ConfigurationOptions,
@@ -102,6 +102,7 @@ function useCloudflareAdapter(
 ): void {
 	const filePath = getViteConfigPath(projectPath);
 	let importsAdapter = false;
+	let adapterName: string | undefined;
 	const code = transformFile(filePath, {
 		visitImportDeclaration(n) {
 			const source = n.node.source.value;
@@ -112,8 +113,29 @@ function useCloudflareAdapter(
 			) {
 				n.node.source.value = "@sveltejs/adapter-cloudflare";
 				importsAdapter = true;
+				const local = n.node.specifiers?.find(
+					(specifier) => specifier.type === "ImportDefaultSpecifier"
+				)?.local;
+				adapterName = local?.type === "Identifier" ? local.name : undefined;
 			}
 			return false;
+		},
+		visitCallExpression(n) {
+			const [options] = n.node.arguments;
+			if (
+				n.node.callee.type === "Identifier" &&
+				n.node.callee.name === adapterName &&
+				options?.type === "ObjectExpression"
+			) {
+				// Adapter 10 throws for these options of earlier Cloudflare adapters
+				options.properties = options.properties.filter(
+					(property) =>
+						!["config", "platformProxy"].includes(
+							getStaticPropertyName(property) ?? ""
+						)
+				);
+			}
+			return this.traverse(n);
 		},
 	});
 	if (!importsAdapter) {

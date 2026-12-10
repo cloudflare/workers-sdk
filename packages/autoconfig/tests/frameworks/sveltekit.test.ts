@@ -77,6 +77,48 @@ describe("SvelteKit", () => {
 		`);
 	});
 
+	it("drops the options of earlier Cloudflare adapters that adapter 10 rejects", async ({
+		expect,
+	}) => {
+		await seed({
+			"vite.config.ts": dedent`
+				import adapter from '@sveltejs/adapter-cloudflare';
+				import { sveltekit } from '@sveltejs/kit/vite';
+				import { defineConfig } from 'vite';
+
+				export default defineConfig({
+					plugins: [
+						sveltekit({
+							adapter: adapter({
+								config: 'wrangler.jsonc',
+								platformProxy: { persist: false },
+								worker: false
+							})
+						})
+					]
+				});
+			`,
+		});
+
+		await configureForCf(createMockContext());
+
+		expect(readFileSync("vite.config.ts", "utf8")).toMatchInlineSnapshot(`
+			"import adapter from '@sveltejs/adapter-cloudflare';
+			import { sveltekit } from '@sveltejs/kit/vite';
+			import { defineConfig } from 'vite';
+
+			export default defineConfig({
+				plugins: [
+					sveltekit({
+						adapter: adapter({
+			                worker: false
+			            })
+					})
+				]
+			});"
+		`);
+	});
+
 	it("asks for the adapter by hand when the Vite config imports none", async ({
 		expect,
 	}) => {
