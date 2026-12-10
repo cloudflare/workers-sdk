@@ -1,13 +1,13 @@
 import type { ApiCredentials } from "./cfetch";
 import type { Config } from "./config";
 import type {
-	ArtifactsEventTrigger,
 	CustomDomainRoute,
 	ContainerApp,
 	ContainerEngine,
 	DurableObjectCodeUpdateStrategy,
 	Exports,
 	DurableObjectMigration,
+	EventTrigger,
 	Observability,
 	Rule,
 	TailConsumer,
@@ -484,7 +484,7 @@ export type Trigger =
 	| { type: "cron"; cron: string }
 	| ({ type: "queue-consumer" } & Omit<QueueConsumer, "type">)
 	| ({ type: "connect" } & ConnectHandler)
-	| { type: "artifacts-event"; event: ArtifactsEventTrigger };
+	| { type: "artifacts-event"; event: EventTrigger };
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
 	? Omit<T, K>

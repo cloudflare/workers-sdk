@@ -16,7 +16,11 @@ import {
 	getDurableObjectExports,
 	isLiveDurableObjectExport,
 } from "./durable-object-exports";
-import { ARTIFACTS_EVENT_TYPES, WORKFLOW_JURISDICTIONS } from "./environment";
+import {
+	ARTIFACTS_EVENT_TYPE_PREFIX,
+	ARTIFACTS_EVENT_TYPES,
+	WORKFLOW_JURISDICTIONS,
+} from "./environment";
 import { partitionExports } from "./exports";
 import {
 	all,
@@ -2471,8 +2475,22 @@ const validateTriggers: ValidatorFn = (
 				continue;
 			}
 
+			// Event types outside the Artifacts namespace are validated by the
+			// triggers API, which knows the types and filters that exist.
+			const isArtifactsEvent =
+				typeof event.type === "string" &&
+				event.type.startsWith(ARTIFACTS_EVENT_TYPE_PREFIX);
+
 			if (
 				!isRequiredProperty(event, "type", "string") ||
+				event.type.length === 0
+			) {
+				diagnostics.errors.push(
+					`Expected "${eventFieldName}.type" to be a non-empty string, but got ${JSON.stringify(event.type)}.`
+				);
+				isValid = false;
+			} else if (
+				isArtifactsEvent &&
 				!ARTIFACTS_EVENT_TYPE_SET.has(event.type)
 			) {
 				diagnostics.errors.push(
@@ -2491,7 +2509,7 @@ const validateTriggers: ValidatorFn = (
 						`Expected "${eventFieldName}.filter" to be of type object, but got ${JSON.stringify(event.filter)}.`
 					);
 					isValid = false;
-				} else {
+				} else if (isArtifactsEvent) {
 					for (const [filterName, filterValue] of Object.entries(
 						event.filter
 					)) {
@@ -2507,6 +2525,18 @@ const validateTriggers: ValidatorFn = (
 							break;
 						}
 					}
+				} else if (
+					!Object.values(event.filter).every(
+						(filterValue) =>
+							typeof filterValue === "string" ||
+							typeof filterValue === "boolean" ||
+							Number.isFinite(filterValue)
+					)
+				) {
+					diagnostics.errors.push(
+						`Expected "${eventFieldName}.filter" to contain only string, number, or boolean values, but got ${JSON.stringify(event.filter)}.`
+					);
+					isValid = false;
 				}
 			}
 

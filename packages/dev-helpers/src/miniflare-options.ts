@@ -14,6 +14,7 @@ import {
 	resolveBindingRemote,
 	extractBindingsOfType,
 	getDurableObjectClassNameToUseSQLiteMap,
+	isArtifactsEventTrigger,
 	isUnsafeBindingType,
 	partitionExports,
 	readConfig,
@@ -40,10 +41,7 @@ import type {
 	Logger,
 	StartDevWorkerInput,
 } from "@cloudflare/workers-utils";
-import type {
-	ArtifactsEventTrigger,
-	Config,
-} from "@cloudflare/workers-utils/config";
+import type { Config, EventTrigger } from "@cloudflare/workers-utils/config";
 import type {
 	Json,
 	RemoteProxyConnectionString,
@@ -390,7 +388,7 @@ type MiniflareBindingsConfig = {
 	bundle?: { path: string; modules: CfModule[] };
 	assets?: AssetsOptions | undefined;
 	compatibilityFlags?: string[] | undefined;
-	artifactsEvents?: ArtifactsEventTrigger[];
+	eventTriggers?: EventTrigger[];
 };
 
 /**
@@ -697,10 +695,11 @@ export function buildMiniflareBindingOptions(
 	// the exported class name.
 	const exportedWorkflows = partitionExports(config.exports).workflow;
 	const workflowEvents = assignWorkflowEvents(
-		config.artifactsEvents,
+		config.eventTriggers,
 		config.name,
 		exportedWorkflows,
-		workflows
+		workflows,
+		logger
 	);
 	const workflowExports: NonNullable<WorkerOptionsBindings["workflowExports"]> =
 		Object.fromEntries(
@@ -1395,7 +1394,7 @@ export function getMiniflareWorkerOptions(
 			complianceRegion: config.compliance_region,
 			bindings,
 			queueConsumers: config.queues.consumers,
-			artifactsEvents: config.triggers.events,
+			eventTriggers: config.triggers.events,
 			migrations: config.migrations,
 			exports: config.exports,
 			tails: config.tail_consumers,
@@ -1484,14 +1483,19 @@ interface WorkflowEventAssignment {
  * Miniflare starts a subscription for every declaration it receives, so a
  * Workflow declared both ways must not receive its events twice.
  *
+ * Only Artifacts events are simulated locally, so triggers of other event
+ * types are left out after their targets are checked, with one note to the
+ * user.
+ *
  * @throws {UserError} If a target is not a Workflow this Worker defines,
  * matching the check `wrangler deploy` makes.
  */
 function assignWorkflowEvents(
-	triggers: ArtifactsEventTrigger[] | undefined,
+	triggers: EventTrigger[] | undefined,
 	scriptName: string | undefined,
 	exportedWorkflows: Record<string, { name: string }>,
-	workflowBindings: CfWorkflow[]
+	workflowBindings: CfWorkflow[],
+	logger: Logger
 ): WorkflowEventAssignment {
 	const assignment: WorkflowEventAssignment = {
 		exports: new Map(),
@@ -1517,6 +1521,7 @@ function assignWorkflowEvents(
 			assignment.bindings.set(workflow.binding, events);
 		}
 	}
+	const unsimulatedEventTypes = new Set<string>();
 	for (const trigger of triggers) {
 		for (const target of trigger.targets) {
 			const events = owners.get(target.workflow_name);
@@ -1525,6 +1530,10 @@ function assignWorkflowEvents(
 					`Event trigger "${trigger.type}" targets Workflow "${target.workflow_name}", but that Workflow is not defined by this Worker.\n\nAdd it to the "workflows" configuration or remove the event trigger target.`,
 					{ telemetryMessage: "dev event target workflow not defined" }
 				);
+			}
+			if (!isArtifactsEventTrigger(trigger)) {
+				unsimulatedEventTypes.add(trigger.type);
+				continue;
 			}
 			events.push({
 				type: trigger.type,
@@ -1538,6 +1547,14 @@ function assignWorkflowEvents(
 						}),
 			});
 		}
+	}
+	if (unsimulatedEventTypes.size > 0) {
+		const eventTypes = [...unsimulatedEventTypes]
+			.map((type) => `"${type}"`)
+			.join(", ");
+		(logger.once?.warn ?? logger.warn)(
+			`Local development only simulates Artifacts events, so Workflows will not receive events of type ${eventTypes} locally.`
+		);
 	}
 	return assignment;
 }
