@@ -32,11 +32,11 @@
 	},
 	"dependencies": {
 		"@cloudflare/cli-shared-helpers": "0.4.5",
-		"@cloudflare/deploy-helpers": "0.35.0",
+		"@cloudflare/deploy-helpers": "0.35.1",
 		"@cloudflare/workers-auth": "0.20.0",
 		"@cloudflare/workers-utils": "0.64.0",
 		"chalk": "catalog:default",
-		"miniflare": "5.20261208.0",
+		"miniflare": "5.20261208.1",
 		"undici": "catalog:default",
 		"ws": "catalog:default"
 	},

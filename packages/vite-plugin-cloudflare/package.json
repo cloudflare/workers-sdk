@@ -46,13 +46,13 @@
 	},
 	"dependencies": {
 		"@cloudflare/unenv-preset": "2.16.2",
-		"miniflare": "5.20261208.0",
+		"miniflare": "5.20261208.1",
 		"unenv": "2.0.0-rc.24",
-		"wrangler": "4.173.0",
+		"wrangler": "4.173.1",
 		"ws": "8.23.1"
 	},
 	"devDependencies": {
-		"@cloudflare/containers-shared": "0.29.1",
+		"@cloudflare/containers-shared": "0.29.2",
 		"@cloudflare/mock-npm-registry": "workspace:*",
 		"@cloudflare/remote-bindings": "workspace:*",
 		"@cloudflare/workers-shared": "workspace:*",
@@ -82,7 +82,7 @@
 	},
 	"peerDependencies": {
 		"vite": "^6.1.0 || ^7.0.0 || ^8.0.0",
-		"wrangler": "^4.173.0"
+		"wrangler": "^4.173.1"
 	},
 	"workers-sdk": {
 		"prerelease": true
