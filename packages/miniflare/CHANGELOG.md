@@ -1,5 +1,25 @@
 # miniflare
 
+## 5.20261208.1
+
+### Minor Changes
+
+- [#16968](https://github.com/cloudflare/workers-sdk/pull/16968) [`f67517f`](https://github.com/cloudflare/workers-sdk/commit/f67517f110001c5d0273666b3da446a1e7e86956) Thanks [@dinasaur404](https://github.com/dinasaur404)! - Manage local Artifacts repositories through the Local Explorer API
+  
+  `cf --local` can now create, list, fork, import, and delete local Artifacts repositories, and create, list, and revoke repository tokens. The Local Explorer API implements these routes with the same request and response shapes as the Artifacts REST API.
+  
+  Repositories share state with `wrangler dev` sessions using the same persistence directory, in either direction. With shared storage, as `cf --local` uses, the `default` namespace is always available and namespaces that already have local state are available without a Worker binding. When a running dev session already serves a namespace for the same persistence directory and dev registry, `cf --local` forwards to that session's explorer so a single process owns the namespace's storage, returns a live Git remote, and publishes to that session's event subscriptions. Each local namespace is guarded by an on-disk ownership lease (`owner.json`) so two processes cannot write concurrently to the same namespace: a bound dev session waits briefly for a short-lived `cf --local` command to finish and fails with a clear error naming the owning PID and lock file if another long-lived session already owns the namespace, while `cf --local` returns `503` if a live owner is unreachable via the dev registry. When no dev session is running, `cf --local` opens local storage directly, advertises the namespace's recorded Git port, and publishes no events. A missing Git installation disables only locally-started unbound namespaces, returning `503` on the Artifacts routes.
+
+### Patch Changes
+
+- [#17524](https://github.com/cloudflare/workers-sdk/pull/17524) [`4b495b6`](https://github.com/cloudflare/workers-sdk/commit/4b495b6e1eb8fcee930aae8cd59ab17843249e0c) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Fix the host process crashing when a refused WebSocket upgrade's connection is reset
+  
+  When Miniflare's internal loopback server refused a WebSocket upgrade, it left the connection without an error handler. If the other side then reset the connection, Node.js threw an unhandled `ECONNRESET` error and the process exited, which could kill a Vitest run with no summary. Socket errors on these connections are now handled, and the connection is closed once the refusal has been sent.
+
+- [#17500](https://github.com/cloudflare/workers-sdk/pull/17500) [`a0027ad`](https://github.com/cloudflare/workers-sdk/commit/a0027ad45c2d51af34bb2397abe30c56bc7db30e) Thanks [@G4brym](https://github.com/G4brym)! - Support nested RPC namespaces on remote bindings
+  
+  Remote bindings now forward nested RPC calls such as `env.AI_SEARCH.items.list()` and `env.AI_SEARCH.jobs.create()`, both from Workers in local dev and from `getPlatformProxy()`. Before this fix, those calls failed with `The RPC receiver does not implement the method "list"` or `items.list is not a function`.
+
 ## 5.20261208.0
 
 ### Minor Changes

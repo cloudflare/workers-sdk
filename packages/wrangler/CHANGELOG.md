@@ -1,5 +1,15 @@
 # wrangler
 
+## 4.173.1
+
+### Patch Changes
+
+- [#17544](https://github.com/cloudflare/workers-sdk/pull/17544) [`1bb71d0`](https://github.com/cloudflare/workers-sdk/commit/1bb71d0ed28f33340873e6380db3165e1340de9c) Thanks [@penalosa](https://github.com/penalosa)! - Recommend using `cf`, the Cloudflare CLI
+  
+  The Wrangler banner recommends `cf` in place of the major-upgrade warning. It explains how `cf` brings Workers development and Cloudflare resource management into one CLI and links to the [Cloudflare CLI docs](https://developers.cloudflare.com/cf/). When Wrangler detects a coding agent, the notice describes migration previews and global installs as options that require explicit user approval. Set `WRANGLER_HIDE_BANNER=true` to hide the banner.
+- Updated dependencies [[`f67517f`](https://github.com/cloudflare/workers-sdk/commit/f67517f110001c5d0273666b3da446a1e7e86956), [`4b495b6`](https://github.com/cloudflare/workers-sdk/commit/4b495b6e1eb8fcee930aae8cd59ab17843249e0c), [`a0027ad`](https://github.com/cloudflare/workers-sdk/commit/a0027ad45c2d51af34bb2397abe30c56bc7db30e)]:
+  - miniflare@5.20261208.1
+
 ## 4.173.0
 
 ### Minor Changes

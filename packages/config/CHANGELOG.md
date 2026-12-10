@@ -1,5 +1,13 @@
 # @cloudflare/config
 
+## 1.1.1
+
+### Patch Changes
+
+- [#17512](https://github.com/cloudflare/workers-sdk/pull/17512) [`26dd075`](https://github.com/cloudflare/workers-sdk/commit/26dd0757009600601694c8ab999c5ce9f15a8e6a) Thanks [@edmundhung](https://github.com/edmundhung)! - Type a cross-Worker Durable Object binding as the class named by `exportName`
+  
+  When `bindings.durableObject({ worker, exportName })` was written inline in `env`, its type was the union of every Durable Object class the referenced Worker exports. The binding is now typed as the class named by `exportName`, as Worker and Workflow bindings already were.
+
 ## 1.1.0
 
 ### Minor Changes
