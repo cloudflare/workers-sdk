@@ -933,7 +933,7 @@ export interface Bindings {
 		TExportName extends DurableObjectExportName<TWorker>,
 	>(
 		options: DurableObjectBindingOptions<TWorker, TExportName>
-	): DurableObjectBinding<TWorker, TExportName>;
+	): DurableObjectBinding<TWorker, NoInfer<TExportName>>;
 	/**
 	 * A binding to a
 	 * [Flagship](https://developers.cloudflare.com/flagship/binding/) app for
