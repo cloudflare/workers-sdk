@@ -6,6 +6,7 @@ export default defineConfig({
 		name: "build-output-worker",
 		entrypoint,
 		compatibilityDate: "2026-05-18",
+		observability: { enabled: true },
 		env: {
 			MY_TEXT: bindings.text("hello from text binding"),
 		},

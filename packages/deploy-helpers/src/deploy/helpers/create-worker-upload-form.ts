@@ -1,12 +1,11 @@
 import assert from "node:assert";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { INHERIT_SYMBOL, UserError } from "@cloudflare/workers-utils";
 import {
 	extractBindingsOfType,
-	INHERIT_SYMBOL,
 	isUnsafeBindingType,
-	UserError,
-} from "@cloudflare/workers-utils";
+} from "@cloudflare/workers-utils/config";
 import { FormData } from "undici";
 import { handleUnsafeCapnp } from "./capnp";
 import type {
@@ -17,7 +16,7 @@ import type {
 	CfSendEmailBindings,
 	CfWorkerInit,
 	WorkerMetadata,
-	WorkerMetadataBinding,
+	WorkerUploadMetadataBinding,
 } from "@cloudflare/workers-utils";
 
 export const moduleTypeMimeType: {
@@ -115,7 +114,7 @@ export function createWorkerUploadForm(
 	}
 	let { modules } = worker;
 
-	const metadataBindings: WorkerMetadataBinding[] = [];
+	const metadataBindings: WorkerUploadMetadataBinding[] = [];
 
 	const plain_text = extractBindingsOfType("plain_text", bindings);
 	const json_bindings = extractBindingsOfType("json", bindings);
@@ -148,9 +147,15 @@ export function createWorkerUploadForm(
 		bindings
 	);
 	const flagship = extractBindingsOfType("flagship", bindings);
+	const realtimekit = extractBindingsOfType("realtimekit", bindings);
 	const ratelimits = extractBindingsOfType("ratelimit", bindings);
 	const vpc_services = extractBindingsOfType("vpc_service", bindings);
 	const vpc_networks = extractBindingsOfType("vpc_network", bindings);
+	const oidc_tokens = extractBindingsOfType("oidc_token", bindings);
+	const federated_credentials = extractBindingsOfType(
+		"federated_credential",
+		bindings
+	);
 	const services = extractBindingsOfType("service", bindings);
 	const analytics_engine_datasets = extractBindingsOfType(
 		"analytics_engine",
@@ -172,6 +177,7 @@ export function createWorkerUploadForm(
 	const images = extractBindingsOfType("images", bindings)[0];
 	const stream = extractBindingsOfType("stream", bindings)[0];
 	const media = extractBindingsOfType("media", bindings)[0];
+	const otlp = extractBindingsOfType("otlp", bindings)[0];
 	const version_metadata = extractBindingsOfType(
 		"version_metadata",
 		bindings
@@ -342,7 +348,7 @@ export function createWorkerUploadForm(
 				metadataBindings.push({
 					name: binding,
 					type: "d1",
-					id: database_id,
+					database_id,
 					internalEnv: database_internal_env,
 					raw,
 				});
@@ -474,6 +480,10 @@ export function createWorkerUploadForm(
 		);
 	});
 
+	realtimekit.forEach(({ binding, app_id }) => {
+		metadataBindings.push({ name: binding, type: "realtimekit", app_id });
+	});
+
 	ratelimits.forEach(({ name, namespace_id, simple }) => {
 		metadataBindings.push({
 			name,
@@ -598,6 +608,24 @@ export function createWorkerUploadForm(
 		});
 	});
 
+	oidc_tokens.forEach(({ binding, audience, alg }) => {
+		metadataBindings.push({
+			name: binding,
+			type: "oidc_token",
+			audience,
+			...(alg !== undefined && { alg }),
+		});
+	});
+
+	// Flat, as the API reads it: the provider and that provider's fields.
+	for (const { binding, type: _type, ...credential } of federated_credentials) {
+		metadataBindings.push({
+			name: binding,
+			type: "federated_credential",
+			...credential,
+		});
+	}
+
 	logfwdr.forEach(({ name, destination }) => {
 		metadataBindings.push({
 			name: name,
@@ -673,6 +701,13 @@ export function createWorkerUploadForm(
 		});
 	}
 
+	if (otlp !== undefined) {
+		metadataBindings.push({
+			name: otlp.binding,
+			type: "otlp",
+		});
+	}
+
 	if (version_metadata !== undefined) {
 		metadataBindings.push({
 			name: version_metadata.binding,
@@ -745,7 +780,7 @@ export function createWorkerUploadForm(
 				name: bindingName,
 				type: type.slice("unsafe_".length),
 				...data,
-			} as WorkerMetadataBinding);
+			} as WorkerUploadMetadataBinding);
 		}
 	}
 

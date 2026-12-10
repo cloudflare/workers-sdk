@@ -1,10 +1,4 @@
-/**
- * The hand-authored public configuration type for `@cloudflare/config`.
- *
- * JSDoc on each field is derived from the equivalent field in the Wrangler
- * config types in `packages/workers-utils/src/config/environment.ts`. When
- * editing either file, keep the prose in sync.
- */
+/** The hand-authored public configuration types for `@cloudflare/config`. */
 
 import type {
 	AgentMemoryBinding,
@@ -12,13 +6,14 @@ import type {
 	AiSearchBinding,
 	AiSearchNamespaceBinding,
 	AnalyticsEngineDatasetBinding,
-	AnalyticsSQLBinding,
+	AnalyticsSqlBinding,
 	ArtifactsBinding,
 	AssetsBinding,
 	BrowserBinding,
 	D1Binding,
 	DispatchNamespaceBinding,
 	DurableObjectBinding,
+	FederatedCredentialBinding,
 	FlagshipBinding,
 	HyperdriveBinding,
 	ImagesBinding,
@@ -28,10 +23,13 @@ import type {
 	LogfwdrBinding,
 	MediaBinding,
 	MtlsCertificateBinding,
+	OidcTokenBinding,
+	OtlpBinding,
 	PipelineBinding,
 	QueueBinding,
 	R2Binding,
 	RateLimitBinding,
+	RealtimeKitBinding,
 	SecretBinding,
 	SecretsStoreSecretBinding,
 	SendEmailBinding,
@@ -65,55 +63,72 @@ import type {
 	ScheduledTrigger,
 } from "./triggers";
 
-/** Traffic served by a custom domain on the parent Worker. */
+/**
+ * A [custom domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)
+ * that serves production traffic, Previews, or both. At least one of
+ * `production` and `previews` must be `true`.
+ */
 export interface CustomDomain {
-	/** Parent hostname for production and generated Preview subdomains. */
+	/** The hostname, such as `"app.example.com"`. */
 	hostname: string;
-	/** Serve production traffic on this hostname. */
+	/** Whether the hostname serves production traffic. */
 	production: boolean;
-	/** Serve Previews on subdomains of this hostname. */
+	/**
+	 * Whether subdomains of the hostname serve
+	 * [Previews](https://developers.cloudflare.com/workers/previews/custom-domains/).
+	 */
 	previews: boolean;
 }
 
-/** Account-level values shared by the resources in a configuration. */
+/** Global settings. */
 export interface Settings {
 	/**
-	 * This is the ID of the account associated with your zone. It can also be
-	 * specified through the `CLOUDFLARE_ACCOUNT_ID` environment variable.
+	 * The ID of the Cloudflare account to use. The `CLOUDFLARE_ACCOUNT_ID`
+	 * environment variable takes precedence, but a deploy fails if they differ.
 	 */
 	accountId?: string;
 	/**
-	 * The compliance boundary in which commands should operate. When omitted,
-	 * this can be supplied through `CLOUDFLARE_COMPLIANCE_REGION`.
+	 * The compliance region to use for API requests. The
+	 * `CLOUDFLARE_COMPLIANCE_REGION` environment variable takes precedence.
+	 *
+	 * @default "public"
 	 */
 	complianceRegion?: "public" | "fedramp-high";
 }
 
-/** The authored shape of `cloudflare.config.ts`'s default export. */
+/**
+ * The default export of `cloudflare.config.ts`, defined with `defineConfig`.
+ * Refer to
+ * [Programmatic configuration](https://developers.cloudflare.com/cf/projects/cloudflare-config/).
+ */
 export interface CloudflareConfig extends Settings {
-	/** The Worker defined by this configuration. */
+	/** The project's Worker. */
 	worker?: ConfigInput<WorkerConfig>;
-	/** Container applications defined by this configuration. */
+	/**
+	 * The project's [Container](https://developers.cloudflare.com/containers/)
+	 * applications. Link each one to a Durable Object with the `container`
+	 * option of `exports.durableObject()`.
+	 */
 	containers?: ConfigInput<ContainerConfig>[];
 }
 
-/**
- * Union of all binding definitions accepted in `env`.
- */
+/** An entry in a Worker's `env`. */
 type Binding =
 	| AgentMemoryBinding
 	| AiBinding
 	| AiSearchBinding
 	| AiSearchNamespaceBinding
 	| AnalyticsEngineDatasetBinding
-	| AnalyticsSQLBinding
+	| AnalyticsSqlBinding
 	| ArtifactsBinding
 	| AssetsBinding
 	| BrowserBinding
 	| D1Binding
 	| DispatchNamespaceBinding
 	| DurableObjectBinding
+	| FederatedCredentialBinding
 	| FlagshipBinding
+	| RealtimeKitBinding
 	| HyperdriveBinding
 	| ImagesBinding
 	| JsonBinding
@@ -122,6 +137,8 @@ type Binding =
 	| LogfwdrBinding
 	| MediaBinding
 	| MtlsCertificateBinding
+	| OidcTokenBinding
+	| OtlpBinding
 	| PipelineBinding
 	| QueueBinding
 	| R2Binding
@@ -140,9 +157,7 @@ type Binding =
 	| WorkerLoaderBinding
 	| WorkflowBinding;
 
-/**
- * Union of all trigger definitions accepted in `triggers`.
- */
+/** An entry in a Worker's `triggers`. */
 type Trigger =
 	| ConnectTrigger
 	| EmailTrigger
@@ -150,12 +165,7 @@ type Trigger =
 	| QueueConsumerTrigger
 	| ScheduledTrigger;
 
-/**
- * Union of all export definitions accepted in `exports`. Worker entries
- * configure WorkerEntrypoint exports. Durable Object entries configure live
- * classes and tombstone lifecycle operations. Workflow entries declare the
- * Workflows defined by the Worker.
- */
+/** An entry in a Worker's `exports`. */
 type Export =
 	| DurableObjectCreatedExport
 	| DurableObjectDeletedExport
@@ -165,120 +175,125 @@ type Export =
 	| WorkerEntrypointExport
 	| WorkflowExport;
 
-/** An image source accepted in an authored Container configuration. */
+/** A Container image: a Dockerfile to build, or an existing image. */
 type ContainerImage =
 	| {
-			/** The path to a Dockerfile. */
+			/** The path to the Dockerfile to build. */
 			dockerfile: string;
 			/**
-			 * Build context of the application.
-			 *
-			 * @default The directory containing `dockerfile`.
+			 * The build context directory. Defaults to the directory that contains
+			 * `dockerfile`.
 			 */
 			buildContext?: string;
-			/** Image variables available to the image at build time only. */
+			/** Build arguments, available only at build time. */
 			buildVars?: Record<string, string>;
 	  }
 	| {
 			/**
-			 * Reference to an existing image.
-			 *
-			 * For supported registries, refer to
-			 * https://developers.cloudflare.com/containers/guides/image-management/#use-pre-built-container-images
+			 * A reference to an existing image. Refer to
+			 * [Image management](https://developers.cloudflare.com/containers/guides/image-management/)
+			 * for supported registries.
 			 */
 			reference: string;
 	  };
 
-/** Application-wide observability settings shared by all Containers. */
+/** Observability settings for a Container application. */
 export interface ContainerObservabilityConfig {
-	/** Whether observability is enabled. */
+	/** Whether logs are enabled. Shorthand for `logs.enabled`. */
 	enabled?: boolean;
+	/** Log settings. */
 	logs?: {
-		/** Whether log collection is enabled. */
+		/** Whether logs are enabled. */
 		enabled?: boolean;
 	};
 }
 
-/** Observability settings for a standard Container application. */
+/**
+ * Observability settings for a Container application with instance targeting.
+ */
 type StandardContainerObservabilityConfig = ContainerObservabilityConfig &
 	(
 		| {
-				/** Percentage of Container instances targeted for observability. */
+				/** The percentage of instances that observability settings apply to. */
 				targetInstancePercentage?: number;
 				targetInstanceCount?: never;
 		  }
 		| {
 				targetInstancePercentage?: never;
-				/** Number of Container instances targeted for observability. */
+				/** The number of instances that observability settings apply to. */
 				targetInstanceCount?: number;
 		  }
 	);
 
-/** Fields shared by all Container application configurations. */
+/** Fields shared by all Container application configs. */
 interface BaseContainerConfig {
-	/**
-	 * Name of the application.
-	 *
-	 * This is also the identifier used to reference the Container from a Durable
-	 * Object's `exports` entry via its `container` field.
-	 */
+	/** The name of the Container application. */
 	name: string;
 
 	/**
-	 * Passed through without client-side validation or transformation.
+	 * Container application settings that this config does not model, passed
+	 * through without validation.
 	 *
 	 * @hidden
 	 */
 	unsafe?: Record<string, unknown>;
 
+	/**
+	 * [SSH](https://developers.cloudflare.com/containers/guides/ssh/) access to
+	 * the application's instances, which is enabled by default.
+	 */
 	ssh?: {
 		/**
-		 * If enabled, users with write access to the Container application can
-		 * connect to it over SSH.
-		 *
-		 * @default true
+		 * Whether users with write access to the application can connect over SSH.
 		 */
 		enabled: boolean;
 		/**
-		 * Port that the SSH service is running on.
+		 * The port that the SSH server listens on.
 		 *
 		 * @default 22
 		 */
 		port?: number;
 	};
 
-	/** SSH public keys to put in the Container's authorized_keys file. */
-	authorizedKeys?: Array<{ name: string; publicKey: string }>;
+	/** Public keys that can connect over SSH. */
+	authorizedKeys?: Array<{
+		/** The name of the key. */
+		name: string;
+		/** The public key. */
+		publicKey: string;
+	}>;
 }
 
-/** A Container application managed with a standard scheduling policy. */
+/**
+ * A Container application with one image and instance type for all of its
+ * instances. Refer to
+ * [Scheduling policies](https://developers.cloudflare.com/containers/configuration/scheduling-policy/).
+ */
 export interface StandardContainerConfig extends BaseContainerConfig {
-	/** Configures observability and optional targeting for Container instances. */
+	/** Observability settings for the application. */
 	observability?: StandardContainerObservabilityConfig;
 
-	/** The image to build or deploy. */
+	/** The image that the application's instances run. */
 	image: ContainerImage;
 
 	/**
-	 * Maximum number of application instances.
+	 * The maximum number of instances that can run at the same time.
 	 *
 	 * @default 20
 	 */
 	maxInstances?: number;
 
 	/**
-	 * The instance type to be used for the Container.
-	 * Select from one of the following named instance types:
+	 * The vCPU, memory, and disk of each instance, as a named
+	 * [instance type](https://developers.cloudflare.com/containers/platform/limits/#instance-types)
+	 * or custom values:
 	 *
-	 * - lite: 1/16 vCPU, 256 MiB memory, and 2 GB disk
-	 * - basic: 1/4 vCPU, 1 GiB memory, and 4 GB disk
-	 * - standard-1: 1/2 vCPU, 4 GiB memory, and 8 GB disk
-	 * - standard-2: 1 vCPU, 6 GiB memory, and 12 GB disk
-	 * - standard-3: 2 vCPU, 8 GiB memory, and 16 GB disk
-	 * - standard-4: 4 vCPU, 12 GiB memory, and 20 GB disk
-	 *
-	 * Customers on an enterprise plan have the additional option to set custom
-	 * limits.
+	 * - `"lite"`: 1/16 vCPU, 256 MiB memory, 2 GB disk
+	 * - `"basic"`: 1/4 vCPU, 1 GiB memory, 4 GB disk
+	 * - `"standard-1"`: 1/2 vCPU, 4 GiB memory, 8 GB disk
+	 * - `"standard-2"`: 1 vCPU, 6 GiB memory, 12 GB disk
+	 * - `"standard-3"`: 2 vCPU, 8 GiB memory, 16 GB disk
+	 * - `"standard-4"`: 4 vCPU, 12 GiB memory, 20 GB disk
 	 *
 	 * @default "lite"
 	 */
@@ -290,61 +305,78 @@ export interface StandardContainerConfig extends BaseContainerConfig {
 		| "standard-3"
 		| "standard-4"
 		| {
-				/** @default 0.0625 (1/16 vCPU) */
+				/**
+				 * The number of vCPUs.
+				 *
+				 * @default 0.0625
+				 */
 				vcpu?: number;
-				/** @default 256 MiB */
+				/**
+				 * The memory, in MiB.
+				 *
+				 * @default 256
+				 */
 				memoryMib?: number;
-				/** @default 2 GB */
+				/**
+				 * The disk space, in MB.
+				 *
+				 * @default 2000
+				 */
 				diskMb?: number;
 		  };
 
 	/**
-	 * The scheduling policy of the application.
+	 * The scheduling policy of the application. The `"default"` policy is
+	 * deprecated.
 	 *
 	 * @default "default"
 	 */
 	schedulingPolicy?: "default" | "regional";
 
-	/** Scheduling constraints for Container placement. */
+	/**
+	 * Constraints on where the application's
+	 * [instances are placed](https://developers.cloudflare.com/containers/concepts/placement/#placement-constraints-for-the-default-policy).
+	 */
 	constraints?: {
-		/** Limit Container placement to specific geographic regions. */
+		/** The regions that instances can run in. */
 		regions?: Array<
 			"ENAM" | "WNAM" | "EEUR" | "WEUR" | "APAC" | "SAM" | "ME" | "OC" | "AFR"
 		>;
-		/** Restrict Containers to compliance boundaries. */
+		/** The compliance boundary that instances run in. */
 		jurisdiction?: "eu" | "fedramp" | "us";
 	};
 
+	/**
+	 * How changes are
+	 * [rolled out](https://developers.cloudflare.com/containers/configuration/rollouts/)
+	 * to running instances.
+	 */
 	rollout?: {
 		/**
-		 * How a rollout should be created. It supports the following modes:
-		 *
-		 * - full-auto: The Container application will be rolled out fully
-		 *   automatically.
-		 * - none: The Container application will not have a rollout or update.
-		 * - full-manual: The Container application will be rolled out by manually
-		 *   progressing through the rollout steps.
+		 * How rollouts progress. `"full-auto"` progresses through the steps
+		 * automatically, `"full-manual"` waits for each step to be progressed
+		 * manually, and `"none"` does not update running instances.
 		 *
 		 * @default "full-auto"
 		 * @hidden
 		 */
 		kind?: "full-auto" | "none" | "full-manual";
 		/**
-		 * Configures what percentage of instances should be updated at each step of
-		 * a rollout. You can specify this as a single number or an array of numbers.
-		 *
-		 * If this is a single number, each step will progress by that percentage.
-		 * The options are 5, 10, 20, 25, 50, or 100.
-		 *
-		 * If this is an array, each step specifies the cumulative rollout progress.
-		 * The final step must be 100.
+		 * The percentage of instances updated at each step. A number sets a fixed
+		 * step size of 5, 10, 20, 25, 50, or 100. An array sets the cumulative
+		 * percentage after each step, ending in 100.
 		 *
 		 * @default [10, 100]
+		 *
+		 * @example
+		 * ```ts
+		 * stepPercentage: [10, 50, 100]
+		 * ```
 		 */
 		stepPercentage?: number | number[];
 		/**
-		 * Configures the grace period, in seconds, for active instances before they
-		 * are shut down during a rollout.
+		 * How long, in seconds, an instance must have been connected to its
+		 * Durable Object before a rollout can replace it.
 		 *
 		 * @default 0
 		 */
@@ -352,194 +384,253 @@ export interface StandardContainerConfig extends BaseContainerConfig {
 	};
 }
 
-/** A Container application managed by a Durable Object. */
+/**
+ * A Container application whose Durable Object chooses the image and instance
+ * type when it starts each instance. Refer to
+ * [Scheduling policies](https://developers.cloudflare.com/containers/configuration/scheduling-policy/#use-the-durable-object-scheduling-policy).
+ */
 export interface DurableObjectContainerConfig extends BaseContainerConfig {
+	/** The scheduling policy of the application. */
 	schedulingPolicy: "durable-object";
-	/**
-	 * Configures application-wide observability. Instance targeting is not
-	 * supported for Durable Object-managed Containers.
-	 */
+	/** Observability settings for the application. */
 	observability?: ContainerObservabilityConfig;
-	/** Named images that the Durable Object can start. */
+	/**
+	 * Named images that the Durable Object can start, available as
+	 * `ctx.container.images.<name>`.
+	 */
 	images?: Record<string, ContainerImage>;
 }
 
 /**
- * Container application configuration. This is the input shape passed to
- * `defineContainer` and parsed at runtime by `InputContainerSchema`.
+ * A [Container](https://developers.cloudflare.com/containers/) application,
+ * added to `containers` and usually defined with `defineContainer`. Its
+ * `schedulingPolicy` selects its shape.
  */
 export type ContainerConfig =
 	| DurableObjectContainerConfig
 	| StandardContainerConfig;
 
 /**
- * Worker configuration. This is the input shape passed to
- * [`defineWorker`](https://developers.cloudflare.com/workers/wrangler/configuration/).
- *
- * Fields are parsed and normalised at runtime by `InputWorkerSchema` before
- * being passed to downstream tooling.
+ * A Worker, set as `worker` in the config. Refer to
+ * [Configure the Worker](https://developers.cloudflare.com/cf/projects/cloudflare-config/#configure-the-worker).
  */
 export interface WorkerConfig {
-	/**
-	 * The name of your Worker.
-	 */
+	/** The name of the Worker. */
 	name: string;
 
 	/**
-	 * A date in the form yyyy-mm-dd, which will be used to determine
-	 * which version of the Workers runtime is used.
-	 *
-	 * More details at https://developers.cloudflare.com/workers/configuration/compatibility-dates
+	 * The [compatibility date](https://developers.cloudflare.com/workers/configuration/compatibility-dates/)
+	 * in `yyyy-mm-dd` format. The Worker gets the runtime behavior changes made
+	 * up to this date.
 	 */
 	compatibilityDate: string;
 
 	/**
-	 * A list of flags that enable features from upcoming features of
-	 * the Workers runtime, usually used together with `compatibilityDate`.
+	 * [Compatibility flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/)
+	 * that turn individual runtime behavior changes on or off, regardless of
+	 * `compatibilityDate`.
 	 *
-	 * More details at https://developers.cloudflare.com/workers/configuration/compatibility-flags/
-	 *
-	 * @default []
+	 * @example
+	 * ```ts
+	 * compatibilityFlags: ["nodejs_compat"]
+	 * ```
 	 */
 	compatibilityFlags?: string[];
 
 	/**
-	 * The entrypoint module that will be executed.
-	 *
-	 * May be either a path string (e.g. `"./src/index.ts"`) or a module
-	 * namespace imported with the `cf-worker` import attribute.
+	 * The Worker's entrypoint module. Import it with the `cf-worker` import
+	 * attribute so that types are inferred from it, or set its path. Omit it for
+	 * a Worker that only serves static assets.
 	 *
 	 * @example
 	 * ```ts
-	 * import { defineConfig, defineWorker } from "@cloudflare/config";
-	 * import * as entrypoint from "./src" with { type: "cf-worker" };
-	 * const worker = defineWorker({ entrypoint });
-	 * export default defineConfig({ worker });
+	 * import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
+	 *
+	 * export default defineConfig({
+	 *   worker: {
+	 *     name: "my-worker",
+	 *     compatibilityDate: "2026-12-01",
+	 *     entrypoint,
+	 *   },
+	 * });
 	 * ```
 	 */
 	entrypoint?: string | WorkerModule;
 
 	/**
-	 * Specify the directory of static assets to deploy/serve.
-	 *
-	 * More details at https://developers.cloudflare.com/workers/frameworks/
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#assets
+	 * How requests are routed to the Worker's
+	 * [static assets](https://developers.cloudflare.com/workers/static-assets/).
+	 * The build tool determines which files are assets.
 	 */
 	assets?: {
-		/** How to handle HTML requests. */
+		/**
+		 * How requests for HTML files are handled. Refer to
+		 * [HTML handling](https://developers.cloudflare.com/workers/static-assets/routing/advanced/html-handling/).
+		 *
+		 * @default "auto-trailing-slash"
+		 */
 		htmlHandling?:
 			| "auto-trailing-slash"
 			| "drop-trailing-slash"
 			| "force-trailing-slash"
 			| "none";
 
-		/** How to handle requests that do not match an asset. */
+		/**
+		 * How requests that do not match an asset are handled. Refer to
+		 * [Routing behavior](https://developers.cloudflare.com/workers/static-assets/#routing-behavior).
+		 *
+		 * @default "none"
+		 */
 		notFoundHandling?: "single-page-application" | "404-page" | "none";
 
 		/**
-		 * The public URL prefix under which the application is served.
+		 * The URL path prefix that assets are served from, such as `"/docs"`.
+		 * Refer to
+		 * [Serving a subdirectory](https://developers.cloudflare.com/workers/static-assets/routing/advanced/serving-a-subdirectory/).
+		 *
+		 * @default "/"
 		 */
 		basePath?: string;
 
 		/**
-		 * Matches will be routed to the User Worker, and matches to negative rules will go to the Asset Worker.
+		 * Whether requests
+		 * [invoke the Worker first](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/#run-your-worker-script-first),
+		 * before assets are matched. `true` applies to all requests, and path
+		 * patterns to matching requests. Patterns prefixed with `!` are excluded.
 		 *
-		 * Can also be `true`, indicating that every request should be routed to the User Worker.
+		 * @default false
+		 *
+		 * @example
+		 * ```ts
+		 * runWorkerFirst: ["/api/*", "!/api/docs/*"]
+		 * ```
 		 */
 		runWorkerFirst?: string[] | boolean;
 	};
 
 	/**
-	 * Custom domains that your Worker should be published to.
-	 * Strings serve production traffic only. Objects select production,
-	 * Preview traffic, or both; at least one must be enabled.
-	 * Domain settings are applied when deploying the parent Worker.
-	 * Preview uploads use the parent's existing hosting without applying domains.
+	 * [Custom domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)
+	 * that serve the Worker. A string serves production traffic. Use a
+	 * `CustomDomain` object to also, or only, serve Previews. Domain settings are
+	 * applied when the Worker is deployed. Preview uploads use the existing
+	 * domains without applying them.
 	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#types-of-routes
+	 * @example
+	 * ```ts
+	 * domains: [
+	 *   "example.com",
+	 *   { hostname: "app.example.com", production: true, previews: true },
+	 * ]
+	 * ```
 	 */
 	domains?: Array<string | CustomDomain>;
 
 	/**
-	 * Event triggers — fetch routes, queue consumers, cron schedules, Email
-	 * Routing addresses, and raw sockets — that invoke this Worker.
-	 * Construct entries with `triggers.fetch(...)`, `triggers.queue(...)`,
-	 * `triggers.scheduled(...)`, `triggers.email(...)`, or
-	 * `triggers.connect(...)`.
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#triggers
+	 * Event triggers that invoke the Worker: fetch routes, queue consumers, cron
+	 * schedules, Email Routing addresses, and raw sockets. Create entries with
+	 * `triggers.fetch()`, `triggers.queue()`, `triggers.scheduled()`,
+	 * `triggers.email()`, or `triggers.connect()`. Refer to
+	 * [Declare triggers](https://developers.cloudflare.com/cf/projects/cloudflare-config/#declare-triggers).
 	 */
 	triggers?: Trigger[];
 
 	/**
-	 * A list of Tail Workers that are bound to this Worker.
-	 *
-	 * `@cloudflare/config` unifies regular and streaming tail consumers under
-	 * a single field; pass `streaming: true` to forward streaming tail events.
-	 *
-	 * @default []
+	 * [Tail Workers](https://developers.cloudflare.com/workers/observability/logs/tail-workers/)
+	 * that receive the Worker's tail events in their `tail()` handler.
 	 */
 	tailConsumers?: Array<{
-		/** The name of the service tail events will be forwarded to. */
+		/** The name of the Tail Worker. */
 		worker: string;
-		/** Whether to stream tail events in real time. */
-		streaming?: boolean;
 	}>;
 
 	/**
-	 * Specify the cache behavior of the Worker.
+	 * [Workers Cache](https://developers.cloudflare.com/workers/cache/configuration/)
+	 * settings for the Worker.
 	 */
 	cache?: {
-		/** If cache is enabled for this Worker. */
+		/** Whether caching is enabled. */
 		enabled: boolean;
-		/** Whether cached assets may be reused across Worker versions. */
+		/**
+		 * Whether cached responses are shared between Worker versions.
+		 *
+		 * @default false
+		 */
 		crossVersionCache?: boolean;
 	};
 
 	/**
-	 * Specify how the Worker should be located to minimize round-trip time.
+	 * [Placement](https://developers.cloudflare.com/workers/configuration/placement/)
+	 * settings, which control where the Worker runs.
 	 *
-	 * More details: https://developers.cloudflare.com/workers/platform/smart-placement/
+	 * @example
+	 * ```ts
+	 * placement: { mode: "smart" }
+	 * ```
 	 */
 	placement?:
-		| { mode: "off" | "smart"; hint?: string }
-		| { mode?: "targeted"; region: string }
-		| { mode?: "targeted"; host: string }
-		| { mode?: "targeted"; hostname: string };
+		| {
+				/** The placement mode. */
+				mode: "off" | "smart";
+				/** A location hint that Smart Placement uses to place the Worker. */
+				hint?: string;
+		  }
+		| {
+				/** The placement mode. */
+				mode?: "targeted";
+				/**
+				 * The cloud region to run the Worker near, such as `"aws:us-east-1"`.
+				 */
+				region: string;
+		  }
+		| {
+				/** The placement mode. */
+				mode?: "targeted";
+				/**
+				 * The host and port to run the Worker near, such as
+				 * `"db.example.com:5432"`.
+				 */
+				host: string;
+		  }
+		| {
+				/** The placement mode. */
+				mode?: "targeted";
+				/** The hostname to run the Worker near, such as `"api.example.com"`. */
+				hostname: string;
+		  };
 
 	/**
-	 * Specify limits for runtime behavior.
-	 * Only supported for the "standard" Usage Model.
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#limits
+	 * [Limits](https://developers.cloudflare.com/workers/platform/limits/) for
+	 * each invocation of the Worker. They are enforced when deployed, not during
+	 * local development.
 	 */
 	limits?: {
-		/** Maximum allowed CPU time for a Worker's invocation in milliseconds. */
+		/** The maximum CPU time per invocation, in milliseconds. */
 		cpuMs?: number;
-		/** Maximum allowed number of fetch requests that a Worker's invocation can execute. */
+		/** The maximum number of subrequests per invocation. */
 		subrequests?: number;
 	};
 
 	/**
-	 * Send Trace Events from this Worker to Workers Logpush.
+	 * Whether the Worker's trace events are sent to
+	 * [Workers Logpush](https://developers.cloudflare.com/workers/observability/logs/logpush/).
+	 * This does not create a Logpush job.
 	 *
-	 * This will not configure a corresponding Logpush job automatically.
-	 *
-	 * For more information about Workers Logpush, see:
-	 * https://blog.cloudflare.com/logpush-for-workers/
+	 * @default false
 	 */
 	logpush?: boolean;
 
 	/**
-	 * Specify the observability behavior of the Worker.
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#observability
+	 * [Observability](https://developers.cloudflare.com/workers/observability/)
+	 * settings for the Worker's logs and traces.
 	 */
 	observability?: {
-		/** If observability is enabled for this Worker. */
+		/** Whether logs are enabled. Shorthand for `logs.enabled`. */
 		enabled?: boolean;
-		/** The sampling rate. */
+		/**
+		 * The fraction of requests that are logged, from `0` to `1`.
+		 *
+		 * @default 1
+		 */
 		headSamplingRate?: number;
 		/**
 		 * Whether query strings are removed from request URLs in logs and traces.
@@ -547,138 +638,201 @@ export interface WorkerConfig {
 		 * @default false
 		 */
 		redactQueryString?: boolean;
-		/** Real-time Issues settings for this Worker. */
+		/** [Workers Issues](https://developers.cloudflare.com/workers/observability/issues/) settings. */
 		issues?: {
-			/** Whether real-time Issues are enabled. */
+			/** Whether Issues are enabled. */
 			enabled?: boolean;
 		};
+		/**
+		 * [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/)
+		 * settings.
+		 */
 		logs?: {
+			/** Whether logs are enabled. */
 			enabled?: boolean;
-			/** The sampling rate. */
+			/**
+			 * The fraction of requests that are logged, from `0` to `1`.
+			 *
+			 * @default 1
+			 */
 			headSamplingRate?: number;
-			/** Set to false to disable invocation logs. */
+			/**
+			 * Whether [invocation logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/#invocation-logs)
+			 * are recorded.
+			 *
+			 * @default true
+			 */
 			invocationLogs?: boolean;
 			/**
-			 * If logs should be persisted to the Cloudflare observability platform where they can be queried in the dashboard.
+			 * Whether logs are stored by Cloudflare, where they can be queried in the
+			 * dashboard.
 			 *
 			 * @default true
 			 */
 			persist?: boolean;
 			/**
-			 * What destinations logs emitted from the Worker should be sent to.
-			 *
-			 * @default []
+			 * The names of the
+			 * [OpenTelemetry destinations](https://developers.cloudflare.com/workers/observability/opentelemetry-export/)
+			 * that logs are exported to.
 			 */
 			destinations?: string[];
 		};
+		/**
+		 * [Tracing](https://developers.cloudflare.com/workers/observability/traces/)
+		 * settings.
+		 */
 		traces?: {
+			/** Whether traces are enabled. */
 			enabled?: boolean;
-			/** The sampling rate. */
+			/**
+			 * The fraction of requests that are traced, from `0` to `1`.
+			 *
+			 * @default 1
+			 */
 			headSamplingRate?: number;
 			/**
-			 * If traces should be persisted to the Cloudflare observability platform where they can be queried in the dashboard.
+			 * Whether traces are stored by Cloudflare, where they can be queried in
+			 * the dashboard.
 			 *
 			 * @default true
 			 */
 			persist?: boolean;
 			/**
-			 * What destinations traces emitted from the Worker should be sent to.
-			 *
-			 * @default []
+			 * The names of the
+			 * [OpenTelemetry destinations](https://developers.cloudflare.com/workers/observability/opentelemetry-export/)
+			 * that traces are exported to.
 			 */
 			destinations?: string[];
 		};
 	};
 
 	/**
-	 * Cloudflare Access configuration for this Worker.
+	 * [Cloudflare Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)
+	 * settings for the Worker.
 	 */
 	access?: {
-		/** Local development simulation of Cloudflare Access authentication. */
+		/**
+		 * Simulated Access authentication for
+		 * [local development](https://developers.cloudflare.com/workers/configuration/cloudflare-access/#test-ctxaccess-locally).
+		 */
 		dev?: {
 			/** The Access application audience tag (`aud`). */
 			aud: string;
-			/** Mock identity returned by `ctx.access.getIdentity()`. */
+			/** The identity returned by `ctx.access.getIdentity()`. */
 			identity?: Record<string, unknown>;
 		};
 	};
 
 	/**
-	 * Whether we use `<name>.<subdomain>.workers.dev` to
-	 * test and deploy your Worker.
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#workersdev
-	 *
-	 * @default true
+	 * [Cloudflare Images](https://developers.cloudflare.com/images/) settings
+	 * for the Worker. To use Images from the Worker's code, add an Images
+	 * binding to `env`.
+	 */
+	images?: {
+		/**
+		 * Settings for
+		 * [transformation URLs](https://developers.cloudflare.com/images/optimization/transformations/url/#worker-configuration)
+		 * under `/cdn-cgi/image/`.
+		 */
+		urlTransformations?: {
+			/**
+			 * Whether transformation URLs are enabled. Set it to `false` to disable
+			 * them, overriding any zone setting.
+			 */
+			enabled: boolean;
+			/**
+			 * The origins that source images can be fetched from, without the
+			 * protocol, such as `"images.example.com"`, `"*.example.com"`, or
+			 * `"images.example.com/uploads/"`. When set, only these origins are
+			 * allowed, and the Worker's own zone is not implied. `["*"]` allows any
+			 * origin, which lets anyone use the Worker to transform images from any
+			 * site. Up to 10 entries.
+			 */
+			allowedOrigins?: string[];
+		};
+	};
+
+	/**
+	 * Whether the Worker is served on its
+	 * [`workers.dev`](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)
+	 * URL, `<name>.<subdomain>.workers.dev`. Defaults to `true` when the Worker
+	 * has no fetch triggers or `domains`, and `false` otherwise.
 	 */
 	workersDev?: boolean;
 
 	/**
-	 * Whether we use `<version>-<name>.<subdomain>.workers.dev` to
-	 * serve Preview URLs for your Worker.
-	 *
-	 * @default false
+	 * Whether [Version URLs](https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/),
+	 * such as `<version-prefix>-<name>.<subdomain>.workers.dev`, and
+	 * `workers.dev` Preview URLs are enabled. Defaults to the value of
+	 * `workersDev`.
 	 */
 	previewUrls?: boolean;
 
 	/**
-	 * Designates this Worker as an internal-only "first-party" Worker.
-	 *
-	 * @internal
+	 * Experimental features. They may change or be removed without a major
+	 * version bump.
 	 */
-	firstPartyWorker?: boolean;
+	experimental?: {
+		/**
+		 * [Tail Workers](https://developers.cloudflare.com/workers/observability/logs/tail-workers/)
+		 * that receive the Worker's tail events in their `tailStream()` handler.
+		 */
+		streamingTailConsumers?: Array<{
+			/** The name of the Tail Worker. */
+			worker: string;
+		}>;
+		/**
+		 * Whether the Worker is an internal-only first-party Worker.
+		 *
+		 * @internal
+		 */
+		firstPartyWorker?: boolean;
+	};
 
 	/**
-	 * "Unsafe" tables for runtime features that aren't directly supported by
-	 * this configuration. Values are forwarded verbatim in the Worker's
-	 * upload metadata.
-	 *
-	 * @default {}
+	 * Worker settings that this config does not model, passed through without
+	 * validation.
 	 */
 	unsafe?: {
 		/**
-		 * Arbitrary key/value pairs that will be included in the uploaded metadata.  Values specified
-		 * here will always be applied to metadata last, so can add new or override existing fields.
+		 * Fields added to the Worker's upload metadata, which override fields set
+		 * by the rest of the config.
 		 */
 		metadata?: Record<string, unknown>;
 		/**
-		 * Used for internal capnp uploads for the Workers runtime.
+		 * Cap'n Proto schemas to upload with the Worker, as source schemas or a
+		 * compiled schema.
 		 */
 		capnp?:
 			| {
+					/** The directory that `sourceSchemas` are resolved from. */
 					basePath: string;
+					/** The paths of the `.capnp` source schemas. */
 					sourceSchemas: string[];
 					compiledSchema?: never;
 			  }
 			| {
 					basePath?: never;
 					sourceSchemas?: never;
+					/** The path of a compiled schema. */
 					compiledSchema: string;
 			  };
 	};
 
 	/**
-	 * Bindings exposed on the Worker's `env` object. Construct entries with
-	 * `bindings.kv(...)`, `bindings.r2(...)`, etc. Entries set to `false`,
-	 * `null`, or `undefined` are omitted, which allows bindings to be included
-	 * conditionally.
+	 * Bindings on the Worker's `env` object, keyed by name. Create entries with
+	 * the `bindings` methods, such as `bindings.kv()`. Entries set to `false`,
+	 * `null`, or `undefined` are omitted, so bindings can be included
+	 * conditionally. Refer to
+	 * [Declare bindings](https://developers.cloudflare.com/cf/projects/cloudflare-config/#declare-bindings).
 	 */
 	env?: Record<string, Binding | false | null | undefined>;
 
 	/**
-	 * Configuration for named exports declared by the Worker. Each entry's
-	 * key is the exported class name; the value configures the export.
-	 *
-	 * - Construct entries with `exports.durableObject(...)`.
-	 * - Declares Durable Object classes exported from this Worker.
-	 *   For more information about Durable Objects, see the documentation at
-	 *   https://developers.cloudflare.com/workers/learning/using-durable-objects.
-	 *   For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#durable-objects.
-	 *
-	 * - Construct entries with `exports.workflow(...)`.
-	 * - Declares Workflows defined by this Worker.
-	 *   For more information about Workflows, see the documentation at
-	 *   https://developers.cloudflare.com/workflows/.
+	 * Settings for the Worker's exports, keyed by export name: `default` or the
+	 * name of an exported class. Create entries with `exports.worker()`,
+	 * `exports.durableObject()`, or `exports.workflow()`. Refer to
+	 * [Declare exports](https://developers.cloudflare.com/cf/projects/cloudflare-config/#declare-exports).
 	 */
 	exports?: Record<string, Export>;
 }

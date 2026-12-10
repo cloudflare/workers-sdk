@@ -1,7 +1,9 @@
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
+import { removeDir } from "@cloudflare/workers-utils/fs-helpers";
 import { Miniflare, MiniflareCoreError } from "miniflare";
-import { test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 import {
 	disposeWithRetry,
 	singleModuleManifest,
@@ -77,6 +79,73 @@ test("starts without error when assets directory does not exist", async ({
 	await res.arrayBuffer(); // consume body to avoid leaks
 });
 
+// Test files run in parallel and create their own `miniflare-*` directories in
+// the shared temporary directory. Point os.tmpdir() at a directory of this
+// test's own, so the leak check below only sees this test's instance. Node
+// reads TMPDIR on POSIX and TEMP or TMP on Windows.
+async function useIsolatedTmpdir(): Promise<void> {
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mf-assets-"));
+	for (const name of ["TMPDIR", "TEMP", "TMP"]) {
+		vi.stubEnv(name, dir);
+	}
+	onTestFinished(async () => {
+		vi.unstubAllEnvs();
+		await removeDir(dir);
+	});
+}
+
+// Matches both the per-instance `miniflare-<hex>` root that holds the
+// placeholder and the standalone `miniflare-assets-*` dirs an older layout
+// created, so a leak of either shape fails the test.
+async function listMiniflareTempDirs(): Promise<string[]> {
+	const entries = await fs.readdir(os.tmpdir());
+	return entries.filter((entry) => entry.startsWith("miniflare-"));
+}
+
+test("removes the placeholder for a missing assets directory on dispose", async ({
+	expect,
+}) => {
+	await useIsolatedTmpdir();
+	const before = await listMiniflareTempDirs();
+	const tmp = await useTmp();
+	const nonExistentDir = path.join(tmp, "does-not-exist");
+
+	const mf = new Miniflare(makeOptions(nonExistentDir));
+	try {
+		const res = await mf.dispatchFetch("http://example.com/test.txt");
+		expect(res.status).toBe(404);
+		await res.arrayBuffer();
+		// setOptions() re-runs getServices(), which must reuse the placeholder
+		await mf.setOptions(makeOptions(nonExistentDir));
+	} finally {
+		await disposeWithRetry(mf);
+	}
+
+	const after = await listMiniflareTempDirs();
+	expect(after.filter((entry) => !before.includes(entry))).toEqual([]);
+});
+
+test("disposing one instance keeps another instance's missing assets directory working", async ({
+	expect,
+}) => {
+	const tmp = await useTmp();
+	const nonExistentDir = path.join(tmp, "does-not-exist");
+
+	const mf1 = new Miniflare(makeOptions(nonExistentDir));
+	const mf2 = new Miniflare(makeOptions(nonExistentDir));
+	useDispose(mf2);
+	try {
+		await Promise.all([mf1.ready, mf2.ready]);
+	} finally {
+		await disposeWithRetry(mf1);
+	}
+
+	await mf2.setOptions(makeOptions(nonExistentDir));
+	const res = await mf2.dispatchFetch("http://example.com/test.txt");
+	expect(res.status).toBe(404);
+	await res.arrayBuffer();
+});
+
 test("starts without error when assets directory is empty", async ({
 	expect,
 }) => {
@@ -101,6 +170,150 @@ test("serves files from assets directory", async ({ expect }) => {
 	expect(res.status).toBe(200);
 	expect(await res.text()).toBe("hello from asset");
 });
+
+test("skips traversing directories excluded by .assetsignore", async ({
+	expect,
+}) => {
+	const tmp = await useTmp();
+	const ignored = path.join(tmp, "node_modules");
+	const included = path.join(tmp, "public");
+	await fs.writeFile(path.join(tmp, ".assetsignore"), "/node_modules/\n");
+	await fs.mkdir(ignored);
+	await fs.mkdir(included);
+	await fs.writeFile(path.join(ignored, "test.txt"), "ignored asset");
+	await fs.writeFile(path.join(included, "test.txt"), "included asset");
+
+	const readDirectory = vi.spyOn(fs, "readdir");
+	const mf = new Miniflare(makeOptions(tmp));
+	useDispose(mf);
+	try {
+		const response = await mf.dispatchFetch(
+			"http://example.com/public/test.txt"
+		);
+		expect(await response.text()).toBe("included asset");
+		const missing = await mf.dispatchFetch(
+			"http://example.com/node_modules/test.txt"
+		);
+		await missing.arrayBuffer();
+		expect(missing.status).toBe(404);
+		expect(readDirectory).toHaveBeenCalledWith(included, {
+			withFileTypes: true,
+		});
+		expect(readDirectory).not.toHaveBeenCalledWith(ignored, {
+			withFileTypes: true,
+		});
+	} finally {
+		readDirectory.mockRestore();
+	}
+});
+
+test("serves nested HTML under a directory-only allowlist", async ({
+	expect,
+}) => {
+	const tmp = await useTmp();
+	await fs.mkdir(path.join(tmp, "docs/guide"), { recursive: true });
+	await fs.writeFile(path.join(tmp, ".assetsignore"), "*\n!*/\n!*.html\n");
+	await fs.writeFile(path.join(tmp, "docs/guide/page.html"), "included");
+	await fs.writeFile(path.join(tmp, "docs/guide/notes.txt"), "ignored");
+
+	const mf = new Miniflare(makeOptions(tmp));
+	useDispose(mf);
+	const included = await mf.dispatchFetch("http://example.com/docs/guide/page");
+	expect(await included.text()).toBe("included");
+	const ignored = await mf.dispatchFetch(
+		"http://example.com/docs/guide/notes.txt"
+	);
+	await ignored.arrayBuffer();
+	expect(ignored.status).toBe(404);
+});
+
+test("serves directory symlink aliases and applies ignore rules to their URL paths", async ({
+	expect,
+}) => {
+	const tmp = await useTmp();
+	const assets = path.join(tmp, "public");
+	const target = path.join(tmp, "shared");
+	await fs.mkdir(assets);
+	await fs.mkdir(target);
+	await fs.writeFile(path.join(target, "asset.txt"), "included");
+	await fs.writeFile(
+		path.join(assets, ".assetsignore"),
+		"/ignored/\n/first/asset.txt\n"
+	);
+	for (const name of ["first", "second", "third", "ignored"]) {
+		await fs.symlink(target, path.join(assets, name), "junction");
+	}
+
+	const mf = new Miniflare(makeOptions(assets));
+	useDispose(mf);
+	for (const name of ["second", "third"]) {
+		const response = await mf.dispatchFetch(
+			`http://example.com/${name}/asset.txt`
+		);
+		expect(response.status).toBe(200);
+		expect(await response.text()).toBe("included");
+	}
+	for (const name of ["first", "ignored"]) {
+		const response = await mf.dispatchFetch(
+			`http://example.com/${name}/asset.txt`
+		);
+		await response.arrayBuffer();
+		expect(response.status).toBe(404);
+	}
+});
+
+test("skips directory symlinks that point back to an ancestor", async ({
+	expect,
+}) => {
+	const tmp = await useTmp();
+	await fs.writeFile(path.join(tmp, "asset.txt"), "included");
+	await fs.symlink(tmp, path.join(tmp, "linked"), "junction");
+
+	const mf = new Miniflare(makeOptions(tmp));
+	useDispose(mf);
+	const included = await mf.dispatchFetch("http://example.com/asset.txt");
+	expect(await included.text()).toBe("included");
+	const ignored = await mf.dispatchFetch("http://example.com/linked/asset.txt");
+	await ignored.arrayBuffer();
+	expect(ignored.status).toBe(404);
+});
+
+test("skips an ancestor reached through a directory symlink's child", async ({
+	expect,
+}) => {
+	const tmp = await useTmp();
+	const assets = path.join(tmp, "public");
+	await fs.mkdir(assets);
+	await fs.writeFile(path.join(assets, "asset.txt"), "included");
+	await fs.writeFile(path.join(tmp, "sibling.txt"), "sibling");
+	await fs.symlink(tmp, path.join(assets, "up"), "junction");
+
+	const mf = new Miniflare(makeOptions(assets));
+	useDispose(mf);
+	const included = await mf.dispatchFetch("http://example.com/asset.txt");
+	expect(await included.text()).toBe("included");
+	const sibling = await mf.dispatchFetch("http://example.com/up/sibling.txt");
+	expect(await sibling.text()).toBe("sibling");
+	const ignored = await mf.dispatchFetch(
+		"http://example.com/up/public/asset.txt"
+	);
+	await ignored.arrayBuffer();
+	expect(ignored.status).toBe(404);
+});
+
+test.skipIf(process.platform === "win32")(
+	"serves symlinked asset files",
+	async ({ expect }) => {
+		const tmp = await useTmp();
+		await fs.writeFile(path.join(tmp, "asset.txt"), "included");
+		await fs.symlink("asset.txt", path.join(tmp, "linked.txt"));
+
+		const mf = new Miniflare(makeOptions(tmp));
+		useDispose(mf);
+		const response = await mf.dispatchFetch("http://example.com/linked.txt");
+		expect(await response.text()).toBe("included");
+	}
+);
 
 test("reports an invalid .assetsignore encoding as a user validation error", async ({
 	expect,

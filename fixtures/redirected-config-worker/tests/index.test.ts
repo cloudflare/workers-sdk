@@ -133,7 +133,7 @@ describe("'wrangler deploy', when reading redirected config,", () => {
 });
 
 function build(env: string) {
-	execSync("node -r esbuild-register tools/build.ts", {
+	execSync("node tools/build.mts", {
 		cwd: basePath,
 		env: { ...process.env, CLOUDFLARE_ENV: env },
 	});

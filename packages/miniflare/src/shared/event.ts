@@ -10,7 +10,7 @@ export class TypedEventTarget<
 	addEventListener<Type extends keyof EventMap>(
 		type: Type,
 		listener: TypedEventListener<EventMap[Type]> | null,
-		options?: AddEventListenerOptions | boolean
+		options?: Parameters<EventTarget["addEventListener"]>[2]
 	): void {
 		super.addEventListener(
 			type as string,
@@ -22,7 +22,7 @@ export class TypedEventTarget<
 	removeEventListener<Type extends keyof EventMap>(
 		type: Type,
 		listener: TypedEventListener<EventMap[Type]> | null,
-		options?: EventListenerOptions | boolean
+		options?: Parameters<EventTarget["removeEventListener"]>[2]
 	): void {
 		super.removeEventListener(
 			type as string,
