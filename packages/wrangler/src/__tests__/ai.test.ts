@@ -1212,6 +1212,28 @@ describe("ai finetune create", () => {
 		);
 	});
 
+	it("should name the created finetune when an upload fails without an API error", async ({
+		expect,
+	}) => {
+		writeAssets();
+		msw.use(
+			http.post("*/accounts/:accountId/ai/finetunes", () =>
+				HttpResponse.json(
+					createFetchResult({ id: "ft-id-123", name: "my-ft", description: "" })
+				)
+			),
+			http.post("*/accounts/:accountId/ai/finetunes/:id/finetune-assets", () =>
+				HttpResponse.error()
+			)
+		);
+		// Upload order follows the directory listing, so don't assert which file failed.
+		await expect(
+			runWrangler(`ai finetune create ${MODEL} my-ft ./assets`)
+		).rejects.toThrow(
+			/^🚨 Couldn't upload file "assets\/adapter_\w+\.\w+": TypeError: Failed to fetch\nThe finetune "my-ft" \(id: ft-id-123\) was created, but uploading its assets failed\.$/
+		);
+	});
+
 	it("should name the created finetune when an upload fails", async ({
 		expect,
 	}) => {
