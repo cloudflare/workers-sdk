@@ -2,6 +2,12 @@
 "@cloudflare/vite-plugin": minor
 ---
 
-Add a `containers` option to turn off local Containers
+Add a `containers` option to run `vite dev` and `vite preview` without Docker
 
-Set `cloudflare({ containers: false })` to run `vite dev` and `vite preview` without Docker. Durable Objects that use a Container then run without one, so `ctx.container` is `undefined`. Builds, including pages they prerender, are unaffected.
+Projects with Container-backed Durable Objects in `cloudflare.config.ts` needed Docker to run locally. Turn local Containers off with:
+
+```ts
+cloudflare({ containers: false });
+```
+
+Those Durable Objects still run, but without their Containers, so `ctx.container` is `undefined`. `vite build` is unaffected, including pages it prerenders.

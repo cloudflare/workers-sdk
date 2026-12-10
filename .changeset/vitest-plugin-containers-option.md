@@ -2,6 +2,12 @@
 "@cloudflare/vitest-plugin": minor
 ---
 
-Add a `containers` pool option to turn off local Containers for `cloudflare.config.ts` projects
+Add a `containers` option to run tests without Docker
 
-Set `cloudflareTest({ config: true, containers: false })` to run tests without Docker. Durable Objects that use a Container then run without one, so `ctx.container` is `undefined`. With a Wrangler configuration file, keep using `dev.enable_containers`.
+Projects with Container-backed Durable Objects in `cloudflare.config.ts` needed Docker to run their tests. Turn local Containers off with:
+
+```ts
+cloudflareTest({ config: true, containers: false });
+```
+
+Those Durable Objects still run, but without their Containers, so `ctx.container` is `undefined`. Projects that use a Wrangler configuration file keep using `dev.enable_containers`.
