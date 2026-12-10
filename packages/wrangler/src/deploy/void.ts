@@ -6,7 +6,7 @@ import type { Config } from "@cloudflare/workers-utils/config";
 type GuardedCommand = "deploy" | "versions upload";
 
 interface ProjectSelection {
-	config: Pick<Config, "userConfigPath">;
+	config: Pick<Config, "configPath">;
 	explicitConfigPath: string | undefined;
 	scriptPath: string | undefined;
 	assetsPath: string | undefined;
@@ -20,8 +20,8 @@ interface ProjectSelection {
  * Wrangler doesn't run `void deploy` for the user: it provisions resources and applies
  * database migrations, and takes different arguments than Wrangler.
  *
- * A Wrangler configuration file, `--config`, a script or `--assets` selects what to deploy,
- * so the guard leaves those deployments alone.
+ * A Wrangler configuration file, including one a redirect points to, `--config`, a script or
+ * `--assets` selects what to deploy, so the guard leaves those deployments alone.
  *
  * @param selection What the command was asked to deploy
  * @param commandName The Wrangler command being run
@@ -32,7 +32,7 @@ export async function assertNotVoidProject(
 	commandName: GuardedCommand
 ): Promise<void> {
 	if (
-		config.userConfigPath !== undefined ||
+		config.configPath !== undefined ||
 		explicitConfigPath !== undefined ||
 		scriptPath !== undefined ||
 		assetsPath !== undefined ||

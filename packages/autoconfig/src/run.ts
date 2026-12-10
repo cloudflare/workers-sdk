@@ -273,8 +273,10 @@ export async function runAutoConfig(
 				dryRunConfigurationResults.deployCommandOverride ??
 				`${npx} ${target} deploy`,
 			version:
-				dryRunConfigurationResults.versionCommandOverride ??
-				`${npx} ${target} versions upload`,
+				dryRunConfigurationResults.versionCommandOverride === null
+					? undefined
+					: (dryRunConfigurationResults.versionCommandOverride ??
+						`${npx} ${target} versions upload`),
 		},
 		enableTargetCliInstallation,
 		target,

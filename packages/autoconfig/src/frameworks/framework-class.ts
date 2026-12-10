@@ -180,6 +180,6 @@ export type ConfigurationResults = {
 	buildCommandOverride?: string;
 	// Deploy command to override the standard one (`npx wrangler deploy`)
 	deployCommandOverride?: string;
-	// Version command to override the standard one (`npx wrangler versions upload`)
-	versionCommandOverride?: string;
+	// Version command to override the standard one (`npx wrangler versions upload`), or `null` when the framework can't upload versions
+	versionCommandOverride?: string | null;
 };

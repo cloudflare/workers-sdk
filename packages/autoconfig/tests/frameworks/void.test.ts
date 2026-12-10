@@ -74,6 +74,7 @@ describe("Void framework configure()", () => {
 				workerConfig: null,
 				deployedByFramework: true,
 				deployCommandOverride: deployCommand,
+				versionCommandOverride: null,
 			});
 		}
 	);
@@ -124,6 +125,45 @@ export default defineConfig({ vite: { plugins: [voidPlugin()] } });
 
 		expect(isVoidProject(process.cwd())).toBe(true);
 	});
+
+	it.for([
+		[
+			"vite.config.cjs",
+			`const { voidPlugin } = require("void");\n\nmodule.exports = { plugins: [voidPlugin()] };\n`,
+		],
+		[
+			"vite.config.ts",
+			`export default async () => ({ plugins: [(await import("void")).voidPlugin()] });\n`,
+		],
+	] as const)(
+		"detects a Void app that loads `void` in %s",
+		async ([file, contents], { expect }) => {
+			await seed({ "package.json": VOID_PACKAGE_JSON, [file]: contents });
+
+			expect(isVoidProject(process.cwd())).toBe(true);
+		}
+	);
+
+	it.for([
+		[
+			"a commented-out import",
+			`import { defineConfig } from "vite";\n// import { voidPlugin } from "void";\n\nexport default defineConfig({});\n`,
+		],
+		[
+			"an import in a string",
+			`import { defineConfig } from "vite";\n\nconst example = 'import { voidPlugin } from "void"';\n\nexport default defineConfig({});\n`,
+		],
+	] as const)(
+		"ignores a Vite config with %s of `void`",
+		async ([, viteConfig], { expect }) => {
+			await seed({
+				"package.json": VOID_PACKAGE_JSON,
+				"vite.config.ts": viteConfig,
+			});
+
+			expect(isVoidProject(process.cwd())).toBe(false);
+		}
+	);
 
 	it("ignores a project that depends on `void` without using Void", async ({
 		expect,
@@ -225,9 +265,9 @@ describe("Void autoconfig", () => {
 			scripts: {},
 			buildCommand: undefined,
 			deployCommand: "npx void deploy --platform cloudflare",
-			versionCommand: "npx wrangler versions upload",
 			wranglerConfig: undefined,
 		});
+		expect(summary.versionCommand).toBeUndefined();
 		expect(readFileSync("package.json", "utf8")).toBe(VOID_PACKAGE_JSON);
 		expect(readFileSync(".gitignore", "utf8")).toBe("node_modules\n");
 		expect(existsSync("wrangler.jsonc")).toBe(false);
@@ -242,6 +282,49 @@ describe("Void autoconfig", () => {
 		expect(std.out).toContain(
 			"Void builds, provisions and deploys this app with `void deploy --platform cloudflare`"
 		);
+	});
+
+	it("reports Void's deploy command before dependencies are installed", async ({
+		expect,
+	}) => {
+		const { "node_modules/void/package.json": _void, ...freshCheckout } =
+			VOID_APP;
+		await seed(freshCheckout);
+		const context = createMockContext();
+		const details = await getDetailsForAutoConfig({
+			target: "wrangler",
+			context,
+		});
+
+		const summary = await runAutoConfig(details, {
+			target: "wrangler",
+			context,
+			dryRun: true,
+		});
+
+		expect(summary).toMatchObject({
+			frameworkId: "void",
+			deployCommand: "npx void deploy --platform cloudflare",
+		});
+	});
+
+	it("refuses an installed Void older than 1.0.0", async ({ expect }) => {
+		await seed({
+			...VOID_APP,
+			"node_modules/void/package.json": JSON.stringify({
+				name: "void",
+				version: "0.1.6",
+			}),
+		});
+		const context = createMockContext();
+		const details = await getDetailsForAutoConfig({
+			target: "wrangler",
+			context,
+		});
+
+		await expect(
+			runAutoConfig(details, { target: "wrangler", context, dryRun: true })
+		).rejects.toThrow("Please update the Void version to at least");
 	});
 
 	it("refuses to set up a Void app for cf", async ({ expect }) => {

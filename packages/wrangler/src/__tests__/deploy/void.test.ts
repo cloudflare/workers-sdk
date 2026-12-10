@@ -39,7 +39,7 @@ async function seedVoidApp() {
 }
 
 const NOTHING_SELECTED = {
-	config: { userConfigPath: undefined },
+	config: { configPath: undefined },
 	explicitConfigPath: undefined,
 	scriptPath: undefined,
 	assetsPath: undefined,
@@ -90,7 +90,7 @@ describe("assertNotVoidProject", () => {
 	it.for([
 		[
 			"a Wrangler configuration file",
-			{ config: { userConfigPath: "wrangler.jsonc" } },
+			{ config: { configPath: "wrangler.jsonc" } },
 		],
 		["`--config`", { explicitConfigPath: "wrangler.jsonc" }],
 		["a script", { scriptPath: "index.js" }],
@@ -162,4 +162,29 @@ describe("deployment commands in a Void app", () => {
 
 		expect(std.out).toContain("--dry-run: exiting now.");
 	});
+
+	it.for(["deploy", "versions upload"])(
+		"runs `wrangler %s` on a configuration a redirect points to",
+		async (command, { expect }) => {
+			fs.mkdirSync(".wrangler/deploy", { recursive: true });
+			fs.mkdirSync("dist", { recursive: true });
+			fs.writeFileSync(
+				".wrangler/deploy/config.json",
+				JSON.stringify({ configPath: "../../dist/wrangler.json" })
+			);
+			fs.writeFileSync(
+				"dist/wrangler.json",
+				JSON.stringify({
+					name: "my-void-app",
+					main: "index.js",
+					compatibility_date: "2026-01-01",
+				})
+			);
+			fs.writeFileSync("dist/index.js", "export default {};");
+
+			await runWrangler(`${command} --dry-run`);
+
+			expect(std.out).toContain("--dry-run: exiting now.");
+		}
+	);
 });
