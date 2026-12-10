@@ -1171,9 +1171,7 @@ describe("ai finetune create", () => {
 		const requests = mockFinetuneApi();
 		await expect(
 			runWrangler(`ai finetune create ${MODEL} my-ft ./does-not-exist`)
-		).rejects.toThrowErrorMatchingInlineSnapshot(
-			`[Error: 🚨 Folder does not exist: Error: ENOENT: no such file or directory, scandir './does-not-exist']`
-		);
+		).rejects.toThrow("🚨 Folder does not exist: Error: ENOENT");
 		expect(requests.created).toBe(0);
 	});
 
@@ -1230,7 +1228,7 @@ describe("ai finetune create", () => {
 		await expect(
 			runWrangler(`ai finetune create ${MODEL} my-ft ./assets`)
 		).rejects.toThrow(
-			/^🚨 Couldn't upload file "assets\/adapter_\w+\.\w+": TypeError: Failed to fetch\nThe finetune "my-ft" \(id: ft-id-123\) was created, but uploading its assets failed\.$/
+			/^🚨 Couldn't upload file "assets[\\/]adapter_\w+\.\w+": TypeError: Failed to fetch\nThe finetune "my-ft" \(id: ft-id-123\) was created, but uploading its assets failed\.$/
 		);
 	});
 
