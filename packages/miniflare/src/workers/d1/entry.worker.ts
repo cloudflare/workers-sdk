@@ -28,11 +28,13 @@ export default class D1Entry extends WorkerEntrypoint<
 	async fetch(request: Request): Promise<Response> {
 		// Local Explorer addresses unbound databases through the internal header;
 		// preserve the shared entry worker's props/binding/header precedence.
+		// The Local Explorer URI-encodes the ID, since headers lose its leading
+		// and trailing spaces.
 		const requestNamespace = request.headers.get(SharedHeaders.NAMESPACE);
 		const name =
 			this.ctx.props[SharedBindings.TEXT_NAMESPACE] ??
 			this.env[SharedBindings.TEXT_NAMESPACE] ??
-			requestNamespace;
+			(requestNamespace === null ? null : decodeURIComponent(requestNamespace));
 		if (name === null) {
 			throw new Error(
 				"D1 entry worker: no database ID provided via props, binding, or request header"

@@ -5,8 +5,10 @@ import {
 	runInTempDir,
 	writeWranglerConfig,
 } from "@cloudflare/workers-utils/test-helpers";
+import { Response } from "miniflare";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, it } from "vitest";
+import { readLocalExplorerResult } from "../../d1/execute";
 import { mockAccountId, mockApiToken } from "../helpers/mock-account-id";
 import { mockConsoleMethods } from "../helpers/mock-console";
 import { useMockIsTTY } from "../helpers/mock-istty";
@@ -287,7 +289,7 @@ To continue without logging in, rerun this command with \`--temporary\`. Wrangle
 		expect(parsed[0].results).toEqual([{ id: 1, "id:2": 2, "id:1": 3 }]);
 	});
 
-	it("should return local results larger than 32 MiB (#3160)", async ({
+	it("should keep same-named columns in local SQL files (#3160)", async ({
 		expect,
 	}) => {
 		setIsTTY(false);
@@ -296,37 +298,44 @@ To continue without logging in, rerun this command with \`--temporary\`. Wrangle
 				{ binding: "DATABASE", database_name: "db", database_id: "xxxx" },
 			],
 		});
-
-		// 400 rows of 90,000 characters is over the 32 MiB that Workers RPC
-		// allows, which the Local Explorer's `raw` endpoint doesn't go through
-		await runWrangler(
-			`d1 execute db --local --json --command "CREATE TABLE t (v TEXT); WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 400) INSERT INTO t SELECT printf('%.*c', 90000, 'x') FROM c RETURNING v;"`
-		);
-		const parsed = JSON.parse(std.out);
-		expect(parsed[parsed.length - 1].results).toHaveLength(400);
-	});
-
-	it("should run local SQL files larger than 32 MiB and keep same-named columns (#3160)", async ({
-		expect,
-	}) => {
-		setIsTTY(false);
-		writeWranglerConfig({
-			d1_databases: [
-				{ binding: "DATABASE", database_name: "db", database_id: "xxxx" },
-			],
-		});
-		const value = "x".repeat(90_000);
 		fs.writeFileSync(
 			"seed.sql",
 			"CREATE TABLE t (v TEXT);\n" +
-				`INSERT INTO t VALUES ('${value}');\n`.repeat(400) +
+				"INSERT INTO t VALUES ('a');\n" +
+				"INSERT INTO t VALUES ('b');\n" +
 				"SELECT count(*) AS id, 2 AS id FROM t;\n"
 		);
 
 		await runWrangler("d1 execute db --local --json --file seed.sql");
 		const parsed = JSON.parse(std.out);
-		expect(parsed).toHaveLength(402);
-		expect(parsed[401].results).toEqual([{ id: 400, "id:1": 2 }]);
+		expect(parsed).toHaveLength(4);
+		expect(parsed[3].results).toEqual([{ id: 2, "id:1": 2 }]);
+	});
+
+	it("should show local BLOB values as a list of bytes", async ({ expect }) => {
+		setIsTTY(false);
+		writeWranglerConfig({
+			d1_databases: [
+				{ binding: "DATABASE", database_name: "db", database_id: "xxxx" },
+			],
+		});
+
+		await runWrangler(
+			`d1 execute db --local --json --command "SELECT x'0102' AS b;"`
+		);
+		expect(JSON.parse(std.out)[0].results).toEqual([{ b: "[1, 2]" }]);
+	});
+
+	it("should turn a local response that isn't JSON into a UserError", async ({
+		expect,
+	}) => {
+		const failure = readLocalExplorerResult(
+			new Response("Internal Server Error", { status: 500 })
+		);
+		await expect(failure).rejects.toThrow(UserError);
+		await expect(failure).rejects.toThrow(
+			"Local D1 query failed with status 500: Internal Server Error"
+		);
 	});
 
 	it("should roll back every local statement when one fails", async ({

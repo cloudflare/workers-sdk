@@ -31,6 +31,7 @@ import type {
 } from "./types";
 import type { ComplianceConfig } from "@cloudflare/workers-utils";
 import type { Config } from "@cloudflare/workers-utils/config";
+import type { Response as MiniflareResponse } from "miniflare";
 
 type D1Value = string | number | boolean | null | number[];
 
@@ -347,8 +348,7 @@ async function executeLocally({
 		"🌀 To execute on your remote database, add a --remote flag to your wrangler command."
 	);
 
-	// The Local Explorer serves the same `raw` endpoint as the D1 REST API,
-	// over HTTP rather than RPC, so results have no size limit.
+	// The Local Explorer serves the same `raw` endpoint as the D1 REST API.
 	const mf = new Miniflare(
 		convertV4MiniflareOptions({
 			modules: true,
@@ -362,7 +362,7 @@ async function executeLocally({
 	const sql = input.file ? readFileSync(input.file) : input.command;
 	const queries = splitSqlQuery(sql);
 
-	let body: LocalExplorerResponse<D1RawResult[]>;
+	let rawResults: D1RawResult[];
 	try {
 		const response = await mf.dispatchFetch(
 			`http://localhost${CorePaths.EXPLORER}/api/d1/database/${encodeURIComponent(id)}/raw`,
@@ -374,16 +374,11 @@ async function executeLocally({
 				}),
 			}
 		);
-		body = (await response.json()) as LocalExplorerResponse<D1RawResult[]>;
+		rawResults = await readLocalExplorerResult<D1RawResult[]>(response);
 	} finally {
 		await mf.dispose();
 	}
-	if (!body.success) {
-		throw new UserError(body.errors.map((e) => e.message).join("\n"), {
-			telemetryMessage: "d1 execute local query failed",
-		});
-	}
-	const allResults = body.result.map<QueryResult>(
+	const allResults = rawResults.map<QueryResult>(
 		({ results, success, meta }) => ({
 			results: rowsToObjects(results, formatLocalValue),
 			success,
@@ -396,6 +391,42 @@ async function executeLocally({
 		);
 	}
 	return allResults;
+}
+
+/**
+ * Reads a Local Explorer API response, turning a failure, or a body that isn't
+ * the explorer's JSON envelope, into a `UserError`.
+ *
+ * @param response The response from the Local Explorer API
+ * @returns The response's `result`
+ */
+export async function readLocalExplorerResult<T>(
+	response: MiniflareResponse
+): Promise<T> {
+	const isJson =
+		response.headers.get("Content-Type")?.startsWith("application/json") ??
+		false;
+	if (!response.ok && !isJson) {
+		throw new UserError(
+			`Local D1 query failed with status ${response.status}: ${await response.text()}`,
+			{ telemetryMessage: "d1 execute local query failed" }
+		);
+	}
+	let body: LocalExplorerResponse<T>;
+	try {
+		body = (await response.json()) as LocalExplorerResponse<T>;
+	} catch {
+		throw new UserError(
+			`Local D1 query returned a response that isn't JSON (status ${response.status})`,
+			{ telemetryMessage: "d1 execute local query failed" }
+		);
+	}
+	if (!body.success) {
+		throw new UserError(body.errors.map((e) => e.message).join("\n"), {
+			telemetryMessage: "d1 execute local query failed",
+		});
+	}
+	return body.result;
 }
 
 /** Shows a BLOB, which local D1 returns as an array of bytes, as `[1, 2]`. */

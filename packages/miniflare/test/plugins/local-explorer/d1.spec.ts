@@ -405,6 +405,51 @@ test("addresses arbitrary database IDs without a D1 binding", async ({
 	}
 });
 
+test("addresses database IDs with leading and trailing spaces exactly", async ({
+	expect,
+}) => {
+	const mf = new Miniflare({
+		inspectorPort: 0,
+		unsafeLocalExplorer: true,
+		workers: [
+			{
+				config: {
+					name: "",
+					compatibilityDate: "2026-01-01",
+					manifest: singleModuleManifest(
+						`export default { fetch() { return new Response("user worker"); } }`
+					),
+					env: { DB: { type: "d1", id: " spaced-db " } },
+				},
+			},
+		],
+	});
+
+	try {
+		const db = await mf.getD1Database("DB");
+		await db.prepare("CREATE TABLE entries (value TEXT NOT NULL)").run();
+		await db.prepare("INSERT INTO entries VALUES ('from-binding')").run();
+
+		// The explorer must open the binding's database, not "spaced-db"
+		const response = await dispatchFetchWithRetry(
+			mf,
+			`${BASE_URL}/d1/database/${encodeURIComponent(" spaced-db ")}/raw`,
+			{
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ sql: "SELECT value FROM entries" }),
+			}
+		);
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({
+			result: [{ results: { columns: ["value"], rows: [["from-binding"]] } }],
+			success: true,
+		});
+	} finally {
+		await disposeWithRetry(mf);
+	}
+});
+
 test("routes arbitrary database IDs through the shared-storage owner", async ({
 	expect,
 }) => {
