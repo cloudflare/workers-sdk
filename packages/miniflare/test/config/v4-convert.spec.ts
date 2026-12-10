@@ -41,7 +41,7 @@ describe("convertV4MiniflareOptions", () => {
 		}
 	);
 
-	test("Artifacts uses a connected remote proxy unless local is selected", ({
+	test("Artifacts uses a remote proxy only when given a connection string", ({
 		expect,
 	}) => {
 		const remoteProxyConnectionString = new URL(
@@ -51,20 +51,15 @@ describe("convertV4MiniflareOptions", () => {
 			name: "worker",
 			script: "export default {};",
 			artifacts: {
-				DEFAULT: { namespace: "default", remoteProxyConnectionString },
-				LOCAL: {
-					namespace: "local",
-					remote: false,
-					remoteProxyConnectionString,
-				},
-				// `wrangler dev --local` passes no connection string.
-				OFFLINE: { namespace: "offline" },
+				// Wrangler passes a connection string only for `remote: true`.
+				REMOTE: { namespace: "remote", remoteProxyConnectionString },
+				LOCAL: { namespace: "local" },
 			},
 		});
 		const env = converted.workers[0].config.env;
-		expect(env?.DEFAULT).toEqual({
+		expect(env?.REMOTE).toEqual({
 			type: "artifacts",
-			namespace: "default",
+			namespace: "remote",
 			dev: { remote: true },
 		});
 		expect(env?.LOCAL).toEqual({
@@ -72,14 +67,43 @@ describe("convertV4MiniflareOptions", () => {
 			namespace: "local",
 			dev: { remote: false },
 		});
-		expect(env?.OFFLINE).toEqual({
-			type: "artifacts",
-			namespace: "offline",
-			dev: { remote: false },
-		});
 		expect(converted.workers[0].dev?.remoteProxyConnectionString).toBe(
 			remoteProxyConnectionString
 		);
+	});
+	test("carries events on Workflow exports and legacy bindings", ({
+		expect,
+	}) => {
+		const events = [
+			{
+				type: "cf.artifacts.repo.created" as const,
+				filter: { repoName: "demo" },
+			},
+		];
+		const converted = convertV4MiniflareOptions({
+			name: "worker",
+			script: "export default {};",
+			workflowExports: {
+				OnCreate: { name: "on-create", events, stepLimit: 2 },
+			},
+			workflows: {
+				LEGACY: { name: "legacy", className: "Legacy", events, stepLimit: 3 },
+			},
+		});
+		expect(converted.workers[0].config.exports).toMatchObject({
+			OnCreate: {
+				type: "workflow",
+				name: "on-create",
+				events,
+				limits: { steps: 2 },
+			},
+		});
+		expect(converted.workers[0].config.env).toMatchObject({
+			LEGACY: {
+				type: "workflow",
+				unsafeConfig: { events, limits: { steps: 3 } },
+			},
+		});
 	});
 	test("preserves opaque K2 stream IDs through v4 parsing and conversion", ({
 		expect,
@@ -97,7 +121,53 @@ describe("convertV4MiniflareOptions", () => {
 
 		expect(converted.workers[0].config.env?.ORDERS).toEqual({
 			type: "k2",
-			stream,
+			id: stream,
+			dev: { remote: true },
+		});
+		expect(converted.workers[0].dev?.remoteProxyConnectionString).toEqual(
+			remoteProxyConnectionString
+		);
+	});
+
+	test("converts RealtimeKit app IDs to remote bindings", ({ expect }) => {
+		const remoteProxyConnectionString = new URL(
+			"http://127.0.0.1:8787"
+		) as RemoteProxyConnectionString;
+		const converted = convertV4MiniflareOptions({
+			name: "realtimekit",
+			script: "export default {};",
+			modules: true,
+			realtimekit: {
+				RTK: {
+					app_id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+					remoteProxyConnectionString,
+				},
+			},
+		});
+
+		expect(converted.workers[0].config.env?.RTK).toEqual({
+			type: "realtime-kit",
+			id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+			dev: { remote: true },
+		});
+		expect(converted.workers[0].dev?.remoteProxyConnectionString).toEqual(
+			remoteProxyConnectionString
+		);
+	});
+
+	test("converts the OTLP binding to a remote binding", ({ expect }) => {
+		const remoteProxyConnectionString = new URL(
+			"http://127.0.0.1:8787"
+		) as RemoteProxyConnectionString;
+		const converted = convertV4MiniflareOptions({
+			name: "otlp",
+			script: "export default {};",
+			modules: true,
+			otlp: { binding: "OTLP", remoteProxyConnectionString },
+		});
+
+		expect(converted.workers[0].config.env?.OTLP).toEqual({
+			type: "otlp",
 			dev: { remote: true },
 		});
 		expect(converted.workers[0].dev?.remoteProxyConnectionString).toEqual(
@@ -242,6 +312,27 @@ describe("convertV4MiniflareOptions", () => {
 		expect(converted.workers[0].dev).not.toHaveProperty("access");
 	});
 
+	test("nests Images URL transformations in the Worker config", ({
+		expect,
+	}) => {
+		const converted = convertV4MiniflareOptions({
+			name: "worker",
+			script: "export default {};",
+			images: { binding: "IMAGES" },
+			imageUrlTransformations: {
+				enabled: true,
+				allowedOrigins: ["*.example.com"],
+			},
+		});
+
+		expect(converted.workers[0].config.images).toEqual({
+			urlTransformations: { enabled: true, allowedOrigins: ["*.example.com"] },
+		});
+		expect(converted.workers[0].config.env?.IMAGES).toMatchObject({
+			type: "images",
+		});
+	});
+
 	test("converts module source and representative bindings", ({ expect }) => {
 		const converted = convertV4MiniflareOptions({
 			rootPath: __dirname,
@@ -310,7 +401,7 @@ describe("convertV4MiniflareOptions", () => {
 				},
 				QUEUE: { type: "queue", name: "queue" },
 				SERVICE: { type: "worker", worker: "other-worker" },
-				ANALYTICS: { type: "analytics", dev: { remote: false } },
+				ANALYTICS: { type: "analytics-sql", dev: { remote: false } },
 				ASSETS: { type: "assets" },
 				BROWSER: { type: "browser", headful: true },
 				WORKFLOW: {
@@ -455,7 +546,7 @@ describe("convertV4MiniflareOptions", () => {
 
 		expect(converted.workers[0].config.env?.PIPELINE).toEqual({
 			type: "pipeline",
-			name: "PIPELINE",
+			streamId: "PIPELINE",
 		});
 	});
 

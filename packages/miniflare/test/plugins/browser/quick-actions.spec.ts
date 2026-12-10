@@ -19,13 +19,16 @@ import {
 	singleModuleManifest,
 	TestLog,
 } from "../../test-shared";
+import {
+	CHROME_INSTALL_TIMEOUT,
+	retryBrowserStartup,
+} from "../../test-shared/browser";
 import type { Browser } from "@cloudflare/puppeteer";
 import type { AddressInfo } from "node:net";
 
-// The deadline tests import the source, where the embedded Worker and mdream's
-// WebAssembly don't load. They launch no Chrome and convert no Markdown, and
-// the Miniflare tests use the build, which these mocks don't touch.
-vi.mock("../../../src/plugins/browser-rendering/index", () => ({
+// The deadline tests import the source and launch no Chrome or convert any
+// Markdown. The Miniflare tests use the build, which these mocks don't touch.
+vi.mock("../../../src/plugins/browser-rendering/launch", () => ({
 	launchBrowser: vi.fn(),
 }));
 vi.mock(
@@ -64,8 +67,6 @@ const PAGE = `<!DOCTYPE html>
 	<a href="#top">Top</a>
 </body></html>`;
 
-const CHROME_INSTALL_TIMEOUT = 10 * 60 * 1_000;
-
 let mf: Miniflare;
 let log: TestLog;
 let origin: string;
@@ -96,6 +97,9 @@ describe(
 				} else if (req.url === "/redirect") {
 					res.writeHead(302, { location: "/" });
 					res.end();
+				} else if (req.url === "/cookies") {
+					res.writeHead(200, { "content-type": "text/plain" });
+					res.end(req.headers.cookie ?? "");
 				} else if (req.url === "/") {
 					res.writeHead(200, {
 						"content-type": "text/html",
@@ -125,8 +129,10 @@ describe(
 				],
 			});
 			// Launches (and on a cold machine downloads) Chrome before timed tests
-			const warm = await quickAction("content", { html: "<p>warm</p>" });
-			assert.strictEqual(warm.status, 200, await warm.text());
+			await retryBrowserStartup(async () => {
+				const warm = await quickAction("content", { html: "<p>warm</p>" });
+				assert.strictEqual(warm.status, 200, await warm.text());
+			});
 		}, CHROME_INSTALL_TIMEOUT);
 
 		afterAll(async () => {
@@ -189,6 +195,43 @@ describe(
 			]);
 		});
 
+		test("content sends cookies given by url or by domain", async ({
+			expect,
+		}) => {
+			const res = await quickAction("content", {
+				url: `${origin}/cookies`,
+				cookies: [
+					{ name: "byUrl", value: "1", url: origin },
+					{ name: "byDomain", value: "2", domain: "localhost" },
+					{ name: "elsewhere", value: "3", url: "https://example.com/" },
+				],
+			});
+			expect(res.status).toBe(200);
+			const { result } = (await res.json()) as { result: string };
+			expect(result).toContain("byUrl=1; byDomain=2");
+			expect(result).not.toContain("elsewhere");
+		});
+
+		test("a cookie without a url or a domain fails the request", async ({
+			expect,
+		}) => {
+			const res = await quickAction("content", {
+				html: PAGE,
+				cookies: [{ name: "a", value: "1" }],
+			});
+			expect(res.status).toBe(500);
+			expect(await res.json()).toEqual({
+				success: false,
+				errors: [
+					{
+						message:
+							'At least one of the url and domain needs to be specified for cookie "a"',
+						code: 2000,
+					},
+				],
+			});
+		});
+
 		test("markdown converts the page, resolving links against the url", async ({
 			expect,
 		}) => {
@@ -248,7 +291,7 @@ describe(
 			});
 			expect(res.status).toBe(200);
 			expect(((await res.json()) as { result: string }).result).toBe(
-				"```\na()\n```"
+				"```js\na()\n```"
 			);
 		});
 

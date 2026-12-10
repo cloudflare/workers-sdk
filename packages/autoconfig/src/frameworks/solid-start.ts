@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { updateStatus } from "@cloudflare/cli-shared-helpers";
 import { blue } from "@cloudflare/cli-shared-helpers/colors";
 import {
@@ -16,6 +17,7 @@ import {
 	transformViteConfig,
 } from "./utils/vite-config";
 import { installCloudflareVitePlugin } from "./utils/vite-plugin";
+import { CF_VITE_PLUGIN_VERSION_RANGE } from "./utils/vite-plugin-version";
 import type { AutoConfigContext } from "../context";
 import type {
 	ConfigurationOptions,
@@ -39,10 +41,13 @@ export class SolidStart extends Framework {
 					packageManager: packageManager.type,
 					isWorkspaceRoot,
 					projectPath,
-					version: "^2.0.0-beta.v.0",
+					version: CF_VITE_PLUGIN_VERSION_RANGE,
 				});
-				transformViteConfig(projectPath);
-				excludeSolidStartFromServerPrebundling(projectPath, context);
+				transformViteConfig(projectPath, { target });
+				// SolidStart 2.2.3 and later add this exclude themselves
+				if (semiver(this.frameworkVersion, "2.2.3") < 0) {
+					excludeSolidStartFromServerPrebundling(projectPath, context);
+				}
 			}
 
 			return {
@@ -95,7 +100,8 @@ function excludeSolidStartFromServerPrebundling(
 ): void {
 	const b = recast.types.builders;
 
-	transformFile(getViteConfigPath(projectPath), {
+	const filePath = getViteConfigPath(projectPath);
+	const code = transformFile(filePath, {
 		visitCallExpression: function (n) {
 			const callee = n.node.callee as recast.types.namedTypes.Identifier;
 			if (callee.name !== "defineConfig") {
@@ -139,6 +145,9 @@ function excludeSolidStartFromServerPrebundling(
 			return false;
 		},
 	});
+	if (code !== null) {
+		writeFileSync(filePath, code);
+	}
 }
 
 /**
@@ -152,7 +161,7 @@ function excludeSolidStartFromServerPrebundling(
 function updateViteConfigFile(projectPath: string): void {
 	const filePath = `vite.config.${usesTypescript(projectPath) ? "ts" : "js"}`;
 
-	transformFile(filePath, {
+	const code = transformFile(filePath, {
 		visitCallExpression: function (n) {
 			const callee = n.node.callee as recast.types.namedTypes.Identifier;
 			if (callee.name !== "nitro") {
@@ -177,6 +186,9 @@ function updateViteConfigFile(projectPath: string): void {
 			return false;
 		},
 	});
+	if (code !== null) {
+		writeFileSync(filePath, code);
+	}
 }
 
 /**
@@ -196,7 +208,7 @@ function updateAppConfigFile(projectPath: string): void {
 
 	updateStatus(`Updating configuration in ${blue(filePath)}`);
 
-	transformFile(filePath, {
+	const code = transformFile(filePath, {
 		visitCallExpression: function (n) {
 			const callee = n.node.callee as recast.types.namedTypes.Identifier;
 			if (callee.name !== "defineConfig") {
@@ -227,4 +239,7 @@ function updateAppConfigFile(projectPath: string): void {
 			return false;
 		},
 	});
+	if (code !== null) {
+		writeFileSync(filePath, code);
+	}
 }

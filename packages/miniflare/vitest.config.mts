@@ -1,5 +1,7 @@
 import path from "node:path";
 import { defineConfig } from "vitest/config";
+import { createDurationShardSequencer } from "../../tools/test/vitest-duration-sequencer";
+import { miniflareShardEstimates } from "../../tools/test/vitest-shard-estimates";
 import { getVitestShard } from "../../tools/test/vitest-shard.cjs";
 
 export default defineConfig({
@@ -12,7 +14,12 @@ export default defineConfig({
 		// setting, so keep the worker count fixed rather than scaling it with
 		// the runner's cores.
 		maxWorkers: 4,
-		shard: getVitestShard(),
+		// Vitest reads `shard` from inline test config but only types it as a CLI option.
+		...{ shard: getVitestShard() },
+		// Balance CI shards by estimated duration rather than file count.
+		sequence: {
+			sequencer: createDurationShardSequencer(miniflareShardEstimates),
+		},
 		include: ["test/**/*.spec.ts"],
 		setupFiles: [path.resolve(import.meta.dirname, "test/setup.mjs")],
 		globals: true,
