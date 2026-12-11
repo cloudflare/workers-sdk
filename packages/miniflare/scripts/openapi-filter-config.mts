@@ -120,6 +120,12 @@ const config = {
 			path: "/accounts/{account_id}/artifacts/namespaces/{namespace}/tokens/{id}",
 			methods: ["delete"],
 		},
+
+		// Browser Run endpoints
+		{
+			path: "/accounts/{account_id}/browser-rendering/recording/{session_id}",
+			methods: ["get"],
+		},
 	],
 
 	// Ignored features (not implemented in local explorer)

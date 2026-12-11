@@ -56,6 +56,7 @@ const ROUTE_PATTERNS: [RegExp, string][] = [
 	[/^\/artifacts\/namespaces\/[^/]+\/tokens$/, "artifacts.tokens"],
 	[/^\/artifacts\/namespaces\/[^/]+$/, "artifacts.namespace"],
 	[/^\/artifacts\/namespaces$/, "artifacts.namespaces"],
+	[/^\/browser-rendering\/recording\/[^/]+$/, "browser_rendering.recording"],
 	[/^\/local\/observability\/query$/, "observability.query"],
 	[/^\/local\/observability\/clear$/, "observability.clear"],
 	[/^\/local\/email\/routing\/resend\/draft$/, "email.routing.resend.draft"],

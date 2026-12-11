@@ -9976,6 +9976,194 @@
 				"tags": ["Artifacts"]
 			}
 		},
+		"/browser-rendering/recording/{session_id}": {
+			"get": {
+				"operationId": "brapi-get_Recording",
+				"summary": "Get recording data.",
+				"description": "Returns the recording data for a given session as a dictionary of events per targetId.",
+				"parameters": [
+					{
+						"name": "session_id",
+						"in": "path",
+						"description": "Session ID.",
+						"required": true,
+						"schema": {
+							"description": "Session ID.",
+							"type": "string",
+							"minLength": 1
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Returns the recording data as a dictionary of events per targetId.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"errors": {
+											"type": "array",
+											"items": {
+												"properties": {
+													"code": {
+														"description": "Error code.",
+														"type": "number"
+													},
+													"message": {
+														"description": "Error message.",
+														"type": "string"
+													}
+												},
+												"required": ["message", "code"],
+												"type": "object"
+											}
+										},
+										"result": {
+											"type": "object",
+											"additionalProperties": false,
+											"properties": {
+												"duration": {
+													"description": "Recording duration in milliseconds.",
+													"type": "number"
+												},
+												"events": {
+													"description": "Recording events by target ID.",
+													"type": "object",
+													"additionalProperties": {
+														"items": {
+															"additionalProperties": {
+																"nullable": true,
+																"type": "object"
+															},
+															"type": "object"
+														},
+														"type": "array"
+													}
+												},
+												"sessionId": {
+													"description": "Session ID.",
+													"type": "string"
+												}
+											},
+											"required": ["sessionId", "events", "duration"]
+										},
+										"success": {
+											"description": "Response status.",
+											"type": "boolean"
+										}
+									},
+									"required": ["success", "result"]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "The request contains errors or didn't properly encode content.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"errors": {
+											"type": "array",
+											"items": {
+												"properties": {
+													"code": {
+														"description": "Error code.",
+														"type": "number"
+													},
+													"message": {
+														"description": "Error message.",
+														"type": "string"
+													}
+												},
+												"required": ["message", "code"],
+												"type": "object"
+											}
+										},
+										"success": {
+											"description": "Response status.",
+											"type": "boolean"
+										}
+									},
+									"required": ["success"]
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Recording not found",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"errors": {
+											"type": "array",
+											"items": {
+												"properties": {
+													"code": {
+														"description": "Error code.",
+														"type": "number"
+													},
+													"message": {
+														"description": "Error message.",
+														"type": "string"
+													}
+												},
+												"required": ["message", "code"],
+												"type": "object"
+											}
+										},
+										"success": {
+											"description": "Response status.",
+											"type": "boolean"
+										}
+									},
+									"required": ["success"]
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"errors": {
+											"type": "array",
+											"items": {
+												"properties": {
+													"code": {
+														"description": "Error code.",
+														"type": "number"
+													},
+													"message": {
+														"description": "Error message.",
+														"type": "string"
+													}
+												},
+												"required": ["message", "code"],
+												"type": "object"
+											}
+										},
+										"success": {
+											"description": "Response status.",
+											"type": "boolean"
+										}
+									},
+									"required": ["success"]
+								}
+							}
+						}
+					}
+				},
+				"tags": ["brapi"]
+			}
+		},
 		"/r2/buckets/{bucket_name}/objects": {
 			"get": {
 				"description": "List objects in an R2 bucket with optional prefix and delimiter.",

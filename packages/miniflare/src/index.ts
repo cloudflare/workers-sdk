@@ -48,6 +48,7 @@ import {
 } from "./http";
 import { getStartupProxyOptions } from "./http/startup-proxy";
 import {
+	BROWSER_RENDERING_PLUGIN_NAME,
 	D1_PLUGIN_NAME,
 	DURABLE_OBJECTS_PLUGIN_NAME,
 	FLAGSHIP_PLUGIN_NAME,
@@ -98,6 +99,10 @@ import { RPC_PROXY_SERVICE_NAME } from "./plugins/assets/constants";
 import { BROWSER_VERSION } from "./plugins/browser-rendering/browser-version";
 import { launchBrowser } from "./plugins/browser-rendering/launch";
 import { closeBrowserProcess } from "./plugins/browser-rendering/process";
+import {
+	readRecording,
+	recordSession,
+} from "./plugins/browser-rendering/recording";
 import {
 	CUSTOM_SERVICE_KNOWN_OUTBOUND,
 	CustomServiceKind,
@@ -181,6 +186,7 @@ import type {
 	ReplaceWorkersTypes,
 } from "./plugins";
 import type { QuickActionBrowser } from "./plugins/browser-rendering/quick-actions";
+import type { SessionRecording } from "./plugins/browser-rendering/recording";
 import type {
 	Config,
 	Extension,
@@ -909,6 +915,10 @@ export class Miniflare {
 		{ browserProcess: Process; wsEndpoint: string }
 	> = new Map();
 
+	#pendingBrowserRecordings = new Set<Promise<void>>();
+
+	#browserRecordings = new Map<string, SessionRecording>();
+
 	// Quick actions share one Chrome, launched on first use. It isn't a
 	// session, so it's kept out of `#browserProcesses`.
 	#quickActionBrowser?: Promise<QuickActionBrowser>;
@@ -1086,6 +1096,16 @@ export class Miniflare {
 		this.#runtime = new Runtime();
 		this.#removeExitHook = exitHook(() => {
 			void this.#runtime?.dispose();
+			for (const [sessionId, recording] of this.#browserRecordings) {
+				try {
+					recording.saveSync();
+				} catch (e) {
+					this.#log.debug(
+						`Unable to save the recording of browser session ${sessionId}: ${String(e)}`
+					);
+				}
+			}
+			this.#browserRecordings.clear();
 			for (const session of [
 				this.#containerSession,
 				...this.#endingContainerSessions.keys(),
@@ -1808,7 +1828,73 @@ export class Miniflare {
 					browserProcess,
 					wsEndpoint,
 				});
-				response = Response.json({ wsEndpoint, sessionId, startTime });
+				let recording = false;
+				if (url.searchParams.get("recording") === "true") {
+					const sessionRecording = recordSession({
+						wsEndpoint,
+						sessionId,
+						startTime,
+						directory: this.#getBrowserRecordingsPath(),
+					});
+					const pending: Promise<void> = sessionRecording
+						.then(
+							(started) => {
+								this.#browserRecordings.set(sessionId, started);
+								return started.saved.catch((e: unknown) =>
+									this.#log.warn(
+										`Failed to save the recording of browser session ${sessionId}: ${
+											e instanceof Error ? e.message : String(e)
+										}`
+									)
+								);
+							},
+							() => {}
+						)
+						.finally(() => {
+							this.#browserRecordings.delete(sessionId);
+							this.#pendingBrowserRecordings.delete(pending);
+						});
+					this.#pendingBrowserRecordings.add(pending);
+					try {
+						await sessionRecording;
+						recording = true;
+					} catch (e) {
+						this.#log.warn(
+							`Failed to start recording browser session ${sessionId}: ${
+								e instanceof Error ? e.message : String(e)
+							}`
+						);
+					}
+				}
+				response = Response.json({
+					wsEndpoint,
+					sessionId,
+					startTime,
+					recording,
+				});
+			} else if (url.pathname === "/browser/recording") {
+				const sessionId = url.searchParams.get("sessionId");
+				assert(sessionId !== null, "Missing sessionId query parameter");
+				try {
+					const recording = await readRecording(
+						this.#getBrowserRecordingsPath(),
+						sessionId
+					);
+					response = recording
+						? Response.json(recording)
+						: new Response(null, { status: 404 });
+				} catch (e) {
+					const message = e instanceof Error ? e.message : String(e);
+					this.#log.warn(
+						`Failed to read the recording of browser session ${sessionId}: ${message}`
+					);
+					response = new Response(message, { status: 500 });
+				}
+			} else if (url.pathname === "/browser/recording/stop") {
+				const sessionId = url.searchParams.get("sessionId");
+				assert(sessionId !== null, "Missing sessionId query parameter");
+				await this.#browserRecordings.get(sessionId)?.stop();
+				response = new Response(null, { status: 204 });
 			} else if (url.pathname === "/browser/status") {
 				const sessionId = url.searchParams.get("sessionId");
 				assert(sessionId !== null, "Missing sessionId query parameter");
@@ -1822,6 +1908,7 @@ export class Miniflare {
 					response = new Response("Session not found", { status: 404 });
 				} else {
 					this.#browserProcesses.delete(sessionId);
+					await this.#browserRecordings.get(sessionId)?.stop();
 					await closeBrowserProcess(
 						browser.browserProcess,
 						browser.wsEndpoint
@@ -3127,12 +3214,31 @@ export class Miniflare {
 	}
 
 	async #closeBrowserProcesses() {
+		const sessionIds = Array.from(this.#browserProcesses.keys());
 		const browsers = Array.from(this.#browserProcesses.values());
 		this.#browserProcesses.clear();
+		const recordings = Array.from(this.#pendingBrowserRecordings);
+		await Promise.all(
+			sessionIds.map((sessionId) =>
+				this.#browserRecordings.get(sessionId)?.stop()
+			)
+		);
 		await Promise.all(
 			browsers.map(({ browserProcess, wsEndpoint }) =>
 				closeBrowserProcess(browserProcess, wsEndpoint)
 			)
+		);
+		await Promise.all(recordings);
+	}
+
+	#getBrowserRecordingsPath(): string {
+		return path.join(
+			getPersistPath(
+				BROWSER_RENDERING_PLUGIN_NAME,
+				this.#tmpPath,
+				this.#sharedOpts.isolatedResourcePersistencePath
+			),
+			"recordings"
 		);
 	}
 

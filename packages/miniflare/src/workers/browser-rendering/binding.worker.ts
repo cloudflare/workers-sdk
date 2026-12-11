@@ -32,9 +32,51 @@ export type SessionInfo = {
 	wsEndpoint: string;
 	sessionId: string;
 	startTime: number;
+	recording?: boolean;
 	connectionId?: string;
 	connectionStartTime?: number;
 };
+
+class InvalidBooleanParamError extends HttpError {
+	constructor(
+		readonly param: string,
+		received: string
+	) {
+		super(400, `Invalid input: expected boolean, received ${received}`);
+	}
+
+	override toResponse(): Response {
+		return Response.json(
+			{
+				success: false,
+				errors: [
+					{ code: 7001, message: this.message, path: ["query", this.param] },
+				],
+				result: {},
+			},
+			{ status: 400 }
+		);
+	}
+}
+
+function parseBooleanParam(url: URL, param: string): boolean {
+	const values = url.searchParams.getAll(param);
+	if (values.length === 0) {
+		return false;
+	}
+	if (values.length > 1) {
+		throw new InvalidBooleanParamError(param, "array");
+	}
+	const [value] = values;
+	if (value === "") {
+		throw new InvalidBooleanParamError(param, "null");
+	}
+	const normalized = value.trim().toLowerCase();
+	if (normalized !== "true" && normalized !== "false") {
+		throw new InvalidBooleanParamError(param, "string");
+	}
+	return normalized === "true";
+}
 
 function isClosed(ws: WebSocket | undefined): boolean {
 	return !ws || ws.readyState === WebSocket.CLOSED;
@@ -160,6 +202,66 @@ function forwardClose(target?: WebSocket, e?: CloseEvent) {
 	}
 }
 
+function isBrowserClose(data: unknown): boolean {
+	if (typeof data !== "string" || !data.includes("Browser.close")) {
+		return false;
+	}
+	try {
+		return (
+			(JSON.parse(data) as { method?: unknown }).method === "Browser.close"
+		);
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Forwards a client's CDP messages to Chrome. For a recorded session, a
+ * `Browser.close` and everything after it are held back until the recorder
+ * has received the events Chrome already has, as a busy page only delivers
+ * them once it's idle.
+ */
+class ChromeForwarder {
+	#closing?: Promise<void>;
+
+	/**
+	 * @param send Sends a message to Chrome.
+	 * @param stopRecording Flushes the session's recording, or `undefined` if
+	 * the session isn't recorded and nothing needs holding back.
+	 */
+	constructor(
+		readonly send: (data: string) => void,
+		readonly stopRecording: (() => Promise<void>) | undefined
+	) {}
+
+	forward(data: string): void {
+		if (
+			this.#closing === undefined &&
+			this.stopRecording !== undefined &&
+			isBrowserClose(data)
+		) {
+			this.#closing = this.stopRecording();
+		}
+		if (this.#closing === undefined) {
+			this.send(data);
+		} else {
+			this.#closing = this.#closing.then(() => {
+				try {
+					this.send(data);
+				} catch {}
+			});
+		}
+	}
+
+	afterForwarding(callback: () => void): void {
+		if (this.#closing === undefined) {
+			callback();
+		} else {
+			void this.#closing.then(callback);
+		}
+	}
+}
+
 export class BrowserSession extends MiniflareDurableObject<BrowserSessionEnv> {
 	sessionInfo?: SessionInfo;
 	chromeWs?: WebSocket;
@@ -232,16 +334,20 @@ export class BrowserSession extends MiniflareDurableObject<BrowserSessionEnv> {
 
 		server.accept();
 
+		const forwarder = new ChromeForwarder(
+			(data) => this.chromeWs?.send(data),
+			this.#getRecordingFlush()
+		);
 		server.addEventListener("message", (m) => {
 			if (m.data === "ping") {
 				return;
 			}
-			this.chromeWs?.send(
+			forwarder.forward(
 				new TextDecoder().decode((m.data as ArrayBuffer).slice(4))
 			);
 		});
 		server.addEventListener("close", (e) => {
-			this.closeWebSockets(e);
+			forwarder.afterForwarding(() => this.closeWebSockets(e));
 		});
 		this.legacyServerWs = server;
 		this.sessionInfo.connectionId = crypto.randomUUID();
@@ -404,13 +510,21 @@ export class BrowserSession extends MiniflareDurableObject<BrowserSessionEnv> {
 		const pair = { chrome, server };
 		this.wss.push(pair);
 
+		const forwarder = new ChromeForwarder(
+			(data) => chrome.send(data),
+			this.#getRecordingFlush()
+		);
 		chrome.addEventListener("message", (m) => server.send(m.data as string));
-		server.addEventListener("message", (m) => chrome.send(m.data as string));
+		server.addEventListener("message", (m) =>
+			forwarder.forward(m.data as string)
+		);
 		server.addEventListener("close", (e) => {
-			forwardClose(chrome, e);
-			forwardClose(server, e);
-			this.wss = this.wss.filter((p) => p !== pair);
-			onClose?.();
+			forwarder.afterForwarding(() => {
+				forwardClose(chrome, e);
+				forwardClose(server, e);
+				this.wss = this.wss.filter((p) => p !== pair);
+				onClose?.();
+			});
 		});
 		chrome.addEventListener("close", (e) => {
 			forwardClose(server, e);
@@ -420,6 +534,28 @@ export class BrowserSession extends MiniflareDurableObject<BrowserSessionEnv> {
 		});
 
 		return new Response(null, { status: 101, webSocket: client });
+	}
+
+	/**
+	 * @returns A function that flushes this session's recording, or `undefined`
+	 * if the session isn't recorded, so unrecorded sessions skip the loopback
+	 * round trip when closing.
+	 */
+	#getRecordingFlush(): (() => Promise<void>) | undefined {
+		if (!this.sessionInfo?.recording) {
+			return undefined;
+		}
+		const url = new URL("http://localhost/browser/recording/stop");
+		url.searchParams.set("sessionId", this.sessionInfo.sessionId);
+		return async () => {
+			try {
+				await this.env[SharedBindings.MAYBE_SERVICE_LOOPBACK].fetch(url, {
+					method: "POST",
+				});
+			} catch {
+				// Closing must go ahead even if the recording can't be flushed.
+			}
+		};
 	}
 
 	async #proxyJsonRequest(
@@ -498,10 +634,13 @@ class BrowserRenderingRouter extends Router {
 		});
 	}
 
-	async #acquireSession(): Promise<SessionInfo> {
-		const resp = await this.env[SharedBindings.MAYBE_SERVICE_LOOPBACK].fetch(
-			"http://localhost/browser/launch"
-		);
+	async #acquireSession(url: URL): Promise<SessionInfo> {
+		const launchUrl = new URL("http://localhost/browser/launch");
+		if (parseBooleanParam(url, "recording")) {
+			launchUrl.searchParams.set("recording", "true");
+		}
+		const resp =
+			await this.env[SharedBindings.MAYBE_SERVICE_LOOPBACK].fetch(launchUrl);
 		const sessionInfo = await parseJsonResponse<SessionInfo>(
 			resp,
 			"Failed to launch local browser via miniflare loopback (/browser/launch)"
@@ -545,8 +684,8 @@ class BrowserRenderingRouter extends Router {
 	}
 
 	@GET("/v1/acquire")
-	acquireRoute: RouteHandler = async () => {
-		const sessionInfo = await this.#acquireSession();
+	acquireRoute: RouteHandler = async (_req, _params, url) => {
+		const sessionInfo = await this.#acquireSession(url);
 		return Response.json({ sessionId: sessionInfo.sessionId });
 	};
 
@@ -584,14 +723,14 @@ class BrowserRenderingRouter extends Router {
 	};
 
 	@POST("/v1/devtools/browser")
-	acquireBrowserRoute: RouteHandler = async () => {
-		const sessionInfo = await this.#acquireSession();
+	acquireBrowserRoute: RouteHandler = async (_req, _params, url) => {
+		const sessionInfo = await this.#acquireSession(url);
 		return Response.json({ sessionId: sessionInfo.sessionId });
 	};
 
 	@GET("/v1/devtools/browser")
-	connectBrowserRoute: RouteHandler = async (req) => {
-		const sessionInfo = await this.#acquireSession();
+	connectBrowserRoute: RouteHandler = async (req, _params, url) => {
+		const sessionInfo = await this.#acquireSession(url);
 		const doUrl = new URL(req.url);
 		doUrl.pathname = `/v1/devtools/browser/${sessionInfo.sessionId}`;
 		return this.#callSession(
