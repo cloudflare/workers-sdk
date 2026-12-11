@@ -90,7 +90,10 @@ async function setUpRegistry(upstreamUrl: string) {
 			})
 		);
 		const server = fork(
-			require.resolve("verdaccio/bin/verdaccio"),
+			path.join(
+				path.dirname(require.resolve("verdaccio/package.json")),
+				"bin/verdaccio"
+			),
 			["-c", configPath],
 			{ stdio: "ignore" }
 		);

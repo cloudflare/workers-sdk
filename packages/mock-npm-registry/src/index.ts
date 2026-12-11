@@ -345,7 +345,10 @@ async function writeVerdaccioConfig(
 async function startVerdaccioServer(configPath: string) {
 	return new Promise<() => Promise<void>>((resolve, reject) => {
 		const server = childProcess.fork(
-			require.resolve("verdaccio/bin/verdaccio"),
+			path.join(
+				path.dirname(require.resolve("verdaccio/package.json")),
+				"bin/verdaccio"
+			),
 			["-c", configPath]
 		);
 

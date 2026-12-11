@@ -141,17 +141,17 @@ export function CronTriggersPage({
 			>
 				<div className="ml-auto flex items-center gap-2">
 					<Tooltip
-						asChild
 						content="Full invocation logs are available in the Observability tab for the Worker's owning dev session, when enabled."
-					>
-						<button
-							aria-label="About invocation logs"
-							className="focus-visible:ring-kumo-ring rounded-md p-1 text-kumo-subtle outline-none hover:bg-kumo-tint focus-visible:ring-2"
-							type="button"
-						>
-							<InfoIcon size={16} />
-						</button>
-					</Tooltip>
+						render={
+							<button
+								aria-label="About invocation logs"
+								className="focus-visible:ring-kumo-ring rounded-md p-1 text-kumo-subtle outline-none hover:bg-kumo-tint focus-visible:ring-2"
+								type="button"
+							>
+								<InfoIcon size={16} />
+							</button>
+						}
+					/>
 					<RefreshButton
 						aria-label="Refresh Cron Triggers"
 						loading={cron.isRefreshing(workerName)}

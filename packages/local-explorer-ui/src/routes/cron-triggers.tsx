@@ -42,7 +42,6 @@ const rootRoute = getRouteApi("__root__");
 function CronTriggersLayout(): JSX.Element {
 	const loaderData = rootRoute.useLoaderData();
 	const navigate = Route.useNavigate();
-	const rootMatchId = rootRoute.useMatch({ select: (match) => match.id });
 	const router = useRouter();
 	const search = Route.useSearch();
 	const visibleWorkerCount = filterVisibleWorkers(loaderData.workers).length;
@@ -79,16 +78,18 @@ function CronTriggersLayout(): JSX.Element {
 			if (loaderData.bootstrapAuthoritative && !metadataChanged) {
 				return;
 			}
-			router.updateMatch(rootMatchId, (match) => ({
-				...match,
-				loaderData: { bootstrapAuthoritative: true, workers },
-			}));
+			router.stores.byRoute.get(rootRoute.id)?.set(
+				(match) =>
+					match && {
+						...match,
+						loaderData: { bootstrapAuthoritative: true, workers },
+					}
+			);
 		},
 		[
 			activeWorkerName,
 			loaderData.bootstrapAuthoritative,
 			loaderData.workers,
-			rootMatchId,
 			router,
 		]
 	);

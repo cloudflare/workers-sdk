@@ -665,6 +665,7 @@ async function resolveSecondaryEntries(
  */
 async function getTypesEntrypoint(config: Config): Promise<Entry | undefined> {
 	const configContainsEntrypoint =
+		// eslint-disable-next-line @typescript-eslint/no-deprecated -- legacy `site["entry-point"]` is still honoured for Workers Sites projects
 		config.main !== undefined || !!config.site?.["entry-point"];
 	if (!configContainsEntrypoint) {
 		return undefined;

@@ -118,19 +118,22 @@ export const StepRow = memo(function StepRow({
 
 				<div className="flex items-center justify-center">
 					{onRestartFromStep && (
-						<Tooltip content="Restart from this step" asChild>
-							<button
-								aria-label="Restart from this step"
-								className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border border-kumo-fill bg-kumo-base text-kumo-default transition-colors hover:bg-kumo-fill disabled:cursor-not-allowed disabled:opacity-40"
-								onClick={(event) => {
-									event.stopPropagation();
-									onRestartFromStep(step);
-								}}
-								type="button"
-							>
-								<ArrowClockwiseIcon size={14} />
-							</button>
-						</Tooltip>
+						<Tooltip
+							content="Restart from this step"
+							render={
+								<button
+									aria-label="Restart from this step"
+									className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border border-kumo-fill bg-kumo-base text-kumo-default transition-colors hover:bg-kumo-fill disabled:cursor-not-allowed disabled:opacity-40"
+									onClick={(event) => {
+										event.stopPropagation();
+										onRestartFromStep(step);
+									}}
+									type="button"
+								>
+									<ArrowClockwiseIcon size={14} />
+								</button>
+							}
+						/>
 					)}
 				</div>
 

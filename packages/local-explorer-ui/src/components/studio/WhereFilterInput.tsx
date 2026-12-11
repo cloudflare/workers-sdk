@@ -154,16 +154,19 @@ export function StudioWhereFilterInput({
 				placeholder="eg: id = 10"
 				ref={editorRef}
 			/>
-			<Tooltip content={parsingError} asChild>
-				<Button
-					disabled={loading || !!parsingError}
-					onClick={onExternalApply}
-					size="sm"
-					style={{ marginLeft: 5, marginRight: 5 }}
-				>
-					{applyButtonContent}
-				</Button>
-			</Tooltip>
+			<Tooltip
+				content={parsingError}
+				render={
+					<Button
+						disabled={loading || !!parsingError}
+						onClick={onExternalApply}
+						size="sm"
+						style={{ marginLeft: 5, marginRight: 5 }}
+					>
+						{applyButtonContent}
+					</Button>
+				}
+			/>
 		</div>
 	);
 }

@@ -131,10 +131,10 @@ export async function handleEmail(
 
 	// Emails can contain both an "envelope" from/to and a "header" from/to. Warn if these are different.
 	// Refer to https://datatracker.ietf.org/doc/html/rfc5321#section-3, https://datatracker.ietf.org/doc/html/rfc5322#section-3.6.2, and https://datatracker.ietf.org/doc/html/rfc5322#section-3.6.3 for more details
-	if (from !== parsedIncomingEmail.from.address) {
+	if (from !== parsedIncomingEmail.from?.address) {
 		await logEmailToLoopback(
 			env[CoreBindings.SERVICE_LOOPBACK],
-			`${yellow("Provided MAIL FROM address doesn't match the email message's \"From\" header")}:\n  MAIL FROM: ${escapeLogValue(from)}\n  "From" header: ${escapeLogValue(parsedIncomingEmail.from.address ?? "")}`,
+			`${yellow("Provided MAIL FROM address doesn't match the email message's \"From\" header")}:\n  MAIL FROM: ${escapeLogValue(from)}\n  "From" header: ${escapeLogValue(parsedIncomingEmail.from?.address ?? "")}`,
 			LogLevel.WARN
 		);
 	}
@@ -173,6 +173,7 @@ export async function handleEmail(
 	const store = env[CoreBindings.SERVICE_EMAIL_STORE];
 	const storedFrom = from;
 	const storedTo = to;
+	const storedMessageId = parsedIncomingEmail.messageId;
 	const receivedAt = new Date().toISOString();
 	// Store exactly once per request, no matter which exit path runs. The result
 	// fields are refreshed from the (possibly mutated) locals on each attempt.
@@ -197,7 +198,7 @@ export async function handleEmail(
 				to: storedTo,
 				cc: parsedFields.cc,
 				subject: parsedFields.subject,
-				messageId: parsedIncomingEmail.messageId,
+				messageId: storedMessageId,
 				headers: parsedFields.headers,
 				headerEntries: getParsedEmailHeaderEntries(parsedIncomingEmail, [
 					"bcc",

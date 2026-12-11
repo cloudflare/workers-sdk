@@ -410,10 +410,10 @@ describe("sentry", () => {
 						packages: [
 							{
 								name: "npm:@sentry/node",
-								version: "7.87.0",
+								version: Sentry.SDK_VERSION,
 							},
 						],
-						version: "7.87.0",
+						version: Sentry.SDK_VERSION,
 					},
 					timestamp: 0,
 				},
@@ -421,7 +421,7 @@ describe("sentry", () => {
 					event_id: "",
 					sdk: {
 						name: "sentry.javascript.node",
-						version: "7.87.0",
+						version: Sentry.SDK_VERSION,
 					},
 					sent_at: "",
 					trace: {

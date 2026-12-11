@@ -33,6 +33,7 @@ export async function getEntry(
 	config: Config,
 	command: "dev" | "deploy" | "versions upload" | "types"
 ): Promise<Entry> {
+	// eslint-disable-next-line @typescript-eslint/no-deprecated -- legacy `site["entry-point"]` is still honoured for Workers Sites projects
 	const entryPoint = config.site?.["entry-point"];
 
 	let paths:

@@ -51,7 +51,7 @@ import type * as http from "node:http";
 const AbsolutePathSchema = z
 	.string()
 	.refine((value) => path.isAbsolute(value), {
-		message: "Path must be absolute",
+		error: "Path must be absolute",
 	});
 
 /**
@@ -164,7 +164,7 @@ const ExternalServiceBindingSchema = z
 			.optional(),
 	})
 	.refine((data) => !(data.http !== undefined && data.https !== undefined), {
-		message: "Cannot specify both 'http' and 'https'",
+		error: "Cannot specify both 'http' and 'https'",
 	});
 
 /**

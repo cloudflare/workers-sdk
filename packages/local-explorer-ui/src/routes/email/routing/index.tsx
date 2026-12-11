@@ -197,44 +197,50 @@ function EmailRoutingView(): JSX.Element {
 							: "Resend";
 						return (
 							<div className="flex shrink-0 items-center gap-1 pr-2">
-								<Tooltip asChild content={editExplanation}>
-									<Button
-										aria-disabled={!editAvailable || undefined}
-										aria-label="Edit and resend"
-										className={
-											editAvailable
-												? undefined
-												: "cursor-not-allowed text-kumo-subtle opacity-50 hover:bg-inherit"
-										}
-										disabled={loading}
-										loading={actionState === "projecting"}
-										onClick={() => {
-											if (editAvailable && !loading) {
-												void routingActions.editAndResend(email);
+								<Tooltip
+									content={editExplanation}
+									render={
+										<Button
+											aria-disabled={!editAvailable || undefined}
+											aria-label="Edit and resend"
+											className={
+												editAvailable
+													? undefined
+													: "cursor-not-allowed text-kumo-subtle opacity-50 hover:bg-inherit"
 											}
-										}}
-										shape="square"
-										variant="ghost"
-									>
-										<PencilSimpleIcon size={16} />
-									</Button>
-								</Tooltip>
-								<Tooltip asChild content={resendExplanation}>
-									<Button
-										aria-label="Resend"
-										disabled={loading}
-										loading={actionState === "resending"}
-										onClick={() => {
-											if (!loading) {
-												void routingActions.resend(email);
-											}
-										}}
-										shape="square"
-										variant="ghost"
-									>
-										<PaperPlaneRightIcon size={16} />
-									</Button>
-								</Tooltip>
+											disabled={loading}
+											loading={actionState === "projecting"}
+											onClick={() => {
+												if (editAvailable && !loading) {
+													void routingActions.editAndResend(email);
+												}
+											}}
+											shape="square"
+											variant="ghost"
+										>
+											<PencilSimpleIcon size={16} />
+										</Button>
+									}
+								/>
+								<Tooltip
+									content={resendExplanation}
+									render={
+										<Button
+											aria-label="Resend"
+											disabled={loading}
+											loading={actionState === "resending"}
+											onClick={() => {
+												if (!loading) {
+													void routingActions.resend(email);
+												}
+											}}
+											shape="square"
+											variant="ghost"
+										>
+											<PaperPlaneRightIcon size={16} />
+										</Button>
+									}
+								/>
 							</div>
 						);
 					}}

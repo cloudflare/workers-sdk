@@ -382,7 +382,7 @@ const createRetentionDurationSchema = z.union([z.number(), z.string()]).refine(
 			return false;
 		}
 	},
-	{ message: RETENTION_DURATION_ERROR_MESSAGE }
+	{ error: RETENTION_DURATION_ERROR_MESSAGE }
 );
 
 // The options that create() and each createBatch() entry accept. The

@@ -9,34 +9,34 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as EmailRouteImport } from './routes/email'
-import { Route as CronTriggersRouteImport } from './routes/cron-triggers'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as ObservabilityIndexRouteImport } from './routes/observability/index'
+import { Route as CronTriggersRouteImport } from './routes/cron-triggers'
+import { Route as EmailRouteImport } from './routes/email'
 import { Route as CronTriggersIndexRouteImport } from './routes/cron-triggers/index'
-import { Route as WorkflowsWorkflowNameRouteImport } from './routes/workflows/$workflowName'
-import { Route as R2BucketNameRouteImport } from './routes/r2/$bucketName'
-import { Route as ObservabilityEventsRouteImport } from './routes/observability/events'
-import { Route as KvNamespaceIdRouteImport } from './routes/kv/$namespaceId'
-import { Route as FlagshipAppIdRouteImport } from './routes/flagship/$appId'
-import { Route as EmailSendingRouteImport } from './routes/email/sending'
-import { Route as EmailRoutingRouteImport } from './routes/email/routing'
-import { Route as DoClassNameRouteImport } from './routes/do/$className'
-import { Route as D1DatabaseIdRouteImport } from './routes/d1/$databaseId'
-import { Route as CronTriggersConfiguredRouteImport } from './routes/cron-triggers/configured'
 import { Route as CronTriggersAdHocRouteImport } from './routes/cron-triggers/ad-hoc'
-import { Route as WorkflowsWorkflowNameIndexRouteImport } from './routes/workflows/$workflowName/index'
-import { Route as R2BucketNameIndexRouteImport } from './routes/r2/$bucketName/index'
-import { Route as EmailRoutingIndexRouteImport } from './routes/email/routing/index'
+import { Route as CronTriggersConfiguredRouteImport } from './routes/cron-triggers/configured'
+import { Route as D1DatabaseIdRouteImport } from './routes/d1/$databaseId'
+import { Route as DoClassNameRouteImport } from './routes/do/$className'
+import { Route as EmailRoutingRouteImport } from './routes/email/routing'
+import { Route as EmailSendingRouteImport } from './routes/email/sending'
+import { Route as FlagshipAppIdRouteImport } from './routes/flagship/$appId'
+import { Route as KvNamespaceIdRouteImport } from './routes/kv/$namespaceId'
+import { Route as ObservabilityIndexRouteImport } from './routes/observability/index'
+import { Route as ObservabilityEventsRouteImport } from './routes/observability/events'
+import { Route as R2BucketNameRouteImport } from './routes/r2/$bucketName'
+import { Route as WorkflowsWorkflowNameRouteImport } from './routes/workflows/$workflowName'
 import { Route as DoClassNameIndexRouteImport } from './routes/do/$className/index'
-import { Route as WorkflowsWorkflowNameInstanceIdRouteImport } from './routes/workflows/$workflowName/$instanceId'
-import { Route as EmailRoutingCaptureIdRouteImport } from './routes/email/routing/$captureId'
 import { Route as DoClassNameObjectIdRouteImport } from './routes/do/$className/$objectId'
+import { Route as EmailRoutingIndexRouteImport } from './routes/email/routing/index'
+import { Route as EmailRoutingCaptureIdRouteImport } from './routes/email/routing/$captureId'
+import { Route as R2BucketNameIndexRouteImport } from './routes/r2/$bucketName/index'
+import { Route as WorkflowsWorkflowNameIndexRouteImport } from './routes/workflows/$workflowName/index'
+import { Route as WorkflowsWorkflowNameInstanceIdRouteImport } from './routes/workflows/$workflowName/$instanceId'
 import { Route as R2BucketNameObjectSplatRouteImport } from './routes/r2/$bucketName/object.$'
 
-const EmailRoute = EmailRouteImport.update({
-  id: '/email',
-  path: '/email',
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CronTriggersRoute = CronTriggersRouteImport.update({
@@ -44,14 +44,9 @@ const CronTriggersRoute = CronTriggersRouteImport.update({
   path: '/cron-triggers',
   getParentRoute: () => rootRouteImport,
 } as any)
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ObservabilityIndexRoute = ObservabilityIndexRouteImport.update({
-  id: '/observability/',
-  path: '/observability/',
+const EmailRoute = EmailRouteImport.update({
+  id: '/email',
+  path: '/email',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CronTriggersIndexRoute = CronTriggersIndexRouteImport.update({
@@ -59,19 +54,39 @@ const CronTriggersIndexRoute = CronTriggersIndexRouteImport.update({
   path: '/',
   getParentRoute: () => CronTriggersRoute,
 } as any)
-const WorkflowsWorkflowNameRoute = WorkflowsWorkflowNameRouteImport.update({
-  id: '/workflows/$workflowName',
-  path: '/workflows/$workflowName',
+const CronTriggersAdHocRoute = CronTriggersAdHocRouteImport.update({
+  id: '/ad-hoc',
+  path: '/ad-hoc',
+  getParentRoute: () => CronTriggersRoute,
+} as any)
+const CronTriggersConfiguredRoute = CronTriggersConfiguredRouteImport.update({
+  id: '/configured',
+  path: '/configured',
+  getParentRoute: () => CronTriggersRoute,
+} as any)
+const D1DatabaseIdRoute = D1DatabaseIdRouteImport.update({
+  id: '/d1/$databaseId',
+  path: '/d1/$databaseId',
   getParentRoute: () => rootRouteImport,
 } as any)
-const R2BucketNameRoute = R2BucketNameRouteImport.update({
-  id: '/r2/$bucketName',
-  path: '/r2/$bucketName',
+const DoClassNameRoute = DoClassNameRouteImport.update({
+  id: '/do/$className',
+  path: '/do/$className',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ObservabilityEventsRoute = ObservabilityEventsRouteImport.update({
-  id: '/observability/events',
-  path: '/observability/events',
+const EmailRoutingRoute = EmailRoutingRouteImport.update({
+  id: '/routing',
+  path: '/routing',
+  getParentRoute: () => EmailRoute,
+} as any)
+const EmailSendingRoute = EmailSendingRouteImport.update({
+  id: '/sending',
+  path: '/sending',
+  getParentRoute: () => EmailRoute,
+} as any)
+const FlagshipAppIdRoute = FlagshipAppIdRouteImport.update({
+  id: '/flagship/$appId',
+  path: '/flagship/$appId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const KvNamespaceIdRoute = KvNamespaceIdRouteImport.update({
@@ -79,40 +94,50 @@ const KvNamespaceIdRoute = KvNamespaceIdRouteImport.update({
   path: '/kv/$namespaceId',
   getParentRoute: () => rootRouteImport,
 } as any)
-const FlagshipAppIdRoute = FlagshipAppIdRouteImport.update({
-  id: '/flagship/$appId',
-  path: '/flagship/$appId',
+const ObservabilityIndexRoute = ObservabilityIndexRouteImport.update({
+  id: '/observability/',
+  path: '/observability/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const EmailSendingRoute = EmailSendingRouteImport.update({
-  id: '/sending',
-  path: '/sending',
-  getParentRoute: () => EmailRoute,
-} as any)
-const EmailRoutingRoute = EmailRoutingRouteImport.update({
-  id: '/routing',
-  path: '/routing',
-  getParentRoute: () => EmailRoute,
-} as any)
-const DoClassNameRoute = DoClassNameRouteImport.update({
-  id: '/do/$className',
-  path: '/do/$className',
+const ObservabilityEventsRoute = ObservabilityEventsRouteImport.update({
+  id: '/observability/events',
+  path: '/observability/events',
   getParentRoute: () => rootRouteImport,
 } as any)
-const D1DatabaseIdRoute = D1DatabaseIdRouteImport.update({
-  id: '/d1/$databaseId',
-  path: '/d1/$databaseId',
+const R2BucketNameRoute = R2BucketNameRouteImport.update({
+  id: '/r2/$bucketName',
+  path: '/r2/$bucketName',
   getParentRoute: () => rootRouteImport,
 } as any)
-const CronTriggersConfiguredRoute = CronTriggersConfiguredRouteImport.update({
-  id: '/configured',
-  path: '/configured',
-  getParentRoute: () => CronTriggersRoute,
+const WorkflowsWorkflowNameRoute = WorkflowsWorkflowNameRouteImport.update({
+  id: '/workflows/$workflowName',
+  path: '/workflows/$workflowName',
+  getParentRoute: () => rootRouteImport,
 } as any)
-const CronTriggersAdHocRoute = CronTriggersAdHocRouteImport.update({
-  id: '/ad-hoc',
-  path: '/ad-hoc',
-  getParentRoute: () => CronTriggersRoute,
+const DoClassNameIndexRoute = DoClassNameIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => DoClassNameRoute,
+} as any)
+const DoClassNameObjectIdRoute = DoClassNameObjectIdRouteImport.update({
+  id: '/$objectId',
+  path: '/$objectId',
+  getParentRoute: () => DoClassNameRoute,
+} as any)
+const EmailRoutingIndexRoute = EmailRoutingIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => EmailRoutingRoute,
+} as any)
+const EmailRoutingCaptureIdRoute = EmailRoutingCaptureIdRouteImport.update({
+  id: '/$captureId',
+  path: '/$captureId',
+  getParentRoute: () => EmailRoutingRoute,
+} as any)
+const R2BucketNameIndexRoute = R2BucketNameIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => R2BucketNameRoute,
 } as any)
 const WorkflowsWorkflowNameIndexRoute =
   WorkflowsWorkflowNameIndexRouteImport.update({
@@ -120,37 +145,12 @@ const WorkflowsWorkflowNameIndexRoute =
     path: '/',
     getParentRoute: () => WorkflowsWorkflowNameRoute,
   } as any)
-const R2BucketNameIndexRoute = R2BucketNameIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => R2BucketNameRoute,
-} as any)
-const EmailRoutingIndexRoute = EmailRoutingIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => EmailRoutingRoute,
-} as any)
-const DoClassNameIndexRoute = DoClassNameIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => DoClassNameRoute,
-} as any)
 const WorkflowsWorkflowNameInstanceIdRoute =
   WorkflowsWorkflowNameInstanceIdRouteImport.update({
     id: '/$instanceId',
     path: '/$instanceId',
     getParentRoute: () => WorkflowsWorkflowNameRoute,
   } as any)
-const EmailRoutingCaptureIdRoute = EmailRoutingCaptureIdRouteImport.update({
-  id: '/$captureId',
-  path: '/$captureId',
-  getParentRoute: () => EmailRoutingRoute,
-} as any)
-const DoClassNameObjectIdRoute = DoClassNameObjectIdRouteImport.update({
-  id: '/$objectId',
-  path: '/$objectId',
-  getParentRoute: () => DoClassNameRoute,
-} as any)
 const R2BucketNameObjectSplatRoute = R2BucketNameObjectSplatRouteImport.update({
   id: '/object/$',
   path: '/object/$',
@@ -323,11 +323,11 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/email': {
-      id: '/email'
-      path: '/email'
-      fullPath: '/email'
-      preLoaderRoute: typeof EmailRouteImport
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/cron-triggers': {
@@ -337,18 +337,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CronTriggersRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/observability/': {
-      id: '/observability/'
-      path: '/observability'
-      fullPath: '/observability/'
-      preLoaderRoute: typeof ObservabilityIndexRouteImport
+    '/email': {
+      id: '/email'
+      path: '/email'
+      fullPath: '/email'
+      preLoaderRoute: typeof EmailRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/cron-triggers/': {
@@ -358,25 +351,53 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CronTriggersIndexRouteImport
       parentRoute: typeof CronTriggersRoute
     }
-    '/workflows/$workflowName': {
-      id: '/workflows/$workflowName'
-      path: '/workflows/$workflowName'
-      fullPath: '/workflows/$workflowName'
-      preLoaderRoute: typeof WorkflowsWorkflowNameRouteImport
+    '/cron-triggers/ad-hoc': {
+      id: '/cron-triggers/ad-hoc'
+      path: '/ad-hoc'
+      fullPath: '/cron-triggers/ad-hoc'
+      preLoaderRoute: typeof CronTriggersAdHocRouteImport
+      parentRoute: typeof CronTriggersRoute
+    }
+    '/cron-triggers/configured': {
+      id: '/cron-triggers/configured'
+      path: '/configured'
+      fullPath: '/cron-triggers/configured'
+      preLoaderRoute: typeof CronTriggersConfiguredRouteImport
+      parentRoute: typeof CronTriggersRoute
+    }
+    '/d1/$databaseId': {
+      id: '/d1/$databaseId'
+      path: '/d1/$databaseId'
+      fullPath: '/d1/$databaseId'
+      preLoaderRoute: typeof D1DatabaseIdRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/r2/$bucketName': {
-      id: '/r2/$bucketName'
-      path: '/r2/$bucketName'
-      fullPath: '/r2/$bucketName'
-      preLoaderRoute: typeof R2BucketNameRouteImport
+    '/do/$className': {
+      id: '/do/$className'
+      path: '/do/$className'
+      fullPath: '/do/$className'
+      preLoaderRoute: typeof DoClassNameRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/observability/events': {
-      id: '/observability/events'
-      path: '/observability/events'
-      fullPath: '/observability/events'
-      preLoaderRoute: typeof ObservabilityEventsRouteImport
+    '/email/routing': {
+      id: '/email/routing'
+      path: '/routing'
+      fullPath: '/email/routing'
+      preLoaderRoute: typeof EmailRoutingRouteImport
+      parentRoute: typeof EmailRoute
+    }
+    '/email/sending': {
+      id: '/email/sending'
+      path: '/sending'
+      fullPath: '/email/sending'
+      preLoaderRoute: typeof EmailSendingRouteImport
+      parentRoute: typeof EmailRoute
+    }
+    '/flagship/$appId': {
+      id: '/flagship/$appId'
+      path: '/flagship/$appId'
+      fullPath: '/flagship/$appId'
+      preLoaderRoute: typeof FlagshipAppIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/kv/$namespaceId': {
@@ -386,75 +407,33 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof KvNamespaceIdRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/flagship/$appId': {
-      id: '/flagship/$appId'
-      path: '/flagship/$appId'
-      fullPath: '/flagship/$appId'
-      preLoaderRoute: typeof FlagshipAppIdRouteImport
+    '/observability/': {
+      id: '/observability/'
+      path: '/observability'
+      fullPath: '/observability/'
+      preLoaderRoute: typeof ObservabilityIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/email/sending': {
-      id: '/email/sending'
-      path: '/sending'
-      fullPath: '/email/sending'
-      preLoaderRoute: typeof EmailSendingRouteImport
-      parentRoute: typeof EmailRoute
-    }
-    '/email/routing': {
-      id: '/email/routing'
-      path: '/routing'
-      fullPath: '/email/routing'
-      preLoaderRoute: typeof EmailRoutingRouteImport
-      parentRoute: typeof EmailRoute
-    }
-    '/do/$className': {
-      id: '/do/$className'
-      path: '/do/$className'
-      fullPath: '/do/$className'
-      preLoaderRoute: typeof DoClassNameRouteImport
+    '/observability/events': {
+      id: '/observability/events'
+      path: '/observability/events'
+      fullPath: '/observability/events'
+      preLoaderRoute: typeof ObservabilityEventsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/d1/$databaseId': {
-      id: '/d1/$databaseId'
-      path: '/d1/$databaseId'
-      fullPath: '/d1/$databaseId'
-      preLoaderRoute: typeof D1DatabaseIdRouteImport
+    '/r2/$bucketName': {
+      id: '/r2/$bucketName'
+      path: '/r2/$bucketName'
+      fullPath: '/r2/$bucketName'
+      preLoaderRoute: typeof R2BucketNameRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/cron-triggers/configured': {
-      id: '/cron-triggers/configured'
-      path: '/configured'
-      fullPath: '/cron-triggers/configured'
-      preLoaderRoute: typeof CronTriggersConfiguredRouteImport
-      parentRoute: typeof CronTriggersRoute
-    }
-    '/cron-triggers/ad-hoc': {
-      id: '/cron-triggers/ad-hoc'
-      path: '/ad-hoc'
-      fullPath: '/cron-triggers/ad-hoc'
-      preLoaderRoute: typeof CronTriggersAdHocRouteImport
-      parentRoute: typeof CronTriggersRoute
-    }
-    '/workflows/$workflowName/': {
-      id: '/workflows/$workflowName/'
-      path: '/'
-      fullPath: '/workflows/$workflowName/'
-      preLoaderRoute: typeof WorkflowsWorkflowNameIndexRouteImport
-      parentRoute: typeof WorkflowsWorkflowNameRoute
-    }
-    '/r2/$bucketName/': {
-      id: '/r2/$bucketName/'
-      path: '/'
-      fullPath: '/r2/$bucketName/'
-      preLoaderRoute: typeof R2BucketNameIndexRouteImport
-      parentRoute: typeof R2BucketNameRoute
-    }
-    '/email/routing/': {
-      id: '/email/routing/'
-      path: '/'
-      fullPath: '/email/routing/'
-      preLoaderRoute: typeof EmailRoutingIndexRouteImport
-      parentRoute: typeof EmailRoutingRoute
+    '/workflows/$workflowName': {
+      id: '/workflows/$workflowName'
+      path: '/workflows/$workflowName'
+      fullPath: '/workflows/$workflowName'
+      preLoaderRoute: typeof WorkflowsWorkflowNameRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/do/$className/': {
       id: '/do/$className/'
@@ -463,12 +442,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DoClassNameIndexRouteImport
       parentRoute: typeof DoClassNameRoute
     }
-    '/workflows/$workflowName/$instanceId': {
-      id: '/workflows/$workflowName/$instanceId'
-      path: '/$instanceId'
-      fullPath: '/workflows/$workflowName/$instanceId'
-      preLoaderRoute: typeof WorkflowsWorkflowNameInstanceIdRouteImport
-      parentRoute: typeof WorkflowsWorkflowNameRoute
+    '/do/$className/$objectId': {
+      id: '/do/$className/$objectId'
+      path: '/$objectId'
+      fullPath: '/do/$className/$objectId'
+      preLoaderRoute: typeof DoClassNameObjectIdRouteImport
+      parentRoute: typeof DoClassNameRoute
+    }
+    '/email/routing/': {
+      id: '/email/routing/'
+      path: '/'
+      fullPath: '/email/routing/'
+      preLoaderRoute: typeof EmailRoutingIndexRouteImport
+      parentRoute: typeof EmailRoutingRoute
     }
     '/email/routing/$captureId': {
       id: '/email/routing/$captureId'
@@ -477,12 +463,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EmailRoutingCaptureIdRouteImport
       parentRoute: typeof EmailRoutingRoute
     }
-    '/do/$className/$objectId': {
-      id: '/do/$className/$objectId'
-      path: '/$objectId'
-      fullPath: '/do/$className/$objectId'
-      preLoaderRoute: typeof DoClassNameObjectIdRouteImport
-      parentRoute: typeof DoClassNameRoute
+    '/r2/$bucketName/': {
+      id: '/r2/$bucketName/'
+      path: '/'
+      fullPath: '/r2/$bucketName/'
+      preLoaderRoute: typeof R2BucketNameIndexRouteImport
+      parentRoute: typeof R2BucketNameRoute
+    }
+    '/workflows/$workflowName/': {
+      id: '/workflows/$workflowName/'
+      path: '/'
+      fullPath: '/workflows/$workflowName/'
+      preLoaderRoute: typeof WorkflowsWorkflowNameIndexRouteImport
+      parentRoute: typeof WorkflowsWorkflowNameRoute
+    }
+    '/workflows/$workflowName/$instanceId': {
+      id: '/workflows/$workflowName/$instanceId'
+      path: '/$instanceId'
+      fullPath: '/workflows/$workflowName/$instanceId'
+      preLoaderRoute: typeof WorkflowsWorkflowNameInstanceIdRouteImport
+      parentRoute: typeof WorkflowsWorkflowNameRoute
     }
     '/r2/$bucketName/object/$': {
       id: '/r2/$bucketName/object/$'

@@ -84,6 +84,7 @@ export function cloudflare(pluginConfig: PluginConfig = {}): vite.Plugin[] {
 				);
 
 				if (env.command === "build") {
+					// eslint-disable-next-line turbo/no-undeclared-env-vars -- internal to the Vite process: set by this plugin's config hook for builds, not an external input
 					process.env.CLOUDFLARE_VITE_BUILD = "true";
 				}
 			},

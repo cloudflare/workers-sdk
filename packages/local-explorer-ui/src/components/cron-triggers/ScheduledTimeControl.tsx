@@ -110,23 +110,26 @@ export function ScheduledTimeControl({
 					<Button icon={PlusIcon} onClick={beginAdding} variant="secondary">
 						Add preset
 					</Button>
-					<Tooltip asChild content="Remove preset">
-						<Button
-							aria-disabled={selection === "now"}
-							aria-label="Remove preset"
-							className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-							icon={TrashIcon}
-							onClick={() => {
-								if (selection === "now") {
-									return;
-								}
-								onRemovePreset(selection);
-								onSelectionChange("now");
-							}}
-							shape="square"
-							variant="secondary-destructive"
-						/>
-					</Tooltip>
+					<Tooltip
+						content="Remove preset"
+						render={
+							<Button
+								aria-disabled={selection === "now"}
+								aria-label="Remove preset"
+								className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+								icon={TrashIcon}
+								onClick={() => {
+									if (selection === "now") {
+										return;
+									}
+									onRemovePreset(selection);
+									onSelectionChange("now");
+								}}
+								shape="square"
+								variant="secondary-destructive"
+							/>
+						}
+					/>
 				</div>
 			</div>
 

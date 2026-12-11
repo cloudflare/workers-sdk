@@ -53,8 +53,7 @@ const commonShape = {
 			z
 				.object({ content: z.string().optional(), url: z.url().optional() })
 				.refine((tag) => tag.content !== undefined || tag.url !== undefined, {
-					message:
-						"Each style tag must have either 'content' or 'url' defined.",
+					error: "Each style tag must have either 'content' or 'url' defined.",
 				})
 		)
 		.optional(),
@@ -141,7 +140,7 @@ const commonShape = {
 	url: z
 		.url()
 		.refine((url) => !/^(chrome|javascript|file):/i.test(url), {
-			message: "chrome://, javascript:, and file:// URLs are not allowed",
+			error: "chrome://, javascript:, and file:// URLs are not allowed",
 		})
 		.optional(),
 	html: z

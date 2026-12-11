@@ -230,7 +230,7 @@ export const KnownBindingSchema = z.discriminatedUnion("type", [
 				value.destinationAddress === undefined ||
 				value.allowedDestinationAddresses === undefined,
 			{
-				message:
+				error:
 					'"send-email" bindings cannot specify both "destinationAddress" and "allowedDestinationAddresses"',
 			}
 		),
@@ -287,7 +287,7 @@ export const KnownBindingSchema = z.discriminatedUnion("type", [
 						value.scopes === undefined &&
 						value.subject === undefined),
 				{
-					message: `"federated-credential" bindings with provider "gcp" that set "targetUrl" must also set "serviceAccount", and can't set "scopes" or "subject"`,
+					error: `"federated-credential" bindings with provider "gcp" that set "targetUrl" must also set "serviceAccount", and can't set "scopes" or "subject"`,
 				}
 			)
 			.refine(
@@ -296,7 +296,7 @@ export const KnownBindingSchema = z.discriminatedUnion("type", [
 					value.subject === undefined ||
 					(value.serviceAccount !== undefined && value.scopes !== undefined),
 				{
-					message: `"federated-credential" bindings with provider "gcp" that set "subject" must also set "serviceAccount" and "scopes"`,
+					error: `"federated-credential" bindings with provider "gcp" that set "subject" must also set "serviceAccount" and "scopes"`,
 				}
 			),
 		z.strictObject({
@@ -817,16 +817,16 @@ const ImagesSchema = z.strictObject({
 						.string()
 						.min(1)
 						.refine((origin) => !origin.includes(","), {
-							message: "Allowed origins must not contain commas",
+							error: "Allowed origins must not contain commas",
 						})
 						.refine((origin) => !/^https?:\/\//i.test(origin), {
-							message: "Allowed origins must be hostnames without a protocol",
+							error: "Allowed origins must be hostnames without a protocol",
 						})
 				)
 				.min(1)
 				.max(10)
 				.refine((origins) => origins.length === 1 || !origins.includes("*"), {
-					message: 'Allowed origins must not combine "*" with other origins',
+					error: 'Allowed origins must not combine "*" with other origins',
 				})
 				.optional(),
 		})
@@ -932,7 +932,7 @@ const DomainSchema = z.union([
 			previews: z.boolean(),
 		})
 		.refine((domain) => domain.production || domain.previews, {
-			message: "At least one of production or previews must be enabled.",
+			error: "At least one of production or previews must be enabled.",
 		}),
 ]);
 

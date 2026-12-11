@@ -2823,7 +2823,9 @@ describe("registry churn across config updates", () => {
 			ignoreInitial: true,
 		});
 		onTestFinished(() => watcher.close());
-		await new Promise((resolve) => watcher.once("ready", resolve));
+		await new Promise<void>((resolve) =>
+			watcher.once("ready", () => resolve())
+		);
 		watcher.on("unlink", (file) =>
 			events.push(`unlink:${path.basename(file)}`)
 		);

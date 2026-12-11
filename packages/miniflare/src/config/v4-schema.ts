@@ -156,7 +156,7 @@ const V4ExternalServerSchema = z
 			.optional(),
 	})
 	.refine((value) => value.http === undefined || value.https === undefined, {
-		message: "Cannot specify both 'http' and 'https'",
+		error: "Cannot specify both 'http' and 'https'",
 	});
 
 const V4DiskDirectorySchema = z.object({

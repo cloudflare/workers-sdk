@@ -30,7 +30,7 @@ export function generateRootCertificate() {
 // Generate X509 leaf certificate signed by the root
 export function generateLeafCertificate(
 	rootCert: forge.pki.Certificate,
-	rootKey: forge.pki.PrivateKey
+	rootKey: forge.pki.rsa.PrivateKey
 ) {
 	const leafKeys = forge.pki.rsa.generateKeyPair(2048);
 	const leafCert = forge.pki.createCertificate();

@@ -14,6 +14,7 @@
 			"outputs": ["dist/**"]
 		},
 		"test:ci": {
+			"env": ["VITEST"],
 			"dependsOn": ["build"]
 		},
 		"test:e2e": {

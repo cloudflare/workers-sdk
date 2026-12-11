@@ -327,7 +327,8 @@ export async function resolvePluginConfig(
 	const root = userConfig.root ? path.resolve(userConfig.root) : process.cwd();
 	const envDir = resolveEnvDir(root, userConfig.envDir);
 	const preview = viteEnv.isPreview
-		? await readBuildOutputPreview(root, !!process.env.CLOUDFLARE_VITE_BUILD)
+		? // eslint-disable-next-line turbo/no-undeclared-env-vars -- internal to the Vite process: set by this plugin's config hook for builds, not an external input
+			await readBuildOutputPreview(root, !!process.env.CLOUDFLARE_VITE_BUILD)
 		: undefined;
 	const localEnvMode = preview ? preview.rootConfig.buildContext.mode : mode;
 	const [localEnv, devVars] = await Promise.all([

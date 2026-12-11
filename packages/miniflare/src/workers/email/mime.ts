@@ -70,7 +70,7 @@ export async function projectComposerMime(
 	requireSingleHeader(top.headers, "date");
 	requireSingleHeader(top.headers, "mime-version");
 	const contentType = requireSingleHeader(top.headers, "content-type");
-	if (parsed.from.address === undefined || parsed.to === undefined) {
+	if (parsed.from?.address === undefined || parsed.to === undefined) {
 		throw new Error("composer MIME is missing required addresses");
 	}
 	if (from === "" || to === "" || subject !== (parsed.subject ?? "")) {

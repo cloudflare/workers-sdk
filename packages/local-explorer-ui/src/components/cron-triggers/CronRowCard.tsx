@@ -124,34 +124,40 @@ export function CronRowCard({
 					>
 						{pending ? "Running…" : "Trigger"}
 					</Button>
-					<Tooltip asChild content="Copy cron expression">
-						<Button
-							aria-label="Copy expression"
-							className="h-9 w-9"
-							icon={CopyIcon}
-							onClick={() => {
-								void navigator.clipboard.writeText(row.cron).catch(() => {});
-							}}
-							shape="square"
-							variant="ghost"
-						/>
-					</Tooltip>
-					{row.source !== "configured" ? (
-						<Tooltip asChild content="Remove row">
+					<Tooltip
+						content="Copy cron expression"
+						render={
 							<Button
-								aria-disabled={pending}
-								aria-label="Remove row"
+								aria-label="Copy expression"
 								className="h-9 w-9"
-								icon={TrashIcon}
+								icon={CopyIcon}
 								onClick={() => {
-									if (!pending) {
-										onRemove();
-									}
+									void navigator.clipboard.writeText(row.cron).catch(() => {});
 								}}
 								shape="square"
-								variant="secondary-destructive"
+								variant="ghost"
 							/>
-						</Tooltip>
+						}
+					/>
+					{row.source !== "configured" ? (
+						<Tooltip
+							content="Remove row"
+							render={
+								<Button
+									aria-disabled={pending}
+									aria-label="Remove row"
+									className="h-9 w-9"
+									icon={TrashIcon}
+									onClick={() => {
+										if (!pending) {
+											onRemove();
+										}
+									}}
+									shape="square"
+									variant="secondary-destructive"
+								/>
+							}
+						/>
 					) : null}
 				</div>
 			</div>
@@ -258,7 +264,6 @@ function CronBuilder({
 				<span className="inline-flex items-center gap-1">
 					Build a Cron expression (UTC)
 					<Tooltip
-						asChild
 						content={
 							<div className="max-w-80 text-sm">
 								Step values start at the field minimum and reset at its
@@ -269,15 +274,16 @@ function CronBuilder({
 								the month.
 							</div>
 						}
-					>
-						<button
-							aria-label="Cron builder help"
-							className="focus-visible:ring-kumo-ring inline-flex h-5 w-5 items-center justify-center rounded-md text-kumo-subtle outline-none hover:bg-kumo-tint focus-visible:ring-2"
-							type="button"
-						>
-							<InfoIcon size={14} />
-						</button>
-					</Tooltip>
+						render={
+							<button
+								aria-label="Cron builder help"
+								className="focus-visible:ring-kumo-ring inline-flex h-5 w-5 items-center justify-center rounded-md text-kumo-subtle outline-none hover:bg-kumo-tint focus-visible:ring-2"
+								type="button"
+							>
+								<InfoIcon size={14} />
+							</button>
+						}
+					/>
 				</span>
 			</legend>
 			<label className="grid min-w-0 gap-1 text-sm text-kumo-default">

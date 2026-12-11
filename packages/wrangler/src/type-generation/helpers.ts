@@ -232,6 +232,7 @@ export const checkTypesUpToDate = async (
 	} satisfies Record<string, string | number | boolean | string[] | undefined>;
 
 	const configContainsEntrypoint =
+		// eslint-disable-next-line @typescript-eslint/no-deprecated -- legacy `site["entry-point"]` is still honoured for Workers Sites projects
 		primaryConfig.main !== undefined || !!primaryConfig.site?.["entry-point"];
 
 	const entrypoint = configContainsEntrypoint

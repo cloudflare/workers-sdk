@@ -241,7 +241,7 @@ describe("init", () => {
 			}) => {
 				const output = { stdout: "some stdout", stderr: "some stderr" };
 				const cause = new NonZeroExitError(
-					{ pid: 1234, killed: false, exitCode: 2 },
+					{ pid: 1234, killed: false, exitCode: 2, signalCode: null },
 					{ ...output, exitCode: 2 }
 				);
 				(x as Mock).mockRejectedValueOnce(cause);

@@ -93,7 +93,9 @@ function s3Url(path: string): URL {
 function s3(options: { credentials?: typeof CREDENTIALS } = {}): S3Client {
 	const client = new S3Client({
 		region: "auto",
-		endpoint: s3Url("").href,
+		// The documented base has no trailing slash. Newer SDKs append `/` for
+		// account-level requests, so a trailing slash would route ListBuckets to `//`.
+		endpoint: new URL("/cdn-cgi/local/r2/s3", ctx.url).href,
 		credentials: options.credentials ?? CREDENTIALS,
 		forcePathStyle: true,
 	});

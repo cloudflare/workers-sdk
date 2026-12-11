@@ -228,6 +228,108 @@ test("Invalid email throws", async ({ expect }) => {
 	expect(res.status).toBe(500);
 });
 
+test("Email without a From header is rejected by send_email", async ({
+	expect,
+}) => {
+	const mf = new Miniflare({
+		workers: [
+			{
+				config: {
+					name: "",
+					compatibilityDate: "2025-03-17",
+					manifest: singleModuleManifest(SEND_EMAIL_WORKER),
+					env: { SEND_EMAIL: { type: "send-email" } },
+				},
+			},
+		],
+	});
+
+	useDispose(mf);
+
+	const email = dedent`
+		To: someone else <someone-else@example.com>
+		Message-ID: <im-a-random-message-id@example.com>
+		MIME-Version: 1.0
+		Content-Type: text/plain
+
+		This is a random email body.`;
+
+	const res = await mf.dispatchFetch(
+		"http://localhost/?" +
+			new URLSearchParams({
+				from: "someone@example.com",
+				to: "someone-else@example.com",
+			}).toString(),
+		{
+			body: email,
+			method: "POST",
+		}
+	);
+
+	expect(await res.text()).toMatch(
+		/^Error: From: header does not match mail from/
+	);
+	expect(res.status).toBe(500);
+});
+
+test("receiving an email without a From header warns about the mismatch", async ({
+	expect,
+}) => {
+	const log = new TestLog();
+	const mf = new Miniflare({
+		log,
+		unsafeTriggerHandlers: true,
+		workers: [
+			{
+				config: {
+					name: "",
+					compatibilityDate: "2025-03-17",
+					manifest: singleModuleManifest(dedent /* javascript */ `
+						export default {
+							fetch() {},
+							email() {},
+						};
+					`),
+				},
+			},
+		],
+	});
+
+	useDispose(mf);
+
+	const email = dedent`
+		To: someone else <someone-else@example.com>
+		Message-ID: <im-a-random-message-id@example.com>
+		MIME-Version: 1.0
+		Content-Type: text/plain
+
+		This is a random email body.`;
+
+	const res = await mf.dispatchFetch(
+		"http://localhost/cdn-cgi/local/email?" +
+			new URLSearchParams({
+				from: "someone@example.com",
+				to: "someone-else@example.com",
+			}).toString(),
+		{
+			body: email,
+			method: "POST",
+		}
+	);
+
+	expect(res.status).toBe(200);
+	await res.arrayBuffer();
+	expect(
+		log.logs.some(
+			([level, message]) =>
+				level === LogLevel.WARN &&
+				message.includes(
+					"Provided MAIL FROM address doesn't match the email message's \"From\" header"
+				)
+		)
+	).toBe(true);
+});
+
 test("Single allowed destination send_email binding works", async ({
 	expect,
 }) => {
@@ -816,7 +918,7 @@ test("reply: mismatched From: header", async ({ expect }) => {
 	expect(await res.text()).toContain("From: header does not match mail from");
 });
 
-test("reply: unparseable", async ({ expect }) => {
+test("reply: empty message", async ({ expect }) => {
 	const log = new TestLog();
 	const mf = new Miniflare({
 		log,
@@ -858,7 +960,9 @@ test("reply: unparseable", async ({ expect }) => {
 		}
 	);
 
-	expect(await res.text()).toContain("could not parse email");
+	// An empty reply parses as a message with no headers, so it fails the
+	// From: check rather than parsing.
+	expect(await res.text()).toContain("From: header does not match mail from");
 });
 
 test("reply: generates a message id when omitted", async ({ expect }) => {

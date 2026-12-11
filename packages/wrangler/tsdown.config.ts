@@ -209,7 +209,7 @@ export default defineConfig((options): UserConfig[] => [
 			keepNames: !cjsDts,
 			// Emit a single `cli.js` bundle (inlining dynamic imports) to match the
 			// published CLI layout.
-			inlineDynamicImports: true,
+			codeSplitting: false,
 		}),
 		inputOptions(inputOptions, _format, { cjsDts }) {
 			return {
@@ -219,16 +219,21 @@ export default defineConfig((options): UserConfig[] => [
 					alias: cjsDts ? {} : MONOREPO_PACKAGE_ALIASES,
 					mainFields: ["module", "main"],
 				},
-				onwarn(warning, defaultHandler) {
+				onLog(level, log, defaultHandler) {
 					// Suppress the warning for the intentional runtime dynamic `import()`
 					// in `@cloudflare/config`'s `loadConfig` (packages/config/src/load.ts).
 					// The import is unanalyzable by design: the specifier is computed at
 					// runtime and the `with: { cf: "no-cache" }` attribute is consumed by a
 					// Node `registerHooks` resolver.
-					if (warning.code === "IMPORT_ATTRIBUTE") {
+					if (level === "warn" && log.code === "IMPORT_ATTRIBUTE") {
 						return;
 					}
-					defaultHandler(warning);
+					// Defer to tsdown's own handler, which this option replaces.
+					if (inputOptions.onLog) {
+						inputOptions.onLog(level, log, defaultHandler);
+						return;
+					}
+					defaultHandler(level, log);
 				},
 			};
 		},
