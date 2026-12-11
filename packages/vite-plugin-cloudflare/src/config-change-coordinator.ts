@@ -44,6 +44,12 @@ export class ConfigChangeCoordinator {
 			)
 		);
 		watcher.add([...this.#localDevVarsFiles]);
+		if (
+			ctx.resolvedPluginConfig.type !== "preview" &&
+			ctx.resolvedPluginConfig.configPaths.size > 0
+		) {
+			watcher.add([...ctx.resolvedPluginConfig.configPaths]);
+		}
 
 		watcher.off("change", this.#handleChange);
 		watcher.off("add", this.#handleChange);

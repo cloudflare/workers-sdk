@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import * as path from "node:path";
 import { getContainerDir } from "@cloudflare/build-output-utils";
 import { buildAndWriteContainerOutput } from "@cloudflare/containers-shared";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
@@ -69,6 +70,39 @@ test("reports Container output left by a previous build before cleaning it", asy
 	expect(buildAndWriteContainerOutput).toHaveBeenCalledWith(
 		expect.objectContaining({
 			containers: [],
+			previousOutputHadContainers: true,
+		})
+	);
+});
+
+test("passes root and outputRoot separately and checks previous Containers under buildOutputRoot", async ({
+	expect,
+}) => {
+	const customOutputRoot = path.join(process.cwd(), "out/target-a");
+	const previousContainerDir = getContainerDir(customOutputRoot, "old-api");
+	fs.mkdirSync(previousContainerDir, { recursive: true });
+
+	const builder = await createBuilder(
+		{
+			root: process.cwd(),
+			configFile: false,
+			logLevel: "silent",
+			plugins: [
+				cloudflare({
+					buildOutputRoot: customOutputRoot,
+					types: { generate: false },
+				}),
+			],
+		},
+		null
+	);
+	await builder.buildApp();
+
+	expect(fs.existsSync(previousContainerDir)).toBe(false);
+	expect(buildAndWriteContainerOutput).toHaveBeenCalledWith(
+		expect.objectContaining({
+			root: process.cwd(),
+			outputRoot: customOutputRoot,
 			previousOutputHadContainers: true,
 		})
 	);
