@@ -1,5 +1,69 @@
 # @cloudflare/deploy-helpers
 
+## 0.36.0
+
+### Minor Changes
+
+- [#17577](https://github.com/cloudflare/workers-sdk/pull/17577) [`4bdaacb`](https://github.com/cloudflare/workers-sdk/commit/4bdaacb4b8dd9ed85df1b3b2ff3653758be82178) Thanks [@kvatz](https://github.com/kvatz)! - Add an optional `scope` field to rate limit bindings
+  
+  Rate limit bindings now accept `scope: "global"`. By default each Cloudflare location counts requests on its own. A global binding counts requests across every location, so the limit applies to the namespace as a whole. Global scope is only available to accounts that have been given access; for other accounts, the deploy fails with an API error.
+  
+  In a Cloudflare config (`cloudflare.config.ts`):
+  
+  ```ts
+  import { bindings, defineConfig } from "cf/config";
+  
+  export default defineConfig({
+  	worker: {
+  		// ...
+  		env: {
+  			MY_RATE_LIMITER: bindings.rateLimit({
+  				namespace: "1001",
+  				simple: { limit: 100, period: 60 },
+  				scope: "global",
+  			}),
+  		},
+  	},
+  });
+  ```
+  
+  Or in a Wrangler config (`wrangler.jsonc`):
+  
+  ```jsonc
+  {
+  	"ratelimits": [
+  		{
+  			"name": "MY_RATE_LIMITER",
+  			"namespace_id": "1001",
+  			"simple": { "limit": 100, "period": 60 },
+  			"scope": "global",
+  		},
+  	],
+  }
+  ```
+  
+  `scope` must be `"global"` when set. Leaving it out keeps per-location counting and sends nothing to the API, so existing bindings deploy unchanged. Worker Previews deployments send the scope in the same way. Local development ignores the field and counts requests in one process.
+
+### Patch Changes
+
+- [#17558](https://github.com/cloudflare/workers-sdk/pull/17558) [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-09
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17525](https://github.com/cloudflare/workers-sdk/pull/17525) [`454885e`](https://github.com/cloudflare/workers-sdk/commit/454885e41be9e44a5b98729eec55b57e180326af) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Speed up asset uploads for large asset directories
+  
+  Uploads for projects with many thousands of assets now start without a delay that could last minutes.
+
+- [#17538](https://github.com/cloudflare/workers-sdk/pull/17538) [`0e11098`](https://github.com/cloudflare/workers-sdk/commit/0e11098d460c224dda508ddbef85816e752ef90f) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Explain a closed `/dev/fd/<n>` secrets file, and suggest piping the secrets into `/dev/stdin`
+  
+  Package-manager launchers such as `npx` and `pnpm dlx` close the descriptor that Bash process substitution passes, so `npx wrangler deploy --secrets-file <(...)` failed on macOS with `EBADF: bad file descriptor`. Wrangler now says the descriptor was closed before it could read it, and suggests piping the secrets in and passing `/dev/stdin` as the path, for example `... | npx wrangler deploy --secrets-file /dev/stdin`, or using a file.
+- Updated dependencies [[`a21ab10`](https://github.com/cloudflare/workers-sdk/commit/a21ab10a8d3d64c2df48b01b91d052769e0191a2), [`1cbe847`](https://github.com/cloudflare/workers-sdk/commit/1cbe8475d29f83c91099b04ff8fafa5cfa5aa5b8), [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb), [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb), [`f0ba42b`](https://github.com/cloudflare/workers-sdk/commit/f0ba42b0c409f1dd9945e3d96662c9973059b652), [`ace5dc3`](https://github.com/cloudflare/workers-sdk/commit/ace5dc390318466bcf08ca82666ac564a7f034c9), [`4bdaacb`](https://github.com/cloudflare/workers-sdk/commit/4bdaacb4b8dd9ed85df1b3b2ff3653758be82178), [`af31bb3`](https://github.com/cloudflare/workers-sdk/commit/af31bb339e1f9fbe12581160fcde973991ff8f36)]:
+  - miniflare@5.20261209.0
+  - @cloudflare/workers-utils@0.65.0
+  - @cloudflare/config@1.2.0
+  - @cloudflare/cli-shared-helpers@0.4.6
+  - @cloudflare/containers-shared@0.29.3
+
 ## 0.35.1
 
 ### Patch Changes

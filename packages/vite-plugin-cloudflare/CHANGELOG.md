@@ -1,5 +1,30 @@
 # @cloudflare/vite-plugin
 
+## 2.0.4
+
+### Patch Changes
+
+- [#17558](https://github.com/cloudflare/workers-sdk/pull/17558) [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-09
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17541](https://github.com/cloudflare/workers-sdk/pull/17541) [`6446a9f`](https://github.com/cloudflare/workers-sdk/commit/6446a9f267d11e0768f9fe57185c65561e74d9c7) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Surface the original error when a module fails to load with an error that can't be serialized
+  
+  When a Vite plugin threw while transforming a module imported by a Worker, and the error had a property that can't be serialized as JSON, such as a circular reference, the Worker received `SyntaxError: Unexpected token 'T', "TypeError:"... is not valid JSON` instead of the original error. The plugin now drops the properties that can't be serialized, so the original error reaches the Worker.
+
+- [#17498](https://github.com/cloudflare/workers-sdk/pull/17498) [`72c1ff4`](https://github.com/cloudflare/workers-sdk/commit/72c1ff456072a7810b81d7a98391861bea832887) Thanks [@apeacock1991](https://github.com/apeacock1991)! - Forward the Durable Object `[onHibernate]` lifecycle hook in Vite dev mode
+  
+  Durable Object `[onHibernate]` hooks from `cloudflare:durable-objects` now run when the runtime evicts an idle instance during `vite dev`.
+
+- [#17527](https://github.com/cloudflare/workers-sdk/pull/17527) [`04803f8`](https://github.com/cloudflare/workers-sdk/commit/04803f8075b4d1ea1e1f274c0ec015e69e05bd6e) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Only treat a 302 to an `https://<team>.cloudflareaccess.com` URL as a Cloudflare Access redirect
+  
+  Cloudflare Access detection checked whether the redirect's `Location` header merely contained `cloudflareaccess.com`, so lookalike hosts such as `team.cloudflareaccess.com.example.test`, or unrelated URLs mentioning the Access domain in their path or query string, were mistaken for Access. The `Location` is now parsed and its hostname must be a Cloudflare Access team domain served over HTTPS.
+- Updated dependencies [[`a21ab10`](https://github.com/cloudflare/workers-sdk/commit/a21ab10a8d3d64c2df48b01b91d052769e0191a2), [`1cbe847`](https://github.com/cloudflare/workers-sdk/commit/1cbe8475d29f83c91099b04ff8fafa5cfa5aa5b8), [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb), [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb), [`f0ba42b`](https://github.com/cloudflare/workers-sdk/commit/f0ba42b0c409f1dd9945e3d96662c9973059b652), [`ace5dc3`](https://github.com/cloudflare/workers-sdk/commit/ace5dc390318466bcf08ca82666ac564a7f034c9), [`4bdaacb`](https://github.com/cloudflare/workers-sdk/commit/4bdaacb4b8dd9ed85df1b3b2ff3653758be82178), [`af31bb3`](https://github.com/cloudflare/workers-sdk/commit/af31bb339e1f9fbe12581160fcde973991ff8f36)]:
+  - miniflare@5.20261209.0
+  - @cloudflare/config@1.2.0
+  - @cloudflare/build-output-utils@1.0.3
+  - @cloudflare/runtime-types@1.0.4
+
 ## 2.0.3
 
 ### Patch Changes

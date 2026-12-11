@@ -1,5 +1,59 @@
 # @cloudflare/config
 
+## 1.2.0
+
+### Minor Changes
+
+- [#17577](https://github.com/cloudflare/workers-sdk/pull/17577) [`4bdaacb`](https://github.com/cloudflare/workers-sdk/commit/4bdaacb4b8dd9ed85df1b3b2ff3653758be82178) Thanks [@kvatz](https://github.com/kvatz)! - Add an optional `scope` field to rate limit bindings
+  
+  Rate limit bindings now accept `scope: "global"`. By default each Cloudflare location counts requests on its own. A global binding counts requests across every location, so the limit applies to the namespace as a whole. Global scope is only available to accounts that have been given access; for other accounts, the deploy fails with an API error.
+  
+  In a Cloudflare config (`cloudflare.config.ts`):
+  
+  ```ts
+  import { bindings, defineConfig } from "cf/config";
+  
+  export default defineConfig({
+  	worker: {
+  		// ...
+  		env: {
+  			MY_RATE_LIMITER: bindings.rateLimit({
+  				namespace: "1001",
+  				simple: { limit: 100, period: 60 },
+  				scope: "global",
+  			}),
+  		},
+  	},
+  });
+  ```
+  
+  Or in a Wrangler config (`wrangler.jsonc`):
+  
+  ```jsonc
+  {
+  	"ratelimits": [
+  		{
+  			"name": "MY_RATE_LIMITER",
+  			"namespace_id": "1001",
+  			"simple": { "limit": 100, "period": 60 },
+  			"scope": "global",
+  		},
+  	],
+  }
+  ```
+  
+  `scope` must be `"global"` when set. Leaving it out keeps per-location counting and sends nothing to the API, so existing bindings deploy unchanged. Worker Previews deployments send the scope in the same way. Local development ignores the field and counts requests in one process.
+
+### Patch Changes
+
+- [#17576](https://github.com/cloudflare/workers-sdk/pull/17576) [`1cbe847`](https://github.com/cloudflare/workers-sdk/commit/1cbe8475d29f83c91099b04ff8fafa5cfa5aa5b8) Thanks [@NuroDev](https://github.com/NuroDev)! - Fix Worker code collapsing to `any` when its exported types depend on the inferred `Env`
+  
+  Checking a `defineConfig()` input read the type of every export of the Worker's `entrypoint` module. When those types depended on the `Env` inferred from the same config, for example `new Hono<{ Bindings: Env }>().get("/", (c) => c.text(c.env.MESSAGE))`, TypeScript reported a circular reference and typed the app, the config, and `Env` as `any`.
+
+- [#17558](https://github.com/cloudflare/workers-sdk/pull/17558) [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-09
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
 ## 1.1.1
 
 ### Patch Changes

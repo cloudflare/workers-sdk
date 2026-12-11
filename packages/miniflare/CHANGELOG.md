@@ -1,5 +1,42 @@
 # miniflare
 
+## 5.20261209.0
+
+### Minor Changes
+
+- [#17533](https://github.com/cloudflare/workers-sdk/pull/17533) [`ace5dc3`](https://github.com/cloudflare/workers-sdk/commit/ace5dc390318466bcf08ca82666ac564a7f034c9) Thanks [@dario-piotrowicz](https://github.com/dario-piotrowicz)! - Add KV key metadata support to the local explorer API
+  
+  The local explorer now implements `GET /storage/kv/namespaces/{namespace_id}/metadata/{key_name}`, returning the metadata stored with a key without fetching its value. This matches the Cloudflare API and enables commands such as `cf kv metadata get --local` to work against local persisted KV state.
+
+- [#17318](https://github.com/cloudflare/workers-sdk/pull/17318) [`af31bb3`](https://github.com/cloudflare/workers-sdk/commit/af31bb339e1f9fbe12581160fcde973991ff8f36) Thanks [@natewong1313](https://github.com/natewong1313)! - Support `clip()` and `generateToken()` options in the local Stream binding
+  
+  The local Stream binding now supports `env.STREAM.clip()`, the options accepted by `video(id).generateToken()`, and BCP 47 language validation in `video(id).captions.get()`, `captions.list(language)`, and `captions.delete()`.
+
+### Patch Changes
+
+- [#17536](https://github.com/cloudflare/workers-sdk/pull/17536) [`a21ab10`](https://github.com/cloudflare/workers-sdk/commit/a21ab10a8d3d64c2df48b01b91d052769e0191a2) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Speed up matching module rules against long module paths
+  
+  Globs starting with `**/*`, such as Wrangler's default module rules (`**/*.txt`, `**/*.wasm` and so on), are now anchored at the start of the path. They match exactly the same paths as before, but no longer take time quadratic in the path's length to reject a path that doesn't match, which slowed down `@cloudflare/vitest-pool-workers` runs with many long `node_modules` paths.
+
+- [#17558](https://github.com/cloudflare/workers-sdk/pull/17558) [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-09
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17558](https://github.com/cloudflare/workers-sdk/pull/17558) [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency                | From         | To           |
+  | ------------------------- | ------------ | ------------ |
+  | @cloudflare/workers-types | 5.20261208.1 | 5.20261209.1 |
+  | workerd                   | 1.20261208.1 | 1.20261209.1 |
+
+- [#17528](https://github.com/cloudflare/workers-sdk/pull/17528) [`f0ba42b`](https://github.com/cloudflare/workers-sdk/commit/f0ba42b0c409f1dd9945e3d96662c9973059b652) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Reject a `send_email` `EmailAddress` without a `name` with a `TypeError`
+  
+  Calling `send()` on a `send_email` binding with an `EmailAddress` object that has no `name`, such as `{ email: "user@example.com" }`, used to resolve with a `messageId` locally and then drop the email from the Local Explorer. It now rejects with a `TypeError` up front, as production does: `EmailAddress` requires `name`. `message.reply()` reports the same error for a name-less `from` or `replyTo`.
+  
+  The same check also rejects these with a `TypeError`: an `EmailAddress` without an `email`, a `null` `to`, `cc`, `bcc` or `replyTo`, and an array of addresses in `from` or `replyTo`. Most of these already failed later or were dropped, but a `null` `replyTo` used to be ignored and is now rejected too, matching production.
+
 ## 5.20261208.1
 
 ### Minor Changes
