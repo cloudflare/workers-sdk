@@ -2477,6 +2477,9 @@ importers:
 
   packages/edge-preview-authenticated-proxy:
     devDependencies:
+      '@cloudflare/vite-plugin':
+        specifier: workspace:*
+        version: link:../vite-plugin-cloudflare
       '@cloudflare/vitest-plugin':
         specifier: workspace:*
         version: link:../vitest-plugin
@@ -2489,18 +2492,21 @@ importers:
       '@types/cookie':
         specifier: ^0.6.0
         version: 0.6.0
+      cf:
+        specifier: catalog:default
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       cookie:
         specifier: ^0.7.2
         version: 0.7.2
       toucan-js:
         specifier: 4.0.0
         version: 4.0.0(patch_hash=60bdb1dcdbde0a135bb56d6fa1a1027caba891b149e2cfcb48d6a5b3524e0a91)
+      vite:
+        specifier: catalog:default
+        version: 8.3.4(@types/node@22.15.17)(esbuild@0.28.2)(jiti@2.6.1)(tsx@4.23.15)(yaml@2.9.0)
       vitest:
         specifier: catalog:default
         version: 5.0.4(@opentelemetry/api@1.9.1)(@types/node@22.15.17)(@vitest/ui@5.0.4)(msw@2.14.6(@types/node@22.15.17)(typescript@6.0.3))(vite@8.3.4(@types/node@22.15.17)(esbuild@0.28.2)(jiti@2.6.1)(tsx@4.23.15)(yaml@2.9.0))
-      wrangler:
-        specifier: workspace:*
-        version: link:../wrangler
 
   packages/format-errors:
     devDependencies:
