@@ -2345,10 +2345,101 @@ describe("deploy", () => {
 					Uploaded test-name (TIMINGS)
 					Deployed test-name triggers (TIMINGS)
 					  https://test-name.test-sub-domain.workers.dev
+					Federated credentials for this Worker:
+					  Issuer:  https://oidc.cloudflare.com/accounts/some-account-id/federated
+					  Subject: worker:sample-tag
+					  Trust only this issuer for these bindings, not the oidc_tokens one.
+					  env.ORDERS_AWS (aws): IAM OIDC provider for the issuer with audience sts.amazonaws.com; role trust policy conditions:
+					    "oidc.cloudflare.com/accounts/some-account-id/federated:aud": "sts.amazonaws.com"
+					    "oidc.cloudflare.com/accounts/some-account-id/federated:sub": "worker:sample-tag"
+					    "sts:RoleAuthorizedByIdp": "true"
+					  env.CLAUDE (anthropic): registered issuer; federation rule with expected audience https://api.anthropic.com, exact subject and condition:
+					    worker:sample-tag
+					    claims.execution == "deployed"
+					  Setup: https://developers.cloudflare.com/workers/configuration/federated-credentials/
 					Current Version ID: Galaxy-Class"
 				`);
 				expect(std.err).toMatchInlineSnapshot(`""`);
 				expect(std.warn).toMatchInlineSnapshot(`""`);
+			});
+
+			it("should print the trust setup with the GCP default audience and a custom audience", async ({
+				expect,
+			}) => {
+				const workloadIdentityProvider =
+					"projects/123456789012/locations/global/workloadIdentityPools/workers/providers/cloudflare";
+				writeWranglerConfig({
+					federated_credentials: [
+						{
+							binding: "BIGQUERY",
+							provider: "gcp",
+							workload_identity_provider: workloadIdentityProvider,
+						},
+						{
+							binding: "OPENAI",
+							provider: "openai",
+							identity_provider_id: "wip_01AbCdEfGh",
+							service_account_id: "svc_acct_01AbCdEfGh",
+							audience: "https://openai.example.com",
+						},
+					],
+				});
+				writeWorkerSource();
+				mockServiceScriptData({});
+				mockSubDomainRequest("test-sub-domain", true, false);
+				mockUploadWorkerRequest({
+					expectedBindings: [
+						{
+							name: "BIGQUERY",
+							type: "federated_credential",
+							provider: "gcp",
+							workload_identity_provider: workloadIdentityProvider,
+						},
+						{
+							name: "OPENAI",
+							type: "federated_credential",
+							provider: "openai",
+							identity_provider_id: "wip_01AbCdEfGh",
+							service_account_id: "svc_acct_01AbCdEfGh",
+							audience: "https://openai.example.com",
+						},
+					],
+					useOldUploadApi: true,
+				});
+
+				await runWrangler("deploy index.js");
+				expect(std.out).toContain(
+					"  env.BIGQUERY (gcp): pool provider for the issuer, allowing audience https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/workers/providers/cloudflare; attribute condition:\n" +
+						"    assertion.sub == 'worker:sample-tag' && assertion.execution == 'deployed'\n" +
+						"  env.OPENAI (openai): workload identity provider for the issuer with audience https://openai.example.com; federation rule claims:\n" +
+						'    "sub": "worker:sample-tag", "execution": "deployed"\n'
+				);
+				expect(std.out).not.toContain("OIDC tokens for this Worker");
+			});
+
+			it("should not print the trust setup when a --var replaces the binding", async ({
+				expect,
+			}) => {
+				writeWranglerConfig({
+					federated_credentials: [
+						{
+							binding: "ORDERS_AWS",
+							provider: "aws",
+							role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+							region: "eu-west-1",
+						},
+					],
+				});
+				writeWorkerSource();
+				mockSubDomainRequest();
+				mockUploadWorkerRequest({
+					expectedBindings: [
+						{ name: "ORDERS_AWS", type: "plain_text", text: "not-a-binding" },
+					],
+				});
+
+				await runWrangler("deploy index.js --var ORDERS_AWS:not-a-binding");
+				expect(std.out).not.toContain("Federated credentials for this Worker");
 			});
 		});
 

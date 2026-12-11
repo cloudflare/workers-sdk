@@ -2204,6 +2204,42 @@ describe("deploy", () => {
 			);
 		});
 
+		it("should not print OIDC trust details for an asset-only project", async ({
+			expect,
+		}) => {
+			writeAssets([{ filePath: "file-1.txt", content: "Content of file-1" }]);
+			writeWranglerConfig({
+				compatibility_date: "2024-09-27",
+				assets: { directory: "assets" },
+				oidc_tokens: [
+					{ binding: "API_TOKEN", audience: "https://api.example.com" },
+				],
+				federated_credentials: [
+					{
+						binding: "ORDERS_AWS",
+						provider: "aws",
+						role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+						region: "eu-west-1",
+					},
+				],
+			});
+			await mockAUSRequest();
+			mockSubDomainRequest();
+			mockUploadWorkerRequest({
+				expectedAssets: {
+					jwt: "<<aus-completion-token>>",
+					config: {},
+				},
+				expectedCompatibilityDate: "2024-09-27",
+				expectedMainModule: undefined,
+			});
+
+			await runWrangler("deploy");
+
+			expect(std.out).not.toContain("OIDC tokens for this Worker");
+			expect(std.out).not.toContain("Federated credentials for this Worker");
+		});
+
 		it("should be able to upload to a WfP script", async () => {
 			const assets = [
 				{ filePath: "file-1.txt", content: "Content of file-1" },
