@@ -38,7 +38,7 @@ pnpm changeset
 <BODY>
 ```
 
-- **TITLE**: A single sentence with an imperative description of the change
+- **TITLE**: A single sentence with an imperative description of the change. Do not start it with a commit type prefix such as `fix:` or `feat(wrangler):`
 - **BODY**: One or more paragraphs explaining the reason for the change and anything notable about the approach. Aim for more than one sentence but less than three paragraphs to keep it succinct and useful. Larger changes may warrant more detail.
 
 ### Good Examples
