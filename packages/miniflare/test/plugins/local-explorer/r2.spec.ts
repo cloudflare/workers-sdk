@@ -507,7 +507,7 @@ describe("R2 API", () => {
 			expect(await r2.head("listed-twice.txt")).toBeNull();
 		});
 
-		test("deletes more keys than one lookup batch", async ({ expect }) => {
+		test("deletes more than 100 keys in one request", async ({ expect }) => {
 			const r2 = await mf.getR2Bucket("TEST_BUCKET");
 			const keys = Array.from({ length: 120 }, (_, i) => `many-${i}.txt`);
 			await Promise.all(keys.map((key) => r2.put(key, "content")));
