@@ -52,6 +52,11 @@ export type TestServerOptions = {
 	 * Workers to run in this server. The first worker is the primary worker.
 	 */
 	workers: WorkerInput[];
+	/**
+	 * Whether remote bindings connect to their remote resources. Set to `false`
+	 * to test without Cloudflare credentials. Defaults to `true`.
+	 */
+	remoteBindings?: boolean | undefined;
 };
 
 export type ExportName<Module, Type> = string extends keyof Module

@@ -79,8 +79,7 @@ export type ResolvedWorker = {
  * a build.
  *
  * @param ctx The server's state
- * @param options The Workers to run, primary Worker first, and the directory
- * that relative `projectDir` paths resolve from
+ * @param options The test server's options
  * @param previousWorkers The Workers these replace. A Worker updates the
  * remote session of the previous Worker with its name rather than starting
  * another.
@@ -88,7 +87,11 @@ export type ResolvedWorker = {
  */
 export async function resolveWorkerInputs(
 	ctx: ServerContext,
-	{ root = process.cwd(), workers: inputs }: TestServerOptions,
+	{
+		root = process.cwd(),
+		workers: inputs,
+		remoteBindings = true,
+	}: TestServerOptions,
 	previousWorkers: ResolvedWorker[] = []
 ): Promise<ResolvedWorker[]> {
 	if (inputs.length === 0) {
@@ -105,7 +108,9 @@ export async function resolveWorkerInputs(
 	try {
 		// One at a time, so a failure leaves no remote session still starting
 		for (const input of inputs) {
-			workers.push(await resolveWorker(ctx, root, input, previousSessions));
+			workers.push(
+				await resolveWorker(ctx, root, input, previousSessions, remoteBindings)
+			);
 		}
 		return workers;
 	} catch (error) {
@@ -138,13 +143,15 @@ export async function disposeRemoteProxySessions(
  * @param input The Worker to run, and its test values
  * @param previousSessions The remote sessions of the Workers these replace,
  * by Worker name
+ * @param remoteBindings Whether remote bindings are enabled
  * @returns The Worker's Miniflare options and remote bindings session
  */
 async function resolveWorker(
 	ctx: ServerContext,
 	root: string,
 	input: WorkerInput,
-	previousSessions: Map<string, RemoteProxySessionData | null>
+	previousSessions: Map<string, RemoteProxySessionData | null>,
+	remoteBindings: boolean
 ): Promise<ResolvedWorker> {
 	if ("miniflareConfig" in input) {
 		return {
@@ -215,6 +222,7 @@ async function resolveWorker(
 		localEnv: localEnv.values,
 		devVars,
 		mode,
+		remoteBindings,
 		logger: console,
 	});
 	// Before starting a remote session, so a failure here can't leave it running
@@ -229,23 +237,25 @@ async function resolveWorker(
 	});
 	const manifest = await getManifest(worker);
 
-	const session = await maybeStartOrUpdateRemoteProxySession(
-		{
-			name: config.name,
-			target: "cf",
-			env: testEnv,
-			// `CLOUDFLARE_COMPLIANCE_REGION` takes precedence over the build's
-			// region, as in cf
-			complianceRegion: settings.complianceRegion,
-		},
-		previousSessions.get(config.name) ?? null,
-		getRemoteBindingsAuth({
-			ctx,
-			profileDir: projectDir,
-			accountId: settings.accountId,
-		}),
-		{ cliDisplayName: "cf", logger: ctx.logger }
-	);
+	const session = remoteBindings
+		? await maybeStartOrUpdateRemoteProxySession(
+				{
+					name: config.name,
+					target: "cf",
+					env: testEnv,
+					// `CLOUDFLARE_COMPLIANCE_REGION` takes precedence over the build's
+					// region, as in cf
+					complianceRegion: settings.complianceRegion,
+				},
+				previousSessions.get(config.name) ?? null,
+				getRemoteBindingsAuth({
+					ctx,
+					profileDir: projectDir,
+					accountId: settings.accountId,
+				}),
+				{ cliDisplayName: "cf", logger: ctx.logger }
+			)
+		: null;
 
 	return {
 		projectDir,
