@@ -1077,3 +1077,127 @@ describe("Same ID across multiple instances with same persistence directories", 
 		expect(await responseB.text()).toBe("value-from-A");
 	});
 });
+
+describe("Explorer client with shared storage and a dev session without it (#17579)", () => {
+	let registryPath: string;
+	let devSession: Miniflare;
+	let otherProject: Miniflare;
+	let client: Miniflare;
+
+	function workflowWorker(name: string, workflowName: string) {
+		return {
+			dev: { unsafeRegisterWorker: true },
+			config: {
+				name,
+				compatibilityDate: "2025-01-01",
+				manifest: singleModuleManifest(`
+					import { WorkflowEntrypoint } from "cloudflare:workers";
+					export class MyWorkflow extends WorkflowEntrypoint {
+						async run() { return "done"; }
+					}
+					export default { fetch() { return new Response("worker"); } }
+				`),
+				env: {
+					WF: {
+						type: "workflow" as const,
+						name: workflowName,
+						worker: name,
+						exportName: "MyWorkflow",
+					},
+				},
+			},
+		};
+	}
+
+	beforeAll(async () => {
+		registryPath = mkdtempSync(path.join(tmpdir(), "mf-registry-no-shared-"));
+		const projectStatePath = await useTmp();
+
+		// Mirrors `@cloudflare/vite-plugin`: a dev registry and a persistence root,
+		// but no shared storage.
+		devSession = new Miniflare({
+			inspectorPort: 0,
+			unsafeLocalExplorer: true,
+			unsafeDevRegistryPath: registryPath,
+			resourcePersistencePath: projectStatePath,
+			workers: [workflowWorker("project-worker", "project-workflow")],
+		});
+		await devSession.ready;
+
+		// Another project using the same registry, with its own state.
+		otherProject = new Miniflare({
+			inspectorPort: 0,
+			unsafeLocalExplorer: true,
+			unsafeDevRegistryPath: registryPath,
+			resourcePersistencePath: await useTmp(),
+			workers: [workflowWorker("other-worker", "other-workflow")],
+		});
+		await otherProject.ready;
+
+		// Mirrors the short-lived instance used by `cf ... --local`: same
+		// persistence root as the project, with shared storage enabled.
+		client = new Miniflare({
+			inspectorPort: 0,
+			unsafeLocalExplorer: true,
+			unsafeEnableSharedStorage: true,
+			unsafeDevRegistryPath: registryPath,
+			resourcePersistencePath: projectStatePath,
+			isolatedResourcePersistencePath: await useTmp(),
+			workers: [
+				{
+					config: {
+						name: "client-worker",
+						compatibilityDate: "2025-01-01",
+						manifest: singleModuleManifest(
+							`export default { fetch() { return new Response("client"); } }`
+						),
+					},
+				},
+			],
+		});
+		await client.ready;
+
+		await waitForWorkersInRegistry(registryPath, [
+			"project-worker",
+			"other-worker",
+		]);
+	});
+
+	afterAll(async () => {
+		await Promise.all([
+			disposeWithRetry(devSession),
+			disposeWithRetry(otherProject),
+			disposeWithRetry(client),
+		]);
+		removeDirSync(registryPath);
+	});
+
+	test("lists the workflow of the dev session using the same persistence root, but not another project's", async ({
+		expect,
+	}) => {
+		const response = await client.dispatchFetch(`${BASE_URL}/workflows`);
+		const data = (await response.json()) as {
+			result?: Array<{ name: string }>;
+			result_info?: { count?: number };
+		};
+		expect(data.result?.map((workflow) => workflow.name)).toEqual([
+			"project-workflow",
+		]);
+	});
+
+	test("resolves the owner of a workflow in the dev session using the same persistence root", async ({
+		expect,
+	}) => {
+		const same = await client.dispatchFetch(
+			`${BASE_URL}/workflows/project-workflow`
+		);
+		await same.text();
+		expect(same.status).toBe(200);
+
+		const other = await client.dispatchFetch(
+			`${BASE_URL}/workflows/other-workflow`
+		);
+		await other.text();
+		expect(other.status).toBe(404);
+	});
+});
