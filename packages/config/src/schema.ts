@@ -209,6 +209,7 @@ export const KnownBindingSchema = z.discriminatedUnion("type", [
 			limit: z.number(),
 			period: z.union([z.literal(10), z.literal(60)]),
 		}),
+		scope: z.literal("global").optional(),
 	}),
 	R2BindingSchema,
 	z.strictObject({ type: z.literal("secret") }),

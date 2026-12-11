@@ -7048,10 +7048,25 @@ const validateRateLimitBinding: ValidatorFn = (diagnostics, field, value) => {
 		);
 	}
 
+	// `scope: undefined` is treated like an omitted scope.
+	if (
+		hasProperty(value, "scope") &&
+		value.scope !== undefined &&
+		value.scope !== "global"
+	) {
+		diagnostics.errors.push(
+			`"${field}" bindings "scope" must be "global" but got ${JSON.stringify(
+				value.scope
+			)}.`
+		);
+		isValid = false;
+	}
+
 	validateAdditionalProperties(diagnostics, field, Object.keys(value), [
 		"name",
 		"namespace_id",
 		"simple",
+		"scope",
 	]);
 
 	return isValid;

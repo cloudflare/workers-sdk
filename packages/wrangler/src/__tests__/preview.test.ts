@@ -5,6 +5,7 @@ import * as streams from "@cloudflare/cli-shared-helpers/streams";
 import {
 	extractConfigBindings,
 	formatNoActivePreviewUrlsMessage,
+	getBindingValue,
 	getBranchName,
 	getCommitSha,
 	getPullRequestMetadata,
@@ -858,7 +859,56 @@ describe("wrangler preview", () => {
 		});
 	});
 
+	describe("getBindingValue", () => {
+		test("should show the scope of global rate limit bindings", ({
+			expect,
+		}) => {
+			expect(
+				getBindingValue({
+					type: "ratelimit",
+					namespace_id: "1001",
+					scope: "global",
+				})
+			).toBe("1001, global");
+			expect(getBindingValue({ type: "ratelimit", namespace_id: "1002" })).toBe(
+				"1002"
+			);
+		});
+	});
+
 	describe("extractConfigBindings", () => {
+		test("should extract ratelimits, sending scope only when it is global", ({
+			expect,
+		}) => {
+			const config = configWithPreviews({
+				ratelimits: [
+					{
+						name: "GLOBAL_RL",
+						namespace_id: "1001",
+						simple: { limit: 100, period: 60 },
+						scope: "global",
+					},
+					{
+						name: "LOCAL_RL",
+						namespace_id: "1003",
+						simple: { limit: 10, period: 60 },
+					},
+				],
+			});
+			const bindings = extractConfigBindings(config);
+			expect(bindings.GLOBAL_RL).toStrictEqual({
+				type: "ratelimit",
+				namespace_id: "1001",
+				simple: { limit: 100, period: 60 },
+				scope: "global",
+			});
+			expect(bindings.LOCAL_RL).toStrictEqual({
+				type: "ratelimit",
+				namespace_id: "1003",
+				simple: { limit: 10, period: 60 },
+			});
+		});
+
 		test("should extract vars as plain_text bindings", ({ expect }) => {
 			const config = configWithPreviews({
 				vars: { VAR1: "value1", VAR2: "value2" },

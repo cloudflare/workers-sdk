@@ -896,6 +896,31 @@ describe("convertToWranglerConfig", () => {
 			]);
 		});
 
+		it("maps rate-limit scope to ratelimits[].scope", ({ expect }) => {
+			const result = convertToWranglerConfig({
+				worker: {
+					...baseWorker,
+					env: {
+						RL: {
+							type: "rate-limit",
+							namespace: "ns-1",
+							simple: { limit: 100, period: 60 },
+							scope: "global",
+						},
+					},
+				},
+				containers: [],
+			});
+			expect(result.ratelimits).toStrictEqual([
+				{
+					name: "RL",
+					namespace_id: "ns-1",
+					simple: { limit: 100, period: 60 },
+					scope: "global",
+				},
+			]);
+		});
+
 		it("maps worker binding to a services entry", ({ expect }) => {
 			const result = convertToWranglerConfig({
 				worker: {

@@ -209,6 +209,7 @@ export type WorkerMetadataBinding =
 			name: string;
 			namespace_id: string;
 			simple: { limit: number; period: 10 | 60 };
+			scope?: "global";
 	  }
 	| { type: "vpc_service"; name: string; service_id: string }
 	| {

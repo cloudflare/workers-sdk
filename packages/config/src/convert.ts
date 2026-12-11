@@ -722,11 +722,14 @@ function convertBindingsAndAssets(
 				break;
 			}
 			case "rate-limit": {
-				ratelimits.push({
-					name,
-					namespace_id: binding.namespace,
-					simple: binding.simple,
-				});
+				ratelimits.push(
+					omitUndefined({
+						name,
+						namespace_id: binding.namespace,
+						simple: binding.simple,
+						scope: binding.scope,
+					})
+				);
 				break;
 			}
 			case "r2": {

@@ -773,10 +773,10 @@ export function printBindings(
 
 	if (ratelimits.length > 0) {
 		output.push(
-			...ratelimits.map(({ name, simple }) => ({
+			...ratelimits.map(({ name, simple, scope }) => ({
 				name,
 				type: getBindingTypeFriendlyName("ratelimit"),
-				value: `${simple.limit} requests/${simple.period}s`,
+				value: `${simple.limit} requests/${simple.period}s${scope ? `, ${scope}` : ""}`,
 				mode: getMode({ isSimulatedLocally: true }),
 			}))
 		);

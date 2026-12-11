@@ -576,6 +576,11 @@ export interface RateLimitBindingOptions {
 		/** The length of the period, in seconds. */
 		period: 10 | 60;
 	};
+	/**
+	 * `"global"` counts requests across all Cloudflare locations.
+	 * When omitted, requests are counted per location.
+	 */
+	scope?: "global";
 }
 
 /**

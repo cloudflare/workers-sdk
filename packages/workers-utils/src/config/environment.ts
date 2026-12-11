@@ -1922,6 +1922,11 @@ export interface EnvironmentNonInheritable {
 			/** The time period in seconds (10 for ten seconds, 60 for one minute). */
 			period: 10 | 60;
 		};
+		/**
+		 * `"global"` counts requests across all Cloudflare locations.
+		 * When omitted, requests are counted per location.
+		 */
+		scope?: "global";
 	}[];
 
 	/**
