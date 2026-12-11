@@ -79,32 +79,10 @@ export function parseRedirects(
 		}
 		const from = fromResult[0];
 
-		if (
+		const isStaticRule =
 			canCreateStaticRule &&
 			!from.match(SPLAT_REGEX) &&
-			!from.match(PLACEHOLDER_REGEX)
-		) {
-			staticRules += 1;
-
-			if (staticRules > maxStaticRules) {
-				invalid.push({
-					message: `Maximum number of static rules supported is ${maxStaticRules}. Skipping line.`,
-				});
-				continue;
-			}
-		} else {
-			dynamicRules += 1;
-			canCreateStaticRule = false;
-
-			if (dynamicRules > maxDynamicRules) {
-				invalid.push({
-					message: `Maximum number of dynamic rules supported is ${maxDynamicRules}. Skipping remaining ${
-						lines.length - i
-					} lines of file.`,
-				});
-				break;
-			}
-		}
+			!from.match(PLACEHOLDER_REGEX);
 
 		const toResult = validateUrl(str_to, false, false, true, true);
 		if (toResult[0] === undefined) {
@@ -159,7 +137,6 @@ export function parseRedirects(
 			});
 			continue;
 		}
-		seen_paths.add(from);
 
 		if (status === 200) {
 			if (urlHasHost(to)) {
@@ -172,6 +149,30 @@ export function parseRedirects(
 			}
 		}
 
+		// Only count a rule towards the limits once it has passed every check,
+		// so that rejected lines don't use up a static or dynamic rule slot.
+		if (isStaticRule) {
+			if (staticRules >= maxStaticRules) {
+				invalid.push({
+					message: `Maximum number of static rules supported is ${maxStaticRules}. Skipping line.`,
+				});
+				continue;
+			}
+			staticRules += 1;
+		} else {
+			if (dynamicRules >= maxDynamicRules) {
+				invalid.push({
+					message: `Maximum number of dynamic rules supported is ${maxDynamicRules}. Skipping remaining ${
+						lines.length - i
+					} lines of file.`,
+				});
+				break;
+			}
+			dynamicRules += 1;
+			canCreateStaticRule = false;
+		}
+
+		seen_paths.add(from);
 		rules.push({ from, to, status, lineNumber: i + 1 });
 	}
 
