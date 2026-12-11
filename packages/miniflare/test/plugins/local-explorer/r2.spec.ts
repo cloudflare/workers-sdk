@@ -487,6 +487,26 @@ describe("R2 API", () => {
 			});
 		});
 
+		test("succeeds when an existing key is listed twice", async ({
+			expect,
+		}) => {
+			const r2 = await mf.getR2Bucket("TEST_BUCKET");
+			await r2.put("listed-twice.txt", "content");
+
+			const response = await mf.dispatchFetch(
+				`${BASE_URL}/r2/buckets/test-bucket/objects`,
+				{
+					method: "DELETE",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(["listed-twice.txt", "listed-twice.txt"]),
+				}
+			);
+
+			expect(response.status).toBe(200);
+			expect(await response.json()).toMatchObject({ success: true });
+			expect(await r2.head("listed-twice.txt")).toBeNull();
+		});
+
 		test("deletes more keys than one lookup batch", async ({ expect }) => {
 			const r2 = await mf.getR2Bucket("TEST_BUCKET");
 			const keys = Array.from({ length: 120 }, (_, i) => `many-${i}.txt`);
