@@ -3251,15 +3251,21 @@ importers:
         specifier: catalog:default
         version: 4.6.6
     devDependencies:
+      '@cloudflare/vite-plugin':
+        specifier: workspace:*
+        version: link:../vite-plugin-cloudflare
       '@cloudflare/workers-tsconfig':
         specifier: workspace:*
         version: link:../workers-tsconfig
       '@cloudflare/workers-types':
         specifier: catalog:default
         version: 5.20261209.1
-      wrangler:
-        specifier: workspace:*
-        version: link:../wrangler
+      cf:
+        specifier: catalog:default
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
+      vite:
+        specifier: catalog:default
+        version: 8.3.4(@types/node@22.15.17)(esbuild@0.28.2)(jiti@2.6.1)(tsx@4.23.15)(yaml@2.9.0)
 
   packages/unenv-preset:
     dependencies:
