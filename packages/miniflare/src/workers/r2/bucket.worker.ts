@@ -384,8 +384,15 @@ function sqlStmts(db: TypedSql) {
 		}),
 		deleteByKeys: db.txn((keys: string[]) => {
 			const oldBlobIds: string[] = [];
+			// Distinct keys that did not exist
+			const missingKeys = new Set<string>();
+			const seenKeys = new Set<string>();
 			for (const key of keys) {
 				const row = get(stmtDelete({ key }));
+				if (row === undefined && !seenKeys.has(key)) {
+					missingKeys.add(key);
+				}
+				seenKeys.add(key);
 				const maybeOldBlobId = row?.blob_id;
 				if (maybeOldBlobId === null) {
 					// If blob_id is null, this was a multipart object, so delete all
@@ -398,7 +405,7 @@ function sqlStmts(db: TypedSql) {
 					oldBlobIds.push(maybeOldBlobId);
 				}
 			}
-			return oldBlobIds;
+			return { oldBlobIds, missingCount: missingKeys.size };
 		}),
 
 		listWithoutDelimiter: stmtListWithoutDelimiter(),
@@ -868,17 +875,22 @@ export class R2BucketObject extends MiniflareDurableObject {
 		return new InternalR2Object(row);
 	}
 
-	#delete(keys: string | string[]) {
+	/**
+	 * Deletes the objects with the given keys, and returns how many of the
+	 * distinct keys did not exist.
+	 */
+	#delete(keys: string | string[]): number {
 		if (!Array.isArray(keys)) {
 			keys = [keys];
 		}
 		for (const key of keys) {
 			validate.key(key);
 		}
-		const oldBlobIds = this.#stmts.deleteByKeys(keys);
+		const { oldBlobIds, missingCount } = this.#stmts.deleteByKeys(keys);
 		for (const blobId of oldBlobIds) {
 			this.#backgroundDelete(blobId);
 		}
+		return missingCount;
 	}
 
 	#listWithoutDelimiterQuery(excludeHttp: boolean, excludeCustom: boolean) {
@@ -1115,10 +1127,14 @@ export class R2BucketObject extends MiniflareDurableObject {
 		const { metadata, metadataSize, value } = await decodeMetadata(req);
 
 		if (metadata.method === "delete") {
-			await this.#delete(
+			const missingCount = this.#delete(
 				"object" in metadata ? metadata.object : metadata.objects
 			);
-			return new Response();
+			// workerd ignores this header; the Local Explorer uses it to report keys
+			// that did not exist
+			return new Response(null, {
+				headers: { [R2Headers.MISSING_KEYS]: String(missingCount) },
+			});
 		} else if (metadata.method === "put") {
 			const contentLength = parseInt(
 				req.headers.get("Content-Length") ?? "NaN"
