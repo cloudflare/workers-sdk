@@ -371,6 +371,67 @@ describe("deploy", () => {
 			);
 		});
 
+		it("should deploy owned Workflows when granular auth prevents the account subdomain lookup", async ({
+			expect,
+		}) => {
+			writeWranglerConfig({
+				main: "index.js",
+				workers_dev: false,
+				workflows: [
+					{
+						binding: "WORKFLOW",
+						name: "my-workflow",
+						class_name: "MyWorkflow",
+					},
+				],
+			});
+			await fs.promises.writeFile(
+				"index.js",
+				`
+                import { WorkflowEntrypoint } from 'cloudflare:workers';
+                export default {};
+                export class MyWorkflow extends WorkflowEntrypoint {};
+            `
+			);
+
+			mockUploadWorkerRequest({
+				expectedBindings: [
+					{
+						type: "workflow",
+						name: "WORKFLOW",
+						workflow_name: "my-workflow",
+						class_name: "MyWorkflow",
+					},
+				],
+			});
+			const deployedWorkflows: string[] = [];
+			msw.use(
+				http.get("*/accounts/:accountId/workers/subdomain", () =>
+					HttpResponse.json(
+						createFetchResult(null, false, [
+							{ code: 10000, message: "Authentication error" },
+						]),
+						{ status: 403 }
+					)
+				),
+				http.put(
+					"*/accounts/:accountId/workflows/:workflowName",
+					({ params }) => {
+						deployedWorkflows.push(String(params.workflowName));
+						return HttpResponse.json(
+							createFetchResult({ id: "mock-new-workflow-id" })
+						);
+					}
+				)
+			);
+
+			await runWrangler("deploy");
+
+			expect(deployedWorkflows).toEqual(["my-workflow"]);
+			expect(std.out).toContain("workflow: my-workflow");
+			expect(std.err).toBe("");
+		});
+
 		it("should deploy a workflow with limits", async ({ expect }) => {
 			writeWranglerConfig({
 				main: "index.js",

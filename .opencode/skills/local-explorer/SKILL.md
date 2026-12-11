@@ -25,14 +25,14 @@ If there are UI changes, also read:
 
 ## Workflow
 
-1. Add the API surface to `packages/miniflare/scripts/openapi-filter-config.ts`.
+1. Add the API surface to `packages/miniflare/scripts/openapi-filter-config.mts`.
 2. Generate Miniflare's filtered spec and backend types from a full Cloudflare OpenAPI spec:
 
 ```bash
 OPENAPI_INPUT_PATH=<path-to-full-openapi-spec> pnpm --dir packages/miniflare generate:api
 ```
 
-3. Inspect `packages/miniflare/src/workers/local-explorer/openapi.local.json` and generated types. If the generated schemas include fields local explorer will not support, add ignores in `openapi-filter-config.ts` and regenerate.
+3. Inspect `packages/miniflare/src/workers/local-explorer/openapi.local.json` and generated types. If the generated schemas include fields local explorer will not support, add ignores in `openapi-filter-config.mts` and regenerate.
 4. The explorer worker should have access to all user resource bindings. Ensure `proxyBindings` include bindings to the new product and that `getExplorerServices()` exposes any extra bindings the explorer worker needs. Wire product bindings through `constructExplorerBindingMap()` and `constructExplorerWorkerOpts()` in `packages/miniflare/src/plugins/core/explorer.ts`.
 5. Add or extend resource binding metadata in `packages/miniflare/src/plugins/core/types.ts`.
 6. Implement handlers in `packages/miniflare/src/workers/local-explorer/resources/<product>.ts`. Make sure to account for cross-instance aggregation, if applicable.
@@ -53,7 +53,7 @@ pnpm --dir packages/local-explorer-ui build
 
 - Do not edit generated files like `packages/miniflare/src/workers/local-explorer/openapi.local.json` or `packages/miniflare/src/workers/local-explorer/generated/` directly.
 - Prefer upstream Cloudflare API paths when a public API exists.
-- Use `extensions.paths` in `openapi-filter-config.ts` only for local-only APIs or APIs that do not exist in the public Cloudflare API.
+- Use `extensions.paths` in `openapi-filter-config.mts` only for local-only APIs or APIs that do not exist in the public Cloudflare API.
 - Add ignores for unsupported params, headers, request body properties, and response fields rather than pretending to support them.
 
 ## Backend Patterns

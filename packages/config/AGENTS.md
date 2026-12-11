@@ -115,9 +115,12 @@ The package turns `cloudflare.config.ts` into a parsed config in three steps:
    context. References between resources are replaced with their names.
    Depending on the reference, it can be a name, a definition, or either. For
    example, a Container is always referenced by its definition.
-3. **Validate** the resolved config against the schema. Problems are returned
-   as issues with paths rather than thrown, so each consumer decides how to
-   report them.
+3. **Validate** the resolved config against the schema. Validation returns
+   problems as issues with paths rather than throwing. The functions that
+   load a file throw them as a `ConfigValidationError`, whose message names
+   the file and is already formatted, so every consumer reports an invalid
+   config the same way and does not need its own copy of Zod to do so.
+   Consumers that need structured output read its `issues`.
 
 Two rules apply throughout:
 
@@ -170,7 +173,8 @@ as well as runtime tests.
   its own default. A `@default` tag in JSDoc documents the default but does not
   set it.
 - When a field is renamed, keep the old name as a deprecated field that accepts
-  no value, with an error message that names the replacement.
+  no value, with an error message that names the replacement. Remove it in the
+  next major release.
 
 ## Build Output and Wrangler
 

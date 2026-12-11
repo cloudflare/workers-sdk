@@ -1,5 +1,52 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`Wrangler binding conversion > converts a federated credential with its provider's options 1`] = `
+{
+  "bindings": {
+    "kind": "object",
+    "properties": [
+      {
+        "key": "ORDERS_RUN",
+        "value": {
+          "args": [
+            {
+              "kind": "object",
+              "properties": [
+                {
+                  "key": "provider",
+                  "value": "gcp",
+                },
+                {
+                  "key": "workloadIdentityProvider",
+                  "value": "projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+                },
+                {
+                  "key": "serviceAccount",
+                  "value": "orders@my-project.iam.gserviceaccount.com",
+                },
+                {
+                  "key": "targetUrl",
+                  "value": "https://orders-123.us-central1.run.app",
+                },
+                {
+                  "key": "audience",
+                  "value": "https://example.com/orders",
+                },
+              ],
+            },
+          ],
+          "callee": "bindings.federatedCredential",
+          "kind": "call",
+        },
+      },
+    ],
+  },
+  "imports": [
+    "bindings",
+  ],
+}
+`;
+
 exports[`Wrangler binding conversion > converts supported bindings and reports manual work 1`] = `
 {
   "bindings": {
@@ -189,6 +236,13 @@ exports[`Wrangler binding conversion > converts supported bindings and reports m
               "kind": "object",
               "properties": [
                 {
+                  "comments": [
+                    {
+                      "blocking": false,
+                      "docsUrl": "https://developers.cloudflare.com/workers/runtime-apis/context/#exports",
+                      "message": "\`COUNTER\` binds to \`Counter\`, which this Worker exports. Use \`exports.Counter\` from \`cloudflare:workers\` (or \`ctx.exports.Counter\`) instead: it's typed, and in a Preview it stays inside the Preview. Then remove \`COUNTER\` from \`worker.env\`. \`exports\` needs a \`compatibilityDate\` of \`2025-11-17\` or later, or the \`enable_ctx_exports\` compatibility flag.",
+                    },
+                  ],
                   "key": "worker",
                   "value": "worker",
                 },
@@ -297,6 +351,13 @@ exports[`Wrangler binding conversion > converts supported bindings and reports m
       "docsUrl": undefined,
       "message": "A service binding used a legacy service environment. Verify the generated Worker name.",
       "sourcePath": "services.0",
+    },
+    {
+      "blocking": false,
+      "code": "self-binding",
+      "docsUrl": "https://developers.cloudflare.com/workers/runtime-apis/context/#exports",
+      "message": "\`COUNTER\` binds to \`Counter\`, which this Worker exports. Use \`exports.Counter\` from \`cloudflare:workers\` (or \`ctx.exports.Counter\`) instead: it's typed, and in a Preview it stays inside the Preview. Then remove \`COUNTER\` from \`worker.env\`. \`exports\` needs a \`compatibilityDate\` of \`2025-11-17\` or later, or the \`enable_ctx_exports\` compatibility flag.",
+      "sourcePath": "durable_objects.bindings[0]",
     },
     {
       "blocking": true,

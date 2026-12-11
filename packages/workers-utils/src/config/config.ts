@@ -389,6 +389,7 @@ export const defaultWranglerConfig: Config = {
 	images: undefined,
 	stream: undefined,
 	media: undefined,
+	otlp: undefined,
 	version_metadata: undefined,
 	unsafe_hello_world: [],
 	flagship: [],
@@ -461,4 +462,5 @@ export const defaultWranglerConfig: Config = {
 	vpc_services: [],
 	vpc_networks: [],
 	oidc_tokens: [],
+	federated_credentials: [],
 };

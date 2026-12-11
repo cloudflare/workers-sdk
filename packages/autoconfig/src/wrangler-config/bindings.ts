@@ -1,15 +1,21 @@
 import {
 	DURABLE_OBJECT_EXPORTS_DOCS_URL,
+	PREVIEW_DURABLE_OBJECTS_DOCS_URL,
 	createFollowUp,
 	followUpToComment,
 } from "../follow-ups";
-import { WORKFLOW_SETTINGS, isLocalWorkflow } from "./exports";
+import {
+	WORKFLOW_SETTINGS,
+	getExportedWorkflowNames,
+	isLocalWorkflow,
+} from "./exports";
 import {
 	call,
 	getRecord,
 	getRecords,
 	getStrings,
 	hasOwn,
+	isRecord,
 	objectFromRecord,
 	optionsFromRecord,
 	toOutputValue,
@@ -17,16 +23,53 @@ import {
 } from "./helpers";
 import type { MigrationFollowUp, OutputObject, OutputValue } from "./types";
 
+/** The Wrangler and `cf` option names of each federated credential provider. */
+const FEDERATED_CREDENTIAL_OPTIONS: Record<
+	string,
+	ReadonlyArray<readonly [string, string]>
+> = {
+	aws: [
+		["role_arn", "roleArn"],
+		["region", "region"],
+	],
+	gcp: [
+		["workload_identity_provider", "workloadIdentityProvider"],
+		["service_account", "serviceAccount"],
+		["scopes", "scopes"],
+		["subject", "subject"],
+		["target_url", "targetUrl"],
+	],
+	anthropic: [
+		["organization_id", "organizationId"],
+		["federation_rule_id", "federationRuleId"],
+		["service_account_id", "serviceAccountId"],
+		["workspace_id", "workspaceId"],
+	],
+	openai: [
+		["identity_provider_id", "identityProviderId"],
+		["service_account_id", "serviceAccountId"],
+	],
+};
+
 /** Written in place of a legacy pipeline name, which isn't a stream ID. */
 const LEGACY_PIPELINE_STREAM_ID_PLACEHOLDER = "STREAM_ID";
 
+/** The compatibility date from which `ctx.exports` is on by default. */
+const CTX_EXPORTS_COMPATIBILITY_DATE = "2025-11-17";
+
+type Report = (
+	followUp: MigrationFollowUp,
+	options?: { inline?: boolean }
+) => void;
+
+/** @returns Whether the binding was added. */
 function addBinding(
 	bindings: Map<string, OutputValue>,
 	name: unknown,
 	value: OutputValue,
 	sourcePath: string,
 	report: (followUp: MigrationFollowUp) => void
-): void {
+): boolean {
 	if (typeof name !== "string" || name.length === 0) {
 		report(
 			createFollowUp(
@@ -35,7 +78,7 @@ function addBinding(
 				{ sourcePath }
 			)
 		);
-		return;
+		return false;
 	}
 
 	if (bindings.has(name)) {
@@ -46,10 +89,112 @@ function addBinding(
 				{ sourcePath }
 			)
 		);
-		return;
+		return false;
 	}
 
 	bindings.set(name, value);
+	return true;
+}
+
+/**
+ * Explains what the Worker needs before `exports` works.
+ *
+ * @returns A sentence for the follow-up, or `undefined` when `ctx.exports` is
+ * already on.
+ */
+function getCtxExportsRequirement(source: UnknownRecord): string | undefined {
+	const flags = getStrings(source, "compatibility_flags");
+	const enabled =
+		flags.includes("enable_ctx_exports") ||
+		(typeof source.compatibility_date === "string" &&
+			source.compatibility_date >= CTX_EXPORTS_COMPATIBILITY_DATE);
+	const requirement = `a \`compatibilityDate\` of \`${CTX_EXPORTS_COMPATIBILITY_DATE}\` or later, or the \`enable_ctx_exports\` compatibility flag`;
+	// workerd rejects a Worker that sets both flags, so adding
+	// `enable_ctx_exports` doesn't undo `disable_ctx_exports`.
+	if (flags.includes("disable_ctx_exports")) {
+		return `\`exports\` is off because of the \`disable_ctx_exports\` compatibility flag. Remove it${enabled ? "" : `, then set ${requirement}`}.`;
+	}
+
+	return enabled ? undefined : `\`exports\` needs ${requirement}.`;
+}
+
+/** A binding to an export of the Worker that declares it. */
+interface SelfBinding {
+	/** The binding's name in `worker.env`. */
+	binding: string;
+	/** The export the binding targets: a class name, or `default`. */
+	exportName: string;
+	/** The generated binding options. Their `worker` option gets the comment. */
+	options: OutputObject;
+	sourcePath: string;
+	/**
+	 * Whether calls through `exports` stay inside a Preview, as they do for
+	 * Durable Objects and Worker entrypoints.
+	 */
+	previewIsolated: boolean;
+	/**
+	 * Set for a Preview Durable Object binding that had no `script_name`. Each
+	 * Wrangler Preview had its own namespace, but the migrated binding names the
+	 * Worker, so it targets the deployed Worker's namespace. Its objects run the
+	 * deployed code and use the deployed data.
+	 */
+	targetsDeployedNamespace?: boolean;
+}
+
+/**
+ * Reports a binding to the Worker's own export, which `exports` from
+ * `cloudflare:workers` reaches with types. A binding targets the Worker it
+ * names, so in a Preview it reaches the deployed Worker. The follow-up blocks
+ * the migration only when that changes what the binding reaches.
+ */
+function reportSelfBinding(
+	selfBinding: SelfBinding,
+	source: UnknownRecord,
+	report: Report
+): void {
+	const { binding, exportName, options, sourcePath } = selfBinding;
+	const workerOption = options.properties.find(({ key }) => key === "worker");
+	const replacement = `\`exports.${exportName}\` from \`cloudflare:workers\` (or \`ctx.exports.${exportName}\`)`;
+	const removal = `remove \`${binding}\` from \`worker.env\``;
+	const sentences = selfBinding.targetsDeployedNamespace
+		? [
+				`\`${binding}\` had no \`script_name\`, so each Wrangler Preview had its own \`${exportName}\` namespace.`,
+				`The migrated binding names \`${String(workerOption?.value)}\`, so Previews now call the deployed Worker's \`${exportName}\` objects, which run the deployed code and use the deployed data.`,
+				`To give each Preview its own namespace again, use ${replacement} instead, then ${removal}.`,
+			]
+		: [
+				`\`${binding}\` binds to ${exportName === "default" ? "this Worker's default export" : `\`${exportName}\`, which this Worker exports`}.`,
+				`Use ${replacement} instead: it's typed${selfBinding.previewIsolated ? ", and in a Preview it stays inside the Preview" : ""}.`,
+				...(options.properties.some(({ key }) => key === "props")
+					? [`To pass \`props\`, call \`exports.${exportName}({ props })\`.`]
+					: []),
+				`Then ${removal}.`,
+			];
+	const requirement = getCtxExportsRequirement(source);
+	if (requirement) {
+		sentences.push(requirement);
+	}
+
+	const followUp = createFollowUp(
+		selfBinding.targetsDeployedNamespace
+			? "preview-durable-object-namespace"
+			: "self-binding",
+		sentences.join(" "),
+		{
+			blocking: selfBinding.targetsDeployedNamespace ?? false,
+			docsUrl: selfBinding.targetsDeployedNamespace
+				? PREVIEW_DURABLE_OBJECTS_DOCS_URL
+				: DURABLE_OBJECT_EXPORTS_DOCS_URL,
+			sourcePath,
+		}
+	);
+	report(followUp, { inline: true });
+	if (workerOption) {
+		workerOption.comments = [
+			...(workerOption.comments ?? []),
+			followUpToComment(followUp),
+		];
+	}
 }
 
 function reportUnsupportedOptions(
@@ -72,13 +217,92 @@ function reportUnsupportedOptions(
 	);
 }
 
+const CODE_UPDATE_MODE_FLAG = "--durable-objects-code-update-mode";
+const CODE_UPDATE_MAX_DELAY_FLAG = "--durable-objects-code-update-max-delay";
+
+/**
+ * Builds the `cf deploy` flags that apply a Wrangler Durable Object code update strategy.
+ * Like Wrangler, `immediate` ignores any `max_delay`, and a `deferred` strategy without one
+ * leaves the delay to the default.
+ *
+ * @param strategy The `durable_objects.code_update_strategy` value from the Wrangler config.
+ *
+ * @returns The flags, or `undefined` when the value isn't a valid strategy.
+ */
+function codeUpdateStrategyFlags(strategy: unknown): string | undefined {
+	if (!isRecord(strategy)) {
+		return undefined;
+	}
+	if (strategy.mode === "immediate") {
+		return `${CODE_UPDATE_MODE_FLAG} immediate`;
+	}
+	if (strategy.mode !== "deferred") {
+		return undefined;
+	}
+	if (strategy.max_delay === undefined) {
+		return `${CODE_UPDATE_MODE_FLAG} deferred`;
+	}
+	if (
+		typeof strategy.max_delay === "number" &&
+		Number.isFinite(strategy.max_delay)
+	) {
+		return `${CODE_UPDATE_MODE_FLAG} deferred ${CODE_UPDATE_MAX_DELAY_FLAG} ${strategy.max_delay}`;
+	}
+	return undefined;
+}
+
+/**
+ * Reports a Durable Object code update strategy, which `cloudflare.config.ts` can't express,
+ * with the `cf deploy` command that applies it instead. Wrangler only accepts a strategy at
+ * the top level and in environments, and environments become modes.
+ *
+ * @param strategy The `durable_objects.code_update_strategy` value from the Wrangler config.
+ * @param sourcePrefix The branch the strategy belongs to: `""` or `env.<name>`.
+ * @param report Records the follow-up.
+ */
+function reportCodeUpdateStrategy(
+	strategy: unknown,
+	sourcePrefix: string,
+	report: (followUp: MigrationFollowUp) => void
+): void {
+	const sourcePath = [sourcePrefix, "durable_objects.code_update_strategy"]
+		.filter(Boolean)
+		.join(".");
+	const environmentName = sourcePrefix.startsWith("env.")
+		? sourcePrefix.slice("env.".length)
+		: undefined;
+	// A name that would need quoting stays out of the command: no quoting is both safe and
+	// portable, as sh expands `$(...)` inside double quotes and Windows cmd keeps single quotes.
+	const isPlainName =
+		environmentName !== undefined && /^[\w.-]+$/.test(environmentName);
+	const modeFlag = isPlainName ? ` --mode ${environmentName}` : "";
+	const modeHint =
+		environmentName !== undefined && !isPlainName
+			? ", adding `--mode` to select this environment"
+			: "";
+	const flags = codeUpdateStrategyFlags(strategy);
+
+	report(
+		createFollowUp(
+			"durable-object-code-update-strategy",
+			flags === undefined
+				? `\`${sourcePath}\` is not a valid code update strategy and can't be set in \`cloudflare.config.ts\`. Pass \`${CODE_UPDATE_MODE_FLAG}\` and \`${CODE_UPDATE_MAX_DELAY_FLAG}\` to \`cf deploy${modeFlag}\` instead${modeHint}.`
+				: `\`${sourcePath}\` can't be set in \`cloudflare.config.ts\`. To keep it, deploy with \`cf deploy${modeFlag} ${flags}\`${modeHint}.`,
+			{ sourcePath }
+		)
+	);
+}
+
 export function convertBindings(
 	source: UnknownRecord,
 	sourcePrefix: string,
 	imports: Set<string>,
-	report: (followUp: MigrationFollowUp, options?: { inline?: boolean }) => void
+	report: Report
 ): OutputObject | undefined {
 	const bindings = new Map<string, OutputValue>();
+	const workerName = typeof source.name === "string" ? source.name : "TODO";
+	const isPreview =
+		sourcePrefix === "previews" || sourcePrefix.endsWith(".previews");
 	const pathFor = (field: string, index?: number) =>
 		[sourcePrefix, field, index]
 			.filter((part) => part !== undefined && part !== "")
@@ -375,6 +599,43 @@ export function convertBindings(
 		["audience", "audience"],
 		["alg", "alg"],
 	]);
+
+	for (const [index, entry] of getRecords(
+		source,
+		"federated_credentials"
+	).entries()) {
+		const sourcePath = pathFor("federated_credentials", index);
+		const mappings =
+			typeof entry.provider === "string" &&
+			Object.hasOwn(FEDERATED_CREDENTIAL_OPTIONS, entry.provider)
+				? FEDERATED_CREDENTIAL_OPTIONS[entry.provider]
+				: undefined;
+		if (mappings === undefined) {
+			report(
+				createFollowUp(
+					"invalid-binding",
+					`The federated credential binding at \`${sourcePath}\` has no supported \`provider\` and was not migrated.`,
+					{ sourcePath }
+				)
+			);
+			continue;
+		}
+		imports.add("bindings");
+		addBinding(
+			bindings,
+			entry.binding,
+			call(
+				"bindings.federatedCredential",
+				optionsFromRecord(entry, [
+					["provider", "provider"],
+					...mappings,
+					["audience", "audience"],
+				])
+			),
+			sourcePath,
+			report
+		);
+	}
 	convertArrayBindings(
 		"vpc_services",
 		"binding",
@@ -503,76 +764,107 @@ export function convertBindings(
 		}
 
 		const service = { ...entry, service: worker };
+		const sourcePath = pathFor("services", index);
+		const options = optionsFromRecord(
+			service,
+			[
+				["service", "worker"],
+				["entrypoint", "exportName"],
+				["props", "props"],
+			],
+			true
+		);
 		imports.add("bindings");
 
-		addBinding(
-			bindings,
-			entry.binding,
-			call(
-				"bindings.worker",
-				optionsFromRecord(
-					service,
-					[
-						["service", "worker"],
-						["entrypoint", "exportName"],
-						["props", "props"],
-					],
-					true
-				)
-			),
-			pathFor("services", index),
-			report
-		);
+		if (
+			addBinding(
+				bindings,
+				entry.binding,
+				call("bindings.worker", options),
+				sourcePath,
+				report
+			) &&
+			typeof worker === "string" &&
+			worker === source.name
+		) {
+			reportSelfBinding(
+				{
+					binding: String(entry.binding),
+					exportName:
+						typeof entry.entrypoint === "string" ? entry.entrypoint : "default",
+					options,
+					previewIsolated: true,
+					sourcePath,
+				},
+				source,
+				report
+			);
+		}
 	}
 
 	const durableObjects = getRecord(source, "durable_objects");
 	if (durableObjects) {
-		reportUnsupportedOptions(
-			durableObjects,
-			["code_update_strategy"],
-			pathFor("durable_objects"),
-			report
-		);
+		if (isPreview) {
+			reportUnsupportedOptions(
+				durableObjects,
+				["code_update_strategy"],
+				pathFor("durable_objects"),
+				report
+			);
+		} else if (hasOwn(durableObjects, "code_update_strategy")) {
+			reportCodeUpdateStrategy(
+				durableObjects.code_update_strategy,
+				sourcePrefix,
+				report
+			);
+		}
 		for (const [index, entry] of getRecords(
 			durableObjects,
 			"bindings"
 		).entries()) {
 			let worker =
-				typeof entry.script_name === "string"
-					? entry.script_name
-					: typeof source.name === "string"
-						? source.name
-						: "TODO";
+				typeof entry.script_name === "string" ? entry.script_name : workerName;
 			if (typeof entry.environment === "string") {
 				worker = `${worker}-${entry.environment}`;
 			}
 
 			const sourcePath = pathFor(`durable_objects.bindings[${index}]`);
+			const options = optionsFromRecord(
+				{
+					export_name: entry.class_name,
+					worker,
+				},
+				[
+					["worker", "worker"],
+					["export_name", "exportName"],
+				]
+			);
 			imports.add("bindings");
 
-			addBinding(
+			const added = addBinding(
 				bindings,
 				entry.name,
-				call(
-					"bindings.durableObject",
-					optionsFromRecord(
-						{
-							export_name: entry.class_name,
-							worker,
-						},
-						[
-							["worker", "worker"],
-							["export_name", "exportName"],
-						]
-					)
-				),
+				call("bindings.durableObject", options),
 				sourcePath,
 				report
 			);
-			if (
-				typeof entry.class_name !== "string" ||
-				entry.class_name.length === 0
-			) {
+			if (typeof entry.class_name === "string" && entry.class_name.length > 0) {
+				if (added && worker === workerName) {
+					reportSelfBinding(
+						{
+							binding: String(entry.name),
+							exportName: entry.class_name,
+							options,
+							previewIsolated: true,
+							targetsDeployedNamespace:
+								isPreview && typeof entry.script_name !== "string",
+							sourcePath,
+						},
+						source,
+						report
+					);
+				}
+			} else {
 				report(
 					createFollowUp(
 						"durable-object-missing-class",
@@ -586,6 +878,7 @@ export function convertBindings(
 
 	const workflows = getRecords(source, "workflows");
 	if (workflows.length > 0) {
+		const exportedWorkflowNames = getExportedWorkflowNames(source);
 		for (const [index, entry] of workflows.entries()) {
 			const sourcePath = pathFor("workflows", index);
 			if (
@@ -607,32 +900,41 @@ export function convertBindings(
 			// defines, including one whose `script_name` names this Worker, also gets
 			// an `exports.workflow` entry (see convertExports).
 			const external = !isLocalWorkflow(entry, source);
-			const worker = external
-				? String(entry.script_name)
-				: typeof source.name === "string"
-					? source.name
-					: "TODO";
+			const worker = external ? String(entry.script_name) : workerName;
+			const options = optionsFromRecord(
+				{ name: entry.name, worker, export_name: entry.class_name },
+				[
+					["name", "name"],
+					["worker", "worker"],
+					["export_name", "exportName"],
+				]
+			);
 
 			imports.add("bindings");
-			addBinding(
+			const added = addBinding(
 				bindings,
 				entry.binding,
-				call(
-					"bindings.workflow",
-					optionsFromRecord(
-						{ name: entry.name, worker, export_name: entry.class_name },
-						[
-							["name", "name"],
-							["worker", "worker"],
-							["export_name", "exportName"],
-						]
-					)
-				),
+				call("bindings.workflow", options),
 				sourcePath,
 				report
 			);
 			if (external) {
 				reportUnsupportedOptions(entry, WORKFLOW_SETTINGS, sourcePath, report);
+			} else if (
+				added &&
+				exportedWorkflowNames.get(entry.class_name) === entry.name
+			) {
+				reportSelfBinding(
+					{
+						binding: String(entry.binding),
+						exportName: entry.class_name,
+						options,
+						previewIsolated: false,
+						sourcePath,
+					},
+					source,
+					report
+				);
 			}
 		}
 	}
@@ -674,6 +976,7 @@ export function convertBindings(
 		convertSingletonBinding("images", "binding", "bindings.images");
 	}
 	convertSingletonBinding("media", "binding", "bindings.media");
+	convertSingletonBinding("otlp", "binding", "bindings.otlp");
 	convertSingletonBinding("stream", "binding", "bindings.stream");
 
 	const versionMetadata = getRecord(source, "version_metadata");

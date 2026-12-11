@@ -19,8 +19,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Transform } from "node:stream";
 import { parentPort, workerData } from "node:worker_threads";
+import { gunzipSync } from "node:zlib";
 import { removeDir } from "@cloudflare/workers-utils/fs-helpers";
 import { z } from "zod";
+import {
+	getUploadPackEventType,
+	type UploadPackEventType,
+} from "../../workers/artifacts/events";
+import { ArtifactsHeaders } from "../../workers/artifacts/headers";
 import {
 	assertGitAvailable,
 	GitClient,
@@ -46,6 +52,19 @@ type InFlightGitRequest = {
 	generation: string;
 	abort: () => void;
 };
+/** Refs before and after a push, recorded under the repository lock. */
+type PushRefs = {
+	path: string;
+	generation: string;
+	before: Record<string, string>;
+	after: Record<string, string>;
+};
+/** Pushes whose refs the Worker has not read yet, by request ID. */
+type CompletedPushes = Map<string, PushRefs>;
+/** The Worker reads each push's refs straight away; this only bounds a leak. */
+const MAX_COMPLETED_PUSHES = 1000;
+/** Upload-pack requests only list ref OIDs; cap classification memory. */
+const MAX_UPLOAD_PACK_CAPTURE_BYTES = 16 * 1024 * 1024;
 const decoder = new TextDecoder();
 
 if (parentPort) {
@@ -126,13 +145,27 @@ const AdminRequestSchema = z.discriminatedUnion("action", [
 		offset: z.number().optional(),
 	}),
 	generatedRepo.extend({
+		action: z.literal("commitRange"),
+		after: z.string().regex(/^[0-9a-f]{40}$/),
+		before: z.string().regex(/^[0-9a-f]{40}$/),
+		limit: z.number().int().min(0),
+		maxWalk: z.number().int().min(0),
+	}),
+	generatedRepo.extend({
 		action: z.literal("abortPush"),
+		requestId: z.uuid(),
+	}),
+	generatedRepo.extend({
+		action: z.literal("pushRefs"),
 		requestId: z.uuid(),
 	}),
 ]);
 
 type AdminRequest = z.infer<typeof AdminRequestSchema>;
-type GitAction = Exclude<AdminRequest, { action: "abortPush" }>;
+type GitAction = Exclude<
+	AdminRequest,
+	{ action: "abortPush" } | { action: "pushRefs" }
+>;
 type CreateRequest = Extract<AdminRequest, { action: "create" }>;
 type ForkRequest = Extract<AdminRequest, { action: "fork" }>;
 type ImportRequest = Extract<AdminRequest, { action: "import" }>;
@@ -184,28 +217,58 @@ export async function startGitSidecar(root: string): Promise<GitSidecar> {
 	}
 }
 
+/** Shared state for one Git sidecar server instance. */
+type SidecarContext = {
+	root: string;
+	hooks: string;
+	locks: RepositoryLocks;
+	inFlight: Map<string, InFlightGitRequest>;
+	completedPushes: CompletedPushes;
+	signal: AbortSignal;
+};
+
+type GitRoute = {
+	kind: "infoRefs" | "uploadPack" | "receivePack";
+	namespace: string;
+	repository: string;
+	suffix: string;
+};
+
+type SidecarRoute = { kind: "admin" } | GitRoute;
+
+type GitRequestEnv = {
+	root: string;
+	hooks: string;
+	repoPath: string;
+	generation: string;
+	git: GitClient;
+	request: IncomingMessage;
+	response: ServerResponse;
+	pathInfo: string;
+	query: string;
+	signal: AbortSignal;
+};
+
 async function startGitServer(
 	root: string,
 	hooks: string,
 	secret: string
 ): Promise<GitSidecar> {
 	const shutdown = new AbortController();
-	const repositoryLocks: RepositoryLocks = new Map();
-	const inFlight = new Map<string, InFlightGitRequest>();
+	const ctx: SidecarContext = {
+		root,
+		hooks,
+		locks: new Map(),
+		inFlight: new Map(),
+		completedPushes: new Map(),
+		signal: shutdown.signal,
+	};
 	const server = createServer((request, response) => {
-		if (request.headers["x-local-artifacts-backend"] !== secret) {
+		if (request.headers[ArtifactsHeaders.BACKEND_SECRET] !== secret) {
 			response.writeHead(403).end("Forbidden");
 			return;
 		}
-		void handleRequest(
-			root,
-			hooks,
-			repositoryLocks,
-			inFlight,
-			request,
-			response,
-			shutdown.signal
-		).catch((error: unknown) => {
+		void handleRequest(ctx, request, response).catch((error: unknown) => {
 			if (response.headersSent) {
 				response.destroy(error instanceof Error ? error : undefined);
 			} else {
@@ -214,10 +277,10 @@ async function startGitServer(
 				response.writeHead(storageError ? 409 : tooLarge ? 413 : 500, {
 					"Content-Type": "text/plain",
 					...(storageError
-						? { "X-Local-Artifacts-Storage-Error": error.kind }
+						? { [ArtifactsHeaders.STORAGE_ERROR]: error.kind }
 						: {}),
 					...(tooLarge
-						? { "X-Local-Artifacts-Object-Error": "memory-limit" }
+						? { [ArtifactsHeaders.OBJECT_ERROR]: "memory-limit" }
 						: {}),
 				});
 				response.end(
@@ -271,80 +334,162 @@ function parseGitPath(pathname: string): {
 	return { namespace, repository, suffix: match[3] ?? "" };
 }
 
+function parseSidecarRoute(
+	method: string | undefined,
+	pathname: string
+): SidecarRoute | null {
+	if (pathname === adminPath) {
+		return { kind: "admin" };
+	}
+	const gitPath = parseGitPath(pathname);
+	if (!gitPath) {
+		return null;
+	}
+	if (method === "GET" && gitPath.suffix === "/info/refs") {
+		return { kind: "infoRefs", ...gitPath };
+	}
+	if (method === "POST" && gitPath.suffix === "/git-upload-pack") {
+		return { kind: "uploadPack", ...gitPath };
+	}
+	if (method === "POST" && gitPath.suffix === "/git-receive-pack") {
+		return { kind: "receivePack", ...gitPath };
+	}
+	return null;
+}
+
 // Native Git's CGI backend needs streaming Node requests and responses; keep
 // packfiles on node:http rather than buffering them through a Worker router.
 async function handleRequest(
-	root: string,
-	hooks: string,
-	locks: RepositoryLocks,
-	inFlight: Map<string, InFlightGitRequest>,
+	ctx: SidecarContext,
 	request: IncomingMessage,
-	response: ServerResponse,
-	signal: AbortSignal
+	response: ServerResponse
 ): Promise<void> {
 	const url = new URL(request.url ?? "/", "http://local-artifacts.invalid");
-	if (url.pathname === adminPath) {
-		await handleAdmin(root, locks, inFlight, request, response, signal);
-		return;
-	}
-	const gitPath = parseGitPath(url.pathname);
-	if (!gitPath) {
+	const route = parseSidecarRoute(request.method, url.pathname);
+	if (!route) {
 		response.writeHead(404).end("Not found");
 		return;
 	}
-	const { namespace, repository, suffix } = gitPath;
+	switch (route.kind) {
+		case "admin":
+			return handleAdmin(ctx, request, response);
+		case "infoRefs":
+			return handleGitRequest(ctx, route, url, request, response, (gitReq) =>
+				runGitHttpBackend(gitReq)
+			);
+		case "uploadPack":
+			return handleGitRequest(ctx, route, url, request, response, (gitReq) =>
+				runGitHttpBackend({ ...gitReq, classifyUploadPack: true })
+			);
+		case "receivePack":
+			return handleGitRequest(ctx, route, url, request, response, (gitReq) =>
+				handleReceivePack(ctx, gitReq)
+			);
+	}
+}
+
+async function handleGitRequest(
+	ctx: SidecarContext,
+	route: GitRoute,
+	url: URL,
+	request: IncomingMessage,
+	response: ServerResponse,
+	handler: (gitReq: GitRequestEnv) => Promise<void>
+): Promise<void> {
 	const contentLength = Number(request.headers["content-length"] ?? 0);
 	if (!Number.isFinite(contentLength) || contentLength > 256 * 1024 * 1024) {
 		response.writeHead(413).end("Request body too large");
 		return;
 	}
-	const path = repositoryPath(root, namespace, repository);
-	await withRepositoryLocks(locks, [path], async () => {
-		const generation = request.headers["x-local-artifacts-generation"];
-		const configured = await new GitClient(path, signal).generation();
-		if (typeof generation !== "string" || generation !== configured) {
+	const repoPath = repositoryPath(ctx.root, route.namespace, route.repository);
+	await withRepositoryLocks(ctx.locks, [repoPath], async () => {
+		const generation = request.headers[ArtifactsHeaders.GENERATION];
+		const git = new GitClient(repoPath, ctx.signal);
+		if (
+			typeof generation !== "string" ||
+			generation !== (await git.generation())
+		) {
 			response.writeHead(409).end("Repository generation changed");
 			return;
 		}
-		const requestId = request.headers["x-local-artifacts-request-id"];
-		const trackPush =
-			request.method === "POST" &&
-			suffix === "/git-receive-pack" &&
-			typeof requestId === "string" &&
-			/^[0-9a-f-]{36}$/.test(requestId);
-		try {
-			await runGitHttpBackend(
-				root,
-				hooks,
-				request,
-				response,
-				`/${repositoryDirectory(namespace, repository)}${suffix}`,
-				url.search.slice(1),
-				trackPush
-					? (abort) =>
-							inFlight.set(requestId, {
-								path,
-								generation,
-								abort,
-							})
-					: undefined,
-				signal
-			);
-		} finally {
-			if (trackPush) {
-				inFlight.delete(requestId);
-			}
-		}
+		await handler({
+			root: ctx.root,
+			hooks: ctx.hooks,
+			repoPath,
+			generation,
+			git,
+			request,
+			response,
+			pathInfo: `/${repositoryDirectory(route.namespace, route.repository)}${route.suffix}`,
+			query: url.search.slice(1),
+			signal: ctx.signal,
+		});
 	});
 }
 
+async function handleReceivePack(
+	ctx: SidecarContext,
+	gitReq: GitRequestEnv
+): Promise<void> {
+	const requestId = gitReq.request.headers[ArtifactsHeaders.REQUEST_ID];
+	const validRequestId =
+		typeof requestId === "string" && /^[0-9a-f-]{36}$/.test(requestId)
+			? requestId
+			: undefined;
+	if (!validRequestId) {
+		return runGitHttpBackend(gitReq);
+	}
+	// Refs read under the repository lock belong to this push alone: pushes to
+	// the same repository wait here, so a concurrent push cannot blur them.
+	const refsBefore = (await gitReq.git.state()).refs;
+	try {
+		await runGitHttpBackend({
+			...gitReq,
+			registerAbort: (abort) =>
+				ctx.inFlight.set(validRequestId, {
+					path: gitReq.repoPath,
+					generation: gitReq.generation,
+					abort,
+				}),
+		});
+	} finally {
+		ctx.inFlight.delete(validRequestId);
+		// Record the refs even if the push failed or was aborted: Git may
+		// already have updated some of them.
+		const refsAfter = await gitReq.git.state().then(
+			(state) => state.refs,
+			// Never mask the push's own outcome; its events are best-effort.
+			() => undefined
+		);
+		if (refsAfter !== undefined) {
+			recordPush(ctx.completedPushes, validRequestId, {
+				path: gitReq.repoPath,
+				generation: gitReq.generation,
+				before: refsBefore,
+				after: refsAfter,
+			});
+		}
+	}
+}
+
+function recordPush(
+	completedPushes: CompletedPushes,
+	requestId: string,
+	refs: PushRefs
+): void {
+	completedPushes.set(requestId, refs);
+	for (const oldest of completedPushes.keys()) {
+		if (completedPushes.size <= MAX_COMPLETED_PUSHES) {
+			break;
+		}
+		completedPushes.delete(oldest);
+	}
+}
+
 async function handleAdmin(
-	root: string,
-	locks: RepositoryLocks,
-	inFlight: Map<string, InFlightGitRequest>,
+	ctx: SidecarContext,
 	request: IncomingMessage,
-	response: ServerResponse,
-	signal: AbortSignal
+	response: ServerResponse
 ): Promise<void> {
 	if (request.method !== "POST") {
 		response.writeHead(405).end("Method not allowed");
@@ -353,9 +498,9 @@ async function handleAdmin(
 	const body = AdminRequestSchema.parse(
 		JSON.parse(decoder.decode(await readRequest(request)))
 	);
-	const repository = repositoryPath(root, body.namespace, body.name);
+	const repository = repositoryPath(ctx.root, body.namespace, body.name);
 	if (body.action === "abortPush") {
-		const active = inFlight.get(body.requestId);
+		const active = ctx.inFlight.get(body.requestId);
 		if (active?.path === repository && active.generation === body.generation) {
 			active.abort();
 		}
@@ -363,15 +508,34 @@ async function handleAdmin(
 		response.end("true");
 		return;
 	}
+	if (body.action === "pushRefs") {
+		// The push holds this lock until its refs are recorded, so waiting for
+		// it here means a finished push is never missed.
+		const refs = await withRepositoryLocks(
+			ctx.locks,
+			[repository],
+			async () => {
+				const recorded = ctx.completedPushes.get(body.requestId);
+				ctx.completedPushes.delete(body.requestId);
+				return recorded?.path === repository &&
+					recorded.generation === body.generation
+					? { before: recorded.before, after: recorded.after }
+					: null;
+			}
+		);
+		response.writeHead(200, { "Content-Type": "application/json" });
+		response.end(JSON.stringify(refs));
+		return;
+	}
 	const lockPaths = [repository];
 	if (body.action === "fork") {
-		lockPaths.push(repositoryPath(root, body.namespace, body.sourceName));
+		lockPaths.push(repositoryPath(ctx.root, body.namespace, body.sourceName));
 	}
-	await withRepositoryLocks(locks, lockPaths, async () => {
+	await withRepositoryLocks(ctx.locks, lockPaths, async () => {
 		const result = await handleAction(
-			root,
+			ctx.root,
 			body,
-			new GitClient(repository, signal)
+			new GitClient(repository, ctx.signal)
 		);
 		response.writeHead(200, { "Content-Type": "application/json" });
 		response.end(JSON.stringify(result));
@@ -427,6 +591,8 @@ async function handleAction(
 			return git.readFile(body.ref, body.path);
 		case "log":
 			return git.log(body.ref, body.limit, body.offset);
+		case "commitRange":
+			return git.commitRange(body.after, body.before, body.limit, body.maxWalk);
 	}
 }
 
@@ -440,18 +606,21 @@ function handleCreate(
 	);
 }
 
-function handleFork(
+async function handleFork(
 	root: string,
 	body: ForkRequest,
 	git: GitClient
-): Promise<RepositoryState> {
+): Promise<RepositoryState & { objects: number }> {
 	const { sourceName, sourceBranch } = body;
 	const source = git.withRepository(
 		repositoryPath(root, body.namespace, sourceName)
 	);
-	return withNewRepository(root, body, git, (staged) =>
-		staged.forkFrom(source, sourceBranch, body.defaultBranchOnly ?? true)
-	);
+	let objects = 0;
+	const state = await withNewRepository(root, body, git, async (staged) => {
+		await staged.forkFrom(source, sourceBranch, body.defaultBranchOnly ?? true);
+		objects = await staged.objectCount();
+	});
+	return { ...state, objects };
 }
 
 function handleImport(
@@ -567,16 +736,29 @@ function parseGitBackendHeaders(headerBytes: Buffer): {
 	return { status, headers };
 }
 
-async function runGitHttpBackend(
-	root: string,
-	hooks: string,
-	request: IncomingMessage,
-	response: ServerResponse,
-	pathInfo: string,
-	query: string,
-	registerAbort?: (abort: () => void) => void,
-	signal?: AbortSignal
-): Promise<void> {
+type GitHttpBackendOptions = {
+	root: string;
+	hooks: string;
+	request: IncomingMessage;
+	response: ServerResponse;
+	pathInfo: string;
+	query: string;
+	classifyUploadPack?: boolean;
+	registerAbort?: (abort: () => void) => void;
+	signal?: AbortSignal;
+};
+
+async function runGitHttpBackend({
+	root,
+	hooks,
+	request,
+	response,
+	pathInfo,
+	query,
+	classifyUploadPack = false,
+	registerAbort,
+	signal,
+}: GitHttpBackendOptions): Promise<void> {
 	return new Promise((resolve, reject) => {
 		const child = spawn(
 			"git",
@@ -614,6 +796,11 @@ async function runGitHttpBackend(
 		let settled = false;
 		let timedOut = false;
 		let uploadTooLarge = false;
+		const uploadChunks: Buffer[] | undefined = classifyUploadPack
+			? []
+			: undefined;
+		let uploadCapturedBytes = 0;
+		let uploadCaptureOverflow = false;
 		const timeout = setTimeout(() => {
 			timedOut = true;
 			stop();
@@ -677,6 +864,23 @@ async function runGitHttpBackend(
 			const { status, headers } = parseGitBackendHeaders(
 				header.subarray(0, index)
 			);
+			if (
+				status >= 200 &&
+				status < 300 &&
+				uploadChunks &&
+				!uploadCaptureOverflow
+			) {
+				const eventType = classifyUploadPackBody(
+					Buffer.concat(uploadChunks),
+					request.headers["content-encoding"]
+				);
+				if (eventType) {
+					headers[ArtifactsHeaders.UPLOAD_PACK_EVENT] = eventType;
+				}
+			}
+			if (uploadChunks) {
+				uploadChunks.length = 0;
+			}
 			response.writeHead(status, headers);
 			headersSent = true;
 			const remaining = header.subarray(index + separatorLength);
@@ -711,13 +915,30 @@ async function runGitHttpBackend(
 				finish();
 			}
 		});
-		const upload = limitGitUpload(256 * 1024 * 1024, () => {
-			uploadTooLarge = true;
-			if (!response.headersSent) {
-				response.writeHead(413).end("Request body too large");
-			}
-			stop();
-		});
+		const upload = limitGitUpload(
+			256 * 1024 * 1024,
+			() => {
+				uploadTooLarge = true;
+				if (!response.headersSent) {
+					response.writeHead(413).end("Request body too large");
+				}
+				stop();
+			},
+			uploadChunks
+				? (chunk) => {
+						if (uploadCaptureOverflow) {
+							return;
+						}
+						uploadCapturedBytes += chunk.length;
+						if (uploadCapturedBytes <= MAX_UPLOAD_PACK_CAPTURE_BYTES) {
+							uploadChunks.push(chunk);
+						} else {
+							uploadChunks.length = 0;
+							uploadCaptureOverflow = true;
+						}
+					}
+				: undefined
+		);
 		upload.on("error", () => {
 			request.unpipe(upload);
 			child.stdin.destroy();
@@ -726,9 +947,27 @@ async function runGitHttpBackend(
 	});
 }
 
+function classifyUploadPackBody(
+	body: Buffer,
+	contentEncoding: string | string[] | undefined
+): UploadPackEventType | undefined {
+	try {
+		const encoding = Array.isArray(contentEncoding)
+			? contentEncoding[0]
+			: contentEncoding;
+		const decoded =
+			encoding?.toLowerCase() === "gzip" ? gunzipSync(body) : body;
+		return getUploadPackEventType(decoded);
+	} catch {
+		// Git has already served the request; a malformed body must never fail it.
+		return undefined;
+	}
+}
+
 export function limitGitUpload(
 	maxBytes: number,
-	onLimit: () => void
+	onLimit: () => void,
+	onChunk?: (chunk: Buffer) => void
 ): Transform {
 	let received = 0;
 	return new Transform({
@@ -738,6 +977,7 @@ export function limitGitUpload(
 				onLimit();
 				callback(new Error("Git upload exceeds the request size limit"));
 			} else {
+				onChunk?.(chunk);
 				callback(null, chunk);
 			}
 		},

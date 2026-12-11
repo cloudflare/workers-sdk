@@ -1,6 +1,6 @@
 {
 	"name": "miniflare",
-	"version": "5.20261129.0-beta",
+	"version": "5.20261208.1",
 	"description": "Fun, full-featured, fully-local simulator for Cloudflare Workers",
 	"keywords": [
 		"cloudflare",
@@ -32,25 +32,28 @@
 	"scripts": {
 		"build": "node scripts/build.mjs && pnpm run types:build",
 		"capnp:workerd": "capnp-es node_modules/workerd/workerd.capnp -ots:src/runtime/config/generated --src-prefix=node_modules/workerd",
-		"check:generate-api": "node -r esbuild-register scripts/check-generate-api.ts",
-		"check:type": "tsc",
-		"clean": "node -r esbuild-register ../../tools/clean/clean.ts ./dist ./dist-types",
+		"check:generate-api": "node scripts/check-generate-api.mts",
+		"check:type": "tsrs",
+		"clean": "node ../../tools/clean/clean.ts ./dist ./dist-types",
 		"dev": "concurrently -n esbuild,typechk,typewrk -c yellow,blue,blue.dim \"node scripts/build.mjs --watch\" \"node scripts/types.mjs tsconfig.json --bundle --watch\" \"node scripts/types.mjs src/workers/tsconfig.json --watch\"",
 		"generate:api": "pnpm generate:openapi && pnpm generate:types",
-		"generate:openapi": "node -r esbuild-register scripts/filter-openapi.ts -i $OPENAPI_INPUT_PATH",
+		"generate:openapi": "node scripts/filter-openapi.mts -i $OPENAPI_INPUT_PATH",
 		"generate:types": "openapi-ts && oxfmt src/workers/local-explorer/openapi.local.json src/workers/local-explorer/generated",
 		"test": "vitest run",
-		"posttest": "node -r esbuild-register ../../tools/clean/clean.ts ./.tmp",
-		"test:ci": "pnpm run test",
+		"posttest": "node ../../tools/clean/clean.ts ./.tmp",
+		"test:ci": "node ../../tools/test/check-built-entry-points.ts miniflare && pnpm run test",
 		"types:build": "node scripts/types.mjs tsconfig.json --bundle && node scripts/types.mjs src/workers/tsconfig.json"
 	},
 	"dependencies": {
+		"@cloudflare/workers-types": "catalog:default",
 		"@cspotcode/source-map-support": "0.8.1",
+		"@types/ws": "8.5.10",
 		"sharp": "0.35.5",
 		"undici": "catalog:default",
 		"workerd": "catalog:default",
 		"ws": "catalog:default",
-		"youch": "4.1.0-beta.10"
+		"youch": "4.1.0-beta.10",
+		"zod": "catalog:default"
 	},
 	"devDependencies": {
 		"@aws-crypto/sha256-js": "^5.2.0",
@@ -63,12 +66,11 @@
 		"@cloudflare/local-explorer-ui": "workspace:*",
 		"@cloudflare/puppeteer": "^2.0.1",
 		"@cloudflare/workers-shared": "workspace:*",
-		"@cloudflare/workers-types": "catalog:default",
 		"@cloudflare/workers-utils": "workspace:*",
 		"@cloudflare/workflows-shared": "workspace:*",
 		"@hey-api/openapi-ts": "catalog:default",
 		"@microsoft/api-extractor": "^7.52.8",
-		"@puppeteer/browsers": "^3.2.6",
+		"@puppeteer/browsers": "3.2.6",
 		"@smithy/signature-v4": "^4.2.4",
 		"@types/debug": "^4.1.7",
 		"@types/estree": "^1.0.0",
@@ -77,7 +79,6 @@
 		"@types/node": "catalog:default",
 		"@types/stoppable": "^1.1.1",
 		"@types/which": "^2.0.1",
-		"@types/ws": "^8.5.7",
 		"acorn": "8.16.0",
 		"acorn-import-phases": "^1.0.4",
 		"acorn-walk": "8.3.5",
@@ -108,8 +109,7 @@
 		"ts-dedent": "^2.2.0",
 		"typescript": "catalog:default",
 		"vitest": "catalog:default",
-		"which": "^2.0.2",
-		"zod": "catalog:default"
+		"which": "^2.0.2"
 	},
 	"peerDependencies": {
 		"kerberos": "^2.0.0"
@@ -120,16 +120,12 @@
 		}
 	},
 	"engines": {
-		"node": ">=22.12.0"
+		"node": ">=22.19.0"
 	},
 	"volta": {
 		"extends": "../../package.json"
 	},
 	"workers-sdk": {
-		"prerelease": true,
-		"npmPrerelease": {
-			"tag": "beta",
-			"numbered": false
-		}
+		"prerelease": true
 	}
 }

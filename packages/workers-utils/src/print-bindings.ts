@@ -98,6 +98,10 @@ export function printBindings(
 	const vpc_services = extractBindingsOfType("vpc_service", bindings);
 	const vpc_networks = extractBindingsOfType("vpc_network", bindings);
 	const oidc_tokens = extractBindingsOfType("oidc_token", bindings);
+	const federated_credentials = extractBindingsOfType(
+		"federated_credential",
+		bindings
+	);
 	const analytics_engine_datasets = extractBindingsOfType(
 		"analytics_engine",
 		bindings
@@ -140,6 +144,7 @@ export function printBindings(
 	);
 	const flagship = extractBindingsOfType("flagship", bindings);
 	const realtimekit = extractBindingsOfType("realtimekit", bindings);
+	const otlp = extractBindingsOfType("otlp", bindings);
 	const media = extractBindingsOfType("media", bindings);
 	const worker_loaders = extractBindingsOfType("worker_loader", bindings);
 
@@ -427,6 +432,20 @@ export function printBindings(
 		);
 	}
 
+	if (federated_credentials.length > 0) {
+		output.push(
+			...federated_credentials.map((credential) => {
+				return {
+					name: credential.binding,
+					type: getBindingTypeFriendlyName("federated_credential"),
+					value: describeFederatedCredential(credential),
+					// Like oidc_tokens: there's no local signer.
+					mode: getMode(),
+				};
+			})
+		);
+	}
+
 	if (r2_buckets.length > 0) {
 		output.push(
 			...r2_buckets.map(({ binding, bucket_name, jurisdiction, remote }) => {
@@ -531,6 +550,24 @@ export function printBindings(
 						isSimulatedLocally:
 							remote && !context.remoteBindingsDisabled ? false : undefined,
 					}),
+				};
+			})
+		);
+	}
+
+	if (otlp.length > 0) {
+		output.push(
+			...otlp.map(({ binding, remote }) => {
+				const isRemote = resolveBindingRemote("otlp", remote, {
+					remoteBindingsDisabled: context.remoteBindingsDisabled,
+				});
+
+				return {
+					name: binding,
+					type: getBindingTypeFriendlyName("otlp"),
+					value: undefined,
+					// There is no local simulator, so without a remote session it's unsupported.
+					mode: getMode({ isSimulatedLocally: isRemote ? false : undefined }),
 				};
 			})
 		);
@@ -1080,4 +1117,42 @@ function createGetMode({
 
 		return `${isSimulatedLocally ? chalk.blue("local") : chalk.yellow("remote")}${connected === undefined ? "" : connected ? chalk.green(" [connected]") : chalk.red(" [not connected]")}`;
 	};
+}
+
+/**
+ * Describes a federated credential binding for a bindings table: its provider
+ * and what it acts as there, or the Cloud Run service it calls.
+ *
+ * @param credential - The binding's provider and fields, from config or the API
+ * @returns The provider, then the role, account or federation rule it names
+ */
+export function describeFederatedCredential(credential: {
+	provider?: string;
+	role_arn?: string;
+	service_account?: string;
+	workload_identity_provider?: string;
+	target_url?: string;
+	federation_rule_id?: string;
+	service_account_id?: string;
+}): string {
+	return `${credential.provider ?? ""}, ${federatedCredentialTarget(credential) ?? ""}`;
+}
+
+function federatedCredentialTarget(
+	credential: Parameters<typeof describeFederatedCredential>[0]
+): string | undefined {
+	switch (credential.provider) {
+		case "aws":
+			return credential.role_arn;
+		case "gcp":
+			return (
+				credential.target_url ??
+				credential.service_account ??
+				credential.workload_identity_provider
+			);
+		case "anthropic":
+			return credential.federation_rule_id;
+		default:
+			return credential.service_account_id;
+	}
 }

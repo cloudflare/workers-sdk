@@ -1,22 +1,26 @@
 import type { CloudflareConfig, ContainerConfig, WorkerConfig } from "./types";
 
+/** The context passed to config functions. */
 export interface ConfigContext {
-	/** Whether the config is being evaluated for a Preview build. */
+	/**
+	 * Whether the config is evaluated for a
+	 * [Preview](https://developers.cloudflare.com/workers/previews/).
+	 */
 	isPreview: boolean;
 
 	/**
-	 * The mode the config is being evaluated in.
-	 * Set via the `--mode` CLI flag.
-	 * In Vite the mode defaults to `development` in `vite dev` and `production` in `vite build` ([more info](https://vite.dev/guide/env-and-mode.html#modes)).
-	 * In Wrangler the mode defaults to `undefined`.
+	 * The [mode](https://developers.cloudflare.com/cf/projects/cloudflare-config/#select-a-mode)
+	 * that the config is evaluated in, such as `"staging"`, set with the `--mode`
+	 * flag. Without the flag, Vite defaults to `"development"` when developing
+	 * and `"production"` when building, the Vitest integration defaults to
+	 * `"test"`, and other tools leave it `undefined`.
 	 */
 	mode: string | undefined;
 }
 
 /**
- * A configuration value, promise, or factory. Factories can be passed directly
- * for automatic resolution with the current context or called explicitly with
- * another context before they are used.
+ * A config as an object, a promise, or a function that receives the
+ * `ConfigContext` and returns an object or a promise.
  */
 export type ConfigInput<T> =
 	| T
@@ -131,28 +135,49 @@ type CheckedConfig<TInput, TConfig> = [ConfigInput<TConfig>] extends [TInput]
 	? unknown
 	: ContextualConfig<TInput, TConfig>;
 
+/** A Container definition, as accepted by `defineContainer`. */
 export type ContainerDefinition<T extends ContainerConfig = ContainerConfig> =
 	ConfigInput<T>;
 
+/** A Worker definition, as accepted by `defineWorker`. */
 export type WorkerDefinition<T extends WorkerConfig = WorkerConfig> =
 	ConfigInput<T>;
 
-/** A Worker name, value, promise, or context-aware factory. */
+/** A Worker name or definition. */
 export type WorkerReference = string | WorkerDefinition;
 
 /**
- * Used to define the default export in `cloudflare.config.ts`.
+ * Defines the default export of `cloudflare.config.ts`. Accepts the config as
+ * an object, a promise, or a function that receives the `ConfigContext`.
+ * Refer to
+ * [Programmatic configuration](https://developers.cloudflare.com/cf/projects/cloudflare-config/).
  *
  * @example
- * ```typescript
- * import { defineConfig } from "@cloudflare/config";
+ * ```ts
+ * import { defineConfig } from "cf/config";
+ * import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
  *
  * export default defineConfig({
  *   worker: {
  *     name: "my-worker",
- *     compatibilityDate: "2026-09-17",
+ *     compatibilityDate: "2026-12-01",
+ *     entrypoint,
  *   },
  * });
+ * ```
+ *
+ * @example
+ * ```ts
+ * import { defineConfig } from "cf/config";
+ * import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
+ *
+ * export default defineConfig(({ mode }) => ({
+ *   worker: {
+ *     name: mode === "staging" ? "my-worker-staging" : "my-worker",
+ *     compatibilityDate: "2026-12-01",
+ *     entrypoint,
+ *   },
+ * }));
  * ```
  */
 export function defineConfig<
@@ -162,15 +187,32 @@ export function defineConfig<
 }
 
 /**
- * Define a Container.
+ * Defines a Container that can be referenced from a Durable Object export.
  *
  * @example
- * ```typescript
- * import { defineContainer } from "@cloudflare/config";
+ * ```ts
+ * import { defineConfig, defineContainer, exports } from "cf/config";
+ * import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
  *
- * const container = defineContainer({
- *   name: "my-container",
- *   image: { dockerfile: "./Dockerfile" },
+ * const sandbox = defineContainer({
+ *   name: "sandbox",
+ *   schedulingPolicy: "durable-object",
+ *   images: { base: { dockerfile: "./Dockerfile" } },
+ * });
+ *
+ * export default defineConfig({
+ *   worker: {
+ *     name: "my-worker",
+ *     compatibilityDate: "2026-12-01",
+ *     entrypoint,
+ *     exports: {
+ *       Sandbox: exports.durableObject({
+ *         storage: "sqlite",
+ *         container: sandbox,
+ *       }),
+ *     },
+ *   },
+ *   containers: [sandbox],
  * });
  * ```
  */
@@ -181,15 +223,35 @@ export function defineContainer<
 }
 
 /**
- * Define a Worker.
+ * Defines a Worker. Bindings that reference the definition are checked against
+ * the Worker's exports.
  *
  * @example
- * ```typescript
- * import { defineWorker } from "@cloudflare/config";
+ * ```ts
+ * // api/cloudflare.config.ts
+ * import { defineConfig, defineWorker } from "cf/config";
+ * import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
  *
- * const worker = defineWorker({
- *   name: "my-worker",
- *   compatibilityDate: "2026-09-17",
+ * export const api = defineWorker({
+ *   name: "api",
+ *   entrypoint,
+ *   compatibilityDate: "2026-12-01",
+ * });
+ *
+ * export default defineConfig({ worker: api });
+ * ```
+ *
+ * ```ts
+ * // web/cloudflare.config.ts
+ * import { bindings, defineConfig } from "cf/config";
+ * import { api } from "../api/cloudflare.config.ts";
+ *
+ * export default defineConfig({
+ *   worker: {
+ *     name: "web",
+ *     compatibilityDate: "2026-12-01",
+ *     env: { API: bindings.worker({ worker: api, exportName: "Admin" }) },
+ *   },
  * });
  * ```
  */

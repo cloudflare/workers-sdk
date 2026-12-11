@@ -24,6 +24,10 @@ describe("getRemoteBindings", () => {
 						id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
 						dev: { remote: true },
 					},
+					OTLP: {
+						type: "otlp",
+						dev: { remote: true },
+					},
 				},
 			})
 		).toEqual({
@@ -44,6 +48,10 @@ describe("getRemoteBindings", () => {
 			RTK: {
 				type: "realtimekit",
 				app_id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+				remote: true,
+			},
+			OTLP: {
+				type: "otlp",
 				remote: true,
 			},
 		});

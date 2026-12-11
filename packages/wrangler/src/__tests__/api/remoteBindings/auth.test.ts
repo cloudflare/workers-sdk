@@ -1,4 +1,4 @@
-import { assert, describe, it, vi } from "vitest";
+import { describe, it, vi } from "vitest";
 import { getDefaultRemoteBindingsAuth } from "../../../api/remoteBindings/auth";
 import { createAuthForProfile } from "../../../user";
 
@@ -33,13 +33,12 @@ describe("getDefaultRemoteBindingsAuth", () => {
 		expect(key).toBe(JSON.stringify(["/project", "configured-account-id"]));
 		// The profile is only resolved once a session needs credentials
 		expect(mocks.resolveProfile).not.toHaveBeenCalled();
-		assert(typeof hook === "function");
 
-		await expect(hook()).resolves.toEqual({
+		await expect(hook({ complianceRegion: undefined })).resolves.toEqual({
 			accountId: "selected-account-id",
 			apiToken: { apiToken: "test-token" },
 		});
-		await hook();
+		await hook({ complianceRegion: "fedramp_high" });
 
 		expect(mocks.resolveProfile).toHaveBeenCalledOnce();
 		expect(mocks.resolveProfile).toHaveBeenCalledWith({ cwd: "/project" });
@@ -47,6 +46,11 @@ describe("getDefaultRemoteBindingsAuth", () => {
 		expect(createAuthForProfile).toHaveBeenCalledWith("work");
 		expect(mocks.auth.requireAuth).toHaveBeenCalledWith({
 			account_id: "configured-account-id",
+		});
+		// It authenticates in the session's region
+		expect(mocks.auth.requireAuth).toHaveBeenLastCalledWith({
+			account_id: "configured-account-id",
+			compliance_region: "fedramp_high",
 		});
 	});
 });

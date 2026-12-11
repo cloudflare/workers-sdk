@@ -1,7 +1,7 @@
 import {
 	COMPLIANCE_REGION_CONFIG_UNKNOWN,
 	getCloudflareApiBaseUrl,
-	toApiComplianceRegion,
+	resolveCfComplianceRegion,
 } from "@cloudflare/workers-utils/compliance";
 import { UserError } from "@cloudflare/workers-utils/errors";
 import {
@@ -80,13 +80,13 @@ export async function prepareContainerImagesForCfConfig(options: {
 	logger: ViteLogger;
 	operation?: string;
 }): Promise<void> {
-	const complianceRegion = toApiComplianceRegion(
-		options.settings.complianceRegion
-	);
-	const complianceConfig =
-		complianceRegion === undefined
-			? undefined
-			: { compliance_region: complianceRegion };
+	// `CLOUDFLARE_COMPLIANCE_REGION` and `CLOUDFLARE_ACCOUNT_ID` take precedence
+	// over the configured settings, as in `cf`
+	const complianceConfig: ComplianceConfig = {
+		compliance_region: resolveCfComplianceRegion(
+			options.settings.complianceRegion
+		),
+	};
 	let containerOptions = options.containerOptions;
 	const hasCloudflareRegistryImages = containerOptions.some(
 		(containerOption) =>
@@ -97,7 +97,7 @@ export async function prepareContainerImagesForCfConfig(options: {
 	if (hasCloudflareRegistryImages) {
 		const apiToken = process.env.CLOUDFLARE_API_TOKEN;
 		const accountId =
-			options.settings.accountId ?? process.env.CLOUDFLARE_ACCOUNT_ID;
+			process.env.CLOUDFLARE_ACCOUNT_ID || options.settings.accountId;
 
 		if (!apiToken || !accountId) {
 			throw new UserError(
