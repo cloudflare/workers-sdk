@@ -63,11 +63,6 @@ jobs:
         # from a (potentially poisoned) cache. The install action never caches
         # the pnpm store, so packages always come from the registry.
         uses: ./.github/actions/install-dependencies
-        with:
-          # The action comes from the checked-out PR. Hotfixes for older release
-          # branches still get an action that caches the pnpm store unless this
-          # is set; newer actions ignore it with a warning.
-          disable-cache: "true"
 
       - name: Build all packages
         run: pnpm run build
