@@ -473,6 +473,14 @@ function maybeLogRequest(
 	ctx: ExecutionContext,
 	startTime: number
 ): Response {
+	// When logging is disabled, only rebuild the response if there is a header to
+	// strip, so unrelated responses pass through untouched
+	if (
+		!env[CoreBindings.LOG_REQUESTS] &&
+		!res.headers.has(ADDITIONAL_RESPONSE_LOG_HEADER_NAME)
+	) {
+		return res;
+	}
 	res = new Response(res.body, res); // Ensure mutable headers
 	const additionalResponseLog = res.headers.get(
 		ADDITIONAL_RESPONSE_LOG_HEADER_NAME
