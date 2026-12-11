@@ -703,6 +703,92 @@ describe("createTestServer", () => {
 		await expect(resetResponse.text()).resolves.toBe("initial missing");
 	});
 
+	it("resets storage in place, and restarts with a fresh runtime", async ({
+		expect,
+		onTestFailed,
+	}) => {
+		await writeBuild({
+			projectDir: ".",
+			workers: {
+				default: {
+					config: {
+						name: "reset-worker",
+						exports: { Counter: { type: "durable-object", storage: "sqlite" } },
+						env: {
+							STORE: { type: "kv", id: "test-store" },
+							COUNTER: {
+								type: "durable-object",
+								worker: "reset-worker",
+								exportName: "Counter",
+							},
+						},
+					},
+					script: `
+					import { DurableObject } from "cloudflare:workers";
+
+					export class Counter extends DurableObject {
+						increment() {
+							const count = (this.ctx.storage.kv.get("count") ?? 0) + 1;
+							this.ctx.storage.kv.put("count", count);
+							return count;
+						}
+					}
+
+					let requests = 0;
+					export default {
+						async fetch(request, env) {
+							requests += 1;
+							if (new URL(request.url).pathname === "/set") {
+								await env.STORE.put("key", "value");
+							}
+							return Response.json({
+								requests,
+								stored: await env.STORE.get("key"),
+								count: await env.COUNTER.get(env.COUNTER.idFromName("counter")).increment(),
+							});
+						}
+					};
+				`,
+				},
+			},
+		});
+
+		const server = createTestServer({ workers: [{ projectDir: "." }] });
+		onTestFinished(server.close);
+		onTestFailed(server.debug);
+
+		const { url } = await server.listen();
+		const setResponse = await server.fetch("/set");
+		await expect(setResponse.json()).resolves.toEqual({
+			requests: 1,
+			stored: "value",
+			count: 1,
+		});
+
+		await server.reset();
+
+		expect((await server.listen()).url.href).toBe(url.href);
+		await expect(
+			server.getWorker().listDurableObjectIds("Counter")
+		).resolves.toEqual([]);
+		// The Worker's module-level state is kept
+		const resetResponse = await server.fetch("/");
+		await expect(resetResponse.json()).resolves.toEqual({
+			requests: 2,
+			stored: null,
+			count: 1,
+		});
+
+		await server.restart();
+
+		const restartResponse = await server.fetch("/");
+		await expect(restartResponse.json()).resolves.toEqual({
+			requests: 1,
+			stored: null,
+			count: 1,
+		});
+	});
+
 	it("accesses Durable Objects by export name", async ({
 		expect,
 		onTestFailed,
@@ -1101,10 +1187,10 @@ describe("createTestServer", () => {
 			response: "mock-ai:2",
 		});
 
-		await server.reset();
+		await server.restart();
 
-		const resetAppResponse = await server.getWorker("app-worker").fetch("/");
-		await expect(resetAppResponse.json()).resolves.toEqual({
+		const restartAppResponse = await server.getWorker("app-worker").fetch("/");
+		await expect(restartAppResponse.json()).resolves.toEqual({
 			model: "@cf/test/model",
 			prompt: "What should the test return?",
 			response: "mock-ai:1",
@@ -1821,8 +1907,8 @@ describe("createTestServer", () => {
 		server.debug();
 		expect(normalizeDebugOutput(logs.getAndClearOut())).toMatchInlineSnapshot(`
 			"--------------- debug logs ---------------
-			<timestamp> [server] startup - started
-			<timestamp> [server] startup - completed"
+			<timestamp> [server] reset - started
+			<timestamp> [server] reset - completed"
 		`);
 
 		await server.update((options) => ({
@@ -1834,8 +1920,8 @@ describe("createTestServer", () => {
 		server.debug();
 		expect(normalizeDebugOutput(logs.getAndClearOut())).toMatchInlineSnapshot(`
 			"--------------- debug logs ---------------
-			<timestamp> [server] startup - started
-			<timestamp> [server] startup - completed
+			<timestamp> [server] reset - started
+			<timestamp> [server] reset - completed
 			<timestamp> [server] update - started
 			<timestamp> [server] update - completed"
 		`);
@@ -1846,8 +1932,8 @@ describe("createTestServer", () => {
 		server.debug();
 		expect(normalizeDebugOutput(logs.getAndClearOut())).toMatchInlineSnapshot(`
 			"--------------- debug logs ---------------
-			<timestamp> [server] startup - started
-			<timestamp> [server] startup - completed
+			<timestamp> [server] reset - started
+			<timestamp> [server] reset - completed
 			<timestamp> [server] update - started
 			<timestamp> [server] update - completed
 			<timestamp> [server] teardown - started

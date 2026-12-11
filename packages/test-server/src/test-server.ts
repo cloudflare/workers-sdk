@@ -321,7 +321,7 @@ export type TestServer = {
 	/**
 	 * Starts the server and returns its current URL.
 	 * Calling this more than once returns the same running session until the
-	 * server is closed or reset.
+	 * server is closed or restarted.
 	 *
 	 * If no options were passed to `createTestServer()`, call `update(options)`
 	 * before starting the server.
@@ -379,8 +379,8 @@ export type TestServer = {
 		name?: string
 	): WorkerHandle<WorkerEnv<ConfigModule>, WorkerMainModule<ConfigModule>>;
 	/**
-	 * Returns captured Workers runtime logs since the current session
-	 * started or `clearLogs()` was last called.
+	 * Returns captured Workers runtime logs since the server last started or
+	 * was reset, or since `clearLogs()` was last called.
 	 */
 	getLogs(): WorkerdStructuredLog[];
 	/**
@@ -407,10 +407,21 @@ export type TestServer = {
 			| ((currentOptions: TestServerOptions) => TestServerOptions)
 	): Promise<void>;
 	/**
-	 * Restores the server to the options used when the current session first
-	 * started. Storage is recreated, and the server URL may change after reset.
+	 * Deletes all local storage without restarting the Workers runtime: KV, R2,
+	 * D1 and Cache data, Durable Objects, Workflow instances, queued messages
+	 * and stored emails. Running Durable Objects and Workflow instances are
+	 * stopped, and captured logs are cleared. Workers keep their module-level
+	 * state, and the server URL stays the same.
+	 *
+	 * If `update()` changed the options, this restarts the server with the
+	 * options used when the current session first started, as `restart()` does.
 	 */
 	reset(): Promise<void>;
+	/**
+	 * Restarts the Workers runtime with the options used when the current
+	 * session first started. Storage is recreated, and the server URL may change.
+	 */
+	restart(): Promise<void>;
 	/**
 	 * Stops the server and releases all runtime resources.
 	 */
@@ -705,6 +716,18 @@ export function createTestServer(options?: TestServerOptions): TestServer {
 		}
 
 		return await startPromise;
+	}
+
+	async function restartSession(session: ServerSession) {
+		assert(
+			initialOptions,
+			"Test server has not been started. Start it with server.listen() before calling this method."
+		);
+
+		await teardownSession(session);
+		currentOptions = initialOptions;
+
+		await startServerSession();
 	}
 
 	async function getRuntimeMiniflare(session: ServerSession) {
@@ -1069,15 +1092,26 @@ export function createTestServer(options?: TestServerOptions): TestServer {
 		async reset() {
 			const session = await resolveSession();
 
-			assert(
-				initialOptions,
-				"Test server has not been started. Start it with server.listen() before calling this method."
-			);
+			// Only a restart can restore the options `update()` changed
+			if (currentOptions !== initialOptions) {
+				await restartSession(session);
+				return;
+			}
 
-			await teardownSession(session);
-			currentOptions = initialOptions;
-
-			await startServerSession();
+			workerdLogs = [];
+			debugLogs = [];
+			debugLog("reset - started");
+			try {
+				const miniflare = await getRuntimeMiniflare(session);
+				await miniflare.unsafeResetStorage();
+				debugLog("reset - completed");
+			} catch (error) {
+				debugLog("reset - failed");
+				throw error;
+			}
+		},
+		async restart() {
+			await restartSession(await resolveSession());
 		},
 		async close() {
 			if (startPromise) {
