@@ -770,6 +770,15 @@ export interface OidcTokenBindingOptions {
 	 * @default "ES256"
 	 */
 	alg?: "ES256" | "RS256";
+	/**
+	 * The `typ` header of the tokens. Use `"oauth-wag+jwt"` for a Workload
+	 * Authorization Grant, which an OAuth authorization server accepts in place
+	 * of a stored credential. The audience is then that server's issuer, an
+	 * `https` URL.
+	 *
+	 * @default "JWT"
+	 */
+	typ?: "JWT" | "oauth-wag+jwt";
 }
 
 /**

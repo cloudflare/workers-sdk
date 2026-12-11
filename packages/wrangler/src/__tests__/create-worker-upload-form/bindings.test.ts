@@ -484,6 +484,23 @@ describe("createWorkerUploadForm — bindings", () => {
 				alg: "RS256",
 			});
 		});
+
+		it("should include typ when set", ({ expect }) => {
+			const bindings: StartDevWorkerInput["bindings"] = {
+				AS_GRANT: {
+					type: "oidc_token",
+					audience: "https://auth.example.com",
+					typ: "oauth-wag+jwt",
+				},
+			};
+			const form = createWorkerUploadForm(createEsmWorker(), bindings);
+			expect(getBindings(form)).toContainEqual({
+				name: "AS_GRANT",
+				type: "oidc_token",
+				audience: "https://auth.example.com",
+				typ: "oauth-wag+jwt",
+			});
+		});
 	});
 
 	describe("federated_credential bindings", () => {

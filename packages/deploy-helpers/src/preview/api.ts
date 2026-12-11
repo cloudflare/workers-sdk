@@ -58,6 +58,7 @@ export interface Binding {
 	network_id?: string;
 	audience?: string;
 	alg?: string;
+	typ?: string;
 	// A federated_credential binding's provider and its fields.
 	provider?: string;
 	role_arn?: string;

@@ -2050,6 +2050,26 @@ describe("oidc-token bindings", () => {
 			}).success
 		).toBe(false);
 	});
+
+	it.for(["JWT", "oauth-wag+jwt"])("accepts a typ of %s", (typ, { expect }) => {
+		expect(
+			BindingSchema.safeParse({
+				type: "oidc-token",
+				audience: "https://auth.example.com",
+				typ,
+			}).success
+		).toBe(true);
+	});
+
+	it("rejects a typ other than JWT or oauth-wag+jwt", ({ expect }) => {
+		expect(
+			BindingSchema.safeParse({
+				type: "oidc-token",
+				audience: "https://auth.example.com",
+				typ: "at+jwt",
+			}).success
+		).toBe(false);
+	});
 });
 
 describe("otlp bindings", () => {

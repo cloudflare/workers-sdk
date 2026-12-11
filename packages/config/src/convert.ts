@@ -632,6 +632,7 @@ function convertBindingsAndAssets(
 						binding: name,
 						audience: binding.audience,
 						alg: binding.alg,
+						typ: binding.typ,
 					})
 				);
 				break;

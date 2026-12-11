@@ -438,9 +438,9 @@ export function getBindingValue(binding: Binding): string {
 		case "vpc_service":
 			return String(binding.service_id ?? "");
 		case "oidc_token":
-			return binding.alg
-				? `${binding.audience}, ${binding.alg}`
-				: String(binding.audience ?? "");
+			return [binding.audience, binding.alg, binding.typ]
+				.filter(Boolean)
+				.join(", ");
 		case "federated_credential":
 			return describeFederatedCredential(binding);
 		case "send_email":
@@ -699,6 +699,7 @@ function extractBindings(
 			type: "oidc_token",
 			audience: token.audience,
 			...(token.alg !== undefined && { alg: token.alg }),
+			...(token.typ !== undefined && { typ: token.typ }),
 		};
 	}
 
