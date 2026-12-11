@@ -401,6 +401,31 @@ test("Miniflare: can use localhost as host", async ({ expect }) => {
 	expect(await res.text()).toBe("body");
 });
 
+test("Miniflare: strips X-Mf-Additional-Response-Log header regardless of logRequests", async ({
+	expect,
+}) => {
+	for (const logRequests of [true, false]) {
+		const mf = new Miniflare({
+			logRequests,
+			workers: [
+				{
+					config: {
+						name: "",
+						compatibilityDate: "2026-09-04",
+						manifest: singleModuleManifest(
+							`export default { fetch() { return new Response("ok", { headers: { "X-Mf-Additional-Response-Log": "extra" } }); } }`
+						),
+					},
+				},
+			],
+		});
+		useDispose(mf);
+		const res = await mf.dispatchFetch("http://localhost/");
+		expect(await res.text()).toBe("ok");
+		expect(res.headers.has("X-Mf-Additional-Response-Log")).toBe(false);
+	}
+});
+
 test("Miniflare: replaces loopback startup error handler with persistent error logging", async ({
 	expect,
 	onTestFinished,

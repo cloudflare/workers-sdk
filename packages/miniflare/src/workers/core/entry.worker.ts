@@ -477,9 +477,13 @@ function maybeLogRequest(
 	const additionalResponseLog = res.headers.get(
 		ADDITIONAL_RESPONSE_LOG_HEADER_NAME
 	);
+	// Always strip the internal header, even when request logging is disabled
 	res.headers.delete(ADDITIONAL_RESPONSE_LOG_HEADER_NAME);
 
-	if (env[CoreBindings.JSON_LOG_LEVEL] < LogLevel.INFO) {
+	if (
+		!env[CoreBindings.LOG_REQUESTS] ||
+		env[CoreBindings.JSON_LOG_LEVEL] < LogLevel.INFO
+	) {
 		return res;
 	}
 
@@ -699,9 +703,7 @@ const handler = {
 							ctx
 						)
 				);
-				if (env[CoreBindings.LOG_REQUESTS]) {
-					response = maybeLogRequest(request, response, env, ctx, startTime);
-				}
+				response = maybeLogRequest(request, response, env, ctx, startTime);
 				return response;
 			}
 
@@ -719,9 +721,7 @@ const handler = {
 				response = await maybePrettifyError(request, response, env);
 			}
 			response = ensureAcceptableEncoding(clientAcceptEncoding, response);
-			if (env[CoreBindings.LOG_REQUESTS]) {
-				response = maybeLogRequest(request, response, env, ctx, startTime);
-			}
+			response = maybeLogRequest(request, response, env, ctx, startTime);
 			return response;
 		} catch (e: any) {
 			return new Response(e?.stack ?? String(e), { status: 500 });
