@@ -299,27 +299,17 @@ describe("wrangler secret", () => {
 				{ description: "nothing is piped in", chunks: [] },
 				{ description: "only whitespace is piped in", chunks: [" \n", "\t\n"] },
 			])(
-				"should error, and upload nothing, if $description",
+				"should warn, and still upload an empty secret, if $description",
 				async ({ chunks }, { expect }) => {
 					// Stdin ends after these chunks, as it does at once when nothing is piped in.
 					mockStdIn.send(...chunks);
-					let putRequestMade = false;
-					msw.use(
-						http.put(
-							"*/accounts/:accountId/workers/scripts/:scriptName/secrets",
-							() => {
-								putRequestMade = true;
-								return HttpResponse.json(createFetchResult(null));
-							}
-						)
-					);
-					await expect(
-						runWrangler("secret put the-key --name script-name")
-					).rejects.toThrow(/stdin/i);
+					mockPutRequest(expect, { name: "the-key", text: "" });
+					await runWrangler("secret put the-key --name script-name");
 
-					expect(putRequestMade).toBe(false);
-					expect(std.out).not.toContain("Creating the secret");
-					expect(std.out).not.toContain("Success");
+					expect(std.warn).toContain(
+						"No secret value was provided on stdin, so the secret will be set to an empty string."
+					);
+					expect(std.out).toContain("Success! Uploaded secret the-key");
 				}
 			);
 
