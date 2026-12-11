@@ -1,6 +1,6 @@
 import { bindings } from "../bindings";
 import { defineConfig } from "../definition";
-import * as entrypoint from "./env-dependent-entrypoint";
+import * as entrypoint from "./fixtures/env-dependent-entrypoint";
 import type { InferEnv, UnwrapConfig } from "../inference";
 
 type Equal<T, U> =
