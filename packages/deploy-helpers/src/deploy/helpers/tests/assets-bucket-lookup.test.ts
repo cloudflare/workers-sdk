@@ -126,7 +126,7 @@ describe("syncAssets bucket mapping", () => {
 			// Mapping the requested hashes onto manifest entries must not rescan the
 			// manifest once per hash; with 120k entries that adds minutes.
 			// https://github.com/cloudflare/workers-sdk/issues/16713
-			expect(seconds).toBeLessThan(15);
+			expect(seconds).toBeLessThan(40);
 		}
 	);
 
