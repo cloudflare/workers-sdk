@@ -1,5 +1,12 @@
 # @cloudflare/autoconfig
 
+## 0.19.1
+
+### Patch Changes
+
+- Updated dependencies [[`26dd075`](https://github.com/cloudflare/workers-sdk/commit/26dd0757009600601694c8ab999c5ce9f15a8e6a)]:
+  - @cloudflare/config@1.1.1
+
 ## 0.19.0
 
 ### Minor Changes
