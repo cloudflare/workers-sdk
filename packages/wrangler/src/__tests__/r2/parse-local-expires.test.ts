@@ -17,6 +17,12 @@ describe("parseLocalExpires", () => {
 		["+123", 123],
 		["1792966000000.0", 1792966000000],
 		["1.9", 1],
+		["1792966000000.9999", 1792966000000],
+		[
+			"2026-10-21T07:28:00,123456789+00:00",
+			Date.UTC(2026, 9, 21, 7, 28, 0, 123),
+		],
+		["2026-10-21T07:28:00+0200", Date.UTC(2026, 9, 21, 5, 28)],
 	] as const)("reads %j as %d", ([expires, expected], { expect }) => {
 		expect(parseLocalExpires(expires, LABEL)).toBe(expected);
 	});

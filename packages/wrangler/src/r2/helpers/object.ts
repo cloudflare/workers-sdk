@@ -255,11 +255,12 @@ const IMF_FIXDATE =
 
 /**
  * An ISO 8601 date, e.g. "2026-10-21", or a date-time with an explicit time
- * zone, e.g. "2026-10-21T07:28:00Z". A date-time without a time zone is left
- * out, as it would be read in the machine's local time zone.
+ * zone, e.g. "2026-10-21T07:28:00Z" or "2026-10-21T07:28:00,123+0200". A
+ * date-time without a time zone is left out, as it would be read in the
+ * machine's local time zone.
  */
 const ISO_8601 =
-	/^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})(T(?<hour>\d{2}):(?<minute>\d{2})(:(?<second>\d{2})(\.(?<fraction>\d+))?)?(Z|(?<offsetSign>[+-])(?<offsetHour>\d{2}):(?<offsetMinute>\d{2})))?$/;
+	/^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})(T(?<hour>\d{2}):(?<minute>\d{2})(:(?<second>\d{2})([.,](?<fraction>\d+))?)?(Z|(?<offsetSign>[+-])(?<offsetHour>\d{2}):?(?<offsetMinute>\d{2})))?$/;
 
 /**
  * Builds the time named by the fields of a date matched by `IMF_FIXDATE` or
@@ -337,8 +338,9 @@ export function parseLocalExpires(
 	const value = expires.trim();
 	let time = Number.NaN;
 	if (/^[+-]?\d+(\.\d+)?$/.test(value)) {
-		// Truncated toward zero, as the `parseInt()` this replaced read it.
-		const milliseconds = Math.trunc(Number(value));
+		// Only the whole part is read, as the `parseInt()` this replaced did, so a
+		// long fraction can't round the value up.
+		const milliseconds = Number(value.split(".")[0]);
 		if (
 			Number.isSafeInteger(milliseconds) &&
 			!Number.isNaN(new Date(milliseconds).getTime())
