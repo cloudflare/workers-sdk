@@ -1,5 +1,13 @@
 import { describe, it } from "vitest";
-import { mayContainTransaction, trimSqlQuery } from "../src/d1-trimmer";
+import { findCompleteStatementEnd } from "../src/d1-splitter";
+import {
+	mayContainTransaction,
+	trimSqlQuery as trimWithScanner,
+} from "../src/d1-trimmer";
+
+function trimSqlQuery(sql: string): string {
+	return trimWithScanner(sql, findCompleteStatementEnd);
+}
 
 describe("mayContainTransaction()", () => {
 	it("should return false if there for regular queries", ({ expect }) => {
@@ -30,6 +38,27 @@ describe("mayContainTransaction()", () => {
 });
 
 describe("trimSqlQuery()", () => {
+	it("removes a leading UTF-8 BOM and preserves it inside SQL literals", ({
+		expect,
+	}) => {
+		const insert = "INSERT INTO labels VALUES ('\uFEFFlabel');";
+		expect(trimSqlQuery(`\uFEFFBEGIN TRANSACTION;\n${insert}\nCOMMIT;`)).toBe(
+			`\n${insert}\n`
+		);
+	});
+
+	it("preserves transaction text in literals and comments inside a SQLite dump", ({
+		expect,
+	}) => {
+		const comment = "-- BEGIN TRANSACTION; Begin the dump";
+		const insert =
+			"INSERT INTO logs VALUES ('Before BEGIN TRANSACTION; after COMMIT;')";
+		expect(
+			trimSqlQuery(`${comment}\nBEGIN TRANSACTION;\n${insert};\nCOMMIT;`)
+		).toBe(`${comment}\n\n${insert};\n`);
+		expect(trimSqlQuery(`${insert};`)).toBe(`${insert};`);
+	});
+
 	it("should return original SQL if there are no real statements", ({
 		expect,
 	}) => {
