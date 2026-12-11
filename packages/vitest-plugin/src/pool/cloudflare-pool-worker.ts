@@ -39,8 +39,7 @@ import type {
  * workerd closes a WebSocket that receives a message larger than 32 MiB
  * (`WEBSOCKET_MAX_MESSAGE_SIZE` in workerd's `api/web-socket.c++`), which takes
  * the runner down. Cap the code inlined into one `fetchWarmModules()` reply
- * well below that, leaving room for string escaping and the rest of the
- * serialised message.
+ * well below that, leaving room for the rest of the serialised message.
  */
 const MAX_WARM_MODULES_CODE_BYTES = 16 * 1024 * 1024;
 
@@ -84,12 +83,28 @@ function inlineCachedModule(
 }
 
 /**
+ * The size in bytes of a cached module's code once `structuredSerializableStringify()`
+ * has escaped it for the WebSocket. Reads the cache file into `cacheContents`.
+ */
+function serialisedCodeSize(
+	module: CachedModule,
+	cacheContents: Map<string, string>
+): number {
+	let code = cacheContents.get(module.tmp);
+	if (code === undefined) {
+		code = fs.readFileSync(module.tmp, "utf8");
+		cacheContents.set(module.tmp, code);
+	}
+	return Buffer.byteLength(structuredSerializableStringify(code));
+}
+
+/**
  * `fetch()` returns one module result; `fetchWarmModules()` returns a map of
  * module IDs to results. Vitest checks the map before calling `fetch()`, so
  * both paths need inlining. Reuse reads within this reply because aliases in
  * the map can reference the same cache file.
  */
-function inlineCachedModules(response: unknown): unknown {
+export function inlineCachedModules(response: unknown): unknown {
 	const cacheContents = new Map<string, string>();
 	let inlined: unknown;
 	try {
@@ -109,20 +124,33 @@ function inlineCachedModules(response: unknown): unknown {
 	// The map holds every module in the test files' import graphs, and a large
 	// Worker `main` (pulled in through `cloudflare:test`) can make it far bigger
 	// than workerd accepts in one message. Inline modules only up to a budget,
-	// counting each cache file once since aliases share it.
+	// counting each cache file once since aliases share it. The budget is spent
+	// in serialised bytes: `structuredSerializableStringify()` escapes characters
+	// such as `<` into several bytes, so a file's size on disk understates what
+	// goes over the WebSocket.
 	let inlinedBytes = 0;
+	const countedFiles = new Set<string>();
 	let hasCachedModules = false;
 	const entries = Object.entries(response).flatMap(([specifier, module]) => {
 		try {
-			if (isCachedModule(module) && !cacheContents.has(module.tmp)) {
-				const size = fs.statSync(module.tmp).size;
-				if (inlinedBytes + size > MAX_WARM_MODULES_CODE_BYTES) {
+			if (isCachedModule(module) && !countedFiles.has(module.tmp)) {
+				// A serialised file is never smaller than the file, so skip reading
+				// one that cannot fit.
+				const fitsOnDisk =
+					inlinedBytes + fs.statSync(module.tmp).size <=
+					MAX_WARM_MODULES_CODE_BYTES;
+				const inlinedBytesWithModule = fitsOnDisk
+					? inlinedBytes + serialisedCodeSize(module, cacheContents)
+					: Infinity;
+				if (inlinedBytesWithModule > MAX_WARM_MODULES_CODE_BYTES) {
 					// Omit modules over the budget: Vitest fetches each of them with
 					// its own `fetch()` call instead.
+					cacheContents.delete(module.tmp);
 					hasCachedModules = true;
 					return [];
 				}
-				inlinedBytes += size;
+				inlinedBytes = inlinedBytesWithModule;
+				countedFiles.add(module.tmp);
 			}
 			const inlinedModule = inlineCachedModule(module, cacheContents);
 			hasCachedModules ||= inlinedModule !== module;
