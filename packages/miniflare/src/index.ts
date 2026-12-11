@@ -1763,8 +1763,8 @@ export class Miniflare {
 										bindingName
 									)}": request to ${proxyUrl} was redirected to the Cloudflare Access login page.\n` +
 									`\n` +
-									`Restart your dev server to sign in to Access again, and make sure Wrangler\n` +
-									`or the Cloudflare Vite plugin is up to date. In non-interactive environments,\n` +
+									`Restart your dev server to sign in to Access again, and make sure your\n` +
+									`development tool is up to date. In non-interactive environments,\n` +
 									`set the ${bold("CLOUDFLARE_ACCESS_CLIENT_ID")} and ${bold(
 										"CLOUDFLARE_ACCESS_CLIENT_SECRET"
 									)}\n` +
