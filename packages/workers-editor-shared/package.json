@@ -22,7 +22,7 @@
 	"main": "./dist/index.js",
 	"module": "./dist/index.js",
 	"scripts": {
-		"build": "tsc && vite build",
+		"build": "tsrs && vite build",
 		"check:type": "tsrs && tsrs -p tsconfig.node.json --noEmit",
 		"dev": "vite"
 	},
