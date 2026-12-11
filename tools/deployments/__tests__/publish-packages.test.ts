@@ -45,13 +45,15 @@ describe("runPublishCommand()", () => {
 	afterEach(() => {
 		vi.mocked(execFileSync).mockReset();
 		vi.mocked(spawn).mockReset();
-		vi.unstubAllEnvs();
 		vi.restoreAllMocks();
+		vi.unstubAllEnvs();
 	});
 
 	it("should run the production build before checking the registry", async ({
 		expect,
 	}) => {
+		vi.stubEnv("GITHUB_TOKEN", "changesets-token");
+		vi.stubEnv("CHANGESETS_OUTPUT", "/changesets/output.jsonl");
 		const buildError = new Error("Build failed");
 		const fetchSpy = vi
 			.spyOn(globalThis, "fetch")
@@ -69,29 +71,23 @@ describe("runPublishCommand()", () => {
 				env: expect.objectContaining({ NODE_ENV: "production" }),
 			})
 		);
+		const buildEnv = vi.mocked(execFileSync).mock.calls[0]?.[2]?.env;
+		expect(buildEnv).not.toHaveProperty("GITHUB_TOKEN");
+		expect(buildEnv).not.toHaveProperty("CHANGESETS_OUTPUT");
 		expect(fetchSpy).not.toHaveBeenCalled();
 	});
 
-	it("should skip the build and Git fetch in dry-run mode", async ({
-		expect,
-	}) => {
-		await runPublishCommand(["--dry-run", "--fetch-main"]);
+	it("should skip the build in dry-run mode", async ({ expect }) => {
+		await runPublishCommand(["--dry-run"]);
 
 		expect(execFileSync).not.toHaveBeenCalled();
 		expect(spawn).not.toHaveBeenCalled();
 		expect(std.out).toContain("Dry run: nothing was published.");
 	});
 
-	it.for([
-		{
-			behavior: "fetch origin/main immediately before tagging",
-			fetchFails: false,
-		},
-		{
-			behavior: "warn and still tag if fetching origin/main fails",
-			fetchFails: true,
-		},
-	])("should $behavior", async ({ fetchFails }, { expect }) => {
+	it("should hand off to Changesets git-tag after publishing", async ({
+		expect,
+	}) => {
 		const packages = findPublishablePackages(
 			resolve(__dirname, "../../../packages")
 		);
@@ -108,44 +104,19 @@ describe("runPublishCommand()", () => {
 			const response = await registry.fetchImpl(String(input));
 			return Response.json(await response.json(), { status: response.status });
 		});
-		if (fetchFails) {
-			vi.mocked(execFileSync)
-				.mockReturnValueOnce(Buffer.alloc(0))
-				.mockImplementationOnce(() => {
-					throw new Error("Git fetch failed");
-				});
-		}
 		vi.mocked(spawn).mockImplementationOnce(() => {
-			expect(execFileSync).toHaveBeenNthCalledWith(
-				2,
-				"git",
-				[
-					"fetch",
-					"--no-tags",
-					"origin",
-					"refs/heads/main:refs/remotes/origin/main",
-				],
-				{ stdio: ["ignore", 2, 2] }
-			);
 			const child = new ChildProcess();
 			queueMicrotask(() => child.emit("close", 0));
 			return child;
 		});
 
-		await runPublishCommand(["--fetch-main"]);
+		await runPublishCommand([]);
 
 		expect(spawn).toHaveBeenCalledExactlyOnceWith(
 			"pnpm",
-			["exec", "changeset", "tag"],
+			["exec", "changeset", "git-tag"],
 			{ stdio: "inherit" }
 		);
-		const warning =
-			"::warning::Could not refresh origin/main; continuing with Git tag creation.";
-		if (fetchFails) {
-			expect(std.out).toContain(warning);
-		} else {
-			expect(std.out).not.toContain(warning);
-		}
 	});
 });
 
@@ -1242,11 +1213,11 @@ describe("publishAllPackages()", () => {
 		);
 	});
 
-	it("should fail when `changeset tag` fails", async ({ expect }) => {
+	it("should fail when `changeset git-tag` fails", async ({ expect }) => {
 		const harness = createHarness({ tagExitCode: 1 });
 
 		await expect(harness.run()).rejects.toThrowErrorMatchingInlineSnapshot(
-			`[Error: \`changeset tag\` exited with code 1]`
+			`[Error: \`changeset git-tag\` exited with code 1]`
 		);
 	});
 });

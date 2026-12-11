@@ -20,7 +20,6 @@ import {
 	getWorkerRouteHostname,
 	getWorkerZone,
 } from "@cloudflare/workers-utils";
-import { toApiComplianceRegion } from "@cloudflare/workers-utils/compliance";
 import { createArtifactsLocalDefaultWarner } from "@cloudflare/workers-utils/config";
 import { getDockerPath } from "@cloudflare/workers-utils/docker-path";
 import {
@@ -83,6 +82,27 @@ import type * as vite from "vite";
 const INTERNAL_WORKERS_COMPATIBILITY_DATE = "2024-10-04";
 // Used to mark HTML assets as being in the public directory so that they can be resolved from their root relative paths
 const PUBLIC_DIR_PREFIX = "/__vite_public_dir__";
+
+async function isFileWithExactPath(directory: string, pathname: string) {
+	const resolvedPath = path.join(directory, pathname);
+	try {
+		if (!(await fsp.stat(resolvedPath)).isFile()) {
+			return false;
+		}
+		let parentDirectory = directory;
+		for (const segment of path
+			.relative(directory, resolvedPath)
+			.split(path.sep)) {
+			if (!(await fsp.readdir(parentDirectory)).includes(segment)) {
+				return false;
+			}
+			parentDirectory = path.join(parentDirectory, segment);
+		}
+		return true;
+	} catch {
+		return false;
+	}
+}
 
 function getPersistenceRoot(
 	root: string,
@@ -320,24 +340,16 @@ export async function getDevMiniflareOptions(
 									return MiniflareResponse.json(null);
 								}
 
-								const publicDirFilePath = path.join(publicDir, pathname);
-								const rootDirFilePath = path.join(root, pathname);
-
-								for (const resolvedPath of [
-									publicDirFilePath,
-									rootDirFilePath,
-								]) {
-									try {
-										const stats = await fsp.stat(resolvedPath);
-
-										if (stats.isFile()) {
-											return MiniflareResponse.json(
-												resolvedPath === publicDirFilePath
-													? `${PUBLIC_DIR_PREFIX}${pathname}`
-													: pathname
-											);
-										}
-									} catch {}
+								if (
+									publicDir &&
+									(await isFileWithExactPath(publicDir, pathname))
+								) {
+									return MiniflareResponse.json(
+										`${PUBLIC_DIR_PREFIX}${pathname}`
+									);
+								}
+								if (await isFileWithExactPath(root, pathname)) {
+									return MiniflareResponse.json(pathname);
 								}
 							}
 
@@ -500,20 +512,18 @@ export async function getDevMiniflareOptions(
 												name: worker.config.name,
 												target: "cf",
 												env: worker.config.env,
-												complianceRegion: toApiComplianceRegion(
-													settings.complianceRegion
-												),
+												complianceRegion: settings.complianceRegion,
 											},
 											preExistingRemoteProxySession ?? null,
-											getRemoteBindingsAuth(
-												resolvedViteConfig.root,
-												settings.accountId,
-												() =>
+											getRemoteBindingsAuth({
+												profileDir: resolvedViteConfig.root,
+												accountId: settings.accountId,
+												getAuth: () =>
 													ctx.getCloudflareAuth(
 														resolvedViteConfig.root,
 														createLogger(viteDevServer.config.logger)
-													)
-											),
+													),
+											}),
 											{
 												cliDisplayName: CLI_DISPLAY_NAME,
 												logger: createRemoteBindingsLogger(
@@ -839,20 +849,18 @@ export async function getPreviewMiniflareOptions(
 							name: workerConfig.name,
 							target: "cf",
 							env: workerConfig.env,
-							complianceRegion: toApiComplianceRegion(
-								resolvedPluginConfig.settings.complianceRegion
-							),
+							complianceRegion: resolvedPluginConfig.settings.complianceRegion,
 						},
 						preExistingRemoteProxySessionData ?? null,
-						getRemoteBindingsAuth(
-							resolvedViteConfig.root,
-							resolvedPluginConfig.settings.accountId,
-							() =>
+						getRemoteBindingsAuth({
+							profileDir: resolvedViteConfig.root,
+							accountId: resolvedPluginConfig.settings.accountId,
+							getAuth: () =>
 								ctx.getCloudflareAuth(
 									resolvedViteConfig.root,
 									createLogger(vitePreviewServer.config.logger)
-								)
-						),
+								),
+						}),
 						{
 							cliDisplayName: CLI_DISPLAY_NAME,
 							logger: createRemoteBindingsLogger(

@@ -7,7 +7,7 @@ import {
 	prepareContainerImagesForDev,
 	resolveDockerHost,
 } from "@cloudflare/containers-shared";
-import { toApiComplianceRegion } from "@cloudflare/workers-utils/compliance";
+import { resolveCfComplianceRegion } from "@cloudflare/workers-utils/compliance";
 import { getDockerPath } from "@cloudflare/workers-utils/docker-path";
 import { UserError } from "@cloudflare/workers-utils/errors";
 import type { LoadedNewConfig } from "./new-config";
@@ -34,8 +34,12 @@ interface ProjectContainerEnvironment {
  * of the configuration file that defines them.
  */
 export interface ProjectContainerConfiguration {
-	/** Selects the registry domain of Cloudflare-managed images. */
-	complianceConfig: ComplianceConfig;
+	/**
+	 * Gets the compliance configuration that selects the registry domain of
+	 * Cloudflare-managed images. It's only called once a Durable Object uses a
+	 * Container.
+	 */
+	getComplianceConfig: () => ComplianceConfig;
 	/** Docker engine the configuration selects, if any. */
 	containerEngine?: NonNullable<V4MiniflareOptions["containerEngine"]>;
 	/** Command that configures registry credentials, for error messages. */
@@ -315,14 +319,12 @@ async function prepareImages(
 	state: PreparationState,
 	logger: ViteLogger
 ): Promise<void> {
+	const complianceConfig = containerConfig.getComplianceConfig();
 	if (
 		containerOptions.some(
 			(option) =>
 				"image_uri" in option &&
-				isCloudflareRegistryImage(
-					option.image_uri,
-					containerConfig.complianceConfig
-				)
+				isCloudflareRegistryImage(option.image_uri, complianceConfig)
 		)
 	) {
 		throw new UserError(
@@ -346,7 +348,7 @@ async function prepareImages(
 			state.abort = undefined;
 		},
 		logger,
-		complianceConfig: containerConfig.complianceConfig,
+		complianceConfig,
 		dockerUnavailableHint: containerConfig.dockerUnavailableHint,
 		registryConfigureCommand: containerConfig.registryConfigureCommand,
 		operation: "running tests",
@@ -373,7 +375,7 @@ export function getWranglerContainerConfiguration(
 		return undefined;
 	}
 	return {
-		complianceConfig: config,
+		getComplianceConfig: () => config,
 		containerEngine: config.dev.container_engine,
 		registryConfigureCommand: "wrangler containers registries configure",
 		dockerUnavailableHint: `To run these tests without Docker, set dev.enable_containers to false in your ${path.basename(configPath)}. This also disables Containers in \`wrangler dev\`.`,
@@ -407,9 +409,11 @@ export function getCloudflareConfigContainerConfiguration(
 	configPath: string
 ): ProjectContainerConfiguration {
 	return {
-		complianceConfig: {
-			compliance_region: toApiComplianceRegion(settings.complianceRegion),
-		},
+		// `CLOUDFLARE_COMPLIANCE_REGION` takes precedence over the configured
+		// region, as in cf
+		getComplianceConfig: () => ({
+			compliance_region: resolveCfComplianceRegion(settings.complianceRegion),
+		}),
 		registryConfigureCommand: "cf containers registries create",
 		planInputs: [
 			configPath,

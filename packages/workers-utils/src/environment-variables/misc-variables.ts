@@ -2,6 +2,7 @@ import path from "node:path";
 import { dedent } from "ts-dedent";
 import { UserError } from "../errors";
 import { getGlobalConfigPath } from "../global-wrangler-config-path";
+import { getCloudflareComplianceRegionFromEnv } from "./compliance-region";
 import {
 	getBooleanEnvironmentVariableFactory,
 	getEnvironmentVariableFactory,
@@ -116,11 +117,6 @@ export const COMPLIANCE_REGION_CONFIG_PUBLIC: ComplianceConfig = {
 export const COMPLIANCE_REGION_CONFIG_UNKNOWN: ComplianceConfig = {
 	compliance_region: undefined,
 };
-
-const getCloudflareComplianceRegionFromEnv = getEnvironmentVariableFactory({
-	variableName: "CLOUDFLARE_COMPLIANCE_REGION",
-	choices: ["public", "fedramp_high", "fedramp-high"] as const,
-});
 
 /**
  * Set `CLOUDFLARE_COMPLIANCE_REGION` environment variable to "fedramp_high"

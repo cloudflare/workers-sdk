@@ -1,6 +1,6 @@
 {
 	"name": "@cloudflare/autoconfig",
-	"version": "0.16.0",
+	"version": "0.19.1",
 	"description": "Framework autoconfig detection and configuration for Cloudflare Workers",
 	"license": "MIT OR Apache-2.0",
 	"repository": {
@@ -17,17 +17,17 @@
 	"types": "dist/index.d.ts",
 	"exports": {
 		".": {
-			"import": "./dist/index.js",
-			"types": "./dist/index.d.ts"
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
 		},
 		"./wrangler-to-cf": {
-			"import": "./dist/wrangler-to-cf.js",
-			"types": "./dist/wrangler-to-cf.d.ts"
+			"types": "./dist/wrangler-to-cf.d.ts",
+			"import": "./dist/wrangler-to-cf.js"
 		}
 	},
 	"scripts": {
 		"build": "tsdown",
-		"check:type": "tsc -p ./tsconfig.json",
+		"check:type": "tsrs -p ./tsconfig.json",
 		"dev": "tsdown --watch",
 		"test": "vitest",
 		"test:ci": "vitest run"

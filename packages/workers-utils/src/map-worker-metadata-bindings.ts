@@ -114,6 +114,13 @@ export function mapWorkerMetadataBindings(
 							};
 						}
 						break;
+					case "otlp":
+						{
+							configObj.otlp = {
+								binding: binding.name,
+							};
+						}
+						break;
 					case "r2_bucket":
 						{
 							configObj.r2_buckets = [
@@ -448,6 +455,15 @@ export function mapWorkerMetadataBindings(
 									audience: binding.audience,
 									...(binding.alg !== undefined && { alg: binding.alg }),
 								},
+							];
+						}
+						break;
+					case "federated_credential":
+						{
+							const { name, type: _type, ...credential } = binding;
+							configObj.federated_credentials = [
+								...(configObj.federated_credentials ?? []),
+								{ binding: name, ...credential },
 							];
 						}
 						break;

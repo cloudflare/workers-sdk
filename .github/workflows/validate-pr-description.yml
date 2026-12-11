@@ -60,7 +60,7 @@ jobs:
         with:
           format: "json"
 
-      - run: node -r esbuild-register tools/deployments/validate-pr-description.ts
+      - run: node tools/deployments/validate-pr-description.ts
         if: steps.changes.outputs.everything_but_markdown == 'true'
         env:
           TITLE: ${{ github.event.pull_request.title }}

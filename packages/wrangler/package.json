@@ -1,6 +1,6 @@
 {
 	"name": "wrangler",
-	"version": "4.171.0",
+	"version": "4.173.1",
 	"description": "Command-line interface for all things Cloudflare Workers",
 	"keywords": [
 		"assembly",
@@ -67,23 +67,24 @@
 		"./package.json": "./package.json"
 	},
 	"scripts": {
-		"assert-git-version": "node -r esbuild-register scripts/assert-git-version.ts",
+		"assert-git-version": "node scripts/assert-git-version.mts",
 		"build": "pnpm run clean && pnpm tsdown && pnpm run generate-json-schema",
-		"check:type": "tsc -p ./tsconfig.json && tsc -p ./templates/tsconfig.json",
-		"clean": "node -r esbuild-register ../../tools/clean/clean.ts wrangler-dist miniflare-dist emitted-types",
-		"dev": "pnpm run clean && concurrently -c black,blue --kill-others-on-fail false \"pnpm tsdown --watch\" \"pnpm run check:type --watch --preserveWatchOutput\"",
-		"generate-json-schema": "node -r esbuild-register scripts/generate-json-schema.ts",
+		"check:type": "tsrs -p ./tsconfig.json && tsrs -p ./templates/tsconfig.json",
+		"clean": "node ../../tools/clean/clean.ts wrangler-dist miniflare-dist emitted-types",
+		"dev": "pnpm run clean && concurrently -c black,blue --kill-others-on-fail false \"pnpm tsdown --watch\" \"pnpm exec tsc -p tsconfig.json --watch --preserveWatchOutput\"",
+		"generate-json-schema": "node scripts/generate-json-schema.mts",
 		"start": "pnpm run build && cross-env NODE_OPTIONS=--enable-source-maps ./bin/wrangler.js",
 		"test": "dotenv -- pnpm run assert-git-version && cross-env NODE_OPTIONS=\"$(node scripts/node-options-for-tests.js)\" dotenv -- vitest",
 		"test:ci": "cross-env NODE_OPTIONS=\"$(node scripts/node-options-for-tests.js)\" pnpm run test run",
 		"test:debug": "pnpm run test --silent=false --verbose=true",
 		"test:e2e": "dotenv -- vitest run -c ./e2e/vitest.config.mts",
 		"test:watch": "pnpm run test --testTimeout=50000 --watch",
-		"type:tests": "tsc -p ./src/__tests__/tsconfig.json && tsc -p ./e2e/tsconfig.json"
+		"type:tests": "tsrs -p ./src/__tests__/tsconfig.json && tsrs -p ./e2e/tsconfig.json"
 	},
 	"dependencies": {
 		"@cloudflare/kv-asset-handler": "workspace:*",
 		"@cloudflare/unenv-preset": "workspace:*",
+		"@cloudflare/workers-types": "catalog:default",
 		"@cloudflare/workers-utils": "workspace:*",
 		"@cspotcode/source-map-support": "0.8.1",
 		"@types/yargs": "17.0.24",
@@ -115,7 +116,6 @@
 		"@cloudflare/workers-auth": "workspace:*",
 		"@cloudflare/workers-shared": "workspace:*",
 		"@cloudflare/workers-tsconfig": "workspace:*",
-		"@cloudflare/workers-types": "catalog:default",
 		"@cloudflare/workflows-shared": "workspace:*",
 		"@netlify/build-info": "11.3.1",
 		"@sentry/node": "^7.86.0",
@@ -193,19 +193,11 @@
 		"yargs": "^17.7.2",
 		"zod": "catalog:default"
 	},
-	"peerDependencies": {
-		"@cloudflare/workers-types": "catalog:default"
-	},
-	"peerDependenciesMeta": {
-		"@cloudflare/workers-types": {
-			"optional": true
-		}
-	},
 	"optionalDependencies": {
 		"fsevents": "2.3.3"
 	},
 	"engines": {
-		"node": ">=22.12.0"
+		"node": ">=22.19.0"
 	},
 	"volta": {
 		"extends": "../../package.json"
