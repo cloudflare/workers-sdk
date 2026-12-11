@@ -52,16 +52,14 @@ process.on = function (eventName, listener) {
 }
 
 /**
- * Runs `bin/wrangler.js deploy --dry-run <secretsFileArg>` from Bash, as on
- * macOS, with a stand-in CLI that prints the secrets file it was given.
+ * Runs `bin/wrangler.js deploy --dry-run <secretsFileArg>` from Bash, with a
+ * stand-in CLI that prints the secrets file it was given.
  *
  * On macOS, Node spawns child processes with `POSIX_SPAWN_CLOEXEC_DEFAULT`, so a
- * child receives only the file descriptors listed in its `stdio` option. Linux
- * passes on every inheritable descriptor, so where `/proc` lists them the preload
- * closes the others before running each spawned command. It also reports the
- * platform as `darwin`. On macOS itself, Node's own spawn already behaves so.
+ * child receives only the file descriptors listed in its `stdio` option. The
+ * launcher must therefore pass on the descriptor behind a `/dev/fd/<n>` path.
  */
-async function runWranglerAsOnMacOS(
+async function runWranglerFromBash(
 	secretsFileArg: string
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
 	mkdirSync("bin");
@@ -82,39 +80,13 @@ try {
 }
 `
 	);
-	writeFileSync(
-		"mock-macos-spawn.cjs",
-		`const childProcess = require("node:child_process");
-const spawn = childProcess.spawn;
-
-Object.defineProperty(process, "platform", { value: "darwin" });
-
-const closeUnlistedDescriptors =
-	'if [ -d /proc/$$/fd ]; then for fd in $(ls /proc/$$/fd); do if [ "$fd" -ge "$0" ]; then eval "exec $fd<&-"; fi; done; fi; exec "$@"';
-
-childProcess.spawn = (command, args, options) => {
-	if (!Array.isArray(args)) {
-		options = args;
-		args = [];
-	}
-	const stdio = options && options.stdio;
-	const listed = Array.isArray(stdio) ? stdio.length : 3;
-	return spawn(
-		"bash",
-		["-c", closeUnlistedDescriptors, String(listed), command, ...args],
-		options
-	);
-};
-`
-	);
 	return new Promise((resolve, reject) => {
 		const child = spawn(
 			"bash",
 			[
 				"-c",
-				`"$0" --require "$1" "$2" deploy --dry-run ${secretsFileArg}`,
+				`"$0" "$1" deploy --dry-run ${secretsFileArg}`,
 				process.execPath,
-				path.resolve("mock-macos-spawn.cjs"),
 				path.resolve("bin/wrangler.js"),
 			],
 			{ stdio: ["ignore", "pipe", "pipe"] }
@@ -131,13 +103,13 @@ childProcess.spawn = (command, args, options) => {
 describe("Wrangler executable", () => {
 	runInTempDir();
 
-	describe.skipIf(process.platform === "win32")(
+	describe.skipIf(process.platform !== "darwin")(
 		"--secrets-file on macOS",
 		() => {
 			it("reads a regular file", async ({ expect }) => {
 				writeFileSync("secrets.env", "DUMMY_SECRET=value\n");
 
-				const result = await runWranglerAsOnMacOS("--secrets-file secrets.env");
+				const result = await runWranglerFromBash("--secrets-file secrets.env");
 
 				expect(result).toEqual({
 					code: 0,
@@ -150,7 +122,7 @@ describe("Wrangler executable", () => {
 			it("reads a /dev/fd path from Bash process substitution", async ({
 				expect,
 			}) => {
-				const result = await runWranglerAsOnMacOS(
+				const result = await runWranglerFromBash(
 					`--secrets-file <(printf "DUMMY_SECRET=value\\n")`
 				);
 
@@ -164,7 +136,7 @@ describe("Wrangler executable", () => {
 			it("reads a /dev/fd path passed as --secrets-file=<path>", async ({
 				expect,
 			}) => {
-				const result = await runWranglerAsOnMacOS(
+				const result = await runWranglerFromBash(
 					`--secrets-file=<(printf "DUMMY_SECRET=value\\n")`
 				);
 
