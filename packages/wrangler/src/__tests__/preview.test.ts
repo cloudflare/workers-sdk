@@ -1000,6 +1000,30 @@ describe("wrangler preview", () => {
 			});
 		});
 
+		test("should extract federated_credentials with their provider fields", ({
+			expect,
+		}) => {
+			const config = configWithPreviews({
+				federated_credentials: [
+					{
+						binding: "ORDERS_AWS",
+						provider: "aws",
+						role_arn: "arn:aws:iam::123456789012:role/orders-preview",
+						region: "eu-west-1",
+					},
+				],
+			});
+			const bindings = extractConfigBindings(config);
+			expect(bindings).toEqual({
+				ORDERS_AWS: {
+					type: "federated_credential",
+					provider: "aws",
+					role_arn: "arn:aws:iam::123456789012:role/orders-preview",
+					region: "eu-west-1",
+				},
+			});
+		});
+
 		test("should return empty object when no previews block", ({ expect }) => {
 			const config = { ...defaultWranglerConfig, previews: undefined };
 			const bindings = extractConfigBindings(config);

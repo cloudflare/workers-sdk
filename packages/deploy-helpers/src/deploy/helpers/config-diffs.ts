@@ -43,6 +43,7 @@ const reorderableBindings = {
 	vpc_services: true,
 	vpc_networks: true,
 	oidc_tokens: true,
+	federated_credentials: true,
 
 	// Wrapper objects containing binding arrays
 	durable_objects: true,

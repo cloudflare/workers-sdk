@@ -24,9 +24,66 @@ function applyFormattingRules({ $ref, ...schema }: Schema) {
 	};
 }
 
-const schema = applyFormattingRules(
-	createGenerator(config).createSchema(config.type)
-);
+type Definitions = NonNullable<Schema["definitions"]>;
+
+/** The definitions of unions keyed on `provider`, which must be rewritten. */
+const PROVIDER_UNIONS = ["FederatedCredential"];
+
+/**
+ * Rewrites each union keyed on `provider` from the generator's `anyOf` into
+ * one `if`/`then` branch per provider. With `anyOf`, editors offer every
+ * branch's fields; with `if`/`then`, only the chosen provider's.
+ *
+ * @param definitions - The schema's definitions, rewritten in place
+ */
+function discriminateProviderUnions(definitions: Definitions) {
+	for (const name of PROVIDER_UNIONS) {
+		const definition = definitions[name];
+		if (typeof definition !== "object") {
+			throw new Error(`${name} is missing from the generated schema`);
+		}
+		const { anyOf, ...union } = definition;
+		const branches = (anyOf ?? []).map((branch) => {
+			const ref = typeof branch === "object" ? branch.$ref : undefined;
+			const target = definitions[ref?.replace("#/definitions/", "") ?? ""];
+			const provider =
+				typeof target === "object" ? target.properties?.provider : undefined;
+			const value = typeof provider === "object" ? provider.const : undefined;
+			if (ref === undefined || typeof value !== "string") {
+				// Fail the build rather than ship a schema that checks nothing.
+				throw new Error(
+					`${name} is no longer a union of $refs keyed on "provider"; update generate-json-schema.mts`
+				);
+			}
+			return { ref, provider: value };
+		});
+		if (branches.length === 0) {
+			throw new Error(`${name} is no longer a union in the generated schema`);
+		}
+		definitions[name] = {
+			...union,
+			type: "object",
+			properties: {
+				provider: {
+					type: "string",
+					enum: branches.map((branch) => branch.provider),
+				},
+			},
+			required: ["provider"],
+			allOf: branches.map((branch) => ({
+				if: {
+					properties: { provider: { const: branch.provider } },
+					required: ["provider"],
+				},
+				then: { $ref: branch.ref },
+			})),
+		};
+	}
+}
+
+const generated = createGenerator(config).createSchema(config.type);
+discriminateProviderUnions(generated.definitions ?? {});
+const schema = applyFormattingRules(generated);
 
 // Wrangler's tests read the schema while, in a run that also builds Wrangler,
 // the build regenerates it. Renaming a complete file over it means a reader

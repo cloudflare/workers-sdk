@@ -577,6 +577,7 @@ async function convertWorkerBundleBindings(
 				workerLoaders[binding.name] = {};
 				break;
 			case "oidc_token":
+			case "federated_credential":
 				// There is no local OIDC token signer.
 				unsupportedBindings.push(binding);
 				break;

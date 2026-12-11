@@ -86,7 +86,12 @@ import {
 	WORKER_BINDING_SERVICE_LOOPBACK,
 	WORKFLOWS_PLUGIN_NAME,
 } from "./plugins";
-import { getLocalArtifactsNamespaceNames } from "./plugins/artifacts";
+import {
+	getHostedArtifactsNamespacesRecord,
+	getLocalArtifactsExplorerNamespaces,
+	getLocalArtifactsNamespaceNames,
+	getUnboundArtifactsExplorerServices,
+} from "./plugins/artifacts";
 import { ArtifactsController } from "./plugins/artifacts/controller";
 import { getArtifactsEventSubscriptions } from "./plugins/artifacts/events";
 import { RPC_PROXY_SERVICE_NAME } from "./plugins/assets/constants";
@@ -956,6 +961,10 @@ export class Miniflare {
 	#previousRuntimeInspectorPort?: number;
 
 	#artifactsController = new ArtifactsController(() => this.#log);
+	#hostedArtifactsNamespaces?: {
+		root: string;
+		namespaces: Record<string, string>;
+	};
 	#containerPrivilegesCache = new ContainerPrivilegesCache();
 	// Session of the running workerd's Containers; see `ContainerSession`.
 	#containerSession?: ContainerSession;
@@ -1930,6 +1939,14 @@ export class Miniflare {
 		socket: Duplex,
 		head: Buffer
 	) => {
+		// Node removes its own error handler from a socket before emitting
+		// `upgrade`, so we must handle errors (e.g. a peer reset) ourselves.
+		// Otherwise, they'd be thrown as an unhandled `error` event, crashing the
+		// process.
+		socket.on("error", (error) => {
+			this.#log.debug(`Loopback upgrade socket error: ${error}`);
+		});
+
 		// Try handle the request in a worker
 		const response = await this.#handleLoopback(req);
 
@@ -1951,6 +1968,11 @@ export class Miniflare {
 		// https://nodejs.org/api/http.html#event-upgrade_1
 		assert(socket instanceof net.Socket);
 		res.assignSocket(socket);
+		// Node's HTTP parser stops reading from a socket once it's handed to an
+		// `upgrade` listener, so no further request can be served on it. Tell the
+		// client, and close the socket once the response has been sent.
+		res.shouldKeepAlive = false;
+		res.once("finish", () => socket.end());
 
 		// If no response was provided, or it was an "ok" response, log an error
 		if (!response || response.ok) {
@@ -2208,6 +2230,17 @@ export class Miniflare {
 				"Workflow events are only published by local Artifacts namespaces, and this instance has none."
 			);
 		}
+		const artifactsExplorerNamespaces =
+			await getLocalArtifactsExplorerNamespaces(
+				allWorkerOpts,
+				sharedOpts,
+				this.#tmpPath,
+				this.#devRegistry.isEnabled()
+					? this.#devRegistry.getRegistry()
+					: undefined,
+				this.#devRegistry.instanceId,
+				this.#artifactsController.ownerId
+			);
 		// When the dev registry is enabled, queue brokers bind to the dev-registry
 		// proxy so they can deliver to consumers in other `wrangler dev` processes
 		// (see `ExternalQueueProxy`), so the proxy worker must exist whenever
@@ -2623,6 +2656,44 @@ export class Miniflare {
 			});
 		}
 
+		const unboundArtifacts = await getUnboundArtifactsExplorerServices({
+			sharedOptions: sharedOpts,
+			tmpPath: this.#tmpPath,
+			unbound: artifactsExplorerNamespaces.unbound,
+			artifactsController: this.#artifactsController,
+			eventSubscriptions: artifactsEventSubscriptions,
+		});
+		for (const service of unboundArtifacts.services) {
+			if (service.name !== undefined && !services.has(service.name)) {
+				services.set(service.name, service);
+			}
+		}
+		for (const socket of unboundArtifacts.sockets) {
+			if (!sockets.some((existing) => existing.name === socket.name)) {
+				sockets.push(socket);
+			}
+		}
+		if (unboundArtifacts.externallyOwned.length > 0) {
+			const contested = new Set(unboundArtifacts.externallyOwned);
+			artifactsExplorerNamespaces.namespaces =
+				artifactsExplorerNamespaces.namespaces.filter(
+					(namespace) => !contested.has(namespace)
+				);
+			artifactsExplorerNamespaces.unbound =
+				artifactsExplorerNamespaces.unbound.filter(
+					(namespace) => !contested.has(namespace)
+				);
+			artifactsExplorerNamespaces.externallyOwned = [
+				...new Set([
+					...(artifactsExplorerNamespaces.externallyOwned ?? []),
+					...unboundArtifacts.externallyOwned,
+				]),
+			].sort();
+		}
+		this.#hostedArtifactsNamespaces = getHostedArtifactsNamespacesRecord(
+			artifactsExplorerNamespaces
+		);
+
 		const globalServices = getGlobalServices({
 			sharedOptions: sharedOpts,
 			loopbackSecret: this.#loopbackSecret,
@@ -2649,6 +2720,7 @@ export class Miniflare {
 			durableObjectClassNames,
 			workflowExporters,
 			allWorkerOpts,
+			artifactsExplorerNamespaces,
 		});
 		for (const service of globalServices) {
 			// Global services should all have unique names
@@ -3119,6 +3191,7 @@ export class Miniflare {
 		);
 
 		const entries: [string, WorkerDefinition][] = [];
+		const artifactsNamespaces = this.#hostedArtifactsNamespaces;
 		const storageScope = this.#sharedOpts.unsafeEnableSharedStorage
 			? getStorageScope(this.#sharedOpts.resourcePersistencePath)
 			: undefined;
@@ -3130,6 +3203,7 @@ export class Miniflare {
 					defaultEntrypointService: "",
 					userWorkerService: "",
 					storageScope,
+					...(artifactsNamespaces !== undefined ? { artifactsNamespaces } : {}),
 				},
 			]);
 		}
@@ -3164,6 +3238,7 @@ export class Miniflare {
 					defaultEntrypointService,
 					userWorkerService: getUserServiceName(workerName),
 					...(queueConsumers.length > 0 ? { queueConsumers } : {}),
+					...(artifactsNamespaces !== undefined ? { artifactsNamespaces } : {}),
 				},
 			]);
 		}
@@ -4189,6 +4264,9 @@ export type {
 	ArtifactsEventSubscription,
 	ArtifactsEventType,
 	BindingDevOptions,
+	FederatedCredentialBinding,
+	FederatedCredentialBindingOptions,
+	FederatedCredentialProvider,
 	ParsedWorkerConfig,
 	SendEmailBinding,
 	SendEmailBindingOptions,

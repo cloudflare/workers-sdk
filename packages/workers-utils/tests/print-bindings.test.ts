@@ -173,6 +173,71 @@ describe("printBindings", () => {
 		);
 	});
 
+	test("prints federated credential bindings with their provider and target", ({
+		expect,
+	}) => {
+		const output = captureBindings({
+			ORDERS_AWS: {
+				type: "federated_credential",
+				provider: "aws",
+				role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+				region: "eu-west-1",
+			},
+			VERTEX: {
+				type: "federated_credential",
+				provider: "gcp",
+				workload_identity_provider:
+					"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+				service_account: "vertex@my-project.iam.gserviceaccount.com",
+			},
+			ORDERS_RUN: {
+				type: "federated_credential",
+				provider: "gcp",
+				workload_identity_provider:
+					"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+				service_account: "orders@my-project.iam.gserviceaccount.com",
+				target_url: "https://orders-123456789012.us-central1.run.app",
+			},
+			CLAUDE: {
+				type: "federated_credential",
+				provider: "anthropic",
+				organization_id: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+				federation_rule_id: "fdrl_01AbCdEfGh",
+			},
+		});
+
+		expect(output).toMatch(
+			/env\.ORDERS_AWS \(aws, arn:aws:iam::123456789012:role\/orders-worker\)\s+Federated Credential/
+		);
+		expect(output).toMatch(
+			/env\.VERTEX \(gcp, vertex@my-project\.iam\.gserviceaccount\.com\)\s+Federated Credential/
+		);
+		expect(output).toMatch(
+			/env\.ORDERS_RUN \(gcp, https:\/\/orders-123456789012\.us-central1\.run\.app\)\s+Federated Credential/
+		);
+		expect(output).toMatch(
+			/env\.CLAUDE \(anthropic, fdrl_01AbCdEfGh\)\s+Federated Credential/
+		);
+	});
+
+	test("labels federated credential bindings as unsupported in local development", ({
+		expect,
+	}) => {
+		const output = captureBindings(
+			{
+				ORDERS_AWS: {
+					type: "federated_credential",
+					provider: "aws",
+					role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+					region: "eu-west-1",
+				},
+			},
+			{ local: true }
+		);
+
+		expect(output).toMatch(/Federated Credential\s+not supported/);
+	});
+
 	test.for([false, true])(
 		"labels OIDC token bindings as unsupported in local development with remote bindings disabled=%s",
 		(remoteBindingsDisabled, { expect }) => {

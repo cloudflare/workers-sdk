@@ -19,6 +19,6 @@
 "wrangler": patch
 ---
 
-Update `DEFAULT_COMPAT_DATE` to 2026-12-08
+Update `DEFAULT_COMPAT_DATE` to 2026-12-09
 
 Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
