@@ -327,10 +327,13 @@ export async function buildMiniflareOptions(
  * @param structuredLog log to print
  */
 export function handleStructuredLogs({ level, message }: WorkerdStructuredLog) {
+	// The runtime pretty-prints logged objects with SGR colour codes, so keep
+	// those and escape every other terminal control.
 	const displayMessage = escapeTerminalControls(
 		level === "warn" || level === "info" || level === "debug"
 			? message
-			: getSourceMappedString(message)
+			: getSourceMappedString(message),
+		{ preserveSgr: true }
 	);
 	if (level === "warn") {
 		return logger.warn(displayMessage);

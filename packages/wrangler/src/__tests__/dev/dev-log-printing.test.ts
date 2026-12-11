@@ -1,6 +1,7 @@
 import { describe, test } from "vitest";
 import { logConsoleMessage } from "../../dev/inspect";
 import { handleStructuredLogs } from "../../dev/miniflare";
+import { escapeTerminalControls } from "../../utils/escape-terminal-controls";
 import { mockConsoleMethods } from "../helpers/mock-console";
 import type Protocol from "devtools-protocol";
 
@@ -67,4 +68,49 @@ describe("dev log printing", () => {
 			expect(std[output]).toContain("second line");
 		}
 	);
+
+	test.for([
+		{ level: "info", output: "info" },
+		{ level: "error", output: "err" },
+		{ level: "log", output: "out" },
+	] as const)(
+		"does not escape the SGR colour codes of runtime-formatted $level logs",
+		({ level, output }, { expect }) => {
+			handleStructuredLogs({
+				level,
+				message:
+					"{ status: \u001b[32m'completed'\u001b[39m, n: \u001b[33m20\u001b[39m, x: \u001b[1mnull\u001b[22m }",
+				timestamp: 0,
+			});
+
+			expect(std[output]).toContain("status:");
+			expect(std[output]).toContain("completed");
+			expect(std[output]).not.toContain("u001b");
+		}
+	);
+
+	test("keeps the colour codes of runtime-formatted logs as colours", ({
+		expect,
+	}) => {
+		const message =
+			"{ status: \u001b[32m'completed'\u001b[39m, n: \u001b[33m20\u001b[39m }";
+		expect(escapeTerminalControls(message, { preserveSgr: true })).toBe(
+			`${message}\u001b[0m`
+		);
+	});
+
+	test("escapes styles that can hide log text, even when keeping colours", ({
+		expect,
+	}) => {
+		const escaped = escapeTerminalControls(
+			"a \u001b[8mhidden\u001b[0m \u001b[31mred\u001b[39m \u001b[2J \u001b[38;5;1mx",
+			{ preserveSgr: true }
+		);
+
+		expect(escaped).toContain("a \\u001b[8mhidden");
+		expect(escaped).toContain("\\u001b[2J");
+		expect(escaped).toContain("\\u001b[38;5;1mx");
+		expect(escaped).toContain("\u001b[31mred\u001b[39m");
+		expect(escaped.endsWith("\u001b[0m")).toBe(true);
+	});
 });
