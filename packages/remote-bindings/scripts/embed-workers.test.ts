@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { removeDir } from "@cloudflare/workers-utils/fs-helpers";
 import { it } from "vitest";
 import { embedWorkersPlugin } from "./embed-workers";
 
@@ -12,7 +13,7 @@ it("registers Worker templates and their transitive imports for watch", async ({
 	const templateRoot = await mkdtemp(
 		path.join(await realpath(tmpdir()), "remote-worker-")
 	);
-	onTestFinished(() => rm(templateRoot, { recursive: true, force: true }));
+	onTestFinished(() => removeDir(templateRoot));
 	const entry = path.join(templateRoot, "example.ts");
 	const helper = path.join(templateRoot, "helper.ts");
 	const message = path.join(templateRoot, "message.ts");
