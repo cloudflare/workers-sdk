@@ -56,8 +56,10 @@ export const emailRoutingRulesListCommand = createCommand({
 			logger.log(
 				`Catch-all rule: ${catchAll.enabled ? "enabled" : "disabled"}, action: ${actions}`
 			);
+			// Keep the zone override so the suggested command targets the same zone.
+			const zoneFlag = args.zoneId ? ` --zone-id ${args.zoneId}` : "";
 			logger.log(
-				`  (use \`wrangler email routing rules get ${args.domain} catch-all\` to view details)`
+				`  (use \`wrangler email routing rules get ${args.domain} catch-all${zoneFlag}\` to view details)`
 			);
 		}
 	},
