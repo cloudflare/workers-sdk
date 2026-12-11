@@ -122,6 +122,7 @@ export function deleteWorkflowStorage({
 	hexId,
 	abort,
 	abortOnlyIfPersisted = false,
+	waitAfterAbort = true,
 }: {
 	disk?: Fetcher;
 	workflowName: string;
@@ -129,6 +130,7 @@ export function deleteWorkflowStorage({
 	hexId: string;
 	abort: () => Promise<void>;
 	abortOnlyIfPersisted?: boolean;
+	waitAfterAbort?: boolean;
 }): Promise<boolean> {
 	if (disk === undefined) {
 		return abort().then(() => false);
@@ -143,7 +145,9 @@ export function deleteWorkflowStorage({
 				(await disk.fetch(url + ".sqlite", { method: "HEAD" })).status !== 404
 			) {
 				await abort();
-				await scheduler.wait(100);
+				if (waitAfterAbort) {
+					await scheduler.wait(100);
+				}
 			}
 			return deleted;
 		});
@@ -803,8 +807,19 @@ export class WorkflowBinding extends WorkerEntrypoint<Env> {
 		});
 	}
 
-	/** Removes local persistence by hex ID, including orphaned instances in Explorer. */
-	public async unsafeDeletePersistedInstance(hexId: string): Promise<boolean> {
+	/**
+	 * Removes local persistence by hex ID, including orphaned instances in Explorer.
+	 *
+	 * @param hexId The instance's Engine object ID
+	 * @param options.waitAfterAbort Whether to wait 100 ms after aborting the
+	 * instance before deleting its files. Resetting storage skips this: aborting
+	 * resolves once the Engine has closed its files.
+	 * @returns Whether the instance had persisted files
+	 */
+	public async unsafeDeletePersistedInstance(
+		hexId: string,
+		{ waitAfterAbort = true }: { waitAfterAbort?: boolean } = {}
+	): Promise<boolean> {
 		if (this.env.WORKFLOW_STORAGE === undefined) {
 			throw new Error("Workflow storage service not available");
 		}
@@ -820,6 +835,7 @@ export class WorkflowBinding extends WorkerEntrypoint<Env> {
 				} catch {}
 			},
 			abortOnlyIfPersisted: true,
+			waitAfterAbort,
 		});
 	}
 

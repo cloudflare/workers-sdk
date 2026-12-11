@@ -1,19 +1,35 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import workerdUnsafe from "workerd:unsafe";
 import { INTROSPECT_SQLITE_METHOD } from "../../plugins/core/constants";
-import { getDevControlDurableObjectBindingName } from "../../shared/dev-control";
+import {
+	DEV_CONTROL_QUEUE_BINDING_PREFIX,
+	getDevControlDurableObjectBindingName,
+	getDevControlWorkflowBindingName,
+} from "../../shared/dev-control";
+import { QUEUE_RESET_PATH, QUEUE_RESET_REASON } from "../queues/constants";
+import { CoreBindings } from "./constants";
 import type { IntrospectSqliteMethod } from "../../plugins/core/constants";
 import type {
 	DevControl as DevControlInterface,
 	DurableObjectIdentifier,
 	DurableObjectEvictionOptions,
 	DurableObjectStorageOperationOptions,
+	ResetStorageOptions,
 } from "../../shared/dev-control";
+import type { EmailStoreService } from "../email/storage";
 import type {
 	DurableObjectNamespace,
 	DurableObjectStub,
+	Fetcher,
 	SqlStorageValue,
 } from "@cloudflare/workers-types/experimental";
+
+type WorkflowBinding = {
+	unsafeDeletePersistedInstance(
+		hexId: string,
+		options: { waitAfterAbort: boolean }
+	): Promise<boolean>;
+};
 
 type IntrospectableDurableObjectStub = DurableObjectStub & {
 	[INTROSPECT_SQLITE_METHOD]: IntrospectSqliteMethod;
@@ -100,5 +116,47 @@ export default class DevControl
 		});
 
 		return rows;
+	}
+
+	async resetStorage({
+		workflowInstances,
+	}: ResetStorageOptions): Promise<void> {
+		// Workflow instances, queued messages and stored emails are held in
+		// objects that are never evicted, so `deleteAllDurableObjects()` skips
+		// them. Clear them first, so they can't write to storage after it's
+		// deleted.
+		const workflowDeletes = Object.entries(workflowInstances).flatMap(
+			([workflowName, hexIds]) => {
+				const workflow = this.env[
+					getDevControlWorkflowBindingName(workflowName)
+				] as WorkflowBinding;
+				return hexIds.map((hexId) =>
+					workflow.unsafeDeletePersistedInstance(hexId, {
+						waitAfterAbort: false,
+					})
+				);
+			}
+		);
+		const queueResets = Object.entries(this.env)
+			.filter(([name]) => name.startsWith(DEV_CONTROL_QUEUE_BINDING_PREFIX))
+			.map(([, queue]) =>
+				(queue as Fetcher)
+					.fetch(`http://localhost${QUEUE_RESET_PATH}`, { method: "POST" })
+					.catch((error: unknown) => {
+						// The broker restarts, which fails the request
+						if (
+							!(error instanceof Error && error.message === QUEUE_RESET_REASON)
+						) {
+							throw error;
+						}
+					})
+			);
+		await Promise.all([
+			...workflowDeletes,
+			...queueResets,
+			(this.env[CoreBindings.SERVICE_EMAIL_STORE] as EmailStoreService).clear(),
+		]);
+
+		await workerdUnsafe.deleteAllDurableObjects();
 	}
 }

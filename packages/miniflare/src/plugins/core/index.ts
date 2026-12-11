@@ -26,13 +26,23 @@ import { z } from "zod";
 import { kCurrentWorker } from "../../config/schema";
 import { kVoid } from "../../runtime";
 import { MiniflareCoreError, type Log } from "../../shared";
-import { getDevControlDurableObjectBindingName } from "../../shared/dev-control";
-import { CoreBindings, CoreHeaders, viewToBuffer } from "../../workers";
+import {
+	DEV_CONTROL_QUEUE_BINDING_PREFIX,
+	getDevControlDurableObjectBindingName,
+	getDevControlWorkflowBindingName,
+} from "../../shared/dev-control";
+import {
+	CoreBindings,
+	CoreHeaders,
+	getQueueServiceName,
+	viewToBuffer,
+} from "../../workers";
 import { getCacheServiceName } from "../cache";
 import { DURABLE_OBJECTS_STORAGE_SERVICE_NAME } from "../do";
 import { getDurableObjectNamespaces } from "../do/namespaces";
 import { getEmailStoreServices } from "../email/store";
 import { getImagesBindingServiceName } from "../images";
+import { getQueueIds } from "../queues";
 import {
 	getR2PublicService,
 	getR2S3Service,
@@ -56,6 +66,7 @@ import {
 import { getStreamService } from "../stream";
 import {
 	getWorkflowBindingServiceName,
+	getWorkflowNames,
 	getWorkflowsEngineServiceName,
 } from "../workflows";
 import {
@@ -309,7 +320,34 @@ function getDevControlBindings(
 				},
 			});
 		}
+
+		// To clear queued messages when resetting storage
+		for (const queueId of getQueueIds(worker)) {
+			const bindingName = DEV_CONTROL_QUEUE_BINDING_PREFIX + queueId;
+			bindings.set(bindingName, {
+				name: bindingName,
+				service: { name: getQueueServiceName(queueId) },
+			});
+		}
 	}
+
+	// To delete Workflow instances when resetting storage
+	for (const workflowName of getWorkflowNames(allWorkerOpts ?? [])) {
+		const bindingName = getDevControlWorkflowBindingName(workflowName);
+		bindings.set(bindingName, {
+			name: bindingName,
+			service: {
+				name: getWorkflowBindingServiceName(workflowName),
+				entrypoint: "WorkflowBinding",
+			},
+		});
+	}
+
+	// To delete stored emails when resetting storage
+	bindings.set(CoreBindings.SERVICE_EMAIL_STORE, {
+		name: CoreBindings.SERVICE_EMAIL_STORE,
+		service: { name: EMAIL_STORE_SERVICE_NAME },
+	});
 
 	return Array.from(bindings.values());
 }

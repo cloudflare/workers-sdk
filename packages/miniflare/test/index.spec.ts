@@ -3942,6 +3942,148 @@ test("Miniflare: unsafeEvictDurableObject() rejects for a Durable Object that is
 	).rejects.toThrow(/not currently running/);
 });
 
+test("Miniflare: unsafeResetStorage() deletes all local storage without restarting", async ({
+	expect,
+}) => {
+	const mf = new Miniflare({
+		unsafeLocalExplorer: true,
+		workers: [
+			{
+				config: {
+					name: "worker",
+					compatibilityDate: "2025-05-01",
+					manifest: singleModuleManifest(`
+			import { DurableObject, WorkflowEntrypoint } from "cloudflare:workers";
+
+			export class Counter extends DurableObject {
+				inMemory = 0;
+				increment() {
+					this.inMemory++;
+					const stored = (this.ctx.storage.kv.get("count") ?? 0) + 1;
+					this.ctx.storage.kv.put("count", stored);
+					return { inMemory: this.inMemory, stored };
+				}
+			}
+
+			export class SleepWorkflow extends WorkflowEntrypoint {
+				async run(event, step) {
+					await step.sleep("sleep", "1 hour");
+				}
+			}
+
+			export default {
+				async fetch(request, env) {
+					const counter = env.COUNTER.get(env.COUNTER.idFromName("counter"));
+					switch (new URL(request.url).pathname) {
+						case "/write":
+							await env.KV.put("key", "value");
+							await env.BUCKET.put("key", "value");
+							await env.DB.exec("CREATE TABLE entries (key TEXT)");
+							await env.WORKFLOW.create({ id: "instance" });
+							await env.QUEUE.send("queued");
+							await env.QUEUE.send("delayed", { delaySeconds: 1 });
+							await env.SEND_EMAIL.send({
+								from: "sender@example.com",
+								to: "recipient@example.com",
+								subject: "Hello",
+								text: "Hello",
+							});
+							return Response.json(await counter.increment());
+						case "/read":
+							return Response.json({
+								kv: await env.KV.get("key"),
+								r2: (await env.BUCKET.get("key"))?.key ?? null,
+								d1: (
+									await env.DB.prepare(
+										"SELECT name FROM sqlite_master WHERE name = 'entries'"
+									).all()
+								).results.length,
+								workflow: await env.WORKFLOW.get("instance")
+									.then((instance) => instance.status())
+									.then(({ status }) => status, (error) => error.message),
+								counter: await counter.increment(),
+							});
+						case "/create-workflow":
+							return new Response((await env.WORKFLOW.create({ id: "instance" })).id);
+						case "/send-delayed":
+							await env.QUEUE.send("after", { delaySeconds: 1 });
+							return new Response(null, { status: 204 });
+					}
+					return new Response(null, { status: 404 });
+				},
+				async queue(batch, env) {
+					for (const message of batch.messages) {
+						await env.KV.put("delivered:" + message.body, "1");
+					}
+				},
+			};
+		`),
+					env: {
+						KV: { type: "kv", id: "kv" },
+						BUCKET: { type: "r2", name: "bucket" },
+						DB: { type: "d1", id: "db" },
+						COUNTER: {
+							type: "durable-object",
+							worker: "worker",
+							exportName: "Counter",
+						},
+						WORKFLOW: {
+							type: "workflow",
+							name: "sleep",
+							worker: "worker",
+							exportName: "SleepWorkflow",
+						},
+						QUEUE: { type: "queue", name: "queue" },
+						SEND_EMAIL: { type: "send-email" },
+					},
+					triggers: [{ type: "queue", name: "queue", maxBatchTimeout: 1 }],
+					exports: {
+						Counter: { type: "durable-object", storage: "sqlite" },
+						SleepWorkflow: { type: "workflow", name: "sleep" },
+					},
+				},
+			},
+		],
+	});
+	useDispose(mf);
+	async function listSentEmails() {
+		const response = await mf.dispatchFetch(
+			"http://localhost/cdn-cgi/local/explorer/api/local/email/sending"
+		);
+		return ((await response.json()) as { result: unknown[] }).result;
+	}
+
+	let response = await mf.dispatchFetch("http://localhost/write");
+	expect(await response.json()).toEqual({ inMemory: 1, stored: 1 });
+	await expect(mf.listDurableObjectIds("Counter")).resolves.toHaveLength(1);
+	await expect(listSentEmails()).resolves.toHaveLength(1);
+
+	await mf.unsafeResetStorage();
+
+	await expect(mf.listDurableObjectIds("Counter")).resolves.toEqual([]);
+	await expect(listSentEmails()).resolves.toEqual([]);
+	response = await mf.dispatchFetch("http://localhost/read");
+	expect(await response.json()).toEqual({
+		kv: null,
+		r2: null,
+		d1: 0,
+		workflow: "instance.not_found",
+		counter: { inMemory: 1, stored: 1 },
+	});
+	response = await mf.dispatchFetch("http://localhost/create-workflow");
+	expect(await response.text()).toBe("instance");
+
+	// Messages sent before the reset would be delivered with or before this one
+	await mf.dispatchFetch("http://localhost/send-delayed");
+	const kv = await mf.getKVNamespace("KV");
+	await vi.waitFor(
+		async () => expect(await kv.get("delivered:after")).toBe("1"),
+		{ timeout: 10_000 }
+	);
+	expect(await kv.get("delivered:queued")).toBeNull();
+	expect(await kv.get("delivered:delayed")).toBeNull();
+});
+
 test("Miniflare: allows direct access to workers", async ({ expect }) => {
 	const mf = new Miniflare({
 		workers: [

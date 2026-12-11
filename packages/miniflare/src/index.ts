@@ -63,6 +63,8 @@ import {
 	getTriggersOfType,
 	getWorkflowBindingServiceName,
 	getWorkflowExporters,
+	getWorkflowNames,
+	getWorkflowNamespaceKey,
 	HELLO_WORLD_PLUGIN_NAME,
 	HOST_CAPNP_CONNECT,
 	IMAGES_PLUGIN_NAME,
@@ -3849,6 +3851,64 @@ export class Miniflare {
 		await control.evictDurableObject(scriptName, className, options);
 	}
 	/**
+	 * Deletes all local storage without restarting `workerd`: KV, R2, D1 and
+	 * Cache data, Durable Objects, Workflow instances, queued messages and
+	 * stored emails. Running Durable Object and Workflow instances are aborted.
+	 */
+	async unsafeResetStorage(): Promise<void> {
+		this.#checkDisposed();
+		await this.ready;
+
+		const workflowsPersistPath = getPersistPath(
+			WORKFLOWS_PLUGIN_NAME,
+			this.#tmpPath,
+			this.#sharedOpts.isolatedResourcePersistencePath
+		);
+		const workflowInstances: Record<string, string[]> = {};
+		for (const workflowName of getWorkflowNames(this.#workerOpts)) {
+			// Each Engine instance is stored as `<hexId>.sqlite`, next to workerd's
+			// own files
+			let fileNames: string[] = [];
+			try {
+				fileNames = await fs.promises.readdir(
+					path.join(workflowsPersistPath, getWorkflowNamespaceKey(workflowName))
+				);
+			} catch (e) {
+				if (!isFileNotFoundError(e)) {
+					throw e;
+				}
+			}
+			workflowInstances[workflowName] = fileNames
+				.filter((fileName) => /^[0-9a-f]{64}\.sqlite$/.test(fileName))
+				.map((fileName) => fileName.slice(0, -".sqlite".length));
+		}
+
+		const control = await this.#getDevControl();
+		await control.resetStorage({ workflowInstances });
+
+		// workerd empties each Durable Object's database but keeps its file, which
+		// `listDurableObjectIds()` would still list
+		await Promise.all(
+			this.#workerOpts.flatMap(({ config }) =>
+				getExportsOfType(config, "durable-object").map(async ([className]) => {
+					const namespacePath = this.#getDurableObjectNamespacePath(
+						className,
+						config.name
+					);
+					if (namespacePath === undefined) {
+						return;
+					}
+					const ids = await this.listDurableObjectIds(className, config.name);
+					await Promise.all(
+						ids.map((id) =>
+							fs.promises.rm(path.join(namespacePath, `${id}.sqlite`))
+						)
+					);
+				})
+			)
+		);
+	}
+	/**
 	 * Lists the IDs of a Durable Object class's instances with persisted storage.
 	 *
 	 * @param className The Durable Object class, as the Worker exports it
@@ -3881,19 +3941,12 @@ export class Miniflare {
 			);
 		}
 
-		const serviceName = getUserServiceName(resolvedWorkerName);
-		const classConfig = getDurableObjectClassNames(this.#workerOpts)
-			.get(serviceName)
-			?.get(className);
-		const unsafeUniqueKey = classConfig?.unsafeUniqueKey;
-
-		const namespaceKey = getDurableObjectUniqueKey(
+		const namespacePath = this.#getDurableObjectNamespacePath(
 			className,
-			resolvedWorkerName,
-			unsafeUniqueKey
+			resolvedWorkerName
 		);
 
-		if (namespaceKey === undefined) {
+		if (namespacePath === undefined) {
 			throw new TypeError(
 				`Cannot list Durable Object ids for ${JSON.stringify(
 					className
@@ -3901,17 +3954,10 @@ export class Miniflare {
 			);
 		}
 
-		const durableObjectsPersistPath = getPersistPath(
-			DURABLE_OBJECTS_PLUGIN_NAME,
-			this.#tmpPath,
-			this.#sharedOpts.isolatedResourcePersistencePath
-		);
-
 		try {
-			const entries = await fs.promises.readdir(
-				path.join(durableObjectsPersistPath, namespaceKey),
-				{ withFileTypes: true }
-			);
+			const entries = await fs.promises.readdir(namespacePath, {
+				withFileTypes: true,
+			});
 
 			const ids: string[] = [];
 			for (const entry of entries) {
@@ -3933,6 +3979,36 @@ export class Miniflare {
 
 			throw error;
 		}
+	}
+	/**
+	 * @param className The Durable Object class, as the Worker exports it
+	 * @param workerName The Worker that exports it
+	 * @returns The directory holding the class's persisted instances, or
+	 * `undefined` if they use ephemeral local storage
+	 */
+	#getDurableObjectNamespacePath(
+		className: string,
+		workerName: string | undefined
+	): string | undefined {
+		const classConfig = getDurableObjectClassNames(this.#workerOpts)
+			.get(getUserServiceName(workerName))
+			?.get(className);
+		const namespaceKey = getDurableObjectUniqueKey(
+			className,
+			workerName,
+			classConfig?.unsafeUniqueKey
+		);
+		if (namespaceKey === undefined) {
+			return undefined;
+		}
+		return path.join(
+			getPersistPath(
+				DURABLE_OBJECTS_PLUGIN_NAME,
+				this.#tmpPath,
+				this.#sharedOpts.isolatedResourcePersistencePath
+			),
+			namespaceKey
+		);
 	}
 	/**
 	 * Starts introspecting a Workflow that a Worker exports. The introspector

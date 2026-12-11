@@ -11,6 +11,11 @@ export const QueueBindings = {
 // dev-registry proxy, which resolves the consumer's process from it.
 export const HEADER_QUEUE_NAME = "MF-Queue-Name";
 
+// A request to this path restarts the queue's broker, which drops every message
+// not yet delivered and fails the request with `QUEUE_RESET_REASON`
+export const QUEUE_RESET_PATH = "/reset";
+export const QUEUE_RESET_REASON = "Queue reset";
+
 // Prefix for the workerd service backing a single queue's broker. Note this
 // must match the queues plugin name ("queues"), which lives on the Node.js
 // side of the build boundary.

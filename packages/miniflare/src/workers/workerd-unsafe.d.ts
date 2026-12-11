@@ -7,8 +7,10 @@ declare module "workerd:unsafe" {
 		stub: DurableObjectStub,
 		options?: DurableObjectEvictionOptions
 	): Promise<void>;
+	function deleteAllDurableObjects(): Promise<void>;
 
 	export default {
 		evict,
+		deleteAllDurableObjects,
 	};
 }

@@ -44,6 +44,26 @@ export function getWorkflowNamespaceKey(workflowName: string) {
 }
 
 /**
+ * @param allWorkerOpts - Options of every Worker in this instance
+ * @returns The name of every Workflow the Workers bind or export, each of
+ * which has a binding service
+ */
+export function getWorkflowNames(
+	allWorkerOpts: ParsedWorkerOptions[]
+): Set<string> {
+	const names = new Set<string>();
+	for (const { config } of allWorkerOpts) {
+		for (const [, binding] of getEnvBindingsOfType(config, "workflow")) {
+			names.add(binding.name);
+		}
+		for (const [, workflow] of getExportsOfType(config, "workflow")) {
+			names.add(workflow.name);
+		}
+	}
+	return names;
+}
+
+/**
  * Collects the Workflows declared in the `exports` of every Worker in this
  * instance. An exported Workflow is run by its Worker, so every binding to it
  * must refer to that Worker and class.

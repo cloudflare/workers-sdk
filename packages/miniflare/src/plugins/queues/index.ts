@@ -51,14 +51,7 @@ export const QUEUES_PLUGIN: Plugin = {
 		queueConsumers: allQueueConsumers,
 		devRegistryEnabled,
 	}) {
-		const produced = producerEntries(options).map(([, id]) => id);
-		// Consumed queues get a broker service even without a local producer so
-		// producers in other dev sessions can reach this process's broker through
-		// the dev registry's debug port.
-		const consumed = getTriggersOfType(options.config, "queue").map(
-			(trigger) => trigger.name
-		);
-		const queueIds = new Set([...produced, ...consumed]);
+		const queueIds = getQueueIds(options);
 		if (queueIds.size === 0) {
 			return [];
 		}
@@ -137,6 +130,22 @@ export const QUEUES_PLUGIN: Plugin = {
 		return services;
 	},
 };
+
+/**
+ * @param options - A Worker's options
+ * @returns The ID of each queue the Worker produces to or consumes, each of
+ * which has a broker service
+ */
+export function getQueueIds(options: ParsedWorkerOptions): Set<string> {
+	const produced = producerEntries(options).map(([, id]) => id);
+	// Consumed queues get a broker service even without a local producer so
+	// producers in other dev sessions can reach this process's broker through
+	// the dev registry's debug port.
+	const consumed = getTriggersOfType(options.config, "queue").map(
+		(trigger) => trigger.name
+	);
+	return new Set([...produced, ...consumed]);
+}
 
 function producerEntries(
 	options: ParsedWorkerOptions

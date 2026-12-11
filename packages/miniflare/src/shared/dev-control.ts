@@ -26,6 +26,11 @@ export type DurableObjectStorageOperationOptions = DurableObjectIdentifier & {
 	bindings: unknown[];
 };
 
+export type ResetStorageOptions = {
+	/** Hex IDs of each Workflow's persisted instances, by Workflow name */
+	workflowInstances: Record<string, string[]>;
+};
+
 export interface DevControl {
 	evictDurableObject(
 		scriptName: string,
@@ -37,6 +42,7 @@ export interface DevControl {
 		className: string,
 		options: DurableObjectStorageOperationOptions
 	): Promise<Row[]>;
+	resetStorage(options: ResetStorageOptions): Promise<void>;
 }
 
 export function createDurableObjectStorageHandle(
@@ -62,3 +68,9 @@ export function getDevControlDurableObjectBindingName(
 ) {
 	return ["MINIFLARE_DEV_CONTROL_DO", scriptName, className].join(":");
 }
+
+export function getDevControlWorkflowBindingName(workflowName: string) {
+	return `MINIFLARE_DEV_CONTROL_WORKFLOW:${workflowName}`;
+}
+
+export const DEV_CONTROL_QUEUE_BINDING_PREFIX = "MINIFLARE_DEV_CONTROL_QUEUE:";

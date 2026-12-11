@@ -10,7 +10,12 @@ import {
 	SharedBindings,
 	viewToBuffer,
 } from "miniflare:shared";
-import { HEADER_QUEUE_NAME, QueueBindings } from "./constants";
+import {
+	HEADER_QUEUE_NAME,
+	QUEUE_RESET_PATH,
+	QUEUE_RESET_REASON,
+	QueueBindings,
+} from "./constants";
 import {
 	QueueConsumersSchema,
 	QueueContentTypeSchema,
@@ -256,6 +261,14 @@ export class QueueBrokerObject extends MiniflareDurableObject<QueueBrokerObjectE
 		} else {
 			this.#consumers = QueueConsumersSchema.parse(maybeConsumers);
 		}
+	}
+
+	override async fetch(req: Request<unknown, MiniflareDurableObjectCf>) {
+		// Used to reset local storage. Delayed messages and retries are dropped too.
+		if (new URL(req.url).pathname === QUEUE_RESET_PATH) {
+			this.state.abort(QUEUE_RESET_REASON);
+		}
+		return super.fetch(req);
 	}
 
 	get #maybeProducer() {
