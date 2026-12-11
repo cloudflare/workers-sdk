@@ -137,6 +137,12 @@ Do not reproduce those rules manually; run `pnpm prettify`.
 The shared defaults are defined in `vitest.shared.ts`; package configurations
 may override them.
 
+## Code Review Rules
+
+Before reviewing a pull request, read and follow [REVIEW.md](./REVIEW.md),
+including its mandatory review scope. These rules apply to all AI review
+feedback, including reviews requested directly in chat.
+
 ## Changes and Pull Requests
 
 - Work on a branch rather than committing directly to `main`.
