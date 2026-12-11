@@ -152,7 +152,7 @@ export function parseRedirects(
 		// Only count a rule towards the limits once it has passed every check,
 		// so that rejected lines don't use up a static or dynamic rule slot.
 		if (isStaticRule) {
-			if (staticRules >= maxStaticRules) {
+			if (staticRules + 1 > maxStaticRules) {
 				invalid.push({
 					message: `Maximum number of static rules supported is ${maxStaticRules}. Skipping line.`,
 				});
@@ -160,7 +160,7 @@ export function parseRedirects(
 			}
 			staticRules += 1;
 		} else {
-			if (dynamicRules >= maxDynamicRules) {
+			if (dynamicRules + 1 > maxDynamicRules) {
 				invalid.push({
 					message: `Maximum number of dynamic rules supported is ${maxDynamicRules}. Skipping remaining ${
 						lines.length - i
