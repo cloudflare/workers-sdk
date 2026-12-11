@@ -5,8 +5,8 @@ import {
 	useRef,
 	useState,
 } from "react";
-import Frame from "./Frame";
-import { DragContext } from "./SplitPane";
+import Frame from "./Frame.js";
+import { DragContext } from "./SplitPane.js";
 
 /**
  * A wrapper around an iframe that loads any changes to the src in the background,
