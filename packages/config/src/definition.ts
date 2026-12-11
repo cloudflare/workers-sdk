@@ -1,3 +1,4 @@
+import type { WorkerModule } from "./inference";
 import type { CloudflareConfig, ContainerConfig, WorkerConfig } from "./types";
 
 /** The context passed to config functions. */
@@ -60,34 +61,13 @@ type UnknownProperties<TInput, TConfig> = [
 	? unknown
 	: { [K in UnknownKeys<TInput, TConfig>]: never };
 
-/** Keys a type declares, excluding those that only come from an index signature. */
-type DeclaredKeys<T> = keyof {
-	[
-		K in keyof T as string extends K
-			? never
-			: number extends K
-				? never
-				: symbol extends K
-					? never
-					: K
-	]: T[K];
-};
-
-/** Whether `T` is an open record that accepts any value and declares no fields. */
-type AcceptsAnyRecord<T> = unknown extends T[string & keyof T]
-	? [DeclaredKeys<T>] extends [never]
-		? true
-		: false
-	: false;
-
 /**
  * Recursively apply declared config properties, and reject properties that the
  * config does not declare. Each entry of an open record, such as `env`, is
- * checked against the record's value type. A record that accepts any value and
- * declares no fields, such as a Worker's `entrypoint` module, is left
- * unchecked: mapping over it would read the type of every export, and those
- * can depend on the `Env` inferred from this config, which makes the config
- * circular.
+ * checked against the record's value type. A Worker's `entrypoint` module is
+ * left unchecked: mapping over it would read the type of every export, and
+ * those can depend on the `Env` inferred from this config, which makes the
+ * config circular.
  */
 type ContextualProperties<
 	TInput extends object,
@@ -99,7 +79,7 @@ type ContextualProperties<
 			}
 		: TConfig
 	: string extends keyof TConfig
-		? AcceptsAnyRecord<TConfig> extends true
+		? Identical<TConfig, WorkerModule> extends true
 			? unknown
 			: {
 					[K in keyof TInput]: ContextualConfig<
