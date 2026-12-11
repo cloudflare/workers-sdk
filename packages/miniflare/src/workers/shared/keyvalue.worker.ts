@@ -142,17 +142,7 @@ export class KeyValueStorage<Metadata = unknown> {
 		);
 	}
 
-	get(key: string): Promise<KeyValueEntry<Metadata> | null>;
-	get(
-		key: string,
-		optsFactory?: KeyValueRangesFactory<Metadata>
-	): Promise<KeyMultipartValueEntry<Metadata> | null>;
-	async get(
-		key: string,
-		optsFactory?: KeyValueRangesFactory<Metadata>
-	): Promise<
-		KeyValueEntry<Metadata> | KeyMultipartValueEntry<Metadata> | null
-	> {
+	#getLiveRow(key: string): Row | null {
 		// Try to get key from metadata store, returning null if not found
 		const row = get(this.#stmts.getByKey(key));
 		if (row === undefined) {
@@ -171,6 +161,31 @@ export class KeyValueStorage<Metadata = unknown> {
 			drain(this.#stmts.deleteByKey({ key }));
 			// Garbage collect expired blob
 			this.#backgroundDelete(row.blob_id);
+			return null;
+		}
+
+		return row;
+	}
+
+	/** Returns an unexpired key entry without opening its value blob. */
+	getKeyEntry(key: string): KeyEntry<Metadata> | null {
+		const row = this.#getLiveRow(key);
+		return row === null ? null : rowEntry<Metadata>(row);
+	}
+
+	get(key: string): Promise<KeyValueEntry<Metadata> | null>;
+	get(
+		key: string,
+		optsFactory?: KeyValueRangesFactory<Metadata>
+	): Promise<KeyMultipartValueEntry<Metadata> | null>;
+	async get(
+		key: string,
+		optsFactory?: KeyValueRangesFactory<Metadata>
+	): Promise<
+		KeyValueEntry<Metadata> | KeyMultipartValueEntry<Metadata> | null
+	> {
+		const row = this.#getLiveRow(key);
+		if (row === null) {
 			return null;
 		}
 

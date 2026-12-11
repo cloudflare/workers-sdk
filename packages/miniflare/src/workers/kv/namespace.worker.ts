@@ -122,11 +122,11 @@ export class KVNamespaceObject extends MiniflareDurableObject {
 	}
 
 	@GET("/:key/metadata")
-	getMetadata: RouteHandler<KVParams> = async (req, params, url) => {
+	getMetadata: RouteHandler<KVParams> = (_req, params, url) => {
 		const key = decodeKey(params, url.searchParams);
 		validateKey(key);
 
-		const entry = await this.storage.get(key);
+		const entry = this.storage.getKeyEntry(key);
 		if (entry === null) {
 			throw new HttpError(404, "Not Found");
 		}

@@ -1,5 +1,9 @@
+import assert from "node:assert";
+import fs from "node:fs/promises";
+import path from "node:path";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, test } from "vitest";
+import { KV_PLUGIN_NAME } from "../../../src/plugins/kv/constants";
 import { CorePaths } from "../../../src/workers/core/constants";
 import { KVLimits } from "../../../src/workers/kv/constants";
 import {
@@ -17,6 +21,7 @@ import {
 	dispatchFetchWithRetry,
 	disposeWithRetry,
 	singleModuleManifest,
+	useTmp,
 } from "../../test-shared";
 import {
 	createSharedStorageExplorerPair,
@@ -28,11 +33,14 @@ const BASE_URL = `http://localhost${CorePaths.EXPLORER}/api`;
 
 describe("KV API", () => {
 	let mf: Miniflare;
+	let resourcePersistencePath: string;
 
 	beforeAll(async () => {
+		resourcePersistencePath = await useTmp();
 		mf = new Miniflare({
 			inspectorPort: 0,
 			unsafeLocalExplorer: true,
+			resourcePersistencePath,
 			workers: [
 				{
 					config: {
@@ -317,6 +325,34 @@ describe("KV API", () => {
 				expect
 			);
 			expect(data.success).toBe(true);
+			expect(data.result).toEqual(metadata);
+		});
+
+		test("returns metadata without opening the value blob", async ({
+			expect,
+		}) => {
+			const namespaceId = "zebra-kv-id";
+			const namespaceUrl = `${BASE_URL}/storage/kv/namespaces/${namespaceId}`;
+			const kv = await mf.getKVNamespace("ZEBRA_KV");
+			const metadata = { label: "metadata-only" };
+			await kv.put("key", "value", { metadata });
+			const blobs = path.join(
+				resourcePersistencePath,
+				KV_PLUGIN_NAME,
+				namespaceId,
+				"blobs"
+			);
+			const [blob] = await fs.readdir(blobs);
+			assert(blob !== undefined);
+			await fs.unlink(path.join(blobs, blob));
+			expect(await kv.get("key")).toBeNull();
+
+			const response = await mf.dispatchFetch(`${namespaceUrl}/metadata/key`);
+			const data = await expectValidResponse(
+				response,
+				zWorkersKvNamespaceReadTheMetadataForAKeyResponse,
+				expect
+			);
 			expect(data.result).toEqual(metadata);
 		});
 
