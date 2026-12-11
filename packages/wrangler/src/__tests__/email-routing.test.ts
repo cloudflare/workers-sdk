@@ -1692,6 +1692,7 @@ function mockSendEmailWithResult(result: {
 	delivered: string[];
 	queued: string[];
 	permanent_bounces: string[];
+	suppressed_recipients?: string[];
 }) {
 	msw.use(
 		http.post(
