@@ -23,19 +23,20 @@
  *   node scripts/types.mjs src/workers/tsconfig.json --watch
  *
  * How it works:
- *   1. Reads the given tsconfig and creates a TypeScript program.
- *   2. Calls program.emit() — the tsconfig controls whether this produces .d.ts
- *      files (emitDeclarationOnly: true) or is a no-op (noEmit: true).
- *   3. Reports any type errors. Exits with code 1 if there are errors.
- *   4. If --bundle is set, runs API Extractor to roll up the individual .d.ts
+ *   1. Runs tsrs with the given tsconfig for one-shot builds. The config
+ *      determines whether to emit declarations or only check types.
+ *   2. In watch mode, runs the TypeScript watch API.
+ *   3. If --bundle is set, runs API Extractor to roll up the individual .d.ts
  *      files from dist-types/ into a single dist/src/index.d.ts.
  *
  * Based on:
  *   https://github.com/microsoft/TypeScript/wiki/Using-the-Compiler-API#writing-an-incremental-program-watcher
  */
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
 	Extractor,
 	ExtractorConfig,
@@ -58,7 +59,7 @@ const watch = argv.includes("--watch");
 
 /** @type {ts.FormatDiagnosticsHost} */
 const formatHost = {
-	getCanonicalFileName: (path) => path,
+	getCanonicalFileName: (fileName) => fileName,
 	getCurrentDirectory: ts.sys.getCurrentDirectory,
 	getNewLine: () => ts.sys.newLine,
 };
@@ -108,35 +109,21 @@ function buildTypes() {
 		return;
 	}
 
-	// One-shot mode: parse config, create program, emit, report errors.
-	const configFile = ts.readJsonConfigFile(configPath, ts.sys.readFile);
-	const parsedConfig = ts.parseJsonSourceFileConfigFileContent(
-		configFile,
-		ts.sys,
-		path.dirname(configPath)
+	const compiler = fileURLToPath(
+		new URL("bin/tsrs", import.meta.resolve("tsrs/package.json"))
 	);
-
-	if (parsedConfig.errors.length > 0) {
-		parsedConfig.errors.forEach(reportDiagnostic);
-		process.exitCode = 1;
-		return;
+	const result = spawnSync(
+		process.execPath,
+		[compiler, "--project", configPath],
+		{
+			cwd: pkgRoot,
+			stdio: "inherit",
+		}
+	);
+	if (result.error) {
+		throw result.error;
 	}
-
-	const program = ts.createProgram({
-		rootNames: parsedConfig.fileNames,
-		options: parsedConfig.options,
-	});
-
-	// emit() respects the tsconfig: if noEmit is true, this is a no-op;
-	// if emitDeclarationOnly is true, only .d.ts files are written.
-	const result = program.emit();
-
-	const diagnostics = ts
-		.getPreEmitDiagnostics(program)
-		.concat(result.diagnostics);
-	diagnostics.forEach(reportDiagnostic);
-
-	if (diagnostics.length > 0) {
+	if (result.status !== 0) {
 		process.exitCode = 1;
 		return;
 	}
@@ -275,7 +262,7 @@ function normaliseBundledImportTypes(directory) {
 /** @type {import("@microsoft/api-extractor").IConfigFile} */
 const extractorCfgObject = {
 	projectFolder: "<lookup>",
-	// Input: individual .d.ts files emitted by tsc into dist-types/
+	// Input: individual .d.ts files emitted into dist-types/
 	mainEntryPointFilePath: "<projectFolder>/dist-types/src/index.d.ts",
 	// Bundle only the configuration declarations actually referenced by
 	// Miniflare. The full configuration API requires Worker ambient types
