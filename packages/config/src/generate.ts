@@ -1,8 +1,17 @@
+import * as path from "node:path";
 import { dedent } from "ts-dedent";
 
 interface GenerateTypesOptions {
-	/** Path to the config file (relative to the generated `.d.ts`). */
+	/**
+	 * Path to the config file. Relative paths are resolved from the current
+	 * working directory.
+	 */
 	configPath: string;
+	/**
+	 * Path of the generated `.d.ts` file. Relative paths are resolved from the
+	 * current working directory. The config is imported relative to this file.
+	 */
+	outputPath: string;
 	/**
 	 * Package name used in the inline `import("<packageName>")` type expressions
 	 * for `InferEnv`/`InferDurableNamespaces`/`InferMainModule`/`UnwrapConfig`.
@@ -21,19 +30,25 @@ interface GenerateTypesOptions {
  * import { generateTypes } from "@cloudflare/config";
  * import { writeFileSync } from "node:fs";
  *
+ * const outputPath = ".cloudflare/types/index.d.ts";
  * const content = generateTypes({
- *   configPath: "../../cloudflare.config.ts",
+ *   configPath: "cloudflare.config.ts",
+ *   outputPath,
  * });
  *
- * writeFileSync(".cloudflare/types/index.d.ts", content);
+ * writeFileSync(outputPath, content);
  * ```
  */
 export function generateTypes({
 	configPath,
+	outputPath,
 	packageName = "@cloudflare/config",
 }: GenerateTypesOptions): string {
 	// Strip .ts/.js extension for import path
-	const configImportPath = configPath.replace(/\.(ts|js|mts|mjs)$/, "");
+	const configImportPath = getConfigImportPath(outputPath, configPath).replace(
+		/\.(ts|js|mts|mjs)$/,
+		""
+	);
 
 	return dedent`
 		/* eslint-disable */
@@ -52,4 +67,22 @@ export function generateTypes({
 		interface Env extends Cloudflare.Env {}
 
 	`;
+}
+
+/**
+ * Gets the import path from the generated `.d.ts` file to the config file.
+ *
+ * @param outputPath The generated `.d.ts` file path.
+ * @param configPath The config file path.
+ * @returns A relative import path that uses forward slashes on every platform.
+ */
+function getConfigImportPath(outputPath: string, configPath: string): string {
+	const relativePath = path
+		.relative(path.dirname(outputPath), configPath)
+		.split(path.sep)
+		.join("/");
+	// A bare path would be resolved as a package, so make it explicitly relative.
+	// Checking for `../` rather than `.` also prefixes paths into dot-directories,
+	// such as `.config/cloudflare.config.ts`.
+	return relativePath.startsWith("../") ? relativePath : `./${relativePath}`;
 }

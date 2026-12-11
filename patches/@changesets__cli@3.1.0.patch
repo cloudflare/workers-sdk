@@ -1,0 +1,10 @@
+diff --git a/dist/add.mjs b/dist/add.mjs
+--- a/dist/add.mjs
++++ b/dist/add.mjs
+@@ -19,5 +19,5 @@
+ // src/utils/askWithEditor.ts
+ async function askWithEditor(initialContents = "") {
+-	const tmpDir = await fs.mkdtemp(tmpdir());
++	const tmpDir = await fs.mkdtemp(path.join(tmpdir(), "changeset-"));
+ 	const tmpFile = path.join(tmpDir, "changeset.md");
+ 	await fs.writeFile(tmpFile, initialContents);

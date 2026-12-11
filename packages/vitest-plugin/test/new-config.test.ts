@@ -671,6 +671,11 @@ describe("validation", () => {
 		expect(await result.exitCode).toBe(1);
 		expect(result.stderr).toMatch("Invalid `cloudflare.config.ts`");
 		expect(result.stderr).toMatch("→ at worker.compatibilityDate");
+		// Reported once, and not as invalid pool options
+		expect(result.stderr.split("Invalid `cloudflare.config.ts`")).toHaveLength(
+			2
+		);
+		expect(result.stderr).not.toMatch("Unexpected options in project");
 	});
 });
 
@@ -744,11 +749,11 @@ describe("remote bindings", () => {
 		// the account changes
 		expect(sameAuth.key).toBe(auth.key);
 		expect(stagingAuth.key).not.toBe(auth.key);
-		await expect(auth.hook()).resolves.toEqual({
+		await expect(auth.hook({ complianceRegion: undefined })).resolves.toEqual({
 			accountId: "cf-account-id",
 			apiToken: { apiToken: "cf-token" },
 		});
-		await stagingAuth.hook();
+		await stagingAuth.hook({ complianceRegion: undefined });
 		expect(requireAuth.mock.calls).toEqual([
 			[{ account_id: "test-account" }],
 			[{ account_id: "staging-account" }],

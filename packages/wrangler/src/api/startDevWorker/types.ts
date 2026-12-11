@@ -48,7 +48,10 @@ export interface Worker {
 	config: StartDevWorkerOptions;
 	setConfig: ConfigController["set"];
 	patchConfig: ConfigController["patch"];
-	fetch: DispatchFetch;
+	fetch: (
+		input: Parameters<DispatchFetch>[0],
+		init?: Parameters<DispatchFetch>[1]
+	) => ReturnType<DispatchFetch>;
 	scheduled: MiniflareWorker["scheduled"];
 	queue: MiniflareWorker["queue"];
 	dispose(): Promise<void>;

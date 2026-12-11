@@ -10,6 +10,7 @@ import * as recast from "recast";
 import dedent from "ts-dedent";
 import { Framework } from "./framework-class";
 import { installCloudflareVitePlugin } from "./utils/vite-plugin";
+import { WRANGLER_VITE_PLUGIN_VERSION_RANGE } from "./utils/vite-plugin-version";
 import type {
 	ConfigurationOptions,
 	ConfigurationResults,
@@ -38,6 +39,7 @@ export class Waku extends Framework {
 				packageManager: packageManager.type,
 				projectPath,
 				isWorkspaceRoot,
+				version: WRANGLER_VITE_PLUGIN_VERSION_RANGE,
 			});
 
 			await createWakuServerFile(projectPath);

@@ -213,8 +213,7 @@ export class PluginContext {
 
 	/**
 	 * Records that the Build Output tree cleaned at the start of this build held
-	 * Container output. It stays set if the config is resolved again after the
-	 * tree has been cleaned.
+	 * Container output.
 	 */
 	setPreviousOutputHadContainers(): void {
 		this.#previousOutputHadContainers = true;

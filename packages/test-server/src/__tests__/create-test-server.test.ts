@@ -31,6 +31,7 @@ import {
 import { createTestServer } from "../index";
 import type {
 	WriteContainerConfigOptions,
+	WriteRootConfigOptions,
 	WriteWorkerConfigOptions,
 } from "@cloudflare/build-output-utils";
 import type { CloudflareWorkersModule } from "@cloudflare/workers-types";
@@ -55,12 +56,14 @@ const canRunContainers =
  * @param options.workers The Workers, keyed by their directory under `workers/`
  * @param options.containers The Containers, keyed by their directory under `containers/`
  * @param options.mode The mode the build ran in
+ * @param options.settings The build's account and compliance region
  */
 async function writeBuild({
 	projectDir,
 	workers,
 	containers = {},
 	mode = "production",
+	settings,
 }: {
 	projectDir: string;
 	workers: Record<
@@ -76,9 +79,11 @@ async function writeBuild({
 	>;
 	containers?: Record<string, WriteContainerConfigOptions["config"]>;
 	mode?: string;
+	settings?: WriteRootConfigOptions["settings"];
 }) {
 	await writeRootConfig({
 		root: projectDir,
+		settings,
 		buildContext: { isPreview: false, mode },
 	});
 	for (const [directoryName, worker] of Object.entries(workers)) {
@@ -530,6 +535,40 @@ describe("createTestServer", () => {
 		}));
 		expect(session.dispose).toHaveBeenCalledTimes(1);
 		await server.close();
+	});
+
+	it("leaves the build's region for the remote bindings session to resolve", async ({
+		expect,
+	}) => {
+		await writeBuild({
+			projectDir: "app",
+			settings: { complianceRegion: "fedramp-high" },
+			workers: {
+				default: {
+					config: {
+						name: "app",
+						env: { KV: { type: "kv", id: "abc", dev: { remote: true } } },
+					},
+					script: `export default { fetch() { return new Response("ok"); } };`,
+				},
+			},
+		});
+		const server = createTestServer({ workers: [{ projectDir: "app" }] });
+		onTestFinished(server.close);
+
+		await server.listen();
+
+		// remote-bindings gives the variable precedence over it, as in cf
+		expect(maybeStartOrUpdateRemoteProxySession).toHaveBeenCalledWith(
+			expect.objectContaining({
+				name: "app",
+				target: "cf",
+				complianceRegion: "fedramp-high",
+			}),
+			null,
+			expect.anything(),
+			expect.anything()
+		);
 	});
 
 	it("disposes the remote sessions when the runtime fails to start", async ({

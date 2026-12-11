@@ -370,6 +370,7 @@ type WorkerOptionsBindings = Pick<
 	| "unsafeBindings"
 	| "additionalUnboundDurableObjects"
 	| "media"
+	| "otlp"
 	| "versionMetadata"
 	| "stream"
 >;
@@ -467,6 +468,7 @@ export function buildMiniflareBindingOptions(
 	const analyticsSqlBindings = extractBindingsOfType("analytics", bindings);
 	const imagesBindings = extractBindingsOfType("images", bindings);
 	const mediaBindings = extractBindingsOfType("media", bindings);
+	const otlpBindings = extractBindingsOfType("otlp", bindings);
 	const browserBindings = extractBindingsOfType("browser", bindings);
 	const versionMetadataBindings = extractBindingsOfType(
 		"version_metadata",
@@ -608,6 +610,10 @@ export function buildMiniflareBindingOptions(
 
 	for (const media of mediaBindings) {
 		validateBindingRemoteSetting("media", media.remote, logger.warn);
+	}
+
+	for (const otlp of otlpBindings) {
+		validateBindingRemoteSetting("otlp", otlp.remote, logger.warn);
 	}
 
 	for (const artifact of artifactsBindings) {
@@ -924,6 +930,18 @@ export function buildMiniflareBindingOptions(
 				? {
 						binding: mediaBindings[0].binding,
 						remoteProxyConnectionString,
+					}
+				: undefined,
+		otlp:
+			otlpBindings.length > 0
+				? {
+						binding: otlpBindings[0].binding,
+						remoteProxyConnectionString: resolveBindingRemote(
+							"otlp",
+							otlpBindings[0].remote
+						)
+							? remoteProxyConnectionString
+							: undefined,
 					}
 				: undefined,
 		browserRendering:

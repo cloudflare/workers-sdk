@@ -54,6 +54,7 @@ import {
 import {
 	CF_VITE_PLUGIN_VERSION_RANGE,
 	CF_VITE_VERSION_RANGE,
+	WRANGLER_VITE_PLUGIN_VERSION_RANGE,
 } from "./frameworks/utils/vite-plugin-version";
 import { writePnpmBuildApprovals } from "./pnpm-build-approvals";
 import {
@@ -174,9 +175,10 @@ export async function runAutoConfig(
 	const { packageManager } = autoConfigDetails;
 	const isWorkspaceRoot = autoConfigDetails.isWorkspaceRoot ?? false;
 
+	// The shared static setup runs only the site's build, so the framework's version limits don't apply
 	const frameworkPackageInfo =
-		!isNextStaticExport(autoConfigDetails) &&
-		isKnownFramework(autoConfigDetails.framework.id, target)
+		isKnownFramework(autoConfigDetails.framework.id, target) &&
+		!usesStaticSetup(autoConfigDetails, target)
 			? getFrameworkPackageInfo(autoConfigDetails.framework.id, target)
 			: undefined;
 	const workspaceVite = getWorkspaceVite(autoConfigDetails, target);
@@ -1036,7 +1038,7 @@ export async function buildOperationsSummary(
 			packagesToInstall.add(
 				target === "cf"
 					? `@cloudflare/vite-plugin@${CF_VITE_PLUGIN_VERSION_RANGE}`
-					: "@cloudflare/vite-plugin"
+					: `@cloudflare/vite-plugin@${WRANGLER_VITE_PLUGIN_VERSION_RANGE}`
 			);
 		} else if (
 			target === "cf" &&

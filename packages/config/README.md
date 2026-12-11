@@ -1,7 +1,6 @@
 # `@cloudflare/config`
 
-The configuration format for Cloudflare Workers and related products. This is a
-release candidate for 1.0.
+The configuration format for Cloudflare Workers and related products.
 
 You rarely need to install this package directly. Projects import the helpers
 for writing `cloudflare.config.ts` from `cf/config`, which re-exports this

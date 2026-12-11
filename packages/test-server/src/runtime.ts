@@ -9,7 +9,6 @@ import {
 } from "@cloudflare/containers-shared";
 import { maybeStartOrUpdateRemoteProxySession } from "@cloudflare/remote-bindings";
 import { getWorkerZone } from "@cloudflare/workers-utils";
-import { toApiComplianceRegion } from "@cloudflare/workers-utils/compliance";
 import { getDockerPath } from "@cloudflare/workers-utils/docker-path";
 import { loadDevVars, loadEnv } from "@cloudflare/workers-utils/local-env";
 import { resolveLocalBindings } from "miniflare";
@@ -235,10 +234,16 @@ async function resolveWorker(
 			name: config.name,
 			target: "cf",
 			env: testEnv,
-			complianceRegion: toApiComplianceRegion(settings.complianceRegion),
+			// `CLOUDFLARE_COMPLIANCE_REGION` takes precedence over the build's
+			// region, as in cf
+			complianceRegion: settings.complianceRegion,
 		},
 		previousSessions.get(config.name) ?? null,
-		getRemoteBindingsAuth(ctx, projectDir, settings.accountId),
+		getRemoteBindingsAuth({
+			ctx,
+			profileDir: projectDir,
+			accountId: settings.accountId,
+		}),
 		{ cliDisplayName: "cf", logger: ctx.logger }
 	);
 

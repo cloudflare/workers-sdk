@@ -4,6 +4,20 @@ exports[`Wrangler Worker configuration conversion > converts Workflow bindings a
 {
   "followUps": [
     {
+      "blocking": false,
+      "code": "self-binding",
+      "docsUrl": "https://developers.cloudflare.com/workers/runtime-apis/context/#exports",
+      "message": "\`LOCAL\` binds to \`LocalWorkflow\`, which this Worker exports. Use \`exports.LocalWorkflow\` from \`cloudflare:workers\` (or \`ctx.exports.LocalWorkflow\`) instead: it's typed. Then remove \`LOCAL\` from \`worker.env\`.",
+      "sourcePath": "workflows.0",
+    },
+    {
+      "blocking": false,
+      "code": "self-binding",
+      "docsUrl": "https://developers.cloudflare.com/workers/runtime-apis/context/#exports",
+      "message": "\`DECLARED\` binds to \`DeclaredWorkflow\`, which this Worker exports. Use \`exports.DeclaredWorkflow\` from \`cloudflare:workers\` (or \`ctx.exports.DeclaredWorkflow\`) instead: it's typed. Then remove \`DECLARED\` from \`worker.env\`.",
+      "sourcePath": "workflows.1",
+    },
+    {
       "blocking": true,
       "code": "unsupported-binding-options",
       "docsUrl": undefined,
@@ -29,11 +43,19 @@ export default defineConfig({
 		env: {
 			LOCAL: bindings.workflow({
 				name: "local-workflow",
+				/**
+				 * cf migrate: \`LOCAL\` binds to \`LocalWorkflow\`, which this Worker exports. Use \`exports.LocalWorkflow\` from \`cloudflare:workers\` (or \`ctx.exports.LocalWorkflow\`) instead: it's typed. Then remove \`LOCAL\` from \`worker.env\`.
+				 * @see https://developers.cloudflare.com/workers/runtime-apis/context/#exports
+				 */
 				worker: "example-worker",
 				exportName: "LocalWorkflow",
 			}),
 			DECLARED: bindings.workflow({
 				name: "declared-workflow",
+				/**
+				 * cf migrate: \`DECLARED\` binds to \`DeclaredWorkflow\`, which this Worker exports. Use \`exports.DeclaredWorkflow\` from \`cloudflare:workers\` (or \`ctx.exports.DeclaredWorkflow\`) instead: it's typed. Then remove \`DECLARED\` from \`worker.env\`.
+				 * @see https://developers.cloudflare.com/workers/runtime-apis/context/#exports
+				 */
 				worker: "example-worker",
 				exportName: "DeclaredWorkflow",
 			}),
@@ -267,7 +289,15 @@ export default defineConfig({
 
 exports[`Wrangler Worker configuration conversion > merges a Workflow binding's settings into the export declaring the same Workflow 1`] = `
 {
-  "followUps": [],
+  "followUps": [
+    {
+      "blocking": false,
+      "code": "self-binding",
+      "docsUrl": "https://developers.cloudflare.com/workers/runtime-apis/context/#exports",
+      "message": "\`JOBS\` binds to \`Jobs\`, which this Worker exports. Use \`exports.Jobs\` from \`cloudflare:workers\` (or \`ctx.exports.Jobs\`) instead: it's typed. Then remove \`JOBS\` from \`worker.env\`.",
+      "sourcePath": "workflows.0",
+    },
+  ],
   "output": "import { bindings, defineConfig, exports } from "cf/config";
 
 export default defineConfig({
@@ -278,6 +308,10 @@ export default defineConfig({
 		env: {
 			JOBS: bindings.workflow({
 				name: "jobs",
+				/**
+				 * cf migrate: \`JOBS\` binds to \`Jobs\`, which this Worker exports. Use \`exports.Jobs\` from \`cloudflare:workers\` (or \`ctx.exports.Jobs\`) instead: it's typed. Then remove \`JOBS\` from \`worker.env\`.
+				 * @see https://developers.cloudflare.com/workers/runtime-apis/context/#exports
+				 */
 				worker: "app",
 				exportName: "Jobs",
 			}),
@@ -300,6 +334,13 @@ export default defineConfig({
 exports[`Wrangler Worker configuration conversion > reports the settings of a second Workflow on an already exported class 1`] = `
 {
   "followUps": [
+    {
+      "blocking": false,
+      "code": "self-binding",
+      "docsUrl": "https://developers.cloudflare.com/workers/runtime-apis/context/#exports",
+      "message": "\`FIRST\` binds to \`Runner\`, which this Worker exports. Use \`exports.Runner\` from \`cloudflare:workers\` (or \`ctx.exports.Runner\`) instead: it's typed. Then remove \`FIRST\` from \`worker.env\`.",
+      "sourcePath": "workflows.0",
+    },
     {
       "blocking": true,
       "code": "workflow-shared-class",
@@ -326,6 +367,10 @@ export default defineConfig({
 		env: {
 			FIRST: bindings.workflow({
 				name: "first",
+				/**
+				 * cf migrate: \`FIRST\` binds to \`Runner\`, which this Worker exports. Use \`exports.Runner\` from \`cloudflare:workers\` (or \`ctx.exports.Runner\`) instead: it's typed. Then remove \`FIRST\` from \`worker.env\`.
+				 * @see https://developers.cloudflare.com/workers/runtime-apis/context/#exports
+				 */
 				worker: "app",
 				exportName: "Runner",
 			}),
@@ -354,7 +399,15 @@ export default defineConfig({
 
 exports[`Wrangler Worker configuration conversion > treats a Workflow whose script_name names this Worker as local 1`] = `
 {
-  "followUps": [],
+  "followUps": [
+    {
+      "blocking": false,
+      "code": "self-binding",
+      "docsUrl": "https://developers.cloudflare.com/workers/runtime-apis/context/#exports",
+      "message": "\`JOBS\` binds to \`Jobs\`, which this Worker exports. Use \`exports.Jobs\` from \`cloudflare:workers\` (or \`ctx.exports.Jobs\`) instead: it's typed. Then remove \`JOBS\` from \`worker.env\`.",
+      "sourcePath": "workflows.0",
+    },
+  ],
   "output": "import { bindings, defineConfig, exports } from "cf/config";
 
 export default defineConfig({
@@ -365,6 +418,10 @@ export default defineConfig({
 		env: {
 			JOBS: bindings.workflow({
 				name: "jobs",
+				/**
+				 * cf migrate: \`JOBS\` binds to \`Jobs\`, which this Worker exports. Use \`exports.Jobs\` from \`cloudflare:workers\` (or \`ctx.exports.Jobs\`) instead: it's typed. Then remove \`JOBS\` from \`worker.env\`.
+				 * @see https://developers.cloudflare.com/workers/runtime-apis/context/#exports
+				 */
 				worker: "app",
 				exportName: "Jobs",
 			}),

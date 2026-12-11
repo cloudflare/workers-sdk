@@ -5,6 +5,10 @@ on:
     branches:
       - main
 
+concurrency:
+  group: changesets-main
+  queue: max
+
 permissions:
   id-token: write
   contents: read
@@ -24,24 +28,22 @@ jobs:
       - name: Checkout Repo
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
-          # See https://github.com/changesets/action/issues/187
           token: ${{ secrets.GH_ACCESS_TOKEN }}
           persist-credentials: true
           # Pull in more history to cover the changeset commits
           fetch-depth: 500
 
       - name: Install Dependencies
-        # Defense in depth: do not pass Turbo remote cache credentials and
-        # disable the pnpm store cache so release builds always resolve
-        # packages from the registry and rebuild every task from source,
-        # rather than restoring from a (potentially poisoned) cache.
+        # Defense in depth: do not pass Turbo remote cache credentials, so
+        # release builds rebuild every task from source rather than restoring
+        # from a (potentially poisoned) cache. The install action never caches
+        # the pnpm store, so packages always come from the registry.
         uses: ./.github/actions/install-dependencies
         with:
           # Pinned to 24.18.0 (rather than floating `24`) until it's safe to
           # float back: Node 24.17.0 regressed node-fetch@2 keep-alive responses
           # with ERR_STREAM_PREMATURE_CLOSE (nodejs/node#63989, fixed in 24.18.0).
           node-version: 24.18.0
-          disable-cache: "true"
 
       # OIDC authentication for npm dist-tag requires npm >=11.21.0 (11.x).
       - name: Install npm with trusted dist-tag support
@@ -50,26 +52,22 @@ jobs:
           pnpm bin --global >> "$GITHUB_PATH"
 
       - name: Check npm version
-        run: node -r esbuild-register tools/deployments/check-npm-version.ts
+        run: node tools/deployments/check-npm-version.ts
 
       - name: Check the changesets
-        run: node -r esbuild-register tools/deployments/validate-changesets.ts
+        run: node tools/deployments/validate-changesets.ts
 
       - name: Create Version PR or Publish to NPM
         id: changesets
-        uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1.9.0
+        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
-          version: node -r esbuild-register tools/deployments/changeset-version.ts
-          # Replaces `changeset publish` with an orchestrator that publishes in
-          # dependency-tier order and waits for each tier to become resolvable
-          # on the registry before starting the next one. Packages pin their
-          # siblings at an exact version, so publishing a dependent before its
-          # dependency has propagated produces an installable-but-broken
-          # release. It still ends with `changeset tag`, so the `New tag:` lines
-          # this action parses into `publishedPackages` are unchanged.
-          publish: node -r esbuild-register tools/deployments/publish-packages.ts --fetch-main
+          github-token: ${{ secrets.GH_ACCESS_TOKEN }}
+          push-with-git-cli: false
+          push-git-tags: false
+          create-github-releases: false
+          version-script: node tools/deployments/changeset-version.ts
+          publish-script: node tools/deployments/publish-packages.ts
         env:
-          GITHUB_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
           CI_OS: ${{ runner.os }}
           SOURCEMAPS: "false"
           ALGOLIA_APP_ID: ${{ secrets.ALGOLIA_APP_ID }}
@@ -96,11 +94,11 @@ jobs:
 
       - name: Deploy non-NPM Packages
         id: deploy
-        run: |
-          node -r esbuild-register tools/deployments/deploy-non-npm-packages.ts
-          echo "status=$(cat deployment-status.json)" >> $GITHUB_OUTPUT;
+        if: steps.changesets.outputs.published == 'true'
+        run: node tools/deployments/deploy-non-npm-packages.ts
         env:
-          PUBLISHED_PACKAGES: ${{ steps.changesets.outputs.publishedPackages }}
+          GITHUB_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
+          PUBLISHED_PACKAGES: ${{ steps.changesets.outputs.published-packages }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           WORKERS_NEW_CLOUDFLARE_ACCOUNT_ID: ${{ secrets.WORKERS_NEW_CLOUDFLARE_ACCOUNT_ID }}
           WORKERS_NEW_CLOUDFLARE_API_TOKEN: ${{ secrets.WORKERS_NEW_CLOUDFLARE_API_TOKEN }}
@@ -109,12 +107,22 @@ jobs:
           WORKERS_SHARED_SENTRY_ACCESS_SECRET: ${{ secrets.WORKERS_SHARED_SENTRY_ACCESS_SECRET }}
           WORKERS_SHARED_SENTRY_AUTH_TOKEN: ${{ secrets.WORKERS_SHARED_SENTRY_AUTH_TOKEN }}
 
+      - name: Create GitHub Tags and Releases
+        id: finalize
+        if: ${{ !cancelled() && steps.deploy.outputs.release-packages != '' && steps.deploy.outputs.release-packages != '[]' }}
+        run: node tools/deployments/finalize-github-releases.ts
+        env:
+          GITHUB_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
+          PUBLISHED_PACKAGES: ${{ steps.deploy.outputs.release-packages }}
+
       - name: Send Alert
         if: always()
-        run: node -r esbuild-register tools/deployments/alert-on-error.ts
+        run: node tools/deployments/alert-on-error.ts
         env:
           PUBLISH_STATUS: ${{ steps.changesets.outcome }}
-          HAS_CHANGESETS: ${{ steps.changesets.outputs.hasChangesets }}
+          RELEASE_STATUS: ${{ steps.finalize.outcome }}
+          HAS_CHANGESETS: ${{ steps.changesets.outputs.has-changesets }}
           DEPLOYMENT_STATUS: ${{ steps.deploy.outputs.status }}
+          DEPLOY_STEP_STATUS: ${{ steps.deploy.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           TOKEN: ${{ secrets.STATUS_BOT_SECRET }}

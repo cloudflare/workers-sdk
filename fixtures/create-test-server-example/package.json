@@ -4,7 +4,7 @@
 	"description": "Integration tests with the createTestServer() API",
 	"type": "module",
 	"scripts": {
-		"check:type": "tsc",
+		"check:type": "tsrs",
 		"build": "vite build workers/api && vite build workers/web && vite build workers/mock-browser",
 		"playwright:install": "pnpm playwright install chromium",
 		"pretest:ci": "pnpm playwright:install",
@@ -12,7 +12,7 @@
 		"test:playwright": "playwright test",
 		"test:vitest": "vitest run",
 		"test:ci": "vitest run && playwright test",
-		"type:tests": "tsc -p ./tests/tsconfig.json"
+		"type:tests": "tsrs -p ./tests/tsconfig.json"
 	},
 	"devDependencies": {
 		"@cloudflare/test-server": "workspace:*",
