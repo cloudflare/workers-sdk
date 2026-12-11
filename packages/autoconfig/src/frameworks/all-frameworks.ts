@@ -209,15 +209,22 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 			id: "svelte-kit",
 			name: "SvelteKit",
 			class: SvelteKit,
-			frameworkPackageInfo: {
-				name: "@sveltejs/kit",
-				// 2.20.3 is required by @sveltejs/adapter-cloudflare@7.0.0 which first
-				// added Workers Static Assets support (cfTarget:workers option)
-				// See: https://github.com/sveltejs/kit/releases/tag/%40sveltejs%2Fadapter-cloudflare%407.0.0
-				minimumVersion: "2.20.3",
-				maximumKnownMajorVersion: "2",
-			},
-			supportsCf: false,
+			frameworkPackageInfo:
+				target === "cf"
+					? {
+							name: "@sveltejs/kit",
+							minimumVersion: "3.4.0",
+							maximumKnownMajorVersion: "3",
+						}
+					: {
+							name: "@sveltejs/kit",
+							// 2.20.3 is required by @sveltejs/adapter-cloudflare@7.0.0 which first
+							// added Workers Static Assets support (cfTarget:workers option)
+							// See: https://github.com/sveltejs/kit/releases/tag/%40sveltejs%2Fadapter-cloudflare%407.0.0
+							minimumVersion: "2.20.3",
+							maximumKnownMajorVersion: "2",
+						},
+			supportsCf: true,
 			supported: true,
 		},
 		{
