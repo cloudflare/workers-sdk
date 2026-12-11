@@ -100,11 +100,12 @@ describe("runAutoConfig()", () => {
 			runBuild: false,
 		});
 
-		const { result } = await loadAndParseConfig(
-			join(process.cwd(), "cloudflare.config.ts"),
-			{ isPreview: false, mode: undefined }
-		);
-		expect(result.success).toBe(true);
+		await expect(
+			loadAndParseConfig(join(process.cwd(), "cloudflare.config.ts"), {
+				isPreview: false,
+				mode: undefined,
+			})
+		).resolves.toHaveProperty("config");
 		expect(existsSync("wrangler.config.ts")).toBe(false);
 		const requireFromProject = createRequire(
 			join(process.cwd(), "package.json")
@@ -134,7 +135,7 @@ describe("runAutoConfig()", () => {
 				}),
 				"vite.config.ts": "export default { plugins: [] };",
 				"node_modules/@cloudflare/vite-plugin/package.json": JSON.stringify({
-					version: "2.0.0-beta.v.13",
+					version: "2.0.0",
 				}),
 				"node_modules/vite/package.json": JSON.stringify({
 					name: "vite",
@@ -1201,7 +1202,7 @@ describe("runAutoConfig()", () => {
 				devDependencies: {
 					cf: "^0.8.0",
 					typescript: "^6.0.0",
-					"@cloudflare/vite-plugin": "^2.0.0-rc.0",
+					"@cloudflare/vite-plugin": "^2.0.0",
 					...(declared ? { vite: viteVersion } : {}),
 				},
 			};
@@ -1254,7 +1255,7 @@ describe("runAutoConfig()", () => {
 						"node_modules/@cloudflare/vite-plugin/package.json": JSON.stringify(
 							{
 								name: "@cloudflare/vite-plugin",
-								version: "2.0.0-rc.0",
+								version: "2.0.0",
 							}
 						),
 					});
@@ -1276,7 +1277,7 @@ describe("runAutoConfig()", () => {
 			expect(cliPackages.installPackages).toHaveBeenNthCalledWith(
 				2,
 				"npm",
-				["@cloudflare/vite-plugin@^2.0.0-rc.0"],
+				["@cloudflare/vite-plugin@^2.0.0"],
 				expect.objectContaining({ cwd: process.cwd(), dev: true })
 			);
 			expect(cliPackages.installWrangler).not.toHaveBeenCalled();
@@ -1435,7 +1436,7 @@ describe("runAutoConfig()", () => {
 				...(installRunner ? [runnerInstall] : []),
 				[
 					details.packageManager.type,
-					["@cloudflare/vite-plugin@^2.0.0-rc.0"],
+					["@cloudflare/vite-plugin@^2.0.0"],
 					expect.objectContaining(appInstall),
 				],
 			]);
@@ -1467,7 +1468,7 @@ describe("runAutoConfig()", () => {
 				"pnpm-lock.yaml": "",
 				"apps/site/package.json": JSON.stringify({
 					name: "site",
-					devDependencies: { "@cloudflare/vite-plugin": "^2.0.0-rc.0" },
+					devDependencies: { "@cloudflare/vite-plugin": "^2.0.0" },
 				}),
 				"apps/site/tsconfig.json": "{}",
 				"apps/site/index.html": "<h1>Hello World</h1>",
@@ -1617,7 +1618,7 @@ describe("runAutoConfig()", () => {
 				.mock.calls.map(([, packages]) => packages)
 		).toEqual([
 			["cf@latest", "typescript"],
-			["@cloudflare/vite-plugin@^2.0.0-rc.0"],
+			["@cloudflare/vite-plugin@^2.0.0"],
 		]);
 		expect(cliPackages.installWrangler).not.toHaveBeenCalled();
 		const manifest = JSON.parse(readFileSync("package.json", "utf8"));

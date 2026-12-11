@@ -735,6 +735,11 @@ describe("validation", () => {
 		expect(await result.exitCode).toBe(1);
 		expect(result.stderr).toMatch("Invalid `cloudflare.config.ts`");
 		expect(result.stderr).toMatch("→ at worker.compatibilityDate");
+		// Reported once, and not as invalid pool options
+		expect(result.stderr.split("Invalid `cloudflare.config.ts`")).toHaveLength(
+			2
+		);
+		expect(result.stderr).not.toMatch("Unexpected options in project");
 	});
 });
 

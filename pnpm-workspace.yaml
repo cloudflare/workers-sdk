@@ -129,6 +129,7 @@ peerDependencyRules:
     "@remix-run/server-runtime>typescript": "6"
 
 patchedDependencies:
+  "@changesets/cli@3.1.0": "patches/@changesets__cli@3.1.0.patch"
   "@cloudflare/component-listbox@1.10.6": "patches/@cloudflare__component-listbox@1.10.6.patch"
   "toucan-js@4.0.0": "patches/toucan-js@4.0.0.patch"
   "postal-mime": "patches/postal-mime.patch"
@@ -149,10 +150,10 @@ catalog:
 
   "@vitest/ui": "5.0.4"
   typescript: "6.0.3"
-  undici: "7.30.2"
+  undici: "8.13.1"
   # Override undici-types from @types/node so that the Cloudflare SDK typings match our installed
   # version of Undici
-  undici-types: "7.30.2"
+  undici-types: "8.13.1"
   vitest: "5.0.4"
   vite: "8.3.4"
   "ws": "8.23.1"
@@ -160,8 +161,8 @@ catalog:
   tsdown: "0.23.8"
   "@playwright/test": "1.61.0"
   playwright-chromium: "1.61.0"
-  "@cloudflare/workers-types": "^5.20261202.1"
-  workerd: "1.20261202.1"
+  "@cloudflare/workers-types": "5.20261209.1"
+  workerd: "1.20261209.1"
   jsonc-parser: "3.2.0"
   smol-toml: "1.9.0"
   msw: "2.14.6"

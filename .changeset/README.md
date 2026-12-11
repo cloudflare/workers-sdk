@@ -135,6 +135,8 @@ Change `tag` and add a changeset to move to another stage such as `beta` or `rc`
 
 ## File Example
 
+If you need to override changelog attribution, put `pr:`, `commit:`, or `author:` on separate lines in the Markdown body. Do not use the `_` frontmatter metadata block: the Changesets Action used by the release workflow cannot read it yet.
+
 Here's a complete example of a patch changeset file:
 
 ```markdown

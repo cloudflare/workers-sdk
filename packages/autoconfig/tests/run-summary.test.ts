@@ -307,8 +307,8 @@ describe("autoconfig run - buildOperationsSummary()", () => {
 		});
 
 		test.for([
-			{ target: "cf", plugin: "@cloudflare/vite-plugin@^2.0.0-rc.0" },
-			{ target: "wrangler", plugin: "@cloudflare/vite-plugin" },
+			{ target: "cf", plugin: "@cloudflare/vite-plugin@^2.0.0" },
+			{ target: "wrangler", plugin: "@cloudflare/vite-plugin@^1.72.1" },
 		] as const)(
 			"shows that $plugin will be installed for $target",
 			async ({ target, plugin }, { expect }) => {

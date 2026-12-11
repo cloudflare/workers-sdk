@@ -11,18 +11,13 @@ import {
 	WorkerConfigSchema,
 	loadAndParseConfig,
 } from "@cloudflare/config";
-import {
-	generateRuntimeTypes,
-	RUNTIME_TYPES_MARKER,
-} from "@cloudflare/runtime-types";
+import { appendRuntimeTypes } from "@cloudflare/runtime-types";
 import { parseStaticRouting } from "@cloudflare/workers-shared/utils/configuration/parseStaticRouting";
 import {
 	DEFAULT_COMPAT_DATE,
-	formatZodError,
 	getWorkerNameFromProject,
 } from "@cloudflare/workers-utils";
 import { loadDevVars, loadEnv } from "@cloudflare/workers-utils/local-env";
-import * as vite from "vite";
 import { PRERENDER_WORKER_DIRECTORY_NAME } from "./build-output";
 import { isPreviewBuild } from "./build-output-env";
 import { readBuildOutputPreview } from "./build-output-preview";
@@ -37,6 +32,7 @@ import type {
 } from "@cloudflare/config";
 import type { StaticRouting } from "@cloudflare/workers-shared/utils/types";
 import type { LoadedEnv } from "@cloudflare/workers-utils/local-env";
+import type * as vite from "vite";
 
 /** Parsed configuration with the entry Worker required by the Vite plugin. */
 export type CloudflareConfig = Omit<ParsedCloudflareConfig, "worker"> & {
@@ -740,18 +736,14 @@ async function loadCloudflareConfig(options: {
 		return;
 	}
 
-	const { result, dependencies } = await loadAndParseConfig(configPath, {
+	// Throws a `ConfigValidationError`, with a message ready to show, if the
+	// config is invalid
+	const { config, dependencies } = await loadAndParseConfig(configPath, {
 		isPreview: isPreviewBuild(),
 		mode: options.mode,
 	});
 
-	if (!result.success) {
-		throw new Error(
-			`Invalid \`${CONFIG_FILENAME}\`:\n${formatZodError(result.error)}`
-		);
-	}
-
-	const worker = result.data.worker;
+	const worker = config.worker;
 	if (worker === undefined) {
 		throw new Error(
 			`\`${CONFIG_FILENAME}\` must define a Worker using the \`worker\` property.`
@@ -769,7 +761,7 @@ async function loadCloudflareConfig(options: {
 	}
 
 	return {
-		parsedConfig: { ...result.data, worker },
+		parsedConfig: { ...config, worker },
 		configPath,
 		dependencies,
 	};
@@ -797,13 +789,6 @@ async function writeCloudflareTypes(options: {
 	compatibilityFlags: string[];
 }): Promise<void> {
 	const outputPath = path.resolve(options.root, TYPES_OUTPUT_PATH);
-	const outputDir = path.dirname(outputPath);
-	const relativeConfigPath = vite.normalizePath(
-		path.relative(outputDir, options.configPath)
-	);
-	const configImportPath = relativeConfigPath.startsWith(".")
-		? relativeConfigPath
-		: `./${relativeConfigPath}`;
 
 	let existingContent: string | undefined;
 	try {
@@ -813,21 +798,21 @@ async function writeCloudflareTypes(options: {
 	}
 
 	let content = generateTypes({
-		configPath: configImportPath,
+		configPath: options.configPath,
+		outputPath,
 		packageName: CONFIG_PACKAGE,
 	});
 
 	if (options.includeRuntime) {
-		const { runtimeHeader, runtimeTypes } = await generateRuntimeTypes({
+		content = await appendRuntimeTypes(content, {
 			compatibilityDate: options.compatibilityDate,
 			compatibilityFlags: options.compatibilityFlags,
 			existingContent,
 		});
-		content += `\n${runtimeHeader}\n${RUNTIME_TYPES_MARKER}\n${runtimeTypes}`;
 	}
 
 	if (existingContent !== content) {
-		await fsp.mkdir(outputDir, { recursive: true });
+		await fsp.mkdir(path.dirname(outputPath), { recursive: true });
 		await fsp.writeFile(outputPath, content);
 	}
 }

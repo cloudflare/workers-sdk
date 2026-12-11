@@ -2289,6 +2289,69 @@ describe("deploy", () => {
 			});
 		});
 
+		describe("[federated_credentials]", () => {
+			it("should upload federated credential bindings", async ({ expect }) => {
+				writeWranglerConfig({
+					federated_credentials: [
+						{
+							binding: "ORDERS_AWS",
+							provider: "aws",
+							role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+							region: "eu-west-1",
+						},
+						{
+							binding: "CLAUDE",
+							provider: "anthropic",
+							organization_id: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+							federation_rule_id: "fdrl_01AbCdEfGh",
+						},
+					],
+				});
+				writeWorkerSource();
+				mockServiceScriptData({});
+				mockSubDomainRequest("test-sub-domain", true, false);
+				mockUploadWorkerRequest({
+					expectedBindings: [
+						{
+							name: "ORDERS_AWS",
+							type: "federated_credential",
+							provider: "aws",
+							role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+							region: "eu-west-1",
+						},
+						{
+							name: "CLAUDE",
+							type: "federated_credential",
+							provider: "anthropic",
+							organization_id: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+							federation_rule_id: "fdrl_01AbCdEfGh",
+						},
+					],
+					useOldUploadApi: true,
+				});
+
+				await runWrangler("deploy index.js");
+				expect(std.out).toMatchInlineSnapshot(`
+					"
+					 ⛅️ wrangler x.x.x
+					──────────────────
+					Total Upload: xx KiB / gzip: xx KiB
+					Worker Startup Time: 100 ms
+					Your Worker has access to the following bindings:
+					Binding                                                                 Resource
+					env.ORDERS_AWS (aws, arn:aws:iam::123456789012:role/orders-worker)      Federated Credential
+					env.CLAUDE (anthropic, fdrl_01AbCdEfGh)                                 Federated Credential
+
+					Uploaded test-name (TIMINGS)
+					Deployed test-name triggers (TIMINGS)
+					  https://test-name.test-sub-domain.workers.dev
+					Current Version ID: Galaxy-Class"
+				`);
+				expect(std.err).toMatchInlineSnapshot(`""`);
+				expect(std.warn).toMatchInlineSnapshot(`""`);
+			});
+		});
+
 		describe("[oidc_tokens]", () => {
 			it("should upload OIDC token bindings and print the issuer and subject from the new Worker's tag", async ({
 				expect,

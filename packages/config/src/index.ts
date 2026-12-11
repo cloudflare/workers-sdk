@@ -43,6 +43,8 @@ export {
 export { generateTypes } from "./generate";
 export { convertToWranglerConfig } from "./convert";
 export { loadConfig, registerConfigHooks } from "./load";
+export { ConfigValidationError } from "./errors";
+export type { ConfigValidationErrorOptions } from "./errors";
 export {
 	loadAndParseConfig,
 	loadAndParseConfigSettings,

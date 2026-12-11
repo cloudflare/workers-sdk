@@ -363,7 +363,7 @@ export const checkTypesDiff = async (config: Config, entry: Entry) => {
 	const newHash = newEnvHeader?.match(/hash: (?<hash>.*)\)/)?.groups?.hash;
 
 	const existingRuntimeHeader = maybeExistingTypesFileLines.find((line) =>
-		line.startsWith("// Runtime types generated with")
+		line.startsWith(RUNTIME_HEADER_COMMENT_PREFIX)
 	);
 	const newRuntimeHeader = getRuntimeHeader(
 		version,

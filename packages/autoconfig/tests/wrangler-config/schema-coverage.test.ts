@@ -61,6 +61,14 @@ const FIELD_CASES = {
 	},
 	env: { staging: { vars: { MODE: "staging" } } },
 	exports: { WorkerEntrypoint: { type: "worker" } },
+	federated_credentials: [
+		{
+			binding: "ORDERS_AWS",
+			provider: "aws",
+			role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+			region: "eu-west-1",
+		},
+	],
 	find_additional_modules: true,
 	first_party_worker: true,
 	flagship: [{ app_id: "app-id", binding: "FLAGSHIP" }],
@@ -84,6 +92,7 @@ const FIELD_CASES = {
 	no_bundle: true,
 	observability: { enabled: true },
 	oidc_tokens: [{ binding: "API_TOKEN", audience: "https://api.example.com" }],
+	otlp: { binding: "OTLP" },
 	pages_build_output_dir: "dist",
 	pipelines: [{ binding: "PIPELINE", pipeline: "pipeline" }],
 	placement: { mode: "smart" },

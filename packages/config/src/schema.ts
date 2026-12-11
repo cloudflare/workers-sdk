@@ -1,7 +1,11 @@
 import * as z from "zod";
 import { WORKFLOW_JURISDICTIONS } from "./exports";
 import { ARTIFACTS_EVENT_TYPES } from "./workflow-events";
-import type { SendEmailBinding, VpcNetworkBinding } from "./bindings";
+import type {
+	FederatedCredentialBinding,
+	SendEmailBinding,
+	VpcNetworkBinding,
+} from "./bindings";
 import type { Settings } from "./types";
 import type { ContainerConfig, WorkerConfig } from "./types";
 
@@ -66,30 +70,14 @@ export const KvBindingSchema = z.strictObject({
 	dev: RemoteBindingDevSchema.optional(),
 });
 
-/**
- * A field that was renamed. It accepts no value, so setting it fails with a
- * message that names its replacement instead of a generic unknown-key error.
- */
-function renamedFieldSchema(message: string) {
-	return z.never({ error: message }).optional();
-}
-
 const PipelineBindingSchema = z.strictObject({
 	type: z.literal("pipeline"),
-	// Listed first so its error comes before the missing "streamId" error.
-	name: renamedFieldSchema(
-		'"name" was renamed to "streamId". Set "streamId" to the ID of the Pipelines stream, not its name.'
-	),
 	streamId: z.string(),
 	dev: RemoteBindingDevSchema.optional(),
 });
 
 const K2BindingSchema = z.strictObject({
 	type: z.literal("k2"),
-	// Listed first so its error comes before the missing "id" error.
-	stream: renamedFieldSchema(
-		'"stream" was renamed to "id". Set "id" to the ID of the K2 stream.'
-	),
 	id: z.string(),
 	dev: RemoteBindingDevSchema.optional(),
 });
@@ -203,6 +191,10 @@ export const KnownBindingSchema = z.discriminatedUnion("type", [
 		dev: RemoteBindingDevSchema.optional(),
 	}),
 	z.strictObject({
+		type: z.literal("otlp"),
+		dev: RemoteBindingDevSchema.optional(),
+	}),
+	z.strictObject({
 		type: z.literal("mtls-certificate"),
 		id: z.string(),
 		dev: RemoteBindingDevSchema.optional(),
@@ -268,6 +260,62 @@ export const KnownBindingSchema = z.discriminatedUnion("type", [
 			.regex(/^[\x21-\x7e]+$/),
 		alg: z.enum(["ES256", "RS256"]).optional(),
 	}),
+	// Only the shape: the API validates each field's format.
+	z.discriminatedUnion("provider", [
+		z.strictObject({
+			type: z.literal("federated-credential"),
+			provider: z.literal("aws"),
+			roleArn: z.string(),
+			region: z.string(),
+			audience: z.string().optional(),
+		}),
+		z
+			.strictObject({
+				type: z.literal("federated-credential"),
+				provider: z.literal("gcp"),
+				workloadIdentityProvider: z.string(),
+				serviceAccount: z.string().optional(),
+				scopes: z.array(z.string()).optional(),
+				subject: z.string().optional(),
+				targetUrl: z.string().optional(),
+				audience: z.string().optional(),
+			})
+			.refine(
+				(value) =>
+					value.targetUrl === undefined ||
+					(value.serviceAccount !== undefined &&
+						value.scopes === undefined &&
+						value.subject === undefined),
+				{
+					message: `"federated-credential" bindings with provider "gcp" that set "targetUrl" must also set "serviceAccount", and can't set "scopes" or "subject"`,
+				}
+			)
+			.refine(
+				(value): value is FederatedCredentialBinding<"gcp"> =>
+					value.targetUrl !== undefined ||
+					value.subject === undefined ||
+					(value.serviceAccount !== undefined && value.scopes !== undefined),
+				{
+					message: `"federated-credential" bindings with provider "gcp" that set "subject" must also set "serviceAccount" and "scopes"`,
+				}
+			),
+		z.strictObject({
+			type: z.literal("federated-credential"),
+			provider: z.literal("anthropic"),
+			organizationId: z.string(),
+			federationRuleId: z.string(),
+			serviceAccountId: z.string().optional(),
+			workspaceId: z.string().optional(),
+			audience: z.string().optional(),
+		}),
+		z.strictObject({
+			type: z.literal("federated-credential"),
+			provider: z.literal("openai"),
+			identityProviderId: z.string(),
+			serviceAccountId: z.string(),
+			audience: z.string().optional(),
+		}),
+	]),
 	z
 		.strictObject({
 			type: z.literal("vpc-network"),
@@ -355,6 +403,7 @@ export const SINGLETON_BINDING_TYPES: ReadonlySet<string> = new Set([
 	"analytics-sql",
 	"images",
 	"media",
+	"otlp",
 	"stream",
 	"version-metadata",
 ]);
