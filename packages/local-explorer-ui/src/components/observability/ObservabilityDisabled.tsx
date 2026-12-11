@@ -34,7 +34,7 @@ export function ObservabilityDisabled(): JSX.Element {
 				<ClipboardText
 					size="base"
 					className="mt-3 max-w-md"
-					text="X_LOCAL_OBSERVABILITY=true wrangler dev"
+					text="X_LOCAL_OBSERVABILITY=true cf dev"
 					tooltip={{ text: "Copy command", copiedText: "Copied!" }}
 				/>
 				<p className="mt-3 max-w-md text-sm text-kumo-subtle">
