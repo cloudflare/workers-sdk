@@ -36,7 +36,7 @@ const sentryAccessClientSecret = requireEnvVar(
 const accessHeader = `cf-access-client-id: ${sentryAccessClientID}
 cf-access-client-secret: ${sentryAccessClientSecret}`;
 
-function getBuiltBundleDirectory(worker: string) {
+async function generateRelease(worker: string, release: string) {
 	const output = `./${worker}/.cloudflare/output/v1`;
 	const { buildContext } = JSON.parse(
 		readFileSync(`${output}/config.json`, "utf8")
@@ -49,14 +49,7 @@ function getBuiltBundleDirectory(worker: string) {
 			`Build ${worker} in production mode before uploading source maps.`
 		);
 	}
-	return `${output}/workers/default/bundle`;
-}
-
-async function generateRelease(worker: string, release: string) {
-	const dir =
-		worker === "asset-worker"
-			? getBuiltBundleDirectory(worker)
-			: `./${worker}/dist`;
+	const dir = `${output}/workers/default/bundle`;
 	console.log(`Dir path: ${dir}`);
 
 	const sentryCli = new SentryCli(null, {
@@ -76,7 +69,7 @@ async function generateRelease(worker: string, release: string) {
 	console.log("Uploading sourcemaps");
 	await sentryCli.releases.uploadSourceMaps(release, {
 		include: [dir],
-		...(worker === "asset-worker" && { ext: ["js", "mjs", "map"] }),
+		ext: ["js", "mjs", "map"],
 		urlPrefix: "/",
 	});
 }
