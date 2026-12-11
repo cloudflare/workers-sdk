@@ -41,6 +41,10 @@ pnpm test:e2e:wrangler -- -u --bail=1
 Cloudflare credentials are provided to the tests by setting `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`.
 If you don't provide these then only the local e2e tests are executed.
 
+#### Account requirements
+
+The OTLP test in [`remote-binding/miniflare-remote-resources.test.ts`](remote-binding/miniflare-remote-resources.test.ts) calls `env.OTLP.ingest()` through a real remote `otlp` binding. **Agent Tracing must be enabled on the account selected by `CLOUDFLARE_ACCOUNT_ID`**, including the "DevProd Testing" CI account or a personal test account. Without it, the OTLP test fails even with valid API credentials.
+
 #### Running against the CI account
 
 The default configuration targets the "DevProd Testing" account. To fully run the tests, generate an API token for that account:
