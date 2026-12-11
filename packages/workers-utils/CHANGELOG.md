@@ -1,5 +1,59 @@
 # @cloudflare/workers-utils
 
+## 0.65.0
+
+### Minor Changes
+
+- [#17577](https://github.com/cloudflare/workers-sdk/pull/17577) [`4bdaacb`](https://github.com/cloudflare/workers-sdk/commit/4bdaacb4b8dd9ed85df1b3b2ff3653758be82178) Thanks [@kvatz](https://github.com/kvatz)! - Add an optional `scope` field to rate limit bindings
+  
+  Rate limit bindings now accept `scope: "global"`. By default each Cloudflare location counts requests on its own. A global binding counts requests across every location, so the limit applies to the namespace as a whole. Global scope is only available to accounts that have been given access; for other accounts, the deploy fails with an API error.
+  
+  In a Cloudflare config (`cloudflare.config.ts`):
+  
+  ```ts
+  import { bindings, defineConfig } from "cf/config";
+  
+  export default defineConfig({
+  	worker: {
+  		// ...
+  		env: {
+  			MY_RATE_LIMITER: bindings.rateLimit({
+  				namespace: "1001",
+  				simple: { limit: 100, period: 60 },
+  				scope: "global",
+  			}),
+  		},
+  	},
+  });
+  ```
+  
+  Or in a Wrangler config (`wrangler.jsonc`):
+  
+  ```jsonc
+  {
+  	"ratelimits": [
+  		{
+  			"name": "MY_RATE_LIMITER",
+  			"namespace_id": "1001",
+  			"simple": { "limit": 100, "period": 60 },
+  			"scope": "global",
+  		},
+  	],
+  }
+  ```
+  
+  `scope` must be `"global"` when set. Leaving it out keeps per-location counting and sends nothing to the API, so existing bindings deploy unchanged. Worker Previews deployments send the scope in the same way. Local development ignores the field and counts requests in one process.
+
+### Patch Changes
+
+- [#17536](https://github.com/cloudflare/workers-sdk/pull/17536) [`a21ab10`](https://github.com/cloudflare/workers-sdk/commit/a21ab10a8d3d64c2df48b01b91d052769e0191a2) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Speed up matching module rules against long module paths
+  
+  Globs starting with `**/*`, such as Wrangler's default module rules (`**/*.txt`, `**/*.wasm` and so on), are now anchored at the start of the path. They match exactly the same paths as before, but no longer take time quadratic in the path's length to reject a path that doesn't match, which slowed down `@cloudflare/vitest-pool-workers` runs with many long `node_modules` paths.
+
+- [#17558](https://github.com/cloudflare/workers-sdk/pull/17558) [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-09
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
 ## 0.64.0
 
 ### Minor Changes

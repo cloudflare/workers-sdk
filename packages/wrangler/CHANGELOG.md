@@ -1,5 +1,91 @@
 # wrangler
 
+## 4.174.0
+
+### Minor Changes
+
+- [#17577](https://github.com/cloudflare/workers-sdk/pull/17577) [`4bdaacb`](https://github.com/cloudflare/workers-sdk/commit/4bdaacb4b8dd9ed85df1b3b2ff3653758be82178) Thanks [@kvatz](https://github.com/kvatz)! - Add an optional `scope` field to rate limit bindings
+  
+  Rate limit bindings now accept `scope: "global"`. By default each Cloudflare location counts requests on its own. A global binding counts requests across every location, so the limit applies to the namespace as a whole. Global scope is only available to accounts that have been given access; for other accounts, the deploy fails with an API error.
+  
+  In a Cloudflare config (`cloudflare.config.ts`):
+  
+  ```ts
+  import { bindings, defineConfig } from "cf/config";
+  
+  export default defineConfig({
+  	worker: {
+  		// ...
+  		env: {
+  			MY_RATE_LIMITER: bindings.rateLimit({
+  				namespace: "1001",
+  				simple: { limit: 100, period: 60 },
+  				scope: "global",
+  			}),
+  		},
+  	},
+  });
+  ```
+  
+  Or in a Wrangler config (`wrangler.jsonc`):
+  
+  ```jsonc
+  {
+  	"ratelimits": [
+  		{
+  			"name": "MY_RATE_LIMITER",
+  			"namespace_id": "1001",
+  			"simple": { "limit": 100, "period": 60 },
+  			"scope": "global",
+  		},
+  	],
+  }
+  ```
+  
+  `scope` must be `"global"` when set. Leaving it out keeps per-location counting and sends nothing to the API, so existing bindings deploy unchanged. Worker Previews deployments send the scope in the same way. Local development ignores the field and counts requests in one process.
+
+### Patch Changes
+
+- [#17558](https://github.com/cloudflare/workers-sdk/pull/17558) [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-09
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17558](https://github.com/cloudflare/workers-sdk/pull/17558) [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency                | From         | To           |
+  | ------------------------- | ------------ | ------------ |
+  | @cloudflare/workers-types | 5.20261208.1 | 5.20261209.1 |
+  | workerd                   | 1.20261208.1 | 1.20261209.1 |
+
+- [#17525](https://github.com/cloudflare/workers-sdk/pull/17525) [`454885e`](https://github.com/cloudflare/workers-sdk/commit/454885e41be9e44a5b98729eec55b57e180326af) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Speed up asset uploads for large asset directories
+  
+  Uploads for projects with many thousands of assets now start without a delay that could last minutes.
+
+- [#17542](https://github.com/cloudflare/workers-sdk/pull/17542) [`4c1b3b5`](https://github.com/cloudflare/workers-sdk/commit/4c1b3b5787ff2523d995f7dd684d5c1f84fa16ce) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Warn when a secret read from stdin is empty
+  
+  When stdin is not a terminal, `wrangler secret put` reads the secret value from stdin. If nothing was piped in, such as when the command ran from a script or CI step, or the command piping the value printed nothing, Wrangler silently uploaded an empty secret and reported success, leaving the Worker to fail later at runtime. Wrangler now warns when stdin provides no value or only whitespace, so an accidental empty secret is easy to spot. The empty value is still uploaded, so scripts that set an empty secret on purpose keep working.
+  
+  This applies to `wrangler secret put`, `wrangler versions secret put`, `wrangler pages secret put`, `wrangler preview secret put` and `wrangler preview base-config secret put`.
+
+- [#17538](https://github.com/cloudflare/workers-sdk/pull/17538) [`0e11098`](https://github.com/cloudflare/workers-sdk/commit/0e11098d460c224dda508ddbef85816e752ef90f) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Explain a closed `/dev/fd/<n>` secrets file, and suggest piping the secrets into `/dev/stdin`
+  
+  Package-manager launchers such as `npx` and `pnpm dlx` close the descriptor that Bash process substitution passes, so `npx wrangler deploy --secrets-file <(...)` failed on macOS with `EBADF: bad file descriptor`. Wrangler now says the descriptor was closed before it could read it, and suggests piping the secrets in and passing `/dev/stdin` as the path, for example `... | npx wrangler deploy --secrets-file /dev/stdin`, or using a file.
+
+- [#17538](https://github.com/cloudflare/workers-sdk/pull/17538) [`0e11098`](https://github.com/cloudflare/workers-sdk/commit/0e11098d460c224dda508ddbef85816e752ef90f) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Pass `/dev/fd/<n>` paths, such as `--secrets-file <(...)`, through to Wrangler on macOS
+  
+  Wrangler runs its CLI in a child Node.js process, which on macOS only received standard input, output and error. A `/dev/fd/<n>` path, such as the one Bash process substitution passes, therefore named a closed file descriptor, and reading it failed with `EBADF`. Wrangler now passes on each open file descriptor, from 4 up, named by a `/dev/fd/<n>` argument. Descriptor 3 is Wrangler's own channel to the CLI process, so it still can't be passed on.
+  
+  This applies when the shell that creates the path starts Wrangler itself, as with a globally installed `wrangler`, `node_modules/.bin/wrangler`, or a `package.json` script that runs `bash -c 'wrangler ... <(...)'`. Launchers that start Wrangler from their own Node.js process, such as `npx` and `pnpm dlx`, close the descriptor on macOS before Wrangler runs, so they still can't pass it on; Wrangler now explains this when it happens.
+
+- [#17527](https://github.com/cloudflare/workers-sdk/pull/17527) [`04803f8`](https://github.com/cloudflare/workers-sdk/commit/04803f8075b4d1ea1e1f274c0ec015e69e05bd6e) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Only treat a 302 to an `https://<team>.cloudflareaccess.com` URL as a Cloudflare Access redirect
+  
+  Cloudflare Access detection checked whether the redirect's `Location` header merely contained `cloudflareaccess.com`, so lookalike hosts such as `team.cloudflareaccess.com.example.test`, or unrelated URLs mentioning the Access domain in their path or query string, were mistaken for Access. The `Location` is now parsed and its hostname must be a Cloudflare Access team domain served over HTTPS.
+- Updated dependencies [[`a21ab10`](https://github.com/cloudflare/workers-sdk/commit/a21ab10a8d3d64c2df48b01b91d052769e0191a2), [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb), [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb), [`f0ba42b`](https://github.com/cloudflare/workers-sdk/commit/f0ba42b0c409f1dd9945e3d96662c9973059b652), [`ace5dc3`](https://github.com/cloudflare/workers-sdk/commit/ace5dc390318466bcf08ca82666ac564a7f034c9), [`4bdaacb`](https://github.com/cloudflare/workers-sdk/commit/4bdaacb4b8dd9ed85df1b3b2ff3653758be82178), [`af31bb3`](https://github.com/cloudflare/workers-sdk/commit/af31bb339e1f9fbe12581160fcde973991ff8f36)]:
+  - miniflare@5.20261209.0
+  - @cloudflare/workers-utils@0.65.0
+
 ## 4.173.1
 
 ### Patch Changes
