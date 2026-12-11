@@ -454,6 +454,33 @@ describe("email routing commands", () => {
 				"wrangler email routing rules get example.com catch-all"
 			);
 		});
+
+		it("should keep the zone override in the catch-all follow-up command", async ({
+			expect,
+		}) => {
+			mockListRules([mockCatchAllRule]);
+
+			await runWrangler(
+				"email routing rules list example.com --zone-id zone-id-1"
+			);
+
+			expect(std.out).toContain(
+				"(use `wrangler email routing rules get example.com catch-all --zone-id zone-id-1` to view details)"
+			);
+		});
+
+		it("should not add a zone override to the catch-all follow-up command when none was given", async ({
+			expect,
+		}) => {
+			mockZoneLookup("example.com", "zone-id-1");
+			mockListRules([mockCatchAllRule]);
+
+			await runWrangler("email routing rules list example.com");
+
+			expect(std.out).toContain(
+				"(use `wrangler email routing rules get example.com catch-all` to view details)"
+			);
+		});
 	});
 
 	// --- rules get ---
@@ -1259,6 +1286,16 @@ describe("email sending commands", () => {
 });
 
 // --- Mock API handlers: Email Routing ---
+
+const mockCatchAllRule = {
+	id: "catch-all-id",
+	actions: [{ type: "forward", value: ["catchall@example.com"] }],
+	enabled: true,
+	matchers: [{ type: "all", field: "", value: "" }],
+	name: "catch-all",
+	tag: "catch-all-tag",
+	priority: 0,
+};
 
 function mockListEmailRoutingZones(settings: (typeof mockSettings)[]) {
 	msw.use(
