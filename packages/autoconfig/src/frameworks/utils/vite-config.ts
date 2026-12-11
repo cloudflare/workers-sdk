@@ -126,7 +126,8 @@ export function checkIfViteConfigUsesCloudflarePlugin(
 			const pluginsProp = configObject.properties.findLast((prop) =>
 				isPluginsProp(prop)
 			);
-			if (!pluginsProp || !t.ArrayExpression.check(pluginsProp.value)) {
+			const plugins = getPluginsArray(pluginsProp?.value, n);
+			if (!pluginsProp || !plugins) {
 				context?.logger.debug(
 					`Vite config does not have a valid plugins array. Skipping Cloudflare plugin check.`
 				);
@@ -142,7 +143,7 @@ export function checkIfViteConfigUsesCloudflarePlugin(
 
 			const configScope = n.get("arguments", 0).scope;
 			if (
-				pluginsProp.value.elements.some(
+				plugins.elements.some(
 					(el) =>
 						isDeferredCloudflarePlugin(el) ||
 						(el?.type === "CallExpression" &&
@@ -170,6 +171,34 @@ function lookupBinding(scope: recast.types.NodePath["scope"], name: string) {
 		if (current.declares(name)) {
 			return current;
 		}
+	}
+}
+
+function getPluginsArray(
+	value: types.namedTypes.ObjectProperty["value"] | undefined,
+	config: types.NodePath<types.namedTypes.CallExpression>
+) {
+	if (value?.type !== "CallExpression" || value.callee.type !== "Identifier") {
+		return t.ArrayExpression.check(value) ? value : undefined;
+	}
+	const [callback] = value.arguments;
+	if (
+		value.arguments.length !== 1 ||
+		callback?.type !== "ArrowFunctionExpression" ||
+		callback.params.length !== 0 ||
+		callback.body.type !== "ArrayExpression"
+	) {
+		return;
+	}
+	const { name } = value.callee;
+	const program: unknown = config.scope?.node;
+	if (
+		t.Program.check(program) &&
+		getExportedViteCall(program) === config.node &&
+		getImportedNames(program, ["vite-plus"], "lazyPlugins").has(name) &&
+		!hasMultipleConfigReturns(config.node.arguments[0])
+	) {
+		return callback.body;
 	}
 }
 
@@ -503,16 +532,15 @@ function getExportedViteCall(program: types.namedTypes.Program) {
 	) {
 		return expression;
 	}
-	throw unsupportedViteConfig();
 }
 
-function validateViteCallback(config: types.ASTNode): void {
+function hasMultipleConfigReturns(config: types.ASTNode): boolean {
+	let returnCount = 0;
 	if (
 		(t.ArrowFunctionExpression.check(config) ||
 			t.FunctionExpression.check(config)) &&
 		t.BlockStatement.check(config.body)
 	) {
-		let returnCount = 0;
 		recast.visit(config.body, {
 			visitFunction() {
 				return false;
@@ -522,12 +550,16 @@ function validateViteCallback(config: types.ASTNode): void {
 				return false;
 			},
 		});
-		if (returnCount > 1) {
-			throw new UserError(
-				"Cannot modify Vite config: the config callback has multiple return paths. Return a single config object or add the Cloudflare plugin manually.",
-				{ telemetryMessage: "autoconfig vite config object unsupported" }
-			);
-		}
+	}
+	return returnCount > 1;
+}
+
+function validateViteCallback(config: types.ASTNode): void {
+	if (hasMultipleConfigReturns(config)) {
+		throw new UserError(
+			"Cannot modify Vite config: the config callback has multiple return paths. Return a single config object or add the Cloudflare plugin manually.",
+			{ telemetryMessage: "autoconfig vite config object unsupported" }
+		);
 	}
 }
 
@@ -576,6 +608,9 @@ function renderViteConfig(
 			if (plainVite) {
 				programScope = n.scope;
 				exportedCall = getExportedViteCall(n.node);
+				if (!exportedCall) {
+					throw unsupportedViteConfig();
+				}
 				validateViteCallback(exportedCall.arguments[0]);
 			}
 			// Add an import of the @cloudflare/vite-plugin
@@ -760,7 +795,8 @@ function renderViteConfig(
 				);
 				configObject.properties.push(pluginsProp);
 			}
-			if (!pluginsProp || !t.ArrayExpression.check(pluginsProp.value)) {
+			const plugins = getPluginsArray(pluginsProp?.value, n);
+			if (!pluginsProp || !plugins) {
 				throw new UserError(
 					dedent`
 					Cannot modify Vite config: could not find a valid plugins array.
@@ -792,7 +828,7 @@ function renderViteConfig(
 
 			// Only add the Cloudflare plugin if it's not already present
 			if (
-				!pluginsProp.value.elements.some(
+				!plugins.elements.some(
 					(el) =>
 						isDeferredCloudflarePlugin(el) ||
 						(!deferPluginImport &&
@@ -827,7 +863,7 @@ function renderViteConfig(
 							: []),
 					]
 				);
-				pluginsProp.value.elements.push(
+				plugins.elements.push(
 					deferPluginImport
 						? deferCloudflarePlugin(plugin, pluginCall)
 						: pluginCall
@@ -840,7 +876,7 @@ function renderViteConfig(
 			];
 
 			// Remove incompatible plugins
-			pluginsProp.value.elements = pluginsProp.value.elements.filter((el) => {
+			plugins.elements = plugins.elements.filter((el) => {
 				if (
 					el?.type === "CallExpression" &&
 					el.callee.type === "Identifier" &&
