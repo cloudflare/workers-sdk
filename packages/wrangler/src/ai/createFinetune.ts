@@ -105,11 +105,13 @@ export const aiFineTuneCreateCommand = createCommand({
 						e.notes.push({ text: note });
 						throw e;
 					}
+					// Don't attach `cause`: Wrangler's error handler would then print a
+					// generic message for file system errors and drop the note.
 					throw new UserError(
 						`🚨 Couldn't upload file "${filePath}": ${getErrorMessage(
 							e as Message
 						)}\n${note}`,
-						{ cause: e, telemetryMessage: "ai finetune create upload failed" }
+						{ telemetryMessage: "ai finetune create upload failed" }
 					);
 				}
 			}

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { http, HttpResponse } from "msw";
-import { afterEach, beforeEach, describe, it } from "vitest";
+import { afterEach, beforeEach, describe, it, vi } from "vitest";
 import { endEventLoop } from "./helpers/end-event-loop";
 import { mockAccountId, mockApiToken } from "./helpers/mock-account-id";
 import { mockConsoleMethods } from "./helpers/mock-console";
@@ -1229,6 +1229,38 @@ describe("ai finetune create", () => {
 			runWrangler(`ai finetune create ${MODEL} my-ft ./assets`)
 		).rejects.toThrow(
 			/^🚨 Couldn't upload file "assets[\\/]adapter_\w+\.\w+": TypeError: Failed to fetch\nThe finetune "my-ft" \(id: ft-id-123\) was created, but uploading its assets failed\.$/
+		);
+	});
+
+	it("should name the created finetune when reading an asset fails", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		writeAssets();
+		const requests = mockFinetuneApi();
+		const readFileSync = fs.readFileSync;
+		const readSpy = vi.spyOn(fs, "readFileSync");
+		onTestFinished(() => readSpy.mockRestore());
+		readSpy.mockImplementation(((
+			filePath: fs.PathOrFileDescriptor,
+			...args: unknown[]
+		) => {
+			if (String(filePath).endsWith("adapter_model.safetensors")) {
+				throw Object.assign(
+					new Error(
+						`ENOENT: no such file or directory, open '${String(filePath)}'`
+					),
+					{ code: "ENOENT", path: String(filePath) }
+				);
+			}
+			return (readFileSync as (...a: unknown[]) => unknown)(filePath, ...args);
+		}) as typeof fs.readFileSync);
+		await expect(
+			runWrangler(`ai finetune create ${MODEL} my-ft ./assets`)
+		).rejects.toThrow();
+		expect(requests.created).toBe(1);
+		expect(std.err).toContain(
+			'The finetune "my-ft" (id: ft-id-123) was created, but uploading its assets failed.'
 		);
 	});
 
