@@ -1939,6 +1939,14 @@ export class Miniflare {
 		socket: Duplex,
 		head: Buffer
 	) => {
+		// Node removes its own error handler from a socket before emitting
+		// `upgrade`, so we must handle errors (e.g. a peer reset) ourselves.
+		// Otherwise, they'd be thrown as an unhandled `error` event, crashing the
+		// process.
+		socket.on("error", (error) => {
+			this.#log.debug(`Loopback upgrade socket error: ${error}`);
+		});
+
 		// Try handle the request in a worker
 		const response = await this.#handleLoopback(req);
 
@@ -1960,6 +1968,11 @@ export class Miniflare {
 		// https://nodejs.org/api/http.html#event-upgrade_1
 		assert(socket instanceof net.Socket);
 		res.assignSocket(socket);
+		// Node's HTTP parser stops reading from a socket once it's handed to an
+		// `upgrade` listener, so no further request can be served on it. Tell the
+		// client, and close the socket once the response has been sent.
+		res.shouldKeepAlive = false;
+		res.once("finish", () => socket.end());
 
 		// If no response was provided, or it was an "ok" response, log an error
 		if (!response || response.ok) {
