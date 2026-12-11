@@ -295,6 +295,24 @@ describe("wrangler secret", () => {
 				expect(std.err).toMatchInlineSnapshot(`""`);
 			});
 
+			it.for([
+				{ description: "nothing is piped in", chunks: [] },
+				{ description: "only whitespace is piped in", chunks: [" \n", "\t\n"] },
+			])(
+				"should warn, and still upload an empty secret, if $description",
+				async ({ chunks }, { expect }) => {
+					// Stdin ends after these chunks, as it does at once when nothing is piped in.
+					mockStdIn.send(...chunks);
+					mockPutRequest(expect, { name: "the-key", text: "" });
+					await runWrangler("secret put the-key --name script-name");
+
+					expect(std.warn).toContain(
+						"No secret value was provided on stdin, so the secret will be set to an empty string."
+					);
+					expect(std.out).toContain("Success! Uploaded secret the-key");
+				}
+			);
+
 			it("should error if the piped input fails", async ({ expect }) => {
 				mockPutRequest(expect, { name: "the-key", text: "the-secret" });
 				mockStdIn.throwError(new Error("Error in stdin stream"));

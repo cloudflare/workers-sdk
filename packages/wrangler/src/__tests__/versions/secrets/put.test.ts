@@ -114,6 +114,28 @@ describe("versions secret put", () => {
 			`);
 			expect(std.err).toMatchInlineSnapshot(`""`);
 		});
+
+		test("warns, and still adds an empty secret, if no secret value is piped in", async ({
+			expect,
+		}) => {
+			let patched = false;
+			mockPatchLatestVersion(expect, (patch) => {
+				patched = true;
+				expectSecretPatch(expect, patch, { NEW_SECRET: "" });
+			});
+
+			// Stdin ends at once with no data, as it does when nothing is piped in.
+			mockStdIn.send();
+			await runWrangler("versions secret put NEW_SECRET --name script-name");
+
+			expect(patched).toBe(true);
+			expect(std.warn).toContain(
+				"No secret value was provided on stdin, so the secret will be set to an empty string."
+			);
+			expect(std.out).toContain(
+				"Success! Created version id with secret NEW_SECRET."
+			);
+		});
 	});
 
 	test("can add a new secret, read Worker name from wrangler.toml", async ({
