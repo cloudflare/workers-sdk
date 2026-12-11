@@ -167,6 +167,11 @@ export type ConfigurationResults = {
 	createsCloudflareConfig?: boolean;
 	/** Whether cf deploys the project without `cloudflare.config.ts`, so setup asks before creating it. */
 	optionalCloudflareConfig?: boolean;
+	/**
+	 * Whether the framework's own CLI builds, configures and deploys the project, so setup only
+	 * reports its commands: it changes no files and installs no packages.
+	 */
+	deployedByFramework?: boolean;
 	/** Build configuration that complements the Worker configuration. */
 	buildConfig?: BuildConfig;
 	// Scripts to override in the package.json. Most frameworks should not need to do this, as their default detected build command will be sufficient
@@ -175,6 +180,6 @@ export type ConfigurationResults = {
 	buildCommandOverride?: string;
 	// Deploy command to override the standard one (`npx wrangler deploy`)
 	deployCommandOverride?: string;
-	// Version command to override the standard one (`npx wrangler versions upload`)
-	versionCommandOverride?: string;
+	// Version command to override the standard one (`npx wrangler versions upload`), or `null` when the framework can't upload versions
+	versionCommandOverride?: string | null;
 };

@@ -273,8 +273,10 @@ export async function runAutoConfig(
 				dryRunConfigurationResults.deployCommandOverride ??
 				`${npx} ${target} deploy`,
 			version:
-				dryRunConfigurationResults.versionCommandOverride ??
-				`${npx} ${target} versions upload`,
+				dryRunConfigurationResults.versionCommandOverride === null
+					? undefined
+					: (dryRunConfigurationResults.versionCommandOverride ??
+						`${npx} ${target} versions upload`),
 		},
 		enableTargetCliInstallation,
 		target,
@@ -286,6 +288,10 @@ export async function runAutoConfig(
 		logger.log(`✋  ${"Autoconfig process run in dry-run mode, exiting now."}`);
 		logger.log("");
 
+		return autoConfigSummary;
+	}
+
+	if (dryRunConfigurationResults.deployedByFramework) {
 		return autoConfigSummary;
 	}
 
@@ -1012,8 +1018,10 @@ export async function buildOperationsSummary(
 		logger.log("");
 	}
 	const { packageJson, projectPath } = autoConfigDetails;
+	// A framework that deploys the project itself needs no packages or scripts
 	const hasPackageJson =
-		packageJson !== undefined || scaffold?.createPackageJson;
+		!configurationResults.deployedByFramework &&
+		(packageJson !== undefined || scaffold?.createPackageJson);
 	const appPackages =
 		hasPackageJson && target === "cf"
 			? getCfPackagesToInstall(

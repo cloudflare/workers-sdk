@@ -14,6 +14,7 @@ import { SvelteKit } from "./sveltekit";
 import { TanstackStart } from "./tanstack";
 import { Vike } from "./vike";
 import { Vite } from "./vite";
+import { Void } from "./void";
 import { Waku } from "./waku";
 import type { AutoConfigFrameworkPackageInfo, FrameworkInfo } from ".";
 import type { AutoConfigTarget } from "../context";
@@ -270,6 +271,22 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 			},
 			supportsCf: false,
 			supported: true,
+		},
+		{
+			id: "void",
+			name: "Void",
+			class: Void,
+			frameworkPackageInfo: {
+				name: "void",
+				// 1.0.0 skips the unrelated 0.x releases of the `void` package. Void runs
+				// `void deploy --platform cloudflare` in Workers Builds from
+				// https://github.com/voidzero-dev/void/pull/1045 on
+				minimumVersion: "1.0.0",
+				maximumKnownMajorVersion: "1",
+			},
+			supportsCf: false,
+			// Void deploys its apps itself. cf's build and deploy can't run them
+			supported: target === "wrangler",
 		},
 		{
 			id: "waku",
