@@ -11,6 +11,7 @@ import {
 	CorePaths,
 	createHTTPReducers,
 	createHTTPRevivers,
+	isDevControlCall,
 	isDurableObjectStub,
 	isFetcherFetch,
 	isHeadersLike,
@@ -587,7 +588,21 @@ class ProxyStubHandler<T extends object>
 		});
 		let result: unknown;
 		if (syncRes.headers.get(CoreHeaders.OP_RESULT_TYPE) === "Function") {
-			result = this.#createFunction(key);
+			const func = this.#createFunction(key);
+			// RPC methods may also be namespaces (e.g. `binding.items.list()`). Members that
+			// exist on functions (`name`, `length`, `call`, `toString`, ...) resolve locally.
+			const nested =
+				syncRes.status === 200
+					? (this.#parseSyncResponse(syncRes, this.get) as object)
+					: undefined;
+			result = nested
+				? new Proxy(func, {
+						get: (target, prop) =>
+							prop in target || prop === "toJSON"
+								? Reflect.get(target, prop)
+								: Reflect.get(nested, prop),
+					})
+				: func;
 		} else {
 			result = this.#parseSyncResponse(syncRes, this.get);
 		}
@@ -727,6 +742,8 @@ class ProxyStubHandler<T extends object>
 			// the Node.js event loop with `Atomics.wait()`. This allows Promise.race()
 			// and timeouts to work correctly when racing against DO method calls.
 			isDurableObjectStub(targetName) ||
+			// Dev control calls can wait on Node.js (see `isDevControlCall()`)
+			isDevControlCall(targetName, key) ||
 			// We assume every call with `ReadableStream`/`Blob` arguments is async.
 			// Note that you can't consume `ReadableStream`/`Blob` synchronously: if
 			// you tried a similar trick to `SynchronousFetcher`, blocking the main

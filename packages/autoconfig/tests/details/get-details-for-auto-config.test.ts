@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { readdir, writeFile } from "node:fs/promises";
+import { join, sep } from "node:path";
 import { NpmPackageManager } from "@cloudflare/workers-utils";
 import {
 	mockConsoleMethods,
@@ -10,8 +10,9 @@ import {
 import { afterEach, describe, it, vi } from "vitest";
 import * as details from "../../src/details";
 import { detectFramework } from "../../src/details/framework-detection";
+import { runAutoConfig } from "../../src/run";
 import { createMockContext } from "../helpers/mock-context";
-import type { Config } from "@cloudflare/workers-utils";
+import type { Config } from "@cloudflare/workers-utils/config";
 
 const fileSystemErrors = vi.hoisted(() => ({
 	readdir: new Map<string, string>(),
@@ -72,6 +73,460 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 	const std = mockConsoleMethods();
 	const context = createMockContext();
 
+	it.for([
+		{ main: ".open-next/worker.js", openNext: true, rejected: true },
+		{ main: "./.open-next/worker.js", openNext: true, rejected: true },
+		{ main: ".open-next\\worker.js", openNext: true, rejected: true },
+		{ main: ".open-next/worker.js", openNext: false, rejected: false },
+		{ main: "src/worker.ts", openNext: true, rejected: false },
+		{
+			main: ".open-next/worker.js",
+			openNext: true,
+			vinext: "^1.4.6",
+			rejected: false,
+		},
+	])(
+		"checks the Next.js 16 template with Wrangler main $main (OpenNext: $openNext, Vinext: $vinext)",
+		async ({ main, openNext, vinext, rejected }, { expect }) => {
+			await seed({
+				"package.json": JSON.stringify({
+					name: "next-app",
+					dependencies: {
+						next: "16.4.5",
+						...(openNext && { "@opennextjs/cloudflare": "^1.20.3" }),
+						vinext,
+					},
+					scripts: { build: "next build" },
+				}),
+				"package-lock.json": "{}",
+				"wrangler.jsonc": JSON.stringify({ name: "next-app", main }),
+			});
+
+			const project = await details.getDetailsForAutoConfig({
+				target: "cf",
+				context,
+			});
+			expect(project.framework.id).toBe("next");
+			expect(project.configured).toBe(false);
+			const wranglerProject = await details.getDetailsForAutoConfig({
+				target: "wrangler",
+				context,
+			});
+			expect(wranglerProject.configured).toBe(true);
+			expect(wranglerProject.cfBuildError).toBeUndefined();
+			if (rejected) {
+				const files = (await readdir(project.projectPath)).sort();
+				expect(() => details.assertCfBuildSupported(project)).toThrow(
+					"migrate this project to vinext"
+				);
+				await expect(
+					runAutoConfig(project, { target: "cf", context })
+				).rejects.toThrow("migrate this project to vinext");
+				expect((await readdir(project.projectPath)).sort()).toEqual(files);
+			} else {
+				expect(project.cfBuildError).toBeUndefined();
+			}
+		}
+	);
+
+	it.for([
+		{ build: "next build", route: "reject" },
+		{ build: "next build", staticExport: true, route: "static" },
+		{ build: "vinext build", route: "vinext" },
+		{ build: "vinext build", installVinext: false, route: "reject" },
+		{ build: "npm exec -- vinext build", route: "vinext" },
+		{ build: "vinext check && next build", route: "reject" },
+		{ build: "echo vinext build && next build", route: "reject" },
+		{ build: "vinext build && opennextjs-cloudflare build", route: "reject" },
+		{
+			build: "vinext build && opennextjs-cloudflare build",
+			staticExport: true,
+			route: "static",
+		},
+	])(
+		"routes $build to $route with workspace Vinext",
+		async (
+			{ build, staticExport, installVinext = true, route },
+			{ expect }
+		) => {
+			await seed({
+				"package.json": JSON.stringify({
+					name: "mixed-workspace",
+					private: true,
+					workspaces: ["apps/*"],
+				}),
+				"package-lock.json": "{}",
+				"apps/docs/package.json": JSON.stringify({
+					name: "docs",
+					dependencies: { next: "16.4.5", vinext: "^1.4.6" },
+				}),
+				...(installVinext && {
+					"node_modules/vinext/package.json":
+						'{"name":"vinext","version":"1.4.6"}',
+				}),
+				"apps/shop/package.json": JSON.stringify({
+					name: "shop",
+					dependencies: { next: "16.4.5", "@opennextjs/cloudflare": "^1.20.3" },
+					scripts: { build },
+				}),
+				"apps/shop/wrangler.jsonc":
+					'{"name":"shop","main":".open-next/worker.js"}',
+				...(staticExport && {
+					"apps/shop/next.config.js": 'module.exports = { output: "export" };',
+				}),
+			});
+
+			const projectPath = join(process.cwd(), "apps", "shop");
+			const project = await details.getDetailsForAutoConfig({
+				projectPath,
+				target: "cf",
+				context,
+			});
+			expect(project.framework.id).toBe("next");
+			if (route === "reject") {
+				expect(() => details.assertCfBuildSupported(project)).toThrow(
+					"migrate this project to vinext"
+				);
+				await expect(
+					runAutoConfig(project, { target: "cf", context })
+				).rejects.toThrow("migrate this project to vinext");
+			} else {
+				expect(project.cfBuildError).toBeUndefined();
+				if (route === "static") {
+					expect(project).toMatchObject({
+						buildCommand:
+							build === "next build" ? "npm run build" : "next build",
+						staticSite: { outputDir: "out" },
+					});
+				} else {
+					expect(project.staticSite).toBeUndefined();
+				}
+			}
+		}
+	);
+
+	it.for([
+		{ configured: false, next: "^15.5.0", build: "next build", rejected: true },
+		{ configured: true, next: "^15.5.0", build: "next build", rejected: true },
+		{
+			configured: true,
+			next: "^16.0.0",
+			build: "opennextjs-cloudflare build",
+			rejected: true,
+		},
+		{
+			configured: false,
+			next: "^16.1.0",
+			build: "opennextjs-cloudflare build",
+			openNextDependency: true,
+			rejected: true,
+		},
+		...[
+			"npm run generate && opennextjs-cloudflare build",
+			"NODE_ENV=production opennextjs-cloudflare build",
+			"npm exec -- opennextjs-cloudflare build",
+			"npm exec --package=@opennextjs/cloudflare -- opennextjs-cloudflare build",
+			"npx -p @opennextjs/cloudflare opennextjs-cloudflare build",
+			"pnpm opennextjs-cloudflare build",
+			"yarn opennextjs-cloudflare build",
+			"bun opennextjs-cloudflare build",
+			"echo $(git rev-parse --short HEAD) && npx @opennextjs/cloudflare build",
+			"cat <<'EOF'\nrelease notes\nEOF\nopennextjs-cloudflare build",
+			"opennextjs-cloudflare build && cat <<-EOF\n\trelease notes\n\tEOF\n",
+			"case x in x) echo done ;; esac && opennextjs-cloudflare build",
+			"cat <<< 'notes'\nopennextjs-cloudflare build",
+			"<<< 'notes' opennextjs-cloudflare build",
+			"<<< $(echo notes) opennextjs-cloudflare build",
+			"echo $((1<<2))\nopennextjs-cloudflare build",
+		].map((build) => ({
+			configured: false,
+			next: "^16.1.0",
+			build,
+			rejected: true,
+		})),
+		...[
+			'echo "instead of bash; opennextjs-cloudflare build" && next build',
+			"cat <<'EOF'\nopennextjs-cloudflare build\nEOF\nnext build",
+			"printf '%s\\n' \\\n  opennextjs-cloudflare build && next build",
+			"case x in x|opennextjs-cloudflare) next build ;; esac",
+			"<<< ${BUILD_NOTE:-Use opennextjs-cloudflare for Wrangler} cat && next build",
+			"<<< $(echo notes)opennextjs-cloudflare cat && next build",
+		].map((build) => ({
+			configured: false,
+			next: "^16.0.0",
+			build,
+			rejected: false,
+		})),
+		{
+			configured: true,
+			next: "^15.5.0",
+			build: "next build && next-sitemap",
+			rejected: true,
+		},
+		{
+			configured: true,
+			next: "^15.5.0",
+			build: "opennextjs-cloudflare build",
+			customBuild: "npm run build && node scripts/emit-build-output.mjs",
+			rejected: true,
+		},
+		{
+			configured: true,
+			next: "^16.0.0",
+			build: "next build",
+			customBuild: "npm run build",
+			rejected: false,
+		},
+		{
+			configured: false,
+			next: "^16.0.0",
+			build: "next build # use opennextjs-cloudflare only for Wrangler",
+			openNextDependency: true,
+			rejected: false,
+		},
+		{
+			configured: false,
+			next: "16.1.0-canary.1",
+			build: "next build",
+			rejected: false,
+		},
+	])(
+		"checks the cf build path for $next ($build, configured=$configured)",
+		async (
+			{ configured, next, build, customBuild, openNextDependency, rejected },
+			{ expect }
+		) => {
+			await seed({
+				"package.json": JSON.stringify({
+					name: "next-app",
+					dependencies: {
+						next,
+						...(openNextDependency
+							? { "@opennextjs/cloudflare": "^1.0.0" }
+							: {}),
+					},
+					scripts: { build, "cf:build": customBuild },
+				}),
+				"package-lock.json": "{}",
+				...(configured ? { "cloudflare.config.ts": "export default {};" } : {}),
+			});
+
+			const project = await details.getDetailsForAutoConfig({
+				target: "cf",
+				context,
+			});
+			expect(project.configured).toBe(configured);
+			if (rejected) {
+				expect(() => details.assertCfBuildSupported(project)).toThrow(
+					"migrate this project to vinext"
+				);
+			} else {
+				expect(project.cfBuildError).toBeUndefined();
+				if (customBuild) {
+					expect(project.buildCommand).toBe("next build");
+				}
+			}
+			expect(project.buildCommand ?? "").not.toContain("cf:build");
+		}
+	);
+
+	it.for([
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export" };',
+			next: "^15.0.0",
+			directory: "out",
+		},
+		{
+			config: "next.config.mjs",
+			source:
+				'const config = { output: "export", distDir: "site output" }; export default config;',
+			next: "^16.0.0",
+			openNext: true,
+			build: "opennextjs-cloudflare build",
+			directory: "site output",
+		},
+		{
+			config: "next.config.ts",
+			source:
+				'import type { NextConfig } from "next"; export default { output: "export", distDir: ".next" } satisfies NextConfig;',
+			next: "^15.0.0",
+			directory: "out",
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export" };',
+			next: "^15.0.0",
+			configured: true,
+			directory: "out",
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export" };',
+			next: "^15.0.0",
+			configured: true,
+			customBuild: "node custom-build.js",
+			directory: "out",
+		},
+		{
+			config: "next.config.js",
+			source: 'const config = { "output": "export" }; module.exports = config;',
+			next: "^15.0.0",
+			directory: "out",
+		},
+		{
+			config: "next.config.ts",
+			source: 'export default { output: "export" } as const;',
+			next: "^15.0.0",
+			directory: "out",
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export", "output": "standalone" };',
+			next: "^15.0.0",
+			rejected: true,
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export", basePath: "/docs" };',
+			next: "^15.0.0",
+			rejected: true,
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export" };',
+			next: "^16.0.0",
+			openNext: true,
+			wranglerMain: ".open-next/worker.js",
+			directory: "out",
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export" };',
+			next: "^16.0.0",
+			openNext: true,
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export" };',
+			next: "^16.0.0",
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export" };',
+			next: "^16.0.0",
+			openNext: true,
+			vinext: "declared",
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export" };',
+			next: "^16.0.0",
+			openNext: true,
+			vinext: "installed",
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export" };',
+			next: "^15.0.0",
+			target: "wrangler" as const,
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export" };',
+			next: "^12.0.0",
+			rejected: true,
+		},
+		{
+			config: "next.config.js",
+			source: "module.exports = { output: process.env.NEXT_OUTPUT };",
+			next: "^15.0.0",
+			rejected: true,
+		},
+		{
+			config: "next.config.mjs",
+			source: 'export default { output: "export", ...overrides };',
+			next: "^15.0.0",
+			rejected: true,
+		},
+		{
+			config: "next.config.mjs",
+			source: '// output: "export"\nexport default {};',
+			next: "^15.0.0",
+			rejected: true,
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export", distDir: "../public" };',
+			next: "^15.0.0",
+			rejected: true,
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export", distDir: "site/output" };',
+			next: "^15.0.0",
+			directory: "site/output",
+		},
+		{
+			config: "next.config.js",
+			source: String.raw`module.exports = { output: "export", distDir: "site\\output" };`,
+			next: "^15.0.0",
+			rejected: true,
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export", distDir: "out\\n" };',
+			next: "^15.0.0",
+			rejected: true,
+		},
+	])(
+		"routes $next with $config ($source, vinext=$vinext, target=$target)",
+		async (fixture, { expect }) => {
+			await seed({
+				"package.json": JSON.stringify({
+					name: "next-app",
+					dependencies: {
+						next: fixture.next,
+						...(fixture.openNext && { "@opennextjs/cloudflare": "^1.0.0" }),
+						...(fixture.vinext === "declared" && { vinext: "^1.4.6" }),
+					},
+					scripts: {
+						build: fixture.build ?? "next build",
+						"cf:build": fixture.customBuild,
+					},
+				}),
+				"package-lock.json": "{}",
+				[fixture.config]: fixture.source,
+				...(fixture.configured && {
+					"cloudflare.config.ts": "export default {};",
+				}),
+				...(fixture.wranglerMain && {
+					"wrangler.jsonc": JSON.stringify({ main: fixture.wranglerMain }),
+				}),
+				...(fixture.vinext === "installed" && {
+					"node_modules/vinext/package.json":
+						'{"name":"vinext","version":"1.4.6"}',
+				}),
+			});
+			const project = await details.getDetailsForAutoConfig({
+				target: fixture.target ?? "cf",
+				context,
+			});
+			expect(project.framework.id).toBe("next");
+			expect(Boolean(project.cfBuildError)).toBe(fixture.rejected ?? false);
+			if (fixture.directory) {
+				expect(project).toMatchObject({
+					buildCommand: fixture.build ? "next build" : "npm run build",
+					devCommand: "next dev",
+					outputDir: fixture.directory,
+					staticSite: { outputDir: fixture.directory },
+				});
+			} else {
+				expect(project.staticSite).toBeUndefined();
+			}
+		}
+	);
+
 	afterEach(() => {
 		fileSystemErrors.readdir.clear();
 		fileSystemErrors.stat.clear();
@@ -88,7 +543,10 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 				target: "wrangler",
 				context,
 			})
-		).resolves.toMatchObject({ configured: true });
+		).resolves.toMatchObject({
+			configured: true,
+			wranglerConfig: { configPath: "/tmp" },
+		});
 	});
 
 	it("should migrate an existing Wrangler project by default", async ({
@@ -102,6 +560,219 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 				context,
 			})
 		).resolves.toMatchObject({ configured: false });
+	});
+
+	it.for(["hugo.toml", "config.toml"])(
+		"reports a Hugo site with %s as Hugo on cf, built with its own command, and as static on Wrangler",
+		async (configFile, { expect }) => {
+			await seed({
+				[configFile]: 'title = "Site"\n',
+				"content/_index.md": "# Site\n",
+			});
+
+			await expect(
+				details.getDetailsForAutoConfig({ context })
+			).resolves.toMatchObject({
+				framework: { id: "hugo", name: "Hugo" },
+				buildCommand: "hugo",
+				devCommand: "hugo server -w",
+				outputDir: "public",
+			});
+			await expect(
+				details.getDetailsForAutoConfig({ context, target: "wrangler" })
+			).resolves.toMatchObject({ framework: { id: "static" } });
+		}
+	);
+
+	it.for([
+		{
+			label: "hugo.toml",
+			files: { "hugo.toml": 'publishDir = "docs"\n' },
+			outputDir: "docs",
+		},
+		{
+			label: "a lowercase name",
+			files: { "hugo.toml": 'publishdir = "dist"\n' },
+			outputDir: "dist",
+		},
+		{
+			label: "config.json",
+			files: { "config.json": '{ "publishDir": "site" }' },
+			outputDir: "site",
+		},
+		{
+			label: "config.yaml",
+			files: { "config.yaml": "publishDir: docs\n" },
+			outputDir: "docs",
+		},
+		{
+			label: "a YAML merge key",
+			files: {
+				"config.yaml":
+					"defaults: &defaults\n  publishDir: site\n<<: *defaults\n",
+			},
+			outputDir: "site",
+		},
+		{
+			label: "config/_default",
+			files: {
+				"hugo.toml": 'title = "Site"\n',
+				"config/_default/hugo.yaml": "publishDir: site\n",
+			},
+			outputDir: "site",
+		},
+		{
+			label: "config/production over the root and config/_default",
+			files: {
+				"hugo.toml": 'publishDir = "docs"\n',
+				"config/_default/hugo.toml": 'publishDir = "site"\n',
+				"config/production/hugo.toml": 'publishDir = "build"\n',
+			},
+			outputDir: "build",
+		},
+		{
+			label: "a folder outside the project",
+			files: { "hugo.toml": 'publishDir = "../site"\n' },
+			outputDir: "public",
+		},
+	])(
+		"reads Hugo's publishDir on cf from $label",
+		async ({ files, outputDir }, { expect }) => {
+			await seed({ ...files, "content/_index.md": "# Site\n" });
+
+			await expect(
+				details.getDetailsForAutoConfig({ context })
+			).resolves.toMatchObject({ framework: { id: "hugo" }, outputDir });
+			await expect(
+				details.getDetailsForAutoConfig({ context, target: "wrangler" })
+			).resolves.toMatchObject({ outputDir: "public" });
+		}
+	);
+
+	it.for([
+		{
+			files: {
+				"hugo.toml": 'title = "Site"\n',
+				"config.toml": 'title = "Site"\n',
+			},
+			message: "`hugo.toml`, `config.toml`",
+		},
+		{
+			files: {
+				"hugo.toml": 'title = "Site"\n',
+				"config/production/hugo.toml": 'publishDir = "build"\n',
+				"config/production/hugo.yaml": "publishDir: site\n",
+			},
+			message: "`config/production/hugo.toml`, `config/production/hugo.yaml`",
+		},
+	])(
+		"refuses a Hugo site with more than one config file in one place ($message)",
+		async ({ files, message }, { expect }) => {
+			await seed({ ...files, "content/_index.md": "# Site\n" });
+
+			await expect(
+				details.getDetailsForAutoConfig({ context })
+			).rejects.toThrow(
+				`This project has more than one Hugo config file in one place (${message.replaceAll("/", sep)}), so cf won't guess which one sets the output folder. Build the site, then run \`cf deploy <directory>\` with the folder Hugo writes to.`
+			);
+		}
+	);
+
+	it.for([
+		{
+			how: "npm package",
+			files: {
+				"package.json": JSON.stringify({ dependencies: { gatsby: "5" } }),
+				"package-lock.json": JSON.stringify({ lockfileVersion: 3 }),
+				"public/index.html": "<h1>Gatsby</h1>",
+			},
+			framework: { id: "gatsby", name: "Gatsby" },
+		},
+		{
+			how: "config file",
+			files: {
+				"_config.yml": "title: Site\n",
+				"index.html": "---\n---\n<h1>{{ site.title }}</h1>",
+			},
+			framework: { id: "jekyll", name: "Jekyll" },
+		},
+	])(
+		"reports a framework that autoconfig doesn't list, found through its $how, as itself on cf and as static on Wrangler",
+		async ({ files, framework }, { expect }) => {
+			await seed(files);
+
+			await expect(
+				details.getDetailsForAutoConfig({ context })
+			).resolves.toMatchObject({ framework });
+			await expect(
+				details.getDetailsForAutoConfig({ context, target: "wrangler" })
+			).resolves.toMatchObject({ framework: { id: "static" } });
+		}
+	);
+
+	it("reports the output directory of a static site that has a Cloudflare config", async ({
+		expect,
+	}) => {
+		await seed({
+			"cloudflare.config.ts": "export default {};",
+			"public/index.html": "<h1>Hello World</h1>",
+		});
+
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).resolves.toMatchObject({
+			configured: true,
+			framework: { id: "static" },
+			outputDir: "public",
+		});
+	});
+
+	it("should report the Wrangler config the caller passes or names, or the project folder's own", async ({
+		expect,
+	}) => {
+		await seed({
+			"wrangler.jsonc": "{}",
+			"app/index.html": "<h1>Hello World</h1>",
+		});
+		const projectPath = join(process.cwd(), "app");
+
+		await expect(
+			details.getDetailsForAutoConfig({ projectPath, context })
+		).resolves.toMatchObject({ wranglerConfig: undefined });
+
+		await writeFile(
+			join(projectPath, "wrangler.toml"),
+			'main = "src/index.ts"'
+		);
+		await expect(
+			details.getDetailsForAutoConfig({ projectPath, context })
+		).resolves.toMatchObject({
+			wranglerConfig: {
+				configPath: join(projectPath, "wrangler.toml"),
+				main: "src/index.ts",
+			},
+		});
+
+		const wranglerConfigPath = join(projectPath, "custom.jsonc");
+		await writeFile(wranglerConfigPath, '{ "main": "src/custom.ts" }');
+		await expect(
+			details.getDetailsForAutoConfig({
+				projectPath,
+				// Relative to the project folder, not the current one
+				wranglerConfigPath: "custom.jsonc",
+				context,
+			})
+		).resolves.toMatchObject({
+			wranglerConfig: { configPath: wranglerConfigPath, main: "src/custom.ts" },
+		});
+
+		const wranglerConfig = {
+			configPath: wranglerConfigPath,
+			main: "src/worker.ts",
+		};
+		await expect(
+			details.getDetailsForAutoConfig({ projectPath, wranglerConfig, context })
+		).resolves.toMatchObject({ wranglerConfig });
 	});
 
 	it("should detect commands without using the package dev script when a Cloudflare config exists", async ({
@@ -121,8 +792,8 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		).resolves.toMatchObject({
 			configured: true,
 			framework: { id: "astro", supportsMode: true },
-			buildCommand: "npx astro build",
-			devCommand: "npx astro dev",
+			buildCommand: "astro build",
+			devCommand: "astro dev",
 			packageManager: { type: "npm" },
 		});
 	});
@@ -134,7 +805,7 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			"cloudflare.config.ts": "export default {};",
 			"package.json": JSON.stringify({
 				scripts: { build: "cf build", dev: "cf dev" },
-				dependencies: { hono: "4", vite: "8" },
+				dependencies: { "@shopify/hydrogen": "2026.1.0", vite: "8" },
 			}),
 			"package-lock.json": JSON.stringify({ lockfileVersion: 3 }),
 		});
@@ -143,7 +814,7 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			details.getDetailsForAutoConfig({ context })
 		).resolves.toMatchObject({
 			configured: true,
-			framework: { id: "hono" },
+			framework: { id: "hydrogen" },
 			buildCommand: undefined,
 			devCommand: undefined,
 			packageManager: { type: "npm" },
@@ -177,8 +848,8 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			await expect(
 				details.getDetailsForAutoConfig({ context })
 			).resolves.toMatchObject({
-				buildCommand: pm === "pnpm" ? "pnpm astro build" : "npx astro build",
-				devCommand: pm === "pnpm" ? "pnpm astro dev" : "npx astro dev",
+				buildCommand: "astro build",
+				devCommand: "astro dev",
 				framework: { supportsMode: true },
 				configured: false,
 				outputDir: "dist",
@@ -305,7 +976,7 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		await expect(
 			details.getDetailsForAutoConfig({ context })
 		).resolves.toMatchObject({
-			buildCommand: "npx astro build",
+			buildCommand: "astro build",
 		});
 	});
 
@@ -343,7 +1014,7 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			details.getDetailsForAutoConfig({ context })
 		).resolves.toMatchObject({
 			framework: { id: "vite" },
-			buildCommand: "npx vite build",
+			buildCommand: "vite build",
 			env: {
 				CLOUDFLARE_VITE_FORCE_BUILD_OUTPUT: "true",
 			},
@@ -358,6 +1029,83 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		).rejects.toThrowErrorMatchingInlineSnapshot(
 			`[Error: Could not detect a directory containing static files (e.g. html, css and js) for the project]`
 		);
+	});
+
+	it.for([
+		{
+			form: "the worker crate",
+			dependencies: `[dependencies]\nworker = "0.9"`,
+		},
+		{
+			form: "a renamed worker crate",
+			dependencies: `[dependencies]\ncf = { package = "worker", version = "0.9" }`,
+		},
+		{
+			form: "the worker crate for wasm32 only",
+			dependencies: `[target.'cfg(target_arch = "wasm32")'.dependencies]\nworker = "0.9"`,
+		},
+	])(
+		"explains that a Rust Worker with $form can't be set up yet",
+		async ({ dependencies }, { expect }) => {
+			await seed({
+				"Cargo.toml": `[package]\nname = "my-worker"\n\n[lib]\ncrate-type = ["cdylib"]\n\n${dependencies}\n`,
+				"src/lib.rs": "",
+			});
+
+			await expect(
+				details.getDetailsForAutoConfig({ context })
+			).rejects.toThrowErrorMatchingInlineSnapshot(
+				`[Error: This looks like a Rust Worker, which automatic setup doesn't support yet. Use Wrangler to develop and deploy it: https://developers.cloudflare.com/workers/languages/rust/]`
+			);
+		}
+	);
+
+	it("sets up a static site in a Rust crate that uses the worker crate but isn't a cdylib", async ({
+		expect,
+	}) => {
+		await seed({
+			"Cargo.toml": `[package]\nname = "my-crate"\n\n[dependencies]\nworker = "0.9"\n`,
+			"public/index.html": "<h1>Hello World</h1>",
+		});
+
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).resolves.toMatchObject({ outputDir: "public" });
+	});
+
+	it("sets up a static site whose pyproject.toml can't be parsed", async ({
+		expect,
+	}) => {
+		await seed({
+			"pyproject.toml": `[project]\ndependencies = [`,
+			"public/index.html": "<h1>Hello World</h1>",
+		});
+
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).resolves.toMatchObject({ outputDir: "public" });
+	});
+
+	it("explains that a Python Worker with assets can't be set up yet, unless it's already set up", async ({
+		expect,
+	}) => {
+		await seed({
+			"pyproject.toml": `[project]\nname = "my-worker"\nversion = "0.1.0"\ndependencies = []\n\n[dependency-groups]\ndev = ["workers-py", "workers-runtime-sdk"]\n`,
+			"src/entry.py": "",
+			"public/index.html": "<h1>Hello World</h1>",
+		});
+
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).rejects.toThrowErrorMatchingInlineSnapshot(
+			`[Error: This looks like a Python Worker, which automatic setup doesn't support yet. Use pywrangler to develop and deploy it: https://developers.cloudflare.com/workers/languages/python/]`
+		);
+
+		await writeFile("cloudflare.config.ts", "export default {};");
+
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).resolves.toMatchObject({ configured: true });
 	});
 
 	it("outputDir should be set to cwd if an index.html file exists", async ({
@@ -623,6 +1371,28 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		}
 	);
 
+	it("should use a non-empty name from the Wrangler config, as written, over the package.json one as the worker name", async ({
+		expect,
+	}) => {
+		await seed({
+			"package.json": JSON.stringify({ name: "name-from-package" }),
+			"wrangler.jsonc": JSON.stringify({ name: "name_from_wrangler" }),
+			"index.html": "<h1>Hello World</h1>",
+		});
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).resolves.toMatchObject({
+			workerName: "name_from_wrangler",
+		});
+
+		await writeFile("wrangler.jsonc", JSON.stringify({ name: "" }));
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).resolves.toMatchObject({
+			workerName: "name-from-package",
+		});
+	});
+
 	it("WRANGLER_CI_OVERRIDE_NAME, when set should override the worker name", async ({
 		expect,
 	}) => {
@@ -630,6 +1400,9 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 
 		await seed({
 			"./my-project/index.html": "<h1>Hello World</h1>",
+			"./my-project/wrangler.jsonc": JSON.stringify({
+				name: "name-from-wrangler",
+			}),
 		});
 		await expect(
 			details.getDetailsForAutoConfig({
@@ -660,6 +1433,18 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			expect(result.configured).toBe(false);
 			expect(result.framework?.id).toBe("cloudflare-pages");
 			expect(result.framework?.name).toBe("Cloudflare Pages");
+		});
+
+		it("should detect Pages project when pages_build_output_dir is the project root", async ({
+			expect,
+		}) => {
+			const { detectedFramework } = await detectFramework(
+				process.cwd(),
+				context,
+				{ wranglerConfig: { pages_build_output_dir: "" }, target: "cf" }
+			);
+
+			expect(detectedFramework.framework.id).toBe("cloudflare-pages");
 		});
 
 		it("should detect Pages project when pages.json cache file exists", async ({
@@ -915,8 +1700,8 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 					"functions/api/hello.js": pagesFunction,
 				});
 				// A framework detected with its output in the project root but missing
-				// from `allFrameworksInfos`, so it is handled as a static site and would
-				// deploy the project root as assets
+				// from `allFrameworksInfos`, so Wrangler handles it as a static site and
+				// would deploy the project root as assets
 				vi.mocked(detectFramework).mockResolvedValueOnce({
 					detectedFramework: {
 						framework: { id: "gatsby", name: "Gatsby" },
@@ -926,7 +1711,10 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 				});
 
 				await expect(
-					details.getDetailsForAutoConfig({ context: nonInteractiveContext })
+					details.getDetailsForAutoConfig({
+						context: nonInteractiveContext,
+						target: "wrangler",
+					})
 				).rejects.toThrow(
 					"looks like a Cloudflare Pages project using Pages Functions"
 				);

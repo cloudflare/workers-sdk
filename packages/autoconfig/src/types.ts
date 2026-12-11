@@ -1,12 +1,25 @@
 import type { AutoConfigContext, AutoConfigTarget } from "./context";
 import type { Framework } from "./frameworks/framework-class";
-import type { BuildConfig } from "./frameworks/framework-class";
+import type { BuildConfig, StaticSite } from "./frameworks/framework-class";
 import type { WorkerConfig } from "@cloudflare/config";
 import type { PackageManager } from "@cloudflare/workers-utils";
-import type { PackageJSON, RawConfig } from "@cloudflare/workers-utils";
+import type { PackageJSON } from "@cloudflare/workers-utils";
+import type { RawConfig } from "@cloudflare/workers-utils/config";
 
 /** Makes the specified keys of T optional. */
 type Optional<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
+
+/** Why detected project commands cannot currently be executed. */
+export type AutoConfigCommandError = {
+	code:
+		| "vite-plugin-not-installed"
+		| "vite-plugin-incompatible"
+		| "vite-tool-not-installed";
+	message: string;
+};
+
+/** A Wrangler configuration as written in its file, with the file's path */
+export type WranglerConfig = RawConfig & { configPath?: string };
 
 type AutoConfigDetailsBase = {
 	/** The name of the worker */
@@ -23,20 +36,32 @@ type AutoConfigDetailsBase = {
 	devCommand?: string;
 	/** The build command used to build the project (if any) */
 	buildCommand?: string;
+	/** Command readiness failure. Detection succeeds; execution must validate this field. */
+	commandError?: AutoConfigCommandError;
+	/** Why the detected build path cannot produce Build Output for cf. */
+	cfBuildError?: string;
+	/** Application and enclosing workspace node_modules directories, nearest first. */
+	nodeModulesPaths?: readonly string[];
+	/** Root of the validated enclosing workspace, if any. */
+	workspaceRoot?: string;
 	/** Environment required when running the detected dev or build commands. */
 	env?: Readonly<Record<string, string>>;
 	/** The output directory (if no framework is used, points to the raw asset files) */
 	outputDir: string;
+	/** What the project's settings build, when they build only static files */
+	staticSite?: StaticSite;
 	/** The detected package manager for the project */
 	packageManager: PackageManager;
 	/** Whether the current path is at the root of a workspace */
 	isWorkspaceRoot?: boolean;
+	/** The project's Wrangler configuration (if any) */
+	wranglerConfig?: WranglerConfig;
 };
 
 export type AutoConfigDetailsForConfiguredProject = Optional<
 	AutoConfigDetailsBase,
-	// If AutoConfig detects that the project is already configured it's unnecessary to check
-	// what framework is being used nor the output directory, so in this case thee fields are optional
+	// A configured project still reports the framework and output directory that AutoConfig
+	// detects, but either may be missing, since the project doesn't need setting up
 	"framework" | "outputDir"
 > & {
 	configured: true;
@@ -66,7 +91,8 @@ export type AutoConfigOptions = {
 	/**
 	 * Whether the confirmation prompts should be skipped (default: false)
 	 *
-	 * Note: When `dryRun` is `true` the the confirmation prompts are always skipped.
+	 * Prompts are also skipped in dry runs and when targeting cf in CI or other
+	 * non-interactive environments.
 	 */
 	skipConfirmations?: boolean;
 	/**
@@ -79,10 +105,14 @@ export type AutoConfigSummary = {
 	scripts: Record<string, string>;
 	workerConfig?: WorkerConfig;
 	buildConfig?: BuildConfig;
+	/** The tool the framework's setup chose for cf to build the project with. */
+	buildTool?: "vite" | "wrangler";
 	wranglerConfig?: RawConfig;
 	frameworkConfiguration?: string;
 	outputDir: string;
 	frameworkId?: string;
+	/** The framework's static-site detection result, when setup uses it. */
+	staticSite?: StaticSite;
 	buildCommand?: string;
 	deployCommand?: string;
 	versionCommand?: string;

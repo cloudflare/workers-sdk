@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-if (require.main === module) {
+if (import.meta.main) {
 	console.log("::group::Checking fixtures");
 	const errors = checkFixtures();
 	if (errors.length > 0) {
@@ -12,7 +12,7 @@ if (require.main === module) {
 }
 
 function getFixtures() {
-	const fixturesDirectory = resolve(__dirname, "../../fixtures");
+	const fixturesDirectory = resolve(import.meta.dirname, "../../fixtures");
 	const allFixtureDirectories = readdirSync(fixturesDirectory);
 	return allFixtureDirectories
 		.map((dir) => {

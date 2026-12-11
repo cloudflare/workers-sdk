@@ -5,7 +5,10 @@ import { spinner } from "@cloudflare/cli-shared-helpers/interactive";
 import { runFrameworkGenerator } from "frameworks/index";
 import { removeFile } from "helpers/files";
 import { detectPackageManager } from "helpers/packageManagers";
-import { installPackages } from "helpers/packages";
+import {
+	installPackages,
+	WRANGLER_VITE_PLUGIN_PACKAGE,
+} from "helpers/packages";
 import type { TemplateConfig } from "../../src/templates";
 import type { C3Context } from "types";
 
@@ -32,7 +35,7 @@ const configure = async (ctx: C3Context) => {
 	// to `package.json`). `wrangler` is installed separately by `installWrangler()`
 	// in the main configure flow before this runs.
 	await installPackages(
-		["@cloudflare/vite-plugin", "miniflare", "@types/node"],
+		[WRANGLER_VITE_PLUGIN_PACKAGE, "miniflare", "@types/node"],
 		{
 			dev: true,
 			startText: "Installing Cloudflare build dependencies",
