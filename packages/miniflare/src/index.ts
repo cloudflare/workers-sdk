@@ -232,6 +232,23 @@ function getURLSafeHost(host: string) {
 	return net.isIPv6(host) ? `[${host}]` : host;
 }
 
+// DNS rebinding can point any hostname at the loopback server, but not an IP
+// literal or `localhost`. workerd addresses module-fallback requests to
+// `localhost`, so the unauthenticated fallback route only accepts those.
+function isLoopbackAddressedHost(host: string | undefined): boolean {
+	if (host === undefined) {
+		return false;
+	}
+	let hostname: string;
+	try {
+		hostname = new URL(`http://${host}`).hostname;
+	} catch {
+		return false;
+	}
+	hostname = hostname.replace(/^\[|\]$/g, "");
+	return hostname === "localhost" || net.isIP(hostname) !== 0;
+}
+
 function resolveLocalhost(host: string) {
 	return host === "localhost" ? "127.0.0.1" : undefined;
 }
@@ -1617,6 +1634,7 @@ export class Miniflare {
 			if (
 				this.#sharedOpts.unsafeModuleFallbackService !== undefined &&
 				url.pathname === "/" &&
+				isLoopbackAddressedHost(req.headers.host) &&
 				req.headers.origin === undefined &&
 				req.headers[CoreHeaders.ORIGINAL_URL.toLowerCase()] === undefined
 			) {

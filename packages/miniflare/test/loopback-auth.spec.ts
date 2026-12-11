@@ -23,6 +23,29 @@ async function webSocketStatus(url: string): Promise<number> {
 }
 
 /**
+ * Sends a GET with an explicit Host header (fetch() does not allow setting it)
+ * and resolves with the response status code.
+ */
+async function rawGetStatus(url: string, host: string): Promise<number> {
+	const { hostname, port, pathname, search } = new URL(url);
+	return new Promise((resolve, reject) => {
+		let received = "";
+		const socket = net.connect(Number(port), hostname, () => {
+			socket.write(
+				`GET ${pathname}${search} HTTP/1.1\r\nHost: ${host}:${port}\r\nX-Resolve-Method: import\r\nConnection: close\r\n\r\n`
+			);
+		});
+		socket.setEncoding("utf8");
+		socket.on("data", (chunk: string) => (received += chunk));
+		socket.once("error", reject);
+		socket.once("end", () => {
+			socket.end();
+			resolve(Number(received.split(" ", 2)[1]));
+		});
+	});
+}
+
+/**
  * Sends a raw WebSocket upgrade request to `url`, and resolves with everything
  * the server sent once it closes the connection.
  */
@@ -110,6 +133,15 @@ describe("loopback authentication", { concurrent: false }, () => {
 				await response.text();
 			}
 		}
+		expect(fallback).not.toHaveBeenCalled();
+		// A rebound DNS name reaches the same socket but must not reach the
+		// unauthenticated module-fallback route.
+		expect(
+			await rawGetStatus(
+				`${info.loopbackUrl}/?specifier=module`,
+				"rebind.example.com"
+			)
+		).toBe(403);
 		expect(fallback).not.toHaveBeenCalled();
 		expect(
 			await webSocketStatus(
