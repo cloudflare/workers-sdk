@@ -266,7 +266,7 @@ export class SendEmailBinding extends WorkerEntrypoint<SendEmailEnv> {
 					{
 						worker: this.env.SEND_EMAIL_OWNER_WORKER,
 						from: emailMessage.from,
-						to: [emailMessage.to],
+						to: [to],
 						...getParsedEmailCaptureFields(normalizedParsedEmail),
 						sentAt: new Date().toISOString(),
 						messageId,
