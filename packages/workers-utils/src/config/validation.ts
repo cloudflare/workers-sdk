@@ -48,7 +48,7 @@ import {
 	validateTypedArray,
 	validateUniqueNameProperty,
 } from "./validation-helpers";
-import { configFileName, formatConfigSnippet } from ".";
+import { configFileName, configFormat, formatConfigSnippet } from ".";
 import type { ComplianceConfig } from "../compliance";
 import type { Binding } from "../types";
 import type { Config, DevConfig, RawConfig, RawDevConfig } from "./config";
@@ -534,14 +534,26 @@ export function normalizeAndValidateConfig(
 							Object.keys(rawConfig.env)
 						)}\n`
 					: "";
+				const format = configFormat(configPath);
+				const isJsonConfig = format === "json" || format === "jsonc";
+				const envSnippet = isJsonConfig
+					? formatConfigSnippet({ env: { [envName]: {} } }, configPath)
+					: `[env.${envName}]`;
+				// JSON parsing keeps only the last of two `env` properties, so pasting the snippet
+				// beside an existing `env` object would silently drop the existing environments.
+				const existingEnvNote =
+					isJsonConfig && rawConfig.env
+						? `Add ${JSON.stringify(envName)} to the existing "env" object rather than adding a second "env" property.\n`
+						: "";
 				const message =
 					`No environment found in configuration with name "${envName}".\n` +
 					`Before using \`--env=${envName}\` there should be an equivalent environment section in the configuration.\n` +
 					`${envNames}\n` +
 					`Consider adding an environment configuration section to the ${configFileName(configPath)} file:\n` +
-					"```\n[env." +
-					envName +
-					"]\n```\n";
+					"```\n" +
+					envSnippet +
+					"\n```\n" +
+					existingEnvNote;
 
 				if (envNames.length > 0) {
 					diagnostics.errors.push(message);
