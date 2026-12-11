@@ -417,7 +417,7 @@ async function prepareContainers(
 			logger: ctx.logger,
 			operation: "running tests",
 			dockerUnavailableHint:
-				"To run these tests without Docker, pass `containers: false` to `createTestServer()`. This makes `ctx.container` return `undefined` in Durable Objects and code that uses it will fail.",
+				"To run these tests without Docker, pass `containers: false` to `createTestServer()`. This leaves `ctx.container` `undefined` in Durable Objects, so code that uses it will fail.",
 		});
 		ctx.preparedContainerImages.add(preparationKey);
 	}

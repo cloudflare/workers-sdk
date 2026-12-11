@@ -51,8 +51,8 @@ export type TestServerOptions = {
 	/**
 	 * Whether to run the Workers' Containers locally, including those of
 	 * test-only Workers. Defaults to `true`. Set to `false` to run tests
-	 * without Docker, skipping image pulls. This makes `ctx.container` return
-	 * `undefined` in Durable Objects and code that uses it will fail.
+	 * without Docker, skipping image pulls. This leaves `ctx.container`
+	 * `undefined` in Durable Objects, so code that uses it will fail.
 	 */
 	containers?: boolean | undefined;
 	/**

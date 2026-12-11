@@ -130,9 +130,9 @@ const WorkersPoolOptionsSchema = z.object({
 	/**
 	 * Whether to run the Worker's Containers locally. Defaults to `true`. Set
 	 * to `false` to run tests without Docker, skipping image builds and pulls.
-	 * This makes `ctx.container` return `undefined` in Durable Objects and code
-	 * that uses it will fail. Requires `config`; with a Wrangler configuration
-	 * file, set `dev.enable_containers` instead.
+	 * This leaves `ctx.container` `undefined` in Durable Objects, so code that
+	 * uses it will fail. Requires `config`; with a Wrangler configuration file,
+	 * set `dev.enable_containers` instead.
 	 */
 	containers: z.boolean().optional(),
 });

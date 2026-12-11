@@ -139,9 +139,9 @@ export interface PluginConfig extends EntryWorkerOptions {
 	/**
 	 * Whether to run Containers locally during dev and preview. Defaults to
 	 * `true`. Set to `false` to work without Docker, skipping image builds and
-	 * pulls. This makes `ctx.container` return `undefined` in Durable Objects
-	 * and code that uses it will fail. Builds, including pages they prerender,
-	 * are unaffected.
+	 * pulls. This leaves `ctx.container` `undefined` in Durable Objects, so
+	 * code that uses it will fail. Builds, including pages they prerender, are
+	 * unaffected.
 	 */
 	containers?: boolean;
 	tunnel?: boolean | TunnelConfig;
