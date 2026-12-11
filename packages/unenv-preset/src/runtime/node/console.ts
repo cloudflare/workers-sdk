@@ -19,16 +19,8 @@ export {
 	_times,
 } from "unenv/node/console";
 
-// The following is an unusual way to access the original/unpatched globalThis.console.
-// This is needed to get hold of the real console object before any of the unenv polyfills are
-// applied via `inject` or `polyfill` config in presets.
-//
-// This code relies on the that rollup/esbuild/webpack don't evaluate string concatenation
-// so they don't recognize the below as `globalThis.console` which they would try to rewrite
-// into unenv/node/console, thus creating a circular dependency, and breaking this polyfill.
-const workerdConsole = (
-	globalThis as unknown as Record<string, typeof nodeConsole>
-)["con" + "sole"];
+// Read the native global without triggering the bundler's injected console shim.
+const workerdConsole = Reflect.get(globalThis, "console") as typeof nodeConsole;
 
 // TODO: Ideally this list is not hardcoded but instead is generated when the preset is being generated in the `env()` call
 //       This generation should use information from https://github.com/cloudflare/workerd/issues/2097
@@ -39,7 +31,6 @@ export const {
 	context,
 	count,
 	countReset,
-	// @ts-expect-error undocumented public API
 	createTask,
 	debug,
 	dir,

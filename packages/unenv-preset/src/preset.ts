@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { version } from "../package.json";
 import type { Preset } from "unenv";
 
@@ -98,7 +99,7 @@ export function getCloudflarePreset({
 		meta: {
 			name: "unenv:cloudflare",
 			version,
-			url: __filename,
+			url: fileURLToPath(import.meta.url),
 		},
 		alias: {
 			// Alias each native module (and its `node:...` equivalent) to itself to ensure we override any polyfills from the base unenv presets.

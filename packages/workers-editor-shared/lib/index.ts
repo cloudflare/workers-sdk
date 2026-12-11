@@ -1,14 +1,14 @@
-export { useInjectSources } from "./useInjectSources";
-export { Channel } from "./ipc";
-export { useRefreshableIframe } from "./useRefreshableIframe";
-export { default as SplitPane, DragContext } from "./SplitPane";
-export { default as Frame } from "./Frame";
+export { useInjectSources } from "./useInjectSources.js";
+export { Channel } from "./ipc.js";
+export { useRefreshableIframe } from "./useRefreshableIframe.js";
+export { default as SplitPane, DragContext } from "./SplitPane.js";
+export { default as Frame } from "./Frame.js";
 export {
 	BAR_HEIGHT,
 	BACKGROUND_GRAY,
 	BORDER_GRAY,
 	STYLED_TAB_HEIGHT,
-} from "./constants";
+} from "./constants.js";
 
 export type {
 	EditorMessage,
@@ -24,4 +24,4 @@ export type {
 	FromErrorPage,
 	ToErrorPage,
 	WrappedChannel,
-} from "./ipc";
+} from "./ipc.js";

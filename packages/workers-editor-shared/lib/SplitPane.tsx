@@ -1,14 +1,15 @@
 import { isDarkMode, theme } from "@cloudflare/style-const";
 import { createContext, useContext, useState } from "react";
 import ReactSplitPane from "react-split-pane";
-import { BORDER_GRAY } from "./constants";
+import { BORDER_GRAY } from "./constants.js";
 import type React from "react";
-// @ts-expect-error Types are wrong
-import type { Props as ReactSplitPaneProps } from "react-split-pane";
+import type { SplitPaneProps } from "react-split-pane";
 
 export const DragContext = createContext(false);
 
-export default function SplitPane(props: ReactSplitPaneProps) {
+export default function SplitPane(
+	props: React.PropsWithChildren<SplitPaneProps>
+) {
 	const onDragStarted = () => {
 		setIsDragging(true);
 		props.onDragStarted?.();
