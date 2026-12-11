@@ -193,6 +193,7 @@ describe("startup profile", () => {
 			"STARTUP_AI_SEARCH",
 			"STARTUP_AGENT_MEMORY",
 			"STARTUP_MEDIA",
+			"STARTUP_OTLP",
 			"STARTUP_EMAIL",
 			"STARTUP_VECTORIZE",
 			"STARTUP_ANALYTICS",
@@ -248,6 +249,7 @@ describe("startup profile", () => {
 						namespace: "startup-memory",
 					},
 					{ name: "STARTUP_MEDIA", type: "media" },
+					{ name: "STARTUP_OTLP", type: "otlp" },
 					{ name: "STARTUP_EMAIL", type: "send_email" },
 					{
 						name: "STARTUP_VECTORIZE",
@@ -501,6 +503,42 @@ describe("startup profile", () => {
 
 		await expect(analyseBundle(workerBundle)).rejects.toThrow(
 			'The upload contains bindings that cannot be reproduced locally during startup profiling: "API_TOKEN" ("oidc_token").'
+		);
+	});
+
+	it("identifies a federated credential binding read during module evaluation", async ({
+		expect,
+	}) => {
+		const workerBundle = new FormData();
+		workerBundle.set(
+			"metadata",
+			JSON.stringify({
+				main_module: "index.js",
+				bindings: [
+					{
+						name: "ORDERS_AWS",
+						type: "federated_credential",
+						provider: "aws",
+						role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+						region: "eu-west-1",
+					},
+				],
+			})
+		);
+		workerBundle.set(
+			"index.js",
+			new File(
+				[
+					`import { env } from "cloudflare:workers";
+					if (env.ORDERS_AWS === undefined) throw new Error("missing binding");`,
+				],
+				"index.js",
+				{ type: "application/javascript+module" }
+			)
+		);
+
+		await expect(analyseBundle(workerBundle)).rejects.toThrow(
+			'The upload contains bindings that cannot be reproduced locally during startup profiling: "ORDERS_AWS" ("federated_credential").'
 		);
 	});
 

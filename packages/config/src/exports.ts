@@ -1,25 +1,14 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // EXPORTS API
 // Named types and helper factories for declaring exports.
-//
-// The TS-facing API follows the same structural shape as wrangler upload
-// metadata, with two stylistic transforms:
-//
-//   - property names are camelCased (`renamedTo`, `transferredTo`,
-//     `transferFrom`),
-//
-// `convert.ts` performs the snake_case / underscore conversion at the
-// wrangler boundary.
 // ═══════════════════════════════════════════════════════════════════════════
 
 import type { ContainerDefinition } from "./definition";
 import type { ArtifactsEventSubscription } from "./workflow-events";
 
 /**
- * Storage backend for the Durable Object.
- *
- * Containers are only supported on the SQLite storage engine, so `container` is
- * only offered alongside `storage: "sqlite"`.
+ * The [storage backend](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/#storage-backends)
+ * of a Durable Object class. Only `"sqlite"` storage supports a Container.
  */
 export type DurableObjectStorageOptions<
 	TContainer extends ContainerDefinition | undefined =
@@ -27,108 +16,107 @@ export type DurableObjectStorageOptions<
 		| undefined,
 > =
 	| {
-			/**
-			 * Selects the SQLite-backed storage engine (recommended for new
-			 * classes).
-			 */
+			/** The SQLite storage backend, recommended for new classes. */
 			storage: "sqlite";
 			/**
-			 * Attach a Container application to this Durable Object by config reference.
+			 * The Container application to attach to the Durable Object, from
+			 * `defineContainer()`.
 			 */
 			container?: TContainer;
 	  }
 	| {
-			/** Selects the legacy key-value storage engine. */
+			/** The key-value storage backend, for namespaces that already use it. */
 			storage: "legacy-kv";
 	  };
 
-/**
- * Declares a provisioned Durable Object class exported from this Worker.
- *
- * For more information about Durable Objects, see the documentation at
- * https://developers.cloudflare.com/workers/learning/using-durable-objects
- *
- * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#durable-objects
- */
 export type DurableObjectCreatedExportOptions<
 	TContainer extends ContainerDefinition | undefined =
 		| ContainerDefinition
 		| undefined,
 > = {
+	/**
+	 * The lifecycle state of the class.
+	 *
+	 * @default "created"
+	 */
 	state?: "created";
 } & DurableObjectStorageOptions<TContainer>;
 
-/**
- * Retire a provisioned Durable Object namespace whose class has
- * been removed from code.
- *
- * During deploy, the class must not be exported in the uploaded code, and no
- * other Worker may hold a `durableObject` binding to the namespace.
- */
 export interface DurableObjectDeletedExportOptions {
+	/** The lifecycle state of the class. */
 	state: "deleted";
 }
 
-/**
- * Rename a provisioned Durable Object namespace's class. The
- * `renamedTo` value must also appear as a live (`state: "created"`)
- * `durableObject` entry in the same `exports` map.
- */
 export interface DurableObjectRenamedExportOptions {
+	/** The lifecycle state of the class. */
 	state: "renamed";
-	/**
-	 * The destination class name. Must be a valid JavaScript identifier and
-	 * must appear as a live (`state: "created"`) `durableObject` entry in the
-	 * same `exports` map.
-	 */
+	/** The new name of the class, which must have a live entry in `exports`. */
 	renamedTo: string;
 }
 
-/**
- * Transfer ownership of a Durable Object namespace to another Worker in the same account.
- * The target Worker must first deploy an `expectingTransfer` entry naming this Worker via `transferFrom`.
- */
 export interface DurableObjectTransferredExportOptions {
+	/** The lifecycle state of the class. */
 	state: "transferred";
-	/**
-	 * The destination Worker. Must reference a Worker in the same account.
-	 */
+	/** The name of the Worker to transfer the namespace to. */
 	transferredTo: string;
 }
 
-/**
- * Prepare to receive cross-Worker Durable Object transfer.
- * Once the source Worker's `transferred` export is deployed, this entry becomes a normal live `durable-object` export.
- */
 export type DurableObjectExpectingTransferExportOptions<
 	TContainer extends ContainerDefinition | undefined =
 		| ContainerDefinition
 		| undefined,
 > = {
+	/** The lifecycle state of the class. */
 	state: "expecting-transfer";
-	/**
-	 * The source Worker for the two-phase cross-Worker transfer.
-	 */
+	/** The name of the Worker to transfer the namespace from. */
 	transferFrom: string;
 } & DurableObjectStorageOptions<TContainer>;
 
 // A type intersection rather than an `interface ... extends`, because the
 // options are a union over `storage` and an interface cannot extend a union.
+/**
+ * A [Durable Object](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/#define-a-durable-object-class)
+ * class that the Worker exports.
+ */
 export type DurableObjectCreatedExport<
 	TContainer extends ContainerDefinition | undefined =
 		| ContainerDefinition
 		| undefined,
 > = DurableObjectCreatedExportOptions<TContainer> & { type: "durable-object" };
+
+/**
+ * A deleted Durable Object class, whose namespace and data are
+ * [permanently deleted](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/#delete-a-durable-object-class).
+ */
 export interface DurableObjectDeletedExport extends DurableObjectDeletedExportOptions {
 	type: "durable-object";
 }
+
+/**
+ * A Durable Object class
+ * [renamed](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/#rename-a-durable-object-class)
+ * to the live class named by `renamedTo`.
+ */
 export interface DurableObjectRenamedExport extends DurableObjectRenamedExportOptions {
 	type: "durable-object";
 }
+
+/**
+ * A Durable Object class whose namespace is
+ * [transferred](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/#transfer-a-durable-object-class-between-workers)
+ * to another Worker in the same account. The other Worker must first deploy an
+ * `"expecting-transfer"` entry.
+ */
 export interface DurableObjectTransferredExport extends DurableObjectTransferredExportOptions {
 	type: "durable-object";
 }
 
+/**
+ * A Durable Object class that
+ * [receives](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/#transfer-a-durable-object-class-between-workers)
+ * a namespace from another Worker. It becomes a live class when the other
+ * Worker deploys its `"transferred"` entry.
+ */
 export type DurableObjectExpectingTransferExport<
 	TContainer extends ContainerDefinition | undefined =
 		| ContainerDefinition
@@ -152,12 +140,21 @@ type DurableObjectExports =
 	| DurableObjectExpectingTransferExport;
 
 export interface WorkerEntrypointExportOptions {
+	/**
+	 * [Workers Cache](https://developers.cloudflare.com/workers/cache/configuration/#per-entrypoint-caching)
+	 * settings for the entrypoint, which override the Worker's `cache` settings.
+	 */
 	cache?: {
-		/** Whether cache is enabled for this entrypoint. */
+		/** Whether caching is enabled. */
 		enabled: boolean;
 	};
 }
 
+/**
+ * An [entrypoint](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/rpc/#named-entrypoints)
+ * that the Worker exports, either the default export or a `WorkerEntrypoint`
+ * class.
+ */
 export interface WorkerEntrypointExport extends WorkerEntrypointExportOptions {
 	type: "worker";
 }
@@ -165,82 +162,104 @@ export interface WorkerEntrypointExport extends WorkerEntrypointExportOptions {
 export const WORKFLOW_JURISDICTIONS = ["eu", "fedramp", "us"] as const;
 
 export interface WorkflowExportOptions {
-	/** Events that automatically start this Workflow. Only Artifacts events are currently supported. */
-	events?: ArtifactsEventSubscription[];
 	/**
-	 * The name of the Workflow. It identifies the Workflow's instances and must
-	 * be unique within the account.
+	 * The [Artifacts events](https://developers.cloudflare.com/artifacts/guides/event-subscriptions/)
+	 * that start instances of the Workflow.
 	 */
+	events?: ArtifactsEventSubscription[];
+	/** The name of the Workflow. */
 	name: string;
+	/** Limits for instances of the Workflow. */
 	limits?: {
-		/** Maximum number of steps a single Workflow instance may run. */
+		/**
+		 * The maximum number of
+		 * [steps](https://developers.cloudflare.com/workflows/build/workers-api/#workflow-step-limits)
+		 * that an instance can run.
+		 */
 		steps?: number;
 	};
+	/** Concurrency settings for the Workflow. */
 	concurrency?: {
-		/** Maximum number of Workflow instances that can run concurrently. */
+		/**
+		 * The maximum number of instances that can
+		 * [run at the same time](https://developers.cloudflare.com/workflows/build/concurrency-limits/#per-workflow-concurrency-limits).
+		 */
 		limit?: number;
 	};
-	/** Cron schedule(s) that automatically trigger Workflow instances. */
+	/**
+	 * [Cron schedules](https://developers.cloudflare.com/workflows/build/trigger-workflows/#schedule-a-workflow-directly)
+	 * that start instances of the Workflow.
+	 */
 	schedules?: string | string[];
 	/**
-	 * Default retention for instances of this Workflow, applied when an instance
-	 * does not set its own retention. Accepts milliseconds or a duration string
-	 * such as `"3 days"`.
+	 * The [default retention](https://developers.cloudflare.com/workflows/build/workers-api/#default-instance-retention)
+	 * for instances of the Workflow, used when an instance does not set its own.
+	 * Values are milliseconds or a duration string, such as `"3 days"`.
 	 */
 	defaultRetention?: {
-		/** How long to retain instances that completed successfully or were terminated. */
+		/**
+		 * The retention period for instances that completed successfully or were
+		 * terminated.
+		 */
 		successRetention?: number | string;
-		/** How long to retain errored instances. */
+		/** The retention period for instances that errored. */
 		errorRetention?: number | string;
 	};
 	/**
-	 * Jurisdiction that the Workflow's instances run and store their data in.
-	 * It is set when the Workflow is created and cannot be changed afterwards.
+	 * The [jurisdiction](https://developers.cloudflare.com/workflows/reference/data-location/)
+	 * that the Workflow's instances run and store data in. It cannot be changed
+	 * after the Workflow is created.
 	 */
 	jurisdiction?: (typeof WORKFLOW_JURISDICTIONS)[number];
 }
 
+/**
+ * A [Workflow](https://developers.cloudflare.com/workflows/build/workers-api/#declare-workflows-in-exports)
+ * that the Worker exports. The export must be a class that extends
+ * `WorkflowEntrypoint`.
+ */
 export interface WorkflowExport extends WorkflowExportOptions {
 	type: "workflow";
 }
 
-/**
- * Configuration for named exports declared by the Worker. Each entry's
- * key is the exported class name; the value configures the export.
- */
+/** The methods of the `exports` builder. */
 export interface Exports {
 	/**
-	 * Declares a Durable Object class defined by this Worker.
-	 *
-	 * For more information about Durable Objects, see the documentation at
-	 * https://developers.cloudflare.com/workers/learning/using-durable-objects
-	 *
-	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#durable-objects
+	 * A [Durable Object](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/#define-a-durable-object-class)
+	 * class that the Worker exports.
 	 */
 	durableObject<TContainer extends ContainerDefinition | undefined = undefined>(
 		options: DurableObjectCreatedExportOptions<TContainer>
 	): DurableObjectCreatedExport<TContainer>;
 	/**
-	 * Retire a provisioned Durable Object namespace whose class has been removed from code.
+	 * A deleted Durable Object class, whose namespace and data are
+	 * [permanently deleted](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/#delete-a-durable-object-class).
 	 */
 	durableObject(
 		options: DurableObjectDeletedExportOptions
 	): DurableObjectDeletedExport;
 	/**
-	 * Rename a provisioned Durable Object namespace's class.
+	 * A Durable Object class
+	 * [renamed](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/#rename-a-durable-object-class)
+	 * to the live class named by `renamedTo`.
 	 */
 	durableObject(
 		options: DurableObjectRenamedExportOptions
 	): DurableObjectRenamedExport;
 	/**
-	 * Transfer ownership of a Durable Object namespace to another Worker in the same account.
+	 * A Durable Object class whose namespace is
+	 * [transferred](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/#transfer-a-durable-object-class-between-workers)
+	 * to another Worker in the same account. The other Worker must first deploy
+	 * an `"expecting-transfer"` entry.
 	 */
 	durableObject(
 		options: DurableObjectTransferredExportOptions
 	): DurableObjectTransferredExport;
 	/**
-	 * Prepare to receive cross-Worker Durable Object transfer.
-	 * The source Worker must follow up with a deployment containing a `transferred` export to commit the transfer.
+	 * A Durable Object class that
+	 * [receives](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/#transfer-a-durable-object-class-between-workers)
+	 * a namespace from another Worker. It becomes a live class when the other
+	 * Worker deploys its `"transferred"` entry.
 	 */
 	durableObject<TContainer extends ContainerDefinition | undefined = undefined>(
 		options: DurableObjectExpectingTransferExportOptions<TContainer>
@@ -256,15 +275,17 @@ export interface Exports {
 	// types that downstream inference (e.g. `InferDurableNamespaces`) relies on.
 	durableObject(options: DurableObjectExportOptions): DurableObjectExports;
 
-	/** Declares a WorkerEntrypoint export defined by this Worker. */
+	/**
+	 * An [entrypoint](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/rpc/#named-entrypoints)
+	 * that the Worker exports, either the default export or a `WorkerEntrypoint`
+	 * class.
+	 */
 	worker(options?: WorkerEntrypointExportOptions): WorkerEntrypointExport;
 
 	/**
-	 * Declares a Workflow defined by this Worker. The export's key must name a
-	 * class that extends `WorkflowEntrypoint`.
-	 *
-	 * For more information about Workflows, see the documentation at
-	 * https://developers.cloudflare.com/workflows/
+	 * A [Workflow](https://developers.cloudflare.com/workflows/build/workers-api/#declare-workflows-in-exports)
+	 * that the Worker exports. The export must be a class that extends
+	 * `WorkflowEntrypoint`.
 	 */
 	workflow(options: WorkflowExportOptions): WorkflowExport;
 }
@@ -310,30 +331,27 @@ function workflow(options: WorkflowExportOptions): WorkflowExport {
 }
 
 /**
- * Exports builder for configuring Worker exports.
+ * The builder for a Worker's `exports`. Refer to
+ * [Declare exports](https://developers.cloudflare.com/cf/projects/cloudflare-config/#declare-exports).
  *
  * @example
- * ```typescript
- * import { defineConfig, defineContainer, defineWorker, exports } from "@cloudflare/config";
+ * ```ts
+ * import { defineConfig, exports } from "cf/config";
+ * import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
  *
- * const myContainer = defineContainer({
- *   name: "my-container",
- *   image: { dockerfile: "./Dockerfile" },
- * });
- *
- * const worker = defineWorker({
- *   exports: {
- *     MyDurableObject: exports.durableObject({ storage: "sqlite" }),
- *     MyContainerDO:   exports.durableObject({ storage: "sqlite", container: myContainer }),
- *     OldClass:        exports.durableObject({ state: "deleted" }),
- *     OldName:         exports.durableObject({ state: "renamed", renamedTo: "NewName" }),
- *     Outgoing:        exports.durableObject({ state: "transferred", transferredTo: "target-worker" }),
- *     Incoming:        exports.durableObject({ state: "expecting-transfer", storage: "sqlite", transferFrom: "source-worker" }),
- *     MyWorkflow:      exports.workflow({ name: "my-workflow", limits: { steps: 100 }, schedules: "0 * * * *" }),
+ * export default defineConfig({
+ *   worker: {
+ *     name: "my-worker",
+ *     compatibilityDate: "2026-12-01",
+ *     entrypoint,
+ *     exports: {
+ *       default: exports.worker({ cache: { enabled: true } }),
+ *       Counter: exports.durableObject({ storage: "sqlite" }),
+ *       OldCounter: exports.durableObject({ state: "deleted" }),
+ *       MyWorkflow: exports.workflow({ name: "my-workflow" }),
+ *     },
  *   },
  * });
- *
- * export default defineConfig({ worker, containers: [myContainer] });
  * ```
  */
 export const exports: Exports = {

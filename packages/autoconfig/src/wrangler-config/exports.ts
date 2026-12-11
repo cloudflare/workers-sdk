@@ -37,6 +37,36 @@ export function isLocalWorkflow(
 }
 
 /**
+ * The Workflow name each class exports, keyed by class name. `exports` reaches
+ * only this Workflow. As in {@link convertExports}, a Wrangler `exports` entry
+ * of type "workflow" comes first, then the first local `workflows` binding to
+ * the class. Another Workflow on the same class keeps its binding.
+ */
+export function getExportedWorkflowNames(
+	source: UnknownRecord
+): Map<string, unknown> {
+	const names = new Map<string, unknown>();
+	for (const [className, value] of Object.entries(
+		getRecord(source, "exports") ?? {}
+	)) {
+		if (isRecord(value) && value.type === "workflow") {
+			names.set(className, value.name);
+		}
+	}
+	for (const entry of getRecords(source, "workflows")) {
+		if (
+			isLocalWorkflow(entry, source) &&
+			typeof entry.class_name === "string" &&
+			entry.class_name.length > 0 &&
+			!names.has(entry.class_name)
+		) {
+			names.set(entry.class_name, entry.name);
+		}
+	}
+	return names;
+}
+
+/**
  * Options for `exports.workflow(...)`, from either a Wrangler `exports`
  * entry of type "workflow" or a `workflows` binding entry. Both carry the
  * same snake_case settings, and the new config spells the nested retention

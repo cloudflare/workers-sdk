@@ -6,6 +6,6 @@
 		"useUnknownInCatchVariables": false,
 		"types": ["@cloudflare/workers-types/experimental", "@types/node"]
 	},
-	"include": ["**/*.ts", "vitest.config.mts"],
+	"include": ["**/*.ts", "scripts/**/*.mts", "vitest.config.mts"],
 	"exclude": ["node_modules", "dist", "**/tests", "**/*.test.ts"]
 }

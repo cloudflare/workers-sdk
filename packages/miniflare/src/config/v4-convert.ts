@@ -841,6 +841,7 @@ function addProductBindings(
 	addSingletonBinding(env, worker.images, "images", isRemote);
 	addSingletonBinding(env, worker.stream, "stream", isRemote);
 	addSingletonBinding(env, worker.media, "media", isRemote);
+	addSingletonBinding(env, worker.otlp, "otlp", isRemote);
 	if (worker.versionMetadata) {
 		env[worker.versionMetadata] = { type: "version-metadata" };
 	}
@@ -997,7 +998,7 @@ function addBrowserRenderingBinding(
 }
 
 function addSingletonBinding<
-	T extends "browser" | "images" | "stream" | "media",
+	T extends "browser" | "images" | "stream" | "media" | "otlp",
 >(
 	env: Env,
 	binding:

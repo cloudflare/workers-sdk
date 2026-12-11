@@ -22,11 +22,11 @@ import {
 import { arch } from "node:os";
 import { dirname, join } from "node:path";
 import { sync as commandExistsSync } from "command-exists";
-import { fetch } from "undici";
 import { getCloudflaredPathFromEnv } from "./environment-variables/misc-variables";
 import { UserError } from "./errors";
 import { removeDirSync } from "./fs-helpers";
 import { getGlobalConfigPath } from "./global-wrangler-config-path";
+import { fetch } from "./http-transport";
 import type { Logger } from "./logger";
 import type { ChildProcess } from "node:child_process";
 

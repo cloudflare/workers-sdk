@@ -30,6 +30,7 @@ import {
 import { readWranglerConfig } from "../wrangler-config/read";
 import { detectFramework } from "./framework-detection";
 import { getViteProjectCommands, usesVitePlus } from "./vite-commands";
+import { findUnsupportedWorkerLanguage } from "./worker-languages";
 import type { AutoConfigContext, AutoConfigTarget } from "../context";
 import type {
 	AutoConfigDetails,
@@ -238,7 +239,12 @@ export async function getDetailsForAutoConfig({
 		logger.debug("No package.json found when running autoconfig");
 	}
 
-	const staticSiteOptions = { target, packageJson, configured };
+	const staticSiteOptions = {
+		target,
+		packageJson,
+		configured,
+		wranglerMain: wranglerConfig?.main,
+	};
 	let staticSite = framework.findStaticSite(projectPath, staticSiteOptions);
 	const nextExport = framework.id === "next" && staticSite !== undefined;
 	let outputDir =
@@ -253,6 +259,18 @@ export async function getDetailsForAutoConfig({
 	// On Wrangler, unknown frameworks also use the static class. Validate its assets before
 	// a native Vite fallback can replace the framework and output directory.
 	if (!configured && framework.id === staticFramework.id) {
+		// Checked before any assets folder is accepted, so a Worker that serves one isn't set up as a
+		// static site without its Worker
+		const unsupportedWorkerLanguage =
+			requestedOutputDir === undefined
+				? findUnsupportedWorkerLanguage(projectPath, logger)
+				: undefined;
+		if (unsupportedWorkerLanguage) {
+			throw new AutoConfigFrameworkConfigurationError(
+				unsupportedWorkerLanguage.message,
+				{ telemetryMessage: unsupportedWorkerLanguage.telemetryMessage }
+			);
+		}
 		await assertNoPagesFunctionsWithRootAssets(
 			projectPath,
 			outputDir,
@@ -294,7 +312,7 @@ export async function getDetailsForAutoConfig({
 
 	const nextBuild =
 		target === "cf" && !nextExport && framework.id === "next"
-			? getCfNextBuild(projectPath, packageJson, configured)
+			? getCfNextBuild(projectPath, staticSiteOptions)
 			: undefined;
 	const useNativeLoaderScripts =
 		target === "cf" &&

@@ -187,7 +187,7 @@ When doing normal development, you may want to run these checks individually.
 
 The code is checked for type errors by [TypeScript](https://www.typescriptlang.org/).
 
-- Type check all the code in the repository
+- Type check all the code in the repository. This builds the packages, generates Worker types, and then checks every project that the packages' `check:type` and `type:tests` scripts check, in one `tsrs -b` run. To check one package, run its own script, for example `pnpm run check:type --filter wrangler`.
 
   ```sh
   pnpm run check:type
@@ -486,7 +486,7 @@ Because external dependencies are installed into downstream users' dependency tr
 This is enforced by `pnpm check:pinned-deps`, which requires:
 
 - Every `dependencies` and `optionalDependencies` entry of a published package to be an exact version, or a `workspace:`/`catalog:` reference.
-- Every entry in the pnpm `catalog:` (in `pnpm-workspace.yaml`) to be an exact version, so that any `catalog:default` reference is also pinned. Deliberate exceptions live in `CATALOG_PIN_EXCEPTIONS` in `tools/deployments/validate-pinned-dependencies.ts` (currently only `@cloudflare/workers-types`, which is consumed as a peer dependency).
+- Every entry in the pnpm `catalog:` (in `pnpm-workspace.yaml`) to be an exact version, so that any `catalog:default` reference is also pinned.
 
 `peerDependencies` are exempt — ranges there are intentional, since they describe the set of consumer-provided versions a package is compatible with.
 

@@ -15,11 +15,13 @@ disable_smart_dismissal = true
 suppress_unowned_warning = true
 
 [enforcement]
-# The bot (@workers-devprod) approves PRs when all ownership rules are satisfied,
-# unblocking the native GitHub CODEOWNERS requirement in branch protection.
-# The check still runs for visibility (PR comments, review requests) but does not
-# fail — enforcement is via the bot's CODEOWNERS approval only.
-approval = true
+# Codeowners Plus doesn't approve PRs itself. It runs as @workers-devprod, which
+# can read team membership, but the native CODEOWNERS owner is @ant-approval-bot.
+# The workflow's "Sync Approver Review" step approves as @ant-approval-bot when
+# Codeowners Plus reports all ownership rules satisfied, and withdraws that
+# approval when they no longer are. That approval is the merge gate, so the check
+# itself never fails.
+approval = false
 fail_check = false
 
 [admin_bypass]

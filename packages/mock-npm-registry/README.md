@@ -28,8 +28,8 @@ The path to this temporary test project is provided to tests.
 
 Packages with a `workers-sdk.npmPrerelease.tag` setting in their `package.json`
 are published under that dist-tag, such as `beta`. Other packages use `latest`.
-This lets tests install the local `@cloudflare/vite-plugin@beta` while stable
-Vite plugin versions remain available through the public npm registry.
+This lets tests install a local prerelease by its dist-tag while the stable
+versions of that package remain available through the public npm registry.
 
 ### Versions of local dependencies
 

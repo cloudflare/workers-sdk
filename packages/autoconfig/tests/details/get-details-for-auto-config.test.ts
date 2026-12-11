@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { writeFile } from "node:fs/promises";
+import { readdir, writeFile } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { NpmPackageManager } from "@cloudflare/workers-utils";
 import {
@@ -10,6 +10,7 @@ import {
 import { afterEach, describe, it, vi } from "vitest";
 import * as details from "../../src/details";
 import { detectFramework } from "../../src/details/framework-detection";
+import { runAutoConfig } from "../../src/run";
 import { createMockContext } from "../helpers/mock-context";
 import type { Config } from "@cloudflare/workers-utils/config";
 
@@ -71,6 +72,138 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 	runInTempDir();
 	const std = mockConsoleMethods();
 	const context = createMockContext();
+
+	it.for([
+		{ main: ".open-next/worker.js", openNext: true, rejected: true },
+		{ main: "./.open-next/worker.js", openNext: true, rejected: true },
+		{ main: ".open-next\\worker.js", openNext: true, rejected: true },
+		{ main: ".open-next/worker.js", openNext: false, rejected: false },
+		{ main: "src/worker.ts", openNext: true, rejected: false },
+		{
+			main: ".open-next/worker.js",
+			openNext: true,
+			vinext: "^1.4.6",
+			rejected: false,
+		},
+	])(
+		"checks the Next.js 16 template with Wrangler main $main (OpenNext: $openNext, Vinext: $vinext)",
+		async ({ main, openNext, vinext, rejected }, { expect }) => {
+			await seed({
+				"package.json": JSON.stringify({
+					name: "next-app",
+					dependencies: {
+						next: "16.4.5",
+						...(openNext && { "@opennextjs/cloudflare": "^1.20.3" }),
+						vinext,
+					},
+					scripts: { build: "next build" },
+				}),
+				"package-lock.json": "{}",
+				"wrangler.jsonc": JSON.stringify({ name: "next-app", main }),
+			});
+
+			const project = await details.getDetailsForAutoConfig({
+				target: "cf",
+				context,
+			});
+			expect(project.framework.id).toBe("next");
+			expect(project.configured).toBe(false);
+			const wranglerProject = await details.getDetailsForAutoConfig({
+				target: "wrangler",
+				context,
+			});
+			expect(wranglerProject.configured).toBe(true);
+			expect(wranglerProject.cfBuildError).toBeUndefined();
+			if (rejected) {
+				const files = (await readdir(project.projectPath)).sort();
+				expect(() => details.assertCfBuildSupported(project)).toThrow(
+					"migrate this project to vinext"
+				);
+				await expect(
+					runAutoConfig(project, { target: "cf", context })
+				).rejects.toThrow("migrate this project to vinext");
+				expect((await readdir(project.projectPath)).sort()).toEqual(files);
+			} else {
+				expect(project.cfBuildError).toBeUndefined();
+			}
+		}
+	);
+
+	it.for([
+		{ build: "next build", route: "reject" },
+		{ build: "next build", staticExport: true, route: "static" },
+		{ build: "vinext build", route: "vinext" },
+		{ build: "vinext build", installVinext: false, route: "reject" },
+		{ build: "npm exec -- vinext build", route: "vinext" },
+		{ build: "vinext check && next build", route: "reject" },
+		{ build: "echo vinext build && next build", route: "reject" },
+		{ build: "vinext build && opennextjs-cloudflare build", route: "reject" },
+		{
+			build: "vinext build && opennextjs-cloudflare build",
+			staticExport: true,
+			route: "static",
+		},
+	])(
+		"routes $build to $route with workspace Vinext",
+		async (
+			{ build, staticExport, installVinext = true, route },
+			{ expect }
+		) => {
+			await seed({
+				"package.json": JSON.stringify({
+					name: "mixed-workspace",
+					private: true,
+					workspaces: ["apps/*"],
+				}),
+				"package-lock.json": "{}",
+				"apps/docs/package.json": JSON.stringify({
+					name: "docs",
+					dependencies: { next: "16.4.5", vinext: "^1.4.6" },
+				}),
+				...(installVinext && {
+					"node_modules/vinext/package.json":
+						'{"name":"vinext","version":"1.4.6"}',
+				}),
+				"apps/shop/package.json": JSON.stringify({
+					name: "shop",
+					dependencies: { next: "16.4.5", "@opennextjs/cloudflare": "^1.20.3" },
+					scripts: { build },
+				}),
+				"apps/shop/wrangler.jsonc":
+					'{"name":"shop","main":".open-next/worker.js"}',
+				...(staticExport && {
+					"apps/shop/next.config.js": 'module.exports = { output: "export" };',
+				}),
+			});
+
+			const projectPath = join(process.cwd(), "apps", "shop");
+			const project = await details.getDetailsForAutoConfig({
+				projectPath,
+				target: "cf",
+				context,
+			});
+			expect(project.framework.id).toBe("next");
+			if (route === "reject") {
+				expect(() => details.assertCfBuildSupported(project)).toThrow(
+					"migrate this project to vinext"
+				);
+				await expect(
+					runAutoConfig(project, { target: "cf", context })
+				).rejects.toThrow("migrate this project to vinext");
+			} else {
+				expect(project.cfBuildError).toBeUndefined();
+				if (route === "static") {
+					expect(project).toMatchObject({
+						buildCommand:
+							build === "next build" ? "npm run build" : "next build",
+						staticSite: { outputDir: "out" },
+					});
+				} else {
+					expect(project.staticSite).toBeUndefined();
+				}
+			}
+		}
+	);
 
 	it.for([
 		{ configured: false, next: "^15.5.0", build: "next build", rejected: true },
@@ -264,6 +397,14 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 			source: 'module.exports = { output: "export" };',
 			next: "^16.0.0",
 			openNext: true,
+			wranglerMain: ".open-next/worker.js",
+			directory: "out",
+		},
+		{
+			config: "next.config.js",
+			source: 'module.exports = { output: "export" };',
+			next: "^16.0.0",
+			openNext: true,
 		},
 		{
 			config: "next.config.js",
@@ -358,6 +499,9 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 				[fixture.config]: fixture.source,
 				...(fixture.configured && {
 					"cloudflare.config.ts": "export default {};",
+				}),
+				...(fixture.wranglerMain && {
+					"wrangler.jsonc": JSON.stringify({ main: fixture.wranglerMain }),
 				}),
 				...(fixture.vinext === "installed" && {
 					"node_modules/vinext/package.json":
@@ -885,6 +1029,83 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		).rejects.toThrowErrorMatchingInlineSnapshot(
 			`[Error: Could not detect a directory containing static files (e.g. html, css and js) for the project]`
 		);
+	});
+
+	it.for([
+		{
+			form: "the worker crate",
+			dependencies: `[dependencies]\nworker = "0.9"`,
+		},
+		{
+			form: "a renamed worker crate",
+			dependencies: `[dependencies]\ncf = { package = "worker", version = "0.9" }`,
+		},
+		{
+			form: "the worker crate for wasm32 only",
+			dependencies: `[target.'cfg(target_arch = "wasm32")'.dependencies]\nworker = "0.9"`,
+		},
+	])(
+		"explains that a Rust Worker with $form can't be set up yet",
+		async ({ dependencies }, { expect }) => {
+			await seed({
+				"Cargo.toml": `[package]\nname = "my-worker"\n\n[lib]\ncrate-type = ["cdylib"]\n\n${dependencies}\n`,
+				"src/lib.rs": "",
+			});
+
+			await expect(
+				details.getDetailsForAutoConfig({ context })
+			).rejects.toThrowErrorMatchingInlineSnapshot(
+				`[Error: This looks like a Rust Worker, which automatic setup doesn't support yet. Use Wrangler to develop and deploy it: https://developers.cloudflare.com/workers/languages/rust/]`
+			);
+		}
+	);
+
+	it("sets up a static site in a Rust crate that uses the worker crate but isn't a cdylib", async ({
+		expect,
+	}) => {
+		await seed({
+			"Cargo.toml": `[package]\nname = "my-crate"\n\n[dependencies]\nworker = "0.9"\n`,
+			"public/index.html": "<h1>Hello World</h1>",
+		});
+
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).resolves.toMatchObject({ outputDir: "public" });
+	});
+
+	it("sets up a static site whose pyproject.toml can't be parsed", async ({
+		expect,
+	}) => {
+		await seed({
+			"pyproject.toml": `[project]\ndependencies = [`,
+			"public/index.html": "<h1>Hello World</h1>",
+		});
+
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).resolves.toMatchObject({ outputDir: "public" });
+	});
+
+	it("explains that a Python Worker with assets can't be set up yet, unless it's already set up", async ({
+		expect,
+	}) => {
+		await seed({
+			"pyproject.toml": `[project]\nname = "my-worker"\nversion = "0.1.0"\ndependencies = []\n\n[dependency-groups]\ndev = ["workers-py", "workers-runtime-sdk"]\n`,
+			"src/entry.py": "",
+			"public/index.html": "<h1>Hello World</h1>",
+		});
+
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).rejects.toThrowErrorMatchingInlineSnapshot(
+			`[Error: This looks like a Python Worker, which automatic setup doesn't support yet. Use pywrangler to develop and deploy it: https://developers.cloudflare.com/workers/languages/python/]`
+		);
+
+		await writeFile("cloudflare.config.ts", "export default {};");
+
+		await expect(
+			details.getDetailsForAutoConfig({ context })
+		).resolves.toMatchObject({ configured: true });
 	});
 
 	it("outputDir should be set to cwd if an index.html file exists", async ({

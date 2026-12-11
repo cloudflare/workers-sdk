@@ -401,6 +401,8 @@ function convertBindingsAndAssets(
 	const vpcServices: NonNullable<RawConfig["vpc_services"]> = [];
 	const vpcNetworks: NonNullable<RawConfig["vpc_networks"]> = [];
 	const oidcTokens: NonNullable<RawConfig["oidc_tokens"]> = [];
+	const federatedCredentials: NonNullable<RawConfig["federated_credentials"]> =
+		[];
 	const workerLoaders: NonNullable<RawConfig["worker_loaders"]> = [];
 	const ratelimits: NonNullable<RawConfig["ratelimits"]> = [];
 	const services: NonNullable<RawConfig["services"]> = [];
@@ -607,6 +609,13 @@ function convertBindingsAndAssets(
 				});
 				break;
 			}
+			case "otlp": {
+				result.otlp = omitUndefined({
+					binding: name,
+					remote: binding.dev?.remote,
+				});
+				break;
+			}
 			case "mtls-certificate": {
 				mtlsCertificates.push(
 					omitUndefined({
@@ -625,6 +634,60 @@ function convertBindingsAndAssets(
 						alg: binding.alg,
 					})
 				);
+				break;
+			}
+			case "federated-credential": {
+				switch (binding.provider) {
+					case "aws":
+						federatedCredentials.push(
+							omitUndefined({
+								binding: name,
+								provider: binding.provider,
+								role_arn: binding.roleArn,
+								region: binding.region,
+								audience: binding.audience,
+							})
+						);
+						break;
+					case "gcp":
+						federatedCredentials.push(
+							omitUndefined({
+								binding: name,
+								provider: binding.provider,
+								workload_identity_provider: binding.workloadIdentityProvider,
+								service_account: binding.serviceAccount,
+								scopes: binding.scopes,
+								subject: binding.subject,
+								target_url: binding.targetUrl,
+								audience: binding.audience,
+							})
+						);
+						break;
+					case "anthropic":
+						federatedCredentials.push(
+							omitUndefined({
+								binding: name,
+								provider: binding.provider,
+								organization_id: binding.organizationId,
+								federation_rule_id: binding.federationRuleId,
+								service_account_id: binding.serviceAccountId,
+								workspace_id: binding.workspaceId,
+								audience: binding.audience,
+							})
+						);
+						break;
+					case "openai":
+						federatedCredentials.push(
+							omitUndefined({
+								binding: name,
+								provider: binding.provider,
+								identity_provider_id: binding.identityProviderId,
+								service_account_id: binding.serviceAccountId,
+								audience: binding.audience,
+							})
+						);
+						break;
+				}
 				break;
 			}
 			case "pipeline": {
@@ -858,6 +921,9 @@ function convertBindingsAndAssets(
 	}
 	if (oidcTokens.length) {
 		result.oidc_tokens = oidcTokens;
+	}
+	if (federatedCredentials.length) {
+		result.federated_credentials = federatedCredentials;
 	}
 	if (workerLoaders.length) {
 		result.worker_loaders = workerLoaders;

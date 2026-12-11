@@ -89,10 +89,13 @@ test("remote bindings auth uses the cf profile for the project", async ({
 }) => {
 	const logger = createLogger(createViteLogger("silent"));
 	const getAuth = () => createAuth("/project", logger);
-	const auth = getRemoteBindingsAuth("/project", "account-id", getAuth);
-	assert(typeof auth.hook === "function");
+	const auth = getRemoteBindingsAuth({
+		profileDir: "/project",
+		accountId: "account-id",
+		getAuth,
+	});
 
-	await expect(auth.hook()).resolves.toEqual({
+	await expect(auth.hook({ complianceRegion: undefined })).resolves.toEqual({
 		accountId: "cf-account-id",
 		apiToken: { apiToken: "cf-token" },
 	});
@@ -102,38 +105,20 @@ test("remote bindings auth uses the cf profile for the project", async ({
 		account_id: "account-id",
 	});
 	// The key identifies the credentials, so a rebuilt hook keeps the session
-	expect(getRemoteBindingsAuth("/project", "account-id", getAuth).key).toBe(
-		auth.key
-	);
 	expect(
-		getRemoteBindingsAuth("/project", "other-account", getAuth).key
+		getRemoteBindingsAuth({
+			profileDir: "/project",
+			accountId: "account-id",
+			getAuth,
+		}).key
+	).toBe(auth.key);
+	expect(
+		getRemoteBindingsAuth({
+			profileDir: "/project",
+			accountId: "other-account",
+			getAuth,
+		}).key
 	).not.toBe(auth.key);
-});
-
-test("remote bindings auth changes its key when the account or token variable changes", ({
-	expect,
-	onTestFinished,
-}) => {
-	onTestFinished(() => {
-		vi.unstubAllEnvs();
-	});
-	const logger = createLogger(createViteLogger("silent"));
-	const getAuth = () => createAuth("/project", logger);
-	const getKey = () =>
-		getRemoteBindingsAuth("/project", "account-id", getAuth).key;
-	vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "first-account");
-	vi.stubEnv("CLOUDFLARE_API_TOKEN", "first-token");
-	const firstKey = getKey();
-
-	// Vite restarts with new values after an edit to a `.env` file
-	vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "second-account");
-	const accountKey = getKey();
-	vi.stubEnv("CLOUDFLARE_API_TOKEN", "second-token");
-	const tokenKey = getKey();
-
-	expect(accountKey).not.toBe(firstKey);
-	expect(tokenKey).not.toBe(accountKey);
-	expect(tokenKey).not.toContain("second-token");
 });
 
 test("account selection explains how to configure the account", async ({

@@ -3,7 +3,7 @@ import {
 	ImageRegistriesService,
 } from "@cloudflare/containers-shared";
 import { isNonInteractiveOrCI } from "@cloudflare/workers-utils";
-import { fetch } from "undici";
+import { fetch } from "@cloudflare/workers-utils/http-transport";
 import { createCommand, createNamespace } from "../../core/create-command";
 import { logger } from "../../logger";
 import { getOrSelectAccountId } from "../../user";

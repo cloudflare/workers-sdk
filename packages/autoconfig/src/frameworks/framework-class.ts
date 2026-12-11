@@ -19,6 +19,7 @@ export type StaticSiteDetectionOptions = {
 	target: AutoConfigTarget;
 	packageJson: PackageJSON | undefined;
 	configured: boolean;
+	wranglerMain?: string;
 };
 
 export abstract class Framework {

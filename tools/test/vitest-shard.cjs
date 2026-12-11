@@ -1,4 +1,4 @@
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- CommonJS supports both esbuild-register scripts and native Vitest config loading
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- CommonJS keeps this loadable from both Node scripts and Vitest configs
 const assert = require("node:assert");
 
 /**

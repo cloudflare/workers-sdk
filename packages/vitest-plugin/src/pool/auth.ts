@@ -1,4 +1,5 @@
 import { inputPrompt } from "@cloudflare/cli-shared-helpers/interactive";
+import { createRemoteBindingsAuth } from "@cloudflare/remote-bindings/auth";
 import {
 	createCfAuth,
 	createCfProfileStore,
@@ -108,34 +109,35 @@ function getAuth(
  * Get the credentials for a remote bindings session: cf's for a
  * `cloudflare.config.ts`, Wrangler's for a Wrangler config.
  *
- * @param target Which CLI's credentials the config uses.
- * @param profileDir Directory used to resolve the auth profile.
- * @param accountId The configured account ID, if any.
- * @param logger Logger for the auth flow.
+ * @param options.target Which CLI's credentials the config uses.
+ * @param options.profileDir Directory used to resolve the auth profile.
+ * @param options.accountId The configured account ID, if any. With cf's
+ * rules `CLOUDFLARE_ACCOUNT_ID` takes precedence over it; with Wrangler's, it
+ * takes precedence over the variable.
+ * @param options.logger Logger for the auth flow.
  * @returns A hook resolving the account ID and API token, with a key
  * identifying those credentials.
  */
-export function getRemoteBindingsAuth(
-	target: AuthTarget,
-	profileDir: string,
-	accountId: string | undefined,
-	logger: Logger
-): RemoteBindingsAuth {
+export function getRemoteBindingsAuth({
+	target,
+	profileDir,
+	accountId,
+	logger,
+}: {
+	target: AuthTarget;
+	profileDir: string;
+	accountId: string | undefined;
+	logger: Logger;
+}): RemoteBindingsAuth {
 	const profileStore =
 		target === "cf"
 			? createCfProfileStore({ logger })
 			: createWranglerProfileStore({ logger });
 	const profile = profileStore.resolve({ cwd: profileDir });
-	return {
-		hook: async () => {
-			const auth = getAuth(target, profileDir, profile, logger);
-			return {
-				accountId: await auth.requireAuth(
-					accountId ? { account_id: accountId } : {}
-				),
-				apiToken: auth.requireApiToken(),
-			};
-		},
-		key: JSON.stringify([profileDir, accountId, profile]),
-	};
+	return createRemoteBindingsAuth({
+		profileDir,
+		profile,
+		accountId,
+		getAuth: () => getAuth(target, profileDir, profile, logger),
+	});
 }
