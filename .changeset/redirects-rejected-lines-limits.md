@@ -1,5 +1,4 @@
 ---
-"@cloudflare/workers-shared": patch
 "@cloudflare/vite-plugin": patch
 "miniflare": patch
 "wrangler": patch
