@@ -4095,6 +4095,15 @@ function validateSshPublicKeys(
 			diagnostics.errors.push(
 				`${fieldPath}.public_key is an unsupported key type. Please provide an ED25519 public key.`
 			);
+		} else if (key.public_key.split(" ").filter(Boolean).length > 3) {
+			// The Containers API rejects a key with more than three space-separated
+			// fields (`<key type> <base64 key> [comment]`) with an opaque 400. Probed
+			// against the production API on 2026-12-10: it does so for both
+			// `authorized_keys` and `trusted_user_ca_keys`, on create and modify, and
+			// accepts a tab in the comment.
+			diagnostics.errors.push(
+				`${fieldPath}.public_key must be in the format "<key type> <base64-encoded key> [comment]". The comment must not contain spaces.`
+			);
 		}
 	}
 }
