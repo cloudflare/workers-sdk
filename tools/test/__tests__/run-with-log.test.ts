@@ -36,6 +36,27 @@ process.exitCode = 7;`
 	expect(captured).toContain(result.stderr);
 });
 
+it("launches a native pnpm executable directly", ({ expect }) => {
+	const log = path.join(root, "logs/output.log");
+	// Node is a native executable, so it stands in for pnpm 12's binary.
+	const result = spawnSync(
+		process.execPath,
+		[
+			wrapper,
+			log,
+			"-e",
+			"process.stdout.write('native'); process.exitCode = 3",
+		],
+		{
+			encoding: "utf8",
+			env: { ...process.env, npm_execpath: process.execPath },
+		}
+	);
+	expect(result.status, result.stderr).toBe(3);
+	expect(result.stdout).toBe("native");
+	expect(readFileSync(log, "utf8")).toBe("native");
+});
+
 it.for([0, 7])(
 	"returns promptly with exit code %i when an orphan retains the output pipes",
 	(exitCode, { expect }) => {

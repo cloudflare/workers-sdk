@@ -79,6 +79,12 @@ allowBuilds:
   msw: false # copies mockServiceWorker.js to msw.workerDirectory — unused in this repo
   core-js: false # telemetry
   core-js-pure: false # telemetry
+  # pnpm 10 skipped these with a warning. pnpm 11+ fails the install for any
+  # unlisted build script, so they are listed to keep skipping them.
+  "@cdktf/node-pty-prebuilt-multiarch": false # prebuilt binary is unpacked without the script
+  "@prisma/engines": false # Prisma 7 client generation does not need the downloaded engines
+  "@sentry/cli": false # the binary comes from the platform optional dependency
+  yarn: false # @cloudflare/quick-edit's yarn is never run as a package manager here
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Dependency resolution (migrated from package.json "pnpm" field in pnpm 10)
