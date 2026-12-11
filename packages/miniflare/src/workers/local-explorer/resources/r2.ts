@@ -379,6 +379,11 @@ export async function deleteR2Object(
 const NO_SUCH_OBJECT_KEY = 10007;
 
 /**
+ * How many keys a bulk delete looks up at the same time.
+ */
+const LOOKUP_BATCH_SIZE = 50;
+
+/**
  * Delete one or more objects from an R2 bucket.
  *
  * Accepts an array of object keys to delete. Like the Cloudflare API, the keys
@@ -402,18 +407,23 @@ export async function deleteR2Objects(
 		);
 	}
 
-	// R2's delete does not say which keys existed, so look each one up first.
-	const lookups = await Promise.all(
-		keys.map((key) =>
-			sendR2GetRequest(c, bucket_name, { method: "head", object: key })
-		)
-	);
+	// R2's delete does not say which keys existed, so look each one up first, a
+	// bounded batch at a time so a long key list doesn't start every lookup at once.
 	let missingCount = 0;
-	for (const lookup of lookups) {
-		if (lookup.status === 404) {
-			missingCount++;
-		} else if (!lookup.ok) {
-			return toR2ErrorResponse(lookup);
+	for (let i = 0; i < keys.length; i += LOOKUP_BATCH_SIZE) {
+		const lookups = await Promise.all(
+			keys
+				.slice(i, i + LOOKUP_BATCH_SIZE)
+				.map((key) =>
+					sendR2GetRequest(c, bucket_name, { method: "head", object: key })
+				)
+		);
+		for (const lookup of lookups) {
+			if (lookup.status === 404) {
+				missingCount++;
+			} else if (!lookup.ok) {
+				return toR2ErrorResponse(lookup);
+			}
 		}
 	}
 

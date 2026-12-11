@@ -487,6 +487,29 @@ describe("R2 API", () => {
 			});
 		});
 
+		test("deletes more keys than one lookup batch", async ({ expect }) => {
+			const r2 = await mf.getR2Bucket("TEST_BUCKET");
+			const keys = Array.from({ length: 120 }, (_, i) => `many-${i}.txt`);
+			await Promise.all(keys.map((key) => r2.put(key, "content")));
+
+			const response = await mf.dispatchFetch(
+				`${BASE_URL}/r2/buckets/test-bucket/objects`,
+				{
+					method: "DELETE",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify([...keys, "many-absent.txt"]),
+				}
+			);
+
+			expect(response.status).toBe(200);
+			expect(await response.json()).toMatchObject({
+				success: false,
+				result: null,
+				errors: [{ code: 10007 }],
+			});
+			expect((await r2.list({ prefix: "many-" })).objects).toEqual([]);
+		});
+
 		test("deletes from an unlisted bucket", async ({ expect }) => {
 			const putResponse = await dispatchFetchWithRetry(
 				mf,
