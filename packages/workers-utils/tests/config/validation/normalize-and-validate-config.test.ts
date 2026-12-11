@@ -12106,6 +12106,54 @@ describe("normalizeAndValidateConfig()", () => {
 			expect(diagnostics.renderErrors()).toContain("[env.prod]");
 		});
 
+		it("should tell users of a JSON config to add the missing environment to the existing env object", ({
+			expect,
+		}) => {
+			const rawConfig: RawConfig = { name: "demo", env: { staging: {} } };
+			const { diagnostics } = normalizeAndValidateConfig(
+				rawConfig,
+				"wrangler.jsonc",
+				"wrangler.jsonc",
+				{ env: "prod" }
+			);
+			expect(diagnostics.renderErrors()).toContain(
+				'Add "prod" to the existing "env" object rather than adding a second "env" property.'
+			);
+		});
+
+		it("should not mention an existing env object when a JSON config has no environments", ({
+			expect,
+		}) => {
+			const rawConfig: RawConfig = { name: "demo" };
+			const { diagnostics } = normalizeAndValidateConfig(
+				rawConfig,
+				"wrangler.jsonc",
+				"wrangler.jsonc",
+				{ env: "prod" }
+			);
+			const warnings = diagnostics.renderWarnings();
+			expect(warnings).toContain(
+				JSON.stringify({ env: { prod: {} } }, null, 2).replaceAll(
+					"\n",
+					"\n    "
+				)
+			);
+			expect(warnings).not.toContain("existing");
+		});
+
+		it("should not mention an existing env object for a TOML config", ({
+			expect,
+		}) => {
+			const rawConfig: RawConfig = { name: "demo", env: { staging: {} } };
+			const { diagnostics } = normalizeAndValidateConfig(
+				rawConfig,
+				"wrangler.toml",
+				"wrangler.toml",
+				{ env: "prod" }
+			);
+			expect(diagnostics.renderErrors()).not.toContain("existing");
+		});
+
 		it("should use top-level values for inheritable config fields", ({
 			expect,
 		}) => {
