@@ -230,8 +230,14 @@ export class SendEmailBinding extends WorkerEntrypoint<SendEmailEnv> {
 		if ("raw" in emailMessageOrBuilder) {
 			// Original EmailMessage API - validate and parse MIME
 			const emailMessage = emailMessageOrBuilder;
+			// A binding with a fixed `destination_address` sends a raw message with
+			// an empty envelope recipient to the configured address, as in production.
+			const to =
+				emailMessage.to === "" && this.env.destinationAddress !== undefined
+					? this.env.destinationAddress
+					: emailMessage.to;
 			this.checkSenderAllowed(emailMessage.from);
-			this.validateRecipients(emailMessage.to);
+			this.validateRecipients(to);
 
 			const rawEmailBuffer = new Uint8Array(
 				await new Response(emailMessage.raw).arrayBuffer()
@@ -286,7 +292,7 @@ export class SendEmailBinding extends WorkerEntrypoint<SendEmailEnv> {
 					{
 						worker: this.env.SEND_EMAIL_OWNER_WORKER,
 						from: emailMessage.from,
-						to: [emailMessage.to],
+						to: [to],
 						...getParsedEmailCaptureFields(normalizedParsedEmail),
 						sentAt: new Date().toISOString(),
 						messageId,
