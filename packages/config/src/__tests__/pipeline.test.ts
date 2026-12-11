@@ -18,17 +18,4 @@ describe("Pipelines bindings", () => {
 			).toBe(false);
 		}
 	);
-
-	it.for([
-		{ type: "pipeline", name: "my-stream" },
-		{ type: "pipeline", name: streamId, streamId },
-	])("explains that `name` was renamed: %j", (binding, { expect }) => {
-		const result = BindingSchema.safeParse(binding);
-		expect(result.success).toBe(false);
-		expect(result.error?.issues[0]).toMatchObject({
-			path: ["name"],
-			message:
-				'"name" was renamed to "streamId". Set "streamId" to the ID of the Pipelines stream, not its name.',
-		});
-	});
 });

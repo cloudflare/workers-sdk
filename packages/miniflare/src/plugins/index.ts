@@ -33,10 +33,12 @@ import { K2_PLUGIN, K2_PLUGIN_NAME } from "./k2";
 import { KV_PLUGIN, KV_PLUGIN_NAME } from "./kv";
 import { MEDIA_PLUGIN, MEDIA_PLUGIN_NAME } from "./media";
 import { MTLS_PLUGIN, MTLS_PLUGIN_NAME } from "./mtls";
+import { OTLP_PLUGIN, OTLP_PLUGIN_NAME } from "./otlp";
 import { PIPELINE_PLUGIN, PIPELINES_PLUGIN_NAME } from "./pipelines";
 import { QUEUES_PLUGIN, QUEUES_PLUGIN_NAME } from "./queues";
 import { R2_PLUGIN, R2_PLUGIN_NAME } from "./r2";
 import { RATELIMIT_PLUGIN, RATELIMIT_PLUGIN_NAME } from "./ratelimit";
+import { REALTIMEKIT_PLUGIN, REALTIMEKIT_PLUGIN_NAME } from "./realtimekit";
 import { SECRET_STORE_PLUGIN, SECRET_STORE_PLUGIN_NAME } from "./secret-store";
 import { STREAM_PLUGIN, STREAM_PLUGIN_NAME } from "./stream";
 import { VECTORIZE_PLUGIN, VECTORIZE_PLUGIN_NAME } from "./vectorize";
@@ -87,9 +89,11 @@ export const PLUGINS = {
 	[MTLS_PLUGIN_NAME]: MTLS_PLUGIN,
 	[HELLO_WORLD_PLUGIN_NAME]: HELLO_WORLD_PLUGIN,
 	[FLAGSHIP_PLUGIN_NAME]: FLAGSHIP_PLUGIN,
+	[REALTIMEKIT_PLUGIN_NAME]: REALTIMEKIT_PLUGIN,
 	[ARTIFACTS_PLUGIN_NAME]: ARTIFACTS_PLUGIN,
 	[WORKER_LOADER_PLUGIN_NAME]: WORKER_LOADER_PLUGIN,
 	[MEDIA_PLUGIN_NAME]: MEDIA_PLUGIN,
+	[OTLP_PLUGIN_NAME]: OTLP_PLUGIN,
 	[VERSION_METADATA_PLUGIN_NAME]: VERSION_METADATA_PLUGIN,
 } satisfies Record<string, Plugin>;
 export type Plugins = typeof PLUGINS;
@@ -138,7 +142,10 @@ export * from "./analytics-sql";
 export * from "./ai";
 export * from "./agent-memory";
 export * from "./ai-search";
-export * from "./browser-rendering";
+export {
+	BROWSER_RENDERING_PLUGIN,
+	BROWSER_RENDERING_PLUGIN_NAME,
+} from "./browser-rendering";
 export * from "./dispatch-namespace";
 export * from "./images";
 export * from "./stream";
@@ -148,7 +155,9 @@ export * from "./vpc-services";
 export * from "./mtls";
 export * from "./hello-world";
 export * from "./flagship";
+export * from "./realtimekit";
 export * from "./artifacts";
 export * from "./worker-loader";
 export * from "./media";
+export * from "./otlp";
 export * from "./version-metadata";

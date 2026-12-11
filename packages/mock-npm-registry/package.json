@@ -14,7 +14,7 @@
 	},
 	"scripts": {
 		"build": "tsc",
-		"check:types": "tsc",
+		"check:types": "tsrs",
 		"test": "vitest",
 		"test:ci": "vitest run"
 	},

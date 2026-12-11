@@ -254,6 +254,7 @@ describe("convertToWranglerConfig", () => {
 						MY_ANALYTICS: { type: "analytics-sql" },
 						MY_IMAGES: { type: "images" },
 						MY_MEDIA: { type: "media" },
+						MY_OTLP: { type: "otlp" },
 						MY_STREAM: { type: "stream" },
 						MY_VM: { type: "version-metadata" },
 					},
@@ -265,6 +266,7 @@ describe("convertToWranglerConfig", () => {
 			expect(result.analytics).toEqual({ binding: "MY_ANALYTICS" });
 			expect(result.images).toEqual({ binding: "MY_IMAGES" });
 			expect(result.media).toEqual({ binding: "MY_MEDIA" });
+			expect(result.otlp).toEqual({ binding: "MY_OTLP" });
 			expect(result.stream).toEqual({ binding: "MY_STREAM" });
 			expect(result.version_metadata).toEqual({ binding: "MY_VM" });
 		});
@@ -280,6 +282,17 @@ describe("convertToWranglerConfig", () => {
 				containers: [],
 			});
 			expect(result.ai).toEqual({ binding: "MY_AI", remote: true });
+		});
+
+		it("includes the remote flag on otlp", ({ expect }) => {
+			const result = convertToWranglerConfig({
+				worker: {
+					...baseWorker,
+					env: { OTLP: { type: "otlp", dev: { remote: true } } },
+				},
+				containers: [],
+			});
+			expect(result.otlp).toEqual({ binding: "OTLP", remote: true });
 		});
 	});
 
@@ -498,6 +511,31 @@ describe("convertToWranglerConfig", () => {
 			expect(result.flagship).toEqual([{ binding: "F" }]);
 		});
 
+		it("maps realtimeKit.id to app_id and dev.remote to remote", ({
+			expect,
+		}) => {
+			const result = convertToWranglerConfig({
+				worker: {
+					...baseWorker,
+					env: {
+						RTK: {
+							type: "realtime-kit",
+							id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+							dev: { remote: true },
+						},
+					},
+				},
+				containers: [],
+			});
+			expect(result.realtimekit).toEqual([
+				{
+					binding: "RTK",
+					app_id: "2da1c5c6-8e8f-4119-b89e-18558e051486",
+					remote: true,
+				},
+			]);
+		});
+
 		it("maps ai-search.name to instance_name", ({ expect }) => {
 			const result = convertToWranglerConfig({
 				worker: {
@@ -680,6 +718,119 @@ describe("convertToWranglerConfig", () => {
 			});
 			expect(result.vpc_services).toEqual([
 				{ binding: "V", service_id: "svc-1" },
+			]);
+		});
+
+		it("maps oidc-token to oidc_tokens, with alg only when set", ({
+			expect,
+		}) => {
+			const result = convertToWranglerConfig({
+				worker: {
+					...baseWorker,
+					env: {
+						API_TOKEN: {
+							type: "oidc-token",
+							audience: "https://api.example.com",
+						},
+						RSA_TOKEN: {
+							type: "oidc-token",
+							audience: "api://token-exchange",
+							alg: "RS256",
+						},
+					},
+				},
+				containers: [],
+			});
+			expect(result.oidc_tokens).toEqual([
+				{ binding: "API_TOKEN", audience: "https://api.example.com" },
+				{
+					binding: "RSA_TOKEN",
+					audience: "api://token-exchange",
+					alg: "RS256",
+				},
+			]);
+		});
+
+		it("maps each federated credential to federated_credentials", ({
+			expect,
+		}) => {
+			const result = convertToWranglerConfig({
+				worker: {
+					...baseWorker,
+					env: {
+						ORDERS_AWS: {
+							type: "federated-credential",
+							provider: "aws",
+							roleArn: "arn:aws:iam::123456789012:role/orders-worker",
+							region: "eu-west-1",
+						},
+						VERTEX: {
+							type: "federated-credential",
+							provider: "gcp",
+							workloadIdentityProvider:
+								"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+							scopes: ["https://www.googleapis.com/auth/cloud-platform"],
+						},
+						ORDERS_RUN: {
+							type: "federated-credential",
+							provider: "gcp",
+							workloadIdentityProvider:
+								"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+							serviceAccount: "orders@my-project.iam.gserviceaccount.com",
+							targetUrl: "https://orders-123.us-central1.run.app",
+						},
+						CLAUDE: {
+							type: "federated-credential",
+							provider: "anthropic",
+							organizationId: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+							federationRuleId: "fdrl_01AbCdEfGh",
+							audience: "https://example.com/claude",
+						},
+						OPENAI: {
+							type: "federated-credential",
+							provider: "openai",
+							identityProviderId: "idp_abc123",
+							serviceAccountId: "svcacct_abc123",
+						},
+					},
+				},
+				containers: [],
+			});
+			expect(result.federated_credentials).toEqual([
+				{
+					binding: "ORDERS_AWS",
+					provider: "aws",
+					role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+					region: "eu-west-1",
+				},
+				{
+					binding: "VERTEX",
+					provider: "gcp",
+					workload_identity_provider:
+						"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+					scopes: ["https://www.googleapis.com/auth/cloud-platform"],
+				},
+				{
+					binding: "ORDERS_RUN",
+					provider: "gcp",
+					workload_identity_provider:
+						"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+					service_account: "orders@my-project.iam.gserviceaccount.com",
+					target_url: "https://orders-123.us-central1.run.app",
+				},
+				{
+					binding: "CLAUDE",
+					provider: "anthropic",
+					organization_id: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+					federation_rule_id: "fdrl_01AbCdEfGh",
+					audience: "https://example.com/claude",
+				},
+				{
+					binding: "OPENAI",
+					provider: "openai",
+					identity_provider_id: "idp_abc123",
+					service_account_id: "svcacct_abc123",
+				},
 			]);
 		});
 
