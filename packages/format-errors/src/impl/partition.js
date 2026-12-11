@@ -1,6 +1,6 @@
 "use strict";
 
-module.exports = (arr_, pred) => {
+export default function partition(arr_, pred) {
 	const arr = arr_ || [],
 		spans = [];
 
@@ -17,4 +17,4 @@ module.exports = (arr_, pred) => {
 	});
 
 	return spans;
-};
+}
