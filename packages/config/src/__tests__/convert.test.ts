@@ -1483,6 +1483,22 @@ describe("convertToWranglerConfig", () => {
 			expect(result.addresses).toBeUndefined();
 		});
 
+		it("converts an explicitly empty trigger list to empty cron schedules", ({
+			expect,
+		}) => {
+			const result = convertToWranglerConfig({
+				worker: { ...baseWorker, triggers: [] },
+			});
+			expect(result.triggers).toEqual({ crons: [] });
+		});
+
+		it("omits cron schedules when the trigger list is omitted", ({
+			expect,
+		}) => {
+			const result = convertToWranglerConfig({ worker: baseWorker });
+			expect(result.triggers?.crons).toBeUndefined();
+		});
+
 		it("maps fetch trigger with dot-zone to zone_name", ({ expect }) => {
 			const result = convertToWranglerConfig({
 				worker: {
@@ -1496,6 +1512,7 @@ describe("convertToWranglerConfig", () => {
 			expect(result.routes).toEqual([
 				{ pattern: "example.com/*", zone_name: "example.com" },
 			]);
+			expect(result.triggers?.crons).toBeUndefined();
 		});
 
 		it("maps fetch trigger with non-dot zone to zone_id", ({ expect }) => {

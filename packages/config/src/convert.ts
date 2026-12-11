@@ -1108,7 +1108,7 @@ function convertExports(config: ParsedWorkerConfig, result: RawConfig): void {
 
 function convertTriggers(config: ParsedWorkerConfig, result: RawConfig): void {
 	const triggers = config.triggers;
-	if (!triggers || triggers.length === 0) {
+	if (!triggers) {
 		return;
 	}
 
@@ -1179,7 +1179,7 @@ function convertTriggers(config: ParsedWorkerConfig, result: RawConfig): void {
 		}
 	}
 
-	if (crons.length) {
+	if (crons.length > 0 || triggers.length === 0) {
 		result.triggers = { ...result.triggers, crons };
 	}
 	if (routes.length) {
