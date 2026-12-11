@@ -1,5 +1,15 @@
 # @cloudflare/vite-plugin
 
+## 1.72.2
+
+### Patch Changes
+
+- [#17464](https://github.com/cloudflare/workers-sdk/pull/17464) [`89799bf`](https://github.com/cloudflare/workers-sdk/commit/89799bfa4fb303225030f7bf689d798aa6f97440) Thanks [@jamesopstad](https://github.com/jamesopstad)! - Recommend v1 releases instead of `latest` in the compatibility date warning
+
+  When the requested compatibility date is newer than the bundled runtime supports, the plugin suggests upgrading to a newer version from npm. It now looks up the `latest-1` dist tag instead of `latest`, which will point to v2. v2 reads `cloudflare.config.ts` instead of Wrangler configuration files, so v1 no longer tells you to upgrade to it.
+
+  v1 maintenance releases are now published under the `latest-1` dist tag, so `latest` stays reserved for v2.
+
 ## 1.72.1
 
 ### Patch Changes
