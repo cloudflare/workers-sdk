@@ -1,5 +1,13 @@
 # @cloudflare/vite-plugin
 
+## 1.72.3
+
+### Patch Changes
+
+- [#17585](https://github.com/cloudflare/workers-sdk/pull/17585) [`3606405`](https://github.com/cloudflare/workers-sdk/commit/3606405a220f64797105ee4ca1cfc5e0fe49d5c7) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Surface the original error when a module fails to load with an error that can't be serialized
+
+  When a Vite plugin threw while transforming a module imported by a Worker, and the error had a property that can't be serialized as JSON, such as a circular reference, the Worker received `SyntaxError: Unexpected token 'T', "TypeError:"... is not valid JSON` instead of the original error. The plugin now drops the properties that can't be serialized, so the original error reaches the Worker.
+
 ## 1.72.2
 
 ### Patch Changes
