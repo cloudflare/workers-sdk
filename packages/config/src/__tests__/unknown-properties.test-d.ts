@@ -47,6 +47,42 @@ defineConfig({
 	},
 });
 
+// Unsafe bindings accept any top-level property, but their `dev` options are
+// still checked.
+defineConfig({
+	worker: {
+		...worker,
+		env: {
+			SERVICE: {
+				type: "unsafe:service",
+				anyField: { nested: true },
+				dev: {
+					plugin: {
+						package: "pkg",
+						name: "echo",
+						// @ts-expect-error Unknown properties in a declared field of an open record are rejected.
+						unknownPluginField: true,
+					},
+				},
+			},
+		},
+	},
+});
+defineWorker({
+	...worker,
+	env: {
+		SERVICE: {
+			type: "unsafe:service",
+			anyField: { nested: true },
+			dev: {
+				plugin: { package: "pkg", name: "echo" },
+				// @ts-expect-error Unknown properties in a declared field of an open record are rejected.
+				unknownDevField: true,
+			},
+		},
+	},
+});
+
 defineConfig({
 	worker: {
 		...worker,
