@@ -7,9 +7,9 @@
 		"build-middleware:common": "pnpm dlx esbuild ../wrangler/templates/middleware/common.ts --outfile=src/middleware/common.module.template",
 		"build-middleware:loader": "pnpm dlx esbuild ../wrangler/templates/middleware/loader-modules.ts --outfile=src/middleware/loader.module.template",
 		"check:type": "tsrs",
-		"deploy": "wrangler deploy",
-		"deploy:testing": "wrangler deploy -e testing",
-		"start": "wrangler dev",
+		"deploy": "cf deploy",
+		"deploy:testing": "cf deploy --mode testing",
+		"start": "cf dev",
 		"test:e2e": "vitest run --test-timeout 30000"
 	},
 	"dependencies": {
@@ -17,14 +17,16 @@
 		"zod": "catalog:default"
 	},
 	"devDependencies": {
+		"@cloudflare/vite-plugin": "workspace:*",
 		"@cloudflare/workers-types": "catalog:default",
 		"@cloudflare/workers-utils": "workspace:*",
 		"@types/cookie": "^0.6.0",
+		"cf": "catalog:default",
 		"cookie": "^0.7.2",
 		"itty-router": "^4.0.13",
 		"toucan-js": "4.0.0",
 		"undici": "catalog:default",
-		"wrangler": "workspace:*"
+		"vite": "catalog:default"
 	},
 	"volta": {
 		"extends": "../../package.json"
