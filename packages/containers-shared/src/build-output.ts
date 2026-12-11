@@ -39,6 +39,9 @@ const DOCKER_REPOSITORY_NAME_LENGTH = 255;
  * reports that the output it replaced had no Containers either.
  *
  * @param options - The validated Container configs and Docker build environment.
+ * @param options.outputRoot - Directory where `.cloudflare/output/` is written
+ * and cleaned, and against which local image tags are scoped. Relative paths
+ * resolve against `options.root`. Defaults to `options.root`.
  * @param options.previousOutputHadContainers - Whether the Build Output tree
  * that this build replaces held any Container output. Callers clean the tree
  * before this runs, so they must check beforehand. When omitted, previous tags
@@ -47,9 +50,19 @@ const DOCKER_REPOSITORY_NAME_LENGTH = 255;
 export async function buildAndWriteContainerOutput(options: {
 	containers: ParsedContainerConfig[];
 	root: string;
+	outputRoot?: string;
 	pathToDocker: string;
 	previousOutputHadContainers?: boolean;
 }): Promise<void> {
+	if (options.outputRoot !== undefined && options.outputRoot.trim() === "") {
+		throw new UserError("`outputRoot` must be a non-empty path.", {
+			telemetryMessage: "invalid container build output root",
+		});
+	}
+	const outputRoot =
+		options.outputRoot !== undefined
+			? path.resolve(options.root, options.outputRoot)
+			: options.root;
 	const localTags = new Set<string>();
 	try {
 		const containers = resolveContainerDirectories(options.containers);
@@ -58,7 +71,7 @@ export async function buildAndWriteContainerOutput(options: {
 			options.previousOutputHadContainers !== false
 		) {
 			await cleanupPreviousBuildOutputImageTags({
-				root: options.root,
+				root: outputRoot,
 				pathToDocker: options.pathToDocker,
 			});
 		}
@@ -79,11 +92,12 @@ export async function buildAndWriteContainerOutput(options: {
 		try {
 			for (const { config, directoryName } of containers) {
 				outputConfigs.push({
-					root: options.root,
+					root: outputRoot,
 					directoryName,
 					config: await buildContainerOutputConfig({
 						config,
 						root: options.root,
+						outputRoot,
 						pathToDocker: options.pathToDocker,
 						buildId,
 						localTags,
@@ -99,7 +113,7 @@ export async function buildAndWriteContainerOutput(options: {
 		}
 	} catch (error) {
 		await Promise.allSettled([
-			cleanBuildOutputDir(options.root),
+			cleanBuildOutputDir(outputRoot),
 			cleanupBuiltImages(
 				Array.from(localTags, (localTag) => ({ localTag })),
 				options.pathToDocker
@@ -132,6 +146,7 @@ function resolveContainerDirectories(
 async function buildContainerOutputConfig(options: {
 	config: ParsedContainerConfig;
 	root: string;
+	outputRoot: string;
 	pathToDocker: string;
 	buildId: string;
 	localTags: Set<string>;
@@ -152,6 +167,7 @@ async function buildContainerOutputConfig(options: {
 				image,
 				repositoryName: `${options.config.name}-${imageName}`,
 				root: options.root,
+				outputRoot: options.outputRoot,
 				pathToDocker: options.pathToDocker,
 				buildId: options.buildId,
 				localTags: options.localTags,
@@ -164,6 +180,7 @@ async function buildContainerOutputConfig(options: {
 		image: options.config.image,
 		repositoryName: options.config.name,
 		root: options.root,
+		outputRoot: options.outputRoot,
 		pathToDocker: options.pathToDocker,
 		buildId: options.buildId,
 		localTags: options.localTags,
@@ -175,6 +192,7 @@ async function buildContainerImage(options: {
 	image: InputContainerImage;
 	repositoryName: string;
 	root: string;
+	outputRoot: string;
 	pathToDocker: string;
 	buildId: string;
 	localTags: Set<string>;
@@ -188,7 +206,7 @@ async function buildContainerImage(options: {
 	}
 
 	const localTag = createBuildOutputImageTag({
-		root: options.root,
+		root: options.outputRoot,
 		repositoryName: options.repositoryName,
 		buildId: options.buildId,
 	});

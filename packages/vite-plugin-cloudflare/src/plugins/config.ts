@@ -79,16 +79,29 @@ export const configPlugin = createPlugin("config", (ctx) => {
 		// many frameworks resolve `build.outDir` against the working directory rather than the root.
 		configEnvironment: {
 			order: "post",
-			handler(environmentName) {
+			handler(environmentName, environmentConfig) {
 				if (ctx.resolvedPluginConfig.type === "preview") {
 					return;
 				}
 				const outDir = getEnvironmentBuildOutputDir(
 					ctx.resolvedPluginConfig,
-					root,
+					ctx.resolvedPluginConfig.buildOutputRoot,
 					environmentName
 				);
-				return outDir ? { build: { outDir } } : undefined;
+				if (!outDir) {
+					return;
+				}
+				// `buildOutputCleanPlugin` already cleans `<buildOutputRoot>/.cloudflare/output/`
+				// before building, so silence Vite's per-environment outside-root warning.
+				const silenceOutsideRootEmptyWarning =
+					isOutsideRoot(root, outDir) &&
+					environmentConfig.build?.emptyOutDir == null;
+				return {
+					build: {
+						outDir,
+						...(silenceOutsideRootEmptyWarning ? { emptyOutDir: false } : {}),
+					},
+				};
 			},
 		},
 		async configResolved(resolvedViteConfig) {
@@ -191,23 +204,23 @@ function getEnvironmentsConfig(
  * Child environments are nested within their parent environment's directory.
  *
  * @param resolvedPluginConfig The resolved plugin configuration
- * @param root The Vite project root
+ * @param buildOutputRoot The Build Output root directory
  * @param environmentName The name of the environment
  * @returns The environment's Build Output directory, or `undefined` if it has none
  */
 function getEnvironmentBuildOutputDir(
 	resolvedPluginConfig: AssetsOnlyResolvedConfig | WorkersResolvedConfig,
-	root: string,
+	buildOutputRoot: string,
 	environmentName: string
 ): string | undefined {
 	if (environmentName === "client") {
-		return getWorkerAssetsDir(root);
+		return getWorkerAssetsDir(buildOutputRoot);
 	}
 
 	const worker =
 		resolvedPluginConfig.environmentNameToWorkerMap.get(environmentName);
 	if (worker) {
-		return getWorkerBundleDir(root, worker.directoryName);
+		return getWorkerBundleDir(buildOutputRoot, worker.directoryName);
 	}
 
 	for (const [
@@ -217,7 +230,7 @@ function getEnvironmentBuildOutputDir(
 		if (childEnvironmentNames.includes(environmentName)) {
 			const parentDir = getEnvironmentBuildOutputDir(
 				resolvedPluginConfig,
-				root,
+				buildOutputRoot,
 				parentEnvironmentName
 			);
 			return parentDir && path.join(parentDir, environmentName);
@@ -225,6 +238,15 @@ function getEnvironmentBuildOutputDir(
 	}
 
 	return undefined;
+}
+
+function isOutsideRoot(root: string, targetPath: string): boolean {
+	const relative = path.relative(root, targetPath);
+	return (
+		relative === ".." ||
+		relative.startsWith(`..${path.sep}`) ||
+		path.isAbsolute(relative)
+	);
 }
 
 function getAllowedHosts(

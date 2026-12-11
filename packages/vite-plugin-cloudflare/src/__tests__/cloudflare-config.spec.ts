@@ -1,3 +1,4 @@
+import assert from "node:assert";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { removeDirSync } from "@cloudflare/workers-utils";
@@ -287,5 +288,137 @@ describe("cloudflare.config.ts", () => {
 		await resolvePluginConfig({}, { root }, viteBuildEnv);
 		expect(fs.existsSync(typesPath())).toBe(true);
 		expect(appendRuntimeTypesMock).toHaveBeenCalledOnce();
+	});
+
+	test("loads a custom relative configPath and generates types for it", async ({
+		expect,
+	}) => {
+		fs.mkdirSync(path.join(root, "configs"), { recursive: true });
+		fs.mkdirSync(path.join(root, "src"), { recursive: true });
+		fs.writeFileSync(path.join(root, "src/index.ts"), "export default {};");
+		const customConfigPath = path.join(root, "configs/worker-a.config.ts");
+		fs.writeFileSync(
+			customConfigPath,
+			[
+				"import { defineConfig } from '@cloudflare/config';",
+				"export default defineConfig({",
+				"  worker: {",
+				"    name: 'worker-a',",
+				"    entrypoint: './src/index.ts',",
+				"    compatibilityDate: '2024-12-30',",
+				"  },",
+				"});",
+			].join("\n")
+		);
+
+		const result = await resolvePluginConfig(
+			{ configPath: "./configs/worker-a.config.ts" },
+			{ root },
+			viteEnv
+		);
+
+		assert(result.type === "workers");
+		expect(result.configPaths).toContain(customConfigPath);
+		expect(result.environmentNameToWorkerMap.get("ssr")?.config).toMatchObject({
+			name: "worker-a",
+			entrypoint: "./src/index.ts",
+		});
+		const content = fs.readFileSync(typesPath(), "utf8");
+		expect(content).toContain(
+			'import("../../configs/worker-a.config").default'
+		);
+	});
+
+	test("loads a custom absolute configPath outside root", async ({
+		expect,
+	}) => {
+		const outsideDir = fs.realpathSync(
+			fs.mkdtempSync(path.join(FIXTURES_ROOT, "outside-"))
+		);
+		try {
+			fs.mkdirSync(path.join(root, "src"), { recursive: true });
+			fs.writeFileSync(path.join(root, "src/index.ts"), "export default {};");
+			const customConfigPath = path.join(outsideDir, "custom.config.ts");
+			fs.writeFileSync(
+				customConfigPath,
+				[
+					"import { defineConfig } from '@cloudflare/config';",
+					"export default defineConfig({",
+					"  worker: {",
+					"    name: 'outside-worker',",
+					"    entrypoint: './src/index.ts',",
+					"    compatibilityDate: '2024-12-30',",
+					"  },",
+					"});",
+				].join("\n")
+			);
+
+			const result = await resolvePluginConfig(
+				{ configPath: customConfigPath, types: { generate: false } },
+				{ root },
+				viteEnv
+			);
+
+			assert(result.type === "workers");
+			expect(result.configPaths).toContain(customConfigPath);
+			expect(result.environmentNameToWorkerMap.get("ssr")?.config.name).toBe(
+				"outside-worker"
+			);
+		} finally {
+			removeDirSync(outsideDir);
+		}
+	});
+
+	test("throws when an explicit configPath does not exist even if default or Wrangler config exists", async ({
+		expect,
+	}) => {
+		seedWorker();
+		fs.writeFileSync(path.join(root, "wrangler.jsonc"), "{}");
+
+		await expect(
+			resolvePluginConfig(
+				{ configPath: "./missing.config.ts" },
+				{ root },
+				viteEnv
+			)
+		).rejects.toThrow(
+			`Could not find Cloudflare configuration file at \`${path.join(root, "missing.config.ts")}\`.`
+		);
+	});
+
+	test("throws when an explicit configPath points to a directory or empty string", async ({
+		expect,
+	}) => {
+		fs.mkdirSync(path.join(root, "configs"), { recursive: true });
+
+		await expect(
+			resolvePluginConfig({ configPath: "./configs" }, { root }, viteEnv)
+		).rejects.toThrow(
+			`Could not find Cloudflare configuration file at \`${path.join(root, "configs")}\`.`
+		);
+		await expect(
+			resolvePluginConfig({ configPath: "" }, { root }, viteEnv)
+		).rejects.toThrow(
+			`Could not find Cloudflare configuration file at \`${root}\`.`
+		);
+	});
+
+	test("names the custom configPath when it does not define a Worker", async ({
+		expect,
+	}) => {
+		fs.writeFileSync(
+			path.join(root, "worker-a.config.ts"),
+			"export default {};"
+		);
+
+		await expect(
+			resolvePluginConfig(
+				{ configPath: "worker-a.config.ts" },
+				{ root },
+				viteEnv
+			)
+		).rejects.toThrow(
+			"`worker-a.config.ts` must define a Worker using the `worker` property."
+		);
 	});
 });
