@@ -1,4 +1,5 @@
 import assert from "node:assert";
+import { onHibernate } from "cloudflare:durable-objects";
 import {
 	DurableObject as DurableObjectClass,
 	env as runtimeEnv,
@@ -377,14 +378,20 @@ type DurableObjectConstructor = {
 	): DurableObject | DurableObjectClass;
 };
 
+type OnHibernateHandler = (
+	info: DurableObjectHibernationInfo
+) => void | Promise<void>;
+
 const kInstanceConstructor = Symbol("kInstanceConstructor");
 const kInstance = Symbol("kInstance");
+const kOnHibernateHandler = Symbol("kOnHibernateHandler");
 const kEnsureInstance = Symbol("kEnsureInstance");
 type DurableObjectWrapperExtraPrototype = {
 	[kInstanceConstructor]: DurableObjectConstructor;
 	[kInstance]:
 		| DurableObject
 		| DurableObjectClass<Record<string, unknown> | Cloudflare.Env>;
+	[kOnHibernateHandler]?: OnHibernateHandler;
 	[kEnsureInstance](): Promise<{
 		mainPath: string;
 		instanceCtor: DurableObjectConstructor;
@@ -392,6 +399,7 @@ type DurableObjectWrapperExtraPrototype = {
 			| DurableObject
 			| DurableObjectClass<Record<string, unknown> | Cloudflare.Env>;
 	}>;
+	[onHibernate]?(info: DurableObjectHibernationInfo): void | Promise<void>;
 };
 type DurableObjectWrapper = DurableObjectClass<Cloudflare.Env> &
 	DurableObjectWrapperExtraPrototype;
@@ -470,7 +478,20 @@ export function createDurableObjectWrapper(
 			assert.fail("Unreachable");
 		}
 		if (this[kInstance] === undefined) {
-			this[kInstance] = new this[kInstanceConstructor](ctx, env);
+			const instance = new this[kInstanceConstructor](ctx, env);
+			this[kInstance] = instance;
+			if (typeof onHibernate === "symbol") {
+				try {
+					const maybeHandler = (
+						instance as unknown as Record<PropertyKey, unknown>
+					)[onHibernate];
+					if (typeof maybeHandler === "function") {
+						this[kOnHibernateHandler] = maybeHandler as OnHibernateHandler;
+					}
+				} catch (error) {
+					console.error(error);
+				}
+			}
 			// Wait for any `blockConcurrencyWhile()`s in the constructor to complete
 			await ctx.blockConcurrencyWhile(async () => {});
 		}
@@ -530,6 +551,29 @@ export function createDurableObjectWrapper(
 					release();
 				}
 			});
+		};
+	}
+
+	// Forward `onHibernate` without calling `kEnsureInstance()`, since the
+	// runtime only invokes it on an already-constructed Durable Object during
+	// idle eviction. `workerd` reads `[onHibernate]` synchronously right after
+	// constructing `Wrapper` (before Vite lazily imports the user class), so the
+	// wrapper registers this method up front. Because `workerd` always sees a
+	// handler when `onHibernate` is a symbol, hookless Durable Objects still go
+	// through the runtime's `onHibernate` event dispatch and storage flush path
+	// on eviction, and only the JavaScript callback here is a no-op. Guard with
+	// `typeof` because `onHibernate` is `undefined` at runtime unless the
+	// `experimental` compatibility flag is enabled.
+	if (typeof onHibernate === "symbol") {
+		Wrapper.prototype[onHibernate] = function (
+			this: DurableObjectWrapper,
+			info: DurableObjectHibernationInfo
+		) {
+			const instance = this[kInstance];
+			const handler = this[kOnHibernateHandler];
+			if (instance !== undefined && handler !== undefined) {
+				return Reflect.apply(handler, instance, [info]);
+			}
 		};
 	}
 
