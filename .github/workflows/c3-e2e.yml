@@ -13,7 +13,7 @@ permissions:
 # - pmOnFail=ignore: read by pnpm 11+. pnpm 10 reads the equivalent
 #   `manage-package-manager-versions` from the `.npmrc` that the "Prepare
 #   workspace" steps write.
-# - verifyDepsBeforeRun=false: pnpm 11's default `install` would re-run
+# - verifyDepsBeforeRun=false: pnpm 11+'s default `install` would re-run
 #   `pnpm install` at the monorepo root before invoking the script, which
 #   then trips on engines.pnpm.
 env:
