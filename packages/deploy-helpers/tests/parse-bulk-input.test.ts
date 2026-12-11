@@ -1,5 +1,6 @@
-import { writeFileSync } from "node:fs";
+import { closeSync, openSync, writeFileSync } from "node:fs";
 import readline from "node:readline";
+import { UserError } from "@cloudflare/workers-utils";
 import { parseAndExpandDotEnv } from "@cloudflare/workers-utils/local-env";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { describe, it, vi } from "vitest";
@@ -101,6 +102,45 @@ describe("parseBulkInputToObject", () => {
 			content,
 			secretSource: "file",
 			secretFormat: "json",
+		});
+	});
+
+	describe.skipIf(process.platform === "win32")("/dev/fd paths", () => {
+		it("reads an open file descriptor", async ({ expect }) => {
+			writeFileSync("secrets.env", "API_TOKEN=file-token\n");
+			const fd = openSync("secrets.env", "r");
+			try {
+				await expect(parseBulkInputToObject(`/dev/fd/${fd}`)).resolves.toEqual({
+					content: { API_TOKEN: "file-token" },
+					secretSource: "file",
+					secretFormat: "dotenv",
+				});
+			} finally {
+				closeSync(fd);
+			}
+		});
+
+		// https://github.com/cloudflare/workers-sdk/issues/16425
+		it("explains a closed file descriptor, as package-manager launchers leave it", async ({
+			expect,
+		}) => {
+			writeFileSync("secrets.env", "API_TOKEN=file-token\n");
+			const fd = openSync("secrets.env", "r");
+			closeSync(fd);
+
+			const error = await parseBulkInputToObject(`/dev/fd/${fd}`).catch(
+				(e: unknown) => e
+			);
+
+			expect(error).toBeInstanceOf(UserError);
+			expect(error).toHaveProperty(
+				"message",
+				[
+					`Could not read "/dev/fd/${fd}": its file descriptor was closed before Wrangler could read it.`,
+					"This usually happens when Wrangler is run through a package-manager launcher such as `npx` or `pnpm dlx`, which closes the descriptor that Bash process substitution (`<(...)`) passes.",
+					"Pipe the secrets in and pass `/dev/stdin` as the path instead, or write them to a file.",
+				].join("\n")
+			);
 		});
 	});
 });
