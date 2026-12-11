@@ -333,6 +333,7 @@ export interface CfRateLimit {
 		limit: number;
 		period: 10 | 60;
 	};
+	scope?: "global";
 }
 
 export interface CfHyperdrive {

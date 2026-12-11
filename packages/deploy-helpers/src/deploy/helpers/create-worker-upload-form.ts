@@ -484,12 +484,13 @@ export function createWorkerUploadForm(
 		metadataBindings.push({ name: binding, type: "realtimekit", app_id });
 	});
 
-	ratelimits.forEach(({ name, namespace_id, simple }) => {
+	ratelimits.forEach(({ name, namespace_id, simple, scope }) => {
 		metadataBindings.push({
 			name,
 			type: "ratelimit",
 			namespace_id,
 			simple,
+			...(scope ? { scope } : {}),
 		});
 	});
 

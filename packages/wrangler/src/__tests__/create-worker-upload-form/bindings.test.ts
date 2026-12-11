@@ -320,6 +320,48 @@ describe("createWorkerUploadForm — bindings", () => {
 		});
 	});
 
+	describe("ratelimit bindings", () => {
+		it("should include scope when it is global", ({ expect }) => {
+			const bindings: StartDevWorkerInput["bindings"] = {
+				RL: {
+					type: "ratelimit",
+					namespace_id: "rl-123",
+					simple: { limit: 100, period: 60 },
+					scope: "global",
+				},
+			};
+			const form = createWorkerUploadForm(createEsmWorker(), bindings);
+			expect(getBindings(form)).toContainEqual({
+				name: "RL",
+				type: "ratelimit",
+				namespace_id: "rl-123",
+				simple: { limit: 100, period: 60 },
+				scope: "global",
+			});
+		});
+
+		it.for([
+			{ label: "not set", explicit: false },
+			{ label: "explicitly undefined", explicit: true },
+		])(
+			"should omit the scope key when scope is $label",
+			({ explicit }, { expect }) => {
+				const bindings: StartDevWorkerInput["bindings"] = {
+					RL: {
+						type: "ratelimit",
+						namespace_id: "rl-123",
+						simple: { limit: 100, period: 60 },
+						...(explicit ? { scope: undefined } : {}),
+					},
+				};
+				const form = createWorkerUploadForm(createEsmWorker(), bindings);
+				const binding = getBindings(form).find((b) => b.name === "RL");
+				expect(binding).toBeDefined();
+				expect(Object.keys(binding ?? {})).not.toContain("scope");
+			}
+		);
+	});
+
 	describe("ai_search bindings", () => {
 		it("should include ai_search binding with instance_name", ({ expect }) => {
 			const bindings: StartDevWorkerInput["bindings"] = {

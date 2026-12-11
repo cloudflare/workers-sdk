@@ -10783,6 +10783,91 @@ describe("normalizeAndValidateConfig()", () => {
 				expect(diagnostics.hasErrors()).toBe(false);
 			});
 
+			it("should accept a global scope", ({ expect }) => {
+				const { config, diagnostics } = normalizeAndValidateConfig(
+					{
+						ratelimits: [
+							{
+								name: "RATE_LIMITER",
+								namespace_id: "1001",
+								simple: { limit: 5, period: 60 },
+								scope: "global",
+							},
+						],
+					},
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.hasErrors()).toBe(false);
+				expect(diagnostics.hasWarnings()).toBe(false);
+				expect(config.ratelimits[0].scope).toBe("global");
+			});
+
+			it("should treat an undefined scope as omitted", ({ expect }) => {
+				const { config, diagnostics } = normalizeAndValidateConfig(
+					{
+						ratelimits: [
+							{
+								name: "RATE_LIMITER",
+								namespace_id: "1001",
+								simple: { limit: 5, period: 60 },
+								scope: undefined,
+							},
+						],
+					},
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.hasErrors()).toBe(false);
+				expect(diagnostics.hasWarnings()).toBe(false);
+				expect(config.ratelimits[0].scope).toBeUndefined();
+			});
+
+			it("should error if scope is not global", ({ expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						ratelimits: [
+							{
+								name: "LOCAL",
+								namespace_id: "1001",
+								simple: { limit: 5, period: 60 },
+								// @ts-expect-error Test if "local" is rejected
+								scope: "local",
+							},
+							{
+								name: "NOT_A_STRING",
+								namespace_id: "1002",
+								simple: { limit: 5, period: 60 },
+								// @ts-expect-error Test if a non-string scope is rejected
+								scope: true,
+							},
+							{
+								name: "EMPTY",
+								namespace_id: "1003",
+								simple: { limit: 5, period: 60 },
+								// @ts-expect-error Test if an empty scope is rejected
+								scope: "",
+							},
+						],
+					},
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.hasErrors()).toBe(true);
+				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - "ratelimits[0]" bindings "scope" must be "global" but got "local".
+					  - "ratelimits[1]" bindings "scope" must be "global" but got true.
+					  - "ratelimits[2]" bindings "scope" must be "global" but got ""."
+				`);
+			});
+
 			it("should error if ratelimit bindings are not valid", ({ expect }) => {
 				const { diagnostics } = normalizeAndValidateConfig(
 					{

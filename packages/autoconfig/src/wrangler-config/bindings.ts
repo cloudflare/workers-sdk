@@ -1001,6 +1001,7 @@ export function convertBindings(
 				optionsFromRecord(entry, [
 					["namespace_id", "namespace"],
 					["simple", "simple"],
+					["scope", "scope"],
 				])
 			),
 			pathFor("ratelimits", index),

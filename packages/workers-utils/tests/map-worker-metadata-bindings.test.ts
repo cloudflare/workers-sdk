@@ -614,6 +614,48 @@ describe("mapWorkerMetadataBindings", () => {
 				},
 			]);
 		});
+
+		it("ignores a ratelimit scope other than global", ({ expect }) => {
+			const bindings: WorkerMetadataBinding[] = [
+				{
+					type: "ratelimit",
+					name: "RATE_LIMIT",
+					namespace_id: "rl-ns-1",
+					simple: { limit: 100, period: 60 },
+					// @ts-expect-error Test that an unexpected API value is not copied
+					scope: "local",
+				},
+			];
+			const result = mapWorkerMetadataBindings(bindings);
+			expect(result.ratelimits).toStrictEqual([
+				{
+					name: "RATE_LIMIT",
+					namespace_id: "rl-ns-1",
+					simple: { limit: 100, period: 60 },
+				},
+			]);
+		});
+
+		it("maps ratelimit binding with global scope", ({ expect }) => {
+			const bindings: WorkerMetadataBinding[] = [
+				{
+					type: "ratelimit",
+					name: "RATE_LIMIT",
+					namespace_id: "rl-ns-1",
+					simple: { limit: 100, period: 60 },
+					scope: "global",
+				},
+			];
+			const result = mapWorkerMetadataBindings(bindings);
+			expect(result.ratelimits).toStrictEqual([
+				{
+					name: "RATE_LIMIT",
+					namespace_id: "rl-ns-1",
+					simple: { limit: 100, period: 60 },
+					scope: "global",
+				},
+			]);
+		});
 	});
 
 	describe("vpc_services", () => {

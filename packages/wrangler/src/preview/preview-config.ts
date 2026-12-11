@@ -794,6 +794,7 @@ export function convertBinding(
 							? REPLACE_ME
 							: binding.namespace_id,
 						simple: binding.simple,
+						...(binding.scope ? { scope: binding.scope } : {}),
 					},
 				],
 			};

@@ -53,6 +53,7 @@ export interface Binding {
 		limit: number;
 		period: 10 | 60;
 	};
+	scope?: "global";
 	service_id?: string;
 	tunnel_id?: string;
 	network_id?: string;
