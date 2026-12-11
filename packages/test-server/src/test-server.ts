@@ -49,6 +49,13 @@ export type TestServerOptions = {
 	 */
 	root?: string | undefined;
 	/**
+	 * Whether to run the Workers' Containers locally, including those of
+	 * test-only Workers. Defaults to `true`. Set to `false` to run tests
+	 * without Docker, skipping image pulls. This leaves `ctx.container`
+	 * `undefined` in Durable Objects, so code that uses it will fail.
+	 */
+	containers?: boolean | undefined;
+	/**
 	 * Workers to run in this server. The first worker is the primary worker.
 	 */
 	workers: WorkerInput[];
@@ -446,7 +453,8 @@ export type WorkerInput =
 			 * binding in `envOverrides`. Miniflare runs it as given: each module's
 			 * code is in `manifest`, and bindings take the values to use, such as
 			 * `{ type: "text", value }` rather than a secret. D1 migrations are
-			 * read from the server's `root`.
+			 * read from the server's `root`. With `containers: false`, its Durable
+			 * Objects lose their `container` options.
 			 */
 			miniflareConfig: WorkerOptions["config"];
 	  };

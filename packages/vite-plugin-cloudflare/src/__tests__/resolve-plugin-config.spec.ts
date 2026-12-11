@@ -1036,6 +1036,25 @@ describe("resolvePluginConfig", () => {
 		expect(readBuildOutputPreviewMock).toHaveBeenCalledWith(root, true);
 	});
 
+	test("preview keeps Containers during a build when `containers` is `false`", async ({
+		expect,
+	}) => {
+		vi.stubEnv("CLOUDFLARE_VITE_BUILD", "true");
+		readBuildOutputPreviewMock.mockResolvedValue({
+			rootConfig: { buildContext: { isPreview: false } },
+			containers: [],
+			workers: [],
+		});
+
+		const result = await resolvePluginConfig(
+			{ containers: false } satisfies PluginConfig,
+			{ root },
+			{ mode: "production", command: "serve", isPreview: true }
+		);
+
+		expect(result.enableContainers).toBe(true);
+	});
+
 	test("preview loads local env using the mode recorded in Build Output", async ({
 		expect,
 	}) => {

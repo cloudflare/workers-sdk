@@ -513,7 +513,10 @@ export async function getDevMiniflareOptions(
 
 	const containerPlansByWorkerName = new Map<string, ContainerDevPlan>();
 	const containerOptions: ContainerDevOptions[] = [];
-	if (resolvedPluginConfig.type === "workers") {
+	if (
+		resolvedPluginConfig.type === "workers" &&
+		resolvedPluginConfig.enableContainers
+	) {
 		for (const worker of resolvedPluginConfig.environmentNameToWorkerMap.values()) {
 			const plan = createContainerDevPlanForCfConfig({
 				containers: resolvedPluginConfig.containers,
@@ -651,6 +654,7 @@ export async function getDevMiniflareOptions(
 								containerRuntimeOptions: containerPlansByWorkerName.get(
 									worker.config.name
 								)?.containerRuntimeOptions,
+								enableContainers: resolvedPluginConfig.enableContainers,
 							});
 							workerExports.__VITE_RUNNER_OBJECT__ = {
 								type: "durable-object",
@@ -864,14 +868,16 @@ export async function getPreviewMiniflareOptions(
 	);
 	const containerPlansByWorkerName = new Map<string, ContainerDevPlan>();
 	const containerOptions: ContainerDevOptions[] = [];
-	for (const previewWorker of resolvedPluginConfig.workers) {
-		const plan = createContainerPreviewPlanForCfConfig({
-			containers: resolvedPluginConfig.containers,
-			exports: previewWorker.config.exports,
-		});
-		if (plan !== undefined) {
-			containerPlansByWorkerName.set(previewWorker.config.name, plan);
-			containerOptions.push(...plan.containerOptions);
+	if (resolvedPluginConfig.enableContainers) {
+		for (const previewWorker of resolvedPluginConfig.workers) {
+			const plan = createContainerPreviewPlanForCfConfig({
+				containers: resolvedPluginConfig.containers,
+				exports: previewWorker.config.exports,
+			});
+			if (plan !== undefined) {
+				containerPlansByWorkerName.set(previewWorker.config.name, plan);
+				containerOptions.push(...plan.containerOptions);
+			}
 		}
 	}
 	const containerEngine =
@@ -929,6 +935,7 @@ export async function getPreviewMiniflareOptions(
 				containerRuntimeOptions: containerPlansByWorkerName.get(
 					workerConfig.name
 				)?.containerRuntimeOptions,
+				enableContainers: resolvedPluginConfig.enableContainers,
 			});
 			return {
 				config: {

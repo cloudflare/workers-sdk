@@ -311,10 +311,57 @@ describe.each(["dev", "preview"] as const)(
 				} else {
 					expect(prepareContainerImagesForCfConfig).toHaveBeenCalledTimes(1);
 					const options = vi.mocked(prepareContainerImagesForCfConfig).mock
-						.calls[0]?.[0].containerOptions;
-					expect(options).toHaveLength(scenario === "configured" ? 1 : 0);
+						.calls[0]?.[0];
+					expect(options?.containerOptions).toHaveLength(
+						scenario === "configured" ? 1 : 0
+					);
+					expect(options?.dockerUnavailableHint).toContain(
+						"`containers: false`"
+					);
 				}
 			}
 		);
+
+		test("runs Durable Objects without Containers when `containers` is `false`", async ({
+			expect,
+			onTestFinished,
+		}) => {
+			writeWorkerSource();
+			writeCloudflareConfig({
+				scenario: "configured",
+				remoteImage: mode === "preview",
+			});
+			function config(containers: boolean) {
+				return {
+					root: process.cwd(),
+					configFile: false as const,
+					logLevel: "silent" as const,
+					server: { port: 0 },
+					preview: { port: 0 },
+					plugins: [
+						cloudflare({
+							inspectorPort: false,
+							persistState: false,
+							remoteBindings: false,
+							types: { generate: false },
+							containers,
+						}),
+					],
+				};
+			}
+			if (mode === "preview") {
+				// Builds keep the Containers, so only preview turns them off
+				const builder = await createBuilder(config(true));
+				await builder.buildApp();
+				// As in a separate `vite preview`, rather than one the build starts
+				vi.stubEnv("CLOUDFLARE_VITE_BUILD", undefined);
+			}
+			const server = await (mode === "dev"
+				? createServer(config(false))
+				: preview(config(false)));
+			onTestFinished(() => server.close());
+
+			expect(prepareContainerImagesForCfConfig).not.toHaveBeenCalled();
+		});
 	}
 );

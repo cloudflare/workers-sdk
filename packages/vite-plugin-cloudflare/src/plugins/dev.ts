@@ -7,6 +7,7 @@ import colors from "picocolors";
 import { initRunners } from "../cloudflare-environment";
 import {
 	ASSET_WORKER_NAME,
+	DOCKER_UNAVAILABLE_HINT,
 	kRequestType,
 	ROUTER_WORKER_NAME,
 } from "../constants";
@@ -206,6 +207,7 @@ export async function configureDevServer(
 				containerOptions,
 				settings: ctx.resolvedPluginConfig.settings,
 				logger: viteDevServer.config.logger,
+				dockerUnavailableHint: DOCKER_UNAVAILABLE_HINT,
 			});
 
 			viteDevServer.config.logger.info(
