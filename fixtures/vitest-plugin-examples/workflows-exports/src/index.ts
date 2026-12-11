@@ -13,7 +13,7 @@ export class GreetingWorkflow extends WorkflowEntrypoint<Env, Params> {
 }
 
 export default {
-	async fetch(request, _env, ctx) {
+	async fetch(request, _env, ctx): Promise<Response> {
 		const url = new URL(request.url);
 		const id = url.searchParams.get("id");
 		if (id !== null) {

@@ -76,15 +76,15 @@ When making changes:
 
 ## Deployment
 
-This package is deployed as a Cloudflare Workers + Assets project. The static DevTools frontend is served directly from Workers Assets, configured via `wrangler.jsonc`.
+The static DevTools frontend is served from Workers Assets. `cloudflare.config.ts` defines the Worker and `vite.config.mts` points to the built frontend.
 
 Deployments are managed by GitHub Actions:
 
 - deploy-previews.yml:
   - Runs on any PR that has the `preview:chrome-devtools-patches` label.
-  - Uploads a preview version (without activating it in production) via `wrangler versions upload`.
+  - Uploads a preview version via `cf workers versions create`.
   - The preview URL is posted as a comment on the PR.
 - changesets.yml:
   - Runs when a "Version Packages" PR, containing a changeset that touches this package, is merged to `main`.
-  - Deploys this package to production via `wrangler deploy`.
+  - Deploys this package to production via `cf deploy`.
   - Production is accessible via the custom domain [https://devtools.devprod.cloudflare.dev/].

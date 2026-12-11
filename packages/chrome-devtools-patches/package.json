@@ -15,7 +15,9 @@
 		"testenv": "make testenv"
 	},
 	"devDependencies": {
-		"wrangler": "workspace:*"
+		"@cloudflare/vite-plugin": "workspace:*",
+		"cf": "catalog:default",
+		"vite": "catalog:default"
 	},
 	"volta": {
 		"extends": "../../package.json"

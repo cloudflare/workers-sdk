@@ -205,8 +205,8 @@ catalogs:
       specifier: 0.12.0
       version: 0.12.0
     cf:
-      specifier: 1.0.0-rc.6
-      version: 1.0.0-rc.6
+      specifier: 1.0.0
+      version: 1.0.0
     chalk:
       specifier: 5.3.0
       version: 5.3.0
@@ -402,7 +402,7 @@ importers:
         version: 22.15.17
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -426,7 +426,7 @@ importers:
         version: 22.15.17
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -483,7 +483,7 @@ importers:
         version: 22.15.17
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       msw:
         specifier: catalog:default
         version: 2.14.6(@types/node@22.15.17)(typescript@6.0.3)
@@ -552,7 +552,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -663,7 +663,7 @@ importers:
         version: link:../shared
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -1476,7 +1476,7 @@ importers:
         version: 1.5.4(5de727f4825b9cb7e972ab7e33f34bf9)
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       cjs-wasm-module-dep:
         specifier: file:./module-resolution/vendor/cjs-wasm-module-dep
         version: file:fixtures/vitest-plugin-examples/module-resolution/vendor/cjs-wasm-module-dep
@@ -1533,7 +1533,7 @@ importers:
         version: link:../../../../packages/vite-plugin-cloudflare
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       vite:
         specifier: catalog:default
         version: 8.3.4(@types/node@22.15.17)(esbuild@0.28.2)(jiti@2.6.1)(tsx@4.23.15)(yaml@2.9.0)
@@ -1545,7 +1545,7 @@ importers:
         version: link:../../../../packages/vite-plugin-cloudflare
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       vite:
         specifier: catalog:default
         version: 8.3.4(@types/node@22.15.17)(esbuild@0.28.2)(jiti@2.6.1)(tsx@4.23.15)(yaml@2.9.0)
@@ -1557,7 +1557,7 @@ importers:
         version: link:../../../../packages/vite-plugin-cloudflare
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       vite:
         specifier: catalog:default
         version: 8.3.4(@types/node@22.15.17)(esbuild@0.28.2)(jiti@2.6.1)(tsx@4.23.15)(yaml@2.9.0)
@@ -1569,7 +1569,7 @@ importers:
         version: link:../../../../packages/vite-plugin-cloudflare
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       vite:
         specifier: catalog:default
         version: 8.3.4(@types/node@22.15.17)(esbuild@0.28.2)(jiti@2.6.1)(tsx@4.23.15)(yaml@2.9.0)
@@ -2013,9 +2013,15 @@ importers:
 
   packages/chrome-devtools-patches:
     devDependencies:
-      wrangler:
+      '@cloudflare/vite-plugin':
         specifier: workspace:*
-        version: link:../wrangler
+        version: link:../vite-plugin-cloudflare
+      cf:
+        specifier: catalog:default
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
+      vite:
+        specifier: catalog:default
+        version: 8.3.4(@types/node@22.15.17)(esbuild@0.28.2)(jiti@2.6.1)(tsx@4.23.15)(yaml@2.9.0)
 
   packages/cli:
     dependencies:
@@ -3399,7 +3405,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3420,7 +3426,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3441,7 +3447,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3462,7 +3468,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3483,7 +3489,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3504,7 +3510,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3525,7 +3531,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3546,7 +3552,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3567,7 +3573,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3588,7 +3594,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3609,7 +3615,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3630,7 +3636,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3651,7 +3657,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3672,7 +3678,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3693,7 +3699,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3714,7 +3720,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3738,7 +3744,7 @@ importers:
         version: 2.0.4
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       mimetext:
         specifier: ^3.0.27
         version: 3.0.27
@@ -3768,7 +3774,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3789,7 +3795,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3810,7 +3816,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3831,7 +3837,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3852,7 +3858,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3873,7 +3879,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3894,7 +3900,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3918,7 +3924,7 @@ importers:
         version: file:packages/vite-plugin-cloudflare/playground/main-resolution/package
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -3942,7 +3948,7 @@ importers:
         version: 5.0.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       express:
         specifier: ^5.1.0
         version: 5.1.0(supports-color@10.0.0)
@@ -3981,7 +3987,7 @@ importers:
         version: 18.3.18
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       discord-api-types:
         specifier: 0.37.98
         version: 0.37.98
@@ -4011,7 +4017,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -4044,7 +4050,7 @@ importers:
         version: 8.15.4
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       cross-fetch:
         specifier: ^4.0.0
         version: 4.1.0
@@ -4090,7 +4096,7 @@ importers:
         version: 19.1.1(@types/react@19.1.0)
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -4136,7 +4142,7 @@ importers:
         version: 5.2.0(supports-color@10.0.0)(vite@8.3.4(@types/node@22.15.17)(esbuild@0.28.2)(jiti@2.6.1)(tsx@4.23.15)(yaml@2.9.0))
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       tailwindcss:
         specifier: ^4.0.15
         version: 4.0.15
@@ -4160,7 +4166,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -4190,7 +4196,7 @@ importers:
         version: 7.6.0(prisma@7.6.0(@types/react-dom@19.2.3(@types/react@19.2.13))(@types/react@19.2.13)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(typescript@6.0.3))(typescript@6.0.3)
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       prisma:
         specifier: ^7.6.0
         version: 7.6.0(@types/react-dom@19.2.3(@types/react@19.2.13))(@types/react@19.2.13)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(typescript@6.0.3)
@@ -4233,7 +4239,7 @@ importers:
         version: 5.2.0(supports-color@10.0.0)(vite@8.3.4(@types/node@22.15.17)(esbuild@0.28.2)(jiti@2.6.1)(tsx@4.23.15)(yaml@2.9.0))
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -4254,7 +4260,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -4275,7 +4281,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -4315,7 +4321,7 @@ importers:
         version: 5.2.0(supports-color@10.0.0)(vite@8.3.4(@types/node@22.15.17)(esbuild@0.28.2)(jiti@2.6.1)(tsx@4.23.15)(yaml@2.9.0))
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -4336,7 +4342,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -4357,7 +4363,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -4378,7 +4384,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -4402,7 +4408,7 @@ importers:
         version: 2.2.0(vite@8.3.4(@types/node@22.15.17)(esbuild@0.28.2)(jiti@2.6.1)(tsx@4.23.15)(yaml@2.9.0))
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -4423,7 +4429,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -4444,7 +4450,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -4465,7 +4471,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -4486,7 +4492,7 @@ importers:
         version: 5.20261209.1
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       typescript:
         specifier: catalog:default
         version: 6.0.3
@@ -4775,7 +4781,7 @@ importers:
         version: 5.2.0(supports-color@10.0.0)(vite@8.3.4(@types/node@22.15.17)(esbuild@0.28.2)(jiti@2.6.1)(tsx@4.23.15)(yaml@2.9.0))
       cf:
         specifier: catalog:default
-        version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+        version: 1.0.0(@types/node@22.15.17)(kerberos@2.2.2)
       react-use-websocket:
         specifier: ^4.13.0
         version: 4.13.0
@@ -5890,8 +5896,8 @@ packages:
     resolution: {integrity: sha512-tEj8X2No2A1c9NDnZECxiiJ8TP3vmFlN9tLlLeSaMqVW4tUmVG2R4qpv/eP4zymWxnymYLkLcIYVV0VcWj3RCQ==}
     engines: {node: '>= 20.12.0'}
 
-  '@cloudflare/build-output-utils@1.0.0-rc.4':
-    resolution: {integrity: sha512-r9hIXGl5df0T46gwCZB+IOj3cviIIPivBtAGoy+7xa2JhEXR2BiknPWx6eLG/SWs6SeYUK4EMUcFDHPqtTiuDg==}
+  '@cloudflare/build-output-utils@1.0.0':
+    resolution: {integrity: sha512-xhImRDZSyBr1KqzxipIo325NjysfaX9NMEqVX6FQmUc9N5iYb5U6zwv9IBigngzZNDgUCl0fbH3eHjjENUtGnA==}
 
   '@cloudflare/component-box@4.0.2':
     resolution: {integrity: sha512-CInPo9qsB/XCFe5w3hllRhnuMIr9VpHfT4qHSMvSnXaKgeAcldGCw19EgcrkBST+Ye44cY9eO8sMycLLxG7luw==}
@@ -5991,8 +5997,8 @@ packages:
       '@cloudflare/style-container': ^7.10.0
       react: ^15.0.0-0 || ^16.0.0-0 || ^17.0.0-0
 
-  '@cloudflare/config@1.0.0-rc.4':
-    resolution: {integrity: sha512-/XMjR78UkEGL3ffbevmH6GTVrL5YtuX23ZHBm5t61CU1eAYUBj8MV4a/jSOPwQJTTSRm2WSNNSBOAxgE+H5R7A==}
+  '@cloudflare/config@1.0.0':
+    resolution: {integrity: sha512-Fhy/BF5n7LzJ3TPwFkZzfAa3yp+h0MasTJGW5aJVhL7M3NfdhJSEtUQHTFqxiAYRbnD+hClBes4WsLNsBj/oVQ==}
 
   '@cloudflare/elements@3.0.3':
     resolution: {integrity: sha512-s6Sjh+IWJD0xn+4iy6hk/FYwY1gAFLWvpiWUmfDZWrQ09ZOTto8aRwpoEN7jUV6dZCPlCkUqMj4xKwRzDQ72FQ==}
@@ -6067,8 +6073,8 @@ packages:
   '@cloudflare/puppeteer@2.0.1':
     resolution: {integrity: sha512-u3rr+2iQzpA+l+LyzFO5aY0ssJyN+V1pm9xqmJXcSMldk6Uepr+hp4wunP5W0gYfuvo1N+J16xuyVIjcNpqV6Q==}
 
-  '@cloudflare/runtime-types@0.1.34':
-    resolution: {integrity: sha512-aUZ7PV7X24GgwlVlB/4Li10WWYXD9KKBsyKwINygVh9GMFyrErOl1MBWbeVPH5eBlLiRTsvBv89mE8/MlxBfbw==}
+  '@cloudflare/runtime-types@1.0.1':
+    resolution: {integrity: sha512-bp9N6nG/odfqRDaXVoOS8EdlTQA/CF0ONL/gcOT22/HJbwYSFpsxgzswTIFEVLf6f0vjPimAINEg6lHB0QvaqA==}
 
   '@cloudflare/style-const@5.7.3':
     resolution: {integrity: sha512-N9Y8bcFXoO7htm+sSVsBmQOVbjLeEY2hy1CBmvt0AoH1zWvs3izwJrnlL0ee4kJ6DkyjaY6SIAkUGUtTOApF3Q==}
@@ -6172,8 +6178,8 @@ packages:
     cpu: [x64]
     os: [darwin]
 
-  '@cloudflare/workerd-darwin-64@1.20261123.1':
-    resolution: {integrity: sha512-eHJEySbW8swWiAYYaOn4LdtHQEPfug9oetPATkaXbsYxjsMX+nfyJ16//2ghXws8npxA+ZJkt5RYpimFfVdgkQ==}
+  '@cloudflare/workerd-darwin-64@1.20261207.1':
+    resolution: {integrity: sha512-qu50Q/S1Mu0cNsMIyTWNkivDJGw/qtKDwAxAAFqtpDJg8Lkr89Ju+jTHA6t00h3YurWGlddAImvXZ0ULUWPCig==}
     engines: {node: '>=16'}
     cpu: [x64]
     os: [darwin]
@@ -6202,8 +6208,8 @@ packages:
     cpu: [arm64]
     os: [darwin]
 
-  '@cloudflare/workerd-darwin-arm64@1.20261123.1':
-    resolution: {integrity: sha512-rDj5iScvzFD/6/pk01GqyIWa78DOGYLf18WCNG4bzfw1Z+VE/pG8msAllduLh0F/1WGD/PYxXJn03CCeSQPOUw==}
+  '@cloudflare/workerd-darwin-arm64@1.20261207.1':
+    resolution: {integrity: sha512-cq+QaA2PwSBqY9EKo64Bol0L7pph5+qZb1vA4i/piMjRHZ02ZoQ0Xyg/Ta4cLvUkuuYeRHzrTfMiYIWgjU14RQ==}
     engines: {node: '>=16'}
     cpu: [arm64]
     os: [darwin]
@@ -6232,8 +6238,8 @@ packages:
     cpu: [x64]
     os: [linux]
 
-  '@cloudflare/workerd-linux-64@1.20261123.1':
-    resolution: {integrity: sha512-hQs6svgH3YxdgKw7K0IVZ/gmeW49/z4UEHcxpsQHEa6Y2ZabUQef7YCI/BVcaCoHHp8p3cE/cziU3qh9ALIICw==}
+  '@cloudflare/workerd-linux-64@1.20261207.1':
+    resolution: {integrity: sha512-Qd+FSYICDSqzPAQZ0MZFD1zlItH9WFq8fA37sHAQeeqqk/wHF+1FFNHHpYooS7bep8UkYcRCWedI7Yv18ghXtQ==}
     engines: {node: '>=16'}
     cpu: [x64]
     os: [linux]
@@ -6262,8 +6268,8 @@ packages:
     cpu: [arm64]
     os: [linux]
 
-  '@cloudflare/workerd-linux-arm64@1.20261123.1':
-    resolution: {integrity: sha512-LLsuu+ZIcppjDNU4A9QGIbotqkiSXP2QF3HD9kCaateQUxB5GOJ6GRx+qKIu/1A+UBDKR3JutXpT9kKWe5PzEA==}
+  '@cloudflare/workerd-linux-arm64@1.20261207.1':
+    resolution: {integrity: sha512-Eu69QZ6Ul9Y2dLcNssadWDyQsQfYjmlRFD2FAIzaozyF6xGJJK2sRAWW9xUStnfRn48YswK04G5heCx3a4BKCA==}
     engines: {node: '>=16'}
     cpu: [arm64]
     os: [linux]
@@ -6292,8 +6298,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@cloudflare/workerd-windows-64@1.20261123.1':
-    resolution: {integrity: sha512-/zl++/e/0JLMttdz4lUsCo58NaLKQZKancI2YPciaLH9iLHq6UOP2BQZt+dejGRrV9UxdpPYPHUYU9Km5PcALA==}
+  '@cloudflare/workerd-windows-64@1.20261207.1':
+    resolution: {integrity: sha512-0YR5+B8FxK+f6sM9XqSHB0mlS+51pCVfWnnX+wOk2rElwDjU/NbrMX6ftuRsBErup/nFnpQpqhgxGSR7o76oIA==}
     engines: {node: '>=16'}
     cpu: [x64]
     os: [win32]
@@ -6314,6 +6320,9 @@ packages:
 
   '@cloudflare/workers-types@4.20260702.1':
     resolution: {integrity: sha512-mOhf5TUEB1m2vPrxtqoIGfz0fUC9xyxRDx5gWHy5s+OCo6dcV+g7wI1R7gYCMFohhqF/2y2xeKVwMwCJjfn/WA==}
+
+  '@cloudflare/workers-types@5.20261207.1':
+    resolution: {integrity: sha512-VTDKl/dJDuNCBNEu95D1CPEV+y69Ak3lFw2xdgVyv29zHjGPYJrPbVN0fKqtPx6rUUjOhWVcOOZhN9ieixLq3Q==}
 
   '@cloudflare/workers-types@5.20261209.1':
     resolution: {integrity: sha512-lyB8jCoYY+hnnM3XbPmey85OtcSvzPdsakwi5ry5BYhoFUKAijYEncYPtzLYaRj1wYFrMzzozr6DzcGDsN0KAA==}
@@ -10927,8 +10936,8 @@ packages:
   ccount@2.0.1:
     resolution: {integrity: sha512-eyrF0jiFpY+3drT6383f1qhkbGsLSifNAjA61IUjZjmLCWjItY6LB9ft9YhoDgwfmclB2zhu51Lc7+95b8NRAg==}
 
-  cf@1.0.0-rc.6:
-    resolution: {integrity: sha512-w/L+DmEPrcOVJ9TrqtVJiZ2htnx+/fctGlDMrUZhuuEJSxayfc9QuEk2k3yaeXHPZIF5srovQLFxwB3YfVuwig==}
+  cf@1.0.0:
+    resolution: {integrity: sha512-sTyJsNgozO6yHI7l5U1pNdshUXbiHB/bsY7RgPp2Nxx5d3tAkKkyV25+Ql5bXIRw30y5ucX1UY+Sy5qCihmyFg==}
     engines: {node: ^22.23.0 || ^24.22.0 || ^26.12.0}
     hasBin: true
 
@@ -13387,8 +13396,8 @@ packages:
     resolution: {integrity: sha512-Cjrs+vHHQ7krLO4HYELYpYBJBuMhcnNZD/Z5z/UcQSnFqWSQY3DhtTCFalXgI1/yO1iK+YrRKK8EYkumrEopxg==}
     engines: {node: '>=22.0.0'}
 
-  miniflare@5.20261123.1-beta:
-    resolution: {integrity: sha512-o2a+xv6Ug144FgUJm7ciSWMiI7R0OH0svGCfqb1+6l9cUfZebc6YMWIK43PeyzWr3x6BLq2j4O9i8BsKk055oA==}
+  miniflare@5.20261207.1:
+    resolution: {integrity: sha512-GnsYrwst8LwY15YjhY5T0+v/cZeLeSwXqlzqjbjluFjhIhuSFnFggaTEb5xBUX5Oa5zd2GZORSOiro114WRXkA==}
     engines: {node: '>=22.12.0'}
     peerDependencies:
       kerberos: ^2.0.0
@@ -16064,8 +16073,8 @@ packages:
     engines: {node: '>=16'}
     hasBin: true
 
-  workerd@1.20261123.1:
-    resolution: {integrity: sha512-2FifnvyeJeCgL9G9QbFqldSrkwMkiWt7VqXjA025H8I4vjMsSHUKTmZ6+72VbB8CJZct/gzm2u8o7ltuRaPOmw==}
+  workerd@1.20261207.1:
+    resolution: {integrity: sha512-vOuf9okxAHmCPuWjlH1sb/iM/1K/GWMOv9IKXujErf8fSoZ/Gt7MEHmTBG8cMQImEVECo4yd9jPfaCgm3lRZwA==}
     engines: {node: '>=16'}
     hasBin: true
 
@@ -17273,9 +17282,9 @@ snapshots:
       fast-wrap-ansi: 0.2.2
       sisteransi: 2.0.0
 
-  '@cloudflare/build-output-utils@1.0.0-rc.4':
+  '@cloudflare/build-output-utils@1.0.0':
     dependencies:
-      '@cloudflare/config': 1.0.0-rc.4
+      '@cloudflare/config': 1.0.0
 
   '@cloudflare/component-box@4.0.2(@cloudflare/style-const@5.7.3(react@18.3.1))(@cloudflare/style-container@7.12.2(@cloudflare/style-const@5.7.3(react@18.3.1))(react@18.3.1))(react@18.3.1)':
     dependencies:
@@ -17425,7 +17434,7 @@ snapshots:
       - redux
       - regenerator-runtime
 
-  '@cloudflare/config@1.0.0-rc.4':
+  '@cloudflare/config@1.0.0':
     dependencies:
       zod: 4.6.6
 
@@ -17523,10 +17532,10 @@ snapshots:
       typed-query-selector: 2.12.3
       urlpattern-polyfill: 10.1.0
 
-  '@cloudflare/runtime-types@0.1.34(@types/node@22.15.17)(kerberos@2.2.2)':
+  '@cloudflare/runtime-types@1.0.1(@types/node@22.15.17)(kerberos@2.2.2)':
     dependencies:
-      miniflare: 5.20261123.1-beta(@types/node@22.15.17)(kerberos@2.2.2)
-      workerd: 1.20261123.1
+      miniflare: 5.20261207.1(@types/node@22.15.17)(kerberos@2.2.2)
+      workerd: 1.20261207.1
     transitivePeerDependencies:
       - '@types/node'
       - bufferutil
@@ -17698,7 +17707,7 @@ snapshots:
   '@cloudflare/workerd-darwin-64@1.20261012.1':
     optional: true
 
-  '@cloudflare/workerd-darwin-64@1.20261123.1':
+  '@cloudflare/workerd-darwin-64@1.20261207.1':
     optional: true
 
   '@cloudflare/workerd-darwin-64@1.20261209.1':
@@ -17713,7 +17722,7 @@ snapshots:
   '@cloudflare/workerd-darwin-arm64@1.20261012.1':
     optional: true
 
-  '@cloudflare/workerd-darwin-arm64@1.20261123.1':
+  '@cloudflare/workerd-darwin-arm64@1.20261207.1':
     optional: true
 
   '@cloudflare/workerd-darwin-arm64@1.20261209.1':
@@ -17728,7 +17737,7 @@ snapshots:
   '@cloudflare/workerd-linux-64@1.20261012.1':
     optional: true
 
-  '@cloudflare/workerd-linux-64@1.20261123.1':
+  '@cloudflare/workerd-linux-64@1.20261207.1':
     optional: true
 
   '@cloudflare/workerd-linux-64@1.20261209.1':
@@ -17743,7 +17752,7 @@ snapshots:
   '@cloudflare/workerd-linux-arm64@1.20261012.1':
     optional: true
 
-  '@cloudflare/workerd-linux-arm64@1.20261123.1':
+  '@cloudflare/workerd-linux-arm64@1.20261207.1':
     optional: true
 
   '@cloudflare/workerd-linux-arm64@1.20261209.1':
@@ -17758,7 +17767,7 @@ snapshots:
   '@cloudflare/workerd-windows-64@1.20261012.1':
     optional: true
 
-  '@cloudflare/workerd-windows-64@1.20261123.1':
+  '@cloudflare/workerd-windows-64@1.20261207.1':
     optional: true
 
   '@cloudflare/workerd-windows-64@1.20261209.1':
@@ -17773,6 +17782,8 @@ snapshots:
       react-split-pane: 0.1.92(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
 
   '@cloudflare/workers-types@4.20260702.1': {}
+
+  '@cloudflare/workers-types@5.20261207.1': {}
 
   '@cloudflare/workers-types@5.20261209.1': {}
 
@@ -21893,13 +21904,12 @@ snapshots:
 
   ccount@2.0.1: {}
 
-  cf@1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2):
+  cf@1.0.0(@types/node@22.15.17)(kerberos@2.2.2):
     dependencies:
-      '@cloudflare/build-output-utils': 1.0.0-rc.4
-      '@cloudflare/config': 1.0.0-rc.4
-      '@cloudflare/runtime-types': 0.1.34(@types/node@22.15.17)(kerberos@2.2.2)
-      blake3-wasm: 2.1.5
-      miniflare: 5.20261123.1-beta(@types/node@22.15.17)(kerberos@2.2.2)
+      '@cloudflare/build-output-utils': 1.0.0
+      '@cloudflare/config': 1.0.0
+      '@cloudflare/runtime-types': 1.0.1(@types/node@22.15.17)(kerberos@2.2.2)
+      miniflare: 5.20261207.1(@types/node@22.15.17)(kerberos@2.2.2)
     transitivePeerDependencies:
       - '@types/node'
       - bufferutil
@@ -24465,14 +24475,17 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  miniflare@5.20261123.1-beta(@types/node@22.15.17)(kerberos@2.2.2):
+  miniflare@5.20261207.1(@types/node@22.15.17)(kerberos@2.2.2):
     dependencies:
+      '@cloudflare/workers-types': 5.20261207.1
       '@cspotcode/source-map-support': 0.8.1
+      '@types/ws': 8.5.10
       sharp: 0.35.5(@types/node@22.15.17)
       undici: 7.30.2
-      workerd: 1.20261123.1
-      ws: 8.21.0
+      workerd: 1.20261207.1
+      ws: 8.23.1
       youch: 4.1.0-beta.10(patch_hash=3e73fc48581841f22ea1d2cf5a3560bde280fdba04940253073fb121a70a9269)
+      zod: 4.6.6
     optionalDependencies:
       kerberos: 2.2.2
     transitivePeerDependencies:
@@ -27417,13 +27430,13 @@ snapshots:
       '@cloudflare/workerd-linux-arm64': 1.20261012.1
       '@cloudflare/workerd-windows-64': 1.20261012.1
 
-  workerd@1.20261123.1:
+  workerd@1.20261207.1:
     optionalDependencies:
-      '@cloudflare/workerd-darwin-64': 1.20261123.1
-      '@cloudflare/workerd-darwin-arm64': 1.20261123.1
-      '@cloudflare/workerd-linux-64': 1.20261123.1
-      '@cloudflare/workerd-linux-arm64': 1.20261123.1
-      '@cloudflare/workerd-windows-64': 1.20261123.1
+      '@cloudflare/workerd-darwin-64': 1.20261207.1
+      '@cloudflare/workerd-darwin-arm64': 1.20261207.1
+      '@cloudflare/workerd-linux-64': 1.20261207.1
+      '@cloudflare/workerd-linux-arm64': 1.20261207.1
+      '@cloudflare/workerd-windows-64': 1.20261207.1
 
   workerd@1.20261209.1:
     optionalDependencies:
