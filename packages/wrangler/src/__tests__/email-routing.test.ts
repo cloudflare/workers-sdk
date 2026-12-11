@@ -1192,6 +1192,36 @@ describe("email sending commands", () => {
 			expect(std.out).toContain("Delivered to: recipient@example.com");
 		});
 
+		it("should display suppressed recipients (#17361)", async ({ expect }) => {
+			msw.use(
+				http.post(
+					"*/accounts/:accountId/email/sending/send_raw",
+					() =>
+						HttpResponse.json(
+							createFetchResult(
+								{
+									delivered: [],
+									queued: [],
+									permanent_bounces: [],
+									suppressed_recipients: ["suppressed@example.com"],
+								},
+								true
+							)
+						),
+					{ once: true }
+				)
+			);
+
+			await runWrangler(
+				"email sending send-raw --from sender@example.com --to suppressed@example.com --mime 'From: sender@example.com\r\nTo: suppressed@example.com\r\nSubject: Hi\r\n\r\nHi'"
+			);
+
+			expect(std.warn).toContain(
+				"Dropped (suppressed): suppressed@example.com"
+			);
+			expect(std.out).not.toContain("Email sent successfully.");
+		});
+
 		it("should send a raw MIME email from file", async ({ expect }) => {
 			const reqProm = mockSendRawEmail();
 			const mimeContent =
