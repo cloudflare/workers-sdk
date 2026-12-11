@@ -2001,6 +2001,12 @@ export interface EnvironmentNonInheritable {
 		audience: string;
 		/** The JWS algorithm that signs the tokens. Defaults to ES256; use RS256 for verifiers that only accept RS256. */
 		alg?: "ES256" | "RS256";
+		/**
+		 * Whether the binding signs real tokens in local development, through a remote dev session of
+		 * the deployed Worker. Their subject is `worker:<script tag>:dev`, which a trust policy that
+		 * matches `worker:<script tag>` exactly refuses. The Worker must already be deployed.
+		 */
+		remote?: boolean;
 	}[];
 
 	/**
@@ -2052,6 +2058,12 @@ interface FederatedCredentialBase {
 	binding: string;
 	/** The `aud` claim of the OIDC token the binding exchanges. Defaults to the provider's usual audience. */
 	audience?: string;
+	/**
+	 * Whether the binding gets real credentials in local development, through a remote dev session of
+	 * the deployed Worker. It exchanges a token whose subject is `worker:<script tag>:dev`, which a
+	 * trust policy that matches `worker:<script tag>` exactly refuses. The Worker must already be deployed.
+	 */
+	remote?: boolean;
 }
 
 /** Signs requests to AWS with the session of an IAM role. */

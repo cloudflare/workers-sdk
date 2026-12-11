@@ -348,6 +348,19 @@ function removeRemoteConfigFieldFromBindings(normalizedConfig: Config): void {
 		);
 	}
 
+	if (normalizedConfig.oidc_tokens?.length) {
+		normalizedConfig.oidc_tokens = normalizedConfig.oidc_tokens.map(
+			({ remote: _, ...binding }) => binding
+		);
+	}
+
+	if (normalizedConfig.federated_credentials?.length) {
+		normalizedConfig.federated_credentials =
+			normalizedConfig.federated_credentials.map(
+				({ remote: _, ...binding }) => binding
+			);
+	}
+
 	const singleBindingFields = [
 		"browser",
 		"analytics",

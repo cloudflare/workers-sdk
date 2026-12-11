@@ -2129,6 +2129,15 @@ describe("federated credential bindings", () => {
 		}
 	);
 
+	it.for(Object.entries(valid))(
+		"accepts a %s credential that's remote in development",
+		([, binding], { expect }) => {
+			expect(
+				BindingSchema.safeParse({ ...binding, dev: { remote: true } }).success
+			).toBe(true);
+		}
+	);
+
 	it.for([
 		["an AWS credential without a region", { ...valid.aws, region: undefined }],
 		["a GCP subject without scopes", { ...valid.gcp, scopes: undefined }],
@@ -2163,6 +2172,7 @@ describe("federated credential bindings", () => {
 			{ ...valid.aws, targetUrl: "https://orders-123.us-central1.run.app" },
 		],
 		["no provider", { ...valid.aws, provider: undefined }],
+		["a remote setting outside dev", { ...valid.aws, remote: true }],
 	])("rejects %s", ([, binding], { expect }) => {
 		expect(BindingSchema.safeParse(binding).success).toBe(false);
 	});

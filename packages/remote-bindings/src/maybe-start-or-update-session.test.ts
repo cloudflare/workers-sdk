@@ -202,6 +202,121 @@ describe("maybeStartOrUpdateRemoteProxySession", () => {
 		);
 	});
 
+	it("starts a session for a cloudflare.config.ts OIDC token binding only when it opts in", async ({
+		expect,
+	}) => {
+		const startSession = vi.fn<typeof startRemoteProxySession>(async () =>
+			createTestSession()
+		);
+		const auth = { hook: testAuth, key: "account" };
+		const context: RemoteBindingsContext = {
+			cliDisplayName: "cf",
+			logger: createTestLogger(),
+		};
+
+		// The binding is the only remote one, so it alone has to start the session
+		// that signs its tokens.
+		await maybeStartOrUpdateRemoteProxySession(
+			{
+				target: "cf",
+				env: {
+					AWS_TOKEN: {
+						type: "oidc-token",
+						audience: "sts.amazonaws.com",
+						dev: { remote: true },
+					},
+				},
+			},
+			undefined,
+			auth,
+			context,
+			startSession
+		);
+
+		expect(startSession).toHaveBeenCalledExactlyOnceWith(
+			{
+				AWS_TOKEN: {
+					type: "oidc_token",
+					audience: "sts.amazonaws.com",
+					alg: undefined,
+					remote: true,
+				},
+			},
+			expect.anything()
+		);
+
+		const withoutOptIn = await maybeStartOrUpdateRemoteProxySession(
+			{
+				target: "cf",
+				env: {
+					AWS_TOKEN: { type: "oidc-token", audience: "sts.amazonaws.com" },
+				},
+			},
+			undefined,
+			auth,
+			context,
+			startSession
+		);
+
+		expect(withoutOptIn).toBeNull();
+		expect(startSession).toHaveBeenCalledOnce();
+	});
+
+	it("starts a session for a cloudflare.config.ts federated credential binding only when it opts in", async ({
+		expect,
+	}) => {
+		const startSession = vi.fn<typeof startRemoteProxySession>(async () =>
+			createTestSession()
+		);
+		const auth = { hook: testAuth, key: "account" };
+		const context: RemoteBindingsContext = {
+			cliDisplayName: "cf",
+			logger: createTestLogger(),
+		};
+		const credential = {
+			type: "federated-credential",
+			provider: "aws",
+			roleArn: "arn:aws:iam::123456789012:role/orders-worker",
+			region: "eu-west-1",
+		} as const;
+
+		await maybeStartOrUpdateRemoteProxySession(
+			{
+				target: "cf",
+				env: { ORDERS_AWS: { ...credential, dev: { remote: true } } },
+			},
+			undefined,
+			auth,
+			context,
+			startSession
+		);
+
+		expect(startSession).toHaveBeenCalledExactlyOnceWith(
+			{
+				ORDERS_AWS: {
+					type: "federated_credential",
+					provider: "aws",
+					role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+					region: "eu-west-1",
+					audience: undefined,
+					remote: true,
+				},
+			},
+			expect.anything()
+		);
+
+		const withoutOptIn = await maybeStartOrUpdateRemoteProxySession(
+			{ target: "cf", env: { ORDERS_AWS: credential } },
+			undefined,
+			auth,
+			context,
+			startSession
+		);
+
+		expect(withoutOptIn).toBeNull();
+		expect(startSession).toHaveBeenCalledOnce();
+	});
+
 	it.for<{
 		name: string;
 		variable: string | undefined;

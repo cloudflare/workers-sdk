@@ -10919,6 +10919,11 @@ describe("normalizeAndValidateConfig()", () => {
 								audience: "api://token-exchange",
 								alg: "RS256",
 							},
+							{
+								binding: "DEV_TOKEN",
+								audience: "sts.amazonaws.com",
+								remote: true,
+							},
 						],
 					} as RawConfig,
 					undefined,
@@ -10932,6 +10937,11 @@ describe("normalizeAndValidateConfig()", () => {
 						binding: "RSA_TOKEN",
 						audience: "api://token-exchange",
 						alg: "RS256",
+					},
+					{
+						binding: "DEV_TOKEN",
+						audience: "sts.amazonaws.com",
+						remote: true,
 					},
 				]);
 				expect(diagnostics.hasErrors()).toBe(false);
@@ -10984,6 +10994,11 @@ describe("normalizeAndValidateConfig()", () => {
 								audience: "https://api.example.com",
 								alg: "HS256",
 							},
+							{
+								binding: "STRING_REMOTE",
+								audience: "https://api.example.com",
+								remote: "yes",
+							},
 						],
 					} as unknown as RawConfig,
 					undefined,
@@ -11002,7 +11017,8 @@ describe("normalizeAndValidateConfig()", () => {
 					  - "oidc_tokens[4]" bindings must have an "audience" field of 1 to 2048 printable ASCII characters with no whitespace, but got {"binding":"SPACE","audience":"https://api.example.com "}.
 					  - "oidc_tokens[5]" bindings must have an "audience" field of 1 to 2048 printable ASCII characters with no whitespace, but got {"binding":"NON_ASCII","audience":"https://api.exämple.com"}.
 					  - "oidc_tokens[6]" bindings must have an "alg" field of "ES256" or "RS256" if one is set, but got {"binding":"LOWERCASE_ALG","audience":"https://api.example.com","alg":"rs256"}.
-					  - "oidc_tokens[7]" bindings must have an "alg" field of "ES256" or "RS256" if one is set, but got {"binding":"HMAC","audience":"https://api.example.com","alg":"HS256"}."
+					  - "oidc_tokens[7]" bindings must have an "alg" field of "ES256" or "RS256" if one is set, but got {"binding":"HMAC","audience":"https://api.example.com","alg":"HS256"}.
+					  - "oidc_tokens[8]" should, optionally, have a boolean "remote" field but got {"binding":"STRING_REMOTE","audience":"https://api.example.com","remote":"yes"}."
 				`);
 			});
 
@@ -11046,6 +11062,13 @@ describe("normalizeAndValidateConfig()", () => {
 						provider: "aws",
 						role_arn: "arn:aws:iam::123456789012:role/orders-worker",
 						region: "eu-west-1",
+					},
+					{
+						binding: "DEV_AWS",
+						provider: "aws",
+						role_arn: "arn:aws:iam::123456789012:role/orders-worker-dev",
+						region: "eu-west-1",
+						remote: true,
 					},
 					{
 						binding: "VERTEX",
@@ -11165,6 +11188,13 @@ describe("normalizeAndValidateConfig()", () => {
 						service_account: "orders@my-project.iam.gserviceaccount.com",
 						target_url: 1,
 					},
+					{
+						binding: "STRING_REMOTE",
+						provider: "aws",
+						role_arn: "arn:aws:iam::123456789012:role/x",
+						region: "us-east-1",
+						remote: "yes",
+					},
 				]);
 
 				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
@@ -11177,7 +11207,8 @@ describe("normalizeAndValidateConfig()", () => {
 					  - "federated_credentials[3]" bindings that set "subject" must also set "service_account" and "scopes", but got {"binding":"GCP_SUBJECT","provider":"gcp","workload_identity_provider":"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare","subject":"alerts@example.com"}.
 					  - "federated_credentials[4]" bindings that set "target_url" must also set "service_account", and can't set "scopes" or "subject", but got {"binding":"RUN_NO_SA","provider":"gcp","workload_identity_provider":"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare","target_url":"https://orders-1.us-central1.run.app"}.
 					  - "federated_credentials[5]" bindings that set "target_url" must also set "service_account", and can't set "scopes" or "subject", but got {"binding":"RUN_SCOPES","provider":"gcp","workload_identity_provider":"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare","service_account":"orders@my-project.iam.gserviceaccount.com","scopes":["https://www.googleapis.com/auth/cloud-platform"],"subject":"alerts@example.com","target_url":"https://orders-1.us-central1.run.app"}.
-					  - "federated_credentials[6]" bindings with provider "gcp" must have a string for "target_url" if one is set, but got {"binding":"RUN_BAD","provider":"gcp","workload_identity_provider":"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare","service_account":"orders@my-project.iam.gserviceaccount.com","target_url":1}."
+					  - "federated_credentials[6]" bindings with provider "gcp" must have a string for "target_url" if one is set, but got {"binding":"RUN_BAD","provider":"gcp","workload_identity_provider":"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare","service_account":"orders@my-project.iam.gserviceaccount.com","target_url":1}.
+					  - "federated_credentials[7]" should, optionally, have a boolean "remote" field but got {"binding":"STRING_REMOTE","provider":"aws","role_arn":"arn:aws:iam::123456789012:role/x","region":"us-east-1","remote":"yes"}."
 				`);
 			});
 

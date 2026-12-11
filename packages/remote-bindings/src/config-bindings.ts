@@ -9,6 +9,60 @@ type WorkerConfig = ParsedWorkerConfig | ParsedBuildOutputWorkerConfig;
 /** Bindings as declared in `cloudflare.config.ts`. */
 export type ConfigBindings = WorkerConfig["env"];
 
+type FederatedCredentialConfigBinding = Extract<
+	NonNullable<ConfigBindings>[string],
+	{ type: "federated-credential" }
+>;
+
+/**
+ * The Wrangler shape of a federated credential binding: its provider's
+ * options, under the names the API reads.
+ */
+function federatedCredentialBinding(
+	binding: FederatedCredentialConfigBinding
+): Extract<Binding, { type: "federated_credential" }> {
+	const common = {
+		type: "federated_credential",
+		audience: binding.audience,
+		remote: binding.dev?.remote,
+	} as const;
+	switch (binding.provider) {
+		case "aws":
+			return {
+				...common,
+				provider: binding.provider,
+				role_arn: binding.roleArn,
+				region: binding.region,
+			};
+		case "gcp":
+			return {
+				...common,
+				provider: binding.provider,
+				workload_identity_provider: binding.workloadIdentityProvider,
+				service_account: binding.serviceAccount,
+				scopes: binding.scopes,
+				subject: binding.subject,
+				target_url: binding.targetUrl,
+			};
+		case "anthropic":
+			return {
+				...common,
+				provider: binding.provider,
+				organization_id: binding.organizationId,
+				federation_rule_id: binding.federationRuleId,
+				service_account_id: binding.serviceAccountId,
+				workspace_id: binding.workspaceId,
+			};
+		case "openai":
+			return {
+				...common,
+				provider: binding.provider,
+				identity_provider_id: binding.identityProviderId,
+				service_account_id: binding.serviceAccountId,
+			};
+	}
+}
+
 /**
  * Convert native config bindings to the transport shape consumed by the
  * remote-bindings session API. Local-only bindings are intentionally omitted.
@@ -121,6 +175,17 @@ export function getRemoteBindings(
 				break;
 			case "media":
 				bindings[name] = { type: "media", remote: binding.dev?.remote };
+				break;
+			case "oidc-token":
+				bindings[name] = {
+					type: "oidc_token",
+					audience: binding.audience,
+					alg: binding.alg,
+					remote: binding.dev?.remote,
+				};
+				break;
+			case "federated-credential":
+				bindings[name] = federatedCredentialBinding(binding);
 				break;
 			case "otlp":
 				bindings[name] = { type: "otlp", remote: binding.dev?.remote };
