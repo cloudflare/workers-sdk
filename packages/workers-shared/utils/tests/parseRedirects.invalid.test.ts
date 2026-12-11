@@ -368,3 +368,61 @@ test("parseRedirects should allow root patterns to index when HTML handling disa
 		],
 	});
 });
+test("parseRedirects should not count rejected lines towards the static rule limit", ({
+	expect,
+}) => {
+	const input = `
+    /a /b 999
+    /d /e
+  `;
+	expect(parseRedirects(input, { maxStaticRules: 1 })).toEqual({
+		rules: [{ from: "/d", to: "/e", status: 302, lineNumber: 3 }],
+		invalid: [
+			{
+				line: "/a /b 999",
+				lineNumber: 2,
+				message:
+					"Valid status codes are 200, 301, 302 (default), 303, 307, or 308. Got 999.",
+			},
+		],
+	});
+});
+
+test("parseRedirects should not count rejected lines towards the dynamic rule limit", ({
+	expect,
+}) => {
+	const input = `
+    /x/* bad
+    /d /e
+    /f/* /g
+  `;
+	const result = parseRedirects(input, { maxDynamicRules: 1 });
+	expect(result.rules).toEqual([
+		{ from: "/d", to: "/e", status: 302, lineNumber: 3 },
+		{ from: "/f/*", to: "/g", status: 302, lineNumber: 4 },
+	]);
+	expect(result.invalid).toEqual([
+		expect.objectContaining({ line: "/x/* bad", lineNumber: 2 }),
+	]);
+});
+
+test("parseRedirects should not remember the path of a rejected proxy rule as seen", ({
+	expect,
+}) => {
+	const input = `
+    /a https://example.com/b 200
+    /a /b 200
+  `;
+	const result = parseRedirects(input);
+	expect(result.rules).toEqual([
+		{ from: "/a", to: "/b", status: 200, lineNumber: 3 },
+	]);
+	expect(result.invalid).toEqual([
+		{
+			line: "/a https://example.com/b 200",
+			lineNumber: 2,
+			message:
+				"Proxy (200) redirects can only point to relative paths. Got https://example.com/b",
+		},
+	]);
+});
