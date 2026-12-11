@@ -70,8 +70,14 @@ function inlineCachedModule(
 		code = fs.readFileSync(tmp, "utf8");
 		cacheContents.set(tmp, code);
 	}
+	// The map is the file's last line, as JSON without line breaks, or empty. A
+	// marker with more lines after it is part of the module's own code, as in a
+	// file from an earlier Vitest version, which has no map.
 	const separatorIndex = code.lastIndexOf(SOURCE_MAP_SEPARATOR);
-	if (separatorIndex === -1) {
+	if (
+		separatorIndex === -1 ||
+		code.includes("\n", separatorIndex + SOURCE_MAP_SEPARATOR.length)
+	) {
 		return { ...result, code };
 	}
 	return {

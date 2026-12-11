@@ -239,3 +239,31 @@ test(
 		}
 	}
 );
+
+test(
+	"keeps a source map marker inside a cached module's code",
+	{ timeout: 90_000 },
+	async ({ expect, seed, vitestRun }) => {
+		await seed({
+			"vitest.config.mts": vitestConfig({}, cacheConfig),
+			// A line that looks like the trailer Vitest 5.1.1 appends to a cached
+			// module, but is part of the module's own code
+			"sample.ts": [
+				"export const sample = `first line",
+				"//# vitestSourceMap=example",
+				"last line`;",
+			].join("\n"),
+			"index.test.ts": dedent`
+				import { it } from "vitest";
+				import { sample } from "./sample";
+
+				it("loads the module whole", ({ expect }) => {
+					expect(sample).toBe("first line\\n//# vitestSourceMap=example\\nlast line");
+				});
+			`,
+		});
+
+		const result = await vitestRun();
+		expect(await result.exitCode, result.stderr + result.stdout).toBe(0);
+	}
+);
