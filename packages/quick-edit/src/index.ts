@@ -17,7 +17,7 @@ const ALLOWED_PARENT_ORIGIN_WILDCARDS = [
 	"https://*.workers-playground.workers.dev",
 ];
 
-// During local development (wrangler dev), the playground runs on localhost.
+// During local development, the playground runs on localhost.
 // We detect this from the request URL and add localhost origins dynamically.
 // The wildcard port "http://localhost:*" allows any port in CSP frame-ancestors,
 // and "http://localhost" is matched as a prefix in the client-side origin check.
@@ -106,7 +106,10 @@ export default {
 		}
 
 		const workbench = await env.ASSETS.fetch(
-			`http://fake.host${configValues.WORKBENCH_WEB_BASE_URL}/workbench.html`
+			new URL(
+				`${configValues.WORKBENCH_WEB_BASE_URL}/workbench.html`,
+				request.url
+			)
 		);
 
 		// Replace configuration values
