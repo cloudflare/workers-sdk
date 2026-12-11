@@ -15,6 +15,8 @@ const localExplorerWorkerPath = path.join(
 	"local-explorer/explorer.worker.ts"
 );
 const outPath = path.join(pkgRoot, "dist");
+const indexEntry = path.join(pkgRoot, "src/index.ts");
+const startupProxyImport = "./http/startup-proxy";
 const workersSharedSentryPath = path.join(
 	pkgRoot,
 	"../workers-shared/utils/sentry.ts"
@@ -237,6 +239,7 @@ async function buildPackage() {
 		cwd: pkgRoot,
 		input: {
 			"src/index": "src/index.ts",
+			"src/http/startup-proxy": "src/http/startup-proxy.ts",
 			// Git operations run separately from synchronous binding-proxy calls.
 			"src/plugins/artifacts/git-sidecar":
 				"src/plugins/artifacts/git-sidecar.ts",
@@ -251,6 +254,17 @@ async function buildPackage() {
 			entryFileNames: "[name].js",
 			chunkFileNames: "src/[name]-[hash].js",
 			assetFileNames: "src/[name][extname]",
+			banner(chunk) {
+				// Preserve Node 22's startup proxy before Rolldown's hoisted
+				// requires load Undici, including through shared chunks.
+				if (
+					chunk.facadeModuleId &&
+					path.normalize(chunk.facadeModuleId) === indexEntry
+				) {
+					return `require(${JSON.stringify(`${startupProxyImport}.js`)});`;
+				}
+				return "";
+			},
 			sourcemap,
 		},
 		tsconfig: path.join(pkgRoot, "tsconfig.json"),
@@ -261,6 +275,18 @@ async function buildPackage() {
 			return runtimeDependencies.has(name);
 		},
 		plugins: [
+			{
+				name: "startup-proxy-entry",
+				resolveId(id, importer) {
+					if (
+						id === startupProxyImport &&
+						importer &&
+						path.normalize(importer) === indexEntry
+					) {
+						return { id: `${startupProxyImport}.js`, external: true };
+					}
+				},
+			},
 			embedWorkersPlugin(),
 			{
 				name: "finalize-miniflare",
