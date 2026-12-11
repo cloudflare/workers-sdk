@@ -75,6 +75,45 @@ const warnForArtifactsLocalDefault =
 	createArtifactsLocalDefaultWarner("wrangler");
 
 const INTERNAL_WORKERS_COMPATIBILITY_DATE = "2024-10-04";
+
+/**
+ * Serializes the result of a module runner invoke handled by the `__VITE_INVOKE_MODULE__` binding.
+ *
+ * When an invoke fails, e.g. because a plugin throws while transforming a module, Vite
+ * copies the error's own properties onto the result. If any of them can't be serialized
+ * as JSON, such as a circular reference, serializing the whole result throws and the
+ * original error never reaches the Worker. In that case, we keep only the properties of
+ * the error that can be serialized.
+ */
+function serializeInvokeResult(result: unknown): string {
+	try {
+		return JSON.stringify(result);
+	} catch (serializationError) {
+		if (typeof result !== "object" || result === null || !("error" in result)) {
+			throw serializationError;
+		}
+
+		const error = (result.error ?? {}) as Record<string, unknown>;
+		const serializableError: Record<string, unknown> = {};
+
+		for (const [key, value] of Object.entries(error)) {
+			// JSON drops functions, except a `toJSON` method, which it calls and which
+			// may be what threw, so skip them all
+			if (typeof value === "function") {
+				continue;
+			}
+
+			try {
+				JSON.stringify(value);
+				serializableError[key] = value;
+			} catch {
+				// Drop properties that can't be serialized
+			}
+		}
+
+		return JSON.stringify({ error: serializableError });
+	}
+}
 // Used to mark HTML assets as being in the public directory so that they can be resolved from their root relative paths
 const PUBLIC_DIR_PREFIX = "/__vite_public_dir__";
 
@@ -566,7 +605,12 @@ export async function getDevMiniflareOptions(
 											] as CloudflareDevEnvironment;
 											const result =
 												await devEnvironment.hot.handleInvoke(payload);
-											return MiniflareResponse.json(result);
+											return new MiniflareResponse(
+												serializeInvokeResult(result),
+												{
+													headers: { "Content-Type": "application/json" },
+												}
+											);
 										},
 									},
 									durableObjects: {
