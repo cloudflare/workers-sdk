@@ -21,10 +21,7 @@ VERSION="1.102.1"
 rm -rf web
 rm -rf ../../vendor/vscode
 mkdir -p web
-cd ..
-ln -s $PWD/quick-edit-extension $PWD/quick-edit/web/quick-edit-extension
-ln -s $PWD/solarflare-theme $PWD/quick-edit/web/solarflare-theme
-cd quick-edit-extension
+cd ../quick-edit-extension
 pnpm dlx vscode-dts dev $VERSION
 pnpm dlx vscode-dts $VERSION
 

@@ -6,7 +6,7 @@ The code in this package is used by the `workers-playground` package.
 
 ## Developing
 
-Note: Currently it's not possible to run VSCode's dev server to develop patches. This is because of a limitation with the `wrangler dev` file server for Workers Assets and the number of assets that would be watched locally.
+Use the built editor when developing patches. The Workers Assets file watcher used by `cf dev` cannot watch all of VSCode's development assets.
 
 ## Building
 
@@ -17,8 +17,8 @@ Note: Currently it's not possible to run VSCode's dev server to develop patches.
   - installs dependencies
   - clones VSCode (currently v1.102.1)
   - applies the patches specified in `./patches`
-  - symlinks the top level packages within `workers-sdk`
 - Run `pnpm -F "@cloudflare/quick-edit" run custom:build`
+  - Stages the Quick Edit extension bundle and manifest, and the Solarflare theme files and manifest, in `web` for Vite.
   - This takes up to 15 mins to run
   - It's not `build` because it would then run when people run the top level `pnpm run build` to build other packages in the repository.
 
@@ -27,7 +27,8 @@ Note: Currently it's not possible to run VSCode's dev server to develop patches.
 - Change the `quickEditHost` constant in [workers-playground/src/QuickEditor/VSCodeEditor.tsx](../workers-playground/src/QuickEditor/VSCodeEditor.tsx) to http://localhost:8787
 - Run the following in parallel:
   - `pnpm -F workers-playground dev` -> `http://localhost:5173`
-  - `pnpm -F "@cloudflare/quick-edit" exec wrangler dev` -> `http://localhost:8787`
+  - `pnpm -F "@cloudflare/quick-edit" exec cf dev` -> `http://localhost:8787`
+- To work on the Quick Edit extension, run `pnpm -F @cloudflare/quick-edit-extension run watch-web` and refresh the editor after a rebuild.
 - Get a user token to connect to a preview Worker
   - Navigate to https://playground-testing.devprod.cloudflare.dev/
   - This will respond with a `error code: 522` response, which is expected
@@ -40,12 +41,12 @@ Note: Currently it's not possible to run VSCode's dev server to develop patches.
 
 Deployments are managed by GitHub Actions:
 
-- deploy-pages-previews.yml:
+- deploy-previews.yml:
   - Runs on any PR that has the `preview:quick-edit` label.
-  - Deploys a preview, which can then be accessed via [https://<SHA>.quick-edit-cny.pages.dev/].
+  - Uploads a Worker version with `cf workers versions create`. The workflow log contains its preview URL.
 - changesets.yml:
   - Runs when a "Version Packages" PR, containing a changeset that touches this package, is merged to `main`.
-  - Deploys this package to production, which can then be accessed via [https://quick-edit-cny.pages.dev/].
+  - Deploys this package to production with `cf deploy`. The editor is served at [quick-edit.devprod.cloudflare.dev](https://quick-edit.devprod.cloudflare.dev).
 
 ## Patching VSCode
 
