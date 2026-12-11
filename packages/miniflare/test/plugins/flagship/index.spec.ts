@@ -271,6 +271,23 @@ describe("flagship plugin", () => {
 		expect(await admin.listFlags()).toEqual([]);
 	});
 
+	test("stores the public setting and keeps it across patches", async ({
+		expect,
+	}) => {
+		const mf = new Miniflare(options());
+		useDispose(mf);
+		const admin = await getAdmin(mf);
+
+		expect(await admin.createFlag(BOOL_FLAG)).not.toHaveProperty("public");
+		expect(
+			await admin.createFlag({ ...BOOL_FLAG, key: "public-flag", public: true })
+		).toMatchObject({ public: true });
+		await admin.patchFlag("public-flag", { enabled: false });
+		expect(await admin.getFlag("public-flag")).toMatchObject({ public: true });
+		await admin.patchFlag("public-flag", { public: false });
+		expect(await admin.getFlag("public-flag")).toMatchObject({ public: false });
+	});
+
 	test("stores, validates, and evaluates flag metadata", async ({ expect }) => {
 		const mf = new Miniflare(options());
 		useDispose(mf);
@@ -493,6 +510,7 @@ describe("flagship plugin", () => {
 				"description must be a string or null",
 			],
 			[{ ...BOOL_FLAG, enabled: "true" }, "enabled must be a boolean"],
+			[{ ...BOOL_FLAG, public: "yes" }, "public must be a boolean"],
 			[{ ...BOOL_FLAG, variations: [] }, "variations must be an object"],
 			[
 				{ ...BOOL_FLAG, default_variation: 1 },

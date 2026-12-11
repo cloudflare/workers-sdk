@@ -605,6 +605,83 @@ describe("flagship", () => {
 			expect(std.out).toContain("disabled");
 		});
 
+		describe("public and metadata", () => {
+			const base = {
+				key: "new-ui",
+				enabled: true,
+				default_variation: "off",
+				variations: { on: true, off: false },
+				rules: [],
+			};
+
+			it("sends public: true when creating with --public", async ({
+				expect,
+			}) => {
+				const body = captureBody("post", "apps/app-1/flags", base);
+				await runWrangler("flagship flags create app-1 new-ui --public");
+				await expect(body).resolves.toMatchObject({ public: true });
+			});
+
+			it("does not send public when creating without --public", async ({
+				expect,
+			}) => {
+				const body = captureBody("post", "apps/app-1/flags", base);
+				await runWrangler("flagship flags create app-1 new-ui");
+				await expect(body).resolves.not.toHaveProperty("public");
+			});
+
+			it("sends public: true on update --public", async ({ expect }) => {
+				mockGet("apps/app-1/flags/new-ui", { ...base, public: false });
+				const body = captureBody("put", "apps/app-1/flags/new-ui", base);
+				await runWrangler("flagship flags update app-1 new-ui --public");
+				await expect(body).resolves.toMatchObject({ public: true });
+			});
+
+			it("sends explicit public: false on update --no-public", async ({
+				expect,
+			}) => {
+				mockGet("apps/app-1/flags/new-ui", { ...base, public: true });
+				const body = captureBody("put", "apps/app-1/flags/new-ui", base);
+				await runWrangler("flagship flags update app-1 new-ui --no-public");
+				await expect(body).resolves.toMatchObject({ public: false });
+			});
+
+			it.for([true, false])(
+				"keeps public: %s when update omits --public",
+				async (isPublic, { expect }) => {
+					mockGet("apps/app-1/flags/new-ui", { ...base, public: isPublic });
+					const body = captureBody("put", "apps/app-1/flags/new-ui", base);
+					await runWrangler("flagship flags update app-1 new-ui --disable");
+					await expect(body).resolves.toMatchObject({
+						enabled: false,
+						public: isPublic,
+					});
+				}
+			);
+
+			it("keeps metadata when updating with --public", async ({ expect }) => {
+				const metadata = { owner: "growth", ticket: 42 };
+				mockGet("apps/app-1/flags/new-ui", { ...base, metadata });
+				const body = captureBody("put", "apps/app-1/flags/new-ui", base);
+				await runWrangler("flagship flags update app-1 new-ui --public");
+				await expect(body).resolves.toMatchObject({ public: true, metadata });
+			});
+
+			it("keeps metadata when updating with --no-public", async ({
+				expect,
+			}) => {
+				const metadata = { owner: "growth" };
+				mockGet("apps/app-1/flags/new-ui", {
+					...base,
+					public: true,
+					metadata,
+				});
+				const body = captureBody("put", "apps/app-1/flags/new-ui", base);
+				await runWrangler("flagship flags update app-1 new-ui --no-public");
+				await expect(body).resolves.toMatchObject({ public: false, metadata });
+			});
+		});
+
 		it("deletes a flag with confirmation", async ({ expect }) => {
 			mockConfirm({
 				text: "Are you sure you want to delete the flag 'new-ui'?",
@@ -793,6 +870,30 @@ describe("flagship", () => {
 			});
 			await runWrangler("flagship flags enable app-1 new-ui");
 			await expect(body).resolves.toMatchObject({ enabled: true, metadata });
+		});
+
+		it("keeps the public setting when updating a flag", async ({ expect }) => {
+			mockGet("apps/app-1/flags/new-ui", {
+				key: "new-ui",
+				enabled: false,
+				public: true,
+				default_variation: "off",
+				variations: { on: true, off: false },
+				rules: [],
+			});
+			const body = captureBody("put", "apps/app-1/flags/new-ui", {
+				key: "new-ui",
+				enabled: true,
+				public: true,
+				default_variation: "off",
+				variations: { on: true, off: false },
+				rules: [],
+			});
+			await runWrangler("flagship flags enable app-1 new-ui");
+			await expect(body).resolves.toMatchObject({
+				enabled: true,
+				public: true,
+			});
 		});
 
 		it("disables multiple flags", async ({ expect }) => {
