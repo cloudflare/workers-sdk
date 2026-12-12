@@ -147,6 +147,28 @@ export function getComplianceRegionSubdomain(
 		: "";
 }
 
+export type CloudflareContainerRegistryConfigMode =
+	| "default"
+	| "configurable"
+	| "non-configurable";
+
+/**
+ * Jurisdictional Cloudflare-managed container registries available alongside
+ * the default public production registry (`registry.cloudflare.com`).
+ *
+ * - `us.registry.cloudflare.com` and `eu.registry.cloudflare.com` are
+ *   self-service configurable via short-lived credential generation.
+ * - `frm.registry.cloudflare.com` can only be enabled internally by Cloudflare.
+ */
+export const JURISDICTIONAL_CLOUDFLARE_CONTAINER_REGISTRIES = {
+	"us.registry.cloudflare.com": "configurable",
+	"eu.registry.cloudflare.com": "configurable",
+	"frm.registry.cloudflare.com": "non-configurable",
+} as const satisfies Record<
+	string,
+	Exclude<CloudflareContainerRegistryConfigMode, "default">
+>;
+
 /**
  * Selects the managed container registry for a Container image.
  */
@@ -299,7 +321,42 @@ export function isCloudflareContainerRegistry(
 	hostname: string,
 	complianceConfig: ComplianceConfig = COMPLIANCE_REGION_CONFIG_UNKNOWN
 ): boolean {
-	return getCloudflareContainerRegistries(complianceConfig).includes(hostname);
+	const normalizedHostname = hostname.toLowerCase();
+	return getCloudflareContainerRegistries(complianceConfig).some(
+		(registry) => registry.toLowerCase() === normalizedHostname
+	);
+}
+
+/**
+ * Returns how a Cloudflare-managed container registry is configured via
+ * `containers registries configure`, or `undefined` if `domain` is not a
+ * Cloudflare-managed registry for the current environment and compliance region.
+ *
+ * @param domain - Registry hostname to classify.
+ * @param complianceConfig - Compliance configuration used to select the managed registries.
+ * @returns `"default"`, `"configurable"`, `"non-configurable"`, or `undefined`.
+ */
+export function getCloudflareContainerRegistryConfigMode(
+	domain: string,
+	complianceConfig: ComplianceConfig = COMPLIANCE_REGION_CONFIG_UNKNOWN
+): CloudflareContainerRegistryConfigMode | undefined {
+	const normalizedDomain = domain.toLowerCase();
+	const defaultRegistry = getCloudflareContainerRegistry(complianceConfig);
+	if (normalizedDomain === defaultRegistry.toLowerCase()) {
+		return "default";
+	}
+	if (
+		isCloudflareContainerRegistry(normalizedDomain, complianceConfig) &&
+		Object.hasOwn(
+			JURISDICTIONAL_CLOUDFLARE_CONTAINER_REGISTRIES,
+			normalizedDomain
+		)
+	) {
+		return JURISDICTIONAL_CLOUDFLARE_CONTAINER_REGISTRIES[
+			normalizedDomain as keyof typeof JURISDICTIONAL_CLOUDFLARE_CONTAINER_REGISTRIES
+		];
+	}
+	return undefined;
 }
 
 /**
