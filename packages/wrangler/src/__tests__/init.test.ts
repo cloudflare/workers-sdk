@@ -663,7 +663,6 @@ describe("init", () => {
 
 		function mockSupportingDashRequests(expectedAccountId: string) {
 			msw.use(
-				// This is fetched twice in normal usage
 				http.get(
 					`*/accounts/:accountId/workers/services/:scriptName`,
 					({ params }) => {
@@ -679,35 +678,13 @@ describe("init", () => {
 							},
 							{ status: 200 }
 						);
-					},
-					{ once: true }
+					}
 				),
 				http.get(
-					`*/accounts/:accountId/workers/services/:scriptName`,
+					`*/accounts/:accountId/workers/scripts/:scriptName/bindings`,
 					({ params }) => {
 						expect(params.accountId).toEqual(expectedAccountId);
 						expect(params.scriptName).toEqual(worker.service.id);
-
-						return HttpResponse.json(
-							{
-								success: true,
-								errors: [],
-								messages: [],
-								result: worker.service,
-							},
-							{ status: 200 }
-						);
-					},
-					{ once: true }
-				),
-				http.get(
-					`*/accounts/:accountId/workers/services/:scriptName/environments/:environment/bindings`,
-					({ params }) => {
-						expect(params.accountId).toEqual(expectedAccountId);
-						expect(params.scriptName).toEqual(worker.service.id);
-						expect(params.environment).toEqual(
-							worker.service.default_environment.environment
-						);
 
 						return HttpResponse.json(
 							{
@@ -721,13 +698,10 @@ describe("init", () => {
 					}
 				),
 				http.get(
-					`*/accounts/:accountId/workers/services/:scriptName/environments/:environment/routes`,
+					`*/accounts/:accountId/workers/scripts/:scriptName/routes`,
 					({ params }) => {
 						expect(params.accountId).toEqual(expectedAccountId);
 						expect(params.scriptName).toEqual(worker.service.id);
-						expect(params.environment).toEqual(
-							worker.service.default_environment.environment
-						);
 
 						return HttpResponse.json(
 							{
@@ -757,13 +731,10 @@ describe("init", () => {
 					{ once: true }
 				),
 				http.get(
-					`*/accounts/:accountId/workers/services/:scriptName/environments/:environment/subdomain`,
+					`*/accounts/:accountId/workers/scripts/:scriptName/subdomain`,
 					({ params }) => {
 						expect(params.accountId).toEqual(expectedAccountId);
 						expect(params.scriptName).toEqual(worker.service.id);
-						expect(params.environment).toEqual(
-							worker.service.default_environment.environment
-						);
 
 						return HttpResponse.json(
 							{
@@ -771,28 +742,6 @@ describe("init", () => {
 								errors: [],
 								messages: [],
 								result: { enabled: worker.workersDev },
-							},
-							{ status: 200 }
-						);
-					},
-					{ once: true }
-				),
-				http.get(
-					`*/accounts/:accountId/workers/services/:scriptName/environments/:environment`,
-
-					({ params }) => {
-						expect(params.accountId).toEqual(expectedAccountId);
-						expect(params.scriptName).toEqual(worker.service.id);
-						expect(params.environment).toEqual(
-							worker.service.default_environment.environment
-						);
-
-						return HttpResponse.json(
-							{
-								success: true,
-								errors: [],
-								messages: [],
-								result: worker.service.default_environment,
 							},
 							{ status: 200 }
 						);
@@ -1313,7 +1262,7 @@ describe("init", () => {
 			});
 			msw.use(
 				http.get(
-					`*/accounts/:accountId/workers/services/:scriptName/environments/:environment/bindings`,
+					`*/accounts/:accountId/workers/scripts/:scriptName/bindings`,
 					() => {
 						return HttpResponse.error();
 					}
