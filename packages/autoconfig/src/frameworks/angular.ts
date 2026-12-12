@@ -21,6 +21,7 @@ export class Angular extends Framework {
 		dryRun,
 		packageManager,
 		isWorkspaceRoot,
+		workerConfig,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		const angularJson = parseJSONC(
 			await readFile(resolve("angular.json"), "utf8")
@@ -40,6 +41,7 @@ export class Angular extends Framework {
 					env: {
 						ASSETS: { type: "assets" },
 					},
+					...workerConfig,
 				},
 				buildConfig: { assetsDirectory: `${outputDir}browser` },
 			};
@@ -48,7 +50,7 @@ export class Angular extends Framework {
 				"Configuring Angular SPA project (assets only)";
 			return {
 				buildTool: "wrangler",
-				workerConfig: {},
+				workerConfig,
 				buildConfig: { assetsDirectory: outputDir },
 			};
 		}

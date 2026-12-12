@@ -22,6 +22,7 @@ export class Analog extends Framework {
 	configure({
 		dryRun,
 		projectPath,
+		workerConfig,
 	}: ConfigurationOptions): ConfigurationResults {
 		const staticSite = configureVite(
 			projectPath,
@@ -32,10 +33,14 @@ export class Analog extends Framework {
 		return {
 			buildTool: "wrangler",
 			workerConfig: staticSite
-				? { assets: { notFoundHandling: "single-page-application" } }
+				? {
+						assets: { notFoundHandling: "single-page-application" },
+						...workerConfig,
+					}
 				: {
 						entrypoint: "./dist/analog/server/index.mjs",
 						env: { ASSETS: { type: "assets" } },
+						...workerConfig,
 					},
 			buildConfig: { assetsDirectory: "./dist/analog/public" },
 		};

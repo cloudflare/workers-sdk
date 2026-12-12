@@ -38,6 +38,10 @@ function getBaseOptions() {
 		projectPath: process.cwd(),
 		outputDir: "build/",
 		workerName: "my-react-router-app",
+		workerConfig: {
+			name: "my-react-router-app",
+			compatibilityDate: "2026-01-01",
+		},
 		dryRun: false,
 		packageManager: NpmPackageManager,
 		isWorkspaceRoot: false,
@@ -500,6 +504,8 @@ describe("React Router framework configure()", () => {
 			});
 
 			expect(result.workerConfig).toEqual({
+				name: "my-react-router-app",
+				compatibilityDate: "2026-01-01",
 				entrypoint: "./workers/app.ts",
 			});
 			expect(existsSync(resolve("workers/app.ts"))).toBe(false);
@@ -522,6 +528,8 @@ describe("React Router framework configure()", () => {
 			const result = await framework.configure(getBaseOptions());
 
 			expect(result.workerConfig).toEqual({
+				name: "my-react-router-app",
+				compatibilityDate: "2026-01-01",
 				entrypoint: "./workers/app.ts",
 			});
 		});

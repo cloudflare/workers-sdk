@@ -13,6 +13,7 @@ const BASE_OPTIONS = {
 	target: "wrangler" as const,
 	projectPath: process.cwd(),
 	workerName: "my-angular-app",
+	workerConfig: { name: "my-angular-app", compatibilityDate: "2026-01-01" },
 	outputDir: "dist/my-angular-app/",
 	dryRun: false,
 	packageManager: NpmPackageManager,
@@ -77,7 +78,10 @@ describe("Angular framework configure()", () => {
 			const framework = new Angular({ id: "angular", name: "Angular" });
 			const result = await framework.configure(BASE_OPTIONS);
 
-			expect(result.workerConfig).toEqual({});
+			expect(result.workerConfig).toEqual({
+				name: "my-angular-app",
+				compatibilityDate: "2026-01-01",
+			});
 			expect(result.buildConfig?.assetsDirectory).toBe("dist/my-angular-app/");
 			expect(result.workerConfig).not.toHaveProperty("entrypoint");
 		});
@@ -138,7 +142,10 @@ describe("Angular framework configure()", () => {
 				dryRun: true,
 			});
 
-			expect(result.workerConfig).toEqual({});
+			expect(result.workerConfig).toEqual({
+				name: "my-angular-app",
+				compatibilityDate: "2026-01-01",
+			});
 			expect(result.buildConfig?.assetsDirectory).toBe("dist/my-angular-app/");
 			expect(installSpy).not.toHaveBeenCalled();
 		});
@@ -178,7 +185,10 @@ describe("Angular framework configure()", () => {
 			const framework = new Angular({ id: "angular", name: "Angular" });
 			const result = await framework.configure(BASE_OPTIONS);
 
-			expect(result.workerConfig).toEqual({});
+			expect(result.workerConfig).toEqual({
+				name: "my-angular-app",
+				compatibilityDate: "2026-01-01",
+			});
 			expect(result.buildConfig?.assetsDirectory).toBe("dist/my-angular-app/");
 			expect(result.workerConfig).not.toHaveProperty("entrypoint");
 		});
@@ -234,6 +244,8 @@ describe("Angular framework configure()", () => {
 			const result = await framework.configure(BASE_OPTIONS);
 
 			expect(result.workerConfig).toEqual({
+				name: "my-angular-app",
+				compatibilityDate: "2026-01-01",
 				entrypoint: "./dist/server/server.mjs",
 				env: {
 					ASSETS: { type: "assets" },
@@ -333,6 +345,8 @@ describe("Angular framework configure()", () => {
 			const result = await framework.configure(BASE_OPTIONS);
 
 			expect(result.workerConfig).toEqual({
+				name: "my-angular-app",
+				compatibilityDate: "2026-01-01",
 				entrypoint: "./dist/server/server.mjs",
 				env: {
 					ASSETS: { type: "assets" },

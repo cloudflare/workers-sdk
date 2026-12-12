@@ -259,6 +259,7 @@ export class Nuxt extends Framework {
 		packageManager,
 		isWorkspaceRoot,
 		target,
+		workerConfig,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		if (target === "cf") {
 			const serverDirectories = [
@@ -300,11 +301,16 @@ export class Nuxt extends Framework {
 				removeServerTsconfigReference(projectPath);
 			}
 
+			// A migrated Wrangler `main` points at the server that Nitro's own build writes, which
+			// cf doesn't build, so Nuxt's setup decides the entrypoint
+			const { entrypoint: _nitroServer, ...worker } = workerConfig;
 			if (nuxtConfig.ssrDisabled) {
 				return {
 					buildTool: "vite",
 					workerConfig: {
+						...worker,
 						assets: {
+							...worker.assets,
 							notFoundHandling: "single-page-application",
 						},
 					},
@@ -314,6 +320,7 @@ export class Nuxt extends Framework {
 			return {
 				buildTool: "vite",
 				workerConfig: {
+					...worker,
 					// Nuxt resolves this alias to its server entry, whose `fetch` renders the app
 					entrypoint: "#server-entry",
 				},
@@ -340,6 +347,7 @@ export class Nuxt extends Framework {
 				observability: {
 					enabled: true,
 				},
+				...workerConfig,
 			},
 			buildConfig: { assetsDirectory: "./.output/public/" },
 		};

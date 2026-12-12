@@ -39,6 +39,7 @@ export class Hono extends Framework {
 		isWorkspaceRoot,
 		target,
 		wranglerConfig,
+		workerConfig,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		const packageJson = readPackageJson(projectPath);
 		const dependencies = {
@@ -94,7 +95,7 @@ export class Hono extends Framework {
 
 		return {
 			buildTool: "vite",
-			workerConfig: { entrypoint: `./${entrypoint}` },
+			workerConfig: { entrypoint: `./${entrypoint}`, ...workerConfig },
 		};
 	}
 }

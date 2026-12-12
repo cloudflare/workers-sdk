@@ -26,11 +26,12 @@ export function configureStaticSite({
 	outputDir,
 	target,
 	buildCommand,
+	workerConfig,
 }: ConfigurationOptions): ConfigurationResults {
 	return {
 		// cf writes the assets of a static site itself, without Wrangler
 		buildTool: target === "cf" ? undefined : "wrangler",
-		workerConfig: {},
+		workerConfig,
 		buildConfig: { assetsDirectory: outputDir },
 		optionalCloudflareConfig: target === "cf",
 		// The deploy script names the build and the directory, so deploying doesn't depend on

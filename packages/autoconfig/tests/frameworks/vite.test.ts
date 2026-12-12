@@ -13,6 +13,7 @@ const BASE_OPTIONS = {
 	target: "cf" as const,
 	projectPath: ".",
 	workerName: "my-vite-app",
+	workerConfig: { name: "my-vite-app", compatibilityDate: "2026-01-01" },
 	outputDir: "dist",
 	dryRun: false,
 	packageManager: NpmPackageManager,
@@ -171,6 +172,8 @@ export default defineConfig({ plugins: [cloudflare()] });\n`
 			expect(content).toContain("plugins: [cloudflare()]");
 
 			expect(result.workerConfig).toEqual({
+				name: "my-vite-app",
+				compatibilityDate: "2026-01-01",
 				assets: {
 					notFoundHandling: "single-page-application",
 				},
@@ -238,6 +241,8 @@ export default defineConfig({
 			expect(existsSync("vite.config.js")).toBe(false);
 			expect(existsSync("vite.config.mts")).toBe(false);
 			expect(result.workerConfig).toEqual({
+				name: "my-vite-app",
+				compatibilityDate: "2026-01-01",
 				assets: {
 					notFoundHandling: "single-page-application",
 				},

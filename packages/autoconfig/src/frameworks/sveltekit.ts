@@ -13,6 +13,7 @@ export class SvelteKit extends Framework {
 		dryRun,
 		packageManager,
 		isWorkspaceRoot,
+		workerConfig,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		const { dlx } = packageManager;
 		if (!dryRun) {
@@ -50,6 +51,7 @@ export class SvelteKit extends Framework {
 				env: {
 					ASSETS: { type: "assets" },
 				},
+				...workerConfig,
 			},
 			buildConfig: { assetsDirectory: ".svelte-kit/cloudflare" },
 		};

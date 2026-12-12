@@ -1,10 +1,13 @@
 import { Framework } from "./framework-class";
-import type { ConfigurationResults } from "./framework-class";
+import type {
+	ConfigurationOptions,
+	ConfigurationResults,
+} from "./framework-class";
 
 export class NoOpFramework extends Framework {
-	async configure(): Promise<ConfigurationResults> {
-		return {
-			workerConfig: {},
-		};
+	async configure({
+		workerConfig,
+	}: ConfigurationOptions): Promise<ConfigurationResults> {
+		return { workerConfig };
 	}
 }

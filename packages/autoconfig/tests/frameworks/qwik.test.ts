@@ -23,6 +23,7 @@ function configure(options: Partial<ConfigurationOptions> = {}) {
 		projectPath: process.cwd(),
 		outputDir: "dist",
 		workerName: "my-qwik-app",
+		workerConfig: { name: "my-qwik-app", compatibilityDate: "2026-01-01" },
 		dryRun: false,
 		packageManager: PnpmPackageManager,
 		isWorkspaceRoot: false,

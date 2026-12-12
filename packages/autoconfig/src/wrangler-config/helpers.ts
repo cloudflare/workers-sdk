@@ -67,6 +67,30 @@ export function toOutputValue(value: unknown): OutputValue | undefined {
 	return undefined;
 }
 
+/**
+ * Converts an output value back to the plain value it renders, the reverse of
+ * {@link toOutputValue}. A call, such as a binding helper, has no plain value, so it stays as it is.
+ *
+ * @param value The output value to convert
+ * @returns The plain value
+ */
+export function fromOutputValue(value: OutputValue): unknown {
+	if (Array.isArray(value)) {
+		return value.map(fromOutputValue);
+	}
+
+	if (typeof value === "object" && value !== null && value.kind === "object") {
+		return Object.fromEntries(
+			value.properties.map((property) => [
+				property.key,
+				fromOutputValue(property.value),
+			])
+		);
+	}
+
+	return value;
+}
+
 export function objectFromRecord(
 	record: UnknownRecord,
 	transformKey: (key: string) => string = (key) => key

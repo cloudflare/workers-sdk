@@ -43,9 +43,12 @@ import type { MockInstance } from "vitest";
  * real internal class (which the package intentionally does not export).
  */
 class MockStaticFramework extends Framework {
-	configure({ outputDir }: ConfigurationOptions): ConfigurationResults {
+	configure({
+		outputDir,
+		workerConfig,
+	}: ConfigurationOptions): ConfigurationResults {
 		return {
-			workerConfig: {},
+			workerConfig,
 			buildConfig: { assetsDirectory: outputDir },
 		};
 	}
@@ -57,8 +60,10 @@ class MockStaticFramework extends Framework {
  * `validateFrameworkVersion`, so this stub just needs to satisfy the abstract contract.
  */
 class MockAstroFramework extends Framework {
-	async configure(): Promise<ConfigurationResults> {
-		return { workerConfig: {}, buildConfig: { assetsDirectory: "dist" } };
+	async configure({
+		workerConfig,
+	}: ConfigurationOptions): Promise<ConfigurationResults> {
+		return { workerConfig, buildConfig: { assetsDirectory: "dist" } };
 	}
 }
 
@@ -282,9 +287,9 @@ describe("autoconfig (deploy)", () => {
 			});
 			await writeFile(".gitignore", "node_modules\n");
 			const configureSpy = vi.fn(
-				async ({ outputDir }) =>
+				async ({ outputDir, workerConfig }) =>
 					({
-						workerConfig: {},
+						workerConfig,
 						buildConfig: { assetsDirectory: outputDir },
 					}) satisfies ReturnType<Framework["configure"]>
 			);
@@ -897,7 +902,11 @@ describe("autoconfig (deploy)", () => {
 					configured: false,
 					outputDir: ".",
 					framework: new MockFixedConfigFramework({
-						workerConfig: { entrypoint: "./.output/server/index.mjs" },
+						workerConfig: {
+							name: "my-worker",
+							compatibilityDate: "2026-01-01",
+							entrypoint: "./.output/server/index.mjs",
+						},
 						buildConfig: { assetsDirectory: "./.output/public/" },
 					}),
 					packageManager: NpmPackageManager,
@@ -928,7 +937,10 @@ describe("autoconfig (deploy)", () => {
 					configured: false,
 					outputDir: "public",
 					framework: new MockFixedConfigFramework({
-						workerConfig: {},
+						workerConfig: {
+							name: "my-worker",
+							compatibilityDate: "2026-01-01",
+						},
 						buildConfig: { assetsDirectory: "./" },
 					}),
 					packageManager: NpmPackageManager,
@@ -959,7 +971,11 @@ describe("autoconfig (deploy)", () => {
 					configured: false,
 					outputDir: ".",
 					framework: new MockFixedConfigFramework({
-						workerConfig: { entrypoint: "./_worker.js/index.js" },
+						workerConfig: {
+							name: "my-worker",
+							compatibilityDate: "2026-01-01",
+							entrypoint: "./_worker.js/index.js",
+						},
 						buildConfig: { assetsDirectory: "." },
 					}),
 					packageManager: NpmPackageManager,
@@ -1088,8 +1104,8 @@ describe("autoconfig (deploy)", () => {
 							// for unknown framework ids while keeping the test focused on its intent.
 							id: "static",
 							name: "Static",
-							configure: async () => ({
-								workerConfig: {},
+							configure: async ({ workerConfig }: ConfigurationOptions) => ({
+								workerConfig,
 								buildConfig: { assetsDirectory: "dist" },
 							}),
 							isConfigured: () => false,
@@ -1125,8 +1141,9 @@ describe("autoconfig (deploy)", () => {
 							// for unknown framework ids while keeping the test focused on its intent.
 							id: "static",
 							name: "Static",
-							configure: async () => ({
+							configure: async ({ workerConfig }: ConfigurationOptions) => ({
 								workerConfig: {
+									...workerConfig,
 									compatibilityFlags: ["global_fetch_strictly_public"],
 								},
 								buildConfig: { assetsDirectory: "dist" },
@@ -1168,8 +1185,9 @@ describe("autoconfig (deploy)", () => {
 							// for unknown framework ids while keeping the test focused on its intent.
 							id: "static",
 							name: "Static",
-							configure: async () => ({
+							configure: async ({ workerConfig }: ConfigurationOptions) => ({
 								workerConfig: {
+									...workerConfig,
 									compatibilityFlags: ["nodejs_compat"],
 								},
 								buildConfig: { assetsDirectory: "dist" },
@@ -1206,8 +1224,9 @@ describe("autoconfig (deploy)", () => {
 						framework: {
 							id: "static",
 							name: "Nodejs Als Framework",
-							configure: async () => ({
+							configure: async ({ workerConfig }: ConfigurationOptions) => ({
 								workerConfig: {
+									...workerConfig,
 									compatibilityFlags: ["nodejs_als", "some_other_flag"],
 								},
 								buildConfig: { assetsDirectory: "dist" },
@@ -1247,13 +1266,15 @@ describe("autoconfig (deploy)", () => {
 			vi.spyOn(framework, "validateFrameworkVersion").mockImplementation(() => {
 				callOrder.push("validateFrameworkVersion");
 			});
-			vi.spyOn(framework, "configure").mockImplementation(async () => {
-				callOrder.push("configure");
-				return {
-					workerConfig: {},
-					buildConfig: { assetsDirectory: "dist" },
-				};
-			});
+			vi.spyOn(framework, "configure").mockImplementation(
+				async ({ workerConfig }) => {
+					callOrder.push("configure");
+					return {
+						workerConfig,
+						buildConfig: { assetsDirectory: "dist" },
+					};
+				}
+			);
 
 			await autoconfig.runAutoConfig(
 				{

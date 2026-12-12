@@ -32,6 +32,7 @@ export class SolidStart extends Framework {
 		packageManager,
 		isWorkspaceRoot,
 		context,
+		workerConfig,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		if (target === "cf") {
 			// SolidStart 2 runs on Vite environments, so its `ssr` environment can run on the
@@ -50,9 +51,13 @@ export class SolidStart extends Framework {
 				}
 			}
 
+			// A migrated Wrangler `main` points at the server that Nitro's own build writes, which
+			// cf doesn't build, so SolidStart's setup decides the entrypoint
+			const { entrypoint: _nitroServer, ...worker } = workerConfig;
 			return {
 				buildTool: "vite",
 				workerConfig: {
+					...worker,
 					// SolidStart resolves this alias to its server entry, wherever `appRoot` puts it
 					entrypoint: "@solidjs/start/server/entry",
 				},
@@ -76,6 +81,7 @@ export class SolidStart extends Framework {
 				env: {
 					ASSETS: { type: "assets" },
 				},
+				...workerConfig,
 			},
 			buildConfig: { assetsDirectory: "./.output/public" },
 		};

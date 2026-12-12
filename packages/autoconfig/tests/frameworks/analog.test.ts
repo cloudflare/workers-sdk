@@ -29,6 +29,7 @@ function configureAnalog(version: string, dryRun = false) {
 		projectPath,
 		outputDir: projectPath,
 		workerName: "analog-app",
+		workerConfig: { name: "analog-app", compatibilityDate: "2026-01-01" },
 		dryRun,
 		packageManager: NpmPackageManager,
 		isWorkspaceRoot: false,
@@ -106,6 +107,8 @@ export default { plugins: [${plugins}] };`;
 			const dryRun = configureAnalog("3.0.0", true);
 			expect(readFileSync("vite.config.ts", "utf8")).toBe(config);
 			expect(dryRun.workerConfig).toEqual({
+				name: "analog-app",
+				compatibilityDate: "2026-01-01",
 				assets: { notFoundHandling: "single-page-application" },
 			});
 			expect(dryRun.buildConfig?.assetsDirectory).toBe("./dist/analog/public");
@@ -124,6 +127,8 @@ import nitro from "@analogjs/vite-plugin-nitro";
 export default { plugins: [analog(), nitro({ static: true, analog: { static: false } })] };`
 		);
 		expect(configureAnalog("3.0.0").workerConfig).toEqual({
+			name: "analog-app",
+			compatibilityDate: "2026-01-01",
 			entrypoint: "./dist/analog/server/index.mjs",
 			env: { ASSETS: { type: "assets" } },
 		});
