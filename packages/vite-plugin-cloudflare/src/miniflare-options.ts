@@ -843,7 +843,8 @@ export async function getMiniflareManifest(
 
 export async function getPreviewMiniflareOptions(
 	ctx: PreviewPluginContext,
-	vitePreviewServer: vite.PreviewServer
+	vitePreviewServer: vite.PreviewServer,
+	sharedStorage?: { isolatedResourcePersistencePath: string }
 ): Promise<{
 	miniflareOptions: Extract<MiniflareOptions, { workers: WorkerOptions[] }>;
 	containerOptions: ContainerDevOptions[] | undefined;
@@ -993,6 +994,11 @@ export async function getPreviewMiniflareOptions(
 			resolvedViteConfig.root,
 			resolvedPluginConfig.persistState
 		),
+		...(sharedStorage && {
+			unsafeEnableSharedStorage: true,
+			isolatedResourcePersistencePath:
+				sharedStorage.isolatedResourcePersistencePath,
+		}),
 		resourceTmpPath: path.resolve(resolvedViteConfig.root, ".cloudflare/tmp"),
 		containerEngine,
 		workers,

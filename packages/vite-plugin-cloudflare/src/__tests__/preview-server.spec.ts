@@ -1,7 +1,10 @@
 import assert from "node:assert";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readBuildOutput } from "@cloudflare/build-output-utils";
-import { getWorkerZone } from "@cloudflare/workers-utils";
+import { getWorkerZone, removeDirSync } from "@cloudflare/workers-utils";
 import { Miniflare } from "miniflare";
 import { createBuilder, preview } from "vite";
 import { afterEach, describe, test, vi } from "vitest";
@@ -15,6 +18,10 @@ vi.mock("@cloudflare/workers-utils", async (importOriginal) => {
 });
 
 const fixturesPath = fileURLToPath(new URL("./fixtures", import.meta.url));
+const sharedPreviewStorageFixturePath = path.join(
+	fixturesPath,
+	"shared-preview-storage"
+);
 
 describe("preview server", () => {
 	afterEach(() => {
@@ -120,4 +127,98 @@ describe("preview server", () => {
 			expect(disposeSpy).toHaveBeenCalled();
 		}
 	);
+
+	test("preview servers in the same process each use their own Miniflare instance", async ({
+		expect,
+	}) => {
+		const builder = await createBuilder({
+			root: fixturesPath,
+			logLevel: "silent",
+			plugins: [cloudflare({ inspectorPort: false, persistState: false })],
+		});
+		await builder.buildApp();
+
+		const startPreviewServer = () =>
+			preview({
+				root: fixturesPath,
+				logLevel: "silent",
+				preview: { port: 0 },
+				plugins: [cloudflare({ inspectorPort: false, persistState: false })],
+			});
+		const firstServer = await startPreviewServer();
+		const secondServer = await startPreviewServer();
+		const closeFirstServer = onceAsync(() => firstServer.close());
+
+		try {
+			const firstUrl = firstServer.resolvedUrls?.local[0];
+			const secondUrl = secondServer.resolvedUrls?.local[0];
+			assert(firstUrl && secondUrl, "Expected the server URLs to be defined");
+
+			expect(await (await fetch(firstUrl)).text()).toBe("Hello World!");
+			expect(await (await fetch(secondUrl)).text()).toBe("Hello World!");
+
+			await closeFirstServer();
+			expect(await (await fetch(secondUrl)).text()).toBe("Hello World!");
+		} finally {
+			await Promise.all([closeFirstServer(), secondServer.close()]);
+		}
+	});
+
+	test("preview servers share local storage with `experimental.sharedPreviewStorage`", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		const persistPath = fs.mkdtempSync(
+			path.join(os.tmpdir(), "shared-preview-storage-")
+		);
+		onTestFinished(() => removeDirSync(persistPath));
+		const pluginOptions = {
+			inspectorPort: false,
+			persistState: { path: persistPath },
+			experimental: { sharedPreviewStorage: true },
+		} as const;
+
+		const builder = await createBuilder({
+			root: sharedPreviewStorageFixturePath,
+			logLevel: "silent",
+			plugins: [cloudflare(pluginOptions)],
+		});
+		await builder.buildApp();
+
+		const listIsolatedPaths = () =>
+			fs
+				.readdirSync(os.tmpdir())
+				.filter((name) => name.startsWith("vite-plugin-cloudflare-"));
+		const existingIsolatedPaths = new Set(listIsolatedPaths());
+		const listNewIsolatedPaths = () =>
+			listIsolatedPaths().filter((name) => !existingIsolatedPaths.has(name));
+		const startPreviewServer = () =>
+			preview({
+				root: sharedPreviewStorageFixturePath,
+				logLevel: "silent",
+				preview: { port: 0 },
+				plugins: [cloudflare(pluginOptions)],
+			});
+		const firstServer = await startPreviewServer();
+		const secondServer = await startPreviewServer();
+
+		try {
+			const firstUrl = firstServer.resolvedUrls?.local[0];
+			const secondUrl = secondServer.resolvedUrls?.local[0];
+			assert(firstUrl && secondUrl, "Expected the server URLs to be defined");
+
+			await fetch(firstUrl, { method: "PUT", body: "shared value" });
+			expect(await (await fetch(secondUrl)).text()).toBe("shared value");
+
+			expect(listNewIsolatedPaths()).toHaveLength(2);
+		} finally {
+			await Promise.all([firstServer.close(), secondServer.close()]);
+		}
+		expect(listNewIsolatedPaths()).toHaveLength(0);
+	});
 });
+
+function onceAsync(fn: () => Promise<void>): () => Promise<void> {
+	let promise: Promise<void> | undefined;
+	return () => (promise ??= fn());
+}

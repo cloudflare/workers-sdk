@@ -3331,6 +3331,9 @@ importers:
       semver:
         specifier: ^7.7.1
         version: 7.7.3
+      signal-exit:
+        specifier: catalog:default
+        version: 4.1.0
       tinyglobby:
         specifier: catalog:default
         version: 0.2.16
