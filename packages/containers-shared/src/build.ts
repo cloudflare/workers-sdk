@@ -8,7 +8,10 @@ import { isDirectory } from "@cloudflare/workers-utils/fs-helpers";
 import { logger } from "./context";
 import { resolveImageName } from "./images";
 import { dockerImageInspect } from "./inspect";
-import { getCloudflareContainerRegistry } from "./knobs";
+import {
+	getCloudflareContainerRegistry,
+	isCloudflareContainerRegistry,
+} from "./knobs";
 import { ensureContainerLimits, getContainerAccount } from "./limits";
 import { dockerLoginImageRegistry } from "./login";
 import { verifyDockerInstalled } from "./utils";
@@ -286,6 +289,21 @@ async function tagAndPushImage({
 	return namespacedImageTag;
 }
 
+function getManagedRegistryHostForImage(
+	imageTag: string,
+	complianceConfig?: ComplianceConfig
+): string {
+	try {
+		const url = new URL(`http://${imageTag}`);
+		if (isCloudflareContainerRegistry(url.hostname, complianceConfig)) {
+			return url.hostname;
+		}
+	} catch {
+		// Not a URL with an explicit hostname (e.g. `name:tag`); fall back to the default registry.
+	}
+	return getCloudflareContainerRegistry(complianceConfig);
+}
+
 /**
  * Checks the remote manifest to see if there are changes, and only push if there are
  */
@@ -333,9 +351,7 @@ export async function pushImageIfChanged({
 
 	await dockerLoginImageRegistry(
 		pathToDocker,
-		// Won't be an external registry since this is building from a Dockerfile
-		// rather than specifying an image URI.
-		getCloudflareContainerRegistry(complianceConfig)
+		getManagedRegistryHostForImage(targetTag, complianceConfig)
 	);
 	try {
 		// We don't try to parse until this point because we don't want to fail on
@@ -515,7 +531,7 @@ export async function pushCommand(
 		const dockerPath = args.pathToDocker ?? getDockerPath();
 		await dockerLoginImageRegistry(
 			dockerPath,
-			getCloudflareContainerRegistry(complianceConfig)
+			getManagedRegistryHostForImage(args.TAG, complianceConfig)
 		);
 
 		await checkImagePlatform(dockerPath, args.TAG);

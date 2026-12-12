@@ -5991,8 +5991,11 @@ describe("normalizeAndValidateConfig()", () => {
 					`registry.cloudflare.com/account/app@sha512:${digest}`,
 					`docker.io/account/app@sha256:${digest}`,
 					`registry.cloudflare.com.evil.com/account/app@sha256:${digest}`,
+					`us.registry.cloudflare.com.evil.com/account/app@sha256:${digest}`,
 					`https://registry.cloudflare.com/account/app@sha256:${digest}`,
 					`registry.cloudflare.com/app@sha256:${digest}`,
+					`us.registry.cloudflare.com/app@sha256:${digest}`,
+					`us.registry.cloudflare.com/account/app:latest`,
 					`registry.cloudflare.com/account//app@sha256:${digest}`,
 					`registry.cloudflare.com/account/app@sha256:${digest}\n`,
 				])("rejects invalid image %s", (image, { expect }) => {
@@ -6009,6 +6012,21 @@ describe("normalizeAndValidateConfig()", () => {
 
 				it.for([
 					{ registry: "registry.cloudflare.com", staging: false, fed: false },
+					{
+						registry: "us.registry.cloudflare.com",
+						staging: false,
+						fed: false,
+					},
+					{
+						registry: "eu.registry.cloudflare.com",
+						staging: false,
+						fed: false,
+					},
+					{
+						registry: "frm.registry.cloudflare.com",
+						staging: false,
+						fed: false,
+					},
 					{
 						registry: "staging.registry.cloudflare.com",
 						staging: true,
@@ -6043,6 +6061,46 @@ describe("normalizeAndValidateConfig()", () => {
 							{ env: undefined }
 						);
 						expect(diagnostics.hasErrors()).toBe(false);
+					}
+				);
+
+				it.for([
+					{
+						registry: "us.registry.cloudflare.com",
+						staging: true,
+						fed: false,
+					},
+					{
+						registry: "eu.registry.cloudflare.com",
+						staging: false,
+						fed: true,
+					},
+					{
+						registry: "frm.registry.cloudflare.com",
+						staging: true,
+						fed: true,
+					},
+				])(
+					"rejects jurisdictional registry $registry when staging=$staging fed=$fed",
+					({ registry, staging, fed }, { expect }) => {
+						vi.stubEnv(
+							"WRANGLER_API_ENVIRONMENT",
+							staging ? "staging" : "production"
+						);
+						const { diagnostics } = normalizeAndValidateConfig(
+							{
+								compliance_region: fed ? "fedramp_high" : "public",
+								containers: containers(
+									`${registry}/account/app@sha256:${digest}`
+								),
+							},
+							undefined,
+							undefined,
+							{ env: undefined }
+						);
+						expect(diagnostics.renderErrors()).toContain(
+							'"containers.images.app.image" must be a digest-pinned image in the managed registry'
+						);
 					}
 				);
 
