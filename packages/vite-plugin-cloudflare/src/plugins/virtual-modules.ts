@@ -1,5 +1,6 @@
 import assert from "node:assert";
 import * as path from "node:path";
+import { getConfiguredDurableObjectExports } from "../export-types";
 import { assertHasNodeJsCompat } from "../nodejs-compat";
 import {
 	VIRTUAL_EXPORT_TYPES,
@@ -73,6 +74,16 @@ if (import.meta.hot) {
 				}
 
 				if (id === `\0${VIRTUAL_EXPORT_TYPES}`) {
+					const workerConfig = ctx.getWorkerConfig(this.environment.name);
+					assert(workerConfig, "Expected `workerConfig` to be defined");
+					const durableObjectExports =
+						ctx.resolvedPluginConfig.type === "workers"
+							? getConfiguredDurableObjectExports(
+									ctx.resolvedPluginConfig,
+									workerConfig.name
+								)
+							: [];
+
 					return `
 import {
 	WorkerEntrypoint,
@@ -85,6 +96,10 @@ const baseClasses = new Map([
 	["DurableObject", DurableObject],
 	["WorkflowEntrypoint", WorkflowEntrypoint],
 ]);
+
+// Durable Object classes that don't extend DurableObject must be declared in the config.
+// Other exported functions, such as helpers, aren't entrypoints.
+const durableObjectExports = new Set(${JSON.stringify(durableObjectExports)});
 
 export function getExportTypes(module) {
 	const exportTypes = {};
@@ -104,7 +119,7 @@ export function getExportTypes(module) {
 				}
 			}
 
-			if (!exportType) {
+			if (!exportType && durableObjectExports.has(key)) {
 				exportType = "DurableObject";
 			}
 		} else if (typeof value === "object" && value !== null) {

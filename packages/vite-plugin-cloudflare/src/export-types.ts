@@ -118,6 +118,21 @@ function getWorkerNameToWorkflowEntrypointExportsMap(
 }
 
 /**
+ * Returns the names of the exports that the Worker config files declare as Durable Objects for a Worker.
+ * An exported function that doesn't extend `DurableObject` is only a Durable Object if it is declared.
+ */
+export function getConfiguredDurableObjectExports(
+	resolvedPluginConfig: WorkersResolvedConfig,
+	workerName: string
+): string[] {
+	const workers = [...resolvedPluginConfig.environmentNameToWorkerMap.values()];
+
+	return [
+		...(getWorkerNameToDurableObjectExportsMap(workers).get(workerName) ?? []),
+	];
+}
+
+/**
  * Derives initial export types for all Workers from the Worker config files and returns them in a Map
  */
 export function getInitialWorkerNameToExportTypesMap(
