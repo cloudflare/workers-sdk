@@ -21,6 +21,7 @@ export class TanstackStart extends Framework {
 		packageManager,
 		isWorkspaceRoot,
 		target,
+		workerConfig,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		if (!dryRun) {
 			await installCloudflareVitePlugin({
@@ -40,6 +41,7 @@ export class TanstackStart extends Framework {
 			buildTool: "vite",
 			workerConfig: {
 				entrypoint: "@tanstack/react-start/server-entry",
+				...workerConfig,
 			},
 		};
 	}

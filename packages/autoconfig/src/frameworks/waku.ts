@@ -26,6 +26,7 @@ export class Waku extends Framework {
 		projectPath,
 		packageManager,
 		isWorkspaceRoot,
+		workerConfig,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		if (!dryRun) {
 			await installPackages(packageManager.type, ["hono"], {
@@ -56,6 +57,7 @@ export class Waku extends Framework {
 				env: {
 					ASSETS: { type: "assets" },
 				},
+				...workerConfig,
 			},
 			buildConfig: { assetsDirectory: "./dist/public" },
 		};

@@ -499,6 +499,7 @@ export class ReactRouter extends Framework {
 		context,
 		target,
 		wranglerConfig,
+		workerConfig,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		const useMiddlewarePattern = hasV8MiddlewareFlag(
 			projectPath,
@@ -550,6 +551,7 @@ export class ReactRouter extends Framework {
 			buildTool: "vite",
 			workerConfig: {
 				entrypoint: "./workers/app.ts",
+				...workerConfig,
 			},
 		};
 	}

@@ -55,6 +55,10 @@ function getOptions(
 		target,
 		projectPath: "/project",
 		workerName: overrides.workerName ?? "my-next-app",
+		workerConfig: {
+			name: overrides.workerName ?? "my-next-app",
+			compatibilityDate: "2026-01-01",
+		},
 		outputDir: ".next",
 		dryRun: overrides.dryRun ?? false,
 		packageManager: overrides.packageManager ?? NpmPackageManager,
@@ -207,7 +211,7 @@ describe("Next.js framework configure()", () => {
 				{ cwd: "/project" }
 			);
 			expect(results).toEqual({
-				workerConfig: {},
+				workerConfig: { name: "my-next-app", compatibilityDate: "2026-01-01" },
 				packageJsonScriptsOverrides: {
 					preview:
 						"opennextjs-cloudflare build && opennextjs-cloudflare preview",

@@ -57,6 +57,26 @@ export function assertNonConfigured(
 	);
 }
 
+/**
+ * Whether the project is a Worker described only by its Wrangler config, without a framework.
+ * Detection reports such a project as the static framework, because it finds no framework,
+ * but setup migrates its Wrangler config instead of setting up a static site.
+ *
+ * @param details The project's framework and Wrangler config, if any
+ * @returns Whether the project is a Wrangler Worker without a framework
+ */
+export function isWranglerWorker({
+	framework,
+	wranglerConfig,
+}: Pick<
+	AutoConfigDetailsForNonConfiguredProject,
+	"framework" | "wranglerConfig"
+>): boolean {
+	return (
+		framework.id === staticFramework.id && Boolean(wranglerConfig?.configPath)
+	);
+}
+
 function isExpectedFileSystemError(error: unknown): boolean {
 	return (
 		typeof error === "object" &&
@@ -160,7 +180,9 @@ export async function getDetailsForAutoConfig({
 	/**
 	 * The project's Wrangler configuration file, for example one with a custom name. Without a
 	 * `wranglerConfig`, detection reads this file, or else the one in the project folder, if any.
-	 * Relative paths are resolved against `projectPath`.
+	 * Relative paths are resolved against `projectPath`. On cf, setup migrates the file to
+	 * `cloudflare.config.ts` in the project folder, keeping its relative paths, so it must be in
+	 * that folder too.
 	 */
 	wranglerConfigPath?: string;
 	/** The configuration target, defaults to cf. */
@@ -379,7 +401,10 @@ export async function getDetailsForAutoConfig({
 		};
 	}
 
-	if (!outputDir) {
+	// A Wrangler Worker, such as one with no static assets, may have no output directory. Setup
+	// still needs its details, because it migrates the Wrangler config in the same pass;
+	// otherwise such a Worker couldn't be migrated at all
+	if (!outputDir && !isWranglerWorker({ framework, wranglerConfig })) {
 		const errorMessage =
 			framework.id === "static" || framework.id === "cloudflare-pages"
 				? "Could not detect a directory containing static files (e.g. html, css and js) for the project"

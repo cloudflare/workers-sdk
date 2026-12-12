@@ -7,6 +7,7 @@ import { SolidStart } from "../../src/frameworks/solid-start";
 import { installCloudflareVitePlugin } from "../../src/frameworks/utils/vite-plugin";
 import { createMockContext } from "../helpers/mock-context";
 import type { AutoConfigContext } from "../../src/context";
+import type { WorkerConfig } from "@cloudflare/config";
 
 vi.mock("../../src/frameworks/utils/vite-plugin", () => ({
 	installCloudflareVitePlugin: vi.fn(),
@@ -17,9 +18,17 @@ vi.mock("../../src/frameworks/utils/vite-plugin", () => ({
  *
  * @param context The autoconfig context
  * @param version The installed SolidStart version
+ * @param workerConfig The Worker settings setup starts from
  * @returns The configuration results
  */
-function configureForCf(context: AutoConfigContext, version: string) {
+function configureForCf(
+	context: AutoConfigContext,
+	version: string,
+	workerConfig: WorkerConfig = {
+		name: "my-solid-start-app",
+		compatibilityDate: "2026-01-01",
+	}
+) {
 	const framework = new SolidStart({ id: "solid-start", name: "Solid Start" });
 	vi.spyOn(framework, "frameworkVersion", "get").mockReturnValue(version);
 	return framework.configure({
@@ -27,6 +36,7 @@ function configureForCf(context: AutoConfigContext, version: string) {
 		projectPath: process.cwd(),
 		outputDir: "dist",
 		workerName: "my-solid-start-app",
+		workerConfig,
 		dryRun: false,
 		packageManager: NpmPackageManager,
 		isWorkspaceRoot: false,
@@ -36,6 +46,34 @@ function configureForCf(context: AutoConfigContext, version: string) {
 
 describe("SolidStart", () => {
 	runInTempDir();
+
+	it("replaces the Nitro server entrypoint of a migrated Wrangler config", async ({
+		expect,
+	}) => {
+		await seed({
+			"package.json": '{"type":"module"}',
+			"vite.config.ts": dedent`
+				import { defineConfig } from "vite";
+				import { solidStart } from "@solidjs/start/config";
+
+				export default defineConfig({ plugins: [solidStart()] });
+			`,
+		});
+
+		const result = await configureForCf(createMockContext(), "2.0.0", {
+			name: "my-solid-start-app",
+			compatibilityDate: "2026-01-01",
+			compatibilityFlags: ["nodejs_compat"],
+			entrypoint: "./.output/server/index.mjs",
+		});
+
+		expect(result.workerConfig).toEqual({
+			name: "my-solid-start-app",
+			compatibilityDate: "2026-01-01",
+			compatibilityFlags: ["nodejs_compat"],
+			entrypoint: "@solidjs/start/server/entry",
+		});
+	});
 
 	it("replaces Nitro with the Cloudflare Vite plugin when configuring for cf", async ({
 		expect,
@@ -61,7 +99,11 @@ describe("SolidStart", () => {
 
 		expect(result).toEqual({
 			buildTool: "vite",
-			workerConfig: { entrypoint: "@solidjs/start/server/entry" },
+			workerConfig: {
+				name: "my-solid-start-app",
+				compatibilityDate: "2026-01-01",
+				entrypoint: "@solidjs/start/server/entry",
+			},
 		});
 		// `cloudflare()` relies on plugin v2 defaulting to the `ssr` environment
 		expect(installCloudflareVitePlugin).toHaveBeenCalledWith(

@@ -82,6 +82,7 @@ export class Astro extends Framework {
 		projectPath,
 		isWorkspaceRoot,
 		context,
+		workerConfig,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		const astroVersion = this.frameworkVersion;
 
@@ -127,6 +128,7 @@ export class Astro extends Framework {
 						env: {
 							ASSETS: { type: "assets" },
 						},
+						...workerConfig,
 					},
 					buildConfig: { assetsDirectory: outputDir },
 				};

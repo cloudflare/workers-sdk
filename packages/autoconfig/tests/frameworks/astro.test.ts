@@ -28,6 +28,7 @@ function getOptions(
 		target,
 		projectPath,
 		workerName: "my-astro-app",
+		workerConfig: { name: "my-astro-app", compatibilityDate: "2026-01-01" },
 		outputDir: "dist",
 		dryRun,
 		packageManager: NpmPackageManager,
@@ -110,6 +111,8 @@ describe("Astro framework", () => {
 		expect(result).toEqual({
 			buildTool: "wrangler",
 			workerConfig: {
+				name: "my-astro-app",
+				compatibilityDate: "2026-01-01",
 				entrypoint: "dist/_worker.js/index.js",
 				compatibilityFlags: ["global_fetch_strictly_public"],
 				env: { ASSETS: { type: "assets" } },

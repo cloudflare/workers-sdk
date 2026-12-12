@@ -6,6 +6,7 @@ import { describe, it, vi } from "vitest";
 import { Nuxt } from "../../src/frameworks/nuxt";
 import { installCloudflareVitePlugin } from "../../src/frameworks/utils/vite-plugin";
 import { createMockContext } from "../helpers/mock-context";
+import type { WorkerConfig } from "@cloudflare/config";
 
 vi.mock("../../src/frameworks/utils/vite-plugin", () => ({
 	installCloudflareVitePlugin: vi.fn(),
@@ -14,14 +15,21 @@ vi.mock("../../src/frameworks/utils/vite-plugin", () => ({
 /**
  * Configures the project in the current directory for cf.
  *
+ * @param workerConfig The Worker settings setup starts from
  * @returns The configuration results
  */
-function configureForCf() {
+function configureForCf(
+	workerConfig: WorkerConfig = {
+		name: "my-nuxt-app",
+		compatibilityDate: "2026-01-01",
+	}
+) {
 	return new Nuxt({ id: "nuxt", name: "Nuxt" }).configure({
 		target: "cf",
 		projectPath: process.cwd(),
 		outputDir: "dist",
 		workerName: "my-nuxt-app",
+		workerConfig,
 		dryRun: false,
 		packageManager: NpmPackageManager,
 		isWorkspaceRoot: false,
@@ -70,7 +78,11 @@ describe("Nuxt", () => {
 
 		expect(result).toEqual({
 			buildTool: "vite",
-			workerConfig: { entrypoint: "#server-entry" },
+			workerConfig: {
+				name: "my-nuxt-app",
+				compatibilityDate: "2026-01-01",
+				entrypoint: "#server-entry",
+			},
 		});
 		expect(installCloudflareVitePlugin).toHaveBeenCalledWith(
 			expect.objectContaining({ version: "^2.0.0" })
@@ -126,10 +138,46 @@ describe("Nuxt", () => {
 		expect(result).toEqual({
 			buildTool: "vite",
 			workerConfig: {
+				name: "my-nuxt-app",
+				compatibilityDate: "2026-01-01",
 				assets: { notFoundHandling: "single-page-application" },
 			},
 		});
 	});
+
+	it.for([
+		{
+			ssr: true,
+			workerConfig: { entrypoint: "#server-entry" },
+		},
+		{
+			ssr: false,
+			workerConfig: {
+				assets: { notFoundHandling: "single-page-application" as const },
+			},
+		},
+	])(
+		"replaces the Nitro server entrypoint of a migrated Wrangler config (ssr: $ssr)",
+		async ({ ssr, workerConfig }, { expect }) => {
+			await seed({
+				"nuxt.config.ts": `export default defineNuxtConfig({ ssr: ${ssr} })`,
+			});
+
+			const result = await configureForCf({
+				name: "my-nuxt-app",
+				compatibilityDate: "2026-01-01",
+				compatibilityFlags: ["nodejs_compat"],
+				entrypoint: "./.output/server/index.mjs",
+			});
+
+			expect(result.workerConfig).toEqual({
+				name: "my-nuxt-app",
+				compatibilityDate: "2026-01-01",
+				compatibilityFlags: ["nodejs_compat"],
+				...workerConfig,
+			});
+		}
+	);
 
 	it("edits a JavaScript Nuxt config when configuring for cf", async ({
 		expect,
@@ -147,6 +195,8 @@ describe("Nuxt", () => {
 		expect(result).toEqual({
 			buildTool: "vite",
 			workerConfig: {
+				name: "my-nuxt-app",
+				compatibilityDate: "2026-01-01",
 				assets: { notFoundHandling: "single-page-application" },
 			},
 		});

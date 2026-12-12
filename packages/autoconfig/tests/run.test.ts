@@ -38,29 +38,45 @@ class ExternalWorkerConfigFramework extends Framework {
 }
 
 class ViteBuildToolFramework extends Framework {
-	configure(): ConfigurationResults {
+	configure({ workerConfig }: ConfigurationOptions): ConfigurationResults {
 		return {
 			buildTool: "vite",
-			workerConfig: { entrypoint: "src/index.ts" },
+			workerConfig: { entrypoint: "src/index.ts", ...workerConfig },
 		};
 	}
 }
 
 class OwnAssetsDirectoryFramework extends Framework {
-	configure(): ConfigurationResults {
+	configure({ workerConfig }: ConfigurationOptions): ConfigurationResults {
 		return {
 			buildTool: "wrangler",
-			workerConfig: { entrypoint: "./.output/server/index.mjs" },
+			workerConfig: {
+				entrypoint: "./.output/server/index.mjs",
+				...workerConfig,
+			},
 			buildConfig: { assetsDirectory: "./.output/public/" },
+		};
+	}
+}
+
+/** A framework whose setup replaces the Worker's entrypoint with its own server entry */
+class ServerEntryFramework extends Framework {
+	configure({ workerConfig }: ConfigurationOptions): ConfigurationResults {
+		return {
+			buildTool: "vite",
+			workerConfig: { ...workerConfig, entrypoint: "#server-entry" },
 		};
 	}
 }
 
 /** A framework, not a static site, whose setup builds the project with its own command */
 class BuildCommandOverrideFramework extends Framework {
-	configure({ outputDir }: ConfigurationOptions): ConfigurationResults {
+	configure({
+		outputDir,
+		workerConfig,
+	}: ConfigurationOptions): ConfigurationResults {
 		return {
-			workerConfig: {},
+			workerConfig,
 			buildConfig: { assetsDirectory: outputDir },
 			buildCommandOverride: "npx framework build",
 		};
@@ -144,11 +160,11 @@ describe("runAutoConfig()", () => {
 				}),
 			});
 			vi.spyOn(Vite.prototype, "configure").mockImplementation(
-				async ({ dryRun }) => {
+				async ({ dryRun, workerConfig }) => {
 					if (!dryRun && installTool) {
 						await seed({ "node_modules/vite/cli.js": "" });
 					}
-					return { buildTool: "vite", workerConfig: {} };
+					return { buildTool: "vite", workerConfig };
 				}
 			);
 			const context = createMockContext();
@@ -621,12 +637,14 @@ describe("runAutoConfig()", () => {
 				id: "test-framework",
 				name: "Test Framework",
 			});
-			vi.spyOn(framework, "configure").mockReturnValue({
-				buildTool: "wrangler",
-				workerConfig: {},
-				buildConfig: { assetsDirectory: "public" },
-				...(override && { buildCommandOverride: buildCommand }),
-			});
+			vi.spyOn(framework, "configure").mockImplementation(
+				({ workerConfig }) => ({
+					buildTool: "wrangler",
+					workerConfig,
+					buildConfig: { assetsDirectory: "public" },
+					...(override && { buildCommandOverride: buildCommand }),
+				})
+			);
 			const summary = await runAutoConfig(
 				{
 					configured: false,
@@ -1672,6 +1690,349 @@ describe("runAutoConfig()", () => {
 			expect(readFileSync("cloudflare.config.ts", "utf8")).toBe(existingConfig);
 		}
 	);
+
+	describe("a project with a Wrangler config", () => {
+		const packageJson = { name: "my-app" };
+		const wranglerConfigPath = () => join(process.cwd(), "wrangler.jsonc");
+
+		it("migrates it in the same pass, keeping its values and adding the framework's missing settings", async ({
+			expect,
+		}) => {
+			await seed({
+				"package.json": JSON.stringify(packageJson),
+				"wrangler.jsonc": JSON.stringify({
+					name: "from-wrangler",
+					compatibility_date: "2025-01-01",
+					vars: { GREETING: "hi" },
+				}),
+			});
+
+			const summary = await runAutoConfig(
+				{
+					configured: false,
+					projectPath: process.cwd(),
+					workerName: "from-wrangler",
+					framework: new ViteBuildToolFramework({
+						id: "my-framework",
+						name: "My Framework",
+					}),
+					outputDir: "dist",
+					packageJson,
+					packageManager: NpmPackageManager,
+					wranglerConfig: { configPath: wranglerConfigPath() },
+				},
+				{
+					context: createMockContext(),
+					skipConfirmations: true,
+					runBuild: false,
+				}
+			);
+
+			const config = readFileSync("cloudflare.config.ts", "utf8");
+			expect(config).toContain('name: "from-wrangler"');
+			expect(config).toContain('compatibilityDate: "2025-01-01"');
+			expect(config).toContain('GREETING: bindings.text("hi")');
+			expect(config).toContain('entrypoint: "src/index.ts"');
+			expect(summary.wranglerMigration?.status).toBe("complete");
+		});
+
+		it("applies the framework's changes to each environment that doesn't set its own value", async ({
+			expect,
+		}) => {
+			await seed({
+				"package.json": JSON.stringify(packageJson),
+				"wrangler.jsonc": JSON.stringify({
+					name: "worker",
+					main: ".output/server/index.mjs",
+					compatibility_date: "2025-01-01",
+					env: {
+						staging: {},
+						edge: { main: "src/edge.ts" },
+					},
+				}),
+			});
+
+			await runAutoConfig(
+				{
+					configured: false,
+					projectPath: process.cwd(),
+					workerName: "worker",
+					framework: new ServerEntryFramework({
+						id: "my-framework",
+						name: "My Framework",
+					}),
+					outputDir: "dist",
+					packageJson,
+					packageManager: NpmPackageManager,
+					wranglerConfig: { configPath: wranglerConfigPath() },
+				},
+				{
+					context: createMockContext(),
+					skipConfirmations: true,
+					runBuild: false,
+				}
+			);
+
+			expect(readFileSync("cloudflare.config.ts", "utf8"))
+				.toMatchInlineSnapshot(`
+				"import { defineConfig } from "cf/config";
+
+				/**
+				 * Wrangler environments are selected through ctx.mode and the cf --mode flag.
+				 * @see https://developers.cloudflare.com/workers/wrangler/environments/
+				 */
+
+				export default defineConfig((ctx) => {
+					switch (ctx.mode) {
+						case "staging": {
+							return {
+								worker: {
+									name: "worker-staging",
+									compatibilityDate: "2025-01-01",
+									entrypoint: "#server-entry",
+								},
+							};
+						}
+						case "edge": {
+							return {
+								worker: {
+									name: "worker-edge",
+									compatibilityDate: "2025-01-01",
+									entrypoint: "src/edge.ts",
+								},
+							};
+						}
+						default: {
+							return {
+								worker: {
+									name: "worker",
+									compatibilityDate: "2025-01-01",
+									entrypoint: "#server-entry",
+								},
+							};
+						}
+					}
+				});
+				"
+			`);
+		});
+
+		it("migrates a project without a framework without setting one up", async ({
+			expect,
+		}) => {
+			await seed({
+				"package.json": JSON.stringify(packageJson),
+				"wrangler.jsonc": JSON.stringify({
+					name: "worker",
+					main: "src/index.ts",
+					compatibility_date: "2025-01-01",
+					upload_source_maps: true,
+				}),
+			});
+			const configure = vi.spyOn(Static.prototype, "configure");
+
+			await runAutoConfig(
+				{
+					configured: false,
+					projectPath: process.cwd(),
+					workerName: "worker",
+					framework: new Static({ id: "static", name: "Static" }),
+					packageJson,
+					packageManager: NpmPackageManager,
+					wranglerConfig: { configPath: wranglerConfigPath() },
+				},
+				{
+					context: createMockContext(),
+					skipConfirmations: true,
+					runBuild: false,
+				}
+			);
+
+			expect(configure).not.toHaveBeenCalled();
+			expect(readFileSync("cloudflare.config.ts", "utf8")).toContain(
+				'entrypoint: "src/index.ts"'
+			);
+			expect(readFileSync("wrangler.config.ts", "utf8")).toContain(
+				"uploadSourceMaps: true"
+			);
+		});
+
+		it("writes nothing when an existing wrangler.config.ts is in the way", async ({
+			expect,
+		}) => {
+			await seed({
+				"package.json": JSON.stringify(packageJson),
+				"wrangler.config.ts": "export default {};\n",
+				"wrangler.jsonc": JSON.stringify({
+					name: "worker",
+					main: "src/index.ts",
+					upload_source_maps: true,
+				}),
+			});
+
+			await expect(
+				runAutoConfig(
+					{
+						configured: false,
+						projectPath: process.cwd(),
+						workerName: "worker",
+						framework: new Static({ id: "static", name: "Static" }),
+						packageJson,
+						packageManager: NpmPackageManager,
+						wranglerConfig: { configPath: wranglerConfigPath() },
+					},
+					{
+						context: createMockContext(),
+						skipConfirmations: true,
+						runBuild: false,
+					}
+				)
+			).rejects.toThrow("Cannot generate wrangler.config.ts");
+			expect(existsSync("cloudflare.config.ts")).toBe(false);
+		});
+
+		it("doesn't build a migrated config that needs manual work", async ({
+			expect,
+		}) => {
+			await seed({
+				"wrangler.jsonc": JSON.stringify({
+					name: "worker",
+					main: "src/index.ts",
+				}),
+			});
+			const context = createMockContext();
+
+			const summary = await runAutoConfig(
+				{
+					configured: false,
+					projectPath: process.cwd(),
+					workerName: "worker",
+					framework: new Static({ id: "static", name: "Static" }),
+					buildCommand: "npm run build",
+					packageManager: NpmPackageManager,
+					wranglerConfig: { configPath: wranglerConfigPath() },
+				},
+				{ context, skipConfirmations: true }
+			);
+
+			expect(summary.wranglerMigration?.status).toBe("needs-intervention");
+			expect(context.runCommand).not.toHaveBeenCalled();
+		});
+
+		it("renames the default Worker to the name confirmed in setup", async ({
+			expect,
+		}) => {
+			await seed({
+				"package.json": JSON.stringify(packageJson),
+				"wrangler.jsonc": JSON.stringify({
+					name: "production-api",
+					main: "src/index.ts",
+					env: { staging: { name: "staging-api" } },
+				}),
+			});
+
+			await runAutoConfig(
+				{
+					configured: false,
+					projectPath: process.cwd(),
+					workerName: "test-api",
+					framework: new Static({ id: "static", name: "Static" }),
+					packageJson,
+					packageManager: NpmPackageManager,
+					wranglerConfig: { configPath: wranglerConfigPath() },
+				},
+				{
+					context: createMockContext(),
+					skipConfirmations: true,
+					runBuild: false,
+				}
+			);
+
+			const config = readFileSync("cloudflare.config.ts", "utf8");
+			expect(config).toContain('name: "test-api"');
+			expect(config).toContain('name: "staging-api"');
+			expect(config).not.toContain('name: "production-api"');
+		});
+
+		it("adds the framework's build settings that the Wrangler config doesn't set", async ({
+			expect,
+		}) => {
+			await seed({
+				"package.json": JSON.stringify(packageJson),
+				"wrangler.jsonc": JSON.stringify({
+					name: "worker",
+					compatibility_date: "2025-01-01",
+					assets: { binding: "ASSETS" },
+				}),
+			});
+
+			const summary = await runAutoConfig(
+				{
+					configured: false,
+					projectPath: process.cwd(),
+					workerName: "worker",
+					framework: new OwnAssetsDirectoryFramework({
+						id: "my-framework",
+						name: "My Framework",
+					}),
+					outputDir: ".output/public",
+					packageJson,
+					packageManager: NpmPackageManager,
+					wranglerConfig: { configPath: wranglerConfigPath() },
+				},
+				{
+					context: createMockContext(),
+					skipConfirmations: true,
+					runBuild: false,
+				}
+			);
+
+			expect(summary.wranglerMigration?.changedFiles).toContain(
+				"wrangler.config.ts"
+			);
+			expect(readFileSync("wrangler.config.ts", "utf8")).toContain(
+				'assetsDirectory: "./.output/public/"'
+			);
+		});
+
+		it("adds the cf-generated types for a migrated Worker", async ({
+			expect,
+		}) => {
+			await seed({
+				"package.json": JSON.stringify(packageJson),
+				"tsconfig.json": JSON.stringify({ include: ["src"] }),
+				"wrangler.jsonc": JSON.stringify({
+					name: "worker",
+					main: "src/index.ts",
+				}),
+			});
+
+			const summary = await runAutoConfig(
+				{
+					configured: false,
+					projectPath: process.cwd(),
+					workerName: "worker",
+					framework: new Static({ id: "static", name: "Static" }),
+					packageJson,
+					packageManager: NpmPackageManager,
+					wranglerConfig: {
+						configPath: wranglerConfigPath(),
+						main: "src/index.ts",
+					},
+				},
+				{
+					context: createMockContext(),
+					skipConfirmations: true,
+					runBuild: false,
+				}
+			);
+
+			expect(summary.scripts["cf-typegen"]).toBe("cf workers types");
+			expect(JSON.parse(readFileSync("tsconfig.json", "utf8"))).toEqual({
+				include: ["src", ".cloudflare/types"],
+			});
+		});
+	});
 
 	it("adds the cf-generated types to tsconfig.json", async ({ expect }) => {
 		const packageJson = { name: "my-vite-app" };

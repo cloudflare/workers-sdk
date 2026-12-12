@@ -1108,6 +1108,25 @@ describe("autoconfig details - getDetailsForAutoConfig()", () => {
 		).resolves.toMatchObject({ configured: true });
 	});
 
+	it("doesn't require static files for a Wrangler project without a framework", async ({
+		expect,
+	}) => {
+		await seed({
+			"wrangler.jsonc": JSON.stringify({
+				name: "worker",
+				main: "src/index.ts",
+			}),
+		});
+
+		const result = await details.getDetailsForAutoConfig({ context });
+		expect(result).toMatchObject({
+			configured: false,
+			framework: { id: "static" },
+			wranglerConfig: { main: "src/index.ts" },
+		});
+		expect(result.outputDir).toBeUndefined();
+	});
+
 	it("outputDir should be set to cwd if an index.html file exists", async ({
 		expect,
 	}) => {

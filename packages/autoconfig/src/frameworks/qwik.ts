@@ -24,6 +24,7 @@ export class Qwik extends Framework {
 		dryRun,
 		packageManager,
 		isWorkspaceRoot,
+		workerConfig,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		if (!dryRun) {
 			// Add the workers integration
@@ -59,6 +60,7 @@ export class Qwik extends Framework {
 				env: {
 					ASSET: { type: "assets" },
 				},
+				...workerConfig,
 			},
 			buildConfig: { assetsDirectory: "./dist" },
 			packageJsonScriptsOverrides: {

@@ -12,6 +12,7 @@ export function configureNextStaticExport({
 	outputDir,
 	packageManager,
 	buildCommand,
+	workerConfig,
 }: ConfigurationOptions): ConfigurationResults {
 	assert(
 		isNextExportDirectory(outputDir),
@@ -23,7 +24,7 @@ export function configureNextStaticExport({
 	const standaloneBuild =
 		scriptBuild === "next build" ? `${npx} next build` : scriptBuild;
 	return {
-		workerConfig: { assets: { notFoundHandling: "404-page" } },
+		workerConfig: { assets: { notFoundHandling: "404-page" }, ...workerConfig },
 		buildConfig: { assetsDirectory: outputDir },
 		packageJsonScriptsOverrides: {
 			deploy: `${scriptBuild} && cf deploy ${directoryArg}`,

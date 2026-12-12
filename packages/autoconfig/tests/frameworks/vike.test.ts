@@ -22,6 +22,7 @@ function getBaseOptions() {
 		target: "wrangler" as const,
 		projectPath: process.cwd(),
 		workerName: "my-vike-app",
+		workerConfig: { name: "my-vike-app", compatibilityDate: "2026-01-01" },
 		outputDir: "",
 		dryRun: false,
 		packageManager: NpmPackageManager,
@@ -291,6 +292,8 @@ export default {
 			const result = await framework.configure(getBaseOptions());
 
 			expect(result.workerConfig).toEqual({
+				name: "my-vike-app",
+				compatibilityDate: "2026-01-01",
 				entrypoint: "virtual:photon:cloudflare:server-entry",
 			});
 		});

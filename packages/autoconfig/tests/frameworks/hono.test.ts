@@ -24,6 +24,7 @@ function configure(options: { dryRun?: boolean; main?: string } = {}) {
 		projectPath: process.cwd(),
 		outputDir: "dist",
 		workerName: "my-hono-app",
+		workerConfig: { name: "my-hono-app", compatibilityDate: "2026-01-01" },
 		dryRun: options.dryRun ?? false,
 		packageManager: NpmPackageManager,
 		isWorkspaceRoot: false,
@@ -51,7 +52,11 @@ describe("Hono", () => {
 
 		await expect(configure()).resolves.toEqual({
 			buildTool: "vite",
-			workerConfig: { entrypoint: "./src/index.ts" },
+			workerConfig: {
+				name: "my-hono-app",
+				compatibilityDate: "2026-01-01",
+				entrypoint: "./src/index.ts",
+			},
 		});
 		// Setup installs Vite before configuring the framework
 		expect(cliPackages.installPackages).not.toHaveBeenCalled();
@@ -89,7 +94,11 @@ export default defineConfig({
 
 		await expect(configure()).resolves.toEqual({
 			buildTool: "vite",
-			workerConfig: { entrypoint: "./src/app.tsx" },
+			workerConfig: {
+				name: "my-hono-app",
+				compatibilityDate: "2026-01-01",
+				entrypoint: "./src/app.tsx",
+			},
 		});
 		expect(cliPackages.installPackages).not.toHaveBeenCalled();
 		const viteConfig = readFileSync("vite.config.ts", "utf8");

@@ -28,6 +28,7 @@ export class Vike extends Framework {
 		dryRun,
 		packageManager,
 		isWorkspaceRoot,
+		workerConfig,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		const vikeServerIsInstalled = isPackageInstalled(
 			"vike-server",
@@ -69,6 +70,7 @@ export class Vike extends Framework {
 			buildTool: "vite",
 			workerConfig: {
 				entrypoint: "virtual:photon:cloudflare:server-entry",
+				...workerConfig,
 			},
 			packageJsonScriptsOverrides: {
 				preview: "vike build && vike preview",
