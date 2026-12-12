@@ -4,7 +4,7 @@ import path from "node:path";
 import { isValidWorkflowName } from "@cloudflare/workflows-shared/src/lib/validators";
 import { dedent } from "ts-dedent";
 import {
-	getCloudflareContainerRegistry,
+	getCloudflareContainerRegistries,
 	getCloudflareEnv,
 } from "../environment-variables/misc-variables";
 import { UserError } from "../errors";
@@ -4280,19 +4280,22 @@ function validateDurableObjectContainerImages(
 			valid = false;
 		}
 		if (typeof image.image === "string" && image.image.length > 0) {
-			const registry = getCloudflareContainerRegistry(complianceConfig);
-			const prefix = `${registry}/`;
-			const reference = image.image.slice(prefix.length);
+			const imageRef = image.image;
+			const registries = getCloudflareContainerRegistries(complianceConfig);
+			const matchedRegistry = registries.find((registry) =>
+				imageRef.startsWith(`${registry}/`)
+			);
+			const reference = matchedRegistry
+				? imageRef.slice(matchedRegistry.length + 1)
+				: "";
 			// Require an account/repository path and an immutable SHA-256 digest.
 			const digestReference = reference.match(
 				/^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)+@sha256:[a-f0-9]{64}$/
 			);
-			if (
-				!image.image.startsWith(prefix) ||
-				digestReference?.[0] !== reference
-			) {
+			if (matchedRegistry === undefined || digestReference?.[0] !== reference) {
+				const defaultRegistry = registries[0];
 				diagnostics.errors.push(
-					`"${imageField}.image" must be a digest-pinned image in the managed registry, in the form "${registry}/<account-id>/<repository>@sha256:<64 lowercase hex characters>".`
+					`"${imageField}.image" must be a digest-pinned image in the managed registry, in the form "${defaultRegistry}/<account-id>/<repository>@sha256:<64 lowercase hex characters>".`
 				);
 				valid = false;
 			}

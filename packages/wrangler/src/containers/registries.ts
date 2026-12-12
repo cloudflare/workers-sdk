@@ -9,12 +9,16 @@ import {
 import {
 	ApiError,
 	ExternalRegistryKind,
-	getAndValidateRegistryType,
-	getCloudflareContainerRegistry,
 	formatError,
-	validateAndEncodeGarKey,
+	getAndValidateRegistryType,
+	getCloudflareContainerRegistries,
+	getCloudflareContainerRegistry,
+	getCloudflareContainerRegistryConfigMode,
 	ImageRegistriesService,
+	ImageRegistryPermissions,
+	isCloudflareContainerRegistry,
 	promiseSpinner,
+	validateAndEncodeGarKey,
 } from "@cloudflare/containers-shared";
 import {
 	APIError,
@@ -42,7 +46,6 @@ import type { HandlerArgs, NamedArgDefinitions } from "../core/types";
 import type {
 	DeleteImageRegistryResponse,
 	ImageRegistryAuth,
-	ImageRegistryPermissions,
 } from "@cloudflare/containers-shared";
 import type { Config } from "@cloudflare/workers-utils/config";
 
@@ -155,11 +158,65 @@ async function registryConfigureCommand(
 	const registryType = getAndValidateRegistryType(configureArgs.DOMAIN, config);
 
 	if (registryType.type === "cloudflare") {
+		const domain = new URL(`http://${configureArgs.DOMAIN}`).hostname;
+		const configMode = getCloudflareContainerRegistryConfigMode(domain, config);
+
+		if (configMode === "non-configurable") {
+			throw new UserError(
+				`${domain} cannot be configured via Wrangler. It can only be enabled internally by Cloudflare.`,
+				{
+					telemetryMessage:
+						"containers registries configure non configurable cloudflare registry",
+				}
+			);
+		}
+
+		if (configMode === "configurable") {
+			validateProviderSpecificCredentialFlags(configureArgs, registryType.type);
+			validateNoExternalRegistryFlags(configureArgs);
+
+			log(`Configuring Cloudflare managed registry: ${domain}\n`);
+
+			try {
+				await promiseSpinner(
+					ImageRegistriesService.generateImageRegistryCredentials(domain, {
+						expiration_minutes: 1,
+						permissions: [ImageRegistryPermissions.PULL],
+					})
+				);
+			} catch (e) {
+				if (e instanceof ApiError) {
+					throw new APIError({
+						status: e.status,
+						text: "Error configuring container registry:\n" + formatError(e),
+						telemetryMessage: false,
+					});
+				}
+				throw e;
+			}
+
+			endSection("Registry configuration completed");
+			return;
+		}
+
 		log(
 			"You do not need to configure credentials for Cloudflare managed registries.\n"
 		);
 		endSection("No configuration required");
 		return;
+	}
+
+	if (
+		configureArgs.skipConfirmation &&
+		!configureArgs.secretName &&
+		!configureArgs.disableSecretsStore
+	) {
+		throw new UserError(
+			"--secret-name is required when using --skip-confirmation",
+			{
+				telemetryMessage: "containers registries configure missing secret name",
+			}
+		);
 	}
 
 	validateProviderSpecificCredentialFlags(configureArgs, registryType.type);
@@ -464,6 +521,31 @@ function validateProviderSpecificCredentialFlags(
 	}
 }
 
+function validateNoExternalRegistryFlags(
+	configureArgs: HandlerArgs<typeof registryConfigureArgs>
+) {
+	const unsupportedFlag =
+		configureArgs.publicCredential !== undefined
+			? "--public-credential"
+			: configureArgs.secretStoreId !== undefined
+				? "--secret-store-id"
+				: configureArgs.secretName !== undefined
+					? "--secret-name"
+					: configureArgs.disableSecretsStore
+						? "--disable-secrets-store"
+						: undefined;
+
+	if (unsupportedFlag !== undefined) {
+		throw new UserError(
+			`${unsupportedFlag} cannot be used with Cloudflare managed registries.`,
+			{
+				telemetryMessage:
+					"containers registries configure unsupported flag for cloudflare registry",
+			}
+		);
+	}
+}
+
 async function resolvePrivateCredential(
 	registryType: ExternalRegistryKind,
 	secretType: string | undefined,
@@ -684,11 +766,15 @@ async function registryCredentialsCommand(
 	},
 	config: Config
 ) {
-	const cloudflareRegistry = getCloudflareContainerRegistry(config);
-	const domain = credentialsArgs.DOMAIN || cloudflareRegistry;
-	if (domain !== cloudflareRegistry) {
+	const cloudflareRegistries = getCloudflareContainerRegistries(config);
+	const domain = (
+		credentialsArgs.DOMAIN || getCloudflareContainerRegistry(config)
+	).toLowerCase();
+	if (!isCloudflareContainerRegistry(domain, config)) {
 		throw new UserError(
-			`The credentials command only accepts the Cloudflare managed registry (${cloudflareRegistry}).`,
+			cloudflareRegistries.length === 1
+				? `The credentials command only accepts the Cloudflare managed registry (${cloudflareRegistries[0]}).`
+				: "The credentials command only accepts Cloudflare managed registries.",
 			{
 				telemetryMessage:
 					"containers registries credentials unsupported registry",
@@ -710,15 +796,32 @@ async function registryCredentialsCommand(
 		);
 	}
 
-	const credentials =
-		await ImageRegistriesService.generateImageRegistryCredentials(domain, {
-			expiration_minutes: credentialsArgs.expirationMinutes,
-			permissions: [
-				...(credentialsArgs.push ? ["push"] : []),
-				...(credentialsArgs.pull ? ["pull"] : []),
-				...(credentialsArgs.libraryPush ? ["library_push"] : []),
-			] as ImageRegistryPermissions[],
-		});
+	let credentials;
+	try {
+		credentials = await ImageRegistriesService.generateImageRegistryCredentials(
+			domain,
+			{
+				expiration_minutes: credentialsArgs.expirationMinutes,
+				permissions: [
+					...(credentialsArgs.push ? [ImageRegistryPermissions.PUSH] : []),
+					...(credentialsArgs.pull ? [ImageRegistryPermissions.PULL] : []),
+					...(credentialsArgs.libraryPush
+						? [ImageRegistryPermissions.LIBRARY_PUSH]
+						: []),
+				],
+			}
+		);
+	} catch (e) {
+		if (e instanceof ApiError) {
+			throw new APIError({
+				status: e.status,
+				text:
+					"Error generating container registry credentials:\n" + formatError(e),
+				telemetryMessage: false,
+			});
+		}
+		throw e;
+	}
 	if (credentialsArgs.json) {
 		logger.json(credentials);
 	} else {
@@ -728,7 +831,7 @@ async function registryCredentialsCommand(
 
 export const containersRegistriesNamespace = createNamespace({
 	metadata: {
-		description: "Configure and manage non-Cloudflare registries",
+		description: "Configure and manage container registries",
 		status: "stable",
 		owner: "Product: Cloudchamber",
 	},
@@ -736,28 +839,12 @@ export const containersRegistriesNamespace = createNamespace({
 
 export const containersRegistriesConfigureCommand = createCommand({
 	metadata: {
-		description:
-			"Configure credentials for a non-Cloudflare container registry",
+		description: "Configure a container registry",
 		status: "stable",
 		owner: "Product: Cloudchamber",
 	},
 	args: registryConfigureArgs,
 	positionalArgs: ["DOMAIN"],
-	validateArgs(args) {
-		if (
-			args.skipConfirmation &&
-			!args.secretName &&
-			!args.disableSecretsStore
-		) {
-			throw new UserError(
-				"--secret-name is required when using --skip-confirmation",
-				{
-					telemetryMessage:
-						"containers registries configure missing secret name",
-				}
-			);
-		}
-	},
 	async handler(args, { config }) {
 		await fillOpenAPIConfiguration(config, containersScope);
 		await registryConfigureCommand(args, config);

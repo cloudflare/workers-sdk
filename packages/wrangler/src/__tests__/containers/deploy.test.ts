@@ -402,6 +402,134 @@ describe("wrangler deploy with containers", () => {
 			expect(spawn).toHaveBeenCalledTimes(source === "dockerfile" ? 6 : 0);
 		}
 	);
+	it.for([
+		"us.registry.cloudflare.com",
+		"eu.registry.cloudflare.com",
+		"frm.registry.cloudflare.com",
+	])(
+		"deploys a Durable Object-managed container image from jurisdictional registry %s",
+		async (domain, { expect }) => {
+			const namespaceId = "14758f1afd44c09b7992073ccf00b43d";
+			const digest = `sha256:${"c".repeat(64)}`;
+			const image = `${domain}/some-account-id/my-tools@${digest}`;
+			mockGetVersion("Galaxy-Class", [
+				{
+					...defaultDOBinding,
+					namespace_id: namespaceId,
+				},
+			]);
+			writeWranglerConfig({
+				...DEFAULT_DURABLE_OBJECTS,
+				containers: [
+					{
+						class_name: "ExampleDurableObject",
+						scheduling_policy: "durable_object",
+						images: {
+							tools: { image },
+						},
+					},
+				],
+			});
+			mockUploadWorkerRequest({
+				expectedBindings: [
+					{
+						class_name: "ExampleDurableObject",
+						name: "EXAMPLE_DO_BINDING",
+						type: "durable_object_namespace",
+					},
+				],
+				expectedContainers: [
+					{
+						name: "test-name-exampledurableobject",
+						class_name: "ExampleDurableObject",
+						images: { tools: image },
+					},
+				],
+				expectedExports: undefined,
+				useOldUploadApi: true,
+			});
+
+			const preparationRequests: string[] = [];
+			msw.use(
+				http.post("*/image-preparations", async ({ request }) => {
+					const body = (await request.json()) as { image: string };
+					preparationRequests.push(body.image);
+					return HttpResponse.json(
+						createFetchResult({
+							image: body.image,
+							status: ContainerImagePreparationStatus.READY,
+						})
+					);
+				}),
+				http.post("*/applications", async ({ request }) => {
+					const body = await request.json();
+					return HttpResponse.json(createFetchResult(body));
+				})
+			);
+
+			await runWrangler("deploy index.js");
+
+			expect(preparationRequests).toEqual([image]);
+		}
+	);
+	it.for([
+		"us.registry.cloudflare.com",
+		"eu.registry.cloudflare.com",
+		"frm.registry.cloudflare.com",
+	])(
+		"deploys a container referencing an image in jurisdictional registry %s",
+		async (domain, { expect }) => {
+			mockGetVersion("Galaxy-Class");
+			writeWranglerConfig({
+				...DEFAULT_DURABLE_OBJECTS,
+				containers: [
+					{
+						...DEFAULT_CONTAINER_FROM_REGISTRY,
+						image: `${domain}/hello:world`,
+					},
+				],
+			});
+
+			mockGetApplications([]);
+			mockCreateApplication(expect, {
+				name: "my-container",
+				max_instances: 10,
+				scheduling_policy: SchedulingPolicy.DEFAULT,
+				configuration: {
+					image: `${domain}/some-account-id/hello:world`,
+					instance_type: "lite",
+				},
+			});
+
+			await runWrangler("deploy index.js");
+
+			expect(std.err).toBe("");
+			expect(cliStd.stdout).toContain(
+				`image = "${domain}/some-account-id/hello:world"`
+			);
+		}
+	);
+	it("fails early if the account id doesn't match for a jurisdictional registry image", async ({
+		expect,
+	}) => {
+		writeWranglerConfig({
+			...DEFAULT_DURABLE_OBJECTS,
+			containers: [
+				{
+					name: "my-container",
+					class_name: "ExampleDurableObject",
+					image:
+						"frm.registry.cloudflare.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/hello:world",
+				},
+			],
+		});
+		await expect(runWrangler("deploy index.js")).rejects
+			.toThrowErrorMatchingInlineSnapshot(`
+			[Error: Image "frm.registry.cloudflare.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/hello:world" does not belong to your account
+			Image appears to belong to account: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+			Current account: "some-account-id"]
+		`);
+	});
 	it("creates an application once and patches changed settings on repeat deployments", async ({
 		expect,
 	}) => {

@@ -1295,4 +1295,39 @@ describe("getNormalizedContainerOptions", () => {
 			},
 		]);
 	});
+
+	it.for([
+		"us.registry.cloudflare.com",
+		"eu.registry.cloudflare.com",
+		"frm.registry.cloudflare.com",
+	])(
+		"should resolve jurisdictional registry %s images with account ID",
+		async (domain, { expect }) => {
+			const config: Config = {
+				name: "test-worker",
+				containers: [
+					{
+						class_name: "TestContainer",
+						image: `${domain}/test:latest`,
+						name: "test-container",
+					},
+				],
+				durable_objects: {
+					bindings: [
+						{
+							name: "TEST_DO",
+							class_name: "TestContainer",
+						},
+					],
+				},
+				migrations: [{ tag: "v1", new_sqlite_classes: ["TestContainer"] }],
+			} as Partial<Config> as Config;
+
+			const result = await getNormalizedContainerOptions(config, {});
+			expect(result).toHaveLength(1);
+			expect(result[0]).toMatchObject({
+				image_uri: `${domain}/some-account-id/test:latest`,
+			});
+		}
+	);
 });
