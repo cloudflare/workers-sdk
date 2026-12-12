@@ -427,7 +427,8 @@ jobs:
               shard: 1,
               shards: 1,
             }
-    runs-on: ${{ matrix.os }}
+    # Fixture suites install pinned Playwright's Chromium, unsupported on Ubuntu 26.04.
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && matrix.suite == 'fixtures' && 'ubuntu-24.04' || matrix.os }}
     steps:
       # Tests do not read the repository's history. The path filter below
       # fetches the base commits it needs, so a full-history checkout only

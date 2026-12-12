@@ -79,26 +79,34 @@ const MAX_DIFF_LINES = 100;
 type ProgressLogger = Pick<Logger, "debug" | "info" | "log" | "warn" | "error">;
 
 /**
- * Returns a logger that moves progress logs to the debug log level.
+ * Routes progress for this upload without modifying the shared logger.
  *
  * @param json Whether stdout has to stay machine readable, as it does for
  * `--json` output. Progress then moves to debug level, so it is still
  * available with `WRANGLER_LOG=debug`.
+ * @param quiet Whether to suppress progress entirely, even in JSON mode.
  * @returns The logger methods to report progress through.
  */
-function getProgressLogger(json: boolean): ProgressLogger {
-	if (!json) {
+function getProgressLogger(json: boolean, quiet: boolean): ProgressLogger {
+	if (!json && !quiet) {
 		return logger;
 	}
+	const debug: Logger["debug"] = quiet
+		? () => {}
+		: (...args) => logger.debug(...args);
 	return {
-		debug: (...args: unknown[]) => logger.debug(...args),
-		info: (...args: unknown[]) => logger.debug(...args),
-		log: (...args: unknown[]) => logger.debug(...args),
+		debug,
+		info: debug,
+		log: debug,
 		warn: (...args: unknown[]) => logger.warn(...args),
 		error: (...args: unknown[]) => logger.error(...args),
 	};
 }
 
+/**
+ * Upload static assets and return the completion token and upload statistics.
+ * The optional settings control the upload namespace and progress output.
+ */
 export const syncAssets = async (
 	complianceConfig: ComplianceConfig,
 	accountId: string | undefined,
@@ -107,10 +115,11 @@ export const syncAssets = async (
 	{
 		dispatchNamespace,
 		json = false,
-	}: { dispatchNamespace?: string; json?: boolean } = {}
+		quiet = false,
+	}: { dispatchNamespace?: string; json?: boolean; quiet?: boolean } = {}
 ): Promise<AssetsUploadResult> => {
 	assert(accountId, "Missing accountId");
-	const progressLogger = getProgressLogger(json);
+	const progressLogger = getProgressLogger(json, quiet);
 
 	// 1. generate asset manifest
 	progressLogger.info("🌀 Building list of assets...");
@@ -220,7 +229,7 @@ export const syncAssets = async (
 		? getEdgeKvUploadConcurrency(initializeAssetsResponse.jwt)
 		: BULK_UPLOAD_CONCURRENCY;
 	if (useSingleAssetUpload) {
-		logger.debug(`Edge KV asset upload concurrency: ${concurrency}`);
+		progressLogger.debug(`Edge KV asset upload concurrency: ${concurrency}`);
 	}
 	const queue = new PQueue({ concurrency });
 	const requestQueue = new PQueue({ concurrency });
@@ -505,7 +514,7 @@ export const syncAssets = async (
 					const recoveredConcurrency = queue.concurrency + 1;
 					requestQueue.concurrency = recoveredConcurrency;
 					queue.concurrency = recoveredConcurrency;
-					logger.debug(
+					progressLogger.debug(
 						`Asset upload concurrency recovered to ${recoveredConcurrency}.`
 					);
 				}
@@ -537,7 +546,7 @@ export const syncAssets = async (
 						concurrencyThrottleGeneration++;
 						requestQueue.concurrency = 1;
 						queue.concurrency = 1;
-						logger.debug(
+						progressLogger.debug(
 							"Asset upload concurrency throttled to 1 after a gateway error."
 						);
 						gatewayRetryDelayMs = Math.pow(2, gatewayErrors) * 5000;
@@ -566,7 +575,7 @@ export const syncAssets = async (
 							`Asset upload failed. Retrying... ${attemptNumber} of ${MAX_UPLOAD_ATTEMPTS} attempts.\n`
 						)
 					);
-					logger.debug(e);
+					progressLogger.debug(e);
 					if (registeredRetryAfter === undefined) {
 						// Exponential backoff, 1 second first time, then 2 seconds,
 						// then 4 seconds, etc.
@@ -692,7 +701,7 @@ export const buildAssetManifest = async (
 	await Promise.all(
 		files.map(async (relativeFilepath) => {
 			if (assetsIgnoreFunction(relativeFilepath)) {
-				logger.debug("Ignoring asset:", relativeFilepath);
+				progressLogger.debug("Ignoring asset:", relativeFilepath);
 				// This file should not be included in the manifest.
 				return;
 			}
@@ -745,7 +754,7 @@ function logAssetUpload(
 	if (LOGGER_LEVELS[level] >= LOGGER_LEVELS.debug) {
 		// If we're logging as debug level, we want *all* diff lines to be logged
 		// at debug level, not just the first MAX_DIFF_LINES
-		logger.debug(line);
+		progressLogger.debug(line);
 	} else if (diffCount < MAX_DIFF_LINES) {
 		// Otherwise, log  the first MAX_DIFF_LINES diffs at info level...
 		progressLogger.info(line);
@@ -773,7 +782,7 @@ function logAssetsUploadStatus(
 			numberFilesToUpload === 1 ? "" : "s"
 		}`
 	);
-	uploadedAssetFiles.forEach((file) => logger.debug(`✨ ${file}`));
+	uploadedAssetFiles.forEach((file) => progressLogger.debug(`✨ ${file}`));
 }
 
 /**
@@ -791,7 +800,7 @@ function logReadFilesFromDirectory(
 			assetFiles.length === 1 ? "" : "s"
 		} from the assets directory ${directory}`
 	);
-	assetFiles.forEach((file) => logger.debug(`/${file}`));
+	assetFiles.forEach((file) => progressLogger.debug(`/${file}`));
 }
 
 const WORKER_JS_FILENAME = "_worker.js";
