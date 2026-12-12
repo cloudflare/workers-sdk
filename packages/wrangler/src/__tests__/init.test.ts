@@ -769,7 +769,7 @@ describe("init", () => {
 					{ once: true }
 				),
 				http.get(
-					`*/accounts/:accountId/workers/services/:fromDashScriptName/environments/:environment/content/v2`,
+					`*/accounts/:accountId/workers/scripts/:fromDashScriptName/content/v2`,
 					// @ts-expect-error Something's up with the MSW types
 					async () => {
 						if (typeof worker.content === "string") {
