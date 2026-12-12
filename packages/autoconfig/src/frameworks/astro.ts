@@ -148,22 +148,23 @@ export class Astro extends Framework {
 		}
 
 		if (!dryRun) {
-			// Only the Astro beta's `astro add` writes `cloudflare.config.ts`, so run it
-			// without installing it: the project's stable Astro works with the adapter beta
+			// Astro 7.5.1 is the first version whose `astro add` writes `cloudflare.config.ts`
+			if (semiver(astroVersion, "7.5.1") < 0) {
+				await installPackages(packageManager.type, ["astro@^7.5.1"], {
+					cwd: projectPath,
+					isWorkspaceRoot,
+					startText: "Updating Astro",
+					doneText: `${brandColor("updated")} ${dim("astro")}`,
+				});
+			}
 			await runCommand(
-				[
-					...packageManager.dlx,
-					"astro@beta",
-					"add",
-					"@astrojs/cloudflare@beta",
-					"-y",
-				],
+				[...packageManager.exec, "astro", "add", "cloudflare", "-y"],
 				{
 					cwd: projectPath,
 					silent: true,
-					startText: "Installing the Cloudflare adapter beta version",
+					startText: "Installing adapter",
 					doneText: `${brandColor("installed")} ${dim(
-						`via \`${packageManager.dlx.join(" ")} astro@beta add @astrojs/cloudflare@beta\``
+						`via \`${packageManager.exec.join(" ")} astro add cloudflare\``
 					)}`,
 				}
 			);
