@@ -841,7 +841,7 @@ async function fetchRemoteTriggers(
 			localRoutes.length > 0
 				? fetchResult<Route[]>(
 						config,
-						`/accounts/${accountId}/workers/services/${workerName}/environments/production/routes?show_zonename=true`
+						`/accounts/${accountId}/workers/scripts/${workerName}/routes?show_zonename=true`
 					)
 				: [],
 			localCustomDomains.length > 0
