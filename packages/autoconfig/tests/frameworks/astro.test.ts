@@ -44,7 +44,7 @@ describe("Astro framework", () => {
 		vi.spyOn(cliPackages, "installPackages").mockImplementation(async () => {});
 	});
 
-	it.for(["7.3.5", "7.0.0-beta.2"])(
+	it.for(["7.5.1", "7.6.0-beta.0"])(
 		"configures Astro %s for cf",
 		async (version, { expect }) => {
 			const projectPath = process.cwd();
@@ -55,7 +55,7 @@ describe("Astro framework", () => {
 
 			expect(cliPackages.installPackages).not.toHaveBeenCalled();
 			expect(cliCommand.runCommand).toHaveBeenCalledWith(
-				["npx", "astro@beta", "add", "@astrojs/cloudflare@beta", "-y"],
+				["npx", "astro", "add", "cloudflare", "-y"],
 				expect.objectContaining({ cwd: projectPath })
 			);
 			expect(existsSync(join(projectPath, "public", ".assetsignore"))).toBe(
@@ -70,7 +70,7 @@ describe("Astro framework", () => {
 	);
 
 	it("installs nothing in a dry run for cf", async ({ expect }) => {
-		const result = await createFramework("7.3.5").configure(
+		const result = await createFramework("7.5.1").configure(
 			getOptions(process.cwd(), { dryRun: true })
 		);
 
@@ -118,9 +118,9 @@ describe("Astro framework", () => {
 		});
 	});
 
-	it("requires Astro 7 before configuring for cf", async ({ expect }) => {
+	it("requires Astro 7.5.1 before configuring for cf", async ({ expect }) => {
 		const projectPath = process.cwd();
-		const configuration = createFramework("6.0.0").configure(
+		const configuration = createFramework("7.5.0").configure(
 			getOptions(projectPath)
 		);
 
@@ -128,7 +128,7 @@ describe("Astro framework", () => {
 			AutoConfigFrameworkConfigurationError
 		);
 		await expect(configuration).rejects.toThrow(
-			'cf only supports Astro 7 or later, but this project uses Astro "6.0.0". Please update Astro and try again, or continue using Wrangler if you are not ready to upgrade.'
+			'cf only supports Astro 7.5.1 or later, but this project uses Astro "7.5.0". Please update Astro and try again, or continue using Wrangler if you are not ready to upgrade.'
 		);
 		expect(cliPackages.installPackages).not.toHaveBeenCalled();
 	});

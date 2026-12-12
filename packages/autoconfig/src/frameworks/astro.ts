@@ -138,9 +138,10 @@ export class Astro extends Framework {
 			};
 		}
 
-		if (Number(astroVersion.split(".")[0]) < 7) {
+		// Astro 7.5.1 is the first version whose `astro add` writes `cloudflare.config.ts`
+		if (semiver(astroVersion, "7.5.1") < 0) {
 			throw new AutoConfigFrameworkConfigurationError(
-				`cf only supports Astro 7 or later, but this project uses Astro ${JSON.stringify(
+				`cf only supports Astro 7.5.1 or later, but this project uses Astro ${JSON.stringify(
 					astroVersion
 				)}. Please update Astro and try again, or continue using Wrangler if you are not ready to upgrade.`,
 				{ telemetryMessage: "autoconfig framework version unsupported" }
@@ -148,22 +149,14 @@ export class Astro extends Framework {
 		}
 
 		if (!dryRun) {
-			// Only the Astro beta's `astro add` writes `cloudflare.config.ts`, so run it
-			// without installing it: the project's stable Astro works with the adapter beta
 			await runCommand(
-				[
-					...packageManager.dlx,
-					"astro@beta",
-					"add",
-					"@astrojs/cloudflare@beta",
-					"-y",
-				],
+				[packageManager.npx, "astro", "add", "cloudflare", "-y"],
 				{
 					cwd: projectPath,
 					silent: true,
-					startText: "Installing the Cloudflare adapter beta version",
+					startText: "Installing adapter",
 					doneText: `${brandColor("installed")} ${dim(
-						`via \`${packageManager.dlx.join(" ")} astro@beta add @astrojs/cloudflare@beta\``
+						`via \`${packageManager.npx} astro add cloudflare\``
 					)}`,
 				}
 			);
