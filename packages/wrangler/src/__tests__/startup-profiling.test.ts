@@ -112,8 +112,6 @@ describe("wrangler check startup", () => {
 		writeFileSync(
 			"functions/hello.js",
 			`
-				const a = true;
-				a();
 
 				export async function onRequest() {
 					return new Response("Hello, world!");
@@ -143,8 +141,6 @@ describe("wrangler check startup", () => {
 		writeFileSync(
 			"functions/hello.js",
 			`
-				const a = true;
-				a();
 
 				export async function onRequest() {
 					return new Response("Hello, world!");

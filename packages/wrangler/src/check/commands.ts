@@ -6,6 +6,7 @@ import {
 	analyseBundle,
 	getBundleSize,
 	parseWorkerBundle,
+	StartupModuleEvaluationError,
 	summarizeStartupProfile,
 } from "@cloudflare/deploy-helpers/startup-profile";
 import { getWranglerTmpDir, UserError } from "@cloudflare/workers-utils";
@@ -76,11 +77,44 @@ async function checkStartupHandler(
 	}
 	const parsedWorkerBundle = await parseWorkerBundle(workerBundle);
 	const bundleSize = await getBundleSize(parsedWorkerBundle);
-	const cpuProfileResult = await spinnerWhile({
-		promise: analyseBundle(parsedWorkerBundle),
-		startMessage: "Analysing",
-		endMessage: chalk.green("Startup phase analysed"),
-	});
+	let analysed = false;
+	let cpuProfileResult: Awaited<ReturnType<typeof analyseBundle>>;
+	try {
+		cpuProfileResult = await spinnerWhile({
+			promise: analyseBundle(parsedWorkerBundle, {
+				failOnModuleEvaluationError: true,
+			}).then((profile) => {
+				analysed = true;
+				return profile;
+			}),
+			startMessage: "Analysing",
+			// The spinner stops in a `finally`, so a failed analysis must not end
+			// on the success message.
+			endMessage: () =>
+				analysed
+					? chalk.green("Startup phase analysed")
+					: chalk.red("Startup phase analysis failed"),
+		});
+	} catch (error) {
+		// Keep the profile of a failed evaluation for debugging, but still fail.
+		if (
+			error instanceof StartupModuleEvaluationError &&
+			error.profile !== undefined
+		) {
+			try {
+				await writeFile(outfile, JSON.stringify(error.profile));
+				logger.log(
+					`CPU Profile of the failed startup has been written to ${outfile}.`
+				);
+			} catch (writeError) {
+				// Never let a failure to save the profile hide the evaluation error.
+				logger.debug(
+					`Failed to write the CPU profile of the failed startup to ${outfile}: ${writeError}`
+				);
+			}
+		}
+		throw error;
+	}
 	const startupSummary = summarizeStartupProfile(cpuProfileResult);
 
 	await writeFile(outfile, JSON.stringify(await cpuProfileResult));
