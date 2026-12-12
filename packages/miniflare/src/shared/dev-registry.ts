@@ -129,8 +129,8 @@ export class DevRegistry {
 				// process never exits. `ignored` is a user option: `add()` does not
 				// clear it, and it is consulted on every rebuilt match list, so a
 				// predicate closing over this watcher's liveness refuses that late
-				// re-attach — whether the watcher was retired by `dispose()` or by
-				// `updateRegistryPath()`.
+				// re-attach — whether the watcher was retired by `dispose()`, by
+				// `updateRegistryPath()`, or after an initial scan error.
 				ignored: () => !liveness.live,
 			}).on("all", () => {
 				this.refresh();
@@ -139,8 +139,24 @@ export class DevRegistry {
 			this.watcher = watcher;
 			// Chokidar installs native watchers asynchronously during its initial
 			// scan. Wait until their closers are registered before allowing disposal.
-			this.watcherReadyPromise = new Promise((resolve) => {
-				watcher.once("ready", resolve);
+			// An initial scan error can prevent "ready", so stop waiting on the
+			// first error.
+			this.watcherReadyPromise = new Promise<boolean>((resolve) => {
+				watcher.once("ready", () => resolve(true));
+				let warned = false;
+				watcher.on("error", (error: Error) => {
+					if (!warned) {
+						warned = true;
+						this.log.warn(
+							`Dev registry watcher error (${error.message}). Cross-process service bindings may miss registry changes.`
+						);
+					}
+					resolve(false);
+				});
+			}).then(async (ready) => {
+				if (!ready && liveness.live) {
+					await this.retireWatcher();
+				}
 			});
 		}
 
@@ -184,7 +200,13 @@ export class DevRegistry {
 		this.watcher = undefined;
 		this.watcherReadyPromise = undefined;
 
-		return watcher?.close();
+		if (watcher === undefined) {
+			return;
+		}
+		const closing = watcher.close();
+		// In-flight filesystem requests can emit errors after close() removes listeners.
+		watcher.on("error", () => {});
+		return closing;
 	}
 
 	/**
