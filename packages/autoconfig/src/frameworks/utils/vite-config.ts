@@ -496,6 +496,36 @@ function getExportedViteCall(program: types.namedTypes.Program) {
 	) {
 		expression = expression.expression;
 	}
+	if (t.Identifier.check(exported?.declaration)) {
+		const name = exported.declaration.name;
+		let occurrences = 0;
+		recast.types.visit(program, {
+			visitIdentifier(n) {
+				if (n.node.name === name) {
+					occurrences++;
+				}
+				this.traverse(n);
+			},
+		});
+		if (occurrences !== 2) {
+			throw unsupportedViteConfig();
+		}
+		const declarator = program.body
+			.flatMap((statement) =>
+				t.VariableDeclaration.check(statement) && statement.kind === "const"
+					? statement.declarations
+					: []
+			)
+			.find(
+				(declaration) =>
+					t.VariableDeclarator.check(declaration) &&
+					t.Identifier.check(declaration.id) &&
+					declaration.id.name === name
+			);
+		expression = t.VariableDeclarator.check(declarator)
+			? (declarator.init ?? undefined)
+			: undefined;
+	}
 	if (
 		t.CallExpression.check(expression) &&
 		t.Identifier.check(expression.callee) &&

@@ -504,6 +504,46 @@ export default defineConfig({});
 			expect(result).toContain("as UserConfig) satisfies UserConfig");
 		});
 
+		it("updates the exported const initializer", async ({ expect }) => {
+			const otherConfig = "const other = defineConfig({ plugins: [] });";
+			const source = `import { defineConfig } from "vite";
+${otherConfig}
+const config = defineConfig({ plugins: [] });
+export default config;
+`;
+			await writeFile("vite.config.ts", source);
+			await new Vite({ id: "vite", name: "Vite" }).configure(BASE_OPTIONS);
+			const result = readFileSync("vite.config.ts", "utf8");
+			expect(result).toContain(otherConfig);
+			expect(result).toContain(
+				"const config = defineConfig({ plugins: [cloudflare()] });"
+			);
+			expect(result).toContain("export default config;");
+		});
+
+		it.for([
+			{
+				scenario: "a mutable declaration",
+				body: "let config = defineConfig({ plugins: [] });",
+			},
+			{
+				scenario: "a plugin added after the declaration",
+				body: `const config = defineConfig({ plugins: [] });
+config.plugins?.push({ name: "other" });`,
+			},
+		])(
+			"rejects a config with $scenario before installing packages",
+			async ({ body }, { expect }) => {
+				const source = `import { defineConfig } from "vite";\n${body}\nexport default config;\n`;
+				await writeFile("vite.config.ts", source);
+				await expect(
+					new Vite({ id: "vite", name: "Vite" }).configure(BASE_OPTIONS)
+				).rejects.toThrow("could not find a supported defineConfig() call");
+				expect(cliPackages.installPackages).not.toHaveBeenCalled();
+				expect(readFileSync("vite.config.ts", "utf8")).toBe(source);
+			}
+		);
+
 		it("rejects a callback-local plugin that shadows an existing import", async ({
 			expect,
 		}) => {
