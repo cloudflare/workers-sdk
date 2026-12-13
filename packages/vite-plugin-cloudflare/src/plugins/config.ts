@@ -1,3 +1,4 @@
+import * as fsp from "node:fs/promises";
 import * as path from "node:path";
 import {
 	getWorkerAssetsDir,
@@ -14,7 +15,7 @@ import {
 	type AssetsOnlyResolvedConfig,
 	type WorkersResolvedConfig,
 } from "../plugin-config";
-import { createPlugin, getOutputDirectory } from "../utils";
+import { cleanUrl, createPlugin, getOutputDirectory } from "../utils";
 import { validateWorkerEnvironmentOptions } from "../vite-config";
 import { getServerWatchConfig } from "./cloudflare-watch-ignore";
 import type { PluginContext } from "../context";
@@ -116,6 +117,41 @@ export const configPlugin = createPlugin("config", (ctx) => {
 		},
 	};
 });
+
+/**
+ * Plugin to load the modules that `cloudflare.config.ts` imports when a Worker imports them in dev.
+ *
+ * The config plugin adds the config's imports to `server.fs.deny` so that the dev server doesn't
+ * serve them over HTTP. Vite applies the same list when an environment reads a module from disk, so
+ * without this plugin a Worker fails to load a module that it shares with the config. The `load`
+ * hook runs after other plugins' and reads only the files that Vite would otherwise read itself.
+ */
+export const configDependenciesPlugin = createPlugin(
+	"config-dependencies",
+	(ctx) => {
+		return {
+			apply: "serve",
+			applyToEnvironment(environment) {
+				return ctx.getWorkerConfig(environment.name) !== undefined;
+			},
+			load: {
+				order: "post",
+				async handler(id) {
+					if (ctx.resolvedPluginConfig.type === "preview") {
+						return;
+					}
+
+					const filePath = normalizePath(cleanUrl(id));
+					for (const configPath of ctx.resolvedPluginConfig.configPaths) {
+						if (normalizePath(configPath) === filePath) {
+							return fsp.readFile(configPath, "utf-8");
+						}
+					}
+				},
+			},
+		};
+	}
+);
 
 /**
  * Generates the environment configuration for all Worker environments.

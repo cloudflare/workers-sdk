@@ -7,7 +7,7 @@ import {
 	buildOutputCleanPlugin,
 	buildOutputPlugin,
 } from "./plugins/build-output";
-import { configPlugin } from "./plugins/config";
+import { configDependenciesPlugin, configPlugin } from "./plugins/config";
 import { debugPlugin } from "./plugins/debug";
 import {
 	nodeJsAlsPlugin,
@@ -119,6 +119,7 @@ export function cloudflare(pluginConfig: PluginConfig = {}): vite.Plugin[] {
 			},
 		},
 		configPlugin(ctx),
+		configDependenciesPlugin(ctx),
 		rscPlugin(ctx),
 		devPlugin(ctx),
 		tunnelPlugin(ctx),

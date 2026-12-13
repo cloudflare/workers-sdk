@@ -1,6 +1,14 @@
 import { describe, test } from "vitest";
 import { getResponse, getTextResponse, isBuild } from "../../__test-utils__";
 
+// Reference: https://github.com/cloudflare/workers-sdk/issues/17628
+test("the Worker can import a file that cloudflare.config.ts imports", async ({
+	expect,
+}) => {
+	const response = await getTextResponse("/compatibility-date");
+	expect(response).toBe("2024-12-30");
+});
+
 describe.skipIf(isBuild)("denies access to sensitive files in dev", () => {
 	test("denies access to .env", async ({ expect }) => {
 		const response = await getResponse("/.env");
