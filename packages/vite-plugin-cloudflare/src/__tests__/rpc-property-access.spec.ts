@@ -118,7 +118,7 @@ export default {
 		});
 	});
 
-	test("calls a method returned by a Proxy trap that doesn't expose a usable `bind`", async ({
+	test("calls a method returned by a Proxy trap without inspecting its properties", async ({
 		expect,
 	}) => {
 		const root = createWorker(`
@@ -139,9 +139,18 @@ export const Rpc = new Proxy(MyRpc, {
 				if (typeof value !== "function") {
 					return value;
 				}
-				const wrapped = (...args) => "wrapped " + value.apply(target, args);
-				Object.defineProperty(wrapped, "bind", { value: undefined });
-				return wrapped;
+				// A callable whose properties (\`bind\`, \`name\`, \`length\`, ...) can't be read.
+				return new Proxy(value, {
+					apply(fn, _thisArg, args) {
+						return "wrapped " + Reflect.apply(fn, target, args);
+					},
+					get(_fn, key) {
+						throw new Error("Unexpected read of " + String(key));
+					},
+					getOwnPropertyDescriptor(_fn, key) {
+						throw new Error("Unexpected read of " + String(key));
+					},
+				});
 			},
 		});
 	},
