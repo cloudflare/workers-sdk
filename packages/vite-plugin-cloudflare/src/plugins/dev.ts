@@ -236,7 +236,12 @@ export async function configureDevServer(
 	// Send other requests for public files to the Workers before Vite serves them.
 	viteDevServer.middlewares.use(
 		function cloudflarePublicFileMiddleware(req, res, next) {
-			if (req.method === "GET" || req.method === "HEAD" || !req.url) {
+			if (
+				req.method === "GET" ||
+				req.method === "HEAD" ||
+				!req.url ||
+				isProxiedRequest(req.url, viteDevServer.config)
+			) {
 				next();
 				return;
 			}
@@ -258,6 +263,26 @@ export async function configureDevServer(
 		// post middleware
 		viteDevServer.middlewares.use(workersRequestHandler);
 	};
+}
+
+/**
+ * Returns whether Vite's `server.proxy` handles the request target.
+ * Vite adds its proxy middleware after the plugin's middleware, so requests it handles are left to it.
+ *
+ * @param url The request target, in origin form
+ * @param config The resolved Vite config
+ */
+function isProxiedRequest(url: string, config: vite.ResolvedConfig): boolean {
+	const { proxy } = config.server;
+
+	return (
+		proxy !== undefined &&
+		Object.keys(proxy).some((context) =>
+			context.startsWith("^")
+				? new RegExp(context).test(url)
+				: url.startsWith(context)
+		)
+	);
 }
 
 /**
