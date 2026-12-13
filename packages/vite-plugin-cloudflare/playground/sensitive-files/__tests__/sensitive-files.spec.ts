@@ -5,8 +5,8 @@ import { getResponse, getTextResponse, isBuild } from "../../__test-utils__";
 test("the Worker can import a file that cloudflare.config.ts imports", async ({
 	expect,
 }) => {
-	const response = await getTextResponse("/compatibility-date");
-	expect(response).toBe("2024-12-30");
+	const response = await getTextResponse("/worker-name");
+	expect(response).toBe("worker-a");
 });
 
 describe.skipIf(isBuild)("denies access to sensitive files in dev", () => {
@@ -59,6 +59,13 @@ describe.skipIf(isBuild)("denies access to sensitive files in dev", () => {
 		expect,
 	}) => {
 		const response = await getResponse("/constants.ts");
+		expect(response.status()).toBe(403);
+	});
+
+	test("denies access to files imported by cloudflare.config.ts and the Worker", async ({
+		expect,
+	}) => {
+		const response = await getResponse("/shared.ts");
 		expect(response.status()).toBe(403);
 	});
 

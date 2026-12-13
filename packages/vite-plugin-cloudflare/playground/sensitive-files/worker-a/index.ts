@@ -1,4 +1,4 @@
-import { compatibilityDate } from "../constants";
+import { workerName } from "../shared";
 
 interface Env {
 	WORKER_B: Fetcher;
@@ -12,8 +12,8 @@ export default {
 			return env.WORKER_B.fetch(request);
 		}
 
-		if (url.pathname === "/compatibility-date") {
-			return new Response(compatibilityDate);
+		if (url.pathname === "/worker-name") {
+			return new Response(workerName);
 		}
 
 		return new Response("Worker A response");

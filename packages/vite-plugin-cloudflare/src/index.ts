@@ -7,7 +7,8 @@ import {
 	buildOutputCleanPlugin,
 	buildOutputPlugin,
 } from "./plugins/build-output";
-import { configDependenciesPlugin, configPlugin } from "./plugins/config";
+import { configPlugin } from "./plugins/config";
+import { configDependenciesPlugin } from "./plugins/config-dependencies";
 import { debugPlugin } from "./plugins/debug";
 import {
 	nodeJsAlsPlugin,
