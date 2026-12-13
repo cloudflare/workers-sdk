@@ -9,10 +9,10 @@ import { afterEach, describe, test } from "vitest";
 const FIXTURES_ROOT = path.resolve(
 	__dirname,
 	"fixtures",
-	"rpc-shadowed-property"
+	"rpc-property-access"
 );
 
-describe("RPC to a prototype member shadowed by an instance property in Vite dev", () => {
+describe("RPC property access in Vite dev", () => {
 	const roots: string[] = [];
 
 	afterEach(() => {
@@ -72,7 +72,7 @@ describe("RPC to a prototype member shadowed by an instance property in Vite dev
 		}
 	}
 
-	test("refuses the call, as workerd does, instead of calling either the prototype or the instance member", async ({
+	test("refuses a prototype member shadowed by an instance property, as workerd does", async ({
 		expect,
 	}) => {
 		const root = createWorker(`
@@ -115,6 +115,50 @@ export default {
 			expect(result.shadowed).toMatch(
 				/^threw: The RPC receiver's instance has its own "shadowed" property/
 			);
+		});
+	});
+
+	test("calls a method returned by a Proxy trap that doesn't expose a usable `bind`", async ({
+		expect,
+	}) => {
+		const root = createWorker(`
+import { WorkerEntrypoint } from "cloudflare:workers";
+
+class MyRpc extends WorkerEntrypoint {
+	hello() {
+		return "hello";
+	}
+}
+
+export const Rpc = new Proxy(MyRpc, {
+	construct(target, args, newTarget) {
+		const instance = Reflect.construct(target, args, newTarget);
+		return new Proxy(instance, {
+			get(target, key) {
+				const value = Reflect.get(target, key);
+				if (typeof value !== "function") {
+					return value;
+				}
+				const wrapped = (...args) => "wrapped " + value.apply(target, args);
+				Object.defineProperty(wrapped, "bind", { value: undefined });
+				return wrapped;
+			},
+		});
+	},
+});
+
+export default {
+	async fetch(_request, env) {
+		return Response.json({ result: await env.RPC.hello() });
+	},
+};
+`);
+
+		await withDevServer(root, async (baseUrl) => {
+			const res = await fetch(baseUrl);
+			const body = await res.text();
+			expect(res.status, body).toBe(200);
+			expect(JSON.parse(body)).toEqual({ result: "wrapped hello" });
 		});
 	});
 });
