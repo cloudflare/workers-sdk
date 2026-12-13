@@ -21,7 +21,15 @@ describe("RPC property access in Vite dev", () => {
 		}
 	});
 
-	function createWorker(entry: string) {
+	function createWorker(
+		entry: string,
+		{
+			exports = ["      Rpc: { type: 'worker' },"],
+			env = [
+				"      RPC: bindings.worker({ worker: 'worker', exportName: 'Rpc' }),",
+			],
+		}: { exports?: string[]; env?: string[] } = {}
+	) {
 		fs.mkdirSync(FIXTURES_ROOT, { recursive: true });
 		const root = fs.realpathSync(
 			fs.mkdtempSync(path.join(FIXTURES_ROOT, "case-"))
@@ -38,10 +46,10 @@ describe("RPC property access in Vite dev", () => {
 				"    entrypoint: './src/index.ts',",
 				"    compatibilityDate: '2026-10-19',",
 				"    exports: {",
-				"      Rpc: { type: 'worker' },",
+				...exports,
 				"    },",
 				"    env: {",
-				"      RPC: bindings.worker({ worker: 'worker', exportName: 'Rpc' }),",
+				...env,
 				"    },",
 				"  },",
 				"});",
@@ -115,6 +123,59 @@ export default {
 			expect(result.shadowed).toMatch(
 				/^threw: The RPC receiver's instance has its own "shadowed" property/
 			);
+		});
+	});
+
+	test("calls an RPC method that uses a #private member on a Durable Object whose constructor returns a Proxy", async ({
+		expect,
+	}) => {
+		const root = createWorker(
+			`
+import { DurableObject } from "cloudflare:workers";
+
+class MyCounter extends DurableObject {
+	#secret() {
+		return "ok";
+	}
+
+	hello() {
+		return this.#secret();
+	}
+}
+
+export const Counter = new Proxy(MyCounter, {
+	construct(target, args, newTarget) {
+		const instance = Reflect.construct(target, args, newTarget);
+		return new Proxy(instance, {
+			get(target, key) {
+				const value = Reflect.get(target, key);
+				return typeof value === "function" ? value.bind(target) : value;
+			},
+		});
+	},
+});
+
+export default {
+	async fetch(_request, env) {
+		return Response.json({ result: await env.COUNTER.getByName("counter").hello() });
+	},
+};
+`,
+			{
+				exports: [
+					"      Counter: { type: 'durable-object', storage: 'sqlite' },",
+				],
+				env: [
+					"      COUNTER: bindings.durableObject({ worker: 'worker', exportName: 'Counter' }),",
+				],
+			}
+		);
+
+		await withDevServer(root, async (baseUrl) => {
+			const res = await fetch(baseUrl);
+			const body = await res.text();
+			expect(res.status, body).toBe(200);
+			expect(JSON.parse(body)).toEqual({ result: "ok" });
 		});
 	});
 
