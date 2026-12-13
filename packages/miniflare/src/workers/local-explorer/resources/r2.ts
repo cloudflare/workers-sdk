@@ -243,6 +243,42 @@ type GetObjectHeaders = NonNullable<
 	z.output<typeof zR2BucketGetObjectData>["headers"]
 >;
 
+/** Normalize the two obsolete HTTP-date formats before checking the UTC round trip. */
+function parseHttpDate(value: string | undefined): number | undefined {
+	if (value === undefined) {
+		return undefined;
+	}
+	const rfc850 =
+		/^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d{2})-([A-Z][a-z]{2})-(\d{2}) (\d{2}:\d{2}:\d{2}) GMT$/.exec(
+			value
+		);
+	const asctime =
+		/^([A-Z][a-z]{2}) ([A-Z][a-z]{2}) ( \d|\d{2}) (\d{2}:\d{2}:\d{2}) (\d{4})$/.exec(
+			value
+		);
+	let canonical = value;
+	if (rfc850) {
+		const [, weekday, day, month, shortYear, time] = rfc850;
+		// RFC 9110 interprets two-digit years at most 50 years into the future.
+		const limit = new Date();
+		limit.setUTCFullYear(limit.getUTCFullYear() + 50);
+		let year =
+			Math.floor(limit.getUTCFullYear() / 100) * 100 + Number(shortYear);
+		if (Date.parse(`${day} ${month} ${year} ${time} GMT`) > limit.getTime()) {
+			year -= 100;
+		}
+		canonical = `${weekday.slice(0, 3)}, ${day} ${month} ${year} ${time} GMT`;
+	} else if (asctime) {
+		const [, weekday, month, day, time, year] = asctime;
+		canonical = `${weekday}, ${day.replace(" ", "0")} ${month} ${year} ${time} GMT`;
+	}
+	const timestamp = Date.parse(canonical);
+	return Number.isFinite(timestamp) &&
+		new Date(timestamp).toUTCString() === canonical
+		? timestamp
+		: undefined;
+}
+
 function getDownloadConditions(
 	headers: GetObjectHeaders
 ): z.input<typeof R2GetRequestSchema>["onlyIf"] {
@@ -261,7 +297,6 @@ function getDownloadConditions(
 	) {
 		etags.push({ type: "strong", value: ifNoneMatch });
 	}
-	const modifiedSince = Date.parse(headers["if-modified-since"] ?? "");
 	return {
 		etagDoesNotMatch:
 			ifNoneMatch === "*"
@@ -269,7 +304,10 @@ function getDownloadConditions(
 				: etags.length > 0
 					? etags
 					: undefined,
-		uploadedAfter: Number.isFinite(modifiedSince) ? modifiedSince : undefined,
+		uploadedAfter:
+			ifNoneMatch === undefined
+				? parseHttpDate(headers["if-modified-since"])
+				: undefined,
 		secondsGranularity: true,
 	};
 }

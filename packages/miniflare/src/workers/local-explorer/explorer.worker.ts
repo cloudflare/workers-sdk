@@ -187,6 +187,9 @@ app.use("/api/*", async (c, next) => {
 
 	if (origin) {
 		c.res.headers.set("Access-Control-Allow-Origin", origin);
+		if (c.res.headers.has("ETag")) {
+			c.res.headers.append("Access-Control-Expose-Headers", "ETag");
+		}
 	}
 });
 

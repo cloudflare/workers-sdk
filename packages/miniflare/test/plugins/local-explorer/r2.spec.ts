@@ -185,6 +185,8 @@ describe("R2 API", () => {
 				["If-None-Match", "*"],
 				["If-Modified-Since", lastModified],
 				["If-Modified-Since", "Fri, 01 Jan 2100 00:00:00 GMT"],
+				["If-Modified-Since", "Sunday, 01-Jan-40 00:00:00 GMT"],
+				["If-Modified-Since", "Fri Jan  1 00:00:00 2100"],
 			];
 			for (const [name, value] of conditions) {
 				const response = await mf.dispatchFetch(url, {
@@ -204,6 +206,57 @@ describe("R2 API", () => {
 			});
 			expect(response.status).toBe(200);
 			expect(await response.text()).toBe("sample");
+		});
+
+		test("ignores invalid If-Modified-Since dates", async ({ expect }) => {
+			const r2 = await mf.getR2Bucket("TEST_BUCKET");
+			await r2.put("invalid-date.txt", "sample");
+			const url = `${BASE_URL}/r2/buckets/test-bucket/objects/invalid-date.txt`;
+			for (const value of [
+				"2100-01-01",
+				"2100-01-01T00:00:00Z",
+				"Wed, 31 Feb 2100 00:00:00 GMT",
+			]) {
+				const response = await mf.dispatchFetch(url, {
+					headers: { "If-Modified-Since": value },
+				});
+				expect(response.status).toBe(200);
+				expect(await response.text()).toBe("sample");
+			}
+		});
+
+		test("exposes the ETag for cross-origin download and revalidation", async ({
+			expect,
+		}) => {
+			const r2 = await mf.getR2Bucket("TEST_BUCKET");
+			await r2.put("cors-download.txt", "sample");
+			const url = `${BASE_URL}/r2/buckets/test-bucket/objects/cors-download.txt`;
+			const origin = "http://localhost:5173";
+			const download = await mf.dispatchFetch(url, {
+				headers: { Origin: origin },
+			});
+			const etag = download.headers.get("ETag");
+			assert(etag);
+			expect(download.status).toBe(200);
+			expect(await download.text()).toBe("sample");
+
+			const revalidated = await mf.dispatchFetch(url, {
+				headers: { Origin: origin, "If-None-Match": etag },
+			});
+			expect(revalidated.status).toBe(304);
+			expect(revalidated.body).toBeNull();
+			for (const response of [download, revalidated]) {
+				expect(response.headers.get("Access-Control-Allow-Origin")).toBe(
+					origin
+				);
+				expect(
+					response.headers
+						.get("Access-Control-Expose-Headers")
+						?.toLowerCase()
+						.split(/,\s*/)
+				).toContain("etag");
+				expect(response.headers.get("ETag")).toBe(etag);
+			}
 		});
 
 		test("returns metadata only when cf-metadata-only header is set", async ({

@@ -520,6 +520,13 @@ const config = {
 							},
 							description: "Object content or metadata.",
 						},
+						"304": {
+							description: "Object unchanged. The response has no body.",
+							headers: {
+								ETag: { schema: { type: "string" } },
+								"Last-Modified": { schema: { type: "string" } },
+							},
+						},
 						"4XX": {
 							content: {
 								"application/json": {
