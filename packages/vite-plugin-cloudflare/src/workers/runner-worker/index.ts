@@ -91,12 +91,13 @@ function getRpcPropertyCallableThenable(
 }
 
 /**
- * Retrieves an RPC property from a constructor prototype, ensuring it exists on the prototype rather than the instance to maintain RPC compatibility.
+ * Retrieves an RPC property that is defined on the constructor prototype rather than the instance, to maintain RPC compatibility.
+ * The property is read through the instance, as workerd does, so that a `Proxy` returned from the constructor (e.g. by instrumentation libraries) sees the access.
  * @param ctor - The constructor function (`WorkerEntrypoint` or `DurableObject`)
- * @param instance - The instance to bind methods to
+ * @param instance - The instance to read the property from
  * @param key - The property key to retrieve
- * @returns The property value from the prototype
- * @throws TypeError if the property doesn't exist on the prototype
+ * @returns The property value
+ * @throws TypeError if the property doesn't exist on the prototype or is shadowed by an instance property
  */
 function getRpcProperty(
 	ctor: WorkerEntrypointConstructor | DurableObjectConstructor,
@@ -122,7 +123,20 @@ function getRpcProperty(
 		throw new TypeError(`The RPC receiver does not implement "${key}".`);
 	}
 
-	return Reflect.get(ctor.prototype, key, instance);
+	// Like workerd, refuse a prototype member that an instance property shadows.
+	if (Object.hasOwn(instance, key)) {
+		throw new TypeError(
+			[
+				`The RPC receiver's instance has its own "${key}" property, which shadows the prototype's.`,
+				"Only properties and methods defined on the prototype can be accessed over RPC.",
+				`Ensure properties are declared as \`get ${key}() { ... }\` instead of \`${key} = ...\`,`,
+				`and methods are declared as \`${key}() { ... }\` instead of \`${key} = () => { ... }\`.`,
+			].join("\n")
+		);
+	}
+
+	// Read through the instance rather than the prototype so that a `Proxy` returned from the constructor sees the access.
+	return Reflect.get(instance, key);
 }
 
 /**
