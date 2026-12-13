@@ -171,8 +171,8 @@ async function getWorkerEntrypointRpcProperty(
 	const value = getRpcProperty(ctor, instance, key);
 
 	if (typeof value === "function") {
-		// The value may come from a user-defined `Proxy` trap, so don't rely on its own `bind`.
-		return Function.prototype.bind.call(value, instance);
+		// The value may come from a user-defined `Proxy` trap, so call it without inspecting its properties.
+		return (...args: unknown[]) => Reflect.apply(value, instance, args);
 	}
 
 	return value;
@@ -367,8 +367,8 @@ async function getDurableObjectRpcProperty(
 	const value = getRpcProperty(ctor, instance, key);
 
 	if (typeof value === "function") {
-		// The value may come from a user-defined `Proxy` trap, so don't rely on its own `bind`.
-		return Function.prototype.bind.call(value, instance);
+		// The value may come from a user-defined `Proxy` trap, so call it without inspecting its properties.
+		return (...args: unknown[]) => Reflect.apply(value, instance, args);
 	}
 
 	return value;
