@@ -187,7 +187,7 @@ When doing normal development, you may want to run these checks individually.
 
 The code is checked for type errors by [TypeScript](https://www.typescriptlang.org/).
 
-- Type check all the code in the repository
+- Type check all the code in the repository. This builds the packages, generates Worker types, and then checks every project that the packages' `check:type` and `type:tests` scripts check, in one `tsrs -b` run. To check one package, run its own script, for example `pnpm run check:type --filter wrangler`.
 
   ```sh
   pnpm run check:type
@@ -407,6 +407,10 @@ A large number of Wrangler, C3 & Vite's E2E tests don't require any authenticati
 
   See [Wrangler E2E tests README](packages/wrangler/e2e/README.md) for more information.
 
+### Cloudflare account requirements
+
+Wrangler's OTLP remote-binding E2E test requires **Agent Tracing** to be enabled on the Cloudflare account used for testing. This applies to both the "DevProd Testing" account used by CI and personal test accounts. See the [Wrangler E2E account requirements](packages/wrangler/e2e/README.md#account-requirements) for details.
+
 ### Creating an API Token
 
 If you want to run the E2E tests that access the Cloudflare API (e.g. for testing Worker deployment and interaction with bindings), you can create an API token for running the tests:
@@ -486,7 +490,7 @@ Because external dependencies are installed into downstream users' dependency tr
 This is enforced by `pnpm check:pinned-deps`, which requires:
 
 - Every `dependencies` and `optionalDependencies` entry of a published package to be an exact version, or a `workspace:`/`catalog:` reference.
-- Every entry in the pnpm `catalog:` (in `pnpm-workspace.yaml`) to be an exact version, so that any `catalog:default` reference is also pinned. Deliberate exceptions live in `CATALOG_PIN_EXCEPTIONS` in `tools/deployments/validate-pinned-dependencies.ts` (currently only `@cloudflare/workers-types`, which is consumed as a peer dependency).
+- Every entry in the pnpm `catalog:` (in `pnpm-workspace.yaml`) to be an exact version, so that any `catalog:default` reference is also pinned.
 
 `peerDependencies` are exempt — ranges there are intentional, since they describe the set of consumer-provided versions a package is compatible with.
 

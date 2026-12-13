@@ -1,6 +1,6 @@
 import { beforeEach, describe, it, vi } from "vitest";
 import { getRuntimeHeader, RUNTIME_TYPES_MARKER } from "../header";
-import { generateRuntimeTypes } from "../runtime";
+import { appendRuntimeTypes, generateRuntimeTypes } from "../runtime";
 
 const WORKERD_VERSION = "1.0.0-test";
 
@@ -143,6 +143,24 @@ describe("generateRuntimeTypes", () => {
 		expect(MiniflareMock).not.toHaveBeenCalled();
 	});
 
+	it("reads the cached types from the marker after the header", async ({
+		expect,
+	}) => {
+		const header = getRuntimeHeader(WORKERD_VERSION, "2024-11-06", []);
+
+		const result = await generateRuntimeTypes({
+			compatibilityDate: "2024-11-06",
+			existingContent: `PREAMBLE\n${RUNTIME_TYPES_MARKER}\nMORE PREAMBLE\n${header}\n${RUNTIME_TYPES_MARKER}\nCACHED TYPES`,
+		});
+
+		expect(result).toEqual({
+			runtimeHeader: header,
+			runtimeTypes: "CACHED TYPES",
+			isCached: true,
+		});
+		expect(MiniflareMock).not.toHaveBeenCalled();
+	});
+
 	it("regenerates when the cached header is stale", async ({ expect }) => {
 		const staleHeader = getRuntimeHeader(WORKERD_VERSION, "2020-01-01", []);
 
@@ -184,5 +202,90 @@ describe("generateRuntimeTypes", () => {
 			})
 		).rejects.toThrow("boom");
 		expect(disposeMock).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("appendRuntimeTypes", () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		dispatchFetchMock.mockResolvedValue({
+			ok: true,
+			text: async () => "GENERATED",
+		});
+	});
+
+	it("appends the runtime header, marker and types after the content", async ({
+		expect,
+	}) => {
+		const result = await appendRuntimeTypes("CONFIG TYPES\n", {
+			compatibilityDate: "2024-11-06",
+			compatibilityFlags: ["flag_a"],
+		});
+
+		expect(result).toBe(
+			[
+				"CONFIG TYPES",
+				"",
+				getRuntimeHeader(WORKERD_VERSION, "2024-11-06", ["flag_a"]),
+				RUNTIME_TYPES_MARKER,
+				"GENERATED",
+			].join("\n")
+		);
+	});
+
+	it("reuses the runtime types from its own output", async ({ expect }) => {
+		const options = {
+			compatibilityDate: "2024-11-06",
+			compatibilityFlags: ["flag_a"],
+		};
+		const first = await appendRuntimeTypes("CONFIG TYPES\n", options);
+		vi.clearAllMocks();
+
+		const second = await appendRuntimeTypes("CONFIG TYPES\n", {
+			...options,
+			existingContent: first,
+		});
+
+		expect(second).toBe(first);
+		expect(MiniflareMock).not.toHaveBeenCalled();
+	});
+
+	it("does not duplicate content that contains the marker", async ({
+		expect,
+	}) => {
+		const content = `CONFIG TYPES\n${RUNTIME_TYPES_MARKER}\n`;
+		const options = { compatibilityDate: "2024-11-06" };
+		const first = await appendRuntimeTypes(content, options);
+
+		const second = await appendRuntimeTypes(content, {
+			...options,
+			existingContent: first,
+		});
+
+		expect(second).toBe(first);
+	});
+
+	it("regenerates the runtime types when the compatibility settings change", async ({
+		expect,
+	}) => {
+		const first = await appendRuntimeTypes("CONFIG TYPES\n", {
+			compatibilityDate: "2024-11-06",
+		});
+		vi.clearAllMocks();
+		dispatchFetchMock.mockResolvedValue({
+			ok: true,
+			text: async () => "REGENERATED",
+		});
+
+		const second = await appendRuntimeTypes("CONFIG TYPES\n", {
+			compatibilityDate: "2025-01-01",
+			existingContent: first,
+		});
+
+		expect(second).toContain(
+			getRuntimeHeader(WORKERD_VERSION, "2025-01-01", [])
+		);
+		expect(second.endsWith(`${RUNTIME_TYPES_MARKER}\nREGENERATED`)).toBe(true);
+		expect(MiniflareMock).toHaveBeenCalledTimes(1);
 	});
 });

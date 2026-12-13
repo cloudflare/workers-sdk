@@ -2,6 +2,8 @@ import assert from "node:assert";
 import { Analog } from "./analog";
 import { Angular } from "./angular";
 import { Astro } from "./astro";
+import { Hono } from "./hono";
+import { Hugo } from "./hugo";
 import { NextJs } from "./next";
 import { Nuxt } from "./nuxt";
 import { Qwik } from "./qwik";
@@ -36,7 +38,7 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 				// Analog didn't work well before 2.0.0 with Cloudflare
 				// See: https://github.com/cloudflare/workers-sdk/issues/11470
 				minimumVersion: "2.0.0",
-				maximumKnownMajorVersion: "2",
+				maximumKnownMajorVersion: "3",
 			},
 			supportsCf: false,
 			supported: true,
@@ -76,8 +78,30 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 		{
 			id: "hono",
 			name: "Hono",
-			supported: false,
+			class: Hono,
+			frameworkPackageInfo: {
+				name: "hono",
+				minimumVersion: "4.0.0",
+				maximumKnownMajorVersion: "4",
+			},
+			supportsCf: true,
+			// Only cf sets up Hono, by keeping the Worker that Wrangler already deploys
+			supported: target === "cf",
 		},
+		// Hugo builds a static site and has no npm package. Wrangler sets it up as a static site
+		// without listing it.
+		...(target === "cf"
+			? [
+					{
+						id: "hugo",
+						name: "Hugo",
+						class: Hugo,
+						frameworkPackageInfo: undefined,
+						supportsCf: true,
+						supported: true,
+					},
+				]
+			: []),
 		{
 			id: "next",
 			name: "Next.js",
@@ -96,16 +120,26 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 			id: "nuxt",
 			name: "Nuxt",
 			class: Nuxt,
-			frameworkPackageInfo: {
-				name: "nuxt",
-				// 3.21.0 is the first Nuxt version with Nitro 2.11+ which supports
-				// cloudflare.deployConfig and cloudflare.nodeCompat options
-				// See: https://github.com/nuxt/nuxt/releases/tag/v3.21.0
-				// See: https://github.com/nitrojs/nitro/releases/tag/v2.11.0
-				minimumVersion: "3.21.0",
-				maximumKnownMajorVersion: "4",
-			},
-			supportsCf: false,
+			frameworkPackageInfo:
+				target === "cf"
+					? {
+							name: "nuxt",
+							// 4.7.0 lets a deploy target such as the Cloudflare Vite plugin build the
+							// `ssr` environment of Nuxt's Vite server builder
+							// See: https://github.com/nuxt/nuxt/pull/36879
+							minimumVersion: "4.7.0",
+							maximumKnownMajorVersion: "4",
+						}
+					: {
+							name: "nuxt",
+							// 3.21.0 is the first Nuxt version with Nitro 2.11+ which supports
+							// cloudflare.deployConfig and cloudflare.nodeCompat options
+							// See: https://github.com/nuxt/nuxt/releases/tag/v3.21.0
+							// See: https://github.com/nitrojs/nitro/releases/tag/v2.11.0
+							minimumVersion: "3.21.0",
+							maximumKnownMajorVersion: "4",
+						},
+			supportsCf: true,
 			supported: true,
 		},
 		{
@@ -267,23 +301,14 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 	] as const satisfies FrameworkInfo[];
 }
 
-/**
- * Type specific for the "static" framework.
- *
- * It is supported by autoconfig but, unlike all other frameworks, it doesn't have a package associated to it
- */
-type StaticFrameworkInfo = Omit<
-	Extract<FrameworkInfo, { supported: true }>,
-	"frameworkPackageInfo"
->;
-
 export const staticFramework = {
 	id: "static",
 	name: "Static",
 	class: Static,
+	frameworkPackageInfo: undefined,
 	supportsCf: true,
 	supported: true,
-} as const satisfies StaticFrameworkInfo;
+} as const satisfies FrameworkInfo;
 
 /**
  * Information for all the possible frameworks for a configuration target. This includes the "static" framework.
@@ -295,28 +320,24 @@ export function getAllFrameworksInfos(target: AutoConfigTarget) {
 	return [
 		staticFramework,
 		...getAllKnownFrameworks(target),
-	] as const satisfies (FrameworkInfo | StaticFrameworkInfo)[];
+	] as const satisfies FrameworkInfo[];
 }
 
 /**
  * Gets the package information for a given framework, erroring if the framework
  * could not be determined or is not supported.
  *
- * Returns `undefined` for the "static" framework, which has no associated package.
+ * Returns `undefined` for a framework without an npm package, such as the "static" framework.
  *
  * @param frameworkId The id of the target framework
  * @param target The configuration target
- * @returns The framework's target package info, or undefined if the framework is "static"
+ * @returns The framework's target package info, or undefined if it has no npm package
  */
 export function getFrameworkPackageInfo(
 	frameworkId: FrameworkInfo["id"],
 	target: AutoConfigTarget
 ): AutoConfigFrameworkPackageInfo | undefined {
-	if (frameworkId === staticFramework.id) {
-		// The "static" framework does not have an associated package
-		return undefined;
-	}
-	const targetedFramework = getAllKnownFrameworks(target).find(
+	const targetedFramework = getAllFrameworksInfos(target).find(
 		(framework) => framework.id === frameworkId
 	);
 	assert(

@@ -2,8 +2,8 @@ import {
 	getCloudflareComplianceRegion,
 	UserError,
 } from "@cloudflare/workers-utils";
+import { fetch } from "@cloudflare/workers-utils/http-transport";
 import dedent from "ts-dedent";
-import { fetch } from "undici";
 import { getOauthToken } from "./callback-server";
 import { getAPIToken, requireApiToken } from "./credentials";
 import { getOauthTokenViaDeviceFlow } from "./device-flow";
@@ -254,9 +254,13 @@ export function createOAuthFlow(ctx: OAuthFlowContext): OAuthFlowAPI {
 			props.complianceConfig
 		);
 		if (complianceRegion === "fedramp_high") {
-			const configurationSource = props.complianceConfig?.compliance_region
-				? "`compliance_region` configuration property"
-				: "`CLOUDFLARE_API_ENVIRONMENT` environment variable";
+			// Name the variable whenever it's set: cf passes the region it
+			// resolved from the variable as the configured region
+			const configurationSource =
+				process.env.CLOUDFLARE_COMPLIANCE_REGION !== undefined ||
+				!props.complianceConfig?.compliance_region
+					? "`CLOUDFLARE_COMPLIANCE_REGION` environment variable"
+					: "`compliance_region` configuration property";
 			throw new UserError(
 				dedent`
 				OAuth login is not supported in the \`${complianceRegion}\` compliance region.

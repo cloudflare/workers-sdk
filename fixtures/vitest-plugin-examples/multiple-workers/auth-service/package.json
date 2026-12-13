@@ -1,0 +1,10 @@
+{
+	"name": "@fixture/vitest-plugin-examples-multiple-workers-auth-service",
+	"private": true,
+	"type": "module",
+	"devDependencies": {
+		"@cloudflare/vite-plugin": "workspace:*",
+		"cf": "catalog:default",
+		"vite": "catalog:default"
+	}
+}

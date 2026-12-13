@@ -2,7 +2,7 @@ import { logRaw, updateStatus } from "@cloudflare/cli-shared-helpers";
 import { blue, brandColor, dim } from "@cloudflare/cli-shared-helpers/colors";
 import { transformFile } from "@cloudflare/shared-ast-primitives";
 import { runFrameworkGenerator } from "frameworks/index";
-import { usesTypescript } from "helpers/files";
+import { usesTypescript, writeFile } from "helpers/files";
 import { detectPackageManager } from "helpers/packageManagers";
 import { installPackages } from "helpers/packages";
 import * as recast from "recast";
@@ -37,7 +37,7 @@ const updateViteConfig = (ctx: C3Context) => {
 	const configFile = usesTypescript(ctx) ? "vite.config.ts" : "vite.config.js";
 	updateStatus(`Changing adapter in ${blue(configFile)}`);
 
-	transformFile(configFile, {
+	const code = transformFile(configFile, {
 		visitImportDeclaration: function (n) {
 			// importSource is the `x` in `import y from "x"`
 			const importSource = n.value.source;
@@ -49,6 +49,9 @@ const updateViteConfig = (ctx: C3Context) => {
 			return false;
 		},
 	});
+	if (code !== null) {
+		writeFile(configFile, code);
+	}
 };
 
 const updateTypeDefinitions = (ctx: C3Context) => {
@@ -60,7 +63,7 @@ const updateTypeDefinitions = (ctx: C3Context) => {
 
 	const b = recast.types.builders;
 
-	transformFile("src/app.d.ts", {
+	const code = transformFile("src/app.d.ts", {
 		visitTSModuleDeclaration(n) {
 			if (n.value.id.name === "App" && n.node.body) {
 				const moduleBlock = n.node
@@ -94,6 +97,9 @@ const updateTypeDefinitions = (ctx: C3Context) => {
 			this.traverse(n);
 		},
 	});
+	if (code !== null) {
+		writeFile("src/app.d.ts", code);
+	}
 };
 
 const typesPath = "./src/worker-configuration.d.ts";

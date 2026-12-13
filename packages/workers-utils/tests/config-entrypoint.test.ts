@@ -30,17 +30,19 @@ test("published configuration bundles private asset helpers", ({ expect }) => {
 
 test("published config entry points share runtime values", ({ expect }) => {
 	for (const [name, value] of Object.entries(config)) {
+		// New config APIs live only in `/config`, not as root aliases.
 		if (
 			[
 				"readConfig",
+				"isObservabilityEnabled",
 				"getAssetsOptions",
 				"resolveAssetOptions",
 				"validateAssetsOptions",
 				"NonDirectoryAssetsDirError",
 				"NonExistentAssetsDirError",
+				"FEDERATED_CREDENTIAL_FIELDS",
 			].includes(name)
 		) {
-			expect(value).toBeTypeOf("function");
 			expect(legacy).not.toHaveProperty(name);
 			continue;
 		}

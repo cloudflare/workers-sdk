@@ -49,7 +49,7 @@ describe("convertTimestampToISO", () => {
 		expect(() =>
 			convertTimestampToISO(timestamp)
 		).toThrowErrorMatchingInlineSnapshot(
-			`[Error: Invalid timestamp '1626168000'. Please provide a timestamp within the last 30 days]`
+			`[Error: Invalid timestamp '1626168000'. Please provide a timestamp within your plan's retention window: 7 days on Workers Free or 30 days on Workers Paid]`
 		);
 	});
 
@@ -82,7 +82,7 @@ describe("convertTimestampToISO", () => {
 		expect(() =>
 			convertTimestampToISO(date)
 		).toThrowErrorMatchingInlineSnapshot(
-			`[Error: Invalid timestamp '1975-07-17T11:45:11.522Z'. Please provide a timestamp within the last 30 days]`
+			`[Error: Invalid timestamp '1975-07-17T11:45:11.522Z'. Please provide a timestamp within your plan's retention window: 7 days on Workers Free or 30 days on Workers Paid]`
 		);
 	});
 

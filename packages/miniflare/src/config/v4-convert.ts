@@ -77,6 +77,10 @@ function convertSharedOptions(options: ParsedV4MiniflareOptions) {
 		isolatedResourcePersistencePath: options.isolatedResourcePersistencePath,
 		resourceTmpPath: options.resourceTmpPath,
 		stripDisablePrettyError: options.stripDisablePrettyError,
+		unsafeImageUrlTransformationsPassthrough:
+			options.unsafeImageUrlTransformationsPassthrough,
+		unsafeImageUrlTransformationsFetchViaPublicUrl:
+			options.unsafeImageUrlTransformationsFetchViaPublicUrl,
 		telemetry: options.telemetry,
 		publicUrl: options.publicUrl,
 		containerEngine: options.containerEngine,
@@ -207,8 +211,12 @@ function convertWorkerOptions(
 	dev.unsafeEphemeralDurableObjects = worker.unsafeEphemeralDurableObjects;
 	dev.stripCfConnectingIp = worker.stripCfConnectingIp;
 	dev.zone = worker.zone;
+	dev.routeHostname = worker.routeHostname;
 	if (worker.access !== undefined) {
 		config.access = { dev: worker.access };
+	}
+	if (worker.imageUrlTransformations !== undefined) {
+		config.images = { urlTransformations: worker.imageUrlTransformations };
 	}
 
 	const options: WorkerOptions = { config };
@@ -812,6 +820,13 @@ function addProductBindings(
 			dev: { remote: isRemote(binding.remoteProxyConnectionString) },
 		};
 	}
+	for (const [name, binding] of Object.entries(worker.realtimekit ?? {})) {
+		env[name] = {
+			type: "realtime-kit",
+			id: binding.app_id,
+			dev: { remote: isRemote(binding.remoteProxyConnectionString) },
+		};
+	}
 	for (const [name, binding] of Object.entries(worker.artifacts ?? {})) {
 		env[name] = {
 			type: "artifacts",
@@ -826,6 +841,7 @@ function addProductBindings(
 	addSingletonBinding(env, worker.images, "images", isRemote);
 	addSingletonBinding(env, worker.stream, "stream", isRemote);
 	addSingletonBinding(env, worker.media, "media", isRemote);
+	addSingletonBinding(env, worker.otlp, "otlp", isRemote);
 	if (worker.versionMetadata) {
 		env[worker.versionMetadata] = { type: "version-metadata" };
 	}
@@ -982,7 +998,7 @@ function addBrowserRenderingBinding(
 }
 
 function addSingletonBinding<
-	T extends "browser" | "images" | "stream" | "media",
+	T extends "browser" | "images" | "stream" | "media" | "otlp",
 >(
 	env: Env,
 	binding:

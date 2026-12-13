@@ -38,9 +38,12 @@ const reorderableBindings = {
 	analytics_engine_datasets: true,
 	unsafe_hello_world: true,
 	flagship: true,
+	realtimekit: true,
 	worker_loaders: true,
 	vpc_services: true,
 	vpc_networks: true,
+	oidc_tokens: true,
+	federated_credentials: true,
 
 	// Wrapper objects containing binding arrays
 	durable_objects: true,
@@ -58,6 +61,7 @@ const reorderableBindings = {
 	images: false,
 	stream: false,
 	media: false,
+	otlp: false,
 	version_metadata: false,
 	unsafe: false,
 	assets: false,
@@ -332,6 +336,12 @@ function removeRemoteConfigFieldFromBindings(normalizedConfig: Config): void {
 		);
 	}
 
+	if (normalizedConfig.realtimekit?.length) {
+		normalizedConfig.realtimekit = normalizedConfig.realtimekit.map(
+			({ remote: _, ...binding }) => binding
+		);
+	}
+
 	if (normalizedConfig.artifacts?.length) {
 		normalizedConfig.artifacts = normalizedConfig.artifacts.map(
 			({ remote: _, ...binding }) => binding
@@ -345,6 +355,7 @@ function removeRemoteConfigFieldFromBindings(normalizedConfig: Config): void {
 		"images",
 		"stream",
 		"media",
+		"otlp",
 	] as const;
 	for (const singleBindingField of singleBindingFields) {
 		if (

@@ -7,14 +7,14 @@ export default function () {
 
 	let label = "Built multiple-workers auth-service";
 	console.time(label);
-	childProcess.execSync("wrangler build", {
+	childProcess.execSync("cf build", {
 		cwd: path.join(__dirname, "auth-service"),
 	});
 	console.timeEnd(label);
 
 	label = "Built multiple-workers database-service";
 	console.time(label);
-	childProcess.execSync("wrangler build", {
+	childProcess.execSync("cf build", {
 		cwd: path.join(__dirname, "database-service"),
 	});
 	console.timeEnd(label);

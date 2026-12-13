@@ -1,6 +1,7 @@
 import { inspect } from "node:util";
 import chalk from "chalk";
 import { logger } from "../logger";
+import { escapeTerminalControls } from "../utils/escape-terminal-controls";
 import type {
 	AlarmEvent,
 	EmailEvent,
@@ -33,10 +34,12 @@ export function realishPrintLogs(data: WebSocket.RawData): void {
 
 	if (eventMessage.exceptions.length > 0) {
 		eventMessage.exceptions.forEach(({ name, message, stack }) => {
-			const errorLine = escapeTailText(
+			const errorLine = escapeTerminalControls(
 				`${name}: ${typeof message === "string" ? message : inspect(message)}`
 			);
-			logger.error(`${errorLine}${stack ? `\n${escapeTailText(stack)}` : ""}`);
+			logger.error(
+				`${errorLine}${stack ? `\n${escapeTerminalControls(stack)}` : ""}`
+			);
 		});
 	}
 }
@@ -45,7 +48,7 @@ export function prettyPrintLogs(data: WebSocket.RawData): void {
 	const eventMessage: TailEventMessage = JSON.parse(data.toString());
 
 	if (isScheduledEvent(eventMessage.event)) {
-		const cronPattern = escapeTailText(eventMessage.event.cron);
+		const cronPattern = escapeTerminalControls(eventMessage.event.cron);
 		const datetime = new Date(
 			eventMessage.event.scheduledTime
 		).toLocaleString();
@@ -53,7 +56,7 @@ export function prettyPrintLogs(data: WebSocket.RawData): void {
 
 		logger.log(`"${cronPattern}" @ ${datetime} - ${outcome}`);
 	} else if (isRequestEvent(eventMessage.event)) {
-		const requestMethod = escapeTailText(
+		const requestMethod = escapeTerminalControls(
 			eventMessage.event.request.method.toUpperCase()
 		);
 		const url = eventMessage.event?.request.url;
@@ -62,14 +65,14 @@ export function prettyPrintLogs(data: WebSocket.RawData): void {
 
 		logger.log(
 			url
-				? `${requestMethod} ${escapeTailText(url)} - ${outcome} @ ${datetime}`
+				? `${requestMethod} ${escapeTerminalControls(url)} - ${outcome} @ ${datetime}`
 				: `[missing request] - ${outcome} @ ${datetime}`
 		);
 	} else if (isEmailEvent(eventMessage.event)) {
 		const outcome = prettifyOutcome(eventMessage.outcome);
 		const datetime = new Date(eventMessage.eventTimestamp).toLocaleString();
-		const mailFrom = escapeTailText(eventMessage.event.mailFrom);
-		const rcptTo = escapeTailText(eventMessage.event.rcptTo);
+		const mailFrom = escapeTerminalControls(eventMessage.event.mailFrom);
+		const rcptTo = escapeTerminalControls(eventMessage.event.rcptTo);
 		const rawSize = eventMessage.event.rawSize;
 
 		logger.log(
@@ -89,7 +92,7 @@ export function prettyPrintLogs(data: WebSocket.RawData): void {
 			eventMessage.event.consumedEvents
 				.map((consumedEvent) => consumedEvent.scriptName)
 				.filter((scriptName): scriptName is string => !!scriptName)
-				.map(escapeTailText)
+				.map(escapeTerminalControls)
 		);
 
 		logger.log(
@@ -100,17 +103,17 @@ export function prettyPrintLogs(data: WebSocket.RawData): void {
 	} else if (isTailInfo(eventMessage.event)) {
 		if (eventMessage.event.type === "overload") {
 			logger.log(
-				`${chalk.red.bold(escapeTailText(eventMessage.event.message))}`
+				`${chalk.red.bold(escapeTerminalControls(eventMessage.event.message))}`
 			);
 		} else if (eventMessage.event.type === "overload-stop") {
 			logger.log(
-				`${chalk.yellow.bold(escapeTailText(eventMessage.event.message))}`
+				`${chalk.yellow.bold(escapeTerminalControls(eventMessage.event.message))}`
 			);
 		}
 	} else if (isQueueEvent(eventMessage.event)) {
 		const outcome = prettifyOutcome(eventMessage.outcome);
 		const datetime = new Date(eventMessage.eventTimestamp).toLocaleString();
-		const queueName = escapeTailText(eventMessage.event.queue);
+		const queueName = escapeTerminalControls(eventMessage.event.queue);
 		const batchSize = eventMessage.event.batchSize;
 		const batchSizeMsg = `${batchSize} message${batchSize !== 1 ? "s" : ""}`;
 
@@ -122,7 +125,7 @@ export function prettyPrintLogs(data: WebSocket.RawData): void {
 		const datetime = new Date(eventMessage.eventTimestamp).toLocaleString();
 
 		logger.log(
-			`${escapeTailText(String(eventMessage.entrypoint))}.${escapeTailText(eventMessage.event.rpcMethod)} - ${outcome} @ ${datetime}`
+			`${escapeTerminalControls(String(eventMessage.entrypoint))}.${escapeTerminalControls(eventMessage.event.rpcMethod)} - ${outcome} @ ${datetime}`
 		);
 	} else {
 		// Unknown event type
@@ -140,11 +143,11 @@ export function prettyPrintLogs(data: WebSocket.RawData): void {
 
 	if (eventMessage.exceptions.length > 0) {
 		eventMessage.exceptions.forEach((err) => {
-			const errorLine = escapeTailText(
+			const errorLine = escapeTerminalControls(
 				`${err.name}: ${typeof err.message === "string" ? err.message : inspect(err.message)}`
 			);
 			logger.error(
-				`${errorLine}${err.stack ? `\n${escapeTailText(err.stack)}` : ""}`
+				`${errorLine}${err.stack ? `\n${escapeTerminalControls(err.stack)}` : ""}`
 			);
 		});
 	}
@@ -154,18 +157,9 @@ export function jsonPrintLogs(data: WebSocket.RawData): void {
 	logger.json(JSON.parse(data.toString()));
 }
 
-/** Escape terminal controls while retaining readable multiline log output. */
-function escapeTailText(value: string): string {
-	return value.replace(
-		// eslint-disable-next-line no-control-regex -- Preserve tabs and line feeds, but render other terminal controls as text.
-		/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g,
-		(character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`
-	);
-}
-
 /** Non-string JSON values already receive escaped object formatting. */
 function escapeTailValue(value: unknown): unknown {
-	return typeof value === "string" ? escapeTailText(value) : value;
+	return typeof value === "string" ? escapeTerminalControls(value) : value;
 }
 
 function isRequestEvent(

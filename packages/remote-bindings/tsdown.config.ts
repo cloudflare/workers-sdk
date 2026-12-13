@@ -5,6 +5,9 @@ import { embedWorkersPlugin } from "./scripts/embed-workers.ts";
 export default defineConfig({
 	entry: {
 		index: "src/index.ts",
+		// Separate from the session code, which loads Miniflare, so packages
+		// can import it where they don't run remote bindings sessions
+		auth: "src/auth.ts",
 	},
 	platform: "node",
 	outDir: "dist",

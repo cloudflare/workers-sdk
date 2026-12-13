@@ -114,6 +114,13 @@ export function mapWorkerMetadataBindings(
 							};
 						}
 						break;
+					case "otlp":
+						{
+							configObj.otlp = {
+								binding: binding.name,
+							};
+						}
+						break;
 					case "r2_bucket":
 						{
 							configObj.r2_buckets = [
@@ -162,6 +169,16 @@ export function mapWorkerMetadataBindings(
 					case "flagship": {
 						configObj.flagship = [
 							...(configObj.flagship ?? []),
+							{
+								binding: binding.name,
+								app_id: binding.app_id,
+							},
+						];
+						break;
+					}
+					case "realtimekit": {
+						configObj.realtimekit = [
+							...(configObj.realtimekit ?? []),
 							{
 								binding: binding.name,
 								app_id: binding.app_id,
@@ -399,6 +416,9 @@ export function mapWorkerMetadataBindings(
 										limit: binding.simple.limit,
 										period: binding.simple.period,
 									},
+									...(binding.scope === "global"
+										? { scope: binding.scope }
+										: {}),
 								},
 							];
 						}
@@ -427,6 +447,27 @@ export function mapWorkerMetadataBindings(
 									{ binding: binding.name, network_id: binding.network_id },
 								];
 							}
+						}
+						break;
+					case "oidc_token":
+						{
+							configObj.oidc_tokens = [
+								...(configObj.oidc_tokens ?? []),
+								{
+									binding: binding.name,
+									audience: binding.audience,
+									...(binding.alg !== undefined && { alg: binding.alg }),
+								},
+							];
+						}
+						break;
+					case "federated_credential":
+						{
+							const { name, type: _type, ...credential } = binding;
+							configObj.federated_credentials = [
+								...(configObj.federated_credentials ?? []),
+								{ binding: name, ...credential },
+							];
 						}
 						break;
 					default: {

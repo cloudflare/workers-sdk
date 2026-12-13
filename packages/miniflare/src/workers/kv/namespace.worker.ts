@@ -102,11 +102,11 @@ async function processKeyValue(
 			`At least one of the requested keys corresponds to a non-${type} value`
 		);
 	}
-	if (val !== null && withMetadata) {
+	if (obj !== null && withMetadata) {
 		return [
 			{
 				value: val,
-				metadata: obj?.metadata ?? null,
+				metadata: obj.metadata ?? null,
 			},
 			size,
 		];
@@ -120,6 +120,19 @@ export class KVNamespaceObject extends MiniflareDurableObject {
 		// `KeyValueStorage` can only be constructed once `this.blob` is initialised
 		return (this.#storage ??= new KeyValueStorage(this));
 	}
+
+	@GET("/:key/metadata")
+	getMetadata: RouteHandler<KVParams> = (_req, params, url) => {
+		const key = decodeKey(params, url.searchParams);
+		validateKey(key);
+
+		const entry = this.storage.getKeyEntry(key);
+		if (entry === null) {
+			throw new HttpError(404, "Not Found");
+		}
+
+		return Response.json(entry.metadata ?? null);
+	};
 
 	@GET("/:key")
 	@POST("/bulk/get")

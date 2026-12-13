@@ -2,6 +2,7 @@ import type {
 	CacheOptions,
 	DurableObjectCodeUpdateStrategy,
 	Exports,
+	FederatedCredential,
 	LocalS3Credentials,
 	Observability,
 	Route,
@@ -175,6 +176,14 @@ export interface CfMediaBinding {
 }
 
 /**
+ * A binding that sends OpenTelemetry (OTLP) traces to Observability
+ */
+export interface CfOtlpBinding {
+	binding: string;
+	remote?: boolean;
+}
+
+/**
  * A binding to Cloudflare Stream
  */
 export interface CfStreamBinding {
@@ -307,6 +316,12 @@ export interface CfFlagship {
 	remote?: boolean;
 }
 
+export interface CfRealtimeKit {
+	binding: string;
+	app_id: string;
+	remote?: boolean;
+}
+
 export interface CfWorkerLoader {
 	binding: string;
 }
@@ -318,6 +333,7 @@ export interface CfRateLimit {
 		limit: number;
 		period: 10 | 60;
 	};
+	scope?: "global";
 }
 
 export interface CfHyperdrive {
@@ -374,6 +390,16 @@ export interface CfVpcNetwork {
 	network_id?: string;
 	remote?: boolean;
 }
+
+/** A binding that issues OIDC tokens for the Worker's identity, for one audience. */
+export interface CfOidcToken {
+	binding: string;
+	audience: string;
+	alg?: "ES256" | "RS256";
+}
+
+/** A binding that authenticates requests to a provider with credentials the Worker never holds. */
+export type CfFederatedCredential = FederatedCredential;
 
 export interface CfAnalyticsEngineDataset {
 	binding: string;

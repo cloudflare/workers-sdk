@@ -26,10 +26,9 @@ import {
 import type { Browser } from "@cloudflare/puppeteer";
 import type { AddressInfo } from "node:net";
 
-// The deadline tests import the source, where the embedded Worker and mdream's
-// WebAssembly don't load. They launch no Chrome and convert no Markdown, and
-// the Miniflare tests use the build, which these mocks don't touch.
-vi.mock("../../../src/plugins/browser-rendering/index", () => ({
+// The deadline tests import the source and launch no Chrome or convert any
+// Markdown. The Miniflare tests use the build, which these mocks don't touch.
+vi.mock("../../../src/plugins/browser-rendering/launch", () => ({
 	launchBrowser: vi.fn(),
 }));
 vi.mock(

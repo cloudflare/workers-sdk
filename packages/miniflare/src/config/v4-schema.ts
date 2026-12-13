@@ -402,11 +402,18 @@ const V4WorkerOptionsShapeSchema = z.object({
 	streamingTails: z.array(V4ServiceDesignatorSchema).optional(),
 	stripCfConnectingIp: z.boolean().default(true),
 	zone: z.string().optional(),
+	routeHostname: z.string().optional(),
 	/** Cloudflare Access authentication metadata exposed as `ctx.access` */
 	access: z
 		.object({
 			aud: z.string(),
 			identity: z.record(z.string(), z.unknown()).optional(),
+		})
+		.optional(),
+	imageUrlTransformations: z
+		.object({
+			enabled: z.boolean(),
+			allowedOrigins: z.array(z.string()).optional(),
 		})
 		.optional(),
 	unsafeBindings: z
@@ -640,6 +647,16 @@ const V4WorkerOptionsShapeSchema = z.object({
 			})
 		)
 		.optional(),
+	realtimekit: z
+		.record(
+			z.string(),
+			z.object({
+				app_id: z.string(),
+				remoteProxyConnectionString:
+					RemoteProxyConnectionStringSchema.optional(),
+			})
+		)
+		.optional(),
 	artifacts: z
 		.record(
 			z.string(),
@@ -652,6 +669,7 @@ const V4WorkerOptionsShapeSchema = z.object({
 		.optional(),
 	workerLoaders: z.record(z.string(), z.object({})).optional(),
 	media: V4RemoteBindingWithNameSchema.optional(),
+	otlp: V4RemoteBindingWithNameSchema.optional(),
 	versionMetadata: z.string().optional(),
 });
 
@@ -708,6 +726,8 @@ export const V4SharedOptionsSchema = z.object({
 	/** Project temp directory for plugin files; relative to cwd if not absolute. */
 	resourceTmpPath: z.string().optional(),
 	stripDisablePrettyError: z.boolean().default(true),
+	unsafeImageUrlTransformationsPassthrough: z.boolean().optional(),
+	unsafeImageUrlTransformationsFetchViaPublicUrl: z.boolean().optional(),
 	telemetry: z
 		.object({
 			enabled: z.boolean().default(false),
@@ -857,7 +877,9 @@ export type V4WorkerOptionsShape = {
 	streamingTails?: V4ServiceDesignator[];
 	stripCfConnectingIp?: boolean;
 	zone?: string;
+	routeHostname?: string;
 	access?: { aud: string; identity?: Record<string, unknown> };
+	imageUrlTransformations?: { enabled: boolean; allowedOrigins?: string[] };
 	unsafeBindings?: Array<{
 		name: string;
 		type: string;
@@ -991,9 +1013,11 @@ export type V4WorkerOptionsShape = {
 	>;
 	helloWorld?: Record<string, { enable_timer?: boolean }>;
 	flagship?: Record<string, { app_id: string } & V4RemoteBinding>;
+	realtimekit?: Record<string, { app_id: string } & V4RemoteBinding>;
 	artifacts?: Record<string, { namespace: string } & V4RemoteBinding>;
 	workerLoaders?: Record<string, Record<string, never>>;
 	media?: V4RemoteBindingWithName;
+	otlp?: V4RemoteBindingWithName;
 	versionMetadata?: string;
 };
 export type V4WorkerOptions = V4SourceOptions & V4WorkerOptionsShape;
@@ -1029,6 +1053,8 @@ export type V4SharedOptions = {
 	isolatedResourcePersistencePath?: string;
 	resourceTmpPath?: string;
 	stripDisablePrettyError?: boolean;
+	unsafeImageUrlTransformationsPassthrough?: boolean;
+	unsafeImageUrlTransformationsFetchViaPublicUrl?: boolean;
 	telemetry?: { enabled?: boolean; deviceId?: string };
 	publicUrl?: string;
 	containerEngine?:

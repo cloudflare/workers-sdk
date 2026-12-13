@@ -24,9 +24,12 @@ export function startRemoteProxySession(
 	bindings: StartDevWorkerInput["bindings"],
 	options: StartRemoteProxySessionOptions = {}
 ): Promise<RemoteProxySession> {
+	const { hook } = getDefaultRemoteBindingsAuth(undefined);
 	return startRemoteProxySessionFromPackage(bindings, {
 		...options,
-		auth: options.auth ?? getDefaultRemoteBindingsAuth(undefined).hook,
+		auth:
+			options.auth ??
+			(async () => hook({ complianceRegion: options.complianceRegion })),
 		// `cf-wrangler` runs under cf's auth, so name cf's commands
 		cliDisplayName: isCfAuthActive() ? "cf" : "Wrangler",
 		logger,

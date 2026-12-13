@@ -68,10 +68,14 @@ test("surfaces the response body when fetching Worker export types fails", async
 	);
 });
 
-function getWorkerSourcemap(userConfig: UserConfig) {
+function getWorkerSourcemap(
+	userConfig: UserConfig,
+	observability?: ResolvedWorkerConfig["observability"]
+) {
 	const options = createCloudflareEnvironmentOptions({
 		workerConfig: {
 			entrypoint: "./src/index.ts",
+			observability,
 		} as ResolvedWorkerConfig,
 		userConfig,
 		mode: "production",
@@ -84,10 +88,29 @@ function getWorkerSourcemap(userConfig: UserConfig) {
 }
 
 test.for([
-	{ label: "by default", userConfig: {}, expected: true },
+	{ label: "by default", userConfig: {}, expected: false },
+	{
+		label: "by default when observability is enabled",
+		userConfig: {},
+		observability: { enabled: true },
+		expected: true,
+	},
+	{
+		label: "by default when only logs are enabled",
+		userConfig: {},
+		observability: { logs: { enabled: true } },
+		expected: true,
+	},
+	{
+		label: "by default when observability is disabled",
+		userConfig: {},
+		observability: { enabled: false },
+		expected: false,
+	},
 	{
 		label: "from the environment's `build.sourcemap`",
 		userConfig: { environments: { worker: { build: { sourcemap: false } } } },
+		observability: { enabled: true },
 		expected: false,
 	},
 	{
@@ -105,8 +128,8 @@ test.for([
 	},
 ])(
 	"resolves the Worker environment's `build.sourcemap` $label",
-	({ userConfig, expected }, { expect }) => {
-		expect(getWorkerSourcemap(userConfig)).toBe(expected);
+	({ userConfig, observability, expected }, { expect }) => {
+		expect(getWorkerSourcemap(userConfig, observability)).toBe(expected);
 	}
 );
 

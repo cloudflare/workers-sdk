@@ -11,8 +11,10 @@ import { logger } from "../../logger";
 import { getMetricsConfig } from "../../metrics";
 import { getSourceMappedString } from "../../sourcemap";
 import { updateCheck } from "../../update-check";
+import { escapeTerminalControls } from "../../utils/escape-terminal-controls";
 import {
 	buildAssetOptions,
+	buildImageUrlTransformationsOptions,
 	buildMiniflareBindingOptions,
 	buildSitesOptions,
 	getDefaultProjectTmpPath,
@@ -45,6 +47,7 @@ import type { UUID } from "node:crypto";
 
 export {
 	buildAssetOptions,
+	buildImageUrlTransformationsOptions,
 	buildMiniflareBindingOptions,
 	getDefaultProjectTmpPath,
 	getIdentifier,
@@ -103,7 +106,12 @@ export interface ConfigBundle {
 	enableContainers: boolean;
 	// Zone to use for the CF-Worker header in outbound fetches
 	zone: string | undefined;
+	// Hostname of the Worker's first route, for `/cdn-cgi/image/` source checks
+	routeHostname: string | undefined;
 	access: Config["access"] | undefined;
+	imageUrlTransformations:
+		| NonNullable<Config["images"]>["url_transformations"]
+		| undefined;
 	sendMetrics: boolean | undefined;
 	// The stable, externally-reachable URL of the proxy server in front of
 	// this Miniflare instance (e.g. Wrangler's ProxyWorker URL).
@@ -299,7 +307,11 @@ export async function buildMiniflareOptions(
 				cronTriggers: config.crons,
 				outboundService: config.outboundService,
 				zone: config.zone,
+				routeHostname: config.routeHostname,
 				access: config.access?.dev,
+				imageUrlTransformations: buildImageUrlTransformationsOptions(
+					config.imageUrlTransformations
+				),
 				connectHandlers: config.connectHandlers,
 			},
 			...externalWorkers,
@@ -315,12 +327,17 @@ export async function buildMiniflareOptions(
  * @param structuredLog log to print
  */
 export function handleStructuredLogs({ level, message }: WorkerdStructuredLog) {
+	const displayMessage = escapeTerminalControls(
+		level === "warn" || level === "info" || level === "debug"
+			? message
+			: getSourceMappedString(message)
+	);
 	if (level === "warn") {
-		return logger.warn(message);
+		return logger.warn(displayMessage);
 	}
 
 	if (level === "info") {
-		return logger.info(message);
+		return logger.info(displayMessage);
 	}
 
 	if (level === "debug") {
@@ -332,12 +349,12 @@ export function handleStructuredLogs({ level, message }: WorkerdStructuredLog) {
 		// TODO: for the next major release we do want the debug logs to be logged at the debug level instead,
 		//       we should also introduce some mechanism to allows users to get their worker debug logs without
 		//       also getting all the wrangler debug logs
-		return logger.info(message);
+		return logger.info(displayMessage);
 	}
 
 	if (level === "error") {
-		return logger.error(getSourceMappedString(message));
+		return logger.error(displayMessage);
 	}
 
-	return logger.log(getSourceMappedString(message));
+	return logger.log(displayMessage);
 }

@@ -53,9 +53,26 @@ export interface Binding {
 		limit: number;
 		period: 10 | 60;
 	};
+	scope?: "global";
 	service_id?: string;
 	tunnel_id?: string;
 	network_id?: string;
+	audience?: string;
+	alg?: string;
+	// A federated_credential binding's provider and its fields.
+	provider?: string;
+	role_arn?: string;
+	region?: string;
+	workload_identity_provider?: string;
+	service_account?: string;
+	scopes?: string[];
+	subject?: string;
+	target_url?: string;
+	organization_id?: string;
+	federation_rule_id?: string;
+	service_account_id?: string;
+	workspace_id?: string;
+	identity_provider_id?: string;
 	destination?: string;
 	staging?: boolean;
 	enable_timer?: boolean;

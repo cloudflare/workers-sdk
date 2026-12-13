@@ -45,6 +45,12 @@ function getKVKeyUrl(keyName: string): URL {
 	return url;
 }
 
+function getKVKeyMetadataUrl(keyName: string): URL {
+	const url = new URL(`http://kv/${encodeURIComponent(keyName)}/metadata`);
+	url.searchParams.set(KVParams.URL_ENCODED, "true");
+	return url;
+}
+
 async function sendKVRequest(
 	c: AppContext,
 	namespaceId: string,
@@ -394,6 +400,32 @@ export async function getKVValue(
 }
 
 /**
+ * Read key metadata
+ *
+ * @see https://developers.cloudflare.com/api/resources/kv/subresources/namespaces/subresources/metadata/methods/get/
+ */
+export async function getKVKeyMetadata(
+	c: AppContext,
+	namespaceId: string,
+	keyName: string
+) {
+	const response = await sendKVRequest(
+		c,
+		namespaceId,
+		getKVKeyMetadataUrl(keyName)
+	);
+	if (!response.ok) {
+		return toKVErrorResponse(
+			response,
+			response.status === 404 ? KV_ERROR_KEY_NOT_FOUND : 10000
+		);
+	}
+
+	const metadata = await response.json();
+	return c.json(wrapResponse(metadata));
+}
+
+/**
  * Write key-value pair with optional metadata
  *
  * @see https://developers.cloudflare.com/api/resources/kv/subresources/namespaces/subresources/values/methods/update/
@@ -493,17 +525,15 @@ export async function bulkGetKVValues(c: AppContext, body: BulkGetBody) {
 	if (!namespace_id) {
 		return errorResponse(400, 10000, "Missing namespace_id parameter");
 	}
-	const { keys } = body;
-
 	const response = await sendKVRequest(c, namespace_id, "http://kv/bulk/get", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ keys }),
+		body: JSON.stringify(body),
 	});
 	if (!response.ok) {
 		return toKVErrorResponse(response);
 	}
-	const values = (await response.json()) as Record<string, string | null>;
+	const values = (await response.json()) as Record<string, unknown>;
 	return c.json(wrapResponse({ values }));
 }
 

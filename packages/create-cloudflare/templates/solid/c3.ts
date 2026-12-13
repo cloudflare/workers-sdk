@@ -5,7 +5,7 @@ import {
 	transformFile,
 } from "@cloudflare/shared-ast-primitives";
 import { runFrameworkGenerator } from "frameworks/index";
-import { usesTypescript } from "helpers/files";
+import { usesTypescript, writeFile } from "helpers/files";
 import { detectPackageManager } from "helpers/packageManagers";
 import * as recast from "recast";
 import type { TemplateConfig } from "../../src/templates";
@@ -27,7 +27,7 @@ const configure = async (ctx: C3Context) => {
 
 	updateStatus(`Updating configuration in ${blue(filePath)}`);
 
-	transformFile(filePath, {
+	const code = transformFile(filePath, {
 		visitCallExpression: function (n) {
 			const callee = n.node.callee as recast.types.namedTypes.Identifier;
 			if (callee.name !== "nitro") {
@@ -52,6 +52,9 @@ const configure = async (ctx: C3Context) => {
 			return false;
 		},
 	});
+	if (code !== null) {
+		writeFile(filePath, code);
+	}
 };
 
 const config: TemplateConfig = {

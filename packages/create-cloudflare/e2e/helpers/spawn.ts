@@ -37,6 +37,9 @@ function getSpawnEnv(logStream: Writable, env: NodeJS.ProcessEnv | undefined) {
 		}).env,
 		PNPM_HOME: join(cache, "pnpm"),
 		YARN_CACHE_FOLDER: join(cache, "yarn"),
+		// Generators such as create-hono download archives into an XDG cache.
+		// Concurrent attempts must not extract an archive another is still writing.
+		XDG_CACHE_HOME: join(cache, "xdg"),
 	};
 }
 

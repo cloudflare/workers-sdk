@@ -128,6 +128,7 @@ export function getAssetsConfig(
 				headers: parseHeaders(headersContents),
 				headersFile,
 				logger,
+				mode: "workers-static-assets",
 			}).headers
 		);
 

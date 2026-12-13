@@ -6,8 +6,8 @@ import {
 	UserError,
 	truncate,
 } from "@cloudflare/workers-utils";
+import { fetch } from "@cloudflare/workers-utils/http-transport";
 import prettyBytes from "pretty-bytes";
-import { fetch } from "undici";
 import {
 	createAlias,
 	createCommand,

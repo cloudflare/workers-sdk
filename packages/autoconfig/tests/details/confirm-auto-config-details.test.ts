@@ -1,11 +1,15 @@
 import { NpmPackageManager } from "@cloudflare/workers-utils";
+import { mockConsoleMethods } from "@cloudflare/workers-utils/test-helpers";
 import { describe, test, vi } from "vitest";
 import { confirmAutoConfigDetails } from "../../src/details";
 import { Astro } from "../../src/frameworks/astro";
+import { NextJs } from "../../src/frameworks/next";
 import { Static } from "../../src/frameworks/static";
 import { createMockContext } from "../helpers/mock-context";
 
 describe("autoconfig details - confirmAutoConfigDetails()", () => {
+	const std = mockConsoleMethods();
+
 	describe("interactive mode", () => {
 		test("no modifications applied", async ({ expect }) => {
 			const noModifyContext = createMockContext({
@@ -53,6 +57,38 @@ describe("autoconfig details - confirmAutoConfigDetails()", () => {
 				  "workerName": "worker-name",
 				}
 			`);
+		});
+
+		test("explains why only the Worker name can change for a Next.js static export", async ({
+			expect,
+		}) => {
+			const context = createMockContext({
+				dialogs: {
+					confirm: vi.fn().mockResolvedValue(true),
+					prompt: vi.fn().mockResolvedValue("new-name"),
+					select: vi.fn(),
+				},
+			});
+			const details = {
+				workerName: "my-worker",
+				buildCommand: "npm run build",
+				outputDir: "site output",
+				projectPath: "<PROJECT_PATH>",
+				configured: false as const,
+				framework: new NextJs({ id: "next", name: "Next.js" }),
+				staticSite: { outputDir: "site output" },
+				packageManager: NpmPackageManager,
+			};
+
+			expect(await confirmAutoConfigDetails(details, context)).toEqual({
+				...details,
+				workerName: "new-name",
+			});
+			expect(std.out).toContain(
+				"For Next.js static exports, setup uses the detected build command and output directory. You can only change the Worker name here."
+			);
+			expect(context.dialogs.prompt).toHaveBeenCalledTimes(1);
+			expect(context.dialogs.select).not.toHaveBeenCalled();
 		});
 
 		test("settings can be updated in a plain static site without a framework nor a build script", async ({
@@ -104,6 +140,7 @@ describe("autoconfig details - confirmAutoConfigDetails()", () => {
 				    "type": "npm",
 				  },
 				  "projectPath": "<PROJECT_PATH>",
+				  "staticSite": {},
 				  "workerName": "new-name",
 				}
 			`);
@@ -158,6 +195,7 @@ describe("autoconfig details - confirmAutoConfigDetails()", () => {
 				    "type": "npm",
 				  },
 				  "projectPath": "<PROJECT_PATH>",
+				  "staticSite": undefined,
 				  "workerName": "my-astro-worker",
 				}
 			`);
@@ -193,6 +231,38 @@ describe("autoconfig details - confirmAutoConfigDetails()", () => {
 
 			expect(updatedAutoConfigDetails.framework?.id).toBe("nuxt");
 			expect(updatedAutoConfigDetails.framework?.name).toBe("Nuxt");
+		});
+
+		test("the Wrangler config's Worker name can be kept even if a new name couldn't use it", async ({
+			expect,
+		}) => {
+			const modifyContext = createMockContext({
+				dialogs: {
+					confirm: vi.fn().mockResolvedValue(true),
+					prompt: vi.fn().mockResolvedValue("store_api"),
+					select: vi.fn().mockResolvedValue("static"),
+				},
+			});
+
+			await confirmAutoConfigDetails(
+				{
+					workerName: "store_api",
+					wranglerConfig: { name: "store_api" },
+					projectPath: "<PROJECT_PATH>",
+					configured: false,
+					framework: new Static({ id: "static", name: "Static" }),
+					outputDir: "./public",
+					packageManager: NpmPackageManager,
+				},
+				modifyContext
+			);
+
+			const validate = vi.mocked(modifyContext.dialogs.prompt).mock
+				.calls[0]?.[1]?.validate;
+			expect(validate?.("store_api")).toBe(true);
+			expect(validate?.("other_api")).toBe(
+				"Project names must only contain lowercase characters, numbers, and dashes."
+			);
 		});
 	});
 

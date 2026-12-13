@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { buildAndWriteContainerOutput } from "@cloudflare/containers-shared";
+import { UserError } from "@cloudflare/workers-utils";
 import { runInTempDir, seed } from "@cloudflare/workers-utils/test-helpers";
 import { describe, it, vi } from "vitest";
 import { mockConsoleMethods } from "./helpers/mock-console";
@@ -21,11 +22,12 @@ vi.mock("@cloudflare/containers-shared", async (importOriginal) => {
 	};
 });
 
-vi.mock("../type-generation/runtime", () => ({
-	generateRuntimeTypes: vi.fn().mockResolvedValue({
-		runtimeHeader: "// Runtime types generated for test",
-		runtimeTypes: "declare type BuildRuntimeType = true;",
-	}),
+vi.mock("@cloudflare/runtime-types", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@cloudflare/runtime-types")>()),
+	appendRuntimeTypes: vi.fn(
+		async (content: string) =>
+			`${content}\ndeclare type BuildRuntimeType = true;`
+	),
 }));
 
 const WORKER_NAME = "build-output-test-worker";
@@ -99,10 +101,10 @@ describe("wrangler build --experimental-cf-build-output", () => {
 		expect(manifest.type).toBe("complete");
 		expect(manifest.mainModule).toBe("index.js");
 		expect(manifest.modules["index.js"]).toEqual({ type: "esm" });
-		expect(manifest.modules["index.js.map"]).toEqual({ type: "sourcemap" });
+		expect(manifest.modules["index.js.map"]).toBeUndefined();
 
 		expect(fs.existsSync(bundlePath("index.js"))).toBe(true);
-		expect(fs.existsSync(bundlePath("index.js.map"))).toBe(true);
+		expect(fs.existsSync(bundlePath("index.js.map"))).toBe(false);
 		const generatedTypes = fs.readFileSync(
 			path.resolve(".cloudflare/types/index.d.ts"),
 			"utf8"
@@ -121,6 +123,7 @@ describe("wrangler build --experimental-cf-build-output", () => {
 			"cloudflare.config.ts": `export default { worker: {
 				name: "${WORKER_NAME}",
 				compatibilityDate: "2026-05-18",
+				observability: { enabled: true },
 				entrypoint: "./src/index.ts",
 			} };`,
 			"src/index.ts": `import { greet } from "./lib/greet";
@@ -154,6 +157,7 @@ describe("wrangler build --experimental-cf-build-output", () => {
 			"app/cloudflare.config.ts": `export default { worker: {
 				name: "${WORKER_NAME}",
 				compatibilityDate: "2026-05-18",
+				observability: { enabled: true },
 				entrypoint: "./src/index.js",
 			} };`,
 			"app/src/index.js": `import { greet } from "../../shared/greet.js";
@@ -180,6 +184,7 @@ describe("wrangler build --experimental-cf-build-output", () => {
 			"cloudflare.config.ts": `export default { worker: {
 				name: "${WORKER_NAME}",
 				compatibilityDate: "2026-05-18",
+				observability: { enabled: true },
 				entrypoint: "./dist/worker/index.js",
 			} };`,
 			"wrangler.config.ts": `export default {
@@ -233,6 +238,7 @@ describe("wrangler build --experimental-cf-build-output", () => {
 			"cloudflare.config.ts": `export default { worker: {
 				name: "${WORKER_NAME}",
 				compatibilityDate: "2026-05-18",
+				observability: { enabled: true },
 				entrypoint: "./dist/index.js",
 			} };`,
 			"wrangler.config.ts": `export default {
@@ -261,6 +267,7 @@ describe("wrangler build --experimental-cf-build-output", () => {
 			"app/cloudflare.config.ts": `export default { worker: {
 				name: "${WORKER_NAME}",
 				compatibilityDate: "2026-05-18",
+				observability: { enabled: true },
 				entrypoint: "./dist/index.js",
 			} };`,
 			"app/wrangler.config.ts": `export default {
@@ -417,6 +424,7 @@ describe("wrangler build --experimental-cf-build-output", () => {
 			"public/_headers": "/* X-Test: yes",
 			"public/_redirects": "/old /new 301",
 			"public/.assetsignore": "secrets.txt",
+			"public/secrets.txt": "excluded",
 		});
 
 		await runWrangler(
@@ -435,6 +443,27 @@ describe("wrangler build --experimental-cf-build-output", () => {
 		expect(fs.readFileSync(assetsPath(".assetsignore"), "utf8")).toBe(
 			"secrets.txt"
 		);
+		expect(fs.existsSync(assetsPath("secrets.txt"))).toBe(false);
+	});
+
+	it("reports an invalid assets ignore file as a user error", async ({
+		expect,
+	}) => {
+		await seed({
+			"cloudflare.config.ts": `export default { worker: {
+				name: "${WORKER_NAME}",
+				compatibilityDate: "2026-05-18",
+			} };`,
+			"wrangler.config.ts": `export default { assetsDirectory: "./public" };`,
+			"public/index.html": "<h1>static</h1>",
+		});
+		fs.writeFileSync("public/.assetsignore", Buffer.from([0xff]));
+
+		await expect(
+			runWrangler(
+				"build --experimental-new-config --experimental-cf-build-output"
+			)
+		).rejects.toBeInstanceOf(UserError);
 	});
 
 	it("emits an assets-only Worker (no bundle, no manifest)", async ({
@@ -470,6 +499,7 @@ describe("wrangler build --experimental-cf-build-output", () => {
 			"cloudflare.config.ts": `export default { worker: {
 				name: "${WORKER_NAME}",
 				compatibilityDate: "2026-05-18",
+				observability: { enabled: true },
 				entrypoint: "./src/index.js",
 			} };`,
 			"wrangler.config.ts": `export default {
@@ -492,13 +522,14 @@ describe("wrangler build --experimental-cf-build-output", () => {
 		expect(manifest.modules["index.js.map"]).toBeUndefined();
 	});
 
-	it("does not write source maps when `uploadSourceMaps` is disabled", async ({
+	it("does not write source maps when `uploadSourceMaps` is disabled, even with observability enabled", async ({
 		expect,
 	}) => {
 		await seed({
 			"cloudflare.config.ts": `export default { worker: {
 				name: "${WORKER_NAME}",
 				compatibilityDate: "2026-05-18",
+				observability: { enabled: true },
 				entrypoint: "./src/index.js",
 			} };`,
 			"wrangler.config.ts": `export default {

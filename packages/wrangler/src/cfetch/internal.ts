@@ -10,8 +10,9 @@ import {
 	sanitizeHeaders,
 	UserError,
 } from "@cloudflare/workers-utils";
+import { fetch } from "@cloudflare/workers-utils/http-transport";
 import Cloudflare from "cloudflare";
-import { fetch, FormData, Headers, Request, Response } from "undici";
+import { FormData, Headers, Request, Response } from "undici";
 import { version as wranglerVersion } from "../../package.json";
 import { logger } from "../logger";
 import { loginOrRefreshIfRequired, requireApiToken } from "../user";
@@ -84,7 +85,7 @@ export function createCloudflareClient(complianceConfig: ComplianceConfig) {
 
 			await logRequest(request, init);
 
-			const response = await fetch(request);
+			const response = await fetch(request, { dispatcher: init?.dispatcher });
 			await logResponse(response);
 			return response;
 		},

@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { updateStatus } from "@cloudflare/cli-shared-helpers";
@@ -10,6 +10,7 @@ import * as recast from "recast";
 import dedent from "ts-dedent";
 import { Framework } from "./framework-class";
 import { installCloudflareVitePlugin } from "./utils/vite-plugin";
+import { WRANGLER_VITE_PLUGIN_VERSION_RANGE } from "./utils/vite-plugin-version";
 import type {
 	ConfigurationOptions,
 	ConfigurationResults,
@@ -38,6 +39,7 @@ export class Waku extends Framework {
 				packageManager: packageManager.type,
 				projectPath,
 				isWorkspaceRoot,
+				version: WRANGLER_VITE_PLUGIN_VERSION_RANGE,
 			});
 
 			await createWakuServerFile(projectPath);
@@ -108,7 +110,7 @@ async function updateWakuConfig(projectPath: string) {
 
 	updateStatus(`Updating Waku configuration in ${blue(wakuConfigPath)}`);
 
-	transformFile(wakuConfigPath, {
+	const code = transformFile(wakuConfigPath, {
 		visitProgram(n) {
 			// Add an import of the @cloudflare/vite-plugin
 			// ```
@@ -190,6 +192,9 @@ async function updateWakuConfig(projectPath: string) {
 			this.traverse(n);
 		},
 	});
+	if (code !== null) {
+		writeFileSync(wakuConfigPath, code);
+	}
 }
 
 function isViteProp(

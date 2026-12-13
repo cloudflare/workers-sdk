@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { endSection } from "@cloudflare/cli-shared-helpers";
 import { brandColor } from "@cloudflare/cli-shared-helpers/colors";
 import {
@@ -5,6 +6,7 @@ import {
 	runCommand,
 } from "@cloudflare/cli-shared-helpers/command";
 import { spinner } from "@cloudflare/cli-shared-helpers/interactive";
+import { installPackages } from "@cloudflare/cli-shared-helpers/packages";
 import { transformFile } from "@cloudflare/shared-ast-primitives";
 import * as recast from "recast";
 import * as typescriptParser from "recast/parsers/typescript";
@@ -21,6 +23,7 @@ export class Qwik extends Framework {
 		projectPath,
 		dryRun,
 		packageManager,
+		isWorkspaceRoot,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		if (!dryRun) {
 			// Add the workers integration
@@ -36,6 +39,15 @@ export class Qwik extends Framework {
 			];
 			endSection(`Running ${quoteShellArgs(cmd)}`);
 			await runCommand(cmd);
+
+			// Qwik's starter uses TypeScript 5.4, which cannot compile Workers
+			// types v5. Reinstall the adapter's compatible types after setup.
+			// Keep the range in sync with packages/create-cloudflare/templates/qwik/workers/c3.ts.
+			await installPackages(
+				packageManager.type,
+				["@cloudflare/workers-types@^4.20251228.0"],
+				{ cwd: projectPath, dev: true, isWorkspaceRoot }
+			);
 
 			addBindingsProxy(projectPath);
 		}
@@ -86,7 +98,7 @@ function addBindingsProxy(projectPath: string) {
 		).program as Program
 	).body;
 
-	transformFile("vite.config.ts", {
+	const code = transformFile("vite.config.ts", {
 		// Insert the env declaration after the last import (but before the rest of the body)
 		visitProgram: function (n) {
 			const lastImportIndex = n.node.body.findLastIndex(
@@ -131,6 +143,9 @@ function addBindingsProxy(projectPath: string) {
 			return false;
 		},
 	});
+	if (code !== null) {
+		writeFileSync("vite.config.ts", code);
+	}
 
 	s.stop(`${brandColor("updated")} \`vite.config.ts\``);
 }

@@ -131,9 +131,15 @@ describe("helpIfErrorIsSizeOrScriptStartup", () => {
 			}
 		`);
 
-		const profileDirectories = await readdir(
-			path.join(projectRoot, ".wrangler", "tmp")
-		);
+		// Each temporary directory has an owner file alongside it, so count only
+		// the directories.
+		const profileDirectories = (
+			await readdir(path.join(projectRoot, ".wrangler", "tmp"), {
+				withFileTypes: true,
+			})
+		)
+			.filter((entry) => entry.isDirectory())
+			.map((entry) => entry.name);
 		expect(profileDirectories).toHaveLength(1);
 		await expect(
 			readFile(

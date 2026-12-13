@@ -90,7 +90,7 @@ describe("codemod runner", () => {
 			 * This migration needs manual work. Resolve every TODO in this file, then remove the error below.
 			 */
 			/**
-			 * TODO(@cloudflare): cf migrate: No package.json was found. Create or locate the package that owns this Worker, then install \`cf@latest\` and \`@cloudflare/vite-plugin@^2.0.0-rc.0\` as dev dependencies before using the generated configuration.
+			 * TODO(@cloudflare): cf migrate: No package.json was found. Create or locate the package that owns this Worker, then install \`cf@latest\` and \`@cloudflare/vite-plugin@^2.0.0\` as dev dependencies before using the generated configuration.
 			 */
 			throw new Error("Migration incomplete. Resolve every cf migrate TODO in \`cloudflare.config.ts\`.");
 
@@ -411,6 +411,27 @@ export default defineWorkersProject({
 		);
 	});
 
+	it("migrates a Wrangler config in a dirty worktree when forced", async ({
+		expect,
+	}) => {
+		const cwd = await createProject({
+			"wrangler.jsonc": JSON.stringify({
+				compatibility_date: "2026-09-24",
+				main: "src/index.ts",
+				name: "runner-test",
+			}),
+		});
+		await execFileAsync("git", ["init", "--quiet"], { cwd });
+
+		const result = await runCodemod("wrangler-to-cf", {
+			cwd,
+			dryRun: false,
+			force: true,
+		});
+
+		expect(result.changedFiles).toEqual(["cloudflare.config.ts"]);
+	});
+
 	it("renames the package in package.json outside dependency groups", async ({
 		expect,
 	}) => {
@@ -615,7 +636,7 @@ export default defineWorkersProject({
 		const cwd = await createProject({
 			"package.json": JSON.stringify({
 				devDependencies: {
-					"@cloudflare/vite-plugin": "^2.0.0-rc.0",
+					"@cloudflare/vite-plugin": "^2.0.0",
 					cf: "1.0.0",
 				},
 				name: "dry-run-test",

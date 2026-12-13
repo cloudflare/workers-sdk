@@ -86,7 +86,7 @@ const updateNuxtConfig = () => {
 		b.arrayExpression([b.stringLiteral("nitro-cloudflare-dev")])
 	);
 
-	transformFile(configFile, {
+	const code = transformFile(configFile, {
 		visitCallExpression: function (n) {
 			const callee = n.node.callee as recast.types.namedTypes.Identifier;
 			if (callee.name === "defineNuxtConfig") {
@@ -99,6 +99,9 @@ const updateNuxtConfig = () => {
 			return this.traverse(n);
 		},
 	});
+	if (code !== null) {
+		writeFile(configFile, code);
+	}
 
 	s.stop(`${brandColor(`updated`)} ${dim(`\`${configFile}\``)}`);
 };

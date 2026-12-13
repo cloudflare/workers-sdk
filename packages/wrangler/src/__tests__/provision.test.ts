@@ -258,6 +258,79 @@ describe("resource provisioning", () => {
 		);
 	});
 
+	it.for(["deploy", "versions upload"])(
+		"shows how to recover from an R2 bucket name conflict during %s",
+		async (command, { expect }) => {
+			writeWranglerConfig({
+				main: "index.js",
+				r2_buckets: [{ binding: "R2", jurisdiction: "eu" }],
+			});
+			mockGetSettings();
+			msw.use(
+				http.get("*/accounts/:accountId/r2/buckets", () =>
+					HttpResponse.json(createFetchResult({ buckets: [] }))
+				),
+				http.post("*/accounts/:accountId/r2/buckets", () =>
+					HttpResponse.json(
+						createFetchResult(null, false, [
+							{ code: 10004, message: "Bucket already exists." },
+						]),
+						{ status: 409 }
+					)
+				)
+			);
+
+			await expect(runWrangler(`${command} --x-provision --x-auto-create`))
+				.rejects.toMatchInlineSnapshot(`
+				[Error: Couldn't provision R2 Bucket binding "R2" for Worker "test-name".
+				The R2 Bucket "test-name-r2" already exists. A previous deploy may have created it before the Worker upload failed.
+
+				Look for it with \`wrangler r2 bucket info test-name-r2 --jurisdiction eu\`
+
+				If this is the R2 Bucket you want, set 'bucket_name' to "test-name-r2" on the "R2" binding in your project config. Otherwise, set a valid, unused name. Then retry your command.]
+			`);
+		}
+	);
+
+	it("shows the full KV conflict error with a copyable namespace ID", async ({
+		expect,
+	}) => {
+		writeWranglerConfig({
+			main: "index.js",
+			kv_namespaces: [{ binding: "STATE" }],
+		});
+		mockGetSettings();
+		mockListKVNamespacesRequest(expect, {
+			title: "test-name-state",
+			id: "existing-kv-id",
+		});
+		msw.use(
+			http.post("*/accounts/:accountId/storage/kv/namespaces", () =>
+				HttpResponse.json(
+					createFetchResult(null, false, [
+						{
+							code: 10014,
+							message:
+								"A namespace with this account ID and title already exists",
+						},
+					]),
+					{ status: 400 }
+				)
+			)
+		);
+
+		await expect(runWrangler("deploy --x-provision --x-auto-create")).rejects
+			.toMatchInlineSnapshot(`
+			[Error: Couldn't provision KV Namespace binding "STATE" for Worker "test-name".
+			The KV Namespace "test-name-state" already exists. A previous deploy may have created it before the Worker upload failed.
+			Existing resource ID: \`existing-kv-id\`
+
+			Look for it with \`wrangler kv namespace list\`
+
+			If this is the resource you want, set 'id' on the "STATE" binding in your project config to the ID above. To use a new resource, create one with an unused name using \`wrangler kv namespace create <new-title>\` and set 'id' to the returned ID. Then retry your command.]
+		`);
+	});
+
 	it("warns after a successful deploy when every provisionable binding skipped provisioning", async ({
 		expect,
 	}) => {
@@ -751,7 +824,7 @@ describe("resource provisioning", () => {
 					{
 						name: "D1",
 						type: "d1",
-						id: "existing-d1-id",
+						database_id: "existing-d1-id",
 					},
 				],
 			});
@@ -874,7 +947,7 @@ describe("resource provisioning", () => {
 					{
 						name: "D1",
 						type: "d1",
-						id: "existing-d1-id-1",
+						database_id: "existing-d1-id-1",
 					},
 				],
 			});
@@ -1007,7 +1080,7 @@ describe("resource provisioning", () => {
 					{
 						name: "D1",
 						type: "d1",
-						id: "new-d1-id",
+						database_id: "new-d1-id",
 					},
 				],
 			});
@@ -1170,7 +1243,7 @@ describe("resource provisioning", () => {
 					{
 						name: "D1",
 						type: "d1",
-						id: "new-d1-id",
+						database_id: "new-d1-id",
 					},
 				],
 			});
@@ -1290,8 +1363,8 @@ describe("resource provisioning", () => {
 			});
 			mockUploadWorkerRequest({
 				expectedBindings: [
-					{ name: "NEW", type: "d1", id: "new-d1-id" },
-					{ name: "EXISTING", type: "d1", id: "generated-id" },
+					{ name: "NEW", type: "d1", database_id: "new-d1-id" },
+					{ name: "EXISTING", type: "d1", database_id: "generated-id" },
 				],
 			});
 
@@ -1384,7 +1457,7 @@ describe("resource provisioning", () => {
 					{
 						name: "D1",
 						type: "d1",
-						id: "new-d1-id",
+						database_id: "new-d1-id",
 					},
 				],
 			});
@@ -1500,7 +1573,7 @@ describe("resource provisioning", () => {
 				mockUploadWorkerRequest({
 					expectedBindings: [
 						{ name: "KV", type: "kv_namespace", namespace_id: "new-kv-id" },
-						{ name: "D1", type: "d1", id: "existing-d1-id" },
+						{ name: "D1", type: "d1", database_id: "existing-d1-id" },
 					],
 				});
 
@@ -1607,7 +1680,7 @@ describe("resource provisioning", () => {
 					{
 						name: "D1",
 						type: "d1",
-						id: "test-name-d1-id",
+						database_id: "test-name-d1-id",
 					},
 				],
 			});
@@ -1766,7 +1839,7 @@ describe("resource provisioning", () => {
 					{
 						name: "D1",
 						type: "d1",
-						id: "new-d1-id",
+						database_id: "new-d1-id",
 					},
 				],
 			});
@@ -1829,7 +1902,7 @@ describe("resource provisioning", () => {
 					{
 						name: "D1",
 						type: "d1",
-						id: "new-d1-id",
+						database_id: "new-d1-id",
 					},
 				],
 			});
@@ -1996,7 +2069,7 @@ describe("resource provisioning", () => {
 					{
 						name: "D1",
 						type: "d1",
-						id: "new-d1-id",
+						database_id: "new-d1-id",
 					},
 				],
 			});
@@ -2201,7 +2274,7 @@ describe("resource provisioning", () => {
 					{
 						name: "DB_NAME",
 						type: "d1",
-						id: "existing-d1-id",
+						database_id: "existing-d1-id",
 					},
 				],
 			});

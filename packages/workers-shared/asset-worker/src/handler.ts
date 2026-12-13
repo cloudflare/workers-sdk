@@ -25,7 +25,7 @@ import {
 import type { Analytics, ServedBy } from "./analytics";
 import type { NormalizedAssetConfig } from "./types";
 import type EntrypointType from "./worker";
-import type { Env } from "./worker";
+import type { SharedBindings } from "./worker";
 
 export const REDIRECTS_VERSION = 1;
 export const HEADERS_VERSION = 2;
@@ -39,7 +39,7 @@ export type AssetIntentWithResolver = AssetIntent & { resolver: Resolver };
 
 const getResponseOrAssetIntent = async (
 	request: Request,
-	env: Env,
+	env: SharedBindings,
 	configuration: NormalizedAssetConfig,
 	exists: typeof EntrypointType.prototype.unstable_exists,
 	originalDecodedPathname: string,
@@ -175,7 +175,7 @@ const getResponseOrAssetIntent = async (
  * Proxied rewrites are claimed as 404s unless the caller explicitly opts out.
  */
 function noIntent(
-	env: Env,
+	env: SharedBindings,
 	analytics: Analytics | undefined,
 	configuration: NormalizedAssetConfig,
 	decodedPathname: string,
@@ -203,7 +203,7 @@ function noIntent(
 const resolveAssetIntentToResponse = async (
 	assetIntent: AssetIntentWithResolver,
 	request: Request,
-	env: Env,
+	env: SharedBindings,
 	configuration: NormalizedAssetConfig,
 	getByETag: typeof EntrypointType.prototype.unstable_getByETag,
 	analytics: Analytics
@@ -283,7 +283,7 @@ function getRequestBasePath(
 
 export const canFetch = async (
 	request: Request,
-	env: Env,
+	env: SharedBindings,
 	configuration: NormalizedAssetConfig,
 	exists: typeof EntrypointType.prototype.unstable_exists
 ): Promise<boolean> => {
@@ -323,7 +323,7 @@ export const canFetch = async (
 
 export const handleRequest = async (
 	request: Request,
-	env: Env,
+	env: SharedBindings,
 	configuration: NormalizedAssetConfig,
 	exists: typeof EntrypointType.prototype.unstable_exists,
 	getByETag: typeof EntrypointType.prototype.unstable_getByETag,
@@ -1166,7 +1166,7 @@ const encodePath = (pathname: string) => {
 };
 
 const handleRedirects = (
-	env: Env,
+	env: SharedBindings,
 	request: Request,
 	configuration: NormalizedAssetConfig,
 	host: string,

@@ -11,7 +11,7 @@ Project scaffolding CLI for Cloudflare Workers. Main source entry: `src/cli.ts`.
 - `templates/` — Scaffolding templates (excluded from linting and most formatting)
 - `src/wrangler/` — Wrangler config, login, and account helpers
 - `src/cf/` — Helpers for projects configured by `cloudflare.config.ts`, which use the `cf` CLI instead of Wrangler (detected with `usesCfCli`)
-- `scripts/build.ts` — esbuild-based build → `dist/cli.js`
+- `scripts/build.mts` — esbuild-based build → `dist/cli.js`
 
 ## BUILD
 

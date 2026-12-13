@@ -1,8 +1,10 @@
 // oxlint-disable typescript/no-explicit-any -- needed in type utilities
 
 import type {
+	FederatedCredentialProvider,
 	JsonBinding,
 	K2Producer,
+	OtlpIngester,
 	TextBinding,
 	TypedAiBinding,
 	TypedKvBinding,
@@ -56,6 +58,14 @@ type ExtractInstance<T, TInstance> =
 // Maps binding definitions to their corresponding Cloudflare runtime types.
 // ═══════════════════════════════════════════════════════════════════════════
 
+/** The runtime type of each `federated-credential` provider. */
+interface FederatedCredentialTypeMap {
+	aws: AwsCredentialBinding;
+	gcp: GcpCredentialBinding;
+	anthropic: AnthropicCredentialBinding;
+	openai: OpenAiCredentialBinding;
+}
+
 /**
  * Mapping from binding type literals to Cloudflare runtime types.
  *
@@ -74,9 +84,11 @@ type ExtractInstance<T, TInstance> =
  * binding interfaces in `./bindings.ts` (`ImagesBinding`, `MediaBinding`,
  * `StreamBinding`) share names with ambient globals — importing those local
  * types into this file silently shadows the globals and breaks `InferEnv`.
- * Only import the `Typed*Binding`, `JsonBinding`, and `TextBinding` interfaces
- * from `./bindings` (their names do not collide with ambient globals); never
- * widen the import to a wildcard or to the plain `*Binding` interfaces.
+ * Only import the `Typed*Binding`, `JsonBinding`, and `TextBinding` interfaces,
+ * runtime interfaces that workers-types doesn't define yet (`K2Producer`,
+ * `OtlpIngester`), and `FederatedCredentialProvider` from `./bindings` (their
+ * names do not collide with ambient globals); never widen the import to a
+ * wildcard or to the plain `*Binding` interfaces.
  */
 interface BindingTypeMap<TBinding> {
 	k2: K2Producer;
@@ -89,6 +101,11 @@ interface BindingTypeMap<TBinding> {
 		: Pipeline;
 	queue: TBinding extends TypedQueueBinding<infer T> ? Queue<T> : Queue;
 	text: TBinding extends TextBinding<infer T> ? T : never;
+	"federated-credential": TBinding extends {
+		provider: infer TProvider extends FederatedCredentialProvider;
+	}
+		? FederatedCredentialTypeMap[TProvider]
+		: never;
 
 	// Non-parameterized bindings
 	"agent-memory": AgentMemoryNamespace;
@@ -108,8 +125,11 @@ interface BindingTypeMap<TBinding> {
 	logfwdr: any;
 	media: MediaBinding;
 	"mtls-certificate": Fetcher;
+	"oidc-token": OidcTokenBinding;
+	otlp: OtlpIngester;
 	"rate-limit": RateLimit;
 	r2: R2Bucket;
+	"realtime-kit": RealtimeKitBinding;
 	secret: string;
 	"secrets-store-secret": SecretsStoreSecret;
 	"send-email": SendEmail;
@@ -312,8 +332,8 @@ type MergeEnv<TEnv> = {
  *
  * @example
  * ```typescript
- * import { defineWorker, bindings } from "@cloudflare/config";
- * import type { InferEnv, UnwrapConfig } from "@cloudflare/config";
+ * import { defineWorker, bindings } from "cf/config";
+ * import type { InferEnv, UnwrapConfig } from "cf/config";
  *
  * const config = defineWorker({
  *   env: {
@@ -333,14 +353,13 @@ export type InferEnv<TUnwrappedConfig> = MergeEnv<ExtractEnv<TUnwrappedConfig>>;
  * Infer the Durable Object namespace names from a Worker config's exports.
  * Returns a union of export names that declare a *live* Durable Object —
  * `type: "durable-object"` with `state` either omitted, `"created"`, or
- * `"expecting-transfer"`. Tombstone entries (`deleted`, `renamed`,
- * `transferred`) are excluded because they retire the namespace and a
- * binding to a tombstoned class would fail at deploy time.
+ * `"expecting-transfer"`. Deleted, renamed, and transferred classes are
+ * excluded because a binding to them would fail at deploy time.
  *
  * @example
  * ```typescript
- * import { defineWorker } from "@cloudflare/config";
- * import type { InferDurableNamespaces, UnwrapConfig } from "@cloudflare/config";
+ * import { defineWorker } from "cf/config";
+ * import type { InferDurableNamespaces, UnwrapConfig } from "cf/config";
  *
  * const config = defineWorker({
  *   exports: {
@@ -350,7 +369,7 @@ export type InferEnv<TUnwrappedConfig> = MergeEnv<ExtractEnv<TUnwrappedConfig>>;
  * });
  *
  * type WorkerConfig = UnwrapConfig<typeof config>;
- * // Inferred as: "MyDurableObject" (the deleted tombstone is excluded)
+ * // Inferred as: "MyDurableObject" (the deleted class is excluded)
  * type DurableNamespaces = InferDurableNamespaces<WorkerConfig>;
  * ```
  */
