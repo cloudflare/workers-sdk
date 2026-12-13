@@ -693,7 +693,7 @@ function resolveWorker(
 	};
 }
 
-const CONFIG_FILENAME = "cloudflare.config.ts";
+export const CONFIG_FILENAME = "cloudflare.config.ts";
 const WRANGLER_CONFIG_FILENAMES = [
 	"wrangler.json",
 	"wrangler.jsonc",

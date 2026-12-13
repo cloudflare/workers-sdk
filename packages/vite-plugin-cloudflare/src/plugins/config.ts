@@ -12,6 +12,7 @@ import {
 } from "../cloudflare-environment";
 import { assertIsNotPreview } from "../context";
 import {
+	CONFIG_FILENAME,
 	type AssetsOnlyResolvedConfig,
 	type WorkersResolvedConfig,
 } from "../plugin-config";
@@ -125,6 +126,8 @@ export const configPlugin = createPlugin("config", (ctx) => {
  * serve them over HTTP. Vite applies the same list when an environment reads a module from disk, so
  * without this plugin a Worker fails to load a module that it shares with the config. The `load`
  * hook runs after other plugins' and reads only the files that Vite would otherwise read itself.
+ * It covers ordinary imports: Vite rejects denied files imported with queries such as `?raw` before
+ * any `load` hook runs.
  */
 export const configDependenciesPlugin = createPlugin(
 	"config-dependencies",
@@ -142,8 +145,18 @@ export const configDependenciesPlugin = createPlugin(
 					}
 
 					const filePath = normalizePath(cleanUrl(id));
+					// The config file itself stays denied; only the modules it imports are loaded here
+					const configFilePath = normalizePath(
+						path.resolve(ctx.resolvedViteConfig.root, CONFIG_FILENAME)
+					);
+					if (filePath === configFilePath) {
+						return;
+					}
+
 					for (const configPath of ctx.resolvedPluginConfig.configPaths) {
 						if (normalizePath(configPath) === filePath) {
+							// Vite registers the files it reads with its watcher, so do the same
+							this.addWatchFile(configPath);
 							return fsp.readFile(configPath, "utf-8");
 						}
 					}
