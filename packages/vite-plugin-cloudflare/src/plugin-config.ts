@@ -5,6 +5,7 @@ import {
 	DEFAULT_WORKER_DIRECTORY_NAME,
 	normalizeDirectoryName,
 } from "@cloudflare/build-output-utils";
+import { quoteShellArgs } from "@cloudflare/cli-shared-helpers/command";
 import {
 	generateTypes,
 	CloudflareConfigSchema,
@@ -729,8 +730,12 @@ async function loadCloudflareConfig(options: {
 			fs.existsSync(path.resolve(options.root, filename))
 		);
 		if (wranglerConfigFilename !== undefined) {
+			const wranglerConfigPath = path.resolve(
+				options.root,
+				wranglerConfigFilename
+			);
 			throw new Error(
-				`Found \`${wranglerConfigFilename}\` but no \`${CONFIG_FILENAME}\`. The Cloudflare Vite plugin no longer reads Wrangler configuration files, so this configuration would be ignored. Run \`npx cf migrate --bundler vite\` to generate \`${CONFIG_FILENAME}\`.`
+				`Found \`${wranglerConfigFilename}\` but no \`${CONFIG_FILENAME}\`. The Cloudflare Vite plugin no longer reads Wrangler configuration files, so this configuration would be ignored. Run \`npx cf migrate --wrangler-config ${quoteShellArgs([wranglerConfigPath])}\` to generate \`${CONFIG_FILENAME}\`.`
 			);
 		}
 		return;
