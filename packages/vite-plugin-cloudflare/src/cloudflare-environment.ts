@@ -464,6 +464,49 @@ export function applyWorkerEsbuildSupported(
 	}
 }
 
+/**
+ * The dependency optimizer bundles with `platform: "neutral"`, which gives the
+ * bundler no `mainFields`. It then ignores a package's `main` field and can
+ * only resolve a directory through an `index.*` file, so a `require()` of a
+ * package directory such as `require("../..")` fails to resolve even though a
+ * Worker build resolves it. Unless the optimizer's `mainFields` is set, which
+ * includes an empty list, it follows the environment's `resolve.mainFields` in
+ * the same order as a Worker build, with `main` as the final fallback.
+ *
+ * This runs once the config is resolved, so that a value set in the Vite config
+ * or by another plugin is never merged with, or overwritten by, the default.
+ */
+export function applyWorkerOptimizerMainFields(
+	resolvedViteConfig: vite.ResolvedConfig,
+	environmentNames: Iterable<string>
+): void {
+	for (const environmentName of environmentNames) {
+		const environment = resolvedViteConfig.environments[environmentName];
+		if (!environment) {
+			continue;
+		}
+
+		const mainFields = [...environment.resolve.mainFields];
+		if (!mainFields.includes("main")) {
+			mainFields.push("main");
+		}
+
+		const optimizeDeps = environment.optimizeDeps;
+		if (isRolldown) {
+			optimizeDeps.rolldownOptions ??= {};
+			optimizeDeps.rolldownOptions.resolve ??= {};
+			optimizeDeps.rolldownOptions.resolve.mainFields ??= mainFields;
+		} else {
+			/* eslint-disable-next-line @typescript-eslint/no-deprecated --
+				We only reach this on Vite 6 and 7, where `esbuildOptions` is the live option.
+				Vite 8 deprecates it in favour of `rolldownOptions`. */
+			optimizeDeps.esbuildOptions ??= {};
+			/* eslint-disable-next-line @typescript-eslint/no-deprecated -- as above */
+			optimizeDeps.esbuildOptions.mainFields ??= mainFields;
+		}
+	}
+}
+
 export function initRunners(
 	resolvedPluginConfig: WorkersResolvedConfig,
 	viteDevServer: vite.ViteDevServer,

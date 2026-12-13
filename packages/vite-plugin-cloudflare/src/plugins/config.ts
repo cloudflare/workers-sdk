@@ -6,6 +6,7 @@ import {
 import { normalizePath } from "vite";
 import {
 	applyWorkerEsbuildSupported,
+	applyWorkerOptimizerMainFields,
 	cloudflareBuiltInModules,
 	createCloudflareEnvironmentOptions,
 } from "../cloudflare-environment";
@@ -109,10 +110,15 @@ export const configPlugin = createPlugin("config", (ctx) => {
 				environmentNameToWorkerMap,
 				environmentNameToChildEnvironmentNamesMap,
 			} = ctx.resolvedPluginConfig;
-			applyWorkerEsbuildSupported(resolvedViteConfig, [
+			const workerEnvironmentNames = [
 				...environmentNameToWorkerMap.keys(),
 				...[...environmentNameToChildEnvironmentNamesMap.values()].flat(),
-			]);
+			];
+			applyWorkerEsbuildSupported(resolvedViteConfig, workerEnvironmentNames);
+			applyWorkerOptimizerMainFields(
+				resolvedViteConfig,
+				workerEnvironmentNames
+			);
 		},
 	};
 });
