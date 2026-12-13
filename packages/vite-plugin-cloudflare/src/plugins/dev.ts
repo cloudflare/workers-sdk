@@ -234,6 +234,9 @@ export async function configureDevServer(
 	// Vite serves files in the public directory for any request method, but the
 	// asset Worker only serves GET and HEAD requests and answers others with a 405.
 	// Send other requests for public files to the Workers before Vite serves them.
+	// This runs before Vite's internal middleware and before middleware added by
+	// plugins listed after this one. Requests matching `server.proxy` are left to
+	// Vite, without calling a `bypass` callback, which then handles them as before.
 	viteDevServer.middlewares.use(
 		function cloudflarePublicFileMiddleware(req, res, next) {
 			if (
