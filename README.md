@@ -51,6 +51,8 @@ Visit the official Workers documentation [here](https://developers.cloudflare.co
 
 - [Getting Started](https://developers.cloudflare.com/workers/get-started/guide/)
 - [How Workers works](https://developers.cloudflare.com/workers/reference/how-workers-works/)
+- [Cloudflare CLI (`cf`)](https://developers.cloudflare.com/cf/)
+- [Migrate a Wrangler project](https://developers.cloudflare.com/cf/wrangler/migrate/)
 - [Wrangler CLI](https://developers.cloudflare.com/workers/wrangler/)
 - [Observability](https://developers.cloudflare.com/workers/observability/)
 - [Platform](https://developers.cloudflare.com/workers/platform/)

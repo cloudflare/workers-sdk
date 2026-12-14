@@ -50,15 +50,13 @@ jobs:
           NODE_ENV: "production"
           CI_OS: ${{ runner.os }}
 
-      - name: Deploy Wrangler DevTools preview
+      - name: Deploy Chrome DevTools preview
         if: contains(github.event.*.labels.*.name, 'preview:chrome-devtools-patches')
         run: |
-          output=$(pnpm --filter @cloudflare/chrome-devtools-patches run deploy:preview)
-          echo "Command output: $output"
-          echo "Extracting deployed URL from command output"
-          url=$(echo "$output" | sed -nE "s/.*Version Preview URL: ([^[:space:]]+).*/\1/p")
-          echo "Extracted URL: $url"
-          echo "VITE_DEVTOOLS_PREVIEW_URL=$url" >> $GITHUB_ENV
+          output_file=$(mktemp "$RUNNER_TEMP/devtools-preview.XXXXXX")
+          WRANGLER_OUTPUT_FILE_PATH="$output_file" pnpm --filter @cloudflare/chrome-devtools-patches run deploy:preview
+          url=$(jq -er 'select(.type == "version-upload") | .preview_url | select(type == "string" and length > 0)' "$output_file")
+          echo "VITE_DEVTOOLS_PREVIEW_URL=$url" >> "$GITHUB_ENV"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 

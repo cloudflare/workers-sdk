@@ -9,7 +9,7 @@ async function processJob(env: Env, job: QueueJob) {
 }
 
 export default {
-	async fetch(request, env, ctx) {
+	async fetch(request, env, ctx): Promise<Response> {
 		const { pathname } = new URL(request.url);
 		if (request.method === "GET") {
 			const value = await env.QUEUE_RESULTS.get(pathname, "stream");

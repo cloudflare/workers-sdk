@@ -1,7 +1,7 @@
 import image from "./image.png?inline";
 
 export default {
-	async fetch(request, env) {
+	async fetch(request, env): Promise<Response> {
 		const url = new URL(request.url);
 
 		// We return a 404 here to test that valid /cdn-cgi/ routes are handled earlier

@@ -13,7 +13,7 @@ export class MyDurableObject extends DurableObject {
 }
 
 export default {
-	async fetch(request, __, ctx) {
+	async fetch(request, __, ctx): Promise<Response> {
 		const url = new URL(request.url);
 
 		switch (url.pathname) {

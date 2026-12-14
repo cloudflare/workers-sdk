@@ -1,5 +1,5 @@
 export default {
-	async fetch(request, env, _ctx) {
+	async fetch(request, env, _ctx): Promise<Response> {
 		return Response.json(await env.IMAGES.info(request.body!));
 	},
 } satisfies ExportedHandler<Env>;
