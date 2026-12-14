@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, writeFileSync, mkdirSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "vitest";
@@ -317,6 +317,83 @@ describe("loadSourceMaps for WebAssembly modules", () => {
 			expect(loadSourceMaps(main, [wasm], {}, { strict: false })).toEqual([]);
 		}
 	);
+
+	// Creating symlinks on Windows needs extra privileges.
+	it.skipIf(process.platform === "win32")(
+		"won't follow a link in the module's directory to a file outside it, unless not strict",
+		({ expect }) => {
+			const dir = createTempDir();
+			mkdirSync(path.join(dir, "pkg"));
+			writeFileSync(path.join(dir, "private.json"), validSourceMap);
+			symlinkSync(
+				path.join(dir, "private.json"),
+				path.join(dir, "pkg", "index_bg.wasm.map")
+			);
+			const main = makeModule("index.js", path.join(dir, "index.js"), "");
+			const wasm = makeWasmModule(
+				"index_bg.wasm",
+				path.join(dir, "pkg", "index_bg.wasm"),
+				"index_bg.wasm.map"
+			);
+
+			expect(() => loadSourceMaps(main, [wasm], {})).toThrow(
+				"expected a file in the module's directory"
+			);
+			expect(loadSourceMaps(main, [wasm], {}, { strict: false })).toEqual([]);
+		}
+	);
+
+	it("decodes escapes in the sourceMappingURL", ({ expect }) => {
+		const dir = createTempDir();
+		writeFileSync(path.join(dir, "index bg.wasm.map"), validSourceMap);
+		const main = makeModule("index.js", path.join(dir, "index.js"), "");
+		const wasm = makeWasmModule(
+			"index_bg.wasm",
+			path.join(dir, "index_bg.wasm"),
+			"index%20bg.wasm.map"
+		);
+
+		expect(
+			loadSourceMaps(main, [wasm], {}).map((sourceMap) => sourceMap.name)
+		).toEqual(["index_bg.wasm.map"]);
+	});
+
+	it("keeps null sources and ignores a null sourceRoot", ({ expect }) => {
+		const dir = createTempDir();
+		const map = {
+			version: 3,
+			sourceRoot: null,
+			sources: ["./src/lib.rs", null],
+			names: [],
+			mappings: "gBAAA",
+		};
+		writeFileSync(path.join(dir, "index_bg.wasm.map"), JSON.stringify(map));
+		const main = makeModule("index.js", path.join(dir, "index.js"), "");
+		const wasm = makeWasmModule(
+			"index_bg.wasm",
+			path.join(dir, "index_bg.wasm"),
+			"index_bg.wasm.map"
+		);
+
+		const [uploaded] = loadSourceMaps(main, [wasm], {});
+		expect(JSON.parse(uploaded.content.toString())).toMatchObject({
+			sourceRoot: null,
+			sources: ["src/lib.rs", null],
+		});
+
+		const outDir = path.join(dir, "out");
+		const [written] = loadSourceMaps(
+			main,
+			[wasm],
+			{},
+			{
+				sourceMapDirectory: outDir,
+			}
+		);
+		const relocated = JSON.parse(written.content.toString());
+		expect(relocated.sources).toEqual(["../src/lib.rs", null]);
+		expect(relocated).not.toHaveProperty("sourceRoot");
+	});
 
 	it("throws on a data URL", ({ expect }) => {
 		const dir = createTempDir();
