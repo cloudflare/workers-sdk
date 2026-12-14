@@ -49,7 +49,7 @@ export default class CustomAssetWorker extends AssetWorkerInner<Env> {
 	}
 	override async unstable_exists(pathname: string, request?: Request) {
 		// We need this regex to avoid getting `//` as a pathname, which results in an invalid URL. Should this be fixed upstream?
-		const url = new URL(pathname.replace(/^\/{2,}/, "/"), UNKNOWN_HOST);
+		const resolvedPathname = pathname.replace(/^\/{2,}/, "/");
 		const method = request?.method.toUpperCase();
 
 		// Vite answers GET and HEAD requests for a file in the public directory
@@ -57,8 +57,12 @@ export default class CustomAssetWorker extends AssetWorkerInner<Env> {
 		// methods. Reporting them lets its own method check answer 405, as it does
 		// for the same file once deployed.
 		if (method !== undefined && method !== "GET" && method !== "HEAD") {
+			// This pathname is decoded, so it is passed as a query parameter, where a
+			// `%`, `#` or `?` in a file name survives the round trip through a URL.
+			const publicFileUrl = new URL("/", UNKNOWN_HOST);
+			publicFileUrl.searchParams.set("pathname", resolvedPathname);
 			const publicFileResponse =
-				await this.env.__VITE_PUBLIC_FILE_EXISTS__.fetch(url);
+				await this.env.__VITE_PUBLIC_FILE_EXISTS__.fetch(publicFileUrl);
 			const publicFilePath = (await publicFileResponse.json()) as string | null;
 
 			if (publicFilePath !== null) {
@@ -66,7 +70,9 @@ export default class CustomAssetWorker extends AssetWorkerInner<Env> {
 			}
 		}
 
-		const response = await this.env.__VITE_HTML_EXISTS__.fetch(url);
+		const response = await this.env.__VITE_HTML_EXISTS__.fetch(
+			new URL(resolvedPathname, UNKNOWN_HOST)
+		);
 
 		return response.json() as Promise<string | null>;
 	}

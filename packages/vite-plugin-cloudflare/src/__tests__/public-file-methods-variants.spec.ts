@@ -93,6 +93,32 @@ test("rejects a non-GET request for a public file whose name needs percent-encod
 	}
 });
 
+test.for([
+	{ fileName: "100%.svg", pathname: "/100%25.svg" },
+	{ fileName: "hash#name.svg", pathname: "/hash%23name.svg" },
+	{ fileName: "query?name.svg", pathname: "/query%3Fname.svg" },
+])(
+	"rejects a non-GET request for a public file named $fileName",
+	async ({ fileName, pathname }, { expect }) => {
+		await writePublicFile(fileName);
+		await writeConfig(
+			`export default { worker: {
+	name: "public-file-encoded-name",
+	compatibilityDate: "2024-12-30",
+	assets: {},
+} };`
+		);
+
+		const { server, url } = await startServer();
+		try {
+			const post = await fetch(new URL(pathname, url), { method: "POST" });
+			expect(post.status).toBe(405);
+		} finally {
+			await server.close();
+		}
+	}
+);
+
 test("rejects a non-GET request for a public file a Worker forwards to the ASSETS binding", async ({
 	expect,
 }) => {

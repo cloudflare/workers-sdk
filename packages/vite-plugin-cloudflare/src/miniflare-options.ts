@@ -379,14 +379,12 @@ export async function getDevMiniflareOptions(
 					__VITE_PUBLIC_FILE_EXISTS__: {
 						type: "fetcher",
 						handler: async (request) => {
+							// The asset worker asks about a decoded pathname, which it passes
+							// as a query parameter so that it survives the URL.
+							const pathname = new URL(request.url).searchParams.get(
+								"pathname"
+							);
 							const { publicDir } = resolvedViteConfig;
-							let pathname: string;
-							try {
-								// The asset worker looks files up by their decoded pathname.
-								pathname = decodeURIComponent(new URL(request.url).pathname);
-							} catch {
-								return MiniflareResponse.json(null);
-							}
 
 							// Vite serves files from the public directory itself, so the
 							// asset worker only reports them for the methods Vite would
@@ -394,6 +392,7 @@ export async function getDevMiniflareOptions(
 							// `unstable_exists()` override in `workers/asset-worker`.
 							if (
 								publicDir &&
+								pathname !== null &&
 								(await isFileWithExactPath(publicDir, pathname))
 							) {
 								return MiniflareResponse.json(
