@@ -4,6 +4,7 @@ import { runCommand } from "@cloudflare/cli-shared-helpers/command";
 import { runFrameworkGenerator } from "frameworks/index";
 import { usesTypescript } from "helpers/files";
 import { detectPackageManager } from "helpers/packageManagers";
+import { usesCfCli } from "../../../src/cf/config";
 import type { TemplateConfig } from "../../../src/templates";
 import type { C3Context, PackageJson } from "types";
 
@@ -63,12 +64,17 @@ const config: TemplateConfig = {
 	path: "templates/astro/workers",
 	generate,
 	configure,
-	transformPackageJson: async (pkgJson: PackageJson, ctx: C3Context) => ({
-		scripts: {
-			deploy: `astro build && wrangler deploy`,
-			preview: `astro build && astro preview`,
-			...(usesTypescript(ctx) && { "cf-typegen": `wrangler types` }),
-		},
-	}),
+	transformPackageJson: async (pkgJson: PackageJson, ctx: C3Context) => {
+		const useCf = usesCfCli(ctx.project.path);
+		return {
+			scripts: {
+				deploy: useCf ? "cf deploy" : "astro build && wrangler deploy",
+				preview: "astro build && astro preview",
+				...(usesTypescript(ctx) && {
+					"cf-typegen": useCf ? "cf workers types" : "wrangler types",
+				}),
+			},
+		};
+	},
 };
 export default config;
