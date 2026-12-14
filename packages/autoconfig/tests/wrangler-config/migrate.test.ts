@@ -5,6 +5,7 @@ import {
 	readFile,
 	readdir,
 	rmdir,
+	symlink,
 	unlink,
 	writeFile,
 } from "node:fs/promises";
@@ -2115,5 +2116,81 @@ describe("migrateBundler with a deploy redirect", () => {
 
 		expect(followUp?.message).toContain("`production`");
 		expect(followUp?.message).toContain("worker.entrypoint");
+	});
+
+	it("suggests a setting for only the mode a generated config was built for", async ({
+		expect,
+	}) => {
+		const cwd = await createRedirectedProject(
+			{ env: { production: {} }, main: "src/index.ts" },
+			{ assets: { directory: "../client" }, targetEnvironment: "production" }
+		);
+
+		const { followUp } = await migrateProject(cwd);
+
+		expect(followUp?.message).toContain('ctx.mode === "production"');
+		expect(followUp?.message).not.toContain("export default { assetsDirectory");
+	});
+
+	it("notes when only a named environment can be built", async ({ expect }) => {
+		const cwd = await createRedirectedProject(
+			{ env: { production: { main: "src/index.ts" } } },
+			{ main: "worker.mjs", targetEnvironment: "production" }
+		);
+
+		const { result } = await migrateProject(cwd);
+
+		expect(result.followUps).toContainEqual(
+			expect.objectContaining({
+				blocking: false,
+				code: "deploy-redirect-default-mode",
+			})
+		);
+		expect(result.status).toBe("complete");
+	});
+
+	it("doesn't follow a symlink out of the project", async ({ expect }) => {
+		const elsewhere = await createProject({
+			"wrangler.json": JSON.stringify({
+				assets: { directory: "client" },
+				compatibility_date: "2026-12-01",
+				name: "docs-worker",
+			}),
+		});
+		const cwd = await createRedirectedProject({ main: "src/index.ts" }, "none");
+		await symlink(elsewhere, path.join(cwd, "dist"), "dir");
+		await mkdir(path.join(cwd, ".wrangler/deploy"), { recursive: true });
+		await writeFile(
+			path.join(cwd, ".wrangler/deploy/config.json"),
+			JSON.stringify({ configPath: "../../dist/wrangler.json" })
+		);
+
+		const { followUp } = await migrateProject(cwd);
+
+		expect(followUp).toBeUndefined();
+	});
+
+	it("follows a redirect to a directory whose name starts with ..", async ({
+		expect,
+	}) => {
+		const cwd = await createRedirectedProject({ main: "src/index.ts" }, "none");
+		await mkdir(path.join(cwd, ".wrangler/deploy"), { recursive: true });
+		await mkdir(path.join(cwd, "..generated"), { recursive: true });
+		await writeFile(
+			path.join(cwd, "..generated/wrangler.json"),
+			JSON.stringify({
+				assets: { directory: "client" },
+				compatibility_date: "2026-12-01",
+				name: "docs-worker",
+			})
+		);
+		await writeFile(
+			path.join(cwd, ".wrangler/deploy/config.json"),
+			JSON.stringify({ configPath: "../../..generated/wrangler.json" })
+		);
+
+		const { followUp } = await migrateProject(cwd);
+
+		expect(followUp?.message).toContain("assetsDirectory");
 	});
 });
