@@ -1,6 +1,6 @@
-import commonModule from "./middleware/common.module.template";
-import jsonModule from "./middleware/definitions/json.module.template";
-import loaderModule from "./middleware/loader.module.template";
+import commonModule from "./middleware/common.module.template?raw";
+import jsonModule from "./middleware/definitions/json.module.template?raw";
+import loaderModule from "./middleware/loader.module.template?raw";
 
 const encoder = new TextEncoder();
 
