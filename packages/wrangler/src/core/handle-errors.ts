@@ -25,7 +25,10 @@ import { captureGlobalException } from "../sentry";
 import { getAuthFromEnv } from "../user";
 import { whoami } from "../user/whoami";
 import { logDidYouMean } from "../utils/did-you-mean";
-import { logPossibleBugMessage } from "../utils/logPossibleBugMessage";
+import {
+	getPossibleBugNotes,
+	logPossibleBugMessage,
+} from "../utils/logPossibleBugMessage";
 import type { ReadConfigCommandArgs } from "../config";
 import type { ComplianceConfig } from "@cloudflare/workers-utils";
 
@@ -576,9 +579,7 @@ export async function handleError(
 		}
 		await whoami(complianceConfig, accountTag, configAccountId);
 	} else if (e instanceof ParseError) {
-		e.notes.push({
-			text: "\nIf you think this is a bug, please open an issue at: https://github.com/cloudflare/workers-sdk/issues/new/choose",
-		});
+		e.notes.push(...(await getPossibleBugNotes()));
 		logger.error(e);
 	} else if (e instanceof JsonFriendlyFatalError) {
 		logger.log(e.message);
@@ -622,9 +623,7 @@ export async function handleError(
 				text: `The API responded with a "Retry-After" header indicating you should wait ${Math.ceil(retryAfterMs / 1000)} second(s) before retrying.`,
 			});
 		}
-		notes.push({
-			text: "\nIf you think this is a bug, please open an issue at: https://github.com/cloudflare/workers-sdk/issues/new/choose",
-		});
+		notes.push(...(await getPossibleBugNotes()));
 		logger.error(
 			new APIError({
 				text: `A request to the Cloudflare API failed.`,

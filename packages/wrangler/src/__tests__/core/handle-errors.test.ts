@@ -1,5 +1,7 @@
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { AuthenticationError } from "@cloudflare/workers-auth/wrangler";
 import { APIError, ParseError } from "@cloudflare/workers-utils";
+import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { Cloudflare } from "cloudflare";
 import { beforeEach, describe, it, vi } from "vitest";
 import {
@@ -413,6 +415,116 @@ describe("handleError", () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	describe("bug-reporting guidance", () => {
+		runInTempDir();
+
+		const errorCases = [
+			{
+				name: "API errors",
+				createError: () =>
+					new APIError({
+						text: "Service binding references a missing Worker.",
+						notes: [],
+						status: 400,
+						telemetryMessage: false,
+					}),
+			},
+			{
+				name: "parse errors",
+				createError: () =>
+					new ParseError({
+						text: "Invalid configuration.",
+						telemetryMessage: false,
+					}),
+			},
+			{
+				name: "SDK errors",
+				createError: () =>
+					new Cloudflare.APIError(
+						400,
+						{
+							errors: [
+								{ message: "Service binding references a missing Worker." },
+							],
+						},
+						"Service binding references a missing Worker.",
+						{}
+					),
+			},
+			{
+				name: "unexpected errors",
+				createError: () => new Error("Unexpected failure."),
+			},
+		];
+
+		it.for(errorCases)(
+			"keeps the Wrangler issue link for $name in other projects",
+			async ({ createError }, { expect }) => {
+				await handleError(createError(), {}, []);
+
+				const output = std.err + std.out + std.warn;
+				expect(output).toContain(
+					"https://github.com/cloudflare/workers-sdk/issues/new/choose"
+				);
+				expect(output).not.toContain("opennextjs-cloudflare/issues");
+				expect(output).not.toContain("vinext");
+			}
+		);
+
+		describe("OpenNext projects", () => {
+			beforeEach(() => {
+				writeFileSync("next.config.mjs", "export default {};");
+				writeFileSync("open-next.config.ts", "export default {};");
+				mkdirSync("node_modules/@opennextjs/cloudflare", { recursive: true });
+				writeFileSync(
+					"node_modules/@opennextjs/cloudflare/package.json",
+					JSON.stringify({
+						name: "@opennextjs/cloudflare",
+						version: "1.14.4",
+					})
+				);
+			});
+
+			it.for(errorCases)(
+				"uses the OpenNext issue link and recommends vinext for $name",
+				async ({ createError }, { expect }) => {
+					// OpenNext invokes Wrangler with this set, bypassing deployment delegation.
+					vi.stubEnv("OPEN_NEXT_DEPLOY", "true");
+					await handleError(createError(), {}, []);
+
+					const output = std.err + std.out + std.warn;
+					expect(output).toContain(
+						"https://github.com/opennextjs/opennextjs-cloudflare/issues/new/choose"
+					);
+					expect(output).toContain(
+						"We recommend using vinext instead of OpenNext"
+					);
+					expect(output).toContain("https://github.com/cloudflare/vinext");
+					expect(output).not.toContain("workers-sdk/issues");
+				}
+			);
+
+			it.for([
+				"next.config.mjs",
+				"open-next.config.ts",
+				"node_modules/@opennextjs/cloudflare/package.json",
+			])(
+				"keeps the Wrangler issue link when %s is missing",
+				async (file, { expect }) => {
+					rmSync(file);
+					await handleError(errorCases[0].createError(), {}, []);
+
+					const output = std.err + std.out + std.warn;
+					expect(output).toContain(
+						"https://github.com/cloudflare/workers-sdk/issues/new/choose"
+					);
+					expect(output).not.toContain("opennextjs-cloudflare/issues");
+					expect(output).not.toContain("vinext");
+				}
+			);
+		});
 	});
 
 	describe("SSL/TLS certificate errors", () => {
