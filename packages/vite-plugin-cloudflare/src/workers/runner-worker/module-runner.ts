@@ -141,7 +141,7 @@ export class __VITE_RUNNER_OBJECT__ extends DurableObject<WrapperEnv> {
 	/**
 	 * Sends data to the Vite dev server via the WebSocket for a specific environment.
 	 */
-	send(environmentName: string, data: string): void {
+	async send(environmentName: string, data: string): Promise<void> {
 		const webSocket = this.#webSockets.get(environmentName);
 
 		if (!webSocket) {
@@ -205,7 +205,8 @@ async function createModuleRunner(
 					// This is because `import.meta.send` may be called within a Worker's request context.
 					// Directly using a WebSocket created in another context would be forbidden.
 					const stub = env.__VITE_RUNNER_OBJECT__.get("singleton");
-					stub.send(environmentName, JSON.stringify(data));
+					// Keep the caller's request alive until the message has been sent.
+					waitUntil(stub.send(environmentName, JSON.stringify(data)));
 				},
 				async invoke(data) {
 					// The fetch can fail transiently (e.g. the runtime reusing a

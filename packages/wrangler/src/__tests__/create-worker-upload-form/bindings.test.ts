@@ -529,7 +529,7 @@ describe("createWorkerUploadForm — bindings", () => {
 	});
 
 	describe("federated_credential bindings", () => {
-		it("should upload the provider and its fields flat, omitting unset ones", ({
+		it("should upload the provider and its fields flat, omitting unset ones and `remote`", ({
 			expect,
 		}) => {
 			const bindings: StartDevWorkerInput["bindings"] = {
@@ -538,6 +538,8 @@ describe("createWorkerUploadForm — bindings", () => {
 					provider: "aws",
 					role_arn: "arn:aws:iam::123456789012:role/orders-worker",
 					region: "eu-west-1",
+					// Only for local development: the API refuses it.
+					remote: true,
 				},
 				GMAIL: {
 					type: "federated_credential",
@@ -568,6 +570,29 @@ describe("createWorkerUploadForm — bindings", () => {
 				scopes: ["https://www.googleapis.com/auth/gmail.send"],
 				subject: "alerts@example.com",
 				audience: "https://example.com/workers",
+			});
+		});
+
+		it("should leave out the `raw` that a remote proxy session sets on every binding", ({
+			expect,
+		}) => {
+			const bindings = {
+				ORDERS_AWS: {
+					type: "federated_credential",
+					provider: "aws",
+					role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+					region: "eu-west-1",
+					remote: true,
+					raw: true,
+				},
+			} as StartDevWorkerInput["bindings"];
+			const form = createWorkerUploadForm(createEsmWorker(), bindings);
+			expect(getBindings(form)).toContainEqual({
+				name: "ORDERS_AWS",
+				type: "federated_credential",
+				provider: "aws",
+				role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+				region: "eu-west-1",
 			});
 		});
 	});
