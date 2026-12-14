@@ -154,12 +154,18 @@ export async function addTestVarsToConfig(projectPath: string) {
 		const code = transformFile(configPath, {
 			visitObjectProperty(path) {
 				const { key, value } = path.node;
+				const worker =
+					value.type === "CallExpression" &&
+					value.callee.type === "Identifier" &&
+					value.callee.name === "defineWorker"
+						? value.arguments[0]
+						: value;
 				if (
 					key.type === "Identifier" &&
 					key.name === "worker" &&
-					value.type === "ObjectExpression"
+					worker?.type === "ObjectExpression"
 				) {
-					mergeObjectProperties(value, [
+					mergeObjectProperties(worker, [
 						b.objectProperty(
 							b.identifier("env"),
 							b.objectExpression([
