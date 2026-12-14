@@ -156,10 +156,10 @@ export function summarizeStartupProfile(
  *
  * @param workerBundle - A serialized upload path or a parsed multipart upload.
  * @returns A Chrome DevTools Protocol CPU profile.
+ * @throws {StartupModuleEvaluationError} When the Worker's modules fail to evaluate.
  */
 export async function analyseBundle(
-	workerBundle: string | FormData,
-	options: { failOnModuleEvaluationError?: boolean } = {}
+	workerBundle: string | FormData
 ): Promise<Protocol.Profiler.Profile> {
 	const parsedWorkerBundle = await parseWorkerBundle(workerBundle);
 	const metadata = JSON.parse(
@@ -262,42 +262,28 @@ export async function analyseBundle(
 			abortController.signal
 		);
 		await waitForPromise(response.text(), abortController.signal);
-		// A module-evaluation failure is itself useful profile data, so automatic
-		// callers keep the profile. Fail when local binding reconstruction could
-		// have caused it, or when the caller asked to be told about any failure.
-		const hasUnsupportedBindings =
-			convertedBindings.unsupportedBindings.length > 0;
-		if (
-			!response.ok &&
-			(hasUnsupportedBindings || options.failOnModuleEvaluationError === true)
-		) {
-			const unsupportedBindings = hasUnsupportedBindings
-				? ` The upload contains bindings that cannot be reproduced locally during startup profiling: ${convertedBindings.unsupportedBindings
-						.map(
-							(binding) =>
-								`${JSON.stringify(binding.name)} (${JSON.stringify(binding.type)})`
-						)
-						.join(", ")}.`
-				: "";
-			const message = `Worker startup profiling failed during module evaluation (status ${response.status}).${unsupportedBindings}`;
-			let profile: Protocol.Profiler.Profile | undefined;
-			if (options.failOnModuleEvaluationError === true) {
-				// Keep the profile of the failed evaluation for debugging. Failing to
-				// collect it must never hide the evaluation error.
-				try {
-					profile = (
-						await sendInspectorCommand<{ profile: Protocol.Profiler.Profile }>(
-							ws,
-							3,
-							"Profiler.stop",
-							abortController.signal
-						)
-					)?.profile;
-				} catch {
-					profile = undefined;
-				}
-			}
-			throw new StartupModuleEvaluationError(message, profile);
+		if (!response.ok) {
+			const unsupportedBindings =
+				convertedBindings.unsupportedBindings.length > 0
+					? ` The upload contains bindings that cannot be reproduced locally during startup profiling: ${convertedBindings.unsupportedBindings
+							.map(
+								(binding) =>
+									`${JSON.stringify(binding.name)} (${JSON.stringify(binding.type)})`
+							)
+							.join(", ")}.`
+					: "";
+			// Keep the profile of the failed evaluation for debugging. Failing to
+			// collect it must never hide the evaluation error.
+			const profile = await sendInspectorCommand<{
+				profile: Protocol.Profiler.Profile;
+			}>(ws, 3, "Profiler.stop", abortController.signal).then(
+				(result) => result?.profile,
+				() => undefined
+			);
+			throw new StartupModuleEvaluationError(
+				`Worker startup profiling failed during module evaluation (status ${response.status}).${unsupportedBindings}`,
+				profile
+			);
 		}
 
 		const stopResult = await sendInspectorCommand<{

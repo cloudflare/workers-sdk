@@ -543,53 +543,7 @@ describe("startup profile", () => {
 		);
 	});
 
-	it("keeps the profile of a failed module evaluation by default", async ({
-		expect,
-	}) => {
-		const profile = await analyseBundle(createBundleWithMissingModule());
-
-		expect(profile.nodes.length).toBeGreaterThan(0);
-	});
-
-	it("rejects a failed module evaluation with its profile when asked to", async ({
-		expect,
-	}) => {
-		const error = await analyseBundle(createBundleWithMissingModule(), {
-			failOnModuleEvaluationError: true,
-		}).catch((e: unknown) => e);
-
-		expect(error).toBeInstanceOf(StartupModuleEvaluationError);
-		const evaluationError = error as StartupModuleEvaluationError;
-		expect(evaluationError.message).toContain(
-			"Worker startup profiling failed during module evaluation (status 500)."
-		);
-		expect(evaluationError.message).not.toContain("bindings");
-		expect(evaluationError.profile?.nodes.length).toBeGreaterThan(0);
-	});
-
-	it("names unreconstructable bindings when asked to fail on module evaluation", async ({
-		expect,
-	}) => {
-		const workerBundle = createBundleWithMissingModule();
-		workerBundle.set(
-			"metadata",
-			JSON.stringify({
-				main_module: "index.js",
-				bindings: [{ name: "INHERITED", type: "inherit" }],
-			})
-		);
-
-		const error = await analyseBundle(workerBundle, {
-			failOnModuleEvaluationError: true,
-		}).catch((e: unknown) => e);
-
-		expect(error).toBeInstanceOf(StartupModuleEvaluationError);
-		expect((error as Error).message).toContain(
-			'The upload contains bindings that cannot be reproduced locally during startup profiling: "INHERITED" ("inherit").'
-		);
-	});
-
-	it("profiles failed module evaluation without exposing its error", async ({
+	it("rejects a failed module evaluation with its profile, without exposing its error", async ({
 		expect,
 	}) => {
 		const secret = "PRIVATE_STARTUP_VALUE";
@@ -616,10 +570,15 @@ describe("startup profile", () => {
 			)
 		);
 
-		const profile = await analyseBundle(workerBundle);
+		const error = await analyseBundle(workerBundle).catch((e: unknown) => e);
 
+		expect(error).toBeInstanceOf(StartupModuleEvaluationError);
+		const { message, profile } = error as StartupModuleEvaluationError;
+		expect(message).toBe(
+			"Worker startup profiling failed during module evaluation (status 500)."
+		);
 		expect(
-			profile.nodes.map(({ callFrame }) => callFrame.functionName)
+			profile?.nodes.map(({ callFrame }) => callFrame.functionName)
 		).toContain(failureFunction);
 		const consoleOutput = [
 			std.debug,
@@ -764,20 +723,3 @@ describe("startup profile", () => {
 		});
 	});
 });
-
-/** An upload whose entry module imports a module the upload doesn't contain. */
-function createBundleWithMissingModule(): FormData {
-	const workerBundle = new FormData();
-	workerBundle.set("metadata", JSON.stringify({ main_module: "index.js" }));
-	workerBundle.set(
-		"index.js",
-		new File(
-			[
-				'import "./missing.js";\nexport default { fetch() { return new Response("ok"); } };',
-			],
-			"index.js",
-			{ type: "application/javascript+module" }
-		)
-	);
-	return workerBundle;
-}

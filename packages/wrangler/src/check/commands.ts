@@ -81,9 +81,7 @@ async function checkStartupHandler(
 	let cpuProfileResult: Awaited<ReturnType<typeof analyseBundle>>;
 	try {
 		cpuProfileResult = await spinnerWhile({
-			promise: analyseBundle(parsedWorkerBundle, {
-				failOnModuleEvaluationError: true,
-			}).then((profile) => {
+			promise: analyseBundle(parsedWorkerBundle).then((profile) => {
 				analysed = true;
 				return profile;
 			}),
@@ -103,7 +101,7 @@ async function checkStartupHandler(
 		) {
 			try {
 				await writeFile(outfile, JSON.stringify(error.profile));
-				logger.log(
+				log(
 					`CPU Profile of the failed startup has been written to ${outfile}.`
 				);
 			} catch (writeError) {

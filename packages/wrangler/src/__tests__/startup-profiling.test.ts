@@ -30,6 +30,7 @@ describe("wrangler check startup", () => {
 
 		await runWrangler("check startup");
 
+		expect(std.out).toContain("Startup phase analysed");
 		expect(std.out).toContain(
 			`CPU Profile has been written to worker-startup.cpuprofile`
 		);
@@ -104,6 +105,37 @@ describe("wrangler check startup", () => {
 		).resolves.toContain("callFrame");
 	});
 
+	test("fails when module evaluation fails, but still writes the profile", async ({
+		expect,
+	}) => {
+		writeWorkerThatFailsToStart();
+
+		await expect(runWrangler("check startup")).rejects.toThrow(
+			"Worker startup profiling failed during module evaluation (status 500)."
+		);
+
+		expect(std.out).toContain("Startup phase analysis failed");
+		expect(std.out).not.toContain("Startup phase analysed");
+		expect(std.out).toContain(
+			"CPU Profile of the failed startup has been written to worker-startup.cpuprofile."
+		);
+		await expect(
+			readFile("worker-startup.cpuprofile", "utf8")
+		).resolves.toContain("callFrame");
+	});
+
+	test("reports the failed module evaluation when the profile can't be written", async ({
+		expect,
+	}) => {
+		writeWorkerThatFailsToStart();
+
+		await expect(
+			runWrangler("check startup --outfile missing-dir/worker.cpuprofile")
+		).rejects.toThrow(
+			"Worker startup profiling failed during module evaluation (status 500)."
+		);
+	});
+
 	test("pages (config file)", async ({ expect }) => {
 		mkdirSync("public");
 		writeFileSync("public/README.md", "This is a readme");
@@ -163,3 +195,16 @@ describe("wrangler check startup", () => {
 		).resolves.toContain("callFrame");
 	});
 });
+
+/** Writes a Worker whose top-level code throws while its module is evaluated. */
+function writeWorkerThatFailsToStart() {
+	writeWranglerConfig({ main: "index.js" });
+	writeFileSync(
+		"index.js",
+		`
+		const a = true;
+		a();
+		export default { fetch() { return new Response("ok"); } };
+		`
+	);
+}

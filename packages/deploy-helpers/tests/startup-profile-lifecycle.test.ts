@@ -215,7 +215,9 @@ describe("startup profile lifecycle", () => {
 			{ status: 500 }
 		);
 		lifecycle.dispatchResponse = dispatchResponse;
-		const result = analyseBundle(createWorkerBundle());
+		const result = analyseBundle(createWorkerBundle()).catch(
+			(error: unknown) => error
+		);
 		const socket = await waitForCommandCount(1);
 		const miniflare = lifecycle.miniflares[0];
 
@@ -225,7 +227,9 @@ describe("startup profile lifecycle", () => {
 		await waitForCommandCount(3);
 		socket.respond(3, { profile });
 
-		await expect(result).resolves.toEqual(profile);
+		const error = await result;
+		expect(error).toBeInstanceOf(StartupModuleEvaluationError);
+		expect((error as StartupModuleEvaluationError).profile).toEqual(profile);
 		expect(dispatchResponse.bodyUsed).toBe(true);
 		expect(socket.commands.map(({ method }) => method)).toEqual([
 			"Profiler.enable",
@@ -240,9 +244,9 @@ describe("startup profile lifecycle", () => {
 		expect,
 	}) => {
 		lifecycle.dispatchResponse = new Response("boom", { status: 500 });
-		const result = analyseBundle(createWorkerBundle(), {
-			failOnModuleEvaluationError: true,
-		}).catch((error: unknown) => error);
+		const result = analyseBundle(createWorkerBundle()).catch(
+			(error: unknown) => error
+		);
 		const socket = await waitForCommandCount(1);
 		const miniflare = lifecycle.miniflares[0];
 
