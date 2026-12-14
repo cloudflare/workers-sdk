@@ -914,7 +914,8 @@ export default {
 		}
 
 		if (url.pathname === "/logo.png") {
-			return new Response(await (await import("./status-bot.png")).default, {
+			const { default: logo } = await import("./status-bot.png.bin");
+			return new Response(logo, {
 				headers: {
 					"Content-Type": "image/png",
 				},
