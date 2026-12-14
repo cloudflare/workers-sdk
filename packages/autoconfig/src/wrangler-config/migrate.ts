@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { ensureCleanGitWorktree } from "@cloudflare/cli-shared-helpers/git";
+import { PATH_TO_DEPLOY_CONFIG } from "@cloudflare/workers-utils";
 import {
 	addMigrationTodos,
 	renderCloudflareConfig,
@@ -20,7 +21,7 @@ import {
 } from "../dependencies/install";
 import { MINIMUM_WRANGLER_VERSION } from "../dependencies/wrangler-version";
 import { fileExists } from "../file-exists";
-import { createFollowUp } from "../follow-ups";
+import { CONFIGURATION_DOCS_URL, createFollowUp } from "../follow-ups";
 import { CF_VITE_PLUGIN_VERSION_RANGE } from "../frameworks/utils/vite-plugin-version";
 import { convertWranglerBuild, convertWranglerSettings } from "./convert";
 import { findSecretFiles, readWranglerConfig } from "./read";
@@ -31,6 +32,7 @@ import type {
 	MigrationResult,
 	WranglerConfigMigrationOptions,
 } from "./types";
+import type { RawConfig } from "@cloudflare/workers-utils/config";
 
 async function assertTargetsDoNotExist(filePaths: string[]): Promise<void> {
 	const targetsExist = await Promise.all(filePaths.map(fileExists));
@@ -58,6 +60,35 @@ function getMigrationStatus(
 	return followUps.some(({ blocking }) => blocking)
 		? "needs-intervention"
 		: "complete";
+}
+
+/**
+ * Returns a blocking follow-up when a Wrangler config with neither `main` nor `assets` relies
+ * on a deploy redirect (`.wrangler/deploy/config.json`), such as a framework build writes, to
+ * find its Worker. Wrangler follows that redirect to the generated config, but the migrated
+ * configuration has no entry point or assets for `cf build` to use.
+ *
+ * @param projectDirectory The directory of the Wrangler config being migrated.
+ * @param rawConfig The parsed Wrangler config.
+ *
+ * @returns The follow-up, or `undefined` when none is needed.
+ */
+async function getDeployRedirectFollowUp(
+	projectDirectory: string,
+	rawConfig: RawConfig
+): Promise<MigrationFollowUp | undefined> {
+	if (rawConfig.main !== undefined || rawConfig.assets !== undefined) {
+		return undefined;
+	}
+	if (!(await fileExists(path.join(projectDirectory, PATH_TO_DEPLOY_CONFIG)))) {
+		return undefined;
+	}
+
+	return createFollowUp(
+		"deploy-redirect-entrypoint",
+		`The Wrangler config has no \`main\` or \`assets\`; Wrangler finds this Worker through the \`${PATH_TO_DEPLOY_CONFIG}\` redirect that a framework build writes. cf does not follow that redirect, so \`cf build\` fails with "Missing entry-point to Worker script or to assets directory". Point \`entrypoint\` in cloudflare.config.ts and \`assetsDirectory\` in wrangler.config.ts at the Worker and assets the build generates.`,
+		{ docsUrl: CONFIGURATION_DOCS_URL }
+	);
 }
 
 /**
@@ -172,12 +203,18 @@ export async function migrateBundler(
 		"cloudflare.config.ts"
 	);
 
-	const build = convertWranglerBuild(
-		readWranglerConfig(absoluteConfigPath),
-		bundler,
-		outputDir
-	);
+	const rawConfig = readWranglerConfig(absoluteConfigPath);
+	const build = convertWranglerBuild(rawConfig, bundler, outputDir);
 	const followUps = [...build.followUps];
+	if (bundler === "wrangler") {
+		const redirectFollowUp = await getDeployRedirectFollowUp(
+			projectDirectory,
+			rawConfig
+		);
+		if (redirectFollowUp) {
+			followUps.push(redirectFollowUp);
+		}
+	}
 	const wranglerConfig = renderWranglerConfig(build);
 	const [cfDepPlan, wranglerDepPlan, vitePluginDepPlan] = await Promise.all([
 		planCfDependencyInstallation(projectDirectory),
