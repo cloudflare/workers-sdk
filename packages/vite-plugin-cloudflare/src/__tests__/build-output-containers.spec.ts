@@ -101,7 +101,7 @@ test("passes root and outputRoot separately and checks previous Containers under
 	expect(fs.existsSync(previousContainerDir)).toBe(false);
 	expect(buildAndWriteContainerOutput).toHaveBeenCalledWith(
 		expect.objectContaining({
-			root: process.cwd(),
+			root: builder.config.root,
 			outputRoot: customOutputRoot,
 			previousOutputHadContainers: true,
 		})
