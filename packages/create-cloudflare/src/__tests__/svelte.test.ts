@@ -2,18 +2,15 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runCommand } from "@cloudflare/cli-shared-helpers/command";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
-import { getFrameworkCli, runFrameworkGenerator } from "frameworks/index";
-import { detectPackageManager } from "helpers/packageManagers";
-import { describe, test, vi } from "vitest";
+import { getFrameworkCli } from "frameworks/index";
+import { mockPackageManager } from "helpers/__tests__/mocks";
+import { afterEach, beforeEach, describe, test, vi } from "vitest";
 import svelteWorkers from "../../templates/svelte/c3";
 import { CF_TYPES_PATH } from "../cf/config";
 import { createTestContext } from "./helpers";
 
 vi.mock("@cloudflare/cli-shared-helpers/command");
-vi.mock("frameworks/index", async (importOriginal) => ({
-	...(await importOriginal<typeof import("frameworks/index")>()),
-	runFrameworkGenerator: vi.fn(),
-}));
+vi.mock("which-pm-runs");
 vi.mock("helpers/compatDate", () => ({
 	getWorkerdCompatibilityDate: () => "2026-12-01",
 }));
@@ -28,34 +25,72 @@ function createContext() {
 describe("SvelteKit generation", () => {
 	runInTempDir();
 
-	test("adds the native Cloudflare adapter before installing dependencies", async ({
-		expect,
-	}) => {
-		const ctx = createContext();
-		await svelteWorkers.generate?.(ctx);
-		expect(runFrameworkGenerator).toHaveBeenCalledExactlyOnceWith(ctx, [
-			"create",
-			ctx.project.name,
-		]);
-		expect(runCommand).toHaveBeenCalledExactlyOnceWith(
-			[
-				...detectPackageManager().dlx,
-				getFrameworkCli(ctx),
-				"add",
-				"--no-install",
-				"--no-git-check",
-				"sveltekit-adapter=adapter:cloudflare",
-			],
-			{ cwd: ctx.project.path }
-		);
-		expect(runCommand).toHaveBeenCalledAfter(vi.mocked(runFrameworkGenerator));
-		const config = readFileSync("cloudflare.config.ts", "utf8");
-		expect(config).toContain('name: "test"');
-		expect(config).toContain('compatibilityDate: "2026-12-01"');
-		expect(readFileSync(".gitignore", "utf8")).toContain(".cloudflare");
-		expect(existsSync("wrangler.jsonc")).toBe(false);
-		expect(svelteWorkers.typesPath).toBe(CF_TYPES_PATH);
+	beforeEach(() => {
+		// Check CLI invocation independently of the host's Node.js version.
+		vi.stubGlobal("process", {
+			...process,
+			versions: { ...process.versions, node: "24.22.0" },
+		});
 	});
+
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		vi.unstubAllGlobals();
+	});
+
+	test.for([
+		{ pm: "npm", version: "11.7.0", prefix: ["npx"] },
+		{ pm: "pnpm", version: "12.26.0", prefix: ["pnpm", "dlx"] },
+		{ pm: "yarn", version: "1.22.22", prefix: ["npx"] },
+		{ pm: "yarn", version: "4.9.4", prefix: ["npx"] },
+		{ pm: "bun", version: "1.2.0", prefix: ["bunx"] },
+	])(
+		"adds the native Cloudflare adapter using $pm@$version",
+		async ({ pm, version, prefix }, { expect }) => {
+			mockPackageManager(pm, version);
+			vi.stubEnv("npm_config_user_agent", `${pm}/${version}`);
+			const ctx = createContext();
+			ctx.args.additionalArgs = [
+				"--template",
+				"minimal",
+				"--types",
+				"ts",
+				"--no-install",
+				"--no-add-ons",
+			];
+			await svelteWorkers.generate?.(ctx);
+			expect(runCommand).toHaveBeenCalledTimes(2);
+			expect(runCommand).toHaveBeenNthCalledWith(
+				1,
+				[
+					...prefix,
+					getFrameworkCli(ctx),
+					"create",
+					ctx.project.name,
+					...ctx.args.additionalArgs,
+				],
+				{ env: {} }
+			);
+			expect(runCommand).toHaveBeenNthCalledWith(
+				2,
+				[
+					...prefix,
+					getFrameworkCli(ctx),
+					"add",
+					"--no-install",
+					"--no-git-check",
+					"sveltekit-adapter=adapter:cloudflare",
+				],
+				{ cwd: ctx.project.path, env: {} }
+			);
+			const config = readFileSync("cloudflare.config.ts", "utf8");
+			expect(config).toContain('name: "test"');
+			expect(config).toContain('compatibilityDate: "2026-12-01"');
+			expect(readFileSync(".gitignore", "utf8")).toContain(".cloudflare");
+			expect(existsSync("wrangler.jsonc")).toBe(false);
+			expect(svelteWorkers.typesPath).toBe(CF_TYPES_PATH);
+		}
+	);
 
 	test("preserves Cloudflare configuration created by the Svelte CLI", async ({
 		expect,

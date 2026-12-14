@@ -1,9 +1,8 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { logRaw } from "@cloudflare/cli-shared-helpers";
-import { runCommand } from "@cloudflare/cli-shared-helpers/command";
 import { maybeAppendWranglerToGitIgnoreLikeFile } from "@cloudflare/cli-shared-helpers/gitignore";
-import { getFrameworkCli, runFrameworkGenerator } from "frameworks/index";
+import { runFrameworkGenerator } from "frameworks/index";
 import { getWorkerdCompatibilityDate } from "helpers/compatDate";
 import { usesTypescript, writeFile } from "helpers/files";
 import { detectPackageManager } from "helpers/packageManagers";
@@ -16,17 +15,15 @@ const { npm } = detectPackageManager();
 const generate = async (ctx: C3Context) => {
 	await runFrameworkGenerator(ctx, ["create", ctx.project.name]);
 
-	const { dlx } = detectPackageManager();
-	await runCommand(
+	await runFrameworkGenerator(
+		ctx,
 		[
-			...dlx,
-			getFrameworkCli(ctx),
 			"add",
 			"--no-install",
 			"--no-git-check",
 			"sveltekit-adapter=adapter:cloudflare",
 		],
-		{ cwd: ctx.project.path }
+		{ cwd: ctx.project.path, includeAdditionalArgs: false }
 	);
 
 	// The adapter supports optional configuration, but C3 uses this file to
