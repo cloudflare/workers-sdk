@@ -79,9 +79,7 @@ export type ResolvedWorker = {
  * a build.
  *
  * @param ctx The server's state
- * @param options The Workers to run, primary Worker first, the directory
- * that relative `projectDir` paths resolve from, and whether to run their
- * Containers locally
+ * @param options The test server's options
  * @param previousWorkers The Workers these replace. A Worker updates the
  * remote session of the previous Worker with its name rather than starting
  * another.
@@ -93,6 +91,7 @@ export async function resolveWorkerInputs(
 		root = process.cwd(),
 		containers = true,
 		workers: inputs,
+		remoteBindings = true,
 	}: TestServerOptions,
 	previousWorkers: ResolvedWorker[] = []
 ): Promise<ResolvedWorker[]> {
@@ -116,6 +115,7 @@ export async function resolveWorkerInputs(
 					input,
 					previousSessions,
 					enableContainers: containers,
+					remoteBindings,
 				})
 			);
 		}
@@ -155,6 +155,7 @@ export async function disposeRemoteProxySessions(
  * replace, by Worker name
  * @param options.enableContainers Whether to run the Worker's Containers
  * locally
+ * @param options.remoteBindings Whether remote bindings are enabled
  * @returns The Worker's Miniflare options and remote bindings session
  */
 async function resolveWorker(
@@ -164,11 +165,13 @@ async function resolveWorker(
 		input,
 		previousSessions,
 		enableContainers,
+		remoteBindings,
 	}: {
 		root: string;
 		input: WorkerInput;
 		previousSessions: Map<string, RemoteProxySessionData | null>;
 		enableContainers: boolean;
+		remoteBindings: boolean;
 	}
 ): Promise<ResolvedWorker> {
 	if ("miniflareConfig" in input) {
@@ -256,6 +259,7 @@ async function resolveWorker(
 		localEnv: localEnv.values,
 		devVars,
 		mode,
+		remoteBindings,
 		logger: console,
 	});
 	// Before starting a remote session, so a failure here can't leave it running
@@ -273,23 +277,25 @@ async function resolveWorker(
 	});
 	const manifest = await getManifest(worker);
 
-	const session = await maybeStartOrUpdateRemoteProxySession(
-		{
-			name: config.name,
-			target: "cf",
-			env: testEnv,
-			// `CLOUDFLARE_COMPLIANCE_REGION` takes precedence over the build's
-			// region, as in cf
-			complianceRegion: settings.complianceRegion,
-		},
-		previousSessions.get(config.name) ?? null,
-		getRemoteBindingsAuth({
-			ctx,
-			profileDir: projectDir,
-			accountId: settings.accountId,
-		}),
-		{ cliDisplayName: "cf", logger: ctx.logger }
-	);
+	const session = remoteBindings
+		? await maybeStartOrUpdateRemoteProxySession(
+				{
+					name: config.name,
+					target: "cf",
+					env: testEnv,
+					// `CLOUDFLARE_COMPLIANCE_REGION` takes precedence over the build's
+					// region, as in cf
+					complianceRegion: settings.complianceRegion,
+				},
+				previousSessions.get(config.name) ?? null,
+				getRemoteBindingsAuth({
+					ctx,
+					profileDir: projectDir,
+					accountId: settings.accountId,
+				}),
+				{ cliDisplayName: "cf", logger: ctx.logger }
+			)
+		: null;
 
 	return {
 		projectDir,
