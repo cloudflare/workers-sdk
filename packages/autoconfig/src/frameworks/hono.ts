@@ -1,9 +1,10 @@
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { dirname, posix, relative, resolve, sep } from "node:path";
 import { parseFile } from "@cloudflare/shared-ast-primitives";
 import * as recast from "recast";
 import { AutoConfigFrameworkConfigurationError } from "../errors";
 import { Framework } from "./framework-class";
+import { renderHonoXViteConfig } from "./utils/honox-vite-config";
 import { readPackageJson } from "./utils/packages";
 import {
 	assertViteConfigCanBeTransformed,
@@ -26,10 +27,17 @@ const t = recast.types.namedTypes;
 /** The app's entry files that Hono's own Vite plugins use when none is configured */
 const DEFAULT_ENTRIES = ["src/index.ts", "src/index.tsx"];
 
+/** The app's entry file that HonoX uses when none is configured */
+const HONOX_DEFAULT_ENTRIES = ["app/server.ts"];
+
 /**
  * Sets a Hono app up to build with Vite and the Cloudflare plugin, as in Hono's Workers + Vite
  * starter. Hono's own dev server and build plugins are replaced, since the Cloudflare plugin
  * runs and builds the app itself.
+ *
+ * A HonoX app is set up the same way, keeping its own Vite plugin, which builds the app's client
+ * files and finds its islands. The Cloudflare plugin builds the Worker, which serves those
+ * files as its assets.
  */
 export class Hono extends Framework {
 	async configure({
@@ -45,17 +53,22 @@ export class Hono extends Framework {
 			...packageJson?.dependencies,
 			...packageJson?.devDependencies,
 		};
-		if ("honox" in dependencies) {
-			throw new AutoConfigFrameworkConfigurationError(
-				"cf can't set up HonoX projects automatically yet.",
-				{ telemetryMessage: "autoconfig honox setup unsupported" }
-			);
-		}
+		const isHonoX = "honox" in dependencies;
 
 		const viteConfigExists = hasViteConfig(projectPath);
 		if (viteConfigExists) {
 			assertViteConfigCanBeTransformed(projectPath);
 		}
+		if (isHonoX && !viteConfigExists) {
+			throw new AutoConfigFrameworkConfigurationError(
+				"cf can't set up a HonoX project without a Vite config automatically yet.",
+				{ telemetryMessage: "autoconfig honox vite config missing" }
+			);
+		}
+		// Reading the config rejects one that can't be set up before anything changes
+		const honoXEntry = isHonoX
+			? renderHonoXViteConfig(getViteConfigPath(projectPath)).entry
+			: undefined;
 		const honoVitePlugins = viteConfigExists
 			? readHonoVitePlugins(projectPath)
 			: { names: [], buildEntries: [], devServerEntries: [] };
@@ -69,10 +82,29 @@ export class Hono extends Framework {
 				{ telemetryMessage: "autoconfig hono multiple build entries" }
 			);
 		}
-		const entrypoint = findEntrypoint(projectPath, wranglerConfig, [
-			...honoVitePlugins.buildEntries,
-			...honoVitePlugins.devServerEntries,
-		]);
+		const entrypoint = isHonoX
+			? findEntrypoint(
+					projectPath,
+					// A HonoX app's Wrangler config points to its build output
+					undefined,
+					[
+						...honoVitePlugins.buildEntries,
+						// Vite reads a path that starts with a slash from the project's root
+						...(honoXEntry === undefined
+							? []
+							: [honoXEntry.replace(/^\/+/, "")]),
+					],
+					{ app: "HonoX app", defaultEntries: HONOX_DEFAULT_ENTRIES }
+				)
+			: findEntrypoint(
+					projectPath,
+					wranglerConfig,
+					[
+						...honoVitePlugins.buildEntries,
+						...honoVitePlugins.devServerEntries,
+					],
+					{ app: "Hono app", defaultEntries: DEFAULT_ENTRIES }
+				);
 
 		if (!dryRun) {
 			await installCloudflareVitePlugin({
@@ -87,6 +119,13 @@ export class Hono extends Framework {
 					target,
 					incompatibleVitePlugins: honoVitePlugins.names,
 				});
+				if (isHonoX) {
+					const viteConfigPath = getViteConfigPath(projectPath);
+					const { code } = renderHonoXViteConfig(viteConfigPath);
+					if (code !== null) {
+						writeFileSync(viteConfigPath, code);
+					}
+				}
 			} else {
 				createViteConfig(projectPath, target);
 			}
@@ -189,13 +228,15 @@ function readHonoVitePlugins(projectPath: string): {
  * @param projectPath The project's path
  * @param wranglerConfig The project's Wrangler config, if any
  * @param vitePluginEntries The entries given to Hono's Vite plugins
+ * @param options The kind of app, and the entry files that its Vite plugins use when none is configured
  * @returns The entry file, relative to the project
  * @throws {AutoConfigFrameworkConfigurationError} If there is no such file, or it doesn't export the app
  */
 function findEntrypoint(
 	projectPath: string,
 	wranglerConfig: WranglerConfig | undefined,
-	vitePluginEntries: string[]
+	vitePluginEntries: string[],
+	{ app, defaultEntries }: { app: string; defaultEntries: string[] }
 ): string {
 	const wranglerEntries =
 		wranglerConfig?.main === undefined
@@ -208,12 +249,12 @@ function findEntrypoint(
 						wranglerConfig.main
 					),
 				];
-	const entry = [...wranglerEntries, ...vitePluginEntries, ...DEFAULT_ENTRIES]
+	const entry = [...wranglerEntries, ...vitePluginEntries, ...defaultEntries]
 		.map((file) => resolve(projectPath, file))
 		.find((file) => existsSync(file));
 	if (entry === undefined) {
 		throw new AutoConfigFrameworkConfigurationError(
-			`Could not find the Hono app's entry file. cf looks for the \`entry\` given to Hono's Vite plugins, or else ${DEFAULT_ENTRIES.map((file) => `\`${file}\``).join(" or ")}.`,
+			`Could not find the ${app}'s entry file. cf looks for the \`entry\` given to its Vite plugins, or else ${defaultEntries.map((file) => `\`${file}\``).join(" or ")}.`,
 			{ telemetryMessage: "autoconfig hono entry missing" }
 		);
 	}
@@ -221,7 +262,7 @@ function findEntrypoint(
 	const entrypoint = relative(projectPath, entry).split(sep).join(posix.sep);
 	if (!hasDefaultExport(entry)) {
 		throw new AutoConfigFrameworkConfigurationError(
-			`\`${entrypoint}\` doesn't export the Hono app, so it can't run as a Worker. Export the app with \`export default app\`, and start any Node.js server from a separate file.`,
+			`\`${entrypoint}\` doesn't export the ${app}, so it can't run as a Worker. Export the app with \`export default app\`, and start any Node.js server from a separate file.`,
 			{ telemetryMessage: "autoconfig hono entry without default export" }
 		);
 	}

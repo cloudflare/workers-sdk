@@ -174,7 +174,9 @@ function lookupBinding(scope: recast.types.NodePath["scope"], name: string) {
 }
 
 /** Recognizes the dynamic plugin import added to Vite configs loaded as CommonJS. */
-function isDeferredCloudflarePlugin(node: types.ASTNode | null): boolean {
+export function isDeferredCloudflarePlugin(
+	node: types.ASTNode | null
+): boolean {
 	if (
 		!t.CallExpression.check(node) ||
 		!t.MemberExpression.check(node.callee) ||

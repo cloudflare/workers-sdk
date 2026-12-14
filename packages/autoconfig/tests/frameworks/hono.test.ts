@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import * as cliPackages from "@cloudflare/cli-shared-helpers/packages";
 import { NpmPackageManager } from "@cloudflare/workers-utils";
 import { runInTempDir, seed } from "@cloudflare/workers-utils/test-helpers";
@@ -167,14 +167,190 @@ export default defineConfig({
 		);
 	});
 
-	it("refuses HonoX", async ({ expect }) => {
-		await seed({
-			"app/server.ts": HONO_APP,
-			"package.json": JSON.stringify({ dependencies: { honox: "0.1.61" } }),
+	describe("HonoX", () => {
+		const HONOX_VITE_CONFIG = `import build from "@hono/vite-build/cloudflare-workers";
+import adapter from "@hono/vite-dev-server/cloudflare";
+import tailwindcss from "@tailwindcss/vite";
+import honox from "honox/vite";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+	plugins: [
+		honox({
+			devServer: { adapter },
+			client: { input: ["/app/client.ts", "/app/style.css"] },
+		}),
+		tailwindcss(),
+		build(),
+	],
+});
+`;
+
+		function seedHonoX(files: Record<string, string> = {}) {
+			return seed({
+				"package.json": JSON.stringify({
+					type: "module",
+					dependencies: { hono: "^5.0.0", honox: "0.1.62" },
+					devDependencies: { vite: "^8.0.0" },
+				}),
+				"app/server.ts": HONO_APP,
+				"vite.config.ts": HONOX_VITE_CONFIG,
+				...files,
+			});
+		}
+
+		it("sets up a HonoX app to build its client with HonoX and its Worker with the Cloudflare plugin", async ({
+			expect,
+		}) => {
+			await seedHonoX();
+
+			await expect(configure()).resolves.toEqual({
+				buildTool: "vite",
+				workerConfig: { entrypoint: "./app/server.ts" },
+			});
+			expect(installCloudflareVitePlugin).toHaveBeenCalled();
+			expect(readFileSync("vite.config.ts", "utf8")).toMatchInlineSnapshot(`
+				"import tailwindcss from "@tailwindcss/vite";
+				import honox from "honox/vite";
+				import { defineConfig } from "vite";
+				import { cloudflare } from "@cloudflare/vite-plugin";
+
+				export default defineConfig(({ command, mode }) => ({
+				    // HonoX builds its client files with \`vite build --mode client\` into \`dist\`,
+				    // where its server bundle reads their manifest. Serving \`dist\` as the
+				    // public directory deploys them as the Worker's assets.
+				    publicDir: command === "build" && mode !== "client" ? "dist" : "public",
+
+				    // Optimizing these dependencies up front keeps the first dev server start from reloading.
+				    environments: {
+				        ssr: {
+				            optimizeDeps: {
+				                include: ["hono","hono/jsx-renderer","hono/jsx/jsx-dev-runtime","hono/jsx/signal","honox/factory","honox/vite/components"],
+				            },
+				        },
+				    },
+
+				    plugins: [
+						honox({
+							// The Cloudflare plugin runs the app, so HonoX's own dev server handles no requests.
+				            devServer: { exclude: [/.*/] },
+							client: { input: ["/app/client.ts", "/app/style.css"] },
+						}),
+						tailwindcss(),
+						// HonoX's client build runs on its own, without the Cloudflare plugin.
+				        mode !== "client" && cloudflare(),
+					]
+				}));
+				"
+			`);
 		});
 
-		await expect(configure({ dryRun: true })).rejects.toThrow(
-			"cf can't set up HonoX projects automatically yet."
-		);
+		it("leaves the project alone on a dry run", async ({ expect }) => {
+			await seedHonoX();
+
+			await expect(configure({ dryRun: true })).resolves.toMatchObject({
+				workerConfig: { entrypoint: "./app/server.ts" },
+			});
+			expect(installCloudflareVitePlugin).not.toHaveBeenCalled();
+			expect(readFileSync("vite.config.ts", "utf8")).toBe(HONOX_VITE_CONFIG);
+		});
+
+		it("uses the entry that the project gives HonoX", async ({ expect }) => {
+			await seedHonoX({
+				"vite.config.ts": HONOX_VITE_CONFIG.replace(
+					"honox({",
+					'honox({\n\t\t\tentry: "/app/worker.ts",'
+				),
+				"app/worker.ts": HONO_APP,
+			});
+
+			await expect(configure({ dryRun: true })).resolves.toMatchObject({
+				workerConfig: { entrypoint: "./app/worker.ts" },
+			});
+		});
+
+		it("ignores the Wrangler config's Worker entry point, which is the build output", async ({
+			expect,
+		}) => {
+			await seedHonoX({ "dist/index.js": HONO_APP });
+
+			await expect(
+				configure({ dryRun: true, main: "./dist/index.js" })
+			).resolves.toMatchObject({
+				workerConfig: { entrypoint: "./app/server.ts" },
+			});
+		});
+
+		it("keeps the callback of a config that already has one", async ({
+			expect,
+		}) => {
+			await seedHonoX({
+				"vite.config.ts": HONOX_VITE_CONFIG.replace(
+					"defineConfig({",
+					"defineConfig(({ mode: viteMode }) => ({"
+				)
+					.replace("\t],\n});", "\t],\n}));")
+					.replace("honox({", 'honox({\n\t\t\tislands: viteMode !== "x",'),
+			});
+
+			await configure();
+
+			const viteConfig = readFileSync("vite.config.ts", "utf8");
+			expect(viteConfig).toMatch(/\(\{\s*command,\s*mode: viteMode\s*\}\) =>/);
+			expect(viteConfig).toContain('viteMode !== "client" && cloudflare()');
+		});
+
+		it("refuses a HonoX project without a Vite config", async ({ expect }) => {
+			await seedHonoX();
+			rmSync("vite.config.ts");
+
+			await expect(configure({ dryRun: true })).rejects.toThrow(
+				"cf can't set up a HonoX project without a Vite config automatically yet."
+			);
+		});
+
+		it("refuses a Vite config that doesn't use HonoX's plugin", async ({
+			expect,
+		}) => {
+			await seedHonoX({
+				"vite.config.ts":
+					'import { defineConfig } from "vite";\n\nexport default defineConfig({ plugins: [] });\n',
+			});
+
+			await expect(configure({ dryRun: true })).rejects.toThrow(
+				"cf can't set up this HonoX project automatically yet: its Vite config doesn't import the plugin from `honox/vite`."
+			);
+		});
+
+		it("refuses a Vite config that sets the public directory", async ({
+			expect,
+		}) => {
+			await seedHonoX({
+				"vite.config.ts": HONOX_VITE_CONFIG.replace(
+					"plugins: [",
+					'publicDir: "static",\n\tplugins: ['
+				),
+			});
+
+			await expect(configure()).rejects.toThrow(
+				"its Vite config sets `publicDir`."
+			);
+			expect(installCloudflareVitePlugin).not.toHaveBeenCalled();
+		});
+
+		it("refuses a Vite config that isn't a defineConfig() call", async ({
+			expect,
+		}) => {
+			await seedHonoX({
+				"vite.config.ts": HONOX_VITE_CONFIG.replace(
+					"export default defineConfig(",
+					"const config = defineConfig("
+				).concat("\nexport default config;\n"),
+			});
+
+			await expect(configure({ dryRun: true })).rejects.toThrow(
+				"its Vite config doesn't export a `defineConfig()` call."
+			);
+		});
 	});
 });
