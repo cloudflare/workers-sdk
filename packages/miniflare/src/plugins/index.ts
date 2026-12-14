@@ -25,6 +25,10 @@ import {
 } from "./dispatch-namespace";
 import { DURABLE_OBJECTS_PLUGIN, DURABLE_OBJECTS_PLUGIN_NAME } from "./do";
 import { EMAIL_PLUGIN, EMAIL_PLUGIN_NAME } from "./email";
+import {
+	FEDERATED_CREDENTIAL_PLUGIN,
+	FEDERATED_CREDENTIAL_PLUGIN_NAME,
+} from "./federated-credential";
 import { FLAGSHIP_PLUGIN, FLAGSHIP_PLUGIN_NAME } from "./flagship";
 import { HELLO_WORLD_PLUGIN, HELLO_WORLD_PLUGIN_NAME } from "./hello-world";
 import { HYPERDRIVE_PLUGIN, HYPERDRIVE_PLUGIN_NAME } from "./hyperdrive";
@@ -33,6 +37,7 @@ import { K2_PLUGIN, K2_PLUGIN_NAME } from "./k2";
 import { KV_PLUGIN, KV_PLUGIN_NAME } from "./kv";
 import { MEDIA_PLUGIN, MEDIA_PLUGIN_NAME } from "./media";
 import { MTLS_PLUGIN, MTLS_PLUGIN_NAME } from "./mtls";
+import { OIDC_TOKEN_PLUGIN, OIDC_TOKEN_PLUGIN_NAME } from "./oidc-token";
 import { OTLP_PLUGIN, OTLP_PLUGIN_NAME } from "./otlp";
 import { PIPELINE_PLUGIN, PIPELINES_PLUGIN_NAME } from "./pipelines";
 import { QUEUES_PLUGIN, QUEUES_PLUGIN_NAME } from "./queues";
@@ -87,6 +92,8 @@ export const PLUGINS = {
 	[VPC_NETWORKS_PLUGIN_NAME]: VPC_NETWORKS_PLUGIN,
 	[VPC_SERVICES_PLUGIN_NAME]: VPC_SERVICES_PLUGIN,
 	[MTLS_PLUGIN_NAME]: MTLS_PLUGIN,
+	[OIDC_TOKEN_PLUGIN_NAME]: OIDC_TOKEN_PLUGIN,
+	[FEDERATED_CREDENTIAL_PLUGIN_NAME]: FEDERATED_CREDENTIAL_PLUGIN,
 	[HELLO_WORLD_PLUGIN_NAME]: HELLO_WORLD_PLUGIN,
 	[FLAGSHIP_PLUGIN_NAME]: FLAGSHIP_PLUGIN,
 	[REALTIMEKIT_PLUGIN_NAME]: REALTIMEKIT_PLUGIN,
@@ -141,6 +148,8 @@ export * from "./analytics-engine";
 export * from "./analytics-sql";
 export * from "./ai";
 export * from "./agent-memory";
+export * from "./oidc-token";
+export * from "./federated-credential";
 export * from "./ai-search";
 export {
 	BROWSER_RENDERING_PLUGIN,

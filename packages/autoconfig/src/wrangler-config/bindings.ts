@@ -595,10 +595,16 @@ export function convertBindings(
 		[["index_name", "name"]],
 		{ remote: true }
 	);
-	convertArrayBindings("oidc_tokens", "binding", "bindings.oidcToken", [
-		["audience", "audience"],
-		["alg", "alg"],
-	]);
+	convertArrayBindings(
+		"oidc_tokens",
+		"binding",
+		"bindings.oidcToken",
+		[
+			["audience", "audience"],
+			["alg", "alg"],
+		],
+		{ remote: true }
+	);
 
 	for (const [index, entry] of getRecords(
 		source,
@@ -626,11 +632,11 @@ export function convertBindings(
 			entry.binding,
 			call(
 				"bindings.federatedCredential",
-				optionsFromRecord(entry, [
-					["provider", "provider"],
-					...mappings,
-					["audience", "audience"],
-				])
+				optionsFromRecord(
+					entry,
+					[["provider", "provider"], ...mappings, ["audience", "audience"]],
+					true
+				)
 			),
 			sourcePath,
 			report

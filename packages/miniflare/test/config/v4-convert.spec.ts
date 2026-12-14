@@ -357,6 +357,25 @@ describe("convertV4MiniflareOptions", () => {
 			assets: { directory: "./public", binding: "ASSETS" },
 			browserRendering: { binding: "BROWSER", headful: true },
 			analyticsSql: { binding: "ANALYTICS" },
+			oidcTokens: {
+				TOKEN: { audience: "sts.amazonaws.com" },
+				RSA_TOKEN: { audience: "api://token-exchange", alg: "RS256" },
+			},
+			federatedCredentials: {
+				ORDERS_AWS: {
+					provider: "aws",
+					role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+					region: "eu-west-1",
+				},
+				ORDERS_RUN: {
+					provider: "gcp",
+					workload_identity_provider:
+						"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+					service_account: "orders@my-project.iam.gserviceaccount.com",
+					target_url: "https://orders-123.us-central1.run.app",
+					audience: "https://example.com/run",
+				},
+			},
 			workflows: {
 				WORKFLOW: {
 					name: "workflow",
@@ -402,6 +421,34 @@ describe("convertV4MiniflareOptions", () => {
 				QUEUE: { type: "queue", name: "queue" },
 				SERVICE: { type: "worker", worker: "other-worker" },
 				ANALYTICS: { type: "analytics-sql", dev: { remote: false } },
+				TOKEN: {
+					type: "oidc-token",
+					audience: "sts.amazonaws.com",
+					dev: { remote: false },
+				},
+				RSA_TOKEN: {
+					type: "oidc-token",
+					audience: "api://token-exchange",
+					alg: "RS256",
+					dev: { remote: false },
+				},
+				ORDERS_AWS: {
+					type: "federated-credential",
+					provider: "aws",
+					roleArn: "arn:aws:iam::123456789012:role/orders-worker",
+					region: "eu-west-1",
+					dev: { remote: false },
+				},
+				ORDERS_RUN: {
+					type: "federated-credential",
+					provider: "gcp",
+					workloadIdentityProvider:
+						"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+					serviceAccount: "orders@my-project.iam.gserviceaccount.com",
+					targetUrl: "https://orders-123.us-central1.run.app",
+					audience: "https://example.com/run",
+					dev: { remote: false },
+				},
 				ASSETS: { type: "assets" },
 				BROWSER: { type: "browser", headful: true },
 				WORKFLOW: {
