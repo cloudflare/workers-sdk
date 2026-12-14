@@ -969,7 +969,10 @@ async function getViteMigrationDeployScript(
 			(await realpath(defaultConfigPath)) ===
 			(await realpath(wranglerConfigPath))
 		) {
-			return `${buildSteps}cf deploy --prebuilt`;
+			// Without a build step, let `cf deploy` run the Vite build.
+			return /(?:^|\s)build\b/.test(buildSteps)
+				? `${buildSteps}cf deploy --prebuilt`
+				: `${buildSteps}cf deploy`;
 		}
 	} catch {
 		// The config paths are only needed for the warning.
