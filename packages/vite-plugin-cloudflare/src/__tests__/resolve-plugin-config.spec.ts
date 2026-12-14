@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { quoteShellArgs } from "@cloudflare/cli-shared-helpers/command";
 import { removeDirSync } from "@cloudflare/workers-utils";
 import { afterEach, beforeEach, describe, test, vi } from "vitest";
 import { resolvePluginConfig } from "../plugin-config";
@@ -107,7 +106,7 @@ describe("resolvePluginConfig", () => {
 			fs.writeFileSync(path.join(root, wranglerConfigFilename), "");
 
 			await expect(resolvePluginConfig({}, { root }, buildEnv)).rejects.toThrow(
-				`Found \`${wranglerConfigFilename}\` but no \`cloudflare.config.ts\`. The Cloudflare Vite plugin no longer reads Wrangler configuration files, so this configuration would be ignored. Run \`npx cf migrate --wrangler-config ${quoteShellArgs([path.join(root, wranglerConfigFilename)])}\` to generate \`cloudflare.config.ts\`.`
+				`Found \`${wranglerConfigFilename}\` but no \`cloudflare.config.ts\`. The Cloudflare Vite plugin no longer reads Wrangler configuration files, so this configuration would be ignored. Run \`npx cf migrate --wrangler-config ${path.join(root, wranglerConfigFilename)}\` to generate \`cloudflare.config.ts\`.`
 			);
 		}
 	);
@@ -118,12 +117,14 @@ describe("resolvePluginConfig", () => {
 		const viteRoot = path.join(root, "worker app");
 		fs.mkdirSync(viteRoot);
 		fs.writeFileSync(path.join(root, "wrangler.jsonc"), "");
-		fs.writeFileSync(path.join(viteRoot, "wrangler.jsonc"), "");
+		const configPath = path.join(viteRoot, "wrangler.jsonc");
+		fs.writeFileSync(configPath, "");
+		const quote = process.platform === "win32" ? `"` : "'";
 
 		await expect(
 			resolvePluginConfig({}, { root: viteRoot }, buildEnv)
 		).rejects.toThrow(
-			`\`npx cf migrate --wrangler-config ${quoteShellArgs([path.join(viteRoot, "wrangler.jsonc")])}\``
+			`\`npx cf migrate --wrangler-config ${quote}${configPath}${quote}\``
 		);
 	});
 
