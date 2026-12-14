@@ -2,6 +2,6 @@
 "miniflare": patch
 ---
 
-Keep Miniflare running when the dev registry watcher reports an error
+Keep Miniflare running when the dev registry watcher fails
 
-Miniflare logs a warning when the filesystem watcher fails. If it fails during startup, Miniflare continues without it. Cross-process service bindings may miss subsequent registry changes.
+Miniflare now logs one warning, closes the watcher, and reads the dev registry every 2 seconds instead.

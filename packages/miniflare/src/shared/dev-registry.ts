@@ -36,7 +36,7 @@ export class DevRegistry {
 	private heartbeats = new Map<string, NodeJS.Timeout>();
 	private registrationRetries = new Map<string, NodeJS.Timeout>();
 	private registeredWorkers: Set<string> = new Set();
-	private storageCandidateRefresh: NodeJS.Timeout | undefined;
+	private registryPoll: NodeJS.Timeout | undefined;
 	private watchQueueConsumers = false;
 	private watchStorageCandidates = false;
 	private externalServices: Map<
@@ -48,6 +48,7 @@ export class DevRegistry {
 	> = new Map();
 	private watcher: FSWatcher | undefined;
 	private watcherReadyPromise: Promise<void> | undefined;
+	private watcherFailed = false;
 	// Chokidar's `close()` is not final — `FSWatcher#add()` resets `closed` to
 	// false — so a scan that is still in flight can attach a native watcher after
 	// we have closed and dropped ours, keeping the process alive. Each watcher
@@ -101,11 +102,11 @@ export class DevRegistry {
 		this.externalServices = new Map(services);
 		this.watchQueueConsumers = watchQueueConsumers;
 		this.watchStorageCandidates = watchStorageCandidates;
-		if (watchStorageCandidates && this.storageCandidateRefresh === undefined) {
-			this.storageCandidateRefresh = setInterval(
-				() => this.refresh(),
-				STORAGE_CANDIDATE_HEARTBEAT_MS
-			);
+		if (this.watcherFailed) {
+			return;
+		}
+		if (watchStorageCandidates) {
+			this.startRegistryPoll();
 		}
 
 		mkdirSync(this.registryPath, { recursive: true });
@@ -130,7 +131,7 @@ export class DevRegistry {
 				// clear it, and it is consulted on every rebuilt match list, so a
 				// predicate closing over this watcher's liveness refuses that late
 				// re-attach — whether the watcher was retired by `dispose()`, by
-				// `updateRegistryPath()`, or after an initial scan error.
+				// `updateRegistryPath()`, or after a watcher error.
 				ignored: () => !liveness.live,
 			}).on("all", () => {
 				this.refresh();
@@ -141,27 +142,29 @@ export class DevRegistry {
 			// scan. Wait until their closers are registered before allowing disposal.
 			// An initial scan error can prevent "ready", so stop waiting on the
 			// first error.
-			this.watcherReadyPromise = new Promise<boolean>((resolve) => {
-				watcher.once("ready", () => resolve(true));
-				let warned = false;
-				watcher.on("error", (error: Error) => {
-					if (!warned) {
-						warned = true;
-						this.log.warn(
-							`Dev registry watcher error (${error.message}). Cross-process service bindings may miss registry changes.`
-						);
-					}
-					resolve(false);
+			this.watcherReadyPromise = new Promise<void>((resolve) => {
+				watcher.once("ready", () => resolve());
+				watcher.once("error", (error: Error) => {
+					this.watcherFailed = true;
+					this.log.warn(
+						`Dev registry watcher failed (${error.message}). Polling the dev registry every 2 seconds instead.`
+					);
+					const closing = this.retireWatcher();
+					this.startRegistryPoll();
+					resolve(closing);
 				});
-			}).then(async (ready) => {
-				if (!ready && liveness.live) {
-					await this.retireWatcher();
-				}
 			});
 		}
 
 		assert(this.watcherReadyPromise !== undefined);
 		await this.watcherReadyPromise;
+	}
+
+	private startRegistryPoll(): void {
+		this.registryPoll ??= setInterval(
+			() => this.refresh(),
+			STORAGE_CANDIDATE_HEARTBEAT_MS
+		);
 	}
 
 	/**
@@ -172,10 +175,8 @@ export class DevRegistry {
 	public dispose(): Promise<void> | undefined {
 		this.disposed = true;
 		this.unregisterWorkers();
-		if (this.storageCandidateRefresh !== undefined) {
-			clearInterval(this.storageCandidateRefresh);
-			this.storageCandidateRefresh = undefined;
-		}
+		clearInterval(this.registryPoll);
+		this.registryPoll = undefined;
 
 		// Only this step is async and could be awaited
 		return this.retireWatcher();
@@ -286,10 +287,9 @@ export class DevRegistry {
 			// still in flight would otherwise attach after `close()` returns, which
 			// would outlive the reference cleared here and survive disposal.
 			await this.retireWatcher();
-			if (this.storageCandidateRefresh !== undefined) {
-				clearInterval(this.storageCandidateRefresh);
-				this.storageCandidateRefresh = undefined;
-			}
+			clearInterval(this.registryPoll);
+			this.registryPoll = undefined;
+			this.watcherFailed = false;
 
 			this.registryPath = registryPath;
 		}
