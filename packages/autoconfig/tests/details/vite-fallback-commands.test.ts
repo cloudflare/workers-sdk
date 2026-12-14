@@ -91,6 +91,27 @@ export default { plugins: [cloudflare()] };`,
 		}
 	);
 
+	it("builds a HonoX project with its build script, which also builds the client files", async ({
+		expect,
+	}) => {
+		const binary = await seedProject();
+		await seed({
+			"package.json": JSON.stringify({
+				scripts: { build: "vite build --mode client && vite build" },
+				dependencies: { honox: "0.1.62" },
+				devDependencies: { "@cloudflare/vite-plugin": "beta" },
+			}),
+		});
+		await omitFrameworkCommands();
+		const details = await getDetailsForAutoConfig({ context });
+
+		expect(details).toMatchObject({
+			configured: true,
+			devCommand: `${invocation(binary)} dev`,
+			buildCommand: "npm run build",
+		});
+	});
+
 	it("preserves a detected framework's commands", async ({ expect }) => {
 		await seedProject();
 		await seed({

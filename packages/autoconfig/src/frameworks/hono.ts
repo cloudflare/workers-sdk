@@ -21,6 +21,7 @@ import type {
 	ConfigurationOptions,
 	ConfigurationResults,
 } from "./framework-class";
+import type { PackageJSON, PackageManager } from "@cloudflare/workers-utils";
 
 const t = recast.types.namedTypes;
 
@@ -138,12 +139,32 @@ export class Hono extends Framework {
 			// script runs before building the Worker
 			...(isHonoX && {
 				buildCommandOverride:
-					typeof packageJson?.scripts?.build === "string"
-						? `${packageManager.type} run build`
-						: `${packageManager.npx} vite build --mode client && ${packageManager.npx} vite build`,
+					getHonoXBuildCommand(packageJson, packageManager) ??
+					`${packageManager.npx} vite build --mode client && ${packageManager.npx} vite build`,
 			}),
 		};
 	}
+}
+
+/**
+ * Finds the command that builds a HonoX project. HonoX builds the app's client files in a step
+ * of its own, which the project's `build` script runs before it builds the Worker, so a bare
+ * `vite build` isn't enough.
+ *
+ * @param packageJson The project's `package.json`
+ * @param packageManager The project's package manager
+ * @returns The command that runs the project's `build` script, if it is a HonoX project that has one
+ */
+export function getHonoXBuildCommand(
+	packageJson: PackageJSON | undefined,
+	packageManager: PackageManager
+): string | undefined {
+	const isHonoX =
+		packageJson?.dependencies?.honox !== undefined ||
+		packageJson?.devDependencies?.honox !== undefined;
+	return isHonoX && typeof packageJson?.scripts?.build === "string"
+		? `${packageManager.type} run build`
+		: undefined;
 }
 
 /**

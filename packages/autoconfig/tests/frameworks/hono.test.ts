@@ -356,6 +356,39 @@ export default defineConfig({
 			expect(viteConfig).not.toContain("adapter");
 		});
 
+		it("removes Hono's own build plugin from nested plugins", async ({
+			expect,
+		}) => {
+			await seedHonoX({
+				"vite.config.ts": HONOX_VITE_CONFIG.replace(
+					"honox({",
+					"[honox({"
+				).replace("build(),", "build()],"),
+			});
+
+			await configure();
+
+			const viteConfig = readFileSync("vite.config.ts", "utf8");
+			expect(viteConfig).not.toContain("build()");
+			expect(viteConfig).not.toContain("@hono/vite-build");
+		});
+
+		it("refuses a Vite config that gives HonoX's plugin an entry that isn't a string", async ({
+			expect,
+		}) => {
+			await seedHonoX({
+				"vite.config.ts": HONOX_VITE_CONFIG.replace(
+					"export default",
+					'const entry = "./app/worker.ts";\n\nexport default'
+				).replace("honox({", "honox({ entry,"),
+				"app/worker.ts": HONO_APP,
+			});
+
+			await expect(configure({ dryRun: true })).rejects.toThrow(
+				"its Vite config doesn't give the `entry` of the `honox()` plugin as a string."
+			);
+		});
+
 		it("refuses a Vite config that doesn't call HonoX's plugin in its plugins", async ({
 			expect,
 		}) => {

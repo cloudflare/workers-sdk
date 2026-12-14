@@ -20,6 +20,7 @@ import {
 	getAllFrameworksInfos,
 	staticFramework,
 } from "../frameworks/all-frameworks";
+import { getHonoXBuildCommand } from "../frameworks/hono";
 import { getCfNextBuild, OPENNEXT_BUILD_ERROR } from "../frameworks/next";
 import { UnknownFramework } from "../frameworks/unknown";
 import {
@@ -324,6 +325,11 @@ export async function getDetailsForAutoConfig({
 		usesNativeJsViteConfig(projectPath);
 	const { type: packageManagerName } = packageManager;
 	const packageBuild = packageJson?.scripts?.build;
+	// A HonoX project builds its client files in a step that a bare `vite build` skips
+	const honoXBuildCommand =
+		target === "cf"
+			? getHonoXBuildCommand(packageJson, packageManager)
+			: undefined;
 	const baseDetails = {
 		projectPath,
 		framework,
@@ -350,19 +356,22 @@ export async function getDetailsForAutoConfig({
 						),
 		buildCommand: useStaticAssets
 			? undefined
-			: useNativeLoaderScripts
-				? `${packageManagerName} run build${packageManagerName === "npm" ? " --" : ""}`
-				: nextExport
-					? typeof packageBuild === "string" &&
-						packageBuild.trim() === "next build"
-						? `${packageManagerName} run build`
-						: "next build"
-					: getProjectCommand(
-							detectedFramework.buildCommand ?? fallbackCommands?.buildCommand,
-							packageManager,
-							packageJson,
-							target
-						),
+			: honoXBuildCommand !== undefined
+				? honoXBuildCommand
+				: useNativeLoaderScripts
+					? `${packageManagerName} run build${packageManagerName === "npm" ? " --" : ""}`
+					: nextExport
+						? typeof packageBuild === "string" &&
+							packageBuild.trim() === "next build"
+							? `${packageManagerName} run build`
+							: "next build"
+						: getProjectCommand(
+								detectedFramework.buildCommand ??
+									fallbackCommands?.buildCommand,
+								packageManager,
+								packageJson,
+								target
+							),
 		env: framework.env,
 		workerName: getWorkerName(packageJson?.name, projectPath, {
 			wranglerConfigName: wranglerConfig?.name,

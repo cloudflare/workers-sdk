@@ -89,6 +89,29 @@ function getImportedNames(
 }
 
 /**
+ * Collects the local names of the plugins from Hono's own Vite packages, which the Cloudflare
+ * plugin replaces.
+ */
+function getLegacyPluginNames(program: types.namedTypes.Program): Set<string> {
+	const names = new Set<string>();
+	for (const source of [
+		"@hono/vite-dev-server",
+		"@hono/vite-build",
+		...program.body.flatMap((statement) =>
+			t.ImportDeclaration.check(statement) &&
+			String(statement.source.value).startsWith("@hono/vite-build/")
+				? [String(statement.source.value)]
+				: []
+		),
+	]) {
+		for (const name of getImportedNames(program, source, "default")) {
+			names.add(name);
+		}
+	}
+	return names;
+}
+
+/**
  * Finds the `defineConfig()` call that a Vite config exports.
  */
 function findExportedConfigCall(
@@ -371,47 +394,60 @@ environments: {
 				);
 			}
 
+			const legacyPluginNames = getLegacyPluginNames(program);
 			let foundHonoXPlugin = false;
 			const configurePlugins = (
 				plugins: types.namedTypes.ArrayExpression
 			): void => {
-				plugins.elements = plugins.elements.map((element) => {
-					if (t.ArrayExpression.check(element)) {
-						configurePlugins(element);
-						return element;
-					}
-					if (
-						t.CallExpression.check(element) &&
-						t.Identifier.check(element.callee) &&
-						honoxNames.has(element.callee.name)
-					) {
-						foundHonoXPlugin = true;
-						configureHonoXPlugin(element, (value) => {
-							entry = value;
-						});
-						return element;
-					}
-					if (
-						isDeferredCloudflarePlugin(element) ||
-						(t.CallExpression.check(element) &&
+				plugins.elements = plugins.elements.flatMap(
+					(element): (typeof element)[] => {
+						if (t.ArrayExpression.check(element)) {
+							configurePlugins(element);
+							return [element];
+						}
+						// The setup of the Cloudflare plugin only removes these from the top level
+						if (
+							t.CallExpression.check(element) &&
 							t.Identifier.check(element.callee) &&
-							element.callee.name === "cloudflare")
-					) {
-						return withComment(
-							b.logicalExpression(
-								"&&",
-								b.binaryExpression(
-									"!==",
-									b.identifier(mode),
-									b.stringLiteral("client")
+							legacyPluginNames.has(element.callee.name)
+						) {
+							return [];
+						}
+						if (
+							t.CallExpression.check(element) &&
+							t.Identifier.check(element.callee) &&
+							honoxNames.has(element.callee.name)
+						) {
+							foundHonoXPlugin = true;
+							configureHonoXPlugin(element, (value) => {
+								entry = value;
+							});
+							return [element];
+						}
+						if (
+							isDeferredCloudflarePlugin(element) ||
+							(t.CallExpression.check(element) &&
+								t.Identifier.check(element.callee) &&
+								element.callee.name === "cloudflare")
+						) {
+							return [
+								withComment(
+									b.logicalExpression(
+										"&&",
+										b.binaryExpression(
+											"!==",
+											b.identifier(mode),
+											b.stringLiteral("client")
+										),
+										element as types.namedTypes.CallExpression
+									),
+									CLOUDFLARE_PLUGIN_COMMENT
 								),
-								element as types.namedTypes.CallExpression
-							),
-							CLOUDFLARE_PLUGIN_COMMENT
-						);
+							];
+						}
+						return [element];
 					}
-					return element;
-				});
+				);
 			};
 			configurePlugins(pluginsProperty.value);
 			if (!foundHonoXPlugin) {
@@ -454,12 +490,18 @@ devServer: { exclude: [/.*/] },`
 	const entry = options.properties.find((property) =>
 		isProperty(property, "entry")
 	);
-	if (
-		isProperty(entry, "entry") &&
-		(t.StringLiteral.check(entry.value) || t.Literal.check(entry.value)) &&
-		typeof entry.value.value === "string"
-	) {
-		onEntry(entry.value.value);
+	if (isProperty(entry, "entry")) {
+		if (
+			(t.StringLiteral.check(entry.value) || t.Literal.check(entry.value)) &&
+			typeof entry.value.value === "string"
+		) {
+			onEntry(entry.value.value);
+		} else {
+			throw unsupported(
+				"its Vite config doesn't give the `entry` of the `honox()` plugin as a string.",
+				"autoconfig honox entry unsupported"
+			);
+		}
 	}
 
 	// Last, so that no spread of other options overrides it
@@ -470,8 +512,8 @@ devServer: { exclude: [/.*/] },`
 }
 
 /**
- * Removes the imports of HonoX's dev server adapters, which the config no longer uses once the
- * dev server is turned off.
+ * Removes the imports of Hono's own Vite plugins and of HonoX's dev server adapters, which the
+ * config no longer uses once the dev server is turned off.
  */
 function removeUnusedDevServerImports(program: types.namedTypes.Program) {
 	const used = new Set<string>();
@@ -491,7 +533,9 @@ function removeUnusedDevServerImports(program: types.namedTypes.Program) {
 	program.body = program.body.filter((statement) => {
 		if (
 			!t.ImportDeclaration.check(statement) ||
-			!String(statement.source.value).startsWith("@hono/vite-dev-server") ||
+			!/^@hono\/vite-(?:dev-server|build)(?:\/|$)/.test(
+				String(statement.source.value)
+			) ||
 			!statement.specifiers?.length
 		) {
 			return true;
