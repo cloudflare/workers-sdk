@@ -1757,7 +1757,7 @@ describe("runAutoConfig()", () => {
 				if (target === "wrangler") {
 					const config = JSON.parse(readFileSync("wrangler.jsonc", "utf8"));
 					expect(config.observability).toEqual(observability);
-					expect(config.upload_source_maps).toBe(true);
+					expect(config).not.toHaveProperty("upload_source_maps");
 				} else {
 					const { config } = await loadConfig(
 						join(projectPath, "cloudflare.config.ts")
@@ -1766,8 +1766,8 @@ describe("runAutoConfig()", () => {
 						CloudflareConfigSchema.parse(config)
 					);
 					expect(worker.observability).toEqual(observability);
-					expect(readFileSync("wrangler.config.ts", "utf8")).toContain(
-						'"uploadSourceMaps": true'
+					expect(readFileSync("wrangler.config.ts", "utf8")).not.toContain(
+						"uploadSourceMaps"
 					);
 				}
 			});

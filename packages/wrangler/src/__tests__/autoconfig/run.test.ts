@@ -265,6 +265,37 @@ describe("autoconfig (deploy)", () => {
 			context = createWranglerAutoConfigContext();
 		});
 
+		it("deploys generated config without bundling when a referenced source map is missing", async ({
+			expect,
+		}) => {
+			await writeFile(
+				"server.js",
+				'export default { fetch() { return new Response("hello"); } }\n//# sourceMappingURL=missing.js.map'
+			);
+			await autoconfig.runAutoConfig(
+				{
+					projectPath: process.cwd(),
+					workerName: "my-worker",
+					configured: false,
+					outputDir: "dist",
+					framework: new MockFixedConfigFramework({
+						workerConfig: { entrypoint: "./server.js" },
+					}),
+					packageManager: NpmPackageManager,
+				},
+				{
+					target: "wrangler",
+					context,
+					skipConfirmations: true,
+					runBuild: false,
+					enableTargetCliInstallation: false,
+				}
+			);
+
+			await runWrangler("deploy --no-bundle --dry-run");
+			expect(std.out).toContain("--dry-run: exiting now.");
+		});
+
 		it("happy path", async ({ expect }) => {
 			await writeFile(
 				"package.json",

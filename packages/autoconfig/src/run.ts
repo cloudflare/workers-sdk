@@ -752,6 +752,8 @@ async function configureFramework(
 		...result,
 		workerConfig: {
 			...workerConfig,
+			// Observability already enables best-effort source maps. Generating
+			// upload_source_maps: true would make missing maps fatal.
 			observability: {
 				enabled: true,
 				logs: { enabled: true },
@@ -759,10 +761,6 @@ async function configureFramework(
 				issues: { enabled: true },
 			},
 		},
-		// Vite uses the Worker observability switches unless build.sourcemap is set.
-		...((options.target === "wrangler" || result.buildTool === "wrangler") && {
-			buildConfig: { uploadSourceMaps: true, ...result.buildConfig },
-		}),
 	};
 }
 
@@ -826,9 +824,6 @@ function getWranglerConfig(
 	const wranglerConfig = ensureNodejsCompatIsEnabled({
 		$schema: "node_modules/wrangler/config-schema.json",
 		...convertedWranglerConfig,
-		...(configurationResults.buildConfig?.uploadSourceMaps !== undefined && {
-			upload_source_maps: configurationResults.buildConfig.uploadSourceMaps,
-		}),
 		...(configurationResults.buildConfig?.assetsDirectory
 			? {
 					assets: {

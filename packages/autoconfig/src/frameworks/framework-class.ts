@@ -156,7 +156,6 @@ export type PackageJsonScriptsOverrides = {
 
 export type BuildConfig = {
 	assetsDirectory?: string;
-	uploadSourceMaps?: boolean;
 };
 
 export type ConfigurationResults = {
