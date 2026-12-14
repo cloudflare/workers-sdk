@@ -19,7 +19,7 @@ import {
 import { getDevMiniflareOptions } from "../miniflare-options";
 import { createRequestHandler, resolveRequestTarget } from "../request-handler";
 import { UNKNOWN_HOST } from "../shared";
-import { debuglog } from "../utils";
+import { debuglog, isFileWithExactPath } from "../utils";
 import { handleWebSocket } from "../websockets";
 import type { PluginContext } from "../context";
 import type { StaticRouting } from "@cloudflare/workers-shared/utils/types";
@@ -72,6 +72,20 @@ export async function configureDevServer(
 			}
 		});
 	}
+
+	// Requests that are not served by Vite are dispatched to the Workers, which
+	// route them to the asset worker or the user Worker themselves.
+	const workersHandler = createRequestHandler(async (request, req) => {
+		if (req[kRequestType] === "asset") {
+			request.headers.set(CoreHeaders.ROUTE_OVERRIDE, ASSET_WORKER_NAME);
+		} else {
+			request.headers.set(CoreHeaders.ROUTE_OVERRIDE, ROUTER_WORKER_NAME);
+		}
+
+		return ctx.miniflare.dispatchFetch(request, {
+			redirect: "manual",
+		});
+	});
 
 	if (ctx.resolvedPluginConfig.type === "workers") {
 		debuglog("Initializing the Vite module runners");
@@ -218,24 +232,52 @@ export async function configureDevServer(
 		}
 	}
 
+	const { publicDir } = viteDevServer.config;
+	if (publicDir) {
+		// Vite serves files from the public directory itself, whatever the request
+		// method, so a non-GET/HEAD request for one answers with the file's body
+		// before it can reach the Workers. Sending it to the Workers first lets the
+		// asset worker's own method check answer 405, as `vite preview` and a
+		// deployed Worker do for the same file.
+		viteDevServer.middlewares.use(
+			function cloudflarePublicFilePreMiddleware(req, res, next) {
+				const method = req.method?.toUpperCase();
+
+				if (
+					!req.url ||
+					method === undefined ||
+					method === "GET" ||
+					method === "HEAD"
+				) {
+					next();
+					return;
+				}
+
+				let pathname: string;
+				try {
+					pathname = decodeURIComponent(
+						new URL(resolveRequestTarget(req.url, UNKNOWN_HOST)).pathname
+					);
+				} catch {
+					next();
+					return;
+				}
+
+				isFileWithExactPath(publicDir, pathname)
+					.then((isPublicFile) => {
+						if (isPublicFile) {
+							return workersHandler(req, res, next);
+						}
+
+						next();
+					})
+					.catch(next);
+			}
+		);
+	}
+
 	return () => {
 		// post middleware
-		viteDevServer.middlewares.use(
-			createRequestHandler(async (request, req) => {
-				if (req[kRequestType] === "asset") {
-					request.headers.set(CoreHeaders.ROUTE_OVERRIDE, ASSET_WORKER_NAME);
-
-					return ctx.miniflare.dispatchFetch(request, {
-						redirect: "manual",
-					});
-				} else {
-					request.headers.set(CoreHeaders.ROUTE_OVERRIDE, ROUTER_WORKER_NAME);
-
-					return ctx.miniflare.dispatchFetch(request, {
-						redirect: "manual",
-					});
-				}
-			})
-		);
+		viteDevServer.middlewares.use(workersHandler);
 	};
 }

@@ -5,6 +5,7 @@ import type { ResolvedConfig } from "vite";
 
 interface Env extends _Env {
 	__VITE_HTML_EXISTS__: Fetcher;
+	__VITE_PUBLIC_FILE_EXISTS__: Fetcher;
 	__VITE_FETCH_HTML__: Fetcher;
 	__VITE_HEADERS__: string;
 }
@@ -46,9 +47,25 @@ export default class CustomAssetWorker extends AssetWorkerInner<Env> {
 			cacheStatus: "MISS",
 		} as const;
 	}
-	override async unstable_exists(pathname: string) {
+	override async unstable_exists(pathname: string, request?: Request) {
 		// We need this regex to avoid getting `//` as a pathname, which results in an invalid URL. Should this be fixed upstream?
 		const url = new URL(pathname.replace(/^\/{2,}/, "/"), UNKNOWN_HOST);
+		const method = request?.method.toUpperCase();
+
+		// Vite answers GET and HEAD requests for a file in the public directory
+		// itself, so the asset worker only reports those files for the other
+		// methods. Reporting them lets its own method check answer 405, as it does
+		// for the same file once deployed.
+		if (method !== undefined && method !== "GET" && method !== "HEAD") {
+			const publicFileResponse =
+				await this.env.__VITE_PUBLIC_FILE_EXISTS__.fetch(url);
+			const publicFilePath = (await publicFileResponse.json()) as string | null;
+
+			if (publicFilePath !== null) {
+				return publicFilePath;
+			}
+		}
+
 		const response = await this.env.__VITE_HTML_EXISTS__.fetch(url);
 
 		return response.json() as Promise<string | null>;

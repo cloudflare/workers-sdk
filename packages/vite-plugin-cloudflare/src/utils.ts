@@ -1,3 +1,4 @@
+import * as fsp from "node:fs/promises";
 import * as nodePath from "node:path";
 import * as util from "node:util";
 import semverGte from "semver/functions/gte";
@@ -56,3 +57,29 @@ export function satisfiesMinimumViteVersion(minVersion: string): boolean {
 }
 
 export const isRolldown = "rolldownVersion" in vite;
+
+/**
+ * Whether `pathname` names a file inside `directory`. Each path segment is
+ * compared case-sensitively, so a case-insensitive file system does not report a
+ * file that a deployed asset worker would not have.
+ */
+export async function isFileWithExactPath(directory: string, pathname: string) {
+	const resolvedPath = nodePath.join(directory, pathname);
+	try {
+		if (!(await fsp.stat(resolvedPath)).isFile()) {
+			return false;
+		}
+		let parentDirectory = directory;
+		for (const segment of nodePath
+			.relative(directory, resolvedPath)
+			.split(nodePath.sep)) {
+			if (!(await fsp.readdir(parentDirectory)).includes(segment)) {
+				return false;
+			}
+			parentDirectory = nodePath.join(parentDirectory, segment);
+		}
+		return true;
+	} catch {
+		return false;
+	}
+}

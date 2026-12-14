@@ -48,6 +48,7 @@ import { ENVIRONMENT_NAME_HEADER } from "./shared";
 import { checkForNpmUpdate } from "./update-check";
 import {
 	debuglog,
+	isFileWithExactPath,
 	satisfiesMinimumViteVersion,
 	withTrailingSlash,
 } from "./utils";
@@ -122,27 +123,6 @@ function serializeInvokeResult(result: unknown): string {
 
 // Used to mark HTML assets as being in the public directory so that they can be resolved from their root relative paths
 const PUBLIC_DIR_PREFIX = "/__vite_public_dir__";
-
-async function isFileWithExactPath(directory: string, pathname: string) {
-	const resolvedPath = path.join(directory, pathname);
-	try {
-		if (!(await fsp.stat(resolvedPath)).isFile()) {
-			return false;
-		}
-		let parentDirectory = directory;
-		for (const segment of path
-			.relative(directory, resolvedPath)
-			.split(path.sep)) {
-			if (!(await fsp.readdir(parentDirectory)).includes(segment)) {
-				return false;
-			}
-			parentDirectory = path.join(parentDirectory, segment);
-		}
-		return true;
-	} catch {
-		return false;
-	}
-}
 
 function getPersistenceRoot(
 	root: string,
@@ -391,6 +371,28 @@ export async function getDevMiniflareOptions(
 								if (await isFileWithExactPath(root, pathname)) {
 									return MiniflareResponse.json(pathname);
 								}
+							}
+
+							return MiniflareResponse.json(null);
+						},
+					},
+					__VITE_PUBLIC_FILE_EXISTS__: {
+						type: "fetcher",
+						handler: async (request) => {
+							const { pathname } = new URL(request.url);
+							const { publicDir } = resolvedViteConfig;
+
+							// Vite serves files from the public directory itself, so the
+							// asset worker only reports them for the methods Vite would
+							// otherwise answer with the file's body. See the
+							// `unstable_exists()` override in `workers/asset-worker`.
+							if (
+								publicDir &&
+								(await isFileWithExactPath(publicDir, pathname))
+							) {
+								return MiniflareResponse.json(
+									`${PUBLIC_DIR_PREFIX}${pathname}`
+								);
 							}
 
 							return MiniflareResponse.json(null);
