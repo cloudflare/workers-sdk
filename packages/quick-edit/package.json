@@ -12,21 +12,23 @@
 	"scripts": {
 		"check:type": "tsrs",
 		"custom:build": "./build.sh",
-		"deploy": "pnpm run setup && pnpm run custom:build && CLOUDFLARE_ACCOUNT_ID=e35fd947284363a46fd7061634477114 pnpm wrangler deploy",
-		"preview": "pnpm run setup && pnpm run custom:build && CLOUDFLARE_ACCOUNT_ID=e35fd947284363a46fd7061634477114 pnpm wrangler versions upload",
+		"deploy": "pnpm run setup && pnpm run custom:build && CLOUDFLARE_ACCOUNT_ID=e35fd947284363a46fd7061634477114 cf deploy",
+		"preview": "pnpm run setup && pnpm run custom:build && CLOUDFLARE_ACCOUNT_ID=e35fd947284363a46fd7061634477114 cf workers versions create",
 		"setup": "./setup.sh"
 	},
 	"dependencies": {
 		"yarn": "^1.22.19"
 	},
 	"devDependencies": {
+		"@cloudflare/vite-plugin": "workspace:*",
 		"@cloudflare/workers-tsconfig": "workspace:*",
 		"@cloudflare/workers-types": "catalog:default",
 		"@types/node": "catalog:default",
+		"cf": "catalog:default",
 		"concurrently": "^8.2.2",
 		"esbuild": "catalog:default",
 		"tsx": "^3.12.8",
-		"wrangler": "workspace:*"
+		"vite": "catalog:default"
 	},
 	"engines": {
 		"node": ">=22.0.0"
