@@ -63,10 +63,10 @@ function getMigrationStatus(
 }
 
 /**
- * Returns a blocking follow-up when a Wrangler config with neither `main` nor `assets` relies
- * on a deploy redirect (`.wrangler/deploy/config.json`), such as a framework build writes, to
- * find its Worker. Wrangler follows that redirect to the generated config, but the migrated
- * configuration has no entry point or assets for `cf build` to use.
+ * Returns a blocking follow-up when a Wrangler config with neither `main` nor an assets
+ * directory sits next to a deploy redirect (`.wrangler/deploy/config.json`), such as a
+ * framework build writes. Wrangler follows that redirect to the generated config, but cf
+ * doesn't, so the migrated configuration has no entry point or assets for `cf build` to use.
  *
  * @param projectDirectory The directory of the Wrangler config being migrated.
  * @param rawConfig The parsed Wrangler config.
@@ -77,7 +77,10 @@ async function getDeployRedirectFollowUp(
 	projectDirectory: string,
 	rawConfig: RawConfig
 ): Promise<MigrationFollowUp | undefined> {
-	if (rawConfig.main !== undefined || rawConfig.assets !== undefined) {
+	if (
+		rawConfig.main !== undefined ||
+		typeof rawConfig.assets?.directory === "string"
+	) {
 		return undefined;
 	}
 	if (!(await fileExists(path.join(projectDirectory, PATH_TO_DEPLOY_CONFIG)))) {
@@ -86,7 +89,7 @@ async function getDeployRedirectFollowUp(
 
 	return createFollowUp(
 		"deploy-redirect-entrypoint",
-		`The Wrangler config has no \`main\` or \`assets\`; Wrangler finds this Worker through the \`${PATH_TO_DEPLOY_CONFIG}\` redirect that a framework build writes. cf does not follow that redirect, so \`cf build\` fails with "Missing entry-point to Worker script or to assets directory". Point \`entrypoint\` in cloudflare.config.ts and \`assetsDirectory\` in wrangler.config.ts at the Worker and assets the build generates.`,
+		`The Wrangler config has no \`main\` or assets directory, so Wrangler may be finding this Worker through the \`${PATH_TO_DEPLOY_CONFIG}\` redirect that a framework build writes. cf does not follow that redirect, so \`cf build\` fails with "Missing entry-point to Worker script or to assets directory". Run the framework build if its output is missing, then set \`worker.entrypoint\` in cloudflare.config.ts and \`assetsDirectory\` in wrangler.config.ts (create it with \`defineWranglerConfig\` from \`wrangler/experimental-config\` if needed) to the Worker and assets it generates.`,
 		{ docsUrl: CONFIGURATION_DOCS_URL }
 	);
 }

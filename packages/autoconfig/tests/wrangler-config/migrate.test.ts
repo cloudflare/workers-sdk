@@ -1853,3 +1853,103 @@ describe("migrateWranglerConfig", () => {
 		).rejects.toThrow("already exists");
 	});
 });
+
+describe("migrateBundler with a deploy redirect", () => {
+	async function createRedirectedProject(
+		wranglerConfig: Record<string, unknown>,
+		{ redirect = true }: { redirect?: boolean } = {}
+	): Promise<string> {
+		return createProject({
+			"package.json": JSON.stringify({ devDependencies: { cf: "1.0.0" } }),
+			"wrangler.json": JSON.stringify({
+				compatibility_date: "2026-12-01",
+				name: "docs-worker",
+				...wranglerConfig,
+			}),
+			...(redirect
+				? {
+						".wrangler/deploy/config.json": JSON.stringify({
+							configPath: "../../dist/server/wrangler.json",
+						}),
+						"dist/server/wrangler.json": JSON.stringify({
+							assets: { directory: "../client" },
+							compatibility_date: "2026-12-01",
+							main: "worker.mjs",
+							name: "docs-worker",
+						}),
+					}
+				: {}),
+		});
+	}
+
+	it("adds a TODO naming the settings cf build needs", async ({ expect }) => {
+		const cwd = await createRedirectedProject({
+			assets: { not_found_handling: "404-page" },
+		});
+
+		const result = await migrate(path.join(cwd, "wrangler.json"), {
+			bundler: "wrangler",
+			installDependencies: false,
+		});
+		const output = await readFile(
+			path.join(cwd, "cloudflare.config.ts"),
+			"utf8"
+		);
+
+		expect(result.status).toBe("needs-intervention");
+		expect(result.followUps).toContainEqual(
+			expect.objectContaining({
+				blocking: true,
+				code: "deploy-redirect-entrypoint",
+			})
+		);
+		expect(output).toContain(".wrangler/deploy/config.json");
+		expect(output).toContain("worker.entrypoint");
+		expect(output).toContain("assetsDirectory");
+	});
+
+	it.for([
+		["a main entry point", { main: "src/index.ts" }],
+		["an assets directory", { assets: { directory: "public" } }],
+	] as const)(
+		"needs no TODO for a Wrangler config with %s",
+		async ([, wranglerConfig], { expect }) => {
+			const cwd = await createRedirectedProject(wranglerConfig);
+
+			const result = await migrate(path.join(cwd, "wrangler.json"), {
+				bundler: "wrangler",
+				installDependencies: false,
+			});
+
+			expect(result.followUps.map(({ code }) => code)).not.toContain(
+				"deploy-redirect-entrypoint"
+			);
+		}
+	);
+
+	it("needs no TODO without a deploy redirect", async ({ expect }) => {
+		const cwd = await createRedirectedProject({}, { redirect: false });
+
+		const result = await migrate(path.join(cwd, "wrangler.json"), {
+			bundler: "wrangler",
+			installDependencies: false,
+		});
+
+		expect(result.followUps.map(({ code }) => code)).not.toContain(
+			"deploy-redirect-entrypoint"
+		);
+	});
+
+	it("needs no TODO with the Vite bundler", async ({ expect }) => {
+		const cwd = await createRedirectedProject({});
+
+		const result = await migrate(path.join(cwd, "wrangler.json"), {
+			bundler: "vite",
+			installDependencies: false,
+		});
+
+		expect(result.followUps.map(({ code }) => code)).not.toContain(
+			"deploy-redirect-entrypoint"
+		);
+	});
+});
