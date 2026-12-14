@@ -1,8 +1,5 @@
 import { describe, it } from "vitest";
-import {
-	getWasmSourceMappingUrl,
-	setWasmSourceMappingUrl,
-} from "../src/wasm-source-mapping-url";
+import { getWasmSourceMappingUrl } from "../../deployment-bundle/wasm-source-mapping-url";
 
 /** Encodes `text` as a WebAssembly name: its UTF-8 length, then its bytes. */
 function name(text: string): number[] {
@@ -70,45 +67,5 @@ describe("getWasmSourceMappingUrl", () => {
 
 		expect(getWasmSourceMappingUrl(bytes.subarray(0, 12))).toBeUndefined();
 		expect(getWasmSourceMappingUrl(bytes.subarray(0, 30))).toBeUndefined();
-	});
-});
-
-describe("setWasmSourceMappingUrl", () => {
-	it("replaces the section, keeping the others where they are", ({
-		expect,
-	}) => {
-		const type = [1, [0]] as [number, number[]];
-		const producers = [0, [...name("producers"), 0]] as [number, number[]];
-		const bytes = wasmModule(
-			type,
-			[0, [...name("sourceMappingURL"), ...name("index_bg.wasm.map")]],
-			producers
-		);
-
-		expect(setWasmSourceMappingUrl(bytes, "a.wasm.map")).toEqual(
-			wasmModule(
-				type,
-				[0, [...name("sourceMappingURL"), ...name("a.wasm.map")]],
-				producers
-			)
-		);
-	});
-
-	it("writes a URL longer than one LEB128 byte can size", ({ expect }) => {
-		const url = `${"a".repeat(200)}.wasm.map`;
-		const bytes = wasmModule([
-			0,
-			[...name("sourceMappingURL"), ...name("index_bg.wasm.map")],
-		]);
-
-		expect(getWasmSourceMappingUrl(setWasmSourceMappingUrl(bytes, url))).toBe(
-			url
-		);
-	});
-
-	it("throws for a module without a sourceMappingURL section", ({ expect }) => {
-		expect(() =>
-			setWasmSourceMappingUrl(wasmModule([1, [0]]), "a.wasm.map")
-		).toThrow("Expected a WebAssembly module with a sourceMappingURL section.");
 	});
 });

@@ -5,11 +5,7 @@ import {
 	writeAssets,
 	writeWorkerConfig,
 } from "@cloudflare/build-output-utils";
-import {
-	createAssetsCopyFilter,
-	setWasmSourceMappingUrl,
-	UserError,
-} from "@cloudflare/workers-utils";
+import { createAssetsCopyFilter, UserError } from "@cloudflare/workers-utils";
 import type {
 	ModuleType,
 	ParsedWorkerConfig,
@@ -81,26 +77,9 @@ async function writeBundle({
 	modules[entryKey] = { type: toManifestType(buildResult.bundleType) };
 
 	// Additional / collected modules.
-	const sourceMapNames = new Set(
-		buildResult.sourceMaps?.map(({ name }) => name)
-	);
 	for (const module of buildResult.modules) {
 		const key = stripLeadingDotSlash(module.name);
-		let content: string | Uint8Array = module.content;
-		// A WebAssembly module's `sourceMappingURL` section names the map the
-		// toolchain wrote beside it. Point it at the copy written here, so that
-		// debuggers loading the module from this directory find it.
-		if (
-			module.type === "compiled-wasm" &&
-			typeof content !== "string" &&
-			sourceMapNames.has(`${module.name}.map`)
-		) {
-			content = setWasmSourceMappingUrl(
-				content,
-				`${path.posix.basename(key)}.map`
-			);
-		}
-		await writeBundleFile(bundleDir, key, content);
+		await writeBundleFile(bundleDir, key, module.content);
 		modules[key] = {
 			type: toManifestType(module.type ?? buildResult.bundleType),
 		};

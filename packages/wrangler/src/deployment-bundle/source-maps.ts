@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { getWasmSourceMappingUrl } from "@cloudflare/workers-utils";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { isObservabilityEnabled } from "@cloudflare/workers-utils/config";
 import { logger } from "../logger";
+import { getWasmSourceMappingUrl } from "./wasm-source-mapping-url";
 import type { CfModule, CfWorkerSourceMap } from "@cloudflare/workers-utils";
 import type { ObservabilitySwitches } from "@cloudflare/workers-utils/config";
 
@@ -123,6 +124,9 @@ function loadSourceMap(
 		map.sourceRoot = path.relative(sourceRootPath, map.sourceRoot);
 	}
 	map.sources = map.sources.map((source) => {
+		if (source === null) {
+			return null;
+		}
 		const originalPath = path.join(path.dirname(filePath), source);
 		return path.relative(entryDirectory, originalPath);
 	});
@@ -222,6 +226,28 @@ function getSourceMappingUrl(module: CfModule): string | undefined {
 	return undefined;
 }
 
+/** Whether `file` is inside `directory`. */
+function isInDirectory(directory: string, file: string): boolean {
+	const relativePath = path.relative(directory, file);
+	return !(
+		relativePath === ".." ||
+		relativePath.startsWith(`..${path.sep}`) ||
+		path.isAbsolute(relativePath)
+	);
+}
+
+/**
+ * Resolves a WebAssembly module's `sourceMappingURL` against the module's path.
+ */
+function resolveWasmSourceMappingUrl(modulePath: string, url: string): string {
+	// The section holds a URL, so resolve it as one to decode escapes such as
+	// `%20`. A one-letter scheme is a Windows drive letter, so resolve that as a
+	// path.
+	return /^[a-z]:/i.test(url)
+		? path.resolve(path.dirname(modulePath), url)
+		: fileURLToPath(new URL(url, pathToFileURL(modulePath)));
+}
+
 /**
  * Reads the URL in a WebAssembly module's `sourceMappingURL` custom section,
  * if it has one.
@@ -246,11 +272,16 @@ function getWasmModuleSourceMappingUrl(module: CfModule): string | undefined {
 	// path, as on Windows a drive-relative path such as `C:..\..\x` still
 	// normalizes to a path that doesn't start with `..`.
 	const moduleDir = path.dirname(module.filePath);
-	const relativePath = path.relative(moduleDir, path.resolve(moduleDir, url));
+	const sourceMapPath = resolveWasmSourceMappingUrl(module.filePath, url);
+	const relativePath = path.relative(moduleDir, sourceMapPath);
 	if (
-		relativePath === ".." ||
-		relativePath.startsWith(`..${path.sep}`) ||
-		path.isAbsolute(relativePath)
+		!isInDirectory(moduleDir, sourceMapPath) ||
+		// A link in the directory can still point outside it.
+		(fs.existsSync(sourceMapPath) &&
+			!isInDirectory(
+				fs.realpathSync(moduleDir),
+				fs.realpathSync(sourceMapPath)
+			))
 	) {
 		throw new Error(
 			`Unsupported source map path in ${module.filePath}: expected a file in the module's directory.`
@@ -290,9 +321,6 @@ function sourceMapForModule(
 	// corresponding module in the multipart upload.
 	map.file = module.name;
 	if (sourceMapDirectory !== undefined) {
-		// Modules written to a directory are named by their path in it, which
-		// has no leading `./`.
-		map.file = stripPrefix("./", module.name);
 		return relocateSourceMap(
 			module.name + ".map",
 			map,
@@ -303,7 +331,9 @@ function sourceMapForModule(
 	if (map.sourceRoot) {
 		map.sourceRoot = cleanPathPrefix(map.sourceRoot);
 	}
-	map.sources = map.sources.map(cleanPathPrefix);
+	map.sources = map.sources.map((source) =>
+		source === null ? null : cleanPathPrefix(source)
+	);
 	return {
 		name: module.name + ".map",
 		content: JSON.stringify(map),
@@ -321,19 +351,21 @@ function relocateSourceMap(
 	sourceMapPath: string,
 	sourceMapDirectory: string
 ): CfWorkerSourceMap {
-	const { sourceRoot = "", ...rest } = map;
-	if (isUrl(sourceRoot)) {
+	// The format allows a `null` root, meaning none, and `null` sources, which
+	// are kept so that the indices in `mappings` still match.
+	const { sourceRoot, ...rest } = map;
+	if (sourceRoot && isUrl(sourceRoot)) {
 		return { name, content: JSON.stringify(map) };
 	}
 	const fromDirectory = path.dirname(sourceMapPath);
 	const toDirectory = path.dirname(path.join(sourceMapDirectory, name));
 	const sources = map.sources.map((source) =>
-		isUrl(source)
+		source === null || isUrl(source)
 			? source
 			: path
 					.relative(
 						toDirectory,
-						path.resolve(fromDirectory, sourceRoot, source)
+						path.resolve(fromDirectory, sourceRoot ?? "", source)
 					)
 					.split(path.sep)
 					.join("/")
@@ -373,6 +405,6 @@ function stripPrefix(prefix: string, input: string): string {
  */
 interface RawSourceMap {
 	file?: string;
-	sourceRoot?: string;
-	sources: string[];
+	sourceRoot?: string | null;
+	sources: (string | null)[];
 }
