@@ -13,7 +13,7 @@
 		}
 	},
 	"scripts": {
-		"build": "tsc",
+		"build": "tsrs",
 		"check:types": "tsrs",
 		"test": "vitest",
 		"test:ci": "vitest run"

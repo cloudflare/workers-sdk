@@ -55,6 +55,7 @@
 		"jsonc-parser": "catalog:default",
 		"oxfmt": "^0.68.0",
 		"oxlint": "^1.94.0",
+		"rolldown": "1.3.4",
 		"tree-kill": "catalog:default",
 		"tsrs": "^7.1.0-beta.tsrs3",
 		"turbo": "^2.11.14",
