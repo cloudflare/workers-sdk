@@ -3,20 +3,22 @@
 	"version": "0.0.11",
 	"private": true,
 	"scripts": {
-		"build": "wrangler build",
+		"build": "cf build",
 		"check:type": "tsrs",
-		"deploy": "wrangler deploy",
-		"start": "wrangler dev",
+		"deploy": "cf deploy",
+		"start": "cf dev",
 		"test:ci": "vitest run"
 	},
 	"devDependencies": {
+		"@cloudflare/vite-plugin": "workspace:*",
 		"@cloudflare/workers-types": "catalog:default",
 		"@cloudflare/workers-utils": "workspace:*",
+		"cf": "catalog:default",
 		"mustache": "^4.2.0",
 		"toucan-js": "4.0.0",
 		"tsconfig": "*",
+		"vite": "catalog:default",
 		"vitest": "catalog:default",
-		"wrangler": "workspace:*",
 		"zod": "catalog:default"
 	},
 	"volta": {
