@@ -190,6 +190,7 @@ export default defineConfig({
 			return seed({
 				"package.json": JSON.stringify({
 					type: "module",
+					scripts: { build: "vite build --mode client && vite build" },
 					dependencies: { hono: "^5.0.0", honox: "0.1.62" },
 					devDependencies: { vite: "^8.0.0" },
 				}),
@@ -207,6 +208,7 @@ export default defineConfig({
 			await expect(configure()).resolves.toEqual({
 				buildTool: "vite",
 				workerConfig: { entrypoint: "./app/server.ts" },
+				buildCommandOverride: "npm run build",
 			});
 			expect(installCloudflareVitePlugin).toHaveBeenCalled();
 			expect(readFileSync("vite.config.ts", "utf8")).toMatchInlineSnapshot(`
@@ -232,9 +234,9 @@ export default defineConfig({
 
 				    plugins: [
 						honox({
+							client: { input: ["/app/client.ts", "/app/style.css"] },
 							// The Cloudflare plugin runs the app, so HonoX's own dev server handles no requests.
 				            devServer: { exclude: [/.*/] },
-							client: { input: ["/app/client.ts", "/app/style.css"] },
 						}),
 						tailwindcss(),
 						// HonoX's client build runs on its own, without the Cloudflare plugin.
@@ -298,6 +300,93 @@ export default defineConfig({
 			const viteConfig = readFileSync("vite.config.ts", "utf8");
 			expect(viteConfig).toMatch(/\(\{\s*command,\s*mode: viteMode\s*\}\) =>/);
 			expect(viteConfig).toContain('viteMode !== "client" && cloudflare()');
+		});
+
+		it("builds a HonoX project without a build script in its two steps", async ({
+			expect,
+		}) => {
+			await seedHonoX({
+				"package.json": JSON.stringify({
+					type: "module",
+					dependencies: { hono: "^5.0.0", honox: "0.1.62" },
+				}),
+			});
+
+			await expect(configure({ dryRun: true })).resolves.toMatchObject({
+				buildCommandOverride: "npx vite build --mode client && npx vite build",
+			});
+		});
+
+		it("doesn't shadow a name that the config already uses", async ({
+			expect,
+		}) => {
+			await seedHonoX({
+				"vite.config.ts": HONOX_VITE_CONFIG.replace(
+					"export default",
+					'const mode = "production";\nconst command = "build";\n\nexport default'
+				).replace("tailwindcss(),", "tailwindcss(), mode && command,"),
+			});
+
+			await configure();
+
+			const viteConfig = readFileSync("vite.config.ts", "utf8");
+			expect(viteConfig).toMatch(
+				/\(\{\s*command: viteCommand,\s*mode: viteMode\s*\}\) =>/
+			);
+			expect(viteConfig).toContain('viteMode !== "client" && cloudflare()');
+			expect(viteConfig).toContain("mode && command");
+		});
+
+		it("turns off HonoX's dev server in nested plugins, whatever options come before it", async ({
+			expect,
+		}) => {
+			await seedHonoX({
+				"vite.config.ts": HONOX_VITE_CONFIG.replace(
+					"honox({",
+					"[honox({\n\t\t\t...options,"
+				).replace("}),\n\t\ttailwindcss()", "})],\n\t\ttailwindcss()"),
+			});
+
+			await configure();
+
+			const viteConfig = readFileSync("vite.config.ts", "utf8");
+			expect(viteConfig.indexOf("devServer")).toBeGreaterThan(
+				viteConfig.indexOf("...options")
+			);
+			expect(viteConfig).not.toContain("adapter");
+		});
+
+		it("refuses a Vite config that doesn't call HonoX's plugin in its plugins", async ({
+			expect,
+		}) => {
+			await seedHonoX({
+				"vite.config.ts": `import honox from "honox/vite";
+import { defineConfig } from "vite";
+
+const honoxPlugin = honox();
+
+export default defineConfig({ plugins: [honoxPlugin] });
+`,
+			});
+
+			await expect(configure({ dryRun: true })).rejects.toThrow(
+				"its Vite config doesn't call the `honox()` plugin in its `plugins` array."
+			);
+		});
+
+		it("refuses a Vite config that renames defineConfig", async ({
+			expect,
+		}) => {
+			await seedHonoX({
+				"vite.config.ts": HONOX_VITE_CONFIG.replace(
+					"{ defineConfig }",
+					"{ defineConfig as define }"
+				).replace("export default defineConfig(", "export default define("),
+			});
+
+			await expect(configure({ dryRun: true })).rejects.toThrow(
+				"its Vite config doesn't export a `defineConfig()` call."
+			);
 		});
 
 		it("refuses a HonoX project without a Vite config", async ({ expect }) => {

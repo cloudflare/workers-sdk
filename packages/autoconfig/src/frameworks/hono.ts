@@ -134,6 +134,14 @@ export class Hono extends Framework {
 		return {
 			buildTool: "vite",
 			workerConfig: { entrypoint: `./${entrypoint}` },
+			// HonoX's client files are built by a separate step, which the project's `build`
+			// script runs before building the Worker
+			...(isHonoX && {
+				buildCommandOverride:
+					typeof packageJson?.scripts?.build === "string"
+						? `${packageManager.type} run build`
+						: `${packageManager.npx} vite build --mode client && ${packageManager.npx} vite build`,
+			}),
 		};
 	}
 }

@@ -105,11 +105,55 @@ function findExportedConfigCall(
 	) {
 		expression = expression.expression;
 	}
+	// Setting up the Cloudflare plugin only recognizes a call that isn't renamed
 	return t.CallExpression.check(expression) &&
 		t.Identifier.check(expression.callee) &&
-		names.has(expression.callee.name)
+		expression.callee.name === "defineConfig" &&
+		names.has("defineConfig")
 		? expression
 		: undefined;
+}
+
+/**
+ * Collects the names that the program uses, other than as the names of properties.
+ */
+function collectNames(program: types.namedTypes.Program): Set<string> {
+	const names = new Set<string>();
+	recast.visit(program, {
+		visitIdentifier(path) {
+			const parent = path.parent?.node;
+			const isPropertyName =
+				((t.Property.check(parent) || t.ObjectProperty.check(parent)) &&
+					parent.key === path.node &&
+					!parent.computed &&
+					!parent.shorthand) ||
+				(t.MemberExpression.check(parent) &&
+					parent.property === path.node &&
+					!parent.computed);
+			if (!isPropertyName) {
+				names.add(path.node.name);
+			}
+			this.traverse(path);
+		},
+	});
+	return names;
+}
+
+/**
+ * Picks a name for a binding that the config doesn't use yet, such as `mode`.
+ *
+ * @param option The option the binding is for
+ * @param names The names that the config uses, to which the picked name is added
+ * @returns The option's name, or else a variation of it that is unused
+ */
+function pickName(option: string, names: Set<string>): string {
+	const base = `vite${option[0].toUpperCase()}${option.slice(1)}`;
+	let name = option;
+	for (let suffix = 2; names.has(name); suffix++) {
+		name = suffix === 2 ? base : `${base}${suffix}`;
+	}
+	names.add(name);
+	return name;
 }
 
 /**
@@ -117,11 +161,13 @@ function findExportedConfigCall(
  *
  * @param pattern The destructuring pattern of the callback's argument
  * @param option The option's name
+ * @param names The names that the config uses
  * @returns The name that the callback gives the option
  */
 function bindOption(
 	pattern: types.namedTypes.ObjectPattern,
-	option: string
+	option: string,
+	names: Set<string>
 ): string {
 	for (const property of pattern.properties) {
 		if (isProperty(property, option)) {
@@ -134,10 +180,11 @@ function bindOption(
 			return property.value.name;
 		}
 	}
-	const property = b.objectProperty(b.identifier(option), b.identifier(option));
-	property.shorthand = true;
+	const name = pickName(option, names);
+	const property = b.objectProperty(b.identifier(option), b.identifier(name));
+	property.shorthand = name === option;
 	pattern.properties.unshift(property);
-	return option;
+	return name;
 }
 
 /**
@@ -145,24 +192,34 @@ function bindOption(
  * that already takes them as it is.
  *
  * @param call The `defineConfig()` call
+ * @param names The names that the config uses
  * @returns The local names of the `command` and `mode` options, and the config object
  */
-function giveConfigCommandAndMode(call: types.namedTypes.CallExpression): {
+function giveConfigCommandAndMode(
+	call: types.namedTypes.CallExpression,
+	names: Set<string>
+): {
 	command: string;
 	mode: string;
 	config: types.namedTypes.ObjectExpression;
 } {
 	const [argument] = call.arguments;
 	if (t.ObjectExpression.check(argument)) {
+		const command = pickName("command", names);
+		const mode = pickName("mode", names);
+		const binding = (option: string, name: string) =>
+			name === option ? option : `${option}: ${name}`;
 		// Parsed, so that the new callback keeps its formatting when it is printed
-		const callback = parseTs("({ command, mode }) => ({});").program.body[0];
+		const callback = parseTs(
+			`({ ${binding("command", command)}, ${binding("mode", mode)} }) => ({});`
+		).program.body[0];
 		assert(
 			t.ExpressionStatement.check(callback) &&
 				t.ArrowFunctionExpression.check(callback.expression)
 		);
 		callback.expression.body = argument;
 		call.arguments[0] = callback.expression;
-		return { command: "command", mode: "mode", config: argument };
+		return { command, mode, config: argument };
 	}
 
 	if (
@@ -176,8 +233,8 @@ function giveConfigCommandAndMode(call: types.namedTypes.CallExpression): {
 			(parameter === undefined || t.ObjectPattern.check(parameter))
 		) {
 			const pattern = parameter ?? b.objectPattern([]);
-			const command = bindOption(pattern, "command");
-			const mode = bindOption(pattern, "mode");
+			const command = bindOption(pattern, "command", names);
+			const mode = bindOption(pattern, "mode", names);
 			if (parameter === undefined) {
 				argument.params.push(pattern);
 			}
@@ -262,7 +319,10 @@ export function renderHonoXViteConfig(filePath: string): {
 				);
 			}
 
-			const { command, mode, config } = giveConfigCommandAndMode(call);
+			const { command, mode, config } = giveConfigCommandAndMode(
+				call,
+				collectNames(program)
+			);
 
 			const pluginsProperty = config.properties.find((property) =>
 				isProperty(property, "plugins")
@@ -311,13 +371,21 @@ environments: {
 				);
 			}
 
-			pluginsProperty.value.elements = pluginsProperty.value.elements.map(
-				(element) => {
+			let foundHonoXPlugin = false;
+			const configurePlugins = (
+				plugins: types.namedTypes.ArrayExpression
+			): void => {
+				plugins.elements = plugins.elements.map((element) => {
+					if (t.ArrayExpression.check(element)) {
+						configurePlugins(element);
+						return element;
+					}
 					if (
 						t.CallExpression.check(element) &&
 						t.Identifier.check(element.callee) &&
 						honoxNames.has(element.callee.name)
 					) {
+						foundHonoXPlugin = true;
 						configureHonoXPlugin(element, (value) => {
 							entry = value;
 						});
@@ -343,8 +411,15 @@ environments: {
 						);
 					}
 					return element;
-				}
-			);
+				});
+			};
+			configurePlugins(pluginsProperty.value);
+			if (!foundHonoXPlugin) {
+				throw unsupported(
+					"its Vite config doesn't call the `honox()` plugin in its `plugins` array.",
+					"autoconfig honox plugin call missing"
+				);
+			}
 
 			removeUnusedDevServerImports(program);
 			return false;
@@ -387,14 +462,11 @@ devServer: { exclude: [/.*/] },`
 		onEntry(entry.value.value);
 	}
 
-	const index = options.properties.findIndex((property) =>
-		isProperty(property, "devServer")
+	// Last, so that no spread of other options overrides it
+	options.properties = options.properties.filter(
+		(property) => !isProperty(property, "devServer")
 	);
-	if (index === -1) {
-		options.properties.unshift(devServer);
-	} else {
-		options.properties[index] = devServer;
-	}
+	options.properties.push(devServer);
 }
 
 /**
