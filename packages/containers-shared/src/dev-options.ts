@@ -322,19 +322,25 @@ export function createContainerPreviewPlanForCfConfig(options: {
  * `cloudflare.config.ts` or Build Output configuration with the runtime
  * options of the Containers' prepared images.
  *
- * @param options - Worker exports and the runtime options of their Container plan.
+ * @param options - Worker exports, the runtime options of their Container plan,
+ *   and whether local Containers are enabled (defaults to `true`). When they
+ *   are disabled, no export gets a Container, so `ctx.container` is
+ *   `undefined` in every Durable Object.
  * @returns Exports accepted by Miniflare's native Worker config schema.
  * @throws If a Container-backed Durable Object export has no runtime options.
  */
 export function createMiniflareExports(options: {
 	exports: ContainerPlanExports;
 	containerRuntimeOptions: Map<string, ContainerDevRuntimeOptions> | undefined;
+	enableContainers?: boolean;
 }): Record<string, MiniflareWorkerExport> {
 	const workerExports: Record<string, MiniflareWorkerExport> = {};
 	for (const [name, workerExport] of Object.entries(options.exports ?? {})) {
 		if (workerExport.type === "durable-object" && "storage" in workerExport) {
 			const containerName =
-				"container" in workerExport ? workerExport.container : undefined;
+				options.enableContainers !== false && "container" in workerExport
+					? workerExport.container
+					: undefined;
 			const container =
 				containerName === undefined
 					? undefined

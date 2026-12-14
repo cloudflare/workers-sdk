@@ -1050,7 +1050,7 @@ describe("wrangler preview", () => {
 			});
 		});
 
-		test("should extract federated_credentials with their provider fields", ({
+		test("should extract federated_credentials with their provider fields, without `remote`", ({
 			expect,
 		}) => {
 			const config = configWithPreviews({
@@ -1060,6 +1060,8 @@ describe("wrangler preview", () => {
 						provider: "aws",
 						role_arn: "arn:aws:iam::123456789012:role/orders-preview",
 						region: "eu-west-1",
+						// Only for local development: the API refuses it.
+						remote: true,
 					},
 				],
 			});

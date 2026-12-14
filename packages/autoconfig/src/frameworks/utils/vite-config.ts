@@ -478,6 +478,18 @@ function getImportedNames(
 	);
 }
 
+function unwrapTypeScriptExpression(expression?: types.ASTNode | null) {
+	while (
+		t.TSAsExpression.check(expression) ||
+		t.TSSatisfiesExpression.check(expression) ||
+		t.TSTypeAssertion.check(expression) ||
+		t.TSNonNullExpression.check(expression)
+	) {
+		expression = expression.expression;
+	}
+	return expression;
+}
+
 function getExportedViteCall(program: types.namedTypes.Program) {
 	const names = getImportedNames(
 		program,
@@ -487,14 +499,36 @@ function getExportedViteCall(program: types.namedTypes.Program) {
 	const exported = program.body.find((statement) =>
 		t.ExportDefaultDeclaration.check(statement)
 	);
-	let expression = exported?.declaration;
-	while (
-		t.TSAsExpression.check(expression) ||
-		t.TSSatisfiesExpression.check(expression) ||
-		t.TSTypeAssertion.check(expression) ||
-		t.TSNonNullExpression.check(expression)
-	) {
-		expression = expression.expression;
+	let expression = unwrapTypeScriptExpression(exported?.declaration);
+	if (t.Identifier.check(expression)) {
+		const name = expression.name;
+		let occurrences = 0;
+		recast.types.visit(program, {
+			visitIdentifier(n) {
+				if (n.node.name === name && isReference(n)) {
+					occurrences++;
+				}
+				this.traverse(n);
+			},
+		});
+		if (occurrences !== 2) {
+			throw unsupportedViteConfig();
+		}
+		const declarator = program.body
+			.flatMap((statement) =>
+				t.VariableDeclaration.check(statement) && statement.kind === "const"
+					? statement.declarations
+					: []
+			)
+			.find(
+				(declaration) =>
+					t.VariableDeclarator.check(declaration) &&
+					t.Identifier.check(declaration.id) &&
+					declaration.id.name === name
+			);
+		expression = t.VariableDeclarator.check(declarator)
+			? unwrapTypeScriptExpression(declarator.init)
+			: undefined;
 	}
 	if (
 		t.CallExpression.check(expression) &&
@@ -504,6 +538,39 @@ function getExportedViteCall(program: types.namedTypes.Program) {
 		return expression;
 	}
 	throw unsupportedViteConfig();
+}
+
+function isReference(n: recast.types.NodePath<types.namedTypes.Identifier>) {
+	const parent: types.ASTNode = n.parent.node;
+	const { name } = n.node;
+	if (
+		(n.name === "key" &&
+			!("shorthand" in parent && parent.shorthand) &&
+			(getStaticPropertyName(parent) === name ||
+				((t.ClassProperty.check(parent) || t.ClassMethod.check(parent)) &&
+					!parent.computed))) ||
+		(n.name === "property" &&
+			t.MemberExpression.check(parent) &&
+			!parent.computed)
+	) {
+		return false;
+	}
+	const scope = lookupBinding(n.scope, name);
+	if (!t.Function.check(scope?.node)) {
+		return true;
+	}
+	const childField = (child: recast.types.NodePath) => {
+		while (child.parentPath !== scope.path) {
+			child = child.parentPath;
+		}
+		return child.name;
+	};
+	const bindings: recast.types.NodePath[] = scope.getBindings()[name];
+	// Recast includes computed method keys in the method's scope.
+	return (
+		childField(n) === "key" ||
+		bindings.some((binding) => childField(binding) !== "params")
+	);
 }
 
 function validateViteCallback(config: types.ASTNode): void {

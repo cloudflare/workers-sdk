@@ -290,6 +290,105 @@ describe("createTestServer", () => {
 		}
 	);
 
+	it("runs Container-backed Durable Objects without their Containers when `containers` is `false`", async ({
+		expect,
+	}) => {
+		await writeBuild({
+			projectDir: ".",
+			workers: {
+				default: {
+					config: {
+						name: "container-worker",
+						exports: {
+							Sandbox: {
+								type: "durable-object",
+								storage: "sqlite",
+								container: "sandbox",
+							},
+						},
+						env: {
+							SANDBOX: {
+								type: "durable-object",
+								worker: "container-worker",
+								exportName: "Sandbox",
+							},
+						},
+					},
+					script: `
+						import { DurableObject } from "cloudflare:workers";
+
+						export class Sandbox extends DurableObject {
+							fetch() {
+								return new Response(String(this.ctx.container));
+							}
+						}
+
+						export default {
+							fetch(request, env) {
+								return env.SANDBOX.get(env.SANDBOX.idFromName("test")).fetch(request);
+							}
+						};
+					`,
+				},
+			},
+			containers: {
+				sandbox: {
+					name: "sandbox",
+					maxInstances: 20,
+					image: { localReference: "test-server-container:test" },
+				},
+			},
+		});
+		const server = createTestServer({
+			containers: false,
+			workers: [
+				{ projectDir: "." },
+				{
+					miniflareConfig: {
+						name: "inline-worker",
+						compatibilityDate: "2026-10-01",
+						manifest: singleModuleManifest(`
+							import { DurableObject } from "cloudflare:workers";
+
+							export class Sandbox extends DurableObject {
+								fetch() {
+									return new Response(String(this.ctx.container));
+								}
+							}
+
+							export default {
+								fetch(request, env) {
+									return env.SANDBOX.get(env.SANDBOX.idFromName("test")).fetch(request);
+								}
+							};
+						`),
+						exports: {
+							Sandbox: {
+								type: "durable-object",
+								storage: "sqlite",
+								container: { imageName: "test-server-container:test" },
+							},
+						},
+						env: {
+							SANDBOX: {
+								type: "durable-object",
+								worker: "inline-worker",
+								exportName: "Sandbox",
+							},
+						},
+					},
+				},
+			],
+		});
+		onTestFinished(server.close);
+
+		await server.listen();
+		expect(await (await server.fetch("/")).text()).toBe("undefined");
+		expect(
+			await (await server.getWorker("inline-worker").fetch("/")).text()
+		).toBe("undefined");
+	});
+
 	it("reads secrets for the build's mode, which the test can override", async ({
 		expect,
 	}) => {
@@ -569,6 +668,38 @@ describe("createTestServer", () => {
 			expect.anything(),
 			expect.anything()
 		);
+	});
+
+	it("runs remote bindings locally when remote bindings are disabled", async ({
+		expect,
+	}) => {
+		await writeBuild({
+			projectDir: "app",
+			workers: {
+				default: {
+					config: {
+						name: "app",
+						env: { KV: { type: "kv", id: "abc", dev: { remote: true } } },
+					},
+					script: `export default {
+						async fetch(request, env) {
+							await env.KV.put("key", "local");
+							return new Response(await env.KV.get("key"));
+						},
+					};`,
+				},
+			},
+		});
+		const server = createTestServer({
+			workers: [{ projectDir: "app" }],
+			remoteBindings: false,
+		});
+		onTestFinished(server.close);
+
+		await server.listen();
+
+		expect(maybeStartOrUpdateRemoteProxySession).not.toHaveBeenCalled();
+		expect(await (await server.fetch("/")).text()).toBe("local");
 	});
 
 	it("disposes the remote sessions when the runtime fails to start", async ({

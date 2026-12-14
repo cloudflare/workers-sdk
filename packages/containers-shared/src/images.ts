@@ -127,7 +127,8 @@ export async function prepareContainerImagesForDev(args: {
 	complianceConfig?: ComplianceConfig;
 	/**
 	 * How to run without Docker, added to the error when Docker cannot be
-	 * reached. Omit it when the configuration cannot disable local Containers.
+	 * reached or local Containers are unsupported. Omit it when the
+	 * configuration cannot disable local Containers.
 	 */
 	dockerUnavailableHint?: string;
 	registryConfigureCommand: string;
@@ -146,7 +147,8 @@ export async function prepareContainerImagesForDev(args: {
 	let aborted = false;
 	if (process.platform === "win32") {
 		throw new UserError(
-			"Local development with containers is currently not supported on Windows. You should use WSL instead. You can also set `enable_containers` to false if you do not need to develop the container part of your application.",
+			"Local development with containers is currently not supported on Windows. You should use WSL instead." +
+				(args.dockerUnavailableHint ? `\n\n${args.dockerUnavailableHint}` : ""),
 			{ telemetryMessage: false }
 		);
 	}
