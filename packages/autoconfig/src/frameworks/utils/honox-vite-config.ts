@@ -179,6 +179,25 @@ function pickName(option: string, names: Set<string>): string {
 	return name;
 }
 
+/** Counts the `return` statements of a function, leaving out those of the functions inside it. */
+function countReturns(
+	callback:
+		| types.namedTypes.ArrowFunctionExpression
+		| types.namedTypes.FunctionExpression
+): number {
+	let returns = 0;
+	recast.visit(callback.body, {
+		visitFunction() {
+			return false;
+		},
+		visitReturnStatement() {
+			returns++;
+			return false;
+		},
+	});
+	return returns;
+}
+
 /**
  * Makes sure that a config callback destructures an option, such as `mode`, from its argument.
  *
@@ -249,6 +268,12 @@ function giveConfigCommandAndMode(
 		t.ArrowFunctionExpression.check(argument) ||
 		t.FunctionExpression.check(argument)
 	) {
+		if (countReturns(argument) > 1) {
+			throw unsupported(
+				"its Vite config callback has more than one `return`.",
+				"autoconfig honox vite config returns"
+			);
+		}
 		const config = extractConfigObject(argument);
 		const [parameter] = argument.params;
 		if (
@@ -332,6 +357,16 @@ export function renderHonoXViteConfig(filePath: string): {
 				throw unsupported(
 					"its Vite config doesn't import the plugin from `honox/vite`.",
 					"autoconfig honox vite plugin missing"
+				);
+			}
+			if (
+				[
+					...getImportedNames(program, "@cloudflare/vite-plugin", "cloudflare"),
+				].some((name) => name !== "cloudflare")
+			) {
+				throw unsupported(
+					"its Vite config imports `cloudflare` from `@cloudflare/vite-plugin` under another name.",
+					"autoconfig honox cloudflare plugin renamed"
 				);
 			}
 			const call = findExportedConfigCall(program);

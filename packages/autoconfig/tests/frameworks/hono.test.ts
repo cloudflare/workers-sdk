@@ -389,6 +389,58 @@ export default defineConfig({
 			);
 		});
 
+		it("builds a HonoX project whose build script hands over to cf in its two steps", async ({
+			expect,
+		}) => {
+			await seedHonoX({
+				"package.json": JSON.stringify({
+					type: "module",
+					scripts: { build: "cf build" },
+					dependencies: { hono: "^5.0.0", honox: "0.1.62" },
+				}),
+			});
+
+			await expect(configure({ dryRun: true })).resolves.toMatchObject({
+				buildCommandOverride: "npx vite build --mode client && npx vite build",
+			});
+		});
+
+		it("refuses a Vite config callback with more than one return", async ({
+			expect,
+		}) => {
+			await seedHonoX({
+				"vite.config.ts": `import honox from "honox/vite";
+import { defineConfig } from "vite";
+
+export default defineConfig(({ command }) => {
+	if (command === "serve") {
+		return { plugins: [honox()] };
+	}
+	return { plugins: [honox({ islands: false })] };
+});
+`,
+			});
+
+			await expect(configure({ dryRun: true })).rejects.toThrow(
+				"its Vite config callback has more than one `return`."
+			);
+		});
+
+		it("refuses a Vite config that renames the Cloudflare plugin", async ({
+			expect,
+		}) => {
+			await seedHonoX({
+				"vite.config.ts": HONOX_VITE_CONFIG.replace(
+					'import honox from "honox/vite";',
+					'import honox from "honox/vite";\nimport { cloudflare as cf } from "@cloudflare/vite-plugin";'
+				).replace("build(),", "cf(),"),
+			});
+
+			await expect(configure({ dryRun: true })).rejects.toThrow(
+				"its Vite config imports `cloudflare` from `@cloudflare/vite-plugin` under another name."
+			);
+		});
+
 		it("refuses a Vite config that doesn't call HonoX's plugin in its plugins", async ({
 			expect,
 		}) => {

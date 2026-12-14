@@ -138,9 +138,7 @@ export class Hono extends Framework {
 			// HonoX's client files are built by a separate step, which the project's `build`
 			// script runs before building the Worker
 			...(isHonoX && {
-				buildCommandOverride:
-					getHonoXBuildCommand(packageJson, packageManager) ??
-					`${packageManager.npx} vite build --mode client && ${packageManager.npx} vite build`,
+				buildCommandOverride: getHonoXBuildCommand(packageJson, packageManager),
 			}),
 		};
 	}
@@ -153,7 +151,7 @@ export class Hono extends Framework {
  *
  * @param packageJson The project's `package.json`
  * @param packageManager The project's package manager
- * @returns The command that runs the project's `build` script, if it is a HonoX project that has one
+ * @returns The command that runs the project's `build` script, or else both build steps, if it is a HonoX project
  */
 export function getHonoXBuildCommand(
 	packageJson: PackageJSON | undefined,
@@ -162,9 +160,14 @@ export function getHonoXBuildCommand(
 	const isHonoX =
 		packageJson?.dependencies?.honox !== undefined ||
 		packageJson?.devDependencies?.honox !== undefined;
-	return isHonoX && typeof packageJson?.scripts?.build === "string"
+	if (!isHonoX) {
+		return undefined;
+	}
+	const build = packageJson?.scripts?.build;
+	// A script that hands over to `cf build` would run this command again
+	return typeof build === "string" && !/^\s*cf\s+build\b/.test(build)
 		? `${packageManager.type} run build`
-		: undefined;
+		: `${packageManager.npx} vite build --mode client && ${packageManager.npx} vite build`;
 }
 
 /**
