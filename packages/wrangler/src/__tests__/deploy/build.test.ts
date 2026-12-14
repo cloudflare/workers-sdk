@@ -1617,6 +1617,34 @@ export default { fetch() { return new Response(mod); } };`;
 				);
 			});
 
+			it("should write WebAssembly source maps beside the modules in --outdir", async ({
+				expect,
+			}) => {
+				writeWranglerConfig({ main: "index.js", upload_source_maps: true });
+				const wasmName = writeWasmWorker({ withMap: true });
+
+				await runWrangler("deploy --dry-run --outdir dist");
+
+				expect(fs.readFileSync(`dist/${wasmName}`)).toEqual(
+					fs.readFileSync("hello.wasm")
+				);
+				expect(fs.readFileSync(`dist/${wasmName}.map`, "utf8")).toEqual(
+					wasmSourceMap(wasmName)
+				);
+			});
+
+			it("should not write WebAssembly source maps to --outdir when upload_source_maps = false", async ({
+				expect,
+			}) => {
+				writeWranglerConfig({ main: "index.js", upload_source_maps: false });
+				const wasmName = writeWasmWorker({ withMap: true });
+
+				await runWrangler("deploy --dry-run --outdir dist");
+
+				expect(fs.existsSync(`dist/${wasmName}`)).toBe(true);
+				expect(fs.existsSync(`dist/${wasmName}.map`)).toBe(false);
+			});
+
 			it("should not include WebAssembly source maps when upload_source_maps = false, even with observability enabled", async () => {
 				writeWranglerConfig({
 					main: "index.js",
