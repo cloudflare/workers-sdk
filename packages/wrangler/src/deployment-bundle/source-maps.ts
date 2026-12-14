@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isObservabilityEnabled } from "@cloudflare/workers-utils/config";
 import { logger } from "../logger";
+import { getWasmSourceMappingUrl } from "./wasm-source-mapping-url";
 import type { CfModule, CfWorkerSourceMap } from "@cloudflare/workers-utils";
 import type { ObservabilitySwitches } from "@cloudflare/workers-utils/config";
 
@@ -37,9 +38,10 @@ export interface SourceMapBundle {
  * @param main The main module of the Worker.
  * @param modules Any additional modules of the Worker.
  * @param bundle Source map location metadata from Wrangler's bundler, if it ran.
- * @param options.strict When `false`, modules whose source map comment can't be
- * resolved are skipped rather than failing. Used when source maps are uploaded
- * by default rather than explicitly requested.
+ * @param options.strict When `false`, modules whose source map comment or
+ * WebAssembly `sourceMappingURL` section can't be resolved are skipped rather
+ * than failing. Used when source maps are uploaded by default rather than
+ * explicitly requested.
  * @param options.sourceMapDirectory The directory the source maps will be written
  * to, each at its `name`. Their `sources` are rewritten relative to that
  * location, as in any source map file. Without it, they are prepared for upload,
@@ -58,13 +60,21 @@ export function loadSourceMaps(
 	const { sourceMapPath, sourceMapMetadata } = bundle;
 	if (sourceMapPath && sourceMapMetadata) {
 		// This worker was bundled by Wrangler, so we already know where
-		// the source map is located.
-		return loadSourceMap(
-			main,
-			sourceMapPath,
-			sourceMapMetadata,
-			sourceMapDirectory
-		);
+		// the source map is located. WebAssembly modules aren't bundled, so
+		// they can still have their own.
+		return [
+			...loadSourceMap(
+				main,
+				sourceMapPath,
+				sourceMapMetadata,
+				sourceMapDirectory
+			),
+			...scanSourceMaps(
+				modules.filter((module) => module.type === "compiled-wasm"),
+				strict,
+				sourceMapDirectory
+			),
+		];
 	} else {
 		// Don't know where source maps are located, so need to find
 		// them by scanning the contents of the user-specified modules.
@@ -212,6 +222,43 @@ function getSourceMappingUrl(module: CfModule): string | undefined {
 	return undefined;
 }
 
+/**
+ * Reads the URL in a WebAssembly module's `sourceMappingURL` custom section,
+ * if it has one.
+ */
+function getWasmModuleSourceMappingUrl(module: CfModule): string | undefined {
+	if (typeof module.content === "string") {
+		return undefined;
+	}
+	const url = getWasmSourceMappingUrl(module.content);
+	if (url?.startsWith("data:")) {
+		throw new Error(
+			`Unsupported source map path in ${module.filePath}: expected file path but found data URL.`
+		);
+	}
+	// A URL, such as one from Emscripten's `--source-map-base`, names a map
+	// hosted elsewhere rather than a file to upload.
+	if (url === undefined || isUrl(url) || module.filePath === undefined) {
+		return undefined;
+	}
+	// Toolchains write the map next to the module. Reading only there stops a
+	// module from naming an unrelated file elsewhere on disk. Check the resolved
+	// path, as on Windows a drive-relative path such as `C:..\..\x` still
+	// normalizes to a path that doesn't start with `..`.
+	const moduleDir = path.dirname(module.filePath);
+	const relativePath = path.relative(moduleDir, path.resolve(moduleDir, url));
+	if (
+		relativePath === ".." ||
+		relativePath.startsWith(`..${path.sep}`) ||
+		path.isAbsolute(relativePath)
+	) {
+		throw new Error(
+			`Unsupported source map path in ${module.filePath}: expected a file in the module's directory.`
+		);
+	}
+	return relativePath;
+}
+
 function sourceMapForModule(
 	module: CfModule,
 	sourceMapDirectory?: string
@@ -221,7 +268,10 @@ function sourceMapForModule(
 		return undefined;
 	}
 
-	const sourceMapUrl = getSourceMappingUrl(module);
+	const sourceMapUrl =
+		module.type === "compiled-wasm"
+			? getWasmModuleSourceMappingUrl(module)
+			: getSourceMappingUrl(module);
 	if (sourceMapUrl === undefined) {
 		return;
 	}
