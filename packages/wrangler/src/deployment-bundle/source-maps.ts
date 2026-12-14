@@ -290,6 +290,9 @@ function sourceMapForModule(
 	// corresponding module in the multipart upload.
 	map.file = module.name;
 	if (sourceMapDirectory !== undefined) {
+		// Modules written to a directory are named by their path in it, which
+		// has no leading `./`.
+		map.file = stripPrefix("./", module.name);
 		return relocateSourceMap(
 			module.name + ".map",
 			map,

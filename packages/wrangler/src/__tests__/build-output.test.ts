@@ -4,8 +4,10 @@ import { buildAndWriteContainerOutput } from "@cloudflare/containers-shared";
 import { UserError } from "@cloudflare/workers-utils";
 import { runInTempDir, seed } from "@cloudflare/workers-utils/test-helpers";
 import { describe, it, vi } from "vitest";
+import { getWasmSourceMappingUrl } from "../deployment-bundle/wasm-source-mapping-url";
 import { mockConsoleMethods } from "./helpers/mock-console";
 import { runWrangler } from "./helpers/run-wrangler";
+import { wasmModuleWithSourceMappingUrl } from "./helpers/wasm-module";
 
 vi.mock("@cloudflare/config", async (importOriginal) => {
 	const { createConfigMock } = await import("./helpers/mock-new-config");
@@ -300,6 +302,58 @@ describe("wrangler build --experimental-cf-build-output", () => {
 			"../../../../../../../shared/greet.ts",
 		]);
 		expect(map.sourceRoot).toBeUndefined();
+	});
+
+	it("writes a WebAssembly module's source map where its sourceMappingURL section finds it", async ({
+		expect,
+	}) => {
+		await seed({
+			"cloudflare.config.ts": `export default { worker: {
+				name: "${WORKER_NAME}",
+				compatibilityDate: "2026-05-18",
+				observability: { enabled: true },
+				entrypoint: "./build/index.js",
+			} };`,
+			"build/index.js": `import wasm from "./index_bg.wasm";
+				export default {
+					async fetch() { return new Response(String(wasm)); }
+				};`,
+			"build/index_bg.wasm.map": JSON.stringify({
+				version: 3,
+				file: "index_bg.wasm",
+				sources: ["src/lib.rs"],
+				names: [],
+				mappings: "gBAAA",
+			}),
+		});
+		fs.writeFileSync(
+			"build/index_bg.wasm",
+			wasmModuleWithSourceMappingUrl("index_bg.wasm.map")
+		);
+
+		await runWrangler(
+			"build --experimental-new-config --experimental-cf-build-output"
+		);
+
+		const manifest = readOutputConfig().manifest as {
+			modules: Record<string, { type: string }>;
+		};
+		const [wasmKey] = Object.keys(manifest.modules).filter((key) =>
+			key.endsWith("-index_bg.wasm")
+		);
+		expect(manifest.modules[`${wasmKey}.map`]).toEqual({ type: "sourcemap" });
+		expect(getWasmSourceMappingUrl(fs.readFileSync(bundlePath(wasmKey)))).toBe(
+			`${wasmKey}.map`
+		);
+		expect(
+			JSON.parse(fs.readFileSync(bundlePath(`${wasmKey}.map`), "utf8"))
+		).toEqual({
+			version: 3,
+			file: wasmKey,
+			sources: ["../../../../../../build/src/lib.rs"],
+			names: [],
+			mappings: "gBAAA",
+		});
 	});
 
 	it("uses the .js extension for the manifest key even when the entrypoint is .ts", async ({
