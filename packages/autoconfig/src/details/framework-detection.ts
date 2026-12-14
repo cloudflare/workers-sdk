@@ -86,8 +86,9 @@ export async function detectFramework(
 	if (isWorkspaceRoot) {
 		const resolvedProjectPath = resolve(projectPath);
 
+		const workspaceRootDir = project.workspace?.rootDir ?? projectPath;
 		const projectPackage = project.workspace?.packages.find(
-			(pkg) => resolve(pkg.path) === resolvedProjectPath
+			(pkg) => resolve(workspaceRootDir, pkg.path) === resolvedProjectPath
 		);
 
 		if (projectPackage) {
