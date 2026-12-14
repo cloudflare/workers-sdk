@@ -2,7 +2,7 @@ import { describe, it } from "vitest";
 import {
 	getWasmSourceMappingUrl,
 	setWasmSourceMappingUrl,
-} from "../../deployment-bundle/wasm-source-mapping-url";
+} from "../src/wasm-source-mapping-url";
 
 /** Encodes `text` as a WebAssembly name: its UTF-8 length, then its bytes. */
 function name(text: string): number[] {

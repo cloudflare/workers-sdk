@@ -1,10 +1,9 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { buildAndWriteContainerOutput } from "@cloudflare/containers-shared";
-import { UserError } from "@cloudflare/workers-utils";
+import { getWasmSourceMappingUrl, UserError } from "@cloudflare/workers-utils";
 import { runInTempDir, seed } from "@cloudflare/workers-utils/test-helpers";
 import { describe, it, vi } from "vitest";
-import { getWasmSourceMappingUrl } from "../deployment-bundle/wasm-source-mapping-url";
 import { mockConsoleMethods } from "./helpers/mock-console";
 import { runWrangler } from "./helpers/run-wrangler";
 import { wasmModuleWithSourceMappingUrl } from "./helpers/wasm-module";
