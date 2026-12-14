@@ -1,6 +1,6 @@
 import assert from "node:assert";
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, realpath, writeFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 import {
 	maybeAppendWranglerToGitIgnoreLikeFile,
@@ -23,6 +23,7 @@ import {
 	readFileSync,
 	toValidWorkerName,
 } from "@cloudflare/workers-utils";
+import { findWranglerConfig } from "@cloudflare/workers-utils/config";
 import * as find from "empathic/find";
 import { getScaffoldedProjectAssetsIgnoreEntries } from "./assets-ignore";
 import {
@@ -942,6 +943,39 @@ function indentFileContent(content: string): string {
 	return "  " + content.trimEnd().replace(/\n/g, "\n  ");
 }
 
+async function getViteMigrationDeployScript(
+	deployScript: unknown,
+	projectPath: string,
+	wranglerConfigPath: string | undefined
+): Promise<string | undefined> {
+	if (!wranglerConfigPath || typeof deployScript !== "string") {
+		return;
+	}
+
+	const buildSteps = /^(.+&&\s*)wrangler deploy$/.exec(
+		deployScript.trim()
+	)?.[1];
+	if (!buildSteps) {
+		return;
+	}
+
+	const defaultConfigPath = findWranglerConfig(projectPath).userConfigPath;
+	if (!defaultConfigPath) {
+		return;
+	}
+
+	try {
+		if (
+			(await realpath(defaultConfigPath)) ===
+			(await realpath(wranglerConfigPath))
+		) {
+			return `${buildSteps}cf deploy --prebuilt`;
+		}
+	} catch {
+		// The config paths are only needed for the warning.
+	}
+}
+
 /**
  * Builds a summary of all operations that autoconfig will (or did) perform,
  * including package installation, package.json script updates, configuration
@@ -1098,6 +1132,17 @@ export async function buildOperationsSummary(
 			logger.warn(
 				`Keeping the existing deploy script. To deploy the Next.js static export, run: ${summary.deployCommand}`
 			);
+		} else if (configurationResults.buildTool === "vite") {
+			const suggestedScript = await getViteMigrationDeployScript(
+				existingScripts.deploy,
+				projectPath,
+				autoConfigDetails.wranglerConfig?.configPath
+			);
+			if (suggestedScript) {
+				logger.warn(
+					`Keeping the existing deploy script, which still deploys with Wrangler. To deploy the Vite build with \`cloudflare.config.ts\`, change it to ${JSON.stringify(suggestedScript)}.`
+				);
+			}
 		}
 		if (target === "wrangler") {
 			summary.scripts.preview =
