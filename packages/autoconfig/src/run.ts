@@ -860,6 +860,25 @@ export async function saveWranglerJsonc(
 		...existingWranglerConfig,
 		...wranglerConfig,
 	});
+	const scaffoldedName = existingWranglerConfig.name;
+	const workerName = mergedWranglerConfig.name;
+	if (
+		scaffoldedName &&
+		workerName &&
+		scaffoldedName !== workerName &&
+		wranglerConfig.services === undefined &&
+		mergedWranglerConfig.services
+	) {
+		// Framework scaffolders such as OpenNext derive their own Worker name.
+		// Keep their self-bindings in sync when autoconfig replaces that name.
+		mergedWranglerConfig.services = mergedWranglerConfig.services.map(
+			(service) =>
+				// oxlint-disable-next-line typescript/no-deprecated -- Bindings to legacy service environments are not self-references.
+				service.service === scaffoldedName && service.environment === undefined
+					? { ...service, service: workerName }
+					: service
+		);
+	}
 
 	await writeFile(
 		resolve(projectPath, "wrangler.jsonc"),
