@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { quoteShellArgs } from "@cloudflare/cli-shared-helpers/command";
@@ -125,6 +126,33 @@ describe("resolvePluginConfig", () => {
 			`\`npx cf migrate --wrangler-config ${quoteShellArgs([path.join(viteRoot, "wrangler.jsonc")])}\``
 		);
 	});
+
+	test.skipIf(process.platform === "win32").for(["worker(1)", "worker's"])(
+		"passes the Wrangler config under %s as one shell argument",
+		async (directory, { expect }) => {
+			const viteRoot = path.join(root, directory);
+			fs.mkdirSync(viteRoot);
+			const configPath = path.join(viteRoot, "wrangler.jsonc");
+			fs.writeFileSync(configPath, "");
+
+			const rejection: unknown = await resolvePluginConfig(
+				{},
+				{ root: viteRoot },
+				buildEnv
+			).catch((error: unknown) => error);
+			const message = rejection instanceof Error ? rejection.message : "";
+			const argument =
+				/`npx cf migrate --wrangler-config (.+?)` to generate/s.exec(
+					message
+				)?.[1];
+			expect(argument).toBeDefined();
+			const parsedPath = execFileSync("sh", ["-s"], {
+				input: `set -- ${argument}\n[ "$#" -eq 1 ] && printf '%s' "$1"\n`,
+				encoding: "utf8",
+			});
+			expect(parsedPath).toBe(configPath);
+		}
+	);
 
 	test("loads cloudflare.config.ts when a Wrangler config also exists", async ({
 		expect,

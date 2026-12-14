@@ -703,6 +703,15 @@ const WRANGLER_CONFIG_FILENAMES = [
 const TYPES_OUTPUT_PATH = ".cloudflare/types/index.d.ts";
 const CONFIG_PACKAGE = "cf/config";
 
+function quoteWranglerConfigPath(configPath: string): string {
+	if (process.platform === "win32") {
+		return quoteShellArgs([configPath]);
+	}
+	return /^[A-Za-z0-9_@%+=:,./-]+$/.test(configPath)
+		? configPath
+		: `'${configPath.replaceAll("'", "'\\''")}'`;
+}
+
 /**
  * Load and validate `cloudflare.config.ts` via `@cloudflare/config`, if it
  * exists. Returns the parsed default export, the absolute path of the loaded file, and
@@ -735,7 +744,7 @@ async function loadCloudflareConfig(options: {
 				wranglerConfigFilename
 			);
 			throw new Error(
-				`Found \`${wranglerConfigFilename}\` but no \`${CONFIG_FILENAME}\`. The Cloudflare Vite plugin no longer reads Wrangler configuration files, so this configuration would be ignored. Run \`npx cf migrate --wrangler-config ${quoteShellArgs([wranglerConfigPath])}\` to generate \`${CONFIG_FILENAME}\`.`
+				`Found \`${wranglerConfigFilename}\` but no \`${CONFIG_FILENAME}\`. The Cloudflare Vite plugin no longer reads Wrangler configuration files, so this configuration would be ignored. Run \`npx cf migrate --wrangler-config ${quoteWranglerConfigPath(wranglerConfigPath)}\` to generate \`${CONFIG_FILENAME}\`.`
 			);
 		}
 		return;
