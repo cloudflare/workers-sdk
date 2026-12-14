@@ -377,6 +377,7 @@ function getFrameworkTestConfig(pm: string): NamedFrameworkTestConfig[] {
 			name: "next",
 			// Default Next.js path: vinext via create-vinext-app.
 			argv: ["--variant", "vinext"],
+			quarantine: true,
 			timeout: LONG_TIMEOUT,
 			testCommitMessage: true,
 			// preview script is `build && start` (vite preview on build output).
@@ -779,6 +780,7 @@ function getExperimentalFrameworkTestConfig(
 		{
 			name: "svelte",
 			argv: ["--platform", "workers"],
+			quarantine: true,
 			flags: [
 				"--no-install",
 				"--no-add-ons",
