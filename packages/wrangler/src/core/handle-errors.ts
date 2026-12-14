@@ -1,5 +1,8 @@
 import assert from "node:assert";
-import { ApiError } from "@cloudflare/containers-shared";
+import {
+	ApiError,
+	isContainerApiAuthenticationError,
+} from "@cloudflare/containers-shared";
 import { AuthenticationError } from "@cloudflare/workers-auth/wrangler";
 import {
 	APIError,
@@ -257,7 +260,7 @@ function isContainersAuthenticationError(e: unknown): e is UserError {
 	return (
 		e instanceof UserError &&
 		e.cause instanceof ApiError &&
-		e.cause.status === 403
+		isContainerApiAuthenticationError(e.cause)
 	);
 }
 
@@ -550,7 +553,12 @@ export async function handleError(
 	} else if (isAuthenticationError(e) || isContainersAuthenticationError(e)) {
 		mayReport = false;
 		if (e.cause instanceof ApiError) {
-			logger.error(e.cause);
+			if (e.message && e.message !== e.cause.message) {
+				logger.error(e.message);
+				logger.debug(e.cause);
+			} else {
+				logger.error(e.cause);
+			}
 		} else {
 			assert(isAuthenticationError(e));
 			logger.error(e);

@@ -22,7 +22,7 @@ export class ContainerImagePreparationsService {
 			errors: {
 				400: `The image is invalid or does not exist in this account`,
 				401: `Unauthorized`,
-				403: `Container image preparation is not enabled for this account`,
+				403: `Forbidden`,
 				500: `There has been an internal error`,
 			},
 		});

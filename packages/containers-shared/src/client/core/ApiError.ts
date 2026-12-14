@@ -9,6 +9,7 @@ export class ApiError extends Error {
 	public readonly status: number;
 	public readonly statusText: string;
 	public readonly body: any;
+	public readonly errors?: Array<{ code: number; message: string }>;
 	public readonly request: ApiRequestOptions;
 
 	constructor(
@@ -23,6 +24,7 @@ export class ApiError extends Error {
 		this.status = response.status;
 		this.statusText = response.statusText;
 		this.body = response.body;
+		this.errors = response.errors;
 		this.request = request;
 	}
 }

@@ -981,6 +981,141 @@ describe("Container image preparation", () => {
 		expect(prepare).not.toHaveBeenCalled();
 		expect(builtImage.localTagCleaned).toBeUndefined();
 	});
+
+	it("reports missing Workers Containers Write permission for API Gateway 403", async ({
+		expect,
+	}) => {
+		vi.spyOn(
+			ContainerImagePreparationsService,
+			"prepareContainerImage"
+		).mockRejectedValue(
+			new ApiError(
+				{ method: "POST", url: "/image-preparations" },
+				{
+					url: "https://api.cloudflare.com/client/v4/accounts/account/containers/image-preparations",
+					ok: false,
+					status: 403,
+					statusText: "Forbidden",
+					body: { error: "Authentication error" },
+					errors: [{ code: 10000, message: "Authentication error" }],
+				},
+				"Forbidden"
+			)
+		);
+
+		await expect(
+			prepareDurableObjectContainerApplications(
+				config,
+				durableObjectContainerConfig,
+				[],
+				args
+			)
+		).rejects.toThrow(
+			'Failed to prepare container image: authentication or authorization failed (Authentication error [code: 10000]). Ensure your credentials or API token have the "Workers Containers Write" permission.'
+		);
+	});
+
+	it.for([
+		"account is not enabled for container image preparation",
+		"new_runtime_enabled is not enabled for this account",
+		"only the image owner can prepare a container image",
+	])(
+		"surfaces Coordinator 403 reason verbatim: %s",
+		async (coordinatorReason, { expect }) => {
+			const encoded = JSON.stringify({ error: coordinatorReason });
+			vi.spyOn(
+				ContainerImagePreparationsService,
+				"prepareContainerImage"
+			).mockRejectedValue(
+				new ApiError(
+					{ method: "POST", url: "/image-preparations" },
+					{
+						url: "https://api.cloudflare.com/client/v4/accounts/account/containers/image-preparations",
+						ok: false,
+						status: 403,
+						statusText: "Forbidden",
+						body: { error: encoded },
+						errors: [{ code: 1000, message: encoded }],
+					},
+					"Forbidden"
+				)
+			);
+
+			await expect(
+				prepareDurableObjectContainerApplications(
+					config,
+					durableObjectContainerConfig,
+					[],
+					args
+				)
+			).rejects.toThrow(
+				`Failed to prepare container image (HTTP 403): ${coordinatorReason} [code: 1000]`
+			);
+		}
+	);
+
+	it("surfaces Coordinator 400 and 500 details including request_id", async ({
+		expect,
+	}) => {
+		const badRequestEncoded = JSON.stringify({
+			error: "image does not exist in this account",
+		});
+		const serverErrorEncoded = JSON.stringify({
+			error: "can't verify the container image at this time",
+			request_id: "req-xyz-789",
+		});
+		vi.spyOn(ContainerImagePreparationsService, "prepareContainerImage")
+			.mockRejectedValueOnce(
+				new ApiError(
+					{ method: "POST", url: "/image-preparations" },
+					{
+						url: "https://api.cloudflare.com/client/v4/accounts/account/containers/image-preparations",
+						ok: false,
+						status: 400,
+						statusText: "Bad Request",
+						body: { error: badRequestEncoded },
+						errors: [{ code: 1000, message: badRequestEncoded }],
+					},
+					"The image is invalid or does not exist in this account"
+				)
+			)
+			.mockRejectedValueOnce(
+				new ApiError(
+					{ method: "POST", url: "/image-preparations" },
+					{
+						url: "https://api.cloudflare.com/client/v4/accounts/account/containers/image-preparations",
+						ok: false,
+						status: 500,
+						statusText: "Internal Server Error",
+						body: { error: serverErrorEncoded },
+						errors: [{ code: 1000, message: serverErrorEncoded }],
+					},
+					"There has been an internal error"
+				)
+			);
+
+		await expect(
+			prepareDurableObjectContainerApplications(
+				config,
+				durableObjectContainerConfig,
+				[],
+				args
+			)
+		).rejects.toThrow(
+			"Failed to prepare container image (HTTP 400): image does not exist in this account [code: 1000]"
+		);
+
+		await expect(
+			prepareDurableObjectContainerApplications(
+				config,
+				durableObjectContainerConfig,
+				[],
+				args
+			)
+		).rejects.toThrow(
+			"Failed to prepare container image (HTTP 500): can't verify the container image at this time (request id: req-xyz-789) [code: 1000]"
+		);
+	});
 });
 
 describe("unknown Durable Object storage", () => {
