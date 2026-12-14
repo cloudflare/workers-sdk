@@ -8,6 +8,7 @@ import {
 	readFile,
 	readJSON,
 	readToml,
+	writeFile,
 	writeJSON,
 	writeToml,
 } from "helpers/files";
@@ -154,6 +155,25 @@ export async function addTestVarsToWranglerToml(projectPath: string) {
 			},
 		};
 	});
+}
+
+/**
+ * Add the preview test binding to Astro's generated Cloudflare config.
+ *
+ * @param projectPath The generated Astro project's directory.
+ */
+export function addAstroPreviewTestVar(projectPath: string) {
+	const configPath = join(projectPath, "cloudflare.config.ts");
+	const config = readFile(configPath);
+	const envStart = /^([\t ]*)env:\s*\{/m;
+	assert(
+		envStart.test(config),
+		"Expected an env block in Astro's Cloudflare config"
+	);
+	writeFile(
+		configPath,
+		config.replace(envStart, '$&\n$1\tTEST: bindings.text("C3_TEST"),')
+	);
 }
 
 export async function verifyDeployment(
@@ -396,7 +416,13 @@ export async function verifyTypes(
 	const tsconfigTypes: string[] = tsconfig.compilerOptions?.types ?? [];
 	if (workersTypes === "generated") {
 		if (usesCf) {
-			expect(tsconfig.include).toContain(".cloudflare/types");
+			expect(tsconfig.include).toEqual(
+				expect.arrayContaining([
+					expect.stringMatching(
+						/^(?:\.\/)?\.cloudflare\/types(?:\/index\.d\.ts)?$/
+					),
+				])
+			);
 			expect(tsconfigTypes).not.toContain(CF_TYPES_PATH);
 		} else {
 			expect(tsconfigTypes).toContain(typesPath);
