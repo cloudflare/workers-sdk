@@ -133,9 +133,15 @@ export async function detectFramework(
 		// built-in commands. cf needs direct commands for supported frameworks, but
 		// delegates unsupported frameworks to an installed Cloudflare dev server and
 		// must not execute their generic package scripts.
+		// @netlify/build-info keys a root that the workspace lists as a package by ".",
+		// while its baseDirectory stays "".
+		const frameworksKey =
+			maybeDetectedFramework.packagePath === "."
+				? "."
+				: (maybeDetectedFramework.baseDirectory ?? "");
 		const detectedFrameworkSettings = frameworkIsSupported
 			? project.frameworks
-					.get(maybeDetectedFramework.baseDirectory ?? "")
+					.get(frameworksKey)
 					?.find(({ id }) => id === frameworkId)
 			: undefined;
 		const buildCommand = detectedFrameworkSettings?.build?.command;
@@ -319,6 +325,7 @@ function throwMultipleFrameworksNonInteractiveError(
 /** Framework metadata, commands, and output directory found during detection. */
 export type DetectedFramework = {
 	baseDirectory?: string;
+	packagePath?: string;
 	framework: {
 		name: string;
 		id: string;
