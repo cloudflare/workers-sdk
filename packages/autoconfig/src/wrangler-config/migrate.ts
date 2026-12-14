@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { ensureCleanGitWorktree } from "@cloudflare/cli-shared-helpers/git";
-import { PATH_TO_DEPLOY_CONFIG } from "@cloudflare/workers-utils";
+import { parseJSONC, PATH_TO_DEPLOY_CONFIG } from "@cloudflare/workers-utils";
 import {
 	addMigrationTodos,
 	renderCloudflareConfig,
@@ -63,10 +63,56 @@ function getMigrationStatus(
 }
 
 /**
- * Returns a blocking follow-up when a Wrangler config with neither `main` nor an assets
- * directory sits next to a deploy redirect (`.wrangler/deploy/config.json`), such as a
- * framework build writes. Wrangler follows that redirect to the generated config, but cf
- * doesn't, so the migrated configuration has no entry point or assets for `cf build` to use.
+ * Reads the Wrangler config a deploy redirect (`.wrangler/deploy/config.json`) points at.
+ *
+ * @param redirectPath Path to the deploy redirect.
+ *
+ * @returns Whether a redirect exists, and the config it points at, if it can be read.
+ */
+async function readDeployRedirect(
+	redirectPath: string
+): Promise<{ exists: boolean; generatedConfig?: RawConfig }> {
+	let contents: string;
+	try {
+		contents = await readFile(redirectPath, "utf8");
+	} catch (error) {
+		if (
+			error instanceof Error &&
+			"code" in error &&
+			(error.code === "ENOENT" ||
+				error.code === "ENOTDIR" ||
+				error.code === "EISDIR")
+		) {
+			return { exists: false };
+		}
+		throw error;
+	}
+
+	try {
+		const { configPath } = parseJSONC(contents, redirectPath) as {
+			configPath?: unknown;
+		};
+		if (typeof configPath !== "string") {
+			return { exists: true };
+		}
+		return {
+			exists: true,
+			generatedConfig: readWranglerConfig(
+				path.resolve(path.dirname(redirectPath), configPath)
+			),
+		};
+	} catch {
+		// A redirect that can't be followed, such as one left over after its build output
+		// was removed, tells us nothing about what the build generates.
+		return { exists: true };
+	}
+}
+
+/**
+ * Returns a blocking follow-up when a Wrangler config relies on a deploy redirect
+ * (`.wrangler/deploy/config.json`), such as a framework build writes, for its entry point
+ * or assets directory. Wrangler follows that redirect to the generated config, but cf
+ * doesn't, so the migrated configuration would leave them out.
  *
  * @param projectDirectory The directory of the Wrangler config being migrated.
  * @param rawConfig The parsed Wrangler config.
@@ -77,19 +123,57 @@ async function getDeployRedirectFollowUp(
 	projectDirectory: string,
 	rawConfig: RawConfig
 ): Promise<MigrationFollowUp | undefined> {
-	if (
-		rawConfig.main !== undefined ||
-		typeof rawConfig.assets?.directory === "string"
-	) {
-		return undefined;
-	}
-	if (!(await fileExists(path.join(projectDirectory, PATH_TO_DEPLOY_CONFIG)))) {
+	const hasEntrypoint = rawConfig.main !== undefined;
+	const hasAssetsDirectory = typeof rawConfig.assets?.directory === "string";
+	if (hasEntrypoint && hasAssetsDirectory) {
 		return undefined;
 	}
 
+	const redirect = await readDeployRedirect(
+		path.join(projectDirectory, PATH_TO_DEPLOY_CONFIG)
+	);
+	if (!redirect.exists) {
+		return undefined;
+	}
+
+	const { generatedConfig } = redirect;
+	// Without a readable generated config, only flag a config `cf build` can't build at all.
+	const missingEntrypoint =
+		!hasEntrypoint &&
+		(generatedConfig
+			? generatedConfig.main !== undefined
+			: !hasAssetsDirectory);
+	const missingAssetsDirectory =
+		!hasAssetsDirectory &&
+		(generatedConfig
+			? typeof generatedConfig.assets?.directory === "string"
+			: !hasEntrypoint);
+	if (!missingEntrypoint && !missingAssetsDirectory) {
+		return undefined;
+	}
+
+	const missing = [
+		...(missingEntrypoint ? ["entry point"] : []),
+		...(missingAssetsDirectory ? ["assets directory"] : []),
+	].join(" or ");
+	const settings = [
+		...(missingEntrypoint
+			? ["`worker.entrypoint` in cloudflare.config.ts"]
+			: []),
+		...(missingAssetsDirectory
+			? [
+					"`assetsDirectory` in wrangler.config.ts (create it with `defineWranglerConfig` from `wrangler/experimental-config` if needed)",
+				]
+			: []),
+	].join(" and ");
+	const buildFailure =
+		hasEntrypoint || hasAssetsDirectory
+			? ""
+			: ', so `cf build` fails with "Missing entry-point to Worker script or to assets directory"';
+
 	return createFollowUp(
 		"deploy-redirect-entrypoint",
-		`The Wrangler config has no \`main\` or assets directory, so Wrangler may be finding this Worker through the \`${PATH_TO_DEPLOY_CONFIG}\` redirect that a framework build writes. cf does not follow that redirect, so \`cf build\` fails with "Missing entry-point to Worker script or to assets directory". Run the framework build if its output is missing, then set \`worker.entrypoint\` in cloudflare.config.ts and \`assetsDirectory\` in wrangler.config.ts (create it with \`defineWranglerConfig\` from \`wrangler/experimental-config\` if needed) to the Worker and assets it generates.`,
+		`The Wrangler config has no ${missing}. Wrangler may be taking it from the \`${PATH_TO_DEPLOY_CONFIG}\` redirect that a framework build writes, but cf does not follow that redirect${buildFailure}. Run the framework build if its output is missing, then set ${settings} to what it generates.`,
 		{ docsUrl: CONFIGURATION_DOCS_URL }
 	);
 }
