@@ -1,11 +1,13 @@
-import { logRaw, updateStatus } from "@cloudflare/cli-shared-helpers";
-import { blue, brandColor, dim } from "@cloudflare/cli-shared-helpers/colors";
-import { transformFile } from "@cloudflare/shared-ast-primitives";
-import { runFrameworkGenerator } from "frameworks/index";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { logRaw } from "@cloudflare/cli-shared-helpers";
+import { runCommand } from "@cloudflare/cli-shared-helpers/command";
+import { maybeAppendWranglerToGitIgnoreLikeFile } from "@cloudflare/cli-shared-helpers/gitignore";
+import { getFrameworkCli, runFrameworkGenerator } from "frameworks/index";
+import { getWorkerdCompatibilityDate } from "helpers/compatDate";
 import { usesTypescript, writeFile } from "helpers/files";
 import { detectPackageManager } from "helpers/packageManagers";
-import { installPackages } from "helpers/packages";
-import * as recast from "recast";
+import { CF_TYPES_PATH, usesCfCli } from "../../src/cf/config";
 import type { TemplateConfig } from "../../src/templates";
 import type { C3Context, PackageJson } from "types";
 
@@ -14,118 +16,69 @@ const { npm } = detectPackageManager();
 const generate = async (ctx: C3Context) => {
 	await runFrameworkGenerator(ctx, ["create", ctx.project.name]);
 
+	const { dlx } = detectPackageManager();
+	await runCommand(
+		[
+			...dlx,
+			getFrameworkCli(ctx),
+			"add",
+			"--no-install",
+			"--no-git-check",
+			"sveltekit-adapter=adapter:cloudflare",
+		],
+		{ cwd: ctx.project.path }
+	);
+
+	// The adapter supports optional configuration, but C3 uses this file to
+	// identify cf projects and preserve the selected Worker name.
+	const configPath = join(ctx.project.path, "cloudflare.config.ts");
+	if (!existsSync(configPath)) {
+		writeFile(
+			configPath,
+			`import type { CloudflareConfig } from "cf/config";
+
+export default {
+	worker: {
+		name: ${JSON.stringify(ctx.project.name)},
+		compatibilityDate: ${JSON.stringify(getWorkerdCompatibilityDate())},
+		observability: { enabled: true },
+	},
+} satisfies CloudflareConfig;
+`
+		);
+	}
+	maybeAppendWranglerToGitIgnoreLikeFile(join(ctx.project.path, ".gitignore"), {
+		additionalEntries: [".cloudflare"],
+	});
+
 	logRaw("");
 };
 
-const configure = async (ctx: C3Context) => {
-	// Install the adapter
-	const pkg = `@sveltejs/adapter-cloudflare@^9`;
-	await installPackages([pkg], {
-		dev: true,
-		startText: "Adding the Cloudflare adapter",
-		doneText: `${brandColor(`installed`)} ${dim(pkg)}`,
-	});
-
-	updateViteConfig(ctx);
-	updateTypeDefinitions(ctx);
-};
-
-const updateViteConfig = (ctx: C3Context) => {
-	// As of `sv` 0.16, the adapter is configured in the Vite config rather than
-	// in `svelte.config.js`, so all we need to do is change the adapter import
-	// statement there.
-	const configFile = usesTypescript(ctx) ? "vite.config.ts" : "vite.config.js";
-	updateStatus(`Changing adapter in ${blue(configFile)}`);
-
-	const code = transformFile(configFile, {
-		visitImportDeclaration: function (n) {
-			// importSource is the `x` in `import y from "x"`
-			const importSource = n.value.source;
-			if (importSource.value === "@sveltejs/adapter-auto") {
-				importSource.value = "@sveltejs/adapter-cloudflare";
-			}
-
-			// stop traversing this node
-			return false;
-		},
-	});
-	if (code !== null) {
-		writeFile(configFile, code);
-	}
-};
-
-const updateTypeDefinitions = (ctx: C3Context) => {
-	if (!usesTypescript(ctx)) {
-		return;
-	}
-
-	updateStatus(`Updating global type definitions in ${blue("app.d.ts")}`);
-
-	const b = recast.types.builders;
-
-	const code = transformFile("src/app.d.ts", {
-		visitTSModuleDeclaration(n) {
-			if (n.value.id.name === "App" && n.node.body) {
-				const moduleBlock = n.node
-					.body as recast.types.namedTypes.TSModuleBlock;
-
-				const platformInterface = b.tsInterfaceDeclaration(
-					b.identifier("Platform"),
-					b.tsInterfaceBody([
-						b.tsPropertySignature(
-							b.identifier("env"),
-							b.tsTypeAnnotation(b.tsTypeReference(b.identifier("Env")))
-						),
-						b.tsPropertySignature(
-							b.identifier("cf"),
-							b.tsTypeAnnotation(
-								b.tsTypeReference(b.identifier("CfProperties"))
-							)
-						),
-						b.tsPropertySignature(
-							b.identifier("ctx"),
-							b.tsTypeAnnotation(
-								b.tsTypeReference(b.identifier("ExecutionContext"))
-							)
-						),
-					])
-				);
-
-				moduleBlock.body.unshift(platformInterface);
-			}
-
-			this.traverse(n);
-		},
-	});
-	if (code !== null) {
-		writeFile("src/app.d.ts", code);
-	}
-};
-
-const typesPath = "./src/worker-configuration.d.ts";
+const wranglerTypesPath = "./src/worker-configuration.d.ts";
 const config: TemplateConfig = {
 	configVersion: 1,
 	id: "svelte",
 	frameworkCli: "sv",
+	// The adapter uses cf, which requires these Node.js versions.
+	frameworkCliNodeVersion: "^22.23.0 || ^24.22.0 || ^26.12.0",
 	displayName: "SvelteKit",
 	platform: "workers",
 	languages: ["js", "ts"],
-	copyFiles: {
-		path: "./templates",
-	},
 	path: "templates/svelte",
 	generate,
-	configure,
 	transformPackageJson: async (original: PackageJson, ctx: C3Context) => {
+		const usesCf = usesCfCli(ctx.project.path);
 		let scripts: Record<string, string> = {
-			preview: `${npm} run build && wrangler dev`,
-			deploy: `${npm} run build && wrangler deploy`,
+			preview: `${npm} run build && ${usesCf ? "vite preview" : "wrangler dev"}`,
+			deploy: usesCf ? "cf deploy" : `${npm} run build && wrangler deploy`,
 		};
 
 		if (usesTypescript(ctx)) {
 			scripts = {
 				...scripts,
-				"cf-typegen": `wrangler types --include-main-module=false ${typesPath}`,
+				"cf-typegen": usesCf
+					? "cf workers types"
+					: `wrangler types --include-main-module=false ${wranglerTypesPath}`,
 			};
 		}
 
@@ -134,6 +87,6 @@ const config: TemplateConfig = {
 	devScript: "dev",
 	deployScript: "deploy",
 	previewScript: "preview",
-	typesPath,
+	typesPath: CF_TYPES_PATH,
 };
 export default config;

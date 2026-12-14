@@ -5,7 +5,7 @@ import { PassThrough } from "node:stream";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { beforeEach, describe, it, vi } from "vitest";
 import {
-	addTestVarsToWranglerToml,
+	addTestVarsToConfig,
 	shouldRunTest,
 } from "../../e2e/helpers/framework-helpers";
 import {
@@ -245,11 +245,31 @@ describe("framework test isolation", () => {
 				vars: { EXISTING: "value" },
 			})
 		);
-		await addTestVarsToWranglerToml(process.cwd());
+		await addTestVarsToConfig(process.cwd());
 		expect(JSON.parse(readFileSync("wrangler.jsonc", "utf8"))).toEqual({
 			name: "test-worker",
 			dev: { port: 1234, inspector_port: 0 },
 			vars: { EXISTING: "value", TEST: "C3_TEST" },
 		});
+	});
+
+	it("adds bindings while preserving generated cf settings", async ({
+		expect,
+	}) => {
+		writeFileSync(
+			"cloudflare.config.ts",
+			`export default {
+	worker: {
+		name: "test-worker",
+		env: { EXISTING: { type: "text", value: "value" } },
+	},
+} satisfies CloudflareConfig;`
+		);
+		await addTestVarsToConfig(process.cwd());
+		const config = readFileSync("cloudflare.config.ts", "utf8");
+		expect(config).toContain('name: "test-worker"');
+		expect(config).toContain('EXISTING: { type: "text", value: "value" }');
+		expect(config).toContain('value: "C3_TEST"');
+		expect(config).toContain("satisfies CloudflareConfig");
 	});
 });
