@@ -20,6 +20,7 @@ export type PrintBindingsOptions = {
 	tailConsumers?: CfTailConsumer[];
 	streamingTailConsumers?: CfTailConsumer[];
 	containers?: ContainerApp[];
+	containersDisabled?: boolean;
 	registry?: Record<string, { debugPortAddress?: string }> | null;
 	local?: boolean;
 	isMultiWorker?: boolean;
@@ -1044,20 +1045,28 @@ export function printBindings(
 	}
 
 	if (containers.length > 0 && !context.provisioning) {
-		let containersTitle = "The following containers are available:";
-		if (context.name && isMultiWorker) {
-			containersTitle = `The following containers are available from ${chalk.blue(context.name)}:`;
-		}
+		if (context.containersDisabled) {
+			log(
+				context.name && isMultiWorker
+					? `Containers from ${chalk.blue(context.name)} are disabled locally.`
+					: "Containers are disabled locally."
+			);
+		} else {
+			let containersTitle = "The following containers are available:";
+			if (context.name && isMultiWorker) {
+				containersTitle = `The following containers are available from ${chalk.blue(context.name)}:`;
+			}
 
-		log(
-			`${containersTitle}\n${containers
-				.map((container) =>
-					container.scheduling_policy === "durable_object"
-						? `- ${container.class_name ?? container.name} (durable_object)`
-						: `- ${container.name} (${container.image})`
-				)
-				.join("\n")}`
-		);
+			log(
+				`${containersTitle}\n${containers
+					.map((container) =>
+						container.scheduling_policy === "durable_object"
+							? `- ${container.class_name ?? container.name} (durable_object)`
+							: `- ${container.name} (${container.image})`
+					)
+					.join("\n")}`
+			);
+		}
 		log("");
 	}
 

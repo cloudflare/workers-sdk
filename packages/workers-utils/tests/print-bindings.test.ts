@@ -290,6 +290,25 @@ describe("printBindings", () => {
 		}
 	);
 
+	test("says containers are disabled instead of listing them", ({ expect }) => {
+		const output = captureBindings(
+			{},
+			{
+				containers: [
+					{
+						class_name: "Sandbox",
+						scheduling_policy: "durable_object",
+						images: { sandbox: { dockerfile: "./container/Dockerfile" } },
+					},
+				],
+				containersDisabled: true,
+			}
+		);
+
+		expect(output).toContain("Containers are disabled locally.");
+		expect(output).not.toContain("Sandbox");
+	});
+
 	test.for([{ class_name: "Sandbox" }, { name: "Sandbox" }])(
 		"prints Durable Object-managed containers using their configured identity %j",
 		(identity, { expect }) => {
