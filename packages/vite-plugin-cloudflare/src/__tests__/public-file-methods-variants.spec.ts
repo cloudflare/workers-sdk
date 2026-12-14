@@ -66,6 +66,35 @@ test("rejects a non-GET request for a public file under a non-root base", async 
 	}
 });
 
+test("answers a non-GET request for a public file under a base the Workers do not serve as a deployment does", async ({
+	expect,
+}) => {
+	await writePublicFile();
+	await writeConfig(
+		`export default { worker: {
+	name: "public-file-base-without-base-path",
+	compatibilityDate: "2024-12-30",
+	assets: {},
+} };`
+	);
+
+	const { server, url } = await startServer({ base: "/app/" });
+	try {
+		const get = await fetch(new URL("/app/vite.svg", url));
+		expect(get.status).toBe(200);
+
+		// Without the matching `assets.basePath`, the Workers serve nothing at this
+		// base, so the request is answered as a deployment answers it, not with the
+		// file's body.
+		const post = await fetch(new URL("/app/vite.svg", url), {
+			method: "POST",
+		});
+		expect(post.status).toBe(404);
+	} finally {
+		await server.close();
+	}
+});
+
 test("rejects a non-GET request for a public file whose name needs percent-encoding", async ({
 	expect,
 }) => {
