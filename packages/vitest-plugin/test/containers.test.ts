@@ -569,7 +569,7 @@ describe("project Container environments", () => {
 						}),
 					],
 					complianceConfig: { compliance_region: "fedramp_high" },
-					dockerUnavailableHint: undefined,
+					dockerUnavailableHint: expect.stringContaining("`containers: false`"),
 					registryConfigureCommand: "cf containers registries create",
 				})
 			);
