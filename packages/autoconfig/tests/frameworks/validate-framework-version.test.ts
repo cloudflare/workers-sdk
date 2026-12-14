@@ -239,6 +239,21 @@ describe("Framework.validateFrameworkVersion()", () => {
 		expect(std.warn).toBe("");
 	});
 
+	it("does not warn for Hono 5", ({ expect }) => {
+		vi.mocked(getInstalledPackageVersion).mockReturnValue("5.0.0");
+		const framework = new TestFramework({ id: "hono", name: "Hono" });
+		const packageInfo = getFrameworkPackageInfo("hono", "cf");
+
+		expect(packageInfo).toBeDefined();
+		if (packageInfo === undefined) {
+			throw new Error("Expected Hono to have package information");
+		}
+		framework.validateFrameworkVersion("/project", packageInfo, context);
+
+		expect(framework.frameworkVersion).toBe("5.0.0");
+		expect(std.warn).toBe("");
+	});
+
 	it("throws an AssertionError when frameworkVersion getter is accessed before validateFrameworkVersion is called", ({
 		expect,
 	}) => {

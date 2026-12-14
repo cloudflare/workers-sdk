@@ -82,7 +82,7 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 			frameworkPackageInfo: {
 				name: "hono",
 				minimumVersion: "4.0.0",
-				maximumKnownMajorVersion: "4",
+				maximumKnownMajorVersion: "5",
 			},
 			supportsCf: true,
 			// Only cf sets up Hono, by keeping the Worker that Wrangler already deploys
