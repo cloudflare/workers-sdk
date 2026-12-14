@@ -62,6 +62,11 @@ function getMigrationStatus(
 		: "complete";
 }
 
+/** Whether a Wrangler `assets.directory` value names a directory. */
+function isAssetsDirectory(directory: unknown): boolean {
+	return typeof directory === "string" && directory !== "";
+}
+
 /**
  * Reads the Wrangler config a deploy redirect (`.wrangler/deploy/config.json`) points at.
  *
@@ -85,7 +90,9 @@ async function readDeployRedirect(
 		) {
 			return { exists: false };
 		}
-		throw error;
+		// A redirect that exists but can't be read, such as for lack of permission, tells us
+		// nothing about what the build generates.
+		return { exists: true };
 	}
 
 	try {
@@ -124,7 +131,7 @@ async function getDeployRedirectFollowUp(
 	rawConfig: RawConfig
 ): Promise<MigrationFollowUp | undefined> {
 	const hasEntrypoint = rawConfig.main !== undefined;
-	const hasAssetsDirectory = typeof rawConfig.assets?.directory === "string";
+	const hasAssetsDirectory = isAssetsDirectory(rawConfig.assets?.directory);
 	if (hasEntrypoint && hasAssetsDirectory) {
 		return undefined;
 	}
@@ -146,7 +153,7 @@ async function getDeployRedirectFollowUp(
 	const missingAssetsDirectory =
 		!hasAssetsDirectory &&
 		(generatedConfig
-			? typeof generatedConfig.assets?.directory === "string"
+			? isAssetsDirectory(generatedConfig.assets?.directory)
 			: !hasEntrypoint);
 	if (!missingEntrypoint && !missingAssetsDirectory) {
 		return undefined;
@@ -173,7 +180,7 @@ async function getDeployRedirectFollowUp(
 
 	return createFollowUp(
 		"deploy-redirect-entrypoint",
-		`The Wrangler config has no ${missing}. Wrangler may be taking it from the \`${PATH_TO_DEPLOY_CONFIG}\` redirect that a framework build writes, but cf does not follow that redirect${buildFailure}. Run the framework build if its output is missing, then set ${settings} to what it generates.`,
+		`The Wrangler config has no ${missing}. Wrangler may be taking it from the \`${PATH_TO_DEPLOY_CONFIG}\` redirect that a framework build writes, but cf does not follow that redirect${buildFailure}. Run the framework build if its output is missing, then set ${settings} to what it generates, as paths relative to this project rather than to the generated config.`,
 		{ docsUrl: CONFIGURATION_DOCS_URL }
 	);
 }
