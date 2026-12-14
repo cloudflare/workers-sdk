@@ -717,14 +717,53 @@ function getCfPackagesToInstall(
  * @param options The setup options
  * @returns The setup results
  */
-function configureFramework(
+async function configureFramework(
 	details: { framework: Framework; staticSite?: StaticSite },
 	options: ConfigurationOptions
-): Promise<ConfigurationResults> | ConfigurationResults {
-	return usesStaticSetup(details, options.target)
-		? (details.framework.configureStaticSite?.(options) ??
+): Promise<ConfigurationResults> {
+	const result = usesStaticSetup(details, options.target)
+		? await (details.framework.configureStaticSite?.(options) ??
 				configureStaticSite(options))
-		: details.framework.configure(options);
+		: await details.framework.configure(options);
+
+	// Apply this before both the setup preview and the build. An entrypoint
+	// distinguishes a Worker serving assets from a site serving only assets.
+	const { workerConfig } = result;
+	if (
+		!workerConfig?.entrypoint ||
+		workerConfig.observability !== undefined ||
+		options.wranglerConfig?.configPath ||
+		options.wranglerConfig?.observability !== undefined ||
+		options.wranglerConfig?.upload_source_maps !== undefined ||
+		getDirWranglerJsonConfigPath(options.projectPath) ||
+		existsSync(resolve(options.projectPath, "cloudflare.config.ts"))
+	) {
+		return result;
+	}
+
+	const headSamplingRate = 0.05;
+	if (options.dryRun && !options.context.isNonInteractiveOrCI?.()) {
+		options.context.logger.log(
+			`After deployment, open Workers Observability to see logs, traces and Issues. Tracing samples ${headSamplingRate * 100}% of requests on average. Sampling is not a spending cap and usage charges may apply. https://developers.cloudflare.com/workers/observability/`
+		);
+	}
+
+	return {
+		...result,
+		workerConfig: {
+			...workerConfig,
+			observability: {
+				enabled: true,
+				logs: { enabled: true },
+				traces: { enabled: true, headSamplingRate },
+				issues: { enabled: true },
+			},
+		},
+		// Vite uses the Worker observability switches unless build.sourcemap is set.
+		...((options.target === "wrangler" || result.buildTool === "wrangler") && {
+			buildConfig: { uploadSourceMaps: true, ...result.buildConfig },
+		}),
+	};
 }
 
 function isNextStaticExport({
@@ -787,6 +826,9 @@ function getWranglerConfig(
 	const wranglerConfig = ensureNodejsCompatIsEnabled({
 		$schema: "node_modules/wrangler/config-schema.json",
 		...convertedWranglerConfig,
+		...(configurationResults.buildConfig?.uploadSourceMaps !== undefined && {
+			upload_source_maps: configurationResults.buildConfig.uploadSourceMaps,
+		}),
 		...(configurationResults.buildConfig?.assetsDirectory
 			? {
 					assets: {
@@ -859,6 +901,13 @@ export async function saveWranglerJsonc(
 	const mergedWranglerConfig = ensureNodejsCompatIsEnabled({
 		...existingWranglerConfig,
 		...wranglerConfig,
+		// The framework CLI may have written its own settings during setup.
+		// Preserve the entire block, including opt-outs and export destinations.
+		observability:
+			existingWranglerConfig.observability ?? wranglerConfig.observability,
+		upload_source_maps:
+			existingWranglerConfig.upload_source_maps ??
+			wranglerConfig.upload_source_maps,
 	});
 
 	await writeFile(
