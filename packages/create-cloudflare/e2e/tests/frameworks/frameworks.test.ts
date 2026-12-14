@@ -14,7 +14,7 @@ import {
 import { debuglog } from "../../helpers/debuglog";
 import {
 	addAstroPreviewTestVar,
-	addTestVarsToWranglerToml,
+	addTestVarsToConfig,
 	getFrameworkConfig,
 	runC3ForFrameworkTest,
 	shouldRunTest,
@@ -122,7 +122,7 @@ describe
 						if (cliPackage === "cf" && frameworkConfig.id === "astro") {
 							addAstroPreviewTestVar(project.path);
 						} else {
-							await addTestVarsToWranglerToml(project.path);
+							await addTestVarsToConfig(project.path);
 						}
 
 						if (testConfig.testCommitMessage) {

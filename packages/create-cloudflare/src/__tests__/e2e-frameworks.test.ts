@@ -5,7 +5,7 @@ import { PassThrough } from "node:stream";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { beforeEach, describe, it, vi } from "vitest";
 import {
-	addTestVarsToWranglerToml,
+	addTestVarsToConfig,
 	shouldRunTest,
 } from "../../e2e/helpers/framework-helpers";
 import {
@@ -245,11 +245,62 @@ describe("framework test isolation", () => {
 				vars: { EXISTING: "value" },
 			})
 		);
-		await addTestVarsToWranglerToml(process.cwd());
+		await addTestVarsToConfig(process.cwd());
 		expect(JSON.parse(readFileSync("wrangler.jsonc", "utf8"))).toEqual({
 			name: "test-worker",
 			dev: { port: 1234, inspector_port: 0 },
 			vars: { EXISTING: "value", TEST: "C3_TEST" },
 		});
+	});
+
+	it("adds bindings while preserving generated cf settings", async ({
+		expect,
+	}) => {
+		writeFileSync(
+			"cloudflare.config.ts",
+			`export default {
+	worker: {
+		name: "test-worker",
+		env: { EXISTING: { type: "text", value: "value" } },
+	},
+} satisfies CloudflareConfig;`
+		);
+		await addTestVarsToConfig(process.cwd());
+		const config = readFileSync("cloudflare.config.ts", "utf8");
+		expect(config).toContain('name: "test-worker"');
+		expect(config).toContain('EXISTING: { type: "text", value: "value" }');
+		expect(config).toContain('value: "C3_TEST"');
+		expect(config).toContain("satisfies CloudflareConfig");
+	});
+
+	it("adds bindings inside defineWorker while preserving generated cf settings", async ({
+		expect,
+	}) => {
+		writeFileSync(
+			"cloudflare.config.ts",
+			`import { bindings, defineConfig, defineWorker } from "cf/config";
+
+export default defineConfig({
+	worker: defineWorker({
+		name: "test-worker",
+		entrypoint: "vinext/server/fetch-handler",
+		assets: { runWorkerFirst: ["/*", "!/_next/static/*"] },
+		env: {
+			ASSETS: bindings.assets(),
+			IMAGES: bindings.images(),
+		},
+	}),
+});`
+		);
+		await addTestVarsToConfig(process.cwd());
+		const config = readFileSync("cloudflare.config.ts", "utf8");
+		expect(config).toContain("export default defineConfig({");
+		expect(config).toContain("worker: defineWorker({");
+		expect(config).toContain('name: "test-worker"');
+		expect(config).toContain('entrypoint: "vinext/server/fetch-handler"');
+		expect(config).toContain('runWorkerFirst: ["/*", "!/_next/static/*"]');
+		expect(config).toContain("ASSETS: bindings.assets()");
+		expect(config).toContain("IMAGES: bindings.images()");
+		expect(config).toContain('value: "C3_TEST"');
 	});
 });
