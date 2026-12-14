@@ -5,8 +5,11 @@ import {
 	writeAssets,
 	writeWorkerConfig,
 } from "@cloudflare/build-output-utils";
-import { createAssetsCopyFilter, UserError } from "@cloudflare/workers-utils";
-import { setWasmSourceMappingUrl } from "./wasm-source-mapping-url";
+import {
+	createAssetsCopyFilter,
+	setWasmSourceMappingUrl,
+	UserError,
+} from "@cloudflare/workers-utils";
 import type {
 	ModuleType,
 	ParsedWorkerConfig,

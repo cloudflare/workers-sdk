@@ -6,5 +6,7 @@ export default defineConfig({
 		name: "worker",
 		entrypoint,
 		compatibilityDate: "2024-12-30",
+		// Emits source maps, including those of WebAssembly modules.
+		observability: { enabled: true },
 	},
 });
