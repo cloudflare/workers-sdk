@@ -1,12 +1,14 @@
 import assert from "node:assert";
+import { resolve } from "node:path";
 import { logRaw } from "@cloudflare/cli-shared-helpers";
 import { inputPrompt } from "@cloudflare/cli-shared-helpers/interactive";
 import { runFrameworkGenerator } from "frameworks/index";
+import { readJSON, writeJSON } from "helpers/files";
 import { detectPackageManager } from "helpers/packageManagers";
 import { usesCfCli } from "../../src/cf/config";
 import { downloadRemoteTemplate, updatePackageName } from "../../src/templates";
 import type { TemplateConfig } from "../../src/templates";
-import type { C3Context } from "types";
+import type { C3Context, PackageJson } from "types";
 
 const { npm } = detectPackageManager();
 
@@ -87,6 +89,14 @@ async function generateVinext(ctx: C3Context) {
 		"--disable-git",
 		pmFlag,
 	]);
+
+	const packageJsonPath = resolve(ctx.project.path, "package.json");
+	const packageJson = readJSON(packageJsonPath) as PackageJson;
+	if (packageJson.devDependencies?.["@cloudflare/vite-plugin"] === "beta") {
+		// create-vinext-app still requests the beta tag, which is no longer published.
+		packageJson.devDependencies["@cloudflare/vite-plugin"] = "^2.0.0";
+		writeJSON(packageJsonPath, packageJson);
+	}
 
 	logRaw("");
 }
