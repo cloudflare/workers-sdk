@@ -133,5 +133,14 @@ describe("module resolution", async () => {
 			const result = await getTextResponse("/optimize-deps/exclude");
 			expect(result).toBe("Export from virtual module");
 		});
+
+		test("supports pre-bundled CommonJS requiring excluded packages", async ({
+			expect,
+		}) => {
+			const result = await getJsonResponse("/require-excluded");
+			expect(result).toEqual({
+				"(requires/excluded) virtualExport": "Export from virtual module",
+			});
+		});
 	});
 });

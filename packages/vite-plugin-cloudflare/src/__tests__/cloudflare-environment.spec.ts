@@ -1,10 +1,11 @@
 import { CoreHeaders, Miniflare, Response } from "miniflare";
-import { resolveConfig } from "vite";
+import { esmExternalRequirePlugin, resolveConfig } from "vite";
 import { onTestFinished, test, vi } from "vitest";
 import {
 	CloudflareDevEnvironment,
 	createCloudflareEnvironmentOptions,
 } from "../cloudflare-environment";
+import { nodeBuiltinsRE } from "../nodejs-compat";
 import { GET_EXPORT_TYPES_PATH, UNKNOWN_HOST } from "../shared";
 import type { ResolvedWorkerConfig } from "../plugin-config";
 import type { UserConfig } from "vite";
@@ -184,3 +185,30 @@ test.for([
 		expect(getWorkerCssTarget(userConfig)).toBe(expected);
 	}
 );
+
+test("converts `require` calls to excluded dependencies in child environments", ({
+	expect,
+}) => {
+	const options = createCloudflareEnvironmentOptions({
+		workerConfig: {
+			main: "./src/index.ts",
+		} as ResolvedWorkerConfig,
+		userConfig: {
+			environments: {
+				child: { optimizeDeps: { exclude: ["excluded-dep"] } },
+			},
+		},
+		mode: "development",
+		environmentName: "child",
+		isEntryWorker: false,
+		isParentEnvironment: false,
+		hasNodeJsCompat: false,
+	});
+
+	expect(options.optimizeDeps?.rolldownOptions?.plugins).toEqual([
+		esmExternalRequirePlugin({
+			external: [nodeBuiltinsRE, "excluded-dep"],
+			skipDuplicateCheck: true,
+		}),
+	]);
+});
