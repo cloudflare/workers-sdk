@@ -4,20 +4,22 @@
 	"private": true,
 	"scripts": {
 		"check:type": "tsrs",
-		"deploy": "wrangler deploy",
-		"start": "wrangler dev",
+		"deploy": "cf deploy",
+		"start": "cf dev",
 		"test:ci": "vitest run",
 		"type:tests": "tsrs -p ./tests/tsconfig.json"
 	},
 	"devDependencies": {
+		"@cloudflare/vite-plugin": "workspace:*",
 		"@cloudflare/vitest-plugin": "workspace:*",
 		"@cloudflare/workers-types": "catalog:default",
 		"@cloudflare/workers-utils": "workspace:*",
 		"@types/cookie": "^0.6.0",
+		"cf": "catalog:default",
 		"cookie": "^0.7.2",
 		"toucan-js": "4.0.0",
-		"vitest": "catalog:default",
-		"wrangler": "workspace:*"
+		"vite": "catalog:default",
+		"vitest": "catalog:default"
 	},
 	"volta": {
 		"extends": "../../package.json"
