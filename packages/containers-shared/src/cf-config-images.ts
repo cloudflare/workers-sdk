@@ -70,7 +70,8 @@ export function normalizeContainerImageUris(options: {
  * Builds or pulls the images in a Cloudflare config Container development plan.
  *
  * @param options - Planned images, project settings, Docker executable, logger,
- *   and the operation named when Docker is unavailable (defaults to `"running dev"`).
+ *   the operation named when Docker is unavailable (defaults to `"running dev"`),
+ *   and how to run without Docker, added to that error.
  * @returns A promise that resolves when every image is ready.
  */
 export async function prepareContainerImagesForCfConfig(options: {
@@ -79,6 +80,7 @@ export async function prepareContainerImagesForCfConfig(options: {
 	settings: ParsedSettings;
 	logger: ViteLogger;
 	operation?: string;
+	dockerUnavailableHint?: string;
 }): Promise<void> {
 	// `CLOUDFLARE_COMPLIANCE_REGION` and `CLOUDFLARE_ACCOUNT_ID` take precedence
 	// over the configured settings, as in `cf`
@@ -128,5 +130,6 @@ export async function prepareContainerImagesForCfConfig(options: {
 		// hardcoded value once `cf` can provide it directly.
 		registryConfigureCommand: "cf containers registries create",
 		operation: options.operation,
+		dockerUnavailableHint: options.dockerUnavailableHint,
 	});
 }
