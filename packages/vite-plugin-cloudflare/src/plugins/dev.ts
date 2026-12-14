@@ -232,7 +232,7 @@ export async function configureDevServer(
 		}
 	}
 
-	const { publicDir } = viteDevServer.config;
+	const { base, publicDir } = viteDevServer.config;
 	if (publicDir) {
 		// Vite serves files from the public directory itself, whatever the request
 		// method, so a non-GET/HEAD request for one answers with the file's body
@@ -261,6 +261,12 @@ export async function configureDevServer(
 				} catch {
 					next();
 					return;
+				}
+
+				// Vite's base middleware strips the base from `req.url` before its own
+				// middlewares look a public file up, so do the same here.
+				if (base !== "/" && pathname.startsWith(base)) {
+					pathname = `/${pathname.slice(base.length)}`;
 				}
 
 				isFileWithExactPath(publicDir, pathname)
