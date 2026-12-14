@@ -43,6 +43,31 @@ function matches(
 	);
 }
 
+function matchesWithCase(
+	conditions: Rule["conditions"],
+	context: EvaluationContext,
+	caseSensitive: boolean | undefined
+): boolean {
+	return (
+		evaluateFlag(
+			flag({
+				rules: [
+					{
+						priority: 1,
+						conditions,
+						serve_variation: "on",
+						...(caseSensitive === undefined
+							? {}
+							: { case_sensitive: caseSensitive }),
+					},
+				],
+			}),
+			context,
+			"local"
+		).reason === "TARGETING_MATCH"
+	);
+}
+
 function bucketFor(targetingKey: unknown): number {
 	for (let percentage = 1; percentage <= 100; percentage++) {
 		if (
@@ -345,6 +370,390 @@ describe("flagship evaluation", () => {
 					).reason
 				).toBe("DEFAULT");
 			}
+		});
+	});
+
+	describe("case-insensitive rules", () => {
+		const operatorCases: Array<{
+			name: string;
+			conditions: Rule["conditions"];
+			context: EvaluationContext;
+		}> = [
+			{
+				name: "equals",
+				conditions: [{ attribute: "plan", operator: "equals", value: "PRO" }],
+				context: { plan: "pro" },
+			},
+			{
+				name: "contains",
+				conditions: [
+					{ attribute: "email", operator: "contains", value: "@Example" },
+				],
+				context: { email: "a@EXAMPLE.com" },
+			},
+			{
+				name: "starts_with",
+				conditions: [
+					{ attribute: "email", operator: "starts_with", value: "ADMIN" },
+				],
+				context: { email: "admin@example.com" },
+			},
+			{
+				name: "ends_with",
+				conditions: [
+					{ attribute: "email", operator: "ends_with", value: ".COM" },
+				],
+				context: { email: "admin@example.com" },
+			},
+			{
+				name: "in",
+				conditions: [
+					{ attribute: "country", operator: "in", value: ["us", "NZ"] },
+				],
+				context: { country: "US" },
+			},
+			{
+				name: "has",
+				conditions: [{ attribute: "groups", operator: "has", value: "BETA" }],
+				context: { groups: ["alpha", "Beta"] },
+			},
+		];
+		const negatedCases: Array<{
+			name: string;
+			conditions: Rule["conditions"];
+			context: EvaluationContext;
+		}> = [
+			{
+				name: "not_equals",
+				conditions: [
+					{ attribute: "plan", operator: "not_equals", value: "PRO" },
+				],
+				context: { plan: "pro" },
+			},
+			{
+				name: "not_in",
+				conditions: [
+					{ attribute: "country", operator: "not_in", value: ["us", "NZ"] },
+				],
+				context: { country: "US" },
+			},
+			{
+				name: "not_has",
+				conditions: [
+					{ attribute: "groups", operator: "not_has", value: "BETA" },
+				],
+				context: { groups: ["alpha", "Beta"] },
+			},
+		];
+
+		test("matches positive operators only when case_sensitive is false", ({
+			expect,
+		}) => {
+			for (const { name, conditions, context } of operatorCases) {
+				expect(matchesWithCase(conditions, context, false), name).toBe(true);
+				expect(matchesWithCase(conditions, context, true), name).toBe(false);
+				expect(matchesWithCase(conditions, context, undefined), name).toBe(
+					false
+				);
+			}
+		});
+
+		test("flips negated operators only when case_sensitive is false", ({
+			expect,
+		}) => {
+			for (const { name, conditions, context } of negatedCases) {
+				expect(matchesWithCase(conditions, context, false), name).toBe(false);
+				expect(matchesWithCase(conditions, context, true), name).toBe(true);
+				expect(matchesWithCase(conditions, context, undefined), name).toBe(
+					true
+				);
+			}
+		});
+
+		test("applies to nested AND and OR clauses at any depth", ({ expect }) => {
+			const conditions: Rule["conditions"] = [
+				{
+					logical_operator: "AND",
+					clauses: [
+						{ attribute: "plan", operator: "equals", value: "PRO" },
+						{
+							logical_operator: "OR",
+							clauses: [
+								{ attribute: "country", operator: "equals", value: "XX" },
+								{
+									logical_operator: "AND",
+									clauses: [
+										{
+											attribute: "groups",
+											operator: "has",
+											value: "BETA",
+										},
+									],
+								},
+							],
+						},
+					],
+				},
+			];
+			const context = { plan: "pro", country: "nz", groups: ["beta"] };
+			expect(matchesWithCase(conditions, context, false)).toBe(true);
+			expect(matchesWithCase(conditions, context, true)).toBe(false);
+			expect(matchesWithCase(conditions, context, undefined)).toBe(false);
+		});
+
+		test("lowercases the context value and the target, after stringifying", ({
+			expect,
+		}) => {
+			expect(
+				matchesWithCase(
+					[{ attribute: "flag", operator: "equals", value: "TRUE" }],
+					{ flag: true },
+					false
+				)
+			).toBe(true);
+			expect(
+				matchesWithCase(
+					[{ attribute: "flag", operator: "equals", value: true }],
+					{ flag: "TRUE" },
+					false
+				)
+			).toBe(true);
+			expect(
+				matchesWithCase(
+					[{ attribute: "id", operator: "in", value: [1, "A"] }],
+					{ id: "a" },
+					false
+				)
+			).toBe(true);
+			expect(
+				matchesWithCase(
+					[{ attribute: "n", operator: "equals", value: "1E3" }],
+					{ n: 1000 },
+					false
+				)
+			).toBe(false);
+			expect(
+				matchesWithCase(
+					[{ attribute: "n", operator: "equals", value: "1E+21" }],
+					{ n: 1e21 },
+					false
+				)
+			).toBe(true);
+		});
+
+		test("preserves null, missing and non-scalar semantics", ({ expect }) => {
+			expect(
+				matchesWithCase(
+					[{ attribute: "plan", operator: "not_equals", value: "PRO" }],
+					{ plan: null },
+					false
+				)
+			).toBe(true);
+			expect(
+				matchesWithCase(
+					[{ attribute: "plan", operator: "equals", value: "NULL" }],
+					{ plan: null },
+					false
+				)
+			).toBe(false);
+			expect(
+				matchesWithCase(
+					[{ attribute: "plan", operator: "not_in", value: ["PRO"] }],
+					{ plan: null },
+					false
+				)
+			).toBe(true);
+			expect(
+				matchesWithCase(
+					[{ attribute: "plan", operator: "in", value: [null] }],
+					{ plan: "NULL" },
+					false
+				)
+			).toBe(false);
+			expect(
+				matchesWithCase(
+					[{ attribute: "plan", operator: "in", value: [null, "PRO"] }],
+					{ plan: "pro" },
+					false
+				)
+			).toBe(true);
+			expect(
+				matchesWithCase(
+					[{ attribute: "plan", operator: "not_equals", value: "PRO" }],
+					{},
+					false
+				)
+			).toBe(false);
+			expect(
+				matchesWithCase(
+					[{ attribute: "plan", operator: "equals", value: "PRO" }],
+					{ plan: { name: "pro" } },
+					false
+				)
+			).toBe(false);
+			expect(
+				matchesWithCase(
+					[{ attribute: "tags", operator: "in", value: ["A"] }],
+					{ tags: ["a"] },
+					false
+				)
+			).toBe(false);
+			expect(
+				matchesWithCase(
+					[{ attribute: "groups", operator: "has", value: "BETA" }],
+					{ groups: [{ name: "beta" }, null, ["beta"]] },
+					false
+				)
+			).toBe(false);
+			expect(
+				matchesWithCase(
+					[{ attribute: "groups", operator: "has", value: "NULL" }],
+					{ groups: [null] },
+					false
+				)
+			).toBe(false);
+			expect(
+				matchesWithCase(
+					[{ attribute: "groups", operator: "not_has", value: "BETA" }],
+					{ groups: [{ name: "beta" }] },
+					false
+				)
+			).toBe(true);
+		});
+
+		test("does not affect ordering operators", ({ expect }) => {
+			for (const caseSensitive of [false, true, undefined]) {
+				expect(
+					matchesWithCase(
+						[{ attribute: "n", operator: "greater_than", value: 5 }],
+						{ n: "Infinity" },
+						caseSensitive
+					)
+				).toBe(true);
+				expect(
+					matchesWithCase(
+						[{ attribute: "n", operator: "greater_than", value: "5" }],
+						{ n: "Infinity" },
+						caseSensitive
+					)
+				).toBe(true);
+				expect(
+					matchesWithCase(
+						[{ attribute: "n", operator: "greater_than", value: "5" }],
+						{ n: "infinity" },
+						caseSensitive
+					)
+				).toBe(false);
+			}
+		});
+
+		test("uses simple lowercasing rather than full case folding", ({
+			expect,
+		}) => {
+			const equals = (actual: string, target: string) =>
+				matchesWithCase(
+					[{ attribute: "word", operator: "equals", value: target }],
+					{ word: actual },
+					false
+				);
+			expect(equals("ÄBC", "äbc")).toBe(true);
+			expect(equals("STRASSE", "straße")).toBe(false);
+			expect(equals("straße", "STRASSE")).toBe(false);
+			expect(equals("ΟΔΟΣ", "οδος")).toBe(true);
+			expect(equals("ΟΔΟΣ", "οδοσ")).toBe(false);
+		});
+
+		test("does not change rollout bucketing", ({ expect }) => {
+			// Raw and lowercased targeting keys land in different buckets:
+			// "Bob" -> 2 vs "bob" -> 20, and "BOB" -> 83 vs "bob" -> 20.
+			expect(bucketFor("Bob")).toBe(2);
+			expect(bucketFor("BOB")).toBe(83);
+			expect(bucketFor("bob")).toBe(20);
+
+			const insensitiveRollout = (percentage: number): FlagInput =>
+				flag({
+					key: "rollout_test",
+					rules: [
+						{
+							priority: 1,
+							case_sensitive: false,
+							conditions: [
+								{ attribute: "plan", operator: "equals", value: "PRO" },
+							],
+							serve_variation: "on",
+							rollout: { percentage },
+						},
+					],
+				});
+			const reason = (percentage: number, targetingKey: string) =>
+				evaluateFlag(
+					insensitiveRollout(percentage),
+					{ plan: "pro", targetingKey },
+					ACCOUNT_TAG
+				).reason;
+
+			// Raw bucket 2 is inside 10%; a lowercased bucket of 20 would not be.
+			expect(reason(10, "Bob")).toBe("SPLIT");
+			// Raw bucket 83 is outside 50%; a lowercased bucket of 20 would be inside.
+			expect(reason(50, "BOB")).toBe("DEFAULT");
+		});
+
+		test("uses a custom rollout attribute's raw value", ({ expect }) => {
+			const custom = flag({
+				key: "rollout_test",
+				rules: [
+					{
+						priority: 1,
+						case_sensitive: false,
+						conditions: [],
+						serve_variation: "on",
+						rollout: { percentage: 10, attribute: "userId" },
+					},
+				],
+			});
+			expect(evaluateFlag(custom, { userId: "Bob" }, ACCOUNT_TAG).reason).toBe(
+				"SPLIT"
+			);
+			expect(evaluateFlag(custom, { userId: "bob" }, ACCOUNT_TAG).reason).toBe(
+				"DEFAULT"
+			);
+		});
+
+		test("applies per rule", ({ expect }) => {
+			const mixed = flag({
+				rules: [
+					{
+						priority: 1,
+						case_sensitive: false,
+						conditions: [
+							{ attribute: "plan", operator: "equals", value: "PRO" },
+						],
+						serve_variation: "on",
+					},
+				],
+			});
+			expect(evaluateFlag(mixed, { plan: "pro" }, "local").reason).toBe(
+				"TARGETING_MATCH"
+			);
+			expect(
+				evaluateFlag(
+					{
+						...mixed,
+						rules: [
+							...mixed.rules,
+							{
+								priority: 2,
+								conditions: [
+									{ attribute: "tier", operator: "equals", value: "GOLD" },
+								],
+								serve_variation: "on",
+							},
+						],
+					},
+					{ plan: "x", tier: "gold" },
+					"local"
+				).reason
+			).toBe("DEFAULT");
 		});
 	});
 });

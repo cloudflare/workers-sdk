@@ -134,6 +134,7 @@ export const zFlagshipRule = z.object({
 		})
 		.optional(),
 	serve_variation: z.string().min(1),
+	case_sensitive: z.boolean().optional(),
 });
 
 export const zFlagshipFlag = z.object({

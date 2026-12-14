@@ -8,6 +8,7 @@ import type {
 
 // Vendored from Flagship data-plane commit 3135610e4d329b35398316a9038b3af440cf8e3a.
 // Hashing and matching must remain byte-compatible with production.
+// `case_sensitive` handling was added after that revision and mirrors the production semantics.
 
 export type EvaluationReason =
 	| "STATIC"
@@ -168,7 +169,8 @@ type OrderingOperator =
 function evaluateStringOperator(
 	operator: StringOperator,
 	attrValue: unknown,
-	target: unknown
+	target: unknown,
+	caseInsensitive: boolean
 ): boolean {
 	if (attrValue === null) {
 		return operator === "not_equals";
@@ -176,8 +178,12 @@ function evaluateStringOperator(
 	if (!isScalar(attrValue) || !isPrimitive(target)) {
 		return false;
 	}
-	const actual = String(attrValue);
-	const expected = String(target);
+	let actual = String(attrValue);
+	let expected = String(target);
+	if (caseInsensitive) {
+		actual = actual.toLowerCase();
+		expected = expected.toLowerCase();
+	}
 	switch (operator) {
 		case "equals":
 			return actual === expected;
@@ -251,32 +257,63 @@ function evaluateOrderingOperator(
 	}
 }
 
-function containsValue(values: unknown[], target: unknown): boolean {
+function containsValue(
+	values: unknown[],
+	target: unknown,
+	caseInsensitive: boolean
+): boolean {
 	const expected = String(target);
+	if (caseInsensitive) {
+		// A separate loop keeps the default path below free of per-element closures
+		// and branches, so it stays allocation-free.
+		const lowerExpected = expected.toLowerCase();
+		for (const value of values) {
+			if (value !== null && String(value).toLowerCase() === lowerExpected) {
+				return true;
+			}
+		}
+		return false;
+	}
 	return values.some((value) => value !== null && String(value) === expected);
 }
 
-function containsPrimitiveValue(values: unknown[], target: unknown): boolean {
+function containsPrimitiveValue(
+	values: unknown[],
+	target: unknown,
+	caseInsensitive: boolean
+): boolean {
 	const expected = String(target);
+	if (caseInsensitive) {
+		// A separate loop keeps the default path below free of per-element closures
+		// and branches, so it stays allocation-free.
+		const lowerExpected = expected.toLowerCase();
+		for (const value of values) {
+			if (isScalar(value) && String(value).toLowerCase() === lowerExpected) {
+				return true;
+			}
+		}
+		return false;
+	}
 	return values.some((value) => isScalar(value) && String(value) === expected);
 }
 
 function evaluateCondition(
 	condition: Condition,
-	context: EvaluationContext
+	context: EvaluationContext,
+	caseInsensitive: boolean
 ): boolean {
 	if ("logical_operator" in condition) {
 		const { logical_operator, clauses } = condition;
 		if (logical_operator === "AND") {
 			for (const clause of clauses) {
-				if (!evaluateCondition(clause, context)) {
+				if (!evaluateCondition(clause, context, caseInsensitive)) {
 					return false;
 				}
 			}
 			return true;
 		}
 		for (const clause of clauses) {
-			if (evaluateCondition(clause, context)) {
+			if (evaluateCondition(clause, context, caseInsensitive)) {
 				return true;
 			}
 		}
@@ -295,7 +332,12 @@ function evaluateCondition(
 		case "contains":
 		case "starts_with":
 		case "ends_with":
-			return evaluateStringOperator(operator, attrValue, target);
+			return evaluateStringOperator(
+				operator,
+				attrValue,
+				target,
+				caseInsensitive
+			);
 		case "greater_than":
 		case "less_than":
 		case "greater_than_or_equals":
@@ -313,16 +355,16 @@ function evaluateCondition(
 				return false;
 			}
 			return operator === "in"
-				? containsValue(target, attrValue)
-				: !containsValue(target, attrValue);
+				? containsValue(target, attrValue, caseInsensitive)
+				: !containsValue(target, attrValue, caseInsensitive);
 		case "has":
 		case "not_has":
 			if (!Array.isArray(attrValue) || !isPrimitive(target)) {
 				return false;
 			}
 			return operator === "has"
-				? containsPrimitiveValue(attrValue, target)
-				: !containsPrimitiveValue(attrValue, target);
+				? containsPrimitiveValue(attrValue, target, caseInsensitive)
+				: !containsPrimitiveValue(attrValue, target, caseInsensitive);
 		default:
 			return false;
 	}
@@ -371,9 +413,10 @@ export function evaluateFlag(
 	});
 	for (const rule of rules) {
 		let ruleMatches = true;
+		const caseInsensitive = rule.case_sensitive === false;
 
 		for (const condition of rule.conditions) {
-			if (!evaluateCondition(condition, context)) {
+			if (!evaluateCondition(condition, context, caseInsensitive)) {
 				ruleMatches = false;
 				break;
 			}

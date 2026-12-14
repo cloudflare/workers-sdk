@@ -281,6 +281,16 @@ const config = {
 	// Local-only extensions (not in upstream Cloudflare API)
 	extensions: {
 		addSchemaProperties: {
+			// The pinned OPENAPI_COMMIT (see check-generate-api.mts) predates
+			// `case_sensitive`. Remove this entry once the pin moves to a spec that
+			// includes it.
+			flagship_Rule: {
+				case_sensitive: {
+					type: "boolean",
+					description:
+						"Whether string comparisons in this rule's conditions are case-sensitive. Defaults to `true`. When `false`, the `equals`, `not_equals`, `contains`, `starts_with`, `ends_with`, `in`, `not_in`, `has` and `not_has` operators lowercase both sides with simple `toLowerCase()` before comparing, not full Unicode case folding; ordering operators and rollout bucketing are unaffected.",
+				},
+			},
 			workers_object: {
 				name: {
 					type: "string",
