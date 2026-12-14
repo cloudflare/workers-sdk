@@ -2022,4 +2022,98 @@ describe("migrateBundler with a deploy redirect", () => {
 
 		expect(followUp).toBeUndefined();
 	});
+
+	it("suggests a wrangler.config.ts that needs no Wrangler import", async ({
+		expect,
+	}) => {
+		const cwd = await createRedirectedProject({ main: "src/index.ts" });
+
+		const { followUp } = await migrateProject(cwd);
+
+		expect(followUp?.message).toContain("export default { assetsDirectory");
+		expect(followUp?.message).not.toContain("wrangler/experimental-config");
+	});
+
+	it("treats an empty main as no entry point", async ({ expect }) => {
+		const cwd = await createRedirectedProject({
+			assets: { directory: "public" },
+			main: "",
+		});
+
+		const { followUp } = await migrateProject(cwd);
+
+		expect(followUp?.message).toContain("worker.entrypoint");
+	});
+
+	it("ignores the redirect for a Wrangler config that Wrangler doesn't discover", async ({
+		expect,
+	}) => {
+		const cwd = await createRedirectedProject({});
+		await writeFile(
+			path.join(cwd, "wrangler.api.jsonc"),
+			JSON.stringify({
+				compatibility_date: "2026-12-01",
+				main: "src/api.ts",
+				name: "api-worker",
+			})
+		);
+
+		const result = await migrate(path.join(cwd, "wrangler.api.jsonc"), {
+			bundler: "wrangler",
+			installDependencies: false,
+		});
+
+		expect(result.followUps.map(({ code }) => code)).not.toContain(
+			"deploy-redirect-entrypoint"
+		);
+	});
+
+	it("doesn't follow a redirect to a config outside the project", async ({
+		expect,
+	}) => {
+		const elsewhere = await createProject({
+			"wrangler.json": JSON.stringify({
+				assets: { directory: "client" },
+				compatibility_date: "2026-12-01",
+				name: "docs-worker",
+			}),
+		});
+		const cwd = await createRedirectedProject({ main: "src/index.ts" }, "none");
+		await mkdir(path.join(cwd, ".wrangler/deploy"), { recursive: true });
+		await writeFile(
+			path.join(cwd, ".wrangler/deploy/config.json"),
+			JSON.stringify({ configPath: path.join(elsewhere, "wrangler.json") })
+		);
+
+		const { followUp } = await migrateProject(cwd);
+
+		expect(followUp).toBeUndefined();
+	});
+
+	it("compares a config built for a named environment with that environment", async ({
+		expect,
+	}) => {
+		const cwd = await createRedirectedProject(
+			{ env: { production: { main: "src/index.ts" } } },
+			{ main: "worker.mjs", targetEnvironment: "production" }
+		);
+
+		const { followUp } = await migrateProject(cwd);
+
+		expect(followUp).toBeUndefined();
+	});
+
+	it("names the environment a generated config was built for", async ({
+		expect,
+	}) => {
+		const cwd = await createRedirectedProject(
+			{ env: { production: {} } },
+			{ main: "worker.mjs", targetEnvironment: "production" }
+		);
+
+		const { followUp } = await migrateProject(cwd);
+
+		expect(followUp?.message).toContain("`production`");
+		expect(followUp?.message).toContain("worker.entrypoint");
+	});
 });
