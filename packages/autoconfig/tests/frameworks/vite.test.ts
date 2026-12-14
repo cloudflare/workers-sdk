@@ -523,6 +523,63 @@ export default config;
 
 		it.for([
 			{
+				scenario: "an alias key",
+				options:
+					'{ plugins: [], resolve: { alias: { config: "/src/config.ts" } } }',
+			},
+			{
+				scenario: "a member property",
+				options: "{ plugins: [], mode: process.env.config }",
+			},
+			{
+				scenario: "a method hook parameter",
+				options:
+					'{ plugins: [{ name: "example", configResolved(config) { config.logger.info("ready"); } }] }',
+			},
+			{
+				scenario: "an arrow hook parameter",
+				options:
+					'{ plugins: [{ name: "example", config: (config, env) => config }] }',
+			},
+		])(
+			"updates the exported const with $scenario",
+			async ({ options }, { expect }) => {
+				await writeFile(
+					"vite.config.ts",
+					`import { defineConfig } from "vite";\nconst config = defineConfig(${options});\nexport default config;\n`
+				);
+				await new Vite({ id: "vite", name: "Vite" }).configure(BASE_OPTIONS);
+				const result = readFileSync("vite.config.ts", "utf8");
+				expect(result).toContain("cloudflare()");
+				expect(result).toContain("export default config;");
+			}
+		);
+
+		it.for([
+			{ initializer: "", exported: " satisfies UserConfig" },
+			{ initializer: " satisfies UserConfig", exported: "" },
+			{ initializer: " as UserConfig", exported: "" },
+		])(
+			"preserves the exported const's TypeScript wrappers ($initializer, $exported)",
+			async ({ initializer, exported }, { expect }) => {
+				await writeFile(
+					"vite.config.ts",
+					`import { defineConfig, type UserConfig } from "vite";
+const config = defineConfig({ plugins: [] })${initializer};
+export default config${exported};
+`
+				);
+				await new Vite({ id: "vite", name: "Vite" }).configure(BASE_OPTIONS);
+				const result = readFileSync("vite.config.ts", "utf8");
+				expect(result).toContain(
+					`const config = defineConfig({ plugins: [cloudflare()] })${initializer};`
+				);
+				expect(result).toContain(`export default config${exported};`);
+			}
+		);
+
+		it.for([
+			{
 				scenario: "a mutable declaration",
 				body: "let config = defineConfig({ plugins: [] });",
 			},
@@ -530,6 +587,22 @@ export default config;
 				scenario: "a plugin added after the declaration",
 				body: `const config = defineConfig({ plugins: [] });
 config.plugins?.push({ name: "other" });`,
+			},
+			{
+				scenario: "a shorthand reference",
+				body: "const config = defineConfig({}); const other = { config };",
+			},
+			{
+				scenario: "a computed key",
+				body: "const config = defineConfig({}); const other = { [config.mode](config) {} };",
+			},
+			{
+				scenario: "a named export",
+				body: "const config = defineConfig({}); export { config };",
+			},
+			{
+				scenario: "a spread",
+				body: "const config = defineConfig({}); const other = { ...config };",
 			},
 		])(
 			"rejects a config with $scenario before installing packages",
