@@ -598,6 +598,7 @@ export function convertBindings(
 	convertArrayBindings("oidc_tokens", "binding", "bindings.oidcToken", [
 		["audience", "audience"],
 		["alg", "alg"],
+		["typ", "typ"],
 	]);
 
 	for (const [index, entry] of getRecords(

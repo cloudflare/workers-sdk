@@ -21,6 +21,26 @@ describe("getBindingValue", () => {
 		).toBe("api://AzureADTokenExchange, RS256");
 	});
 
+	it("shows an OIDC token binding's typ after its audience and alg", ({
+		expect,
+	}) => {
+		expect(
+			getBindingValue({
+				type: "oidc_token",
+				audience: "https://auth.example.com",
+				typ: "oauth-wag+jwt",
+			})
+		).toBe("https://auth.example.com, oauth-wag+jwt");
+		expect(
+			getBindingValue({
+				type: "oidc_token",
+				audience: "https://auth.example.com",
+				alg: "RS256",
+				typ: "oauth-wag+jwt",
+			})
+		).toBe("https://auth.example.com, RS256, oauth-wag+jwt");
+	});
+
 	it.for([
 		[
 			{

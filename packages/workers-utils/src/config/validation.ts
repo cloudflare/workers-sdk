@@ -5699,6 +5699,12 @@ const validateVpcServiceBinding: ValidatorFn = (diagnostics, field, value) => {
 /** The JWS algorithms an OIDC token binding can sign with. */
 const OIDC_TOKEN_ALGS = ["ES256", "RS256"];
 
+/**
+ * The `typ` headers an OIDC token binding can issue: an OIDC token, or a
+ * Workload Authorization Grant.
+ */
+const OIDC_TOKEN_TYPS = ["JWT", "oauth-wag+jwt"];
+
 /** Matches the Workers OIDC issuer's limit on the `aud` claim. */
 const OIDC_TOKEN_MAX_AUDIENCE_LENGTH = 2048;
 
@@ -5758,11 +5764,23 @@ const validateOidcTokenBinding: ValidatorFn = (diagnostics, field, value) => {
 		);
 		isValid = false;
 	}
+	if (
+		hasProperty(value, "typ") &&
+		!isRequiredProperty(value, "typ", "string", OIDC_TOKEN_TYPS)
+	) {
+		diagnostics.errors.push(
+			`"${field}" bindings must have a "typ" field of ${OIDC_TOKEN_TYPS.map((typ) => `"${typ}"`).join(" or ")} if one is set, but got ${JSON.stringify(
+				value
+			)}.`
+		);
+		isValid = false;
+	}
 
 	validateAdditionalProperties(diagnostics, field, Object.keys(value), [
 		"binding",
 		"audience",
 		"alg",
+		"typ",
 	]);
 
 	return isValid;

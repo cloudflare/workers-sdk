@@ -721,7 +721,7 @@ describe("convertToWranglerConfig", () => {
 			]);
 		});
 
-		it("maps oidc-token to oidc_tokens, with alg only when set", ({
+		it("maps oidc-token to oidc_tokens, with alg and typ only when set", ({
 			expect,
 		}) => {
 			const result = convertToWranglerConfig({
@@ -737,6 +737,11 @@ describe("convertToWranglerConfig", () => {
 							audience: "api://token-exchange",
 							alg: "RS256",
 						},
+						AS_GRANT: {
+							type: "oidc-token",
+							audience: "https://auth.example.com",
+							typ: "oauth-wag+jwt",
+						},
 					},
 				},
 				containers: [],
@@ -747,6 +752,11 @@ describe("convertToWranglerConfig", () => {
 					binding: "RSA_TOKEN",
 					audience: "api://token-exchange",
 					alg: "RS256",
+				},
+				{
+					binding: "AS_GRANT",
+					audience: "https://auth.example.com",
+					typ: "oauth-wag+jwt",
 				},
 			]);
 		});

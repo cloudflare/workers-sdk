@@ -457,6 +457,7 @@ export function mapWorkerMetadataBindings(
 									binding: binding.name,
 									audience: binding.audience,
 									...(binding.alg !== undefined && { alg: binding.alg }),
+									...(binding.typ !== undefined && { typ: binding.typ }),
 								},
 							];
 						}

@@ -1026,7 +1026,7 @@ describe("wrangler preview", () => {
 			});
 		});
 
-		test("should extract oidc_tokens, keeping alg only when set", ({
+		test("should extract oidc_tokens, keeping alg and typ only when set", ({
 			expect,
 		}) => {
 			const config = configWithPreviews({
@@ -1037,6 +1037,11 @@ describe("wrangler preview", () => {
 						audience: "api://AzureADTokenExchange",
 						alg: "RS256",
 					},
+					{
+						binding: "AS_GRANT",
+						audience: "https://auth.example.com",
+						typ: "oauth-wag+jwt",
+					},
 				],
 			});
 			const bindings = extractConfigBindings(config);
@@ -1046,6 +1051,11 @@ describe("wrangler preview", () => {
 					type: "oidc_token",
 					audience: "api://AzureADTokenExchange",
 					alg: "RS256",
+				},
+				AS_GRANT: {
+					type: "oidc_token",
+					audience: "https://auth.example.com",
+					typ: "oauth-wag+jwt",
 				},
 			});
 		});

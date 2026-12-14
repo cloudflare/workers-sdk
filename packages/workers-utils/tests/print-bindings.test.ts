@@ -172,7 +172,7 @@ describe("printBindings", () => {
 		expect(output).toMatch(/K2 Stream\s+not supported/);
 	});
 
-	test("prints OIDC token bindings with their audience and alg", ({
+	test("prints OIDC token bindings with their audience, alg and typ", ({
 		expect,
 	}) => {
 		const output = captureBindings({
@@ -182,6 +182,11 @@ describe("printBindings", () => {
 				audience: "api://token-exchange",
 				alg: "RS256",
 			},
+			AS_GRANT: {
+				type: "oidc_token",
+				audience: "https://auth.example.com",
+				typ: "oauth-wag+jwt",
+			},
 		});
 
 		expect(output).toMatch(
@@ -189,6 +194,9 @@ describe("printBindings", () => {
 		);
 		expect(output).toMatch(
 			/env\.RSA_TOKEN \(api:\/\/token-exchange, RS256\)\s+OIDC Token/
+		);
+		expect(output).toMatch(
+			/env\.AS_GRANT \(https:\/\/auth\.example\.com, oauth-wag\+jwt\)\s+OIDC Token/
 		);
 	});
 

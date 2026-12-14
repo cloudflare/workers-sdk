@@ -227,6 +227,7 @@ export type WorkerMetadataBinding =
 			name: string;
 			audience: string;
 			alg?: "ES256" | "RS256";
+			typ?: "JWT" | "oauth-wag+jwt";
 	  }
 	| ({
 			type: "federated_credential";

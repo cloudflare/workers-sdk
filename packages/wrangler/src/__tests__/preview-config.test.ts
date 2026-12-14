@@ -95,6 +95,7 @@ describe("Preview configuration conversion", () => {
 					type: "oidc_token",
 					audience: "https://production.example.com",
 					alg: "RS256",
+					typ: "oauth-wag+jwt",
 				},
 			},
 			topLevelSettings({
@@ -168,7 +169,12 @@ describe("Preview configuration conversion", () => {
 			realtimekit: [{ binding: "RTK", app_id: "<REPLACE_ME>" }],
 			otlp: { binding: "OTLP" },
 			oidc_tokens: [
-				{ binding: "TOKEN", audience: "<REPLACE_ME>", alg: "RS256" },
+				{
+					binding: "TOKEN",
+					audience: "<REPLACE_ME>",
+					alg: "RS256",
+					typ: "oauth-wag+jwt",
+				},
 			],
 			define: { API_URL: "<REPLACE_ME>" },
 			placement: { mode: "smart", hint: "<REPLACE_ME>" },
