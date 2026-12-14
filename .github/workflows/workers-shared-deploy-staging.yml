@@ -24,6 +24,9 @@ jobs:
       - name: Install Dependencies
         uses: ./.github/actions/install-dependencies
 
+      - name: Build workspace
+        run: pnpm run build
+
       - name: Deploy
         run: pnpm deploy:staging
         working-directory: packages/workers-shared
