@@ -6,7 +6,7 @@ import { runFrameworkGenerator } from "frameworks/index";
 import { getWorkerdCompatibilityDate } from "helpers/compatDate";
 import { usesTypescript, writeFile } from "helpers/files";
 import { detectPackageManager } from "helpers/packageManagers";
-import { CF_TYPES_PATH, usesCfCli } from "../../src/cf/config";
+import { CF_TYPES_PATH } from "../../src/cf/config";
 import type { TemplateConfig } from "../../src/templates";
 import type { C3Context, PackageJson } from "types";
 
@@ -51,7 +51,6 @@ export default {
 	logRaw("");
 };
 
-const wranglerTypesPath = "./src/worker-configuration.d.ts";
 const config: TemplateConfig = {
 	configVersion: 1,
 	id: "svelte",
@@ -64,18 +63,15 @@ const config: TemplateConfig = {
 	path: "templates/svelte",
 	generate,
 	transformPackageJson: async (original: PackageJson, ctx: C3Context) => {
-		const usesCf = usesCfCli(ctx.project.path);
 		let scripts: Record<string, string> = {
-			preview: `${npm} run build && ${usesCf ? "vite preview" : "wrangler dev"}`,
-			deploy: usesCf ? "cf deploy" : `${npm} run build && wrangler deploy`,
+			preview: `${npm} run build && vite preview`,
+			deploy: "cf deploy",
 		};
 
 		if (usesTypescript(ctx)) {
 			scripts = {
 				...scripts,
-				"cf-typegen": usesCf
-					? "cf workers types"
-					: `wrangler types --include-main-module=false ${wranglerTypesPath}`,
+				"cf-typegen": "cf workers types",
 			};
 		}
 

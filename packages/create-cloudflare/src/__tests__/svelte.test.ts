@@ -105,20 +105,12 @@ describe("SvelteKit generation", () => {
 describe("SvelteKit Workers scripts", () => {
 	runInTempDir();
 
-	test.for([
-		{ language: "ts", usesCf: true },
-		{ language: "js", usesCf: true },
-		{ language: "ts", usesCf: false },
-		{ language: "js", usesCf: false },
-	])(
-		"generates scripts for $language with cf=$usesCf",
-		async ({ language, usesCf }, { expect }) => {
+	test.for(["ts", "js"])(
+		"generates cf scripts for %s",
+		async (language, { expect }) => {
 			const ctx = createContext();
 			if (language === "ts") {
 				writeFileSync(join(ctx.project.path, "tsconfig.json"), "{}");
-			}
-			if (usesCf) {
-				writeFileSync("cloudflare.config.ts", "export default {};");
 			}
 			const transform = svelteWorkers.transformPackageJson;
 			if (!transform) {
@@ -131,20 +123,11 @@ describe("SvelteKit Workers scripts", () => {
 				ctx
 			);
 			expect(result.scripts).toMatchObject({
-				preview: expect.stringContaining(
-					`run build && ${usesCf ? "vite preview" : "wrangler dev"}`
-				),
-				deploy: usesCf
-					? "cf deploy"
-					: expect.stringContaining("run build && wrangler deploy"),
+				preview: expect.stringContaining("run build && vite preview"),
+				deploy: "cf deploy",
 			});
 			if (language === "ts") {
-				expect(result.scripts).toHaveProperty(
-					"cf-typegen",
-					usesCf
-						? "cf workers types"
-						: "wrangler types --include-main-module=false ./src/worker-configuration.d.ts"
-				);
+				expect(result.scripts).toHaveProperty("cf-typegen", "cf workers types");
 			} else {
 				expect(result.scripts).not.toHaveProperty("cf-typegen");
 			}
