@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { glob } from "tinyglobby";
-import type { PackageJSON } from "./validate-fixtures";
+import type { PackageJSON } from "./validate-fixtures.ts";
 
-if (require.main === module) {
+if (import.meta.main) {
 	console.log("::group::Checking package names");
 	checkPrivatePackageScopes()
 		.then((errors) => {
@@ -24,7 +24,7 @@ if (require.main === module) {
 
 async function getPrivatePackageJsons() {
 	const packageJsonPaths = await glob("**/package.json", {
-		cwd: resolve(__dirname, "../../"),
+		cwd: resolve(import.meta.dirname, "../../"),
 		ignore: [
 			// We are not interested in dependencies
 			"**/node_modules/**",

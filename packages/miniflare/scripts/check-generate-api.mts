@@ -1,4 +1,4 @@
-#!/usr/bin/env -S node -r esbuild-register
+#!/usr/bin/env node
 /**
  * CI check: verify that generated OpenAPI types are up-to-date.
  *
@@ -23,7 +23,7 @@ const GENERATED_PATHS = [
 ];
 
 async function main(): Promise<void> {
-	const miniflareRoot = join(__dirname, "..");
+	const miniflareRoot = join(import.meta.dirname, "..");
 
 	// 1. Download the pinned OpenAPI spec
 	console.log(`Downloading OpenAPI spec from pinned commit ${OPENAPI_COMMIT}…`);

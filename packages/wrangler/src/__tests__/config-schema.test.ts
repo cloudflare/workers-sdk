@@ -41,6 +41,17 @@ type WranglerSchema = {
 				required?: string[];
 			}[];
 		};
+		FederatedCredential?: {
+			anyOf?: unknown[];
+			properties?: { provider?: { enum?: string[] } };
+			allOf?: {
+				if?: { properties?: { provider?: { const?: string } } };
+				then?: { $ref?: string };
+			}[];
+		};
+		GcpFederatedCredential?: {
+			properties?: Record<string, unknown>;
+		};
 	};
 };
 
@@ -133,5 +144,34 @@ describe("config schema", () => {
 		});
 		expect(registry?.properties).not.toHaveProperty("build_context");
 		expect(registry?.properties).not.toHaveProperty("build_vars");
+	});
+
+	it("offers only the chosen provider's fields for federated credentials", ({
+		expect,
+	}) => {
+		const credential = readSchema().definitions?.FederatedCredential;
+
+		// With `anyOf`, editors would offer every provider's fields at once.
+		expect(credential?.anyOf).toBeUndefined();
+		expect(credential?.properties?.provider?.enum).toEqual([
+			"aws",
+			"gcp",
+			"anthropic",
+			"openai",
+		]);
+		expect(
+			credential?.allOf?.map((branch) => [
+				branch.if?.properties?.provider?.const,
+				branch.then?.$ref,
+			])
+		).toEqual([
+			["aws", "#/definitions/AwsFederatedCredential"],
+			["gcp", "#/definitions/GcpFederatedCredential"],
+			["anthropic", "#/definitions/AnthropicFederatedCredential"],
+			["openai", "#/definitions/OpenAiFederatedCredential"],
+		]);
+		expect(
+			readSchema().definitions?.GcpFederatedCredential?.properties
+		).toHaveProperty("target_url.type", "string");
 	});
 });

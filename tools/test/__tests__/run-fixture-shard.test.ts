@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "vitest";
 import { clean } from "../../clean/clean";
-import { getFixtureShard } from "../run-fixture-shard";
+import { getFixtureShard } from "../fixture-shard.mts";
 
 describe("getFixtureShard", () => {
 	let root: string;
@@ -130,12 +130,7 @@ describe("getFixtureShard", () => {
 			const workspaceRoot = path.resolve(__dirname, "../../..");
 			const result = spawnSync(
 				process.execPath,
-				[
-					"-r",
-					"esbuild-register",
-					"tools/test/run-fixture-shard.ts",
-					"--shard=1/2",
-				],
+				["tools/test/run-fixture-shard.ts", "--shard=1/2"],
 				{
 					cwd: workspaceRoot,
 					env: { ...process.env, npm_execpath: pnpmPath },
@@ -148,7 +143,7 @@ describe("getFixtureShard", () => {
 				"run",
 				"test:ci",
 				"--summarize",
-				"--concurrency=2",
+				"--concurrency=3",
 				"--log-order=stream",
 				...getFixtureShard(workspaceRoot, "1/2").map(
 					(fixturePath) => `--filter=${fixturePath}`
@@ -156,6 +151,24 @@ describe("getFixtureShard", () => {
 			]);
 		}
 	);
+
+	it("launches a native pnpm executable directly", ({ expect }) => {
+		const workspaceRoot = path.resolve(__dirname, "../../..");
+		// Node is a native executable, so it stands in for pnpm 12's binary.
+		// Launched directly, it treats the first pnpm argument as its script.
+		const result = spawnSync(
+			process.execPath,
+			["tools/test/run-fixture-shard.ts", "--shard=1/2"],
+			{
+				cwd: workspaceRoot,
+				env: { ...process.env, npm_execpath: process.execPath },
+				encoding: "utf8",
+			}
+		);
+		expect(result.status).toBe(1);
+		expect(result.stderr).toContain("Cannot find module");
+		expect(result.stderr).toMatch(/[\\/]run'/);
+	});
 
 	it("launches the dedicated fixture and rejects unknown groups", ({
 		expect,
@@ -170,13 +183,7 @@ describe("getFixtureShard", () => {
 		for (const group of ["dev-registry", "unknown"]) {
 			const result = spawnSync(
 				process.execPath,
-				[
-					"-r",
-					"esbuild-register",
-					"tools/test/run-fixture-shard.ts",
-					`--group=${group}`,
-					"--shard=1/1",
-				],
+				["tools/test/run-fixture-shard.ts", `--group=${group}`, "--shard=1/1"],
 				{
 					cwd: workspaceRoot,
 					env: { ...process.env, npm_execpath: pnpmPath },
@@ -189,9 +196,24 @@ describe("getFixtureShard", () => {
 			"run",
 			"test:ci",
 			"--summarize",
-			"--concurrency=2",
+			"--concurrency=3",
 			"--log-order=stream",
 			"--filter=./fixtures/dev-registry",
 		]);
+	});
+	it("prints install filters with plain Node before dependencies exist", ({
+		expect,
+	}) => {
+		const workspaceRoot = path.resolve(__dirname, "../../..");
+		const result = spawnSync(
+			process.execPath,
+			["tools/test/fixture-shard.mts", "--group=dev-registry", "--shard=1/1"],
+			{ cwd: workspaceRoot, encoding: "utf8" }
+		);
+		expect(result.stderr).toBe("");
+		expect(result.status).toBe(0);
+		expect(result.stdout.trim()).toBe(
+			"{./fixtures/dev-registry/**}... {./fixtures/shared/**}... @cloudflare/workers-sdk"
+		);
 	});
 });

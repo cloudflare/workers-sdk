@@ -1,14 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { getUpdatedPackages } from "./deploy-non-npm-packages";
+import { getUpdatedPackages } from "./deploy-non-npm-packages.ts";
 import {
 	createGitHubReleaseRequest,
 	encodeRef,
 	getGitHubReleaseContext,
-} from "./github-release-api";
-import type { ReleasePackage } from "./deploy-non-npm-packages";
-import type { GitHubReleaseContext } from "./github-release-api";
+} from "./github-release-api.ts";
+import type { ReleasePackage } from "./deploy-non-npm-packages.ts";
+import type { GitHubReleaseContext } from "./github-release-api.ts";
 
 type Release = ReleasePackage & { notes?: string };
 
@@ -158,7 +158,7 @@ async function main() {
 	await finalizeGitHubReleases(releases, context);
 }
 
-if (require.main === module) {
+if (import.meta.main) {
 	void main().catch((error: unknown) => {
 		console.error(error);
 		process.exitCode = 1;

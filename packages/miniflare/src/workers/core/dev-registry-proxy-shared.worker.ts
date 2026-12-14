@@ -44,6 +44,10 @@ export interface RegistryEntry {
 	created: number;
 	instanceId?: string;
 	storageScope?: string;
+	artifactsNamespaces?: {
+		root: string;
+		namespaces: Record<string, string>;
+	};
 }
 
 let registry = new Map<string, RegistryEntry>();

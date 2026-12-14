@@ -6,7 +6,6 @@ import path from "node:path";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import getPort from "get-port";
 import { describe, onTestFinished, test, vi } from "vitest";
-import { packageManager } from "../../../package.json";
 import { publishPackage, restoreLatestTag } from "../src/publish-package";
 import type { LocalVersion } from "../src/local-versions";
 
@@ -116,7 +115,7 @@ function writeFixture(manifest: Record<string, unknown>) {
 	writeFileSync(path.join(packagePath, "index.js"), "module.exports = {};\n");
 	writeFileSync(
 		path.join(packagePath, "package.json"),
-		JSON.stringify({ packageManager, files: ["index.js"], ...manifest })
+		JSON.stringify({ files: ["index.js"], ...manifest })
 	);
 	return packagePath;
 }

@@ -6,6 +6,7 @@
 		"*.mts",
 		"e2e/**/*.ts",
 		"scripts/**/*.ts",
+		"scripts/**/*.mts",
 		"src/**/*.ts",
 		// Only include the template config files that C3 imports; the rest are
 		// source files for generated projects.

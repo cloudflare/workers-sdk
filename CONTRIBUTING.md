@@ -187,7 +187,7 @@ When doing normal development, you may want to run these checks individually.
 
 The code is checked for type errors by [TypeScript](https://www.typescriptlang.org/).
 
-- Type check all the code in the repository
+- Type check all the code in the repository. This builds the packages, generates Worker types, and then checks every project that the packages' `check:type` and `type:tests` scripts check, in one `tsrs -b` run. To check one package, run its own script, for example `pnpm run check:type --filter wrangler`.
 
   ```sh
   pnpm run check:type
@@ -406,6 +406,10 @@ A large number of Wrangler, C3 & Vite's E2E tests don't require any authenticati
 - **Wrangler:** `pnpm test:e2e -F wrangler` or `pnpm test:e2e:wrangler`
 
   See [Wrangler E2E tests README](packages/wrangler/e2e/README.md) for more information.
+
+### Cloudflare account requirements
+
+Wrangler's OTLP remote-binding E2E test requires **Agent Tracing** to be enabled on the Cloudflare account used for testing. This applies to both the "DevProd Testing" account used by CI and personal test accounts. See the [Wrangler E2E account requirements](packages/wrangler/e2e/README.md#account-requirements) for details.
 
 ### Creating an API Token
 

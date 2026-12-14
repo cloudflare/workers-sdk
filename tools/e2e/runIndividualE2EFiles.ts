@@ -41,7 +41,7 @@ const command =
 	`pnpm test:e2e --log-order=stream --output-logs=new-only --summarize --filter wrangler ` +
 	extraParams.join(" ");
 
-const wranglerPath = path.join(__dirname, "../../packages/wrangler");
+const wranglerPath = path.join(import.meta.dirname, "../../packages/wrangler");
 assert(statSync(wranglerPath).isDirectory());
 
 let tests = globSync("e2e/**/*.test.ts", {

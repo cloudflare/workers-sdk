@@ -1,0 +1,131 @@
+import assert from "node:assert";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import estimates from "./fixture-shard-estimates.json" with { type: "json" };
+import { parseTestShard } from "./vitest-shard.cjs";
+
+type FixtureGroup = "all" | "dev-registry" | "remaining";
+
+// Fixture test durations on Windows, the slowest fixture runner, keyed by
+// directory name. `.github/workflows/refresh-shard-estimates.yml` regenerates
+// them every two weeks from recent CI runs. Estimates only affect scheduling;
+// every eligible package is always assigned.
+const estimatedSeconds: Record<string, number> = estimates.seconds;
+
+/**
+ * Assign all fixture packages with CI tests to disjoint, deterministic shards.
+ * Whole packages preserve custom test scripts, including multi-project suites.
+ *
+ * @param root Workspace root containing the fixtures directory.
+ * @param shard One-based shard index and count, e.g. `1/2`.
+ * @param [platform] Runner platform; retains the existing Linux Browser Run exclusion.
+ * @param [group] CI runs dev-registry independently so it cannot sit behind other fixtures.
+ * @returns Relative package paths to select with Turbo filters.
+ */
+export function getFixtureShard(
+	root: string,
+	shard: string,
+	platform: NodeJS.Platform = process.platform,
+	group: FixtureGroup = "all"
+): string[] {
+	const { index, count } = parseTestShard(shard);
+
+	const fixtures = readdirSync(path.join(root, "fixtures"), {
+		withFileTypes: true,
+	})
+		.filter((entry) => entry.isDirectory())
+		.map((entry) => entry.name)
+		.filter((name) => {
+			const manifestPath = path.join(root, "fixtures", name, "package.json");
+			// Some fixture directories (e.g. Python Workers) are not pnpm packages.
+			if (!existsSync(manifestPath)) {
+				return false;
+			}
+			const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+			return (
+				manifest.scripts?.["test:ci"] !== undefined &&
+				!(
+					platform === "linux" &&
+					(name === "browser-run" || name === "browser-run-quick-actions")
+				)
+			);
+		})
+		.filter((name) =>
+			group === "all"
+				? true
+				: group === "dev-registry"
+					? name === "dev-registry"
+					: name !== "dev-registry"
+		);
+	const duration = (name: string) =>
+		estimatedSeconds[name] ?? estimates.defaultSeconds;
+	fixtures.sort(
+		(a, b) => duration(b) - duration(a) || a.localeCompare(b, "en")
+	);
+
+	const shards: string[][] = Array.from({ length: count }, () => []);
+	const totals = Array.from({ length: count }, () => 0);
+	for (const fixture of fixtures) {
+		const lightest = totals.indexOf(Math.min(...totals));
+		shards[lightest].push(`./fixtures/${fixture}`);
+		totals[lightest] += duration(fixture);
+	}
+	const selected = shards[index - 1];
+	assert(selected.length > 0, "Fixture shard has no CI tests");
+	return selected;
+}
+
+/**
+ * List the pnpm `--filter` selectors that install only what a fixture shard
+ * needs: its fixtures, their workspace dependencies, and the root tooling.
+ * `/**` also selects workspace projects nested inside a fixture, such as the
+ * auxiliary workers that `vitest-plugin-examples` builds with `cf build`.
+ * Most fixtures import `fixtures/shared` by relative path without declaring
+ * it, so it is always included.
+ *
+ * @param fixtures Relative package paths from `getFixtureShard`.
+ * @returns Selectors for `pnpm install --filter`.
+ */
+export function getFixtureInstallFilters(fixtures: string[]): string[] {
+	return [
+		...[...fixtures, "./fixtures/shared"].map(
+			(fixture) => `{${fixture}/**}...`
+		),
+		"@cloudflare/workers-sdk",
+	];
+}
+
+/**
+ * Parse the `--shard` and `--group` arguments of the fixture shard scripts. The
+ * install filter and the test run share this, so they always pick the same
+ * fixtures.
+ *
+ * @param [args] Command-line arguments after the script path.
+ */
+export function parseFixtureShardArgs(args: string[] = process.argv.slice(2)): {
+	shard: string;
+	group: FixtureGroup;
+} {
+	const { values } = parseArgs({
+		args,
+		options: { shard: { type: "string" }, group: { type: "string" } },
+	});
+	assert(values.shard, "Expected --shard=<index>/<count>");
+	const group = values.group ?? "all";
+	assert(
+		group === "all" || group === "dev-registry" || group === "remaining",
+		"Expected --group=all, dev-registry, or remaining"
+	);
+	return { shard: values.shard, group };
+}
+
+// Prints the install selectors for a shard, for CI to pass to pnpm before
+// dependencies are installed.
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+	const { shard, group } = parseFixtureShardArgs();
+	const root = fileURLToPath(new URL("../..", import.meta.url));
+	const fixtures = getFixtureShard(root, shard, process.platform, group);
+	console.log(getFixtureInstallFilters(fixtures).join(" "));
+}

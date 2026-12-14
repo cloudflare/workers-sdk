@@ -46,6 +46,25 @@ describe("printBindings", () => {
 		expect(output).not.toContain("test-override");
 	});
 
+	test("shows the scope of global rate limit bindings", ({ expect }) => {
+		const output = captureBindings({
+			LOCAL_RL: {
+				type: "ratelimit",
+				namespace_id: "1001",
+				simple: { limit: 100, period: 60 },
+			},
+			GLOBAL_RL: {
+				type: "ratelimit",
+				namespace_id: "1002",
+				simple: { limit: 10, period: 10 },
+				scope: "global",
+			},
+		});
+
+		expect(output).toContain("env.LOCAL_RL (100 requests/60s)");
+		expect(output).toContain("env.GLOBAL_RL (10 requests/10s, global)");
+	});
+
 	test("accepts the structural subset of a Miniflare worker registry", ({
 		expect,
 	}) => {
@@ -173,20 +192,139 @@ describe("printBindings", () => {
 		);
 	});
 
-	test.for([false, true])(
-		"labels OIDC token bindings as unsupported in local development with remote bindings disabled=%s",
-		(remoteBindingsDisabled, { expect }) => {
+	test("prints federated credential bindings with their provider and target", ({
+		expect,
+	}) => {
+		const output = captureBindings({
+			ORDERS_AWS: {
+				type: "federated_credential",
+				provider: "aws",
+				role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+				region: "eu-west-1",
+			},
+			VERTEX: {
+				type: "federated_credential",
+				provider: "gcp",
+				workload_identity_provider:
+					"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+				service_account: "vertex@my-project.iam.gserviceaccount.com",
+			},
+			ORDERS_RUN: {
+				type: "federated_credential",
+				provider: "gcp",
+				workload_identity_provider:
+					"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+				service_account: "orders@my-project.iam.gserviceaccount.com",
+				target_url: "https://orders-123456789012.us-central1.run.app",
+			},
+			CLAUDE: {
+				type: "federated_credential",
+				provider: "anthropic",
+				organization_id: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+				federation_rule_id: "fdrl_01AbCdEfGh",
+			},
+		});
+
+		expect(output).toMatch(
+			/env\.ORDERS_AWS \(aws, arn:aws:iam::123456789012:role\/orders-worker\)\s+Federated Credential/
+		);
+		expect(output).toMatch(
+			/env\.VERTEX \(gcp, vertex@my-project\.iam\.gserviceaccount\.com\)\s+Federated Credential/
+		);
+		expect(output).toMatch(
+			/env\.ORDERS_RUN \(gcp, https:\/\/orders-123456789012\.us-central1\.run\.app\)\s+Federated Credential/
+		);
+		expect(output).toMatch(
+			/env\.CLAUDE \(anthropic, fdrl_01AbCdEfGh\)\s+Federated Credential/
+		);
+	});
+
+	test("labels federated credential bindings as unsupported in local development by default", ({
+		expect,
+	}) => {
+		const output = captureBindings(
+			{
+				ORDERS_AWS: {
+					type: "federated_credential",
+					provider: "aws",
+					role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+					region: "eu-west-1",
+				},
+			},
+			{ local: true }
+		);
+
+		expect(output).toMatch(/Federated Credential\s+not supported/);
+	});
+
+	test.for([
+		{ label: "explicit remote", disabled: false, mode: "remote" },
+		{
+			label: "explicit remote, remote disabled",
+			disabled: true,
+			mode: "not supported",
+		},
+	])(
+		"labels federated credential bindings as $mode in local development for $label",
+		({ disabled, mode }, { expect }) => {
+			const output = captureBindings(
+				{
+					ORDERS_AWS: {
+						type: "federated_credential",
+						provider: "aws",
+						role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+						region: "eu-west-1",
+						remote: true,
+					},
+				},
+				{ local: true, remoteBindingsDisabled: disabled }
+			);
+
+			expect(output).toMatch(new RegExp(`Federated Credential\\s+${mode}`));
+		}
+	);
+
+	test.for([
+		{
+			label: "default",
+			remote: undefined,
+			disabled: false,
+			mode: "not supported",
+		},
+		{
+			label: "explicit local",
+			remote: false,
+			disabled: false,
+			mode: "not supported",
+		},
+		{ label: "explicit remote", remote: true, disabled: false, mode: "remote" },
+		{
+			label: "default, remote disabled",
+			remote: undefined,
+			disabled: true,
+			mode: "not supported",
+		},
+		{
+			label: "explicit remote, remote disabled",
+			remote: true,
+			disabled: true,
+			mode: "not supported",
+		},
+	])(
+		"labels OIDC token bindings as $mode in local development for $label",
+		({ remote, disabled, mode }, { expect }) => {
 			const output = captureBindings(
 				{
 					API_TOKEN: {
 						type: "oidc_token",
 						audience: "https://api.example.com",
+						...(remote === undefined ? {} : { remote }),
 					},
 				},
-				{ local: true, remoteBindingsDisabled }
+				{ local: true, remoteBindingsDisabled: disabled }
 			);
 
-			expect(output).toMatch(/OIDC Token\s+not supported/);
+			expect(output).toMatch(new RegExp(`OIDC Token\\s+${mode}`));
 		}
 	);
 

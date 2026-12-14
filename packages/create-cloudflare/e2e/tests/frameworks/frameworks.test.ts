@@ -13,6 +13,7 @@ import {
 } from "../../helpers/constants";
 import { debuglog } from "../../helpers/debuglog";
 import {
+	addAstroPreviewTestVar,
 	addTestVarsToWranglerToml,
 	getFrameworkConfig,
 	runC3ForFrameworkTest,
@@ -118,7 +119,11 @@ describe
 						const cliPackage = usesCfCli(project.path) ? "cf" : "wrangler";
 						expect(join(project.path, "node_modules", cliPackage)).toExist();
 
-						await addTestVarsToWranglerToml(project.path);
+						if (cliPackage === "cf" && frameworkConfig.id === "astro") {
+							addAstroPreviewTestVar(project.path);
+						} else {
+							await addTestVarsToWranglerToml(project.path);
+						}
 
 						if (testConfig.testCommitMessage) {
 							await testGitCommitMessage(

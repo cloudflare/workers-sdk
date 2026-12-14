@@ -13,6 +13,7 @@ import type {
 	D1Binding,
 	DispatchNamespaceBinding,
 	DurableObjectBinding,
+	FederatedCredentialBinding,
 	FlagshipBinding,
 	HyperdriveBinding,
 	ImagesBinding,
@@ -125,6 +126,7 @@ type Binding =
 	| D1Binding
 	| DispatchNamespaceBinding
 	| DurableObjectBinding
+	| FederatedCredentialBinding
 	| FlagshipBinding
 	| RealtimeKitBinding
 	| HyperdriveBinding

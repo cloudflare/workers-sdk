@@ -1,6 +1,6 @@
-import { createGitHubReleaseRequest, encodeRef } from "./github-release-api";
-import type { UpdatedPackage } from "./deploy-non-npm-packages";
-import type { GitHubReleaseContext } from "./github-release-api";
+import { createGitHubReleaseRequest, encodeRef } from "./github-release-api.ts";
+import type { UpdatedPackage } from "./deploy-non-npm-packages.ts";
+import type { GitHubReleaseContext } from "./github-release-api.ts";
 
 export type DeploymentJournal = {
 	prepare(

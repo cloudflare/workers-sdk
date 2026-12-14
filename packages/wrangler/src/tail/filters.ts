@@ -148,7 +148,7 @@ export function translateCLICommandToFilterMessage(
 ): TailFilterMessage {
 	const apiFilters: TailAPIFilter[] = [];
 
-	if (cliFilters.samplingRate) {
+	if (cliFilters.samplingRate !== undefined) {
 		apiFilters.push(parseSamplingRate(cliFilters.samplingRate));
 	}
 
@@ -189,7 +189,8 @@ export function translateCLICommandToFilterMessage(
  * @returns a SamplingRateFilter for use with the API
  */
 function parseSamplingRate(sampling_rate: number): SamplingRateFilter {
-	if (sampling_rate <= 0 || sampling_rate >= 1) {
+	// Written so that NaN (e.g. from `--sampling-rate abc`) is rejected too
+	if (!(sampling_rate > 0 && sampling_rate < 1)) {
 		throw new UserError(
 			"A sampling rate must be between 0 and 1 in order to have any effect.\nFor example, a sampling rate of 0.25 means 25% of events will be logged.",
 			{ telemetryMessage: "tail filters invalid sampling rate" }

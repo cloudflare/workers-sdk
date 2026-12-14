@@ -1,9 +1,12 @@
 import { execSync } from "node:child_process";
-import {
-	isExperimental,
-	testPackageManager,
-	testPackageManagerVersion,
-} from "../../e2e/helpers/constants";
+import { createRequire } from "node:module";
+
+// `constants.ts` lives in a package without a `"type"` field, so importing it
+// makes Node warn while it reparses the file as ESM. `require` loads it silently.
+const { isExperimental, testPackageManager, testPackageManagerVersion } =
+	createRequire(import.meta.url)(
+		"../../e2e/helpers/constants.ts"
+	) as typeof import("../../e2e/helpers/constants");
 
 class TestRunner {
 	#failed: string[] = [];

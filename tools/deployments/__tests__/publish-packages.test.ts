@@ -14,6 +14,7 @@ import { mockConsoleMethods } from "../../../packages/workers-utils/src/test-hel
 import {
 	computeTiers,
 	createDistTagRunner,
+	createPublishRunner,
 	escapePackageName,
 	filterUnpublished,
 	findPublishablePackages,
@@ -85,39 +86,45 @@ describe("runPublishCommand()", () => {
 		expect(std.out).toContain("Dry run: nothing was published.");
 	});
 
-	it("should hand off to Changesets git-tag after publishing", async ({
-		expect,
-	}) => {
-		const packages = findPublishablePackages(
-			resolve(__dirname, "../../../packages")
-		);
-		const registry = createFakeRegistry({
-			published: Object.fromEntries(
-				packages.map(({ name, version }) => [name, [version]])
-			),
-			distTags: Object.fromEntries(
-				packages.map(({ name, version }) => [name, { beta: version }])
-			),
-		});
-		vi.stubEnv("PUBLISH_REGISTRY", REGISTRY);
-		vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-			const response = await registry.fetchImpl(String(input));
-			return Response.json(await response.json(), { status: response.status });
-		});
-		vi.mocked(spawn).mockImplementationOnce(() => {
-			const child = new ChildProcess();
-			queueMicrotask(() => child.emit("close", 0));
-			return child;
-		});
+	it.for(["PUBLISH_REGISTRY", "pnpm_config_registry", "npm_config_registry"])(
+		"should hand off to Changesets git-tag after publishing to the %s registry",
+		async (registryEnv, { expect }) => {
+			const packages = findPublishablePackages(
+				resolve(__dirname, "../../../packages")
+			);
+			const registry = createFakeRegistry({
+				published: Object.fromEntries(
+					packages.map(({ name, version }) => [name, [version]])
+				),
+				distTags: Object.fromEntries(
+					packages.map(({ name, version }) => [name, { beta: version }])
+				),
+			});
+			vi.stubEnv("PUBLISH_REGISTRY", undefined);
+			vi.stubEnv("pnpm_config_registry", undefined);
+			vi.stubEnv("npm_config_registry", undefined);
+			vi.stubEnv(registryEnv, REGISTRY);
+			vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+				const response = await registry.fetchImpl(String(input));
+				return Response.json(await response.json(), {
+					status: response.status,
+				});
+			});
+			vi.mocked(spawn).mockImplementationOnce(() => {
+				const child = new ChildProcess();
+				queueMicrotask(() => child.emit("close", 0));
+				return child;
+			});
 
-		await runPublishCommand([]);
+			await runPublishCommand([]);
 
-		expect(spawn).toHaveBeenCalledExactlyOnceWith(
-			"pnpm",
-			["exec", "changeset", "git-tag"],
-			{ stdio: "inherit" }
-		);
-	});
+			expect(spawn).toHaveBeenCalledExactlyOnceWith(
+				"pnpm",
+				["exec", "changeset", "git-tag"],
+				{ stdio: "inherit" }
+			);
+		}
+	);
 });
 
 function makePackage(
@@ -746,6 +753,38 @@ describe("waitForPropagation()", () => {
 		});
 
 		expect(logs.join("\n")).toContain("check failed, will retry");
+	});
+});
+
+describe("createPublishRunner()", () => {
+	it("should invoke pnpm publish with the dist-tag, registry and package directory", async ({
+		expect,
+	}) => {
+		const child = new ChildProcess();
+		child.stdout = new PassThrough();
+		child.stderr = new PassThrough();
+		vi.mocked(spawn).mockReturnValue(child);
+		const pkg = makePackage("@cloudflare/vite-plugin", [], "2.0.0-rc.1");
+		const result = createPublishRunner({ registry: REGISTRY })(pkg);
+		child.emit("close", 0);
+
+		expect(await result).toMatchObject({ error: undefined });
+		expect(spawn).toHaveBeenCalledWith(
+			"pnpm",
+			[
+				"publish",
+				"--json",
+				"--access",
+				"public",
+				"--tag",
+				"rc",
+				"--no-git-checks",
+			],
+			{
+				cwd: pkg.dir,
+				env: { ...process.env, pnpm_config_registry: REGISTRY },
+			}
+		);
 	});
 });
 

@@ -779,6 +779,7 @@ function getExperimentalFrameworkTestConfig(
 		{
 			name: "svelte",
 			argv: ["--platform", "workers"],
+			quarantine: true,
 			flags: [
 				"--no-install",
 				"--no-add-ons",

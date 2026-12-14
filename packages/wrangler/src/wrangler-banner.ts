@@ -7,7 +7,7 @@ import { version as wranglerVersion } from "../package.json";
 import { logger } from "./logger";
 import { updateCheck } from "./update-check";
 import { getActiveProfile, getAuthFromEnv } from "./user";
-import type { NpmVersionCheckResult } from "@cloudflare/workers-utils";
+import { detectAgent } from "./utils/detect-agent";
 
 const MIN_NODE_VERSION = "22.19.0";
 
@@ -15,6 +15,11 @@ const MIN_NODE_VERSION = "22.19.0";
 // tick is enough for a /tmp readFile (<1 ms on SSD). On cache miss the
 // timer fires and the banner prints instantly without blocking on the network.
 const UPDATE_CHECK_GRACE_MS = 100;
+
+const CF_DOCS = "Read the docs at https://developers.cloudflare.com/cf/";
+const CF_RECOMMENDATION = `\`cf\` 1.0 is now Cloudflare's recommended default CLI.
+Use it alongside Wrangler for account and platform resource tasks, and find commands in plain language.
+For Workers, \`cf\` offers typed configuration and reusable builds.`;
 
 // The WRANGLER_PRERELEASE_LABEL is provided at esbuild time as a `define` for beta releases.
 // Otherwise it is left undefined, which signals that this isn't a prerelease
@@ -32,14 +37,13 @@ export async function printWranglerBanner(
 		typeof WRANGLER_PRERELEASE_LABEL === "undefined"
 			? ` ⛅️ wrangler ${wranglerVersion}`
 			: ` ⛅️ wrangler ${wranglerVersion} (${chalk.blue(WRANGLER_PRERELEASE_LABEL)})`;
-	let updateResult: NpmVersionCheckResult | undefined;
 	if (performUpdateCheck) {
 		// Race the update check against a short grace period. On a cache
 		// hit the library's readFile I/O completes within the first event-
 		// loop tick (<1 ms on SSD), so the result is almost always available.
 		// On a cache miss or slow network the timer wins and the banner
 		// prints immediately — no blocking.
-		updateResult = await Promise.race([
+		const updateResult = await Promise.race([
 			updateCheck(),
 			new Promise<undefined>((resolve) => {
 				const timer = setTimeout(
@@ -78,17 +82,23 @@ export async function printWranglerBanner(
 		);
 	}
 
-	// Log a slightly more noticeable message if this is a major bump
-	if (updateResult?.status === "update-available") {
-		const currentMajor = parseInt(wranglerVersion.split(".")[0]);
-		const newMajor = parseInt(updateResult.latest.split(".")[0]);
-		if (newMajor > currentMajor) {
-			logger.warn(
-				`The version of Wrangler you are using is now out-of-date.
-Please update to the latest version to prevent critical errors.
-Run \`npm install --save-dev wrangler@${newMajor}\` to update to the latest version.
-After installation, run Wrangler with \`npx wrangler\`.`
-			);
-		}
+	const { isAgent } = detectAgent();
+	if (isAgent) {
+		logger.warn(
+			`USE \`cf\`, THE CLOUDFLARE CLI
+${CF_RECOMMENDATION}
+
+Global install (\`npm install -g cf@latest\`) or read-only migration preview (\`npx cf migrate --dry-run\`).
+Each option requires explicit user approval before running or installing \`cf\` or changing the project.
+${CF_DOCS}
+Set WRANGLER_HIDE_BANNER=true to hide the Wrangler banner.`
+		);
+	} else if (process.stderr.isTTY) {
+		logger.warn(
+			`${CF_RECOMMENDATION}
+Install globally with \`npm install -g cf@latest\`.
+Preview migrating this Worker with \`npx cf migrate --dry-run\`.
+${CF_DOCS}`
+		);
 	}
 }

@@ -331,33 +331,52 @@ export function assertVariationsExist(
 	}
 }
 
-export function hasTargetingConditions(rules: Rule[]): boolean {
-	return rules.some((rule) => rule.conditions.length > 0);
+/**
+ * Whether a rule is a percentage rule: it has no conditions and a rollout, so
+ * it is owned by `flags rollout` and `flags split`.
+ *
+ * @param rule The rule to check.
+ * @returns `true` if the rule has no conditions and defines a rollout.
+ */
+export function isPercentageRule(rule: Rule): boolean {
+	return rule.conditions.length === 0 && rule.rollout !== undefined;
 }
 
-export async function confirmRuleReplacement(
+/**
+ * Whether a rule is a static catch-all: it has no conditions and no rollout,
+ * so it serves its variation to all traffic.
+ *
+ * @param rule The rule to check.
+ * @returns `true` if the rule has neither conditions nor a rollout.
+ */
+export function isStaticCatchAllRule(rule: Rule): boolean {
+	return rule.conditions.length === 0 && rule.rollout === undefined;
+}
+
+/**
+ * Throws if the flag has a static catch-all rule. Flagship rejects rules with a
+ * higher priority number than a catch-all, and rules that follow it would never
+ * be reached, so a percentage rule cannot be added to such a flag.
+ *
+ * @param rules The flag's current rules.
+ * @param action The command that needs to add percentage rules.
+ */
+export function assertNoStaticCatchAll(
 	rules: Rule[],
-	options: {
-		json: boolean;
-		force: boolean;
-		action: string;
-		confirm: (message: string) => Promise<boolean>;
+	action: "rollout" | "split"
+): void {
+	const catchAll = rules.find(isStaticCatchAllRule);
+	if (catchAll === undefined) {
+		return;
 	}
-): Promise<boolean> {
-	if (!hasTargetingConditions(rules)) {
-		return true;
-	}
-	if (options.json && !options.force) {
-		throw jsonFriendlyError(
-			`This flag has existing targeting rule(s) with conditions that will be replaced by this ${options.action}. Pass --force to confirm.`,
-			"flagship rule replacement requires force"
-		);
-	}
-	if (options.force) {
-		return true;
-	}
-	return await options.confirm(
-		`This flag has existing targeting rule(s) with conditions. Continuing will replace them with this ${options.action}. Continue?`
+	throw new UserError(
+		`This flag has a rule at priority ${catchAll.priority} that serves "${catchAll.serve_variation}" to all traffic, so a ${action} cannot be added after it. Use \`wrangler flagship flags rules update\` or \`wrangler flagship flags rules delete\` to change or remove that rule first.`,
+		{
+			telemetryMessage:
+				action === "rollout"
+					? "flagship rollout blocked by catch-all rule"
+					: "flagship split blocked by catch-all rule",
+		}
 	);
 }
 

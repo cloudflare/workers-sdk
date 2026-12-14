@@ -170,6 +170,7 @@ async function uploadWorkerVersion(
 		modules,
 		dependencies,
 		resolvedEntryPointPath,
+		mainModuleName,
 		bundleType,
 		content,
 		sourceMaps,
@@ -256,9 +257,8 @@ async function uploadWorkerVersion(
 
 	const placement = parseConfigPlacement(config.placement);
 
-	const entryPointName = path.basename(resolvedEntryPointPath);
 	const main = {
-		name: entryPointName,
+		name: mainModuleName,
 		filePath: resolvedEntryPointPath,
 		content: content,
 		type: bundleType,
@@ -456,7 +456,7 @@ async function uploadWorkerVersion(
 						return resolvedEntryPointPath;
 					}
 					// Similarly, if the name matches the entrypoint, return its path
-					if (moduleName === entryPointName) {
+					if (moduleName === mainModuleName) {
 						return resolvedEntryPointPath;
 					}
 					// Otherwise, return the file path of the matching module (if any)

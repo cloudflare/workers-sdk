@@ -3,6 +3,8 @@
 declare namespace Cloudflare {
 	interface Env {
 		ENGINE: DurableObjectNamespace<import("../src/index").Engine>;
+		/** The Node.js `process.platform` of the machine running Vitest. */
+		HOST_PLATFORM: string;
 		USER_WORKFLOW: import("cloudflare:workers").WorkflowEntrypoint;
 	}
 }

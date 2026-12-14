@@ -251,6 +251,19 @@ export class ProxyServer implements DurableObject {
 			// Immediately resolve all RpcProperties
 			if (result?.constructor.name === "RpcProperty") {
 				result = await result;
+				// Also send the resolved stub, so the client can traverse nested RPC
+				// namespaces (e.g. `binding.items.list()`)
+				if (typeof result === "function") {
+					const { value } = await stringifyWithStreams(
+						WORKERS_PLATFORM_IMPL,
+						result,
+						this.reducers,
+						/* allowUnbufferedStream */ false
+					);
+					return new Response(value, {
+						headers: { [CoreHeaders.OP_RESULT_TYPE]: "Function" },
+					});
+				}
 			}
 
 			if (typeof result === "function") {

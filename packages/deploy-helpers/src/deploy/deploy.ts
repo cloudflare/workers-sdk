@@ -303,6 +303,7 @@ async function deployWorker(
 		modules,
 		dependencies,
 		resolvedEntryPointPath,
+		mainModuleName,
 		bundleType,
 		content,
 		sourceMaps,
@@ -362,7 +363,7 @@ async function deployWorker(
 					accountId,
 					assetsOptions.directory,
 					scriptName,
-					props.dispatchNamespace
+					{ dispatchNamespace: props.dispatchNamespace }
 				)
 			: undefined;
 	const assetsJwt = assetsUploadResult?.jwt;
@@ -432,9 +433,8 @@ async function deployWorker(
 
 	const placement = parseConfigPlacement(config.placement);
 
-	const entryPointName = path.basename(resolvedEntryPointPath);
 	const main: CfModule = {
-		name: entryPointName,
+		name: mainModuleName,
 		filePath: resolvedEntryPointPath,
 		content: content,
 		type: bundleType,
@@ -860,7 +860,7 @@ async function deployWorker(
 						return resolvedEntryPointPath;
 					}
 					// Similarly, if the name matches the entrypoint, return its path
-					if (moduleName === entryPointName) {
+					if (moduleName === mainModuleName) {
 						return resolvedEntryPointPath;
 					}
 					// Otherwise, return the file path of the matching module (if any)

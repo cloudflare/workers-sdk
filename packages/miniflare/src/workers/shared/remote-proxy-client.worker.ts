@@ -1,4 +1,4 @@
-import { WorkerEntrypoint } from "cloudflare:workers";
+import { RpcTarget, WorkerEntrypoint } from "cloudflare:workers";
 import { SharedBindings } from "./constants";
 import {
 	makeFetch,
@@ -115,6 +115,9 @@ export default class Client extends WorkerEntrypoint<
 					{
 						get: (_target, rpcProp) =>
 							Reflect.get(getRpcProperty() as object, rpcProp),
+						// Look like an `RpcTarget` so workerd traverses nested properties
+						// (e.g. `binding.items.list()`) instead of treating this as a plain function.
+						getPrototypeOf: () => RpcTarget.prototype,
 					}
 				);
 			},

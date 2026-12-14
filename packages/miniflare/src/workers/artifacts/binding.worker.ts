@@ -1,12 +1,27 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
+import { basicAuth } from "hono/basic-auth";
+import { some } from "hono/combine";
+import { HTTPException } from "hono/http-exception";
+import { Hono } from "hono/tiny";
 import {
 	createArtifactsEvent,
+	createPushedPayload,
+	getRefUpdates,
+	isUploadPackEventType,
+	listsPushedCommits,
 	matchesArtifactsEventRoute,
+	MAX_PUSH_COMMITS,
+	routeReceives,
 	toArtifactsEventMessage,
 	type ArtifactsEvent,
 	type ArtifactsEventRoute,
+	type ArtifactsEventType,
+	type CommitRange,
+	type RefUpdate,
 	type RepoPayload,
 } from "./events";
+import { ArtifactsHeaders } from "./headers";
+import type { Context, MiddlewareHandler } from "hono";
 
 const repoName = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const MAX_LOG_LIMIT = 1000;
@@ -113,6 +128,32 @@ type RepositoryListResult = {
 	cursor?: string;
 };
 
+/** Repository listing options supported by the REST API. */
+export interface ExplorerRepositoryListOptions {
+	cursor?: string;
+	limit?: number;
+	search?: string;
+	sort?: "created_at" | "updated_at" | "last_push_at" | "name";
+	direction?: "asc" | "desc";
+}
+
+export interface ExplorerRepositoryList {
+	repos: RepositoryMetadata[];
+	total: number;
+	cursor?: string;
+}
+
+export interface ExplorerNamespaceSummary {
+	namespace: string;
+	repoCount: number;
+	createdAt: string;
+	updatedAt: string;
+}
+
+export type ExplorerForkResult = CreateRepositoryResult & { objects: number };
+
+export type ExplorerTokenInfo = TokenInfo;
+
 interface RepositoryLogOptions {
 	ref?: string;
 	limit?: number;
@@ -122,6 +163,14 @@ interface RepositoryLogOptions {
 interface BackendState {
 	defaultBranch: string;
 	refs: Record<string, string>;
+	/** Set by a fork: the objects copied from its source. */
+	objects?: number;
+}
+
+/** Refs before and after one push, as the Git backend recorded them. */
+interface PushRefs {
+	before: Record<string, string>;
+	after: Record<string, string>;
 }
 
 type BackendRequest =
@@ -136,6 +185,14 @@ type BackendRequest =
 	| { action: "import"; sourceUrl: string; branch?: string; depth?: number }
 	| { action: "refs" }
 	| { action: "abortPush"; requestId: string }
+	| { action: "pushRefs"; requestId: string }
+	| {
+			action: "commitRange";
+			after: string;
+			before: string;
+			limit: number;
+			maxWalk: number;
+	  }
 	| { action: "readBlob"; hash: string }
 	| { action: "readTree"; hash: string }
 	| { action: "readCommit"; hash: string }
@@ -254,7 +311,7 @@ export type Outcome<T> =
 	  };
 
 interface LocalArtifactsEnvironment {
-	config: { namespace: string; origin: string };
+	config: { namespace: string; origin: string; createdAt?: string };
 	localArtifactsNamespace: DurableObjectNamespace<LocalArtifactsNamespaceObject>;
 	gitBackend: Fetcher;
 	/**
@@ -320,6 +377,82 @@ export class LocalArtifactsNamespace extends WorkerEntrypoint<LocalArtifactsEnvi
 	}
 }
 
+/**
+ * Administrative entrypoint for the Local Explorer, which serves the public
+ * REST API, as `cf --local` uses it. It reuses the binding's operations and
+ * adds the REST-only views: repository IDs, namespace summaries, and token
+ * revocation by ID across the namespace.
+ */
+export class LocalArtifactsExplorer extends WorkerEntrypoint<LocalArtifactsEnvironment> {
+	summary(): Promise<Outcome<ExplorerNamespaceSummary>> {
+		return forward(() => this.#namespace().explorerSummary());
+	}
+
+	list(
+		options: ExplorerRepositoryListOptions = {}
+	): Promise<Outcome<ExplorerRepositoryList>> {
+		return forward(() => this.#namespace().explorerList(options));
+	}
+
+	info(name: string): Promise<Outcome<RepositoryMetadata>> {
+		return forward(() => this.#namespace().explorerInfo(name));
+	}
+
+	create(
+		name: string,
+		options: RepositoryOptions = {}
+	): Promise<Outcome<CreateRepositoryResult>> {
+		return forward(() => this.#namespace().create(name, options));
+	}
+
+	import(
+		options: ImportRepositoryOptions
+	): Promise<Outcome<CreateRepositoryResult>> {
+		return forward(() => this.#namespace().import(options));
+	}
+
+	/** Resolves to the deleted repository's ID, or `null` if there was none. */
+	delete(name: string): Promise<Outcome<string | null>> {
+		return forward(() => this.#namespace().explorerDelete(name));
+	}
+
+	fork(
+		sourceName: string,
+		name: string,
+		options: ForkOptions = {}
+	): Promise<Outcome<ExplorerForkResult>> {
+		return forward(() =>
+			this.#namespace().explorerFork(sourceName, name, options)
+		);
+	}
+
+	listTokens(name: string): Promise<Outcome<ExplorerTokenInfo[]>> {
+		return forward(() => this.#namespace().explorerTokens(name));
+	}
+
+	createToken(
+		name: string,
+		scope?: TokenScope,
+		ttl?: number
+	): Promise<Outcome<CreateTokenResult>> {
+		return forward(() =>
+			this.#namespace().explorerCreateToken(name, scope, ttl)
+		);
+	}
+
+	/** Resolves to whether an active token with this ID was revoked. */
+	revokeToken(id: string): Promise<Outcome<boolean>> {
+		return forward(() => this.#namespace().explorerRevokeToken(id));
+	}
+
+	#namespace(): DurableObjectStub<LocalArtifactsNamespaceObject> {
+		const { localArtifactsNamespace, config } = this.env;
+		return localArtifactsNamespace.get(
+			localArtifactsNamespace.idFromName(config.namespace)
+		);
+	}
+}
+
 export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsEnvironment> {
 	// The resolved tail lets the first mutation run immediately. exclusive()
 	// serializes subsequent metadata and backend mutations across awaits.
@@ -353,7 +486,97 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 	}
 
 	async delete(name: string): Promise<Outcome<boolean>> {
+		return outcome(async () => (await this.#delete(name)) !== null);
+	}
+
+	async explorerSummary(): Promise<Outcome<ExplorerNamespaceSummary>> {
+		return outcome(async () => {
+			const [repositoriesMap, storedUpdatedAt] = await Promise.all([
+				this.repos(),
+				this.ctx.storage.get<string>("namespaceUpdatedAt"),
+			]);
+			const repositories = liveRepositories(repositoriesMap);
+			const createdAt =
+				this.env.config.createdAt ??
+				repositories.map((repository) => repository.createdAt).sort()[0] ??
+				new Date().toISOString();
+			const updatedAt = [
+				createdAt,
+				...(storedUpdatedAt === undefined ? [] : [storedUpdatedAt]),
+				...repositories.map((repository) => repository.updatedAt),
+			].reduce((latest, time) => (time > latest ? time : latest));
+			return {
+				namespace: this.env.config.namespace,
+				repoCount: repositories.length,
+				createdAt,
+				updatedAt,
+			};
+		});
+	}
+
+	async explorerList(
+		options: ExplorerRepositoryListOptions = {}
+	): Promise<Outcome<ExplorerRepositoryList>> {
+		return outcome(async () => {
+			const { repos, total, cursor } = await this.#listRepositories(options);
+			return {
+				repos: repos.map(repoMetadata),
+				total,
+				...(cursor === undefined ? {} : { cursor }),
+			};
+		});
+	}
+
+	async explorerInfo(name: string): Promise<Outcome<RepositoryMetadata>> {
+		return outcome(async () => {
+			validateName(name);
+			return repoMetadata(await this.getRepo(name));
+		});
+	}
+
+	async explorerDelete(name: string): Promise<Outcome<string | null>> {
 		return outcome(() => this.#delete(name));
+	}
+
+	async explorerFork(
+		sourceName: string,
+		name: string,
+		options: ForkOptions = {}
+	): Promise<Outcome<ExplorerForkResult>> {
+		return outcome(() => this.#fork(sourceName, name, options));
+	}
+
+	async explorerTokens(name: string): Promise<Outcome<ExplorerTokenInfo[]>> {
+		return outcome(async () => {
+			validateName(name);
+			return tokenInfos(await this.getRepo(name));
+		});
+	}
+
+	async explorerCreateToken(
+		name: string,
+		scope?: TokenScope,
+		ttl?: number
+	): Promise<Outcome<CreateTokenResult>> {
+		return outcome(async () => {
+			validateName(name);
+			return this.createToken(name, scope, ttl);
+		});
+	}
+
+	async explorerRevokeToken(id: string): Promise<Outcome<boolean>> {
+		return outcome(async () => {
+			if (!isTokenId(id)) {
+				return false;
+			}
+			const repository = liveRepositories(await this.repos()).find(
+				(candidate) => candidate.tokens.some((token) => token.id === id)
+			);
+			if (repository === undefined) {
+				return false;
+			}
+			return this.revokeToken(repository.name, id, repository.id);
+		});
 	}
 
 	#create(
@@ -477,7 +700,11 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 		});
 	}
 
-	async #list(options: RepositoryListOptions): Promise<RepositoryListResult> {
+	async #listRepositories(options: ExplorerRepositoryListOptions): Promise<{
+		repos: Repository[];
+		total: number;
+		cursor?: string;
+	}> {
 		const limit = options.limit ?? 50;
 		if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
 			throw new ArtifactsError(
@@ -485,13 +712,29 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 				"Invalid limit: must be between 1 and 200."
 			);
 		}
+		const search = options.search?.toLowerCase();
+		const repositories = sortRepositories(
+			liveRepositories(await this.repos()).filter(
+				(repository) =>
+					!search || repository.name.toLowerCase().includes(search)
+			),
+			options.sort ?? "created_at",
+			options.direction ?? "desc"
+		);
 		const offset = decodeCursor(options.cursor);
-		const repositories = Object.values(await this.repos())
-			.filter((repository) => !repository.deleting)
-			.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
-		const page = repositories
-			.slice(offset, offset + limit)
-			.map((repository) => {
+		const repos = repositories.slice(offset, offset + limit);
+		const next = offset + repos.length;
+		return {
+			repos,
+			total: repositories.length,
+			...(next < repositories.length ? { cursor: encodeCursor(next) } : {}),
+		};
+	}
+
+	async #list(options: RepositoryListOptions): Promise<RepositoryListResult> {
+		const { repos, total, cursor } = await this.#listRepositories(options);
+		return {
+			repos: repos.map((repository) => {
 				// List items have no `remote`; use info() for the Git URL.
 				const { remote: _remote, ...metadata } = repoMetadata(repository);
 				return {
@@ -500,25 +743,19 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 					// Local storage has no placement jurisdiction; this is the public default.
 					jurisdiction: "unrestricted" as const,
 				};
-			});
-		const cursor =
-			offset + page.length < repositories.length
-				? encodeCursor(offset + page.length)
-				: undefined;
-		return {
-			repos: page,
-			total: repositories.length,
+			}),
+			total,
 			...(cursor === undefined ? {} : { cursor }),
 		};
 	}
 
-	#delete(name: string): Promise<boolean> {
+	#delete(name: string): Promise<string | null> {
 		return this.exclusive(async () => {
 			validateName(name);
 			const repositories = await this.repos();
 			const key = name.toLowerCase();
 			if (!Object.hasOwn(repositories, key)) {
-				return false;
+				return null;
 			}
 			const repository = repositories[key];
 			// Persist a tombstone before Git cleanup. A storage failure leaves the
@@ -529,7 +766,7 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 				await this.saveRepos(repositories);
 			}
 			await this.finishDeletion(repositories, name);
-			return true;
+			return repository.id;
 		});
 	}
 
@@ -554,21 +791,7 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 		expectedId?: string
 	): Promise<{ total: number; tokens: TokenInfo[] }> {
 		const repository = await this.getRepo(name, expectedId);
-		// Active tokens come first so retained history cannot push a token that
-		// still authenticates off the 30-item page. Each group is newest first.
-		const newestFirst = repository.tokens.toReversed();
-		const tokens = [
-			...newestFirst.filter((token) => tokenState(token) === "active"),
-			...newestFirst.filter((token) => tokenState(token) !== "active"),
-		]
-			.slice(0, 30)
-			.map((token) => ({
-				id: token.id,
-				scope: token.scope,
-				createdAt: token.createdAt,
-				expiresAt: token.expiresAt,
-				state: tokenState(token),
-			}));
+		const tokens = tokenInfos(repository).slice(0, 30);
 		return { total: repository.tokens.length, tokens };
 	}
 
@@ -618,6 +841,21 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 		options: ForkOptions = {},
 		expectedId?: string
 	): Promise<CreateRepositoryResult> {
+		const { objects: _objects, ...result } = await this.#fork(
+			sourceName,
+			name,
+			options,
+			expectedId
+		);
+		return result;
+	}
+
+	#fork(
+		sourceName: string,
+		name: string,
+		options: ForkOptions,
+		expectedId?: string
+	): Promise<ExplorerForkResult> {
 		return this.exclusive(async () => {
 			validateName(name);
 			validateRepositoryOptions(options);
@@ -674,17 +912,15 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 				})
 			);
 			this.publish(tokenCreatedEvent(fork, token.record));
-			return createRepoResult(fork, token);
+			return { ...createRepoResult(fork, token), objects: state.objects ?? 0 };
 		});
 	}
 
 	override async fetch(request: Request): Promise<Response> {
-		return handleGitRequest(
-			this,
-			this.env.config.namespace,
-			request,
-			(promise) => this.ctx.waitUntil(promise)
-		);
+		return gitApp.fetch(request, {
+			state: this,
+			namespace: this.env.config.namespace,
+		});
 	}
 
 	async repos(): Promise<RepositoryMap> {
@@ -702,7 +938,10 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 		for (const repository of Object.values(repositories)) {
 			repository.tokens = retainTokens(repository.tokens);
 		}
-		return this.ctx.storage.put("repos", repositories);
+		return this.ctx.storage.put({
+			repos: repositories,
+			namespaceUpdatedAt: new Date().toISOString(),
+		});
 	}
 
 	private async finishDeletion(
@@ -752,9 +991,7 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 		);
 		if (!response.ok) {
 			const message = await response.text();
-			const storageError = response.headers.get(
-				"X-Local-Artifacts-Storage-Error"
-			);
+			const storageError = response.headers.get(ArtifactsHeaders.STORAGE_ERROR);
 			if (
 				response.status === 409 &&
 				(storageError === "creation-lock" ||
@@ -768,8 +1005,7 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 			}
 			if (
 				response.status === 413 &&
-				response.headers.get("X-Local-Artifacts-Object-Error") ===
-					"memory-limit"
+				response.headers.get(ArtifactsHeaders.OBJECT_ERROR) === "memory-limit"
 			) {
 				throw new ArtifactsError(
 					"MEMORY_LIMIT",
@@ -792,7 +1028,7 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 		}
 	}
 
-	gitFetch(
+	async gitFetch(
 		repository: Repository,
 		request: Request,
 		requestId?: string
@@ -800,40 +1036,204 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 		const headers = new Headers(request.headers);
 		headers.delete("Authorization");
 		headers.delete("X-Auth-Key");
-		headers.delete("X-Local-Artifacts-Request-Id");
-		headers.set("X-Local-Artifacts-Generation", repository.id);
+		headers.delete(ArtifactsHeaders.REQUEST_ID);
+		headers.set(ArtifactsHeaders.GENERATION, repository.id);
 		if (requestId) {
-			headers.set("X-Local-Artifacts-Request-Id", requestId);
+			headers.set(ArtifactsHeaders.REQUEST_ID, requestId);
 		}
 		const url = new URL(request.url);
 		url.pathname = url.pathname.replace(
 			/^\/git\/[^/]+\/[^/]+\.git/,
 			`/git/${repository.namespace}/${repository.name}.git`
 		);
-		return this.env.gitBackend.fetch(
+		const response = await this.env.gitBackend.fetch(
 			new Request(url, new Request(request, { headers }))
 		);
+		const uploadPackEvent = response.headers.get(
+			ArtifactsHeaders.UPLOAD_PACK_EVENT
+		);
+		if (!uploadPackEvent) {
+			return response;
+		}
+		const responseHeaders = new Headers(response.headers);
+		responseHeaders.delete(ArtifactsHeaders.UPLOAD_PACK_EVENT);
+		if (response.ok && isUploadPackEventType(uploadPackEvent)) {
+			this.publish(
+				createArtifactsEvent(uploadPackEvent, eventRepo(repository), {})
+			);
+		}
+		return new Response(response.body, {
+			status: response.status,
+			statusText: response.statusText,
+			headers: responseHeaders,
+		});
 	}
-
-	async syncAfterPush(
-		name: string,
-		id: string,
-		previousRefs: Record<string, string>
-	): Promise<void> {
-		await this.exclusive(async () => {
-			const repositories = await this.repos();
-			const repository = getRepo(repositories, name, id);
-			const state = await this.backend<BackendState>(repository, {
-				action: "refs",
-			});
-			if (JSON.stringify(state.refs) !== JSON.stringify(previousRefs)) {
-				repository.updatedAt = new Date().toISOString();
-				repository.lastPushAt = repository.updatedAt;
+	/**
+	 * Serves a receive-pack (push) request, synchronizes repository metadata
+	 * once the response finishes or cancels, and publishes push events.
+	 */
+	async gitReceivePack(
+		repository: Repository,
+		request: Request
+	): Promise<Response> {
+		// The Git backend records this push's refs under its repository lock.
+		const requestId = crypto.randomUUID();
+		const response = await this.gitFetch(repository, request, requestId);
+		const syncRefs = async () => {
+			try {
+				await this.syncAfterPush(repository.name, repository.id, requestId);
+			} catch {
+				// Git has already accepted the push; metadata bookkeeping must not fail the client request.
 			}
-			await this.saveRepos(repositories);
+		};
+		// Sync failed pushes too: Git may have updated some refs, and syncing
+		// releases the backend's record of the push.
+		if (!response.body) {
+			await syncRefs();
+			return response;
+		}
+		// A canceled response may leave the sidecar blocked on its output socket.
+		// Stop only this push, then synchronize after its repository lock releases.
+		const reader = response.body.getReader();
+		let canceled = false;
+		let synchronization: Promise<void> | undefined;
+		const syncOnce = () => (synchronization ??= syncRefs());
+		const body = new ReadableStream<Uint8Array>({
+			pull: async (controller) => {
+				try {
+					const { done, value } = await reader.read();
+					if (done) {
+						await syncOnce();
+						if (!canceled) {
+							controller.close();
+						}
+					} else if (!canceled) {
+						controller.enqueue(value);
+					}
+				} catch (error) {
+					this.ctx.waitUntil(syncOnce());
+					if (!canceled) {
+						controller.error(error);
+					}
+				}
+			},
+			cancel: () => {
+				canceled = true;
+				this.ctx.waitUntil(
+					(async () => {
+						try {
+							await this.backend(repository, {
+								action: "abortPush",
+								requestId,
+							});
+						} catch {
+							// The sidecar may already have finished or stopped.
+						}
+						void reader.cancel().catch(() => {});
+						await syncOnce();
+					})()
+				);
+			},
+		});
+		return new Response(body, {
+			status: response.status,
+			statusText: response.statusText,
+			headers: response.headers,
 		});
 	}
 
+	/**
+	 * Records a finished push: bumps the repository's push time and publishes
+	 * a push event for each ref it changed.
+	 *
+	 * @param requestId - The push request, whose refs the Git backend
+	 * recorded under its repository lock
+	 */
+	private async syncAfterPush(
+		name: string,
+		id: string,
+		requestId: string
+	): Promise<void> {
+		// Read outside exclusive(): the backend may wait for another push's lock.
+		const pushed = await this.backend<PushRefs | null>(
+			await this.getRepo(name, id),
+			{ action: "pushRefs", requestId }
+		);
+		const updates =
+			pushed === null ? [] : getRefUpdates(pushed.before, pushed.after);
+		if (updates.length === 0) {
+			return;
+		}
+		const repository = await this.exclusive(async () => {
+			const repositories = await this.repos();
+			const repository = getRepo(repositories, name, id);
+			repository.updatedAt = new Date().toISOString();
+			repository.lastPushAt = repository.updatedAt;
+			await this.saveRepos(repositories);
+			return repository;
+		});
+		if (this.subscribesTo(["cf.artifacts.repo.pushed"], repository.name)) {
+			// Reading commits must not hold up the push response.
+			this.ctx.waitUntil(this.publishPushes(repository, updates));
+		}
+	}
+
+	/**
+	 * Publishes pushes one ref at a time: each reads up to 21 commits with
+	 * native Git, and a push can change thousands of refs.
+	 */
+	private async publishPushes(
+		repository: Repository,
+		updates: RefUpdate[]
+	): Promise<void> {
+		for (const update of updates) {
+			await this.publishPush(repository, update);
+		}
+	}
+
+	/** Publishes one push event per changed ref, as production does. */
+	private async publishPush(
+		repository: Repository,
+		update: RefUpdate
+	): Promise<void> {
+		let range: CommitRange | undefined;
+		try {
+			range = listsPushedCommits(update)
+				? await this.backend<CommitRange>(repository, {
+						action: "commitRange",
+						after: update.after,
+						before: update.before,
+						limit: MAX_PUSH_COMMITS,
+						// One more than listed shows that commits were left out.
+						maxWalk: MAX_PUSH_COMMITS + 1,
+					})
+				: undefined;
+		} catch (error) {
+			// Production skips an update whose commits it cannot read.
+			console.warn(
+				`Artifacts push event skipped (repo=${repository.name} ref=${update.ref}): ${String(error)}`
+			);
+			return;
+		}
+		this.publish(
+			createArtifactsEvent(
+				"cf.artifacts.repo.pushed",
+				eventRepo(repository),
+				createPushedPayload(update, range)
+			)
+		);
+	}
+
+	/**
+	 * Whether any subscription receives one of these event types from a
+	 * repository. Git events cost extra Git work to build, so they are only
+	 * built for a subscriber.
+	 */
+	private subscribesTo(types: ArtifactsEventType[], repoName: string): boolean {
+		return (this.env.eventRoutes ?? []).some((route) =>
+			types.some((type) => routeReceives(route, type, repoName))
+		);
+	}
 	private publish(event: ArtifactsEvent): void {
 		for (const route of this.env.eventRoutes ?? []) {
 			if (matchesArtifactsEventRoute(route, event)) {
@@ -993,171 +1393,130 @@ function createRepoHandle(
 	};
 }
 
-function parseGitRoute(
-	request: Request,
-	namespace: string
-): { name: string; write: boolean; push: boolean } | null {
-	const url = new URL(request.url);
-	const match = url.pathname.match(/^\/git\/([^/]+)\/([^/]+)\.git(?:\/(.*))?$/);
-	if (!match || match[1] !== namespace || !match[2]) {
-		return null;
-	}
-	const path = match[3] ?? "";
-	const service = url.searchParams.get("service");
-	const discovery =
-		request.method === "GET" &&
-		path === "info/refs" &&
-		(service === "git-upload-pack" || service === "git-receive-pack");
-	const pack =
-		request.method === "POST" &&
-		(path === "git-upload-pack" || path === "git-receive-pack");
-	if (!discovery && !pack) {
-		return null;
-	}
-	return {
-		name: match[2],
-		write: path === "git-receive-pack" || service === "git-receive-pack",
-		push: request.method === "POST" && path === "git-receive-pack",
+type GitAppEnv = {
+	Bindings: {
+		state: LocalArtifactsNamespaceObject;
+		namespace: string;
 	};
-}
+	Variables: {
+		repository: Repository;
+		scope: TokenScope;
+		token: RepositoryToken;
+	};
+};
 
-async function handleGitRequest(
-	state: LocalArtifactsNamespaceObject,
-	namespace: string,
-	request: Request,
-	keepAlive: (promise: Promise<void>) => void
-): Promise<Response> {
-	const route = parseGitRoute(request, namespace);
-	if (!route) {
-		return new Response("Not found", { status: 404 });
+const matchNamespace: MiddlewareHandler<GitAppEnv> = async (c, next) => {
+	if (c.req.param("namespace") !== c.env.namespace) {
+		return c.notFound();
 	}
-	let repository: Repository;
+	await next();
+};
+
+const loadRepository: MiddlewareHandler<GitAppEnv> = async (c, next) => {
+	const repoParam = c.req.param("repo") ?? "";
+	if (!repoParam.endsWith(".git") || repoParam.length === 4) {
+		return c.notFound();
+	}
 	try {
-		repository = await state.getRepo(route.name);
+		c.set("repository", await c.env.state.getRepo(repoParam.slice(0, -4)));
 	} catch (error) {
 		if (error instanceof ArtifactsError && error.code === "NOT_FOUND") {
-			return new Response("Not found", { status: 404 });
+			return c.notFound();
 		}
 		throw error;
 	}
-	const authorizationError = await authorize(
-		repository,
-		request,
-		route.write ? "write" : "read"
-	);
-	if (authorizationError) {
-		return authorizationError;
-	}
-	if (route.write && repository.readOnly) {
-		return new Response("Artifacts repository is read-only", { status: 403 });
-	}
+	await next();
+};
 
-	const previousRefs = route.push
-		? (await state.backend<BackendState>(repository, { action: "refs" })).refs
-		: undefined;
-	const requestId = route.push ? crypto.randomUUID() : undefined;
-	const response = await state.gitFetch(repository, request, requestId);
-	if (!previousRefs || !requestId) {
-		return response;
+const requireGitService: MiddlewareHandler<GitAppEnv> = async (c, next) => {
+	const service = c.req.query("service");
+	if (service === "git-upload-pack") {
+		c.set("scope", "read");
+	} else if (service === "git-receive-pack") {
+		c.set("scope", "write");
+	} else {
+		return c.text("Unsupported service", 400);
 	}
+	await next();
+};
 
-	if (!response.ok) {
-		return response;
-	}
-	const syncRefs = async () => {
-		try {
-			await state.syncAfterPush(repository.name, repository.id, previousRefs);
-		} catch {
-			// Git has already accepted the push; metadata bookkeeping must not fail the client request.
-		}
-	};
-	if (!response.body) {
-		await syncRefs();
-		return response;
-	}
-	// A canceled response may leave the sidecar blocked on its output socket.
-	// Stop only this push, then synchronize after its repository lock releases.
-	const reader = response.body.getReader();
-	let canceled = false;
-	let synchronization: Promise<void> | undefined;
-	const syncOnce = () => (synchronization ??= syncRefs());
-	const body = new ReadableStream<Uint8Array>({
-		async pull(controller) {
-			try {
-				const { done, value } = await reader.read();
-				if (done) {
-					await syncOnce();
-					if (!canceled) {
-						controller.close();
-					}
-				} else if (!canceled) {
-					controller.enqueue(value);
-				}
-			} catch (error) {
-				keepAlive(syncOnce());
-				if (!canceled) {
-					controller.error(error);
-				}
-			}
-		},
-		cancel() {
-			canceled = true;
-			keepAlive(
-				(async () => {
-					try {
-						await state.backend(repository, { action: "abortPush", requestId });
-					} catch {
-						// The sidecar may already have finished or stopped.
-					}
-					void reader.cancel().catch(() => {});
-					await syncOnce();
-				})()
-			);
-		},
-	});
-	return new Response(body, {
-		status: response.status,
-		statusText: response.statusText,
-		headers: response.headers,
-	});
-}
-
-async function authorize(
-	repository: Repository,
-	request: Request,
-	scope: TokenScope
-): Promise<Response | undefined> {
-	const header = request.headers.get("Authorization") ?? "";
-	let value = "";
-	if (header.startsWith("Bearer ")) {
-		value = header.slice(7);
-	} else if (header.startsWith("Basic ")) {
-		try {
-			value = atob(header.slice(6)).split(":").slice(1).join(":");
-		} catch {
-			value = "";
-		}
-	}
+async function verifyGitToken(
+	c: Context<GitAppEnv>,
+	value: string
+): Promise<boolean> {
 	const valueHash = await hashToken(value);
-	const token = repository.tokens.find(
-		(candidate) =>
-			!candidate.revokedAt &&
-			constantTimeEqual(candidate.tokenHash, valueHash) &&
-			isActive(candidate)
-	);
+	const token = c
+		.get("repository")
+		.tokens.find(
+			(candidate) =>
+				!candidate.revokedAt &&
+				constantTimeEqual(candidate.tokenHash, valueHash) &&
+				isActive(candidate)
+		);
 	if (!token) {
-		return new Response("Invalid Artifacts token", {
-			status: 401,
-			headers: { "WWW-Authenticate": 'Basic realm="Artifacts"' },
-		});
+		return false;
 	}
-	if (scope === "write" && token.scope !== "write") {
-		return new Response("Artifacts token requires write scope", {
-			status: 403,
-		});
-	}
-	return undefined;
+	c.set("token", token);
+	return true;
 }
+
+const bearerTokenAuth: MiddlewareHandler<GitAppEnv> = async (c, next) => {
+	// Artifacts tokens contain `?expires=...`, which Hono's RFC 6750 bearerAuth rejects.
+	const match = c.req.header("Authorization")?.match(/^Bearer\s+(.+)$/i);
+	if (!match?.[1] || !(await verifyGitToken(c, match[1]))) {
+		throw new HTTPException(401);
+	}
+	await next();
+};
+
+const authenticate: MiddlewareHandler<GitAppEnv> = some(
+	bearerTokenAuth,
+	basicAuth({
+		realm: "Artifacts",
+		invalidUserMessage: "Invalid Artifacts token",
+		verifyUser: (_username, password, c) =>
+			verifyGitToken(c as Context<GitAppEnv>, password),
+	})
+);
+
+function requireScope(staticScope?: TokenScope): MiddlewareHandler<GitAppEnv> {
+	return async (c, next) => {
+		const scope = staticScope ?? c.get("scope");
+		if (scope === "write" && c.get("token").scope !== "write") {
+			return c.text("Artifacts token requires write scope", 403);
+		}
+		if (scope === "write" && c.get("repository").readOnly) {
+			return c.text("Artifacts repository is read-only", 403);
+		}
+		await next();
+	};
+}
+
+const gitApp = new Hono<GitAppEnv>();
+
+gitApp.use("/git/:namespace/:repo/*", matchNamespace, loadRepository);
+
+gitApp.get(
+	"/git/:namespace/:repo/info/refs",
+	requireGitService,
+	authenticate,
+	requireScope(),
+	(c) => c.env.state.gitFetch(c.get("repository"), c.req.raw)
+);
+
+gitApp.post(
+	"/git/:namespace/:repo/git-upload-pack",
+	authenticate,
+	requireScope("read"),
+	(c) => c.env.state.gitFetch(c.get("repository"), c.req.raw)
+);
+
+gitApp.post(
+	"/git/:namespace/:repo/git-receive-pack",
+	authenticate,
+	requireScope("write"),
+	(c) => c.env.state.gitReceivePack(c.get("repository"), c.req.raw)
+);
 
 function applyBackendState(repository: Repository, state: BackendState): void {
 	repository.defaultBranch = state.defaultBranch;
@@ -1183,6 +1542,62 @@ function makeRepo(
 		lastPushAt: undefined,
 		tokens: [],
 	};
+}
+
+function liveRepositories(repositories: RepositoryMap): Repository[] {
+	return Object.values(repositories).filter(
+		(repository) => !repository.deleting
+	);
+}
+
+function sortRepositories(
+	repositories: Repository[],
+	sort: NonNullable<ExplorerRepositoryListOptions["sort"]>,
+	direction: NonNullable<ExplorerRepositoryListOptions["direction"]>
+): Repository[] {
+	const key = (repository: Repository): string | undefined => {
+		switch (sort) {
+			case "name":
+				return repository.name.toLowerCase();
+			case "updated_at":
+				return repository.updatedAt;
+			case "last_push_at":
+				return repository.lastPushAt;
+			case "created_at":
+				return repository.createdAt;
+		}
+	};
+	const sign = direction === "asc" ? 1 : -1;
+	return repositories.toSorted((left, right) => {
+		const leftKey = key(left);
+		const rightKey = key(right);
+		// Repositories never pushed to sort last in either direction.
+		if (leftKey === undefined || rightKey === undefined) {
+			return leftKey === rightKey ? 0 : leftKey === undefined ? 1 : -1;
+		}
+		return (
+			sign * leftKey.localeCompare(rightKey) ||
+			left.name.localeCompare(right.name)
+		);
+	});
+}
+
+/**
+ * Active tokens come first so retained history cannot push a token that
+ * still authenticates off a page. Each group is newest first.
+ */
+function tokenInfos(repository: Repository): TokenInfo[] {
+	const newestFirst = repository.tokens.toReversed();
+	return [
+		...newestFirst.filter((token) => tokenState(token) === "active"),
+		...newestFirst.filter((token) => tokenState(token) !== "active"),
+	].map((token) => ({
+		id: token.id,
+		scope: token.scope,
+		createdAt: token.createdAt,
+		expiresAt: token.expiresAt,
+		state: tokenState(token),
+	}));
 }
 
 function repoMetadata(repository: Repository): RepositoryMetadata {

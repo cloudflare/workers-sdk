@@ -8,6 +8,8 @@ import {
 	rowToStreamWatermark,
 } from "./schemas";
 import type { StreamObject } from "./object.worker";
+import type { VideoRow } from "./schemas";
+import type { StreamBinding as StreamBindingInterface } from "@cloudflare/workers-types/experimental";
 
 interface Env {
 	store: DurableObjectNamespace<StreamObject>;
@@ -17,6 +19,11 @@ interface Env {
 function getStub(env: Env): DurableObjectStub<StreamObject> {
 	const id = env.store.idFromName("stream-data");
 	return env.store.get(id);
+}
+
+async function toStreamVideo(env: Env, row: VideoRow): Promise<StreamVideo> {
+	const entryUrl = await getPublicUrl(env.MINIFLARE_LOOPBACK);
+	return rowToStreamVideo(row, entryUrl);
 }
 
 function rowsToDownloadResponse(
@@ -29,7 +36,10 @@ function rowsToDownloadResponse(
 	return result;
 }
 
-export class StreamBinding extends WorkerEntrypoint<Env> {
+export class StreamBinding
+	extends WorkerEntrypoint<Env>
+	implements StreamBindingInterface
+{
 	async fetch(request: Request): Promise<Response> {
 		const url = new URL(request.url);
 		const match = url.pathname.match(/^\/__cf_local\/stream\/([^/]+)\/watch$/);
@@ -72,8 +82,7 @@ export class StreamBinding extends WorkerEntrypoint<Env> {
 		}
 		const stub = getStub(this.env);
 		const row = await stub.createVideo(body, params ?? {});
-		const entryUrl = await getPublicUrl(this.env.MINIFLARE_LOOPBACK);
-		return rowToStreamVideo(row, entryUrl);
+		return toStreamVideo(this.env, row);
 	}
 
 	// Not supported in local mode yet
@@ -83,6 +92,21 @@ export class StreamBinding extends WorkerEntrypoint<Env> {
 		throw new BadRequestError(
 			"createDirectUpload is not supported in local mode"
 		);
+	}
+
+	/**
+	 * Creates a new video from a time range of an existing video.
+	 *
+	 * Local mode cannot trim video, so the clip plays back the full source file.
+	 *
+	 * @param videoId The source video to clip from.
+	 * @param params The time range to clip.
+	 * @returns The newly created clip.
+	 */
+	async clip(videoId: string, params: StreamClipParams): Promise<StreamVideo> {
+		const stub = getStub(this.env);
+		const row = await stub.clipVideo(videoId, params);
+		return toStreamVideo(this.env, row);
 	}
 
 	video(id: string): StreamVideoHandle {
@@ -189,15 +213,13 @@ class StreamVideoHandleImpl extends RpcTarget implements StreamVideoHandle {
 	async details(): Promise<StreamVideo> {
 		const stub = getStub(this.#env);
 		const row = await stub.getVideo(this.id);
-		const entryUrl = await getPublicUrl(this.#env.MINIFLARE_LOOPBACK);
-		return rowToStreamVideo(row, entryUrl);
+		return toStreamVideo(this.#env, row);
 	}
 
 	async update(params: StreamUpdateVideoParams): Promise<StreamVideo> {
 		const stub = getStub(this.#env);
 		const row = await stub.updateVideo(this.id, params);
-		const entryUrl = await getPublicUrl(this.#env.MINIFLARE_LOOPBACK);
-		return rowToStreamVideo(row, entryUrl);
+		return toStreamVideo(this.#env, row);
 	}
 
 	async delete(): Promise<void> {
@@ -205,9 +227,9 @@ class StreamVideoHandleImpl extends RpcTarget implements StreamVideoHandle {
 		await stub.deleteVideo(this.id);
 	}
 
-	async generateToken(): Promise<string> {
+	async generateToken(options?: StreamSignedTokenOptions): Promise<string> {
 		const stub = getStub(this.#env);
-		return stub.generateToken(this.id);
+		return stub.generateToken(this.id, options);
 	}
 
 	get downloads(): StreamScopedDownloads {

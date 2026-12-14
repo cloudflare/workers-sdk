@@ -3,9 +3,11 @@ import { resolve } from "node:path";
 import { parseChangesetFile } from "@changesets/parse";
 import { parse } from "semver";
 
-if (require.main === module) {
+if (import.meta.main) {
 	const packages = findPackages();
-	const changesets = readChangesets(resolve(__dirname, "../../.changeset"));
+	const changesets = readChangesets(
+		resolve(import.meta.dirname, "../../.changeset")
+	);
 	const errors = validateChangesets(packages, changesets);
 	if (errors.length > 0) {
 		console.error("Validation errors in changesets:");
@@ -127,7 +129,7 @@ export function readChangesets(changesetDir: string): ChangesetFile[] {
  * is marked as `"private": true` and has a `deploy` script.
  */
 export function findPackages(): Map<string, PackageJSON> {
-	const packagesDirectory = resolve(__dirname, "../../packages");
+	const packagesDirectory = resolve(import.meta.dirname, "../../packages");
 	const allPackageDirectories = readdirSync(packagesDirectory).map((p) =>
 		resolve(packagesDirectory, p)
 	);

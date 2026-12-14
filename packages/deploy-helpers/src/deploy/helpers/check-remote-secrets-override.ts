@@ -123,7 +123,8 @@ function extractBindingNames(config: Config): string[] {
 			case "dispatch_namespaces":
 			case "vpc_services":
 			case "vpc_networks":
-			case "oidc_tokens": {
+			case "oidc_tokens":
+			case "federated_credentials": {
 				const value: Config[typeof key] = untypedValue;
 				return (value ?? []).map((workflowBinding) => workflowBinding.binding);
 			}

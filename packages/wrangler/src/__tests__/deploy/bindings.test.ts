@@ -128,6 +128,121 @@ describe("deploy", () => {
 		});
 	});
 
+	describe("ratelimits", () => {
+		it("uploads scope for global rate limit bindings", async ({ expect }) => {
+			writeWranglerConfig({
+				ratelimits: [
+					{
+						name: "RL",
+						namespace_id: "1001",
+						simple: { limit: 100, period: 60 },
+						scope: "global",
+					},
+				],
+			});
+			await fs.promises.writeFile("index.js", "export default {};");
+			mockSubDomainRequest();
+			mockUploadWorkerRequest({
+				expectedBindings: [
+					{
+						type: "ratelimit",
+						name: "RL",
+						namespace_id: "1001",
+						simple: { limit: 100, period: 60 },
+						scope: "global",
+					},
+				],
+			});
+			await runWrangler("deploy index.js");
+			expect(std.out).toContain("env.RL (100 requests/60s, global)");
+		});
+
+		it("does not upload scope when it is not set", async ({ expect }) => {
+			writeWranglerConfig({
+				ratelimits: [
+					{
+						name: "RL",
+						namespace_id: "1001",
+						simple: { limit: 100, period: 60 },
+					},
+				],
+			});
+			await fs.promises.writeFile("index.js", "export default {};");
+			mockSubDomainRequest();
+			let uploaded: Record<string, unknown> | undefined;
+			mockUploadWorkerRequest({
+				expectedBindings: [
+					{
+						type: "ratelimit",
+						name: "RL",
+						namespace_id: "1001",
+						simple: { limit: 100, period: 60 },
+					},
+				],
+			});
+			msw.events.on("request:start", async ({ request }) => {
+				if (request.method === "POST" && request.url.includes("/versions")) {
+					const form = await request.clone().formData();
+					const metadata = JSON.parse(String(form.get("metadata")));
+					uploaded = metadata.bindings.find(
+						(b: { name: string }) => b.name === "RL"
+					);
+				}
+			});
+			try {
+				await runWrangler("deploy index.js");
+			} finally {
+				msw.events.removeAllListeners("request:start");
+			}
+			expect(uploaded).toBeDefined();
+			expect(Object.keys(uploaded ?? {})).not.toContain("scope");
+			expect(std.out).toContain("env.RL (100 requests/60s)");
+			expect(std.out).not.toContain("env.RL (100 requests/60s, global)");
+		});
+
+		// The API error must be shown as is, not treated as a login problem.
+		it("shows the API error when the account cannot use global scope", async ({
+			expect,
+		}) => {
+			writeWranglerConfig({
+				ratelimits: [
+					{
+						name: "RL",
+						namespace_id: "1001",
+						simple: { limit: 100, period: 60 },
+						scope: "global",
+					},
+				],
+			});
+			await fs.promises.writeFile("index.js", "export default {};");
+			mockSubDomainRequest();
+			mockUploadWorkerRequest();
+			msw.use(
+				http.post(
+					"*/accounts/:accountId/workers/scripts/:scriptName/versions",
+					() =>
+						HttpResponse.json(
+							createFetchResult({}, false, [
+								{
+									code: 10023,
+									message: "global scope for ratelimit bindings not allowed",
+								},
+							]),
+							{ status: 401 }
+						)
+				)
+			);
+
+			await expect(runWrangler("deploy index.js")).rejects.toThrow(
+				"A request to the Cloudflare API"
+			);
+			expect(std.err).toContain(
+				"global scope for ratelimit bindings not allowed [code: 10023]"
+			);
+			expect(std.err).not.toContain("wrangler login");
+		});
+	});
+
 	describe("bindings", () => {
 		it("should allow bindings with different names", async ({ expect }) => {
 			writeWranglerConfig({
@@ -2278,6 +2393,69 @@ describe("deploy", () => {
 					Your Worker has access to the following bindings:
 					Binding                              Resource
 					env.MEMORY (my-agent-namespace)      Agent Memory
+
+					Uploaded test-name (TIMINGS)
+					Deployed test-name triggers (TIMINGS)
+					  https://test-name.test-sub-domain.workers.dev
+					Current Version ID: Galaxy-Class"
+				`);
+				expect(std.err).toMatchInlineSnapshot(`""`);
+				expect(std.warn).toMatchInlineSnapshot(`""`);
+			});
+		});
+
+		describe("[federated_credentials]", () => {
+			it("should upload federated credential bindings", async ({ expect }) => {
+				writeWranglerConfig({
+					federated_credentials: [
+						{
+							binding: "ORDERS_AWS",
+							provider: "aws",
+							role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+							region: "eu-west-1",
+						},
+						{
+							binding: "CLAUDE",
+							provider: "anthropic",
+							organization_id: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+							federation_rule_id: "fdrl_01AbCdEfGh",
+						},
+					],
+				});
+				writeWorkerSource();
+				mockServiceScriptData({});
+				mockSubDomainRequest("test-sub-domain", true, false);
+				mockUploadWorkerRequest({
+					expectedBindings: [
+						{
+							name: "ORDERS_AWS",
+							type: "federated_credential",
+							provider: "aws",
+							role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+							region: "eu-west-1",
+						},
+						{
+							name: "CLAUDE",
+							type: "federated_credential",
+							provider: "anthropic",
+							organization_id: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+							federation_rule_id: "fdrl_01AbCdEfGh",
+						},
+					],
+					useOldUploadApi: true,
+				});
+
+				await runWrangler("deploy index.js");
+				expect(std.out).toMatchInlineSnapshot(`
+					"
+					 ⛅️ wrangler x.x.x
+					──────────────────
+					Total Upload: xx KiB / gzip: xx KiB
+					Worker Startup Time: 100 ms
+					Your Worker has access to the following bindings:
+					Binding                                                                 Resource
+					env.ORDERS_AWS (aws, arn:aws:iam::123456789012:role/orders-worker)      Federated Credential
+					env.CLAUDE (anthropic, fdrl_01AbCdEfGh)                                 Federated Credential
 
 					Uploaded test-name (TIMINGS)
 					Deployed test-name triggers (TIMINGS)
