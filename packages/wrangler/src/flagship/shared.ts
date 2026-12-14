@@ -407,7 +407,7 @@ function assertParsedRule(
 	}
 	assertNoUnknownKeys(
 		value,
-		["priority", "conditions", "serve_variation", "rollout"],
+		["priority", "conditions", "serve_variation", "rollout", "case_sensitive"],
 		spec
 	);
 	if (
@@ -432,6 +432,16 @@ function assertParsedRule(
 		invalid(
 			`Invalid --rule-json "${spec}". Expected "priority" to be an integer >= 1.`,
 			"flagship rule-json invalid priority"
+		);
+	}
+	if (
+		"case_sensitive" in value &&
+		value.case_sensitive !== undefined &&
+		typeof value.case_sensitive !== "boolean"
+	) {
+		invalid(
+			`Invalid --rule-json "${spec}". Expected "case_sensitive" to be a boolean.`,
+			"flagship rule-json invalid case sensitive"
 		);
 	}
 	for (const condition of value.conditions) {

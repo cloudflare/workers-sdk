@@ -46,6 +46,11 @@ export type Rule = {
 	conditions: Condition[];
 	serve_variation: string;
 	rollout?: Rollout;
+	/**
+	 * When `false`, string comparisons in this rule's conditions ignore case.
+	 * Absent or `true` means comparisons are case-sensitive.
+	 */
+	case_sensitive?: boolean;
 };
 
 export type FlagMetadata = Record<string, boolean | string | number>;
