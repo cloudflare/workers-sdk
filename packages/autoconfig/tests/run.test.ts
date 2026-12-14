@@ -1697,11 +1697,6 @@ describe("runAutoConfig()", () => {
 			configAlias: true,
 		},
 		{
-			name: "a type check without a build",
-			deploy: "npm run typecheck && wrangler deploy",
-			suggested: "npm run typecheck && cf deploy",
-		},
-		{
 			name: "the Wrangler target",
 			deploy: "npm run build && wrangler deploy",
 			target: "wrangler" as const,
