@@ -17,9 +17,8 @@ import {
 } from "../deploy/helpers/error-codes";
 import {
 	getWorkflowsOwnedByScript,
-	isWorkflowDefinedInThisScript,
+	validateExternalWorkflowSettings,
 	validateOwnedWorkflowDeclarations,
-	WORKFLOW_SETTING_KEYS,
 } from "../deploy/helpers/owned-workflows";
 import {
 	fetchListResult,
@@ -64,26 +63,10 @@ export async function triggersDeploy(
 		validateEventTriggerTargets(config, scriptName);
 		validateOwnedWorkflowDeclarations(config, scriptName);
 	}
+	validateExternalWorkflowSettings(config, scriptName);
 
 	const { routesOnly, customDomainsOnly } = partitionRoutes(routes);
 	const ownedWorkflows = getWorkflowsOwnedByScript(config, scriptName);
-
-	for (const workflow of config.workflows) {
-		if (isWorkflowDefinedInThisScript(workflow, scriptName)) {
-			continue;
-		}
-		for (const key of [...WORKFLOW_SETTING_KEYS, "type"] as const) {
-			if (workflow[key]) {
-				throw new UserError(
-					`Workflow "${workflow.name}" has "${key}" configured but references external script "${workflow.script_name}". ` +
-						`Configure ${key} on the worker that defines the workflow.`,
-					{
-						telemetryMessage: `triggers deploy workflow ${key} external script`,
-					}
-				);
-			}
-		}
-	}
 
 	if (props.dryRun && !props.showDiff) {
 		const { workers_dev: wantWorkersDev } = getSubdomainValues(

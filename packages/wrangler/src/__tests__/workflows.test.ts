@@ -2487,7 +2487,10 @@ describe("wrangler workflows", () => {
 		it("should warn on unexpected fields in workflow binding limits", async ({
 			expect,
 		}) => {
-			writeWorkerSource({ format: "ts" });
+			fs.writeFileSync(
+				"index.ts",
+				"import { WorkflowEntrypoint } from 'cloudflare:workers';\nexport default {};\nexport class MyWorkflow extends WorkflowEntrypoint {};"
+			);
 			writeWranglerConfig({
 				main: "index.ts",
 				workflows: [
@@ -2495,7 +2498,6 @@ describe("wrangler workflows", () => {
 						binding: "MY_WORKFLOW",
 						name: "my-workflow",
 						class_name: "MyWorkflow",
-						script_name: "external-script",
 						limits: {
 							steps: 10,
 							// @ts-expect-error Testing unexpected fields in limits
@@ -2737,7 +2739,10 @@ describe("wrangler workflows", () => {
 		it("should warn on unexpected fields in workflow binding concurrency", async ({
 			expect,
 		}) => {
-			writeWorkerSource({ format: "ts" });
+			fs.writeFileSync(
+				"index.ts",
+				"import { WorkflowEntrypoint } from 'cloudflare:workers';\nexport default {};\nexport class MyWorkflow extends WorkflowEntrypoint {};"
+			);
 			writeWranglerConfig({
 				main: "index.ts",
 				workflows: [
@@ -2745,7 +2750,6 @@ describe("wrangler workflows", () => {
 						binding: "MY_WORKFLOW",
 						name: "my-workflow",
 						class_name: "MyWorkflow",
-						script_name: "external-script",
 						concurrency: {
 							limit: 10,
 							// @ts-expect-error Testing unexpected fields in concurrency

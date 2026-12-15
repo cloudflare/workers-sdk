@@ -513,6 +513,7 @@ describe("triggersDeploy preflight", () => {
 				settings: { default_retention: { success_retention: "3 days" } },
 			},
 			{ field: "jurisdiction", settings: { jurisdiction: "eu" as const } },
+			{ field: "type", settings: { type: "example" } },
 		].flatMap((testCase) =>
 			[true, false].flatMap((dryRun) =>
 				[true, false].map((validated) => ({ ...testCase, dryRun, validated }))
