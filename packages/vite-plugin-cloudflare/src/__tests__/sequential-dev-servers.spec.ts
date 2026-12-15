@@ -3,8 +3,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { removeDirSync } from "@cloudflare/workers-utils";
+import { Miniflare } from "miniflare";
 import { createServer } from "vite";
-import { afterEach, describe, test } from "vitest";
+import { afterEach, describe, test, vi } from "vitest";
 
 const FIXTURES_ROOT = path.resolve(
 	__dirname,
@@ -67,6 +68,24 @@ describe("sequential dev servers", () => {
 		}
 	}
 
+	test("starts Miniflare once when the Worker exports a helper function", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		const setOptions = vi.spyOn(Miniflare.prototype, "setOptions");
+		onTestFinished(() => setOptions.mockRestore());
+
+		const root = createWorker({
+			config: [],
+			entry: [
+				"export function helper() {}",
+				"export default { fetch: () => new Response('hello') };",
+			],
+		});
+		expect(await fetchFromNewServer(root)).toBe("hello");
+		expect(setOptions).not.toHaveBeenCalled();
+	});
+
 	// Reference: https://github.com/cloudflare/workers-sdk/issues/16324
 	test("a server created after another one has closed uses its own Worker exports", async ({
 		expect,
@@ -75,7 +94,7 @@ describe("sequential dev servers", () => {
 			config: [],
 			entry: [
 				"export default { fetch: () => new Response('ok') };",
-				"export function helper() { return 1; }",
+				"export const named = { fetch: () => new Response('named') };",
 			],
 		});
 		expect(await fetchFromNewServer(firstRoot)).toBe("ok");
