@@ -28,9 +28,6 @@ jobs:
       - run: curl -X POST https://devprod-status-bot.devprod.workers.dev/pr-project/workers-sdk/${{ github.event.number }}
 
   check-repo:
-    permissions:
-      contents: read
-      pull-requests: read
     timeout-minutes: 30
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-checks
@@ -61,8 +58,8 @@ jobs:
           (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/main') ||
           (github.base_ref == 'main' && github.head_ref == 'changeset-release/main' && github.event.pull_request.head.repo.full_name == github.repository)
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: node tools/deployments/check-version-packages.ts
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: node tools/deployments/check-version-packages.ts "$BASE_SHA"
 
       - name: Check repository
         run: pnpm run check:repo

@@ -1,56 +1,51 @@
-import { resolve } from "node:path";
-import { context, getOctokit } from "@actions/github";
-import { getGitHubReleaseContext } from "./github-release-api.ts";
+import { execFileSync } from "node:child_process";
+import { posix } from "node:path";
 import { readChangesets } from "./validate-changesets.ts";
+import type { PackageJSON } from "./validate-changesets.ts";
 
-type QueueEntry = {
-	position: number;
-	headCommit: { oid: string } | null;
-	pullRequest: { headRefName: string; isCrossRepository: boolean };
-};
-
-/** Each candidate includes its own PR and the PRs ahead of it in the queue. */
-export function includesVersionPackages(entries: QueueEntry[], sha: string) {
-	const candidate = entries.find((entry) => entry.headCommit?.oid === sha);
-	if (!candidate) {
-		throw new Error(
-			`No merge queue entry for ${sha}. Check the latest candidate.`
-		);
+/**
+ * A queue ref names only the last PR. Check the combined tree for a version
+ * change with matching release notes in the same package. Either change
+ * alone can be a first-release reset or cleanup after a hotfix.
+ */
+export function includesVersionPackages(base: string, cwd = process.cwd()) {
+	if (!/^[0-9a-f]{40}$/.test(base)) {
+		throw new Error("Expected the merge group's base SHA");
 	}
-	return entries.some(
-		({ position, pullRequest }) =>
-			position <= candidate.position &&
-			!pullRequest.isCrossRepository &&
-			pullRequest.headRefName === "changeset-release/main"
+	const git = (...args: string[]) =>
+		execFileSync("git", args, { cwd, encoding: "utf8" });
+	const manifests = git(
+		"diff",
+		"--no-renames",
+		"--diff-filter=M",
+		"--name-only",
+		"-z",
+		base,
+		"HEAD",
+		"--",
+		":(glob)packages/*/package.json"
 	);
-}
-
-async function releaseInQueue() {
-	const { token, sha } = getGitHubReleaseContext();
-	// GitHub builds at most 100 queue entries concurrently.
-	const { repository } = await getOctokit(token).graphql<{
-		repository: { mergeQueue: { entries: { nodes: QueueEntry[] } } };
-	}>(
-		`query($owner: String!, $repo: String!) {
-			repository(owner: $owner, name: $repo) {
-				mergeQueue(branch: "main") {
-					entries(first: 100) {
-						nodes { position headCommit { oid } pullRequest { headRefName isCrossRepository } }
-					}
-				}
+	return manifests
+		.split("\0")
+		.filter(Boolean)
+		.some((path) => {
+			const version = (ref: string) =>
+				(JSON.parse(git("show", `${ref}:${path}`)) as PackageJSON).version;
+			const next = version("HEAD");
+			if (!next || next === version(base)) {
+				return false;
 			}
-		}`,
-		context.repo
-	);
-	return includesVersionPackages(repository.mergeQueue.entries.nodes, sha);
+			const changelog = posix.join(posix.dirname(path), "CHANGELOG.md");
+			const diff = git("diff", "--unified=0", base, "HEAD", "--", changelog);
+			return diff.split(/\r?\n/).includes(`+## ${next}`);
+		});
 }
 
 if (import.meta.main) {
-	const pending = readChangesets(resolve(".changeset"));
-	if (
-		pending.length &&
-		(context.eventName === "pull_request" || (await releaseInQueue()))
-	) {
+	// Only merge groups pass a base. The PR trigger already checks the branch.
+	const base = process.argv[2];
+	const pending = readChangesets(".changeset");
+	if (pending.length && (!base || includesVersionPackages(base))) {
 		throw new Error(
 			`Version Packages would skip publishing. Wait for Handle Changesets to refresh it. Pending changesets: ${pending.map(({ file }) => file).join(", ")}`
 		);
