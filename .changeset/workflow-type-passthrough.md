@@ -3,6 +3,7 @@
 "@cloudflare/workers-utils": minor
 "@cloudflare/deploy-helpers": minor
 "@cloudflare/autoconfig": patch
+"@cloudflare/codemods": patch
 "@cloudflare/vitest-plugin": patch
 ---
 
