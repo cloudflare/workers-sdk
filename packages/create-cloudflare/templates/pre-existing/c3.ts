@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { updateStatus } from "@cloudflare/cli-shared-helpers";
 import { brandColor, dim } from "@cloudflare/cli-shared-helpers/colors";
 import { runCommand } from "@cloudflare/cli-shared-helpers/command";
+import { CancelError } from "@cloudflare/cli-shared-helpers/error";
 import { removeDir } from "@cloudflare/workers-utils";
 import { processArgument } from "helpers/args";
 import { detectPackageManager } from "helpers/packageManagers";
@@ -51,6 +52,9 @@ export async function copyExistingWorkerFiles(ctx: C3Context) {
 				env: { CLOUDFLARE_ACCOUNT_ID: ctx.account?.id },
 			}
 		).catch((error) => {
+			if (error instanceof CancelError) {
+				throw error;
+			}
 			throw new Error("Failed to download existing Worker files.", {
 				cause: error,
 			});

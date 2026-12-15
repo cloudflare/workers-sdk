@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { runCommand } from "@cloudflare/cli-shared-helpers/command";
+import { CancelError } from "@cloudflare/cli-shared-helpers/error";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { describe, it, vi } from "vitest";
 import {
@@ -15,6 +16,19 @@ vi.mock("@cloudflare/cli-shared-helpers/command");
 
 describe("copyExistingWorkerFiles", () => {
 	runInTempDir();
+
+	it("propagates a cancelled Wrangler download unchanged", async ({
+		expect,
+	}) => {
+		const cancellation = new CancelError("Command cancelled", "SIGINT");
+		vi.mocked(runCommand).mockRejectedValueOnce(cancellation);
+		await expect(
+			copyExistingWorkerFiles({
+				args: { existingScript: "existing-worker" },
+				project: { path: process.cwd() },
+			} as C3Context)
+		).rejects.toBe(cancellation);
+	});
 
 	it("reports a failed Wrangler download before copying any files", async ({
 		expect,
