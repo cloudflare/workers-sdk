@@ -438,6 +438,42 @@ test.for([
 	}
 );
 
+test("writes the Worker config and transfers assets on the first watch build", async ({
+	expect,
+	onTestFinished,
+}) => {
+	createFixture();
+	fs.unlinkSync("index.html");
+	const root = fs.realpathSync.native(process.cwd());
+	await buildFixture({
+		viteConfig: {
+			root,
+			build: { watch: {}, assetsInlineLimit: 0 },
+			builder: {
+				async buildApp(builder) {
+					const build = builder.build.bind(builder);
+					builder.build = async (environment) => {
+						const output = await build(environment);
+						if ("close" in output) {
+							onTestFinished(() => output.close());
+						}
+						return output;
+					};
+				},
+			},
+		},
+	});
+
+	const { workers } = await readBuildOutput(root);
+	expect(workers.default.config.manifest?.mainModule).toBeDefined();
+	const assets = path.join(getWorkerAssetsDir(root), "assets");
+	expect(
+		fs
+			.readdirSync(assets)
+			.map((file) => fs.readFileSync(path.join(assets, file), "utf8"))
+	).toEqual(["Asset imported by the Worker"]);
+});
+
 test.for(["imported", "public", "none"])(
 	"builds a fallback client only when needed with %s assets and no index.html",
 	async (assets, { expect }) => {
