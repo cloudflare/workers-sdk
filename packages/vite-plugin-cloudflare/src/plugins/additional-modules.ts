@@ -39,7 +39,11 @@ export const additionalModulesPlugin = createPlugin(
 					const filePath = cleanUrl(resolved.id);
 
 					// Add the path to the additional module so that we can identify the module in the `hotUpdate` hook
-					additionalModulePaths.add(filePath);
+					// Entries are skipped: in dev, Vite resolves each environment's `input`, which defaults to the
+					// client's `index.html`, so recording it would restart the server whenever `index.html` changes.
+					if (!options.isEntry) {
+						additionalModulePaths.add(filePath);
+					}
 
 					return {
 						external: true,
