@@ -563,7 +563,7 @@ describe("resolvePluginConfig - zero-config mode", () => {
 
 		expect(result.type).toBe("assets-only");
 		const assetsOnlyResult = result as AssetsOnlyResolvedConfig;
-		expect(assetsOnlyResult.config.compatibility_date).toBe("2026-12-01");
+		expect(assetsOnlyResult.config.compatibility_date).toBe("2026-12-08");
 	});
 
 	test("should allow config() to add main in zero-config mode", async ({
