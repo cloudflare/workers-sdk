@@ -58,7 +58,7 @@ jobs:
           (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/main') ||
           (github.base_ref == 'main' && github.head_ref == 'changeset-release/main')
         env:
-          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: node tools/deployments/check-version-packages.ts "$BASE_SHA"
 
       - name: Check repository
