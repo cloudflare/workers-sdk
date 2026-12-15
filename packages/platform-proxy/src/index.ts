@@ -177,10 +177,14 @@ export async function getPlatformProxy<
 					),
 	});
 	const dispose = async () => {
-		await mf.dispose();
-		await remoteProxySession?.session.dispose();
-		if (assetsDirectory !== undefined) {
-			await removeDir(assetsDirectory);
+		try {
+			// Rethrows the error if the runtime failed to start
+			await mf.dispose();
+		} finally {
+			await remoteProxySession?.session.dispose();
+			if (assetsDirectory !== undefined) {
+				await removeDir(assetsDirectory);
+			}
 		}
 	};
 
