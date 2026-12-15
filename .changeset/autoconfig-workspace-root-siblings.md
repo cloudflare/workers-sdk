@@ -3,6 +3,6 @@
 "wrangler": patch
 ---
 
-Ignore other workspace packages when detecting the framework of an application at a workspace root
+Fix framework detection for an application at the root of a workspace
 
-When an application is itself the root of a workspace, such as a pnpm workspace that lists `.` alongside `packages/*`, framework detection also considered the frameworks found in every other workspace package. Plain packages could then be reported as frameworks they don't use, such as Hydrogen because of the root's `vite.config.ts`, and in CI `cf build` failed with "multiple frameworks were found". Only the root application's own frameworks are now considered.
+When a workspace root is also one of its workspace packages, `wrangler setup`, `wrangler deploy` and `cf build` now only consider the root application's frameworks. Before, frameworks found in the other workspace packages were also considered, which in CI could fail with "multiple frameworks were found".
