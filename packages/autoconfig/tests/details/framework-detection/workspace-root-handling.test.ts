@@ -92,6 +92,28 @@ describe("detectFramework() / workspace root handling", () => {
 		expect(result.detectedFramework.framework.id).toBe("astro");
 	});
 
+	it("keeps TanStack Start commands when pnpm lists the root as the only workspace package", async ({
+		expect,
+	}) => {
+		await seed({
+			"pnpm-workspace.yaml": "packages: ['.']\n",
+			"pnpm-lock.yaml": "",
+			"package.json": JSON.stringify({
+				name: "start-app",
+				dependencies: { "@tanstack/react-start": "1.170.1" },
+				scripts: { build: "vite build", dev: "vite dev" },
+			}),
+		});
+
+		const result = await detectFramework(process.cwd(), context);
+
+		expect(result.detectedFramework).toMatchObject({
+			framework: { id: "tanstack-start" },
+			buildCommand: "vite build",
+			devCommand: "vite dev",
+		});
+	});
+
 	it("throws UserError when run from a workspace root that does not include the root as a package", async ({
 		expect,
 	}) => {
