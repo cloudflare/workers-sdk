@@ -114,18 +114,21 @@ export const init = createCommand({
 				});
 			}
 			const configPath = path.join(creationDir, "wrangler.jsonc");
-			const configExists = await lstat(configPath).then(
-				() => true,
-				(error: NodeJS.ErrnoException) => {
-					if (error.code === "ENOENT") {
-						return false;
+			for (const configFile of [
+				"wrangler.jsonc",
+				"wrangler.json",
+				"wrangler.toml",
+			]) {
+				try {
+					await lstat(path.join(creationDir, configFile));
+				} catch (error) {
+					if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+						continue;
 					}
 					throw error;
 				}
-			);
-			if (configExists) {
 				throw new UserError(
-					"The Worker import requires a new wrangler.jsonc.",
+					`The Worker import cannot proceed because ${configFile} already exists.`,
 					{
 						telemetryMessage: "init from dash config already exists",
 					}

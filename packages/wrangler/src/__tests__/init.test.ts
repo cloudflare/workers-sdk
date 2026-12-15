@@ -1452,21 +1452,23 @@ describe("init", () => {
 			expect(fs.readdirSync(sourceDir)).toEqual([]);
 		});
 
-		it("leaves the import untouched when wrangler.jsonc already exists", async ({
-			expect,
-		}) => {
-			const project = "isolinear-optical-chip";
-			const configPath = path.join(project, "wrangler.jsonc");
-			const existingConfig = '{"name":"existing-worker"}';
-			fs.mkdirSync(project);
-			fs.writeFileSync(configPath, existingConfig);
+		it.for(["wrangler.jsonc", "wrangler.json", "wrangler.toml"])(
+			"leaves the import untouched when %s already exists",
+			async (configFile, { expect }) => {
+				const project = "isolinear-optical-chip";
+				const configPath = path.join(project, configFile);
+				const existingConfig = '{"name":"existing-worker"}';
+				fs.mkdirSync(project);
+				fs.writeFileSync(configPath, existingConfig);
 
-			await expect(
-				runWrangler(`init --from-dash ${project} --no-delegate-c3`)
-			).rejects.toThrow("requires a new wrangler.jsonc");
-			expect(fs.existsSync(path.join(project, "src"))).toBe(false);
-			expect(fs.readFileSync(configPath, "utf8")).toBe(existingConfig);
-		});
+				await expect(
+					runWrangler(`init --from-dash ${project} --no-delegate-c3`)
+				).rejects.toThrow(`${configFile} already exists`);
+				expect(fs.existsSync(path.join(project, "src"))).toBe(false);
+				expect(fs.readdirSync(project)).toEqual([configFile]);
+				expect(fs.readFileSync(configPath, "utf8")).toBe(existingConfig);
+			}
+		);
 
 		it("uses the destination filesystem's case matching for module paths", async ({
 			expect,

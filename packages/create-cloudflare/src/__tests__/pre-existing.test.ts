@@ -65,32 +65,38 @@ describe("copyExistingWorkerFiles", () => {
 		).toBe("export {};");
 	});
 
-	it("preserves an existing config and cleans up the copied sources", async ({
-		expect,
-	}) => {
-		const projectPath = process.cwd();
-		const configPath = join(projectPath, "wrangler.jsonc");
-		const existingScript = "existing-worker";
-		await writeFile(configPath, '{"name":"keep-me"}');
-		vi.mocked(runCommand).mockImplementationOnce(async (_command, options) => {
-			if (!options?.cwd) {
-				throw new Error("Expected a temporary download directory");
-			}
-			const source = join(options.cwd, existingScript);
-			await mkdir(join(source, "src"), { recursive: true });
-			await writeFile(join(source, "src", "index.js"), "export default {};");
-			await writeFile(join(source, "wrangler.jsonc"), "{}");
-			return "";
-		});
-		await expect(
-			copyExistingWorkerFiles({
-				args: { existingScript },
-				project: { path: projectPath },
-			} as C3Context)
-		).rejects.toMatchObject({ code: "EEXIST" });
-		expect(existsSync(join(projectPath, "src"))).toBe(false);
-		expect(await readFile(configPath, "utf8")).toBe('{"name":"keep-me"}');
-	});
+	it.for(["wrangler.jsonc", "wrangler.json", "wrangler.toml"])(
+		"preserves an existing %s without copying sources",
+		async (configFile, { expect }) => {
+			const projectPath = process.cwd();
+			const configPath = join(projectPath, configFile);
+			const existingScript = "existing-worker";
+			await writeFile(configPath, '{"name":"keep-me"}');
+			vi.mocked(runCommand).mockImplementationOnce(
+				async (_command, options) => {
+					if (!options?.cwd) {
+						throw new Error("Expected a temporary download directory");
+					}
+					const source = join(options.cwd, existingScript);
+					await mkdir(join(source, "src"), { recursive: true });
+					await writeFile(
+						join(source, "src", "index.js"),
+						"export default {};"
+					);
+					await writeFile(join(source, "wrangler.jsonc"), "{}");
+					return "";
+				}
+			);
+			await expect(
+				copyExistingWorkerFiles({
+					args: { existingScript },
+					project: { path: projectPath },
+				} as C3Context)
+			).rejects.toThrow(`${configFile} already exists`);
+			expect(existsSync(join(projectPath, "src"))).toBe(false);
+			expect(await readFile(configPath, "utf8")).toBe('{"name":"keep-me"}');
+		}
+	);
 });
 
 describe("configure function", () => {

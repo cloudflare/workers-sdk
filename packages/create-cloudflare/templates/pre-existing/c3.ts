@@ -1,5 +1,5 @@
 import { constants, existsSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, readdir } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { updateStatus } from "@cloudflare/cli-shared-helpers";
@@ -71,6 +71,19 @@ async function copyWorkerProject(source: string, destination: string) {
 	if (configFile === undefined) {
 		throw new Error(
 			`No wrangler configuration file found in downloaded worker. Expected one of: ${configFiles.join(", ")}`
+		);
+	}
+	for (const name of configFiles) {
+		try {
+			await lstat(join(destination, name));
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+				continue;
+			}
+			throw error;
+		}
+		throw new Error(
+			`The Worker import cannot proceed because ${name} already exists.`
 		);
 	}
 
