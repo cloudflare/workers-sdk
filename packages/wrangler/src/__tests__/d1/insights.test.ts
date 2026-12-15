@@ -1,3 +1,4 @@
+import { UserError } from "@cloudflare/workers-utils";
 import {
 	runInTempDir,
 	writeWranglerConfig,
@@ -44,6 +45,28 @@ describe("getDurationDates()", () => {
 			`Invalid --time-period value "745h": 745 hours exceeds the maximum of 744 hours (31 days). Provide a value of 744h or less.`
 		);
 	});
+
+	for (const duration of ["xd", "d", "xh", "h", "xm", "m"]) {
+		it(`should throw a user-facing error if the duration value is not a number (${duration})`, ({
+			expect,
+		}) => {
+			expect(() => getDurationDates(duration)).toThrow(UserError);
+			expect(() => getDurationDates(duration)).toThrow(
+				`Invalid --time-period value "${duration}"`
+			);
+		});
+	}
+
+	for (const duration of ["-5d", "-1h", "-30m", "0d", "0h", "0m"]) {
+		it(`should throw a user-facing error if the duration value is not positive (${duration})`, ({
+			expect,
+		}) => {
+			expect(() => getDurationDates(duration)).toThrow(UserError);
+			expect(() => getDurationDates(duration)).toThrow(
+				`Invalid --time-period value "${duration}"`
+			);
+		});
+	}
 
 	it("should throw an error if duration unit is invalid", ({ expect }) => {
 		expect(() => getDurationDates("1y")).toThrow(
