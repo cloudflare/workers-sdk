@@ -17,5 +17,3 @@ await dispose();
 Binding data is persisted to `.cloudflare/state/v3`, which the Cloudflare Vite plugin also uses. The `persistState` option works as in the Vite plugin. Secrets are read from `.dev.vars` or `.env` files, as in the Cloudflare Vite plugin, and remote bindings connect to the real resources on your account unless `remoteBindings` is `false`.
 
 The `assets` binding answers every request with a 404, because the proxy can't see the files your dev server serves. Bindings to the Worker's own Durable Objects, Workflows or entrypoints are left out, because the proxy doesn't run the Worker's code.
-
-This is not yet stable enough for external use — APIs may change without notice.

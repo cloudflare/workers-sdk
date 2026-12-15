@@ -2,6 +2,18 @@
 "@cloudflare/platform-proxy": minor
 ---
 
-Add the experimental `@cloudflare/platform-proxy` package
+Add `getPlatformProxy()` for accessing bindings from Node.js
 
-Its `getPlatformProxy()` gives code running in Node.js, such as a framework's dev server, the bindings declared in `cloudflare.config.ts`, without Wrangler. The package is experimental, and its API may change.
+It requires a `cloudflare.config.ts` instead of a Wrangler configuration file.
+
+```ts
+import { getPlatformProxy } from "@cloudflare/platform-proxy";
+
+// Reads `cloudflare.config.ts` in the current directory
+const { env, dispose } = await getPlatformProxy();
+
+await env.MY_KV.put("key", "value");
+
+// Stops the local runtime once you're done
+await dispose();
+```
