@@ -128,6 +128,121 @@ describe("deploy", () => {
 		});
 	});
 
+	describe("ratelimits", () => {
+		it("uploads scope for global rate limit bindings", async ({ expect }) => {
+			writeWranglerConfig({
+				ratelimits: [
+					{
+						name: "RL",
+						namespace_id: "1001",
+						simple: { limit: 100, period: 60 },
+						scope: "global",
+					},
+				],
+			});
+			await fs.promises.writeFile("index.js", "export default {};");
+			mockSubDomainRequest();
+			mockUploadWorkerRequest({
+				expectedBindings: [
+					{
+						type: "ratelimit",
+						name: "RL",
+						namespace_id: "1001",
+						simple: { limit: 100, period: 60 },
+						scope: "global",
+					},
+				],
+			});
+			await runWrangler("deploy index.js");
+			expect(std.out).toContain("env.RL (100 requests/60s, global)");
+		});
+
+		it("does not upload scope when it is not set", async ({ expect }) => {
+			writeWranglerConfig({
+				ratelimits: [
+					{
+						name: "RL",
+						namespace_id: "1001",
+						simple: { limit: 100, period: 60 },
+					},
+				],
+			});
+			await fs.promises.writeFile("index.js", "export default {};");
+			mockSubDomainRequest();
+			let uploaded: Record<string, unknown> | undefined;
+			mockUploadWorkerRequest({
+				expectedBindings: [
+					{
+						type: "ratelimit",
+						name: "RL",
+						namespace_id: "1001",
+						simple: { limit: 100, period: 60 },
+					},
+				],
+			});
+			msw.events.on("request:start", async ({ request }) => {
+				if (request.method === "POST" && request.url.includes("/versions")) {
+					const form = await request.clone().formData();
+					const metadata = JSON.parse(String(form.get("metadata")));
+					uploaded = metadata.bindings.find(
+						(b: { name: string }) => b.name === "RL"
+					);
+				}
+			});
+			try {
+				await runWrangler("deploy index.js");
+			} finally {
+				msw.events.removeAllListeners("request:start");
+			}
+			expect(uploaded).toBeDefined();
+			expect(Object.keys(uploaded ?? {})).not.toContain("scope");
+			expect(std.out).toContain("env.RL (100 requests/60s)");
+			expect(std.out).not.toContain("env.RL (100 requests/60s, global)");
+		});
+
+		// The API error must be shown as is, not treated as a login problem.
+		it("shows the API error when the account cannot use global scope", async ({
+			expect,
+		}) => {
+			writeWranglerConfig({
+				ratelimits: [
+					{
+						name: "RL",
+						namespace_id: "1001",
+						simple: { limit: 100, period: 60 },
+						scope: "global",
+					},
+				],
+			});
+			await fs.promises.writeFile("index.js", "export default {};");
+			mockSubDomainRequest();
+			mockUploadWorkerRequest();
+			msw.use(
+				http.post(
+					"*/accounts/:accountId/workers/scripts/:scriptName/versions",
+					() =>
+						HttpResponse.json(
+							createFetchResult({}, false, [
+								{
+									code: 10023,
+									message: "global scope for ratelimit bindings not allowed",
+								},
+							]),
+							{ status: 401 }
+						)
+				)
+			);
+
+			await expect(runWrangler("deploy index.js")).rejects.toThrow(
+				"A request to the Cloudflare API"
+			);
+			expect(std.err).toContain(
+				"global scope for ratelimit bindings not allowed [code: 10023]"
+			);
+			expect(std.err).not.toContain("wrangler login");
+		});
+	});
+
 	describe("bindings", () => {
 		it("should allow bindings with different names", async ({ expect }) => {
 			writeWranglerConfig({
@@ -2286,6 +2401,160 @@ describe("deploy", () => {
 				`);
 				expect(std.err).toMatchInlineSnapshot(`""`);
 				expect(std.warn).toMatchInlineSnapshot(`""`);
+			});
+		});
+
+		describe("[federated_credentials]", () => {
+			it("should upload federated credential bindings", async ({ expect }) => {
+				writeWranglerConfig({
+					federated_credentials: [
+						{
+							binding: "ORDERS_AWS",
+							provider: "aws",
+							role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+							region: "eu-west-1",
+						},
+						{
+							binding: "CLAUDE",
+							provider: "anthropic",
+							organization_id: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+							federation_rule_id: "fdrl_01AbCdEfGh",
+						},
+					],
+				});
+				writeWorkerSource();
+				mockServiceScriptData({});
+				mockSubDomainRequest("test-sub-domain", true, false);
+				mockUploadWorkerRequest({
+					expectedBindings: [
+						{
+							name: "ORDERS_AWS",
+							type: "federated_credential",
+							provider: "aws",
+							role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+							region: "eu-west-1",
+						},
+						{
+							name: "CLAUDE",
+							type: "federated_credential",
+							provider: "anthropic",
+							organization_id: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+							federation_rule_id: "fdrl_01AbCdEfGh",
+						},
+					],
+					useOldUploadApi: true,
+				});
+
+				await runWrangler("deploy index.js");
+				expect(std.out).toMatchInlineSnapshot(`
+					"
+					 ⛅️ wrangler x.x.x
+					──────────────────
+					Total Upload: xx KiB / gzip: xx KiB
+					Worker Startup Time: 100 ms
+					Your Worker has access to the following bindings:
+					Binding                                                                 Resource
+					env.ORDERS_AWS (aws, arn:aws:iam::123456789012:role/orders-worker)      Federated Credential
+					env.CLAUDE (anthropic, fdrl_01AbCdEfGh)                                 Federated Credential
+
+					Uploaded test-name (TIMINGS)
+					Deployed test-name triggers (TIMINGS)
+					  https://test-name.test-sub-domain.workers.dev
+					Federated credentials for this Worker:
+					  Issuer:  https://oidc.cloudflare.com/accounts/some-account-id/federated
+					  Subject: worker:sample-tag
+					  Trust only this issuer for these bindings, not the oidc_tokens one.
+					  env.ORDERS_AWS (aws): IAM OIDC provider for the issuer with audience sts.amazonaws.com; role trust policy conditions:
+					    "oidc.cloudflare.com/accounts/some-account-id/federated:aud": "sts.amazonaws.com"
+					    "oidc.cloudflare.com/accounts/some-account-id/federated:sub": "worker:sample-tag"
+					    "sts:RoleAuthorizedByIdp": "true"
+					  env.CLAUDE (anthropic): registered issuer; federation rule with expected audience https://api.anthropic.com, exact subject and condition:
+					    worker:sample-tag
+					    claims.execution == "deployed"
+					  Setup: https://developers.cloudflare.com/workers/configuration/federated-credentials/
+					Current Version ID: Galaxy-Class"
+				`);
+				expect(std.err).toMatchInlineSnapshot(`""`);
+				expect(std.warn).toMatchInlineSnapshot(`""`);
+			});
+
+			it("should print the trust setup with the GCP default audience and a custom audience", async ({
+				expect,
+			}) => {
+				const workloadIdentityProvider =
+					"projects/123456789012/locations/global/workloadIdentityPools/workers/providers/cloudflare";
+				writeWranglerConfig({
+					federated_credentials: [
+						{
+							binding: "BIGQUERY",
+							provider: "gcp",
+							workload_identity_provider: workloadIdentityProvider,
+						},
+						{
+							binding: "OPENAI",
+							provider: "openai",
+							identity_provider_id: "wip_01AbCdEfGh",
+							service_account_id: "svc_acct_01AbCdEfGh",
+							audience: "https://openai.example.com",
+						},
+					],
+				});
+				writeWorkerSource();
+				mockServiceScriptData({});
+				mockSubDomainRequest("test-sub-domain", true, false);
+				mockUploadWorkerRequest({
+					expectedBindings: [
+						{
+							name: "BIGQUERY",
+							type: "federated_credential",
+							provider: "gcp",
+							workload_identity_provider: workloadIdentityProvider,
+						},
+						{
+							name: "OPENAI",
+							type: "federated_credential",
+							provider: "openai",
+							identity_provider_id: "wip_01AbCdEfGh",
+							service_account_id: "svc_acct_01AbCdEfGh",
+							audience: "https://openai.example.com",
+						},
+					],
+					useOldUploadApi: true,
+				});
+
+				await runWrangler("deploy index.js");
+				expect(std.out).toContain(
+					"  env.BIGQUERY (gcp): pool provider for the issuer, allowing audience https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/workers/providers/cloudflare; attribute condition:\n" +
+						"    assertion.sub == 'worker:sample-tag' && assertion.execution == 'deployed'\n" +
+						"  env.OPENAI (openai): workload identity provider for the issuer with audience https://openai.example.com; federation rule claims:\n" +
+						'    "sub": "worker:sample-tag", "execution": "deployed"\n'
+				);
+				expect(std.out).not.toContain("OIDC tokens for this Worker");
+			});
+
+			it("should not print the trust setup when a --var replaces the binding", async ({
+				expect,
+			}) => {
+				writeWranglerConfig({
+					federated_credentials: [
+						{
+							binding: "ORDERS_AWS",
+							provider: "aws",
+							role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+							region: "eu-west-1",
+						},
+					],
+				});
+				writeWorkerSource();
+				mockSubDomainRequest();
+				mockUploadWorkerRequest({
+					expectedBindings: [
+						{ name: "ORDERS_AWS", type: "plain_text", text: "not-a-binding" },
+					],
+				});
+
+				await runWrangler("deploy index.js --var ORDERS_AWS:not-a-binding");
+				expect(std.out).not.toContain("Federated credentials for this Worker");
 			});
 		});
 

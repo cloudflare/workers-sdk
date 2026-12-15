@@ -3,11 +3,17 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { runCommand } from "@cloudflare/cli-shared-helpers/command";
+import {
+	mergeObjectProperties,
+	transformFile,
+	types,
+} from "@cloudflare/shared-ast-primitives";
 import getPort from "get-port";
 import {
 	readFile,
 	readJSON,
 	readToml,
+	writeFile,
 	writeJSON,
 	writeToml,
 } from "helpers/files";
@@ -133,13 +139,62 @@ export function updateWranglerConfig(
 }
 
 /**
- * Either update or create a wrangler configuration file to include a `TEST` var.
+ * Add a `TEST` binding to the generated cf or Wrangler configuration.
  *
- * This is rather than having a wrangler configuration file in the e2e test's fixture folder,
- * which overwrites any that comes from the framework's template.
- * Also isolate the inspector port for concurrent local sessions.
+ * Preserve the framework's settings instead of replacing its configuration with
+ * a fixture. Also isolate Wrangler's inspector port for concurrent previews.
+ *
+ * @param projectPath Path to the generated project.
  */
-export async function addTestVarsToWranglerToml(projectPath: string) {
+export async function addTestVarsToConfig(projectPath: string) {
+	if (usesCfCli(projectPath)) {
+		const b = types.builders;
+		const configPath = join(projectPath, "cloudflare.config.ts");
+		let updated = false;
+		const code = transformFile(configPath, {
+			visitObjectProperty(path) {
+				const { key, value } = path.node;
+				const worker =
+					value.type === "CallExpression" &&
+					value.callee.type === "Identifier" &&
+					value.callee.name === "defineWorker"
+						? value.arguments[0]
+						: value;
+				if (
+					key.type === "Identifier" &&
+					key.name === "worker" &&
+					worker?.type === "ObjectExpression"
+				) {
+					mergeObjectProperties(worker, [
+						b.objectProperty(
+							b.identifier("env"),
+							b.objectExpression([
+								b.objectProperty(
+									b.identifier("TEST"),
+									b.objectExpression([
+										b.objectProperty(
+											b.identifier("type"),
+											b.stringLiteral("text")
+										),
+										b.objectProperty(
+											b.identifier("value"),
+											b.stringLiteral("C3_TEST")
+										),
+									])
+								),
+							])
+						),
+					]);
+					updated = true;
+					return false;
+				}
+				this.traverse(path);
+			},
+		});
+		assert(updated && code, "Expected a Worker in cloudflare.config.ts");
+		writeFile(configPath, code);
+		return;
+	}
 	updateWranglerConfig(projectPath, (config) => {
 		return {
 			...config,
@@ -154,6 +209,25 @@ export async function addTestVarsToWranglerToml(projectPath: string) {
 			},
 		};
 	});
+}
+
+/**
+ * Add the preview test binding to Astro's generated Cloudflare config.
+ *
+ * @param projectPath The generated Astro project's directory.
+ */
+export function addAstroPreviewTestVar(projectPath: string) {
+	const configPath = join(projectPath, "cloudflare.config.ts");
+	const config = readFile(configPath);
+	const envStart = /^([\t ]*)env:\s*\{/m;
+	assert(
+		envStart.test(config),
+		"Expected an env block in Astro's Cloudflare config"
+	);
+	writeFile(
+		configPath,
+		config.replace(envStart, '$&\n$1\tTEST: bindings.text("C3_TEST"),')
+	);
 }
 
 export async function verifyDeployment(
@@ -396,7 +470,13 @@ export async function verifyTypes(
 	const tsconfigTypes: string[] = tsconfig.compilerOptions?.types ?? [];
 	if (workersTypes === "generated") {
 		if (usesCf) {
-			expect(tsconfig.include).toContain(".cloudflare/types");
+			expect(tsconfig.include).toEqual(
+				expect.arrayContaining([
+					expect.stringMatching(
+						/^(?:\.\/)?\.cloudflare\/types(?:\/index\.d\.ts)?$/
+					),
+				])
+			);
 			expect(tsconfigTypes).not.toContain(CF_TYPES_PATH);
 		} else {
 			expect(tsconfigTypes).toContain(typesPath);

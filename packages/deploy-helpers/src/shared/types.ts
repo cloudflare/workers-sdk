@@ -186,6 +186,7 @@ export type WorkerBuildResult = {
 	sourceMaps: CfWorkerSourceMap[] | undefined;
 	dependencies: Record<string, { bytesInOutput: number }>;
 	resolvedEntryPointPath: string;
+	mainModuleName: string;
 	bundleType: CfModuleType;
 	content: string;
 };

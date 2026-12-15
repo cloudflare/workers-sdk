@@ -1,6 +1,7 @@
 // oxlint-disable typescript/no-explicit-any -- needed in type utilities
 
 import type {
+	FederatedCredentialProvider,
 	JsonBinding,
 	K2Producer,
 	OtlpIngester,
@@ -57,6 +58,14 @@ type ExtractInstance<T, TInstance> =
 // Maps binding definitions to their corresponding Cloudflare runtime types.
 // ═══════════════════════════════════════════════════════════════════════════
 
+/** The runtime type of each `federated-credential` provider. */
+interface FederatedCredentialTypeMap {
+	aws: AwsCredentialBinding;
+	gcp: GcpCredentialBinding;
+	anthropic: AnthropicCredentialBinding;
+	openai: OpenAiCredentialBinding;
+}
+
 /**
  * Mapping from binding type literals to Cloudflare runtime types.
  *
@@ -76,10 +85,10 @@ type ExtractInstance<T, TInstance> =
  * `StreamBinding`) share names with ambient globals — importing those local
  * types into this file silently shadows the globals and breaks `InferEnv`.
  * Only import the `Typed*Binding`, `JsonBinding`, and `TextBinding` interfaces,
- * and runtime interfaces that workers-types doesn't define yet (`K2Producer`,
- * `OtlpIngester`), from `./bindings` (their names do not collide with ambient
- * globals); never widen the import to a wildcard or to the plain `*Binding`
- * interfaces.
+ * runtime interfaces that workers-types doesn't define yet (`K2Producer`,
+ * `OtlpIngester`), and `FederatedCredentialProvider` from `./bindings` (their
+ * names do not collide with ambient globals); never widen the import to a
+ * wildcard or to the plain `*Binding` interfaces.
  */
 interface BindingTypeMap<TBinding> {
 	k2: K2Producer;
@@ -92,6 +101,11 @@ interface BindingTypeMap<TBinding> {
 		: Pipeline;
 	queue: TBinding extends TypedQueueBinding<infer T> ? Queue<T> : Queue;
 	text: TBinding extends TextBinding<infer T> ? T : never;
+	"federated-credential": TBinding extends {
+		provider: infer TProvider extends FederatedCredentialProvider;
+	}
+		? FederatedCredentialTypeMap[TProvider]
+		: never;
 
 	// Non-parameterized bindings
 	"agent-memory": AgentMemoryNamespace;

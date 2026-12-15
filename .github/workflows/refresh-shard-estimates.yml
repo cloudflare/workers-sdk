@@ -1,0 +1,94 @@
+name: Refresh shard estimates
+
+# Test shards are balanced by duration estimates in
+# `tools/test/vitest-shard-estimates.json` and
+# `tools/test/fixture-shard-estimates.json`. They drift as tests change, so this
+# rebuilds them every two weeks from the Vitest logs and Turbo run summaries
+# that recent `test-and-check.yml` runs uploaded, and opens or updates a pull
+# request with the result. No tests run here.
+on:
+  schedule:
+    - cron: "0 6 1,15 * *" # 06:00 UTC on the 1st and 15th, about every two weeks
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+env:
+  BRANCH: ci/refresh-shard-estimates
+
+jobs:
+  refresh:
+    name: "Refresh shard estimates"
+    if: github.repository_owner == 'cloudflare'
+    timeout-minutes: 30
+    runs-on: ubuntu-slim
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      # Always start from `main`: a manual dispatch from another branch would
+      # otherwise carry that branch's commits into the refresh pull request.
+      - name: Checkout Repo
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: main
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Install Dependencies
+        uses: ./.github/actions/install-dependencies
+        with:
+          filter: "@cloudflare/workers-sdk"
+
+      # Downloads the test logs of recent same-repository `test-and-check.yml`
+      # runs with the GitHub CLI and rewrites the estimate files.
+      - name: Rebuild estimates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUMMARY: ${{ runner.temp }}/shard-summary.md
+        run: node tools/test/refresh-shard-estimates.ts --summary="$SUMMARY"
+
+      # Pushes with a personal access token rather than `GITHUB_TOKEN`, so the
+      # pull request triggers `test-and-check.yml` and shows the new balance.
+      - name: Open or update pull request
+        env:
+          GH_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
+          SUMMARY: ${{ runner.temp }}/shard-summary.md
+          BODY: ${{ runner.temp }}/shard-body.md
+        run: |
+          if git diff --quiet -- tools/test; then
+            echo "Estimates are unchanged"
+            exit 0
+          fi
+          cat > "$BODY" <<EOF
+          Rebuilds the test shard duration estimates from the \`test-and-check.yml\` runs of the last 14 days. Created by \`.github/workflows/refresh-shard-estimates.yml\`; tables with fewer than three runs keep their current values.
+
+          $(cat "$SUMMARY")
+
+          ---
+
+          - Tests
+            - [ ] Tests included/updated
+            - [ ] Automated tests not possible - manual testing has been completed as follows:
+            - [x] Additional testing not necessary because: estimates only change how test files are balanced across shards; this PR's CI run uses them
+          - Public documentation
+            - [ ] Cloudflare docs PR(s):
+            - [x] Documentation not necessary because: internal CI only
+          EOF
+          git config user.email wrangler@cloudflare.com
+          git config user.name "Wrangler automated PR updater"
+          gh auth setup-git
+          git switch --create "$BRANCH"
+          git commit --all --message "ci: refresh test shard estimates"
+          git push --force origin "$BRANCH"
+          if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            gh pr edit "$BRANCH" --body-file "$BODY"
+          else
+            gh pr create --base main --head "$BRANCH" --title "ci: refresh test shard estimates" --body-file "$BODY"
+          fi
+          gh pr edit "$BRANCH" --add-label ci:no-changeset-required || echo "Could not add the ci:no-changeset-required label"

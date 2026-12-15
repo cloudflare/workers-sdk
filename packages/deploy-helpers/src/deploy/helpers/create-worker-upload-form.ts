@@ -152,6 +152,10 @@ export function createWorkerUploadForm(
 	const vpc_services = extractBindingsOfType("vpc_service", bindings);
 	const vpc_networks = extractBindingsOfType("vpc_network", bindings);
 	const oidc_tokens = extractBindingsOfType("oidc_token", bindings);
+	const federated_credentials = extractBindingsOfType(
+		"federated_credential",
+		bindings
+	);
 	const services = extractBindingsOfType("service", bindings);
 	const analytics_engine_datasets = extractBindingsOfType(
 		"analytics_engine",
@@ -480,12 +484,13 @@ export function createWorkerUploadForm(
 		metadataBindings.push({ name: binding, type: "realtimekit", app_id });
 	});
 
-	ratelimits.forEach(({ name, namespace_id, simple }) => {
+	ratelimits.forEach(({ name, namespace_id, simple, scope }) => {
 		metadataBindings.push({
 			name,
 			type: "ratelimit",
 			namespace_id,
 			simple,
+			...(scope ? { scope } : {}),
 		});
 	});
 
@@ -612,6 +617,25 @@ export function createWorkerUploadForm(
 			...(alg !== undefined && { alg }),
 		});
 	});
+
+	// Flat, as the API reads it: the provider and that provider's fields. The API
+	// refuses any other, so this leaves out `remote`, which only applies to local
+	// development, and the `raw` that a remote proxy session sets on every binding.
+	for (const {
+		binding,
+		type: _type,
+		remote: _remote,
+		raw: _raw,
+		...credential
+	} of federated_credentials as ((typeof federated_credentials)[number] & {
+		raw?: boolean;
+	})[]) {
+		metadataBindings.push({
+			name: binding,
+			type: "federated_credential",
+			...credential,
+		});
+	}
 
 	logfwdr.forEach(({ name, destination }) => {
 		metadataBindings.push({

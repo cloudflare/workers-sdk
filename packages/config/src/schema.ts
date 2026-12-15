@@ -1,7 +1,11 @@
 import * as z from "zod";
 import { WORKFLOW_JURISDICTIONS } from "./exports";
 import { ARTIFACTS_EVENT_TYPES } from "./workflow-events";
-import type { SendEmailBinding, VpcNetworkBinding } from "./bindings";
+import type {
+	FederatedCredentialBinding,
+	SendEmailBinding,
+	VpcNetworkBinding,
+} from "./bindings";
 import type { Settings } from "./types";
 import type { ContainerConfig, WorkerConfig } from "./types";
 
@@ -205,6 +209,7 @@ export const KnownBindingSchema = z.discriminatedUnion("type", [
 			limit: z.number(),
 			period: z.union([z.literal(10), z.literal(60)]),
 		}),
+		scope: z.literal("global").optional(),
 	}),
 	R2BindingSchema,
 	z.strictObject({ type: z.literal("secret") }),
@@ -255,7 +260,70 @@ export const KnownBindingSchema = z.discriminatedUnion("type", [
 			.max(2048)
 			.regex(/^[\x21-\x7e]+$/),
 		alg: z.enum(["ES256", "RS256"]).optional(),
+		// There's no local signer: `dev.remote` signs real tokens, as worker:<tag>:dev.
+		dev: RemoteBindingDevSchema.optional(),
 	}),
+	// Only the shape: the API validates each field's format. As for an OIDC token,
+	// there's no local signer: `dev.remote` exchanges a worker:<tag>:dev token.
+	z.discriminatedUnion("provider", [
+		z.strictObject({
+			type: z.literal("federated-credential"),
+			provider: z.literal("aws"),
+			roleArn: z.string(),
+			region: z.string(),
+			audience: z.string().optional(),
+			dev: RemoteBindingDevSchema.optional(),
+		}),
+		z
+			.strictObject({
+				type: z.literal("federated-credential"),
+				provider: z.literal("gcp"),
+				workloadIdentityProvider: z.string(),
+				serviceAccount: z.string().optional(),
+				scopes: z.array(z.string()).optional(),
+				subject: z.string().optional(),
+				targetUrl: z.string().optional(),
+				audience: z.string().optional(),
+				dev: RemoteBindingDevSchema.optional(),
+			})
+			.refine(
+				(value) =>
+					value.targetUrl === undefined ||
+					(value.serviceAccount !== undefined &&
+						value.scopes === undefined &&
+						value.subject === undefined),
+				{
+					message: `"federated-credential" bindings with provider "gcp" that set "targetUrl" must also set "serviceAccount", and can't set "scopes" or "subject"`,
+				}
+			)
+			.refine(
+				(value): value is FederatedCredentialBinding<"gcp"> =>
+					value.targetUrl !== undefined ||
+					value.subject === undefined ||
+					(value.serviceAccount !== undefined && value.scopes !== undefined),
+				{
+					message: `"federated-credential" bindings with provider "gcp" that set "subject" must also set "serviceAccount" and "scopes"`,
+				}
+			),
+		z.strictObject({
+			type: z.literal("federated-credential"),
+			provider: z.literal("anthropic"),
+			organizationId: z.string(),
+			federationRuleId: z.string(),
+			serviceAccountId: z.string().optional(),
+			workspaceId: z.string().optional(),
+			audience: z.string().optional(),
+			dev: RemoteBindingDevSchema.optional(),
+		}),
+		z.strictObject({
+			type: z.literal("federated-credential"),
+			provider: z.literal("openai"),
+			identityProviderId: z.string(),
+			serviceAccountId: z.string(),
+			audience: z.string().optional(),
+			dev: RemoteBindingDevSchema.optional(),
+		}),
+	]),
 	z
 		.strictObject({
 			type: z.literal("vpc-network"),

@@ -1,6 +1,9 @@
 import { describe, it } from "vitest";
+import { renderCloudflareConfig } from "../../src/cloudflare-config/render";
 import { convertBindings } from "../../src/wrangler-config/bindings";
+import { convertWranglerConfig } from "../../src/wrangler-config/convert";
 import type { MigrationFollowUp } from "../../src/wrangler-config/types";
+import type { RawConfig } from "@cloudflare/workers-utils/config";
 
 describe("Wrangler binding conversion", () => {
 	it("converts supported bindings and reports manual work", ({ expect }) => {
@@ -96,6 +99,57 @@ describe("Wrangler binding conversion", () => {
 			"invalid-binding",
 			"binding-name-collision",
 		]);
+	});
+
+	it("converts a federated credential with its provider's options", ({
+		expect,
+	}) => {
+		const imports = new Set<string>();
+		const bindings = convertBindings(
+			{
+				federated_credentials: [
+					{
+						binding: "ORDERS_RUN",
+						provider: "gcp",
+						workload_identity_provider:
+							"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+						service_account: "orders@my-project.iam.gserviceaccount.com",
+						target_url: "https://orders-123.us-central1.run.app",
+						audience: "https://example.com/orders",
+					},
+				],
+			},
+			"",
+			imports,
+			() => {}
+		);
+
+		expect({ bindings, imports: [...imports] }).toMatchSnapshot();
+	});
+
+	it("reports federated credentials with an unsupported provider", ({
+		expect,
+	}) => {
+		const followUps: MigrationFollowUp[] = [];
+		const bindings = convertBindings(
+			{
+				federated_credentials: [
+					{ binding: "AZURE", provider: "azure" },
+					{ binding: "INHERITED", provider: "constructor" },
+				],
+			},
+			"",
+			new Set(),
+			(followUp) => followUps.push(followUp)
+		);
+
+		expect(bindings).toBeUndefined();
+		expect(followUps.map(({ code, sourcePath }) => [code, sourcePath])).toEqual(
+			[
+				["invalid-binding", "federated_credentials.0"],
+				["invalid-binding", "federated_credentials.1"],
+			]
+		);
 	});
 
 	it("converts a Hyperdrive local connection string", ({ expect }) => {
@@ -473,6 +527,92 @@ describe("Wrangler binding conversion", () => {
 				sourcePath: "env.staging.previews.durable_objects.bindings[1]",
 			},
 		]);
+	});
+
+	it("keeps remote development on an OIDC token binding", ({ expect }) => {
+		const converted = convertWranglerConfig(
+			{
+				compatibility_date: "2026-09-23",
+				name: "orders",
+				oidc_tokens: [
+					{
+						binding: "AWS_TOKEN",
+						audience: "sts.amazonaws.com",
+						alg: "RS256",
+						remote: true,
+					},
+				],
+			} satisfies RawConfig,
+			"wrangler",
+			[]
+		);
+
+		expect(converted.followUps).toEqual([]);
+		expect(renderCloudflareConfig(converted)).toMatchInlineSnapshot(`
+			"import { bindings, defineConfig } from "cf/config";
+
+			export default defineConfig({
+				worker: {
+					name: "orders",
+					compatibilityDate: "2026-09-23",
+					env: {
+						AWS_TOKEN: bindings.oidcToken({
+							audience: "sts.amazonaws.com",
+							alg: "RS256",
+							dev: {
+								remote: true,
+							},
+						}),
+					},
+				},
+			});
+			"
+		`);
+	});
+
+	it("keeps remote development on a federated credential binding", ({
+		expect,
+	}) => {
+		const converted = convertWranglerConfig(
+			{
+				compatibility_date: "2026-09-23",
+				name: "orders",
+				federated_credentials: [
+					{
+						binding: "ORDERS_AWS",
+						provider: "aws",
+						role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+						region: "eu-west-1",
+						remote: true,
+					},
+				],
+			} satisfies RawConfig,
+			"wrangler",
+			[]
+		);
+
+		expect(converted.followUps).toEqual([]);
+		expect(renderCloudflareConfig(converted)).toMatchInlineSnapshot(`
+			"import { bindings, defineConfig } from "cf/config";
+
+			export default defineConfig({
+				worker: {
+					name: "orders",
+					compatibilityDate: "2026-09-23",
+					env: {
+						ORDERS_AWS: bindings.federatedCredential({
+							provider: "aws",
+							roleArn: "arn:aws:iam::123456789012:role/orders-worker",
+							region: "eu-west-1",
+							dev: {
+								remote: true,
+							},
+						}),
+					},
+				},
+			});
+			"
+		`);
 	});
 
 	it("does not report a self-binding that was not migrated", ({ expect }) => {

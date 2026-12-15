@@ -208,6 +208,46 @@ export default defineConfig({
 			}
 		);
 
+		it("adds and detects the Cloudflare plugin in a const-exported lazyPlugins config", async ({
+			expect,
+		}) => {
+			await writeFile(
+				"vite.config.ts",
+				`import { defineConfig, lazyPlugins } from "vite-plus";
+import react from "@vitejs/plugin-react";
+
+const config = defineConfig({ plugins: lazyPlugins(() => [react()]) });
+export default config;
+`
+			);
+
+			expect(checkIfViteConfigUsesCloudflarePlugin(".")).toBe(false);
+			configureViteConfig(".", true, "wrangler");
+			const edited = readFileSync("vite.config.ts", "utf8");
+			expect(edited).toContain(
+				"const config = defineConfig({ plugins: lazyPlugins(() => [react(), cloudflare()]) });"
+			);
+			expect(edited).toContain("export default config;");
+			expect(checkIfViteConfigUsesCloudflarePlugin(".")).toBe(true);
+		});
+
+		it("skips lazyPlugins when the config const is also a named export", async ({
+			expect,
+		}) => {
+			await writeFile(
+				"vite.config.ts",
+				`import { defineConfig, lazyPlugins } from "vite-plus";
+import { cloudflare } from "@cloudflare/vite-plugin";
+
+const config = defineConfig({ plugins: lazyPlugins(() => [cloudflare()]) });
+export { config };
+export default config;
+`
+			);
+
+			expect(checkIfViteConfigUsesCloudflarePlugin(".")).toBe(false);
+		});
+
 		it("adds the SSR environment option to a lazy array", async ({
 			expect,
 		}) => {

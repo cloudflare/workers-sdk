@@ -1,5 +1,52 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`Wrangler binding conversion > converts a federated credential with its provider's options 1`] = `
+{
+  "bindings": {
+    "kind": "object",
+    "properties": [
+      {
+        "key": "ORDERS_RUN",
+        "value": {
+          "args": [
+            {
+              "kind": "object",
+              "properties": [
+                {
+                  "key": "provider",
+                  "value": "gcp",
+                },
+                {
+                  "key": "workloadIdentityProvider",
+                  "value": "projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+                },
+                {
+                  "key": "serviceAccount",
+                  "value": "orders@my-project.iam.gserviceaccount.com",
+                },
+                {
+                  "key": "targetUrl",
+                  "value": "https://orders-123.us-central1.run.app",
+                },
+                {
+                  "key": "audience",
+                  "value": "https://example.com/orders",
+                },
+              ],
+            },
+          ],
+          "callee": "bindings.federatedCredential",
+          "kind": "call",
+        },
+      },
+    ],
+  },
+  "imports": [
+    "bindings",
+  ],
+}
+`;
+
 exports[`Wrangler binding conversion > converts supported bindings and reports manual work 1`] = `
 {
   "bindings": {

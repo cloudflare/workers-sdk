@@ -18,12 +18,7 @@ export default defineConfig({
 		projects: [
 			"*/vitest.*config.*ts",
 			// The disabled Container project still runs everywhere.
-			...(skipContainerProjects
-				? [
-						"!container-app/vitest.config.ts",
-						"!container-app/vitest.cloudflare-config.config.ts",
-					]
-				: []),
+			...(skipContainerProjects ? ["!container-app/vitest.config.ts"] : []),
 			// workerd's Windows SQLite VFS uses kj::Path::toString() (Unix-style
 			// paths) with the win32 VFS, causing SQLITE_CANTOPEN for disk-backed
 			// SQLite DOs. Exclude until workerd ships the fix (cloudflare/workerd#6110).

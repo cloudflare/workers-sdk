@@ -384,6 +384,7 @@ function bundleTypes() {
 						"RouterConfigSchema",
 						"AssetConfigSchema",
 						"SendEmailDestinationOptions",
+						"FederatedCredentialProviderOptions",
 					].some((name) => message.text.includes(`"${name}"`))
 				) {
 					message.logLevel = ExtractorLogLevel.Info;

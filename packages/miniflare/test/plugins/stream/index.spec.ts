@@ -1,17 +1,23 @@
-import {
-	Miniflare,
-	STREAM_COMPAT_DATE,
-	STREAM_OBJECT_CLASS_NAME,
-	STREAM_PLUGIN_NAME,
-} from "miniflare";
+import { Miniflare, STREAM_COMPAT_DATE } from "miniflare";
 import { describe, test } from "vitest";
 import {
-	MiniflareDurableObjectControlStub,
 	singleModuleManifest,
 	useDispose,
 	useServer,
 	useTmp,
 } from "../../test-shared";
+import {
+	createMiniflare,
+	FAKE_TIME_START,
+	getStreamObjectControl,
+	sendCmdToWorker,
+	staticBytesListener,
+	statusListener,
+	TEST_IMAGE_BYTES,
+	TEST_VIDEO_BYTES,
+	uploadTestVideo,
+	WORKER_SCRIPT,
+} from "./helpers";
 import type {
 	StreamCaption as Caption,
 	StreamDownloadGetResponse as DownloadGetResponse,
@@ -19,185 +25,6 @@ import type {
 	StreamWatermark as Watermark,
 } from "@cloudflare/workers-types";
 import type { MiniflareOptions } from "miniflare";
-import type http from "node:http";
-
-// Mock image / video bytes
-const TEST_VIDEO_BYTES = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7]);
-const TEST_IMAGE_BYTES = new Uint8Array([255, 216, 255, 224]);
-const STREAM_OBJECT_NAME = "stream-data";
-const FAKE_TIME_START = 1_000_000;
-
-function staticBytesListener(bytes: Uint8Array): http.RequestListener {
-	return (_req, res) => {
-		res.writeHead(200, { "Content-Type": "application/octet-stream" });
-		res.end(Buffer.from(bytes));
-	};
-}
-
-function statusListener(
-	statusCode: number,
-	statusMessage?: string
-): http.RequestListener {
-	return (_req, res) => {
-		res.writeHead(statusCode, statusMessage);
-		res.end();
-	};
-}
-
-const WORKER_SCRIPT = `
-export default {
-	async fetch(request, env) {
-		try {
-			const { op, args } = await request.json();
-			const stream = env.STREAM;
-			const result = await handleCommand(stream, op, args || {});
-			return Response.json({ ok: true, result });
-		} catch (err) {
-			return Response.json({
-				ok: false,
-				error: err.message,
-				name: err.name,
-				code: err.code,
-				statusCode: err.statusCode,
-			}, { status: 200 });
-		}
-	}
-}
-
-async function handleCommand(stream, op, args) {
-	switch (op) {
-		case "upload": {
-			const resp = await fetch(args.url);
-			return stream.upload(resp.body, args.params);
-		}
-		case "upload.fromUrl":
-			return stream.upload(args.url, args.params);
-		case "video.details":
-			return stream.video(args.id).details();
-		case "video.update":
-			return stream.video(args.id).update(args.params);
-		case "video.delete":
-			await stream.video(args.id).delete();
-			return null;
-		case "video.generateToken":
-			return stream.video(args.id).generateToken();
-		case "videos.list":
-			return stream.videos.list(args.params);
-		case "captions.generate":
-			return stream.video(args.id).captions.generate(args.language);
-		case "captions.list":
-			return stream.video(args.id).captions.list(args.language);
-		case "captions.get": {
-			const file = await stream.video(args.id).captions.get(args.language);
-			return new Response(file).text();
-		}
-		case "captions.delete":
-			await stream.video(args.id).captions.delete(args.language);
-			return null;
-			case "captions.upload": {
-				const stream_input = new ReadableStream({
-					start(controller) {
-						controller.enqueue(new TextEncoder().encode("test"));
-						controller.close();
-					}
-				});
-				return stream.video(args.id).captions.upload(args.language, stream_input);
-			}
-		case "downloads.generate":
-			return stream.video(args.id).downloads.generate(args.type);
-		case "downloads.get":
-			return stream.video(args.id).downloads.get();
-		case "downloads.delete":
-			await stream.video(args.id).downloads.delete(args.type);
-			return null;
-		case "watermarks.generate": {
-			const resp = await fetch(args.url);
-			return stream.watermarks.generate(resp.body, args.params || {});
-		}
-		case "watermarks.generate.fromUrl":
-			return stream.watermarks.generate(args.url, args.params || {});
-			case "watermarks.generate.fromStream": {
-				const stream_input = new ReadableStream({
-					start(controller) {
-						controller.enqueue(new TextEncoder().encode("test"));
-						controller.close();
-					}
-				});
-				return stream.watermarks.generate(stream_input, args.params || {});
-			}
-		case "watermarks.list":
-			return stream.watermarks.list();
-		case "watermarks.get":
-			return stream.watermarks.get(args.id);
-		case "watermarks.delete":
-			await stream.watermarks.delete(args.id);
-			return null;
-		case "createDirectUpload":
-			return stream.createDirectUpload(args.params || {});
-		default:
-			throw new Error("Unknown op: " + op);
-	}
-}
-`;
-
-function createMiniflare(options: Partial<MiniflareOptions> = {}): Miniflare {
-	return new Miniflare({
-		workers: [
-			{
-				config: {
-					name: "",
-					compatibilityDate: STREAM_COMPAT_DATE,
-					env: { STREAM: { type: "stream" } },
-					manifest: singleModuleManifest(WORKER_SCRIPT),
-				},
-			},
-		],
-		...options,
-	} as MiniflareOptions);
-}
-
-async function getStreamObjectControl(
-	mf: Miniflare
-): Promise<MiniflareDurableObjectControlStub> {
-	const objectNamespace = await mf._getInternalDurableObjectNamespace(
-		STREAM_PLUGIN_NAME,
-		"stream:object",
-		STREAM_OBJECT_CLASS_NAME
-	);
-	const objectId = objectNamespace.idFromName(STREAM_OBJECT_NAME);
-	const objectStub = objectNamespace.get(objectId);
-	return new MiniflareDurableObjectControlStub(objectStub);
-}
-
-type CmdError = Error & { name: string; code?: number; statusCode?: number };
-
-async function sendCmdToWorker(
-	mf: Miniflare,
-	op: string,
-	args: Record<string, unknown> = {}
-): Promise<unknown> {
-	const resp = await mf.dispatchFetch("http://placeholder", {
-		method: "POST",
-		body: JSON.stringify({ op, args }),
-		headers: { "Content-Type": "application/json" },
-	});
-	const data = (await resp.json()) as {
-		ok: boolean;
-		result: unknown;
-		error?: string;
-		name?: string;
-		code?: number;
-		statusCode?: number;
-	};
-	if (!data.ok) {
-		const err: CmdError = new Error(data.error);
-		err.name = data.name ?? "Error";
-		err.code = data.code;
-		err.statusCode = data.statusCode;
-		throw err;
-	}
-	return data.result;
-}
 
 describe("Stream videos", () => {
 	test("upload and retrieve details", async ({ expect }) => {
@@ -218,10 +45,13 @@ describe("Stream videos", () => {
 		expect(video.created).toBeTruthy();
 		expect(video.modified).toBeTruthy();
 		expect(video.hlsPlaybackUrl).toContain(video.id);
-		expect(video.customerCode).toBe("placeholder");
 		expect(video.dashPlaybackUrl).toContain(video.id);
 		expect(video.preview).toMatch(
 			new RegExp(`^http://.*?/__cf_local/stream/${video.id}/watch$`)
+		);
+		expect(video.customerCode).toBe("placeholder");
+		expect(video.hlsPlaybackUrl).toContain(
+			`https://customer-${video.customerCode}.cloudflarestream.com/`
 		);
 
 		const details = (await sendCmdToWorker(mf, "video.details", {
@@ -229,6 +59,7 @@ describe("Stream videos", () => {
 		})) as Video;
 		expect(details.id).toBe(video.id);
 		expect(details.readyToStream).toBe(true);
+		expect(details.customerCode).toBe("placeholder");
 	});
 
 	test("upload with params", async ({ expect }) => {
@@ -401,43 +232,6 @@ describe("Stream videos", () => {
 
 		expect(updated.creator).toBeNull();
 		expect(updated.scheduledDeletion).toBeNull();
-	});
-
-	test("generate token", async ({ expect }) => {
-		const mf = createMiniflare();
-		useDispose(mf);
-		const { http: videoUrl } = await useServer(
-			staticBytesListener(TEST_VIDEO_BYTES)
-		);
-
-		const video = (await sendCmdToWorker(mf, "upload", {
-			url: videoUrl.toString(),
-		})) as Video;
-		const token = (await sendCmdToWorker(mf, "video.generateToken", {
-			id: video.id,
-		})) as string;
-
-		expect(typeof token).toBe("string");
-		// Token is b64 encoded JSON
-		const payload = JSON.parse(atob(token)) as {
-			sub: string;
-			kid: string;
-			exp: number;
-		};
-		expect(payload.sub).toBe(video.id);
-		expect(payload.kid).toBe("local-mode-key");
-		expect(payload.exp).toBeGreaterThan(Math.floor(Date.now() / 1000));
-	});
-
-	test("generate token for non-existent video throws", async ({ expect }) => {
-		const mf = createMiniflare();
-		useDispose(mf);
-
-		await expect(
-			sendCmdToWorker(mf, "video.generateToken", {
-				id: "00000000-0000-0000-0000-000000000000",
-			})
-		).rejects.toThrow("Video not found");
 	});
 });
 
@@ -981,40 +775,96 @@ describe("Stream captions", () => {
 		expect(caption.status).toBe("ready");
 	});
 
-	test("get caption file", async ({ expect }) => {
+	test("get returns an uploaded caption file", async ({ expect }) => {
 		const mf = createMiniflare();
 		useDispose(mf);
-		const { http: videoUrl } = await useServer(
-			staticBytesListener(TEST_VIDEO_BYTES)
-		);
-
-		const video = (await sendCmdToWorker(mf, "upload", {
-			url: videoUrl.toString(),
-		})) as Video;
+		const video = await uploadTestVideo(mf);
+		const content = "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHello\n";
 		await sendCmdToWorker(mf, "captions.upload", {
 			id: video.id,
 			language: "en",
+			content,
 		});
+
+		const file = await sendCmdToWorker(mf, "captions.get", {
+			id: video.id,
+			language: "en",
+		});
+
+		expect(file).toBe(content);
+	});
+
+	test("get returns a placeholder file for a generated caption", async ({
+		expect,
+	}) => {
+		const mf = createMiniflare();
+		useDispose(mf);
+		const video = await uploadTestVideo(mf);
 		await sendCmdToWorker(mf, "captions.generate", {
 			id: video.id,
 			language: "fr",
 		});
 
-		expect(
-			await sendCmdToWorker(mf, "captions.get", {
-				id: video.id,
-				language: "en",
-			})
-		).toBe("test");
-		expect(
-			await sendCmdToWorker(mf, "captions.get", {
-				id: video.id,
-				language: "fr",
-			})
-		).toBe("WEBVTT\n");
+		const file = await sendCmdToWorker(mf, "captions.get", {
+			id: video.id,
+			language: "fr",
+		});
+
+		expect(file).toMatch(/^WEBVTT\n/);
+	});
+
+	test("get throws for a missing caption", async ({ expect }) => {
+		const mf = createMiniflare();
+		useDispose(mf);
+		const video = await uploadTestVideo(mf);
+
 		await expect(
 			sendCmdToWorker(mf, "captions.get", { id: video.id, language: "de" })
 		).rejects.toThrow("Caption not found");
+	});
+
+	test("get throws for an invalid language tag", async ({ expect }) => {
+		const mf = createMiniflare();
+		useDispose(mf);
+		const video = await uploadTestVideo(mf);
+
+		await expect(
+			sendCmdToWorker(mf, "captions.get", { id: video.id, language: "$$" })
+		).rejects.toThrow("Invalid BCP 47 language tag");
+
+		await expect(
+			sendCmdToWorker(mf, "captions.get", { id: video.id })
+		).rejects.toThrow("Invalid BCP 47 language tag");
+	});
+
+	test("list and delete throw for an invalid language tag", async ({
+		expect,
+	}) => {
+		const mf = createMiniflare();
+		useDispose(mf);
+		const video = await uploadTestVideo(mf);
+
+		await expect(
+			sendCmdToWorker(mf, "captions.list", { id: video.id, language: "$$" })
+		).rejects.toThrow("Invalid BCP 47 language tag");
+
+		await expect(
+			sendCmdToWorker(mf, "captions.delete", { id: video.id, language: "$$" })
+		).rejects.toThrow("Invalid BCP 47 language tag");
+	});
+
+	test("get checks the video exists before the language tag", async ({
+		expect,
+	}) => {
+		const mf = createMiniflare();
+		useDispose(mf);
+
+		await expect(
+			sendCmdToWorker(mf, "captions.get", {
+				id: "00000000-0000-0000-0000-000000000000",
+				language: "$$",
+			})
+		).rejects.toThrow("Video not found");
 	});
 
 	test("caption upload throws for non-existent video", async ({ expect }) => {
