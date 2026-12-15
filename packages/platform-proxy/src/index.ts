@@ -1,10 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { loadAndParseConfig } from "@cloudflare/config";
 import { maybeStartOrUpdateRemoteProxySession } from "@cloudflare/remote-bindings";
-import { removeDir } from "@cloudflare/workers-utils";
 import { loadDevVars, loadEnv } from "@cloudflare/workers-utils/local-env";
 import { Miniflare, resolveLocalBindings } from "miniflare";
 import { getRemoteBindingsAuth } from "./auth";
@@ -129,12 +128,13 @@ export async function getPlatformProxy<
 				{ cliDisplayName: "cf", logger: remoteBindingsLogger }
 			)
 		: null;
-	// An empty directory, so the assets binding answers every request with a 404 rather than
-	// serving files that may differ from the ones the dev server serves
+	// A directory that doesn't exist: Miniflare then serves an empty one from its own temporary
+	// directory, so the assets binding answers every request with a 404 rather than serving
+	// files that may differ from the ones the dev server serves
 	const assetsDirectory = Object.values(env).some(
 		(binding) => binding.type === "assets"
 	)
-		? await mkdtemp(path.join(os.tmpdir(), "platform-proxy-assets-"))
+		? path.join(os.tmpdir(), `platform-proxy-no-assets-${randomUUID()}`)
 		: undefined;
 
 	const mf = new Miniflare({
@@ -182,9 +182,6 @@ export async function getPlatformProxy<
 			await mf.dispose();
 		} finally {
 			await remoteProxySession?.session.dispose();
-			if (assetsDirectory !== undefined) {
-				await removeDir(assetsDirectory);
-			}
 		}
 	};
 
