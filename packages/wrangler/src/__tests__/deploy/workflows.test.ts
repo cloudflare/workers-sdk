@@ -1403,42 +1403,47 @@ describe("deploy", () => {
 			`);
 		});
 
-		it("should error when deploying a workflow with a type that references an external script", async ({
-			expect,
-		}) => {
-			writeWranglerConfig({
-				main: "index.js",
-				name: "this-script",
-				workflows: [
-					{
-						binding: "WORKFLOW",
-						name: "my-workflow",
-						class_name: "MyWorkflow",
-						script_name: "another-script",
-						type: "example",
-					},
-				],
-			});
+		it.for([
+			{ key: "limits", value: { steps: 5000 } },
+			{ key: "concurrency", value: { limit: 10 } },
+			{ key: "schedules", value: "0 * * * *" },
+			{ key: "default_retention", value: { success_retention: "3 days" } },
+			{ key: "jurisdiction", value: "eu" },
+			{ key: "type", value: "example" },
+		])(
+			"should refuse $key on a binding to another Worker's Workflow before uploading",
+			async ({ key, value }, { expect }) => {
+				writeWranglerConfig({
+					main: "index.js",
+					name: "this-script",
+					workflows: [
+						{
+							binding: "WORKFLOW",
+							name: "my-workflow",
+							class_name: "MyWorkflow",
+							script_name: "another-script",
+							[key]: value,
+						},
+					],
+				});
+				await fs.promises.writeFile("index.js", "export default {};");
 
-			mockSubDomainRequest();
-			mockUploadWorkerRequest({
-				expectedScriptName: "this-script",
-				expectedBindings: [
-					{
-						type: "workflow",
-						name: "WORKFLOW",
-						workflow_name: "my-workflow",
-						class_name: "MyWorkflow",
-						script_name: "another-script",
-					},
-				],
-			});
-			await fs.promises.writeFile("index.js", "export default {};");
+				const scriptRequests: string[] = [];
+				msw.use(
+					http.all("*/accounts/:accountId/workers/scripts/*", ({ request }) => {
+						scriptRequests.push(`${request.method} ${request.url}`);
+						return HttpResponse.json(createFetchResult(null, false), {
+							status: 500,
+						});
+					})
+				);
 
-			await expect(runWrangler("deploy")).rejects.toThrow(
-				'Workflow "my-workflow" has "type" configured but references external script "another-script". Configure type on the worker that defines the workflow.'
-			);
-		});
+				await expect(runWrangler("deploy")).rejects.toThrow(
+					`Workflow "my-workflow" has "${key}" configured but references external script "another-script". Configure ${key} on the worker that defines the workflow.`
+				);
+				expect(scriptRequests).toEqual([]);
+			}
+		);
 
 		it("should error when deploying a workflow with limits that references an external script", async ({
 			expect,

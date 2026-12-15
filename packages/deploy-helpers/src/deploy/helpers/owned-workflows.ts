@@ -59,6 +59,39 @@ export function getWorkflowsOwnedByScript(
 }
 
 /**
+ * Checks that no `workflows` binding to another script's Workflow configures it,
+ * since only the script that defines a Workflow deploys its settings. Like
+ * {@link validateOwnedWorkflowDeclarations}, this depends on the name the
+ * script is deployed under, so it runs before upload rather than during config
+ * validation.
+ *
+ * @param config - The Worker config
+ * @param scriptName - The name of the script being deployed
+ * @throws {UserError} If a binding to another script's Workflow sets a setting
+ */
+export function validateExternalWorkflowSettings(
+	config: Pick<Config, "workflows">,
+	scriptName: string
+): void {
+	for (const workflow of config.workflows ?? []) {
+		if (isWorkflowDefinedInThisScript(workflow, scriptName)) {
+			continue;
+		}
+		for (const key of [...WORKFLOW_SETTING_KEYS, "type"] as const) {
+			if (workflow[key]) {
+				throw new UserError(
+					`Workflow "${workflow.name}" has "${key}" configured but references external script "${workflow.script_name}". ` +
+						`Configure ${key} on the worker that defines the workflow.`,
+					{
+						telemetryMessage: `triggers deploy workflow ${key} external script`,
+					}
+				);
+			}
+		}
+	}
+}
+
+/**
  * Checks that each `workflows` binding owned by this script only binds the
  * `workflow` export of the same name: same class, and no settings, since the
  * export holds them. Also checks that no binding to another script's Workflow
