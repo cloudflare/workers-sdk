@@ -12,6 +12,7 @@ export type RunOptions = {
 	startText?: string;
 	doneText?: string | ((output: string) => string);
 	silent?: boolean;
+	ignoreStdin?: boolean;
 	captureOutput?: boolean;
 	useSpinner?: boolean;
 	env?: NodeJS.ProcessEnv;
@@ -32,6 +33,7 @@ type PrintOptions<T> = {
  *
  * @param command - The command to run as an array of strings
  * @param opts.silent - Should the command's stdout and stderr be dispalyed to the user
+ * @param opts.ignoreStdin - Run the command without attaching the parent's input.
  * @param opts.captureOutput - Should the output of the command the returned as a string.
  * @param opts.env - An object of environment variables to be injected when running the command
  * @param opts.cwd - The directory in which the command should be run
@@ -53,10 +55,13 @@ export const runCommand = async (
 		promise() {
 			const [executable, ...args] = command;
 			const abortController = new AbortController();
+			const outputMode = opts.silent ? "pipe" : "inherit";
 			const cmd = spawn(executable, [...args], {
 				// TODO: ideally inherit stderr, but npm install uses this for warnings
 				// stdio: [ioMode, ioMode, "inherit"],
-				stdio: opts.silent ? "pipe" : "inherit",
+				stdio: opts.ignoreStdin
+					? ["ignore", outputMode, outputMode]
+					: outputMode,
 				env: {
 					...process.env,
 					...opts.env,

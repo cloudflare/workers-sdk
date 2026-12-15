@@ -1,7 +1,7 @@
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { runCommand } from "@cloudflare/cli-shared-helpers/command";
-import { removeDir } from "@cloudflare/workers-utils";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { describe, it, vi } from "vitest";
 import {
@@ -18,7 +18,6 @@ describe("copyExistingWorkerFiles", () => {
 
 	it("keeps Wrangler output visible when downloading an existing Worker", async ({
 		expect,
-		onTestFinished,
 	}) => {
 		const existingScript = "existing-worker";
 		const projectPath = process.cwd();
@@ -31,7 +30,6 @@ describe("copyExistingWorkerFiles", () => {
 			if (!downloadPath) {
 				throw new Error("Expected a temporary download directory");
 			}
-			onTestFinished(() => removeDir(downloadPath));
 			expect(command).toEqual(
 				expect.arrayContaining([
 					"--from-dash",
@@ -40,8 +38,13 @@ describe("copyExistingWorkerFiles", () => {
 				])
 			);
 			expect(options.silent).toBe(false);
+			expect(options.ignoreStdin).toBe(true);
 			const workerPath = join(downloadPath, existingScript);
-			await mkdir(join(workerPath, "src"), { recursive: true });
+			await mkdir(join(workerPath, "src", "lib"), { recursive: true });
+			await writeFile(
+				join(workerPath, "src", "lib", "nested.js"),
+				"export {};"
+			);
 			await writeFile(
 				join(workerPath, "src", "index.js"),
 				"export default {};"
@@ -57,6 +60,36 @@ describe("copyExistingWorkerFiles", () => {
 		expect(await readFile(join(projectPath, "wrangler.jsonc"), "utf8")).toBe(
 			"{}"
 		);
+		expect(
+			await readFile(join(projectPath, "src", "lib", "nested.js"), "utf8")
+		).toBe("export {};");
+	});
+
+	it("preserves an existing config and cleans up the copied sources", async ({
+		expect,
+	}) => {
+		const projectPath = process.cwd();
+		const configPath = join(projectPath, "wrangler.jsonc");
+		const existingScript = "existing-worker";
+		await writeFile(configPath, '{"name":"keep-me"}');
+		vi.mocked(runCommand).mockImplementationOnce(async (_command, options) => {
+			if (!options?.cwd) {
+				throw new Error("Expected a temporary download directory");
+			}
+			const source = join(options.cwd, existingScript);
+			await mkdir(join(source, "src"), { recursive: true });
+			await writeFile(join(source, "src", "index.js"), "export default {};");
+			await writeFile(join(source, "wrangler.jsonc"), "{}");
+			return "";
+		});
+		await expect(
+			copyExistingWorkerFiles({
+				args: { existingScript },
+				project: { path: projectPath },
+			} as C3Context)
+		).rejects.toMatchObject({ code: "EEXIST" });
+		expect(existsSync(join(projectPath, "src"))).toBe(false);
+		expect(await readFile(configPath, "utf8")).toBe('{"name":"keep-me"}');
 	});
 });
 

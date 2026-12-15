@@ -1,10 +1,11 @@
-import { existsSync } from "node:fs";
-import { cp, mkdtemp } from "node:fs/promises";
+import { constants, existsSync } from "node:fs";
+import { copyFile, mkdir, mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { updateStatus } from "@cloudflare/cli-shared-helpers";
 import { brandColor, dim } from "@cloudflare/cli-shared-helpers/colors";
 import { runCommand } from "@cloudflare/cli-shared-helpers/command";
+import { removeDir } from "@cloudflare/workers-utils";
 import { processArgument } from "helpers/args";
 import { detectPackageManager } from "helpers/packageManagers";
 import { chooseAccount, login } from "../../src/wrangler/accounts";
@@ -32,52 +33,76 @@ export async function copyExistingWorkerFiles(ctx: C3Context) {
 	// so run it (with -y) in a tempdir and copy the src files after
 	const tempdir = await mkdtemp(join(tmpdir(), "c3-wrangler-init--from-dash-"));
 	updateStatus("Downloading existing worker files", false);
-	await runCommand(
-		[
-			...dlx,
-			"wrangler@latest",
-			"init",
-			"--from-dash",
-			ctx.args.existingScript,
-			"-y",
-			"--no-delegate-c3",
-		],
-		{
-			silent: false,
-			cwd: tempdir, // use a tempdir because we don't want all the files
-			env: { CLOUDFLARE_ACCOUNT_ID: ctx.account?.id },
-		}
-	);
+	try {
+		await runCommand(
+			[
+				...dlx,
+				"wrangler@latest",
+				"init",
+				"--from-dash",
+				ctx.args.existingScript,
+				"-y",
+				"--no-delegate-c3",
+			],
+			{
+				silent: false,
+				ignoreStdin: true,
+				cwd: tempdir, // use a tempdir because we don't want all the files
+				env: { CLOUDFLARE_ACCOUNT_ID: ctx.account?.id },
+			}
+		);
+		await copyWorkerProject(
+			join(tempdir, ctx.args.existingScript),
+			ctx.project.path
+		);
+	} finally {
+		await removeDir(tempdir);
+	}
 	updateStatus(
 		`${brandColor("downloaded")} ${dim(
 			`existing "${ctx.args.existingScript}" worker files`
 		)}`
 	);
+}
 
-	// copy src/* files from the downloaded Worker
-	await cp(
-		join(tempdir, ctx.args.existingScript, "src"),
-		join(ctx.project.path, "src"),
-		{ recursive: true }
-	);
-
-	// copy wrangler config file from the downloaded Worker
+async function copyWorkerProject(source: string, destination: string) {
 	const configFiles = ["wrangler.jsonc", "wrangler.json", "wrangler.toml"];
-	let configFileCopied = false;
-
-	for (const configFile of configFiles) {
-		const sourcePath = join(tempdir, ctx.args.existingScript, configFile);
-		if (existsSync(sourcePath)) {
-			await cp(sourcePath, join(ctx.project.path, configFile));
-			configFileCopied = true;
-			break;
-		}
-	}
-
-	if (!configFileCopied) {
+	const configFile = configFiles.find((name) => existsSync(join(source, name)));
+	if (configFile === undefined) {
 		throw new Error(
 			`No wrangler configuration file found in downloaded worker. Expected one of: ${configFiles.join(", ")}`
 		);
+	}
+
+	const destSrc = join(destination, "src");
+	await mkdir(destSrc);
+	try {
+		await copyWorkerSources(join(source, "src"), destSrc);
+		await copyFile(
+			join(source, configFile),
+			join(destination, configFile),
+			constants.COPYFILE_EXCL
+		);
+	} catch (error) {
+		await removeDir(destSrc);
+		throw error;
+	}
+}
+
+async function copyWorkerSources(source: string, destination: string) {
+	for (const entry of await readdir(source, { withFileTypes: true })) {
+		const sourcePath = join(source, entry.name);
+		const destPath = join(destination, entry.name);
+		if (entry.isDirectory()) {
+			await mkdir(destPath);
+			await copyWorkerSources(sourcePath, destPath);
+		} else if (entry.isFile()) {
+			await copyFile(sourcePath, destPath, constants.COPYFILE_EXCL);
+		} else {
+			throw new Error(
+				`Unexpected entry in downloaded Worker: ${JSON.stringify(entry.name)}`
+			);
+		}
 	}
 }
 
