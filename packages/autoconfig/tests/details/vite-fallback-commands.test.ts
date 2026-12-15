@@ -968,4 +968,104 @@ export default { plugins: [cloudflare()] };`,
 		expect(details.devCommand).toBeUndefined();
 		expect(details.buildCommand).toBeUndefined();
 	});
+
+	it("resolves workspace Vite tooling for a nested Worker without its own package.json", async ({
+		expect,
+	}) => {
+		const binary = await seedProject();
+		await seed({
+			"package.json": JSON.stringify({
+				name: "bun-workspace-root",
+				workspaces: ["packages/*"],
+				devDependencies: {
+					"@cloudflare/vite-plugin": "beta",
+					vite: "8.1.0",
+				},
+			}),
+			"bun.lock": "",
+			"packages/api/package.json": JSON.stringify({ name: "api" }),
+			"packages/api/src/register/cloudflare.config.ts": "export default {};",
+			"packages/api/src/register/vite.config.ts": `import { cloudflare } from '@cloudflare/vite-plugin';
+export default { plugins: [cloudflare()] };`,
+		});
+		const projectPath = resolve("packages/api/src/register");
+		const details = await getDetailsForAutoConfig({
+			projectPath,
+			context,
+			target: "cf",
+		});
+
+		expect(details).toMatchObject({
+			configured: true,
+			projectPath,
+			workspaceRoot: process.cwd(),
+			packageManager: { type: "bun" },
+			framework: { id: "vite", supportsMode: true },
+			devCommand: `${invocation(binary)} dev`,
+			buildCommand: `${invocation(binary)} build`,
+		});
+		expect(details.nodeModulesPaths).toEqual([
+			resolve("packages/api/src/register/node_modules"),
+			resolve("packages/api/src/node_modules"),
+			resolve("packages/api/node_modules"),
+			resolve("packages/node_modules"),
+			resolve("node_modules"),
+		]);
+		expect(details.commandError).toBeUndefined();
+	});
+
+	it("does not opt unrelated or excluded nested Workers into workspace Vite tooling", async ({
+		expect,
+	}) => {
+		await seedProject();
+		await seed({
+			"package.json": JSON.stringify({
+				name: "bun-workspace-root",
+				workspaces: ["packages/*"],
+				devDependencies: {
+					"@cloudflare/vite-plugin": "beta",
+					vite: "8.1.0",
+				},
+			}),
+			"bun.lock": "",
+			"packages/api/package.json": JSON.stringify({ name: "api" }),
+			// Workspace member subdir without a Vite config
+			"packages/api/src/no-vite/cloudflare.config.ts": "export default {};",
+			// Directory outside any workspace member
+			"tools/register/cloudflare.config.ts": "export default {};",
+			"tools/register/vite.config.ts": `import { cloudflare } from '@cloudflare/vite-plugin';
+export default { plugins: [cloudflare()] };`,
+			// Nested package excluded by workspaces: ["packages/*"]
+			"packages/api/standalone/package.json": JSON.stringify({
+				name: "standalone",
+			}),
+			"packages/api/standalone/cloudflare.config.ts": "export default {};",
+			"packages/api/standalone/vite.config.ts": `import { cloudflare } from '@cloudflare/vite-plugin';
+export default { plugins: [cloudflare()] };`,
+		});
+
+		const noVite = await getDetailsForAutoConfig({
+			projectPath: resolve("packages/api/src/no-vite"),
+			context,
+			target: "cf",
+		});
+		expect(noVite.workspaceRoot).toBe(process.cwd());
+		expect(noVite.devCommand).toBeUndefined();
+		expect(noVite.buildCommand).toBeUndefined();
+
+		for (const subdir of ["tools/register", "packages/api/standalone"]) {
+			const projectPath = resolve(subdir);
+			const details = await getDetailsForAutoConfig({
+				projectPath,
+				context,
+				target: "cf",
+			});
+			expect(details.workspaceRoot).toBeUndefined();
+			expect(details.devCommand).toBeUndefined();
+			expect(details.buildCommand).toBeUndefined();
+			expect(details.nodeModulesPaths).toEqual([
+				resolve(projectPath, "node_modules"),
+			]);
+		}
+	});
 });

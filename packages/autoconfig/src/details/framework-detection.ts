@@ -229,26 +229,35 @@ async function detectEnclosingWorkspace(
 	fs.logger = context.logger;
 	const repositoryPath = find.up(".git", { cwd: projectPath });
 	const last = repositoryPath ? dirname(repositoryPath) : undefined;
+	// If the targeted directory has no package.json of its own (e.g. a nested
+	// Worker inside a workspace package), validate membership via its nearest
+	// containing package while keeping detection rooted at projectPath.
+	let membershipPath = existsSync(join(projectPath, "package.json"))
+		? projectPath
+		: undefined;
 	// walk.up() starts with the application directory, we skip it (via `slice(1)`)
 	// so that we only consider workspace roots that contain the application
 	const ancestorDirectories = walk.up(projectPath, { last }).slice(1);
 	for (const directory of ancestorDirectories) {
 		const packageJsonPath = join(directory, "package.json");
-		const packageJson = existsSync(packageJsonPath)
+		const hasPackageJson = existsSync(packageJsonPath);
+		const packageJson = hasPackageJson
 			? await fs.readJSON<{ workspaces?: unknown }>(packageJsonPath)
 			: undefined;
 		if (
-			!packageJson?.workspaces &&
-			!existsSync(join(directory, "pnpm-workspace.yaml"))
+			packageJson?.workspaces ||
+			existsSync(join(directory, "pnpm-workspace.yaml"))
 		) {
-			continue;
+			const project = new Project(fs, membershipPath ?? projectPath, directory)
+				.setEnvironment(process.env)
+				.setNodeVersion(process.version);
+			const workspace = await project.detectWorkspaces();
+			if (workspace && !workspace.isRoot) {
+				return project;
+			}
 		}
-		const project = new Project(fs, projectPath, directory)
-			.setEnvironment(process.env)
-			.setNodeVersion(process.version);
-		const workspace = await project.detectWorkspaces();
-		if (workspace && !workspace.isRoot) {
-			return project;
+		if (!membershipPath && hasPackageJson) {
+			membershipPath = directory;
 		}
 	}
 	return undefined;
