@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { cp, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { updateStatus } from "@cloudflare/cli-shared-helpers";
 import { brandColor, dim } from "@cloudflare/cli-shared-helpers/colors";
 import { runCommand } from "@cloudflare/cli-shared-helpers/command";
 import { processArgument } from "helpers/args";
@@ -30,6 +31,7 @@ export async function copyExistingWorkerFiles(ctx: C3Context) {
 	// `wrangler init --from-dash` bails if you opt-out of creating a package.json
 	// so run it (with -y) in a tempdir and copy the src files after
 	const tempdir = await mkdtemp(join(tmpdir(), "c3-wrangler-init--from-dash-"));
+	updateStatus("Downloading existing worker files", false);
 	await runCommand(
 		[
 			...dlx,
@@ -41,14 +43,15 @@ export async function copyExistingWorkerFiles(ctx: C3Context) {
 			"--no-delegate-c3",
 		],
 		{
-			silent: true,
+			silent: false,
 			cwd: tempdir, // use a tempdir because we don't want all the files
 			env: { CLOUDFLARE_ACCOUNT_ID: ctx.account?.id },
-			startText: "Downloading existing worker files",
-			doneText: `${brandColor("downloaded")} ${dim(
-				`existing "${ctx.args.existingScript}" worker files`
-			)}`,
 		}
+	);
+	updateStatus(
+		`${brandColor("downloaded")} ${dim(
+			`existing "${ctx.args.existingScript}" worker files`
+		)}`
 	);
 
 	// copy src/* files from the downloaded Worker

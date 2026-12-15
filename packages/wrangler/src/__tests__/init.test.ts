@@ -1452,6 +1452,54 @@ describe("init", () => {
 			expect(fs.readdirSync(sourceDir)).toEqual([]);
 		});
 
+		it("leaves the import untouched when wrangler.jsonc already exists", async ({
+			expect,
+		}) => {
+			const project = "isolinear-optical-chip";
+			const configPath = path.join(project, "wrangler.jsonc");
+			const existingConfig = '{"name":"existing-worker"}';
+			fs.mkdirSync(project);
+			fs.writeFileSync(configPath, existingConfig);
+
+			await expect(
+				runWrangler(`init --from-dash ${project} --no-delegate-c3`)
+			).rejects.toThrow("requires a new wrangler.jsonc");
+			expect(fs.existsSync(path.join(project, "src"))).toBe(false);
+			expect(fs.readFileSync(configPath, "utf8")).toBe(existingConfig);
+		});
+
+		it("uses the destination filesystem's case matching for module paths", async ({
+			expect,
+		}) => {
+			const project = "isolinear-optical-chip";
+			fs.mkdirSync(project);
+			fs.mkdirSync(path.join(project, "probe"));
+			const caseInsensitive = fs.existsSync(path.join(project, "Probe"));
+			const content = new FormData();
+			for (const name of ["index.js", "lib/one.js", "Lib/two.js"]) {
+				content.set(name, new File([name], name));
+			}
+			worker = makeWorker({ main: "index.js", id: project, content });
+
+			const result = runWrangler(
+				`init --from-dash ${project} --no-delegate-c3`
+			);
+			const source = path.join(project, "src");
+			if (caseInsensitive) {
+				await expect(result).rejects.toThrow("Conflicting Worker module paths");
+				expect(fs.existsSync(source)).toBe(false);
+				expect(fs.existsSync(path.join(project, "wrangler.jsonc"))).toBe(false);
+			} else {
+				await result;
+				expect(fs.readFileSync(path.join(source, "lib/one.js"), "utf8")).toBe(
+					"lib/one.js"
+				);
+				expect(fs.readFileSync(path.join(source, "Lib/two.js"), "utf8")).toBe(
+					"Lib/two.js"
+				);
+			}
+		});
+
 		it("should download multi-module source scripts from dashboard", async () => {
 			const fd = new FormData();
 			fd.set(

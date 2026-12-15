@@ -1,9 +1,10 @@
 import { lstat, mkdir, writeFile } from "node:fs/promises";
-import path, { dirname } from "node:path";
+import path from "node:path";
 import {
 	COMPLIANCE_REGION_CONFIG_UNKNOWN,
 	FatalError,
 	getC3CommandFromEnv,
+	removeDir,
 	UserError,
 } from "@cloudflare/workers-utils";
 import { NonZeroExitError, x } from "tinyexec";
@@ -101,7 +102,7 @@ export const init = createCommand({
 
 			const creationDir = path.join(process.cwd(), args.fromDash);
 
-			const { modules, config } = await downloadWorker(
+			const { modules, directories, config } = await downloadWorker(
 				accountId,
 				args.fromDash
 			);
@@ -111,6 +112,24 @@ export const init = createCommand({
 				throw new UserError("Choose a real directory for the Worker import.", {
 					telemetryMessage: "init from dash invalid destination",
 				});
+			}
+			const configPath = path.join(creationDir, "wrangler.jsonc");
+			const configExists = await lstat(configPath).then(
+				() => true,
+				(error: NodeJS.ErrnoException) => {
+					if (error.code === "ENOENT") {
+						return false;
+					}
+					throw error;
+				}
+			);
+			if (configExists) {
+				throw new UserError(
+					"The Worker import requires a new wrangler.jsonc.",
+					{
+						telemetryMessage: "init from dash config already exists",
+					}
+				);
 			}
 			const sourceDir = path.join(creationDir, "src");
 			try {
@@ -130,26 +149,41 @@ export const init = createCommand({
 
 			config.name = args.fromDash;
 
-			// writeFile in small batches (of 10) to not exhaust system file descriptors
-			for (const files of createBatches([...modules], 10)) {
-				await Promise.all(
-					files.map(async ([relativePath, file]) => {
-						const filepath = path.join(sourceDir, relativePath);
-						const directory = dirname(filepath);
-
-						await mkdir(directory, { recursive: true });
-						await writeFile(filepath, file.stream() as ReadableStream, {
-							flag: "wx",
-						});
-					})
-				);
+			try {
+				for (const directory of directories) {
+					await mkdir(path.join(sourceDir, directory)).catch((error) => {
+						throw dashboardPathWriteError(error, directory);
+					});
+				}
+				// writeFile in small batches (of 10) to not exhaust system file descriptors
+				for (const files of createBatches([...modules], 10)) {
+					const results = await Promise.allSettled(
+						files.map(async ([relativePath, file]) => {
+							try {
+								await writeFile(
+									path.join(sourceDir, relativePath),
+									file.stream() as ReadableStream,
+									{ flag: "wx" }
+								);
+							} catch (error) {
+								throw dashboardPathWriteError(error, relativePath);
+							}
+						})
+					);
+					const failure = results.find(
+						(result) => result.status === "rejected"
+					);
+					if (failure) {
+						throw failure.reason;
+					}
+				}
+				await writeFile(configPath, JSON.stringify(config, null, 2), {
+					flag: "wx",
+				});
+			} catch (error) {
+				await removeDir(sourceDir);
+				throw error;
 			}
-
-			await writeFile(
-				path.join(creationDir, "wrangler.jsonc"),
-				JSON.stringify(config, null, 2),
-				{ flag: "wx" }
-			);
 		} else {
 			logger.log(`🌀 Running ${replacementC3Command}...`);
 
@@ -231,7 +265,20 @@ export async function downloadWorker(accountId: string, workerName: string) {
 		);
 	}
 
-	return { modules: planDashboardFiles(entrypoint, parts, config), config };
+	return { ...planDashboardFiles(entrypoint, parts, config), config };
+}
+
+function dashboardPathConflict(relativePath: string) {
+	return new UserError(
+		`Conflicting Worker module paths at ${JSON.stringify(relativePath)}.`,
+		{ telemetryMessage: "init from dash conflicting module paths" }
+	);
+}
+
+function dashboardPathWriteError(error: unknown, relativePath: string) {
+	return (error as NodeJS.ErrnoException).code === "EEXIST"
+		? dashboardPathConflict(relativePath)
+		: error;
 }
 
 function dashboardModulePath(name: string): string {
@@ -261,7 +308,7 @@ function planDashboardFiles(
 	entrypoint: string,
 	parts: { key?: string; file: File }[],
 	config: RawConfig
-): Map<string, File> {
+) {
 	const partsByKey = Map.groupBy(parts, ({ key }) => key);
 	const bindingFiles = new Map<string, string>();
 	const modules = new Map<string, File>();
@@ -295,25 +342,20 @@ function planDashboardFiles(
 				: undefined;
 	}
 
-	const destinations = new Map<string, { name: string; directory: boolean }>();
+	const directories = new Set<string>();
 	for (const { key, file } of parts) {
 		const bindingFile = key === undefined ? undefined : bindingFiles.get(key);
 		const name = bindingFile ?? dashboardModulePath(file.name);
 		const segments = name.split("/");
-		for (let count = 1; count <= segments.length; count++) {
+		for (let count = 1; count < segments.length; count++) {
 			const prefix = segments.slice(0, count).join("/");
-			const canonical = prefix.normalize("NFC").toLowerCase();
-			const directory = count < segments.length;
-			const prior = destinations.get(canonical);
-			if (prior && (!directory || !prior.directory || prior.name !== prefix)) {
-				throw new UserError(
-					`Conflicting Worker module paths at ${JSON.stringify(prefix)}.`,
-					{
-						telemetryMessage: "init from dash conflicting module paths",
-					}
-				);
+			if (modules.has(prefix)) {
+				throw dashboardPathConflict(prefix);
 			}
-			destinations.set(canonical, { name: prefix, directory });
+			directories.add(prefix);
+		}
+		if (modules.has(name) || directories.has(name)) {
+			throw dashboardPathConflict(name);
 		}
 		modules.set(name, file);
 	}
@@ -327,5 +369,5 @@ function planDashboardFiles(
 		);
 	}
 	config.main = `src/${main}`;
-	return modules;
+	return { modules, directories };
 }

@@ -1,5 +1,6 @@
 ---
 "wrangler": patch
+"create-cloudflare": patch
 ---
 
 Match dashboard-import bindings to the files downloaded with the Worker
