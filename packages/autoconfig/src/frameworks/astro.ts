@@ -162,7 +162,7 @@ export class Astro extends Framework {
 				{
 					cwd: projectPath,
 					silent: true,
-					startText: "Installing adapter",
+					startText: "Installing the Cloudflare adapter",
 					doneText: `${brandColor("installed")} ${dim(
 						`via \`${packageManager.exec.join(" ")} astro add cloudflare\``
 					)}`,
