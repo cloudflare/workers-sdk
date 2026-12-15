@@ -7271,6 +7271,18 @@ const validatePreviewsConfig =
 			)(diagnostics, `${field}.workflows`, previews.workflows, undefined) &&
 			isValid;
 
+		// Preview deployments upload bindings only, so a Workflow's type would be ignored.
+		if (Array.isArray(previews.workflows)) {
+			for (const [index, workflow] of previews.workflows.entries()) {
+				if (hasProperty(workflow, "type")) {
+					diagnostics.errors.push(
+						`The field "${field}.workflows[${index}].type" is not supported in previews.`
+					);
+					isValid = false;
+				}
+			}
+		}
+
 		isValid =
 			validateBindingArray(envName, validateKVBinding)(
 				diagnostics,

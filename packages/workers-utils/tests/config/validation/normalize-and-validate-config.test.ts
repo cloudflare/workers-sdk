@@ -15605,6 +15605,28 @@ describe("normalizeAndValidateConfig()", () => {
 				);
 			});
 
+			it("should reject a Workflow type in previews but accept it at the top level", ({
+				expect,
+			}) => {
+				const workflow = {
+					binding: "MY_WORKFLOW",
+					name: "my-workflow",
+					class_name: "MyWorkflow",
+					type: "example",
+				};
+				const { diagnostics } = normalizeAndValidateConfig(
+					{ workflows: [workflow], previews: { workflows: [workflow] } },
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - The field "previews.workflows[0].type" is not supported in previews."
+				`);
+			});
+
 			it("should reject invalid targeted placement in previews config", ({
 				expect,
 			}) => {
