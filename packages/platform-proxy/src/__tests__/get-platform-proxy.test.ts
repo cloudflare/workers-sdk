@@ -100,15 +100,15 @@ describe("getPlatformProxy()", () => {
 		}
 	});
 
-	it("doesn't persist binding data when persist is false", async ({
+	it("doesn't persist binding data when persistState is false", async ({
 		expect,
 	}) => {
 		await seedConfig({ KV: { type: "kv" } });
 
-		const first = await getPlatformProxy<Env>({ persist: false });
+		const first = await getPlatformProxy<Env>({ persistState: false });
 		await first.env.KV.put("key", "value");
 		await first.dispose();
-		const second = await getPlatformProxy<Env>({ persist: false });
+		const second = await getPlatformProxy<Env>({ persistState: false });
 		try {
 			expect(await second.env.KV.get("key")).toBeNull();
 			expect(existsSync(".cloudflare")).toBe(false);
@@ -117,12 +117,11 @@ describe("getPlatformProxy()", () => {
 		}
 	});
 
-	it("leaves out the bindings it can't emulate, with a warning", async ({
+	it("leaves out bindings to the Worker's own code, with a warning", async ({
 		expect,
 	}) => {
 		await seedConfig({
 			GREETING: { type: "text", value: "hello" },
-			ASSETS: { type: "assets" },
 			COUNTER: {
 				type: "durable-object",
 				worker: "my-worker",
@@ -136,10 +135,24 @@ describe("getPlatformProxy()", () => {
 		try {
 			expect(Object.keys(env)).toEqual(["GREETING"]);
 			expect(std.warn).toMatchInlineSnapshot(`
-				"The platform proxy leaves out the \`ASSETS\` binding: the assets binding isn't supported yet.
-				The platform proxy leaves out the \`COUNTER\` binding: it refers to this Worker's own code, which the platform proxy doesn't run.
+				"The platform proxy leaves out the \`COUNTER\` binding: it refers to this Worker's own code, which the platform proxy doesn't run.
 				The platform proxy leaves out the \`API\` binding: it refers to this Worker's own code, which the platform proxy doesn't run."
 			`);
+		} finally {
+			await dispose();
+		}
+	});
+
+	it("answers every request to the assets binding with a 404", async ({
+		expect,
+	}) => {
+		await seedConfig({ ASSETS: { type: "assets" } });
+
+		const { env, dispose } = await getPlatformProxy<{ ASSETS: Fetcher }>();
+
+		try {
+			const response = await env.ASSETS.fetch("https://example.com/");
+			expect(response.status).toBe(404);
 		} finally {
 			await dispose();
 		}

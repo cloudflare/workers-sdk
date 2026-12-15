@@ -1,7 +1,10 @@
 import { existsSync } from "node:fs";
+import { mkdtemp } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { loadAndParseConfig } from "@cloudflare/config";
 import { maybeStartOrUpdateRemoteProxySession } from "@cloudflare/remote-bindings";
+import { removeDir } from "@cloudflare/workers-utils";
 import { loadDevVars, loadEnv } from "@cloudflare/workers-utils/local-env";
 import { Miniflare, resolveLocalBindings } from "miniflare";
 import { getRemoteBindingsAuth } from "./auth";
@@ -23,11 +26,11 @@ export type GetPlatformProxyOptions = {
 	/** The mode `cloudflare.config.ts` is evaluated in. Defaults to `development`. */
 	mode?: string;
 	/**
-	 * Whether and where to persist the bindings' data. Defaults to `.cloudflare/state/v3` in
-	 * the project directory, which the Cloudflare Vite plugin also uses, so both see the
-	 * same data.
+	 * Whether and where to persist the bindings' data, as the Cloudflare Vite plugin's
+	 * `persistState` option does, so both see the same data. Data is stored in a `v3`
+	 * directory under `path`, which defaults to `.cloudflare/state` in the project directory.
 	 */
-	persist?: boolean | { path: string };
+	persistState?: boolean | { path: string };
 	/**
 	 * Whether bindings configured with `dev.remote` connect to the real resources on your
 	 * account. Defaults to `true`.
@@ -77,7 +80,11 @@ export async function getPlatformProxy<
 >(
 	options: GetPlatformProxyOptions = {}
 ): Promise<PlatformProxy<Env, CfProperties>> {
-	const { mode = "development", remoteBindings = true } = options;
+	const {
+		mode = "development",
+		persistState = true,
+		remoteBindings = true,
+	} = options;
 	const configPath = path.resolve(options.configPath ?? "cloudflare.config.ts");
 	const configFile = path.basename(configPath);
 	if (!existsSync(configPath)) {
@@ -122,6 +129,13 @@ export async function getPlatformProxy<
 				{ cliDisplayName: "cf", logger: remoteBindingsLogger }
 			)
 		: null;
+	// An empty directory, so the assets binding answers every request with a 404 rather than
+	// serving files that may differ from the ones the dev server serves
+	const assetsDirectory = Object.values(env).some(
+		(binding) => binding.type === "assets"
+	)
+		? await mkdtemp(path.join(os.tmpdir(), "platform-proxy-assets-"))
+		: undefined;
 
 	const mf = new Miniflare({
 		workers: [
@@ -131,6 +145,10 @@ export async function getPlatformProxy<
 					compatibilityDate: worker.compatibilityDate,
 					compatibilityFlags: worker.compatibilityFlags,
 					env,
+					assets:
+						assetsDirectory === undefined
+							? undefined
+							: { directory: assetsDirectory },
 					// The proxy only provides bindings, so it runs none of the Worker's own code
 					manifest: {
 						mainModule: "index.mjs",
@@ -148,18 +166,22 @@ export async function getPlatformProxy<
 			},
 		],
 		resourcePersistencePath:
-			options.persist === false
+			persistState === false
 				? undefined
 				: path.resolve(
 						root,
-						typeof options.persist === "object"
-							? options.persist.path
-							: ".cloudflare/state/v3"
+						typeof persistState === "object"
+							? persistState.path
+							: ".cloudflare/state",
+						"v3"
 					),
 	});
 	const dispose = async () => {
 		await mf.dispose();
 		await remoteProxySession?.session.dispose();
+		if (assetsDirectory !== undefined) {
+			await removeDir(assetsDirectory);
+		}
 	};
 
 	let bindings: Env;
@@ -194,25 +216,18 @@ function getEmulatedBindings(
 	const env: NonNullable<ParsedWorkerConfig["env"]> = {};
 
 	for (const [name, binding] of Object.entries(worker.env ?? {})) {
-		let unsupported: string;
-		if (binding.type === "assets") {
-			unsupported = "the assets binding isn't supported yet";
-		} else if (
+		if (
 			(binding.type === "durable-object" ||
 				binding.type === "workflow" ||
 				binding.type === "worker") &&
 			binding.worker === worker.name
 		) {
-			unsupported =
-				"it refers to this Worker's own code, which the platform proxy doesn't run";
+			console.warn(
+				`The platform proxy leaves out the \`${name}\` binding: it refers to this Worker's own code, which the platform proxy doesn't run.`
+			);
 		} else {
 			env[name] = binding;
-			continue;
 		}
-
-		console.warn(
-			`The platform proxy leaves out the \`${name}\` binding: ${unsupported}.`
-		);
 	}
 
 	return env;
