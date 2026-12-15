@@ -226,7 +226,8 @@ export async function runAutoConfig(
 	}
 	const dryRunWorkerConfig = mergeWorkerConfig(
 		defaultWorkerConfig,
-		dryRunConfigurationResults.workerConfig
+		dryRunConfigurationResults,
+		autoConfigDetails
 	);
 	if (
 		target === "cf" &&
@@ -397,10 +398,13 @@ export async function runAutoConfig(
 		context,
 		wranglerConfig: autoConfigDetails.wranglerConfig,
 	});
-	const workerConfig = mergeWorkerConfig(
-		defaultWorkerConfig,
-		skipCloudflareConfig ? null : configurationResults.workerConfig
-	);
+	const workerConfig = skipCloudflareConfig
+		? null
+		: mergeWorkerConfig(
+				defaultWorkerConfig,
+				configurationResults,
+				autoConfigDetails
+			);
 
 	if (hasPackageJson) {
 		const existingPackageJson = JSON.parse(
@@ -717,51 +721,14 @@ function getCfPackagesToInstall(
  * @param options The setup options
  * @returns The setup results
  */
-async function configureFramework(
+function configureFramework(
 	details: { framework: Framework; staticSite?: StaticSite },
 	options: ConfigurationOptions
-): Promise<ConfigurationResults> {
-	const result = usesStaticSetup(details, options.target)
-		? await (details.framework.configureStaticSite?.(options) ??
+): Promise<ConfigurationResults> | ConfigurationResults {
+	return usesStaticSetup(details, options.target)
+		? (details.framework.configureStaticSite?.(options) ??
 				configureStaticSite(options))
-		: await details.framework.configure(options);
-
-	// Apply this before both the setup preview and the build. An entrypoint
-	// distinguishes a Worker serving assets from a site serving only assets.
-	const { workerConfig } = result;
-	if (
-		!workerConfig?.entrypoint ||
-		workerConfig.observability !== undefined ||
-		options.wranglerConfig?.configPath ||
-		options.wranglerConfig?.observability !== undefined ||
-		options.wranglerConfig?.upload_source_maps !== undefined ||
-		getDirWranglerJsonConfigPath(options.projectPath) ||
-		existsSync(resolve(options.projectPath, "cloudflare.config.ts"))
-	) {
-		return result;
-	}
-
-	const headSamplingRate = 0.05;
-	if (options.dryRun && !options.context.isNonInteractiveOrCI?.()) {
-		options.context.logger.log(
-			`After deployment, open Workers Observability to see logs, traces and Issues. Tracing samples ${headSamplingRate * 100}% of requests on average. Sampling is not a spending cap and usage charges may apply. https://developers.cloudflare.com/workers/observability/`
-		);
-	}
-
-	return {
-		...result,
-		workerConfig: {
-			...workerConfig,
-			// Observability already enables best-effort source maps. Generating
-			// upload_source_maps: true would make missing maps fatal.
-			observability: {
-				enabled: true,
-				logs: { enabled: true },
-				traces: { enabled: true, headSamplingRate },
-				issues: { enabled: true },
-			},
-		},
-	};
+		: details.framework.configure(options);
 }
 
 function isNextStaticExport({
@@ -792,16 +759,38 @@ function usesStaticSetup(
  * Applies the common Worker defaults to framework-provided configuration.
  *
  * @param defaultWorkerConfig The common Worker configuration defaults
- * @param workerConfig The framework-provided Worker configuration
+ * @param results The framework-provided configuration
+ * @param details The existing project settings
  * @returns The merged Worker configuration, or `null` when an external tool owns it
  */
 function mergeWorkerConfig(
 	defaultWorkerConfig: WorkerConfig,
-	workerConfig: Partial<WorkerConfig> | null
+	{ workerConfig, createsWranglerConfig }: ConfigurationResults,
+	{ projectPath, wranglerConfig }: AutoConfigDetails
 ): WorkerConfig | null {
-	return workerConfig === null
-		? null
-		: { ...defaultWorkerConfig, ...workerConfig };
+	if (workerConfig === null) {
+		return null;
+	}
+	const merged = { ...defaultWorkerConfig, ...workerConfig };
+	// A framework like Qwik writes its own config during setup. Account for it
+	// in the preview too, before the file exists.
+	if (
+		workerConfig.entrypoint &&
+		workerConfig.observability === undefined &&
+		!createsWranglerConfig &&
+		!wranglerConfig?.configPath &&
+		wranglerConfig?.observability === undefined &&
+		!getDirWranglerJsonConfigPath(projectPath) &&
+		!existsSync(resolve(projectPath, "cloudflare.config.ts"))
+	) {
+		merged.observability = {
+			enabled: true,
+			logs: { enabled: true },
+			traces: { enabled: true, headSamplingRate: 0.05 },
+			issues: { enabled: true },
+		};
+	}
+	return merged;
 }
 
 /**
@@ -900,9 +889,6 @@ export async function saveWranglerJsonc(
 		// Preserve the entire block, including opt-outs and export destinations.
 		observability:
 			existingWranglerConfig.observability ?? wranglerConfig.observability,
-		upload_source_maps:
-			existingWranglerConfig.upload_source_maps ??
-			wranglerConfig.upload_source_maps,
 	});
 
 	await writeFile(
@@ -1204,6 +1190,19 @@ export async function buildOperationsSummary(
 		logger.log("");
 	}
 
+	function logObservabilityNotice() {
+		const rate = workerConfig?.observability?.traces?.headSamplingRate;
+		if (
+			rate !== undefined &&
+			configurationResults.workerConfig?.observability === undefined &&
+			!context.isNonInteractiveOrCI?.()
+		) {
+			logger.log(
+				`After deployment, open Workers Observability to see logs, traces and Issues. Tracing samples ${rate * 100}% of requests on average. Sampling is not a spending cap and usage charges may apply. https://developers.cloudflare.com/workers/observability/`
+			);
+		}
+	}
+
 	// Setup keeps an existing cloudflare.config.ts, such as one cf migrate just wrote
 	if (
 		target === "cf" &&
@@ -1219,6 +1218,7 @@ export async function buildOperationsSummary(
 				)
 			)
 		);
+		logObservabilityNotice();
 		logger.log("");
 	}
 
@@ -1248,6 +1248,7 @@ export async function buildOperationsSummary(
 		logger.log(
 			"  " + JSON.stringify(wranglerConfig, null, 2).replace(/\n/g, "\n  ")
 		);
+		logObservabilityNotice();
 		logger.log("");
 	}
 

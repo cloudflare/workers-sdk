@@ -1743,6 +1743,44 @@ describe("runAutoConfig()", () => {
 		expect(readFileSync("tsconfig.json", "utf8")).toBe(tsconfig);
 	});
 
+	it("previews Qwik's own observability settings before its adapter writes wrangler.jsonc", async ({
+		expect,
+	}) => {
+		const observability = { enabled: true };
+		await seed({
+			"node_modules/@builder.io/qwik/package.json": JSON.stringify({
+				name: "@builder.io/qwik",
+				version: "1.10.0",
+			}),
+		});
+		vi.spyOn(cliCommand, "runCommand").mockImplementation(async () => {
+			await writeFile("wrangler.jsonc", JSON.stringify({ observability }));
+			return "";
+		});
+		const summary = await runAutoConfig(
+			{
+				configured: false,
+				projectPath: process.cwd(),
+				workerName: "qwik-app",
+				framework: getFrameworkClassInstance("qwik", "wrangler"),
+				outputDir: "dist",
+				packageManager: NpmPackageManager,
+			},
+			{
+				target: "wrangler",
+				context: createMockContext(),
+				skipConfirmations: true,
+				runBuild: false,
+				enableTargetCliInstallation: false,
+			}
+		);
+		expect(cliCommand.runCommand).toHaveBeenCalledOnce();
+		const saved = JSON.parse(readFileSync("wrangler.jsonc", "utf8"));
+		expect(saved.observability).toEqual(observability);
+		expect(summary.wranglerConfig?.observability).toEqual(saved.observability);
+		expect(std.out).not.toContain("5% of requests on average");
+	});
+
 	it.for(["wrangler", "cf"] as const)(
 		"persists observability for a new %s Worker before the first build",
 		async (target, { expect }) => {
@@ -1797,7 +1835,9 @@ describe("runAutoConfig()", () => {
 			expect(runCommand).toHaveBeenCalledOnce();
 			if (target === "wrangler") {
 				expect(summary.wranglerConfig?.observability).toEqual(observability);
-				expect(std.out).toContain("5% of requests on average");
+				expect(std.out).toMatch(
+					/"head_sampling_rate": 0.05.*5% of requests on average/s
+				);
 			} else {
 				expect(
 					summary.workerConfig?.observability?.traces?.headSamplingRate

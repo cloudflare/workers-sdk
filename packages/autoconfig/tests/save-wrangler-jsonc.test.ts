@@ -102,7 +102,6 @@ describe("autoconfig run - saveWranglerJsonc()", () => {
 			});
 			await saveWranglerJsonc(process.cwd(), {
 				observability: { enabled: true, issues: { enabled: true } },
-				upload_source_maps: !uploadSourceMaps,
 			});
 			const config = readWrittenConfig();
 			expect(config.observability).toEqual(observability);
