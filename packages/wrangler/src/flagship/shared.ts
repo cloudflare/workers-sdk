@@ -1,19 +1,7 @@
 import { JsonFriendlyFatalError, UserError } from "@cloudflare/workers-utils";
-import type { Condition, FlagType, Operator, Rule } from "./client";
-
-const OPERATORS: Operator[] = [
-	"equals",
-	"not_equals",
-	"greater_than",
-	"less_than",
-	"greater_than_or_equals",
-	"less_than_or_equals",
-	"contains",
-	"starts_with",
-	"ends_with",
-	"in",
-	"not_in",
-];
+import { OPERATORS } from "./operators";
+import type { Condition, FlagType, Rule } from "./client";
+import type { Operator } from "./operators";
 
 function invalid(message: string, telemetryMessage: string): never {
 	throw new UserError(message, { telemetryMessage });
@@ -496,6 +484,15 @@ function assertJsonCondition(value: unknown, spec: string): void {
 			"flagship rule-json invalid array value"
 		);
 	}
+	if (
+		(value.operator === "has" || value.operator === "not_has") &&
+		(value.value === null || typeof value.value === "object")
+	) {
+		invalid(
+			`Invalid --rule-json "${spec}". Expected condition "value" to be a string, number or boolean (not null, an array or an object) for ${value.operator}.`,
+			"flagship rule-json invalid scalar value"
+		);
+	}
 }
 
 function assertJsonRollout(value: unknown, spec: string): void {
@@ -550,7 +547,7 @@ function assertNoUnknownKeys(
 }
 
 function isOperator(value: string): value is Operator {
-	return OPERATORS.includes(value as Operator);
+	return (OPERATORS as readonly string[]).includes(value);
 }
 
 // A string paired with a same-length "mask" in which characters inside quotes or
@@ -780,7 +777,18 @@ function parseConditionValue(raw: string, operator: Operator): unknown {
 	if (operator === "in" || operator === "not_in") {
 		return parseList(raw, operator);
 	}
-	return unquote(raw) ?? inferScalar(raw);
+	const unquoted = unquote(raw);
+	if (
+		(operator === "has" || operator === "not_has") &&
+		unquoted === undefined &&
+		(raw.startsWith("[") || raw.startsWith("{"))
+	) {
+		invalid(
+			`Invalid value "${raw}" for "${operator}". Expected a single value, not a list or object.`,
+			"flagship condition invalid scalar value"
+		);
+	}
+	return unquoted ?? inferScalar(raw);
 }
 
 function parseList(raw: string, operator: Operator): unknown[] {
