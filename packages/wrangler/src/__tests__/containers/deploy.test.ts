@@ -1165,7 +1165,7 @@ describe("wrangler deploy with containers", () => {
 		`);
 	});
 
-	it.for([
+	it.for<{ jurisdiction: "eu" | "fedramp" | "us"; registry: string }>([
 		{ jurisdiction: "eu", registry: "eu.registry.cloudflare.com" },
 		{ jurisdiction: "fedramp", registry: "frm.registry.cloudflare.com" },
 		{ jurisdiction: "us", registry: "us.registry.cloudflare.com" },
@@ -1198,7 +1198,8 @@ describe("wrangler deploy with containers", () => {
 				configuration: {
 					image: `${registry}/some-account-id/my-container@sha256:${"a".repeat(64)}`,
 				},
-				constraints: { jurisdiction },
+				// The generated API model predates `constraints.jurisdiction`.
+				constraints: { jurisdiction } as Application["constraints"],
 			});
 
 			await runWrangler("deploy index.js");
