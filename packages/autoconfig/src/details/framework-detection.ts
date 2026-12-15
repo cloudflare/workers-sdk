@@ -215,7 +215,8 @@ export async function detectFramework(
 /**
  * Finds workspace metadata without applying workspace-root-relative framework
  * commands or output directories to an application. Stops at a repository
- * boundary and only accepts workspaces that include the application.
+ * boundary and only accepts workspaces that include the application, either as
+ * a workspace package or as a directory inside one.
  *
  * @param projectPath Path to the application
  * @param context Autoconfig logging context
@@ -243,13 +244,45 @@ async function detectEnclosingWorkspace(
 		) {
 			continue;
 		}
-		const project = new Project(fs, projectPath, directory)
+		// The application may be a directory inside a workspace package, without a
+		// package.json of its own, so membership is checked through the package that
+		// contains it. Detection and commands stay rooted at the application.
+		const packagePath = findContainingPackage(projectPath, directory);
+		if (!packagePath) {
+			continue;
+		}
+		const project = new Project(fs, packagePath, directory)
 			.setEnvironment(process.env)
 			.setNodeVersion(process.version);
 		const workspace = await project.detectWorkspaces();
 		if (workspace && !workspace.isRoot) {
 			return project;
 		}
+	}
+	return undefined;
+}
+
+/**
+ * Finds the nearest directory, from the application up to but excluding the
+ * candidate workspace root, that has a package.json. Workspace packages are
+ * identified by their package.json, so this is the only directory that could
+ * be listed as the package containing the application.
+ *
+ * @param projectPath Path to the application
+ * @param workspaceRoot Path to the candidate workspace root
+ * @returns The containing package's directory, if there is one below the root
+ */
+function findContainingPackage(
+	projectPath: string,
+	workspaceRoot: string
+): string | undefined {
+	const root = resolve(workspaceRoot);
+	let directory = resolve(projectPath);
+	while (directory !== root && dirname(directory) !== directory) {
+		if (existsSync(join(directory, "package.json"))) {
+			return directory;
+		}
+		directory = dirname(directory);
 	}
 	return undefined;
 }
