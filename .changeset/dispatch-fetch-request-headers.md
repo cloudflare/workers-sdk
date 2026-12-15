@@ -3,6 +3,8 @@
 "@cloudflare/vite-plugin": patch
 ---
 
-Stop adding `Sec-Fetch-Mode: cors`, `Accept-Language: *` and default `Accept` and `User-Agent` headers to requests forwarded to the Worker
+Forward request headers as sent in Miniflare and the Vite plugin
 
-Under `vite dev` and `vite preview`, and through `Miniflare#dispatchFetch()`, a request without these headers reached the Worker with the defaults that Node.js `fetch()` adds. `Miniflare#dispatchFetch()` also replaced a `Sec-Fetch-Mode` sent by the caller with `cors`. The Worker now receives these headers only as the client sent them, as with `wrangler dev`, so checks based on fetch metadata (for example CSRF protection that enforces an origin only when `Sec-Fetch-Mode` is present) behave the same locally as when deployed.
+Previously, `vite dev`, `vite preview` and `Miniflare#dispatchFetch()` could add default `Accept`, `Accept-Language`, `Sec-Fetch-Mode` and `User-Agent` headers or add `Cache-Control: no-cache` and `Pragma: no-cache` to conditional requests. Workers now receive these headers as the client sent them, including any explicit `Sec-Fetch-Mode` value.
+
+`CoreHeaders.SEC_FETCH_MODE` is deprecated. Pass `Sec-Fetch-Mode` directly. Miniflare still strips the legacy `MF-Sec-Fetch-Mode` header before forwarding requests to the Worker.

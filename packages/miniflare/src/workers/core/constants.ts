@@ -54,6 +54,8 @@ export const CoreHeaders = {
 	ROUTE_OVERRIDE: "MF-Route-Override",
 	CF_BLOB: "MF-CF-Blob",
 	ACCESS_BLOB: "MF-Access-Blob",
+	/** @deprecated `dispatchFetch()` now forwards `Sec-Fetch-Mode` as sent. */
+	SEC_FETCH_MODE: "MF-Sec-Fetch-Mode",
 
 	// API Proxy
 	OP_SECRET: "MF-Op-Secret",

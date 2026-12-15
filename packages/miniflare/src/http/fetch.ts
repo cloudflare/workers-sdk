@@ -13,13 +13,16 @@ import type { UndiciHeaders } from "undici/types/dispatcher";
 
 const ignored = ["transfer-encoding", "connection", "keep-alive", "expect"];
 
-// `undici.fetch()` adds these request headers when they are absent and always
-// overwrites `Sec-Fetch-Mode` with the request's mode, as the Fetch spec
-// requires of a client. `Accept-Encoding` is also added, but the entry worker
-// normalises it for every request.
+// `undici.fetch()` supplies missing Accept, Accept-Language and User-Agent
+// headers on every request. It also adds Pragma and Cache-Control on conditional
+// requests (e.g. If-None-Match) and for some non-default cache modes.
+// On potentially trustworthy URLs (e.g. localhost), it overwrites Sec-Fetch-Mode
+// with the request's mode. The entry worker already normalises Accept-Encoding.
 const fetchDefaultedHeaders = [
 	"accept",
 	"accept-language",
+	"cache-control",
+	"pragma",
 	"sec-fetch-mode",
 	"user-agent",
 ];

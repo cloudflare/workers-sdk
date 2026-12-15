@@ -5049,35 +5049,54 @@ test("Miniflare: dispatchFetch() forwards request headers as sent", async ({
 					name: "",
 					compatibilityDate: "2025-05-01",
 					manifest: singleModuleManifest(`export default {
-			fetch(request) {
-				const names = ["accept", "accept-language", "sec-fetch-mode", "user-agent"];
-				return Response.json(Object.fromEntries(names.map((name) => [name, request.headers.get(name)])));
-			}
-		}`),
+						fetch(request) {
+							const url = new URL(request.url);
+							if (url.pathname === "/redirect") {
+								return Response.redirect(new URL("/", url));
+							}
+							const names = [
+								"accept", "accept-language", "cache-control", "if-none-match",
+								"mf-sec-fetch-mode", "pragma", "sec-fetch-mode", "user-agent"
+							];
+							return Response.json(Object.fromEntries(
+								[...request.headers].filter(([name]) => names.includes(name))
+							));
+						}
+					}`),
 				},
 			},
 		],
 	});
 	useDispose(mf);
 
-	// `undici.fetch()` would otherwise add `Accept: */*`, `Accept-Language: *`,
-	// `Sec-Fetch-Mode: cors` and its own `User-Agent`
-	let res = await mf.dispatchFetch("http://localhost/");
-	expect(await res.json()).toEqual({
-		accept: null,
-		"accept-language": null,
-		"sec-fetch-mode": null,
-		"user-agent": null,
+	const empty = await mf.dispatchFetch("http://localhost/");
+	expect(await empty.json()).toEqual({});
+
+	const conditional = { "if-none-match": '"abc"' };
+	const direct = await mf.dispatchFetch("http://localhost/", {
+		headers: conditional,
 	});
+	expect(await direct.json()).toEqual(conditional);
+
+	const redirected = await mf.dispatchFetch("http://localhost/redirect", {
+		headers: conditional,
+		redirect: "follow",
+	});
+	expect(await redirected.json()).toEqual(conditional);
 
 	const headers = {
+		...conditional,
 		accept: "text/html",
 		"accept-language": "en-GB",
+		"cache-control": "max-age=60",
+		pragma: "custom",
 		"sec-fetch-mode": "navigate",
 		"user-agent": "Test",
 	};
-	res = await mf.dispatchFetch("http://localhost/", { headers });
-	expect(await res.json()).toEqual(headers);
+	const explicit = await mf.dispatchFetch("http://localhost/", {
+		headers: { ...headers, "mf-sec-fetch-mode": "cors" },
+	});
+	expect(await explicit.json()).toEqual(headers);
 });
 
 test("Miniflare: CF-Connecting-IP is injected", async ({ expect }) => {
