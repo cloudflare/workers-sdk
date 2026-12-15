@@ -247,6 +247,8 @@ export function isHeadersLike(value: unknown): value is WorkerHeaders {
 		typeof (value as WorkerHeaders).get === "function"
 	);
 }
+
+/** Recognises requests across Node.js, undici and workerd implementations. */
 export function isRequestLike(value: unknown): value is WorkerRequest {
 	return (
 		hasStringTag(value, "Request") &&
@@ -254,6 +256,8 @@ export function isRequestLike(value: unknown): value is WorkerRequest {
 		isHeadersLike((value as WorkerRequest).headers)
 	);
 }
+
+/** Recognises responses across Node.js, undici and workerd implementations. */
 export function isResponseLike(value: unknown): value is WorkerResponse {
 	return (
 		hasStringTag(value, "Response") &&

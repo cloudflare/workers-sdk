@@ -14,7 +14,6 @@ import {
 	createHTTPReducers,
 	createHTTPRevivers,
 	isDurableObjectStub,
-	isFetcherFetch,
 	isHeadersLike,
 	isR2ObjectWriteHttpMetadata,
 	isRequestLike,
@@ -79,6 +78,14 @@ function isServiceTarget(target: NativeTarget | undefined): boolean {
 	return (
 		name === "Fetcher" || (name !== undefined && isDurableObjectStub(name))
 	);
+}
+
+/** Sockets, WebSocket upgrades and synchronous stub properties need the native proxy. */
+function isNativeServiceMember(target: NativeTarget, key: string): boolean {
+	if (key === "id" || key === "name") {
+		return isDurableObjectStub(target[kName]);
+	}
+	return (key === "fetch" || key === "connect") && isServiceTarget(target);
 }
 
 // Workers RPC proxies that aren't functions (e.g. for service bindings)
@@ -199,18 +206,22 @@ function restoreErrorName(error: unknown) {
  * `keepalive`, `mode`) are dropped, as Node.js rejects some with stream bodies.
  *
  * @param value Argument about to be sent over Cap'n Web
+ * @param state Tracks inline metadata and the streams sent separately
  * @param encodeBody Encodes a body like a stream argument
  * @returns Equivalent global instance, or `undefined` if `value` isn't one of
  * these types
  */
 function toGlobalHTTPObject(
 	value: object,
+	state: EncodeState,
 	encodeBody: (body: object) => unknown
 ): object | undefined {
 	if (isHeadersLike(value)) {
-		return value instanceof globalThis.Headers
+		const headers = [...value.entries()];
+		state.inlineSize += Buffer.byteLength(JSON.stringify(headers));
+		return Object.getPrototypeOf(value) === globalThis.Headers.prototype
 			? value
-			: new globalThis.Headers([...value.entries()]);
+			: new globalThis.Headers(headers);
 	}
 	let result: globalThis.Request | globalThis.Response;
 	if (isRequestLike(value)) {
@@ -226,6 +237,9 @@ function toGlobalHTTPObject(
 				`Invalid redirect value, must be one of "follow" or "manual"`
 			);
 		}
+		state.inlineSize += Buffer.byteLength(
+			JSON.stringify([value.method, value.url])
+		);
 		result = new globalThis.Request(value.url, {
 			method: value.method,
 			headers: [...value.headers.entries()],
@@ -235,6 +249,7 @@ function toGlobalHTTPObject(
 			duplex: value.body === null ? undefined : "half",
 		} as globalThis.RequestInit);
 	} else if (isResponseLike(value)) {
+		state.inlineSize += Buffer.byteLength(JSON.stringify(value.statusText));
 		result = new globalThis.Response(
 			(value.body && encodeBody(value.body)) as globalThis.ReadableStream,
 			{
@@ -246,24 +261,20 @@ function toGlobalHTTPObject(
 	} else {
 		return;
 	}
+	state.inlineSize += Buffer.byteLength(
+		JSON.stringify([...result.headers.entries()])
+	);
 	// Cap'n Web serialises `cf` if present
 	if ("cf" in value && value.cf !== undefined) {
+		state.inlineSize += Buffer.byteLength(JSON.stringify(value.cf) ?? "");
 		Object.defineProperty(result, "cf", { value: value.cf });
 	}
 	return result;
 }
 
-// Cap'n Web stub for `ProxyServer`'s main interface. `stub()` returns an
-// `RpcPromise`, so calls can be pipelined on the result without awaiting it.
-type ProxyRpcStub = {
-	[K in keyof ProxyRpcApi]: (
-		...args: Parameters<ProxyRpcApi[K]>
-	) => RpcPromise<unknown>;
-} & Disposable;
-
 // Cap'n Web session with `ProxyServer`, used for objects that speak Workers RPC
 class ProxyRpcSession {
-	readonly api: ProxyRpcStub;
+	readonly api: RpcStub<ProxyRpcApi>;
 	// Use `undici`'s `WebSocket` with our own dispatcher, rather than `ws` or
 	// the global `WebSocket`, so request mocking libraries (e.g. MSW) don't
 	// intercept the connection
@@ -286,11 +297,11 @@ class ProxyRpcSession {
 			},
 			dispatcher: this.#dispatcher,
 		});
-		this.api = newWebSocketRpcSession(
+		this.api = newWebSocketRpcSession<ProxyRpcApi>(
 			this.#webSocket as unknown as globalThis.WebSocket,
 			undefined,
 			{ limits: { maxMessageSize: Infinity } }
-		) as unknown as ProxyRpcStub;
+		);
 		// Cap'n Web queues calls until the WebSocket opens, and listens for
 		// "error"s to reject them
 		this.#webSocket.addEventListener("close", () => (this.#closed = true), {
@@ -363,14 +374,18 @@ interface EncodeState {
 	// Estimated serialised size of everything sent in the call's message
 	inlineSize: number;
 	// Stream arguments, and the splitters sent in their place
-	streams: [ReadableStream, TransformStream][];
+	streams: Map<ReadableStream, TransformStream>;
 	// Arrays and objects containing the value being encoded
 	ancestors: Set<object>;
 }
 
+type DynamicRpcStub = (RpcStub<unknown> | RpcPromise<unknown>) &
+	Record<string, RpcPromise<unknown>> &
+	((...args: unknown[]) => RpcPromise<unknown>);
+
 // Cap'n Web stub behind a Workers RPC proxy, shared with the proxy's finalizer
 interface RpcStubRef {
-	raw: any; // eslint-disable-line @typescript-eslint/no-explicit-any -- Cap'n Web stubs accept any property or call
+	raw: RpcStub<unknown> | RpcPromise<unknown>;
 	// Session `raw` was created on, if it's for a "heap" object. The "heap"
 	// outlives sessions, so these get a new stub if it closes.
 	session?: ProxyRpcSession;
@@ -599,13 +614,13 @@ class ProxyClientBridge {
 	} {
 		const state: EncodeState = {
 			inlineSize: 0,
-			streams: [],
+			streams: new Map(),
 			ancestors: new Set(),
 		};
 		const encodedArgs = args.map((arg) => this.#encode(arg, state));
 		if (state.inlineSize > MAX_INLINE_SIZE) {
 			throw new RangeError(
-				"Arguments sent to the Workers runtime from Node.js must be less than 32 MiB once serialised"
+				"Workers RPC arguments exceed Miniflare's estimated 31 MiB limit. Send large values as a ReadableStream instead."
 			);
 		}
 		return {
@@ -623,8 +638,12 @@ class ProxyClientBridge {
 		// Estimate the size of `value` in Cap'n Web's JSON messages, including a
 		// separator
 		state.inlineSize += 1;
-		if (typeof value === "string") {
+		if (typeof value === "string" || value instanceof URL) {
 			state.inlineSize += Buffer.byteLength(JSON.stringify(value));
+			return value;
+		}
+		if (value === undefined) {
+			state.inlineSize += '["undefined"]'.length;
 			return value;
 		}
 		if (
@@ -658,8 +677,13 @@ class ProxyClientBridge {
 			if (value.locked) {
 				throw new TypeError("Cannot send a locked ReadableStream");
 			}
+			if (state.streams.has(value)) {
+				throw new TypeError(
+					"Cannot send the same ReadableStream more than once in a single Workers RPC call"
+				);
+			}
 			const splitter = createChunkSplitter();
-			state.streams.push([value, splitter]);
+			state.streams.set(value, splitter);
 			return splitter.readable;
 		}
 		if (value instanceof Blob && !(value instanceof File)) {
@@ -675,7 +699,7 @@ class ProxyClientBridge {
 				);
 			return Object.defineProperty(blob, "stream", { value: stream });
 		}
-		const globalHTTPObject = toGlobalHTTPObject(value, (body) =>
+		const globalHTTPObject = toGlobalHTTPObject(value, state, (body) =>
 			this.#encode(body, state)
 		);
 		if (globalHTTPObject !== undefined) {
@@ -692,7 +716,7 @@ class ProxyClientBridge {
 		if (Array.isArray(value)) {
 			// Cap'n Web wraps arrays in another array
 			state.inlineSize += 4;
-			result = value.map((v) => this.#encode(v, state));
+			result = Array.from(value, (item) => this.#encode(item, state));
 		} else {
 			state.inlineSize += 2;
 			const record: Record<string, unknown> = {};
@@ -796,15 +820,14 @@ class RpcProxyHandler implements ProxyHandler<object> {
 		}
 	}
 
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Cap'n Web stubs accept any property or call
-	get #raw(): any {
+	get #raw() {
 		const { target } = this.options;
 		if (target !== undefined && this.ref.session?.closed) {
 			const session = this.bridge.session;
 			this.ref.raw = session.api.stub(target[kAddress]);
 			this.ref.session = session;
 		}
-		return this.ref.raw;
+		return this.ref.raw as DynamicRpcStub;
 	}
 
 	inspect = (_depth: number, options: util.InspectOptions) => {
@@ -817,11 +840,11 @@ class RpcProxyHandler implements ProxyHandler<object> {
 	};
 
 	#settle(): Promise<unknown> {
+		if (this.#poisoned) {
+			return Promise.reject(poisonedError());
+		}
 		this.ref.awaited = true;
-		this.#settled ??= this.#poisoned
-			? Promise.reject(poisonedError())
-			: this.#resolve();
-		return this.#settled;
+		return (this.#settled ??= this.#resolve());
 	}
 	async #resolve(): Promise<unknown> {
 		try {
@@ -866,9 +889,7 @@ class RpcProxyHandler implements ProxyHandler<object> {
 				? undefined
 				: this.#raw[Symbol.dispose];
 		}
-		// Ignore all other symbol properties, or `then()`s of stubs, which
-		// shouldn't be thenable
-		if (typeof key === "symbol" || key === "then") {
+		if (typeof key === "symbol" || key === "then" || key === "toJSON") {
 			return undefined;
 		}
 		// Cap'n Web stubs return their own methods for these (e.g. `dup()`,
@@ -879,23 +900,18 @@ class RpcProxyHandler implements ProxyHandler<object> {
 		}
 
 		const { target } = this.options;
-		if (target !== undefined) {
-			const name = target[kName];
-			// Handle these like native objects. See `isFetcherFetch()` and
-			// `isDurableObjectStub()` comments for why they're special.
+		if (target !== undefined && isNativeServiceMember(target, key)) {
 			const native = (this.#nativeHandler ??= new ProxyStubHandler(
 				this.bridge,
 				target
 			));
-			if (isFetcherFetch(name, key)) {
+			if (key === "fetch") {
 				return (...args: unknown[]) => {
 					this.#assertSafe();
 					return native.fetcherFetchCall(args);
 				};
 			}
-			if (isDurableObjectStub(name) && (key === "id" || key === "name")) {
-				return native.get({}, key, undefined);
-			}
+			return native.get({}, key, undefined);
 		}
 		return this.bridge.createRpcProxy(
 			{ raw: this.#raw[key] },
@@ -906,7 +922,9 @@ class RpcProxyHandler implements ProxyHandler<object> {
 	has(_target: object, key: string | symbol) {
 		// Like Cap'n Web stubs, any property may exist remotely
 		return (
-			typeof key === "string" && (this.options.isPromise || key !== "then")
+			typeof key === "string" &&
+			key !== "toJSON" &&
+			(this.options.isPromise || key !== "then")
 		);
 	}
 
@@ -1400,6 +1418,8 @@ class ProxyStubHandler<T extends object> implements ProxyHandler<T> {
 
 		return this.#parseAsyncResponse(resPromise);
 	}
+
+	/** Dispatches a binding's fetch directly so WebSocket upgrades survive. */
 	fetcherFetchCall(args: unknown[]) {
 		let userRequest: Request | globalThis.Request;
 		if (args[0] instanceof globalThis.Request) {

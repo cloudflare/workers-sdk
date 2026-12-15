@@ -184,14 +184,9 @@ export function decodeErrorPayload(response: {
 // there's no need to serialise the `Request`/`Response`: we just pass
 // everything to `dispatchFetch()` and return what that gives us.
 export function isFetcherFetch(targetName: string, key: string) {
-	// `DurableObject` and `WorkerRpc` are the internal names of `DurableObjectStub`:
-	// https://github.com/cloudflare/workerd/blob/62b9ceee4c94d2b238692397dc4f604fef84f474/src/workerd/api/actor.h#L86
-	// https://github.com/cloudflare/workerd/blob/62b9ceee4c94d2b238692397dc4f604fef84f474/src/workerd/api/worker-rpc.h#L30
 	return (
-		(targetName === "Fetcher" ||
-			targetName === "DurableObject" ||
-			targetName === "WorkerRpc") &&
-		key === "fetch"
+		key === "fetch" &&
+		(targetName === "Fetcher" || isDurableObjectStub(targetName))
 	);
 }
 // `R2Object#writeHttpMetadata()` is one of the few functions that mutates its

@@ -1,16 +1,18 @@
 # Miniflare API Proxy
 
-Miniflare provides methods for accessing bindings from Node.js, outside a
-`workerd` process. These are implemented by an API proxy that proxies accesses
-and calls to properties and methods over HTTP calls. The directory implements
-the client for this. The server is implemented as a Durable Object in
+Miniflare lets Node.js code use bindings that live in `workerd`. This directory
+implements the client. It uses HTTP for native APIs and a WebSocket for Workers
+RPC. Both connect to the same `ProxyServer` Durable Object in
 [`src/workers/core/proxy.worker.ts`](../../../workers/core/proxy.worker.ts).
 
 Using a Durable Object allows us to share references containing I/O objects like
 streams across requests. The Durable Object contains a "heap", mapping addresses
 to references. The "heap" is initialised with `globalThis` and `env`.
 
-The proxy client builds proxies for each object on the heap. Accessing a
+## Native APIs
+
+Some native methods, such as D1's `prepare()`, must return synchronously.
+The proxy client builds proxies for native objects on the heap. Accessing a
 property on a proxy will result in a synchronous `GET` operation to the proxy
 server. If the property is not a method, the value will be serialised back to
 the client. Note this may involve putting more references on the "heap".
@@ -32,33 +34,49 @@ unbuffered after the rest of the arguments. All function calls with
 assumption is required as synchronous operations block the main thread and
 prevent chunks from `ReadableStream`s being read.
 
-Objects that speak Workers RPC (service bindings, Durable Object stubs,
-`RpcTarget`s and functions) are the exception. Their proxies wrap
-[Cap'n Web](https://github.com/cloudflare/capnweb) stubs, over a WebSocket
-session with the `ProxyServer`. Calls, property accesses, promise pipelining
-and callbacks are forwarded by Cap'n Web, so these behave like Workers RPC and
-never block the main thread. For "heap" objects, only `fetch()`, which is sent
-with `dispatchFetch()` to support WebSockets, and Durable Object stubs'
-synchronous `id` and `name` properties are handled like native objects. Values
-follow Cap'n Web's rules, which differ slightly from Workers RPC (e.g. `Map`s
-and cyclic values can't be sent, and methods Cap'n Web stubs define themselves,
-like `map()`, can't be called). If the session closes (e.g. `workerd` closes it
-on receiving a message over 32 MiB), proxies for "heap" objects get new stubs
-on their next use, but stubs returned over the old session stay broken.
+## Workers RPC
+
+For service bindings, Durable Object stubs and the `RpcTarget`s and functions
+they return, the client wraps [Cap'n Web](https://github.com/cloudflare/capnweb)
+stubs. RPC methods and properties return promises without blocking Node.js
+while the Worker runs. This lets the Worker call functions passed from Node.js.
+It also allows promise pipelining: `await env.SVC.getCounter().increment()`
+sends both calls without waiting for the counter to come back first.
+
+Native operations on these bindings still use HTTP. `fetch()` uses
+`dispatchFetch()` to support WebSocket upgrades, `connect()` returns a socket
+synchronously, and Durable Object stubs expose synchronous `id` and `name`.
+
+Cap'n Web can't send `Map`, `Set`, `RegExp`, `File` or cyclic values. It drops
+keys such as `constructor` and reserves method names such as `map()`. The proxy
+also ignores `toJSON` so `JSON.stringify()` doesn't make a remote call.
+
+`workerd` closes the WebSocket on messages over 32 MiB. The client rejects
+calls whose estimated inline arguments exceed 31 MiB, counting bytes after
+base64 encoding and blobs by size. It splits large byte chunks from streams
+and HTTP bodies into 1 MiB chunks. A stream can appear only once per call,
+including as a body. The client starts reading streams only after the call is
+accepted, so a rejected call leaves them available for retry.
+
+The estimate doesn't cover everything, notably callback results. If a message
+closes the session, proxies for heap objects obtain fresh stubs on next use.
+Each session owns a separate copy of any runtime RPC stub on the heap. Methods
+saved from a proxy and stubs returned over the old session must be obtained again.
+
+## Errors and lifetime
 
 If the function call threw, or returned a `Promise` that rejected, the error
 will be serialised and re-thrown/rejected in the client. Note that the stack
 trace will be updated to reflect the calling location in the client, not the
 server.
 
-To prevent unbounded growth of the "heap", all proxies are registered with a
-`FinalizationRegistry`. When the proxy is garbage collected, a `FREE` operation
-will remove the corresponding "heap" entry allowing it to be garbage collected
-on the server too.
+The client uses a `FinalizationRegistry` to release references it owns. When a
+heap proxy is garbage collected, a `FREE` operation removes the corresponding
+entry on the server. Cap'n Web releases awaited call results itself.
 
 When `workerd` is restarted with `Miniflare#setOptions()` or stopped with
 `Miniflare#dispose()`, the Cap'n Web session is closed and all proxies are
-_poisoned_. Once a proxy is poisoned, it
-cannot be used, and must be recreated. Poisoned proxies are unregistered from
-the `FinalizationRegistry` too, as the addresses they point too will be invalid
+_poisoned_. Once a proxy is poisoned, it cannot be used and must be recreated.
+Poisoned proxies are unregistered from the `FinalizationRegistry` too, as the
+addresses they point to will be invalid
 and shouldn't be freed again.

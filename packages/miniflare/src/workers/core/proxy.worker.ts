@@ -139,6 +139,12 @@ function isRpc(value: unknown): boolean {
 	);
 }
 
+function isRpcStub(
+	value: unknown
+): value is workers.RpcStub<workers.RpcTarget> {
+	return value instanceof workers.RpcStub;
+}
+
 type Env = Record<string, unknown> & {
 	[CoreBindings.DATA_PROXY_SECRET]: ArrayBuffer;
 };
@@ -285,6 +291,10 @@ export class ProxyServer implements DurableObject {
 			for (const targetValue of targetHeader.split(",")) {
 				const targetAddress = parseInt(targetValue);
 				assert(!Number.isNaN(targetAddress));
+				const target = this.heap.get(targetAddress);
+				if (isRpcStub(target)) {
+					target[Symbol.dispose]();
+				}
 				this.heap.delete(targetAddress);
 			}
 			return new Response(null, { status: 204 });
@@ -490,8 +500,10 @@ class ProxyRpc extends RpcTarget implements ProxyRpcApi {
 		this.#heap = heap;
 	}
 
+	/** Gives the session its own disposable reference so the heap survives a disconnect. */
 	stub(address: number): unknown {
 		assert(this.#heap.has(address), "Attempted to use freed proxy");
-		return this.#heap.get(address);
+		const target = this.#heap.get(address);
+		return isRpcStub(target) ? target.dup() : target;
 	}
 }
