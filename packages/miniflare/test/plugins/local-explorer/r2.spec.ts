@@ -466,8 +466,10 @@ describe("R2 API", () => {
 			expect(await r2.head("delete-me-2.txt")).toBeNull();
 		});
 
-		test("succeeds even if objects do not exist", async ({ expect }) => {
-			// R2 delete is idempotent
+		test("reports objects that do not exist as failures", async ({
+			expect,
+		}) => {
+			// Like the Cloudflare API, a missing key is a failure of the request
 			const response = await mf.dispatchFetch(
 				`${BASE_URL}/r2/buckets/test-bucket/objects`,
 				{
@@ -478,10 +480,65 @@ describe("R2 API", () => {
 			);
 
 			expect(response.status).toBe(200);
+			expect(await response.json()).toMatchObject({
+				success: false,
+				result: null,
+				errors: [{ code: 10007 }, { code: 10007 }],
+			});
+		});
+
+		test("succeeds when an existing key is listed twice", async ({
+			expect,
+		}) => {
+			const r2 = await mf.getR2Bucket("TEST_BUCKET");
+			await r2.put("listed-twice.txt", "content");
+
+			const response = await mf.dispatchFetch(
+				`${BASE_URL}/r2/buckets/test-bucket/objects`,
+				{
+					method: "DELETE",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(["listed-twice.txt", "listed-twice.txt"]),
+				}
+			);
+
+			expect(response.status).toBe(200);
 			expect(await response.json()).toMatchObject({ success: true });
+			expect(await r2.head("listed-twice.txt")).toBeNull();
+		});
+
+		test("deletes more than 100 keys in one request", async ({ expect }) => {
+			const r2 = await mf.getR2Bucket("TEST_BUCKET");
+			const keys = Array.from({ length: 120 }, (_, i) => `many-${i}.txt`);
+			await Promise.all(keys.map((key) => r2.put(key, "content")));
+
+			const response = await mf.dispatchFetch(
+				`${BASE_URL}/r2/buckets/test-bucket/objects`,
+				{
+					method: "DELETE",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify([...keys, "many-absent.txt"]),
+				}
+			);
+
+			expect(response.status).toBe(200);
+			expect(await response.json()).toMatchObject({
+				success: false,
+				result: null,
+				errors: [{ code: 10007 }],
+			});
+			expect((await r2.list({ prefix: "many-" })).objects).toEqual([]);
 		});
 
 		test("deletes from an unlisted bucket", async ({ expect }) => {
+			const putResponse = await dispatchFetchWithRetry(
+				mf,
+				`${BASE_URL}/r2/buckets/NON_EXISTENT/objects/some-key.txt`,
+				{ method: "PUT", body: "content" }
+			);
+			expect(putResponse.status).toBe(200);
+			await putResponse.json();
+
 			const response = await dispatchFetchWithRetry(
 				mf,
 				`${BASE_URL}/r2/buckets/NON_EXISTENT/objects`,

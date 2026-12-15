@@ -215,7 +215,7 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 				// added Workers Static Assets support (cfTarget:workers option)
 				// See: https://github.com/sveltejs/kit/releases/tag/%40sveltejs%2Fadapter-cloudflare%407.0.0
 				minimumVersion: "2.20.3",
-				maximumKnownMajorVersion: "2",
+				maximumKnownMajorVersion: "3",
 			},
 			supportsCf: false,
 			supported: true,

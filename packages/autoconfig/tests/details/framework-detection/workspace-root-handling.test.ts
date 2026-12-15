@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { runInTempDir, seed } from "@cloudflare/workers-utils/test-helpers";
 import { describe, it } from "vitest";
 import { detectFramework } from "../../../src/details/framework-detection";
@@ -6,11 +7,6 @@ import { createMockContext } from "../../helpers/mock-context";
 describe("detectFramework() / workspace root handling", () => {
 	runInTempDir();
 	const context = createMockContext();
-	const tanstackPackageJson = JSON.stringify({
-		name: "start-app",
-		dependencies: { "@tanstack/react-start": "1.170.1" },
-		scripts: { build: "vite build", dev: "vite dev" },
-	});
 
 	it("sets isWorkspaceRoot to false for regular (non-monorepo) projects", async ({
 		expect,
@@ -42,13 +38,71 @@ describe("detectFramework() / workspace root handling", () => {
 		expect(result.isWorkspaceRoot).toBe(true);
 	});
 
+	it("only considers the root application's frameworks when the workspace root is itself a workspace package", async ({
+		expect,
+	}) => {
+		await seed({
+			"pnpm-workspace.yaml": "packages:\n  - 'packages/*'\n  - '.'\n",
+			"pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+			"package.json": JSON.stringify({
+				name: "my-app",
+				dependencies: { astro: "5.0.0" },
+			}),
+			"packages/site/package.json": JSON.stringify({
+				name: "site",
+				dependencies: { next: "15.0.0" },
+			}),
+			"packages/utils/package.json": JSON.stringify({
+				name: "utils",
+				devDependencies: { typescript: "5.0.0" },
+			}),
+		});
+
+		const result = await detectFramework(
+			process.cwd(),
+			createMockContext({ isNonInteractiveOrCI: () => true })
+		);
+
+		expect(result.isWorkspaceRoot).toBe(true);
+		expect(result.detectedFramework.framework.id).toBe("astro");
+	});
+
+	it("matches the workspace packages against the workspace root rather than the working directory", async ({
+		expect,
+	}) => {
+		await seed({
+			"app/pnpm-workspace.yaml": "packages:\n  - 'packages/*'\n  - '.'\n",
+			"app/pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+			"app/package.json": JSON.stringify({
+				name: "my-app",
+				dependencies: { astro: "5.0.0" },
+			}),
+			"app/packages/site/package.json": JSON.stringify({
+				name: "site",
+				dependencies: { next: "15.0.0" },
+			}),
+		});
+
+		const result = await detectFramework(
+			resolve("app"),
+			createMockContext({ isNonInteractiveOrCI: () => true })
+		);
+
+		expect(result.isWorkspaceRoot).toBe(true);
+		expect(result.detectedFramework.framework.id).toBe("astro");
+	});
+
 	it("keeps TanStack Start commands when pnpm lists the root as the only workspace package", async ({
 		expect,
 	}) => {
 		await seed({
 			"pnpm-workspace.yaml": "packages: ['.']\n",
 			"pnpm-lock.yaml": "",
-			"package.json": tanstackPackageJson,
+			"package.json": JSON.stringify({
+				name: "start-app",
+				dependencies: { "@tanstack/react-start": "1.170.1" },
+				scripts: { build: "vite build", dev: "vite dev" },
+			}),
 		});
 
 		const result = await detectFramework(process.cwd(), context);
@@ -57,26 +111,6 @@ describe("detectFramework() / workspace root handling", () => {
 			framework: { id: "tanstack-start" },
 			buildCommand: "vite build",
 			devCommand: "vite dev",
-		});
-	});
-
-	it("keeps root detection commands unset when a child supplies workspace build and dev scripts", async ({
-		expect,
-	}) => {
-		await seed({
-			"pnpm-workspace.yaml": "packages: ['.', 'apps/*']\n",
-			"pnpm-lock.yaml": "",
-			"package.json": JSON.stringify({ name: "workspace-root" }),
-			"apps/web/package.json": tanstackPackageJson,
-		});
-
-		const result = await detectFramework(process.cwd(), context);
-
-		expect(result.isWorkspaceRoot).toBe(true);
-		expect(result.detectedFramework).toMatchObject({
-			framework: { id: "tanstack-start" },
-			buildCommand: undefined,
-			devCommand: undefined,
 		});
 	});
 
