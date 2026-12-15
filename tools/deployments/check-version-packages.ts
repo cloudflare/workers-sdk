@@ -1,41 +1,56 @@
-import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
+import { context, getOctokit } from "@actions/github";
+import { getGitHubReleaseContext } from "./github-release-api.ts";
 import { readChangesets } from "./validate-changesets.ts";
 
-if (import.meta.main) {
-	checkVersionPackages(process.argv[2] ?? "", process.cwd());
+type QueueEntry = {
+	position: number;
+	headCommit: { oid: string } | null;
+	pullRequest: { headRefName: string; isCrossRepository: boolean };
+};
+
+/** Each candidate includes its own PR and the PRs ahead of it in the queue. */
+export function includesVersionPackages(entries: QueueEntry[], sha: string) {
+	const candidate = entries.find((entry) => entry.headCommit?.oid === sha);
+	if (!candidate) {
+		throw new Error(
+			`No merge queue entry for ${sha}. Check the latest candidate.`
+		);
+	}
+	return entries.some(
+		({ position, pullRequest }) =>
+			position <= candidate.position &&
+			!pullRequest.isCrossRepository &&
+			pullRequest.headRefName === "changeset-release/main"
+	);
 }
 
-/** A queue ref names only the last PR. Look for a changelog update and
- * consumed changesets anywhere in the combined diff. */
-export function checkVersionPackages(base: string, cwd: string) {
-	if (base) {
-		if (!/^[0-9a-f]{40}$/.test(base)) {
-			throw new Error("Expected the merge group's base SHA");
-		}
-		const changes = execFileSync(
-			"git",
-			[
-				"diff",
-				"--name-status",
-				"--no-renames",
-				base,
-				"--",
-				".changeset",
-				":(glob)packages/*/CHANGELOG.md",
-			],
-			{ cwd, encoding: "utf8" }
-		);
-		if (
-			!/^[AM]\tpackages\//m.test(changes) ||
-			!/^D\t\.changeset\/[^/\n]+\.md$/m.test(changes)
-		) {
-			return;
-		}
-	}
+async function releaseInQueue() {
+	const { token, sha } = getGitHubReleaseContext();
+	// GitHub builds at most 100 queue entries concurrently.
+	const { repository } = await getOctokit(token).graphql<{
+		repository: { mergeQueue: { entries: { nodes: QueueEntry[] } } };
+	}>(
+		`query($owner: String!, $repo: String!) {
+			repository(owner: $owner, name: $repo) {
+				mergeQueue(branch: "main") {
+					entries(first: 100) {
+						nodes { position headCommit { oid } pullRequest { headRefName isCrossRepository } }
+					}
+				}
+			}
+		}`,
+		context.repo
+	);
+	return includesVersionPackages(repository.mergeQueue.entries.nodes, sha);
+}
 
-	const pending = readChangesets(resolve(cwd, ".changeset"));
-	if (pending.length) {
+if (import.meta.main) {
+	const pending = readChangesets(resolve(".changeset"));
+	if (
+		pending.length &&
+		(context.eventName === "pull_request" || (await releaseInQueue()))
+	) {
 		throw new Error(
 			`Version Packages would skip publishing. Wait for Handle Changesets to refresh it. Pending changesets: ${pending.map(({ file }) => file).join(", ")}`
 		);
