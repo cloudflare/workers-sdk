@@ -174,6 +174,13 @@ function lookupBinding(scope: recast.types.NodePath["scope"], name: string) {
 	}
 }
 
+/**
+ * Returns the plugins array to edit: `value` itself when it is an array literal, or the array returned by a `lazyPlugins(() => [...])` callback imported from `vite-plus`.
+ * Returns `undefined` for anything else.
+ *
+ * @param value The value of the `plugins` property in the config object.
+ * @param config The path of the `defineConfig(...)` call. A `lazyPlugins` callback is only accepted when this call is the config's default export.
+ */
 function getPluginsArray(
 	value: types.namedTypes.ObjectProperty["value"] | undefined,
 	config: InstanceType<
