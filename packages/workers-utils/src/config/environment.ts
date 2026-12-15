@@ -1009,13 +1009,14 @@ export type UnlistedEventTrigger = {
 export type EventTrigger = ArtifactsEventTrigger | UnlistedEventTrigger;
 
 /**
- * Whether an event trigger subscribes to an Artifacts event, as opposed to an
- * event type Wrangler does not list.
+ * Whether an event trigger subscribes to one of the listed Artifacts event
+ * types. A type in the Artifacts namespace that is not listed returns false,
+ * so callers do not need the trigger to have been validated first.
  */
 export function isArtifactsEventTrigger(
 	trigger: EventTrigger
 ): trigger is ArtifactsEventTrigger {
-	return trigger.type.startsWith(ARTIFACTS_EVENT_TYPE_PREFIX);
+	return ARTIFACTS_EVENT_TYPES.some((type) => type === trigger.type);
 }
 
 export const WORKFLOW_JURISDICTIONS = ["eu", "fedramp", "us"] as const;
