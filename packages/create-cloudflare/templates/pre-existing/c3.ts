@@ -50,7 +50,11 @@ export async function copyExistingWorkerFiles(ctx: C3Context) {
 				cwd: tempdir, // use a tempdir because we don't want all the files
 				env: { CLOUDFLARE_ACCOUNT_ID: ctx.account?.id },
 			}
-		);
+		).catch((error) => {
+			throw new Error("Failed to download existing Worker files.", {
+				cause: error,
+			});
+		});
 		await copyWorkerProject(
 			join(tempdir, ctx.args.existingScript),
 			ctx.project.path

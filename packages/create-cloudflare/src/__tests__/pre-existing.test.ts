@@ -16,6 +16,24 @@ vi.mock("@cloudflare/cli-shared-helpers/command");
 describe("copyExistingWorkerFiles", () => {
 	runInTempDir();
 
+	it("reports a failed Wrangler download before copying any files", async ({
+		expect,
+	}) => {
+		const cause = new Error();
+		vi.mocked(runCommand).mockRejectedValueOnce(cause);
+		const projectPath = process.cwd();
+		await expect(
+			copyExistingWorkerFiles({
+				args: { existingScript: "existing-worker" },
+				project: { path: projectPath },
+			} as C3Context)
+		).rejects.toMatchObject({
+			message: "Failed to download existing Worker files.",
+			cause,
+		});
+		expect(existsSync(join(projectPath, "src"))).toBe(false);
+	});
+
 	it("keeps Wrangler output visible when downloading an existing Worker", async ({
 		expect,
 	}) => {
