@@ -424,9 +424,8 @@ type AuthorizationResult =
 /**
  * Checks whether a source image may be transformed locally.
  *
- * Sources on the request's host are checked as if they came from the Worker's
- * route hostname, as they would be in production. Without a route, the
- * Worker's production hostname isn't known, so they are always allowed.
+ * Sources on the request's own host are always allowed, as production always
+ * allows the Worker's own zone, even with `allowedOrigins`.
  *
  * @param sourceUrl The source image URL.
  * @param requestUrl The `/cdn-cgi/image/` request URL.
@@ -438,15 +437,10 @@ export function authorizeLocalSource(
 	requestUrl: URL,
 	config: ImageUrlTransformationsConfig
 ): AuthorizationResult {
-	if (sourceUrl.host !== requestUrl.host) {
-		return authorizeSource(sourceUrl, false, config);
-	}
-	if (config.routeHostname === undefined) {
+	if (sourceUrl.host === requestUrl.host) {
 		return { authorized: true };
 	}
-	const routeSourceUrl = new URL(sourceUrl);
-	routeSourceUrl.hostname = config.routeHostname;
-	return authorizeSource(routeSourceUrl, true, config);
+	return authorizeSource(sourceUrl, false, config);
 }
 
 /**
