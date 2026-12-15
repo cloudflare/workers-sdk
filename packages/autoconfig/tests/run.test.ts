@@ -1833,6 +1833,8 @@ describe("runAutoConfig()", () => {
 				}
 			);
 			expect(runCommand).toHaveBeenCalledOnce();
+			expect(std.out.match(/5% of requests on average/g)).toHaveLength(1);
+			expect(std.out.match(/usage charges may apply/g)).toHaveLength(1);
 			if (target === "wrangler") {
 				expect(summary.wranglerConfig?.observability).toEqual(observability);
 				expect(std.out).toMatch(
@@ -1842,7 +1844,9 @@ describe("runAutoConfig()", () => {
 				expect(
 					summary.workerConfig?.observability?.traces?.headSamplingRate
 				).toBe(0.05);
-				expect(std.out).not.toContain("5% of requests on average");
+				expect(std.out).toMatch(
+					/"headSamplingRate": 0.05.*5% of requests on average/s
+				);
 			}
 		}
 	);

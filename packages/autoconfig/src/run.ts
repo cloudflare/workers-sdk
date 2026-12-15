@@ -1194,8 +1194,7 @@ export async function buildOperationsSummary(
 		const rate = workerConfig?.observability?.traces?.headSamplingRate;
 		if (
 			rate !== undefined &&
-			configurationResults.workerConfig?.observability === undefined &&
-			!context.isNonInteractiveOrCI?.()
+			configurationResults.workerConfig?.observability === undefined
 		) {
 			logger.log(
 				`After deployment, open Workers Observability to see logs, traces and Issues. Tracing samples ${rate * 100}% of requests on average. Sampling is not a spending cap and usage charges may apply. https://developers.cloudflare.com/workers/observability/`

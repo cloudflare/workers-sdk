@@ -14,9 +14,11 @@ import {
 	runInTempDir,
 	writeWranglerConfig,
 } from "@cloudflare/workers-utils/test-helpers";
+import prompts from "prompts";
 import { afterEach, beforeEach, describe, it, vi } from "vitest";
 import { createWranglerAutoConfigContext } from "../../autoconfig-context";
 import * as format from "../../deployment-bundle/guess-worker-format";
+import * as bundle from "../../deployment-bundle/maybe-build-worker";
 import { clearOutputFilePath } from "../../output";
 import { mockAccountId, mockApiToken } from "../helpers/mock-account-id";
 import { mockConsoleMethods } from "../helpers/mock-console";
@@ -215,6 +217,7 @@ describe("autoconfig (deploy)", () => {
 
 		expect(getDetailsSpy).toHaveBeenCalled();
 		expect(runSpy).not.toHaveBeenCalled();
+		expect(std.out).not.toContain("usage charges may apply");
 	});
 
 	it("should warn and prompt when Pages project is detected", async ({
@@ -263,6 +266,53 @@ describe("autoconfig (deploy)", () => {
 				.spyOn(cliPackages, "installWrangler")
 				.mockImplementation(async () => {});
 			context = createWranglerAutoConfigContext();
+		});
+
+		it("logs the sampling notice once during Workers Builds without prompting or changing structured output", async ({
+			expect,
+		}) => {
+			setIsTTY(false);
+			await writeFile(
+				"server.js",
+				"export default { fetch() { return new Response(); } };"
+			);
+			vi.spyOn(autoconfig, "getDetailsForAutoConfig").mockResolvedValueOnce({
+				configured: false,
+				projectPath: process.cwd(),
+				workerName: "my-worker",
+				outputDir: "dist",
+				packageManager: NpmPackageManager,
+				framework: new MockFixedConfigFramework({
+					workerConfig: { entrypoint: "./server.js" },
+				}),
+			});
+			// Exercise the real deploy handler, including config reload, but stop before upload.
+			vi.spyOn(bundle, "buildWorker").mockRejectedValueOnce(
+				new Error("Stopped before upload")
+			);
+			await expect(
+				runWrangler("deploy", {
+					WORKERS_CI: "1",
+					WRANGLER_OUTPUT_FILE_PATH: "output.jsonl",
+				})
+			).rejects.toThrow("Stopped before upload");
+
+			expect(prompts).not.toHaveBeenCalled();
+			expect(std.out.match(/5% of requests on average/g)).toHaveLength(1);
+			expect(std.out).toContain("usage charges may apply");
+			const output = readFileSync("output.jsonl");
+			expect(output).not.toContain("usage charges may apply");
+			expect(
+				output
+					.trim()
+					.split("\n")
+					.map((line) => JSON.parse(line))
+			).toContainEqual(
+				expect.objectContaining({
+					type: "autoconfig",
+					command: "deploy",
+				})
+			);
 		});
 
 		it("deploys generated config without bundling when a referenced source map is missing", async ({
