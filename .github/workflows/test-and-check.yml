@@ -53,6 +53,14 @@ jobs:
       - name: Check the changesets
         run: node tools/deployments/validate-changesets.ts
 
+      - name: Check Version Packages consumed all pending changesets
+        if: >-
+          (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/main') ||
+          (github.base_ref == 'main' && github.head_ref == 'changeset-release/main')
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+        run: node tools/deployments/check-version-packages.ts "$BASE_SHA"
+
       - name: Check repository
         run: pnpm run check:repo
         env:
