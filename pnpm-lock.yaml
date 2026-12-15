@@ -3502,6 +3502,12 @@ importers:
       '@cloudflare/workers-types':
         specifier: catalog:default
         version: 5.20261210.1
+      '@playground/optimizer-main':
+        specifier: file:./packages/optimizer-main
+        version: file:packages/vite-plugin-cloudflare/playground/child-environment/packages/optimizer-main
+      '@playground/optimizer-module':
+        specifier: file:./packages/optimizer-module
+        version: file:packages/vite-plugin-cloudflare/playground/child-environment/packages/optimizer-module
       cf:
         specifier: catalog:default
         version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
@@ -8326,6 +8332,12 @@ packages:
 
   '@playground/module-resolution-requires@file:packages/vite-plugin-cloudflare/playground/module-resolution/packages/requires':
     resolution: {directory: packages/vite-plugin-cloudflare/playground/module-resolution/packages/requires, type: directory}
+
+  '@playground/optimizer-main@file:packages/vite-plugin-cloudflare/playground/child-environment/packages/optimizer-main':
+    resolution: {directory: packages/vite-plugin-cloudflare/playground/child-environment/packages/optimizer-main, type: directory}
+
+  '@playground/optimizer-module@file:packages/vite-plugin-cloudflare/playground/child-environment/packages/optimizer-module':
+    resolution: {directory: packages/vite-plugin-cloudflare/playground/child-environment/packages/optimizer-module, type: directory}
 
   '@playwright/test@1.61.0':
     resolution: {integrity: sha512-cKA5B6lpFEMyMGjxF54QihfYpB4FkEGH+qZhtArDEG+wezQAJY8Pq6C7T1SjWz+FFzt3TbyoXBQYk/0292TdJA==}
@@ -19261,6 +19273,10 @@ snapshots:
   '@playground/module-resolution-imports@file:packages/vite-plugin-cloudflare/playground/module-resolution/packages/imports': {}
 
   '@playground/module-resolution-requires@file:packages/vite-plugin-cloudflare/playground/module-resolution/packages/requires': {}
+
+  '@playground/optimizer-main@file:packages/vite-plugin-cloudflare/playground/child-environment/packages/optimizer-main': {}
+
+  '@playground/optimizer-module@file:packages/vite-plugin-cloudflare/playground/child-environment/packages/optimizer-module': {}
 
   '@playwright/test@1.61.0':
     dependencies:

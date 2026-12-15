@@ -1,3 +1,5 @@
+import { getDependencyEntries } from "./dependency-entries";
+
 declare global {
 	// In real world usage, this is accessed by `@vitejs/plugin-rsc`
 	function __VITE_ENVIRONMENT_RUNNER_IMPORT__(
@@ -8,6 +10,11 @@ declare global {
 
 export default {
 	async fetch(request) {
+		const { pathname } = new URL(request.url);
+		if (pathname === "/parent-dependencies") {
+			return Response.json(await getDependencyEntries());
+		}
+
 		const childEnvironmentEntry = "./child/child-environment-module.js";
 		const childEnvironmentModule =
 			(await (typeof __VITE_ENVIRONMENT_RUNNER_IMPORT__ === "function"
@@ -18,15 +25,19 @@ export default {
 				: import(/* @vite-ignore */ childEnvironmentEntry))) as {
 				additionalModule: string;
 				assetUrl: string;
+				getDependencyEntries: typeof getDependencyEntries;
 				getMessage: () => string;
 			};
 
-		if (new URL(request.url).pathname === "/imported-asset") {
+		if (pathname === "/child-dependencies") {
+			return Response.json(await childEnvironmentModule.getDependencyEntries());
+		}
+		if (pathname === "/imported-asset") {
 			return new Response(childEnvironmentModule.assetUrl);
 		}
 
 		return new Response(
-			new URL(request.url).pathname === "/additional-module"
+			pathname === "/additional-module"
 				? childEnvironmentModule.additionalModule
 				: childEnvironmentModule.getMessage()
 		);
