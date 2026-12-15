@@ -3,15 +3,26 @@ import * as fs from "node:fs/promises";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { createServer } from "vite";
-import { afterEach, test, vi } from "vitest";
+import { afterEach, beforeEach, test, vi } from "vitest";
 import type { ViteDevServer } from "vite";
 import type { ExpectStatic } from "vitest";
 
 runInTempDir();
 
+beforeEach(async () => {
+	if (process.platform === "win32") {
+		// Unlike runInTempDir's synchronous realpath, this expands Windows 8.3
+		// names such as RUNNER~1 so Vite can resolve modules.
+		const root = await fs.realpath(process.cwd());
+		process.chdir(root);
+		vi.stubEnv("PWD", root);
+	}
+});
+
 let server: ViteDevServer | undefined;
 
 afterEach(async () => {
+	vi.unstubAllEnvs();
 	await server?.close();
 	server = undefined;
 });
