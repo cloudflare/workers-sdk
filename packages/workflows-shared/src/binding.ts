@@ -1026,7 +1026,13 @@ export class WorkflowHandle extends RpcTarget implements WorkflowInstance {
 	}
 
 	public async status(): Promise<
-		InstanceStatus & { __LOCAL_DEV_STEP_OUTPUTS: unknown[] }
+		InstanceStatus & {
+			__LOCAL_DEV_STEP_OUTPUTS: unknown[];
+			rollback?: {
+				outcome: "complete" | "failed";
+				error: { name: string; message: string } | null;
+			};
+		}
 	> {
 		// Both getStatus() and readLogs() must use the same fresh stub.
 		// After pause/restart/terminate aborts the DO, the stub goes stale
@@ -1074,11 +1080,55 @@ export class WorkflowHandle extends RpcTarget implements WorkflowInstance {
 			(log) => log.event === InstanceEvent.WORKFLOW_FAILURE
 		)?.metadata.error;
 
+		// Rollbacks run at most once, so the last terminal rollback event decides
+		// the outcome. When the chain halted, the error comes from the rollback
+		// step that failed.
+		const rollbackEnd = logs.logs
+			.filter(
+				(log) =>
+					log.event === InstanceEvent.ROLLBACK_COMPLETE ||
+					log.event === InstanceEvent.ROLLBACK_FAILED
+			)
+			.at(-1);
+		let rollback:
+			| {
+					outcome: "complete" | "failed";
+					error: { name: string; message: string } | null;
+			  }
+			| undefined;
+		if (rollbackEnd?.event === InstanceEvent.ROLLBACK_COMPLETE) {
+			rollback = { outcome: "complete", error: null };
+		} else if (rollbackEnd?.event === InstanceEvent.ROLLBACK_FAILED) {
+			// The chain halts on its first failure, so the last failed rollback
+			// attempt (or step) that recorded an error is the one that halted it.
+			const failure = logs.logs
+				.filter(
+					(log) =>
+						(log.event === InstanceEvent.ROLLBACK_STEP_FAILURE ||
+							log.event === InstanceEvent.ROLLBACK_ATTEMPT_FAILURE) &&
+						log.metadata.error
+				)
+				.at(-1);
+			const failureError = failure?.metadata.error as
+				| { name?: string; message?: string }
+				| undefined;
+			rollback = {
+				outcome: "failed",
+				error: failureError
+					? {
+							name: failureError.name ?? "Error",
+							message: failureError.message ?? "",
+						}
+					: null,
+			};
+		}
+
 		return {
 			status: instanceStatusName(result.status),
 			__LOCAL_DEV_STEP_OUTPUTS: stepOutputs,
 			output: workflowOutput,
 			error: workflowError,
+			...(rollback !== undefined && { rollback }),
 		};
 	}
 
