@@ -1,5 +1,12 @@
 # @cloudflare/workers-auth
 
+## 0.20.2
+
+### Patch Changes
+
+- Updated dependencies [[`bcb9edf`](https://github.com/cloudflare/workers-sdk/commit/bcb9edf8ccef015a644135241bdb081408d8f0b8)]:
+  - @cloudflare/workers-utils@0.66.0
+
 ## 0.20.1
 
 ### Patch Changes

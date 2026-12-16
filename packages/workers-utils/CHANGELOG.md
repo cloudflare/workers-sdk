@@ -1,5 +1,13 @@
 # @cloudflare/workers-utils
 
+## 0.66.0
+
+### Minor Changes
+
+- [#17668](https://github.com/cloudflare/workers-sdk/pull/17668) [`bcb9edf`](https://github.com/cloudflare/workers-sdk/commit/bcb9edf8ccef015a644135241bdb081408d8f0b8) Thanks [@edmundhung](https://github.com/edmundhung)! - Add `exec` to `PackageManager` for running a program installed in the project
+  
+  Unlike `pnpm <name>`, the `exec` command (such as `pnpm exec`) doesn't run a `package.json` script of the same name instead of the program. Yarn's stays `yarn`, because Yarn 1's `yarn exec` can't start installed programs on Windows.
+
 ## 0.65.0
 
 ### Minor Changes

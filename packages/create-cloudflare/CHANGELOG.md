@@ -1,5 +1,17 @@
 # create-cloudflare
 
+## 2.76.2
+
+### Patch Changes
+
+- [#17697](https://github.com/cloudflare/workers-sdk/pull/17697) [`fceee4c`](https://github.com/cloudflare/workers-sdk/commit/fceee4cdb9a62e7222e631f5210f338bd2d6e676) Thanks [@hyfdev](https://github.com/hyfdev)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency  | From                    | To                  |
+  | ----------- | ----------------------- | ------------------- |
+  | create-waku | 0.12.5-1.0.0-alpha.10-0 | 0.13.0-1.0.0-rc.6-0 |
+
 ## 2.76.1
 
 ### Patch Changes
