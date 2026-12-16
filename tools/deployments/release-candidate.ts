@@ -288,7 +288,7 @@ export async function verifyCandidate(
 		`actions/runs/${candidate.run}/attempts/${candidate.attempt}`
 	);
 	assert(
-		run.path === workflow &&
+		(run.path === workflow || run.path === `${workflow}@main`) &&
 			run.head_branch === "main" &&
 			run.head_sha === candidate.base &&
 			(run.event === "workflow_dispatch" || run.event === "schedule"),
