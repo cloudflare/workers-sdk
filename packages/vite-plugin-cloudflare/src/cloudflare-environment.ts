@@ -362,6 +362,10 @@ export function createCloudflareEnvironmentOptions({
 							platform: "neutral",
 							resolve: {
 								conditionNames: [...defaultConditions, "development"],
+								// The `browser` condition is enabled above, so also honour the `browser` field's
+								// file mappings. Packages such as the AWS SDK map `./runtimeConfig` to
+								// `./runtimeConfig.browser` there, which the optimizer would otherwise miss.
+								aliasFields: [["browser"]],
 								extensions: resolveExtensions,
 							},
 							transform: {
