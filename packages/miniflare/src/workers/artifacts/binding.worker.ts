@@ -1774,7 +1774,7 @@ async function authenticateContentRepo(
 	if (namespaceParam !== c.env.namespace) {
 		return {
 			ok: false,
-			response: contentErr(404, numericCodes.NOT_FOUND, "Repository not found"),
+			response: contentErr(401, 10002, "Invalid or expired token"),
 		};
 	}
 
@@ -1785,11 +1785,7 @@ async function authenticateContentRepo(
 		if (error instanceof ArtifactsError && error.code === "NOT_FOUND") {
 			return {
 				ok: false,
-				response: contentErr(
-					404,
-					numericCodes.NOT_FOUND,
-					"Repository not found"
-				),
+				response: contentErr(401, 10002, "Invalid or expired token"),
 			};
 		}
 		throw error;

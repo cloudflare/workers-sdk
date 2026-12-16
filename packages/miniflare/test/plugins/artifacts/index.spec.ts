@@ -2211,6 +2211,14 @@ test("artifacts: local /content HTTP API serves CORS-enabled, Bearer-authenticat
 	expect(basic.status).toBe(401);
 	await basic.body?.cancel();
 
+	// Missing repo returns 401 (same as invalid token) to avoid cross-origin repo enumeration
+	const missingRepo = await fetch(`${origin}/content/test/absent-repo/refs`, {
+		headers: { Authorization: "Bearer art_v2_x_invalid" },
+	});
+	expect(missingRepo.status).toBe(401);
+	expect(missingRepo.headers.get("access-control-allow-origin")).toBe("*");
+	await missingRepo.body?.cancel();
+
 	const authHeaders = { Authorization: `Bearer ${readToken.plaintext}` };
 
 	// 1. /refs

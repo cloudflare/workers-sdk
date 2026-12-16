@@ -945,6 +945,13 @@ test("listRefs returns HEAD, classifies branches/tags/other, peels annotated com
 	expect(page2.refs.map((r) => r.shortName)).toEqual(["v1.0.0-light"]);
 	expect(page2.cursor).toBeUndefined();
 
+	// Partial release prefixes ending in "." or ".lock" are valid prefix filters
+	const releasePrefix = await client.listRefs({ prefix: "refs/tags/v1." });
+	expect(releasePrefix.refs.map((r) => r.shortName)).toEqual([
+		"v1.0.0-ann",
+		"v1.0.0-light",
+	]);
+
 	// Prefix mismatch & invalid prefix rejected
 	await expect(
 		client.listRefs({ prefix: "refs/heads/", cursor: page1.cursor })
@@ -955,4 +962,10 @@ test("listRefs returns HEAD, classifies branches/tags/other, peels annotated com
 	await expect(client.listRefs({ prefix: "refs/../heads/" })).rejects.toThrow(
 		GitInvalidInputError
 	);
+
+	// Detached HEAD (e.g. after a single-tag import) reports actual HEAD hash
+	const tagImport = new GitClient(path.join(await useTmp(), "tag-import.git"));
+	await tagImport.importFrom(repository, "v1.0.0-ann");
+	const detachedRefs = await tagImport.listRefs();
+	expect(detachedRefs.head).toEqual({ target: "HEAD", hash: commitHash });
 });

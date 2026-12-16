@@ -832,10 +832,27 @@ export class GitClient {
 		const headResult = await this.git(["symbolic-ref", "HEAD"], {
 			allowFailure: true,
 		});
-		const headTarget =
-			headResult.status === 0
-				? decoder.decode(headResult.stdout).trim() || "refs/heads/main"
-				: "refs/heads/main";
+		let headTarget: string;
+		let detachedHeadHash: string | null = null;
+		if (headResult.status === 0) {
+			headTarget =
+				decoder.decode(headResult.stdout).trim() || "refs/heads/main";
+		} else {
+			const detached = await this.git(
+				["rev-parse", "--verify", "--quiet", "HEAD"],
+				{
+					allowFailure: true,
+				}
+			);
+			const detachedSha =
+				detached.status === 0 ? decoder.decode(detached.stdout).trim() : "";
+			if (HEX40_PATTERN.test(detachedSha)) {
+				headTarget = "HEAD";
+				detachedHeadHash = detachedSha;
+			} else {
+				headTarget = "refs/heads/main";
+			}
+		}
 
 		const refsOutput = await this.git([
 			"for-each-ref",
@@ -843,7 +860,7 @@ export class GitClient {
 		]);
 
 		const allRefs: GitRefEntry[] = [];
-		let headHash: string | null = null;
+		let headHash: string | null = detachedHeadHash;
 		for (const line of decoder.decode(refsOutput.stdout).split("\n")) {
 			if (!line) {
 				continue;
@@ -1440,8 +1457,6 @@ export function isValidRefPrefix(prefix: string): boolean {
 		prefix.includes("//") ||
 		prefix.includes("@{") ||
 		prefix.includes(".lock/") ||
-		prefix.endsWith(".lock") ||
-		prefix.endsWith(".") ||
 		/[~^:?*[\\\s]/.test(prefix)
 	) {
 		return false;
