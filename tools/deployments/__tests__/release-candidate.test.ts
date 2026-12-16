@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { describe, it, vi } from "vitest";
 import { mockConsoleMethods } from "../../../packages/workers-utils/src/test-helpers/mock";
 import { runInTempDir } from "../../../packages/workers-utils/src/test-helpers/run-in-tmp";
+import { mergeDailyRelease } from "../merge-release";
 import {
 	beforePreparation,
 	dispatchPublication,
@@ -26,6 +27,8 @@ function setup() {
 		draft: true,
 		labels: [],
 		mergeable: true,
+		mergeable_state: "clean",
+		auto_merge: null,
 		user: { login: "workers-devprod" },
 		base: { ref: "main" },
 		head: {
@@ -443,6 +446,184 @@ describe("daily release recommendation", () => {
 					break;
 			}
 			await expect(checkReleaseGates(context, target)).rejects.toThrow();
+		}
+	);
+});
+
+function automatic() {
+	const fixture = daily();
+	const { context, reviews, loadDiff, target } = fixture;
+	const approval = {
+		id: 25,
+		state: "APPROVED",
+		user: { login: "release-bot" },
+		commit_id: head,
+	};
+	const owner = { ...approval, id: 26, user: { login: "ant-approval-bot" } };
+	const wait = vi.fn(async () => {
+		reviews.push(owner);
+	});
+	const api = context.fetchImpl;
+	context.fetchImpl = async (input, init) => {
+		const response = await api(input, init);
+		const auth = new Headers(init?.headers).get("Authorization");
+		if (auth !== `Bearer ${init?.body ? "write-token" : context.token}`) {
+			throw new Error("Incorrect API identity");
+		}
+		if (init?.method === "POST" && String(input).endsWith("/reviews")) {
+			reviews.push(approval);
+			return Response.json(approval);
+		}
+		if (init?.method === "PUT" && String(input).endsWith("/merge")) {
+			return Response.json({ merged: true });
+		}
+		return response;
+	};
+	function approveAndMerge() {
+		return mergeDailyRelease(context, "123/2", target, {
+			token: "write-token",
+			loadDiff,
+			wait,
+		});
+	}
+	return { ...fixture, approval, owner, wait, approveAndMerge };
+}
+
+describe("automatic daily release", () => {
+	it("revalidates, approves the exact commit and waits for Codeowners before a SHA-bound squash", async ({
+		expect,
+	}) => {
+		const { approveAndMerge, loadDiff, wait, writes } = automatic();
+		await approveAndMerge();
+		expect(loadDiff).toHaveBeenCalledWith(base, head);
+		expect(wait).toHaveBeenCalledTimes(1);
+		expect(writes).toEqual([
+			{
+				path: "pulls/42/reviews",
+				body: {
+					event: "APPROVE",
+					commit_id: head,
+					body: expect.stringContaining(head),
+				},
+			},
+			{ path: "pulls/42/merge", body: { sha: head, merge_method: "squash" } },
+		]);
+	});
+
+	it.for([
+		"manual",
+		"failed preparation",
+		"hold",
+		"new target",
+		"unexpected diff",
+		"pending CI",
+		"native auto-merge",
+	])(
+		"makes no writes on %s after a positive recommendation",
+		async (reason, { expect }) => {
+			const { pr, run, target, loadDiff, checks, approveAndMerge, writes } =
+				automatic();
+			switch (reason) {
+				case "manual":
+					run.event = "workflow_dispatch";
+					break;
+				case "failed preparation":
+					run.conclusion = "failure";
+					break;
+				case "hold":
+					pr.labels.push({ name: "release:hold" });
+					break;
+				case "new target":
+					target.head = later;
+					break;
+				case "unexpected diff":
+					loadDiff.mockImplementation(() => {
+						throw new Error("Unexpected dependency change");
+					});
+					break;
+				case "pending CI":
+					checks[0].status = "in_progress";
+					break;
+				case "native auto-merge":
+					pr.auto_merge = { merge_method: "squash" };
+					break;
+			}
+			await expect(approveAndMerge()).rejects.toThrow();
+			expect(writes).toEqual([]);
+		}
+	);
+
+	it.for([
+		"late hold",
+		"failing CI",
+		"new objection",
+		"stale Codeowners approval",
+		"blocked branch",
+		"withdrawn approval",
+	])(
+		"stops and withdraws the release review on %s",
+		async (reason, { expect }) => {
+			const {
+				pr,
+				checks,
+				reviews,
+				approval,
+				owner,
+				wait,
+				approveAndMerge,
+				writes,
+			} = automatic();
+			wait.mockImplementation(async () => {
+				switch (reason) {
+					case "late hold":
+						pr.labels.push({ name: "release:hold" });
+						break;
+					case "failing CI":
+						checks[0].conclusion = "failure";
+						break;
+					case "new objection":
+						reviews.push({
+							...approval,
+							id: 27,
+							user: { login: "maintainer" },
+							state: "CHANGES_REQUESTED",
+						});
+						break;
+					case "stale Codeowners approval":
+						owner.commit_id = base;
+						break;
+					case "blocked branch":
+						pr.mergeable_state = "blocked";
+						break;
+					case "withdrawn approval":
+						approval.state = "DISMISSED";
+						break;
+				}
+				reviews.push(owner);
+			});
+			await expect(approveAndMerge()).rejects.toThrow();
+			expect(writes.map(({ path }) => path)).toEqual([
+				"pulls/42/reviews",
+				"pulls/42/reviews/25/dismissals",
+			]);
+		}
+	);
+
+	it.for(["closed", "refreshed"])(
+		"does not touch a %s PR while waiting for Codeowners",
+		async (change, { expect }) => {
+			const { pr, wait, approveAndMerge, writes } = automatic();
+			wait.mockImplementationOnce(async () => {
+				if (change === "closed") {
+					pr.state = "closed";
+				} else {
+					pr.head.sha = later;
+				}
+			});
+			await expect(approveAndMerge()).rejects.toThrow(
+				"closed, replaced or returned to draft"
+			);
+			expect(writes.map(({ path }) => path)).toEqual(["pulls/42/reviews"]);
 		}
 	);
 });

@@ -162,7 +162,7 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
 
 1. **Prepare Release** runs daily at 09:17 UTC. You can also run it on `main` in GitHub Actions for a preview or an out-of-cycle release. With no pending releases, nothing is opened or published. Otherwise Changesets creates or refreshes the **Version Packages** PR on `changeset-release/main`. Ordinary merges never move the candidate.
 2. Review the cutoff, the generated changes and the link to later changes in the PR description. Release CI (including remote E2E tests) checks out the PR head, not GitHub's simulated merge with a moving base. Use `ci:run-remote-tests` on individual PRs for earlier feedback.
-3. After CI passes, have a Wrangler team member approve the current commit and squash merge. **Merging is the publish decision.** Closing without merging publishes nothing. For a missing fix or conflict, land the fix on `main` and prepare again. Do not update the branch by hand. A refresh temporarily makes the PR a draft, dismisses stale approvals and requires new CI and review, even at the same cutoff.
+3. Unless [automatic merging](#automatic-merging) is enabled for this daily candidate, have a Wrangler team member approve the current commit and squash merge after CI passes. **Merging is the publish decision.** Closing without merging publishes nothing. For a missing fix or conflict, land the fix on `main` and prepare again. Do not update the branch by hand. A refresh temporarily makes the PR a draft, dismisses stale approvals and requires new CI and review, even at the same cutoff.
 
 For example, prepare A+B, then merge C to `main` during CI. Merging Version Packages publishes A+B; C remains pending for the next preparation. There is no need to freeze `main`.
 
@@ -170,11 +170,21 @@ If yesterday's PR hasn't merged, the next daily run refreshes it in place. Apply
 
 ### Review Version Packages (release-review.yml)
 
-This is a **read-only recommendation**, not a required check or an approval. After successful scheduled preparation, open the **Review Version Packages** run summary. Compare its decision and commit with the release manager's decision before enabling any future automation. A disagreement is a reason to investigate the policy, not to override the release manager.
+By default this workflow only makes a **read-only recommendation**, not a required check or an approval. After successful scheduled preparation, open the **Review Version Packages** run summary. Compare its decision and commit with the release manager's decision before enabling automatic merging. A disagreement is a reason to investigate the policy, not to override the release manager.
 
 - The workflow runs trusted `main` code only. It matches the signed candidate and tag to the successful preparation attempt and inspects Git objects without checking out or running candidate code. Manual, held and superseded candidates aren't recommended.
 - The conservative policy recognises deleted changesets, a single stable patch or minor bump and matching new changelog entries. Miniflare's date-based minor must match the workerd version at the cutoff. Major releases, prereleases, lockfile or dependency changes, edits to prior release notes and other unexpected files require human judgement.
 - It waits up to an hour for required GitHub Actions checks on that head, using the current `main` rules. Only **Check** (the PR description check intentionally skipped on VP) can be skipped. Missing protections, failed or missing tests, conflicts, change requests, a new hold or a moved head stop the recommendation. A failed report does not block manual review or publication.
+
+#### Automatic merging
+
+Automatic merging is **off by default**. Only the first attempt at reviewing the first attempt of a scheduled preparation is eligible. Previews, manual preparations and reruns always need a maintainer. Do not also enable GitHub auto-merge on the PR.
+
+1. After validating the reports, restrict the `release-automation` environment to the `main` branch. Store `RELEASE_APPROVER_TOKEN` there for a dedicated, non-admin Wrangler team member, separate from `workers-devprod` and `ant-approval-bot`. Limit it to this repository, with pull request and contents write access to approve, dismiss its own review and merge. Do not grant a branch protection bypass. Reads use the job's read-only `GITHUB_TOKEN`.
+2. Set the repository **variable** `AUTOMATIC_RELEASES` to `true`. A separate job joins the release queue after a positive recommendation. It checks the preparation, diff, head and live gates again before approving that commit. It waits up to five minutes for the normal Codeowners approval and clean merge status, rechecking CI, reviews and the hold. It requests a squash merge only for the verified SHA. Publication uses the same path as a manual merge.
+3. To pause a candidate, add `release:hold` before the final check. The merge API checks the SHA atomically, not labels. To return to manual merging, remove the variable or set it to `false` and cancel any in-flight merge job. Check the PR for an outstanding bot approval after cancellation.
+
+When enabled, review or merge failures alert the release manager. If the workflow fails after approving, it attempts to dismiss its own review on the still-open, unchanged candidate. Inspect the run and PR before continuing manually. If the PR already merged, follow publication recovery instead.
 
 ### Publish Version Packages (changesets.yml)
 
