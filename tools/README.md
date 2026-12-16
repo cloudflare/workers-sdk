@@ -12,6 +12,8 @@ Tools for helping with CI
 
 - `deployments/release-candidate.ts` - Record and verify Version Packages snapshots and coordinate [preparation and publication](../.github/workflows/README.md#prepare-release-prepare-releaseyml).
 
+- `deployments/release-review.ts` and `deployments/release-diff.ts` - Assess a scheduled Version Packages candidate against its original Git tree, current PR and required CI checks. See [the release review policy](../.github/workflows/README.md#review-version-packages-release-reviewyml).
+
 - `deployments/validate-pinned-dependencies.ts` - Ensures all non-bundled dependencies of published packages (and all pnpm catalog entries) are pinned to exact versions.
   Used by the test-and-check.yml GitHub Action workflow, as part of the `check` npm script (`pnpm check:pinned-deps`).
 

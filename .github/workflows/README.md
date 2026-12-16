@@ -160,11 +160,21 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
 
 ### Prepare Release (prepare-release.yml)
 
-1. Run **Prepare Release** on `main` in GitHub Actions. With no pending releases, nothing is opened or published. Otherwise Changesets creates or refreshes the **Version Packages** PR on `changeset-release/main`. Ordinary merges never move the candidate.
+1. **Prepare Release** runs daily at 09:17 UTC. You can also run it on `main` in GitHub Actions for a preview or an out-of-cycle release. With no pending releases, nothing is opened or published. Otherwise Changesets creates or refreshes the **Version Packages** PR on `changeset-release/main`. Ordinary merges never move the candidate.
 2. Review the cutoff, the generated changes and the link to later changes in the PR description. Release CI (including remote E2E tests) checks out the PR head, not GitHub's simulated merge with a moving base. Use `ci:run-remote-tests` on individual PRs for earlier feedback.
 3. After CI passes, have a Wrangler team member approve the current commit and squash merge. **Merging is the publish decision.** Closing without merging publishes nothing. For a missing fix or conflict, land the fix on `main` and prepare again. Do not update the branch by hand. A refresh temporarily makes the PR a draft, dismisses stale approvals and requires new CI and review, even at the same cutoff.
 
 For example, prepare A+B, then merge C to `main` during CI. Merging Version Packages publishes A+B; C remains pending for the next preparation. There is no need to freeze `main`.
+
+If yesterday's PR hasn't merged, the next daily run refreshes it in place. Apply `release:hold` to **Version Packages** to keep its current commit across scheduled runs, for example during an incident. Remove the label to resume. Manual preparation is still available and replaces the candidate even on hold. Create the label in the repository before rollout.
+
+### Review Version Packages (release-review.yml)
+
+This is a **read-only recommendation**, not a required check or an approval. After successful scheduled preparation, open the **Review Version Packages** run summary. Compare its decision and commit with the release manager's decision before enabling any future automation. A disagreement is a reason to investigate the policy, not to override the release manager.
+
+- The workflow runs trusted `main` code only. It matches the signed candidate and tag to the successful preparation attempt and inspects Git objects without checking out or running candidate code. Manual, held and superseded candidates aren't recommended.
+- The conservative policy recognises deleted changesets, stable patch/minor version increases and matching new changelog entries. Major releases, prereleases, lockfile or dependency changes, edits to prior release notes and other unexpected files require human judgement.
+- It waits up to an hour for required GitHub Actions checks on that head, using the current `main` rules. Only **Check** (the PR description check intentionally skipped on VP) can be skipped. Missing protections, failed or missing tests, conflicts, change requests, a new hold or a moved head stop the recommendation. A failed report does not block manual review or publication.
 
 ### Publish Version Packages (changesets.yml)
 

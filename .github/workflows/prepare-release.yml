@@ -2,6 +2,8 @@ name: Prepare Release
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "17 9 * * *"
 
 permissions:
   contents: read
@@ -31,12 +33,12 @@ jobs:
         id: changesets
         run: node tools/deployments/validate-changesets.ts --has-releases >> "$GITHUB_OUTPUT"
 
-      - name: Check the last publication and find the current PR
+      - name: Check the last publication, release hold and current PR
         if: steps.changesets.outputs.pending == 'true'
         id: previous
         env:
           GITHUB_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
-        run: node tools/deployments/release-candidate.ts prepare >> "$GITHUB_OUTPUT"
+        run: node tools/deployments/release-candidate.ts prepare "$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Prevent merging during a refresh
         if: steps.previous.outputs.draft != ''
@@ -46,7 +48,7 @@ jobs:
         run: gh pr ready "$PR_NUMBER" --undo
 
       - name: Create or refresh Version Packages
-        if: steps.changesets.outputs.pending == 'true'
+        if: steps.previous.outputs.prepare == 'true'
         id: version
         uses: changesets/action/version@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
