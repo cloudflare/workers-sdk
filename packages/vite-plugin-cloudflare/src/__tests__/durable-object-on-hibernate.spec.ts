@@ -31,34 +31,33 @@ describe("Durable Object [onHibernate] in Vite dev", () => {
 		);
 		roots.push(root);
 		fs.mkdirSync(path.join(root, "src"));
-		const flagsLine = options.compatibilityFlags
-			? `    compatibilityFlags: ${JSON.stringify(options.compatibilityFlags)},`
-			: "";
 		fs.writeFileSync(
-			path.join(root, "cloudflare.config.ts"),
-			[
-				"import { bindings, defineConfig } from '@cloudflare/config';",
-				"export default defineConfig({",
-				"  worker: {",
-				"    name: 'worker',",
-				"    entrypoint: './src/index.ts',",
-				"    compatibilityDate: '2026-10-19',",
-				flagsLine,
-				"    exports: {",
-				"      Checkpoint: { type: 'durable-object', storage: 'sqlite' },",
-				"      ShadowedCall: { type: 'durable-object', storage: 'sqlite' },",
-				"      ThrowingRead: { type: 'durable-object', storage: 'sqlite' },",
-				"      Plain: { type: 'durable-object', storage: 'sqlite' },",
-				"    },",
-				"    env: {",
-				"      CHECKPOINT: bindings.durableObject({ worker: 'worker', exportName: 'Checkpoint' }),",
-				"      SHADOWED_CALL: bindings.durableObject({ worker: 'worker', exportName: 'ShadowedCall' }),",
-				"      THROWING_READ: bindings.durableObject({ worker: 'worker', exportName: 'ThrowingRead' }),",
-				"      PLAIN: bindings.durableObject({ worker: 'worker', exportName: 'Plain' }),",
-				"    },",
-				"  },",
-				"});",
-			].join("\n")
+			path.join(root, "wrangler.jsonc"),
+			JSON.stringify({
+				name: "worker",
+				main: "./src/index.ts",
+				compatibility_date: "2026-10-19",
+				compatibility_flags: options.compatibilityFlags,
+				durable_objects: {
+					bindings: [
+						{ name: "CHECKPOINT", class_name: "Checkpoint" },
+						{ name: "SHADOWED_CALL", class_name: "ShadowedCall" },
+						{ name: "THROWING_READ", class_name: "ThrowingRead" },
+						{ name: "PLAIN", class_name: "Plain" },
+					],
+				},
+				migrations: [
+					{
+						tag: "v1",
+						new_sqlite_classes: [
+							"Checkpoint",
+							"ShadowedCall",
+							"ThrowingRead",
+							"Plain",
+						],
+					},
+				],
+			})
 		);
 		fs.writeFileSync(path.join(root, "src/index.ts"), options.entry);
 		return root;
@@ -73,7 +72,7 @@ describe("Durable Object [onHibernate] in Vite dev", () => {
 			configFile: false,
 			logLevel: "silent",
 			environments: {
-				ssr: {
+				worker: {
 					resolve: {
 						builtins: ["workerd:unsafe"],
 					},

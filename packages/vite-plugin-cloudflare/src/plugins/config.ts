@@ -13,7 +13,12 @@ import { assertIsNotPreview } from "../context";
 import { writeDeployConfig } from "../deploy-config";
 import { hasLocalDevVarsFileChanged } from "../dev-vars";
 import { resolveDevOnly } from "../plugin-config";
-import { createPlugin, debuglog, getOutputDirectory, isRolldown } from "../utils";
+import {
+	createPlugin,
+	debuglog,
+	getOutputDirectory,
+	isRolldown,
+} from "../utils";
 import { validateWorkerEnvironmentOptions } from "../vite-config";
 import { getWarningForWorkersConfigs } from "../workers-configs";
 import { getServerWatchConfig } from "./wrangler-watch-ignore";

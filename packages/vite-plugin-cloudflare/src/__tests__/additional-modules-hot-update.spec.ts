@@ -25,12 +25,12 @@ async function startDevServer(workerSource: string) {
 	await fs.writeFile("index.html", "<h1>Before</h1>");
 	await fs.writeFile("worker.ts", workerSource);
 	await fs.writeFile(
-		"cloudflare.config.ts",
-		`export default { worker: {
+		"wrangler.jsonc",
+		JSON.stringify({
 			name: "worker",
-			entrypoint: "./worker.ts",
-			compatibilityDate: "2024-12-30",
-		} };`
+			main: "./worker.ts",
+			compatibility_date: "2024-12-30",
+		})
 	);
 
 	server = await createServer({
@@ -40,7 +40,6 @@ async function startDevServer(workerSource: string) {
 			cloudflare({
 				inspectorPort: false,
 				persistState: false,
-				types: { generate: false },
 			}),
 		],
 	});

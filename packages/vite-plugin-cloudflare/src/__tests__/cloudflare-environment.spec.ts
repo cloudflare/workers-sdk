@@ -240,7 +240,7 @@ test("converts `require` calls to excluded dependencies in child environments", 
 }) => {
 	const options = createCloudflareEnvironmentOptions({
 		workerConfig: {
-			entrypoint: "./src/index.ts",
+			main: "./src/index.ts",
 		} as ResolvedWorkerConfig,
 		userConfig: {
 			environments: {
@@ -249,6 +249,7 @@ test("converts `require` calls to excluded dependencies in child environments", 
 		},
 		mode: "development",
 		environmentName: "child",
+		isEntryWorker: false,
 		isParentEnvironment: false,
 		hasNodeJsCompat: false,
 	});

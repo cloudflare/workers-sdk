@@ -88,7 +88,8 @@ describe("local runtime bindings through Vite", () => {
 			result: {
 				customerCode: "placeholder",
 				uploaded: "test",
-				generated: "WEBVTT\n",
+				generated:
+					"WEBVTT\n\n00:00:00.000 --> 00:00:05.000\nGenerated captions are not available in local development.\n",
 				missing: "Caption not found",
 			},
 		},
