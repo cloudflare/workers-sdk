@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { appendFileSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
 import { getGitHubReleaseContext } from "./github-release-api.ts";
 import {
@@ -14,6 +15,8 @@ import { verifyReleaseDiff } from "./release-diff.ts";
 import type { GitHubReleaseContext } from "./github-release-api.ts";
 
 const gitHubActionsAppId = 15368;
+
+export type ReleaseTarget = { number: number; head: string };
 
 type BranchRule = {
 	type: string;
@@ -100,7 +103,7 @@ async function readChecks(context: GitHubReleaseContext, head: string) {
 /** Re-read the current protections and votes, then check that the PR still points at this unheld head. */
 export async function checkReleaseGates(
 	context: GitHubReleaseContext,
-	{ number, head }: { number: number; head: string }
+	{ number, head }: ReleaseTarget
 ) {
 	const [required, checks, reviews] = await Promise.all([
 		requiredChecks(context),
@@ -133,6 +136,7 @@ export async function checkReleaseGates(
 		"The candidate was closed, replaced or returned to draft"
 	);
 	assert(!isHeld(pr), "A maintainer set release:hold");
+	assert(pr.auto_merge === null, "GitHub auto-merge was enabled independently");
 	assert(pr.mergeable !== false, "Version Packages has merge conflicts");
 	if (pr.mergeable !== true) {
 		pending.push("mergeability");
@@ -146,8 +150,8 @@ function inspectDiff(base: string, head: string) {
 	return verifyReleaseDiff(base, head);
 }
 
-/** Only assess the candidate created by this scheduled preparation, never a manual replacement. */
-export async function reviewDailyRelease(
+/** Only inspect the candidate created by this scheduled preparation, never a manual replacement. */
+export async function inspectDailyRelease(
 	context: GitHubReleaseContext,
 	preparation: string,
 	loadDiff = inspectDiff
@@ -179,6 +183,19 @@ export async function reviewDailyRelease(
 	console.log(
 		`${diff.changesets} changeset(s) consumed; ${diff.packages} package(s) versioned.\n`
 	);
+	return target;
+}
+
+/** Wait for CI without holding the queue or granting the report job write access. */
+export async function reviewDailyRelease(
+	context: GitHubReleaseContext,
+	preparation: string,
+	loadDiff = inspectDiff
+) {
+	const target = await inspectDailyRelease(context, preparation, loadDiff);
+	if (!target) {
+		return;
+	}
 	for (let minute = 0; ; minute++) {
 		const { pending, checks } = await checkReleaseGates(context, target);
 		if (!pending.length) {
@@ -194,9 +211,20 @@ export async function reviewDailyRelease(
 }
 
 if (import.meta.main) {
-	console.log("Report only. A maintainer must approve and merge.\n");
+	console.log(
+		"Recommendation only. Approval and merge require a separate, enabled job or a maintainer.\n"
+	);
 	try {
-		await reviewDailyRelease(getGitHubReleaseContext(), process.argv[2]);
+		const target = await reviewDailyRelease(
+			getGitHubReleaseContext(),
+			process.argv[2]
+		);
+		if (target && process.argv[3]) {
+			appendFileSync(
+				process.argv[3],
+				`pr=${target.number}\nhead=${target.head}\n`
+			);
+		}
 	} catch (error) {
 		const reason =
 			error instanceof Error ? error.message : "Unable to verify the candidate";
