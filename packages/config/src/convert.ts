@@ -692,6 +692,18 @@ function convertBindingsAndAssets(
 							})
 						);
 						break;
+					case "azure":
+						federatedCredentials.push(
+							omitUndefined({
+								binding: name,
+								provider: binding.provider,
+								tenant_id: binding.tenantId,
+								client_id: binding.clientId,
+								audience: binding.audience,
+								remote: binding.dev?.remote,
+							})
+						);
+						break;
 				}
 				break;
 			}

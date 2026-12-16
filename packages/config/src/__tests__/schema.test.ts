@@ -2120,6 +2120,12 @@ describe("federated credential bindings", () => {
 			identityProviderId: "idp_abc123",
 			serviceAccountId: "svcacct_abc123",
 		},
+		azure: {
+			type: "federated-credential",
+			provider: "azure",
+			tenantId: "cc96b2d2-d808-4ff0-a6c0-cdeecde33a9c",
+			clientId: "0f5b2c1d-3e4a-4b6c-8d7e-9f0a1b2c3d4e",
+		},
 	};
 
 	it.for(Object.entries(valid))(
@@ -2151,7 +2157,11 @@ describe("federated credential bindings", () => {
 			"another provider's field",
 			{ ...valid.aws, serviceAccount: "x@y.iam.gserviceaccount.com" },
 		],
-		["an unknown provider", { ...valid.aws, provider: "azure" }],
+		[
+			"an Azure credential without a client ID",
+			{ ...valid.azure, clientId: undefined },
+		],
+		["an unknown provider", { ...valid.aws, provider: "github" }],
 		[
 			"a Cloud Run URL without a service account",
 			{ ...valid.cloudRun, serviceAccount: undefined },

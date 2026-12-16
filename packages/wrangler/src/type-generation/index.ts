@@ -4936,5 +4936,7 @@ function federatedCredentialType(
 			return "AnthropicCredentialBinding";
 		case "openai":
 			return "OpenAiCredentialBinding";
+		case "azure":
+			return "AzureCredentialBinding";
 	}
 }

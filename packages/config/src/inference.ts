@@ -64,6 +64,7 @@ interface FederatedCredentialTypeMap {
 	gcp: GcpCredentialBinding;
 	anthropic: AnthropicCredentialBinding;
 	openai: OpenAiCredentialBinding;
+	azure: AzureCredentialBinding;
 }
 
 /**

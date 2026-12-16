@@ -34,6 +34,11 @@ const config = defineWorker({
 			identityProviderId: "idp_abc123",
 			serviceAccountId: "svcacct_abc123",
 		},
+		GRAPH: bindings.federatedCredential({
+			provider: "azure",
+			tenantId: "cc96b2d2-d808-4ff0-a6c0-cdeecde33a9c",
+			clientId: "0f5b2c1d-3e4a-4b6c-8d7e-9f0a1b2c3d4e",
+		}),
 	},
 });
 
@@ -43,8 +48,9 @@ const gcp: GcpCredentialBinding = env.VERTEX;
 const cloudRun: GcpCredentialBinding = env.ORDERS_RUN;
 const anthropic: AnthropicCredentialBinding = env.CLAUDE;
 const openai: OpenAiCredentialBinding = env.OPENAI;
+const azure: AzureCredentialBinding = env.GRAPH;
 void aws.handle;
-void [gcp, cloudRun, anthropic, openai];
+void [gcp, cloudRun, anthropic, openai, azure];
 // @ts-expect-error A GCP binding has no AWS SDK handler.
 void env.VERTEX.handle;
 
@@ -58,8 +64,14 @@ bindings.federatedCredential({
 
 bindings.federatedCredential({
 	// @ts-expect-error An unknown provider.
-	provider: "azure",
+	provider: "github",
 	roleArn: "arn:aws:iam::123456789012:role/orders-worker",
+});
+
+// @ts-expect-error An Azure binding needs a client ID.
+bindings.federatedCredential({
+	provider: "azure",
+	tenantId: "cc96b2d2-d808-4ff0-a6c0-cdeecde33a9c",
 });
 
 // @ts-expect-error An AWS binding needs a region.

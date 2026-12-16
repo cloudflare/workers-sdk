@@ -849,6 +849,12 @@ interface FederatedCredentialProviderOptions {
 		/** The OpenAI service account to act as. */
 		serviceAccountId: string;
 	};
+	azure: {
+		/** The Microsoft Entra directory (tenant) ID, a GUID. */
+		tenantId: string;
+		/** The application (client) ID of the app registration or user-assigned managed identity that trusts the Worker, a GUID. */
+		clientId: string;
+	};
 }
 
 /** A provider a `federatedCredential` binding can get credentials from. */

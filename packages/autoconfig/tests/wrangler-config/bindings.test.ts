@@ -117,6 +117,12 @@ describe("Wrangler binding conversion", () => {
 						target_url: "https://orders-123.us-central1.run.app",
 						audience: "https://example.com/orders",
 					},
+					{
+						binding: "GRAPH",
+						provider: "azure",
+						tenant_id: "cc96b2d2-d808-4ff0-a6c0-cdeecde33a9c",
+						client_id: "0f5b2c1d-3e4a-4b6c-8d7e-9f0a1b2c3d4e",
+					},
 				],
 			},
 			"",
@@ -134,7 +140,7 @@ describe("Wrangler binding conversion", () => {
 		const bindings = convertBindings(
 			{
 				federated_credentials: [
-					{ binding: "AZURE", provider: "azure" },
+					{ binding: "GITHUB", provider: "github" },
 					{ binding: "INHERITED", provider: "constructor" },
 				],
 			},
