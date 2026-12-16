@@ -17,7 +17,7 @@ import {
 } from "../deploy/helpers/error-codes";
 import {
 	getWorkflowsOwnedByScript,
-	isWorkflowDefinedInThisScript,
+	validateExternalWorkflowSettings,
 	validateOwnedWorkflowDeclarations,
 } from "../deploy/helpers/owned-workflows";
 import {
@@ -63,63 +63,10 @@ export async function triggersDeploy(
 		validateEventTriggerTargets(config, scriptName);
 		validateOwnedWorkflowDeclarations(config, scriptName);
 	}
+	validateExternalWorkflowSettings(config, scriptName);
 
 	const { routesOnly, customDomainsOnly } = partitionRoutes(routes);
 	const ownedWorkflows = getWorkflowsOwnedByScript(config, scriptName);
-
-	for (const workflow of config.workflows) {
-		if (!isWorkflowDefinedInThisScript(workflow, scriptName)) {
-			if (workflow.limits) {
-				throw new UserError(
-					`Workflow "${workflow.name}" has "limits" configured but references external script "${workflow.script_name}". ` +
-						`Configure limits on the worker that defines the workflow.`,
-					{
-						telemetryMessage: "triggers deploy workflow limits external script",
-					}
-				);
-			}
-			if (workflow.concurrency) {
-				throw new UserError(
-					`Workflow "${workflow.name}" has "concurrency" configured but references external script "${workflow.script_name}". ` +
-						`Configure concurrency on the worker that defines the workflow.`,
-					{
-						telemetryMessage:
-							"triggers deploy workflow concurrency external script",
-					}
-				);
-			}
-			if (workflow.schedules) {
-				throw new UserError(
-					`Workflow "${workflow.name}" has "schedules" configured but references external script "${workflow.script_name}". ` +
-						`Configure schedules on the worker that defines the workflow.`,
-					{
-						telemetryMessage:
-							"triggers deploy workflow schedules external script",
-					}
-				);
-			}
-			if (workflow.default_retention) {
-				throw new UserError(
-					`Workflow "${workflow.name}" has "default_retention" configured but references external script "${workflow.script_name}". ` +
-						`Configure default_retention on the worker that defines the workflow.`,
-					{
-						telemetryMessage:
-							"triggers deploy workflow default_retention external script",
-					}
-				);
-			}
-			if (workflow.jurisdiction) {
-				throw new UserError(
-					`Workflow "${workflow.name}" has "jurisdiction" configured but references external script "${workflow.script_name}". ` +
-						`Configure jurisdiction on the worker that defines the workflow.`,
-					{
-						telemetryMessage:
-							"triggers deploy workflow jurisdiction external script",
-					}
-				);
-			}
-		}
-	}
 
 	if (props.dryRun && !props.showDiff) {
 		const { workers_dev: wantWorkersDev } = getSubdomainValues(
@@ -458,6 +405,7 @@ export async function triggersDeploy(
 						...(workflow.jurisdiction && {
 							jurisdiction: workflow.jurisdiction,
 						}),
+						...(workflow.type && { type: workflow.type }),
 					}),
 					headers: {
 						"Content-Type": "application/json",
@@ -571,7 +519,7 @@ export async function triggersDeploy(
 				}),
 				(error) => ({
 					category: "Event triggers",
-					resource: `Worker "${scriptName}"`,
+					resource: `Not updated for Worker "${scriptName}"`,
 					targets: [],
 					error,
 				})

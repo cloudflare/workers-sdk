@@ -45,4 +45,25 @@ describe("convertConfigToBindings", () => {
 			})
 		).toEqual({ IMAGES: { type: "images", remote: true } });
 	});
+
+	test("keeps a Workflow's type out of its binding", ({ expect }) => {
+		expect(
+			convertConfigToBindings({
+				workflows: [
+					{
+						binding: "MY_WORKFLOW",
+						name: "my-workflow",
+						class_name: "MyWorkflow",
+						type: "example",
+					},
+				],
+			})
+		).toEqual({
+			MY_WORKFLOW: {
+				type: "workflow",
+				name: "my-workflow",
+				class_name: "MyWorkflow",
+			},
+		});
+	});
 });

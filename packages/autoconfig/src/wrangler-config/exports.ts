@@ -1,3 +1,4 @@
+import { ARTIFACTS_EVENT_TYPE_PREFIX } from "@cloudflare/workers-utils/config";
 import { createFollowUp } from "../follow-ups";
 import { inferDurableObjectExports } from "./durable-objects";
 import {
@@ -127,6 +128,16 @@ function attachWorkflowEvents(
 				createFollowUp(
 					"invalid-workflow-event",
 					"This event subscription could not be migrated. Review its type, filter, and Workflow targets.",
+					{ sourcePath }
+				)
+			);
+			continue;
+		}
+		if (!event.type.startsWith(ARTIFACTS_EVENT_TYPE_PREFIX)) {
+			report(
+				createFollowUp(
+					"unsupported-workflow-event",
+					`The new configuration only supports Artifacts event subscriptions, so this subscription to "${event.type}" was not migrated.`,
 					{ sourcePath }
 				)
 			);

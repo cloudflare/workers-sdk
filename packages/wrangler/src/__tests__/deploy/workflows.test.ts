@@ -27,6 +27,7 @@ import {
 	mockLastDeploymentRequest,
 	mockPatchScriptSettings,
 } from "./helpers";
+import type { EventTrigger } from "@cloudflare/workers-utils/config";
 import type { ExpectStatic } from "vitest";
 
 vi.mock("command-exists");
@@ -311,6 +312,160 @@ describe("deploy", () => {
 
 			await expect(runWrangler("deploy")).rejects.toThrow(
 				'Event trigger "cf.artifacts.repo.pushed" targets Workflow "missing-workflow", but that Workflow is not defined by this Worker.\n\nAdd it to the "workflows" configuration or remove the event trigger target.'
+			);
+		});
+
+		it("should send event triggers of unlisted types to the API unchanged", async ({
+			expect,
+		}) => {
+			const events: EventTrigger[] = [
+				{
+					type: "example.widget.created",
+					filter: { widget_id: "w-1", size: 3, archived: false },
+					targets: [{ type: "workflow", workflow_name: "my-workflow" }],
+				},
+				{
+					type: "cf.example.widget.created",
+					targets: [{ type: "workflow", workflow_name: "my-workflow" }],
+				},
+			];
+			writeWranglerConfig({
+				main: "index.js",
+				workflows: [
+					{
+						binding: "WORKFLOW",
+						name: "my-workflow",
+						class_name: "MyWorkflow",
+					},
+				],
+				triggers: { events },
+			});
+			await fs.promises.writeFile(
+				"index.js",
+				`
+                import { WorkflowEntrypoint } from 'cloudflare:workers';
+                export default {};
+                export class MyWorkflow extends WorkflowEntrypoint {};
+            `
+			);
+
+			let requestBody: unknown;
+			msw.use(
+				http.put("*/accounts/:accountId/workflows/:workflowName", () =>
+					HttpResponse.json(createFetchResult({ id: "mock-new-workflow-id" }))
+				),
+				http.put(
+					"*/accounts/:accountId/triggers/:scriptName",
+					async ({ request }) => {
+						requestBody = await request.text();
+						return HttpResponse.json(createFetchResult({}));
+					}
+				)
+			);
+			mockSubDomainRequest();
+			mockUploadWorkerRequest();
+
+			await runWrangler("deploy");
+
+			expect(requestBody).toBe(
+				JSON.stringify(
+					events.map((event) => ({
+						...event,
+						targets: event.targets.map((target) => ({
+							...target,
+							script_name: "test-name",
+						})),
+					}))
+				)
+			);
+			expect(std.out).toContain("event triggers: 2");
+		});
+
+		it("should report the API's rejection of an event trigger", async ({
+			expect,
+		}) => {
+			writeWranglerConfig({
+				main: "index.js",
+				workflows: [
+					{
+						binding: "WORKFLOW",
+						name: "my-workflow",
+						class_name: "MyWorkflow",
+					},
+				],
+				triggers: {
+					events: [
+						{
+							type: "example.widget.created",
+							filter: { widget_id: "w-1" },
+							targets: [{ type: "workflow", workflow_name: "my-workflow" }],
+						},
+					],
+				},
+			});
+			await fs.promises.writeFile(
+				"index.js",
+				`
+                import { WorkflowEntrypoint } from 'cloudflare:workers';
+                export default {};
+                export class MyWorkflow extends WorkflowEntrypoint {};
+            `
+			);
+
+			msw.use(
+				http.put("*/accounts/:accountId/workflows/:workflowName", () =>
+					HttpResponse.json(createFetchResult({ id: "mock-new-workflow-id" }))
+				),
+				http.put("*/accounts/:accountId/triggers/:scriptName", () =>
+					HttpResponse.json(
+						createFetchResult(null, false, [
+							{
+								code: 10001,
+								message: 'Unknown event type "example.widget.created".',
+							},
+						]),
+						{ status: 400 }
+					)
+				)
+			);
+			mockSubDomainRequest();
+			mockUploadWorkerRequest();
+
+			await expect(runWrangler("deploy")).rejects
+				.toThrowErrorMatchingInlineSnapshot(`
+				[Error: Trigger configuration for "test-name" was only partially updated:
+
+				  Event triggers:
+				    - Not updated for Worker "test-name": A request to the Cloudflare API (/accounts/some-account-id/triggers/test-name) failed.
+				      - Unknown event type "example.widget.created". [code: 10001]
+
+				Successful trigger changes were not rolled back.]
+			`);
+		});
+
+		it("should reject unlisted event targets that are not defined by the Worker", async ({
+			expect,
+		}) => {
+			writeWranglerConfig({
+				main: "index.js",
+				triggers: {
+					events: [
+						{
+							type: "example.widget.created",
+							targets: [
+								{
+									type: "workflow",
+									workflow_name: "missing-workflow",
+								},
+							],
+						},
+					],
+				},
+			});
+			await fs.promises.writeFile("index.js", "export default {};");
+
+			await expect(runWrangler("deploy")).rejects.toThrow(
+				'Event trigger "example.widget.created" targets Workflow "missing-workflow", but that Workflow is not defined by this Worker.'
 			);
 		});
 
@@ -1111,6 +1266,184 @@ describe("deploy", () => {
 				Current Version ID: Galaxy-Class"
 			`);
 		});
+
+		it.for([
+			{ declared: "a declared", workflowType: "example" },
+			{ declared: "no", workflowType: undefined },
+		])(
+			"should send $declared Workflow type to the Workflows API",
+			async ({ workflowType }, { expect }) => {
+				writeWranglerConfig({
+					main: "index.js",
+					workflows: [
+						{
+							binding: "WORKFLOW",
+							name: "my-workflow",
+							class_name: "MyWorkflow",
+							...(workflowType === undefined ? {} : { type: workflowType }),
+						},
+					],
+				});
+				await fs.promises.writeFile(
+					"index.js",
+					`
+                import { WorkflowEntrypoint } from 'cloudflare:workers';
+                export default {};
+                export class MyWorkflow extends WorkflowEntrypoint {};
+            `
+				);
+
+				let requestBody: unknown;
+				msw.use(
+					http.put(
+						"*/accounts/:accountId/workflows/:workflowName",
+						async ({ request }) => {
+							requestBody = await request.json();
+							return HttpResponse.json(
+								createFetchResult({ id: "mock-new-workflow-id" })
+							);
+						}
+					)
+				);
+				mockSubDomainRequest();
+				mockUploadWorkerRequest({
+					expectedBindings: [
+						{
+							type: "workflow",
+							name: "WORKFLOW",
+							workflow_name: "my-workflow",
+							class_name: "MyWorkflow",
+						},
+					],
+				});
+
+				await runWrangler("deploy");
+
+				expect(requestBody).toStrictEqual({
+					script_name: "test-name",
+					class_name: "MyWorkflow",
+					...(workflowType === undefined ? {} : { type: workflowType }),
+				});
+			}
+		);
+
+		it("should report the API's refusal of a Workflow type", async ({
+			expect,
+		}) => {
+			writeWranglerConfig({
+				main: "index.js",
+				workflows: [
+					{
+						binding: "WORKFLOW",
+						name: "my-workflow",
+						class_name: "MyWorkflow",
+						type: "example",
+					},
+				],
+				triggers: {
+					events: [
+						{
+							type: "cf.artifacts.repo.pushed",
+							targets: [{ type: "workflow", workflow_name: "my-workflow" }],
+						},
+					],
+				},
+			});
+			await fs.promises.writeFile(
+				"index.js",
+				`
+                import { WorkflowEntrypoint } from 'cloudflare:workers';
+                export default {};
+                export class MyWorkflow extends WorkflowEntrypoint {};
+            `
+			);
+
+			msw.use(
+				http.put("*/accounts/:accountId/workflows/:workflowName", () =>
+					HttpResponse.json(
+						createFetchResult(null, false, [
+							{
+								code: 10001,
+								message: 'Unsupported Workflow type "example".',
+							},
+						]),
+						{ status: 400 }
+					)
+				),
+				http.put("*/accounts/:accountId/triggers/:scriptName", () => {
+					throw new Error(
+						"Event triggers should not be replaced after a Workflow deployment fails."
+					);
+				})
+			);
+			mockSubDomainRequest();
+			mockUploadWorkerRequest({
+				expectedBindings: [
+					{
+						type: "workflow",
+						name: "WORKFLOW",
+						workflow_name: "my-workflow",
+						class_name: "MyWorkflow",
+					},
+				],
+			});
+
+			await expect(runWrangler("deploy")).rejects
+				.toThrowErrorMatchingInlineSnapshot(`
+				[Error: Trigger configuration for "test-name" was only partially updated:
+
+				  Workflows:
+				    - Workflow "my-workflow": A request to the Cloudflare API (/accounts/some-account-id/workflows/my-workflow) failed.
+				      - Unsupported Workflow type "example". [code: 10001]
+
+				  Event triggers:
+				    - Not updated because Workflow "my-workflow" failed to deploy.
+
+				Successful trigger changes were not rolled back.]
+			`);
+		});
+
+		it.for([
+			{ key: "limits", value: { steps: 5000 } },
+			{ key: "concurrency", value: { limit: 10 } },
+			{ key: "schedules", value: "0 * * * *" },
+			{ key: "default_retention", value: { success_retention: "3 days" } },
+			{ key: "jurisdiction", value: "eu" },
+			{ key: "type", value: "example" },
+		])(
+			"should refuse $key on a binding to another Worker's Workflow before uploading",
+			async ({ key, value }, { expect }) => {
+				writeWranglerConfig({
+					main: "index.js",
+					name: "this-script",
+					workflows: [
+						{
+							binding: "WORKFLOW",
+							name: "my-workflow",
+							class_name: "MyWorkflow",
+							script_name: "another-script",
+							[key]: value,
+						},
+					],
+				});
+				await fs.promises.writeFile("index.js", "export default {};");
+
+				const scriptRequests: string[] = [];
+				msw.use(
+					http.all("*/accounts/:accountId/workers/scripts/*", ({ request }) => {
+						scriptRequests.push(`${request.method} ${request.url}`);
+						return HttpResponse.json(createFetchResult(null, false), {
+							status: 500,
+						});
+					})
+				);
+
+				await expect(runWrangler("deploy")).rejects.toThrow(
+					`Workflow "my-workflow" has "${key}" configured but references external script "another-script". Configure ${key} on the worker that defines the workflow.`
+				);
+				expect(scriptRequests).toEqual([]);
+			}
+		);
 
 		it("should error when deploying a workflow with limits that references an external script", async ({
 			expect,

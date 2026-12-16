@@ -25,7 +25,10 @@ import { getConfigPatch, getRemoteConfigDiff } from "./config-diffs";
 import { getDeployConfirmFunction } from "./deploy-confirm";
 import { downloadWorkerConfig } from "./download-worker-config";
 import { verifyWorkerMatchesCITag } from "./match-tag";
-import { validateOwnedWorkflowDeclarations } from "./owned-workflows";
+import {
+	validateExternalWorkflowSettings,
+	validateOwnedWorkflowDeclarations,
+} from "./owned-workflows";
 import { validateRoutes } from "./validate-routes";
 import { isWorkerNotFoundError } from "./worker-not-found-error";
 import type {
@@ -146,6 +149,7 @@ See https://developers.cloudflare.com/workers/platform/compatibility-dates for m
 
 	if (props.command === "deploy") {
 		validateEventTriggerTargets(config, name);
+		validateExternalWorkflowSettings(config, name);
 		const workersDevEnabled = getSubdomainValues(
 			config.workers_dev,
 			config.preview_urls,

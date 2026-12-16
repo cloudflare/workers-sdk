@@ -457,7 +457,7 @@ describe("Preview configuration conversion", () => {
 				"triggers",
 				true
 			)
-		).toEqual({ bindingLimitationName: "Artifacts event triggers" });
+		).toEqual({ bindingLimitationName: "Event triggers" });
 	});
 
 	test("omits tail consumer environments and reports their limitation", ({

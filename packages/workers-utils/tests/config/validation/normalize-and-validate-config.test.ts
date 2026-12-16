@@ -941,13 +941,6 @@ describe("normalizeAndValidateConfig()", () => {
 
 		it.for([
 			{
-				name: "an unsupported event type",
-				event: {
-					type: "cf.r2.bucket.created",
-					targets: [{ type: "workflow", workflow_name: "my-workflow" }],
-				},
-			},
-			{
 				name: "an unsupported filter",
 				event: {
 					type: "cf.artifacts.repo.pushed",
@@ -977,6 +970,116 @@ describe("normalizeAndValidateConfig()", () => {
 
 			expect(diagnostics.hasErrors()).toBe(true);
 		});
+
+		it.for(["example.widget.created", "cf.example.widget.created"])(
+			"should accept and keep unchanged an event trigger of the unlisted type %s",
+			(type, { expect }) => {
+				const event = {
+					type,
+					filter: { widget_id: "w-1", size: 3, archived: false },
+					targets: [
+						{ type: "workflow" as const, workflow_name: "my-workflow" },
+					],
+				};
+
+				const { config, diagnostics } = normalizeAndValidateConfig(
+					{ triggers: { events: [event] } },
+					"wrangler.json",
+					"wrangler.json",
+					{ env: undefined }
+				);
+
+				expect(config.triggers.events).toEqual([event]);
+				expect(diagnostics.hasErrors()).toBe(false);
+				expect(diagnostics.hasWarnings()).toBe(false);
+			}
+		);
+
+		it.for([
+			{
+				name: "a missing type",
+				event: {
+					targets: [{ type: "workflow", workflow_name: "my-workflow" }],
+				},
+				error:
+					'Expected "triggers.events[0].type" to be a non-empty string, but got undefined.',
+			},
+			{
+				name: "an empty type",
+				event: {
+					type: "",
+					targets: [{ type: "workflow", workflow_name: "my-workflow" }],
+				},
+				error:
+					'Expected "triggers.events[0].type" to be a non-empty string, but got "".',
+			},
+			{
+				name: "a mistyped Artifacts type",
+				event: {
+					type: "cf.artifacts.repo.pushd",
+					targets: [{ type: "workflow", workflow_name: "my-workflow" }],
+				},
+				error:
+					'Expected "triggers.events[0].type" to be a supported Artifacts event type, but got "cf.artifacts.repo.pushd".',
+			},
+			{
+				name: "a non-object filter",
+				event: {
+					type: "example.widget.created",
+					filter: "w-1",
+					targets: [{ type: "workflow", workflow_name: "my-workflow" }],
+				},
+				error:
+					'Expected "triggers.events[0].filter" to be of type object, but got "w-1".',
+			},
+			{
+				name: "an object filter value",
+				event: {
+					type: "example.widget.created",
+					filter: { widget: { id: "w-1" } },
+					targets: [{ type: "workflow", workflow_name: "my-workflow" }],
+				},
+				error:
+					'Expected "triggers.events[0].filter" to contain only string, number, or boolean values, but got {"widget":{"id":"w-1"}}.',
+			},
+			{
+				name: "an array filter value",
+				event: {
+					type: "example.widget.created",
+					filter: { widget_id: ["w-1"] },
+					targets: [{ type: "workflow", workflow_name: "my-workflow" }],
+				},
+				error:
+					'Expected "triggers.events[0].filter" to contain only string, number, or boolean values, but got {"widget_id":["w-1"]}.',
+			},
+			{
+				name: "an unlisted filter key on an Artifacts type",
+				event: {
+					type: "cf.artifacts.repo.pushed",
+					filter: { widget_id: "w-1" },
+					targets: [{ type: "workflow", workflow_name: "my-workflow" }],
+				},
+				error:
+					'Expected "triggers.events[0].filter" to contain only non-empty string "namespace" and "repo_name" fields, but got {"widget_id":"w-1"}.',
+			},
+		])(
+			"should reject an event trigger with $name",
+			({ event, error }, { expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						triggers: {
+							// @ts-expect-error The invalid shapes exercise runtime validation.
+							events: [event],
+						},
+					},
+					"wrangler.json",
+					"wrangler.json",
+					{ env: undefined }
+				);
+
+				expect(diagnostics.renderErrors()).toContain(error);
+			}
+		);
 
 		it("should error on invalid `wasm_modules` paths", ({ expect }) => {
 			const expectedConfig = {
@@ -9828,6 +9931,54 @@ describe("normalizeAndValidateConfig()", () => {
 				`);
 			});
 
+			it("should accept a workflow type and keep it unchanged", ({
+				expect,
+			}) => {
+				const workflow = {
+					binding: "MY_WORKFLOW",
+					name: "my-workflow",
+					class_name: "MyWorkflow",
+					type: "example",
+				};
+				const { config, diagnostics } = normalizeAndValidateConfig(
+					{ workflows: [workflow] },
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(config.workflows).toEqual([workflow]);
+				expect(diagnostics.hasErrors()).toBe(false);
+				expect(diagnostics.hasWarnings()).toBe(false);
+			});
+
+			it.for([
+				{ name: "an empty string", type: "" },
+				{ name: "a number", type: 1 },
+				{ name: "an object", type: { name: "example" } },
+			])("should error if a workflow type is $name", ({ type }, { expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						workflows: [
+							{
+								binding: "MY_WORKFLOW",
+								name: "my-workflow",
+								class_name: "MyWorkflow",
+								// @ts-expect-error purposely using an invalid value
+								type,
+							},
+						],
+					},
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.renderErrors()).toContain(
+					`"workflows[0]" bindings "type" field must be a non-empty string, but got ${JSON.stringify(type)}.`
+				);
+			});
+
 			it("should accept valid workflow bindings", ({ expect }) => {
 				const { diagnostics } = normalizeAndValidateConfig(
 					{
@@ -15452,6 +15603,28 @@ describe("normalizeAndValidateConfig()", () => {
 				expect(diagnostics.renderErrors()).toContain(
 					'The field "previews.images.url_transformations" is not supported in previews.'
 				);
+			});
+
+			it("should reject a Workflow type in previews but accept it at the top level", ({
+				expect,
+			}) => {
+				const workflow = {
+					binding: "MY_WORKFLOW",
+					name: "my-workflow",
+					class_name: "MyWorkflow",
+					type: "example",
+				};
+				const { diagnostics } = normalizeAndValidateConfig(
+					{ workflows: [workflow], previews: { workflows: [workflow] } },
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - The field "previews.workflows[0].type" is not supported in previews."
+				`);
 			});
 
 			it("should reject invalid targeted placement in previews config", ({

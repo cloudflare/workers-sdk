@@ -727,7 +727,7 @@ interface EnvironmentInheritable {
 	 */
 	triggers: {
 		crons?: string[];
-		events?: ArtifactsEventTrigger[];
+		events?: EventTrigger[];
 	};
 
 	/**
@@ -976,17 +976,48 @@ export const ARTIFACTS_EVENT_TYPES = [
 
 export type ArtifactsEventType = (typeof ARTIFACTS_EVENT_TYPES)[number];
 
+export const ARTIFACTS_EVENT_TYPE_PREFIX = "cf.artifacts.";
+
+export type EventTriggerTarget = {
+	type: "workflow";
+	workflow_name: string;
+};
+
 export type ArtifactsEventTrigger = {
 	type: ArtifactsEventType;
 	filter?: {
 		namespace?: string;
 		repo_name?: string;
 	};
-	targets: {
-		type: "workflow";
-		workflow_name: string;
-	}[];
+	targets: EventTriggerTarget[];
 };
+
+/**
+ * A subscription to an event type that Wrangler does not list. Wrangler checks
+ * only its shape and sends it to the API unchanged; the API validates the type
+ * and the filter keys it takes.
+ */
+export type UnlistedEventTrigger = {
+	// `string & {}` keeps editors suggesting the Artifacts event types.
+	/** A dot-separated event type, outside the `cf.artifacts.` namespace. */
+	type: string & {};
+	/** Filter keys as the API names them, in snake_case. */
+	filter?: Record<string, string | number | boolean>;
+	targets: EventTriggerTarget[];
+};
+
+export type EventTrigger = ArtifactsEventTrigger | UnlistedEventTrigger;
+
+/**
+ * Whether an event trigger subscribes to one of the listed Artifacts event
+ * types. A type in the Artifacts namespace that is not listed returns false,
+ * so callers do not need the trigger to have been validated first.
+ */
+export function isArtifactsEventTrigger(
+	trigger: EventTrigger
+): trigger is ArtifactsEventTrigger {
+	return ARTIFACTS_EVENT_TYPES.some((type) => type === trigger.type);
+}
 
 export const WORKFLOW_JURISDICTIONS = ["eu", "fedramp", "us"] as const;
 
@@ -1029,6 +1060,11 @@ export type WorkflowBinding = {
 	 * when the Workflow is created and cannot be changed afterwards.
 	 */
 	jurisdiction?: WorkflowJurisdiction;
+	/**
+	 * Optional type of the Workflow. Wrangler sends it to the Workflows API, which validates it and
+	 * refuses to change the type of an existing Workflow. When omitted, the Workflow keeps its type.
+	 */
+	type?: string;
 };
 
 type ConnectHandlerConfigBase = {
