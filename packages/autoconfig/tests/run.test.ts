@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import * as cliCommand from "@cloudflare/cli-shared-helpers/command";
@@ -1670,6 +1670,115 @@ describe("runAutoConfig()", () => {
 			expect(summary.buildTool).toBe("vite");
 			expect(std.out).not.toContain("Create cloudflare.config.ts");
 			expect(readFileSync("cloudflare.config.ts", "utf8")).toBe(existingConfig);
+		}
+	);
+
+	it.for([
+		{
+			name: "a package-manager build",
+			deploy: "npm run build && wrangler deploy",
+			suggested: "npm run build && cf deploy --prebuilt",
+		},
+		{
+			name: "a direct Vite build in preview",
+			deploy: "vite build && wrangler deploy",
+			suggested: "vite build && cf deploy --prebuilt",
+			dryRun: true,
+		},
+		{
+			name: "a build using $npm_execpath",
+			deploy: "$npm_execpath run build && wrangler deploy",
+			suggested: "$npm_execpath run build && cf deploy --prebuilt",
+		},
+		{
+			name: "an alias of the default config",
+			deploy: "tsc -b && vite build && wrangler deploy",
+			suggested: "tsc -b && vite build && cf deploy --prebuilt",
+			configAlias: true,
+		},
+		{
+			name: "the Wrangler target",
+			deploy: "npm run build && wrangler deploy",
+			target: "wrangler" as const,
+			dryRun: true,
+		},
+		{
+			name: "a flagged deploy command",
+			deploy: "npm run build && wrangler deploy --minify",
+		},
+		{
+			name: "a command after Wrangler deploy",
+			deploy: "npm run build && wrangler deploy && echo deployed",
+		},
+		{ name: "a standalone Wrangler deploy command", deploy: "wrangler deploy" },
+		{
+			name: "a different config from the default",
+			deploy: "npm run build && wrangler deploy",
+			wranglerConfigPath: "wrangler.staging.jsonc",
+		},
+	])(
+		"reports whether the Vite migration deploy script needs updating for $name",
+		async (
+			{ deploy, suggested, dryRun, target, configAlias, wranglerConfigPath },
+			{ expect }
+		) => {
+			await seed({
+				"package.json": JSON.stringify({
+					name: "vite-app",
+					type: "module",
+					devDependencies: { vite: "^8.0.0", cf: "1.1.0" },
+					scripts: { deploy },
+				}),
+				"package-lock.json": "{}",
+				"vite.config.ts":
+					'import { defineConfig } from "vite";\nimport { cloudflare } from "@cloudflare/vite-plugin";\nexport default defineConfig({ plugins: [cloudflare()] });',
+				"node_modules/vite/package.json": JSON.stringify({
+					name: "vite",
+					version: "8.0.0",
+					bin: { vite: "cli.js" },
+				}),
+				"node_modules/vite/cli.js": "",
+				"wrangler.jsonc": '{ "name": "vite-app", "main": "src/index.ts" }',
+				"wrangler.staging.jsonc":
+					'{ "name": "vite-app-staging", "main": "src/index.ts" }',
+			});
+			if (configAlias) {
+				await symlink(process.cwd(), ".project-alias", "junction");
+				wranglerConfigPath = ".project-alias/wrangler.jsonc";
+			}
+			const context = createMockContext();
+			const details = await getDetailsForAutoConfig({
+				context,
+				wranglerConfigPath,
+			});
+			if (!dryRun) {
+				await seed({
+					"cloudflare.config.ts":
+						'export default { worker: { name: "vite-app", entrypoint: "src/index.ts" } };',
+				});
+			}
+
+			const summary = await runAutoConfig(details, {
+				context,
+				dryRun,
+				target,
+				skipConfirmations: true,
+				runBuild: false,
+			});
+
+			expect(summary.frameworkId).toBe("vite");
+			const warning =
+				"Keeping the existing deploy script, which still deploys with Wrangler.";
+			if (suggested) {
+				expect(std.warn).toContain(
+					`${warning} To deploy the Vite build with \`cloudflare.config.ts\`, change it to "${suggested}".`
+				);
+			} else {
+				expect(std.warn).not.toContain(warning);
+			}
+			expect(
+				JSON.parse(readFileSync("package.json", "utf8")).scripts.deploy
+			).toBe(deploy);
 		}
 	);
 
