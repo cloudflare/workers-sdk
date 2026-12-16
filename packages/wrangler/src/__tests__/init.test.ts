@@ -108,6 +108,7 @@ describe("init", () => {
 					type: "yarn",
 					npx: "yarn",
 					dlx: ["yarn", "dlx"],
+					exec: ["yarn"],
 					lockFiles: ["yarn.lock"],
 				};
 				(getPackageManager as Mock).mockResolvedValue(mockPackageManager);

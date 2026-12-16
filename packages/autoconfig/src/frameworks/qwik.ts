@@ -28,10 +28,7 @@ export class Qwik extends Framework {
 		if (!dryRun) {
 			// Add the workers integration
 			const cmd = [
-				// For some reason `pnpx qwik add` fails for qwik so we use `pnpm qwik add` instead.
-				packageManager.type === "pnpm"
-					? packageManager.type
-					: packageManager.npx,
+				...packageManager.exec,
 				"qwik",
 				"add",
 				"cloudflare-workers",

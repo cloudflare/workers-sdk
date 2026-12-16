@@ -90,12 +90,12 @@ export class Astro extends Framework {
 				if (semiver(astroVersion, "6.0.0") >= 0) {
 					// For Astro 6.0.0+ use the native `astro add cloudflare` command
 					await runCommand(
-						[packageManager.npx, "astro", "add", "cloudflare", "-y"],
+						[...packageManager.exec, "astro", "add", "cloudflare", "-y"],
 						{
 							silent: true,
 							startText: "Installing adapter",
 							doneText: `${brandColor("installed")} ${dim(
-								`via \`${packageManager.npx} astro add cloudflare\``
+								`via \`${packageManager.exec.join(" ")} astro add cloudflare\``
 							)}`,
 						}
 					);
