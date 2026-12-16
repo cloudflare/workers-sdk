@@ -16,6 +16,15 @@ if (import.meta.main) {
 		}
 		process.exit(1);
 	}
+	if (process.argv.includes("--has-releases")) {
+		const pending = changesets.some(
+			({ contents }) => parseChangesetFile(contents).releases.length > 0
+		);
+		console.log(`pending=${pending}`);
+	}
+	if (process.argv.includes("--require-empty") && changesets.length > 0) {
+		throw new Error("The release candidate still contains pending changesets");
+	}
 }
 
 export function validateChangesets(
