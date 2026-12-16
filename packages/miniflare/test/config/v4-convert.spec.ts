@@ -518,6 +518,21 @@ describe("convertV4MiniflareOptions", () => {
 		);
 	});
 
+	test("resolves relative rootPath to cwd when workers is undefined", ({
+		expect,
+	}) => {
+		const converted = convertV4MiniflareOptions({
+			rootPath: "project",
+			script: "export default {};",
+			modules: true,
+			workers: undefined,
+		});
+
+		expect(converted.workers[0].dev?.rootPath).toBe(
+			path.join(process.cwd(), "project")
+		);
+	});
+
 	test("converts pipeline array bindings", ({ expect }) => {
 		const converted = convertV4MiniflareOptions({
 			script: "export default {};",
