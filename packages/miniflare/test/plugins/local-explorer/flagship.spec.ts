@@ -367,6 +367,80 @@ describe("Flagship API", () => {
 		);
 	});
 
+	test("round-trips case_sensitive on rules", async ({ expect }) => {
+		const rule = (case_sensitive?: boolean) => ({
+			priority: 1,
+			conditions: [{ attribute: "plan", operator: "equals", value: "PRO" }],
+			serve_variation: "on",
+			...(case_sensitive === undefined ? {} : { case_sensitive }),
+		});
+		const body = {
+			key: "case-rules",
+			enabled: true,
+			default_variation: "off",
+			variations: { on: true, off: false },
+			rules: [rule(false)],
+		};
+		const caseSensitive = (flag?: { rules: { case_sensitive?: boolean }[] }) =>
+			flag?.rules.map((r) => r.case_sensitive);
+
+		const created = await expectValidResponse(
+			await request("/app-1/flags", "POST", body),
+			zFlagshipCreateFlagResponse,
+			expect,
+			201
+		);
+		expect(caseSensitive(created.result)).toEqual([false]);
+		expect(
+			await admin.evaluateFlag("case-rules", { plan: "pro" })
+		).toMatchObject({ variant: "on", reason: "TARGETING_MATCH" });
+
+		const fetched = await expectValidResponse(
+			await request("/app-1/flags/case-rules"),
+			zFlagshipGetFlagResponse,
+			expect
+		);
+		expect(caseSensitive(fetched.result)).toEqual([false]);
+		const listed = await expectValidResponse(
+			await request("/app-1/flags"),
+			zFlagshipListFlagsResponse,
+			expect
+		);
+		expect(
+			caseSensitive(listed.result?.find(({ key }) => key === "case-rules"))
+		).toEqual([false]);
+
+		const patched = await expectValidResponse(
+			await request("/app-1/flags/case-rules", "PATCH", { enabled: true }),
+			zFlagshipPatchFlagResponse,
+			expect
+		);
+		expect(caseSensitive(patched.result)).toEqual([false]);
+
+		const replaced = await expectValidResponse(
+			await request("/app-1/flags/case-rules", "PUT", {
+				...body,
+				rules: [rule(true)],
+			}),
+			zFlagshipUpdateFlagResponse,
+			expect
+		);
+		expect(caseSensitive(replaced.result)).toEqual([true]);
+		expect(
+			await admin.evaluateFlag("case-rules", { plan: "pro" })
+		).toMatchObject({ variant: "off", reason: "DEFAULT" });
+
+		for (const invalid of ["no", 0, null]) {
+			expect(
+				await getStatus("/app-1/flags/case-rules", "PUT", {
+					...body,
+					rules: [{ ...rule(), case_sensitive: invalid }],
+				})
+			).toBe(400);
+		}
+		expect(caseSensitive(await admin.getFlag("case-rules"))).toEqual([true]);
+	});
+
 	test("evaluates a flag from the request body or the query string", async ({
 		expect,
 	}) => {

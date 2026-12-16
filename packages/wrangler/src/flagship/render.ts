@@ -83,16 +83,19 @@ function renderRule(rule: Rule): string[] {
 			? dim("always")
 			: rule.conditions.map(renderCondition).join(dim(" AND "));
 	const head = `${INDENT}${INDENT}${brandColor(`${rule.priority}.`)} serve ${blue(`"${rule.serve_variation}"`)} ${dim("when")} ${when}`;
-	if (!rule.rollout) {
-		return [head];
+	const lines = [head];
+	if (rule.rollout) {
+		const by = rule.rollout.attribute
+			? ` ${dim(`by ${rule.rollout.attribute}`)}`
+			: "";
+		lines.push(
+			`${INDENT}${INDENT}   ${dim(`${rule.rollout.percentage}% rollout`)}${by}`
+		);
 	}
-	const by = rule.rollout.attribute
-		? ` ${dim(`by ${rule.rollout.attribute}`)}`
-		: "";
-	return [
-		head,
-		`${INDENT}${INDENT}   ${dim(`${rule.rollout.percentage}% rollout`)}${by}`,
-	];
+	if (rule.case_sensitive === false) {
+		lines.push(`${INDENT}${INDENT}   ${dim("case-insensitive")}`);
+	}
+	return lines;
 }
 
 function renderCondition(condition: Condition): string {

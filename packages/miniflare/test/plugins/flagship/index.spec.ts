@@ -520,6 +520,15 @@ describe("flagship plugin", () => {
 				},
 				"rollout percentage must be a number between 0 and 100",
 			],
+			...["no", 0, null, "false", {}].map(
+				(case_sensitive): [unknown, string] => [
+					{
+						...BOOL_FLAG,
+						rules: [{ ...BOOL_FLAG.rules[0], case_sensitive }],
+					},
+					"rule case_sensitive must be a boolean",
+				]
+			),
 		];
 
 		for (const [input, message] of malformedInputs) {
@@ -528,6 +537,142 @@ describe("flagship plugin", () => {
 			).toContain(message);
 			expect(await admin.listFlags()).toEqual([]);
 		}
+	});
+
+	test("round-trips case_sensitive through every write path", async ({
+		expect,
+	}) => {
+		const mf = new Miniflare(options());
+		useDispose(mf);
+		const admin = await getAdmin(mf);
+		const rule = (case_sensitive?: boolean) => ({
+			...BOOL_FLAG.rules[0],
+			...(case_sensitive === undefined ? {} : { case_sensitive }),
+		});
+		const caseSensitiveOf = (flag: { rules: { case_sensitive?: boolean }[] }) =>
+			flag.rules.map((r) => r.case_sensitive);
+
+		const created = await admin.createFlag({
+			...BOOL_FLAG,
+			rules: [
+				rule(false),
+				{ ...rule(true), priority: 2 },
+				{ ...rule(), priority: 3 },
+			],
+		});
+		expect(caseSensitiveOf(created)).toEqual([false, true, undefined]);
+		expect(caseSensitiveOf(await admin.getFlag(BOOL_FLAG.key))).toEqual([
+			false,
+			true,
+			undefined,
+		]);
+		expect(
+			(await admin.listFlags()).map((flag) => caseSensitiveOf(flag))
+		).toEqual([[false, true, undefined]]);
+		expect(
+			Object.hasOwn(
+				(await admin.getFlag(BOOL_FLAG.key)).rules[2],
+				"case_sensitive"
+			)
+		).toBe(false);
+
+		expect(
+			caseSensitiveOf(
+				await admin.updateFlag(BOOL_FLAG.key, {
+					...BOOL_FLAG,
+					rules: [rule(false)],
+				})
+			)
+		).toEqual([false]);
+		expect(
+			caseSensitiveOf(await admin.patchFlag(BOOL_FLAG.key, { enabled: false }))
+		).toEqual([false]);
+		expect(
+			caseSensitiveOf(
+				await admin.patchFlag(BOOL_FLAG.key, { rules: [rule(true)] })
+			)
+		).toEqual([true]);
+		expect(
+			caseSensitiveOf(
+				await admin.putFlag({ ...BOOL_FLAG, rules: [rule(false)] })
+			)
+		).toEqual([false]);
+		await admin.putFlags(
+			[{ ...BOOL_FLAG, key: "batch", rules: [rule(false)] }],
+			ACCOUNT_TAG
+		);
+		expect(caseSensitiveOf(await admin.getFlag("batch"))).toEqual([false]);
+	});
+
+	test("rejects a non-boolean case_sensitive on every write path", async ({
+		expect,
+	}) => {
+		const mf = new Miniflare(options());
+		useDispose(mf);
+		const admin = await getAdmin(mf);
+		const message = "rule case_sensitive must be a boolean";
+		const rules = (case_sensitive: unknown) =>
+			[{ ...BOOL_FLAG.rules[0], case_sensitive }] as never;
+
+		await admin.createFlag(BOOL_FLAG);
+		for (const invalid of ["no", 0, null]) {
+			const input = (key = BOOL_FLAG.key): FlagInput => ({
+				...BOOL_FLAG,
+				key,
+				rules: rules(invalid),
+			});
+			expect(
+				await rejection(() => admin.createFlag(input("created")))
+			).toContain(message);
+			expect(
+				await rejection(() => admin.updateFlag(BOOL_FLAG.key, input()))
+			).toContain(message);
+			expect(await rejection(() => admin.putFlag(input()))).toContain(message);
+			expect(
+				await rejection(() =>
+					admin.patchFlag(BOOL_FLAG.key, { rules: rules(invalid) })
+				)
+			).toContain(message);
+			expect(
+				await rejection(() =>
+					admin.putFlags(
+						[{ ...BOOL_FLAG, key: "batch" }, input("batch-bad")],
+						ACCOUNT_TAG
+					)
+				)
+			).toContain(message);
+		}
+
+		expect(await admin.getAccountTag()).toBeNull();
+		expect((await admin.listFlags()).map(({ key }) => key)).toEqual([
+			BOOL_FLAG.key,
+		]);
+		expect(await admin.getFlag(BOOL_FLAG.key)).toMatchObject({
+			rules: BOOL_FLAG.rules,
+		});
+	});
+
+	test("evaluates case_sensitive rules through the binding", async ({
+		expect,
+	}) => {
+		const mf = new Miniflare(options());
+		useDispose(mf);
+		const admin = await getAdmin(mf);
+		await admin.createFlag({
+			...BOOL_FLAG,
+			key: "insensitive",
+			rules: [{ ...BOOL_FLAG.rules[0], case_sensitive: false }],
+		});
+		await admin.createFlag({ ...BOOL_FLAG, key: "sensitive" });
+		expect(
+			await call(mf, "getBooleanValue", "insensitive", false, { plan: "PRO" })
+		).toBe(true);
+		expect(
+			await call(mf, "getBooleanValue", "sensitive", false, { plan: "PRO" })
+		).toBe(false);
+		expect(
+			await call(mf, "getBooleanValue", "sensitive", false, { plan: "pro" })
+		).toBe(true);
 	});
 
 	test("validates account tags and makes batch writes atomic", async ({
@@ -607,6 +752,15 @@ describe("flagship plugin", () => {
 				conditions: [{ logical_operator: "OR", clauses: [] }],
 				serve_variation: "on",
 				rollout: { percentage: 33.333 },
+				// Extra keys were never validated, and evaluation ignores
+				// anything other than `false`.
+				case_sensitive: "no",
+			},
+			{
+				priority: 2,
+				conditions: [{ attribute: "plan", operator: "equals", value: "PRO" }],
+				serve_variation: "on",
+				case_sensitive: "no",
 			},
 		];
 		for (const file of await readdir(persistence, { recursive: true })) {
@@ -635,6 +789,10 @@ describe("flagship plugin", () => {
 		const second = new Miniflare(opts);
 		useDispose(second);
 		const admin = await getAdmin(second);
+		const evaluate = (plan: string) =>
+			call(second, "getBooleanValue", ROLLOUT_FLAG.key, false, { plan });
+		expect(await evaluate("PRO")).toBe(true);
+		expect(await evaluate("pro")).toBe(false);
 		expect(
 			await admin.patchFlag(ROLLOUT_FLAG.key, { enabled: false })
 		).toMatchObject({ enabled: false, rules: legacyRules });

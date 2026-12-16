@@ -45,6 +45,8 @@ export interface Rule {
 	conditions: Condition[];
 	serve_variation: string;
 	rollout?: Rollout;
+	/** Absent or `true` compares case-sensitively; `false` ignores case. */
+	case_sensitive?: boolean;
 }
 
 export type FlagMetadata = Record<string, boolean | string | number>;
@@ -367,6 +369,17 @@ export function validateFlagInput(
 			);
 		}
 		priorities.add(rule.priority);
+
+		// Rules stored before this field existed could carry arbitrary extra
+		// keys, and evaluation only honours a literal `false`, so unrelated
+		// patches may keep such rules.
+		if (
+			rule.case_sensitive !== undefined &&
+			typeof rule.case_sensitive !== "boolean" &&
+			!allowLegacyRules
+		) {
+			throw new Error(`Flag '${key}' rule case_sensitive must be a boolean`);
+		}
 
 		if (rule.rollout !== undefined) {
 			if (!isRecord(rule.rollout)) {

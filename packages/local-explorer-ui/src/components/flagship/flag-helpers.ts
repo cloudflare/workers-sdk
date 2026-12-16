@@ -49,6 +49,8 @@ export interface RuleConditionDraft {
 }
 
 export interface RuleDraft {
+	/** Carried through untouched; the editor has no control for it. */
+	caseSensitive?: boolean;
 	conditions: RuleConditionDraft[];
 	conditionsEditable: boolean;
 	id: string;
@@ -147,6 +149,10 @@ export function ruleDraftsFrom(
 			const editableConditions = flattenRuleConditions(rule.conditions);
 			const conditions = editableConditions ?? [];
 			return {
+				caseSensitive:
+					typeof rule.case_sensitive === "boolean"
+						? rule.case_sensitive
+						: undefined,
 				conditions,
 				conditionsEditable: editableConditions !== null,
 				id: crypto.randomUUID(),
@@ -281,6 +287,8 @@ export function canonicalRules(rules: FlagshipRule[] = []): string {
 		[...rules]
 			.sort((a, b) => a.priority - b.priority)
 			.map((rule, index) => ({
+				// `true` is the default, so it must not distinguish a rule.
+				...(rule.case_sensitive === false ? { case_sensitive: false } : {}),
 				conditions: rule.conditions,
 				priority: index + 1,
 				rollout:
@@ -318,6 +326,9 @@ export function ruleDraftsToRules(
 				? draft.originalConditions
 				: buildRuleConditions(draft.conditions);
 		return {
+			...(typeof draft.caseSensitive === "boolean"
+				? { case_sensitive: draft.caseSensitive }
+				: {}),
 			conditions,
 			priority: draft.priority,
 			rollout:

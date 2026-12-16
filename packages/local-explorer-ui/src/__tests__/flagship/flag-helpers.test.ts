@@ -115,6 +115,89 @@ describe("rule drafts", () => {
 		]);
 	});
 
+	test("preserves case_sensitive on untouched and rebuilt rules", ({
+		expect,
+	}) => {
+		for (const caseSensitive of [false, true]) {
+			const saved: FlagshipRule[] = [
+				{ ...first(rules), case_sensitive: caseSensitive },
+			];
+			const drafts = ruleDraftsFrom(saved, variationIdByName);
+			expect(ruleDraftsToRules(drafts, variationNameById)).toEqual(saved);
+
+			const draft = first(drafts);
+			const edited = {
+				...draft,
+				conditions: draft.conditions.map((condition) => ({
+					...condition,
+					value: "enterprise",
+					valueEdited: true,
+				})),
+			};
+			expect(
+				first(ruleDraftsToRules([edited], variationNameById)).case_sensitive
+			).toBe(caseSensitive);
+		}
+		expect(
+			ruleDraftsToRules(
+				ruleDraftsFrom(rules, variationIdByName),
+				variationNameById
+			)
+		).not.toHaveProperty("0.case_sensitive");
+	});
+
+	test("treats a change to case_sensitive as a rule change", ({ expect }) => {
+		expect(canonicalRules(rules)).not.toBe(
+			canonicalRules([{ ...first(rules), case_sensitive: false }])
+		);
+		expect(canonicalRules(rules)).toBe(canonicalRules([{ ...first(rules) }]));
+		expect(canonicalRules(rules)).toBe(
+			canonicalRules([{ ...first(rules), case_sensitive: true }])
+		);
+	});
+
+	describe("case_sensitive on percentage splits", () => {
+		const splitVariations: VariationDraft[] = [
+			{ id: "variation-on", name: "on", value: "true" },
+			{ id: "variation-off", name: "off", value: "false" },
+		];
+		const splitIds = new Map([
+			["on", "variation-on"],
+			["off", "variation-off"],
+		]);
+		const withCase = (
+			saved: FlagshipRule[],
+			case_sensitive: boolean
+		): FlagshipRule[] => saved.map((rule) => ({ ...rule, case_sensitive }));
+		const infer = (saved: FlagshipRule[]) =>
+			inferDefaultServe(saved, "off", splitVariations, splitIds);
+
+		test("still reads explicit true splits as splits", ({ expect }) => {
+			for (const saved of [
+				[splitRule(1, 100, "on")],
+				[splitRule(1, 30, "on"), splitRule(2, 100, "off")],
+			]) {
+				const { defaultServe, targetingRules } = infer(withCase(saved, true));
+				expect(defaultServe.mode).toBe("percentage");
+				expect(targetingRules).toEqual([]);
+			}
+		});
+
+		test("keeps case-insensitive split-looking rules as targeting rules", ({
+			expect,
+		}) => {
+			for (const saved of [
+				[splitRule(1, 100, "on")],
+				[splitRule(1, 30, "on"), splitRule(2, 100, "off")],
+			]) {
+				const insensitive = withCase(saved, false);
+				const { defaultServe, targetingRules } = infer(insensitive);
+				expect(defaultServe.mode).toBe("variation");
+				expect(targetingRules).toEqual(insensitive);
+			}
+		});
+	});
+
 	test("keeps group boundaries when removing a condition", ({ expect }) => {
 		const condition = first(
 			first(ruleDraftsFrom(rules, variationIdByName)).conditions

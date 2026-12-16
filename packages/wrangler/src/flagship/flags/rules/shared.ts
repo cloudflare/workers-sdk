@@ -31,6 +31,13 @@ export function stringifyConditions(conditions: Condition[]): string {
 	return conditions.map(stringifyCondition).join(" AND ");
 }
 
+export function stringifyRuleConditions(rule: Rule): string {
+	const conditions = stringifyConditions(rule.conditions);
+	return rule.case_sensitive === false && rule.conditions.length > 0
+		? `${conditions} [case-insensitive]`
+		: conditions;
+}
+
 export function stringifyRollout(rule: Rule): string {
 	if (!rule.rollout) {
 		return "";

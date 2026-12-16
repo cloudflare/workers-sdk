@@ -1,7 +1,11 @@
 import { createCommand } from "../../../core/create-command";
 import { logger } from "../../../logger";
 import { flagStoreArgDefinitions, withFlagStore } from "../../store";
-import { sortedRules, stringifyConditions, stringifyRollout } from "./shared";
+import {
+	sortedRules,
+	stringifyRollout,
+	stringifyRuleConditions,
+} from "./shared";
 
 export const flagshipFlagsRulesListCommand = createCommand({
 	metadata: {
@@ -50,7 +54,7 @@ export const flagshipFlagsRulesListCommand = createCommand({
 				priority: String(rule.priority),
 				serve: rule.serve_variation,
 				rollout: stringifyRollout(rule),
-				when: stringifyConditions(rule.conditions),
+				when: stringifyRuleConditions(rule),
 			}))
 		);
 	},
