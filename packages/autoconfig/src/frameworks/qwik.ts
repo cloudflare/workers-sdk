@@ -50,6 +50,7 @@ export class Qwik extends Framework {
 		}
 		return {
 			buildTool: "wrangler",
+			createsWranglerConfig: true,
 			workerConfig: {
 				entrypoint: "./dist/_worker.js",
 				compatibilityFlags: ["global_fetch_strictly_public"],
