@@ -5,6 +5,7 @@ export type GitHubReleaseContext = {
 	apiUrl: string;
 	repository: string;
 	sha: string;
+	mergeSha?: string;
 	token: string;
 	fetchImpl?: typeof fetch;
 };
@@ -21,8 +22,42 @@ export function getGitHubReleaseContext(): GitHubReleaseContext {
 		apiUrl: GITHUB_API_URL,
 		repository: GITHUB_REPOSITORY,
 		sha: GITHUB_SHA,
+		mergeSha: process.env.RELEASE_MERGE_SHA,
 		token: GITHUB_TOKEN,
 	};
+}
+
+/** Looks up the main-branch squash recorded after a successful publication. */
+export async function publishedMerge(
+	context: GitHubReleaseContext,
+	sha: string
+): Promise<string | undefined> {
+	const request = createGitHubReleaseRequest(context);
+	const response = await request(`git/ref/tags/workers-sdk-published/${sha}`);
+	if (!response.ok) {
+		return undefined;
+	}
+	const { object } = (await response.json()) as {
+		object: { type: string; sha: string };
+	};
+	assert(
+		object.type === "commit" && object.sha,
+		`Invalid publication for ${sha}`
+	);
+	return object.sha;
+}
+
+/** Older releases were published directly from main, without a separate candidate. */
+export async function releaseOrderSha(
+	context: GitHubReleaseContext,
+	sha: string
+) {
+	if (context.mergeSha === undefined) {
+		return sha;
+	}
+	return context.sha === sha
+		? context.mergeSha
+		: ((await publishedMerge(context, sha)) ?? sha);
 }
 
 /** Creates a GitHub repository API client for release automation. */

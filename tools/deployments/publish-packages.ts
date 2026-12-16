@@ -8,8 +8,8 @@ import { gt, prerelease, valid } from "semver";
  * Publishes the monorepo's npm packages in dependency-tier order, waiting for
  * each tier to become resolvable on the registry before publishing the next.
  *
- * This replaces `changeset publish` as the `publish-script` command for the
- * `changesets/action` step in `.github/workflows/changesets.yml`.
+ * This replaces `changeset publish` as the `script` command for the
+ * `changesets/action/publish` step in `.github/workflows/changesets.yml`.
  *
  * ## Why
  *

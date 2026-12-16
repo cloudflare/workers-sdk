@@ -8,8 +8,9 @@ Tools for helping with CI
 - `deployments/ensure-fixtures-are-not-deployable.ts` - Ensures that we don't accidentally create git tags and releases for fixtures by someone inadvertently adding a version to their package.json or making them non-private.
   Used by test-and-check.yml GitHub Action workflows, as part of the `check` npm script.
 
-- `deployments/validate-changesets.ts` - Validate that changesets are formatted correctly.
-  Used by the changesets.yml and test-and-check.yml GitHub Action workflows.
+- `deployments/validate-changesets.ts` - Validate changeset formatting, detect pending releases during preparation and reject unconsumed changesets before publishing.
+
+- `deployments/release-candidate.ts` - Record and verify Version Packages snapshots and coordinate [preparation and publication](../.github/workflows/README.md#prepare-release-prepare-releaseyml).
 
 - `deployments/validate-pinned-dependencies.ts` - Ensures all non-bundled dependencies of published packages (and all pnpm catalog entries) are pinned to exact versions.
   Used by the test-and-check.yml GitHub Action workflow, as part of the `check` npm script (`pnpm check:pinned-deps`).
