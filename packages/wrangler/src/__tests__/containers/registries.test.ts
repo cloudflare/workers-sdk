@@ -28,10 +28,10 @@ describe("containers registries --help", () => {
 		expect(std.out).toMatchInlineSnapshot(`
 			"wrangler containers registries
 
-			Configure and manage non-Cloudflare registries
+			Configure and manage container registries
 
 			COMMANDS
-			  wrangler containers registries configure <DOMAIN>    Configure credentials for a non-Cloudflare container registry
+			  wrangler containers registries configure <DOMAIN>    Configure a container registry
 			  wrangler containers registries list                  List all configured container registries
 			  wrangler containers registries delete <DOMAIN>       Delete a configured container registry
 			  wrangler containers registries credentials [DOMAIN]  Get a temporary password for a specific domain
@@ -187,6 +187,200 @@ describe("containers registries configure", () => {
 
 			"
 		`);
+	});
+
+	it("should require --secret-name when using --skip-confirmation for external registries", async ({
+		expect,
+	}) => {
+		await expect(
+			runWrangler(
+				`containers registries configure docker.io --dockerhub-username=test-user --skip-confirmation`
+			)
+		).rejects.toThrowErrorMatchingInlineSnapshot(
+			`[Error: --secret-name is required when using --skip-confirmation]`
+		);
+	});
+
+	describe("Cloudflare jurisdictional managed registries", () => {
+		afterEach(() => {
+			vi.unstubAllEnvs();
+			msw.resetHandlers();
+		});
+
+		it.for(["us.registry.cloudflare.com", "eu.registry.cloudflare.com"])(
+			"should configure %s by generating a 1-minute pull credential without printing the token",
+			async (domain, { expect }) => {
+				mockGenerateCredentials(expect, domain, "ephemeral-secret-token", 1, [
+					"pull",
+				]);
+
+				await runWrangler(`containers registries configure ${domain}`);
+
+				expect(cliStd.stdout).toContain(
+					`Configuring Cloudflare managed registry: ${domain}`
+				);
+				expect(cliStd.stdout).toContain("Registry configuration completed");
+				expect(cliStd.stdout).not.toContain("ephemeral-secret-token");
+				expect(std.out).not.toContain("ephemeral-secret-token");
+			}
+		);
+
+		it("should normalize uppercase jurisdictional registry domains and allow --skip-confirmation", async ({
+			expect,
+		}) => {
+			mockGenerateCredentials(
+				expect,
+				"us.registry.cloudflare.com",
+				"ephemeral-secret-token",
+				1,
+				["pull"]
+			);
+
+			await runWrangler(
+				`containers registries configure US.REGISTRY.CLOUDFLARE.COM --skip-confirmation`
+			);
+
+			expect(cliStd.stdout).toContain(
+				"Configuring Cloudflare managed registry: us.registry.cloudflare.com"
+			);
+			expect(cliStd.stdout).toContain("Registry configuration completed");
+		});
+
+		it("should reject configuring frm.registry.cloudflare.com", async ({
+			expect,
+		}) => {
+			let credentialsCalled = false;
+			msw.use(
+				http.post(
+					"*/accounts/:accountId/containers/registries/*/credentials",
+					() => {
+						credentialsCalled = true;
+						return HttpResponse.json(createFetchResult({}));
+					}
+				)
+			);
+
+			await expect(
+				runWrangler(
+					`containers registries configure frm.registry.cloudflare.com`
+				)
+			).rejects.toThrowErrorMatchingInlineSnapshot(
+				`[Error: frm.registry.cloudflare.com cannot be configured via Wrangler. It can only be enabled internally by Cloudflare.]`
+			);
+			expect(credentialsCalled).toBe(false);
+		});
+
+		it("should reject external registry flags when configuring a jurisdictional registry", async ({
+			expect,
+		}) => {
+			await expect(
+				runWrangler(
+					`containers registries configure us.registry.cloudflare.com --dockerhub-username=test-user`
+				)
+			).rejects.toThrowErrorMatchingInlineSnapshot(
+				`[Error: --dockerhub-username can only be used with DockerHub.]`
+			);
+
+			await expect(
+				runWrangler(
+					`containers registries configure us.registry.cloudflare.com --aws-access-key-id=test-key`
+				)
+			).rejects.toThrowErrorMatchingInlineSnapshot(
+				`[Error: --aws-access-key-id can only be used with AWS ECR.]`
+			);
+
+			await expect(
+				runWrangler(
+					`containers registries configure us.registry.cloudflare.com --gar-email=test@example.com`
+				)
+			).rejects.toThrowErrorMatchingInlineSnapshot(
+				`[Error: --gar-email can only be used with Google Artifact Registry.]`
+			);
+
+			await expect(
+				runWrangler(
+					`containers registries configure eu.registry.cloudflare.com --public-credential=test-id`
+				)
+			).rejects.toThrowErrorMatchingInlineSnapshot(
+				`[Error: --public-credential cannot be used with Cloudflare managed registries.]`
+			);
+
+			await expect(
+				runWrangler(
+					`containers registries configure eu.registry.cloudflare.com --secret-name=my-secret`
+				)
+			).rejects.toThrowErrorMatchingInlineSnapshot(
+				`[Error: --secret-name cannot be used with Cloudflare managed registries.]`
+			);
+
+			await expect(
+				runWrangler(
+					`containers registries configure eu.registry.cloudflare.com --secret-store-id=store-123`
+				)
+			).rejects.toThrowErrorMatchingInlineSnapshot(
+				`[Error: --secret-store-id cannot be used with Cloudflare managed registries.]`
+			);
+
+			await expect(
+				runWrangler(
+					`containers registries configure eu.registry.cloudflare.com --disable-secrets-store`
+				)
+			).rejects.toThrowErrorMatchingInlineSnapshot(
+				`[Error: --disable-secrets-store cannot be used with Cloudflare managed registries.]`
+			);
+		});
+
+		it("should surface API errors when configuring a jurisdictional registry fails", async ({
+			expect,
+		}) => {
+			msw.use(
+				http.post(
+					"*/accounts/:accountId/containers/registries/us.registry.cloudflare.com/credentials",
+					() => {
+						return HttpResponse.json(
+							{
+								error: JSON.stringify({
+									error: "IMAGE_REGISTRY_NOT_FOUND",
+									details: {
+										reason:
+											"Image registry us.registry.cloudflare.com has not been configured for this account.",
+									},
+								}),
+							},
+							{ status: 404 }
+						);
+					}
+				)
+			);
+
+			await expect(
+				runWrangler(
+					`containers registries configure us.registry.cloudflare.com`
+				)
+			).rejects.toThrow(/Error configuring container registry:/);
+		});
+
+		it.for([
+			"us.registry.cloudflare.com",
+			"eu.registry.cloudflare.com",
+			"frm.registry.cloudflare.com",
+		])("should reject %s in FedRAMP High", async (domain, { expect }) => {
+			vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", "fedramp_high");
+			await expect(
+				runWrangler(`containers registries configure ${domain}`)
+			).rejects.toThrow(`${domain} is not a supported image registry.`);
+		});
+
+		it.for([
+			"us.registry.cloudflare.com",
+			"eu.registry.cloudflare.com",
+			"frm.registry.cloudflare.com",
+		])("should reject %s in staging", async (domain, { expect }) => {
+			vi.stubEnv("WRANGLER_API_ENVIRONMENT", "staging");
+			await expect(
+				runWrangler(`containers registries configure ${domain}`)
+			).rejects.toThrow(`${domain} is not a supported image registry.`);
+		});
 	});
 
 	describe("FedRAMP compliance region", () => {
@@ -1396,6 +1590,7 @@ describe("containers registries credentials", () => {
 	});
 
 	afterEach(() => {
+		vi.unstubAllEnvs();
 		msw.resetHandlers();
 	});
 
@@ -1404,7 +1599,111 @@ describe("containers registries credentials", () => {
 		await expect(
 			runWrangler("containers registries credentials example.com --push")
 		).rejects.toThrowErrorMatchingInlineSnapshot(
-			`[Error: The credentials command only accepts the Cloudflare managed registry (registry.cloudflare.com).]`
+			`[Error: The credentials command only accepts Cloudflare managed registries.]`
+		);
+	});
+
+	it.for([
+		"us.registry.cloudflare.com",
+		"eu.registry.cloudflare.com",
+		"frm.registry.cloudflare.com",
+	])(
+		"should generate credentials for jurisdictional registry %s",
+		async (domain, { expect }) => {
+			setIsTTY(false);
+			mockGenerateCredentials(expect, domain, `password-for-${domain}`, 15, [
+				"push",
+				"pull",
+			]);
+
+			await runWrangler(
+				`containers registries credentials ${domain} --push --pull`
+			);
+
+			expect(std.out).toBe(`password-for-${domain}`);
+		}
+	);
+
+	it("should normalize uppercase jurisdictional registry domain for credentials", async ({
+		expect,
+	}) => {
+		setIsTTY(false);
+		mockGenerateCredentials(
+			expect,
+			"frm.registry.cloudflare.com",
+			"frm-password",
+			15,
+			["pull"]
+		);
+
+		await runWrangler(
+			"containers registries credentials FRM.REGISTRY.CLOUDFLARE.COM --pull --json"
+		);
+
+		expect(JSON.parse(std.out)).toEqual({
+			account_id: "some-account-id",
+			password: "frm-password",
+			registry_host: "frm.registry.cloudflare.com",
+			username: "test-username",
+		});
+	});
+
+	it("should format API errors cleanly when generating credentials fails", async ({
+		expect,
+	}) => {
+		setIsTTY(false);
+		msw.use(
+			http.post(
+				"*/accounts/:accountId/containers/registries/frm.registry.cloudflare.com/credentials",
+				() => {
+					return HttpResponse.json(
+						{
+							error: JSON.stringify({
+								error: "IMAGE_REGISTRY_NOT_FOUND",
+								details: {
+									reason:
+										"Image registry frm.registry.cloudflare.com has not been configured for this account.",
+								},
+							}),
+						},
+						{ status: 404 }
+					);
+				}
+			)
+		);
+
+		await expect(
+			runWrangler(
+				"containers registries credentials frm.registry.cloudflare.com --pull"
+			)
+		).rejects.toThrow(/Error generating container registry credentials:/);
+	});
+
+	it("should reject jurisdictional registries in FedRAMP High", async ({
+		expect,
+	}) => {
+		setIsTTY(false);
+		vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", "fedramp_high");
+		await expect(
+			runWrangler(
+				"containers registries credentials us.registry.cloudflare.com --pull"
+			)
+		).rejects.toThrowErrorMatchingInlineSnapshot(
+			`[Error: The credentials command only accepts the Cloudflare managed registry (registry.fed.cloudflare.com).]`
+		);
+	});
+
+	it("should reject jurisdictional registries in staging", async ({
+		expect,
+	}) => {
+		setIsTTY(false);
+		vi.stubEnv("WRANGLER_API_ENVIRONMENT", "staging");
+		await expect(
+			runWrangler(
+				"containers registries credentials frm.registry.cloudflare.com --pull"
+			)
+		).rejects.toThrowErrorMatchingInlineSnapshot(
+			`[Error: The credentials command only accepts the Cloudflare managed registry (staging.registry.cloudflare.com).]`
 		);
 	});
 

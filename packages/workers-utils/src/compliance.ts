@@ -5,11 +5,18 @@ export {
 	COMPLIANCE_REGION_CONFIG_PUBLIC,
 	COMPLIANCE_REGION_CONFIG_UNKNOWN,
 	getCloudflareApiBaseUrl,
+	getCloudflareContainerRegistries,
 	getCloudflareContainerRegistry,
+	getCloudflareContainerRegistryConfigMode,
 	getCloudflareComplianceRegion,
 	getComplianceRegionSubdomain,
+	isCloudflareContainerRegistry,
+	JURISDICTIONAL_CLOUDFLARE_CONTAINER_REGISTRIES,
 } from "./environment-variables/misc-variables";
-export type { ComplianceConfig } from "./environment-variables/misc-variables";
+export type {
+	CloudflareContainerRegistryConfigMode,
+	ComplianceConfig,
+} from "./environment-variables/misc-variables";
 
 /**
  * Converts the compliance region of a `cloudflare.config.ts` to the form that

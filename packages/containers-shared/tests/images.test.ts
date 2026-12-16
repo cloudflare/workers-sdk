@@ -5,11 +5,13 @@ import {
 	getAndValidateRegistryType,
 	getEgressInterceptorPlatform,
 	isCloudflareRegistryImage,
-	pullImage,
-	pullEgressInterceptorImage,
 	prepareContainerImagesForDev,
+	pullEgressInterceptorImage,
+	pullImage,
+	resolveImageName,
 	validateAndEncodeGarKey,
 } from "../src/images";
+import { dockerLoginImageRegistry } from "../src/login";
 import { runDockerCmd, verifyDockerInstalled } from "../src/utils";
 
 vi.mock("../src/build", () => ({ startContainerBuild: vi.fn() }));
@@ -30,15 +32,85 @@ vi.mock("../src/utils", () => ({
 }));
 
 describe("isCloudflareRegistryImage", () => {
-	it("recognizes managed registry and shorthand references", ({ expect }) => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	it("recognizes managed registry, jurisdictional registry, and shorthand references", ({
+		expect,
+	}) => {
 		for (const [image, isManaged] of [
 			["image:tag", true],
 			["registry.cloudflare.com/image:tag", true],
+			["us.registry.cloudflare.com/image:tag", true],
+			["eu.registry.cloudflare.com/image:tag", true],
+			["frm.registry.cloudflare.com/image:tag", true],
 			["docker.io/example/image:tag", false],
 			["localhost:5000/image:tag", false],
 		] as const) {
 			expect(isCloudflareRegistryImage(image)).toBe(isManaged);
 		}
+	});
+
+	it("does not recognize jurisdictional registries outside public production", ({
+		expect,
+	}) => {
+		expect(
+			isCloudflareRegistryImage("us.registry.cloudflare.com/image:tag", {
+				compliance_region: "fedramp_high",
+			})
+		).toBe(false);
+		vi.stubEnv("WRANGLER_API_ENVIRONMENT", "staging");
+		expect(
+			isCloudflareRegistryImage("eu.registry.cloudflare.com/image:tag")
+		).toBe(false);
+	});
+});
+
+describe("resolveImageName", () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	it.for([
+		"us.registry.cloudflare.com",
+		"eu.registry.cloudflare.com",
+		"frm.registry.cloudflare.com",
+	])(
+		"resolves account namespaces for jurisdictional registry %s",
+		(domain, { expect }) => {
+			expect(resolveImageName("some-account-id", `${domain}/app:latest`)).toBe(
+				`${domain}/some-account-id/app:latest`
+			);
+			expect(
+				resolveImageName(
+					"some-account-id",
+					`${domain}/some-account-id/app:latest`
+				)
+			).toBe(`${domain}/some-account-id/app:latest`);
+			expect(
+				resolveImageName(
+					"some-account-id",
+					`${domain}/some-account-id/app@sha256:${"a".repeat(64)}`
+				)
+			).toBe(`${domain}/some-account-id/app@sha256:${"a".repeat(64)}`);
+			expect(() =>
+				resolveImageName(
+					"some-account-id",
+					`${domain}/${"a".repeat(32)}/app:latest`
+				)
+			).toThrow(/does not belong to your account/);
+		}
+	);
+
+	it("passes through jurisdictional registries unchanged in FedRAMP High", ({
+		expect,
+	}) => {
+		expect(
+			resolveImageName("some-account-id", "us.registry.cloudflare.com/app:v1", {
+				compliance_region: "fedramp_high",
+			})
+		).toBe("us.registry.cloudflare.com/app:v1");
 	});
 });
 
@@ -121,6 +193,37 @@ describe("pullImage", () => {
 			"linux/amd64",
 		]);
 	});
+
+	it.for([
+		"us.registry.cloudflare.com",
+		"eu.registry.cloudflare.com",
+		"frm.registry.cloudflare.com",
+	])(
+		"treats %s as a managed registry and rethrows login errors",
+		async (domain, { expect }) => {
+			vi.mocked(dockerLoginImageRegistry).mockRejectedValueOnce(
+				new Error("credentials failed")
+			);
+			const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+
+			await expect(
+				pullImage(
+					"docker",
+					{
+						class_name: "Container",
+						image_uri: `${domain}/account/app:latest`,
+						image_tag: "cloudflare-dev/container:tag",
+					},
+					logger,
+					undefined,
+					"wrangler containers registries configure"
+				)
+			).rejects.toThrow("credentials failed");
+
+			expect(dockerLoginImageRegistry).toHaveBeenCalledWith("docker", domain);
+			expect(logger.warn).not.toHaveBeenCalled();
+		}
+	);
 });
 
 const garDomain = "us-central1-docker.pkg.dev";
@@ -187,6 +290,10 @@ describe("getAndValidateRegistryType - GAR", () => {
 });
 
 describe("getAndValidateRegistryType - Cloudflare managed registry", () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
 	it("recognizes the FedRAMP High managed registry from Wrangler config", ({
 		expect,
 	}) => {
@@ -196,6 +303,35 @@ describe("getAndValidateRegistryType - Cloudflare managed registry", () => {
 			}).type
 		).toBe("cloudflare");
 	});
+
+	it.for([
+		"registry.cloudflare.com",
+		"us.registry.cloudflare.com",
+		"eu.registry.cloudflare.com",
+		"frm.registry.cloudflare.com",
+	])("recognizes %s in public production", (domain, { expect }) => {
+		expect(getAndValidateRegistryType(domain).type).toBe("cloudflare");
+	});
+
+	it.for([
+		"us.registry.cloudflare.com",
+		"eu.registry.cloudflare.com",
+		"frm.registry.cloudflare.com",
+	])(
+		"rejects jurisdictional registry %s in FedRAMP High and staging",
+		(domain, { expect }) => {
+			expect(() =>
+				getAndValidateRegistryType(domain, {
+					compliance_region: "fedramp_high",
+				})
+			).toThrow(`${domain} is not a supported image registry`);
+
+			vi.stubEnv("WRANGLER_API_ENVIRONMENT", "staging");
+			expect(() => getAndValidateRegistryType(domain)).toThrow(
+				`${domain} is not a supported image registry`
+			);
+		}
+	);
 });
 
 describe("validateAndEncodeGarKey", () => {

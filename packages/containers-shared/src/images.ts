@@ -1,7 +1,10 @@
 import { UserError } from "@cloudflare/workers-utils/errors";
 import { startContainerBuild } from "./build";
 import { ExternalRegistryKind } from "./client/models/ExternalRegistryKind";
-import { getCloudflareContainerRegistry } from "./knobs";
+import {
+	getCloudflareContainerRegistries,
+	isCloudflareContainerRegistry,
+} from "./knobs";
 import { dockerLoginImageRegistry } from "./login";
 import { getCloudflareRegistryWithAccountNamespace } from "./registry";
 import { runDockerCmd, verifyDockerInstalled } from "./utils";
@@ -57,8 +60,10 @@ export async function pullImage(
 ): Promise<{ abort: () => void; ready: Promise<{ aborted: boolean }> }> {
 	const domain = new URL(`http://${options.image_uri}`).hostname;
 
-	const isExternalRegistry =
-		domain !== getCloudflareContainerRegistry(complianceConfig);
+	const isExternalRegistry = !isCloudflareContainerRegistry(
+		domain,
+		complianceConfig
+	);
 	try {
 		await dockerLoginImageRegistry(dockerPath, domain);
 	} catch (e) {
@@ -241,7 +246,7 @@ export function isCloudflareRegistryImage(
 	return (
 		url === undefined ||
 		(!url.host.match(/[:.]/) && url.hostname !== "localhost") ||
-		url.hostname === getCloudflareContainerRegistry(complianceConfig)
+		isCloudflareContainerRegistry(url.hostname, complianceConfig)
 	);
 }
 
@@ -282,8 +287,8 @@ export function resolveImageName(
 		);
 	}
 
-	if (url.hostname !== getCloudflareContainerRegistry(complianceConfig)) {
-		// hostname not the managed registry, passthrough
+	if (!isCloudflareContainerRegistry(url.hostname, complianceConfig)) {
+		// hostname not a managed registry, passthrough
 		return image;
 	}
 
@@ -338,6 +343,14 @@ export const getAndValidateRegistryType = (
 		throw e;
 	}
 
+	const cloudflareRegistryPattern = new RegExp(
+		`^(?:${getCloudflareContainerRegistries(complianceConfig)
+			.map((registry) =>
+				registry.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+			)
+			.join("|")})$`
+	);
+
 	const acceptedRegistries: RegistryPattern[] = [
 		{
 			type: ExternalRegistryKind.ECR,
@@ -359,9 +372,7 @@ export const getAndValidateRegistryType = (
 		},
 		{
 			type: "cloudflare",
-			pattern: new RegExp(
-				`^${getCloudflareContainerRegistry(complianceConfig).replace(/[\\.]/g, "\\$&")}$`
-			),
+			pattern: cloudflareRegistryPattern,
 			name: "Cloudflare Containers Managed Registry",
 		},
 	];

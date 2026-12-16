@@ -346,6 +346,45 @@ describe("buildCommand", () => {
 		]);
 	});
 
+	it("logs into and pushes to a jurisdictional registry when targetTag specifies one", async ({
+		expect,
+	}) => {
+		const digest =
+			"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+		inspectOutputs = [
+			"[]",
+			"53387881 2",
+			`["us.registry.cloudflare.com/some-account-id/test-app@${digest}"]`,
+		];
+
+		const result = await pushImageIfChanged({
+			pathToDocker: "docker",
+			sourceTag: "local-app:tag",
+			targetTag: "us.registry.cloudflare.com/test-app:tag",
+			accountId: "some-account-id",
+			containerConfig: dockerfileContainer,
+		});
+
+		expect(
+			ImageRegistriesService.generateImageRegistryCredentials
+		).toHaveBeenCalledWith("us.registry.cloudflare.com", {
+			expiration_minutes: 15,
+			permissions: ["push", "pull"],
+		});
+		expectSpawnWith([
+			"tag",
+			"local-app:tag",
+			"us.registry.cloudflare.com/some-account-id/test-app:tag",
+		]);
+		expectSpawnWith([
+			"push",
+			"us.registry.cloudflare.com/some-account-id/test-app:tag",
+		]);
+		expect(result).toEqual({
+			remoteDigest: `us.registry.cloudflare.com/some-account-id/test-app@${digest}`,
+		});
+	});
+
 	it.for([0, 1])(
 		"only cleans the source tag after a successful push (exit code %s)",
 		async (exitCode, { expect }) => {
@@ -1131,6 +1170,33 @@ describe("pushCommand", () => {
 			`${getCloudflareContainerRegistry()}/some-account-id/test-app:tag`,
 		]);
 	});
+
+	it.for([
+		"us.registry.cloudflare.com",
+		"eu.registry.cloudflare.com",
+		"frm.registry.cloudflare.com",
+	])(
+		"logs into and pushes to jurisdictional registry %s",
+		async (domain, { expect }) => {
+			await pushCommand(
+				{ TAG: `${domain}/test-app:tag`, pathToDocker: "docker" },
+				"some-account-id"
+			);
+
+			expect(
+				ImageRegistriesService.generateImageRegistryCredentials
+			).toHaveBeenCalledWith(domain, {
+				expiration_minutes: 15,
+				permissions: ["push", "pull"],
+			});
+			expectSpawnWith([
+				"tag",
+				`${domain}/test-app:tag`,
+				`${domain}/some-account-id/test-app:tag`,
+			]);
+			expectSpawnWith(["push", `${domain}/some-account-id/test-app:tag`]);
+		}
+	);
 
 	it("rejects unsupported image platforms", async ({ expect }) => {
 		inspectOutputs = ["linux/386"];

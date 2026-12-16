@@ -176,6 +176,30 @@ export function getComplianceRegionSubdomain(
 		: "";
 }
 
+const PUBLIC_PRODUCTION_CONTAINER_REGISTRY = "registry.cloudflare.com";
+
+export type CloudflareContainerRegistryConfigMode =
+	| "default"
+	| "configurable"
+	| "non-configurable";
+
+/**
+ * Jurisdictional Cloudflare-managed container registries available alongside
+ * the default public production registry (`registry.cloudflare.com`).
+ *
+ * - `us.registry.cloudflare.com` and `eu.registry.cloudflare.com` are
+ *   self-service configurable via short-lived credential generation.
+ * - `frm.registry.cloudflare.com` can only be enabled internally by Cloudflare.
+ */
+export const JURISDICTIONAL_CLOUDFLARE_CONTAINER_REGISTRIES = {
+	"us.registry.cloudflare.com": "configurable",
+	"eu.registry.cloudflare.com": "configurable",
+	"frm.registry.cloudflare.com": "non-configurable",
+} as const satisfies Record<
+	string,
+	Exclude<CloudflareContainerRegistryConfigMode, "default">
+>;
+
 /**
  * Returns the managed container registry for the configured API environment and compliance region.
  *
@@ -195,6 +219,81 @@ export function getCloudflareContainerRegistry(
 		getComplianceRegionSubdomain(complianceConfig);
 
 	return `${environmentPrefix}registry${complianceRegionSubdomain}.cloudflare.com`;
+}
+
+/**
+ * Returns all Cloudflare-managed container registries available for the
+ * configured API environment and compliance region.
+ *
+ * Jurisdictional registries (`us.registry.cloudflare.com`,
+ * `eu.registry.cloudflare.com`, `frm.registry.cloudflare.com`) are only
+ * available alongside the default public production registry
+ * (`registry.cloudflare.com`).
+ *
+ * @param complianceConfig - Compliance configuration used to select the public or FedRAMP registry.
+ * @returns Supported Cloudflare-managed container registry hostnames, with the default registry first.
+ */
+export function getCloudflareContainerRegistries(
+	complianceConfig: ComplianceConfig = COMPLIANCE_REGION_CONFIG_UNKNOWN
+): string[] {
+	const defaultRegistry = getCloudflareContainerRegistry(complianceConfig);
+	if (defaultRegistry === PUBLIC_PRODUCTION_CONTAINER_REGISTRY) {
+		return [
+			defaultRegistry,
+			...Object.keys(JURISDICTIONAL_CLOUDFLARE_CONTAINER_REGISTRIES),
+		];
+	}
+	return [defaultRegistry];
+}
+
+/**
+ * Returns whether `domain` is a Cloudflare-managed container registry for the
+ * configured API environment and compliance region.
+ *
+ * @param domain - Registry hostname to check.
+ * @param complianceConfig - Compliance configuration used to select the managed registries.
+ * @returns `true` if `domain` is a supported Cloudflare-managed container registry.
+ */
+export function isCloudflareContainerRegistry(
+	domain: string,
+	complianceConfig: ComplianceConfig = COMPLIANCE_REGION_CONFIG_UNKNOWN
+): boolean {
+	const normalizedDomain = domain.toLowerCase();
+	return getCloudflareContainerRegistries(complianceConfig).some(
+		(registry) => registry.toLowerCase() === normalizedDomain
+	);
+}
+
+/**
+ * Returns how a Cloudflare-managed container registry is configured via
+ * `containers registries configure`, or `undefined` if `domain` is not a
+ * Cloudflare-managed registry for the current environment and compliance region.
+ *
+ * @param domain - Registry hostname to classify.
+ * @param complianceConfig - Compliance configuration used to select the managed registries.
+ * @returns `"default"`, `"configurable"`, `"non-configurable"`, or `undefined`.
+ */
+export function getCloudflareContainerRegistryConfigMode(
+	domain: string,
+	complianceConfig: ComplianceConfig = COMPLIANCE_REGION_CONFIG_UNKNOWN
+): CloudflareContainerRegistryConfigMode | undefined {
+	const normalizedDomain = domain.toLowerCase();
+	const defaultRegistry = getCloudflareContainerRegistry(complianceConfig);
+	if (normalizedDomain === defaultRegistry.toLowerCase()) {
+		return "default";
+	}
+	if (
+		defaultRegistry === PUBLIC_PRODUCTION_CONTAINER_REGISTRY &&
+		Object.hasOwn(
+			JURISDICTIONAL_CLOUDFLARE_CONTAINER_REGISTRIES,
+			normalizedDomain
+		)
+	) {
+		return JURISDICTIONAL_CLOUDFLARE_CONTAINER_REGISTRIES[
+			normalizedDomain as keyof typeof JURISDICTIONAL_CLOUDFLARE_CONTAINER_REGISTRIES
+		];
+	}
+	return undefined;
 }
 
 /**
