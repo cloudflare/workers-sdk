@@ -110,8 +110,6 @@ export const installPackages = async (
 		// So let's just fix that up now by rewriting the package.json.
 		const pkgJsonPath = path.join(cwd, "package.json");
 		const pkgJson = parsePackageJSON(readFileSync(pkgJsonPath), pkgJsonPath);
-		const deps = config.dev ? pkgJson.devDependencies : pkgJson.dependencies;
-		assert(deps, "dependencies should be defined");
 		for (const pkg of packages) {
 			const versionMarker = pkg.lastIndexOf("@");
 			if (versionMarker > 0) {
@@ -119,6 +117,11 @@ export const installPackages = async (
 				const pkgName = pkg.slice(0, versionMarker);
 				const pkgVersion = pkg.slice(versionMarker + 1);
 				if (pkgVersion !== "latest") {
+					// Without `--save-dev`, npm still keeps an existing dev dependency in `devDependencies`
+					const deps = [pkgJson.dependencies, pkgJson.devDependencies].find(
+						(section) => section?.[pkgName] !== undefined
+					);
+					assert(deps, `${pkgName} should be in package.json`);
 					deps[pkgName] = pkgVersion;
 				}
 			}

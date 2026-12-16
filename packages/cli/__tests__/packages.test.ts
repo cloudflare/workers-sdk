@@ -110,6 +110,18 @@ describe("Package Helpers", () => {
 			}
 		);
 
+		test("with npm updating an existing dev dependency", async ({ expect }) => {
+			const mockPkgJson = { devDependencies: { baz: "^1.2.3" } };
+			vi.mocked(readFileSync).mockReturnValue(JSON.stringify(mockPkgJson));
+			vi.mocked(parsePackageJSON).mockReturnValue(mockPkgJson);
+
+			await installPackages("npm", ["baz@1.2.3"]);
+
+			expect(
+				JSON.parse(vi.mocked(writeFile).mock.calls[0][1] as string)
+			).toEqual({ devDependencies: { baz: "1.2.3" } });
+		});
+
 		test("runs in the requested directory", async ({ expect }) => {
 			const cwd = resolve("project");
 			const mockPkgJson = {
