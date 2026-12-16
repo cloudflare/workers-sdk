@@ -30,6 +30,7 @@ import { ArtifactsHeaders } from "../../workers/artifacts/headers";
 import {
 	assertGitAvailable,
 	GitClient,
+	GitInvalidInputError,
 	GitObjectTooLargeError,
 	MAX_BLOB_BYTES,
 	gitEnvironment,
@@ -128,6 +129,21 @@ const AdminRequestSchema = z.discriminatedUnion("action", [
 	generatedRepo.extend({
 		action: z.literal("readTree"),
 		hash: z.string().min(1),
+	}),
+	generatedRepo.extend({
+		action: z.literal("readTreeAtPath"),
+		ref: z.string().optional(),
+		path: z.string().optional(),
+		recursive: z.boolean().optional(),
+		limit: z.number().optional(),
+		maxDepth: z.number().optional(),
+		cursor: z.string().optional(),
+	}),
+	generatedRepo.extend({
+		action: z.literal("listRefs"),
+		prefix: z.string().optional(),
+		limit: z.number().optional(),
+		cursor: z.string().optional(),
 	}),
 	generatedRepo.extend({
 		action: z.literal("readCommit"),
@@ -274,15 +290,22 @@ async function startGitServer(
 			} else {
 				const storageError = error instanceof LocalRepositoryStorageError;
 				const tooLarge = error instanceof GitObjectTooLargeError;
-				response.writeHead(storageError ? 409 : tooLarge ? 413 : 500, {
-					"Content-Type": "text/plain",
-					...(storageError
-						? { [ArtifactsHeaders.STORAGE_ERROR]: error.kind }
-						: {}),
-					...(tooLarge
-						? { [ArtifactsHeaders.OBJECT_ERROR]: "memory-limit" }
-						: {}),
-				});
+				const invalidInput = error instanceof GitInvalidInputError;
+				response.writeHead(
+					storageError ? 409 : tooLarge ? 413 : invalidInput ? 400 : 500,
+					{
+						"Content-Type": "text/plain",
+						...(storageError
+							? { [ArtifactsHeaders.STORAGE_ERROR]: error.kind }
+							: {}),
+						...(tooLarge
+							? { [ArtifactsHeaders.OBJECT_ERROR]: "memory-limit" }
+							: {}),
+						...(invalidInput
+							? { [ArtifactsHeaders.OBJECT_ERROR]: "invalid-input" }
+							: {}),
+					}
+				);
 				response.end(
 					error instanceof Error ? error.message : "Native Git backend failed"
 				);
@@ -585,6 +608,21 @@ async function handleAction(
 			return git.readBlob(body.hash);
 		case "readTree":
 			return git.readTree(body.hash);
+		case "readTreeAtPath":
+			return git.readTreeAtPath({
+				ref: body.ref,
+				path: body.path,
+				recursive: body.recursive,
+				limit: body.limit,
+				maxDepth: body.maxDepth,
+				cursor: body.cursor,
+			});
+		case "listRefs":
+			return git.listRefs({
+				prefix: body.prefix,
+				limit: body.limit,
+				cursor: body.cursor,
+			});
 		case "readCommit":
 			return git.readCommit(body.hash);
 		case "file":

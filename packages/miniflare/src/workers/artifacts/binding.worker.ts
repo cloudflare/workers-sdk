@@ -195,15 +195,80 @@ type BackendRequest =
 	  }
 	| { action: "readBlob"; hash: string }
 	| { action: "readTree"; hash: string }
+	| {
+			action: "readTreeAtPath";
+			ref?: string;
+			path?: string;
+			recursive?: boolean;
+			limit?: number;
+			maxDepth?: number;
+			cursor?: string;
+	  }
+	| {
+			action: "listRefs";
+			prefix?: string;
+			limit?: number;
+			cursor?: string;
+	  }
 	| { action: "readCommit"; hash: string }
 	| { action: "file"; ref: string; path: string }
 	| { action: "log"; ref?: string; limit?: number; offset?: number };
 
-interface TreeEntry {
+export interface TreeEntry {
 	name: string;
 	mode: string;
 	hash: string;
 	type: "tree" | "blob" | "symlink" | "gitlink" | "exec";
+	size?: number;
+}
+
+export interface TreePathEntry extends TreeEntry {
+	path: string;
+}
+
+export interface TreeLookup {
+	ref?: string;
+	path?: string;
+	recursive?: boolean;
+	limit?: number;
+	maxDepth?: number;
+	cursor?: string;
+}
+
+export interface TreeListing {
+	treeHash: string;
+	path: string;
+	truncated: boolean;
+	entries: TreePathEntry[];
+	cursor?: string;
+	incomplete?: boolean;
+}
+
+export type GitRefKind = "branch" | "tag" | "other";
+
+export interface GitRefEntry {
+	name: string;
+	shortName: string;
+	kind: GitRefKind;
+	hash: string;
+	peeledHash?: string;
+}
+
+export interface GitHeadRef {
+	target: string;
+	hash: string | null;
+}
+
+export interface ListRefsOptions {
+	prefix?: string;
+	limit?: number;
+	cursor?: string;
+}
+
+export interface ListRefsResult {
+	head: GitHeadRef;
+	refs: GitRefEntry[];
+	cursor?: string;
 }
 
 interface CommitMetadata {
@@ -227,13 +292,16 @@ interface LocalArtifactsRepo {
 	listTokens(): Promise<Outcome<{ total: number; tokens: TokenInfo[] }>>;
 	revokeToken(tokenOrId: string): Promise<Outcome<boolean>>;
 	readBlob(hash: string): Promise<Outcome<RepoFile | null>>;
-	readTree(hash: string): Promise<Outcome<TreeEntry[] | null>>;
+	readTree(
+		hashOrOpts?: string | TreeLookup
+	): Promise<Outcome<TreeEntry[] | TreeListing | null>>;
 	readCommit(hash: string): Promise<Outcome<CommitMetadata | null>>;
 	readFile(args: {
 		ref: string;
 		path: string;
 	}): Promise<Outcome<RepoFile | null>>;
 	log(options?: RepositoryLogOptions): Promise<Outcome<CommitMetadata[]>>;
+	listRefs(options?: ListRefsOptions): Promise<Outcome<ListRefsResult>>;
 	fork(
 		name: string,
 		options?: ForkOptions
@@ -268,7 +336,11 @@ type ArtifactsErrorCode =
 	| "INVALID_TTL"
 	| "INVALID_URL"
 	| "REMOTE_AUTH_REQUIRED"
+	| "OPS_LIMIT_EXCEEDED"
+	| "STORAGE_LIMIT_EXCEEDED"
+	| "REPO_COUNT_LIMIT_EXCEEDED"
 	| "MEMORY_LIMIT"
+	| "RATE_LIMITED"
 	| "UPSTREAM_UNAVAILABLE"
 	| "INTERNAL_ERROR";
 
@@ -280,9 +352,13 @@ const numericCodes: Record<ArtifactsErrorCode, number> = {
 	REMOTE_AUTH_REQUIRED: 10106,
 	NOT_FOUND: 10200,
 	ALREADY_EXISTS: 10201,
+	OPS_LIMIT_EXCEEDED: 10307,
+	STORAGE_LIMIT_EXCEEDED: 10308,
+	REPO_COUNT_LIMIT_EXCEEDED: 10309,
 	INTERNAL_ERROR: 10400,
 	UPSTREAM_UNAVAILABLE: 10401,
 	MEMORY_LIMIT: 10402,
+	RATE_LIMITED: 10403,
 };
 
 class ArtifactsError extends Error {
@@ -1012,6 +1088,12 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 					"The object is too large to read through the binding."
 				);
 			}
+			if (
+				response.status === 400 &&
+				response.headers.get(ArtifactsHeaders.OBJECT_ERROR) === "invalid-input"
+			) {
+				throw new ArtifactsError("INVALID_INPUT", message || "Invalid input.");
+			}
 			if (request.action === "import") {
 				throw classifyImportError(message);
 			}
@@ -1360,10 +1442,29 @@ function createRepoHandle(
 				});
 				return result === null ? null : repoFile(decodeBase64(result.data));
 			}),
-		readTree: (hash: string) =>
+		readTree: (hashOrOpts?: string | TreeLookup) =>
 			outcome(async () => {
-				validateHash(hash);
-				return await read<TreeEntry[] | null>({ action: "readTree", hash });
+				if (typeof hashOrOpts === "string") {
+					validateHash(hashOrOpts);
+					return await read<TreeEntry[] | null>({
+						action: "readTree",
+						hash: hashOrOpts,
+					});
+				}
+				const options = validateTreeLookup(hashOrOpts);
+				return await read<TreeListing | null>({
+					action: "readTreeAtPath",
+					...(options.ref === undefined ? {} : { ref: options.ref }),
+					...(options.path === undefined ? {} : { path: options.path }),
+					...(options.recursive === undefined
+						? {}
+						: { recursive: options.recursive }),
+					...(options.limit === undefined ? {} : { limit: options.limit }),
+					...(options.maxDepth === undefined
+						? {}
+						: { maxDepth: options.maxDepth }),
+					...(options.cursor === undefined ? {} : { cursor: options.cursor }),
+				});
 			}),
 		readCommit: (hash: string) =>
 			outcome(async () => {
@@ -1386,6 +1487,16 @@ function createRepoHandle(
 						? {}
 						: { limit: Math.min(options.limit, MAX_LOG_LIMIT) }),
 					...(options.offset === undefined ? {} : { offset: options.offset }),
+				});
+			}),
+		listRefs: (options: ListRefsOptions = {}) =>
+			outcome(async () => {
+				validateListRefsOptions(options);
+				return await read<ListRefsResult>({
+					action: "listRefs",
+					...(options.prefix === undefined ? {} : { prefix: options.prefix }),
+					...(options.limit === undefined ? {} : { limit: options.limit }),
+					...(options.cursor === undefined ? {} : { cursor: options.cursor }),
 				});
 			}),
 		fork: (targetName: string, options: ForkOptions = {}) =>
@@ -1800,6 +1911,105 @@ function validateLogOptions(
 			"INVALID_INPUT",
 			"Invalid offset: must be a non-negative integer."
 		);
+	}
+}
+
+function validateTreeLookup(options: unknown): TreeLookup {
+	if (options === undefined) {
+		return {};
+	}
+	if (!options || typeof options !== "object" || Array.isArray(options)) {
+		throw new ArtifactsError(
+			"INVALID_INPUT",
+			"Artifacts readTree options must be an object."
+		);
+	}
+	const { ref, path, recursive, limit, maxDepth, cursor } =
+		options as TreeLookup;
+	if (ref !== undefined && (typeof ref !== "string" || ref.length === 0)) {
+		throw new ArtifactsError(
+			"INVALID_INPUT",
+			"Invalid ref: must be a non-empty string."
+		);
+	}
+	if (path !== undefined && typeof path !== "string") {
+		throw new ArtifactsError(
+			"INVALID_INPUT",
+			"Invalid path: must be a string."
+		);
+	}
+	if (recursive !== undefined && typeof recursive !== "boolean") {
+		throw new ArtifactsError(
+			"INVALID_INPUT",
+			"Invalid recursive: must be a boolean."
+		);
+	}
+	if (
+		limit !== undefined &&
+		(typeof limit !== "number" ||
+			!Number.isSafeInteger(limit) ||
+			limit < 1 ||
+			limit > 1000)
+	) {
+		throw new ArtifactsError(
+			"INVALID_INPUT",
+			"Invalid limit: must be an integer between 1 and 1000."
+		);
+	}
+	if (
+		maxDepth !== undefined &&
+		(typeof maxDepth !== "number" ||
+			!Number.isSafeInteger(maxDepth) ||
+			maxDepth < 1 ||
+			maxDepth > 64)
+	) {
+		throw new ArtifactsError(
+			"INVALID_INPUT",
+			"Invalid maxDepth: must be an integer between 1 and 64."
+		);
+	}
+	if (
+		cursor !== undefined &&
+		(typeof cursor !== "string" || cursor.length === 0 || cursor.length > 8192)
+	) {
+		throw new ArtifactsError("INVALID_INPUT", "Invalid cursor.");
+	}
+	return { ref, path, recursive, limit, maxDepth, cursor };
+}
+
+function validateListRefsOptions(
+	options: unknown
+): asserts options is ListRefsOptions {
+	if (!options || typeof options !== "object" || Array.isArray(options)) {
+		throw new ArtifactsError(
+			"INVALID_INPUT",
+			"Artifacts listRefs options must be an object."
+		);
+	}
+	const { prefix, limit, cursor } = options as ListRefsOptions;
+	if (prefix !== undefined && typeof prefix !== "string") {
+		throw new ArtifactsError(
+			"INVALID_INPUT",
+			"Invalid prefix: must be a string."
+		);
+	}
+	if (
+		limit !== undefined &&
+		(typeof limit !== "number" ||
+			!Number.isSafeInteger(limit) ||
+			limit < 1 ||
+			limit > 100)
+	) {
+		throw new ArtifactsError(
+			"INVALID_INPUT",
+			"Invalid limit: must be an integer between 1 and 100."
+		);
+	}
+	if (
+		cursor !== undefined &&
+		(typeof cursor !== "string" || cursor.length === 0 || cursor.length > 16384)
+	) {
+		throw new ArtifactsError("INVALID_INPUT", "Invalid cursor.");
 	}
 }
 

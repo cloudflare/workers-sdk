@@ -237,9 +237,78 @@ export interface GitTreeEntry {
 	mode: string;
 	hash: string;
 	type: GitTreeEntryType;
+	size?: number;
+}
+
+export interface GitTreePathEntry extends GitTreeEntry {
+	path: string;
+}
+
+export interface GitTreeLookup {
+	ref?: string;
+	path?: string;
+	recursive?: boolean;
+	limit?: number;
+	maxDepth?: number;
+	cursor?: string;
+}
+
+export interface GitTreeListing {
+	treeHash: string;
+	path: string;
+	truncated: boolean;
+	entries: GitTreePathEntry[];
+	cursor?: string;
+	incomplete?: boolean;
+}
+
+export type GitRefKind = "branch" | "tag" | "other";
+
+export interface GitRefEntry {
+	name: string;
+	shortName: string;
+	kind: GitRefKind;
+	hash: string;
+	peeledHash?: string;
+}
+
+export interface GitHeadRef {
+	target: string;
+	hash: string | null;
+}
+
+export interface GitListRefsOptions {
+	prefix?: string;
+	limit?: number;
+	cursor?: string;
+}
+
+export interface GitListRefsResult {
+	head: GitHeadRef;
+	refs: GitRefEntry[];
+	cursor?: string;
 }
 
 type GitObjectType = "blob" | "tree" | "commit" | "tag";
+
+export const DEFAULT_LIST_REFS_LIMIT = 100;
+export const MAX_LIST_REFS_LIMIT = 100;
+export const MAX_REF_PREFIX_LENGTH = 256;
+export const MAX_REF_CURSOR_LENGTH = 16384;
+
+export const DEFAULT_TREE_LIMIT = 1000;
+export const MAX_TREE_LIMIT = 1000;
+export const MAX_TREE_DEPTH = 64;
+export const MAX_TREE_CURSOR_LENGTH = 8192;
+
+const EMPTY_TREE_HASH = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+const HEX40_PATTERN = /^[0-9a-f]{40}$/;
+const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
+const textEncoder = new TextEncoder();
+const strictUtf8Decoder = new TextDecoder("utf-8", {
+	fatal: true,
+	ignoreBOM: false,
+});
 
 /**
  * Artifacts' documented per-file limit (32 MiB). Larger blobs cannot be
@@ -251,6 +320,13 @@ export const MAX_BLOB_BYTES = 32 * 1024 * 1024;
 export class GitObjectTooLargeError extends Error {
 	constructor(hash: string) {
 		super(`Git object ${hash} exceeds the ${MAX_BLOB_BYTES} byte limit`);
+	}
+}
+
+/** Caller input rejected by a Git read operation (`INVALID_INPUT`). */
+export class GitInvalidInputError extends Error {
+	constructor(message: string) {
+		super(message);
 	}
 }
 
@@ -506,35 +582,350 @@ export class GitClient {
 	}
 
 	async readTree(hash: string): Promise<GitTreeEntry[] | null> {
-		if (!(await this.expectObjectType(hash, "tree"))) {
+		const type = await this.objectType(hash);
+		if (type === null) {
 			return null;
 		}
-		const tree = await this.git(["ls-tree", "-z", hash]);
-		return decoder
-			.decode(tree.stdout)
-			.split("\0")
-			.filter(Boolean)
-			.map((line) => {
-				const match = /^(\d+) \w+ ([0-9a-f]{40})\t([\s\S]+)$/.exec(line);
-				if (!match?.[1] || !match[2] || match[3] === undefined) {
-					throw new Error("Invalid git tree output");
+		if (type !== "tree" && type !== "commit") {
+			throw new GitInvalidInputError(
+				`Invalid object requested. SHA must identify a commit or a tree. ${hash} is a ${type}.`
+			);
+		}
+		let treeHash = hash;
+		if (type === "commit") {
+			const resolved = await this.git(
+				["rev-parse", "--verify", "--quiet", `${hash}^{tree}`],
+				{ allowFailure: true }
+			);
+			if (resolved.status !== 0) {
+				return null;
+			}
+			treeHash = decoder.decode(resolved.stdout).trim();
+		}
+		const tree = await this.git(["ls-tree", "-z", treeHash]);
+		return parseLsTree(decoder.decode(tree.stdout), false);
+	}
+
+	async readTreeAtPath(
+		options: GitTreeLookup = {}
+	): Promise<GitTreeListing | null> {
+		const recursive = options.recursive === true;
+		const limit = options.limit ?? DEFAULT_TREE_LIMIT;
+		if (
+			typeof limit !== "number" ||
+			!Number.isSafeInteger(limit) ||
+			limit < 1 ||
+			limit > MAX_TREE_LIMIT
+		) {
+			throw new GitInvalidInputError(
+				`Invalid limit: must be between 1 and ${MAX_TREE_LIMIT}.`
+			);
+		}
+		const maxDepth = options.maxDepth ?? MAX_TREE_DEPTH;
+		if (
+			typeof maxDepth !== "number" ||
+			!Number.isSafeInteger(maxDepth) ||
+			maxDepth < 1 ||
+			maxDepth > MAX_TREE_DEPTH
+		) {
+			throw new GitInvalidInputError(
+				`Invalid maxDepth: must be between 1 and ${MAX_TREE_DEPTH}.`
+			);
+		}
+		if (
+			options.ref !== undefined &&
+			(typeof options.ref !== "string" || options.ref.length === 0)
+		) {
+			throw new GitInvalidInputError("Invalid ref: must not be empty.");
+		}
+		if (options.path !== undefined && typeof options.path !== "string") {
+			throw new GitInvalidInputError("Invalid path: must be a string.");
+		}
+		const normalizedPath = normalizeTreePath(options.path);
+		if (normalizedPath === null) {
+			throw new GitInvalidInputError(
+				'Invalid path: must not contain ".." or invalid Unicode.'
+			);
+		}
+
+		const decodedCursor =
+			options.cursor !== undefined
+				? decodeTreeCursor(options.cursor, {
+						ref: options.ref,
+						path: normalizedPath,
+						recursive,
+						maxDepth,
+					})
+				: null;
+
+		let targetTreeHash: string | null;
+		if (decodedCursor !== null) {
+			targetTreeHash = decodedCursor.tree;
+			if (targetTreeHash !== EMPTY_TREE_HASH) {
+				const type = await this.objectType(targetTreeHash);
+				if (type === null) {
+					return null;
 				}
-				const mode = match[1] === "040000" ? "40000" : match[1];
-				return {
-					name: match[3],
-					mode,
-					hash: match[2],
-					type: treeEntryType(mode),
-				};
-			});
+				if (type !== "tree") {
+					throw new GitInvalidInputError("Invalid cursor.");
+				}
+			}
+		} else {
+			const commit = await this.resolveCommit(options.ref ?? "HEAD");
+			if (!commit) {
+				return null;
+			}
+			const rootTreeResult = await this.git(
+				["rev-parse", "--verify", "--quiet", `${commit}^{tree}`],
+				{ allowFailure: true }
+			);
+			if (rootTreeResult.status !== 0) {
+				return null;
+			}
+			const rootTreeHash = decoder.decode(rootTreeResult.stdout).trim();
+			if (normalizedPath === "") {
+				targetTreeHash = rootTreeHash;
+			} else {
+				targetTreeHash = await this.resolveSubtreeHash(
+					rootTreeHash,
+					normalizedPath.split("/")
+				);
+				if (!targetTreeHash) {
+					return null;
+				}
+			}
+		}
+
+		const entries: GitTreePathEntry[] = [];
+		let hasMore = false;
+		let depthTruncated = decodedCursor?.depthTruncated === true;
+		let pastCursor = decodedCursor === null;
+		const afterPath = decodedCursor?.after ?? "";
+		const afterDir = decodedCursor?.afterDir ?? false;
+		const afterSegments = afterPath === "" ? [] : afterPath.split("/");
+
+		const walk = async (
+			treeHash: string,
+			prefix: string,
+			depth: number
+		): Promise<void> => {
+			if (hasMore || treeHash === EMPTY_TREE_HASH) {
+				return;
+			}
+			const listed = await this.listTreeEntriesWithSizes(treeHash);
+			for (const entry of listed) {
+				if (hasMore) {
+					return;
+				}
+				const entryPath = prefix ? `${prefix}/${entry.name}` : entry.name;
+				const isDir = entry.type === "tree";
+
+				if (!pastCursor) {
+					if (entryPath === afterPath) {
+						if (
+							isDir &&
+							afterDir &&
+							recursive &&
+							entry.hash !== EMPTY_TREE_HASH
+						) {
+							if (depth < maxDepth) {
+								pastCursor = true;
+								await walk(entry.hash, entryPath, depth + 1);
+							} else {
+								depthTruncated = true;
+							}
+						}
+						continue;
+					}
+					if (isDir && afterPath.startsWith(`${entryPath}/`)) {
+						if (recursive && depth < maxDepth) {
+							await walk(entry.hash, entryPath, depth + 1);
+						}
+						continue;
+					}
+					const afterSegment = afterSegments[depth - 1];
+					const afterSegmentIsDir =
+						depth < afterSegments.length ? true : afterDir;
+					if (
+						afterSegment !== undefined &&
+						compareGitTreeOrder(
+							entry.name,
+							isDir,
+							afterSegment,
+							afterSegmentIsDir
+						) <= 0
+					) {
+						continue;
+					}
+					pastCursor = true;
+				}
+
+				if (entries.length >= limit) {
+					hasMore = true;
+					return;
+				}
+
+				entries.push({
+					...entry,
+					path: entryPath,
+				});
+
+				if (recursive && isDir && entry.hash !== EMPTY_TREE_HASH) {
+					if (depth < maxDepth) {
+						await walk(entry.hash, entryPath, depth + 1);
+					} else {
+						depthTruncated = true;
+					}
+				}
+			}
+		};
+
+		await walk(targetTreeHash, "", 1);
+
+		const lastEntry = entries.at(-1);
+		const cursor =
+			hasMore && lastEntry !== undefined
+				? encodeTreeCursor({
+						tree: targetTreeHash,
+						ref: options.ref ?? "HEAD",
+						after: lastEntry.path,
+						afterDir: lastEntry.type === "tree",
+						path: normalizedPath,
+						recursive,
+						maxDepth,
+						depthTruncated,
+					})
+				: undefined;
+
+		return {
+			treeHash: targetTreeHash,
+			path: normalizedPath,
+			truncated: hasMore || depthTruncated,
+			entries,
+			...(cursor !== undefined ? { cursor } : {}),
+		};
+	}
+
+	async listRefs(options: GitListRefsOptions = {}): Promise<GitListRefsResult> {
+		const prefix = options.prefix;
+		if (prefix !== undefined && !isValidRefPrefix(prefix)) {
+			throw new GitInvalidInputError(
+				'Invalid prefix: must be a valid git ref prefix starting with "refs/".'
+			);
+		}
+		const limit = options.limit ?? DEFAULT_LIST_REFS_LIMIT;
+		if (
+			typeof limit !== "number" ||
+			!Number.isSafeInteger(limit) ||
+			limit < 1 ||
+			limit > MAX_LIST_REFS_LIMIT
+		) {
+			throw new GitInvalidInputError(
+				`Invalid limit: must be an integer between 1 and ${MAX_LIST_REFS_LIMIT}.`
+			);
+		}
+		const after =
+			options.cursor !== undefined
+				? decodeRefCursor(options.cursor, prefix)
+				: undefined;
+
+		const headResult = await this.git(["symbolic-ref", "HEAD"], {
+			allowFailure: true,
+		});
+		const headTarget =
+			headResult.status === 0
+				? decoder.decode(headResult.stdout).trim() || "refs/heads/main"
+				: "refs/heads/main";
+
+		const refsOutput = await this.git([
+			"for-each-ref",
+			"--format=%(refname)%00%(objectname)%00%(objecttype)%00%(*objectname)%00%(*objecttype)",
+		]);
+
+		const allRefs: GitRefEntry[] = [];
+		let headHash: string | null = null;
+		for (const line of decoder.decode(refsOutput.stdout).split("\n")) {
+			if (!line) {
+				continue;
+			}
+			const [name, hash, objectType, peeledHash, peeledType] = line.split("\0");
+			if (!name || !hash) {
+				continue;
+			}
+			if (name === headTarget) {
+				headHash = hash;
+			}
+			if (prefix !== undefined && !name.startsWith(prefix)) {
+				continue;
+			}
+			const { kind, shortName } = classifyRef(name);
+			const entry: GitRefEntry = {
+				name,
+				shortName,
+				kind,
+				hash,
+				...(objectType === "tag" &&
+				peeledType === "commit" &&
+				peeledHash &&
+				HEX40_PATTERN.test(peeledHash)
+					? { peeledHash }
+					: {}),
+			};
+			allRefs.push(entry);
+		}
+
+		allRefs.sort((left, right) => compareUtf8Strings(left.name, right.name));
+
+		const filtered =
+			after === undefined
+				? allRefs
+				: allRefs.filter((ref) => compareUtf8Strings(ref.name, after) > 0);
+
+		const page = filtered.slice(0, limit);
+		const hasMore = filtered.length > limit;
+		const lastRef = page.at(-1);
+		const cursor =
+			hasMore && lastRef !== undefined
+				? encodeRefCursor(lastRef.name, prefix)
+				: undefined;
+
+		return {
+			head: { target: headTarget, hash: headHash },
+			refs: page,
+			...(cursor !== undefined ? { cursor } : {}),
+		};
 	}
 
 	async readCommit(hash: string): Promise<CommitMetadata | null> {
-		if (!(await this.expectObjectType(hash, "commit"))) {
+		if ((await this.objectType(hash)) !== "commit") {
 			return null;
 		}
 		const object = await this.git(["cat-file", "commit", hash]);
 		return parseCommit(hash, decoder.decode(object.stdout));
+	}
+
+	private async listTreeEntriesWithSizes(
+		treeHash: string
+	): Promise<GitTreeEntry[]> {
+		const tree = await this.git(["ls-tree", "-z", "-l", treeHash]);
+		return parseLsTree(decoder.decode(tree.stdout), true);
+	}
+
+	private async resolveSubtreeHash(
+		rootTreeHash: string,
+		segments: string[]
+	): Promise<string | null> {
+		let currentHash = rootTreeHash;
+		for (const segment of segments) {
+			const tree = await this.git(["ls-tree", "-z", currentHash]);
+			const entries = parseLsTree(decoder.decode(tree.stdout), false);
+			const match = entries.find((entry) => entry.name === segment);
+			if (!match || match.type !== "tree") {
+				return null;
+			}
+			currentHash = match.hash;
+		}
+		return currentHash;
 	}
 
 	async readFile(ref: string, path: string): Promise<{ data: string } | null> {
@@ -573,24 +964,6 @@ export class GitClient {
 		}
 		const object = await this.git(["cat-file", "blob", hash]);
 		return { data: Buffer.from(object.stdout).toString("base64") };
-	}
-
-	/**
-	 * `null` for a missing object. An object of another type is an error, as
-	 * the public `readTree()` and `readCommit()` contracts require.
-	 */
-	private async expectObjectType(
-		hash: string,
-		expected: GitObjectType
-	): Promise<boolean> {
-		const type = await this.objectType(hash);
-		if (type === null) {
-			return false;
-		}
-		if (type !== expected) {
-			throw new Error(`Git object ${hash} is a ${type}, not a ${expected}`);
-		}
-		return true;
 	}
 
 	/**
@@ -962,4 +1335,281 @@ function treeEntryType(mode: string): GitTreeEntryType {
 		return "exec";
 	}
 	return "blob";
+}
+
+function parseLsTree(output: string, withSizes: boolean): GitTreeEntry[] {
+	return output
+		.split("\0")
+		.filter(Boolean)
+		.map((line) => {
+			if (withSizes) {
+				const match = /^(\d+) \w+ ([0-9a-f]{40})\s+(-|\d+)\t([\s\S]+)$/.exec(
+					line
+				);
+				if (
+					!match?.[1] ||
+					!match[2] ||
+					match[3] === undefined ||
+					match[4] === undefined
+				) {
+					throw new Error("Invalid git tree output");
+				}
+				const mode = match[1] === "040000" ? "40000" : match[1];
+				const type = treeEntryType(mode);
+				const parsedSize = match[3] === "-" ? undefined : Number(match[3]);
+				return {
+					name: match[4],
+					mode,
+					hash: match[2],
+					type,
+					...(parsedSize !== undefined &&
+					Number.isSafeInteger(parsedSize) &&
+					type !== "tree" &&
+					type !== "gitlink"
+						? { size: parsedSize }
+						: {}),
+				};
+			}
+			const match = /^(\d+) \w+ ([0-9a-f]{40})\t([\s\S]+)$/.exec(line);
+			if (!match?.[1] || !match[2] || match[3] === undefined) {
+				throw new Error("Invalid git tree output");
+			}
+			const mode = match[1] === "040000" ? "40000" : match[1];
+			return {
+				name: match[3],
+				mode,
+				hash: match[2],
+				type: treeEntryType(mode),
+			};
+		});
+}
+
+function compareUtf8Strings(left: string, right: string): number {
+	return Buffer.compare(Buffer.from(left, "utf8"), Buffer.from(right, "utf8"));
+}
+
+function compareGitTreeOrder(
+	leftName: string,
+	leftIsDir: boolean,
+	rightName: string,
+	rightIsDir: boolean
+): number {
+	return compareUtf8Strings(
+		leftIsDir ? `${leftName}/` : leftName,
+		rightIsDir ? `${rightName}/` : rightName
+	);
+}
+
+export function normalizeTreePath(rawPath: string | undefined): string | null {
+	if (rawPath !== undefined && !rawPath.isWellFormed()) {
+		return null;
+	}
+	const parts = (rawPath ?? "")
+		.split("/")
+		.filter((part) => part !== "" && part !== ".");
+	if (parts.some((part) => part === "..")) {
+		return null;
+	}
+	return parts.join("/");
+}
+
+function classifyRef(refName: string): { kind: GitRefKind; shortName: string } {
+	if (refName.startsWith("refs/heads/")) {
+		return { kind: "branch", shortName: refName.slice("refs/heads/".length) };
+	}
+	if (refName.startsWith("refs/tags/")) {
+		return { kind: "tag", shortName: refName.slice("refs/tags/".length) };
+	}
+	return { kind: "other", shortName: refName };
+}
+
+export function isValidRefPrefix(prefix: string): boolean {
+	if (
+		typeof prefix !== "string" ||
+		!prefix.startsWith("refs/") ||
+		!prefix.isWellFormed()
+	) {
+		return false;
+	}
+	const bytes = textEncoder.encode(prefix);
+	if (bytes.byteLength > MAX_REF_PREFIX_LENGTH) {
+		return false;
+	}
+	if (
+		prefix.includes("..") ||
+		prefix.includes("//") ||
+		prefix.includes("@{") ||
+		prefix.includes(".lock/") ||
+		prefix.endsWith(".lock") ||
+		prefix.endsWith(".") ||
+		/[~^:?*[\\\s]/.test(prefix)
+	) {
+		return false;
+	}
+	for (const byte of bytes) {
+		if (byte < 0x20 || byte === 0x7f) {
+			return false;
+		}
+	}
+	const segments = prefix.split("/");
+	for (const segment of segments) {
+		if (segment.startsWith(".")) {
+			return false;
+		}
+	}
+	return true;
+}
+
+function encodeBase64UrlJson(value: unknown): string {
+	return Buffer.from(JSON.stringify(value), "utf8").toString("base64url");
+}
+
+function decodeBase64UrlJson(cursor: string, maxLength: number): unknown {
+	if (
+		typeof cursor !== "string" ||
+		cursor.length === 0 ||
+		cursor.length > maxLength ||
+		!BASE64URL_PATTERN.test(cursor)
+	) {
+		throw new GitInvalidInputError("Invalid cursor.");
+	}
+	const mod = cursor.length % 4;
+	if (mod === 1) {
+		throw new GitInvalidInputError("Invalid cursor.");
+	}
+	try {
+		const bytes = Buffer.from(cursor, "base64url");
+		return JSON.parse(strictUtf8Decoder.decode(bytes));
+	} catch {
+		throw new GitInvalidInputError("Invalid cursor.");
+	}
+}
+
+type RefCursorPayload = {
+	v: 1;
+	after: string;
+	prefix?: string;
+};
+
+function encodeRefCursor(after: string, prefix?: string): string {
+	const payload: RefCursorPayload =
+		prefix === undefined ? { v: 1, after } : { v: 1, after, prefix };
+	return encodeBase64UrlJson(payload);
+}
+
+function decodeRefCursor(cursor: string, expectedPrefix?: string): string {
+	const parsed = decodeBase64UrlJson(cursor, MAX_REF_CURSOR_LENGTH);
+	if (
+		typeof parsed !== "object" ||
+		parsed === null ||
+		Array.isArray(parsed) ||
+		!("v" in parsed) ||
+		parsed.v !== 1 ||
+		!("after" in parsed) ||
+		typeof parsed.after !== "string" ||
+		parsed.after.length === 0 ||
+		!parsed.after.isWellFormed()
+	) {
+		throw new GitInvalidInputError("Invalid cursor.");
+	}
+	const cursorPrefix = "prefix" in parsed ? parsed.prefix : undefined;
+	if (cursorPrefix !== undefined && typeof cursorPrefix !== "string") {
+		throw new GitInvalidInputError("Invalid cursor.");
+	}
+	if (cursorPrefix !== expectedPrefix) {
+		throw new GitInvalidInputError(
+			"Invalid cursor: does not match the requested prefix."
+		);
+	}
+	return parsed.after;
+}
+
+type TreeCursorPayload = {
+	v: 1;
+	tree: string;
+	ref: string;
+	after: string;
+	afterDir: boolean;
+	path: string;
+	recursive: boolean;
+	maxDepth: number;
+	depthTruncated?: boolean;
+};
+
+type TreeCursorContext = {
+	ref?: string;
+	path: string;
+	recursive: boolean;
+	maxDepth: number;
+};
+
+function encodeTreeCursor(payload: Omit<TreeCursorPayload, "v">): string {
+	const full: TreeCursorPayload = {
+		v: 1,
+		tree: payload.tree,
+		ref: payload.ref,
+		after: payload.after,
+		afterDir: payload.afterDir,
+		path: payload.path,
+		recursive: payload.recursive,
+		maxDepth: payload.maxDepth,
+		...(payload.depthTruncated ? { depthTruncated: true } : {}),
+	};
+	return encodeBase64UrlJson(full);
+}
+
+function decodeTreeCursor(
+	cursor: string,
+	context: TreeCursorContext
+): TreeCursorPayload {
+	const parsed = decodeBase64UrlJson(cursor, MAX_TREE_CURSOR_LENGTH);
+	if (
+		typeof parsed !== "object" ||
+		parsed === null ||
+		Array.isArray(parsed) ||
+		!("v" in parsed) ||
+		parsed.v !== 1
+	) {
+		throw new GitInvalidInputError("Invalid cursor.");
+	}
+	const record = parsed as Record<string, unknown>;
+	if (
+		typeof record.tree !== "string" ||
+		!HEX40_PATTERN.test(record.tree) ||
+		typeof record.ref !== "string" ||
+		typeof record.after !== "string" ||
+		record.after.length === 0 ||
+		!record.after.isWellFormed() ||
+		typeof record.afterDir !== "boolean" ||
+		typeof record.path !== "string" ||
+		typeof record.recursive !== "boolean" ||
+		typeof record.maxDepth !== "number" ||
+		!Number.isSafeInteger(record.maxDepth) ||
+		(record.depthTruncated !== undefined &&
+			typeof record.depthTruncated !== "boolean")
+	) {
+		throw new GitInvalidInputError("Invalid cursor.");
+	}
+	const expectedRef = context.ref ?? "HEAD";
+	if (
+		record.ref !== expectedRef ||
+		record.path !== context.path ||
+		record.recursive !== context.recursive ||
+		record.maxDepth !== context.maxDepth
+	) {
+		throw new GitInvalidInputError(
+			"Invalid cursor: does not match the requested tree query."
+		);
+	}
+	return {
+		v: 1,
+		tree: record.tree,
+		ref: record.ref,
+		after: record.after,
+		afterDir: record.afterDir,
+		path: record.path,
+		recursive: record.recursive,
+		maxDepth: record.maxDepth,
+		...(record.depthTruncated ? { depthTruncated: true } : {}),
+	};
 }
