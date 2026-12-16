@@ -20,7 +20,7 @@ const later = "c".repeat(40);
 const squash = "d".repeat(40);
 const tag = `workers-sdk-candidates/42/${head}`;
 
-function setup() {
+function setup(attempt = 2) {
 	const pr: VersionPR = {
 		number: 42,
 		state: "open",
@@ -45,7 +45,7 @@ function setup() {
 		committer: { login: "web-flow" },
 		parents: [{ sha: base }],
 		commit: {
-			message: "Version Packages (prepare 123/2)",
+			message: `Version Packages (prepare 123/${attempt})`,
 			verification: { verified: true },
 			tree: { sha: "generated" },
 		},
@@ -132,7 +132,7 @@ function setup() {
 			}
 			case `commits/${head}`:
 				return Response.json(commit);
-			case "actions/runs/123/attempts/2":
+			case `actions/runs/123/attempts/${attempt}`:
 				return Response.json(run);
 			case "contents/.github/workflows":
 				return Response.json(workflows);
@@ -304,8 +304,8 @@ describe("Prepare Release", () => {
 	});
 });
 
-function daily() {
-	const fixture = setup();
+function daily(attempt = 2) {
+	const fixture = setup(attempt);
 	fixture.pr.draft = false;
 	fixture.run.event = "schedule";
 	fixture.refs.set(tag, head);
@@ -450,8 +450,8 @@ describe("daily release recommendation", () => {
 	);
 });
 
-function automatic() {
-	const fixture = daily();
+function automatic(mergeResult = Response.json({ merged: true })) {
+	const fixture = daily(1);
 	const { context, reviews, loadDiff, target } = fixture;
 	const approval = {
 		id: 25,
@@ -475,12 +475,12 @@ function automatic() {
 			return Response.json(approval);
 		}
 		if (init?.method === "PUT" && String(input).endsWith("/merge")) {
-			return Response.json({ merged: true });
+			return mergeResult;
 		}
 		return response;
 	};
 	function approveAndMerge() {
-		return mergeDailyRelease(context, "123/2", target, {
+		return mergeDailyRelease(context, "123/1", target, {
 			token: "write-token",
 			loadDiff,
 			wait,
@@ -490,6 +490,22 @@ function automatic() {
 }
 
 describe("automatic daily release", () => {
+	it("leaves preparation reruns for a maintainer even after a positive report", async ({
+		expect,
+	}) => {
+		const { context, target, loadDiff, writes } = daily(2);
+		await expect(
+			reviewDailyRelease(context, "123/2", loadDiff)
+		).resolves.toEqual(target);
+		await expect(
+			mergeDailyRelease(context, "123/2", target, {
+				token: "write-token",
+				loadDiff,
+			})
+		).rejects.toThrow("first preparation attempt");
+		expect(writes).toEqual([]);
+	});
+
 	it("revalidates, approves the exact commit and waits for Codeowners before a SHA-bound squash", async ({
 		expect,
 	}) => {
@@ -624,6 +640,23 @@ describe("automatic daily release", () => {
 				"closed, replaced or returned to draft"
 			);
 			expect(writes.map(({ path }) => path)).toEqual(["pulls/42/reviews"]);
+		}
+	);
+
+	it.for([200, 409])(
+		"withdraws approval without retrying when GitHub declines the merge (HTTP %s)",
+		async (status, { expect }) => {
+			const { approveAndMerge, writes } = automatic(
+				Response.json({ merged: false }, { status })
+			);
+			await expect(approveAndMerge()).rejects.toThrow(
+				status === 409 ? "HTTP 409" : "did not merge"
+			);
+			expect(writes.map(({ path }) => path)).toEqual([
+				"pulls/42/reviews",
+				"pulls/42/merge",
+				"pulls/42/reviews/25/dismissals",
+			]);
 		}
 	);
 });
