@@ -181,35 +181,36 @@ function applyBrowserMappingsPlugin(
 				// Resolve with this Worker's aliases and conditions, without starting
 				// another dev environment or recursively invoking the optimizer.
 				const environment = new BuildEnvironment(name, config);
-				const resolverOptions = {
-					asSrc: false,
-					scan: true,
-					mainFields: options.mainFields,
-				};
-				const resolve = createIdResolver(config, {
-					...resolverOptions,
-					packageCache: new Map(),
-				});
-				const resolveRequire = createIdResolver(config, {
-					...resolverOptions,
-					packageCache: new Map(),
-					isRequire: true,
-				});
+				const mainFields =
+					options.mainFields ?? environment.config.resolve.mainFields;
+				const imports = createBrowserResolvers(config, mainFields, false);
+				const requires = createBrowserResolvers(config, mainFields, true);
 				build.onResolve(
-					{ filter: /^\.\.?\//, namespace: "file" },
-					async ({ path: id, importer, kind }) => {
-						const resolver = kind.startsWith("require")
-							? resolveRequire
-							: resolve;
-						const resolved = await resolver(environment, id, importer);
+					{ filter: /^\.\.?(?:\/|$)/, namespace: "file" },
+					async ({ path: id, importer, resolveDir, kind }) => {
+						const resolver = kind.startsWith("require") ? requires : imports;
+						const resolved = await resolver.withBrowser(
+							environment,
+							id,
+							importer
+						);
 						if (resolved === "__vite-browser-external") {
 							// Let Vite's pre-bundle plugin provide its normal stub for false.
 							return { path: id, namespace: "browser-external" };
 						}
 						if (
-							resolved &&
-							path.isAbsolute(resolved) &&
-							/\.(?:[cm]?[jt]s|json)$/.test(resolved)
+							!resolved ||
+							!path.isAbsolute(resolved) ||
+							!/\.(?:[cm]?[jt]s|[jt]sx|json)$/.test(resolved) ||
+							resolved === normalizePath(path.resolve(resolveDir, id))
+						) {
+							return;
+						}
+						// A different path alone can just mean Vite added an extension or
+						// followed a directory's exports. Leave those choices to esbuild.
+						if (
+							resolved !==
+							(await resolver.withoutBrowser(environment, id, importer))
 						) {
 							return { path: resolved };
 						}
@@ -218,6 +219,27 @@ function applyBrowserMappingsPlugin(
 			},
 		},
 	];
+}
+
+/** Compare browser mappings without changing export conditions or import kind. */
+function createBrowserResolvers(
+	config: ResolvedConfig,
+	mainFields: string[],
+	isRequire: boolean
+) {
+	const options = {
+		asSrc: false,
+		scan: true,
+		isRequire,
+		packageCache: new Map(),
+	};
+	return {
+		withBrowser: createIdResolver(config, { ...options, mainFields }),
+		withoutBrowser: createIdResolver(config, {
+			...options,
+			mainFields: mainFields.filter((field) => field !== "browser"),
+		}),
+	};
 }
 
 /**

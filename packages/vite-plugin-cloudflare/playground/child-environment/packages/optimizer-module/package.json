@@ -6,7 +6,8 @@
 	"main": "./lib/main.js",
 	"module": "./lib/module.js",
 	"browser": {
-		"./lib/runtime.js": "./lib/runtime.browser.js"
+		"./lib/module.js": "./lib/module.browser.jsx",
+		"./lib/runtime.js": "./lib/runtime.browser.tsx"
 	},
 	"imports": {
 		"#check": {
