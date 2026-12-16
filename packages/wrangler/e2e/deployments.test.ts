@@ -12,10 +12,10 @@ import {
 	it,
 } from "vitest";
 import { CLOUDFLARE_ACCOUNT_ID } from "./helpers/account-id";
+import { checkAssetNotFound } from "./helpers/check-asset-not-found";
 import { WranglerE2ETestHelper } from "./helpers/e2e-wrangler-test";
 import { generateResourceName } from "./helpers/generate-resource-name";
 import { normalizeOutput, validateAssetUploadLogs } from "./helpers/normalize";
-import { retry } from "./helpers/retry";
 import { waitForLong } from "./helpers/wait-for";
 import { waitForDispatchNamespace } from "./helpers/wait-for-dispatch-namespace";
 import { waitForWorkersDev } from "./helpers/wait-for-workers-dev";
@@ -290,7 +290,9 @@ describe.skipIf(!CLOUDFLARE_ACCOUNT_ID)("Workers + Assets deployment", () => {
 			// Deploy the user Worker && verify output.
 			// `debug: true` is load-bearing: the per-file `✨ <path>` upload logs
 			// asserted by `includeDebug` are only emitted at `WRANGLER_LOG=debug`.
-			const output = await helper.run(`wrangler deploy`, { debug: true });
+			const output = await helper.runChecked(`wrangler deploy`, {
+				debug: true,
+			});
 			validateAssetUploadLogs(
 				expect,
 				output,
@@ -322,15 +324,7 @@ describe.skipIf(!CLOUDFLARE_ACCOUNT_ID)("Workers + Assets deployment", () => {
 			// Test 404 handling:
 			// even though 404.html has been uploaded, because not_found_handling is set to "none"
 			// we expect to get an empty response
-			const { text } = await retry(
-				(s) => s.status !== 404,
-				async () => {
-					const r = await fetch(new URL("/try-404", deployedUrl));
-					const temp = { text: await r.text(), status: r.status };
-					return temp;
-				}
-			);
-			expect(text).toBeFalsy();
+			await checkAssetNotFound(expect, new URL("/try-404", deployedUrl));
 		});
 
 		it("deploys a Worker with static assets and user Worker", async ({
@@ -363,7 +357,7 @@ describe.skipIf(!CLOUDFLARE_ACCOUNT_ID)("Workers + Assets deployment", () => {
 			});
 
 			// deploy user Worker && verify output
-			const output = await helper.run(`wrangler deploy`);
+			const output = await helper.runChecked(`wrangler deploy`);
 			validateAssetUploadLogs(expect, output, [
 				"/404.html",
 				"/index.html",
@@ -395,18 +389,11 @@ describe.skipIf(!CLOUDFLARE_ACCOUNT_ID)("Workers + Assets deployment", () => {
 			// unlike before, not_found_handling has been set to "404-page" instead of the default "none"
 			// note that with a user worker, the request must be passed back to the asset worker via the ASSET binding
 			// in order to return the 404 page
-			const { text } = await retry(
-				// Retry while the status isn't 404 OR the content hasn't propagated yet.
-				// Before assets are live the platform may return its own 404 page (status 200)
-				// instead of the user's 404.html asset.
-				(s) => s.status !== 404 || !s.text.includes("<h1>404.html</h1>"),
-				async () => {
-					const r = await fetch(new URL("/try-404", deployedUrl));
-					const temp = { text: await r.text(), status: r.status };
-					return temp;
-				}
+			await checkAssetNotFound(
+				expect,
+				new URL("/try-404", deployedUrl),
+				"<h1>404.html</h1>"
 			);
-			expect(text).toContain("<h1>404.html</h1>");
 		});
 
 		it("serves assets only beneath the configured base path", async ({
@@ -681,15 +668,7 @@ Current Version ID: 00000000-0000-0000-0000-000000000000`);
 			// Test 404 handling:
 			// even though 404.html has been uploaded, because not_found_handling is set to "none"
 			// we expect to get an empty response
-			const { text } = await retry(
-				(s) => s.status !== 404,
-				async () => {
-					const r = await fetch(new URL("/try-404", deployedUrl));
-					const temp = { text: await r.text(), status: r.status };
-					return temp;
-				}
-			);
-			expect(text).toBeFalsy();
+			await checkAssetNotFound(expect, new URL("/try-404", deployedUrl));
 		});
 
 		it("deploys a Worker with static assets and user Worker", async ({
@@ -772,18 +751,11 @@ Current Version ID: 00000000-0000-0000-0000-000000000000`);
 			// note that with a user Worker, the request must be passed back to
 			// the asset worker via the ASSET binding in order to return the 404
 			// page
-			const { text } = await retry(
-				// Retry while the status isn't 404 OR the content hasn't propagated yet.
-				// Before assets are live the platform may return its own 404 page (status 200)
-				// instead of the user's 404.html asset.
-				(s) => s.status !== 404 || !s.text.includes("<h1>404.html</h1>"),
-				async () => {
-					const r = await fetch(new URL("/try-404", deployedUrl));
-					const temp = { text: await r.text(), status: r.status };
-					return temp;
-				}
+			await checkAssetNotFound(
+				expect,
+				new URL("/try-404", deployedUrl),
+				"<h1>404.html</h1>"
 			);
-			expect(text).toContain("<h1>404.html</h1>");
 		});
 
 		it("runs the user Worker ahead of matching assets when run_worker_first = true", async ({
