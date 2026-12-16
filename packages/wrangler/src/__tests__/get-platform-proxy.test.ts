@@ -8,9 +8,27 @@ import { fetch } from "undici";
 import { beforeEach, describe, it, vi } from "vitest";
 import { mockConsoleMethods } from "./helpers/mock-console";
 
-const { miniflareInstances } = vi.hoisted(() => ({
+const { miniflareInstances, remoteProxySession } = vi.hoisted(() => ({
 	miniflareInstances: [] as Array<{ ready: Promise<URL> }>,
+	remoteProxySession: {
+		current: undefined as
+			| { remoteProxyConnectionString: URL; dispose: () => Promise<void> }
+			| undefined,
+	},
 }));
+
+vi.mock("../api/remoteBindings", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("../api/remoteBindings")>();
+	return {
+		...actual,
+		maybeStartOrUpdateRemoteProxySession: (
+			...args: Parameters<typeof actual.maybeStartOrUpdateRemoteProxySession>
+		) =>
+			remoteProxySession.current
+				? Promise.resolve({ session: remoteProxySession.current })
+				: actual.maybeStartOrUpdateRemoteProxySession(...args),
+	};
+});
 
 vi.mock("miniflare", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("miniflare")>();
@@ -33,6 +51,7 @@ describe("getPlatformProxy", () => {
 
 	beforeEach(() => {
 		miniflareInstances.length = 0;
+		remoteProxySession.current = undefined;
 	});
 
 	it("returns 404 for asset misses", async ({ expect }) => {
@@ -128,5 +147,34 @@ describe("getPlatformProxy", () => {
 			process.chdir(root);
 		}
 		expect(std.warn.split(warning)).toHaveLength(3);
+	});
+
+	it("reports invalid local Hyperdrive options and disposes the remote proxy session", async ({
+		expect,
+	}) => {
+		const dispose = vi.fn(async () => {});
+		remoteProxySession.current = {
+			remoteProxyConnectionString: new URL("http://127.0.0.1:1"),
+			dispose,
+		};
+		writeWranglerConfig(
+			{
+				name: "test-worker",
+				compatibility_date: "2026-11-02",
+				hyperdrive: [
+					{
+						binding: "HYPERDRIVE",
+						id: "hyperdrive-id",
+						localConnectionString: "postgres://postgres@127.0.0.1:5432/app",
+					},
+				],
+			},
+			"./wrangler.json"
+		);
+
+		await expect(
+			getPlatformProxy({ configPath: "./wrangler.json", persist: false })
+		).rejects.toThrow("You must provide a password");
+		expect(dispose).toHaveBeenCalledOnce();
 	});
 });

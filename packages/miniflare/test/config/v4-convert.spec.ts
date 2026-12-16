@@ -585,6 +585,21 @@ describe("convertV4MiniflareOptions", () => {
 		);
 	});
 
+	test("resolves relative rootPath to cwd when workers is undefined", ({
+		expect,
+	}) => {
+		const converted = convertV4MiniflareOptions({
+			rootPath: "project",
+			script: "export default {};",
+			modules: true,
+			workers: undefined,
+		});
+
+		expect(converted.workers[0].dev?.rootPath).toBe(
+			path.join(process.cwd(), "project")
+		);
+	});
+
 	test("converts pipeline array bindings", ({ expect }) => {
 		const converted = convertV4MiniflareOptions({
 			script: "export default {};",
@@ -620,6 +635,48 @@ describe("convertV4MiniflareOptions", () => {
 			type: "text",
 			value: "value",
 		});
+	});
+
+	test("keeps bindings from valid explicit workers", ({ expect }) => {
+		const converted = convertV4MiniflareOptions({
+			script: "",
+			modules: true,
+			workers: [
+				{
+					name: "worker",
+					script: "export default {};",
+					modules: true,
+					bindings: { FOO: "bar" },
+					hyperdrives: {
+						HYPERDRIVE: "postgres://postgres:local@127.0.0.1:5432/app",
+					},
+				},
+			],
+		});
+
+		expect(converted.workers).toHaveLength(1);
+		expect(converted.workers[0].config.env).toHaveProperty("FOO");
+		expect(converted.workers[0].config.env).toHaveProperty("HYPERDRIVE");
+	});
+
+	test("throws for invalid Hyperdrive options in explicit workers", ({
+		expect,
+	}) => {
+		expect(() =>
+			convertV4MiniflareOptions({
+				script: "",
+				modules: true,
+				workers: [
+					{
+						script: "export default {};",
+						modules: true,
+						hyperdrives: {
+							HYPERDRIVE: "postgres://postgres@127.0.0.1:5432/app",
+						},
+					},
+				],
+			})
+		).toThrow("You must provide a password");
 	});
 
 	test("preserves service-worker source paths separately from rootPath", ({

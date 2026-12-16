@@ -32,7 +32,7 @@ export function convertV4MiniflareOptions(
 ): MiniflareOptions {
 	const parsed = V4MiniflareOptionsSchema.parse(options);
 	const sharedRootPath = path.resolve(
-		"workers" in parsed ? (parsed.rootPath ?? ".") : "."
+		parsed.workers !== undefined ? (parsed.rootPath ?? ".") : "."
 	);
 	const converted: MiniflareOptions = {
 		...convertSharedOptions(parsed),
@@ -90,7 +90,7 @@ function convertSharedOptions(options: ParsedV4MiniflareOptions) {
 function getV4Workers(
 	options: ParsedV4MiniflareOptions
 ): ParsedV4WorkerOptions[] {
-	if ("workers" in options) {
+	if (options.workers !== undefined) {
 		return options.workers;
 	}
 	return [options];
