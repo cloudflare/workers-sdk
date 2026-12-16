@@ -237,7 +237,7 @@ function EmailSendingView(): JSX.Element {
 				/>
 				<EmailServiceEmptyState
 					title="No sending service"
-					description="This worker has no Send Email bindings configured. Add a send_email binding to your Wrangler configuration to send emails from this worker."
+					description="This worker has no Send Email bindings configured. Add a Send Email binding to your Worker configuration to send emails from this worker."
 				/>
 			</>
 		);
