@@ -43,31 +43,6 @@ function matches(
 	);
 }
 
-function matchesWithCase(
-	conditions: Rule["conditions"],
-	context: EvaluationContext,
-	caseSensitive: boolean | undefined
-): boolean {
-	return (
-		evaluateFlag(
-			flag({
-				rules: [
-					{
-						priority: 1,
-						conditions,
-						serve_variation: "on",
-						...(caseSensitive === undefined
-							? {}
-							: { case_sensitive: caseSensitive }),
-					},
-				],
-			}),
-			context,
-			"local"
-		).reason === "TARGETING_MATCH"
-	);
-}
-
 function bucketFor(targetingKey: unknown): number {
 	for (let percentage = 1; percentage <= 100; percentage++) {
 		if (
@@ -373,292 +348,291 @@ describe("flagship evaluation", () => {
 		});
 	});
 
-	describe("case-insensitive rules", () => {
-		const operatorCases: Array<{
-			name: string;
-			conditions: Rule["conditions"];
-			context: EvaluationContext;
-		}> = [
-			{
-				name: "equals",
-				conditions: [{ attribute: "plan", operator: "equals", value: "PRO" }],
-				context: { plan: "pro" },
-			},
-			{
-				name: "contains",
-				conditions: [
-					{ attribute: "email", operator: "contains", value: "@Example" },
+	describe("condition-level case_sensitive", () => {
+		type Cond = Record<string, unknown>;
+		// Conditions are loosely typed so tests can feed values the types reject.
+		const caseFlag = (
+			conditions: Cond[],
+			rule: Record<string, unknown> = {}
+		): FlagInput =>
+			flag({
+				rules: [
+					{
+						priority: 1,
+						conditions,
+						serve_variation: "on",
+						...rule,
+					} as unknown as Rule,
 				],
-				context: { email: "a@EXAMPLE.com" },
-			},
-			{
-				name: "starts_with",
-				conditions: [
-					{ attribute: "email", operator: "starts_with", value: "ADMIN" },
-				],
-				context: { email: "admin@example.com" },
-			},
-			{
-				name: "ends_with",
-				conditions: [
-					{ attribute: "email", operator: "ends_with", value: ".COM" },
-				],
-				context: { email: "admin@example.com" },
-			},
-			{
-				name: "in",
-				conditions: [
-					{ attribute: "country", operator: "in", value: ["us", "NZ"] },
-				],
-				context: { country: "US" },
-			},
-			{
-				name: "has",
-				conditions: [{ attribute: "groups", operator: "has", value: "BETA" }],
-				context: { groups: ["alpha", "Beta"] },
-			},
-		];
-		const negatedCases: Array<{
-			name: string;
-			conditions: Rule["conditions"];
-			context: EvaluationContext;
-		}> = [
-			{
-				name: "not_equals",
-				conditions: [
-					{ attribute: "plan", operator: "not_equals", value: "PRO" },
-				],
-				context: { plan: "pro" },
-			},
-			{
-				name: "not_in",
-				conditions: [
-					{ attribute: "country", operator: "not_in", value: ["us", "NZ"] },
-				],
-				context: { country: "US" },
-			},
-			{
-				name: "not_has",
-				conditions: [
-					{ attribute: "groups", operator: "not_has", value: "BETA" },
-				],
-				context: { groups: ["alpha", "Beta"] },
-			},
-		];
+			});
+		const cond = (
+			operator: string,
+			value: unknown,
+			caseSensitive?: unknown,
+			attribute = "v"
+		): Cond =>
+			caseSensitive === undefined
+				? { attribute, operator, value }
+				: { attribute, operator, value, case_sensitive: caseSensitive };
+		const run = (flagDef: FlagInput, context: unknown) =>
+			evaluateFlag(flagDef, context as EvaluationContext, ACCOUNT_TAG).variant;
 
-		test("matches positive operators only when case_sensitive is false", ({
+		test("matches case-insensitively only when the condition sets case_sensitive to false", ({
 			expect,
 		}) => {
-			for (const { name, conditions, context } of operatorCases) {
-				expect(matchesWithCase(conditions, context, false), name).toBe(true);
-				expect(matchesWithCase(conditions, context, true), name).toBe(false);
-				expect(matchesWithCase(conditions, context, undefined), name).toBe(
-					false
+			expect(run(caseFlag([cond("equals", "Pro", false)]), { v: "PRO" })).toBe(
+				"on"
+			);
+			expect(run(caseFlag([cond("equals", "Pro", true)]), { v: "PRO" })).toBe(
+				"off"
+			);
+			expect(run(caseFlag([cond("equals", "Pro")]), { v: "PRO" })).toBe("off");
+		});
+
+		test("treats non-boolean case_sensitive values as case-sensitive without throwing", ({
+			expect,
+		}) => {
+			for (const bad of ["false", 0, null, "no", {}, []]) {
+				expect(run(caseFlag([cond("equals", "Pro", bad)]), { v: "PRO" })).toBe(
+					"off"
+				);
+				expect(run(caseFlag([cond("equals", "Pro", bad)]), { v: "Pro" })).toBe(
+					"on"
 				);
 			}
 		});
 
-		test("flips negated operators only when case_sensitive is false", ({
-			expect,
-		}) => {
-			for (const { name, conditions, context } of negatedCases) {
-				expect(matchesWithCase(conditions, context, false), name).toBe(false);
-				expect(matchesWithCase(conditions, context, true), name).toBe(true);
-				expect(matchesWithCase(conditions, context, undefined), name).toBe(
-					true
-				);
-			}
-		});
-
-		test("applies to nested AND and OR clauses at any depth", ({ expect }) => {
-			const conditions: Rule["conditions"] = [
-				{
-					logical_operator: "AND",
-					clauses: [
-						{ attribute: "plan", operator: "equals", value: "PRO" },
+		test("ignores a rule-level case_sensitive", ({ expect }) => {
+			for (const ruleLevel of [false, true]) {
+				expect(
+					run(
+						caseFlag([cond("equals", "Pro")], { case_sensitive: ruleLevel }),
 						{
-							logical_operator: "OR",
-							clauses: [
-								{ attribute: "country", operator: "equals", value: "XX" },
-								{
-									logical_operator: "AND",
-									clauses: [
-										{
-											attribute: "groups",
-											operator: "has",
-											value: "BETA",
-										},
-									],
-								},
-							],
-						},
-					],
-				},
-			];
-			const context = { plan: "pro", country: "nz", groups: ["beta"] };
-			expect(matchesWithCase(conditions, context, false)).toBe(true);
-			expect(matchesWithCase(conditions, context, true)).toBe(false);
-			expect(matchesWithCase(conditions, context, undefined)).toBe(false);
+							v: "PRO",
+						}
+					)
+				).toBe("off");
+			}
+			// The condition-level value still wins over a contradicting rule-level one.
+			expect(
+				run(
+					caseFlag([cond("equals", "Pro", false)], { case_sensitive: true }),
+					{ v: "PRO" }
+				)
+			).toBe("on");
 		});
 
-		test("lowercases the context value and the target, after stringifying", ({
+		test("applies per condition, leaving other conditions in the same rule case-sensitive", ({
 			expect,
 		}) => {
+			const flagDef = caseFlag([
+				cond("equals", "Pro", false, "plan"),
+				cond("equals", "US", undefined, "country"),
+			]);
+			expect(run(flagDef, { plan: "PRO", country: "US" })).toBe("on");
+			expect(run(flagDef, { plan: "PRO", country: "us" })).toBe("off");
+			expect(run(flagDef, { plan: "pro", country: "US" })).toBe("on");
+		});
+
+		test("applies per clause inside nested AND and OR groups without affecting siblings", ({
+			expect,
+		}) => {
+			const group = (operator: "AND" | "OR") =>
+				caseFlag([
+					{
+						logical_operator: operator,
+						clauses: [
+							cond("equals", "Pro", false, "plan"),
+							{
+								logical_operator: "AND",
+								clauses: [
+									cond("contains", "Beta", false, "tag"),
+									cond("equals", "US", undefined, "country"),
+								],
+							},
+						],
+					},
+				]);
+			const orFlag = group("OR");
+			expect(run(orFlag, { plan: "PRO" })).toBe("on");
+			expect(run(orFlag, { tag: "xBETAx", country: "US" })).toBe("on");
+			// The sibling clause in the same group stays case-sensitive.
+			expect(run(orFlag, { tag: "xBETAx", country: "us" })).toBe("off");
+			const andFlag = group("AND");
+			expect(run(andFlag, { plan: "PRO", tag: "xBETAx", country: "US" })).toBe(
+				"on"
+			);
+			expect(run(andFlag, { plan: "PRO", tag: "xBETAx", country: "us" })).toBe(
+				"off"
+			);
+		});
+
+		test("ignores case_sensitive on a logical group", ({ expect }) => {
+			const groupLevel = caseFlag([
+				{
+					logical_operator: "OR",
+					case_sensitive: false,
+					clauses: [cond("equals", "Pro")],
+				},
+			]);
+			expect(run(groupLevel, { v: "PRO" })).toBe("off");
+		});
+
+		test("applies per rule", ({ expect }) => {
+			const flagDef = flag({
+				rules: [
+					{
+						priority: 1,
+						conditions: [cond("equals", "PRO", false, "plan")] as never,
+						serve_variation: "on",
+					},
+					{
+						priority: 2,
+						conditions: [cond("equals", "GOLD", undefined, "tier")] as never,
+						serve_variation: "on",
+					},
+				],
+			});
+			expect(evaluateFlag(flagDef, { plan: "pro" }, "local").reason).toBe(
+				"TARGETING_MATCH"
+			);
 			expect(
-				matchesWithCase(
-					[{ attribute: "flag", operator: "equals", value: "TRUE" }],
-					{ flag: true },
-					false
-				)
-			).toBe(true);
-			expect(
-				matchesWithCase(
-					[{ attribute: "flag", operator: "equals", value: true }],
-					{ flag: "TRUE" },
-					false
-				)
-			).toBe(true);
-			expect(
-				matchesWithCase(
-					[{ attribute: "id", operator: "in", value: [1, "A"] }],
-					{ id: "a" },
-					false
-				)
-			).toBe(true);
-			expect(
-				matchesWithCase(
-					[{ attribute: "n", operator: "equals", value: "1E3" }],
-					{ n: 1000 },
-					false
-				)
-			).toBe(false);
-			expect(
-				matchesWithCase(
-					[{ attribute: "n", operator: "equals", value: "1E+21" }],
-					{ n: 1e21 },
-					false
-				)
-			).toBe(true);
+				evaluateFlag(flagDef, { plan: "x", tier: "gold" }, "local").reason
+			).toBe("DEFAULT");
+		});
+
+		// [operator, target, context value, variant when case_sensitive is false, variant by default]
+		const operatorTable: Array<[string, unknown, unknown, string, string]> = [
+			["equals", "Pro", "PRO", "on", "off"],
+			["not_equals", "Pro", "PRO", "off", "on"],
+			["contains", "ro", "PRO", "on", "off"],
+			["starts_with", "pr", "PRO", "on", "off"],
+			["ends_with", "RO", "pro", "on", "off"],
+			["in", ["Free", "Pro"], "PRO", "on", "off"],
+			["not_in", ["Free", "Pro"], "PRO", "off", "on"],
+			["has", "user", ["Admin", "USER"], "on", "off"],
+			["not_has", "user", ["Admin", "USER"], "off", "on"],
+		];
+
+		test("compares each operator case-insensitively only when case_sensitive is false", ({
+			expect,
+		}) => {
+			for (const [
+				operator,
+				target,
+				value,
+				insensitive,
+				sensitive,
+			] of operatorTable) {
+				const name = operator;
+				expect(
+					run(caseFlag([cond(operator, target, false)]), { v: value }),
+					name
+				).toBe(insensitive);
+				expect(
+					run(caseFlag([cond(operator, target)]), { v: value }),
+					name
+				).toBe(sensitive);
+				expect(
+					run(caseFlag([cond(operator, target, true)]), { v: value }),
+					name
+				).toBe(sensitive);
+			}
+		});
+
+		test("compares numbers and booleans exactly even when case_sensitive is false", ({
+			expect,
+		}) => {
+			const check = (c: Cond, context: unknown, expected: string) =>
+				expect(run(caseFlag([c]), context)).toBe(expected);
+			check(cond("equals", "TRUE", false), { v: true }, "off");
+			check(cond("equals", true, false), { v: "TRUE" }, "off");
+			check(cond("equals", true, false), { v: true }, "on");
+			check(cond("equals", "1E+21", false), { v: 1e21 }, "off");
+			check(cond("equals", "1e+21", false), { v: 1e21 }, "on");
+			check(cond("not_equals", "TRUE", false), { v: true }, "on");
+			check(cond("in", ["TRUE"], false), { v: true }, "off");
+			check(cond("in", [true], false), { v: "TRUE" }, "off");
+			check(cond("in", [true, "x"], false), { v: "TRUE" }, "off");
+			check(cond("has", true, false), { v: ["TRUE"] }, "off");
+			check(cond("has", "TRUE", false), { v: [true] }, "off");
+		});
+
+		test("compares non-string list elements exactly alongside case-insensitive string elements", ({
+			expect,
+		}) => {
+			const inList = caseFlag([cond("in", [1, "Pro"], false)]);
+			expect(run(inList, { v: "PRO" })).toBe("on");
+			expect(run(inList, { v: 1 })).toBe("on");
+			expect(run(inList, { v: "1" })).toBe("on");
+			expect(run(caseFlag([cond("has", "a", false)]), { v: [1, "A"] })).toBe(
+				"on"
+			);
 		});
 
 		test("preserves null, missing and non-scalar semantics", ({ expect }) => {
-			expect(
-				matchesWithCase(
-					[{ attribute: "plan", operator: "not_equals", value: "PRO" }],
-					{ plan: null },
-					false
-				)
-			).toBe(true);
-			expect(
-				matchesWithCase(
-					[{ attribute: "plan", operator: "equals", value: "NULL" }],
-					{ plan: null },
-					false
-				)
-			).toBe(false);
-			expect(
-				matchesWithCase(
-					[{ attribute: "plan", operator: "not_in", value: ["PRO"] }],
-					{ plan: null },
-					false
-				)
-			).toBe(true);
-			expect(
-				matchesWithCase(
-					[{ attribute: "plan", operator: "in", value: [null] }],
-					{ plan: "NULL" },
-					false
-				)
-			).toBe(false);
-			expect(
-				matchesWithCase(
-					[{ attribute: "plan", operator: "in", value: [null, "PRO"] }],
-					{ plan: "pro" },
-					false
-				)
-			).toBe(true);
-			expect(
-				matchesWithCase(
-					[{ attribute: "plan", operator: "not_equals", value: "PRO" }],
-					{},
-					false
-				)
-			).toBe(false);
-			expect(
-				matchesWithCase(
-					[{ attribute: "plan", operator: "equals", value: "PRO" }],
-					{ plan: { name: "pro" } },
-					false
-				)
-			).toBe(false);
-			expect(
-				matchesWithCase(
-					[{ attribute: "tags", operator: "in", value: ["A"] }],
-					{ tags: ["a"] },
-					false
-				)
-			).toBe(false);
-			expect(
-				matchesWithCase(
-					[{ attribute: "groups", operator: "has", value: "BETA" }],
-					{ groups: [{ name: "beta" }, null, ["beta"]] },
-					false
-				)
-			).toBe(false);
-			expect(
-				matchesWithCase(
-					[{ attribute: "groups", operator: "has", value: "NULL" }],
-					{ groups: [null] },
-					false
-				)
-			).toBe(false);
-			expect(
-				matchesWithCase(
-					[{ attribute: "groups", operator: "not_has", value: "BETA" }],
-					{ groups: [{ name: "beta" }] },
-					false
-				)
-			).toBe(true);
+			const check = (c: Cond, context: unknown, expected: string) =>
+				expect(run(caseFlag([c]), context)).toBe(expected);
+			check(cond("not_equals", "PRO", false), { v: null }, "on");
+			check(cond("equals", "NULL", false), { v: null }, "off");
+			check(cond("not_in", ["PRO"], false), { v: null }, "on");
+			check(cond("in", [null], false), { v: "NULL" }, "off");
+			check(cond("in", [null, "x"], false), { v: "NULL" }, "off");
+			check(cond("not_in", [null, "x"], false), { v: "NULL" }, "on");
+			check(cond("in", [null, "x"], false), { v: "X" }, "on");
+			check(cond("not_equals", "PRO", false), {}, "off");
+			check(cond("equals", "PRO", false), { v: { name: "pro" } }, "off");
+			check(cond("in", ["A"], false), { v: ["a"] }, "off");
+			check(
+				cond("has", "BETA", false),
+				{ v: [{ name: "beta" }, null, ["beta"]] },
+				"off"
+			);
+			check(cond("has", "NULL", false), { v: [null] }, "off");
+			// String(["A"]) would equal "a" after lowercasing if non-scalars counted.
+			check(cond("has", "a", false), { v: [["A"], { k: "A" }] }, "off");
+			check(cond("not_has", "a", false), { v: [["A"], { k: "A" }] }, "on");
+			check(cond("has", "a", false), { v: [["A"], "A"] }, "on");
+			check(cond("not_has", "BETA", false), { v: [{ name: "beta" }] }, "on");
 		});
 
 		test("does not affect ordering operators", ({ expect }) => {
-			for (const caseSensitive of [false, true, undefined]) {
+			const ops: Array<[string, unknown, unknown]> = [
+				["greater_than", 5, 10],
+				["less_than", 5, 1],
+				["greater_than_or_equals", 5, 5],
+				["less_than_or_equals", 5, 5],
+				["greater_than", "b", "a"],
+				["greater_than", "A", "b"],
+				["greater_than", 5, "Infinity"],
+				["greater_than", "5", "Infinity"],
+				["greater_than", "5", "infinity"],
+			];
+			for (const [operator, target, value] of ops) {
 				expect(
-					matchesWithCase(
-						[{ attribute: "n", operator: "greater_than", value: 5 }],
-						{ n: "Infinity" },
-						caseSensitive
-					)
-				).toBe(true);
-				expect(
-					matchesWithCase(
-						[{ attribute: "n", operator: "greater_than", value: "5" }],
-						{ n: "Infinity" },
-						caseSensitive
-					)
-				).toBe(true);
-				expect(
-					matchesWithCase(
-						[{ attribute: "n", operator: "greater_than", value: "5" }],
-						{ n: "infinity" },
-						caseSensitive
-					)
-				).toBe(false);
+					run(caseFlag([cond(operator, target, false)]), { v: value })
+				).toBe(run(caseFlag([cond(operator, target)]), { v: value }));
 			}
+			expect(
+				run(caseFlag([cond("greater_than", "a", false)]), { v: "B" })
+			).toBe("off");
+			expect(run(caseFlag([cond("greater_than", 5, false)]), { v: 10 })).toBe(
+				"on"
+			);
+			expect(
+				run(caseFlag([cond("greater_than", "5", false)]), { v: "infinity" })
+			).toBe("off");
 		});
 
 		test("uses simple lowercasing rather than full case folding", ({
 			expect,
 		}) => {
 			const equals = (actual: string, target: string) =>
-				matchesWithCase(
-					[{ attribute: "word", operator: "equals", value: target }],
-					{ word: actual },
-					false
-				);
+				run(caseFlag([cond("equals", target, false)]), { v: actual }) === "on";
 			expect(equals("ÄBC", "äbc")).toBe(true);
 			expect(equals("STRASSE", "straße")).toBe(false);
 			expect(equals("straße", "STRASSE")).toBe(false);
+			expect(equals("STRAßE", "straße")).toBe(true);
 			expect(equals("ΟΔΟΣ", "οδος")).toBe(true);
 			expect(equals("ΟΔΟΣ", "οδοσ")).toBe(false);
 		});
@@ -676,10 +650,7 @@ describe("flagship evaluation", () => {
 					rules: [
 						{
 							priority: 1,
-							case_sensitive: false,
-							conditions: [
-								{ attribute: "plan", operator: "equals", value: "PRO" },
-							],
+							conditions: [cond("equals", "PRO", false, "plan")] as never,
 							serve_variation: "on",
 							rollout: { percentage },
 						},
@@ -704,55 +675,17 @@ describe("flagship evaluation", () => {
 				rules: [
 					{
 						priority: 1,
-						case_sensitive: false,
-						conditions: [],
+						conditions: [cond("equals", "a", false, "tier")] as never,
 						serve_variation: "on",
 						rollout: { percentage: 10, attribute: "userId" },
 					},
 				],
 			});
-			expect(evaluateFlag(custom, { userId: "Bob" }, ACCOUNT_TAG).reason).toBe(
-				"SPLIT"
-			);
-			expect(evaluateFlag(custom, { userId: "bob" }, ACCOUNT_TAG).reason).toBe(
-				"DEFAULT"
-			);
-		});
-
-		test("applies per rule", ({ expect }) => {
-			const mixed = flag({
-				rules: [
-					{
-						priority: 1,
-						case_sensitive: false,
-						conditions: [
-							{ attribute: "plan", operator: "equals", value: "PRO" },
-						],
-						serve_variation: "on",
-					},
-				],
-			});
-			expect(evaluateFlag(mixed, { plan: "pro" }, "local").reason).toBe(
-				"TARGETING_MATCH"
-			);
 			expect(
-				evaluateFlag(
-					{
-						...mixed,
-						rules: [
-							...mixed.rules,
-							{
-								priority: 2,
-								conditions: [
-									{ attribute: "tier", operator: "equals", value: "GOLD" },
-								],
-								serve_variation: "on",
-							},
-						],
-					},
-					{ plan: "x", tier: "gold" },
-					"local"
-				).reason
+				evaluateFlag(custom, { tier: "A", userId: "Bob" }, ACCOUNT_TAG).reason
+			).toBe("SPLIT");
+			expect(
+				evaluateFlag(custom, { tier: "A", userId: "bob" }, ACCOUNT_TAG).reason
 			).toBe("DEFAULT");
 		});
 	});

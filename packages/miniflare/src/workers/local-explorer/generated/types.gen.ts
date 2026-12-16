@@ -129,10 +129,6 @@ export type FlagshipRule = {
 	 * Variation the API serves when this rule matches. Must be a key in `variations`.
 	 */
 	serve_variation: string;
-	/**
-	 * Whether string comparisons in this rule's conditions are case-sensitive. Defaults to `true`. When `false`, the `equals`, `not_equals`, `contains`, `starts_with`, `ends_with`, `in`, `not_in`, `has` and `not_has` operators lowercase both sides with simple `toLowerCase()` before comparing, not full Unicode case folding; ordering operators and rollout bucketing are unaffected.
-	 */
-	case_sensitive?: boolean;
 };
 
 export type FlagshipCondition =
@@ -197,6 +193,10 @@ export type FlagshipBaseCondition = {
 		| "has"
 		| "not_has";
 	value: FlagshipJsonValue;
+	/**
+	 * Whether this condition compares string operands case-sensitively. Defaults to `true`. When `false`, the `equals`, `not_equals`, `contains`, `starts_with`, `ends_with`, `in`, `not_in`, `has` and `not_has` operators lowercase both string operands with simple `toLowerCase()` before comparing, not full Unicode case folding. Numbers, booleans and non-string array members still compare exactly; ordering operators and rollout bucketing are unaffected. Logical `AND`/`OR` groups do not carry this field.
+	 */
+	case_sensitive?: boolean;
 };
 
 export type FlagshipResultInfo = {

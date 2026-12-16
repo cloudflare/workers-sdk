@@ -26,6 +26,11 @@ export interface BaseCondition {
 	attribute: string;
 	operator: Operator;
 	value: unknown;
+	/**
+	 * When `false`, this condition compares string operands case-insensitively.
+	 * Absent or `true` is case-sensitive. Logical groups do not carry it.
+	 */
+	case_sensitive?: boolean;
 }
 
 export interface LogicalCondition {
@@ -45,8 +50,6 @@ export interface Rule {
 	conditions: Condition[];
 	serve_variation: string;
 	rollout?: Rollout;
-	/** Absent or `true` compares case-sensitively; `false` ignores case. */
-	case_sensitive?: boolean;
 }
 
 export type FlagMetadata = Record<string, boolean | string | number>;
@@ -208,10 +211,16 @@ function validateCondition(
 		return;
 	}
 
-	const { attribute, operator, value } = condition as {
+	const {
+		attribute,
+		operator,
+		value,
+		case_sensitive: caseSensitive,
+	} = condition as {
 		attribute?: unknown;
 		operator?: unknown;
 		value?: unknown;
+		case_sensitive?: unknown;
 	};
 	if (typeof attribute !== "string" || attribute === "") {
 		throw new Error(
@@ -239,6 +248,15 @@ function validateCondition(
 	}
 	if (value === undefined) {
 		throw new Error(`Flag '${key}' has a condition without a value`);
+	}
+	// Evaluation only honours a literal `false`, so flags stored with another
+	// value may be kept by unrelated patches.
+	if (
+		caseSensitive !== undefined &&
+		typeof caseSensitive !== "boolean" &&
+		!allowLegacyRules
+	) {
+		throw new Error(`Flag '${key}' condition case_sensitive must be a boolean`);
 	}
 	if (!isJsonValue(value)) {
 		throw new Error(
@@ -369,17 +387,6 @@ export function validateFlagInput(
 			);
 		}
 		priorities.add(rule.priority);
-
-		// Rules stored before this field existed could carry arbitrary extra
-		// keys, and evaluation only honours a literal `false`, so unrelated
-		// patches may keep such rules.
-		if (
-			rule.case_sensitive !== undefined &&
-			typeof rule.case_sensitive !== "boolean" &&
-			!allowLegacyRules
-		) {
-			throw new Error(`Flag '${key}' rule case_sensitive must be a boolean`);
-		}
 
 		if (rule.rollout !== undefined) {
 			if (!isRecord(rule.rollout)) {

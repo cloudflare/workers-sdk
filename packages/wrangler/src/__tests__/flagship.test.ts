@@ -1977,26 +1977,40 @@ describe("flagship", () => {
 		});
 
 		for (const caseSensitive of [true, false]) {
-			it(`accepts case_sensitive: ${caseSensitive} in --rule-json`, async ({
+			it(`accepts case_sensitive: ${caseSensitive} on conditions in --rule-json`, async ({
 				expect,
 			}) => {
 				const body = captureBody("post", "apps/app-1/flags", { key: "f" });
+				const conditions = [
+					{
+						attribute: "plan",
+						operator: "equals",
+						value: "Pro",
+						case_sensitive: caseSensitive,
+					},
+					{
+						logical_operator: "OR",
+						clauses: [
+							{
+								attribute: "country",
+								operator: "in",
+								value: ["US"],
+								case_sensitive: caseSensitive,
+							},
+							{ attribute: "email", operator: "ends_with", value: ".com" },
+						],
+					},
+				];
 				await runWrangler(
-					`flagship flags create app-1 f -V on=true -V off=false --default off --rule-json '{"serve_variation":"on","case_sensitive":${caseSensitive},"conditions":[{"attribute":"plan","operator":"equals","value":"Pro"}]}'`
+					`flagship flags create app-1 f -V on=true -V off=false --default off --rule-json '${JSON.stringify({ serve_variation: "on", conditions })}'`
 				);
 				await expect(body).resolves.toMatchObject({
-					rules: [
-						{
-							priority: 1,
-							serve_variation: "on",
-							case_sensitive: caseSensitive,
-						},
-					],
+					rules: [{ priority: 1, serve_variation: "on", conditions }],
 				});
 			});
 		}
 
-		it("accepts case_sensitive: false in --add-rule-json", async ({
+		it("accepts case_sensitive: false on a condition in --add-rule-json", async ({
 			expect,
 		}) => {
 			mockGet("apps/app-1/flags/new-ui", {
@@ -2010,24 +2024,61 @@ describe("flagship", () => {
 				key: "new-ui",
 			});
 			await runWrangler(
-				`flagship flags update app-1 new-ui --add-rule-json '{"serve_variation":"on","case_sensitive":false,"conditions":[{"attribute":"plan","operator":"equals","value":"Pro"}]}'`
+				`flagship flags update app-1 new-ui --add-rule-json '{"serve_variation":"on","conditions":[{"attribute":"plan","operator":"equals","value":"Pro","case_sensitive":false}]}'`
 			);
 			await expect(body).resolves.toMatchObject({
-				rules: [{ priority: 1, serve_variation: "on", case_sensitive: false }],
+				rules: [
+					{
+						priority: 1,
+						serve_variation: "on",
+						conditions: [
+							{
+								attribute: "plan",
+								operator: "equals",
+								value: "Pro",
+								case_sensitive: false,
+							},
+						],
+					},
+				],
 			});
 		});
 
 		for (const value of ['"false"', "0", "1", "null", "{}", "[]"]) {
-			it(`rejects a non-boolean case_sensitive (${value}) in --rule-json`, async ({
+			it(`rejects a non-boolean condition case_sensitive (${value}) in --rule-json`, async ({
 				expect,
 			}) => {
 				await expect(
 					runWrangler(
-						`flagship flags create app-1 f -V on=true -V off=false --default off --rule-json '{"serve_variation":"on","conditions":[],"case_sensitive":${value}}'`
+						`flagship flags create app-1 f -V on=true -V off=false --default off --rule-json '{"serve_variation":"on","conditions":[{"attribute":"plan","operator":"equals","value":"Pro","case_sensitive":${value}}]}'`
 					)
-				).rejects.toThrow(/Expected "case_sensitive" to be a boolean/);
+				).rejects.toThrow(
+					/Expected condition "case_sensitive" to be a boolean/
+				);
+				await expect(
+					runWrangler(
+						`flagship flags create app-1 f -V on=true -V off=false --default off --rule-json '{"serve_variation":"on","conditions":[{"logical_operator":"AND","clauses":[{"attribute":"plan","operator":"equals","value":"Pro","case_sensitive":${value}}]}]}'`
+					)
+				).rejects.toThrow(
+					/Expected condition "case_sensitive" to be a boolean/
+				);
 			});
 		}
+
+		it("rejects case_sensitive on a rule or a logical group in --rule-json", async ({
+			expect,
+		}) => {
+			await expect(
+				runWrangler(
+					`flagship flags create app-1 f -V on=true -V off=false --default off --rule-json '{"serve_variation":"on","case_sensitive":false,"conditions":[]}'`
+				)
+			).rejects.toThrow(/Unexpected field "case_sensitive"/);
+			await expect(
+				runWrangler(
+					`flagship flags create app-1 f -V on=true -V off=false --default off --rule-json '{"serve_variation":"on","conditions":[{"logical_operator":"AND","case_sensitive":false,"clauses":[{"attribute":"plan","operator":"equals","value":"Pro"}]}]}'`
+				)
+			).rejects.toThrow(/Unexpected field "case_sensitive"/);
+		});
 
 		it("rejects a --rule-json condition mixing logical and base fields", async ({
 			expect,
@@ -2177,23 +2228,35 @@ describe("flagship", () => {
 			const insensitiveRule = {
 				priority: 1,
 				serve_variation: "on",
-				case_sensitive: false,
-				conditions: [{ attribute: "plan", operator: "equals", value: "Pro" }],
+				conditions: [
+					{
+						attribute: "plan",
+						operator: "equals",
+						value: "Pro",
+						case_sensitive: false,
+					},
+				],
 			};
 			const nestedInsensitiveRule = {
 				priority: 2,
 				serve_variation: "off",
-				case_sensitive: false,
 				conditions: [
 					{
 						logical_operator: "OR",
 						clauses: [
-							{ attribute: "country", operator: "in", value: ["US", "CA"] },
+							{
+								attribute: "country",
+								operator: "in",
+								value: ["US", "CA"],
+								case_sensitive: false,
+							},
 							{
 								attribute: "email",
 								operator: "ends_with",
 								value: "@Example.com",
+								case_sensitive: true,
 							},
+							{ attribute: "tier", operator: "equals", value: "Gold" },
 						],
 					},
 				],
@@ -2230,26 +2293,41 @@ describe("flagship", () => {
 				const sent = await body;
 				expect(sent.rules).toHaveLength(2);
 				expect(sent.rules[0]).toEqual(insensitiveRule);
-				expect(sent.rules[1]).not.toHaveProperty("case_sensitive");
+				expect(JSON.stringify(sent.rules[1])).not.toContain("case_sensitive");
 			});
 
-			it("keeps case_sensitive when updating the rule", async ({ expect }) => {
+			it("keeps condition case_sensitive when updating other parts of the rule", async ({
+				expect,
+			}) => {
 				mockGet("apps/app-1/flags/new-ui", flagWithRules([insensitiveRule]));
 				const body = captureUpdate();
 				await runWrangler(
-					`flagship flags rules update app-1 new-ui --priority 1 --when "plan equals team"`
+					"flagship flags rules update app-1 new-ui --priority 1 --serve off --rollout 25%"
 				);
 				await expect(body).resolves.toMatchObject({
 					rules: [
 						{
 							priority: 1,
-							case_sensitive: false,
-							conditions: [
-								{ attribute: "plan", operator: "equals", value: "team" },
-							],
+							serve_variation: "off",
+							rollout: { percentage: 25 },
+							conditions: insensitiveRule.conditions,
 						},
 					],
 				});
+			});
+
+			it("replaces the conditions, and their case_sensitive, with --when", async ({
+				expect,
+			}) => {
+				mockGet("apps/app-1/flags/new-ui", flagWithRules([insensitiveRule]));
+				const body = captureUpdate();
+				await runWrangler(
+					`flagship flags rules update app-1 new-ui --priority 1 --when "plan equals team"`
+				);
+				const { rules } = await body;
+				expect(rules[0].conditions).toEqual([
+					{ attribute: "plan", operator: "equals", value: "team" },
+				]);
 			});
 
 			it("keeps case_sensitive when deleting another rule", async ({
@@ -2301,7 +2379,6 @@ describe("flagship", () => {
 				const percentageRule = {
 					priority: 2,
 					serve_variation: "on",
-					case_sensitive: false,
 					conditions: [],
 					rollout: { percentage: 25, attribute: "user_id" },
 				};
@@ -2381,25 +2458,43 @@ describe("flagship", () => {
 				});
 			}
 
-			it("shows case-insensitive rules in flags get", async ({ expect }) => {
+			it("marks case-insensitive conditions in flags get", async ({
+				expect,
+			}) => {
 				mockGet("apps/app-1/flags/new-ui", flagWithRules([insensitiveRule]));
 				const output = await outputOf("flagship flags get app-1 new-ui");
 				const lines = output.split("\n");
-				expect(lines).toContain('    1. serve "on" when plan equals "Pro"');
-				expect(lines).toContain("       case-insensitive");
+				expect(lines).toContain(
+					'    1. serve "on" when plan equals "Pro" (case-insensitive)'
+				);
 			});
 
-			it("shows case-insensitive rules in rules list", async ({ expect }) => {
+			it("marks only the case-insensitive conditions in nested groups", async ({
+				expect,
+			}) => {
+				const nested = flagWithRules([
+					{ ...nestedInsensitiveRule, priority: 1 },
+				]);
+				mockGet("apps/app-1/flags/new-ui", nested);
+				const list = await outputOf("flagship flags rules list app-1 new-ui");
+				expect(list).toContain(
+					'(country in ["US","CA"] (case-insensitive) OR email ends_with "@Example.com" OR tier equals "Gold")'
+				);
+				expect(list.match(/case-insensitive/g)).toHaveLength(1);
+				mockGet("apps/app-1/flags/new-ui", nested);
+				const get = await outputOf("flagship flags get app-1 new-ui");
+				expect(get.match(/case-insensitive/g)).toHaveLength(1);
+			});
+
+			it("marks case-insensitive conditions in rules list", async ({
+				expect,
+			}) => {
 				mockGet(
 					"apps/app-1/flags/new-ui",
-					flagWithRules([
-						insensitiveRule,
-						{ ...plainRule, priority: 2, case_sensitive: false },
-					])
+					flagWithRules([insensitiveRule, { ...plainRule, priority: 2 }])
 				);
 				const output = await outputOf("flagship flags rules list app-1 new-ui");
-				expect(output).toContain('plan equals "Pro" [case-insensitive]');
-				// A rule without conditions has nothing to compare, so it is not marked.
+				expect(output).toContain('plan equals "Pro" (case-insensitive)');
 				expect(output.match(/case-insensitive/g)).toHaveLength(1);
 			});
 
@@ -2412,8 +2507,21 @@ describe("flagship", () => {
 			});
 
 			describe("when absent or true", () => {
-				const { case_sensitive: _omit, ...absent } = insensitiveRule;
-				const explicitTrue = { ...absent, case_sensitive: true };
+				const absent = {
+					...insensitiveRule,
+					conditions: [{ attribute: "plan", operator: "equals", value: "Pro" }],
+				};
+				const explicitTrue = {
+					...absent,
+					conditions: [
+						{
+							attribute: "plan",
+							operator: "equals",
+							value: "Pro",
+							case_sensitive: true,
+						},
+					],
+				};
 
 				it("renders flags get the same as a rule without the field", async ({
 					expect,
@@ -2708,9 +2816,15 @@ describe("flagship", () => {
 			const rules = [
 				{
 					priority: 1,
-					conditions: [{ attribute: "plan", operator: "equals", value: "Pro" }],
+					conditions: [
+						{
+							attribute: "plan",
+							operator: "equals",
+							value: "Pro",
+							case_sensitive: false,
+						},
+					],
 					serve_variation: "on",
-					case_sensitive: false,
 				},
 			];
 			mockGet("apps/app-1/flags", [{ ...REMOTE_FLAG, rules }], {

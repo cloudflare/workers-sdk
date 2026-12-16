@@ -27,6 +27,12 @@ export type BaseCondition = {
 	attribute: string;
 	operator: Operator;
 	value: unknown;
+	/**
+	 * When `false`, this condition compares string operands case-insensitively.
+	 * Absent or `true` means the comparison is case-sensitive. Logical groups do
+	 * not carry it.
+	 */
+	case_sensitive?: boolean;
 };
 
 export type LogicalCondition = {
@@ -46,11 +52,6 @@ export type Rule = {
 	conditions: Condition[];
 	serve_variation: string;
 	rollout?: Rollout;
-	/**
-	 * When `false`, string comparisons in this rule's conditions ignore case.
-	 * Absent or `true` means comparisons are case-sensitive.
-	 */
-	case_sensitive?: boolean;
 };
 
 export type FlagMetadata = Record<string, boolean | string | number>;

@@ -407,7 +407,7 @@ function assertParsedRule(
 	}
 	assertNoUnknownKeys(
 		value,
-		["priority", "conditions", "serve_variation", "rollout", "case_sensitive"],
+		["priority", "conditions", "serve_variation", "rollout"],
 		spec
 	);
 	if (
@@ -432,16 +432,6 @@ function assertParsedRule(
 		invalid(
 			`Invalid --rule-json "${spec}". Expected "priority" to be an integer >= 1.`,
 			"flagship rule-json invalid priority"
-		);
-	}
-	if (
-		"case_sensitive" in value &&
-		value.case_sensitive !== undefined &&
-		typeof value.case_sensitive !== "boolean"
-	) {
-		invalid(
-			`Invalid --rule-json "${spec}". Expected "case_sensitive" to be a boolean.`,
-			"flagship rule-json invalid case sensitive"
 		);
 	}
 	for (const condition of value.conditions) {
@@ -478,7 +468,11 @@ function assertJsonCondition(value: unknown, spec: string): void {
 		}
 		return;
 	}
-	assertNoUnknownKeys(value, ["attribute", "operator", "value"], spec);
+	assertNoUnknownKeys(
+		value,
+		["attribute", "operator", "value", "case_sensitive"],
+		spec
+	);
 	if (typeof value.attribute !== "string" || value.attribute === "") {
 		invalid(
 			`Invalid --rule-json "${spec}". Expected condition "attribute" to be a non-empty string.`,
@@ -504,6 +498,16 @@ function assertJsonCondition(value: unknown, spec: string): void {
 		invalid(
 			`Invalid --rule-json "${spec}". Expected condition "value" to be an array for ${value.operator}.`,
 			"flagship rule-json invalid array value"
+		);
+	}
+	if (
+		"case_sensitive" in value &&
+		value.case_sensitive !== undefined &&
+		typeof value.case_sensitive !== "boolean"
+	) {
+		invalid(
+			`Invalid --rule-json "${spec}". Expected condition "case_sensitive" to be a boolean.`,
+			"flagship rule-json invalid case sensitive"
 		);
 	}
 }

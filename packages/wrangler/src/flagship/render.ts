@@ -83,26 +83,26 @@ function renderRule(rule: Rule): string[] {
 			? dim("always")
 			: rule.conditions.map(renderCondition).join(dim(" AND "));
 	const head = `${INDENT}${INDENT}${brandColor(`${rule.priority}.`)} serve ${blue(`"${rule.serve_variation}"`)} ${dim("when")} ${when}`;
-	const lines = [head];
-	if (rule.rollout) {
-		const by = rule.rollout.attribute
-			? ` ${dim(`by ${rule.rollout.attribute}`)}`
-			: "";
-		lines.push(
-			`${INDENT}${INDENT}   ${dim(`${rule.rollout.percentage}% rollout`)}${by}`
-		);
+	if (!rule.rollout) {
+		return [head];
 	}
-	if (rule.case_sensitive === false) {
-		lines.push(`${INDENT}${INDENT}   ${dim("case-insensitive")}`);
-	}
-	return lines;
+	const by = rule.rollout.attribute
+		? ` ${dim(`by ${rule.rollout.attribute}`)}`
+		: "";
+	return [
+		head,
+		`${INDENT}${INDENT}   ${dim(`${rule.rollout.percentage}% rollout`)}${by}`,
+	];
 }
 
 function renderCondition(condition: Condition): string {
 	if ("logical_operator" in condition) {
 		return `(${condition.clauses.map(renderCondition).join(dim(` ${condition.logical_operator} `))})`;
 	}
-	return `${condition.attribute} ${brandColor(condition.operator)} ${formatValue(condition.value)}`;
+	const text = `${condition.attribute} ${brandColor(condition.operator)} ${formatValue(condition.value)}`;
+	return condition.case_sensitive === false
+		? `${text} ${dim("(case-insensitive)")}`
+		: text;
 }
 
 export function renderChangelogEntry(entry: ChangelogEntry): string {

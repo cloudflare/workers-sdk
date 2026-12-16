@@ -31,13 +31,6 @@ export function stringifyConditions(conditions: Condition[]): string {
 	return conditions.map(stringifyCondition).join(" AND ");
 }
 
-export function stringifyRuleConditions(rule: Rule): string {
-	const conditions = stringifyConditions(rule.conditions);
-	return rule.case_sensitive === false && rule.conditions.length > 0
-		? `${conditions} [case-insensitive]`
-		: conditions;
-}
-
 export function stringifyRollout(rule: Rule): string {
 	if (!rule.rollout) {
 		return "";
@@ -51,7 +44,10 @@ function stringifyCondition(condition: Condition): string {
 	if ("logical_operator" in condition) {
 		return `(${condition.clauses.map(stringifyCondition).join(` ${condition.logical_operator} `)})`;
 	}
-	return `${condition.attribute} ${condition.operator} ${formatValue(condition.value)}`;
+	const text = `${condition.attribute} ${condition.operator} ${formatValue(condition.value)}`;
+	return condition.case_sensitive === false
+		? `${text} (case-insensitive)`
+		: text;
 }
 
 function formatPriorities(rules: Rule[]): string {
