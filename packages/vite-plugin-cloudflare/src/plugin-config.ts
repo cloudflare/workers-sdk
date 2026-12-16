@@ -90,7 +90,7 @@ interface PrerenderWorkerOptions extends BaseWorkerOptions {
 interface TypeGenerationOptions {
 	/**
 	 * Whether to auto-generate `.cloudflare/types/index.d.ts` and the
-	 * Worker's `.cloudflare/workers.js` module. Defaults to `true`.
+	 * Worker's `.cloudflare/types/workers.js` module. Defaults to `true`.
 	 */
 	generate?: boolean;
 	/**
@@ -717,7 +717,7 @@ const WRANGLER_CONFIG_FILENAMES = [
 	"wrangler.toml",
 ];
 const TYPES_OUTPUT_PATH = ".cloudflare/types/index.d.ts";
-const WORKER_MODULE_OUTPUT_PATH = ".cloudflare/workers.js";
+const WORKER_MODULE_OUTPUT_PATH = ".cloudflare/types/workers.js";
 const CONFIG_PACKAGE = "cf/config";
 
 function quoteWranglerConfigPath(configPath: string): string {
@@ -735,8 +735,8 @@ function quoteWranglerConfigPath(configPath: string): string {
  * the files imported while resolving the config (for watch-mode).
  *
  * When `types.generate` is true, also writes `.cloudflare/types/index.d.ts`
- * and the Worker's `.cloudflare/workers.js` module when the generated content
- * differs from what's already on disk.
+ * and the Worker's `.cloudflare/types/workers.js` module when the generated
+ * content differs from what's already on disk.
  */
 async function loadCloudflareConfig(options: {
 	root: string;
@@ -813,7 +813,7 @@ async function loadCloudflareConfig(options: {
  * check and the diff-before-write (only writes if content differs, to avoid
  * touching mtimes unnecessarily).
  *
- * Also writes `.cloudflare/workers.js` and its `.d.ts`, which re-export
+ * Also writes `.cloudflare/types/workers.js` and its `.d.ts`, which re-export
  * `cloudflare:workers` typed with this Worker's env. Users opt in by mapping
  * the module in their `package.json` `imports`.
  */

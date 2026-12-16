@@ -271,7 +271,7 @@ describe("cloudflare.config.ts", () => {
 			viteEnv
 		);
 		expect(fs.existsSync(typesPath())).toBe(false);
-		expect(fs.existsSync(path.join(root, ".cloudflare/workers.js"))).toBe(
+		expect(fs.existsSync(path.join(root, ".cloudflare/types/workers.js"))).toBe(
 			false
 		);
 
@@ -299,10 +299,10 @@ describe("cloudflare.config.ts", () => {
 		await resolvePluginConfig({}, { root }, viteEnv);
 
 		expect(
-			fs.readFileSync(path.join(root, ".cloudflare/workers.js"), "utf8")
+			fs.readFileSync(path.join(root, ".cloudflare/types/workers.js"), "utf8")
 		).toContain('from "cloudflare:workers"');
 		expect(
-			fs.readFileSync(path.join(root, ".cloudflare/workers.d.ts"), "utf8")
-		).toContain('import("../cloudflare.config.js").default');
+			fs.readFileSync(path.join(root, ".cloudflare/types/workers.d.ts"), "utf8")
+		).toContain('import("../../cloudflare.config.js").default');
 	});
 });

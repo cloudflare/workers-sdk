@@ -87,11 +87,11 @@ export function generateTypes({
  *
  * const { code, types } = generateWorkerModule({
  *   configPath: "cloudflare.config.ts",
- *   outputPath: ".cloudflare/workers.js",
+ *   outputPath: ".cloudflare/types/workers.js",
  * });
  *
- * writeFileSync(".cloudflare/workers.js", code);
- * writeFileSync(".cloudflare/workers.d.ts", types);
+ * writeFileSync(".cloudflare/types/workers.js", code);
+ * writeFileSync(".cloudflare/types/workers.d.ts", types);
  * ```
  *
  * @param options The config path, the `.js` module path, and the package name

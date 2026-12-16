@@ -106,22 +106,24 @@ describe.skipIf(isBuild)("denies access to sensitive files in dev", () => {
 		expect(response.status()).toBe(403);
 	});
 
-	test("denies access to files in .cloudflare subdirectories", async ({
+	test("denies access to .cloudflare/types files other than the Worker module", async ({
 		expect,
 	}) => {
 		const response = await getResponse("/.cloudflare/types/index.d.ts");
 		expect(response.status()).toBe(403);
 	});
 
-	test("denies access to top-level .cloudflare files other than the Worker module", async ({
-		expect,
-		onTestFinished,
-	}) => {
-		const file = path.join(rootDir, ".cloudflare/local-file.txt");
-		fs.writeFileSync(file, "local");
-		onTestFinished(() => fs.rmSync(file));
+	test.for([
+		".cloudflare/local-file.txt",
+		".cloudflare/state/local-file.txt",
+		".cloudflare/types-backup/local-file.txt",
+	])("denies access to %s", async (file, { expect, onTestFinished }) => {
+		const filePath = path.join(rootDir, file);
+		fs.mkdirSync(path.dirname(filePath), { recursive: true });
+		fs.writeFileSync(filePath, "local");
+		onTestFinished(() => fs.rmSync(filePath));
 
-		const response = await getResponse("/.cloudflare/local-file.txt");
+		const response = await getResponse(`/${file}`);
 		expect(response.status()).toBe(403);
 	});
 });
