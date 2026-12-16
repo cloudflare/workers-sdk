@@ -103,9 +103,11 @@ export function generateWorkerModule({
 	outputPath,
 	packageName = "@cloudflare/config",
 }: GenerateTypesOptions): { code: string; types: string } {
+	// Unlike the global types script, this declaration file is a module, so in
+	// an ESM package `NodeNext` only resolves the config with a JS extension
 	const configImportPath = getConfigImportPath(outputPath, configPath).replace(
-		/\.(ts|js|mts|mjs)$/,
-		""
+		/\.(m?)ts$/,
+		".$1js"
 	);
 
 	return {

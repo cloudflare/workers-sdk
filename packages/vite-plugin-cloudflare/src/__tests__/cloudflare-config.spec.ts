@@ -303,6 +303,6 @@ describe("cloudflare.config.ts", () => {
 		).toContain('from "cloudflare:workers"');
 		expect(
 			fs.readFileSync(path.join(root, ".cloudflare/workers.d.ts"), "utf8")
-		).toContain('import("../cloudflare.config").default');
+		).toContain('import("../cloudflare.config.js").default');
 	});
 });
