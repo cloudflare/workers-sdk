@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import { randomFillSync } from "node:crypto";
 import * as fs from "node:fs";
+import Module from "node:module";
 import { getInstalledPackageVersion } from "@cloudflare/autoconfig";
 import { ParseError } from "@cloudflare/workers-utils";
 import {
@@ -731,6 +732,79 @@ export default { fetch() { return new Response(foo); } }`
 				  The package "fs" wasn't found on the file system but is built into node.
 				  - Add the "nodejs_compat" compatibility flag to your project."
 			`);
+		});
+	});
+	describe("alias resolution when `require.resolve()` ignores `paths`", () => {
+		// Under Yarn PnP, the CommonJS `require.resolve()` that Wrangler's bundle
+		// gets drops its `options.paths` and resolves from Wrangler's own package
+		// instead (https://github.com/cloudflare/workers-sdk/issues/17711).
+		// Simulate that here by discarding `options` in the resolver.
+		const moduleInternals = Module as unknown as {
+			_resolveFilename: (
+				this: unknown,
+				request: string,
+				parent: unknown,
+				isMain: boolean,
+				options?: unknown
+			) => string;
+		};
+		const resolveFilename = moduleInternals._resolveFilename;
+		beforeEach(() => {
+			moduleInternals._resolveFilename = function (request, parent, isMain) {
+				return resolveFilename.call(this, request, parent, isMain);
+			};
+		});
+		afterEach(() => {
+			moduleInternals._resolveFilename = resolveFilename;
+		});
+
+		it("should resolve a relative alias target from the project root", async ({
+			expect,
+		}) => {
+			writeWranglerConfig({
+				main: "index.js",
+				alias: { "some-module": "./src/aliased.js" },
+			});
+			fs.writeFileSync(
+				"index.js",
+				`import foo from "some-module"; export default { fetch() { return new Response(foo); } }`
+			);
+			fs.mkdirSync("src");
+			fs.writeFileSync("src/aliased.js", `export default "aliased-relative";`);
+
+			await runWrangler("deploy --dry-run --outdir dist");
+
+			expect(fs.readFileSync("dist/index.js", "utf8")).toContain(
+				"aliased-relative"
+			);
+		});
+
+		it("should resolve a package alias target from the project root", async ({
+			expect,
+		}) => {
+			writeWranglerConfig({
+				main: "index.js",
+				alias: { "some-module": "project-only-dep" },
+			});
+			fs.writeFileSync(
+				"index.js",
+				`import foo from "some-module"; export default { fetch() { return new Response(foo); } }`
+			);
+			fs.mkdirSync("node_modules/project-only-dep", { recursive: true });
+			fs.writeFileSync(
+				"node_modules/project-only-dep/package.json",
+				JSON.stringify({ name: "project-only-dep", main: "index.js" })
+			);
+			fs.writeFileSync(
+				"node_modules/project-only-dep/index.js",
+				`export default "aliased-package";`
+			);
+
+			await runWrangler("deploy --dry-run --outdir dist");
+
+			expect(fs.readFileSync("dist/index.js", "utf8")).toContain(
+				"aliased-package"
+			);
 		});
 	});
 	describe("`nodejs_compat` compatibility flag", () => {
