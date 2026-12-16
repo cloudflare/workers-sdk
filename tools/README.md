@@ -14,6 +14,8 @@ Tools for helping with CI
 
 - `deployments/release-review.ts` and `deployments/release-diff.ts` - Assess a scheduled Version Packages candidate against its original Git tree, current PR and required CI checks. See [the release review policy](../.github/workflows/README.md#review-version-packages-release-reviewyml).
 
+- `deployments/merge-release.ts` - Revalidate a recommended daily candidate, approve that commit and wait for Codeowners before requesting a SHA-bound squash merge. See [automatic merging](../.github/workflows/README.md#automatic-merging) for the opt-in and manual fallback.
+
 - `deployments/validate-pinned-dependencies.ts` - Ensures all non-bundled dependencies of published packages (and all pnpm catalog entries) are pinned to exact versions.
   Used by the test-and-check.yml GitHub Action workflow, as part of the `check` npm script (`pnpm check:pinned-deps`).
 

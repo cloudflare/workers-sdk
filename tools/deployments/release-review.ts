@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { appendFileSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
 import {
 	getGitHubReleaseContext,
@@ -46,6 +47,8 @@ function getRetryDelay(error: unknown): number | undefined {
 		Number(reset) * 1000 - Date.now() || 0
 	);
 }
+
+export type ReleaseTarget = { number: number; head: string };
 
 type BranchRule = {
 	type: string;
@@ -132,7 +135,7 @@ async function readChecks(context: GitHubReleaseContext, head: string) {
 /** Re-read the current protections and votes, then check that the PR still points at this unheld head. */
 export async function checkReleaseGates(
 	context: GitHubReleaseContext,
-	{ number, head }: { number: number; head: string }
+	{ number, head }: ReleaseTarget
 ) {
 	const [required, checks, reviews] = await Promise.all([
 		requiredChecks(context),
@@ -165,6 +168,7 @@ export async function checkReleaseGates(
 		"The candidate was closed, replaced or returned to draft"
 	);
 	assert(!isHeld(pr), "A maintainer set release:hold");
+	assert(pr.auto_merge === null, "GitHub auto-merge was enabled independently");
 	assert(pr.mergeable !== false, "Version Packages has merge conflicts");
 	if (pr.mergeable !== true) {
 		pending.push("mergeability");
@@ -208,7 +212,35 @@ async function readDailyCandidate(
 	};
 }
 
-/** Only assess the candidate created by this scheduled preparation, never a manual replacement. */
+function reportDailyDiff(
+	context: GitHubReleaseContext,
+	{ target, base }: { target: ReleaseTarget; base: string },
+	loadDiff: (base: string, head: string) => ReturnType<typeof inspectDiff>
+) {
+	const link = `https://github.com/${context.repository}/pull/${target.number}`;
+	console.log(
+		`## [Version Packages #${target.number}](${link})\n\nCutoff: \`${base}\`  \nCandidate: \`${target.head}\`\n`
+	);
+	const diff = loadDiff(base, target.head);
+	console.log(
+		`${diff.changesets} changeset(s) consumed; ${diff.packages} package(s) versioned.\n`
+	);
+}
+
+/** Only inspect the candidate created by this scheduled preparation, never a manual replacement. */
+export async function inspectDailyRelease(
+	context: GitHubReleaseContext,
+	preparation: string,
+	loadDiff = inspectDiff
+) {
+	const candidate = await readDailyCandidate(context, preparation);
+	if (candidate) {
+		reportDailyDiff(context, candidate, loadDiff);
+		return candidate.target;
+	}
+}
+
+/** Wait for CI without holding the queue or granting the report job write access. */
 export async function reviewDailyRelease(
 	context: GitHubReleaseContext,
 	preparation: string,
@@ -273,20 +305,16 @@ export async function reviewDailyRelease(
 	if (!candidate) {
 		return;
 	}
-	const { target, base } = candidate;
-	const link = `https://github.com/${context.repository}/pull/${target.number}`;
-	console.log(
-		`## [Version Packages #${target.number}](${link})\n\nCutoff: \`${base}\`  \nCandidate: \`${target.head}\`\n`
-	);
-	const diff = loadDiff(
-		base,
-		target.head,
-		Math.ceil(remainingTime("release diff verification"))
-	);
-	remainingTime("release diff verification");
-	console.log(
-		`${diff.changesets} changeset(s) consumed; ${diff.packages} package(s) versioned.\n`
-	);
+	reportDailyDiff(context, candidate, (base, head) => {
+		const diff = loadDiff(
+			base,
+			head,
+			Math.ceil(remainingTime("release diff verification"))
+		);
+		remainingTime("release diff verification");
+		return diff;
+	});
+	const { target } = candidate;
 	for (;;) {
 		const { pending, checks } = await retryReads("release gates", () =>
 			checkReleaseGates(readContext, target)
@@ -303,9 +331,20 @@ export async function reviewDailyRelease(
 }
 
 if (import.meta.main) {
-	console.log("Report only. A maintainer must approve and merge.\n");
+	console.log(
+		"Recommendation only. Approval and merge require a separate, enabled job or a maintainer.\n"
+	);
 	try {
-		await reviewDailyRelease(getGitHubReleaseContext(), process.argv[2]);
+		const target = await reviewDailyRelease(
+			getGitHubReleaseContext(),
+			process.argv[2]
+		);
+		if (target && process.argv[3]) {
+			appendFileSync(
+				process.argv[3],
+				`pr=${target.number}\nhead=${target.head}\n`
+			);
+		}
 	} catch (error) {
 		const reason =
 			error instanceof Error ? error.message : "Unable to verify the candidate";

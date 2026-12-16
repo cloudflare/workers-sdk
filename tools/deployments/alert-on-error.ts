@@ -2,6 +2,14 @@
 if (import.meta.main) {
 	const status = [];
 
+	if (process.env.REVIEW_STATUS === "failure") {
+		status.push({
+			label: "Automatic release",
+			details:
+				"Review or merge failed. Check Version Packages and its workflow before continuing manually.",
+		});
+	}
+
 	if (process.env.PUBLISH_STATUS === "failure") {
 		status.push({
 			label: "NPM publish",
