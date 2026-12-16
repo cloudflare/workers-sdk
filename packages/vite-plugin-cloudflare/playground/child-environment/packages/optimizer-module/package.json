@@ -4,5 +4,14 @@
 	"private": true,
 	"type": "module",
 	"main": "./lib/main.js",
-	"module": "./lib/module.js"
+	"module": "./lib/module.js",
+	"browser": {
+		"./lib/runtime.js": "./lib/runtime.browser.js"
+	},
+	"imports": {
+		"#check": {
+			"browser": "./lib/check.browser.js",
+			"default": "./lib/check.js"
+		}
+	}
 }

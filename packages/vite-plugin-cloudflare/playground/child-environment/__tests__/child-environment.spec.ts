@@ -18,11 +18,15 @@ test("can import additional module from child environment", async ({
 });
 
 test.for(["parent", "child"])(
-	"resolves dependency directory imports in the %s environment",
+	"resolves dependency entries and browser mappings in the %s environment",
 	async (environment, { expect }) => {
 		expect(await getJsonResponse(`/${environment}-dependencies`)).toEqual({
 			mainEntry: "main",
 			moduleEntry: "module",
+			// Both Workers use the browser condition, but only the child opts in
+			// to remapping the package’s relative runtime import (#14600).
+			checkType: "symbol",
+			runtime: environment === "child" ? "browser" : "node",
 		});
 	}
 );

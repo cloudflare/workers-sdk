@@ -3,7 +3,7 @@ import {
 	getWorkerAssetsDir,
 	getWorkerBundleDir,
 } from "@cloudflare/build-output-utils";
-import { normalizePath } from "vite";
+import { BuildEnvironment, createIdResolver, normalizePath } from "vite";
 import {
 	applyWorkerEsbuildSupported,
 	cloudflareBuiltInModules,
@@ -18,7 +18,12 @@ import { createPlugin, getOutputDirectory, isRolldown } from "../utils";
 import { validateWorkerEnvironmentOptions } from "../vite-config";
 import { getServerWatchConfig } from "./cloudflare-watch-ignore";
 import type { PluginContext } from "../context";
-import type { EnvironmentOptions, UserConfig } from "vite";
+import type {
+	DepOptimizationOptions,
+	EnvironmentOptions,
+	ResolvedConfig,
+	UserConfig,
+} from "vite";
 
 /**
  * Plugin to handle configuration and config file watching
@@ -122,21 +127,98 @@ export const configPlugin = createPlugin("config", (ctx) => {
 				}
 
 				const { optimizeDeps, resolve } = environment;
-				const options = isRolldown
-					? ((optimizeDeps.rolldownOptions ??= {}).resolve ??= {})
-					: // eslint-disable-next-line @typescript-eslint/no-deprecated -- Vite 7 pre-bundles with esbuild, which reads entry fields from esbuildOptions.
-						(optimizeDeps.esbuildOptions ??= {});
+				const { mainFields } = resolve;
+				const useBrowser = mainFields.includes("browser");
+				const fields = mainFields.includes("main")
+					? [...mainFields]
+					: [...mainFields, "main"];
 
-				if (options.mainFields === undefined) {
-					const { mainFields } = resolve;
-					options.mainFields = mainFields.includes("main")
-						? [...mainFields]
-						: [...mainFields, "main"];
+				if (isRolldown) {
+					const rolldown = (optimizeDeps.rolldownOptions ??= {});
+					const options = (rolldown.resolve ??= {});
+					options.mainFields ??= fields;
+					// Neutral Rolldown reads object-valued browser mappings separately
+					// from package entry points. Only opt in when the Worker does.
+					if (useBrowser && options.mainFields.includes("browser")) {
+						options.aliasFields ??= [["browser"]];
+					}
+				} else {
+					// eslint-disable-next-line @typescript-eslint/no-deprecated -- Vite 7 pre-bundles with esbuild.
+					const options = (optimizeDeps.esbuildOptions ??= {});
+					options.mainFields ??= fields;
+					if (useBrowser && options.mainFields.includes("browser")) {
+						applyBrowserMappingsPlugin(
+							resolvedViteConfig,
+							environmentName,
+							options
+						);
+					}
 				}
 			}
 		},
 	};
 });
+
+/**
+ * Vite 7 already resolves bare imports during pre-bundling, but delegates
+ * relative imports to esbuild, which ignores browser mappings on the neutral
+ * platform. Use Vite's package resolver for those imports too.
+ */
+function applyBrowserMappingsPlugin(
+	config: ResolvedConfig,
+	name: string,
+	options: NonNullable<DepOptimizationOptions["esbuildOptions"]>
+) {
+	options.plugins = [
+		...(options.plugins ?? []),
+		{
+			name: "cloudflare:browser-mappings",
+			setup(build) {
+				// Vite scans application code through stdin with its own resolver.
+				if (build.initialOptions.stdin) {
+					return;
+				}
+				// Resolve with this Worker's aliases and conditions, without starting
+				// another dev environment or recursively invoking the optimizer.
+				const environment = new BuildEnvironment(name, config);
+				const resolverOptions = {
+					asSrc: false,
+					scan: true,
+					mainFields: options.mainFields,
+				};
+				const resolve = createIdResolver(config, {
+					...resolverOptions,
+					packageCache: new Map(),
+				});
+				const resolveRequire = createIdResolver(config, {
+					...resolverOptions,
+					packageCache: new Map(),
+					isRequire: true,
+				});
+				build.onResolve(
+					{ filter: /^\.\.?\//, namespace: "file" },
+					async ({ path: id, importer, kind }) => {
+						const resolver = kind.startsWith("require")
+							? resolveRequire
+							: resolve;
+						const resolved = await resolver(environment, id, importer);
+						if (resolved === "__vite-browser-external") {
+							// Let Vite's pre-bundle plugin provide its normal stub for false.
+							return { path: id, namespace: "browser-external" };
+						}
+						if (
+							resolved &&
+							path.isAbsolute(resolved) &&
+							/\.(?:[cm]?[jt]s|json)$/.test(resolved)
+						) {
+							return { path: resolved };
+						}
+					}
+				);
+			},
+		},
+	];
+}
 
 /**
  * Generates the environment configuration for all Worker environments.
