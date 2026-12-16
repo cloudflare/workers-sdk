@@ -1,0 +1,38 @@
+name: Review Version Packages
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] Only runs trusted main code. Candidate files are read as Git objects, never checked out or executed.
+    workflows: [Prepare Release]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+  actions: read
+
+jobs:
+  report:
+    name: Assess the daily release
+    if: >-
+      github.repository == 'cloudflare/workers-sdk' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.event == 'schedule' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version-file: package.json
+
+      - name: Report what automatic approval would do
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PREPARATION: ${{ github.event.workflow_run.id }}/${{ github.event.workflow_run.run_attempt }}
+        run: node tools/deployments/release-review.ts "$PREPARATION" >> "$GITHUB_STEP_SUMMARY"

@@ -16,6 +16,8 @@ export type VersionPR = {
 	number: number;
 	state: "open" | "closed";
 	draft: boolean;
+	labels: { name: string }[];
+	mergeable?: boolean | null;
 	body: string;
 	user: { login: string };
 	base: { ref: string };
@@ -140,15 +142,35 @@ async function assertIncludes(context: GitHubReleaseContext, previous: string) {
 	);
 }
 
-/** Rejects stale snapshots and unfinished publications before touching an open PR. */
-export async function beforePreparation(context: GitHubReleaseContext) {
+/** Finds the single release PR without treating a fork as a release branch. */
+export async function getOpenVersionPR(context: GitHubReleaseContext) {
 	const owner = context.repository.split("/")[0];
-	const [open] = await readGitHub<VersionPR[]>(
+	const [open, other] = await readGitHub<VersionPR[]>(
 		context,
 		`pulls?base=main&head=${owner}:${branch}&state=open`
 	);
+	assert(!other, "Multiple open Version Packages PRs");
 	if (open) {
 		assertVersionPR(context, open);
+	}
+	return open;
+}
+
+/** Maintainers may hold the current candidate across scheduled runs. */
+export function isHeld(pr: VersionPR) {
+	return pr.labels.some(({ name }) => name.toLowerCase() === "release:hold");
+}
+
+/** Rejects stale snapshots and unfinished publications before touching an open PR. */
+export async function beforePreparation(
+	context: GitHubReleaseContext,
+	event = "workflow_dispatch"
+) {
+	const open = await getOpenVersionPR(context);
+	if (open) {
+		if (event === "schedule" && isHeld(open)) {
+			return { prepare: false, open };
+		}
 		const previous = await readGitHub<Commit>(
 			context,
 			`commits/${open.head.sha}`
@@ -181,7 +203,7 @@ export async function beforePreparation(context: GitHubReleaseContext) {
 			);
 		}
 	}
-	return open;
+	return { prepare: true, open };
 }
 
 function candidateTag(pr: VersionPR) {
@@ -368,7 +390,14 @@ export async function runCandidateCommand(
 ) {
 	switch (command) {
 		case "prepare": {
-			const open = await beforePreparation(context);
+			const { prepare, open } = await beforePreparation(context, value);
+			if (!prepare) {
+				console.error(
+					"Version Packages is on hold. Skipping scheduled refresh."
+				);
+				break;
+			}
+			console.log("prepare=true");
 			if (open && !open.draft) {
 				console.log(`draft=${open.number}`);
 			}
