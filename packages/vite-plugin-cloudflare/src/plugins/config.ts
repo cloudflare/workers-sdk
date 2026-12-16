@@ -46,7 +46,10 @@ export const configPlugin = createPlugin("config", (ctx) => {
 				"**/.git/**",
 				".dev.vars",
 				".dev.vars.*",
-				"**/.cloudflare/**",
+				// Everything in `.cloudflare/` except the generated Worker module,
+				// which Worker code imports through `package.json` `imports`
+				"**/.cloudflare/*/**",
+				"**/.cloudflare/!(workers.js|workers.d.ts)",
 				"**/.wrangler/**",
 			];
 

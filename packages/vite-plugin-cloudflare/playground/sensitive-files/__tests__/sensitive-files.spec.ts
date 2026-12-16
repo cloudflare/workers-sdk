@@ -1,5 +1,12 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { describe, test } from "vitest";
-import { getResponse, getTextResponse, isBuild } from "../../__test-utils__";
+import {
+	getResponse,
+	getTextResponse,
+	isBuild,
+	rootDir,
+} from "../../__test-utils__";
 
 describe.skipIf(isBuild)("denies access to sensitive files in dev", () => {
 	test("denies access to .env", async ({ expect }) => {
@@ -96,6 +103,25 @@ describe.skipIf(isBuild)("denies access to sensitive files in dev", () => {
 
 	test("denies access to custom-sensitive-file", async ({ expect }) => {
 		const response = await getResponse("/custom-sensitive-file");
+		expect(response.status()).toBe(403);
+	});
+
+	test("denies access to files in .cloudflare subdirectories", async ({
+		expect,
+	}) => {
+		const response = await getResponse("/.cloudflare/types/index.d.ts");
+		expect(response.status()).toBe(403);
+	});
+
+	test("denies access to top-level .cloudflare files other than the Worker module", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		const file = path.join(rootDir, ".cloudflare/local-file.txt");
+		fs.writeFileSync(file, "local");
+		onTestFinished(() => fs.rmSync(file));
+
+		const response = await getResponse("/.cloudflare/local-file.txt");
 		expect(response.status()).toBe(403);
 	});
 });
