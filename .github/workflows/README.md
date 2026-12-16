@@ -102,10 +102,11 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
 ## Create Pull Request Prerelease (prerelease.yml)
 
 - Triggers
-  - Updates to PRs.
+  - Updates to PRs from branches in `cloudflare/workers-sdk`.
+  - Pushes to `main`, `d1`, `workflows`, `next`, and `v3-maintenance`.
 - Actions
-  - Creates an installable pre-release of any package containing `{ "workers-sdk": { "prerelease": true } }` in its `package.json` (e.g. Wrangler, C3, and Miniflare) on every PR.
-  - Adds a comment to the PR with links to the pre-releases.
+  - Creates an installable pre-release of any package containing `{ "workers-sdk": { "prerelease": true } }` in its `package.json` (e.g. Wrangler, C3, and Miniflare).
+  - For PRs, adds a comment with links to the pre-releases.
 
 ## Housekeeping actions
 
