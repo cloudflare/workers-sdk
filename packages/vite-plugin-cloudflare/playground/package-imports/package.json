@@ -3,7 +3,7 @@
 	"private": true,
 	"type": "module",
 	"imports": {
-		"#cloudflare/workers": "./.cloudflare/types/workers.js"
+		"#cloudflare-types/workers": "./.cloudflare/types/workers.js"
 	},
 	"scripts": {
 		"build:default": "vite build",

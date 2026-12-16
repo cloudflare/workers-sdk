@@ -1,5 +1,5 @@
-// `#cloudflare/workers` is mapped in this Worker's `package.json` `imports`
-import { env, WorkerEntrypoint } from "#cloudflare/workers";
+// `#cloudflare-types/workers` is mapped in this Worker's `package.json` `imports`
+import { env, WorkerEntrypoint } from "#cloudflare-types/workers";
 
 export default class extends WorkerEntrypoint {
 	override async fetch() {
