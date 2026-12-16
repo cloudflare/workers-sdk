@@ -335,7 +335,7 @@ PR review is a critical and required step in the process for landing changes. Th
 
 ## PR Previews
 
-Every PR will have an associated pre-release build for all releasable packages within the repository, powered by [pkg.pr.new](https://github.com/stackblitz-labs/pkg.pr.new). You can find links to prereleases for each package in a comment automatically posted by GitHub Actions on each opened PR ([for example](https://github.com/cloudflare/workers-sdk/pull/9492#issuecomment-2943757675)).
+PRs from branches in `cloudflare/workers-sdk` get pre-release builds powered by [pkg.pr.new](https://github.com/stackblitz-labs/pkg.pr.new). GitHub Actions posts a [comment with links to the packages](https://github.com/cloudflare/workers-sdk/pull/9492#issuecomment-2943757675) on the PR.
 
 It's also possible to generate preview builds for the applications in the repository. These aren't generated automatically because they're pretty slow CI jobs, but you can trigger preview builds by adding one of the following labels to your PR:
 
