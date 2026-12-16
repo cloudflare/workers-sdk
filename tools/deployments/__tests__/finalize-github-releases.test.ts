@@ -1,3 +1,4 @@
+import timers from "node:timers/promises";
 import { describe, it, vi } from "vitest";
 import {
 	finalizeGitHubReleases,
@@ -74,6 +75,75 @@ describe("finalizeGitHubReleases", () => {
 		);
 	});
 
+	it("backs off on missing refs without repeating the release POST", async ({
+		expect,
+	}) => {
+		const sleep = vi.spyOn(timers, "setTimeout").mockResolvedValue(undefined);
+		const fetchImpl = vi
+			.fn<typeof fetch>()
+			.mockResolvedValueOnce(missing())
+			.mockResolvedValueOnce(new Response(null, { status: 201 }))
+			.mockResolvedValueOnce(missing())
+			.mockResolvedValueOnce(missing())
+			.mockResolvedValueOnce(ref());
+		await finalizeGitHubReleases([{ ...pkg, notes: "Release notes" }], {
+			...options,
+			fetchImpl,
+		});
+		expect(sleep.mock.calls.map(([delay]) => delay)).toEqual([1_000, 2_000]);
+		expect(fetchImpl.mock.calls.map(([, init]) => init?.method)).toEqual([
+			"GET",
+			"POST",
+			"GET",
+			"GET",
+			"GET",
+		]);
+	});
+
+	it.for(["missing", "stalled"])(
+		"stops after 30 seconds for a %s tag lookup after creating a ref",
+		async (lookup, { expect, onTestFinished }) => {
+			vi.useFakeTimers({ now: 0 });
+			onTestFinished(() => {
+				vi.useRealTimers();
+			});
+			const fetchImpl = vi
+				.fn<typeof fetch>()
+				.mockResolvedValueOnce(missing())
+				.mockResolvedValueOnce(new Response(null, { status: 201 }))
+				.mockImplementation(async (_, init) => {
+					if (lookup === "stalled") {
+						return timers.setTimeout(60_000, missing(), {
+							signal: init?.signal ?? undefined,
+						});
+					}
+					return missing();
+				});
+			const result = expect(
+				finalizeGitHubReleases([pkg], { ...options, fetchImpl })
+			).rejects.toThrow(`GitHub tag ${tag} was not created at ${options.sha}`);
+			await Promise.all([result, vi.runAllTimersAsync()]);
+			expect(Date.now()).toBe(30_000);
+			expect(
+				fetchImpl.mock.calls.filter(([, init]) => init?.method === "POST")
+			).toHaveLength(1);
+		}
+	);
+
+	it("fails immediately if the new tag points to the wrong commit", async ({
+		expect,
+	}) => {
+		const fetchImpl = vi
+			.fn<typeof fetch>()
+			.mockResolvedValueOnce(missing())
+			.mockResolvedValueOnce(new Response(null, { status: 201 }))
+			.mockResolvedValueOnce(ref("wrong-sha"));
+		await expect(
+			finalizeGitHubReleases([pkg], { ...options, fetchImpl })
+		).rejects.toThrow("does not point to release commit");
+		expect(fetchImpl).toHaveBeenCalledTimes(3);
+	});
+
 	it("does not update an existing annotated tag and release on a rerun", async ({
 		expect,
 	}) => {
@@ -81,14 +151,12 @@ describe("finalizeGitHubReleases", () => {
 			.fn<typeof fetch>()
 			.mockResolvedValueOnce(ref("annotated-sha", "tag"))
 			.mockResolvedValueOnce(ref())
-			.mockResolvedValueOnce(Response.json({ tag_name: tag }))
-			.mockResolvedValueOnce(ref());
+			.mockResolvedValueOnce(Response.json({ tag_name: tag }));
 		await finalizeGitHubReleases([{ ...pkg, notes: "Release notes" }], {
 			...options,
 			fetchImpl,
 		});
 		expect(fetchImpl.mock.calls.map(([, init]) => init?.method)).toEqual([
-			"GET",
 			"GET",
 			"GET",
 			"GET",
