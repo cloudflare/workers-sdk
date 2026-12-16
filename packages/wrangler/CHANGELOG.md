@@ -1,5 +1,36 @@
 # wrangler
 
+## 4.175.0
+
+### Minor Changes
+
+- [#17651](https://github.com/cloudflare/workers-sdk/pull/17651) [`9b19885`](https://github.com/cloudflare/workers-sdk/commit/9b19885e23f049aebfd2ff70fc4a2d52470d725e) Thanks [@irvinebroque](https://github.com/irvinebroque)! - Enable logs, sampled traces and Issues when autoconfig supplies the observability settings for a new Worker
+  
+  Assets-only sites and existing Worker configurations keep their settings. Autoconfig also preserves settings written by frameworks. For example, Qwik’s adapter enables only logs.
+  
+  When autoconfig enables tracing, setup explains in the terminal and in CI logs, including Workers Builds, that tracing samples 5% of requests on average. Sampling is not a spending cap; usage charges may apply.
+
+### Patch Changes
+
+- [#17668](https://github.com/cloudflare/workers-sdk/pull/17668) [`bcb9edf`](https://github.com/cloudflare/workers-sdk/commit/bcb9edf8ccef015a644135241bdb081408d8f0b8) Thanks [@edmundhung](https://github.com/edmundhung)! - Fix Astro and Qwik setup in pnpm projects that have an `astro` or `qwik` script
+  
+  Setup ran `pnpm astro add cloudflare`, and pnpm runs a `package.json` script with that name instead of the installed program. A project with a script such as `"astro": "astro dev"` therefore ran that script instead of adding the adapter. Setup now runs the installed `astro` and `qwik` programs directly.
+
+- [#17697](https://github.com/cloudflare/workers-sdk/pull/17697) [`fceee4c`](https://github.com/cloudflare/workers-sdk/commit/fceee4cdb9a62e7222e631f5210f338bd2d6e676) Thanks [@hyfdev](https://github.com/hyfdev)! - Fix missing routes in Waku 1.0 beta and RC projects set up by Wrangler
+  
+  From `1.0.0-beta.0` on, Waku's file router expects page keys under `pages/` by default. Setup now writes `import.meta.glob('./pages/**/*.{tsx,ts}')` for those versions and keeps the `{ base: './pages' }` glob for older ones.
+
+- [#17391](https://github.com/cloudflare/workers-sdk/pull/17391) [`8b0d710`](https://github.com/cloudflare/workers-sdk/commit/8b0d7108a4bf9dd63d1127f31a61c80212642989) Thanks [@prempatelcloud](https://github.com/prempatelcloud)! - Read secrets and settings from the dispatch namespace when deploying with `--dispatch-namespace`
+  
+  `wrangler deploy --dispatch-namespace` read the Worker's secrets and settings from the account-level endpoints instead of the dispatch namespace endpoints. With a namespace-scoped API token, the secrets request returned 403 and blocked deploys of Workers with vars or bindings. The settings request also returned 403, so existing bindings were not inherited.
+
+- [#17519](https://github.com/cloudflare/workers-sdk/pull/17519) [`74b35d5`](https://github.com/cloudflare/workers-sdk/commit/74b35d59f41f5bccb09046b4720d2fdefab29b09) Thanks [@hyfdev](https://github.com/hyfdev)! - Support Vite+ `lazyPlugins` in Wrangler setup and deploy
+  
+  Vite+ defers plugin creation with a `lazyPlugins` callback. Wrangler setup and deploy now handle the array that callback returns in the exported Vite config the same way as a plain `plugins` array.
+- Updated dependencies [[`298cfd5`](https://github.com/cloudflare/workers-sdk/commit/298cfd5e1d238393a38f61d1cee311608aa3fe89), [`bcb9edf`](https://github.com/cloudflare/workers-sdk/commit/bcb9edf8ccef015a644135241bdb081408d8f0b8)]:
+  - miniflare@5.20261210.1
+  - @cloudflare/workers-utils@0.66.0
+
 ## 4.174.0
 
 ### Minor Changes

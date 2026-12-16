@@ -1,5 +1,13 @@
 # miniflare
 
+## 5.20261210.1
+
+### Patch Changes
+
+- [#17667](https://github.com/cloudflare/workers-sdk/pull/17667) [`298cfd5`](https://github.com/cloudflare/workers-sdk/commit/298cfd5e1d238393a38f61d1cee311608aa3fe89) Thanks [@mglewis](https://github.com/mglewis)! - Always allow same-host `/cdn-cgi/image/` sources alongside `allowed_origins`
+  
+  This matches production, which now always accepts sources from the Worker's own zone, even when `allowed_origins` is set.
+
 ## 5.20261210.0
 
 ### Minor Changes
