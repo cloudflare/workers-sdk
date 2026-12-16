@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import timers from "node:timers/promises";
 import { getUpdatedPackages } from "./deploy-non-npm-packages.ts";
 import {
 	createGitHubReleaseRequest,
@@ -43,14 +44,38 @@ export function getReleaseNotes(
 	return changelog.slice(start).trim();
 }
 
+/** GitHub can briefly return 404 for a new ref. Bound both the reads and the backoff. */
+async function waitForTag(
+	tagExists: (signal: AbortSignal) => Promise<boolean>
+): Promise<boolean> {
+	const controller = new AbortController();
+	const timeout = setTimeout(() => controller.abort(), 30_000);
+	try {
+		let delay = 1_000;
+		while (!(await tagExists(controller.signal))) {
+			await timers.setTimeout(delay, undefined, { signal: controller.signal });
+			delay = Math.min(delay * 2, 5_000);
+		}
+		return true;
+	} catch (error) {
+		if (controller.signal.aborted) {
+			return false;
+		}
+		throw error;
+	} finally {
+		clearTimeout(timeout);
+	}
+}
+
 /** Creates tags and releases at the deployed or workflow SHA, never at the default branch tip. */
 export async function finalizeGitHubReleases(
 	releases: Release[],
 	context: GitHubReleaseContext
 ): Promise<void> {
 	const request = createGitHubReleaseRequest(context);
-	async function readTagTarget(tag: string) {
-		const response = await request(`git/ref/tags/${encodeRef(tag)}`);
+	async function readTagTarget(tag: string, signal?: AbortSignal) {
+		const get = createGitHubReleaseRequest(context, signal);
+		const response = await get(`git/ref/tags/${encodeRef(tag)}`);
 		if (response.status === 404) {
 			return undefined;
 		}
@@ -58,7 +83,7 @@ export async function finalizeGitHubReleases(
 			object: { type: string; sha: string };
 		};
 		if (object.type === "tag") {
-			const annotated = await request(`git/tags/${object.sha}`);
+			const annotated = await get(`git/tags/${object.sha}`);
 			if (annotated.status === 404) {
 				throw new Error(`Could not resolve annotated GitHub tag ${tag}`);
 			}
@@ -92,8 +117,8 @@ export async function finalizeGitHubReleases(
 	for (const { name, version, notes, deploymentSha, superseded } of releases) {
 		const sha = deploymentSha ?? context.sha;
 		const tag = `${name}@${version}`;
-		async function tagExists() {
-			const object = await readTagTarget(tag);
+		async function tagExists(signal?: AbortSignal) {
+			const object = await readTagTarget(tag, signal);
 			if (!object) {
 				return false;
 			}
@@ -126,7 +151,8 @@ export async function finalizeGitHubReleases(
 				make_latest: makeLatest ? "true" : "false",
 			});
 		}
-		if (!(await tagExists())) {
+		const verified = exists ? await tagExists() : await waitForTag(tagExists);
+		if (!verified) {
 			throw new Error(`GitHub tag ${tag} was not created at ${sha}`);
 		}
 	}
