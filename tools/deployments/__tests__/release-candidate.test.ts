@@ -381,6 +381,20 @@ describe("daily release recommendation", () => {
 });
 
 describe("Publish Version Packages", () => {
+	it("accepts GitHub's ref-qualified workflow path for main", async ({
+		expect,
+	}) => {
+		const { context, merge, run } = setup();
+		merge();
+		run.path += "@main";
+		await expect(
+			verifyPublication({ ...context, sha: head }, 42)
+		).resolves.toEqual({
+			merge: squash,
+			tag,
+		});
+	});
+
 	it("dispatches the tested A+B tag even when C landed before the squash", async ({
 		expect,
 	}) => {
@@ -413,6 +427,8 @@ describe("Publish Version Packages", () => {
 		"base",
 		"tag",
 		"workflow",
+		"workflow ref",
+		"cutoff",
 		"failed",
 		"review",
 		"superseded approval",
@@ -440,6 +456,12 @@ describe("Publish Version Packages", () => {
 		}
 		if (field === "workflow") {
 			run.path = ".github/workflows/other.yml";
+		}
+		if (field === "workflow ref") {
+			run.path += "@other";
+		}
+		if (field === "cutoff") {
+			run.head_sha = later;
 		}
 		if (field === "failed") {
 			run.conclusion = "failure";
