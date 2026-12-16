@@ -151,7 +151,7 @@ export async function finalizeGitHubReleases(
 				make_latest: makeLatest ? "true" : "false",
 			});
 		}
-		const verified = exists ? await tagExists() : await waitForTag(tagExists);
+		const verified = exists || (await waitForTag(tagExists));
 		if (!verified) {
 			throw new Error(`GitHub tag ${tag} was not created at ${sha}`);
 		}

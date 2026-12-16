@@ -151,14 +151,12 @@ describe("finalizeGitHubReleases", () => {
 			.fn<typeof fetch>()
 			.mockResolvedValueOnce(ref("annotated-sha", "tag"))
 			.mockResolvedValueOnce(ref())
-			.mockResolvedValueOnce(Response.json({ tag_name: tag }))
-			.mockResolvedValueOnce(ref());
+			.mockResolvedValueOnce(Response.json({ tag_name: tag }));
 		await finalizeGitHubReleases([{ ...pkg, notes: "Release notes" }], {
 			...options,
 			fetchImpl,
 		});
 		expect(fetchImpl.mock.calls.map(([, init]) => init?.method)).toEqual([
-			"GET",
 			"GET",
 			"GET",
 			"GET",
