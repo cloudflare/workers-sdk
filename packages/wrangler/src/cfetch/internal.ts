@@ -319,7 +319,10 @@ export async function fetchWorkerDefinitionFromDash(
 	complianceConfig: ComplianceConfig,
 	resource: string,
 	bodyInit: RequestInit = {}
-): Promise<{ entrypoint: string; modules: File[] }> {
+): Promise<{
+	entrypoint: string;
+	parts: { key?: string; file: File }[];
+}> {
 	await requireLoggedIn(complianceConfig);
 	const auth = requireApiToken();
 	const headers = cloneHeaders(bodyInit.headers);
@@ -355,13 +358,14 @@ export async function fetchWorkerDefinitionFromDash(
 
 		// eslint-disable-next-line @typescript-eslint/no-deprecated -- formData() is the standard Web API; only deprecated on undici's server-side types
 		const form = await response.formData();
-		const files = Array.from(form.entries()).map(([filename, contents]) =>
-			contents instanceof File ? contents : new File([contents], filename)
-		);
+		const parts = Array.from(form.entries(), ([key, contents]) => ({
+			key,
+			file: contents instanceof File ? contents : new File([contents], key),
+		}));
 
 		return {
 			entrypoint: response.headers.get("cf-entrypoint") ?? "src/index.js",
-			modules: files,
+			parts,
 		};
 	} else {
 		const contents = await response.text();
@@ -369,7 +373,7 @@ export async function fetchWorkerDefinitionFromDash(
 
 		return {
 			entrypoint: "index.js",
-			modules: [file],
+			parts: [{ file }],
 		};
 	}
 }

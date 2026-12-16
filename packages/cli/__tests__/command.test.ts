@@ -52,6 +52,17 @@ describe("Command Helpers", () => {
 		});
 	});
 
+	test("can inherit output without inheriting terminal input", async ({
+		expect,
+	}) => {
+		await runCommand(["ls", "-l"], { ignoreStdin: true });
+		expect(spawn).toHaveBeenCalledWith(
+			"ls",
+			["-l"],
+			expect.objectContaining({ stdio: ["ignore", "inherit", "inherit"] })
+		);
+	});
+
 	describe("quoteShellArgs", () => {
 		test.runIf(process.platform !== "win32")("mac", async ({ expect }) => {
 			expect(quoteShellArgs([`pages:dev`])).toEqual("pages:dev");
