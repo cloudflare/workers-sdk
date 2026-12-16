@@ -3,7 +3,7 @@
 	"private": true,
 	"description": "Shared fixtures for testing",
 	"devDependencies": {
-		"@cloudflare/workers-utils": "0.65.0",
-		"wrangler": "4.174.0"
+		"@cloudflare/workers-utils": "0.66.0",
+		"wrangler": "4.175.0"
 	}
 }
