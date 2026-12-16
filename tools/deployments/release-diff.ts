@@ -19,7 +19,12 @@ function stableVersion(version: string) {
 	return parts;
 }
 
-function readVersionChange(before: string, after: string, path: string) {
+function readVersionChange(
+	base: string,
+	before: string,
+	after: string,
+	path: string
+) {
 	const original = JSON.parse(readBlob(before)) as { version: string };
 	const updated = JSON.parse(readBlob(after)) as { version: string };
 	assert.deepStrictEqual(
@@ -29,9 +34,19 @@ function readVersionChange(before: string, after: string, path: string) {
 	);
 	const [major, minor, patch] = stableVersion(original.version);
 	const [nextMajor, nextMinor, nextPatch] = stableVersion(updated.version);
+	const patchBump = nextMinor === minor && nextPatch === patch + 1;
+	let minorBump = nextMinor === minor + 1 && nextPatch === 0;
+	if (path === "packages/miniflare/package.json") {
+		const workspace = readBlob(`${base}:pnpm-workspace.yaml`);
+		const workerd = /^ {2}workerd: "\d+\.(\d+)\.\d+"$/m.exec(workspace);
+		assert(
+			workerd && nextMinor === Number(workerd[1]),
+			"Miniflare must match workerd at the cutoff"
+		);
+		minorBump = nextMinor > minor && nextPatch === 0;
+	}
 	assert(
-		major === nextMajor &&
-			(nextMinor > minor || (nextMinor === minor && nextPatch > patch)),
+		major === nextMajor && (patchBump || minorBump),
 		`Expected a patch or minor increase in ${path}`
 	);
 	return updated.version;
@@ -86,7 +101,7 @@ export function verifyReleaseDiff(base: string, head: string) {
 		const [, directory, file] = match;
 		if (file === "package.json") {
 			assert.equal(status, "M", `Expected an existing manifest: ${path}`);
-			versions.set(directory, readVersionChange(before, after, path));
+			versions.set(directory, readVersionChange(base, before, after, path));
 		} else {
 			const text = readBlob(after);
 			const heading = /^(# [^\n]+\n\n)## ([^\n]+)\n/.exec(text);

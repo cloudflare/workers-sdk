@@ -172,7 +172,7 @@ If yesterday's PR hasn't merged, the next daily run refreshes it in place. Apply
 By default this workflow only makes a **read-only recommendation**, not a required check or an approval. After successful scheduled preparation, open the **Review Version Packages** run summary. Compare its decision and commit with the release manager's decision before enabling automatic merging. A disagreement is a reason to investigate the policy, not to override the release manager.
 
 - The workflow runs trusted `main` code only. It matches the signed candidate and tag to the successful preparation attempt and inspects Git objects without checking out or running candidate code. Manual, held and superseded candidates aren't recommended.
-- The conservative policy recognises deleted changesets, stable patch/minor version increases and matching new changelog entries. Major releases, prereleases, lockfile or dependency changes, edits to prior release notes and other unexpected files require human judgement.
+- The conservative policy recognises deleted changesets, a single stable patch or minor bump and matching new changelog entries. Miniflare's date-based minor must match the workerd version at the cutoff. Major releases, prereleases, lockfile or dependency changes, edits to prior release notes and other unexpected files require human judgement.
 - It waits up to an hour for required GitHub Actions checks on that head, using the current `main` rules. Only **Check** (the PR description check intentionally skipped on VP) can be skipped. Missing protections, failed or missing tests, conflicts, change requests, a new hold or a moved head stop the recommendation. A failed report does not block manual review or publication.
 
 #### Automatic merging

@@ -52,17 +52,68 @@ describe("release diff", () => {
 		}
 	);
 
-	it.for(["1.0.0", "0.9.0", "2.0.0", "1.0.1-rc.1", "invalid"])(
-		'reserves version "%s" for a maintainer',
+	it("accepts a single minor bump with the patch reset", ({ expect }) => {
+		const base = prepare();
+		writeFileSync(
+			manifest,
+			JSON.stringify({ name: "example", version: "1.1.0" })
+		);
+		writeFileSync(changelog, updatedNotes.replace("1.0.1", "1.1.0"));
+		expect(verifyReleaseDiff(base, writeTree()).packages).toBe(1);
+	});
+
+	it.for(["5.20261210.0", "5.20261211.0", "5.20261210.1"])(
+		"checks Miniflare %s against workerd at the cutoff",
 		(version, { expect }) => {
-			const base = prepare();
-			writeFileSync(manifest, JSON.stringify({ name: "example", version }));
-			writeFileSync(changelog, updatedNotes.replace("1.0.1", version));
-			expect(() => verifyReleaseDiff(base, writeTree())).toThrow(
-				version === "1.0.0" ? /version bumps/ : /stable versions|patch or minor/
+			execFileSync("git", ["init", "--quiet"]);
+			mkdirSync(".changeset");
+			mkdirSync("packages/miniflare", { recursive: true });
+			writeFileSync(changeset, '---\n"miniflare": minor\n---\nUpdate.\n');
+			writeFileSync(
+				"pnpm-workspace.yaml",
+				'catalog:\n  workerd: "1.20261210.1"\n'
 			);
+			const file = "packages/miniflare/package.json";
+			writeFileSync(
+				file,
+				JSON.stringify({ name: "miniflare", version: "5.20261208.1" })
+			);
+			const base = writeTree();
+			unlinkSync(changeset);
+			writeFileSync(file, JSON.stringify({ name: "miniflare", version }));
+			writeFileSync(
+				"packages/miniflare/CHANGELOG.md",
+				`# miniflare\n\n## ${version}\n\nUpdate.\n`
+			);
+			const head = writeTree();
+			if (version === "5.20261210.0") {
+				expect(verifyReleaseDiff(base, head).packages).toBe(1);
+			} else {
+				expect(() => verifyReleaseDiff(base, head)).toThrow(
+					/match workerd|patch or minor/
+				);
+			}
 		}
 	);
+
+	it.for([
+		"1.0.0",
+		"1.0.2",
+		"1.1.1",
+		"1.5.0",
+		"1.5.99",
+		"0.9.0",
+		"2.0.0",
+		"1.0.1-rc.1",
+		"invalid",
+	])('reserves version "%s" for a maintainer', (version, { expect }) => {
+		const base = prepare();
+		writeFileSync(manifest, JSON.stringify({ name: "example", version }));
+		writeFileSync(changelog, updatedNotes.replace("1.0.1", version));
+		expect(() => verifyReleaseDiff(base, writeTree())).toThrow(
+			version === "1.0.0" ? /version bumps/ : /stable versions|patch or minor/
+		);
+	});
 
 	it.for([
 		["packages/example/index.ts", "export {};"],
