@@ -2144,3 +2144,225 @@ test("artifacts: listRefs and overloaded readTree work end-to-end through the Wo
 		await rpcFailure(mf, "readTree", [{ maxDepth: 65 }], "Repo")
 	).toMatchObject({ code: "INVALID_INPUT" });
 });
+
+test("artifacts: local /content HTTP API serves CORS-enabled, Bearer-authenticated read routes", async ({
+	expect,
+}) => {
+	const mf = new Miniflare(options());
+	useDispose(mf);
+	const source = path.join(await useTmp(), "source");
+	const created = await pushFixture(mf, source);
+	const commit = (await git(["rev-parse", "HEAD"], source)).stdout.trim();
+	const treeHash = (
+		await git(["rev-parse", "HEAD^{tree}"], source)
+	).stdout.trim();
+	const blobHash = (
+		await git(["rev-parse", "HEAD:hello.txt"], source)
+	).stdout.trim();
+
+	await git(["tag", "-a", "v1.0.0", "-m", "v1 release"], source);
+	await git(
+		[
+			"-c",
+			`http.extraHeader=Authorization: Bearer ${created.token}`,
+			"push",
+			created.remote,
+			"refs/tags/v1.0.0",
+		],
+		source
+	);
+
+	const readToken = await rpc(mf, "createToken", ["read", 3600], "Repo");
+	const origin = new URL(created.remote).origin;
+	const base = `${origin}/content/test/Repo`;
+
+	// OPTIONS preflight
+	const preflight = await fetch(`${base}/refs`, { method: "OPTIONS" });
+	expect(preflight.status).toBe(204);
+	expect(preflight.headers.get("access-control-allow-origin")).toBe("*");
+	expect(preflight.headers.get("access-control-allow-methods")).toBe(
+		"GET, HEAD, OPTIONS"
+	);
+	expect(preflight.headers.get("access-control-allow-credentials")).toBeNull();
+	expect(preflight.headers.get("vary")).toContain("Authorization");
+	await preflight.body?.cancel();
+
+	// Read-only enforcement (405) with CORS headers
+	const post = await fetch(`${base}/refs`, {
+		method: "POST",
+		headers: { Authorization: `Bearer ${created.token}` },
+	});
+	expect(post.status).toBe(405);
+	expect(post.headers.get("allow")).toBe("GET, HEAD, OPTIONS");
+	expect(post.headers.get("access-control-allow-origin")).toBe("*");
+	await post.body?.cancel();
+
+	// Auth: missing header -> 401, Basic auth -> 401
+	const missingAuth = await fetch(`${base}/refs`);
+	expect(missingAuth.status).toBe(401);
+	expect(missingAuth.headers.get("access-control-allow-origin")).toBe("*");
+	await missingAuth.body?.cancel();
+
+	const basic = await fetch(`${base}/refs`, {
+		headers: {
+			Authorization: `Basic ${Buffer.from(`x:${readToken.plaintext}`).toString("base64")}`,
+		},
+	});
+	expect(basic.status).toBe(401);
+	await basic.body?.cancel();
+
+	const authHeaders = { Authorization: `Bearer ${readToken.plaintext}` };
+
+	// 1. /refs
+	const refsRes = await fetch(`${base}/refs?limit=10`, {
+		headers: authHeaders,
+	});
+	expect(refsRes.status).toBe(200);
+	expect(refsRes.headers.get("cache-control")).toBe("no-cache");
+	expect(refsRes.headers.get("access-control-allow-origin")).toBe("*");
+	const refsBody = (await refsRes.json()) as {
+		success: boolean;
+		result: {
+			head: { target: string; hash: string };
+			refs: Array<{ name: string; peeled_hash?: string }>;
+		};
+	};
+	expect(refsBody.success).toBe(true);
+	expect(refsBody.result.head).toEqual({
+		target: "refs/heads/main",
+		hash: commit,
+	});
+	expect(refsBody.result.refs).toEqual(
+		expect.arrayContaining([
+			expect.objectContaining({
+				name: "refs/tags/v1.0.0",
+				peeled_hash: commit,
+			}),
+		])
+	);
+
+	// 2. /log (mutable ref -> no-cache; commit SHA -> private immutable)
+	const logBranch = await fetch(`${base}/log?ref=main`, {
+		headers: authHeaders,
+	});
+	expect(logBranch.status).toBe(200);
+	expect(logBranch.headers.get("cache-control")).toBe("no-cache");
+	await logBranch.body?.cancel();
+
+	const logSha = await fetch(`${base}/log?ref=${commit}`, {
+		headers: authHeaders,
+	});
+	expect(logSha.status).toBe(200);
+	expect(logSha.headers.get("cache-control")).toBe(
+		"private, max-age=31536000, immutable"
+	);
+	await logSha.body?.cancel();
+
+	// 3. /commit/:hash
+	const commitRes = await fetch(`${base}/commit/${commit}`, {
+		headers: authHeaders,
+	});
+	expect(commitRes.status).toBe(200);
+	expect(commitRes.headers.get("cache-control")).toBe(
+		"private, max-age=31536000, immutable"
+	);
+	expect(await commitRes.json()).toMatchObject({
+		success: true,
+		result: { hash: commit, treeHash },
+	});
+
+	// 4. /tree (with limit=1 -> X-Artifacts-Truncated: true + cursor pagination)
+	const treePage1 = await fetch(`${base}/tree?ref=main&limit=1`, {
+		headers: authHeaders,
+	});
+	expect(treePage1.status).toBe(200);
+	expect(treePage1.headers.get("x-artifacts-truncated")).toBe("true");
+	expect(treePage1.headers.get("cache-control")).toBe("no-cache");
+	const treePage1Body = (await treePage1.json()) as {
+		result: { tree_hash: string; truncated: boolean; entries: unknown[] };
+		result_info?: { cursor?: string };
+	};
+	expect(treePage1Body.result.truncated).toBe(true);
+	expect(treePage1Body.result_info?.cursor).toBeDefined();
+
+	const treePage2 = await fetch(
+		`${base}/tree?ref=main&limit=10&cursor=${encodeURIComponent(treePage1Body.result_info?.cursor ?? "")}`,
+		{ headers: authHeaders }
+	);
+	expect(treePage2.status).toBe(200);
+	expect(treePage2.headers.get("cache-control")).toBe(
+		"private, max-age=31536000, immutable"
+	);
+	await treePage2.body?.cancel();
+
+	// 5. /tree/:hash (tree ok, commit resolves to tree, blob -> 422)
+	const treeByCommit = await fetch(`${base}/tree/${commit}`, {
+		headers: authHeaders,
+	});
+	expect(treeByCommit.status).toBe(200);
+	expect(treeByCommit.headers.get("cache-control")).toBe(
+		"private, max-age=31536000, immutable"
+	);
+	await treeByCommit.body?.cancel();
+
+	const treeByBlob = await fetch(`${base}/tree/${blobHash}`, {
+		headers: authHeaders,
+	});
+	expect(treeByBlob.status).toBe(422);
+	expect(await treeByBlob.json()).toMatchObject({
+		success: false,
+		errors: [{ code: 10100 }],
+	});
+
+	// 6. /blob/:hash (GET & HEAD)
+	const blobRes = await fetch(`${base}/blob/${blobHash}`, {
+		headers: authHeaders,
+	});
+	expect(blobRes.status).toBe(200);
+	expect(blobRes.headers.get("content-type")).toBe("application/octet-stream");
+	expect(blobRes.headers.get("cache-control")).toBe(
+		"private, max-age=31536000, immutable"
+	);
+	expect(await blobRes.text()).toBe("hello artifacts\n");
+
+	const blobHead = await fetch(`${base}/blob/${blobHash}`, {
+		method: "HEAD",
+		headers: authHeaders,
+	});
+	expect(blobHead.status).toBe(200);
+	expect(blobHead.headers.get("content-length")).toBe("16");
+	expect(await blobHead.text()).toBe("");
+
+	// 7. /file
+	const fileRes = await fetch(`${base}/file?ref=${commit}&path=hello.txt`, {
+		headers: authHeaders,
+	});
+	expect(fileRes.status).toBe(200);
+	expect(fileRes.headers.get("content-type")).toBe("application/octet-stream");
+	expect(fileRes.headers.get("cache-control")).toBe(
+		"private, max-age=31536000, immutable"
+	);
+	expect(await fileRes.text()).toBe("hello artifacts\n");
+
+	// 8. /raw/:ref/:path (sniffed content type + security headers)
+	const rawRes = await fetch(`${base}/raw/main/hello.txt`, {
+		headers: authHeaders,
+	});
+	expect(rawRes.status).toBe(200);
+	expect(rawRes.headers.get("content-type")).toBe("text/plain;charset=utf-8");
+	expect(rawRes.headers.get("x-content-type-options")).toBe("nosniff");
+	expect(rawRes.headers.get("content-security-policy")).toBe(
+		"default-src 'none'; sandbox"
+	);
+	expect(rawRes.headers.get("cache-control")).toBe("no-cache");
+	expect(await rawRes.text()).toBe("hello artifacts\n");
+
+	// Unknown /content route returns JSON 404 + CORS
+	const unknown = await fetch(`${base}/unknown`, { headers: authHeaders });
+	expect(unknown.status).toBe(404);
+	expect(unknown.headers.get("access-control-allow-origin")).toBe("*");
+	expect(await unknown.json()).toMatchObject({
+		success: false,
+		errors: [{ code: 10200 }],
+	});
+});

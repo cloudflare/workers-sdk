@@ -1629,6 +1629,663 @@ gitApp.post(
 	(c) => c.env.state.gitReceivePack(c.get("repository"), c.req.raw)
 );
 
+const CONTENT_CORS_HEADERS = {
+	"access-control-allow-origin": "*",
+	"access-control-allow-methods": "GET, HEAD, OPTIONS",
+	"access-control-allow-headers":
+		"Authorization, If-None-Match, X-Artifacts-Preview",
+	"access-control-expose-headers":
+		"ETag, Content-Length, Content-Type, Retry-After, X-Artifacts-Truncated",
+	"access-control-max-age": "86400",
+} as const;
+
+const CONTENT_PRIVATE_IMMUTABLE_CACHE_CONTROL =
+	"private, max-age=31536000, immutable";
+const CONTENT_RAW_SECURITY_HEADERS = {
+	"x-content-type-options": "nosniff",
+	"content-security-policy": "default-src 'none'; sandbox",
+} as const;
+const CONTENT_SHA1_RE = /^[0-9a-f]{40}$/;
+const CONTENT_DEFAULT_LOG_LIMIT = 50;
+const CONTENT_MAX_REF_LENGTH = 256;
+const CONTENT_MAX_PATH_LENGTH = 4096;
+
+function applyContentCorsHeaders(headers: Headers): void {
+	for (const [key, value] of Object.entries(CONTENT_CORS_HEADERS)) {
+		headers.set(key, value);
+	}
+	const existingVary = headers.get("vary");
+	if (!existingVary) {
+		headers.set("vary", "Authorization");
+	} else if (
+		!existingVary
+			.split(",")
+			.some((token) => token.trim().toLowerCase() === "authorization")
+	) {
+		headers.set("vary", `${existingVary}, Authorization`);
+	}
+	headers.delete("access-control-allow-credentials");
+}
+
+function contentOk(
+	result: unknown,
+	options?: {
+		headers?: Record<string, string>;
+		resultInfo?: { cursor?: string; per_page: number; count: number };
+	}
+): Response {
+	const headers = new Headers(options?.headers);
+	headers.set("content-type", "application/json; charset=utf-8");
+	applyContentCorsHeaders(headers);
+	const body: Record<string, unknown> = {
+		result,
+		success: true,
+		errors: [],
+		messages: [],
+	};
+	if (options?.resultInfo) {
+		body.result_info = options.resultInfo;
+	}
+	return new Response(JSON.stringify(body), { status: 200, headers });
+}
+
+function contentErr(
+	status: number,
+	code: number,
+	message: string,
+	extraHeaders?: Record<string, string>
+): Response {
+	const headers = new Headers(extraHeaders);
+	headers.set("content-type", "application/json; charset=utf-8");
+	applyContentCorsHeaders(headers);
+	return new Response(
+		JSON.stringify({
+			result: null,
+			success: false,
+			errors: [{ code, message }],
+			messages: [],
+		}),
+		{ status, headers }
+	);
+}
+
+function contentErrorFromThrown(error: unknown): Response {
+	if (error instanceof ArtifactsError) {
+		const status =
+			error.code === "NOT_FOUND"
+				? 404
+				: error.code === "MEMORY_LIMIT"
+					? 413
+					: error.code === "INVALID_INPUT" || error.code === "INVALID_REPO_NAME"
+						? 400
+						: 500;
+		return contentErr(status, error.numericCode, error.message);
+	}
+	return contentErr(
+		500,
+		numericCodes.INTERNAL_ERROR,
+		"An internal error occurred."
+	);
+}
+
+function contentBytes(
+	method: string,
+	bytes: Uint8Array<ArrayBuffer>,
+	type: string,
+	extraHeaders?: Record<string, string>
+): Response {
+	const headers = new Headers(extraHeaders);
+	headers.set("content-type", type);
+	headers.set("content-length", String(bytes.byteLength));
+	applyContentCorsHeaders(headers);
+	return new Response(method === "HEAD" ? null : bytes, {
+		status: 200,
+		headers,
+	});
+}
+
+async function authenticateContentRepo(
+	c: Context<GitAppEnv>
+): Promise<
+	{ ok: true; repository: Repository } | { ok: false; response: Response }
+> {
+	const namespaceParam = c.req.param("namespace") ?? "";
+	const repoParam = c.req.param("repo") ?? "";
+	if (!repoName.test(repoParam)) {
+		return {
+			ok: false,
+			response: contentErr(
+				400,
+				numericCodes.INVALID_INPUT,
+				"Invalid repository name."
+			),
+		};
+	}
+
+	const authHeader = c.req.header("Authorization");
+	const bearerMatch = authHeader?.match(/^Bearer\s+(.+)$/i);
+	if (!bearerMatch?.[1]) {
+		return {
+			ok: false,
+			response: contentErr(401, 10000, "Bearer token required"),
+		};
+	}
+
+	if (namespaceParam !== c.env.namespace) {
+		return {
+			ok: false,
+			response: contentErr(404, numericCodes.NOT_FOUND, "Repository not found"),
+		};
+	}
+
+	let repository: Repository;
+	try {
+		repository = await c.env.state.getRepo(repoParam);
+	} catch (error) {
+		if (error instanceof ArtifactsError && error.code === "NOT_FOUND") {
+			return {
+				ok: false,
+				response: contentErr(
+					404,
+					numericCodes.NOT_FOUND,
+					"Repository not found"
+				),
+			};
+		}
+		throw error;
+	}
+
+	c.set("repository", repository);
+	const valid = await verifyGitToken(c, bearerMatch[1]);
+	if (!valid) {
+		return {
+			ok: false,
+			response: contentErr(401, 10002, "Invalid or expired token"),
+		};
+	}
+
+	return { ok: true, repository };
+}
+
+function parseOptionalIntQuery(
+	raw: string | undefined,
+	name: string,
+	min: number,
+	max: number
+): { ok: true; value: number | undefined } | { ok: false; response: Response } {
+	if (raw === undefined) {
+		return { ok: true, value: undefined };
+	}
+	if (!/^\d+$/.test(raw)) {
+		return {
+			ok: false,
+			response: contentErr(
+				400,
+				numericCodes.INVALID_INPUT,
+				`${name} must be an integer`
+			),
+		};
+	}
+	const parsed = Number(raw);
+	if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
+		return {
+			ok: false,
+			response: contentErr(
+				400,
+				numericCodes.INVALID_INPUT,
+				`${name} must be between ${min} and ${max}`
+			),
+		};
+	}
+	return { ok: true, value: parsed };
+}
+
+const contentApp = new Hono<GitAppEnv>();
+
+contentApp.onError((error) => contentErrorFromThrown(error));
+
+contentApp.use("*", async (c, next) => {
+	if (c.req.method === "OPTIONS") {
+		const headers = new Headers();
+		applyContentCorsHeaders(headers);
+		return new Response(null, { status: 204, headers });
+	}
+	if (c.req.method !== "GET" && c.req.method !== "HEAD") {
+		return contentErr(
+			405,
+			numericCodes.INVALID_INPUT,
+			"Method not allowed; content API is read-only",
+			{ allow: "GET, HEAD, OPTIONS" }
+		);
+	}
+	await next();
+	applyContentCorsHeaders(c.res.headers);
+});
+
+contentApp.get("/:namespace/:repo/refs", async (c) => {
+	const prefix = c.req.query("prefix");
+	if (prefix !== undefined && prefix.length === 0) {
+		return contentErr(
+			400,
+			numericCodes.INVALID_INPUT,
+			"prefix must not be empty"
+		);
+	}
+	const limitParsed = parseOptionalIntQuery(
+		c.req.query("limit"),
+		"limit",
+		1,
+		100
+	);
+	if (!limitParsed.ok) {
+		return limitParsed.response;
+	}
+	const cursor = c.req.query("cursor");
+	const auth = await authenticateContentRepo(c);
+	if (!auth.ok) {
+		return auth.response;
+	}
+	try {
+		const effectiveLimit = limitParsed.value ?? 100;
+		const result = await c.env.state.backend<ListRefsResult>(auth.repository, {
+			action: "listRefs",
+			...(prefix === undefined ? {} : { prefix }),
+			limit: effectiveLimit,
+			...(cursor === undefined ? {} : { cursor }),
+		});
+		return contentOk(
+			{
+				head: result.head,
+				refs: result.refs.map((ref) => ({
+					name: ref.name,
+					short_name: ref.shortName,
+					kind: ref.kind,
+					hash: ref.hash,
+					...(ref.peeledHash === undefined
+						? {}
+						: { peeled_hash: ref.peeledHash }),
+				})),
+			},
+			{
+				headers: { "cache-control": "no-cache" },
+				resultInfo: {
+					...(result.cursor === undefined ? {} : { cursor: result.cursor }),
+					per_page: effectiveLimit,
+					count: result.refs.length,
+				},
+			}
+		);
+	} catch (error) {
+		return contentErrorFromThrown(error);
+	}
+});
+
+contentApp.get("/:namespace/:repo/log", async (c) => {
+	const ref = c.req.query("ref");
+	if (ref !== undefined && ref.length > CONTENT_MAX_REF_LENGTH) {
+		return contentErr(400, numericCodes.INVALID_INPUT, "ref too long");
+	}
+	const rawLimit = c.req.query("limit");
+	let limit: number | undefined;
+	if (rawLimit !== undefined) {
+		if (!/^\d+$/.test(rawLimit) || Number(rawLimit) < 1) {
+			return contentErr(
+				400,
+				numericCodes.INVALID_INPUT,
+				"limit must be a positive integer"
+			);
+		}
+		limit = Math.min(Number(rawLimit), MAX_LOG_LIMIT);
+	}
+	const offsetParsed = parseOptionalIntQuery(
+		c.req.query("offset"),
+		"offset",
+		0,
+		Number.MAX_SAFE_INTEGER
+	);
+	if (!offsetParsed.ok) {
+		return offsetParsed.response;
+	}
+	const auth = await authenticateContentRepo(c);
+	if (!auth.ok) {
+		return auth.response;
+	}
+	try {
+		const effectiveLimit = limit ?? CONTENT_DEFAULT_LOG_LIMIT;
+		const commits = await c.env.state.backend<CommitMetadata[]>(
+			auth.repository,
+			{
+				action: "log",
+				...(ref === undefined ? {} : { ref }),
+				...(limit === undefined ? {} : { limit }),
+				...(offsetParsed.value === undefined
+					? {}
+					: { offset: offsetParsed.value }),
+			}
+		);
+		const isShaRef = ref !== undefined && CONTENT_SHA1_RE.test(ref);
+		const lastCommit = commits.at(-1);
+		const cacheableLog =
+			isShaRef &&
+			lastCommit !== undefined &&
+			(commits.length === effectiveLimit || lastCommit.parents.length === 0);
+		return contentOk(commits, {
+			headers: {
+				"cache-control": cacheableLog
+					? CONTENT_PRIVATE_IMMUTABLE_CACHE_CONTROL
+					: "no-cache",
+			},
+			resultInfo: {
+				per_page: effectiveLimit,
+				count: commits.length,
+			},
+		});
+	} catch (error) {
+		return contentErrorFromThrown(error);
+	}
+});
+
+contentApp.get("/:namespace/:repo/commit/:hash", async (c) => {
+	const hash = c.req.param("hash") ?? "";
+	if (!CONTENT_SHA1_RE.test(hash)) {
+		return contentErr(
+			400,
+			numericCodes.INVALID_INPUT,
+			"hash must be a 40-character lowercase hex SHA-1"
+		);
+	}
+	const auth = await authenticateContentRepo(c);
+	if (!auth.ok) {
+		return auth.response;
+	}
+	try {
+		const commit = await c.env.state.backend<CommitMetadata | null>(
+			auth.repository,
+			{ action: "readCommit", hash }
+		);
+		if (!commit) {
+			return contentErr(404, numericCodes.NOT_FOUND, "Commit not found");
+		}
+		return contentOk(commit, {
+			headers: { "cache-control": CONTENT_PRIVATE_IMMUTABLE_CACHE_CONTROL },
+		});
+	} catch (error) {
+		return contentErrorFromThrown(error);
+	}
+});
+
+contentApp.get("/:namespace/:repo/tree", async (c) => {
+	const ref = c.req.query("ref");
+	if (ref !== undefined && ref.length === 0) {
+		return contentErr(400, numericCodes.INVALID_INPUT, "ref must not be empty");
+	}
+	const path = c.req.query("path");
+	const rawRecursive = c.req.query("recursive");
+	let recursive: boolean | undefined;
+	if (rawRecursive !== undefined) {
+		if (rawRecursive === "true" || rawRecursive === "1") {
+			recursive = true;
+		} else if (rawRecursive === "false" || rawRecursive === "0") {
+			recursive = false;
+		} else {
+			return contentErr(
+				400,
+				numericCodes.INVALID_INPUT,
+				"recursive must be true, false, 1, or 0"
+			);
+		}
+	}
+	const limitParsed = parseOptionalIntQuery(
+		c.req.query("limit"),
+		"limit",
+		1,
+		1000
+	);
+	if (!limitParsed.ok) {
+		return limitParsed.response;
+	}
+	const maxDepthParsed = parseOptionalIntQuery(
+		c.req.query("max_depth"),
+		"max_depth",
+		1,
+		64
+	);
+	if (!maxDepthParsed.ok) {
+		return maxDepthParsed.response;
+	}
+	const cursor = c.req.query("cursor");
+	const auth = await authenticateContentRepo(c);
+	if (!auth.ok) {
+		return auth.response;
+	}
+	try {
+		const effectiveLimit = limitParsed.value ?? 1000;
+		const listing = await c.env.state.backend<TreeListing | null>(
+			auth.repository,
+			{
+				action: "readTreeAtPath",
+				...(ref === undefined ? {} : { ref }),
+				...(path === undefined ? {} : { path }),
+				...(recursive === undefined ? {} : { recursive }),
+				limit: effectiveLimit,
+				...(maxDepthParsed.value === undefined
+					? {}
+					: { maxDepth: maxDepthParsed.value }),
+				...(cursor === undefined ? {} : { cursor }),
+			}
+		);
+		if (!listing) {
+			return contentErr(404, numericCodes.NOT_FOUND, "Tree not found");
+		}
+		const isCursorPage = cursor !== undefined;
+		const isShaRef =
+			!isCursorPage && ref !== undefined && CONTENT_SHA1_RE.test(ref);
+		const treePageCacheable =
+			listing.incomplete !== true &&
+			(isCursorPage || isShaRef) &&
+			!(
+				listing.entries.length === 0 &&
+				(listing.truncated || listing.cursor !== undefined)
+			) &&
+			!(isCursorPage && listing.cursor === cursor);
+		const headers: Record<string, string> = {
+			"cache-control": treePageCacheable
+				? CONTENT_PRIVATE_IMMUTABLE_CACHE_CONTROL
+				: "no-cache",
+		};
+		if (listing.truncated) {
+			headers["x-artifacts-truncated"] = "true";
+		}
+		return contentOk(
+			{
+				tree_hash: listing.treeHash,
+				path: listing.path,
+				truncated: listing.truncated,
+				...(listing.incomplete === undefined
+					? {}
+					: { incomplete: listing.incomplete }),
+				entries: listing.entries,
+			},
+			{
+				headers,
+				resultInfo: {
+					...(listing.cursor === undefined ? {} : { cursor: listing.cursor }),
+					per_page: effectiveLimit,
+					count: listing.entries.length,
+				},
+			}
+		);
+	} catch (error) {
+		return contentErrorFromThrown(error);
+	}
+});
+
+contentApp.get("/:namespace/:repo/tree/:hash", async (c) => {
+	const hash = c.req.param("hash") ?? "";
+	if (!CONTENT_SHA1_RE.test(hash)) {
+		return contentErr(
+			400,
+			numericCodes.INVALID_INPUT,
+			"hash must be a 40-character lowercase hex SHA-1"
+		);
+	}
+	const auth = await authenticateContentRepo(c);
+	if (!auth.ok) {
+		return auth.response;
+	}
+	try {
+		const entries = await c.env.state.backend<TreeEntry[] | null>(
+			auth.repository,
+			{ action: "readTree", hash }
+		);
+		if (!entries) {
+			return contentErr(404, numericCodes.NOT_FOUND, "Tree not found");
+		}
+		return contentOk(entries, {
+			headers: { "cache-control": CONTENT_PRIVATE_IMMUTABLE_CACHE_CONTROL },
+		});
+	} catch (error) {
+		if (error instanceof ArtifactsError && error.code === "INVALID_INPUT") {
+			return contentErr(422, error.numericCode, error.message);
+		}
+		return contentErrorFromThrown(error);
+	}
+});
+
+contentApp.get("/:namespace/:repo/blob/:hash", async (c) => {
+	const hash = c.req.param("hash") ?? "";
+	if (!CONTENT_SHA1_RE.test(hash)) {
+		return contentErr(
+			400,
+			numericCodes.INVALID_INPUT,
+			"hash must be a 40-character lowercase hex SHA-1"
+		);
+	}
+	const auth = await authenticateContentRepo(c);
+	if (!auth.ok) {
+		return auth.response;
+	}
+	try {
+		const blob = await c.env.state.backend<BackendBlob | null>(
+			auth.repository,
+			{ action: "readBlob", hash }
+		);
+		if (!blob) {
+			return contentErr(404, numericCodes.NOT_FOUND, "Blob not found");
+		}
+		return contentBytes(
+			c.req.method,
+			decodeBase64(blob.data),
+			"application/octet-stream",
+			{ "cache-control": CONTENT_PRIVATE_IMMUTABLE_CACHE_CONTROL }
+		);
+	} catch (error) {
+		return contentErrorFromThrown(error);
+	}
+});
+
+contentApp.get("/:namespace/:repo/file", async (c) => {
+	const ref = c.req.query("ref") ?? "";
+	const rawPath = c.req.query("path") ?? "";
+	if (!ref || ref.length > CONTENT_MAX_REF_LENGTH) {
+		return contentErr(
+			400,
+			numericCodes.INVALID_INPUT,
+			"ref query parameter required"
+		);
+	}
+	if (!rawPath || rawPath.length > CONTENT_MAX_PATH_LENGTH) {
+		return contentErr(
+			400,
+			numericCodes.INVALID_INPUT,
+			"path query parameter required"
+		);
+	}
+	const auth = await authenticateContentRepo(c);
+	if (!auth.ok) {
+		return auth.response;
+	}
+	const normalized = normalizePath(rawPath);
+	if (normalized === null) {
+		return contentErr(404, numericCodes.NOT_FOUND, "File not found");
+	}
+	try {
+		const file = await c.env.state.backend<BackendBlob | null>(
+			auth.repository,
+			{ action: "file", ref, path: normalized }
+		);
+		if (!file) {
+			return contentErr(404, numericCodes.NOT_FOUND, "File not found");
+		}
+		const isShaRef = CONTENT_SHA1_RE.test(ref);
+		return contentBytes(
+			c.req.method,
+			decodeBase64(file.data),
+			"application/octet-stream",
+			{
+				"cache-control": isShaRef
+					? CONTENT_PRIVATE_IMMUTABLE_CACHE_CONTROL
+					: "no-cache",
+			}
+		);
+	} catch (error) {
+		return contentErrorFromThrown(error);
+	}
+});
+
+contentApp.get("/:namespace/:repo/raw/:ref/:path{.+}", async (c) => {
+	const ref = c.req.param("ref") ?? "";
+	const rawPath = c.req.param("path") ?? "";
+	if (
+		!ref ||
+		ref.length > CONTENT_MAX_REF_LENGTH ||
+		ref.includes("..") ||
+		ref.includes("@{")
+	) {
+		return contentErr(400, numericCodes.INVALID_INPUT, "invalid ref parameter");
+	}
+	if (
+		!rawPath ||
+		rawPath.length > CONTENT_MAX_PATH_LENGTH ||
+		rawPath
+			.split("/")
+			.some((segment) => segment === "" || segment === "." || segment === "..")
+	) {
+		return contentErr(
+			400,
+			numericCodes.INVALID_INPUT,
+			"invalid path parameter"
+		);
+	}
+	const auth = await authenticateContentRepo(c);
+	if (!auth.ok) {
+		return auth.response;
+	}
+	try {
+		const file = await c.env.state.backend<BackendBlob | null>(
+			auth.repository,
+			{ action: "file", ref, path: rawPath }
+		);
+		if (!file) {
+			return contentErr(404, numericCodes.NOT_FOUND, "File not found");
+		}
+		const bytes = decodeBase64(file.data);
+		const isShaRef = CONTENT_SHA1_RE.test(ref);
+		return contentBytes(c.req.method, bytes, contentType(rawPath, bytes), {
+			...CONTENT_RAW_SECURITY_HEADERS,
+			"cache-control": isShaRef
+				? CONTENT_PRIVATE_IMMUTABLE_CACHE_CONTROL
+				: "no-cache",
+		});
+	} catch (error) {
+		return contentErrorFromThrown(error);
+	}
+});
+
+contentApp.all("*", () => contentErr(404, numericCodes.NOT_FOUND, "Not found"));
+
+gitApp.route("/content", contentApp);
+
 function applyBackendState(repository: Repository, state: BackendState): void {
 	repository.defaultBranch = state.defaultBranch;
 }
