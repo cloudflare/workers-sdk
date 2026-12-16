@@ -14,7 +14,8 @@ const RETRY_INTERVAL = 500;
 export async function waitForDispatchNamespace(
 	accountId: string,
 	namespace: string,
-	scriptName: string
+	scriptName: string,
+	scriptLookup: typeof fetchResult<unknown> = fetchResult
 ): Promise<void> {
 	const resource = `/accounts/${accountId}/workers/dispatch/namespaces/${namespace}/scripts/${scriptName}`;
 	const signal = AbortSignal.timeout(PROPAGATION_TIMEOUT);
@@ -23,7 +24,7 @@ export async function waitForDispatchNamespace(
 	try {
 		for (;;) {
 			try {
-				await fetchResult({}, resource, {}, undefined, signal);
+				await scriptLookup({}, resource, {}, undefined, signal);
 				return;
 			} catch (error) {
 				if (error instanceof APIError && error.code === SCRIPT_NOT_FOUND) {

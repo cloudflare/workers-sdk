@@ -1,29 +1,25 @@
 import { APIError } from "@cloudflare/workers-utils";
-import { beforeEach, it, vi } from "vitest";
-import { fetchResult } from "../../src/cfetch";
+import { it, vi } from "vitest";
 import { waitForDispatchNamespace } from "./wait-for-dispatch-namespace";
-
-vi.mock(import("../../src/cfetch"), () => ({
-	fetchResult: vi.fn(),
-}));
-
-const fetchResultMock = vi.mocked(fetchResult);
-
-beforeEach(() => {
-	fetchResultMock.mockReset();
-});
+import type { fetchResult } from "../../src/cfetch";
 
 it("waits for deploy's script lookup to see the namespace before a script exists", async ({
 	expect,
 }) => {
-	fetchResultMock
+	const scriptLookup = vi
+		.fn<typeof fetchResult>()
 		.mockRejectedValueOnce(apiError(100119))
 		.mockRejectedValueOnce(apiError(10092));
 
-	await waitForDispatchNamespace("account", "namespace", "script");
+	await waitForDispatchNamespace(
+		"account",
+		"namespace",
+		"script",
+		scriptLookup
+	);
 
-	expect(fetchResultMock).toHaveBeenCalledTimes(2);
-	expect(fetchResultMock).toHaveBeenLastCalledWith(
+	expect(scriptLookup).toHaveBeenCalledTimes(2);
+	expect(scriptLookup).toHaveBeenLastCalledWith(
 		{},
 		"/accounts/account/workers/dispatch/namespaces/namespace/scripts/script",
 		{},
@@ -33,23 +29,30 @@ it("waits for deploy's script lookup to see the namespace before a script exists
 });
 
 it("allows the script lookup to succeed immediately", async ({ expect }) => {
-	fetchResultMock.mockResolvedValueOnce({ id: "script" });
+	const scriptLookup = vi
+		.fn<typeof fetchResult>()
+		.mockResolvedValueOnce({ id: "script" });
 
-	await waitForDispatchNamespace("account", "namespace", "script");
+	await waitForDispatchNamespace(
+		"account",
+		"namespace",
+		"script",
+		scriptLookup
+	);
 
-	expect(fetchResultMock).toHaveBeenCalledTimes(1);
+	expect(scriptLookup).toHaveBeenCalledTimes(1);
 });
 
 it("surfaces API errors unrelated to namespace propagation", async ({
 	expect,
 }) => {
 	const error = apiError(10000);
-	fetchResultMock.mockRejectedValueOnce(error);
+	const scriptLookup = vi.fn<typeof fetchResult>().mockRejectedValueOnce(error);
 
 	await expect(
-		waitForDispatchNamespace("account", "namespace", "script")
+		waitForDispatchNamespace("account", "namespace", "script", scriptLookup)
 	).rejects.toBe(error);
-	expect(fetchResultMock).toHaveBeenCalledTimes(1);
+	expect(scriptLookup).toHaveBeenCalledTimes(1);
 });
 
 function apiError(code: number) {
