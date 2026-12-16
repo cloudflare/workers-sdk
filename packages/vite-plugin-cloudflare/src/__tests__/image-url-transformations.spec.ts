@@ -135,6 +135,17 @@ describe.each(["worker", "assets-only"] as const)(
 					200
 				);
 				expect(sameHost.headers.get("cf-resized")).toBe("internal=ok/m");
+
+				// Other origins are still checked against allowed_origins
+				const otherOrigin = await fetch(
+					new URL(
+						"/cdn-cgi/image/width=50/https://other.example.net/image.png",
+						url
+					)
+				);
+				const otherOriginBody = await otherOrigin.text();
+				expect(otherOrigin.status).toBe(403);
+				expect(otherOriginBody).toContain("ERROR 9401");
 			}
 		);
 
