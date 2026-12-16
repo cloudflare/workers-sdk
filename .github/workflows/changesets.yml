@@ -1,18 +1,13 @@
-name: Handle Changesets
+name: Publish Version Packages
 
 on:
-  push:
-    branches:
-      - main
-
-concurrency:
-  group: changesets-main
-  queue: max
+  pull_request:
+    types: [closed]
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
-  id-token: write
   contents: read
-  # note: no write permissions are needed since the workflow uses GH_ACCESS_TOKEN instead of GITHUB_TOKEN
 
 env:
   # This workflow only builds and publishes — it never runs Playwright tests.
@@ -20,20 +15,80 @@ env:
   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
 
 jobs:
+  dispatch:
+    if: >-
+      github.repository == 'cloudflare/workers-sdk' &&
+      github.event_name == 'pull_request' && github.event.pull_request.merged &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == 'workers-devprod' &&
+      github.event.pull_request.head.ref == 'changeset-release/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version-file: package.json
+
+      - name: Dispatch publication at the verified PR head for npm provenance
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ github.event.pull_request.head.sha }}
+          RELEASE_MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          node tools/deployments/release-candidate.ts dispatch "$PR_NUMBER" "$CANDIDATE"
+
+      - name: Alert on failed dispatch
+        if: failure()
+        run: node tools/deployments/alert-on-error.ts
+        env:
+          JOB_STATUS: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TOKEN: ${{ secrets.STATUS_BOT_SECRET }}
+
   release:
-    if: ${{ github.repository_owner == 'cloudflare' }}
-    name: Handle Changesets
+    if: >-
+      github.repository == 'cloudflare/workers-sdk' && github.event_name == 'workflow_dispatch' &&
+      github.actor_id == '41898282' && startsWith(github.ref, 'refs/tags/workers-sdk-candidates/') &&
+      endsWith(github.ref, github.sha)
+    name: Publish the tested candidate
     runs-on: macos-latest-large
+    concurrency:
+      group: changesets-main
+      queue: max
+    permissions:
+      id-token: write
+      contents: read
+      actions: read
+      pull-requests: read
     steps:
       - name: Checkout Repo
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
-          token: ${{ secrets.GH_ACCESS_TOKEN }}
           persist-credentials: true
-          # Pull in more history to cover the changeset commits
           fetch-depth: 500
 
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version-file: package.json
+
+      - name: Verify the merged candidate and check for a previous publication
+        id: verified
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node tools/deployments/release-candidate.ts verify "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+
       - name: Install Dependencies
+        if: steps.verified.outputs.merge != ''
         # Defense in depth: do not pass Turbo remote cache credentials, so
         # release builds rebuild every task from source rather than restoring
         # from a (potentially poisoned) cache. The install action never caches
@@ -47,26 +102,27 @@ jobs:
 
       # OIDC authentication for npm dist-tag requires npm >=11.21.0 (11.x).
       - name: Install npm with trusted dist-tag support
+        if: steps.verified.outputs.merge != ''
         run: |
           pnpm add --global npm@11.21.2
           pnpm bin --global >> "$GITHUB_PATH"
 
       - name: Check npm version
+        if: steps.verified.outputs.merge != ''
         run: node tools/deployments/check-npm-version.ts
 
       - name: Check the changesets
-        run: node tools/deployments/validate-changesets.ts
+        if: steps.verified.outputs.merge != ''
+        run: node tools/deployments/validate-changesets.ts --require-empty
 
-      - name: Create Version PR or Publish to NPM
+      - name: Publish to npm
+        if: steps.verified.outputs.merge != ''
         id: changesets
-        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        uses: changesets/action/publish@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
-          github-token: ${{ secrets.GH_ACCESS_TOKEN }}
-          push-with-git-cli: false
           push-git-tags: false
           create-github-releases: false
-          version-script: node tools/deployments/changeset-version.ts
-          publish-script: node tools/deployments/publish-packages.ts
+          script: node tools/deployments/publish-packages.ts
         env:
           CI_OS: ${{ runner.os }}
           SOURCEMAPS: "false"
@@ -88,6 +144,7 @@ jobs:
       # builds native modules (tree-sitter) that are not compatible with
       # Node 24's C++20 requirement for V8 headers.
       - name: Switch to Node 22 for non-npm package deployments
+        if: steps.changesets.outputs.published == 'true'
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
           node-version-file: package.json
@@ -98,6 +155,7 @@ jobs:
         run: node tools/deployments/deploy-non-npm-packages.ts
         env:
           GITHUB_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
+          RELEASE_MERGE_SHA: ${{ steps.verified.outputs.merge }}
           PUBLISHED_PACKAGES: ${{ steps.changesets.outputs.published-packages }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           WORKERS_NEW_CLOUDFLARE_ACCOUNT_ID: ${{ secrets.WORKERS_NEW_CLOUDFLARE_ACCOUNT_ID }}
@@ -113,7 +171,15 @@ jobs:
         run: node tools/deployments/finalize-github-releases.ts
         env:
           GITHUB_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
+          RELEASE_MERGE_SHA: ${{ steps.verified.outputs.merge }}
           PUBLISHED_PACKAGES: ${{ steps.deploy.outputs.release-packages }}
+
+      - name: Record successful publication
+        if: success() && steps.verified.outputs.merge != ''
+        run: node tools/deployments/release-candidate.ts complete
+        env:
+          GITHUB_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
+          RELEASE_MERGE_SHA: ${{ steps.verified.outputs.merge }}
 
       - name: Send Alert
         if: always()
@@ -121,7 +187,7 @@ jobs:
         env:
           PUBLISH_STATUS: ${{ steps.changesets.outcome }}
           RELEASE_STATUS: ${{ steps.finalize.outcome }}
-          HAS_CHANGESETS: ${{ steps.changesets.outputs.has-changesets }}
+          JOB_STATUS: ${{ job.status }}
           DEPLOYMENT_STATUS: ${{ steps.deploy.outputs.status }}
           DEPLOY_STEP_STATUS: ${{ steps.deploy.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

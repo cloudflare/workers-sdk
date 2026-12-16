@@ -1,4 +1,8 @@
-import { createGitHubReleaseRequest, encodeRef } from "./github-release-api.ts";
+import {
+	createGitHubReleaseRequest,
+	encodeRef,
+	releaseOrderSha,
+} from "./github-release-api.ts";
 import type { UpdatedPackage } from "./deploy-non-npm-packages.ts";
 import type { GitHubReleaseContext } from "./github-release-api.ts";
 
@@ -17,11 +21,12 @@ export function createDeploymentJournal(
 	context: GitHubReleaseContext
 ): DeploymentJournal {
 	const request = createGitHubReleaseRequest(context);
+	const attemptSha = context.mergeSha ?? context.sha;
 	function successRef({ name, version }: UpdatedPackage) {
 		return `tags/workers-sdk-deployments/${name}/versions/${version}`;
 	}
-	async function writeRef(ref: string) {
-		await request("git/refs", { ref: `refs/${ref}`, sha: context.sha });
+	async function writeRef(ref: string, sha: string) {
+		await request("git/refs", { ref: `refs/${ref}`, sha });
 	}
 	return {
 		async prepare(pkg) {
@@ -36,19 +41,19 @@ export function createDeploymentJournal(
 				const latest =
 					response.ok &&
 					((await response.json()) as { object: { sha: string } }).object
-						.sha === object.sha;
+						.sha === (await releaseOrderSha(context, object.sha));
 				return { state: "deployed", sha: object.sha, latest };
 			}
 			if (!response.ok) {
-				await writeRef(attemptRef);
+				await writeRef(attemptRef, attemptSha);
 				return { state: "deploy" };
 			}
 			const { object } = (await response.json()) as { object: { sha: string } };
-			if (object.sha === context.sha) {
+			if (object.sha === attemptSha) {
 				return { state: "deploy" };
 			}
 			const comparison = await request(
-				`compare/${object.sha}...${context.sha}?per_page=1`
+				`compare/${object.sha}...${attemptSha}?per_page=1`
 			);
 			if (!comparison.ok) {
 				throw new Error(
@@ -66,13 +71,13 @@ export function createDeploymentJournal(
 			}
 			await request(
 				`git/refs/${encodedRef}`,
-				{ sha: context.sha, force: false },
+				{ sha: attemptSha, force: false },
 				"PATCH"
 			);
 			return { state: "deploy" };
 		},
 		async complete(pkg) {
-			await writeRef(successRef(pkg));
+			await writeRef(successRef(pkg), context.sha);
 		},
 	};
 }

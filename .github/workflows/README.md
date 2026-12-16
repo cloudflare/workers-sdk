@@ -157,19 +157,22 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
 
 ## Main branch actions
 
-### Handle Changesets (changesets.yml)
+### Prepare Release (prepare-release.yml)
 
-Runs are queued so Version PR updates cannot race on the action's temporary branch and publishing runs do not overlap.
+1. Run **Prepare Release** on `main` in GitHub Actions. With no pending releases, nothing is opened or published. Otherwise Changesets creates or refreshes the **Version Packages** PR on `changeset-release/main`. Ordinary merges never move the candidate.
+2. Review the cutoff, the generated changes and the link to later changes in the PR description. Release CI (including remote E2E tests) checks out the PR head, not GitHub's simulated merge with a moving base. Use `ci:run-remote-tests` on individual PRs for earlier feedback.
+3. After CI passes, have a Wrangler team member approve the current commit and squash merge. **Merging is the publish decision.** Closing without merging publishes nothing. For a missing fix or conflict, land the fix on `main` and prepare again. Do not update the branch by hand. A refresh temporarily makes the PR a draft, dismisses stale approvals and requires new CI and review, even at the same cutoff.
 
-- Triggers
-  - Commits merged to the `main` branch, on the Cloudflare fork.
-- Actions
-  - If there are changeset in the working directory, create or update a "Version Packages" PR to prep for a release.
-  - If there are no changesets, release any packages that have a bump to their version in this change.
-    - Public packages are deployed to npm
-    - Private packages will run their `deploy` script, if they have one.
+For example, prepare A+B, then merge C to `main` during CI. Merging Version Packages publishes A+B; C remains pending for the next preparation. There is no need to freeze `main`.
+
+### Publish Version Packages (changesets.yml)
+
+- **Source:** Preparation compares the signed bot commit's parent and tree to the starting snapshot and the locally generated tree. It records `workers-sdk-candidates/<PR>/<head>` as a lightweight tag. On merge we verify the repository, author, PR, head, tag, preparation run and reviews before dispatching `changesets.yml` at that tag. A checkout alone would leave npm provenance pointing at the squash. The dispatched job verifies again before publishing. The workflow filename remains the npm trusted publisher.
+- **Ordering:** Preparation and publication share the `changesets-main` queue. A successful run records `workers-sdk-published/<head>` pointing to the corresponding squash commit on `main`. Deployment attempts and Latest comparisons use this main-branch order; package tags and successful deployment records identify the tested source. Historical releases used the same commit for both.
+- **Recovery:** If preparation fails, inspect the draft and prepare again. If dispatch or publication fails, check the alert and rerun the failed workflow on its original event. Do not prepare a replacement after merging. An unfinished publication blocks the next release, not ordinary PRs. A completed one is a no-op on rerun.
+- **Cutover:** Finish the last old-style publication first. Refresh any existing Version Packages PR before merging it. Keep the candidate and publication tag namespaces restricted to release automation. The release account needs permission to update PRs, dismiss stale reviews and create tags. Keep required CI and Codeowners approval enabled; do not require the release branch to be updated with later commits on `main`.
 - Tiered publishing
-  - Instead of `changeset publish`, the `publish-script` input runs `tools/deployments/publish-packages.ts`.
+  - Instead of `changeset publish`, the `changesets/action/publish` sub-action runs `tools/deployments/publish-packages.ts`.
   - The script builds the workspace before attempting to publish. Version PR updates do not invoke the publish script, and `--dry-run` skips the build.
   - Each package is published under a dist-tag derived from its version: stable versions use `latest`, while prereleases use their first prerelease identifier (for example, both `5.0.0-beta` and `5.0.0-beta.1` use `beta`).
   - After publishing all tiers, `rc` versions also receive the `beta` dist-tag, so users installing `@beta` follow the release candidates. This step runs for already published versions too, allowing a failed tag update to be retried without republishing. Matching tags are skipped, and an older release retry will not move `beta` backwards or override a newer `rc`. The versions must propagate before adding the tag, including those in the final tier. A tag update failure stops the release before Git tags are created.
