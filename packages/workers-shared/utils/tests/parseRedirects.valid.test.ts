@@ -438,3 +438,44 @@ test("parseRedirects should support custom limits", ({ expect }) => {
 	expect(result.rules.length).toBe(2200);
 	expect(result.invalid.length).toBe(0);
 });
+
+test("parseRedirects should not move a query or fragment into the host", ({
+	expect,
+}) => {
+	const input = `
+  /a https://example.com?utm=1
+  /b https://example.com#section
+  /c https://example.com/?utm=1
+  /d https://example.com#section?not-a-query
+`;
+	const result = parseRedirects(input);
+	expect(result).toEqual({
+		rules: [
+			{
+				from: "/a",
+				status: 302,
+				to: "https://example.com/?utm=1",
+				lineNumber: 2,
+			},
+			{
+				from: "/b",
+				status: 302,
+				to: "https://example.com/#section",
+				lineNumber: 3,
+			},
+			{
+				from: "/c",
+				status: 302,
+				to: "https://example.com/?utm=1",
+				lineNumber: 4,
+			},
+			{
+				from: "/d",
+				status: 302,
+				to: "https://example.com/#section?not-a-query",
+				lineNumber: 5,
+			},
+		],
+		invalid: [],
+	});
+});

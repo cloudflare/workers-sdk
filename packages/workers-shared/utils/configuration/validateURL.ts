@@ -12,7 +12,10 @@ export const extractPathname = (
 	}`;
 };
 
-const URL_REGEX = /^https:\/\/+(?<host>[^/]+)\/?(?<path>.*)/;
+// The host stops at the first "/", "?" or "#". Without the "?" and "#" the query string or fragment of a
+// target like https://example.com?utm=1 was captured as part of the host, and the path that followed it was
+// empty, so the redirect went out as https://example.com?utm=1/ - a trailing slash after the query.
+const URL_REGEX = /^https:\/\/+(?<host>[^/?#]+)\/?(?<path>.*)/;
 const HOST_WITH_PORT_REGEX = /.*:\d+$/;
 const PATH_REGEX = /^\//;
 
