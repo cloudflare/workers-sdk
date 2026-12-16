@@ -69,6 +69,10 @@ export async function mergeDailyRelease(
 	target: ReleaseTarget,
 	{ token, loadDiff, wait }: ApprovalOptions
 ) {
+	assert(
+		/^[1-9]\d*\/1$/.test(preparation),
+		"Only the first preparation attempt may merge automatically"
+	);
 	const candidate = await inspectDailyRelease(context, preparation, loadDiff);
 	assert.deepStrictEqual(
 		candidate,
