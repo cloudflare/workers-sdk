@@ -1,3 +1,4 @@
+import { getCloudflareApiEnvironmentFromEnv } from "@cloudflare/workers-utils";
 import { fetchResult } from "../../cfetch";
 import type { ComplianceConfig } from "@cloudflare/workers-utils";
 
@@ -6,6 +7,8 @@ type R2Warehouse = {
 	name: string;
 	bucket: string;
 	status: "active" | "inactive";
+	jurisdiction?: string;
+	catalog_uri?: string;
 };
 
 /**
@@ -28,23 +31,66 @@ export async function getR2Catalog(
 type R2WarehouseEnableResponse = {
 	id: string;
 	name: string;
+	catalog_uri?: string;
+};
+
+export type R2CatalogEnableOptions = {
+	/** Data-locality jurisdiction, such as `fedramp`. Omitted means `default`. */
+	jurisdiction?: string;
+	/** API token the service validates against the bucket and stores as the maintenance credential. */
+	token?: string;
 };
 
 /**
  * Activate the R2 bucket as an Iceberg warehouse
+ *
+ * @param options - Optional jurisdiction and token. Without them, no request body is sent.
  */
 export async function enableR2Catalog(
 	complianceConfig: ComplianceConfig,
 	accountId: string,
-	bucketName: string
+	bucketName: string,
+	options: R2CatalogEnableOptions = {}
 ): Promise<R2WarehouseEnableResponse> {
+	const { jurisdiction, token } = options;
+	const hasBody = jurisdiction !== undefined || token !== undefined;
 	return await fetchResult(
 		complianceConfig,
 		`/accounts/${accountId}/r2-catalog/${bucketName}/enable`,
-		{
-			method: "POST",
-		}
+		hasBody
+			? {
+					method: "POST",
+					body: JSON.stringify({
+						jurisdiction,
+						credential: token === undefined ? undefined : { token },
+					}),
+					headers: {
+						"Content-Type": "application/json",
+					},
+				}
+			: { method: "POST" }
 	);
+}
+
+/**
+ * Pick the Iceberg REST catalog URI to show for a warehouse.
+ *
+ * @param catalogUri - `catalog_uri` from the API response, when present.
+ * @param warehouseName - Warehouse name (`{accountTag}_{bucket}`), used to build the fallback URI.
+ * @returns The API's URI, or one built from the retail catalog hostname when the API omits it.
+ */
+export function resolveCatalogUri(
+	catalogUri: string | undefined,
+	warehouseName: string
+): string {
+	if (catalogUri) {
+		return catalogUri;
+	}
+	const host =
+		getCloudflareApiEnvironmentFromEnv() === "staging"
+			? "catalog-staging.cloudflarestorage.com"
+			: "catalog.cloudflarestorage.com";
+	return `https://${host}/${warehouseName.replace("_", "/")}`;
 }
 
 /**

@@ -1,8 +1,4 @@
-import {
-	APIError,
-	getCloudflareApiEnvironmentFromEnv,
-	UserError,
-} from "@cloudflare/workers-utils";
+import { APIError, UserError } from "@cloudflare/workers-utils";
 import {
 	createAlias,
 	createCommand,
@@ -22,6 +18,7 @@ import {
 	enableR2CatalogTableCompaction,
 	enableR2CatalogTableSnapshotExpiration,
 	getR2Catalog,
+	resolveCatalogUri,
 	upsertR2CatalogCredential,
 } from "../r2/helpers/catalog";
 import { requireAuth } from "../user";
@@ -90,19 +87,29 @@ export const basinCatalogEnableCommand = createCommand({
 			type: "string",
 			demandOption: true,
 		},
+		jurisdiction: {
+			describe:
+				"The jurisdiction of the bucket, such as 'fedramp'. Set on first enable and cannot change. Requires the token argument.",
+			alias: "J",
+			requiresArg: true,
+			type: "string",
+			implies: "token",
+		},
+		token: {
+			describe:
+				"A Cloudflare API token with access to the bucket, stored for catalog maintenance jobs. Required when setting the jurisdiction argument.",
+			requiresArg: true,
+			type: "string",
+		},
 	},
 	async handler(args, { config }) {
 		const accountId = await requireAuth(config);
-		const response = await enableR2Catalog(config, accountId, args.bucket);
+		const response = await enableR2Catalog(config, accountId, args.bucket, {
+			jurisdiction: args.jurisdiction,
+			token: args.token,
+		});
 
-		let catalogHost: string;
-		const env = getCloudflareApiEnvironmentFromEnv();
-		const path = response.name.replace("_", "/");
-		if (env === "staging") {
-			catalogHost = `https://catalog-staging.cloudflarestorage.com/${path}`;
-		} else {
-			catalogHost = `https://catalog.cloudflarestorage.com/${path}`;
-		}
+		const catalogHost = resolveCatalogUri(response.catalog_uri, response.name);
 
 		logger.log(
 			`✨ Successfully enabled Basin Catalog on bucket '${args.bucket}'.
@@ -184,18 +191,10 @@ export const basinCatalogGetCommand = createCommand({
 		try {
 			const catalog = await getR2Catalog(config, accountId, args.bucket);
 
-			const env = getCloudflareApiEnvironmentFromEnv();
-			let catalogHost: string;
-			const path = catalog.name.replace("_", "/");
-			if (env === "staging") {
-				catalogHost = `https://catalog-staging.cloudflarestorage.com/${path}`;
-			} else {
-				catalogHost = `https://catalog.cloudflarestorage.com/${path}`;
-			}
-
 			const output = {
-				"Catalog URI": catalogHost,
+				"Catalog URI": resolveCatalogUri(catalog.catalog_uri, catalog.name),
 				Warehouse: catalog.name,
+				...(catalog.jurisdiction && { Jurisdiction: catalog.jurisdiction }),
 				Status: catalog.status,
 			};
 
