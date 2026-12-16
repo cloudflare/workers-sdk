@@ -2,6 +2,7 @@ import { execSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { removeDirSync } from "@cloudflare/workers-utils";
 import { createServer } from "vite";
 import { afterAll, beforeAll, test } from "vitest";
 
@@ -58,12 +59,17 @@ export default defineConfig({
 });
 `
 	);
-	execSync("npm install --no-audit --no-fund cf@1.0.0-beta.17 @aws-sdk/client-dynamodb@3.1081.0", {
-		cwd: root,
-		stdio: "pipe",
-	});
+	execSync(
+		"npm install --no-audit --no-fund cf@1.0.0-beta.17 @aws-sdk/client-dynamodb@3.1081.0",
+		{
+			cwd: root,
+			stdio: "pipe",
+		}
+	);
 	// Use the locally built plugin and Vite
-	fs.mkdirSync(path.join(root, "node_modules/@cloudflare"), { recursive: true });
+	fs.mkdirSync(path.join(root, "node_modules/@cloudflare"), {
+		recursive: true,
+	});
 	fs.symlinkSync(
 		path.resolve(__dirname, "../.."),
 		path.join(root, "node_modules/@cloudflare/vite-plugin"),
@@ -77,7 +83,7 @@ export default defineConfig({
 }, 240_000);
 
 afterAll(() => {
-	fs.rmSync(root, { recursive: true, force: true });
+	removeDirSync(root);
 });
 
 test("a Worker can construct an AWS SDK v3 client in dev", async ({
