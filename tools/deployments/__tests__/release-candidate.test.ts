@@ -1,10 +1,11 @@
-import { describe, it } from "vitest";
+import { describe, it, vi } from "vitest";
 import {
 	beforePreparation,
 	dispatchPublication,
 	recordCandidate,
 	verifyPublication,
 } from "../release-candidate";
+import { checkReleaseGates, reviewDailyRelease } from "../release-review";
 import type { VersionPR } from "../release-candidate";
 
 const repository = "cloudflare/workers-sdk";
@@ -19,6 +20,8 @@ function setup() {
 		number: 42,
 		state: "open",
 		draft: true,
+		labels: [],
+		mergeable: true,
 		user: { login: "workers-devprod" },
 		base: { ref: "main" },
 		head: {
@@ -59,6 +62,23 @@ function setup() {
 		{ path: ".github/workflows/changesets.yml" },
 		{ path: run.path },
 	];
+	const required = [
+		"Tests",
+		"Checks",
+		"Check",
+		"C3 E2E (npm, Linux) - cli",
+		"Wrangler E2E (Linux, shard 1/4)",
+		"Vite Plugin E2E (Linux)",
+		"Vite Plugin Playground (ubuntu-latest, vite-8)",
+		"Local Explorer UI E2E",
+	].map((name) => ({ context: name, integration_id: 15368 }));
+	const checks = required.map((rule) => ({
+		name: rule.context,
+		app: { id: rule.integration_id },
+		head_sha: head,
+		status: "completed",
+		conclusion: rule.context === "Check" ? "skipped" : "success",
+	}));
 	const fetchImpl: typeof fetch = async (input, init) => {
 		const url = new URL(String(input));
 		const path = url.pathname.slice(`/repos/${repository}/`.length);
@@ -85,6 +105,24 @@ function setup() {
 				return Response.json(pr);
 			case "pulls/42/reviews":
 				return Response.json(reviews);
+			case "rules/branches/main":
+				return Response.json([
+					{
+						type: "pull_request",
+						parameters: { require_code_owner_review: true },
+					},
+					{
+						type: "required_status_checks",
+						parameters: { required_status_checks: required },
+					},
+				]);
+			case `commits/${head}/check-runs`: {
+				const start = (Number(url.searchParams.get("page")) - 1) * 100;
+				return Response.json({
+					check_runs: checks.slice(start, start + 100),
+					total_count: checks.length,
+				});
+			}
 			case `commits/${head}`:
 				return Response.json(commit);
 			case "actions/runs/123/attempts/2":
@@ -113,7 +151,19 @@ function setup() {
 		pr.merge_commit_sha = squash;
 		refs.set(tag, head);
 	}
-	return { context, pr, commit, refs, reviews, run, writes, merge, workflows };
+	return {
+		context,
+		pr,
+		commit,
+		refs,
+		reviews,
+		run,
+		writes,
+		merge,
+		workflows,
+		required,
+		checks,
+	};
 }
 
 describe("Prepare Release", () => {
@@ -121,9 +171,9 @@ describe("Prepare Release", () => {
 		expect,
 	}) => {
 		const { context, reviews, writes } = setup();
-		expect((await beforePreparation({ ...context, sha: later }))?.number).toBe(
-			42
-		);
+		expect(
+			(await beforePreparation({ ...context, sha: later })).open?.number
+		).toBe(42);
 		reviews[0].commit_id = "old";
 		await recordCandidate(context, 42, "123/2", "generated");
 		expect(writes.map(({ path }) => path)).toEqual([
@@ -137,6 +187,26 @@ describe("Prepare Release", () => {
 		expect(body).toContain("# Releases\n\n## wrangler@1.2.3");
 		expect(body).not.toContain("update this PR automatically");
 		expect(writes[2].body).toEqual({ ref: `refs/tags/${tag}`, sha: head });
+	});
+
+	it("refreshes yesterday's PR unless a maintainer holds it", async ({
+		expect,
+	}) => {
+		const { context, pr, writes } = setup();
+		const next = { ...context, sha: later };
+		await expect(beforePreparation(next, "schedule")).resolves.toEqual({
+			prepare: true,
+			open: pr,
+		});
+		pr.labels.push({ name: "release:hold" });
+		await expect(beforePreparation(next, "schedule")).resolves.toEqual({
+			prepare: false,
+			open: pr,
+		});
+		await expect(beforePreparation(next, "workflow_dispatch")).resolves.toEqual(
+			{ prepare: true, open: pr }
+		);
+		expect(writes).toEqual([]);
 	});
 
 	it.for(["parent", "tree", "run", "signature", "draft"])(
@@ -173,8 +243,141 @@ describe("Prepare Release", () => {
 		workflows.pop();
 		await expect(
 			beforePreparation({ ...context, sha: squash })
-		).resolves.toBeUndefined();
+		).resolves.toEqual({ prepare: true, open: undefined });
 	});
+});
+
+function daily() {
+	const fixture = setup();
+	fixture.pr.draft = false;
+	fixture.run.event = "schedule";
+	fixture.refs.set(tag, head);
+	fixture.reviews.length = 0;
+	const loadDiff = vi.fn(() => ({ changesets: 2, packages: 3 }));
+	return { ...fixture, loadDiff, target: { number: fixture.pr.number, head } };
+}
+
+describe("daily release recommendation", () => {
+	it("reports on the exact scheduled candidate, reads all check pages, and makes no writes", async ({
+		expect,
+	}) => {
+		const { context, checks, loadDiff, writes, target } = daily();
+		checks.unshift(
+			...Array.from({ length: 100 }, () => ({
+				...checks[0],
+				name: "unrelated",
+			}))
+		);
+		await expect(
+			reviewDailyRelease(context, "123/2", loadDiff)
+		).resolves.toEqual(target);
+		expect(loadDiff).toHaveBeenCalledWith(base, head);
+		expect(writes).toEqual([]);
+	});
+
+	it.for(["manual", "held", "closed", "earlier attempt"])(
+		"never recommends a %s candidate",
+		async (reason, { expect }) => {
+			const { context, run, pr, loadDiff, writes } = daily();
+			if (reason === "manual") {
+				run.event = "workflow_dispatch";
+				await expect(
+					reviewDailyRelease(context, "123/2", loadDiff)
+				).rejects.toThrow("daily preparation");
+			} else {
+				if (reason === "held") {
+					pr.labels.push({ name: "Release:Hold" });
+				}
+				if (reason === "closed") {
+					pr.state = "closed";
+				}
+				await expect(
+					reviewDailyRelease(
+						context,
+						reason === "earlier attempt" ? "123/1" : "123/2",
+						loadDiff
+					)
+				).resolves.toBeUndefined();
+			}
+			expect(loadDiff).not.toHaveBeenCalled();
+			expect(writes).toEqual([]);
+		}
+	);
+
+	it.for(["missing", "pending", "wrong SHA", "wrong app"])(
+		"waits for a %s check instead of assuming success",
+		async (reason, { expect }) => {
+			const { context, checks, target } = daily();
+			switch (reason) {
+				case "missing":
+					checks.shift();
+					break;
+				case "pending":
+					checks[0].status = "queued";
+					break;
+				case "wrong SHA":
+					checks[0].head_sha = later;
+					break;
+				case "wrong app":
+					checks[0].app.id = 1;
+					break;
+			}
+			await expect(checkReleaseGates(context, target)).resolves.toMatchObject({
+				pending: ["Tests"],
+			});
+		}
+	);
+
+	it.for(["failure", "cancelled", "skipped", "neutral"])(
+		"rejects %s for required CI even if another check has passed",
+		async (conclusion, { expect }) => {
+			const { context, checks, target } = daily();
+			checks.push({ ...checks[0], conclusion });
+			await expect(checkReleaseGates(context, target)).rejects.toThrow(
+				`Tests: ${conclusion}`
+			);
+		}
+	);
+
+	it.for([
+		"draft",
+		"conflict",
+		"refresh",
+		"hold",
+		"review",
+		"removed E2E rule",
+	])(
+		"blocks on a %s discovered after verifying the diff",
+		async (reason, { expect }) => {
+			const { context, pr, reviews, required, target } = daily();
+			switch (reason) {
+				case "draft":
+					pr.draft = true;
+					break;
+				case "conflict":
+					pr.mergeable = false;
+					break;
+				case "refresh":
+					pr.head.sha = later;
+					break;
+				case "hold":
+					pr.labels.push({ name: "release:hold" });
+					break;
+				case "review":
+					reviews.push({
+						id: 9,
+						user: { login: "maintainer" },
+						state: "CHANGES_REQUESTED",
+						commit_id: head,
+					});
+					break;
+				case "removed E2E rule":
+					required.pop();
+					break;
+			}
+			await expect(checkReleaseGates(context, target)).rejects.toThrow();
+		}
+	);
 });
 
 describe("Publish Version Packages", () => {
@@ -272,7 +475,10 @@ describe("Publish Version Packages", () => {
 		});
 		refs.set(`workers-sdk-published/${head}`, squash);
 		await expect(verifyPublication(retry, 42)).resolves.toBeUndefined();
-		await expect(beforePreparation(next)).resolves.toBeUndefined();
+		await expect(beforePreparation(next)).resolves.toEqual({
+			prepare: true,
+			open: undefined,
+		});
 		await expect(beforePreparation({ ...context, sha: later })).rejects.toThrow(
 			"Outdated snapshot"
 		);
