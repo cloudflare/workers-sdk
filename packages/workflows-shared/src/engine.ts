@@ -1632,6 +1632,23 @@ export class Engine extends DurableObject<Env, EngineProps> {
 		void this.init(accountId, workflow, version, instance, event);
 	}
 
+	/**
+	 * Wakes the instance when a priority queue entry (sleep, retry or timeout)
+	 * is due. The in-memory timers that were waiting on it are lost whenever the
+	 * runtime restarts, so this re-runs `init()`, which replays the instance up
+	 * to where it was waiting. `init()` is a no-op if the instance is already
+	 * running, paused or finished.
+	 */
+	async alarm(): Promise<void> {
+		const metadata =
+			await this.ctx.storage.get<InstanceMetadata>(INSTANCE_METADATA);
+		if (metadata === undefined) {
+			return;
+		}
+		const { accountId, workflow, version, instance, event } = metadata;
+		await this.init(accountId, workflow, version, instance, event);
+	}
+
 	async hasInstance(): Promise<boolean> {
 		// INSTANCE_METADATA is written exactly once, by the first init() for this
 		// id, so its presence is the durable marker that the instance exists.

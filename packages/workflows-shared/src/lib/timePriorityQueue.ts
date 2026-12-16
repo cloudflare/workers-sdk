@@ -92,6 +92,9 @@ export class TimePriorityQueue {
 			this.#heap.add(entry);
 			this.addEntryDB(entry);
 		});
+		// Make sure the new entry can wake the engine if the runtime restarts
+		// before its in-memory timer fires.
+		await this.handleNextAlarm();
 	}
 
 	/**
@@ -139,21 +142,24 @@ export class TimePriorityQueue {
 		});
 	}
 
-	// Idempotent, perhaps name should suggest so
+	/**
+	 * Arms a Durable Object alarm for the earliest pending entry, so the engine is
+	 * woken (see `Engine.alarm()`) even if the runtime restarted and the
+	 * in-memory timers that were waiting on the entry are gone.
+	 *
+	 * Idempotent: an existing alarm is only ever moved earlier. An alarm that
+	 * fires early or after the entry is gone is harmless, as `init()` does
+	 * nothing for instances that are running, paused or finished.
+	 */
 	async handleNextAlarm() {
 		const nextWakeCall = this.#heap.peek();
 		if (nextWakeCall === undefined) {
 			return;
 		}
-		// TODO: Handle this
-		// const waker = this.#env.WAKERS.idFromName(
-		// 	this.#instanceMetadata.instance.id
-		// );
-		// const wakerStub = this.#env.WAKERS.get(waker);
-		// await wakerStub.wake(
-		// 	new Date(nextWakeCall.targetTimestamp),
-		// 	this.#instanceMetadata
-		// );
+		const currentAlarm = await this.#ctx.storage.getAlarm();
+		if (currentAlarm === null || currentAlarm > nextWakeCall.targetTimestamp) {
+			await this.#ctx.storage.setAlarm(nextWakeCall.targetTimestamp);
+		}
 	}
 
 	getFirst(
