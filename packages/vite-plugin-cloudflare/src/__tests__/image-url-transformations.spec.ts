@@ -108,7 +108,7 @@ describe.each(["worker", "assets-only"] as const)(
 				cloudflareEnv: "staging",
 			},
 		])(
-			"checks local sources against allowed origins using $name",
+			"allows same-host local sources alongside allowed origins using $name",
 			async ({ cloudflareEnv, routeConfig }, { expect, onTestFinished }) => {
 				if (cloudflareEnv) {
 					vi.stubEnv("CLOUDFLARE_ENV", cloudflareEnv);
@@ -126,12 +126,15 @@ describe.each(["worker", "assets-only"] as const)(
 				expect(allowed.status, new TextDecoder().decode(allowedBody)).toBe(200);
 				expect(allowed.headers.get("cf-resized")).toBe("internal=ok/m");
 
-				const blocked = await fetch(
+				// The Worker's own zone is always allowed, even when it isn't listed in allowed_origins
+				const sameHost = await fetch(
 					new URL("/cdn-cgi/image/width=50/blocked/image.png", url)
 				);
-				const body = await blocked.text();
-				expect(blocked.status).toBe(403);
-				expect(body).toContain("ERROR 9401");
+				const sameHostBody = await sameHost.arrayBuffer();
+				expect(sameHost.status, new TextDecoder().decode(sameHostBody)).toBe(
+					200
+				);
+				expect(sameHost.headers.get("cf-resized")).toBe("internal=ok/m");
 			}
 		);
 
