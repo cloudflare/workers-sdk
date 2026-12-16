@@ -6,6 +6,7 @@ import { removeDirSync } from "@cloudflare/workers-utils";
 import { Miniflare } from "miniflare";
 import { createServer } from "vite";
 import { afterEach, describe, test, vi } from "vitest";
+import { GET_EXPORT_TYPES_PATH } from "../shared";
 
 const FIXTURES_ROOT = path.resolve(
 	__dirname,
@@ -49,7 +50,7 @@ describe("sequential dev servers", () => {
 		return root;
 	}
 
-	async function fetchFromNewServer(root: string): Promise<string> {
+	async function fetchFromNewServer(root: string, pathname = "/") {
 		const server = await createServer({
 			root,
 			configFile: false,
@@ -62,7 +63,7 @@ describe("sequential dev servers", () => {
 			const url = server.resolvedUrls?.local[0];
 			assert(url, "Expected the server URL to be defined");
 
-			return await (await fetch(url)).text();
+			return await (await fetch(new URL(pathname, url))).text();
 		} finally {
 			await server.close();
 		}
@@ -85,6 +86,31 @@ describe("sequential dev servers", () => {
 		expect(await fetchFromNewServer(root)).toBe("hello");
 		expect(setOptions).not.toHaveBeenCalled();
 	});
+
+	test.for([
+		{
+			description: "a function with a prototype method",
+			config: [],
+			entry: ["Legacy.prototype.fetch = () => new Response('ok');"],
+		},
+		{
+			description: "a function declared in the config",
+			config: [
+				"    exports: { Legacy: { type: 'durable-object', storage: 'sqlite' } },",
+			],
+			entry: [],
+		},
+	])(
+		"detects $description as a Durable Object",
+		async ({ config, entry }, { expect }) => {
+			const root = createWorker({
+				config,
+				entry: ["export function Legacy() {}", ...entry],
+			});
+			const exportTypes = await fetchFromNewServer(root, GET_EXPORT_TYPES_PATH);
+			expect(JSON.parse(exportTypes)).toEqual({ Legacy: "DurableObject" });
+		}
+	);
 
 	// Reference: https://github.com/cloudflare/workers-sdk/issues/16324
 	test("a server created after another one has closed uses its own Worker exports", async ({
