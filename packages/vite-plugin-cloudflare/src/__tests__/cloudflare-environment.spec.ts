@@ -59,6 +59,35 @@ test.for([
 	);
 });
 
+test("appends main to the Worker's resolve order for the optimizer when it is missing", async ({
+	expect,
+}) => {
+	const config = await resolveConfig(
+		{
+			root: fileURLToPath(new URL("./fixtures", import.meta.url)),
+			logLevel: "silent",
+			plugins: [
+				cloudflare({
+					inspectorPort: false,
+					persistState: false,
+					viteEnvironment: { name: "worker" },
+				}),
+			],
+			environments: {
+				worker: { resolve: { mainFields: ["browser", "module"] } },
+			},
+		},
+		"serve"
+	);
+
+	expect(config.environments.worker?.optimizeDeps).toHaveProperty(
+		isRolldown
+			? "rolldownOptions.resolve.mainFields"
+			: "esbuildOptions.mainFields",
+		["browser", "module", "main"]
+	);
+});
+
 test("surfaces the response body when fetching Worker export types fails", async ({
 	expect,
 }) => {
