@@ -90,7 +90,7 @@
 		},
 		"typegen": {
 			"dependsOn": ["build"],
-			"outputs": ["**/.cloudflare/types/**"]
+			"outputs": ["**/.cloudflare/types/**", "**/.cloudflare/workers.*"]
 		},
 		"test:ci": {
 			"dependsOn": ["build"],

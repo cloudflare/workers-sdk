@@ -28,6 +28,7 @@ import {
 	virtualModulesPlugin,
 } from "./plugins/virtual-modules";
 import { wasmHelperPlugin } from "./plugins/wasm";
+import { workerModulePlugin } from "./plugins/worker-module";
 import { debuglog } from "./utils";
 import type { SharedContext } from "./context";
 import type { PluginConfig } from "./plugin-config";
@@ -129,6 +130,7 @@ export function cloudflare(pluginConfig: PluginConfig = {}): vite.Plugin[] {
 		triggerHandlersPlugin(ctx),
 		virtualModulesPlugin(ctx),
 		virtualClientFallbackPlugin(ctx),
+		workerModulePlugin(ctx),
 		buildOutputCleanPlugin(ctx),
 		buildOutputPlugin(ctx),
 		wasmHelperPlugin(ctx),

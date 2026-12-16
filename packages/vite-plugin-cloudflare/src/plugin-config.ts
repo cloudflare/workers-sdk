@@ -8,6 +8,7 @@ import {
 import { quoteShellArgs } from "@cloudflare/cli-shared-helpers/command";
 import {
 	generateTypes,
+	generateWorkerModule,
 	CloudflareConfigSchema,
 	WorkerConfigSchema,
 	loadAndParseConfig,
@@ -88,8 +89,8 @@ interface PrerenderWorkerOptions extends BaseWorkerOptions {
 
 interface TypeGenerationOptions {
 	/**
-	 * Whether to auto-generate `.cloudflare/types/index.d.ts`. Defaults to
-	 * `true`.
+	 * Whether to auto-generate `.cloudflare/types/index.d.ts` and the
+	 * Worker's `.cloudflare/workers.js` module. Defaults to `true`.
 	 */
 	generate?: boolean;
 	/**
@@ -716,6 +717,7 @@ const WRANGLER_CONFIG_FILENAMES = [
 	"wrangler.toml",
 ];
 const TYPES_OUTPUT_PATH = ".cloudflare/types/index.d.ts";
+const WORKER_MODULE_OUTPUT_PATH = ".cloudflare/workers.js";
 const CONFIG_PACKAGE = "cf/config";
 
 function quoteWranglerConfigPath(configPath: string): string {
@@ -733,7 +735,8 @@ function quoteWranglerConfigPath(configPath: string): string {
  * the files imported while resolving the config (for watch-mode).
  *
  * When `types.generate` is true, also writes `.cloudflare/types/index.d.ts`
- * when the generated content differs from what's already on disk.
+ * and the Worker's `.cloudflare/workers.js` module when the generated content
+ * differs from what's already on disk.
  */
 async function loadCloudflareConfig(options: {
 	root: string;
@@ -809,6 +812,10 @@ async function loadCloudflareConfig(options: {
  * The existing file is read once and reused for both the runtime-types cache
  * check and the diff-before-write (only writes if content differs, to avoid
  * touching mtimes unnecessarily).
+ *
+ * Also writes `.cloudflare/workers.js` and its `.d.ts`, which re-export
+ * `cloudflare:workers` typed with this Worker's env. Users opt in by mapping
+ * the module in their `package.json` `imports`.
  */
 async function writeCloudflareTypes(options: {
 	root: string;
@@ -843,5 +850,44 @@ async function writeCloudflareTypes(options: {
 	if (existingContent !== content) {
 		await fsp.mkdir(path.dirname(outputPath), { recursive: true });
 		await fsp.writeFile(outputPath, content);
+	}
+
+	const moduleOutputPath = path.resolve(
+		options.root,
+		WORKER_MODULE_OUTPUT_PATH
+	);
+	const workerModule = generateWorkerModule({
+		configPath: options.configPath,
+		outputPath: moduleOutputPath,
+		packageName: CONFIG_PACKAGE,
+	});
+	await writeFileIfChanged(moduleOutputPath, workerModule.code);
+	await writeFileIfChanged(
+		moduleOutputPath.replace(/\.js$/, ".d.ts"),
+		workerModule.types
+	);
+}
+
+/**
+ * Write a file only when its content differs from what's on disk, to avoid
+ * touching mtimes unnecessarily.
+ *
+ * @param filePath The absolute path of the file.
+ * @param content The content to write.
+ */
+async function writeFileIfChanged(
+	filePath: string,
+	content: string
+): Promise<void> {
+	let existingContent: string | undefined;
+	try {
+		existingContent = await fsp.readFile(filePath, "utf8");
+	} catch {
+		// File doesn't exist yet — we'll create it below.
+	}
+
+	if (existingContent !== content) {
+		await fsp.mkdir(path.dirname(filePath), { recursive: true });
+		await fsp.writeFile(filePath, content);
 	}
 }

@@ -1,0 +1,23 @@
+{
+	"name": "@playground/package-imports",
+	"private": true,
+	"type": "module",
+	"imports": {
+		"#cloudflare/workers": "./.cloudflare/workers.js"
+	},
+	"scripts": {
+		"build:default": "vite build",
+		"check:type": "pnpm run typegen && tsrs --build",
+		"dev": "vite dev",
+		"preview": "vite preview",
+		"typegen": "vite build --logLevel warn && vite build --logLevel warn worker-b"
+	},
+	"devDependencies": {
+		"@cloudflare/vite-plugin": "workspace:*",
+		"@cloudflare/workers-tsconfig": "workspace:*",
+		"@cloudflare/workers-types": "catalog:default",
+		"cf": "catalog:default",
+		"typescript": "catalog:default",
+		"vite": "catalog:default"
+	}
+}

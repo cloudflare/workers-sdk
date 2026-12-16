@@ -40,7 +40,7 @@ export {
 	WorkflowBindingSchema,
 	WorkflowExportSchema,
 } from "./schema";
-export { generateTypes } from "./generate";
+export { generateTypes, generateWorkerModule } from "./generate";
 export { convertToWranglerConfig } from "./convert";
 export { loadConfig, registerConfigHooks } from "./load";
 export { ConfigValidationError } from "./errors";
