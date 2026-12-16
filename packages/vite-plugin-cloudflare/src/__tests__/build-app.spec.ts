@@ -438,12 +438,16 @@ test.for([
 	}
 );
 
-test("writes the Worker config and transfers assets on the first watch build", async ({
-	expect,
-	onTestFinished,
-}) => {
+test.for([
+	{ name: "a Worker without a client app", client: false, framework: false },
+	{ name: "a Worker with a client app", client: true, framework: false },
+	{ name: "a framework-started Worker", client: false, framework: true },
+])("writes the first watch build output for $name", async (app, context) => {
+	const { expect, onTestFinished } = context;
 	createFixture();
-	fs.unlinkSync("index.html");
+	if (!app.client) {
+		fs.unlinkSync("index.html");
+	}
 	const root = fs.realpathSync.native(process.cwd());
 	await buildFixture({
 		viteConfig: {
@@ -459,6 +463,11 @@ test("writes the Worker config and transfers assets on the first watch build", a
 						}
 						return output;
 					};
+					if (app.framework) {
+						const environment = builder.environments.ssr;
+						assert(environment);
+						await builder.build(environment);
+					}
 				},
 			},
 		},
@@ -466,7 +475,11 @@ test("writes the Worker config and transfers assets on the first watch build", a
 
 	const { workers } = await readBuildOutput(root);
 	expect(workers.default.config.manifest?.mainModule).toBeDefined();
-	const assets = path.join(getWorkerAssetsDir(root), "assets");
+	const assetsDir = getWorkerAssetsDir(root);
+	if (app.client) {
+		expect(fs.existsSync(path.join(assetsDir, "index.html"))).toBe(true);
+	}
+	const assets = path.join(assetsDir, "assets");
 	expect(
 		fs
 			.readdirSync(assets)
