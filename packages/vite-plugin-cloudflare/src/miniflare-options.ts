@@ -526,6 +526,7 @@ export async function getDevMiniflareOptions(
 					resolvedPluginConfig.containers.length === 0
 						? undefined
 						: generateContainerBuildId(),
+				complianceRegion: resolvedPluginConfig.settings.complianceRegion,
 			});
 			if (plan !== undefined) {
 				containerPlansByWorkerName.set(worker.config.name, plan);
@@ -873,6 +874,7 @@ export async function getPreviewMiniflareOptions(
 			const plan = createContainerPreviewPlanForCfConfig({
 				containers: resolvedPluginConfig.containers,
 				exports: previewWorker.config.exports,
+				complianceRegion: resolvedPluginConfig.settings.complianceRegion,
 			});
 			if (plan !== undefined) {
 				containerPlansByWorkerName.set(previewWorker.config.name, plan);

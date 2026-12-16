@@ -248,6 +248,7 @@ describe("project Container environments", () => {
 			exports: config.exports,
 			containerBuildId: "build-id",
 			configPath: CONFIG_PATH,
+			complianceConfig: config,
 		});
 		expect(resolveDockerHost).toHaveBeenCalledWith("docker");
 		expect(prepareContainerImagesForDev).toHaveBeenCalledWith({
