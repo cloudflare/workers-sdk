@@ -501,6 +501,14 @@ function normalizeRemoteConfigAsResolvedLocal(
 	normalizedRemote.routes = normalizedRemote.routes?.map((route) =>
 		normalizeRemoteCustomDomainRoute(route, localConfig.routes ?? [])
 	);
+	// Route order has no meaning, so match local's order to avoid reporting
+	// reordered routes as removals and additions
+	if (normalizedRemote.routes && localConfig.routes) {
+		normalizedRemote.routes = reorderBindings(
+			normalizedRemote.routes,
+			localConfig.routes
+		);
+	}
 
 	// We reorder the remote config so that its ordering follows that
 	// of the local one (this ensures that the diff users see lists
@@ -589,22 +597,32 @@ function getBindingKey(obj: unknown): string {
  * followed by elements only in the remote array.
  */
 function reorderBindings<T>(remote: T[], local: T[]): T[] {
-	const remoteByKey = new Map(remote.map((el) => [getBindingKey(el), el]));
-	const used = new Set<string>();
+	// Each remote element matches at most one local element, so duplicates
+	// on either side still show up in the diff
+	const unmatchedIndexesByKey = new Map<string, number[]>();
+	remote.forEach((el, index) => {
+		const key = getBindingKey(el);
+		const indexes = unmatchedIndexesByKey.get(key);
+		if (indexes) {
+			indexes.push(index);
+		} else {
+			unmatchedIndexesByKey.set(key, [index]);
+		}
+	});
 	const result: T[] = [];
+	const matchedIndexes = new Set<number>();
 	for (const binding of local) {
-		const key = getBindingKey(binding);
-		const remoteEl = remoteByKey.get(key);
-		if (remoteEl !== undefined) {
-			result.push(remoteEl);
-			used.add(key);
+		const index = unmatchedIndexesByKey.get(getBindingKey(binding))?.shift();
+		if (index !== undefined) {
+			result.push(remote[index]);
+			matchedIndexes.add(index);
 		}
 	}
-	for (const binding of remote) {
-		if (!used.has(getBindingKey(binding))) {
+	remote.forEach((binding, index) => {
+		if (!matchedIndexes.has(index)) {
 			result.push(binding);
 		}
-	}
+	});
 	return result;
 }
 
