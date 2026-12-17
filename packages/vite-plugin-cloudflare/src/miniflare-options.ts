@@ -480,6 +480,7 @@ export async function getDevMiniflareOptions(
 										exports: worker.config.exports,
 										containerBuildId,
 										configPath: worker.config.configPath,
+										complianceConfig: worker.config,
 									})?.containerOptions ?? []
 								);
 							}
@@ -858,6 +859,7 @@ export async function getPreviewMiniflareOptions(
 							exports: workerConfig.exports,
 							containerBuildId,
 							configPath: workerConfig.configPath,
+							complianceConfig: workerConfig,
 						})?.containerOptions ?? []
 					);
 				}
