@@ -4,6 +4,7 @@
 "@cloudflare/config": minor
 "@cloudflare/deploy-helpers": minor
 "@cloudflare/autoconfig": minor
+"@cloudflare/codemods": minor
 "miniflare": minor
 ---
 
