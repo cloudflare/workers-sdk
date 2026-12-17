@@ -47,6 +47,7 @@ export type CustomDomainRoute = {
 export type WorkersDevSettings = {
 	/**
 	 * Whether the Worker serves HTTP at <name>.<subdomain>.workers.dev.
+	 * The default is false when routes are configured.
 	 *
 	 * @default true
 	 */
