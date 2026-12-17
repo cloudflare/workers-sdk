@@ -1,24 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 
-declare const LOCAL_DEV: boolean;
-
 interface Env {
 	ASSETS: Fetcher;
-	LANDING_HOSTNAME: string;
 }
-
-const landingPaths = new Set([
-	"/",
-	"/index.html",
-	"/playground",
-	"/playground/",
-]);
-const publicAssets = new Set([
-	"/welcome-style.css",
-	"/flares.png",
-	"/workers-logo.svg",
-	"/workers-logo-dark.svg",
-]);
 
 function retired(): Response {
 	return new Response("Workers Playground previews have been retired.", {
@@ -30,28 +14,25 @@ function retired(): Response {
 export default {
 	fetch(request: Request, env: Env): Response | Promise<Response> {
 		const url = new URL(request.url);
-		const localDev =
-			LOCAL_DEV &&
-			(url.hostname === "localhost" ||
-				url.hostname === "127.0.0.1" ||
-				url.hostname === "[::1]");
 		if (
-			(url.hostname !== env.LANDING_HOSTNAME && !localDev) ||
-			(request.method !== "GET" && request.method !== "HEAD")
+			url.hostname.endsWith(".cloudflarepreviews.com") ||
+			(request.method !== "GET" && request.method !== "HEAD") ||
+			url.pathname === "/.update-preview-token" ||
+			url.pathname.startsWith("/api/") ||
+			url.pathname.startsWith("/playground/api/")
 		) {
 			return retired();
 		}
-		if (landingPaths.has(url.pathname)) {
+
+		if (
+			url.pathname === "/" ||
+			url.pathname === "/playground" ||
+			url.pathname === "/playground/"
+		) {
 			url.pathname = "/index.html";
 			return env.ASSETS.fetch(new Request(url, request));
 		}
-		if (
-			publicAssets.has(url.pathname) ||
-			url.pathname.startsWith("/playground/assets/")
-		) {
-			return env.ASSETS.fetch(request);
-		}
-		return retired();
+		return env.ASSETS.fetch(request);
 	},
 } satisfies ExportedHandler<Env>;
 

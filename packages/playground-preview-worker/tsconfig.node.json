@@ -9,10 +9,5 @@
 		"strict": true,
 		"skipLibCheck": true
 	},
-	"include": [
-		"cloudflare.config.ts",
-		"vite.config.ts",
-		"vitest.config.ts",
-		"tests/**/*.ts"
-	]
+	"include": ["cloudflare.config.ts", "vite.config.ts"]
 }

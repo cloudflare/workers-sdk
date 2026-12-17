@@ -91,14 +91,6 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
 - Actions
   - Deploy a preview of the matching Pages project to Cloudflare.
 
-## Deploy (to testing) and Test Playground Preview Worker (worker-playground-preview-testing-env-deploy-and-test.yml)
-
-- Triggers
-  - Commits merged to the `main` branch, on the Cloudflare fork, which touch files in the `packages/playground-preview-worker` directory.
-  - Updates to PRs, on the Cloudflare fork, with the `playground-worker` label applied.
-- Actions
-  - Runs integrations tests to ensure the behaviour of the Worker powering the Workers Playground.
-
 ## Create Pull Request Prerelease (prerelease.yml)
 
 - Triggers
