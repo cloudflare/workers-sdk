@@ -125,13 +125,20 @@ export function getRemoteConfigDiff(
 	const nonDestructive = isNonDestructive(diff);
 
 	// A config patch can't add parts to the boolean form, so `getConfigPatch` must write back
-	// the whole remote `workers_dev` value instead of the changed parts.
+	// the whole remote `workers_dev` value instead of the changed parts. A config patch also keeps
+	// the parts that it doesn't set, so without a remote email part it writes back the boolean,
+	// which replaces a local email part.
 	if (
 		diff?.workers_dev !== undefined &&
 		!isModifiedDiffValue(diff.workers_dev)
 	) {
+		const remoteWorkersDev = normalizedRemoteConfig.workers_dev;
 		diff.workers_dev = {
-			__old: normalizedRemoteConfig.workers_dev as JsonLike,
+			__old: (typeof remoteWorkersDev === "object" &&
+			remoteWorkersDev.email === undefined &&
+			remoteWorkersDev.http !== undefined
+				? remoteWorkersDev.http
+				: remoteWorkersDev) as JsonLike,
 			__new: normalizedLocalConfig.workers_dev as JsonLike,
 		};
 	}

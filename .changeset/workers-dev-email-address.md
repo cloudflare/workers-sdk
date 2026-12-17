@@ -2,6 +2,7 @@
 "wrangler": minor
 "@cloudflare/workers-utils": minor
 "@cloudflare/deploy-helpers": minor
+"@cloudflare/autoconfig": patch
 ---
 
 Add an object form of `workers_dev` to turn on the workers.dev email address of a Worker (beta)

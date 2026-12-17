@@ -936,6 +936,17 @@ describe("getRemoteConfigsDiff", () => {
 			expect(nonDestructive).toBe(true);
 		});
 
+		it("should write back the remote boolean when the remote has no email part", ({
+			expect,
+		}) => {
+			// A patch with `{ http: false }` would keep the local `email: true`, which is invalid
+			// without the workers.dev URL.
+			const { diff } = diffWorkersDev(false, { http: true, email: true });
+
+			assert(diff);
+			expect(getConfigPatch(diff)).toEqual({ workers_dev: false });
+		});
+
 		it("should keep the boolean diff when neither side has an email part", ({
 			expect,
 		}) => {

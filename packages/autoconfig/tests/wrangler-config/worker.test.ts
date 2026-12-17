@@ -233,6 +233,26 @@ describe("Wrangler Worker configuration conversion", () => {
 		expect(result).toMatchSnapshot();
 	});
 
+	it("keeps the URL part of an object-form `workers_dev` and reports the email part", ({
+		expect,
+	}) => {
+		const result = convert({
+			compatibility_date: "2026-09-23",
+			name: "example-worker",
+			workers_dev: { http: false, email: true },
+		});
+
+		expect(result.output).toContain("workersDev: false,");
+		expect(result.output).not.toContain("http:");
+		expect(result.followUps).toEqual([
+			expect.objectContaining({
+				blocking: true,
+				code: "unsupported-field",
+				sourcePath: "workers_dev.email",
+			}),
+		]);
+	});
+
 	it("reports invalid dependency instrumentation configuration", ({
 		expect,
 	}) => {
