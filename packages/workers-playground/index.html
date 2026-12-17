@@ -52,7 +52,7 @@
 						</li>
 						<li class="command">
 							<div class="command-text">
-								<span>Run locally</span>
+								<span>Run locally in your new project directory</span>
 								<code id="dev-command">npx cf dev</code>
 							</div>
 							<button
@@ -102,7 +102,7 @@
 					</div>
 					<pre
 						class="prompt-body"
-					><code id="agent-prompt">Run cf init to create a Worker in a new project directory. Make it return “Hello from Cloudflare Workers!” Use cf dev to verify that it returns the greeting locally.
+					><code id="agent-prompt">Run cf init in an interactive terminal and choose a new project directory. If your terminal doesn’t support prompts, ask me to run cf init and tell you the project directory. Make the Worker return “Hello from Cloudflare Workers!” Run cf dev from that directory to verify the greeting locally.
 
 If I ask you to deploy, check whether cf is signed in. If it is, pause and tell me. Otherwise, run cf deploy --temporary-account, verify the live Worker, and give me its URL and private claim link.</code></pre>
 					<button
