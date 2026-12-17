@@ -10,6 +10,7 @@ function compareRoutes(remoteRoutes: Route[], localRoutes: Route[]) {
 }
 
 const customDomain = { pattern: "app.example.com", custom_domain: true };
+const workerRoute = { pattern: "example.com/*", zone_name: "example.com" };
 const remoteCustomDomain = {
 	...customDomain,
 	zone_name: "example.com",
@@ -18,6 +19,37 @@ const remoteCustomDomain = {
 };
 
 describe("custom-domain remote config diffs", () => {
+	it("ignores reordering routes and custom domains after normalization", ({
+		expect,
+	}) => {
+		const remoteRoutes = [workerRoute, remoteCustomDomain];
+		const localRoutes = [customDomain, workerRoute];
+		expect(compareRoutes(remoteRoutes, localRoutes)).toEqual({
+			diff: null,
+			nonDestructive: true,
+		});
+		expect(remoteRoutes).toEqual([workerRoute, remoteCustomDomain]);
+		expect(localRoutes).toEqual([customDomain, workerRoute]);
+	});
+
+	it("still detects a route change alongside reordering", ({ expect }) => {
+		const result = compareRoutes(
+			[workerRoute, remoteCustomDomain],
+			[customDomain, { ...workerRoute, pattern: "example.com/api/*" }]
+		);
+		expect(result.diff?.toString()).toContain("example.com/api/*");
+		expect(result.nonDestructive).toBe(false);
+	});
+
+	it("does not hide repeated routes in the remote config", ({ expect }) => {
+		const result = compareRoutes(
+			[workerRoute, remoteCustomDomain, workerRoute],
+			[customDomain, workerRoute]
+		);
+		expect(result.diff).not.toBeNull();
+		expect(result.nonDestructive).toBe(false);
+	});
+
 	it("ignores inferred zone metadata and effective defaults", ({ expect }) => {
 		expect(compareRoutes([remoteCustomDomain], [customDomain])).toEqual({
 			diff: null,

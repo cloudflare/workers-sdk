@@ -501,6 +501,12 @@ function normalizeRemoteConfigAsResolvedLocal(
 	normalizedRemote.routes = normalizedRemote.routes?.map((route) =>
 		normalizeRemoteCustomDomainRoute(route, localConfig.routes ?? [])
 	);
+	if (normalizedRemote.routes && localConfig.routes) {
+		normalizedRemote.routes = reorderConfigArray(
+			normalizedRemote.routes,
+			localConfig.routes
+		);
+	}
 
 	// We reorder the remote config so that its ordering follows that
 	// of the local one (this ensures that the diff users see lists
@@ -529,7 +535,7 @@ function normalizeRemoteConfigAsResolvedLocal(
 			// managed through the Queues API, not the Worker bindings API,
 			// so they don't appear in the remote config.
 			if (normalizedRemote.queues?.producers && localConfig.queues?.producers) {
-				normalizedRemote.queues.producers = reorderBindings(
+				normalizedRemote.queues.producers = reorderConfigArray(
 					normalizedRemote.queues.producers,
 					localConfig.queues.producers
 				);
@@ -542,7 +548,7 @@ function normalizeRemoteConfigAsResolvedLocal(
 				normalizedRemote.durable_objects?.bindings &&
 				localConfig.durable_objects?.bindings
 			) {
-				normalizedRemote.durable_objects.bindings = reorderBindings(
+				normalizedRemote.durable_objects.bindings = reorderConfigArray(
 					normalizedRemote.durable_objects.bindings,
 					localConfig.durable_objects.bindings
 				);
@@ -552,7 +558,7 @@ function normalizeRemoteConfigAsResolvedLocal(
 
 		if (key === "logfwdr") {
 			if (normalizedRemote.logfwdr?.bindings && localConfig.logfwdr?.bindings) {
-				normalizedRemote.logfwdr.bindings = reorderBindings(
+				normalizedRemote.logfwdr.bindings = reorderConfigArray(
 					normalizedRemote.logfwdr.bindings,
 					localConfig.logfwdr.bindings
 				);
@@ -568,10 +574,10 @@ function normalizeRemoteConfigAsResolvedLocal(
 }
 
 /**
- * Generates a stable key for a binding object by JSON-serializing it with sorted keys,
+ * Generates a stable key for a config entry by JSON-serializing it with sorted keys,
  * so that objects with the same properties in different order produce the same key.
  */
-function getBindingKey(obj: unknown): string {
+function getConfigEntryKey(obj: unknown): string {
 	return JSON.stringify(obj, (_, v) =>
 		v && typeof v === "object" && !Array.isArray(v)
 			? Object.fromEntries(
@@ -584,25 +590,29 @@ function getBindingKey(obj: unknown): string {
 }
 
 /**
- * Reorders a remote binding array to match the local array's order.
- * Elements present in both arrays are placed first (in local order),
- * followed by elements only in the remote array.
+ * Reorders a remote config array to match the local order, retaining unmatched
+ * remote entries (including duplicates) at the end.
  */
-function reorderBindings<T>(remote: T[], local: T[]): T[] {
-	const remoteByKey = new Map(remote.map((el) => [getBindingKey(el), el]));
-	const used = new Set<string>();
+function reorderConfigArray<T>(remote: T[], local: T[]): T[] {
+	const remoteByKey = new Map<string, { entry: T; index: number }[]>();
+	for (const [index, entry] of remote.entries()) {
+		const key = getConfigEntryKey(entry);
+		const matches = remoteByKey.get(key) ?? [];
+		matches.push({ entry, index });
+		remoteByKey.set(key, matches);
+	}
+	const used = new Set<number>();
 	const result: T[] = [];
-	for (const binding of local) {
-		const key = getBindingKey(binding);
-		const remoteEl = remoteByKey.get(key);
-		if (remoteEl !== undefined) {
-			result.push(remoteEl);
-			used.add(key);
+	for (const entry of local) {
+		const match = remoteByKey.get(getConfigEntryKey(entry))?.pop();
+		if (match !== undefined) {
+			result.push(match.entry);
+			used.add(match.index);
 		}
 	}
-	for (const binding of remote) {
-		if (!used.has(getBindingKey(binding))) {
-			result.push(binding);
+	for (const [index, entry] of remote.entries()) {
+		if (!used.has(index)) {
+			result.push(entry);
 		}
 	}
 	return result;
@@ -618,7 +628,10 @@ function reorderConfigBindings<
 	const remoteArr = normalizedRemote[key];
 	const localArr = localConfig[key];
 	if (Array.isArray(remoteArr) && Array.isArray(localArr)) {
-		normalizedRemote[key] = reorderBindings(remoteArr, localArr) as Config[K];
+		normalizedRemote[key] = reorderConfigArray(
+			remoteArr,
+			localArr
+		) as Config[K];
 	}
 }
 
