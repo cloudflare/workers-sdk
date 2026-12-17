@@ -5,9 +5,13 @@ import {
 	FatalError,
 	UserError,
 } from "@cloudflare/workers-utils";
+import { NonZeroExitError, x } from "tinyexec";
 import { fetchResult } from "./cfetch";
 import { fetchWorkerDefinitionFromDash } from "./cfetch/internal";
 import { createCommand } from "./core/create-command";
+import { logger } from "./logger";
+import { readMetricsConfig } from "./metrics/metrics-config";
+import { getPackageManager, NpmPackageManager } from "./package-manager";
 import { requireAuth } from "./user";
 import { createBatches } from "./utils/create-batches";
 import { downloadWorkerConfig } from "./utils/download-worker-config";
@@ -29,16 +33,16 @@ export const init = createCommand({
 			hidden: true,
 		},
 		yes: {
-			describe: "Legacy option; ignored",
+			describe: 'Answer "yes" to prompts when importing a Worker',
 			type: "boolean",
 			alias: "y",
-			hidden: true,
 		},
 		"delegate-c3": {
-			describe: "Legacy option; ignored",
+			describe: "Delegate dashboard imports to Create Cloudflare v2",
 			type: "boolean",
 			alias: "c3",
 			hidden: true,
+			default: true,
 		},
 		"from-dash": {
 			describe:
@@ -61,6 +65,11 @@ export const init = createCommand({
 					"To download an existing Worker, run `wrangler init --from-dash <worker>`.",
 				{ telemetryMessage: "init missing from dash" }
 			);
+		}
+
+		if (args.delegateC3) {
+			await importWithC3(args.fromDash, args.yes ?? false);
+			return;
 		}
 
 		const accountId = await requireAuth({});
@@ -129,6 +138,67 @@ export const init = createCommand({
 		);
 	},
 });
+
+async function importWithC3(workerName: string, yes: boolean) {
+	let packageManager = await getPackageManager();
+	if (packageManager.type === "yarn") {
+		const { stdout: version } = await x("yarn", ["--version"], {
+			nodePath: false,
+		});
+		if (version.trim().startsWith("1.")) {
+			packageManager = NpmPackageManager;
+		}
+	}
+
+	const [command, ...runnerArgs] = packageManager.dlx;
+	const commandArgs = [
+		...runnerArgs,
+		...(packageManager.type === "npm" ? [...(yes ? ["-y"] : []), "--"] : []),
+		"create-cloudflare@^2",
+	];
+	const displayCommand = `\`${[command, ...commandArgs].join(" ")}\``;
+	logger.log(`🌀 Running ${displayCommand} to download an existing Worker...`);
+
+	try {
+		const childProcess = x(
+			command,
+			[
+				...commandArgs,
+				workerName,
+				"--existing-script",
+				workerName,
+				"--no-auto-update",
+				...(yes ? ["--wrangler-defaults"] : []),
+			],
+			{
+				nodeOptions: {
+					stdio: ["inherit", "pipe", "pipe"],
+					...(readMetricsConfig().permission?.enabled === false && {
+						env: { CREATE_CLOUDFLARE_TELEMETRY_DISABLED: "1" },
+					}),
+				},
+				throwOnError: true,
+				nodePath: false,
+			}
+		);
+		childProcess.process?.stdout?.pipe(process.stdout);
+		childProcess.process?.stderr?.pipe(process.stderr);
+		const { exitCode } = await childProcess;
+		if (exitCode === undefined) {
+			throw new Error(
+				`${displayCommand} was terminated by ${childProcess.process?.signalCode ?? "a signal"}`
+			);
+		}
+	} catch (error) {
+		if (error instanceof NonZeroExitError) {
+			throw new Error(
+				`${displayCommand} failed with exit code ${error.exitCode ?? "unknown"}`,
+				{ cause: error }
+			);
+		}
+		throw error;
+	}
+}
 
 export async function downloadWorker(accountId: string, workerName: string) {
 	const serviceMetadata = await fetchResult<ServiceMetadataRes>(

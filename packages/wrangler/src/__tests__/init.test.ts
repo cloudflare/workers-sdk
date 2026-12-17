@@ -4,6 +4,7 @@ import { DEFAULT_COMPAT_DATE } from "@cloudflare/workers-utils";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { http, HttpResponse } from "msw";
 import * as TOML from "smol-toml";
+import { x } from "tinyexec";
 import dedent from "ts-dedent";
 import { parseConfigFileTextToJson } from "typescript";
 import { FormData } from "undici";
@@ -11,8 +12,15 @@ import { FormData } from "undici";
  * Uses expect in MSW handlers outside test callbacks
  * TODO: remove this `expect` import
  */
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { downloadWorker } from "../init";
+import { writeMetricsConfig } from "../metrics/metrics-config";
+import {
+	getPackageManager,
+	NpmPackageManager,
+	PnpmPackageManager,
+	YarnPackageManager,
+} from "../package-manager";
 import { mockAccountId, mockApiToken } from "./helpers/mock-account-id";
 import { mockConsoleMethods } from "./helpers/mock-console";
 import { msw } from "./helpers/msw";
@@ -32,7 +40,69 @@ describe("init", () => {
 		}
 	);
 
-	describe("--from-dash", () => {
+	describe("dashboard import delegation", () => {
+		it.for([
+			{ manager: NpmPackageManager, command: "npx", args: ["-y", "--"] },
+			{ manager: PnpmPackageManager, command: "pnpm", args: ["dlx"] },
+			{
+				manager: YarnPackageManager,
+				command: "yarn",
+				args: ["dlx"],
+				version: "4.0.0",
+			},
+			{
+				manager: YarnPackageManager,
+				command: "npx",
+				args: ["-y", "--"],
+				version: "1.22.22",
+			},
+		])(
+			"uses pinned C3 with $manager.type ($command)",
+			async ({ manager, command, args, version }, { expect }) => {
+				vi.mocked(getPackageManager).mockResolvedValueOnce(manager);
+				if (version) {
+					vi.mocked(x).mockResolvedValueOnce({
+						stdout: version,
+						stderr: "",
+						exitCode: 0,
+					});
+				}
+				vi.mocked(x).mockResolvedValueOnce({
+					stdout: "",
+					stderr: "",
+					exitCode: 0,
+				});
+				writeMetricsConfig({
+					permission: { enabled: false, date: new Date(2024, 11, 11) },
+				});
+
+				await runWrangler("init --from-dash my-worker -y");
+
+				expect(x).toHaveBeenLastCalledWith(
+					command,
+					[
+						...args,
+						"create-cloudflare@^2",
+						"my-worker",
+						"--existing-script",
+						"my-worker",
+						"--no-auto-update",
+						"--wrangler-defaults",
+					],
+					{
+						nodeOptions: {
+							stdio: ["inherit", "pipe", "pipe"],
+							env: { CREATE_CLOUDFLARE_TELEMETRY_DISABLED: "1" },
+						},
+						throwOnError: true,
+						nodePath: false,
+					}
+				);
+			}
+		);
+	});
+
+	describe("--from-dash --no-delegate-c3", () => {
 		function makeWorker({
 			main = "src/index.js",
 			id = "isolinear-optical-chip",
@@ -647,7 +717,9 @@ describe("init", () => {
 			fs.writeFileSync(path.join(project, "src/index.js"), "local source");
 			fs.writeFileSync(path.join(project, "wrangler.jsonc"), "{}\n");
 
-			await expect(runWrangler(`init --from-dash ${project}`)).rejects.toThrow(
+			await expect(
+				runWrangler(`init --from-dash ${project} --no-delegate-c3`)
+			).rejects.toThrow(
 				"the destination must be an empty directory or not exist"
 			);
 			expect(fs.readFileSync(path.join(project, "src/index.js"), "utf8")).toBe(
@@ -688,7 +760,9 @@ describe("init", () => {
 				schedules: [],
 			});
 
-			await runWrangler("init --from-dash isolinear-optical-chip");
+			await runWrangler(
+				"init --from-dash isolinear-optical-chip --no-delegate-c3"
+			);
 
 			expect(fs.readFileSync("./isolinear-optical-chip/wrangler.jsonc", "utf8"))
 				.toMatchInlineSnapshot(`
@@ -745,7 +819,7 @@ describe("init", () => {
 				)
 			);
 			await expect(
-				runWrangler("init --from-dash i-dont-exist")
+				runWrangler("init --from-dash i-dont-exist --no-delegate-c3")
 			).rejects.toThrow();
 
 			expect(std.err).toMatchInlineSnapshot(`
@@ -762,7 +836,9 @@ describe("init", () => {
 				id: "isolinear-optical-chip",
 			});
 
-			await runWrangler("init --from-dash isolinear-optical-chip");
+			await runWrangler(
+				"init --from-dash isolinear-optical-chip --no-delegate-c3"
+			);
 
 			expect(fs.readFileSync("./isolinear-optical-chip/wrangler.jsonc", "utf8"))
 				.toMatchInlineSnapshot(`
@@ -961,7 +1037,9 @@ describe("init", () => {
 		it("should download source script from dashboard as plain JavaScript", async () => {
 			worker = makeWorker({ id: "isolinear-optical-chip" });
 
-			await runWrangler("init  --from-dash isolinear-optical-chip");
+			await runWrangler(
+				"init --from-dash isolinear-optical-chip --no-delegate-c3"
+			);
 
 			checkFiles({
 				items: {
@@ -1027,7 +1105,9 @@ describe("init", () => {
 				compatibility_date: null,
 			});
 
-			await runWrangler("init  --from-dash isolinear-optical-chip");
+			await runWrangler(
+				"init --from-dash isolinear-optical-chip --no-delegate-c3"
+			);
 
 			checkFiles({
 				items: {
@@ -1057,7 +1137,7 @@ describe("init", () => {
 			);
 
 			await expect(
-				runWrangler("init --from-dash isolinear-optical-chip")
+				runWrangler("init --from-dash isolinear-optical-chip --no-delegate-c3")
 			).rejects.toThrow();
 
 			expect(std.err).toMatchInlineSnapshot(`
@@ -1076,7 +1156,9 @@ describe("init", () => {
 				compatibility_date: "1988-08-07",
 			});
 
-			await runWrangler("init --from-dash isolinear-optical-chip");
+			await runWrangler(
+				"init --from-dash isolinear-optical-chip --no-delegate-c3"
+			);
 
 			checkFiles({
 				items: {
@@ -1152,7 +1234,9 @@ describe("init", () => {
 				content: fd,
 			});
 
-			await runWrangler("init --from-dash isolinear-optical-chip");
+			await runWrangler(
+				"init --from-dash isolinear-optical-chip --no-delegate-c3"
+			);
 
 			checkFiles({
 				items: {
