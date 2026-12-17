@@ -30,9 +30,13 @@ export default {
 			url.pathname === "/playground/"
 		) {
 			url.pathname = "/index.html";
-			return env.ASSETS.fetch(new Request(url, request));
+		} else if (url.pathname.startsWith("/assets/")) {
+			// workers.cloudflare.com strips /playground before forwarding requests.
+			url.pathname = `/playground${url.pathname}`;
+		} else {
+			return env.ASSETS.fetch(request);
 		}
-		return env.ASSETS.fetch(request);
+		return env.ASSETS.fetch(new Request(url, request));
 	},
 } satisfies ExportedHandler<Env>;
 

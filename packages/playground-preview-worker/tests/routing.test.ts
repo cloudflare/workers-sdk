@@ -41,6 +41,25 @@ it.for([
 	expect(fetch).not.toHaveBeenCalled();
 });
 
+it.for(["GET", "HEAD"])(
+	"restores the public proxy's stripped asset prefix for %s requests",
+	async (method, { expect }) => {
+		const request = new Request(`${origin}/assets/app.css?ref=docs`, {
+			method,
+		});
+		const asset = new Response();
+		const fetch = vi.fn<Fetcher["fetch"]>().mockResolvedValue(asset);
+
+		expect(await worker.fetch(request, { ASSETS: { fetch } })).toBe(asset);
+		expect(fetch).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				url: `${origin}/playground/assets/app.css?ref=docs`,
+				method,
+			})
+		);
+	}
+);
+
 it("forwards asset requests unchanged", async ({ expect }) => {
 	const request = new Request(`${origin}/playground/assets/app.css`);
 	const asset = new Response("body {}");
