@@ -615,13 +615,13 @@ function reorderBindings<T>(remote: T[], local: T[]): T[] {
 }
 
 /**
- * Reorders the remote routes to follow the local order, since route order has no
- * meaning and diffing would report reordered routes as removed and added.
+ * Reorders the remote routes to follow the local order when both lists hold the
+ * same routes, since route order has no meaning and diffing would report
+ * reordered routes as removed and added.
  *
- * Only remote routes identical to a local route move, and only among the
- * positions such routes already hold, taking the local order. Every other remote
- * route keeps its position, so the diff is unchanged whenever the identical
- * routes are already in the local order.
+ * When the routes differ in any other way the remote order is kept, since
+ * `getConfigPatch` relies on the diff pairing each changed route with the
+ * route it replaces.
  */
 function alignRoutesWithLocal(remote: Route[], local: Route[]): Route[] {
 	const unmatchedRemoteIndexesByKey = new Map<string, number[]>();
@@ -635,23 +635,17 @@ function alignRoutesWithLocal(remote: Route[], local: Route[]): Route[] {
 		}
 	});
 
-	// Remote indexes of the matched routes, in local order
-	const matchedInLocalOrder: number[] = [];
+	const result: Route[] = [];
 	for (const route of local) {
 		const index = unmatchedRemoteIndexesByKey
 			.get(getBindingKey(route))
 			?.shift();
-		if (index !== undefined) {
-			matchedInLocalOrder.push(index);
+		if (index === undefined) {
+			return remote;
 		}
+		result.push(remote[index]);
 	}
-
-	const matchedPositions = [...matchedInLocalOrder].sort((a, b) => a - b);
-	const result = [...remote];
-	matchedPositions.forEach((position, i) => {
-		result[position] = remote[matchedInLocalOrder[i]];
-	});
-	return result;
+	return result.length === remote.length ? result : remote;
 }
 
 /**

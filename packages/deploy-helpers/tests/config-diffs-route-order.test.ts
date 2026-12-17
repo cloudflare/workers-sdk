@@ -54,6 +54,31 @@ describe("route order in remote config diffs", () => {
 		});
 	});
 
+	it("compares a changed route with its local route when other routes are reordered", ({
+		expect,
+	}) => {
+		const domain = (pattern: string, enabled = true) => ({
+			...domainRoute,
+			pattern,
+			enabled,
+		});
+		const { diff } = compareRoutes(
+			[
+				domain("a.example.com"),
+				domain("b.example.com"),
+				domain("c.example.com"),
+			],
+			[
+				domain("b.example.com"),
+				domain("c.example.com", false),
+				domain("a.example.com"),
+			]
+		);
+		expect(getConfigPatch(diff)).toEqual({
+			routes: [{}, { enabled: true }, domain("a.example.com")],
+		});
+	});
+
 	it("still reports a changed route when routes are also reordered", ({
 		expect,
 	}) => {
