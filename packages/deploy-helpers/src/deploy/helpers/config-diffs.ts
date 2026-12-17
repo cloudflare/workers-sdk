@@ -501,10 +501,8 @@ function normalizeRemoteConfigAsResolvedLocal(
 	normalizedRemote.routes = normalizedRemote.routes?.map((route) =>
 		normalizeRemoteCustomDomainRoute(route, localConfig.routes ?? [])
 	);
-	// Route order has no meaning, so match local's order to avoid reporting
-	// reordered routes as removals and additions
 	if (normalizedRemote.routes && localConfig.routes) {
-		normalizedRemote.routes = reorderBindings(
+		normalizedRemote.routes = alignRoutesWithLocal(
 			normalizedRemote.routes,
 			localConfig.routes
 		);
@@ -597,32 +595,69 @@ function getBindingKey(obj: unknown): string {
  * followed by elements only in the remote array.
  */
 function reorderBindings<T>(remote: T[], local: T[]): T[] {
-	// Each remote element matches at most one local element, so duplicates
-	// on either side still show up in the diff
-	const unmatchedIndexesByKey = new Map<string, number[]>();
-	remote.forEach((el, index) => {
-		const key = getBindingKey(el);
-		const indexes = unmatchedIndexesByKey.get(key);
+	const remoteByKey = new Map(remote.map((el) => [getBindingKey(el), el]));
+	const used = new Set<string>();
+	const result: T[] = [];
+	for (const binding of local) {
+		const key = getBindingKey(binding);
+		const remoteEl = remoteByKey.get(key);
+		if (remoteEl !== undefined) {
+			result.push(remoteEl);
+			used.add(key);
+		}
+	}
+	for (const binding of remote) {
+		if (!used.has(getBindingKey(binding))) {
+			result.push(binding);
+		}
+	}
+	return result;
+}
+
+/**
+ * Reorders the remote routes to follow the local order, since route order has no
+ * meaning and positional diffing would report reordered routes as removed and added.
+ *
+ * Each remote route identical to a local one takes that local route's position.
+ * The remaining remote routes fill the remaining local positions in their
+ * original order, so a changed route is still compared with the local route in
+ * its place. Remote routes left over after that go last.
+ */
+function alignRoutesWithLocal(remote: Route[], local: Route[]): Route[] {
+	const unmatchedRemoteIndexesByKey = new Map<string, number[]>();
+	remote.forEach((route, index) => {
+		const key = getBindingKey(route);
+		const indexes = unmatchedRemoteIndexesByKey.get(key);
 		if (indexes) {
 			indexes.push(index);
 		} else {
-			unmatchedIndexesByKey.set(key, [index]);
+			unmatchedRemoteIndexesByKey.set(key, [index]);
 		}
 	});
-	const result: T[] = [];
-	const matchedIndexes = new Set<number>();
-	for (const binding of local) {
-		const index = unmatchedIndexesByKey.get(getBindingKey(binding))?.shift();
+
+	const matchedRemoteIndexes = new Set<number>();
+	const matchedByLocalPosition = local.map((route) => {
+		const index = unmatchedRemoteIndexesByKey
+			.get(getBindingKey(route))
+			?.shift();
+		if (index !== undefined) {
+			matchedRemoteIndexes.add(index);
+		}
+		return index;
+	});
+
+	const unmatchedRemote = remote.filter(
+		(_, index) => !matchedRemoteIndexes.has(index)
+	);
+	const result: Route[] = [];
+	for (const index of matchedByLocalPosition) {
 		if (index !== undefined) {
 			result.push(remote[index]);
-			matchedIndexes.add(index);
+		} else if (unmatchedRemote.length > 0) {
+			result.push(unmatchedRemote.shift() as Route);
 		}
 	}
-	remote.forEach((binding, index) => {
-		if (!matchedIndexes.has(index)) {
-			result.push(binding);
-		}
-	});
+	result.push(...unmatchedRemote);
 	return result;
 }
 
