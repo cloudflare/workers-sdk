@@ -1,4 +1,15 @@
+import assert from "node:assert";
+import { get } from "miniflare:shared";
 import { CorePaths } from "../core/constants";
+import type {
+	StreamLiveInput,
+	StreamLiveInputOutput,
+	StreamLiveInputRecordingSettings,
+	StreamLiveInputSummary,
+} from "./types";
+import type { TypedResult, TypedSqlStorageCursor } from "miniflare:shared";
+
+const PLACEHOLDER_CUSTOMER_CODE = "placeholder";
 
 export const SQL_SCHEMA = `
 CREATE TABLE IF NOT EXISTS _mf_stream_videos (
@@ -66,6 +77,42 @@ CREATE TABLE IF NOT EXISTS _mf_stream_downloads (
   PRIMARY KEY (video_id, download_type),
   FOREIGN KEY (video_id) REFERENCES _mf_stream_videos(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS _mf_stream_live_inputs (
+  id                          TEXT PRIMARY KEY,
+  created                     TEXT NOT NULL,
+  modified                    TEXT NOT NULL,
+  keys_rotated_at             TEXT,
+  enabled                     INTEGER NOT NULL DEFAULT 1,
+  meta                        TEXT NOT NULL DEFAULT '{}',
+  default_creator             TEXT,
+  delete_recording_after_days INTEGER,
+  prefer_low_latency          INTEGER NOT NULL DEFAULT 0,
+  recording                   TEXT NOT NULL,
+  rtmps_stream_key            TEXT NOT NULL,
+  rtmps_playback_stream_key   TEXT NOT NULL,
+  srt_stream_id               TEXT NOT NULL,
+  srt_passphrase              TEXT NOT NULL,
+  srt_playback_stream_id      TEXT NOT NULL,
+  srt_playback_passphrase     TEXT NOT NULL,
+  webrtc_publish_key          TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS _mf_stream_live_input_outputs (
+  id            TEXT PRIMARY KEY,
+  live_input_id TEXT NOT NULL,
+  url           TEXT NOT NULL,
+  stream_key    TEXT,
+  enabled       INTEGER NOT NULL DEFAULT 1,
+  created       TEXT NOT NULL,
+  FOREIGN KEY (live_input_id) REFERENCES _mf_stream_live_inputs(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS _mf_stream_live_input_idempotency_keys (
+  idempotency_key TEXT PRIMARY KEY,
+  live_input_id   TEXT NOT NULL,
+  created_at_ms   INTEGER NOT NULL
+);
 `;
 
 export type VideoRow = {
@@ -129,6 +176,72 @@ export type DownloadRow = {
 	percent_complete: number;
 	url: string | null;
 };
+
+export type LiveInputRow = {
+	id: string;
+	created: string;
+	modified: string;
+	keys_rotated_at: string | null;
+	enabled: number;
+	meta: string;
+	default_creator: string | null;
+	delete_recording_after_days: number | null;
+	prefer_low_latency: number;
+	recording: string;
+	rtmps_stream_key: string;
+	rtmps_playback_stream_key: string;
+	srt_stream_id: string;
+	srt_passphrase: string;
+	srt_playback_stream_id: string;
+	srt_playback_passphrase: string;
+	webrtc_publish_key: string;
+};
+
+export type LiveInputSummaryRow = Pick<
+	LiveInputRow,
+	| "id"
+	| "created"
+	| "modified"
+	| "enabled"
+	| "meta"
+	| "delete_recording_after_days"
+>;
+
+export const LIVE_INPUT_SUMMARY_COLUMNS =
+	"id, created, modified, enabled, meta, delete_recording_after_days";
+
+export type LiveInputEditableColumns = Pick<
+	LiveInputRow,
+	| "enabled"
+	| "meta"
+	| "default_creator"
+	| "delete_recording_after_days"
+	| "prefer_low_latency"
+	| "recording"
+>;
+
+export type LiveInputOutputRow = {
+	id: string;
+	live_input_id: string;
+	url: string;
+	stream_key: string | null;
+	enabled: number;
+	created: string;
+};
+
+export type LiveInputIdempotencyKeyRow = {
+	idempotency_key: string;
+	live_input_id: string;
+	created_at_ms: number;
+};
+
+export function getRequired<T extends TypedResult>(
+	cursor: TypedSqlStorageCursor<T>
+): T {
+	const row = get(cursor);
+	assert(row !== undefined, "Expected RETURNING row from write query");
+	return row;
+}
 
 export function rowToStreamVideo(row: VideoRow, entryUrl: URL): StreamVideo {
 	const customerCode = "placeholder";
@@ -208,5 +321,81 @@ export function rowToStreamDownload(row: DownloadRow): {
 			status: row.status as StreamDownloadStatus,
 			url: row.url ?? undefined,
 		},
+	};
+}
+
+export function rowToStreamLiveInput(
+	row: LiveInputRow,
+	options: { applyLowLatencyTimeoutOverride?: boolean } = {}
+): StreamLiveInput {
+	const preferLowLatency = row.prefer_low_latency === 1;
+	const parsedRecording = JSON.parse(
+		row.recording
+	) as StreamLiveInputRecordingSettings;
+	const applyOverride = options.applyLowLatencyTimeoutOverride ?? true;
+	const recording: StreamLiveInputRecordingSettings =
+		preferLowLatency && applyOverride
+			? { ...parsedRecording, timeoutSeconds: 0 }
+			: parsedRecording;
+	const playbackBase = `https://customer-${PLACEHOLDER_CUSTOMER_CODE}.cloudflarestream.com/${row.id}`;
+	return {
+		id: row.id,
+		created: row.created,
+		modified: row.modified,
+		keysRotatedAt: row.keys_rotated_at,
+		enabled: row.enabled === 1,
+		meta: JSON.parse(row.meta) as Record<string, string>,
+		defaultCreator: row.default_creator,
+		deleteRecordingAfterDays: row.delete_recording_after_days,
+		preferLowLatency,
+		status: null,
+		recording,
+		rtmps: {
+			url: "rtmps://live.cloudflare.com:443/live/",
+			streamKey: row.rtmps_stream_key,
+		},
+		rtmpsPlayback: {
+			url: "rtmps://live.cloudflare.com:443/live/",
+			streamKey: row.rtmps_playback_stream_key,
+		},
+		srt: {
+			url: "srt://live.cloudflare.com:778",
+			streamId: row.srt_stream_id,
+			passphrase: row.srt_passphrase,
+		},
+		srtPlayback: {
+			url: "srt://live.cloudflare.com:778",
+			streamId: row.srt_playback_stream_id,
+			passphrase: row.srt_playback_passphrase,
+		},
+		webRTCPublishUrl: `https://customer-${PLACEHOLDER_CUSTOMER_CODE}.cloudflarestream.com/${row.webrtc_publish_key}/webRTC/publish`,
+		webRTCPlaybackUrl: `${playbackBase}/webRTC/play`,
+		hlsPlaybackUrl: `${playbackBase}/manifest/video.m3u8`,
+		dashPlaybackUrl: `${playbackBase}/manifest/video.mpd`,
+	};
+}
+
+export function rowToStreamLiveInputSummary(
+	row: LiveInputSummaryRow
+): StreamLiveInputSummary {
+	return {
+		id: row.id,
+		created: row.created,
+		modified: row.modified,
+		enabled: row.enabled === 1,
+		meta: JSON.parse(row.meta) as Record<string, string>,
+		deleteRecordingAfterDays: row.delete_recording_after_days,
+	};
+}
+
+export function rowToStreamLiveInputOutput(
+	row: LiveInputOutputRow
+): StreamLiveInputOutput {
+	return {
+		id: row.id,
+		url: row.url,
+		streamKey: row.stream_key,
+		enabled: row.enabled === 1,
+		status: null,
 	};
 }

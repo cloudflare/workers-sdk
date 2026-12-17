@@ -78,8 +78,16 @@ async function handleCommand(stream, op, args) {
 			return stream.upload(args.url, args.params);
 		case "video.details":
 			return stream.video(args.id).details();
-		case "video.update":
-			return stream.video(args.id).update(args.params);
+		case "video.update": {
+			const params =
+				args.rawParams !== undefined ? args.rawParams : { ...args.params };
+			if (Array.isArray(args.undefinedKeys)) {
+				for (const key of args.undefinedKeys) {
+					params[key] = undefined;
+				}
+			}
+			return stream.video(args.id).update(params);
+		}
 		case "video.delete":
 			await stream.video(args.id).delete();
 			return null;
@@ -140,6 +148,38 @@ async function handleCommand(stream, op, args) {
 			return null;
 		case "createDirectUpload":
 			return stream.createDirectUpload(args.params || {});
+		case "liveInputs.create":
+			return stream.liveInputs.create(args.params);
+		case "liveInputs.list":
+			return stream.liveInputs.list(args.params);
+		case "liveInput.details":
+			return stream.liveInput(args.id).details();
+		case "liveInput.update": {
+			const params =
+				args.rawParams !== undefined ? args.rawParams : { ...args.params };
+			if (Array.isArray(args.undefinedKeys)) {
+				for (const key of args.undefinedKeys) {
+					params[key] = undefined;
+				}
+			}
+			return stream.liveInput(args.id).update(params);
+		}
+		case "liveInput.delete":
+			await stream.liveInput(args.id).delete();
+			return null;
+		case "liveInput.rotateKeys":
+			return stream.liveInput(args.id).rotateKeys();
+		case "liveInput.outputs.list":
+			return stream.liveInput(args.id).outputs.list();
+		case "liveInput.outputs.create":
+			return stream.liveInput(args.id).outputs.create(args.params);
+		case "liveInput.outputs.update":
+			return stream.liveInput(args.id).outputs.update(args.outputId, args.params);
+		case "liveInput.outputs.delete":
+			await stream.liveInput(args.id).outputs.delete(args.outputId);
+			return null;
+		case "liveInput.videos.list":
+			return stream.liveInput(args.id).videos.list(args.params);
 		default:
 			throw new Error("Unknown op: " + op);
 	}

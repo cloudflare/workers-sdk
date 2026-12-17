@@ -42,7 +42,7 @@ export function getStreamService(
 		sharedOptions,
 		{
 			entrypoint: STREAM_BINDING_ENTRYPOINT,
-			rpcProperties: ["videos", "watermarks"],
+			rpcProperties: ["videos", "watermarks", "liveInputs"],
 		}
 	);
 	return service.name === STREAM_BINDING_SERVICE_NAME

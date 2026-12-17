@@ -4,20 +4,42 @@ import {
 	BlobStore,
 	createTypedSql,
 	get,
+	isTypedValue,
 	SharedBindings,
 	Timers,
 } from "miniflare:shared";
 import { BadRequestError, InvalidURLError, NotFoundError } from "./errors";
+import { LiveInputStore } from "./live-inputs";
 import { SQL_SCHEMA } from "./schemas";
 import { createStreamStatements } from "./sql";
 import { buildLocalSignedToken } from "./token";
+import {
+	buildCreatedListQuery,
+	buildTimeRangeConditions,
+	resolveVideosListLimit,
+	validatePathSegment,
+} from "./validation";
 import type {
 	CaptionRow,
 	DownloadRow,
+	LiveInputOutputRow,
+	LiveInputRow,
+	LiveInputSummaryRow,
 	VideoRow,
 	WatermarkRow,
 } from "./schemas";
-import type { BlobId, TypedSql } from "miniflare:shared";
+import type {
+	StreamLiveInputCreateParams,
+	StreamLiveInputOutputCreateParams,
+	StreamLiveInputOutputUpdateParams,
+	StreamLiveInputsListParams,
+	StreamLiveInputUpdateParams,
+} from "./types";
+import type {
+	BlobId,
+	MiniflareDurableObjectCf,
+	TypedSql,
+} from "miniflare:shared";
 
 const BLOB_NAMESPACE = "stream-data";
 
@@ -48,6 +70,7 @@ export class StreamObject extends DurableObject<Env> {
 	readonly #blob: BlobStore;
 	readonly #db: TypedSql;
 	readonly #stmts: ReturnType<typeof createStreamStatements>;
+	readonly #liveInputs: LiveInputStore;
 
 	#now() {
 		return new Date(this.timers.now()).toISOString();
@@ -60,6 +83,7 @@ export class StreamObject extends DurableObject<Env> {
 		db.exec(SQL_SCHEMA);
 		this.#db = db;
 		this.#stmts = createStreamStatements(db, () => this.#now());
+		this.#liveInputs = new LiveInputStore(db, this.timers);
 		this.#blob = new BlobStore(env.MINIFLARE_BLOBS as Fetcher, BLOB_NAMESPACE);
 	}
 
@@ -223,51 +247,27 @@ export class StreamObject extends DurableObject<Env> {
 		await Promise.all(blobIds.map((b) => this.#blob.delete(b)));
 	}
 
-	async listVideos(params?: StreamVideosListParams): Promise<VideoRow[]> {
-		if (params?.before === undefined && params?.after === undefined) {
-			if (params?.limit === undefined) {
-				return all(this.#stmts.listVideos({}));
-			}
-			return all(this.#stmts.listVideosLimit({ limit: params.limit }));
+	async listVideos(
+		params?: StreamVideosListParams,
+		liveInputId?: string
+	): Promise<VideoRow[]> {
+		if (liveInputId !== undefined) {
+			validatePathSegment(liveInputId, "live input id");
 		}
-
-		const compToSql: Record<string, string> = {
-			eq: "=",
-			gt: ">",
-			gte: ">=",
-			lt: "<",
-			lte: "<=",
-		};
-		const conditions: string[] = [];
-		const values: (string | number)[] = [];
-
-		if (params.before !== undefined) {
-			const op = compToSql[params.beforeComp ?? "lt"];
-			if (op === undefined) {
-				throw new BadRequestError(
-					"Invalid comparison operator: " + String(params.beforeComp)
-				);
-			}
-			conditions.push("created " + op + " ?");
-			values.push(params.before);
+		const limit = resolveVideosListLimit(params);
+		const { conditions, values } = buildTimeRangeConditions(params);
+		if (liveInputId !== undefined) {
+			conditions.unshift("live_input_id = ?");
+			values.unshift(liveInputId);
 		}
-		if (params.after !== undefined) {
-			const op = compToSql[params.afterComp ?? "gte"];
-			if (op === undefined) {
-				throw new BadRequestError(
-					"Invalid comparison operator: " + String(params.afterComp)
-				);
-			}
-			conditions.push("created " + op + " ?");
-			values.push(params.after);
-		}
-
-		values.push(params.limit ?? 1000);
-		const sql =
-			"SELECT * FROM _mf_stream_videos WHERE " +
-			conditions.join(" AND ") +
-			" ORDER BY created DESC LIMIT ?";
-		return Array.from(this.#db.exec<VideoRow>(sql, ...values));
+		const query = buildCreatedListQuery({
+			table: "_mf_stream_videos",
+			conditions,
+			values,
+			order: "DESC",
+			limit,
+		});
+		return all(this.#db.exec<VideoRow>(query.sql, ...query.values));
 	}
 
 	async generateToken(
@@ -530,17 +530,95 @@ export class StreamObject extends DurableObject<Env> {
 		return { stream, size: row.size };
 	}
 
-	async fetch(
-		req: Request<
-			unknown,
-			{ miniflare?: { controlOp?: { name: string; args?: unknown[] } } }
-		>
-	) {
+	// Live inputs
+
+	async createLiveInput(
+		params?: StreamLiveInputCreateParams
+	): Promise<LiveInputRow> {
+		return this.#liveInputs.createLiveInput(params);
+	}
+
+	async getLiveInput(id: string): Promise<LiveInputRow> {
+		return this.#liveInputs.getLiveInput(id);
+	}
+
+	async updateLiveInput(
+		id: string,
+		params: StreamLiveInputUpdateParams
+	): Promise<LiveInputRow> {
+		return this.#liveInputs.updateLiveInput(id, params);
+	}
+
+	async deleteLiveInput(id: string): Promise<void> {
+		this.#liveInputs.deleteLiveInput(id);
+	}
+
+	async rotateLiveInputKeys(id: string): Promise<LiveInputRow> {
+		return this.#liveInputs.rotateLiveInputKeys(id);
+	}
+
+	async listLiveInputs(
+		params?: StreamLiveInputsListParams & { includeCounts?: boolean }
+	): Promise<{
+		rows: LiveInputSummaryRow[];
+		counts?: { total: number; range: number };
+	}> {
+		return this.#liveInputs.listLiveInputs(params);
+	}
+
+	async listLiveInputOutputs(
+		liveInputId: string
+	): Promise<LiveInputOutputRow[]> {
+		return this.#liveInputs.listLiveInputOutputs(liveInputId);
+	}
+
+	async createLiveInputOutput(
+		liveInputId: string,
+		params: StreamLiveInputOutputCreateParams
+	): Promise<LiveInputOutputRow> {
+		return this.#liveInputs.createLiveInputOutput(liveInputId, params);
+	}
+
+	async updateLiveInputOutput(
+		liveInputId: string,
+		outputId: string,
+		params: StreamLiveInputOutputUpdateParams
+	): Promise<LiveInputOutputRow> {
+		return this.#liveInputs.updateLiveInputOutput(
+			liveInputId,
+			outputId,
+			params
+		);
+	}
+
+	async deleteLiveInputOutput(
+		liveInputId: string,
+		outputId: string
+	): Promise<void> {
+		this.#liveInputs.deleteLiveInputOutput(liveInputId, outputId);
+	}
+
+	async listLiveInputVideos(
+		liveInputId: string,
+		params?: StreamVideosListParams
+	): Promise<VideoRow[]> {
+		return this.listVideos(params, liveInputId);
+	}
+
+	async fetch(req: Request) {
 		if (this.env[SharedBindings.MAYBE_JSON_ENABLE_CONTROL_ENDPOINTS] === true) {
-			const controlOp = req.cf?.miniflare?.controlOp;
+			const controlOp = (req.cf as MiniflareDurableObjectCf | undefined)
+				?.miniflare?.controlOp;
 			if (controlOp !== undefined) {
 				const args = controlOp.args ?? [];
 				switch (controlOp.name) {
+					case "sqlQuery": {
+						const [query, ...params] = args;
+						if (typeof query !== "string" || !params.every(isTypedValue)) {
+							return new Response("Invalid sqlQuery", { status: 400 });
+						}
+						return Response.json(all(this.#db.exec(query, ...params)));
+					}
 					case "enableFakeTimers":
 						await this.timers.enableFakeTimers(args[0] as number);
 						return Response.json(null);

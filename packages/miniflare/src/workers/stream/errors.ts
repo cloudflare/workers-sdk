@@ -29,3 +29,12 @@ export class InvalidURLError extends StreamBindingError {
 		this.name = "InvalidURLError";
 	}
 }
+
+export class IdempotencyKeyConflictError extends StreamBindingError {
+	constructor(
+		message = "The resource previously created with this Idempotency-Key has been deleted"
+	) {
+		super(message, 10077, 409);
+		this.name = "StreamBindingError";
+	}
+}
