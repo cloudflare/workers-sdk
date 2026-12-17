@@ -1,5 +1,20 @@
 # @cloudflare/vite-plugin
 
+## 2.1.1
+
+### Patch Changes
+
+- [#17629](https://github.com/cloudflare/workers-sdk/pull/17629) [`8466d63`](https://github.com/cloudflare/workers-sdk/commit/8466d639619a93b4c3450ff15748ccf1c4ccf749) Thanks [@hyfdev](https://github.com/hyfdev)! - Fix the `cf migrate` command suggested for Wrangler configuration files
+  
+  The plugin suggested `npx cf migrate --bundler vite`, which `cf` 1.1.0 rejects.
+  
+  It now suggests `npx cf migrate --wrangler-config <file>` with the absolute path to the file it found, so the command migrates that file from any directory.
+- Updated dependencies [[`298cfd5`](https://github.com/cloudflare/workers-sdk/commit/298cfd5e1d238393a38f61d1cee311608aa3fe89)]:
+  - miniflare@5.20261210.1
+  - @cloudflare/runtime-types@1.0.5
+  - @cloudflare/build-output-utils@1.0.3
+  - @cloudflare/config@1.2.0
+
 ## 2.1.0
 
 ### Minor Changes

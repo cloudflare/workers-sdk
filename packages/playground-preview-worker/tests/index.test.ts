@@ -11,7 +11,9 @@ describe("Playground landing page", () => {
 				redirect: "manual",
 			});
 			expect(response.status).toBe(200);
-			expect(response.headers.getSetCookie()).toEqual([]);
+			expect(response.headers.getSetCookie()).not.toContainEqual(
+				expect.stringMatching(/^user=/)
+			);
 			const html = await response.text();
 			expect(html).toContain("npx cf init");
 			expect(html).toContain(

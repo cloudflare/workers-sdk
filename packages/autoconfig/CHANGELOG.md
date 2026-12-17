@@ -1,5 +1,41 @@
 # @cloudflare/autoconfig
 
+## 0.21.0
+
+### Minor Changes
+
+- [#17651](https://github.com/cloudflare/workers-sdk/pull/17651) [`9b19885`](https://github.com/cloudflare/workers-sdk/commit/9b19885e23f049aebfd2ff70fc4a2d52470d725e) Thanks [@irvinebroque](https://github.com/irvinebroque)! - Enable logs, sampled traces and Issues when autoconfig supplies the observability settings for a new Worker
+  
+  Assets-only sites and existing Worker configurations keep their settings. Autoconfig also preserves settings written by frameworks. For example, Qwik’s adapter enables only logs.
+  
+  When autoconfig enables tracing, setup explains in the terminal and in CI logs, including Workers Builds, that tracing samples 5% of requests on average. Sampling is not a spending cap; usage charges may apply.
+
+### Patch Changes
+
+- [#17609](https://github.com/cloudflare/workers-sdk/pull/17609) [`c4d9731`](https://github.com/cloudflare/workers-sdk/commit/c4d973161e142489a24438aa75a10ffb7064667a) Thanks [@edmundhung](https://github.com/edmundhung)! - Set up Astro projects for cf with the stable `astro add cloudflare` instead of the Astro beta
+  
+  Astro 7.5.1 is the first stable release whose `astro add` writes `cloudflare.config.ts`, so autoconfig first updates projects on an earlier Astro 7 release to Astro 7.5.1 or later.
+
+- [#17668](https://github.com/cloudflare/workers-sdk/pull/17668) [`bcb9edf`](https://github.com/cloudflare/workers-sdk/commit/bcb9edf8ccef015a644135241bdb081408d8f0b8) Thanks [@edmundhung](https://github.com/edmundhung)! - Fix Astro and Qwik setup in pnpm projects that have an `astro` or `qwik` script
+  
+  Setup ran `pnpm astro add cloudflare`, and pnpm runs a `package.json` script with that name instead of the installed program. A project with a script such as `"astro": "astro dev"` therefore ran that script instead of adding the adapter. Setup now runs the installed `astro` and `qwik` programs directly.
+
+- [#17631](https://github.com/cloudflare/workers-sdk/pull/17631) [`cb6483b`](https://github.com/cloudflare/workers-sdk/commit/cb6483b929a4cd790ab5b7b9513560fb40864da8) Thanks [@hyfdev](https://github.com/hyfdev)! - Warn when a migrated Vite project's deploy script still runs `wrangler deploy`
+  
+  The migration keeps the script and suggests replacing its final `wrangler deploy` with `cf deploy --prebuilt`, so the build steps still run and the Vite build is deployed.
+
+- [#17697](https://github.com/cloudflare/workers-sdk/pull/17697) [`fceee4c`](https://github.com/cloudflare/workers-sdk/commit/fceee4cdb9a62e7222e631f5210f338bd2d6e676) Thanks [@hyfdev](https://github.com/hyfdev)! - Fix missing routes in Waku 1.0 beta and RC projects set up by Wrangler
+  
+  From `1.0.0-beta.0` on, Waku's file router expects page keys under `pages/` by default. Setup now writes `import.meta.glob('./pages/**/*.{tsx,ts}')` for those versions and keeps the `{ base: './pages' }` glob for older ones.
+
+- [#17519](https://github.com/cloudflare/workers-sdk/pull/17519) [`74b35d5`](https://github.com/cloudflare/workers-sdk/commit/74b35d59f41f5bccb09046b4720d2fdefab29b09) Thanks [@hyfdev](https://github.com/hyfdev)! - Support Vite+ `lazyPlugins` in Wrangler setup and deploy
+  
+  Vite+ defers plugin creation with a `lazyPlugins` callback. Wrangler setup and deploy now handle the array that callback returns in the exported Vite config the same way as a plain `plugins` array.
+- Updated dependencies [[`c4d9731`](https://github.com/cloudflare/workers-sdk/commit/c4d973161e142489a24438aa75a10ffb7064667a), [`bcb9edf`](https://github.com/cloudflare/workers-sdk/commit/bcb9edf8ccef015a644135241bdb081408d8f0b8)]:
+  - @cloudflare/cli-shared-helpers@0.4.7
+  - @cloudflare/workers-utils@0.66.0
+  - @cloudflare/config@1.2.0
+
 ## 0.20.0
 
 ### Minor Changes

@@ -1,5 +1,12 @@
 # @cloudflare/runtime-types
 
+## 1.0.5
+
+### Patch Changes
+
+- Updated dependencies [[`298cfd5`](https://github.com/cloudflare/workers-sdk/commit/298cfd5e1d238393a38f61d1cee311608aa3fe89)]:
+  - miniflare@5.20261210.1
+
 ## 1.0.4
 
 ### Patch Changes

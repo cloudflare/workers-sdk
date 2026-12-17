@@ -1,5 +1,15 @@
 # @cloudflare/containers-shared
 
+## 0.29.4
+
+### Patch Changes
+
+- Updated dependencies [[`c4d9731`](https://github.com/cloudflare/workers-sdk/commit/c4d973161e142489a24438aa75a10ffb7064667a), [`bcb9edf`](https://github.com/cloudflare/workers-sdk/commit/bcb9edf8ccef015a644135241bdb081408d8f0b8)]:
+  - @cloudflare/cli-shared-helpers@0.4.7
+  - @cloudflare/workers-utils@0.66.0
+  - @cloudflare/build-output-utils@1.0.3
+  - @cloudflare/config@1.2.0
+
 ## 0.29.3
 
 ### Patch Changes

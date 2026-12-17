@@ -1,5 +1,15 @@
 # @cloudflare/cli
 
+## 0.4.7
+
+### Patch Changes
+
+- [#17609](https://github.com/cloudflare/workers-sdk/pull/17609) [`c4d9731`](https://github.com/cloudflare/workers-sdk/commit/c4d973161e142489a24438aa75a10ffb7064667a) Thanks [@edmundhung](https://github.com/edmundhung)! - Fix installing a package with npm when the project already lists it in `devDependencies`
+  
+  npm keeps such a package in `devDependencies`, but the requested version was written to `dependencies`, which failed when the project had no `dependencies`. The version is now written where npm saved the package.
+- Updated dependencies [[`bcb9edf`](https://github.com/cloudflare/workers-sdk/commit/bcb9edf8ccef015a644135241bdb081408d8f0b8)]:
+  - @cloudflare/workers-utils@0.66.0
+
 ## 0.4.6
 
 ### Patch Changes
