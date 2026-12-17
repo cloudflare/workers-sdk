@@ -79,13 +79,14 @@ export function maybeAppendWranglerToGitIgnoreLikeFile(
 	 * Besides a `.dev.vars*` line, a `.dev.vars` line together with a
 	 * `.dev.vars.*` line (a common way of writing it) ignores the files Wrangler
 	 * reads, so it also counts unless `requireEnvWildcard` is set. Those two
-	 * lines must hold only the pattern, as Git has no trailing comments.
+	 * lines must hold only the pattern and trailing spaces, as Git has no
+	 * trailing comments and keeps trailing tabs as part of the pattern.
 	 */
 	const hasDotDevDotVars =
 		/^\/?\.dev\.vars\*(\s|$)/m.test(existingGitIgnoreContent) ||
 		(!requireEnvWildcard &&
-			/^\/?\.dev\.vars[ \t\r]*$/m.test(existingGitIgnoreContent) &&
-			/^\/?\.dev\.vars\.\*[ \t\r]*$/m.test(existingGitIgnoreContent));
+			/^\/?\.dev\.vars[ \r]*$/m.test(existingGitIgnoreContent) &&
+			/^\/?\.dev\.vars\.\*[ \r]*$/m.test(existingGitIgnoreContent));
 
 	const hasDotDevVarsExample = existingGitIgnoreContent.match(
 		/^!\/?\.dev\.vars\.example(\s|$)/m
