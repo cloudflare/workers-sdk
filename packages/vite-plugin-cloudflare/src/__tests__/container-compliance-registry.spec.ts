@@ -82,6 +82,7 @@ describe("Container registry selection by compliance region", () => {
 		vi.stubEnv("WRANGLER_DOCKER_HOST", "unix:///test/docker.sock");
 		vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", undefined);
 		vi.stubEnv("CLOUDFLARE_CONTAINER_REGISTRY", undefined);
+		vi.stubEnv("WRANGLER_API_ENVIRONMENT", undefined);
 	}
 
 	function getImageUris(
