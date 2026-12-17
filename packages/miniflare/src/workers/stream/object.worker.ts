@@ -16,6 +16,7 @@ import { buildLocalSignedToken } from "./token";
 import {
 	buildCreatedListQuery,
 	buildTimeRangeConditions,
+	parseVideoCreateParams,
 	resolveVideosListLimit,
 	validatePathSegment,
 } from "./validation";
@@ -76,13 +77,25 @@ export class StreamObject extends DurableObject<Env> {
 		return new Date(this.timers.now()).toISOString();
 	}
 
+	#requireVideo(id: string): VideoRow {
+		const row = get(this.#stmts.getVideo({ id, now: this.#now() }));
+		if (row === undefined) {
+			throw new NotFoundError(`Video not found: ${id}`);
+		}
+		return row;
+	}
+
 	constructor(state: DurableObjectState, env: Env) {
 		super(state, env);
 		const db = createTypedSql(state.storage);
 		db.exec("PRAGMA foreign_keys = ON");
 		db.exec(SQL_SCHEMA);
 		this.#db = db;
-		this.#stmts = createStreamStatements(db, () => this.#now());
+		this.#stmts = createStreamStatements(
+			db,
+			() => this.#now(),
+			() => this.timers.now()
+		);
 		this.#liveInputs = new LiveInputStore(db, this.timers);
 		this.#blob = new BlobStore(env.MINIFLARE_BLOBS as Fetcher, BLOB_NAMESPACE);
 	}
@@ -91,8 +104,10 @@ export class StreamObject extends DurableObject<Env> {
 		body: ReadableStream<Uint8Array> | null,
 		params: StreamUrlUploadParams
 	): Promise<VideoRow> {
+		const nowMs = this.timers.now();
+		const parsed = parseVideoCreateParams(params, nowMs);
 		const id = crypto.randomUUID();
-		const now = this.#now();
+		const now = new Date(nowMs).toISOString();
 
 		let blobId: BlobId | null = null;
 		let size = 0;
@@ -116,21 +131,17 @@ export class StreamObject extends DurableObject<Env> {
 
 		return this.#stmts.insertVideo({
 			id,
-			creator: params.creator ?? null,
-			meta: JSON.stringify(params.meta ?? {}),
-			allowed_origins: JSON.stringify(params.allowedOrigins ?? []),
-			require_signed_urls: params.requireSignedURLs ? 1 : 0,
-			scheduled_deletion: params.scheduledDeletion ?? null,
-			thumbnail_timestamp_pct: params.thumbnailTimestampPct ?? 0,
+			...parsed,
 			created: now,
 			modified: now,
 			uploaded: body !== null ? now : null,
 			status_state: body !== null ? "ready" : "pendingupload",
 			ready_to_stream: body !== null ? 1 : 0,
+			ready_to_stream_at: body !== null ? now : null,
 			size,
 			duration: -1,
-			input_width: 0,
-			input_height: 0,
+			input_width: -1,
+			input_height: -1,
 			clipped_from_id: null,
 			blob_id: blobId,
 		});
@@ -163,10 +174,7 @@ export class StreamObject extends DurableObject<Env> {
 			);
 		}
 
-		const source = get(this.#stmts.getVideo({ id: videoId }));
-		if (source === undefined) {
-			throw new NotFoundError(`Video not found: ${videoId}`);
-		}
+		const source = this.#requireVideo(videoId);
 
 		// Matches the production clipping API's validation order and messages
 		if (source.live_input_id !== null) {
@@ -204,35 +212,37 @@ export class StreamObject extends DurableObject<Env> {
 		const blobId = await this.#blob.put(sourceBlob);
 		const now = this.#now();
 
-		return this.#stmts.insertVideo({
-			id: crypto.randomUUID(),
-			creator: null,
-			meta: "{}",
-			allowed_origins: "[]",
-			require_signed_urls: 0,
-			scheduled_deletion: null,
-			thumbnail_timestamp_pct: 0,
-			created: now,
-			modified: now,
-			uploaded: now,
-			status_state: "ready",
-			ready_to_stream: 1,
-			size: source.size,
-			// Round to ms so float error (0.3 - 0.1 = 0.1999…) can't reject a nested clip ending at 0.2
-			duration: Math.round((end - start) * 1000) / 1000,
-			input_width: source.input_width,
-			input_height: source.input_height,
-			clipped_from_id: source.id,
-			blob_id: blobId,
-		});
+		try {
+			return this.#stmts.insertVideo({
+				id: crypto.randomUUID(),
+				creator: null,
+				meta: "{}",
+				allowed_origins: "[]",
+				require_signed_urls: null,
+				scheduled_deletion: null,
+				thumbnail_timestamp_pct: 0,
+				created: now,
+				modified: now,
+				uploaded: now,
+				status_state: "ready",
+				ready_to_stream: 1,
+				ready_to_stream_at: now,
+				size: source.size,
+				// Round to ms so float error (0.3 - 0.1 = 0.1999…) can't reject a nested clip ending at 0.2
+				duration: Math.round((end - start) * 1000) / 1000,
+				input_width: source.input_width,
+				input_height: source.input_height,
+				clipped_from_id: source.id,
+				blob_id: blobId,
+			});
+		} catch (error) {
+			await this.#blob.delete(blobId);
+			throw error;
+		}
 	}
 
 	async getVideo(id: string): Promise<VideoRow> {
-		const row = get(this.#stmts.getVideo({ id }));
-		if (row === undefined) {
-			throw new NotFoundError(`Video not found: ${id}`);
-		}
-		return row;
+		return this.#requireVideo(id);
 	}
 
 	async updateVideo(
@@ -256,6 +266,10 @@ export class StreamObject extends DurableObject<Env> {
 		}
 		const limit = resolveVideosListLimit(params);
 		const { conditions, values } = buildTimeRangeConditions(params);
+		conditions.unshift(
+			"(scheduled_deletion IS NULL OR scheduled_deletion > ?)"
+		);
+		values.unshift(this.#now());
 		if (liveInputId !== undefined) {
 			conditions.unshift("live_input_id = ?");
 			values.unshift(liveInputId);
@@ -274,10 +288,7 @@ export class StreamObject extends DurableObject<Env> {
 		id: string,
 		options?: StreamSignedTokenOptions
 	): Promise<string> {
-		const row = get(this.#stmts.getVideo({ id }));
-		if (row === undefined) {
-			throw new NotFoundError(`Video not found: ${id}`);
-		}
+		this.#requireVideo(id);
 		return buildLocalSignedToken(id, options, this.timers.now() / 1000);
 	}
 
@@ -285,10 +296,7 @@ export class StreamObject extends DurableObject<Env> {
 		videoId: string,
 		language: string
 	): Promise<CaptionRow> {
-		const video = get(this.#stmts.getVideo({ id: videoId }));
-		if (video === undefined) {
-			throw new NotFoundError(`Video not found: ${videoId}`);
-		}
+		this.#requireVideo(videoId);
 		validateLanguageTag(language);
 
 		const label =
@@ -318,10 +326,7 @@ export class StreamObject extends DurableObject<Env> {
 		language: string,
 		input: ReadableStream
 	): Promise<CaptionRow> {
-		const video = get(this.#stmts.getVideo({ id: videoId }));
-		if (video === undefined) {
-			throw new NotFoundError(`Video not found: ${videoId}`);
-		}
+		this.#requireVideo(videoId);
 		validateLanguageTag(language);
 
 		const label =
@@ -352,10 +357,7 @@ export class StreamObject extends DurableObject<Env> {
 		videoId: string,
 		language?: string
 	): Promise<CaptionRow[]> {
-		const video = get(this.#stmts.getVideo({ id: videoId }));
-		if (video === undefined) {
-			throw new NotFoundError(`Video not found: ${videoId}`);
-		}
+		this.#requireVideo(videoId);
 
 		if (language) {
 			validateLanguageTag(language);
@@ -376,10 +378,7 @@ export class StreamObject extends DurableObject<Env> {
 		videoId: string,
 		language: string
 	): Promise<ReadableStream<Uint8Array>> {
-		const video = get(this.#stmts.getVideo({ id: videoId }));
-		if (video === undefined) {
-			throw new NotFoundError(`Video not found: ${videoId}`);
-		}
+		this.#requireVideo(videoId);
 		validateLanguageTag(language);
 
 		const caption = get(
@@ -478,10 +477,7 @@ export class StreamObject extends DurableObject<Env> {
 		videoId: string,
 		downloadType: StreamDownloadType = "default"
 	): Promise<DownloadRow[]> {
-		const video = get(this.#stmts.getVideo({ id: videoId }));
-		if (video === undefined) {
-			throw new NotFoundError(`Video not found: ${videoId}`);
-		}
+		this.#requireVideo(videoId);
 
 		this.#stmts.upsertDownload({
 			video_id: videoId,
@@ -494,10 +490,7 @@ export class StreamObject extends DurableObject<Env> {
 	}
 
 	async listDownloads(videoId: string): Promise<DownloadRow[]> {
-		const video = get(this.#stmts.getVideo({ id: videoId }));
-		if (video === undefined) {
-			throw new NotFoundError(`Video not found: ${videoId}`);
-		}
+		this.#requireVideo(videoId);
 		return all(this.#stmts.listDownloads({ video_id: videoId }));
 	}
 
@@ -519,7 +512,7 @@ export class StreamObject extends DurableObject<Env> {
 	async getVideoBlob(
 		videoId: string
 	): Promise<{ stream: ReadableStream<Uint8Array>; size: number } | null> {
-		const row = get(this.#stmts.getVideo({ id: videoId }));
+		const row = get(this.#stmts.getVideo({ id: videoId, now: this.#now() }));
 		if (row === undefined || row.blob_id === null) {
 			return null;
 		}

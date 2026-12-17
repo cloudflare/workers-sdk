@@ -35,8 +35,8 @@ CREATE TABLE IF NOT EXISTS _mf_stream_videos (
   max_size_bytes          INTEGER,
   max_duration_seconds    INTEGER,
   duration                REAL NOT NULL DEFAULT -1.0,
-  input_width             INTEGER NOT NULL DEFAULT 0,
-  input_height            INTEGER NOT NULL DEFAULT 0,
+  input_width             INTEGER NOT NULL DEFAULT -1,
+  input_height            INTEGER NOT NULL DEFAULT -1,
   live_input_id           TEXT,
   clipped_from_id         TEXT,
   blob_id                 TEXT
@@ -278,9 +278,17 @@ export function rowToStreamVideo(row: VideoRow, entryUrl: URL): StreamVideo {
 		hlsPlaybackUrl: `${placeholderUrl}/manifest/video.m3u8`,
 		dashPlaybackUrl: `${placeholderUrl}/manifest/video.mpd`,
 		watermark: null,
-		liveInputId: row.live_input_id,
+		liveInputId: row.live_input_id ?? undefined,
 		clippedFromId: row.clipped_from_id,
-		publicDetails: null,
+		publicDetails:
+			row.clipped_from_id !== null
+				? null
+				: {
+						title: null,
+						share_link: null,
+						channel_link: null,
+						logo: null,
+					},
 		customerCode,
 	};
 }

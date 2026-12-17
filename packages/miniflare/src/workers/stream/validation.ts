@@ -1,6 +1,6 @@
 import { z } from "miniflare:zod";
 import { BadRequestError, InvalidURLError } from "./errors";
-import type { LiveInputEditableColumns } from "./schemas";
+import type { LiveInputEditableColumns, VideoRow } from "./schemas";
 import type {
 	StreamLiveInputCreateParams,
 	StreamLiveInputOutputCreateParams,
@@ -21,6 +21,8 @@ const MAX_ALLOWED_ORIGINS = 50;
 const MAX_ORIGIN_LENGTH = 128;
 const MAX_CREATOR_BYTES = 64;
 const MAX_IDEMPOTENCY_KEY_BYTES = 255;
+const MS_PER_MINUTE = 60_000;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 const ALLOWED_SRT_QUERY_PARAMS = new Set(["streamid", "passphrase"]);
 const IVS_BASE_HOST = "global-contribute.live-video.net";
@@ -111,6 +113,7 @@ export function creatorSchema(fieldName: string) {
 		);
 }
 
+const CreatorSchema = creatorSchema("creator");
 const DefaultCreatorSchema = creatorSchema("defaultCreator");
 
 const AllowedOriginSchema = z
@@ -138,6 +141,234 @@ export const AllowedOriginsSchema = z
 	.max(MAX_ALLOWED_ORIGINS, {
 		error: `allowedOrigins must have at most ${MAX_ALLOWED_ORIGINS} origins`,
 	});
+
+// --- Video create & update validation ---
+
+function truncateToMinute(ms: number): number {
+	return Math.floor(ms / MS_PER_MINUTE) * MS_PER_MINUTE;
+}
+
+function validateScheduledDeletion(
+	value: unknown,
+	context: {
+		nowMs: number;
+		createdMs: number;
+		readyToStreamAtMs: number | null;
+		liveInputId: string | null;
+	}
+): string {
+	const parsed = parseRfc3339Timestamp(value, "scheduledDeletion");
+	const deletionMs = Date.parse(parsed.isoMs);
+
+	if (context.liveInputId === null) {
+		const earliestMs = truncateToMinute(
+			context.createdMs + MIN_DELETE_RECORDING_DAYS * MS_PER_DAY
+		);
+		if (deletionMs < earliestMs) {
+			throw new BadRequestError(
+				`scheduled deletion date must be a minimum of ${MIN_DELETE_RECORDING_DAYS} days from creation`
+			);
+		}
+		if (deletionMs < context.nowMs) {
+			throw new BadRequestError(
+				"scheduled deletion date cannot be in the past"
+			);
+		}
+		const latestMs = truncateToMinute(
+			context.createdMs + MAX_DELETE_RECORDING_DAYS * MS_PER_DAY
+		);
+		if (deletionMs > latestMs) {
+			throw new BadRequestError(
+				`scheduled deletion date must be a maximum of ${MAX_DELETE_RECORDING_DAYS} days from creation`
+			);
+		}
+		return value as string;
+	}
+
+	if (context.readyToStreamAtMs === null) {
+		throw new BadRequestError(
+			"scheduled deletion cannot be changed until recording is ready"
+		);
+	}
+	const earliestMs = truncateToMinute(
+		context.readyToStreamAtMs + MIN_DELETE_RECORDING_DAYS * MS_PER_DAY
+	);
+	if (deletionMs < earliestMs) {
+		throw new BadRequestError(
+			`scheduled deletion date must be at least ${MIN_DELETE_RECORDING_DAYS} days from recording completion`
+		);
+	}
+	if (deletionMs < context.nowMs) {
+		throw new BadRequestError("scheduled deletion date cannot be in the past");
+	}
+	return value as string;
+}
+
+function validateThumbnailTimestampPct(value: unknown): number {
+	if (
+		typeof value !== "number" ||
+		!Number.isFinite(value) ||
+		value < 0 ||
+		value > 1
+	) {
+		throw new BadRequestError(
+			"thumbnailTimestampPct must be a number between 0.0 and 1.0"
+		);
+	}
+	return value;
+}
+
+function validateMaxDurationSeconds(value: unknown): number {
+	if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
+		throw new BadRequestError("maxDurationSeconds must be a positive integer");
+	}
+	return value;
+}
+
+export function parseVideoCreateParams(
+	params: StreamUrlUploadParams,
+	nowMs: number
+): {
+	creator: string | null;
+	meta: string;
+	allowed_origins: string;
+	require_signed_urls: number;
+	scheduled_deletion: string | null;
+	thumbnail_timestamp_pct: number;
+} {
+	assertPlainObject(params, "Invalid upload parameters");
+	const creator =
+		params.creator !== undefined && params.creator !== null
+			? parseOrBadRequest(CreatorSchema, params.creator)
+			: null;
+	const meta =
+		params.meta !== undefined
+			? stripInternalMetaKeys(parseOrBadRequest(MetaSchema, params.meta))
+			: {};
+	const allowedOrigins =
+		params.allowedOrigins !== undefined
+			? parseOrBadRequest(AllowedOriginsSchema, params.allowedOrigins)
+			: [];
+	if (
+		params.requireSignedURLs !== undefined &&
+		typeof params.requireSignedURLs !== "boolean"
+	) {
+		throw new BadRequestError("requireSignedURLs must be a boolean");
+	}
+	const scheduledDeletion =
+		params.scheduledDeletion !== undefined && params.scheduledDeletion !== null
+			? validateScheduledDeletion(params.scheduledDeletion, {
+					nowMs,
+					createdMs: nowMs,
+					readyToStreamAtMs: nowMs,
+					liveInputId: null,
+				})
+			: null;
+	const thumbnailTimestampPct =
+		params.thumbnailTimestampPct !== undefined
+			? validateThumbnailTimestampPct(params.thumbnailTimestampPct)
+			: 0;
+
+	return {
+		creator,
+		meta: JSON.stringify(meta),
+		allowed_origins: JSON.stringify(allowedOrigins),
+		require_signed_urls: params.requireSignedURLs ? 1 : 0,
+		scheduled_deletion: scheduledDeletion,
+		thumbnail_timestamp_pct: thumbnailTimestampPct,
+	};
+}
+
+export function parseVideoUpdateParams(
+	params: StreamUpdateVideoParams,
+	current: VideoRow,
+	nowMs: number
+): Pick<
+	VideoRow,
+	| "creator"
+	| "meta"
+	| "allowed_origins"
+	| "require_signed_urls"
+	| "scheduled_deletion"
+	| "thumbnail_timestamp_pct"
+	| "max_duration_seconds"
+> {
+	assertPlainObject(params, "Invalid update parameters");
+
+	const creator =
+		params.creator !== undefined && params.creator !== null
+			? parseOrBadRequest(CreatorSchema, params.creator)
+			: current.creator;
+
+	const meta =
+		params.meta !== undefined
+			? JSON.stringify(
+					stripInternalMetaKeys(parseOrBadRequest(MetaSchema, params.meta))
+				)
+			: current.meta;
+
+	const allowed_origins =
+		params.allowedOrigins !== undefined
+			? JSON.stringify(
+					parseOrBadRequest(AllowedOriginsSchema, params.allowedOrigins)
+				)
+			: current.allowed_origins;
+
+	if (
+		params.requireSignedURLs !== undefined &&
+		typeof params.requireSignedURLs !== "boolean"
+	) {
+		throw new BadRequestError("requireSignedURLs must be a boolean");
+	}
+	const require_signed_urls =
+		params.requireSignedURLs !== undefined
+			? params.requireSignedURLs
+				? 1
+				: 0
+			: current.require_signed_urls;
+
+	let scheduled_deletion = current.scheduled_deletion;
+	if (params.scheduledDeletion !== undefined) {
+		scheduled_deletion =
+			params.scheduledDeletion === null
+				? null
+				: validateScheduledDeletion(params.scheduledDeletion, {
+						nowMs,
+						createdMs: Date.parse(current.created),
+						readyToStreamAtMs:
+							current.ready_to_stream_at !== null
+								? Date.parse(current.ready_to_stream_at)
+								: null,
+						liveInputId: current.live_input_id,
+					});
+	}
+
+	let thumbnail_timestamp_pct = current.thumbnail_timestamp_pct;
+	if (params.thumbnailTimestampPct !== undefined) {
+		const pct = validateThumbnailTimestampPct(params.thumbnailTimestampPct);
+		if (current.live_input_id === null) {
+			thumbnail_timestamp_pct = pct;
+		}
+	}
+
+	let max_duration_seconds = current.max_duration_seconds;
+	if (params.maxDurationSeconds !== undefined) {
+		const maxDur = validateMaxDurationSeconds(params.maxDurationSeconds);
+		if (current.uploaded === null) {
+			max_duration_seconds = maxDur;
+		}
+	}
+
+	return {
+		creator,
+		meta,
+		allowed_origins,
+		require_signed_urls,
+		scheduled_deletion,
+		thumbnail_timestamp_pct,
+		max_duration_seconds,
+	};
+}
 
 // --- Live input & output validation ---
 

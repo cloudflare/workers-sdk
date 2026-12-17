@@ -205,7 +205,7 @@ describe("Stream videos", () => {
 		expect(updated.thumbnailTimestampPct).toBe(0.3);
 	});
 
-	test("update can null-clear creator and scheduledDeletion", async ({
+	test("update clears scheduledDeletion with null and leaves creator untouched on null", async ({
 		expect,
 	}) => {
 		const mf = createMiniflare();
@@ -214,24 +214,188 @@ describe("Stream videos", () => {
 			staticBytesListener(TEST_VIDEO_BYTES)
 		);
 
+		const scheduledDeletion = new Date(
+			Date.now() + 45 * 24 * 60 * 60 * 1000
+		).toISOString();
 		const video = (await sendCmdToWorker(mf, "upload", {
 			url: videoUrl.toString(),
 			params: {
-				creator: "will-be-cleared",
-				scheduledDeletion: new Date(Date.now() + 86_400_000).toISOString(),
+				creator: "keep-on-null",
+				scheduledDeletion,
 			},
 		})) as Video;
 
-		expect(video.creator).toBe("will-be-cleared");
-		expect(video.scheduledDeletion).toBeTruthy();
+		expect(video.creator).toBe("keep-on-null");
+		expect(video.scheduledDeletion).toBe(scheduledDeletion);
 
 		const updated = (await sendCmdToWorker(mf, "video.update", {
 			id: video.id,
 			params: { creator: null, scheduledDeletion: null },
 		})) as Video;
 
-		expect(updated.creator).toBeNull();
+		expect(updated.creator).toBe("keep-on-null");
 		expect(updated.scheduledDeletion).toBeNull();
+	});
+
+	test("update preserves creator and scheduledDeletion when passed explicit undefined over RPC", async ({
+		expect,
+	}) => {
+		const mf = createMiniflare();
+		useDispose(mf);
+		const { http: videoUrl } = await useServer(
+			staticBytesListener(TEST_VIDEO_BYTES)
+		);
+
+		const scheduledDeletion = new Date(
+			Date.now() + 45 * 24 * 60 * 60 * 1000
+		).toISOString();
+		const video = (await sendCmdToWorker(mf, "upload", {
+			url: videoUrl.toString(),
+			params: {
+				creator: "keep-me",
+				scheduledDeletion,
+			},
+		})) as Video;
+
+		const updated = (await sendCmdToWorker(mf, "video.update", {
+			id: video.id,
+			params: { meta: { title: "Updated" } },
+			undefinedKeys: ["creator", "scheduledDeletion"],
+		})) as Video;
+
+		expect(updated.creator).toBe("keep-me");
+		expect(updated.scheduledDeletion).toBe(scheduledDeletion);
+		expect(updated.meta).toEqual({ title: "Updated" });
+
+		await expect(
+			sendCmdToWorker(mf, "video.update", {
+				id: video.id,
+				rawParams: null,
+			})
+		).rejects.toThrow("Invalid update parameters");
+	});
+
+	test("validates video fields, strips internal meta keys, and hides expired scheduledDeletion videos", async ({
+		expect,
+	}) => {
+		const mf = createMiniflare();
+		useDispose(mf);
+		const { http: videoUrl } = await useServer(
+			staticBytesListener(TEST_VIDEO_BYTES)
+		);
+		const object = await getStreamObjectControl(mf);
+		await object.enableFakeTimers(FAKE_TIME_START);
+
+		const video = (await sendCmdToWorker(mf, "upload", {
+			url: videoUrl.toString(),
+			params: {
+				meta: {
+					title: "ok",
+					"cf-internal": "drop",
+					"CF-Upper": "drop",
+					video: "drop",
+				},
+			},
+		})) as Video;
+
+		expect(video.readyToStreamAt).toBe(video.created);
+		expect(video.input).toEqual({ width: -1, height: -1 });
+		expect(video.liveInputId).toBeUndefined();
+		expect(video.publicDetails).toEqual({
+			title: null,
+			share_link: null,
+			channel_link: null,
+			logo: null,
+		});
+		expect(video.meta).toEqual({ title: "ok" });
+
+		await expect(
+			sendCmdToWorker(mf, "video.update", {
+				id: video.id,
+				params: { allowedOrigins: ["https://example.com"] },
+			})
+		).rejects.toThrow("protocol");
+		await expect(
+			sendCmdToWorker(mf, "video.update", {
+				id: video.id,
+				params: { creator: "" },
+			})
+		).rejects.toThrow("creator");
+		await expect(
+			sendCmdToWorker(mf, "video.update", {
+				id: video.id,
+				params: { creator: "x".repeat(65) },
+			})
+		).rejects.toThrow("creator");
+		await expect(
+			sendCmdToWorker(mf, "video.update", {
+				id: video.id,
+				params: { thumbnailTimestampPct: 1.5 },
+			})
+		).rejects.toThrow("thumbnailTimestampPct");
+		await expect(
+			sendCmdToWorker(mf, "video.update", {
+				id: video.id,
+				params: { maxDurationSeconds: 0 },
+			})
+		).rejects.toThrow("maxDurationSeconds");
+
+		const afterMaxDur = (await sendCmdToWorker(mf, "video.update", {
+			id: video.id,
+			params: {
+				maxDurationSeconds: 120,
+				meta: { keep: "yes", "cf-secret": "no", video: "no" },
+			},
+		})) as Video;
+		expect(afterMaxDur.maxDurationSeconds).toBeNull();
+		expect(afterMaxDur.meta).toEqual({ keep: "yes" });
+
+		const dayMs = 24 * 60 * 60 * 1000;
+		await expect(
+			sendCmdToWorker(mf, "video.update", {
+				id: video.id,
+				params: {
+					scheduledDeletion: new Date(
+						FAKE_TIME_START + 29 * dayMs
+					).toISOString(),
+				},
+			})
+		).rejects.toThrow("minimum of 30 days");
+		await expect(
+			sendCmdToWorker(mf, "video.update", {
+				id: video.id,
+				params: {
+					scheduledDeletion: new Date(
+						FAKE_TIME_START + 1097 * dayMs
+					).toISOString(),
+				},
+			})
+		).rejects.toThrow("maximum of 1096 days");
+		await expect(
+			sendCmdToWorker(mf, "video.update", {
+				id: video.id,
+				params: {
+					scheduledDeletion: new Date(FAKE_TIME_START + 45 * dayMs)
+						.toISOString()
+						.toLowerCase(),
+				},
+			})
+		).rejects.toThrow("not valid RFC3339");
+
+		const validDeletion = new Date(FAKE_TIME_START + 31 * dayMs).toISOString();
+		const scheduled = (await sendCmdToWorker(mf, "video.update", {
+			id: video.id,
+			params: { scheduledDeletion: validDeletion },
+		})) as Video;
+		expect(scheduled.scheduledDeletion).toBe(validDeletion);
+
+		await object.advanceFakeTime(32 * dayMs);
+		await expect(
+			sendCmdToWorker(mf, "video.details", { id: video.id })
+		).rejects.toThrow("Video not found");
+		expect(await sendCmdToWorker(mf, "videos.list")).toEqual([]);
+		const watchResp = await fetch(video.preview as string);
+		expect(watchResp.status).toBe(404);
 	});
 });
 

@@ -53,7 +53,8 @@ describe("Stream clips", () => {
 		expect(clip.creator).toBeNull();
 		expect(clip.meta).toEqual({});
 		expect(clip.allowedOrigins).toEqual([]);
-		expect(clip.requireSignedURLs).toBe(false);
+		expect(clip.requireSignedURLs).toBeNull();
+		expect(clip.publicDetails).toBeNull();
 	});
 
 	test("clip stays playable after the source is deleted", async ({
