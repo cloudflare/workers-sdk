@@ -272,6 +272,7 @@ test("artifacts: real RPC exposes current methods, not metadata or legacy method
 	const keys = await rpc(mf, "keys", [], "Repo");
 	expect(keys).toContain("readFile");
 	expect(keys).toContain("readTree");
+	expect(keys).toContain("listRefs");
 	expect(keys).not.toContain("readTreeAtPath");
 	expect(keys).not.toContain("id");
 	expect(keys).not.toContain("name");
@@ -2038,14 +2039,70 @@ export default {
 	});
 });
 
-test("artifacts: overloaded readTree works end-to-end through the Worker binding", async ({
+test("artifacts: listRefs and overloaded readTree work end-to-end through the Worker binding", async ({
 	expect,
 }) => {
 	const mf = new Miniflare(options());
 	useDispose(mf);
 	const source = path.join(await useTmp(), "source");
-	await pushFixture(mf, source);
+	const created = await pushFixture(mf, source);
 	const commit = (await git(["rev-parse", "HEAD"], source)).stdout.trim();
+
+	// Push an annotated tag and an extra branch
+	await git(["branch", "release"], source);
+	await git(["tag", "-a", "v1.0.0", "-m", "v1 release"], source);
+	await git(
+		[
+			"-c",
+			`http.extraHeader=Authorization: Bearer ${created.token}`,
+			"push",
+			created.remote,
+			"release",
+			"refs/tags/v1.0.0",
+		],
+		source
+	);
+
+	// listRefs: default, prefix filter, pagination, and validation errors
+	const allRefs = await rpc(mf, "listRefs", [], "Repo");
+	expect(allRefs.head).toEqual({ target: "refs/heads/main", hash: commit });
+	expect(allRefs.refs.map((r: { name: string }) => r.name)).toEqual([
+		"refs/heads/main",
+		"refs/heads/release",
+		"refs/tags/v1.0.0",
+	]);
+	const tagRef = allRefs.refs.find(
+		(r: { name: string }) => r.name === "refs/tags/v1.0.0"
+	);
+	expect(tagRef).toMatchObject({
+		shortName: "v1.0.0",
+		kind: "tag",
+		peeledHash: commit,
+	});
+
+	const branchesPage1 = await rpc(
+		mf,
+		"listRefs",
+		[{ prefix: "refs/heads/", limit: 1 }],
+		"Repo"
+	);
+	expect(branchesPage1.refs).toHaveLength(1);
+	expect(branchesPage1.cursor).toBeDefined();
+	const branchesPage2 = await rpc(
+		mf,
+		"listRefs",
+		[{ prefix: "refs/heads/", limit: 1, cursor: branchesPage1.cursor }],
+		"Repo"
+	);
+	expect(branchesPage2.refs).toHaveLength(1);
+	expect(branchesPage2.cursor).toBeUndefined();
+
+	expect(
+		await rpcFailure(mf, "listRefs", [{ prefix: "heads/" }], "Repo")
+	).toMatchObject({ code: "INVALID_INPUT" });
+	expect(
+		await rpcFailure(mf, "listRefs", [{ limit: 101 }], "Repo")
+	).toMatchObject({ code: "INVALID_INPUT" });
 
 	// Overloaded readTree(opts?) vs readTree(hash)
 	const rootListing = await rpc(mf, "readTree", [], "Repo");

@@ -852,3 +852,123 @@ test("readTreeAtPath lists paths, supports recursion, maxDepth, blob sizes, and 
 		})
 	).rejects.toThrow(GitInvalidInputError);
 });
+
+test("listRefs returns HEAD, classifies branches/tags/other, peels annotated commit tags, filters and paginates", async ({
+	expect,
+}) => {
+	const repository = path.join(await useTmp(), "repo");
+	await git(["init", "--initial-branch=main", repository]);
+	const client = new GitClient(repository);
+
+	// Unborn repo
+	expect(await client.listRefs()).toEqual({
+		head: { target: "refs/heads/main", hash: null },
+		refs: [],
+	});
+
+	await writeFile(path.join(repository, "README.md"), "hello\n");
+	await git(["add", "."], repository);
+	await git(["commit", "-m", "initial"], repository);
+	const commitHash = (
+		await git(["rev-parse", "HEAD"], repository)
+	).stdout.trim();
+	const blobHash = (
+		await git(["rev-parse", "HEAD:README.md"], repository)
+	).stdout.trim();
+
+	await git(["branch", "feature"], repository);
+	await git(["tag", "v1.0.0-light", commitHash], repository);
+	await git(["tag", "-a", "v1.0.0-ann", "-m", "annotated"], repository);
+	await git(["tag", "-a", "blob-tag", "-m", "blob tag", blobHash], repository);
+	await git(["update-ref", "refs/custom/one", commitHash], repository);
+
+	const annTagHash = (
+		await git(["rev-parse", "refs/tags/v1.0.0-ann"], repository)
+	).stdout.trim();
+	const blobTagHash = (
+		await git(["rev-parse", "refs/tags/blob-tag"], repository)
+	).stdout.trim();
+
+	const all = await client.listRefs();
+	expect(all.head).toEqual({ target: "refs/heads/main", hash: commitHash });
+	expect(all.cursor).toBeUndefined();
+	expect(all.refs).toEqual([
+		{
+			name: "refs/custom/one",
+			shortName: "refs/custom/one",
+			kind: "other",
+			hash: commitHash,
+		},
+		{
+			name: "refs/heads/feature",
+			shortName: "feature",
+			kind: "branch",
+			hash: commitHash,
+		},
+		{
+			name: "refs/heads/main",
+			shortName: "main",
+			kind: "branch",
+			hash: commitHash,
+		},
+		{
+			name: "refs/tags/blob-tag",
+			shortName: "blob-tag",
+			kind: "tag",
+			hash: blobTagHash,
+		},
+		{
+			name: "refs/tags/v1.0.0-ann",
+			shortName: "v1.0.0-ann",
+			kind: "tag",
+			hash: annTagHash,
+			peeledHash: commitHash,
+		},
+		{
+			name: "refs/tags/v1.0.0-light",
+			shortName: "v1.0.0-light",
+			kind: "tag",
+			hash: commitHash,
+		},
+	]);
+
+	// Prefix filtering + pagination
+	const page1 = await client.listRefs({ prefix: "refs/tags/", limit: 2 });
+	expect(page1.refs.map((r) => r.shortName)).toEqual([
+		"blob-tag",
+		"v1.0.0-ann",
+	]);
+	expect(page1.cursor).toBeDefined();
+
+	const page2 = await client.listRefs({
+		prefix: "refs/tags/",
+		limit: 2,
+		cursor: page1.cursor,
+	});
+	expect(page2.refs.map((r) => r.shortName)).toEqual(["v1.0.0-light"]);
+	expect(page2.cursor).toBeUndefined();
+
+	// Partial release prefixes ending in "." or ".lock" are valid prefix filters
+	const releasePrefix = await client.listRefs({ prefix: "refs/tags/v1." });
+	expect(releasePrefix.refs.map((r) => r.shortName)).toEqual([
+		"v1.0.0-ann",
+		"v1.0.0-light",
+	]);
+
+	// Prefix mismatch & invalid prefix rejected
+	await expect(
+		client.listRefs({ prefix: "refs/heads/", cursor: page1.cursor })
+	).rejects.toThrow(GitInvalidInputError);
+	await expect(client.listRefs({ prefix: "heads/" })).rejects.toThrow(
+		GitInvalidInputError
+	);
+	await expect(client.listRefs({ prefix: "refs/../heads/" })).rejects.toThrow(
+		GitInvalidInputError
+	);
+
+	// Detached HEAD (e.g. after a single-tag import) reports actual HEAD hash
+	const tagImport = new GitClient(path.join(await useTmp(), "tag-import.git"));
+	await tagImport.importFrom(repository, "v1.0.0-ann");
+	const detachedRefs = await tagImport.listRefs();
+	expect(detachedRefs.head).toEqual({ target: "HEAD", hash: commitHash });
+});

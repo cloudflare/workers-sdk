@@ -185,6 +185,28 @@ test("shared Artifacts contract runs against the local RPC binding and cleans up
 		outcome: "value",
 		value: null,
 	});
+	expect(find("refs all")).toMatchObject({
+		outcome: "value",
+		value: {
+			head: { target: "refs/heads/main" },
+			refs: [
+				expect.objectContaining({
+					name: "refs/heads/feature",
+					shortName: "feature",
+					kind: "branch",
+				}),
+				expect.objectContaining({
+					name: "refs/heads/main",
+					shortName: "main",
+					kind: "branch",
+				}),
+			],
+		},
+	});
+	expect(find("refs branches")).toMatchObject({
+		outcome: "value",
+		value: find("refs all")?.value,
+	});
 	expect(find("file missing ref")).toMatchObject({
 		outcome: "value",
 		value: null,

@@ -21,7 +21,12 @@ import {
 	type RepoPayload,
 } from "./events";
 import { ArtifactsHeaders } from "./headers";
-import { TreeLookupSchema, type TreeLookup } from "./schemas";
+import {
+	ListRefsOptionsSchema,
+	TreeLookupSchema,
+	type ListRefsOptions,
+	type TreeLookup,
+} from "./schemas";
 import type { Context, MiddlewareHandler } from "hono";
 import type { z } from "zod";
 
@@ -206,6 +211,12 @@ type BackendRequest =
 			maxDepth?: number;
 			cursor?: string;
 	  }
+	| {
+			action: "listRefs";
+			prefix?: string;
+			limit?: number;
+			cursor?: string;
+	  }
 	| { action: "readCommit"; hash: string }
 	| { action: "file"; ref: string; path: string }
 	| { action: "log"; ref?: string; limit?: number; offset?: number };
@@ -222,7 +233,7 @@ export interface TreePathEntry extends TreeEntry {
 	path: string;
 }
 
-export type { TreeLookup };
+export type { ListRefsOptions, TreeLookup };
 
 export interface TreeListing {
 	treeHash: string;
@@ -231,6 +242,27 @@ export interface TreeListing {
 	entries: TreePathEntry[];
 	cursor?: string;
 	incomplete?: boolean;
+}
+
+export type GitRefKind = "branch" | "tag" | "other";
+
+export interface GitRefEntry {
+	name: string;
+	shortName: string;
+	kind: GitRefKind;
+	hash: string;
+	peeledHash?: string;
+}
+
+export interface GitHeadRef {
+	target: string;
+	hash: string | null;
+}
+
+export interface ListRefsResult {
+	head: GitHeadRef;
+	refs: GitRefEntry[];
+	cursor?: string;
 }
 
 interface CommitMetadata {
@@ -263,6 +295,7 @@ interface LocalArtifactsRepo {
 		path: string;
 	}): Promise<Outcome<RepoFile | null>>;
 	log(options?: RepositoryLogOptions): Promise<Outcome<CommitMetadata[]>>;
+	listRefs(options?: ListRefsOptions): Promise<Outcome<ListRefsResult>>;
 	fork(
 		name: string,
 		options?: ForkOptions
@@ -1442,6 +1475,14 @@ function createRepoHandle(
 						? {}
 						: { limit: Math.min(options.limit, MAX_LOG_LIMIT) }),
 					...(options.offset === undefined ? {} : { offset: options.offset }),
+				});
+			}),
+		listRefs: (options: ListRefsOptions = {}) =>
+			outcome(async () => {
+				const parsed = parseInput(ListRefsOptionsSchema, options);
+				return await read<ListRefsResult>({
+					action: "listRefs",
+					...parsed,
 				});
 			}),
 		fork: (targetName: string, options: ForkOptions = {}) =>

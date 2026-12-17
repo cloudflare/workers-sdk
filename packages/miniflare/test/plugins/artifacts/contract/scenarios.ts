@@ -30,6 +30,21 @@ export interface Repository {
 		limit?: number;
 		offset?: number;
 	}): Promise<Array<{ hash: string; treeHash: string }>>;
+	listRefs(options?: {
+		prefix?: string;
+		limit?: number;
+		cursor?: string;
+	}): Promise<{
+		head: { target: string; hash: string | null };
+		refs: Array<{
+			name: string;
+			shortName: string;
+			kind: "branch" | "tag" | "other";
+			hash: string;
+			peeledHash?: string;
+		}>;
+		cursor?: string;
+	}>;
 	fork(
 		name: string,
 		options?: {
@@ -265,6 +280,10 @@ export async function runScenarios(
 		);
 		await record("tree listing missing path", () =>
 			repo.readTree({ ref: "main", path: "absent" })
+		);
+		await record("refs all", () => repo.listRefs());
+		await record("refs branches", () =>
+			repo.listRefs({ prefix: "refs/heads/" })
 		);
 		for (const [label, ref, path] of [
 			["text", "main", "hello.txt"],

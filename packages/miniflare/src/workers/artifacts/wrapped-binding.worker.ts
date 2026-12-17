@@ -100,6 +100,7 @@ function wrapRepo(handle: RepoHandle, dispose: (() => void) | undefined): Repo {
 		readCommit: async (hash) => unwrap(await handle.readCommit(hash)),
 		readFile: async (args) => toBlob(unwrap(await handle.readFile(args))),
 		log: async (options) => unwrap(await handle.log(options)),
+		listRefs: async (options) => unwrap(await handle.listRefs(options)),
 		fork: async (name, options) => unwrap(await handle.fork(name, options)),
 		[Symbol.dispose]() {
 			dispose?.();

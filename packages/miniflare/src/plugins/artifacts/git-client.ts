@@ -7,12 +7,19 @@ import path from "node:path";
 import { removeDir } from "@cloudflare/workers-utils/fs-helpers";
 import { z } from "zod";
 import {
+	DEFAULT_LIST_REFS_LIMIT,
 	DEFAULT_TREE_LIMIT,
+	isValidRefPrefix,
+	ListRefsOptionsSchema,
+	MAX_LIST_REFS_LIMIT,
+	MAX_REF_CURSOR_LENGTH,
+	MAX_REF_PREFIX_LENGTH,
 	MAX_TREE_CURSOR_LENGTH,
 	MAX_TREE_DEPTH,
 	MAX_TREE_LIMIT,
 	normalizeTreePath,
 	TreeLookupSchema,
+	type ListRefsOptions,
 	type TreeLookup,
 } from "../../workers/artifacts/schemas";
 import type { FileHandle } from "node:fs/promises";
@@ -265,10 +272,38 @@ export interface GitTreeListing {
 	incomplete?: boolean;
 }
 
+export type GitRefKind = "branch" | "tag" | "other";
+
+export interface GitRefEntry {
+	name: string;
+	shortName: string;
+	kind: GitRefKind;
+	hash: string;
+	peeledHash?: string;
+}
+
+export interface GitHeadRef {
+	target: string;
+	hash: string | null;
+}
+
+export type GitListRefsOptions = ListRefsOptions;
+
+export interface GitListRefsResult {
+	head: GitHeadRef;
+	refs: GitRefEntry[];
+	cursor?: string;
+}
+
 type GitObjectType = "blob" | "tree" | "commit" | "tag";
 
 export {
+	DEFAULT_LIST_REFS_LIMIT,
 	DEFAULT_TREE_LIMIT,
+	isValidRefPrefix,
+	MAX_LIST_REFS_LIMIT,
+	MAX_REF_CURSOR_LENGTH,
+	MAX_REF_PREFIX_LENGTH,
 	MAX_TREE_CURSOR_LENGTH,
 	MAX_TREE_DEPTH,
 	MAX_TREE_LIMIT,
@@ -747,6 +782,99 @@ export class GitClient {
 			path: normalizedPath,
 			truncated: hasMore || depthTruncated,
 			entries,
+			...(cursor !== undefined ? { cursor } : {}),
+		};
+	}
+
+	async listRefs(options: GitListRefsOptions = {}): Promise<GitListRefsResult> {
+		const parsed = parseGitInput(ListRefsOptionsSchema, options);
+		const prefix = parsed.prefix;
+		const limit = parsed.limit ?? DEFAULT_LIST_REFS_LIMIT;
+		const after =
+			parsed.cursor !== undefined
+				? decodeRefCursor(parsed.cursor, prefix)
+				: undefined;
+
+		const headResult = await this.git(["symbolic-ref", "HEAD"], {
+			allowFailure: true,
+		});
+		let headTarget: string;
+		let detachedHeadHash: string | null = null;
+		if (headResult.status === 0) {
+			headTarget =
+				decoder.decode(headResult.stdout).trim() || "refs/heads/main";
+		} else {
+			const detached = await this.git(
+				["rev-parse", "--verify", "--quiet", "HEAD"],
+				{
+					allowFailure: true,
+				}
+			);
+			const detachedSha =
+				detached.status === 0 ? decoder.decode(detached.stdout).trim() : "";
+			if (HEX40_PATTERN.test(detachedSha)) {
+				headTarget = "HEAD";
+				detachedHeadHash = detachedSha;
+			} else {
+				headTarget = "refs/heads/main";
+			}
+		}
+
+		const refsOutput = await this.git([
+			"for-each-ref",
+			"--format=%(refname)%00%(objectname)%00%(objecttype)%00%(*objectname)%00%(*objecttype)",
+		]);
+
+		const allRefs: GitRefEntry[] = [];
+		let headHash: string | null = detachedHeadHash;
+		for (const line of decoder.decode(refsOutput.stdout).split("\n")) {
+			if (!line) {
+				continue;
+			}
+			const [name, hash, objectType, peeledHash, peeledType] = line.split("\0");
+			if (!name || !hash) {
+				continue;
+			}
+			if (name === headTarget) {
+				headHash = hash;
+			}
+			if (prefix !== undefined && !name.startsWith(prefix)) {
+				continue;
+			}
+			const { kind, shortName } = classifyRef(name);
+			const entry: GitRefEntry = {
+				name,
+				shortName,
+				kind,
+				hash,
+				...(objectType === "tag" &&
+				peeledType === "commit" &&
+				peeledHash &&
+				HEX40_PATTERN.test(peeledHash)
+					? { peeledHash }
+					: {}),
+			};
+			allRefs.push(entry);
+		}
+
+		allRefs.sort((left, right) => compareUtf8Strings(left.name, right.name));
+
+		const filtered =
+			after === undefined
+				? allRefs
+				: allRefs.filter((ref) => compareUtf8Strings(ref.name, after) > 0);
+
+		const page = filtered.slice(0, limit);
+		const hasMore = filtered.length > limit;
+		const lastRef = page.at(-1);
+		const cursor =
+			hasMore && lastRef !== undefined
+				? encodeRefCursor(lastRef.name, prefix)
+				: undefined;
+
+		return {
+			head: { target: headTarget, hash: headHash },
+			refs: page,
 			...(cursor !== undefined ? { cursor } : {}),
 		};
 	}
@@ -1263,6 +1391,16 @@ function parseGitInput<T extends z.ZodType>(
 	return result.data;
 }
 
+function classifyRef(refName: string): { kind: GitRefKind; shortName: string } {
+	if (refName.startsWith("refs/heads/")) {
+		return { kind: "branch", shortName: refName.slice("refs/heads/".length) };
+	}
+	if (refName.startsWith("refs/tags/")) {
+		return { kind: "tag", shortName: refName.slice("refs/tags/".length) };
+	}
+	return { kind: "other", shortName: refName };
+}
+
 function encodeBase64UrlJson(value: unknown): string {
 	return Buffer.from(JSON.stringify(value), "utf8").toString("base64url");
 }
@@ -1286,6 +1424,38 @@ function decodeBase64UrlJson(cursor: string, maxLength: number): unknown {
 	} catch {
 		throw new GitInvalidInputError("Invalid cursor.");
 	}
+}
+
+const RefCursorPayloadSchema = z.object({
+	v: z.literal(1),
+	after: z
+		.string()
+		.min(1)
+		.refine((value) => value.isWellFormed()),
+	prefix: z.string().optional(),
+});
+
+type RefCursorPayload = z.infer<typeof RefCursorPayloadSchema>;
+
+function encodeRefCursor(after: string, prefix?: string): string {
+	const payload: RefCursorPayload =
+		prefix === undefined ? { v: 1, after } : { v: 1, after, prefix };
+	return encodeBase64UrlJson(payload);
+}
+
+function decodeRefCursor(cursor: string, expectedPrefix?: string): string {
+	const parsed = RefCursorPayloadSchema.safeParse(
+		decodeBase64UrlJson(cursor, MAX_REF_CURSOR_LENGTH)
+	);
+	if (!parsed.success) {
+		throw new GitInvalidInputError("Invalid cursor.");
+	}
+	if (parsed.data.prefix !== expectedPrefix) {
+		throw new GitInvalidInputError(
+			"Invalid cursor: does not match the requested prefix."
+		);
+	}
+	return parsed.data.after;
 }
 
 const TreeCursorPayloadSchema = z.object({
