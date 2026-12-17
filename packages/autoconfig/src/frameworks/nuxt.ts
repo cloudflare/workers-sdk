@@ -11,6 +11,7 @@ import { applyEdits, modify } from "jsonc-parser";
 import * as recast from "recast";
 import dedent from "ts-dedent";
 import { AutoConfigFrameworkConfigurationError } from "../errors";
+import { createFollowUp } from "../follow-ups";
 import { Framework } from "./framework-class";
 import { getStaticPropertyName } from "./utils/vite-config";
 import { installCloudflareVitePlugin } from "./utils/vite-plugin";
@@ -259,6 +260,7 @@ export class Nuxt extends Framework {
 		packageManager,
 		isWorkspaceRoot,
 		target,
+		wranglerConfig,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		if (target === "cf") {
 			const serverDirectories = [
@@ -300,17 +302,50 @@ export class Nuxt extends Framework {
 				removeServerTsconfigReference(projectPath);
 			}
 
+			// cf builds Nuxt with Vite instead of Nitro, so a Wrangler `main` that points at Nitro's
+			// build output, as Nuxt's Wrangler setup writes it, is replaced. Any other `main` is the
+			// project's own Worker, which only its author can adapt
+			const customEntrypoint =
+				wranglerConfig?.main !== undefined &&
+				path.resolve(
+					wranglerConfig.configPath
+						? path.dirname(wranglerConfig.configPath)
+						: projectPath,
+					wranglerConfig.main
+				) !== path.resolve(projectPath, ".output/server/index.mjs")
+					? wranglerConfig.main
+					: undefined;
 			if (nuxtConfig.ssrDisabled) {
 				return {
 					buildTool: "vite",
+					// A single-page app has no server entry
+					entrypoint: customEntrypoint ?? null,
 					assets: { notFoundHandling: "single-page-application" },
+					followUps: customEntrypoint
+						? [
+								createFollowUp(
+									"custom-entrypoint",
+									"cf builds Nuxt with Vite instead of Nitro, and serves this single-page app from its assets alone. Remove `entrypoint`, or update this Worker so it doesn't rely on Nitro's build output.",
+									{ sourcePath: "main" }
+								),
+							]
+						: undefined,
 				};
 			}
 
 			return {
 				buildTool: "vite",
 				// Nuxt resolves this alias to its server entry, whose `fetch` renders the app
-				entrypoint: "#server-entry",
+				entrypoint: customEntrypoint ?? "#server-entry",
+				followUps: customEntrypoint
+					? [
+							createFollowUp(
+								"custom-entrypoint",
+								"cf builds Nuxt with Vite instead of Nitro, using the server entry `#server-entry`. Have this Worker delegate to it, or set `entrypoint` to it.",
+								{ sourcePath: "main" }
+							),
+						]
+					: undefined,
 			};
 		}
 
