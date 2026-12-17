@@ -2541,11 +2541,11 @@ function collectAllVars(
 
 	if (args.env) {
 		const envConfig = getEnvConfig(args.env, rawConfig);
-		collectEnvironmentVars(envConfig.vars);
+		collectEnvironmentVars({ ...envConfig.vars, ...envConfig.json_vars });
 	} else {
-		collectEnvironmentVars(rawConfig.vars);
+		collectEnvironmentVars({ ...rawConfig.vars, ...rawConfig.json_vars });
 		for (const env of Object.values(rawConfig.env ?? {})) {
-			collectEnvironmentVars(env.vars);
+			collectEnvironmentVars({ ...env.vars, ...env.json_vars });
 		}
 	}
 
@@ -3705,14 +3705,17 @@ function collectVarsPerEnvironment(
 	const { rawConfig } = experimental_readRawConfig(args);
 
 	// Collect top-level vars
-	const topLevelVars = collectVars(rawConfig.vars);
+	const topLevelVars = collectVars({
+		...rawConfig.vars,
+		...rawConfig.json_vars,
+	});
 	if (Object.keys(topLevelVars).length > 0) {
 		result.set(TOP_LEVEL_ENV_NAME, topLevelVars);
 	}
 
 	// Collect per-environment vars
 	for (const [envName, env] of Object.entries(rawConfig.env ?? {})) {
-		const envVars = collectVars(env.vars);
+		const envVars = collectVars({ ...env.vars, ...env.json_vars });
 		if (Object.keys(envVars).length > 0) {
 			result.set(envName, envVars);
 		}

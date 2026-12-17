@@ -324,6 +324,21 @@ export function convertBindings(
 		}
 	}
 
+	for (const [name, value] of Object.entries(
+		getRecord(source, "json_vars") ?? {}
+	)) {
+		if (typeof value === "string") {
+			imports.add("bindings");
+			addBinding(
+				bindings,
+				name,
+				call("bindings.json", value),
+				pathFor("json_vars"),
+				report
+			);
+		}
+	}
+
 	const secrets = getRecord(source, "secrets");
 	if (secrets) {
 		for (const name of getStrings(secrets, "required")) {

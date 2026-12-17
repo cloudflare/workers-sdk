@@ -80,6 +80,27 @@ describe("Wrangler binding conversion", () => {
 		}).toMatchSnapshot();
 	});
 
+	it("converts string-valued JSON without turning it into text", ({
+		expect,
+	}) => {
+		const bindings = convertBindings(
+			{ json_vars: { JSON_STRING: "hello" }, vars: { TEXT: "hello" } },
+			"",
+			new Set(),
+			() => {}
+		);
+		expect(bindings?.properties).toEqual([
+			{
+				key: "TEXT",
+				value: { kind: "call", callee: "bindings.text", args: ["hello"] },
+			},
+			{
+				key: "JSON_STRING",
+				value: { kind: "call", callee: "bindings.json", args: ["hello"] },
+			},
+		]);
+	});
+
 	it("reports invalid and duplicate binding names", ({ expect }) => {
 		const followUps: MigrationFollowUp[] = [];
 		convertBindings(

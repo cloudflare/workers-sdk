@@ -1,6 +1,15 @@
+import { writeFileSync } from "node:fs";
 import { mapWorkerMetadataBindings } from "@cloudflare/workers-utils";
+import {
+	defaultWranglerConfig,
+	experimental_patchConfig,
+} from "@cloudflare/workers-utils/config";
+import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { describe, it } from "vitest";
-import { getRemoteConfigDiff } from "../src/deploy/helpers/config-diffs";
+import {
+	getConfigPatch,
+	getRemoteConfigDiff,
+} from "../src/deploy/helpers/config-diffs";
 import type { Config, Route } from "@cloudflare/workers-utils/config";
 
 function compareRoutes(remoteRoutes: Route[], localRoutes: Route[]) {
@@ -127,6 +136,47 @@ describe("custom-domain remote config diffs", () => {
 
 	it("preserves absent routes", ({ expect }) => {
 		expect(getRemoteConfigDiff({}, {} as Config).diff).toBeNull();
+	});
+});
+
+describe("JSON string bindings", () => {
+	runInTempDir();
+
+	it("detects changes to the binding type even if the value is unchanged", ({
+		expect,
+	}) => {
+		const observability = { enabled: false };
+		const json = { vars: {}, json_vars: { EXAMPLE: "hello" }, observability };
+		const text = { vars: { EXAMPLE: "hello" }, observability };
+		const jsonConfig = { ...defaultWranglerConfig, ...json };
+		const textConfig = { ...defaultWranglerConfig, ...text };
+		expect(getRemoteConfigDiff(json, jsonConfig).diff).toBeNull();
+		expect(getRemoteConfigDiff(json, textConfig).nonDestructive).toBe(false);
+		expect(getRemoteConfigDiff(text, jsonConfig).nonDestructive).toBe(false);
+	});
+
+	it("restores the remote binding type without creating a duplicate", ({
+		expect,
+	}) => {
+		const remote = { json_vars: { EXAMPLE: "hello" } };
+		const local = {
+			vars: { EXAMPLE: "hello", OTHER: "keep" },
+			observability: undefined,
+		};
+		writeFileSync("wrangler.jsonc", JSON.stringify(local));
+		const { diff } = getRemoteConfigDiff(remote, {
+			...defaultWranglerConfig,
+			...local,
+		});
+		const restored = experimental_patchConfig(
+			"wrangler.jsonc",
+			getConfigPatch(diff),
+			false
+		);
+		expect(JSON.parse(restored)).toEqual({
+			json_vars: remote.json_vars,
+			vars: { OTHER: "keep" },
+		});
 	});
 });
 

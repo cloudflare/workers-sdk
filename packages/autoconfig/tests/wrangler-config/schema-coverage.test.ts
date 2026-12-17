@@ -74,6 +74,7 @@ const FIELD_CASES = {
 	flagship: [{ app_id: "app-id", binding: "FLAGSHIP" }],
 	hyperdrive: [{ binding: "HYPERDRIVE", id: "id" }],
 	images: { binding: "IMAGES" },
+	json_vars: { VALUE: "text" },
 	jsx_factory: "h",
 	jsx_fragment: "Fragment",
 	keep_names: true,

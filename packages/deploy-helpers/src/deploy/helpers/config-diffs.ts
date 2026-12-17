@@ -52,6 +52,7 @@ const reorderableBindings = {
 
 	// Non-array bindings (nothing to reorder)
 	vars: false,
+	json_vars: false,
 	wasm_modules: false,
 	text_blobs: false,
 	data_blobs: false,
@@ -99,6 +100,12 @@ export function getRemoteConfigDiff(
 ): ConfigDiff {
 	const normalizedLocalConfig =
 		normalizeLocalResolvedConfigAsRemote(localResolvedConfig);
+	if (
+		remoteConfig.json_vars !== undefined ||
+		localResolvedConfig.json_vars !== undefined
+	) {
+		normalizedLocalConfig.json_vars ??= {};
+	}
 	const normalizedRemoteConfig = normalizeRemoteConfigAsResolvedLocal(
 		remoteConfig,
 		normalizedLocalConfig
@@ -494,6 +501,13 @@ function normalizeRemoteConfigAsResolvedLocal(
 			(normalizedRemote as unknown as Record<string, unknown>)[key] = value;
 		}
 	});
+	if (
+		remoteConfig.json_vars !== undefined ||
+		localConfig.json_vars !== undefined
+	) {
+		normalizedRemote.vars = remoteConfig.vars ?? {};
+		normalizedRemote.json_vars = remoteConfig.json_vars ?? {};
+	}
 
 	normalizedRemote.observability = normalizeObservability(
 		normalizedRemote.observability
@@ -695,6 +709,34 @@ export function getConfigPatch(
 		patchObj as Record<string, JsonLike>,
 		targetEnvironment
 	);
+	const envPatch = targetEnvironment
+		? patchObj.env?.[targetEnvironment]
+		: patchObj;
+	for (const [restoreField, removeField] of [
+		["vars", "json_vars"],
+		["json_vars", "vars"],
+	] as const) {
+		const removed = configDiff?.[restoreField];
+		const added = configDiff?.[removeField];
+		if (
+			envPatch &&
+			removed &&
+			typeof removed === "object" &&
+			added &&
+			typeof added === "object"
+		) {
+			for (const name of Object.keys(envPatch[restoreField] ?? {})) {
+				if (
+					Object.hasOwn(removed, `${name}__deleted`) &&
+					Object.hasOwn(added, `${name}__added`)
+				) {
+					const variables: Record<string, JsonLike> = (envPatch[removeField] ??=
+						{});
+					variables[name] = undefined;
+				}
+			}
+		}
+	}
 
 	return patchObj;
 }

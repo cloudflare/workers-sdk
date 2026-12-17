@@ -366,6 +366,7 @@ export const defaultWranglerConfig: Config = {
 
 	/** NON-INHERITABLE ENVIRONMENT FIELDS **/
 	vars: {},
+	json_vars: undefined,
 	durable_objects: { bindings: [] },
 	kv_namespaces: [],
 	queues: {

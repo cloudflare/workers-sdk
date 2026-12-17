@@ -1097,15 +1097,14 @@ describe("convertToWranglerConfig", () => {
 	});
 
 	describe("vars and secrets", () => {
-		it("merges multiple json and text bindings into a single vars object", ({
-			expect,
-		}) => {
+		it("keeps string-valued JSON bindings separate from vars", ({ expect }) => {
 			const result = convertToWranglerConfig({
 				worker: {
 					...baseWorker,
 					env: {
 						CFG: { type: "json", value: { debug: true } },
 						GREETING: { type: "text", value: "hello" },
+						JSON_STRING: { type: "json", value: "hello" },
 						NUM: { type: "json", value: 42 },
 					},
 				},
@@ -1116,6 +1115,7 @@ describe("convertToWranglerConfig", () => {
 				GREETING: "hello",
 				NUM: 42,
 			});
+			expect(result.json_vars).toEqual({ JSON_STRING: "hello" });
 		});
 
 		it("collects secret bindings into secrets.required", ({ expect }) => {
