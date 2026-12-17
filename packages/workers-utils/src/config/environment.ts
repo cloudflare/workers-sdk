@@ -40,6 +40,28 @@ export type CustomDomainRoute = {
 	enabled?: boolean;
 	previews_enabled?: boolean;
 };
+/**
+ * The parts of the `workers_dev` setting. An omitted part keeps the default
+ * that it has when `workers_dev` is not set.
+ */
+export type WorkersDevSettings = {
+	/**
+	 * Whether the Worker serves HTTP at <name>.<subdomain>.workers.dev.
+	 *
+	 * @default true
+	 */
+	http?: boolean;
+	/**
+	 * Whether a Worker that exports an `email()` handler receives email at
+	 * <name>@<subdomain>.workers.dev. This is a beta feature. When not set,
+	 * a deploy resets it to the default, which is off during the beta, and
+	 * clears a value that was set in the dashboard. When the Worker was last
+	 * deployed from the dashboard, the remote configuration diff shows that
+	 * value first.
+	 */
+	email?: boolean;
+};
+
 export type Route =
 	| SimpleRoute
 	| ZoneIdRoute
@@ -674,6 +696,10 @@ interface EnvironmentInheritable {
 	 * Whether we use <name>.<subdomain>.workers.dev to
 	 * test and deploy your Worker.
 	 *
+	 * Set it to a boolean to turn the workers.dev URL on or off, or to an
+	 * object to set the URL (`http`) and the email address (`email`) of the
+	 * Worker on workers.dev separately.
+	 *
 	 * For reference, see https://developers.cloudflare.com/workers/wrangler/configuration/#workersdev
 	 *
 	 * @default true
@@ -681,7 +707,7 @@ interface EnvironmentInheritable {
 	 * @inheritable
 	 */
 
-	workers_dev: boolean | undefined;
+	workers_dev: boolean | WorkersDevSettings | undefined;
 
 	/**
 	 * Whether we use <version>-<name>.<subdomain>.workers.dev to

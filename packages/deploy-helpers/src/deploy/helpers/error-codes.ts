@@ -42,3 +42,9 @@ export const WORKFLOW_CRON_REQUIRES_PAID_PLAN_CODE = 10208;
 
 /** Workflows API code for `workflow.jurisdiction_immutable`. */
 export const WORKFLOW_JURISDICTION_IMMUTABLE_CODE = 10209;
+
+/** Returned by the Worker subdomain endpoint when the account can't turn on the workers.dev email address. */
+export const WORKERS_DEV_EMAIL_NOT_ENTITLED_CODE = 10015;
+
+/** Returned by the Worker subdomain endpoint when the Worker is on a service environment, which has no workers.dev email address. */
+export const WORKERS_DEV_EMAIL_ON_ENVIRONMENT_CODE = 100414;

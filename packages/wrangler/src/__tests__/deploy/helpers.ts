@@ -768,6 +768,7 @@ export function mockGetServiceSubDomainData(
 	data: {
 		enabled: boolean;
 		previews_enabled: boolean;
+		email_enabled?: boolean | null;
 	}
 ) {
 	msw.use(
