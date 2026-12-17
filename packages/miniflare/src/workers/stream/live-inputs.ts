@@ -119,6 +119,7 @@ export class LiveInputStore {
 
 	listLiveInputs(params?: StreamLiveInputsListParams): LiveInputsListResult {
 		const limit = resolveLiveInputsListLimit(params);
+		// This matches the remote binding, before is < and after is >=
 		const { conditions, values } = buildTimeRangeConditions({
 			before: params?.before,
 			after: params?.after,

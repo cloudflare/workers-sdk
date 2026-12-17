@@ -170,11 +170,23 @@ describe("Stream live inputs", () => {
 		})) as LiveInput;
 		expect(maxLenInput.id).toBeTruthy();
 
-		await expect(
-			sendCmdToWorker(mf, "liveInputs.create", {
-				params: { idempotencyKey: "k".repeat(256) },
-			})
-		).rejects.toThrow("idempotencyKey must not exceed 255 bytes");
+		// Latin-1 characters (0x80..0xFF) are 1 byte each as HTTP header ByteStrings
+		const maxLatin1Key = "é".repeat(255);
+		const maxLatin1Input = (await sendCmdToWorker(mf, "liveInputs.create", {
+			params: { idempotencyKey: maxLatin1Key },
+		})) as LiveInput;
+		const maxLatin1Retry = (await sendCmdToWorker(mf, "liveInputs.create", {
+			params: { idempotencyKey: maxLatin1Key },
+		})) as LiveInput;
+		expect(maxLatin1Retry.id).toBe(maxLatin1Input.id);
+
+		for (const tooLongKey of ["k".repeat(256), "é".repeat(256)]) {
+			await expect(
+				sendCmdToWorker(mf, "liveInputs.create", {
+					params: { idempotencyKey: tooLongKey },
+				})
+			).rejects.toThrow("idempotencyKey must not exceed 255 bytes");
+		}
 
 		const empty1 = (await sendCmdToWorker(mf, "liveInputs.create", {
 			params: { idempotencyKey: "" },

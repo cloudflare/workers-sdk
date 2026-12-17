@@ -480,6 +480,61 @@ describe("Stream videos", () => {
 		const blobsAfterAllExpired = await fs.readdir(blobsDir);
 		expect(blobsAfterAllExpired).toHaveLength(0);
 	});
+
+	test("normalizes legacy persisted scheduledDeletion timestamps on startup without premature deletion", async ({
+		expect,
+	}) => {
+		const tmp = await useTmp();
+
+		// Seed a persisted database containing legacy non-UTC and unparseable values
+		const mf1 = createMiniflare({ resourcePersistencePath: tmp });
+		const object1 = await getStreamObjectControl(mf1);
+		const offsetVideo = await uploadTestVideo(mf1);
+		const unparseableVideo = await uploadTestVideo(mf1);
+		await object1.sqlQuery(
+			"UPDATE _mf_stream_videos SET scheduled_deletion = ? WHERE id = ?",
+			"2027-02-01T00:00:00-05:00",
+			offsetVideo.id
+		);
+		await object1.sqlQuery(
+			"UPDATE _mf_stream_videos SET scheduled_deletion = ? WHERE id = ?",
+			"0000-not-a-timestamp",
+			unparseableVideo.id
+		);
+		await mf1.dispose();
+
+		// Reopen against the persisted DB; startup should normalize the offset row to 05:00Z
+		const mf2 = createMiniflare({ resourcePersistencePath: tmp });
+		useDispose(mf2);
+		const object2 = await getStreamObjectControl(mf2);
+		const beforeDeadlineMs = Date.parse("2027-02-01T01:30:00.000Z");
+		await object2.enableFakeTimers(beforeDeadlineMs);
+
+		const blobsDir = path.join(tmp, "stream", "stream-data", "blobs");
+
+		// At 01:30Z (before 05:00Z), listing and playback must retain both videos and their blobs
+		const listed = (await sendCmdToWorker(mf2, "videos.list")) as Video[];
+		expect(listed.map((v) => v.id).sort()).toEqual(
+			[offsetVideo.id, unparseableVideo.id].sort()
+		);
+		const restoredOffset = listed.find((v) => v.id === offsetVideo.id);
+		expect(restoredOffset?.scheduledDeletion).toBe("2027-02-01T05:00:00.000Z");
+		const watchResp = await fetch(restoredOffset?.preview as string);
+		expect(watchResp.status).toBe(200);
+		expect(await fs.readdir(blobsDir)).toHaveLength(2);
+
+		// At 05:00Z (exact UTC deadline), offsetVideo expires and purges its blob,
+		// while unparseable legacy value is not mistakenly treated as expired
+		await object2.advanceFakeTime(
+			Date.parse("2027-02-01T05:00:00.000Z") - beforeDeadlineMs
+		);
+		const afterDeadline = (await sendCmdToWorker(
+			mf2,
+			"videos.list"
+		)) as Video[];
+		expect(afterDeadline.map((v) => v.id)).toEqual([unparseableVideo.id]);
+		expect(await fs.readdir(blobsDir)).toHaveLength(1);
+	});
 });
 
 describe("Stream videos list", () => {

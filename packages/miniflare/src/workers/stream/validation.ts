@@ -423,7 +423,7 @@ export function parseIdempotencyKey(key: unknown): string | null {
 			throw new BadRequestError("invalid idempotencyKey");
 		}
 	}
-	if (encoder.encode(key).byteLength > MAX_IDEMPOTENCY_KEY_BYTES) {
+	if (key.length > MAX_IDEMPOTENCY_KEY_BYTES) {
 		throw new BadRequestError(
 			`idempotencyKey must not exceed ${MAX_IDEMPOTENCY_KEY_BYTES} bytes`
 		);
@@ -601,6 +601,23 @@ export function parseRfc3339Timestamp(
 	const subMsMatch = /\.\d{3}(\d+)/.exec(value);
 	const hasSubMs = subMsMatch !== null && Number(subMsMatch[1]) > 0;
 	return { isoMs: utcDate.toISOString(), hasSubMs };
+}
+
+const CANONICAL_UTC_MS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/**
+ * Normalizes a stored RFC3339 timestamp to canonical UTC ISO format
+ * (`YYYY-MM-DDTHH:mm:ss.sssZ`), or returns `null` if unparseable.
+ */
+export function tryNormalizeRfc3339(value: string): string | null {
+	if (CANONICAL_UTC_MS_RE.test(value)) {
+		return value;
+	}
+	try {
+		return parseRfc3339Timestamp(value, "scheduledDeletion").isoMs;
+	} catch {
+		return null;
+	}
 }
 
 function addTimeRangeCondition(

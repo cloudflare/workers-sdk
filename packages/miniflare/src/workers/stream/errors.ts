@@ -30,11 +30,12 @@ export class InvalidURLError extends StreamBindingError {
 	}
 }
 
+// Intentionally inherits name "StreamBindingError" to match the remote binding's
+// fallback StreamBindingError for HTTP 409 / code 10077.
 export class IdempotencyKeyConflictError extends StreamBindingError {
 	constructor(
 		message = "The resource previously created with this Idempotency-Key has been deleted"
 	) {
 		super(message, 10077, 409);
-		this.name = "StreamBindingError";
 	}
 }

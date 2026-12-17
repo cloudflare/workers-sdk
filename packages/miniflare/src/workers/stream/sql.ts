@@ -1,6 +1,6 @@
 import { all, get } from "miniflare:shared";
 import { NotFoundError } from "./errors";
-import { parseVideoUpdateParams } from "./validation";
+import { parseVideoUpdateParams, tryNormalizeRfc3339 } from "./validation";
 import type {
 	CaptionRow,
 	DownloadRow,
@@ -57,6 +57,9 @@ type InsertWatermarkParams = Pick<
  * @param db The typed SQL wrapper around Durable Object storage.
  * @param now Returns the current ISO timestamp (respecting fake timers).
  */
+export const CANONICAL_UTC_GLOB = "????-??-??T??:??:??.???Z";
+export const UNEXPIRED_VIDEO_SQL = `(scheduled_deletion IS NULL OR scheduled_deletion NOT GLOB '${CANONICAL_UTC_GLOB}' OR scheduled_deletion > :now)`;
+
 export function createStreamStatements(
 	db: TypedSql,
 	now: () => string,
@@ -65,7 +68,7 @@ export function createStreamStatements(
 	// Videos
 
 	const stmtGetVideo = db.stmt<{ id: string; now: string }, VideoRow>(
-		"SELECT * FROM _mf_stream_videos WHERE id = :id AND (scheduled_deletion IS NULL OR scheduled_deletion > :now)"
+		`SELECT * FROM _mf_stream_videos WHERE id = :id AND ${UNEXPIRED_VIDEO_SQL}`
 	);
 
 	const stmtInsertVideo = db.stmt<InsertVideoParams, VideoRow>(
@@ -120,26 +123,32 @@ export function createStreamStatements(
 		{ id: string; now: string },
 		Pick<VideoRow, "blob_id">
 	>(
-		"DELETE FROM _mf_stream_videos WHERE id = :id AND (scheduled_deletion IS NULL OR scheduled_deletion > :now) RETURNING blob_id"
+		`DELETE FROM _mf_stream_videos WHERE id = :id AND ${UNEXPIRED_VIDEO_SQL} RETURNING blob_id`
 	);
 
 	const stmtGetExpiredVideos = db.stmt<
 		{ now: string },
 		Pick<VideoRow, "id" | "blob_id">
 	>(
-		"SELECT id, blob_id FROM _mf_stream_videos WHERE scheduled_deletion IS NOT NULL AND scheduled_deletion <= :now"
+		`SELECT id, blob_id FROM _mf_stream_videos WHERE scheduled_deletion IS NOT NULL AND scheduled_deletion GLOB '${CANONICAL_UTC_GLOB}' AND scheduled_deletion <= :now`
+	);
+
+	const stmtGetNonCanonicalScheduledDeletions = db.stmt<
+		Record<string, never>,
+		{ id: string; scheduled_deletion: string }
+	>(
+		`SELECT id, scheduled_deletion FROM _mf_stream_videos WHERE scheduled_deletion IS NOT NULL AND scheduled_deletion NOT GLOB '${CANONICAL_UTC_GLOB}'`
+	);
+
+	const stmtSetScheduledDeletion = db.stmt<{
+		id: string;
+		scheduled_deletion: string;
+	}>(
+		"UPDATE _mf_stream_videos SET scheduled_deletion = :scheduled_deletion WHERE id = :id"
 	);
 
 	const stmtDeleteVideoById = db.stmt<Pick<VideoRow, "id">>(
 		"DELETE FROM _mf_stream_videos WHERE id = :id"
-	);
-
-	const stmtListVideos = db.stmt<Record<string, never>, VideoRow>(
-		"SELECT * FROM _mf_stream_videos ORDER BY created DESC"
-	);
-
-	const stmtListVideosLimit = db.stmt<{ limit: number }, VideoRow>(
-		"SELECT * FROM _mf_stream_videos ORDER BY created DESC LIMIT :limit"
 	);
 
 	// Captions
@@ -248,6 +257,19 @@ export function createStreamStatements(
 		return row;
 	}
 
+	const normalizeLegacyScheduledDeletions = db.txn((): void => {
+		const rows = all(stmtGetNonCanonicalScheduledDeletions({}));
+		for (const row of rows) {
+			const normalized = tryNormalizeRfc3339(row.scheduled_deletion);
+			if (normalized !== null) {
+				stmtSetScheduledDeletion({
+					id: row.id,
+					scheduled_deletion: normalized,
+				});
+			}
+		}
+	});
+
 	const purgeExpiredVideos = db.txn((): BlobId[] => {
 		const expired = all(stmtGetExpiredVideos({ now: now() }));
 		if (expired.length === 0) {
@@ -323,8 +345,7 @@ export function createStreamStatements(
 		updateVideo,
 		deleteVideo,
 		purgeExpiredVideos,
-		listVideos: stmtListVideos,
-		listVideosLimit: stmtListVideosLimit,
+		normalizeLegacyScheduledDeletions,
 		getCaption: stmtGetCaption,
 		upsertCaption,
 		listCaptionsByVideo: stmtListCaptionsByVideo,

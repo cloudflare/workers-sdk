@@ -11,7 +11,7 @@ import {
 import { BadRequestError, InvalidURLError, NotFoundError } from "./errors";
 import { LiveInputStore } from "./live-inputs";
 import { SQL_SCHEMA } from "./schemas";
-import { createStreamStatements } from "./sql";
+import { CANONICAL_UTC_GLOB, createStreamStatements } from "./sql";
 import { buildLocalSignedToken } from "./token";
 import {
 	buildCreatedListQuery,
@@ -96,6 +96,7 @@ export class StreamObject extends DurableObject<Env> {
 			() => this.#now(),
 			() => this.timers.now()
 		);
+		this.#stmts.normalizeLegacyScheduledDeletions();
 		this.#liveInputs = new LiveInputStore(db, this.timers);
 		this.#blob = new BlobStore(env.MINIFLARE_BLOBS as Fetcher, BLOB_NAMESPACE);
 	}
@@ -278,7 +279,7 @@ export class StreamObject extends DurableObject<Env> {
 		const limit = resolveVideosListLimit(params);
 		const { conditions, values } = buildTimeRangeConditions(params);
 		conditions.unshift(
-			"(scheduled_deletion IS NULL OR scheduled_deletion > ?)"
+			`(scheduled_deletion IS NULL OR scheduled_deletion NOT GLOB '${CANONICAL_UTC_GLOB}' OR scheduled_deletion > ?)`
 		);
 		values.unshift(this.#now());
 		if (liveInputId !== undefined) {
