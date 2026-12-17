@@ -1,5 +1,43 @@
 # miniflare
 
+## 5.20261216.0
+
+### Minor Changes
+
+- [#17719](https://github.com/cloudflare/workers-sdk/pull/17719) [`f168f9c`](https://github.com/cloudflare/workers-sdk/commit/f168f9c54498731558f945451ebd1e103cb15609) Thanks [@zebp](https://github.com/zebp)! - Add `repo.listRefs()` and overloaded `repo.readTree(opts?)` to the local Artifacts simulator, and align `readTree(hash)` / `readCommit(hash)` object-type handling and error codes with production.
+
+### Patch Changes
+
+- [#17335](https://github.com/cloudflare/workers-sdk/pull/17335) [`dd77839`](https://github.com/cloudflare/workers-sdk/commit/dd7783998bb70dd441e461d7392c9d20fb330fe6) Thanks [@FelixFangX](https://github.com/FelixFangX)! - Stop swallowing worker validation errors in `getPlatformProxy` and `convertV4MiniflareOptions`
+  
+  Invalid options inside an explicit worker array, such as a Hyperdrive connection string without a password, now fail validation instead of being interpreted as an empty single-worker configuration.
+
+- [#17661](https://github.com/cloudflare/workers-sdk/pull/17661) [`4b4d0a7`](https://github.com/cloudflare/workers-sdk/commit/4b4d0a7a982c1fc38117d27ec887455faee5a4fb) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-14
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17722](https://github.com/cloudflare/workers-sdk/pull/17722) [`11d699e`](https://github.com/cloudflare/workers-sdk/commit/11d699eaec491c69e668bee768968675916a812f) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-16
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17661](https://github.com/cloudflare/workers-sdk/pull/17661) [`4b4d0a7`](https://github.com/cloudflare/workers-sdk/commit/4b4d0a7a982c1fc38117d27ec887455faee5a4fb) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency                | From         | To           |
+  | ------------------------- | ------------ | ------------ |
+  | @cloudflare/workers-types | 5.20261210.1 | 5.20261214.1 |
+  | workerd                   | 1.20261210.1 | 1.20261214.1 |
+
+- [#17722](https://github.com/cloudflare/workers-sdk/pull/17722) [`11d699e`](https://github.com/cloudflare/workers-sdk/commit/11d699eaec491c69e668bee768968675916a812f) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency                | From         | To           |
+  | ------------------------- | ------------ | ------------ |
+  | @cloudflare/workers-types | 5.20261214.1 | 5.20261216.1 |
+  | workerd                   | 1.20261214.1 | 1.20261216.1 |
+
 ## 5.20261210.1
 
 ### Patch Changes
