@@ -75,6 +75,14 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
   - Runs the E2E tests for Wrangler.
   - Cloudflare API credentials are only passed on Version Packages PRs (`changeset-release/main`), in the merge queue, or when the `ci:run-remote-tests` label is applied. Other PRs run the E2E suite without remote tests.
 
+### Wrangler Autoconfig E2E tests (e2e-autoconfig.yml)
+
+- Triggers
+  - PRs that change Wrangler, Autoconfig, or related dependencies and workflow files.
+  - PRs in the merge queue, or a manual workflow dispatch.
+- Actions
+  - Runs the [framework starter suite](../../packages/wrangler/e2e/README.md#framework-autoconfig) in three shards without Cloudflare API credentials.
+
 ### Vite Plugin E2E tests (e2e-vite.yml)
 
 - Triggers

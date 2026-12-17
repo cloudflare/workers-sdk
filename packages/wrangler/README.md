@@ -18,6 +18,8 @@ cf init my-worker
 
 For framework-based apps, see the [Workers framework guides](https://developers.cloudflare.com/workers/framework-guides/).
 
+To import an existing Worker from the dashboard, run `npx wrangler@latest init --from-dash <worker>`.
+
 <details><summary>Wrangler System Requirements</summary>
 
 We support running the Wrangler CLI with the [Current, Active, and Maintenance](https://nodejs.org/en/about/previous-releases) versions of Node.js. Your Worker will always be executed in `workerd`, the open source Cloudflare Workers runtime.
