@@ -548,7 +548,7 @@ export class ReactRouter extends Framework {
 
 		return {
 			buildTool: "vite",
-			entrypoint: "./workers/app.ts",
+			entrypoint: wranglerConfig?.main ?? "./workers/app.ts",
 		};
 	}
 
