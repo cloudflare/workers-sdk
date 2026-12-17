@@ -2,8 +2,6 @@
 
 This package contains Cloudflare's fork of VSCode for Web, to support web editing of Workers. This package contains code and setup for building VSCode for Web.
 
-The code in this package is used by the `workers-playground` package.
-
 ## Developing
 
 Note: Currently it's not possible to run VSCode's dev server to develop patches. This is because of a limitation with the `wrangler dev` file server for Workers Assets and the number of assets that would be watched locally.
@@ -21,20 +19,6 @@ Note: Currently it's not possible to run VSCode's dev server to develop patches.
 - Run `pnpm -F "@cloudflare/quick-edit" run custom:build`
   - This takes up to 15 mins to run
   - It's not `build` because it would then run when people run the top level `pnpm run build` to build other packages in the repository.
-
-## Debugging
-
-- Change the `quickEditHost` constant in [workers-playground/src/QuickEditor/VSCodeEditor.tsx](../workers-playground/src/QuickEditor/VSCodeEditor.tsx) to http://localhost:8787
-- Run the following in parallel:
-  - `pnpm -F workers-playground dev` -> `http://localhost:5173`
-  - `pnpm -F "@cloudflare/quick-edit" exec wrangler dev` -> `http://localhost:8787`
-- Get a user token to connect to a preview Worker
-  - Navigate to https://playground-testing.devprod.cloudflare.dev/
-  - This will respond with a `error code: 522` response, which is expected
-  - Grab the `user` cookie from the 522 response
-- Open http://localhost:5173/playground
-  - Open the devtools and add the `user` cookie from the previous step to this site
-  - Refresh the page and play around with the editor
 
 ## Deployment
 
@@ -66,7 +50,7 @@ The `WORKBENCH_WEB_CONFIGURATION` object contains VSCode's setup config, but the
 > [!WARNING]
 > Cloudflare does not officially support embedding this version of VSCode in third-party contexts—use at your own risk! This documentation is aimed at people inside Cloudflare embedding this package.
 
-The primary purpose of the patches we apply to VSCode is to allow the visible filesystem within VSCode to be controllable from the outside (by a web page that embeds the editor). You can refer to `packages/workers-playground/src/QuickEditor/VSCodeEditor.tsx` as a reference implementation.
+The primary purpose of the patches we apply to VSCode is to allow the visible filesystem within VSCode to be controllable from the outside (by a web page that embeds the editor).
 
 To communicate with VSCode, a web page needs to load the deployed editor in an iframe:
 

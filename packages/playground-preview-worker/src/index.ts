@@ -1,12 +1,19 @@
-declare const ROOT: string;
+import { DurableObject } from "cloudflare:workers";
 
-const landingHostname = ROOT.replaceAll("/", ".");
-const publicPaths = new Set([
+declare const LOCAL_DEV: boolean;
+
+interface Env {
+	ASSETS: Fetcher;
+	LANDING_HOSTNAME: string;
+}
+
+const landingPaths = new Set([
 	"/",
 	"/index.html",
 	"/playground",
 	"/playground/",
-	// Sample Workers from the old editor reference these assets directly.
+]);
+const publicAssets = new Set([
 	"/welcome-style.css",
 	"/flares.png",
 	"/workers-logo.svg",
@@ -21,21 +28,35 @@ function retired(): Response {
 }
 
 export default {
-	fetch(request: Request): Response | Promise<Response> {
-		const { hostname, pathname } = new URL(request.url);
+	fetch(request: Request, env: Env): Response | Promise<Response> {
+		const url = new URL(request.url);
+		const localDev =
+			LOCAL_DEV &&
+			(url.hostname === "localhost" ||
+				url.hostname === "127.0.0.1" ||
+				url.hostname === "[::1]");
 		if (
-			hostname === landingHostname &&
-			(request.method === "GET" || request.method === "HEAD") &&
-			(publicPaths.has(pathname) || pathname.startsWith("/playground/assets/"))
+			(url.hostname !== env.LANDING_HOSTNAME && !localDev) ||
+			(request.method !== "GET" && request.method !== "HEAD")
 		) {
-			return fetch(request);
+			return retired();
+		}
+		if (landingPaths.has(url.pathname)) {
+			url.pathname = "/index.html";
+			return env.ASSETS.fetch(new Request(url, request));
+		}
+		if (
+			publicAssets.has(url.pathname) ||
+			url.pathname.startsWith("/playground/assets/")
+		) {
+			return env.ASSETS.fetch(request);
 		}
 		return retired();
 	},
-} satisfies ExportedHandler;
+} satisfies ExportedHandler<Env>;
 
-/** Preserve the existing migration and stored data while disabling session traffic. */
-export class UserSession {
+/** Keep the existing namespace available for rollback. */
+export class UserSession extends DurableObject {
 	fetch(): Response {
 		return retired();
 	}
