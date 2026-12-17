@@ -183,33 +183,37 @@ describe("versions upload", () => {
 	function mockRemoteWorkerConfig(remoteBindings: unknown[] = []) {
 		msw.use(
 			http.get(
-				"*/accounts/:accountId/workers/services/:serviceName/environments/:env/bindings",
+				"*/accounts/:accountId/workers/scripts/:serviceName/bindings",
 				() => HttpResponse.json(createFetchResult(remoteBindings))
 			),
 			http.get(
-				"*/accounts/:accountId/workers/services/:serviceName/environments/:env/routes",
+				"*/accounts/:accountId/workers/scripts/:serviceName/routes",
 				() => HttpResponse.json(createFetchResult([]))
 			),
 			http.get("*/accounts/:accountId/workers/domains/records", () =>
 				HttpResponse.json(createFetchResult([]))
 			),
 			http.get(
-				"*/accounts/:accountId/workers/services/:serviceName/environments/:env/subdomain",
+				"*/accounts/:accountId/workers/scripts/:serviceName/subdomain",
 				() =>
 					HttpResponse.json(
 						createFetchResult({ enabled: false, previews_enabled: false })
 					)
 			),
-			http.get(
-				"*/accounts/:accountId/workers/services/:serviceName/environments/:env",
-				() =>
-					HttpResponse.json(
-						createFetchResult({
+			http.get("*/accounts/:accountId/workers/services/:serviceName", () =>
+				HttpResponse.json(
+					createFetchResult({
+						default_environment: {
+							environment: "production",
 							script: {
+								last_deployed_from: "dash",
+								tag: "test-tag",
+								tags: null,
 								compatibility_date: "2024-01-01",
 							},
-						})
-					)
+						},
+					})
+				)
 			),
 			http.get(
 				"*/accounts/:accountId/workers/scripts/:workerName/schedules",
@@ -1784,7 +1788,7 @@ describe("versions upload", () => {
 			mockRemoteWorkerConfig([]);
 			msw.use(
 				http.get(
-					"*/accounts/:accountId/workers/services/:serviceName/environments/:env/routes",
+					"*/accounts/:accountId/workers/scripts/:serviceName/routes",
 					() => {
 						routeRequests++;
 						return HttpResponse.json({}, { status: 403 });

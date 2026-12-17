@@ -152,9 +152,8 @@ describe("triggers deploy", () => {
 				preview_urls: false,
 			});
 			msw.use(
-				http.get(
-					"*/workers/services/test-worker/environments/production/routes",
-					() => HttpResponse.json(createFetchResult([]))
+				http.get("*/workers/scripts/test-worker/routes", () =>
+					HttpResponse.json(createFetchResult([]))
 				),
 				http.get("*/workers/domains/records", () =>
 					HttpResponse.json(createFetchResult([]))
@@ -220,10 +219,7 @@ describe("triggers deploy", () => {
 				)
 			);
 			msw.use(
-				http.get(
-					"*/workers/services/test-worker/environments/production/routes",
-					routingRequest
-				),
+				http.get("*/workers/scripts/test-worker/routes", routingRequest),
 				http.get("*/workers/domains/records", routingRequest)
 			);
 
