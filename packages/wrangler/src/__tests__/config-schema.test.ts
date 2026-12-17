@@ -7,6 +7,13 @@ type WranglerSchema = {
 	allOf?: { $ref: string }[];
 	allowTrailingCommas?: boolean;
 	definitions?: {
+		RawConfig?: {
+			properties?: { workers_dev?: { anyOf?: Record<string, unknown>[] } };
+		};
+		WorkersDevSettings?: {
+			properties?: Record<string, { type?: string }>;
+			additionalProperties?: boolean;
+		};
 		DurableObjectMigration?: { properties?: Record<string, unknown> };
 		RawDurableObjectsConfig?: {
 			properties?: Record<string, unknown>;
@@ -110,6 +117,21 @@ describe("config schema", () => {
 		expect(strategy?.properties?.max_delay?.multipleOf).toBe(0.001);
 		expect(strategy?.properties?.max_delay?.default).toBe(300);
 		expect(strategy?.required).toContain("mode");
+	});
+
+	it("accepts workers_dev as a boolean or an object of parts", ({ expect }) => {
+		const schema = readSchema();
+
+		expect(
+			schema.definitions?.RawConfig?.properties?.workers_dev?.anyOf
+		).toEqual([
+			{ type: "boolean" },
+			{ $ref: "#/definitions/WorkersDevSettings" },
+		]);
+		const settings = schema.definitions?.WorkersDevSettings;
+		expect(settings?.properties?.http?.type).toBe("boolean");
+		expect(settings?.properties?.email?.type).toBe("boolean");
+		expect(settings?.additionalProperties).toBe(false);
 	});
 
 	it("includes Durable Object-managed container configuration", ({

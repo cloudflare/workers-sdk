@@ -1,5 +1,5 @@
 import { assert, describe, it } from "vitest";
-import { getRemoteConfigDiff } from "../../deploy/config-diffs";
+import { getConfigPatch, getRemoteConfigDiff } from "../../deploy/config-diffs";
 import type { Config, RawConfig } from "@cloudflare/workers-utils/config";
 
 function normalizeDiff(log: string): string {
@@ -835,5 +835,122 @@ describe("getRemoteConfigsDiff", () => {
 			"
 		`);
 		expect(nonDestructive).toBe(false);
+	});
+	describe("workers_dev email part", () => {
+		function diffWorkersDev(
+			remote: RawConfig["workers_dev"],
+			local: RawConfig["workers_dev"]
+		) {
+			return getRemoteConfigDiff(
+				{ name: "my-worker-id", workers_dev: remote, preview_urls: true },
+				{
+					name: "my-worker-id",
+					workers_dev: local,
+					preview_urls: true,
+				} as unknown as Config
+			);
+		}
+
+		it("should show a remote email that the deploy would reset as a destructive diff", ({
+			expect,
+		}) => {
+			const { diff, nonDestructive } = diffWorkersDev(
+				{ http: true, email: true },
+				true
+			);
+
+			assert(diff);
+			expect(normalizeDiff(diff.toString())).toMatchInlineSnapshot(`
+				" {
+				   workers_dev: {
+				-    email: true
+				   }
+				 }
+				"
+			`);
+			expect(nonDestructive).toBe(false);
+			expect(getConfigPatch(diff)).toEqual({
+				workers_dev: { http: true, email: true },
+			});
+		});
+
+		it("should show a remote email that is off as a destructive diff when the local config has none", ({
+			expect,
+		}) => {
+			const { diff, nonDestructive } = diffWorkersDev(
+				{ http: true, email: false },
+				{ http: true }
+			);
+
+			assert(diff);
+			expect(nonDestructive).toBe(false);
+			expect(getConfigPatch(diff, "staging")).toEqual({
+				env: { staging: { workers_dev: { http: true, email: false } } },
+			});
+		});
+
+		it("should show a changed email as a destructive diff", ({ expect }) => {
+			const { diff, nonDestructive } = diffWorkersDev(
+				{ http: true, email: true },
+				{ email: false }
+			);
+
+			assert(diff);
+			expect(nonDestructive).toBe(false);
+			expect(getConfigPatch(diff)).toEqual({
+				workers_dev: { http: true, email: true },
+			});
+		});
+
+		it("should show no diff when the remote email is unset and the local config has none", ({
+			expect,
+		}) => {
+			// An unset (null) email maps to the boolean form, as for Workers without the feature.
+			expect(diffWorkersDev(true, undefined)).toEqual({
+				diff: null,
+				nonDestructive: true,
+			});
+			expect(diffWorkersDev(true, { http: true })).toEqual({
+				diff: null,
+				nonDestructive: true,
+			});
+		});
+
+		it("should show a local email that the remote lacks as a non-destructive diff", ({
+			expect,
+		}) => {
+			const { diff, nonDestructive } = diffWorkersDev(true, {
+				http: true,
+				email: true,
+			});
+
+			assert(diff);
+			expect(normalizeDiff(diff.toString())).toMatchInlineSnapshot(`
+				" {
+				   workers_dev: {
+				+    email: true
+				   }
+				 }
+				"
+			`);
+			expect(nonDestructive).toBe(true);
+		});
+
+		it("should keep the boolean diff when neither side has an email part", ({
+			expect,
+		}) => {
+			const { diff, nonDestructive } = diffWorkersDev(false, true);
+
+			assert(diff);
+			expect(normalizeDiff(diff.toString())).toMatchInlineSnapshot(`
+				" {
+				-  workers_dev: false
+				+  workers_dev: true
+				 }
+				"
+			`);
+			expect(nonDestructive).toBe(false);
+			expect(getConfigPatch(diff)).toEqual({ workers_dev: false });
+		});
 	});
 });
