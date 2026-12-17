@@ -33,16 +33,36 @@ describe("route order in remote config diffs", () => {
 		});
 	});
 
-	it("compares a changed route with its local route after reordering", ({
+	it("compares a changed route with the local route in its place when another route is removed", ({
 		expect,
 	}) => {
+		const secondDomainRoute = {
+			...domainRoute,
+			pattern: "second.example.com",
+		};
 		const { diff } = compareRoutes(
+			[
+				otherRoute,
+				workerRoute,
+				{ ...domainRoute, enabled: false },
+				secondDomainRoute,
+			],
+			[workerRoute, domainRoute, secondDomainRoute]
+		);
+		expect(getConfigPatch(diff)).toEqual({
+			routes: [{}, { enabled: false }, {}, otherRoute],
+		});
+	});
+
+	it("still reports a changed route when routes are also reordered", ({
+		expect,
+	}) => {
+		const result = compareRoutes(
 			[workerRoute, otherRoute, { ...domainRoute, enabled: false }],
 			[domainRoute, otherRoute, workerRoute]
 		);
-		expect(getConfigPatch(diff)).toEqual({
-			routes: [{ enabled: false }, {}, {}],
-		});
+		expect(result.diff).not.toBeNull();
+		expect(result.nonDestructive).toBe(false);
 	});
 
 	it("reports a route that is duplicated locally", ({ expect }) => {

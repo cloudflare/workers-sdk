@@ -616,12 +616,12 @@ function reorderBindings<T>(remote: T[], local: T[]): T[] {
 
 /**
  * Reorders the remote routes to follow the local order, since route order has no
- * meaning and positional diffing would report reordered routes as removed and added.
+ * meaning and diffing would report reordered routes as removed and added.
  *
- * Each remote route identical to a local one takes that local route's position.
- * The remaining remote routes fill the remaining local positions in their
- * original order, so a changed route is still compared with the local route in
- * its place. Remote routes left over after that go last.
+ * Only remote routes identical to a local route move, and only among the
+ * positions such routes already hold, taking the local order. Every other remote
+ * route keeps its position, so the diff is unchanged whenever the identical
+ * routes are already in the local order.
  */
 function alignRoutesWithLocal(remote: Route[], local: Route[]): Route[] {
 	const unmatchedRemoteIndexesByKey = new Map<string, number[]>();
@@ -635,29 +635,22 @@ function alignRoutesWithLocal(remote: Route[], local: Route[]): Route[] {
 		}
 	});
 
-	const matchedRemoteIndexes = new Set<number>();
-	const matchedByLocalPosition = local.map((route) => {
+	// Remote indexes of the matched routes, in local order
+	const matchedInLocalOrder: number[] = [];
+	for (const route of local) {
 		const index = unmatchedRemoteIndexesByKey
 			.get(getBindingKey(route))
 			?.shift();
 		if (index !== undefined) {
-			matchedRemoteIndexes.add(index);
-		}
-		return index;
-	});
-
-	const unmatchedRemote = remote.filter(
-		(_, index) => !matchedRemoteIndexes.has(index)
-	);
-	const result: Route[] = [];
-	for (const index of matchedByLocalPosition) {
-		if (index !== undefined) {
-			result.push(remote[index]);
-		} else if (unmatchedRemote.length > 0) {
-			result.push(unmatchedRemote.shift() as Route);
+			matchedInLocalOrder.push(index);
 		}
 	}
-	result.push(...unmatchedRemote);
+
+	const matchedPositions = [...matchedInLocalOrder].sort((a, b) => a - b);
+	const result = [...remote];
+	matchedPositions.forEach((position, i) => {
+		result[position] = remote[matchedInLocalOrder[i]];
+	});
 	return result;
 }
 
