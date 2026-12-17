@@ -1,5 +1,57 @@
 # @cloudflare/vite-plugin
 
+## 1.72.3
+
+### Patch Changes
+
+- [#17735](https://github.com/cloudflare/workers-sdk/pull/17735) [`0c512c9`](https://github.com/cloudflare/workers-sdk/commit/0c512c9f26c26a59751efba9bf84b98fed7be99e) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Forward request headers as sent in the Vite plugin
+
+  Previously, `vite dev` and `vite preview` could add default `Accept`, `Accept-Language`, `Sec-Fetch-Mode` and `User-Agent` headers or add `Cache-Control: no-cache` and `Pragma: no-cache` to conditional requests. Workers now receive these headers as the client sent them, including any explicit `Sec-Fetch-Mode` value.
+
+- [#17735](https://github.com/cloudflare/workers-sdk/pull/17735) [`0c512c9`](https://github.com/cloudflare/workers-sdk/commit/0c512c9f26c26a59751efba9bf84b98fed7be99e) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Fix `vite dev` failing when a Worker dependency imports a package directory with no `index.js`
+
+  Dependencies such as `superagent@4.1.0`, which calls `require('../..')`, made `vite dev` fail with `Could not resolve '../..'` during dependency optimization. Unless the optimizer already sets `mainFields`, Worker dependencies are now pre-bundled with the environment's `resolve.mainFields`, followed by `main` if it is missing.
+
+- [#17735](https://github.com/cloudflare/workers-sdk/pull/17735) [`0c512c9`](https://github.com/cloudflare/workers-sdk/commit/0c512c9f26c26a59751efba9bf84b98fed7be99e) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Update to the third December 10 Workers SDK release
+
+  The plugin now uses Wrangler 4.174.0 (and requires at least that version as a peer dependency), Miniflare 5.20261210.0 with workerd 1.20261210.1, and `@cloudflare/workers-utils` 0.65.0. This brings in the 2026-12-10 default compatibility date, local Stream `clip()` and `generateToken()` options, local Explorer KV key metadata, R2 bulk deletes that report missing keys, local observability spans exported directly by workerd (while local observability is on, a streaming tail worker configured locally no longer receives `spanOpen` and `spanClose` events), stricter `send_email` address validation that matches production, and faster module rule matching for long paths.
+
+- [#17574](https://github.com/cloudflare/workers-sdk/pull/17574) [`3a0edad`](https://github.com/cloudflare/workers-sdk/commit/3a0edada85c5262c0637c31bf2979ba898dea212) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Update to the December 10 Workers SDK releases
+
+  The plugin now uses Wrangler 4.173.1 (and requires at least that version as a peer dependency), Miniflare 5.20261208.1 with workerd 1.20261208.1, and `@cloudflare/workers-utils` 0.64.0. This brings in the 2026-12-08 default compatibility date, local Artifacts management through the Local Explorer API and push, clone and fetch events, nested RPC namespaces on remote bindings, a fix for a host process crash when a refused WebSocket upgrade's connection is reset, and `send_email` messages with only `cc` or `bcc` recipients. Undici is now version 8, so Node.js 22.19.0 or later is required.
+
+- [#17735](https://github.com/cloudflare/workers-sdk/pull/17735) [`0c512c9`](https://github.com/cloudflare/workers-sdk/commit/0c512c9f26c26a59751efba9bf84b98fed7be99e) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Update to the December 16 Workers SDK release
+
+  The plugin now uses Wrangler 4.175.0 (and requires at least that version as a peer dependency), Miniflare 5.20261210.1 with workerd 1.20261210.1, and `@cloudflare/workers-utils` 0.66.0. Miniflare now always allows same-host `/cdn-cgi/image/` sources alongside `allowed_origins`, matching production.
+
+- [#17735](https://github.com/cloudflare/workers-sdk/pull/17735) [`0c512c9`](https://github.com/cloudflare/workers-sdk/commit/0c512c9f26c26a59751efba9bf84b98fed7be99e) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Fix `vite dev` with Vite 8 when a pre-bundled Worker dependency calls `require()` on an excluded package
+
+  A pre-bundled CommonJS dependency that called `require()` on a package listed in a Worker environment's `optimizeDeps.exclude` failed with "Calling `require` for … in an environment that doesn't expose the `require` function". These calls are now converted to imports, so they work as they did with Vite 7.
+
+  This covers excludes set in `environments.<name>.optimizeDeps.exclude` in the Vite config or added by plugins whose `config` hook runs before this plugin's.
+
+  An excluded package is now loaded and evaluated when the dependency that requires it loads, even if the `require()` call is inside `try`/`catch` or never runs, so an excluded package that is CommonJS, not installed, or throws when evaluated now makes `vite dev` fail. This only affects `vite dev` with Vite 8.
+
+- [#17735](https://github.com/cloudflare/workers-sdk/pull/17735) [`0c512c9`](https://github.com/cloudflare/workers-sdk/commit/0c512c9f26c26a59751efba9bf84b98fed7be99e) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Deliver `import.meta.hot.send()` messages from requests that return an empty response body
+
+  During `vite dev`, messages that a Worker sends with `import.meta.hot.send()` while handling a request now reach the Vite dev server even when the response body is empty, such as `new Response(null)` or an empty `202`.
+
+- [#17735](https://github.com/cloudflare/workers-sdk/pull/17735) [`0c512c9`](https://github.com/cloudflare/workers-sdk/commit/0c512c9f26c26a59751efba9bf84b98fed7be99e) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Stop restarting the dev server when the client's `index.html` changes
+
+  With Vite 8.2 or later, editing `index.html` restarted the dev server while Vite was reloading the page, and page loads during the restart could hang.
+
+  Editing `index.html` now only reloads the page.
+
+  A Worker that imports `index.html` still restarts the dev server when it changes.
+
+- [#17585](https://github.com/cloudflare/workers-sdk/pull/17585) [`3606405`](https://github.com/cloudflare/workers-sdk/commit/3606405a220f64797105ee4ca1cfc5e0fe49d5c7) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Surface the original error when a module fails to load with an error that can't be serialized
+
+  When a Vite plugin threw while transforming a module imported by a Worker, and the error had a property that can't be serialized as JSON, such as a circular reference, the Worker received `SyntaxError: Unexpected token 'T', "TypeError:"... is not valid JSON` instead of the original error. The plugin now drops the properties that can't be serialized, so the original error reaches the Worker.
+
+- [#17735](https://github.com/cloudflare/workers-sdk/pull/17735) [`0c512c9`](https://github.com/cloudflare/workers-sdk/commit/0c512c9f26c26a59751efba9bf84b98fed7be99e) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Forward the Durable Object `[onHibernate]` lifecycle hook in Vite dev mode
+
+  Durable Object `[onHibernate]` hooks from `cloudflare:durable-objects` now run when the runtime evicts an idle instance during `vite dev`. The hook needs the `experimental` compatibility flag, because workerd only exposes `onHibernate` with it.
+
 ## 1.72.2
 
 ### Patch Changes
