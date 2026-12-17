@@ -52,10 +52,8 @@ export class SolidStart extends Framework {
 
 			return {
 				buildTool: "vite",
-				workerConfig: {
-					// SolidStart resolves this alias to its server entry, wherever `appRoot` puts it
-					entrypoint: "@solidjs/start/server/entry",
-				},
+				// SolidStart resolves this alias to its server entry, wherever `appRoot` puts it
+				entrypoint: "@solidjs/start/server/entry",
 			};
 		}
 
@@ -71,13 +69,8 @@ export class SolidStart extends Framework {
 
 		return {
 			buildTool: "wrangler",
-			workerConfig: {
-				entrypoint: "./.output/server/index.mjs",
-				env: {
-					ASSETS: { type: "assets" },
-				},
-			},
-			buildConfig: { assetsDirectory: "./.output/public" },
+			entrypoint: "./.output/server/index.mjs",
+			assets: { directory: "./.output/public", binding: "ASSETS" },
 		};
 	}
 }

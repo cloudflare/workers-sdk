@@ -48,10 +48,7 @@ describe("autoconfig details - displayAutoConfigDetails()", () => {
 					name: "Astro",
 					id: "astro",
 					isConfigured: () => false,
-					configure: () =>
-						({
-							workerConfig: {},
-						}) satisfies ReturnType<Framework["configure"]>,
+					configure: () => ({}) satisfies ReturnType<Framework["configure"]>,
 				} as unknown as Framework,
 				buildCommand: "astro build",
 				outputDir: "dist",

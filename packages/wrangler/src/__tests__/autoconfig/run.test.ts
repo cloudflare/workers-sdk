@@ -47,8 +47,7 @@ import type { MockInstance } from "vitest";
 class MockStaticFramework extends Framework {
 	configure({ outputDir }: ConfigurationOptions): ConfigurationResults {
 		return {
-			workerConfig: {},
-			buildConfig: { assetsDirectory: outputDir },
+			assets: { directory: outputDir },
 		};
 	}
 }
@@ -60,7 +59,7 @@ class MockStaticFramework extends Framework {
  */
 class MockAstroFramework extends Framework {
 	async configure(): Promise<ConfigurationResults> {
-		return { workerConfig: {}, buildConfig: { assetsDirectory: "dist" } };
+		return { assets: { directory: "dist" } };
 	}
 }
 
@@ -231,7 +230,7 @@ describe("autoconfig (deploy)", () => {
 				framework: {
 					id: "cloudflare-pages",
 					name: "Cloudflare Pages",
-					configure: async () => ({ workerConfig: {} }),
+					configure: async () => ({}),
 					isConfigured: () => false,
 				} as unknown as Framework,
 				outputDir: "public",
@@ -283,7 +282,7 @@ describe("autoconfig (deploy)", () => {
 				outputDir: "dist",
 				packageManager: NpmPackageManager,
 				framework: new MockFixedConfigFramework({
-					workerConfig: { entrypoint: "./server.js" },
+					entrypoint: "./server.js",
 				}),
 			});
 			// Exercise the real deploy handler, including config reload, but stop before upload.
@@ -329,7 +328,7 @@ describe("autoconfig (deploy)", () => {
 					configured: false,
 					outputDir: "dist",
 					framework: new MockFixedConfigFramework({
-						workerConfig: { entrypoint: "./server.js" },
+						entrypoint: "./server.js",
 					}),
 					packageManager: NpmPackageManager,
 				},
@@ -365,8 +364,7 @@ describe("autoconfig (deploy)", () => {
 			const configureSpy = vi.fn(
 				async ({ outputDir }) =>
 					({
-						workerConfig: {},
-						buildConfig: { assetsDirectory: outputDir },
+						assets: { directory: outputDir },
 					}) satisfies ReturnType<Framework["configure"]>
 			);
 			await autoconfig.runAutoConfig(
@@ -978,8 +976,8 @@ describe("autoconfig (deploy)", () => {
 					configured: false,
 					outputDir: ".",
 					framework: new MockFixedConfigFramework({
-						workerConfig: { entrypoint: "./.output/server/index.mjs" },
-						buildConfig: { assetsDirectory: "./.output/public/" },
+						entrypoint: "./.output/server/index.mjs",
+						assets: { directory: "./.output/public/" },
 					}),
 					packageManager: NpmPackageManager,
 				},
@@ -1009,8 +1007,7 @@ describe("autoconfig (deploy)", () => {
 					configured: false,
 					outputDir: "public",
 					framework: new MockFixedConfigFramework({
-						workerConfig: {},
-						buildConfig: { assetsDirectory: "./" },
+						assets: { directory: "./" },
 					}),
 					packageManager: NpmPackageManager,
 				},
@@ -1040,8 +1037,8 @@ describe("autoconfig (deploy)", () => {
 					configured: false,
 					outputDir: ".",
 					framework: new MockFixedConfigFramework({
-						workerConfig: { entrypoint: "./_worker.js/index.js" },
-						buildConfig: { assetsDirectory: "." },
+						entrypoint: "./_worker.js/index.js",
+						assets: { directory: "." },
 					}),
 					packageManager: NpmPackageManager,
 				},
@@ -1096,7 +1093,7 @@ describe("autoconfig (deploy)", () => {
 						framework: {
 							id: "cloudflare-pages",
 							name: "Cloudflare Pages",
-							configure: async () => ({ workerConfig: {} }),
+							configure: async () => ({}),
 							isConfigured: () => false,
 						} as unknown as Framework,
 						workerName: "my-worker",
@@ -1126,7 +1123,7 @@ describe("autoconfig (deploy)", () => {
 						framework: {
 							id: "hono",
 							name: "Hono",
-							configure: async () => ({ workerConfig: {} }),
+							configure: async () => ({}),
 							isConfigured: () => false,
 						} as unknown as Framework,
 						workerName: "my-worker",
@@ -1170,8 +1167,7 @@ describe("autoconfig (deploy)", () => {
 							id: "static",
 							name: "Static",
 							configure: async () => ({
-								workerConfig: {},
-								buildConfig: { assetsDirectory: "dist" },
+								assets: { directory: "dist" },
 							}),
 							isConfigured: () => false,
 						} as unknown as Framework,
@@ -1207,10 +1203,8 @@ describe("autoconfig (deploy)", () => {
 							id: "static",
 							name: "Static",
 							configure: async () => ({
-								workerConfig: {
-									compatibilityFlags: ["global_fetch_strictly_public"],
-								},
-								buildConfig: { assetsDirectory: "dist" },
+								compatibilityFlags: ["global_fetch_strictly_public"],
+								assets: { directory: "dist" },
 							}),
 							isConfigured: () => false,
 						} as unknown as Framework,
@@ -1250,10 +1244,8 @@ describe("autoconfig (deploy)", () => {
 							id: "static",
 							name: "Static",
 							configure: async () => ({
-								workerConfig: {
-									compatibilityFlags: ["nodejs_compat"],
-								},
-								buildConfig: { assetsDirectory: "dist" },
+								compatibilityFlags: ["nodejs_compat"],
+								assets: { directory: "dist" },
 							}),
 							isConfigured: () => false,
 						} as unknown as Framework,
@@ -1288,10 +1280,8 @@ describe("autoconfig (deploy)", () => {
 							id: "static",
 							name: "Nodejs Als Framework",
 							configure: async () => ({
-								workerConfig: {
-									compatibilityFlags: ["nodejs_als", "some_other_flag"],
-								},
-								buildConfig: { assetsDirectory: "dist" },
+								compatibilityFlags: ["nodejs_als", "some_other_flag"],
+								assets: { directory: "dist" },
 							}),
 							isConfigured: () => false,
 						} as unknown as Framework,
@@ -1331,8 +1321,7 @@ describe("autoconfig (deploy)", () => {
 			vi.spyOn(framework, "configure").mockImplementation(async () => {
 				callOrder.push("configure");
 				return {
-					workerConfig: {},
-					buildConfig: { assetsDirectory: "dist" },
+					assets: { directory: "dist" },
 				};
 			});
 

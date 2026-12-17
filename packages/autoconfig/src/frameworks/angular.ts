@@ -35,21 +35,15 @@ export class Angular extends Framework {
 			}
 			return {
 				buildTool: "wrangler",
-				workerConfig: {
-					entrypoint: "./dist/server/server.mjs",
-					env: {
-						ASSETS: { type: "assets" },
-					},
-				},
-				buildConfig: { assetsDirectory: `${outputDir}browser` },
+				entrypoint: "./dist/server/server.mjs",
+				assets: { directory: `${outputDir}browser`, binding: "ASSETS" },
 			};
 		} else {
 			this.configurationDescription =
 				"Configuring Angular SPA project (assets only)";
 			return {
 				buildTool: "wrangler",
-				workerConfig: {},
-				buildConfig: { assetsDirectory: outputDir },
+				assets: { directory: outputDir },
 			};
 		}
 	}

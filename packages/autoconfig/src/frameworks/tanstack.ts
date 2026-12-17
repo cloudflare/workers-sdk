@@ -38,9 +38,7 @@ export class TanstackStart extends Framework {
 
 		return {
 			buildTool: "vite",
-			workerConfig: {
-				entrypoint: "@tanstack/react-start/server-entry",
-			},
+			entrypoint: "@tanstack/react-start/server-entry",
 		};
 	}
 

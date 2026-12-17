@@ -70,7 +70,7 @@ describe("Nuxt", () => {
 
 		expect(result).toEqual({
 			buildTool: "vite",
-			workerConfig: { entrypoint: "#server-entry" },
+			entrypoint: "#server-entry",
 		});
 		expect(installCloudflareVitePlugin).toHaveBeenCalledWith(
 			expect.objectContaining({ version: "^2.0.0" })
@@ -125,9 +125,7 @@ describe("Nuxt", () => {
 
 		expect(result).toEqual({
 			buildTool: "vite",
-			workerConfig: {
-				assets: { notFoundHandling: "single-page-application" },
-			},
+			assets: { notFoundHandling: "single-page-application" },
 		});
 	});
 
@@ -146,9 +144,7 @@ describe("Nuxt", () => {
 
 		expect(result).toEqual({
 			buildTool: "vite",
-			workerConfig: {
-				assets: { notFoundHandling: "single-page-application" },
-			},
+			assets: { notFoundHandling: "single-page-application" },
 		});
 		expect(readFileSync("nuxt.config.mjs", "utf8")).toMatchInlineSnapshot(`
 			"import { cloudflare } from "@cloudflare/vite-plugin";

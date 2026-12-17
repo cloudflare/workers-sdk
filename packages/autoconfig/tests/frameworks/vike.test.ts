@@ -290,9 +290,7 @@ export default {
 			const framework = new Vike({ id: "vike", name: "Vike" });
 			const result = await framework.configure(getBaseOptions());
 
-			expect(result.workerConfig).toEqual({
-				entrypoint: "virtual:photon:cloudflare:server-entry",
-			});
+			expect(result.entrypoint).toBe("virtual:photon:cloudflare:server-entry");
 		});
 
 		it("returns correct packageJsonScriptsOverrides", async ({ expect }) => {

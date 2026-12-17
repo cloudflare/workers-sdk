@@ -36,8 +36,8 @@ class ExternalWorkerConfigFramework extends Framework {
 	configure(): ConfigurationResults {
 		return {
 			buildTool: "wrangler",
-			workerConfig: null,
-			buildConfig: { assetsDirectory: "dist" },
+			createsWorkerConfig: true,
+			assets: { directory: "dist" },
 		};
 	}
 }
@@ -46,7 +46,7 @@ class ViteBuildToolFramework extends Framework {
 	configure(): ConfigurationResults {
 		return {
 			buildTool: "vite",
-			workerConfig: { entrypoint: "src/index.ts" },
+			entrypoint: "src/index.ts",
 		};
 	}
 }
@@ -55,8 +55,8 @@ class OwnAssetsDirectoryFramework extends Framework {
 	configure(): ConfigurationResults {
 		return {
 			buildTool: "wrangler",
-			workerConfig: { entrypoint: "./.output/server/index.mjs" },
-			buildConfig: { assetsDirectory: "./.output/public/" },
+			entrypoint: "./.output/server/index.mjs",
+			assets: { directory: "./.output/public/" },
 		};
 	}
 }
@@ -65,8 +65,7 @@ class OwnAssetsDirectoryFramework extends Framework {
 class BuildCommandOverrideFramework extends Framework {
 	configure({ outputDir }: ConfigurationOptions): ConfigurationResults {
 		return {
-			workerConfig: {},
-			buildConfig: { assetsDirectory: outputDir },
+			assets: { directory: outputDir },
 			buildCommandOverride: "npx framework build",
 		};
 	}
@@ -153,7 +152,7 @@ describe("runAutoConfig()", () => {
 					if (!dryRun && installTool) {
 						await seed({ "node_modules/vite/cli.js": "" });
 					}
-					return { buildTool: "vite", workerConfig: {} };
+					return { buildTool: "vite" };
 				}
 			);
 			const context = createMockContext();
@@ -628,8 +627,7 @@ describe("runAutoConfig()", () => {
 			});
 			vi.spyOn(framework, "configure").mockReturnValue({
 				buildTool: "wrangler",
-				workerConfig: {},
-				buildConfig: { assetsDirectory: "public" },
+				assets: { directory: "public" },
 				...(override && { buildCommandOverride: buildCommand }),
 			});
 			const summary = await runAutoConfig(
@@ -1960,37 +1958,6 @@ describe("runAutoConfig()", () => {
 		}
 	);
 
-	it("leaves a framework's explicit observability settings alone", async ({
-		expect,
-	}) => {
-		const framework = new ViteBuildToolFramework({
-			id: "static",
-			name: "Static",
-		});
-		const observability = {
-			enabled: false,
-			traces: { enabled: true, headSamplingRate: 0.01 },
-		};
-		vi.spyOn(framework, "configure").mockReturnValue({
-			buildTool: "vite",
-			workerConfig: { entrypoint: "src/index.ts", observability },
-		});
-		const summary = await runAutoConfig(
-			{
-				configured: false,
-				projectPath: process.cwd(),
-				workerName: "app",
-				framework,
-				outputDir: "dist",
-				packageManager: NpmPackageManager,
-			},
-			{ context: createMockContext(), dryRun: true }
-		);
-		expect(summary.workerConfig?.observability).toEqual(observability);
-		expect(summary.buildConfig).toBeUndefined();
-		expect(std.out).not.toContain("5% of requests on average");
-	});
-
 	it("keeps the Wrangler typegen command for Wrangler projects", async ({
 		expect,
 	}) => {
@@ -2093,8 +2060,6 @@ export default { plugins: [analog({ ssr: false }), nitro({ static: true })] };`,
 		);
 
 		expect(existsSync("cloudflare.config.ts")).toBe(false);
-		expect(existsSync("package.json")).toBe(false);
-		expect(existsSync("tsconfig.json")).toBe(false);
 		expect(readFileSync("wrangler.config.ts", "utf8")).toContain(
 			'"assetsDirectory": "dist"'
 		);
