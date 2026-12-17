@@ -9,7 +9,7 @@ export default defineConfig({
 	worker: {
 		name,
 		entrypoint: "./src/index.ts",
-		compatibilityDate: "2024-04-03",
+		compatibilityDate: "2026-12-16",
 		workersDev: false,
 		previewUrls: false,
 		observability: { enabled: true },
