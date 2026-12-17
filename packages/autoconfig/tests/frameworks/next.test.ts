@@ -100,8 +100,7 @@ describe("Next.js framework configure()", () => {
 			);
 			expect(results).toEqual({
 				buildTool: "vite",
-				workerConfig: null,
-				createsCloudflareConfig: true,
+				createsWorkerConfig: true,
 				buildCommandOverride: "npx vite build",
 			});
 			expect(framework.configurationDescription).toBe(
@@ -176,7 +175,7 @@ describe("Next.js framework configure()", () => {
 			);
 
 			expect(runCommand).not.toHaveBeenCalled();
-			expect(results.workerConfig).toBeNull();
+			expect(results.createsWorkerConfig).toBe(true);
 			expect(framework.configurationDescription).toBe(
 				"Configuring project for Next.js with vinext by running `vinext init`"
 			);
@@ -207,7 +206,6 @@ describe("Next.js framework configure()", () => {
 				{ cwd: "/project" }
 			);
 			expect(results).toEqual({
-				workerConfig: {},
 				packageJsonScriptsOverrides: {
 					preview:
 						"opennextjs-cloudflare build && opennextjs-cloudflare preview",

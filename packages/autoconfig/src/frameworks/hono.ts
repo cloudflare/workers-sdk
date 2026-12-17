@@ -94,7 +94,7 @@ export class Hono extends Framework {
 
 		return {
 			buildTool: "vite",
-			workerConfig: { entrypoint: `./${entrypoint}` },
+			entrypoint: `./${entrypoint}`,
 		};
 	}
 }

@@ -303,20 +303,14 @@ export class Nuxt extends Framework {
 			if (nuxtConfig.ssrDisabled) {
 				return {
 					buildTool: "vite",
-					workerConfig: {
-						assets: {
-							notFoundHandling: "single-page-application",
-						},
-					},
+					assets: { notFoundHandling: "single-page-application" },
 				};
 			}
 
 			return {
 				buildTool: "vite",
-				workerConfig: {
-					// Nuxt resolves this alias to its server entry, whose `fetch` renders the app
-					entrypoint: "#server-entry",
-				},
+				// Nuxt resolves this alias to its server entry, whose `fetch` renders the app
+				entrypoint: "#server-entry",
 			};
 		}
 
@@ -332,13 +326,8 @@ export class Nuxt extends Framework {
 
 		return {
 			buildTool: "wrangler",
-			workerConfig: {
-				entrypoint: "./.output/server/index.mjs",
-				env: {
-					ASSETS: { type: "assets" },
-				},
-			},
-			buildConfig: { assetsDirectory: "./.output/public/" },
+			entrypoint: "./.output/server/index.mjs",
+			assets: { directory: "./.output/public/", binding: "ASSETS" },
 		};
 	}
 
