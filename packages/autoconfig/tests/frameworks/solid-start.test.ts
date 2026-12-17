@@ -61,7 +61,7 @@ describe("SolidStart", () => {
 
 		expect(result).toEqual({
 			buildTool: "vite",
-			workerConfig: { entrypoint: "@solidjs/start/server/entry" },
+			entrypoint: "@solidjs/start/server/entry",
 		});
 		// `cloudflare()` relies on plugin v2 defaulting to the `ssr` environment
 		expect(installCloudflareVitePlugin).toHaveBeenCalledWith(

@@ -111,9 +111,13 @@ export class Angular extends Framework {
 	override configureStaticSite(
 		options: ConfigurationOptions
 	): ConfigurationResults {
+		const results = configureStaticSite(options);
 		return {
-			...configureStaticSite(options),
-			workerConfig: { assets: { notFoundHandling: "single-page-application" } },
+			...results,
+			assets: {
+				...results.assets,
+				notFoundHandling: "single-page-application",
+			},
 			optionalCloudflareConfig: false,
 		};
 	}
@@ -138,21 +142,15 @@ export class Angular extends Framework {
 			}
 			return {
 				buildTool: "wrangler",
-				workerConfig: {
-					entrypoint: "./dist/server/server.mjs",
-					env: {
-						ASSETS: { type: "assets" },
-					},
-				},
-				buildConfig: { assetsDirectory: `${outputDir}browser` },
+				entrypoint: "./dist/server/server.mjs",
+				assets: { directory: `${outputDir}browser`, binding: "ASSETS" },
 			};
 		} else {
 			this.configurationDescription =
 				"Configuring Angular SPA project (assets only)";
 			return {
 				buildTool: "wrangler",
-				workerConfig: {},
-				buildConfig: { assetsDirectory: outputDir },
+				assets: { directory: outputDir },
 			};
 		}
 	}

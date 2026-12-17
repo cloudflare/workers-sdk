@@ -336,8 +336,7 @@ async function configureWithVinext({
 	return {
 		buildTool: "vite",
 		// `vinext init` creates the cloudflare.config.ts file
-		workerConfig: null,
-		createsCloudflareConfig: true,
+		createsWorkerConfig: true,
 		buildCommandOverride: `${npx} vite build`,
 	};
 }
@@ -374,8 +373,6 @@ async function configureWithOpenNext({
 	}
 
 	return {
-		// `@opennextjs/cloudflare migrate` creates the wrangler config file
-		workerConfig: {},
 		// These scripts deploy with Wrangler; cf writes its own
 		packageJsonScriptsOverrides:
 			target === "wrangler"

@@ -51,7 +51,7 @@ describe("Hono", () => {
 
 		await expect(configure()).resolves.toEqual({
 			buildTool: "vite",
-			workerConfig: { entrypoint: "./src/index.ts" },
+			entrypoint: "./src/index.ts",
 		});
 		// Setup installs Vite before configuring the framework
 		expect(cliPackages.installPackages).not.toHaveBeenCalled();
@@ -89,7 +89,7 @@ export default defineConfig({
 
 		await expect(configure()).resolves.toEqual({
 			buildTool: "vite",
-			workerConfig: { entrypoint: "./src/app.tsx" },
+			entrypoint: "./src/app.tsx",
 		});
 		expect(cliPackages.installPackages).not.toHaveBeenCalled();
 		const viteConfig = readFileSync("vite.config.ts", "utf8");
@@ -127,7 +127,7 @@ export default defineConfig({
 		await expect(
 			configure({ dryRun: true, main: "src/worker.ts" })
 		).resolves.toMatchObject({
-			workerConfig: { entrypoint: "./src/worker.ts" },
+			entrypoint: "./src/worker.ts",
 		});
 	});
 

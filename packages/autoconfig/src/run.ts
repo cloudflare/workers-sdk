@@ -224,20 +224,21 @@ export async function runAutoConfig(
 			{ defaultValue: true, fallbackValue: true }
 		));
 	if (skipCloudflareConfig) {
-		dryRunConfigurationResults.workerConfig = null;
 		logger.log(
 			"Without cloudflare.config.ts, cf names the Worker from package.json, or the folder, on each deploy."
 		);
 	}
-	const dryRunWorkerConfig = mergeWorkerConfig(
-		defaultWorkerConfig,
-		dryRunConfigurationResults,
-		autoConfigDetails
-	);
+	const dryRunWorkerConfig = skipCloudflareConfig
+		? null
+		: mergeWorkerConfig(
+				defaultWorkerConfig,
+				dryRunConfigurationResults,
+				autoConfigDetails
+			);
 	if (
 		target === "cf" &&
 		dryRunConfigurationResults.buildTool === "wrangler" &&
-		dryRunConfigurationResults.buildConfig &&
+		dryRunConfigurationResults.assets?.directory !== undefined &&
 		existsSync(resolve(autoConfigDetails.projectPath, "wrangler.config.ts"))
 	) {
 		throw new FatalError(
@@ -248,6 +249,7 @@ export async function runAutoConfig(
 
 	const scaffold = getCfProjectScaffold(
 		autoConfigDetails,
+		dryRunWorkerConfig,
 		dryRunConfigurationResults,
 		target,
 		workspaceVite
@@ -478,9 +480,11 @@ export async function runAutoConfig(
 		}
 		if (
 			configurationResults.buildTool === "wrangler" &&
-			configurationResults.buildConfig
+			configurationResults.assets?.directory !== undefined
 		) {
-			await saveWranglerConfigTs(projectPath, configurationResults.buildConfig);
+			await saveWranglerConfigTs(projectPath, {
+				assetsDirectory: configurationResults.assets.directory,
+			});
 		}
 	}
 
@@ -503,7 +507,7 @@ export async function runAutoConfig(
 	// `.assetsignore` inside the assets directory. Paths are resolved because the
 	// configured directory is relative (e.g. ".") while projectPath is usually
 	// absolute.
-	const assetsDirectory = configurationResults.buildConfig?.assetsDirectory;
+	const assetsDirectory = configurationResults.assets?.directory;
 	if (
 		assetsDirectory !== undefined &&
 		resolve(autoConfigDetails.projectPath, assetsDirectory) ===
@@ -640,11 +644,12 @@ function getCfProjectScaffold(
 		framework,
 		staticSite,
 	}: AutoConfigDetailsForNonConfiguredProject,
-	{ workerConfig, createsCloudflareConfig, buildTool }: ConfigurationResults,
+	workerConfig: WorkerConfig | null,
+	{ createsWorkerConfig, buildTool }: ConfigurationResults,
 	target: AutoConfigTarget,
 	workspaceVite: WorkspaceVite | undefined
 ): CfProjectScaffold | undefined {
-	if (target !== "cf" || (workerConfig === null && !createsCloudflareConfig)) {
+	if (target !== "cf" || (workerConfig === null && !createsWorkerConfig)) {
 		return;
 	}
 
@@ -673,13 +678,13 @@ function getCfProjectScaffold(
 			isNextStaticExport({ framework, staticSite }) ||
 			usesTypescript(projectPath)
 				? undefined
-				: workerConfig === null
+				: createsWorkerConfig
 					? "fallback"
 					: "required",
 		workspaceVite: usesVite ? workspaceVite : undefined,
 		installVite:
 			usesVite &&
-			workerConfig !== null &&
+			!createsWorkerConfig &&
 			!getViteRunner(packageJson) &&
 			!workspaceVite &&
 			!resolveViteRunnerExecutable(nodeModulesPaths?.slice(1) ?? [], "vite"),
@@ -770,18 +775,30 @@ function usesStaticSetup(
  */
 function mergeWorkerConfig(
 	defaultWorkerConfig: WorkerConfig,
-	{ workerConfig, createsWranglerConfig }: ConfigurationResults,
+	{
+		entrypoint,
+		compatibilityFlags,
+		assets,
+		createsWorkerConfig,
+		createsWranglerConfig,
+	}: ConfigurationResults,
 	{ projectPath, wranglerConfig }: AutoConfigDetails
 ): WorkerConfig | null {
-	if (workerConfig === null) {
+	if (createsWorkerConfig) {
 		return null;
 	}
-	const merged = { ...defaultWorkerConfig, ...workerConfig };
+	const { directory: _directory, binding, ...assetsHandling } = assets ?? {};
+	const merged: WorkerConfig = {
+		...defaultWorkerConfig,
+		...(entrypoint !== undefined && { entrypoint }),
+		...(compatibilityFlags !== undefined && { compatibilityFlags }),
+		...(Object.keys(assetsHandling).length > 0 && { assets: assetsHandling }),
+		...(binding !== undefined && { env: { [binding]: { type: "assets" } } }),
+	};
 	// A framework like Qwik writes its own config during setup. Account for it
 	// in the preview too, before the file exists.
 	if (
-		workerConfig.entrypoint &&
-		workerConfig.observability === undefined &&
+		entrypoint &&
 		!createsWranglerConfig &&
 		!wranglerConfig?.configPath &&
 		wranglerConfig?.observability === undefined &&
@@ -818,11 +835,11 @@ function getWranglerConfig(
 	const wranglerConfig = ensureNodejsCompatIsEnabled({
 		$schema: "node_modules/wrangler/config-schema.json",
 		...convertedWranglerConfig,
-		...(configurationResults.buildConfig?.assetsDirectory
+		...(configurationResults.assets?.directory
 			? {
 					assets: {
 						...convertedWranglerConfig.assets,
-						directory: configurationResults.buildConfig.assetsDirectory,
+						directory: configurationResults.assets.directory,
 					},
 				}
 			: {}),
@@ -1054,7 +1071,10 @@ export async function buildOperationsSummary(
 			? { wranglerConfig: wranglerConfig ?? undefined }
 			: {
 					workerConfig: workerConfig ?? undefined,
-					buildConfig: configurationResults.buildConfig,
+					buildConfig:
+						configurationResults.assets?.directory === undefined
+							? undefined
+							: { assetsDirectory: configurationResults.assets.directory },
 					buildTool: configurationResults.buildTool,
 				}),
 		outputDir: autoConfigDetails.outputDir,
@@ -1070,6 +1090,7 @@ export async function buildOperationsSummary(
 
 	const scaffold = getCfProjectScaffold(
 		autoConfigDetails,
+		workerConfig,
 		configurationResults,
 		target,
 		getWorkspaceVite(autoConfigDetails, target)
@@ -1241,10 +1262,7 @@ export async function buildOperationsSummary(
 
 	function logObservabilityNotice() {
 		const rate = workerConfig?.observability?.traces?.headSamplingRate;
-		if (
-			rate !== undefined &&
-			configurationResults.workerConfig?.observability === undefined
-		) {
+		if (rate !== undefined) {
 			logger.log(
 				`After deployment, open Workers Observability to see logs, traces and Issues. Tracing samples ${rate * 100}% of requests on average. Sampling is not a spending cap and usage charges may apply. https://developers.cloudflare.com/workers/observability/`
 			);
@@ -1273,12 +1291,14 @@ export async function buildOperationsSummary(
 	if (
 		target === "cf" &&
 		configurationResults.buildTool === "wrangler" &&
-		configurationResults.buildConfig
+		configurationResults.assets?.directory !== undefined
 	) {
 		logger.log("📄 Create wrangler.config.ts:");
 		logger.log(
 			indentFileContent(
-				renderWranglerConfigTs(configurationResults.buildConfig)
+				renderWranglerConfigTs({
+					assetsDirectory: configurationResults.assets.directory,
+				})
 			)
 		);
 		logger.log("");
