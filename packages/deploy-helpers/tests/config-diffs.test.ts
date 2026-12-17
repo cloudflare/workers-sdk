@@ -128,6 +128,57 @@ describe("custom-domain remote config diffs", () => {
 	it("preserves absent routes", ({ expect }) => {
 		expect(getRemoteConfigDiff({}, {} as Config).diff).toBeNull();
 	});
+
+	describe("route ordering", () => {
+		const workerRoute = { pattern: "example.com/*", zone_name: "example.com" };
+		const domainRoute = { pattern: "worker.example.com", custom_domain: true };
+
+		it("treats reordered routes as unchanged", ({ expect }) => {
+			expect(
+				compareRoutes([workerRoute, domainRoute], [domainRoute, workerRoute])
+			).toEqual({ diff: null, nonDestructive: true });
+		});
+
+		it("treats reordered routes as unchanged when remote has inferred custom domain metadata", ({
+			expect,
+		}) => {
+			expect(
+				compareRoutes(
+					[workerRoute, remoteCustomDomain],
+					[customDomain, workerRoute]
+				)
+			).toEqual({ diff: null, nonDestructive: true });
+		});
+
+		it("treats reordered string routes as unchanged", ({ expect }) => {
+			expect(
+				compareRoutes(
+					["a.example.com/*", "b.example.com/*"],
+					["b.example.com/*", "a.example.com/*"]
+				).diff
+			).toBeNull();
+		});
+
+		it("still reports a removed route when routes are also reordered", ({
+			expect,
+		}) => {
+			const result = compareRoutes(
+				[workerRoute, domainRoute],
+				[
+					{ pattern: "other.example.com/*", zone_name: "example.com" },
+					domainRoute,
+				]
+			);
+			expect(result.diff).not.toBeNull();
+			expect(result.nonDestructive).toBe(false);
+		});
+
+		it("still reports an added route", ({ expect }) => {
+			const result = compareRoutes([workerRoute], [domainRoute, workerRoute]);
+			expect(result.diff).not.toBeNull();
+			expect(result.nonDestructive).toBe(true);
+		});
+	});
 });
 
 describe("binding fields omitted by the API", () => {
