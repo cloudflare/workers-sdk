@@ -9,9 +9,7 @@ export default defineConfig({
 	worker: {
 		name,
 		entrypoint: "./src/index.ts",
-		compatibilityDate: "2023-08-17",
-		// The Vite module runner uses Durable Object RPC at this compatibility date.
-		compatibilityFlags: ["rpc"],
+		compatibilityDate: "2024-04-03",
 		workersDev: false,
 		previewUrls: false,
 		observability: { enabled: true },
