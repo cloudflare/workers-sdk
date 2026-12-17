@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 
 interface Env {
-	ASSETS: Fetcher;
+	ASSETS: Pick<Fetcher, "fetch">;
 }
 
 function retired(): Response {

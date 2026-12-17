@@ -7,7 +7,8 @@
 		"build": "vite build",
 		"check:type": "tsrs --build",
 		"deploy": "vite build && cf deploy --prebuilt",
-		"dev": "vite"
+		"dev": "vite",
+		"test:ci": "vitest run"
 	},
 	"devDependencies": {
 		"@cloudflare/vite-plugin": "workspace:*",
