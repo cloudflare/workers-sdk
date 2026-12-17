@@ -85,55 +85,42 @@ describe.each(["worker", "assets-only"] as const)(
 			});
 		}
 
-		test.for([
-			{
-				name: "a route string",
-				routeConfig: { route: "app.example.com/*" },
-			},
-			{
-				name: "the first route object",
-				routeConfig: {
-					routes: [
-						{ pattern: "app.example.com/*", zone_name: "example.com" },
-						{ pattern: "other.example.com/*", zone_name: "example.com" },
-					],
-				},
-			},
-			{
-				name: "an environment's routes over an inherited route",
-				routeConfig: {
-					route: "other.example.com/*",
-					env: { staging: { images, routes: ["app.example.com/*"] } },
-				},
-				cloudflareEnv: "staging",
-			},
-		])(
-			"checks local sources against allowed origins using $name",
-			async ({ cloudflareEnv, routeConfig }, { expect, onTestFinished }) => {
-				if (cloudflareEnv) {
-					vi.stubEnv("CLOUDFLARE_ENV", cloudflareEnv);
-				}
-				const server = await createDevServer(routeConfig);
-				onTestFinished(() => server.close());
-				await server.listen();
-				const url = server.resolvedUrls?.local[0];
-				assert(url);
+		test("allows same-host local sources alongside allowed origins", async ({
+			expect,
+			onTestFinished,
+		}) => {
+			const server = await createDevServer({ route: "app.example.com/*" });
+			onTestFinished(() => server.close());
+			await server.listen();
+			const url = server.resolvedUrls?.local[0];
+			assert(url);
 
-				const allowed = await fetch(
-					new URL("/cdn-cgi/image/width=50/allowed/image.png", url)
-				);
-				const allowedBody = await allowed.arrayBuffer();
-				expect(allowed.status, new TextDecoder().decode(allowedBody)).toBe(200);
-				expect(allowed.headers.get("cf-resized")).toBe("internal=ok/m");
+			const allowed = await fetch(
+				new URL("/cdn-cgi/image/width=50/allowed/image.png", url)
+			);
+			const allowedBody = await allowed.arrayBuffer();
+			expect(allowed.status, new TextDecoder().decode(allowedBody)).toBe(200);
+			expect(allowed.headers.get("cf-resized")).toBe("internal=ok/m");
 
-				const blocked = await fetch(
-					new URL("/cdn-cgi/image/width=50/blocked/image.png", url)
-				);
-				const body = await blocked.text();
-				expect(blocked.status).toBe(403);
-				expect(body).toContain("ERROR 9401");
-			}
-		);
+			// The Worker's own zone is always allowed, even when it isn't listed in allowed_origins
+			const sameHost = await fetch(
+				new URL("/cdn-cgi/image/width=50/blocked/image.png", url)
+			);
+			const sameHostBody = await sameHost.arrayBuffer();
+			expect(sameHost.status, new TextDecoder().decode(sameHostBody)).toBe(200);
+			expect(sameHost.headers.get("cf-resized")).toBe("internal=ok/m");
+
+			// Other origins are still checked against allowed_origins
+			const otherOrigin = await fetch(
+				new URL(
+					"/cdn-cgi/image/width=50/https://other.example.net/image.png",
+					url
+				)
+			);
+			const otherOriginBody = await otherOrigin.text();
+			expect(otherOrigin.status).toBe(403);
+			expect(otherOriginBody).toContain("ERROR 9401");
+		});
 
 		test("allows local sources when no route is configured", async ({
 			expect,

@@ -388,7 +388,11 @@ export function createCloudflareEnvironmentOptions({
 							plugins: [
 								// In Vite 8, `require` calls are not automatically replaced when the format is ESM and `platform` is `neutral`
 								vite.esmExternalRequirePlugin({
-									external: [nodeBuiltinsRE],
+									external: [
+										nodeBuiltinsRE,
+										...(userConfig.environments?.[environmentName]?.optimizeDeps
+											?.exclude ?? []),
+									],
 									skipDuplicateCheck: true,
 								}),
 							],

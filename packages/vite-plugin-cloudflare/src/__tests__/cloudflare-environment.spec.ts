@@ -1,13 +1,92 @@
+import { fileURLToPath } from "node:url";
+import { cloudflare } from "@cloudflare/vite-plugin";
 import { CoreHeaders, Miniflare, Response } from "miniflare";
-import { resolveConfig } from "vite";
+import { esmExternalRequirePlugin, resolveConfig } from "vite";
 import { onTestFinished, test, vi } from "vitest";
 import {
 	CloudflareDevEnvironment,
 	createCloudflareEnvironmentOptions,
 } from "../cloudflare-environment";
+import { nodeBuiltinsRE } from "../nodejs-compat";
 import { GET_EXPORT_TYPES_PATH, UNKNOWN_HOST } from "../shared";
+import { isRolldown } from "../utils";
 import type { ResolvedWorkerConfig } from "../plugin-config";
 import type { UserConfig } from "vite";
+
+test.for([
+	{
+		label: "keeps main in the Worker's resolve order",
+		mainFields: ["browser", "module", "main"],
+		override: false,
+	},
+	{
+		label: "keeps an empty optimizer override",
+		mainFields: [],
+		override: true,
+	},
+	{
+		label: "keeps a nonempty optimizer override",
+		mainFields: ["main"],
+		override: true,
+	},
+])("$label", async ({ mainFields, override }, { expect }) => {
+	const optimizeDeps = isRolldown
+		? { rolldownOptions: { resolve: { mainFields } } }
+		: { esbuildOptions: { mainFields } };
+	const config = await resolveConfig(
+		{
+			root: fileURLToPath(new URL("./fixtures", import.meta.url)),
+			logLevel: "silent",
+			plugins: [
+				cloudflare({
+					inspectorPort: false,
+					persistState: false,
+					viteEnvironment: { name: "worker" },
+				}),
+			],
+			environments: {
+				worker: override ? { optimizeDeps } : { resolve: { mainFields } },
+			},
+		},
+		"serve"
+	);
+
+	expect(config.environments.worker?.optimizeDeps).toHaveProperty(
+		isRolldown
+			? "rolldownOptions.resolve.mainFields"
+			: "esbuildOptions.mainFields",
+		mainFields
+	);
+});
+
+test("appends main to the Worker's resolve order for the optimizer when it is missing", async ({
+	expect,
+}) => {
+	const config = await resolveConfig(
+		{
+			root: fileURLToPath(new URL("./fixtures", import.meta.url)),
+			logLevel: "silent",
+			plugins: [
+				cloudflare({
+					inspectorPort: false,
+					persistState: false,
+					viteEnvironment: { name: "worker" },
+				}),
+			],
+			environments: {
+				worker: { resolve: { mainFields: ["browser", "module"] } },
+			},
+		},
+		"serve"
+	);
+
+	expect(config.environments.worker?.optimizeDeps).toHaveProperty(
+		isRolldown
+			? "rolldownOptions.resolve.mainFields"
+			: "esbuildOptions.mainFields",
+		["browser", "module", "main"]
+	);
+});
 
 test("surfaces the response body when fetching Worker export types fails", async ({
 	expect,
@@ -184,3 +263,30 @@ test.for([
 		expect(getWorkerCssTarget(userConfig)).toBe(expected);
 	}
 );
+
+test("converts `require` calls to excluded dependencies in child environments", ({
+	expect,
+}) => {
+	const options = createCloudflareEnvironmentOptions({
+		workerConfig: {
+			main: "./src/index.ts",
+		} as ResolvedWorkerConfig,
+		userConfig: {
+			environments: {
+				child: { optimizeDeps: { exclude: ["excluded-dep"] } },
+			},
+		},
+		mode: "development",
+		environmentName: "child",
+		isEntryWorker: false,
+		isParentEnvironment: false,
+		hasNodeJsCompat: false,
+	});
+
+	expect(options.optimizeDeps?.rolldownOptions?.plugins).toEqual([
+		esmExternalRequirePlugin({
+			external: [nodeBuiltinsRE, "excluded-dep"],
+			skipDuplicateCheck: true,
+		}),
+	]);
+});
