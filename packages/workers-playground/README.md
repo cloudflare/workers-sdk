@@ -1,30 +1,23 @@
-# Workers Playground
+# Workers Playground landing page
 
-This package contains the client side assets used in the Workers Playground available in the Cloudflare Dashboard at [https://workers.cloudflare.com/playground].
+This static-assets Worker serves the replacement for the browser editor at
+[`workers.cloudflare.com/playground`](https://workers.cloudflare.com/playground).
+It uses the Cloudflare Vite plugin and `cloudflare.config.ts`.
 
-It is deployed as a Cloudflare Worker with static assets (assets-only in production).
+## Develop locally
 
-## Developing locally
+After installing the workspace dependencies and building the Vite plugin, run
+the package's pinned Cloudflare CLI from `packages/workers-playground`.
 
-> This is intended for internal Cloudflare developers. Currently, it's not possible to contribute to this package as an external contributor
+```sh
+pnpm exec cf dev
+```
 
-- Ensure the rest of the team are aware you're working on the Workers Playground, as there's only one instance of the testing `playground-preview-worker`.
+Open `/playground` on the local server. The page and its copy button work
+without the Playground preview Worker or any Cloudflare credentials.
 
-- Run `pnpm dev -F @cloudflare/workers-playground` in the root of the repository.
-  That will start the local Vite server for the playground frontend, with API calls hitting the testing `playground-preview-worker`.
+## Build
 
-- To test changes to the playground preview worker, run `pnpm run deploy:testing` in `packages/playground-preview-worker` to deploy it to the test environment.
-
-## Building
-
-1. Run `pnpm build -F @cloudflare/workers-playground`
-
-This generates deployable Build Output in `.cloudflare/output` for a Cloudflare Worker with static assets.
-
-## Deployment
-
-Production deployments are managed by GitHub Actions via the `changesets.yml` workflow:
-when a "Version Packages" PR containing a changeset that touches this package is merged to `main`,
-the package is deployed to production via `cf deploy`.
-
-To test changes locally, use `pnpm dev -F @cloudflare/workers-playground` (see "Developing locally" above).
+Run `pnpm build -F @cloudflare/workers-playground` from the workspace root.
+The Vite plugin writes Worker Build Output to `.cloudflare/output` in this
+package.

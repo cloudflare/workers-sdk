@@ -2,13 +2,148 @@
 <html lang="en">
 	<head>
 		<meta charset="UTF-8" />
-		<link rel="icon" type="image/icon" href="/favicon.ico" />
+		<link rel="icon" type="image/x-icon" href="/src/landing/favicon.ico" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-		<title>Cloudflare Workers Playground</title>
+		<meta
+			name="description"
+			content="Try Cloudflare Workers with the Cloudflare CLI and a temporary account."
+		/>
+		<title>Workers Playground | Cloudflare</title>
+		<link rel="stylesheet" href="/src/landing/landing.css" />
 	</head>
-
 	<body>
-		<div id="root"></div>
-		<script type="module" src="/src/main.tsx"></script>
+		<header class="site-header">
+			<div class="site-header-inner container">
+				<a class="brand" href="https://www.cloudflare.com/products/workers/">
+					<img
+						src="/src/landing/workers-logo.svg"
+						alt="Cloudflare Workers"
+						width="144"
+						height="38"
+					/>
+				</a>
+			</div>
+		</header>
+		<main class="hero">
+			<div class="hero-inner container">
+				<section class="intro" aria-labelledby="page-title">
+					<h1 id="page-title">Try Workers<br />with <code>cf</code></h1>
+					<p class="intro-text">
+						The browser Playground has retired. Use the Cloudflare CLI to build
+						a Worker locally and deploy it to a temporary account.
+					</p>
+					<ol class="command-list" aria-label="Get started from your terminal">
+						<li class="command">
+							<div class="command-text">
+								<span>Create a Worker</span>
+								<code id="init-command">npx cf init</code>
+							</div>
+							<button
+								class="command-copy"
+								type="button"
+								aria-label="Copy init command"
+								title="Copy init command"
+								data-copy-target="init-command"
+								hidden
+							>
+								<span class="copy-icon" aria-hidden="true"></span>
+								<span class="copy-done" aria-hidden="true">✓</span>
+							</button>
+						</li>
+						<li class="command">
+							<div class="command-text">
+								<span>Run locally</span>
+								<code id="dev-command">npx cf dev</code>
+							</div>
+							<button
+								class="command-copy"
+								type="button"
+								aria-label="Copy dev command"
+								title="Copy dev command"
+								data-copy-target="dev-command"
+								hidden
+							>
+								<span class="copy-icon" aria-hidden="true"></span>
+								<span class="copy-done" aria-hidden="true">✓</span>
+							</button>
+						</li>
+						<li class="command">
+							<div class="command-text">
+								<span>Deploy to a temporary account</span>
+								<code id="deploy-command"
+									>npx cf deploy --temporary-account</code
+								>
+							</div>
+							<button
+								class="command-copy"
+								type="button"
+								aria-label="Copy deploy command"
+								title="Copy deploy command"
+								data-copy-target="deploy-command"
+								hidden
+							>
+								<span class="copy-icon" aria-hidden="true"></span>
+								<span class="copy-done" aria-hidden="true">✓</span>
+							</button>
+						</li>
+					</ol>
+					<p class="feedback">
+						<a
+							href="https://github.com/cloudflare/developer-platform/issues/219"
+							>Want the Playground back? Tell us how you used it
+							<span aria-hidden="true">↗</span></a
+						>
+					</p>
+				</section>
+				<section class="prompt-card" aria-labelledby="prompt-title">
+					<div class="prompt-heading">
+						<h2 id="prompt-title">Agent prompt</h2>
+						<p>Paste this into your coding agent.</p>
+					</div>
+					<pre
+						class="prompt-body"
+					><code id="agent-prompt">Run cf init to create a Worker in a new project directory. Make it return “Hello from Cloudflare Workers!” Use cf dev to verify that it returns the greeting locally.
+
+If I ask you to deploy, check whether cf is signed in. If it is, pause and tell me. Otherwise, run cf deploy --temporary-account, verify the live Worker, and give me its URL and private claim link.</code></pre>
+					<button
+						class="prompt-copy"
+						type="button"
+						data-copy-target="agent-prompt"
+						hidden
+					>
+						<span class="agent-icons" aria-hidden="true">
+							<img
+								src="/src/landing/agents/claude.svg"
+								alt=""
+								width="20"
+								height="20"
+							/>
+							<img
+								src="/src/landing/agents/codex.svg"
+								alt=""
+								width="20"
+								height="20"
+							/>
+							<img
+								src="/src/landing/agents/cursor.svg"
+								alt=""
+								width="20"
+								height="20"
+							/>
+							<img
+								src="/src/landing/agents/opencode.svg"
+								alt=""
+								width="20"
+								height="20"
+							/>
+						</span>
+						<span class="copy-idle">Copy prompt</span>
+						<span class="copy-done">Prompt copied!</span>
+					</button>
+				</section>
+			</div>
+			<p class="copy-status" id="copy-status" role="status"></p>
+		</main>
+		<script type="module" src="/src/landing/copy.ts"></script>
 	</body>
 </html>
