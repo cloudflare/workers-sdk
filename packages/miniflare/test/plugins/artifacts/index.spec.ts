@@ -271,6 +271,8 @@ test("artifacts: real RPC exposes current methods, not metadata or legacy method
 	await rpc(mf, "create", ["Repo"]);
 	const keys = await rpc(mf, "keys", [], "Repo");
 	expect(keys).toContain("readFile");
+	expect(keys).toContain("readTree");
+	expect(keys).not.toContain("readTreeAtPath");
 	expect(keys).not.toContain("id");
 	expect(keys).not.toContain("name");
 	expect(keys).not.toContain("file");
@@ -2034,4 +2036,54 @@ export default {
 		before: "repo",
 		after: expect.stringContaining("disposed"),
 	});
+});
+
+test("artifacts: overloaded readTree works end-to-end through the Worker binding", async ({
+	expect,
+}) => {
+	const mf = new Miniflare(options());
+	useDispose(mf);
+	const source = path.join(await useTmp(), "source");
+	await pushFixture(mf, source);
+	const commit = (await git(["rev-parse", "HEAD"], source)).stdout.trim();
+
+	// Overloaded readTree(opts?) vs readTree(hash)
+	const rootListing = await rpc(mf, "readTree", [], "Repo");
+	expect(rootListing).toMatchObject({
+		path: "",
+		truncated: false,
+	});
+	const recursiveListing = await rpc(
+		mf,
+		"readTree",
+		[{ ref: "main", recursive: true }],
+		"Repo"
+	);
+	expect(recursiveListing.entries).toEqual(
+		expect.arrayContaining([
+			expect.objectContaining({ path: "hello.txt", type: "blob", size: 16 }),
+		])
+	);
+
+	// readTree(commitHash) resolves commit -> tree; readTree(blobHash) throws INVALID_INPUT; readCommit(blobHash) returns null
+	const commitTree = await rpc(mf, "readTree", [commit], "Repo");
+	const directTree = await rpc(mf, "readTree", [rootListing.treeHash], "Repo");
+	expect(commitTree).toEqual(directTree);
+
+	const helloBlobHash = directTree.find(
+		(entry: { name: string }) => entry.name === "hello.txt"
+	).hash;
+	expect(
+		await rpcFailure(mf, "readTree", [helloBlobHash], "Repo")
+	).toMatchObject({ code: "INVALID_INPUT" });
+	expect(await rpc(mf, "readCommit", [helloBlobHash], "Repo")).toBeNull();
+	expect(
+		await rpcFailure(mf, "readTree", [{ path: "../escape" }], "Repo")
+	).toMatchObject({ code: "INVALID_INPUT" });
+	expect(
+		await rpcFailure(mf, "readTree", [{ limit: 0 }], "Repo")
+	).toMatchObject({ code: "INVALID_INPUT" });
+	expect(
+		await rpcFailure(mf, "readTree", [{ maxDepth: 65 }], "Repo")
+	).toMatchObject({ code: "INVALID_INPUT" });
 });

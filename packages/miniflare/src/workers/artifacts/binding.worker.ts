@@ -21,7 +21,9 @@ import {
 	type RepoPayload,
 } from "./events";
 import { ArtifactsHeaders } from "./headers";
+import { TreeLookupSchema, type TreeLookup } from "./schemas";
 import type { Context, MiddlewareHandler } from "hono";
+import type { z } from "zod";
 
 const repoName = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const MAX_LOG_LIMIT = 1000;
@@ -195,6 +197,15 @@ type BackendRequest =
 	  }
 	| { action: "readBlob"; hash: string }
 	| { action: "readTree"; hash: string }
+	| {
+			action: "readTreeAtPath";
+			ref?: string;
+			path?: string;
+			recursive?: boolean;
+			limit?: number;
+			maxDepth?: number;
+			cursor?: string;
+	  }
 	| { action: "readCommit"; hash: string }
 	| { action: "file"; ref: string; path: string }
 	| { action: "log"; ref?: string; limit?: number; offset?: number };
@@ -205,6 +216,21 @@ export interface TreeEntry {
 	hash: string;
 	type: "tree" | "blob" | "symlink" | "gitlink" | "exec";
 	size?: number;
+}
+
+export interface TreePathEntry extends TreeEntry {
+	path: string;
+}
+
+export type { TreeLookup };
+
+export interface TreeListing {
+	treeHash: string;
+	path: string;
+	truncated: boolean;
+	entries: TreePathEntry[];
+	cursor?: string;
+	incomplete?: boolean;
 }
 
 interface CommitMetadata {
@@ -228,7 +254,9 @@ interface LocalArtifactsRepo {
 	listTokens(): Promise<Outcome<{ total: number; tokens: TokenInfo[] }>>;
 	revokeToken(tokenOrId: string): Promise<Outcome<boolean>>;
 	readBlob(hash: string): Promise<Outcome<RepoFile | null>>;
-	readTree(hash: string): Promise<Outcome<TreeEntry[] | null>>;
+	readTree(
+		hashOrOpts?: string | TreeLookup
+	): Promise<Outcome<TreeEntry[] | TreeListing | null>>;
 	readCommit(hash: string): Promise<Outcome<CommitMetadata | null>>;
 	readFile(args: {
 		ref: string;
@@ -1375,10 +1403,23 @@ function createRepoHandle(
 				});
 				return result === null ? null : repoFile(decodeBase64(result.data));
 			}),
-		readTree: (hash: string) =>
+		readTree: (hashOrOpts?: string | TreeLookup) =>
 			outcome(async () => {
-				validateHash(hash);
-				return await read<TreeEntry[] | null>({ action: "readTree", hash });
+				if (typeof hashOrOpts === "string") {
+					validateHash(hashOrOpts);
+					return await read<TreeEntry[] | null>({
+						action: "readTree",
+						hash: hashOrOpts,
+					});
+				}
+				const options = parseInput(
+					TreeLookupSchema,
+					hashOrOpts === undefined ? {} : hashOrOpts
+				);
+				return await read<TreeListing | null>({
+					action: "readTreeAtPath",
+					...options,
+				});
 			}),
 		readCommit: (hash: string) =>
 			outcome(async () => {
@@ -1816,6 +1857,21 @@ function validateLogOptions(
 			"Invalid offset: must be a non-negative integer."
 		);
 	}
+}
+
+function parseInput<T extends z.ZodType>(
+	schema: T,
+	input: unknown,
+	code: ArtifactsErrorCode = "INVALID_INPUT"
+): z.output<T> {
+	const result = schema.safeParse(input);
+	if (!result.success) {
+		throw new ArtifactsError(
+			code,
+			result.error.issues[0]?.message ?? "Invalid input."
+		);
+	}
+	return result.data;
 }
 
 async function createToken(

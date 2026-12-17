@@ -8,6 +8,20 @@ export interface Repository {
 	listTokens(): Promise<unknown>;
 	revokeToken(tokenOrId: string): Promise<boolean>;
 	readBlob(hash: string): Promise<Blob | null>;
+	readTree(opts?: {
+		ref?: string;
+		path?: string;
+		recursive?: boolean;
+		limit?: number;
+		maxDepth?: number;
+		cursor?: string;
+	}): Promise<{
+		treeHash: string;
+		path: string;
+		truncated: boolean;
+		entries: Array<{ name: string; path: string; hash: string; size?: number }>;
+		cursor?: string;
+	} | null>;
 	readTree(hash: string): Promise<Array<{ name: string; hash: string }> | null>;
 	readCommit(hash: string): Promise<{ treeHash: string } | null>;
 	readFile(args: { ref: string; path: string }): Promise<Blob | null>;
@@ -242,6 +256,16 @@ export async function runScenarios(
 			await record(`${kind} wrong type`, () => read(wrong));
 		}
 		await record("tree from commit", () => repo.readTree(hash));
+		await record("tree listing default", () => repo.readTree());
+		await record("tree listing path", () =>
+			repo.readTree({ ref: "main", path: "folder" })
+		);
+		await record("tree listing recursive", () =>
+			repo.readTree({ ref: "main", recursive: true })
+		);
+		await record("tree listing missing path", () =>
+			repo.readTree({ ref: "main", path: "absent" })
+		);
 		for (const [label, ref, path] of [
 			["text", "main", "hello.txt"],
 			["binary", "main", "bytes.bin"],

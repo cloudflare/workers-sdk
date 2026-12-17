@@ -139,6 +139,52 @@ test("shared Artifacts contract runs against the local RPC binding and cleans up
 		outcome: "value",
 		value: find("tree present")?.value,
 	});
+	expect(find("tree listing default")).toMatchObject({
+		outcome: "value",
+		value: {
+			path: "",
+			truncated: false,
+		},
+	});
+	expect(find("tree listing path")).toMatchObject({
+		outcome: "value",
+		value: {
+			path: "folder",
+			truncated: false,
+			entries: [
+				expect.objectContaining({
+					name: "nested.txt",
+					path: "nested.txt",
+					type: "blob",
+					size: 7,
+				}),
+			],
+		},
+	});
+	expect(find("tree listing recursive")).toMatchObject({
+		outcome: "value",
+		value: {
+			path: "",
+			truncated: false,
+			entries: expect.arrayContaining([
+				expect.objectContaining({
+					name: "folder",
+					path: "folder",
+					type: "tree",
+				}),
+				expect.objectContaining({
+					name: "nested.txt",
+					path: "folder/nested.txt",
+					type: "blob",
+					size: 7,
+				}),
+			]),
+		},
+	});
+	expect(find("tree listing missing path")).toMatchObject({
+		outcome: "value",
+		value: null,
+	});
 	expect(find("file missing ref")).toMatchObject({
 		outcome: "value",
 		value: null,

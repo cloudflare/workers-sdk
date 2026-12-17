@@ -612,7 +612,7 @@ test("Git client reads pre-1970 commit timestamps", async ({ expect }) => {
 	expect(await client.log()).toMatchObject([{ hash, authoredAt: -1 }]);
 });
 
-test("Git reads HEAD, named and qualified refs without evaluating revision expressions", async ({
+test("Git reads HEAD and short branch/tag names but not qualified refs or revision expressions", async ({
 	expect,
 }) => {
 	const root = await useTmp();
@@ -627,21 +627,24 @@ test("Git reads HEAD, named and qualified refs without evaluating revision expre
 	await git(["tag", "release"], source);
 	const client = new GitClient(path.join(root, "imported.git"));
 	await client.importFrom(pathToFileURL(source).href);
-	for (const ref of [
-		"main",
-		"HEAD",
-		"refs/heads/main",
-		"release",
-		"refs/tags/release",
-	]) {
+	for (const ref of ["main", "HEAD", "release"]) {
 		expect((await client.readFile(ref, "README"))?.data).toBe(
 			Buffer.from("second\n").toString("base64")
 		);
 		expect((await client.log(ref))[0]?.message).toBe("second");
 	}
-	for (const ref of ["main~1", "main^{commit}", "refs/heads/main~1"]) {
+	// Production treats qualified refs as short names (refs/heads/refs/heads/...)
+	// and rejects revision expressions, so both resolve to nothing.
+	for (const ref of [
+		"refs/heads/main",
+		"refs/tags/release",
+		"main~1",
+		"main^{commit}",
+		"refs/heads/main~1",
+	]) {
 		expect(await client.readFile(ref, "README")).toBeNull();
 		expect(await client.log(ref)).toEqual([]);
+		expect(await client.readTreeAtPath({ ref })).toBeNull();
 	}
 });
 
@@ -739,4 +742,113 @@ test("readTree(hash) resolves commit SHAs and rejects blobs/tags; readCommit(has
 	expect(await client.readCommit(treeHash)).toBeNull();
 	expect(await client.readCommit(blobHash)).toBeNull();
 	expect(await client.readCommit(tagHash)).toBeNull();
+});
+
+test("readTreeAtPath lists paths, supports recursion, maxDepth, blob sizes, and pinned cursor pagination", async ({
+	expect,
+}) => {
+	const repository = path.join(await useTmp(), "repo");
+	await git(["init", "--initial-branch=main", repository]);
+	await mkdir(path.join(repository, "dir", "sub", "deep"), { recursive: true });
+	await writeFile(path.join(repository, "dir-extra.txt"), "extra");
+	await writeFile(path.join(repository, "dir", "a.txt"), "aaa");
+	await writeFile(path.join(repository, "dir", "sub", "b.txt"), "bbbb");
+	await writeFile(
+		path.join(repository, "dir", "sub", "deep", "c.txt"),
+		"ccccc"
+	);
+	await writeFile(path.join(repository, "z.txt"), "z");
+	await git(["add", "."], repository);
+	await git(["commit", "-m", "initial"], repository);
+
+	const client = new GitClient(repository);
+	const root = await client.readTreeAtPath();
+	expect(root).not.toBeNull();
+	expect(root?.path).toBe("");
+	expect(root?.truncated).toBe(false);
+	expect(root?.entries.map((e) => [e.path, e.type, e.size])).toEqual([
+		["dir-extra.txt", "blob", 5],
+		["dir", "tree", undefined],
+		["z.txt", "blob", 1],
+	]);
+
+	// Path normalization & subtree lookup
+	const sub = await client.readTreeAtPath({ path: "/dir/./sub/" });
+	expect(sub?.path).toBe("dir/sub");
+	expect(sub?.entries.map((e) => e.path)).toEqual(["b.txt", "deep"]);
+
+	// File path & missing path return null; traversal throws GitInvalidInputError
+	expect(await client.readTreeAtPath({ path: "z.txt" })).toBeNull();
+	expect(await client.readTreeAtPath({ path: "missing" })).toBeNull();
+	await expect(client.readTreeAtPath({ path: "../secret" })).rejects.toThrow(
+		GitInvalidInputError
+	);
+
+	// Recursive with maxDepth truncation
+	const limitedDepth = await client.readTreeAtPath({
+		recursive: true,
+		maxDepth: 2,
+	});
+	expect(limitedDepth?.truncated).toBe(true);
+	expect(limitedDepth?.cursor).toBeUndefined();
+	expect(limitedDepth?.entries.map((e) => e.path)).toEqual([
+		"dir-extra.txt",
+		"dir",
+		"dir/a.txt",
+		"dir/sub",
+		"z.txt",
+	]);
+
+	// Full recursive pagination with limit=2 across Git tree order (dir-extra.txt before dir/)
+	const collected: string[] = [];
+	let cursor: string | undefined;
+	let pinnedTreeHash: string | undefined;
+	let pageCount = 0;
+	do {
+		const page = await client.readTreeAtPath({
+			ref: "main",
+			recursive: true,
+			limit: 2,
+			...(cursor ? { cursor } : {}),
+		});
+		expect(page).not.toBeNull();
+		if (pageCount === 0) {
+			pinnedTreeHash = page?.treeHash;
+			// Advance main while paginating to confirm cursor stays pinned to original tree
+			await writeFile(path.join(repository, "later.txt"), "later");
+			await git(["add", "later.txt"], repository);
+			await git(["commit", "-m", "second"], repository);
+		}
+		expect(page?.treeHash).toBe(pinnedTreeHash);
+		collected.push(...(page?.entries.map((e) => e.path) ?? []));
+		cursor = page?.cursor;
+		pageCount += 1;
+	} while (cursor);
+
+	expect(collected).toEqual([
+		"dir-extra.txt",
+		"dir",
+		"dir/a.txt",
+		"dir/sub",
+		"dir/sub/b.txt",
+		"dir/sub/deep",
+		"dir/sub/deep/c.txt",
+		"z.txt",
+	]);
+
+	// Mismatched cursor context is rejected
+	const firstPage = await client.readTreeAtPath({
+		ref: "main",
+		recursive: true,
+		limit: 1,
+	});
+	expect(firstPage?.cursor).toBeDefined();
+	await expect(
+		client.readTreeAtPath({
+			ref: "main",
+			recursive: false,
+			limit: 1,
+			cursor: firstPage?.cursor,
+		})
+	).rejects.toThrow(GitInvalidInputError);
 });

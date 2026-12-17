@@ -121,7 +121,7 @@ async function clockedWorker(): Promise<string> {
 		bundle: true,
 		format: "esm",
 		write: false,
-		external: ["cloudflare:workers"],
+		external: ["cloudflare:workers", "miniflare:zod"],
 	});
 	return result.outputFiles[0].text;
 }

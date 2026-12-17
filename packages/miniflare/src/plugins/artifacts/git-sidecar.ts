@@ -27,6 +27,7 @@ import {
 	type UploadPackEventType,
 } from "../../workers/artifacts/events";
 import { ArtifactsHeaders } from "../../workers/artifacts/headers";
+import { TreeLookupSchema } from "../../workers/artifacts/schemas";
 import {
 	assertGitAvailable,
 	GitClient,
@@ -129,6 +130,10 @@ const AdminRequestSchema = z.discriminatedUnion("action", [
 	generatedRepo.extend({
 		action: z.literal("readTree"),
 		hash: z.string().min(1),
+	}),
+	generatedRepo.extend({
+		action: z.literal("readTreeAtPath"),
+		...TreeLookupSchema.shape,
 	}),
 	generatedRepo.extend({
 		action: z.literal("readCommit"),
@@ -593,6 +598,15 @@ async function handleAction(
 			return git.readBlob(body.hash);
 		case "readTree":
 			return git.readTree(body.hash);
+		case "readTreeAtPath":
+			return git.readTreeAtPath({
+				ref: body.ref,
+				path: body.path,
+				recursive: body.recursive,
+				limit: body.limit,
+				maxDepth: body.maxDepth,
+				cursor: body.cursor,
+			});
 		case "readCommit":
 			return git.readCommit(body.hash);
 		case "file":
