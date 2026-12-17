@@ -92,12 +92,15 @@ export function maybeAppendWranglerToGitIgnoreLikeFile(
 		/^!\/?\.dev\.vars\.example(\s|$)/m
 	);
 
-	// An exception only applies to the rules before it, so an appended
-	// `.dev.vars*` is always followed by `!.dev.vars.example`, even when the
-	// file already has that exception.
 	if (!hasDotDevDotVars) {
-		wranglerGitIgnoreFilesToAdd.push(".dev.vars*", "!.dev.vars.example");
-	} else if (!hasDotDevVarsExample) {
+		wranglerGitIgnoreFilesToAdd.push(".dev.vars*");
+	}
+	// An exception only applies to the rules before it, so an appended
+	// `.dev.vars*` is followed by `!.dev.vars.example` even when the file
+	// already has that exception. With `requireEnvWildcard` (files that keep
+	// files from being published), an existing exception is not repeated, as
+	// for `!.env.example`, so a file the user excluded later stays excluded.
+	if (!hasDotDevVarsExample || (!hasDotDevDotVars && !requireEnvWildcard)) {
 		wranglerGitIgnoreFilesToAdd.push("!.dev.vars.example");
 	}
 
