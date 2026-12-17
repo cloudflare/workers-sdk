@@ -41,8 +41,9 @@ export type CustomDomainRoute = {
 	previews_enabled?: boolean;
 };
 /**
- * The parts of the `workers_dev` setting. An omitted part keeps the default
- * that it has when `workers_dev` is not set.
+ * The parts of the `workers_dev` setting. Both parts are optional. A part that
+ * is not set gets its default: `http` is on unless routes are configured, and
+ * `email` is off during the beta.
  */
 export type WorkersDevSettings = {
 	/**
