@@ -1,7 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mapWorkerMetadataBindings } from "@cloudflare/workers-utils";
+import {
+	mapWorkerMetadataBindings,
+	removeDirSync,
+} from "@cloudflare/workers-utils";
 import { experimental_patchConfig } from "@cloudflare/workers-utils/config";
 import { describe, it } from "vitest";
 import {
@@ -59,7 +62,7 @@ describe("custom-domain remote config diffs", () => {
 		];
 		const remoteRoutes = [workerRoute, unchangedRoute];
 		const directory = mkdtempSync(join(tmpdir(), "restore-worker-routes-"));
-		onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+		onTestFinished(() => removeDirSync(directory));
 		const configPath = join(directory, "wrangler.jsonc");
 		writeFileSync(configPath, JSON.stringify({ routes: localRoutes }));
 
