@@ -501,11 +501,12 @@ function normalizeRemoteConfigAsResolvedLocal(
 	normalizedRemote.routes = normalizedRemote.routes?.map((route) =>
 		normalizeRemoteCustomDomainRoute(route, localConfig.routes ?? [])
 	);
-	if (normalizedRemote.routes && localConfig.routes) {
-		normalizedRemote.routes = reorderConfigArray(
-			normalizedRemote.routes,
-			localConfig.routes
-		);
+	if (
+		normalizedRemote.routes &&
+		localConfig.routes &&
+		sameRouteSet(normalizedRemote.routes, localConfig.routes)
+	) {
+		normalizedRemote.routes = localConfig.routes;
 	}
 
 	// We reorder the remote config so that its ordering follows that
@@ -535,7 +536,7 @@ function normalizeRemoteConfigAsResolvedLocal(
 			// managed through the Queues API, not the Worker bindings API,
 			// so they don't appear in the remote config.
 			if (normalizedRemote.queues?.producers && localConfig.queues?.producers) {
-				normalizedRemote.queues.producers = reorderConfigArray(
+				normalizedRemote.queues.producers = reorderBindings(
 					normalizedRemote.queues.producers,
 					localConfig.queues.producers
 				);
@@ -548,7 +549,7 @@ function normalizeRemoteConfigAsResolvedLocal(
 				normalizedRemote.durable_objects?.bindings &&
 				localConfig.durable_objects?.bindings
 			) {
-				normalizedRemote.durable_objects.bindings = reorderConfigArray(
+				normalizedRemote.durable_objects.bindings = reorderBindings(
 					normalizedRemote.durable_objects.bindings,
 					localConfig.durable_objects.bindings
 				);
@@ -558,7 +559,7 @@ function normalizeRemoteConfigAsResolvedLocal(
 
 		if (key === "logfwdr") {
 			if (normalizedRemote.logfwdr?.bindings && localConfig.logfwdr?.bindings) {
-				normalizedRemote.logfwdr.bindings = reorderConfigArray(
+				normalizedRemote.logfwdr.bindings = reorderBindings(
 					normalizedRemote.logfwdr.bindings,
 					localConfig.logfwdr.bindings
 				);
@@ -590,32 +591,37 @@ function getConfigEntryKey(obj: unknown): string {
 }
 
 /**
- * Reorders a remote config array to match the local order, retaining unmatched
- * remote entries (including duplicates) at the end.
+ * Reorders a remote binding array to match the local array's order.
+ * Elements present in both arrays are placed first (in local order),
+ * followed by elements only in the remote array.
  */
-function reorderConfigArray<T>(remote: T[], local: T[]): T[] {
-	const remoteByKey = new Map<string, { entry: T; index: number }[]>();
-	for (const [index, entry] of remote.entries()) {
-		const key = getConfigEntryKey(entry);
-		const matches = remoteByKey.get(key) ?? [];
-		matches.push({ entry, index });
-		remoteByKey.set(key, matches);
-	}
-	const used = new Set<number>();
+function reorderBindings<T>(remote: T[], local: T[]): T[] {
+	const remoteByKey = new Map(remote.map((el) => [getConfigEntryKey(el), el]));
+	const used = new Set<string>();
 	const result: T[] = [];
-	for (const entry of local) {
-		const match = remoteByKey.get(getConfigEntryKey(entry))?.pop();
-		if (match !== undefined) {
-			result.push(match.entry);
-			used.add(match.index);
+	for (const binding of local) {
+		const key = getConfigEntryKey(binding);
+		const remoteEl = remoteByKey.get(key);
+		if (remoteEl !== undefined) {
+			result.push(remoteEl);
+			used.add(key);
 		}
 	}
-	for (const [index, entry] of remote.entries()) {
-		if (!used.has(index)) {
-			result.push(entry);
+	for (const binding of remote) {
+		if (!used.has(getConfigEntryKey(binding))) {
+			result.push(binding);
 		}
 	}
 	return result;
+}
+
+function sameRouteSet(remote: Route[], local: Route[]): boolean {
+	if (remote.length !== local.length) {
+		return false;
+	}
+	const remoteKeys = remote.map(getConfigEntryKey).sort();
+	const localKeys = local.map(getConfigEntryKey).sort();
+	return remoteKeys.every((key, index) => key === localKeys[index]);
 }
 
 /**
@@ -628,10 +634,7 @@ function reorderConfigBindings<
 	const remoteArr = normalizedRemote[key];
 	const localArr = localConfig[key];
 	if (Array.isArray(remoteArr) && Array.isArray(localArr)) {
-		normalizedRemote[key] = reorderConfigArray(
-			remoteArr,
-			localArr
-		) as Config[K];
+		normalizedRemote[key] = reorderBindings(remoteArr, localArr) as Config[K];
 	}
 }
 

@@ -1,6 +1,13 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { mapWorkerMetadataBindings } from "@cloudflare/workers-utils";
+import { experimental_patchConfig } from "@cloudflare/workers-utils/config";
 import { describe, it } from "vitest";
-import { getRemoteConfigDiff } from "../src/deploy/helpers/config-diffs";
+import {
+	getConfigPatch,
+	getRemoteConfigDiff,
+} from "../src/deploy/helpers/config-diffs";
 import type { Config, Route } from "@cloudflare/workers-utils/config";
 
 function compareRoutes(remoteRoutes: Route[], localRoutes: Route[]) {
@@ -39,6 +46,31 @@ describe("custom-domain remote config diffs", () => {
 		);
 		expect(result.diff?.toString()).toContain("example.com/api/*");
 		expect(result.nonDestructive).toBe(false);
+	});
+
+	it("restores a changed route without overwriting the unchanged one", ({
+		expect,
+		onTestFinished,
+	}) => {
+		const unchangedRoute = { ...workerRoute, pattern: "example.com/other/*" };
+		const localRoutes = [
+			{ ...workerRoute, pattern: "example.com/new/*" },
+			unchangedRoute,
+		];
+		const remoteRoutes = [workerRoute, unchangedRoute];
+		const directory = mkdtempSync(join(tmpdir(), "restore-worker-routes-"));
+		onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+		const configPath = join(directory, "wrangler.jsonc");
+		writeFileSync(configPath, JSON.stringify({ routes: localRoutes }));
+
+		const { diff } = compareRoutes(remoteRoutes, localRoutes);
+		const patchedConfig = experimental_patchConfig(
+			configPath,
+			getConfigPatch(diff),
+			false
+		);
+
+		expect(JSON.parse(patchedConfig)).toEqual({ routes: remoteRoutes });
 	});
 
 	it("does not hide repeated routes in the remote config", ({ expect }) => {
