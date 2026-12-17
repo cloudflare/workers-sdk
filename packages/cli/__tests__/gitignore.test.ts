@@ -305,6 +305,90 @@ describe("maybeAppendWranglerToGitIgnoreLikeFile", () => {
 		`);
 	});
 
+	test("should not add .dev.vars* after an existing .dev.vars, .dev.vars.* and !.dev.vars.example (#17725)", ({
+		expect,
+	}) => {
+		mockIgnoreFile(
+			"my-project/.gitignore",
+			`
+			.env
+			.env.*
+			!.env.example
+			.dev.vars
+			.dev.vars.*
+			!.dev.vars.example
+			node_modules
+			.wrangler/
+			`
+		);
+		maybeAppendWranglerToGitIgnoreLikeFile("my-project/.gitignore");
+
+		// Appending `.dev.vars*` after `!.dev.vars.example` would re-ignore the example file
+		expect(appendFileSyncMock).not.toHaveBeenCalled();
+	});
+
+	test("should keep an existing !.dev.vars.example in effect when appending .dev.vars* (#17725)", ({
+		expect,
+	}) => {
+		mockIgnoreFile(
+			"my-project/.gitignore",
+			`
+			.wrangler
+			.dev.vars
+			!.dev.vars.example
+			.env*
+			!.env.example
+			`
+		);
+		maybeAppendWranglerToGitIgnoreLikeFile("my-project/.gitignore");
+
+		expect(appendFileSyncMock.mock.calls).toEqual([
+			["my-project/.gitignore", "\n.dev.vars*\n!.dev.vars.example\n"],
+		]);
+	});
+
+	test("should still add .dev.vars* when a .dev.vars line has trailing text Git treats as part of the pattern", ({
+		expect,
+	}) => {
+		mockIgnoreFile(
+			"my-project/.gitignore",
+			`
+			.wrangler
+			.dev.vars # local secrets
+			.dev.vars.*
+			.env*
+			!.env.example
+			`
+		);
+		maybeAppendWranglerToGitIgnoreLikeFile("my-project/.gitignore");
+
+		expect(appendFileSyncMock.mock.calls).toEqual([
+			["my-project/.gitignore", "\n.dev.vars*\n!.dev.vars.example\n"],
+		]);
+	});
+
+	test("should still add .dev.vars* when only .dev.vars and .dev.vars.* are present and requireEnvWildcard is set", ({
+		expect,
+	}) => {
+		mockIgnoreFile(
+			"my-project/.assetsignore",
+			`
+			.wrangler
+			.dev.vars
+			.dev.vars.*
+			.env*
+			!.env.example
+			`
+		);
+		maybeAppendWranglerToGitIgnoreLikeFile("my-project/.assetsignore", {
+			requireEnvWildcard: true,
+		});
+
+		expect(appendFileSyncMock.mock.calls).toEqual([
+			["my-project/.assetsignore", "\n.dev.vars*\n!.dev.vars.example\n"],
+		]);
+	});
+
 	test("should not add the .wrangler entry if a .wrangler/ is already included", ({
 		expect,
 	}) => {
