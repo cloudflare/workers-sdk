@@ -814,7 +814,7 @@ async function loadCloudflareConfig(options: {
  * touching mtimes unnecessarily).
  *
  * Also writes `.cloudflare/types/workers.js` and its `.d.ts`, which re-export
- * `cloudflare:workers` typed with this Worker's env. Users opt in by mapping
+ * `cloudflare:workers` typed for this Worker. Users opt in by mapping
  * the module in their `package.json` `imports`.
  */
 async function writeCloudflareTypes(options: {
