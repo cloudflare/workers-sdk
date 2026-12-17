@@ -5,6 +5,7 @@ import { getInstalledPackageVersion } from "./utils/packages";
 import type { AutoConfigFrameworkPackageInfo, FrameworkInfo } from ".";
 import type { AutoConfigContext, AutoConfigTarget } from "../context";
 import type { WranglerConfig } from "../types";
+import type { MigrationFollowUp } from "../wrangler-config/types";
 import type { WorkerConfig } from "@cloudflare/config";
 import type { PackageManager } from "@cloudflare/workers-utils";
 import type { PackageJSON } from "@cloudflare/workers-utils";
@@ -162,8 +163,12 @@ export type BuildConfig = {
 export type ConfigurationResults = {
 	/** The tool that cf should delegate build and development commands to. */
 	buildTool?: "vite" | "wrangler";
-	/** The Worker's entry point, for a framework whose build has server code. */
-	entrypoint?: string;
+	/**
+	 * The Worker's entry point, for a framework whose build has server code, or `null` if the
+	 * Worker has none. It replaces the `main` of the project's Wrangler config; without one, setup
+	 * keeps `main`.
+	 */
+	entrypoint?: string | null;
 	/** The compatibility flags that the framework needs. */
 	compatibilityFlags?: string[];
 	/** The static assets settings that the framework's build needs. */
@@ -182,6 +187,8 @@ export type ConfigurationResults = {
 	createsWranglerConfig?: boolean;
 	/** Whether cf deploys the project without `cloudflare.config.ts`, so setup asks before creating it. */
 	optionalCloudflareConfig?: boolean;
+	/** Manual steps that a migrated Wrangler config needs after the framework's setup, which setup adds to `cloudflare.config.ts` as TODOs. */
+	followUps?: MigrationFollowUp[];
 	// Scripts to override in the package.json. Most frameworks should not need to do this, as their default detected build command will be sufficient
 	packageJsonScriptsOverrides?: PackageJsonScriptsOverrides;
 	// Build command to override the standard one (`npm run build` or framework's build command)

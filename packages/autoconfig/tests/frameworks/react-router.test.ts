@@ -262,11 +262,12 @@ describe("React Router framework configure()", () => {
 			expect,
 		}) => {
 			const framework = createFramework("7.16.0");
-			await framework.configure({
+			const result = await framework.configure({
 				...getBaseOptions(),
 				wranglerConfig: { main: "./server/worker.ts" },
 			});
 
+			expect(result.entrypoint).toBe("./server/worker.ts");
 			expect(existsSync(resolve("workers/app.ts"))).toBe(false);
 			expect(existsSync(resolve("app/entry.server.tsx"))).toBe(false);
 			expect(cliPackages.installPackages).not.toHaveBeenCalled();
