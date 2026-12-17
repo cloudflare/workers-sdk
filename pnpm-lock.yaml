@@ -288,7 +288,6 @@ overrides:
 
 patchedDependencies:
   '@changesets/cli@3.1.0': be5878391f28873ebd712d6e5e00a0ac4044915724c1a74f9faba764a3700933
-  '@cloudflare/component-listbox@1.10.6': 67542a8abb29df36ad2c426409243d1167ca0080d2763f6ae3cce3c731c69107
   buffer-equal-constant-time@1.0.1: cc16d31ed54afc06e628965b2acc54f0dbcc6d079da331da5f14040ce4d62024
   postal-mime: 44bc62560d3d339b5c0836c18991f42b3b998db144f5ee7101d6758bbe74d3f2
   toucan-js@4.0.0: 60bdb1dcdbde0a135bb56d6fa1a1027caba891b149e2cfcb48d6a5b3524e0a91
@@ -5809,16 +5808,6 @@ packages:
       '@cloudflare/style-const': ^5.7.2
       '@cloudflare/style-container': ^7.10.0
       react: ^15.0.0-0 || ^16.0.0-0 || ^17.0.0-0
-
-  '@cloudflare/component-listbox@1.10.6':
-    resolution: {integrity: sha512-FK4pu+TcBhODs+lcBsaz1gIvw0l+pxMO6emB+2WMYedgINmMzFa2TT7QPOy4nlErrH9EUMFehsvA8KgtbtDIbg==}
-    peerDependencies:
-      '@cloudflare/component-icon': ^11.0.0
-      '@cloudflare/style-const': ^5.7.2
-      '@cloudflare/style-container': ^7.12.1
-      '@cloudflare/style-provider': ^3.1.0
-      react: ^15.0.0-0 || ^16.0.0-0 || ^17.0.0-0
-      react-dom: ^15.0.0-0 || ^16.0.0-0 || ^17.0.0-0
 
   '@cloudflare/component-loading@6.1.1':
     resolution: {integrity: sha512-CfYU9K80O2j99Y22d8fDzIhMGS94/0CnLNYjNBQmqDPjmwXRvju31ATJ2JEeYPaAHCHXRILdP1FED9AsnzdS0g==}
@@ -17216,25 +17205,6 @@ snapshots:
       '@cloudflare/style-container': 7.12.2(@cloudflare/style-const@5.7.3(react@18.3.1))(react@18.3.1)
       prop-types: 15.8.1
       react: 18.3.1
-
-  '@cloudflare/component-listbox@1.10.6(patch_hash=67542a8abb29df36ad2c426409243d1167ca0080d2763f6ae3cce3c731c69107)(@cloudflare/component-icon@11.8.0(@cloudflare/style-const@5.7.3(react@18.3.1))(@cloudflare/style-container@7.12.2(@cloudflare/style-const@5.7.3(react@18.3.1))(react@18.3.1))(react@18.3.1))(@cloudflare/style-const@5.7.3(react@18.3.1))(@cloudflare/style-container@7.12.2(@cloudflare/style-const@5.7.3(react@18.3.1))(react@18.3.1))(@cloudflare/style-provider@3.1.1(@cloudflare/style-const@5.7.3(react@18.3.1))(@cloudflare/style-container@7.12.2(@cloudflare/style-const@5.7.3(react@18.3.1))(react@18.3.1))(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react-redux@7.2.9(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(redux@4.2.1)(regenerator-runtime@0.14.1)':
-    dependencies:
-      '@cloudflare/component-icon': 11.8.0(@cloudflare/style-const@5.7.3(react@18.3.1))(@cloudflare/style-container@7.12.2(@cloudflare/style-const@5.7.3(react@18.3.1))(react@18.3.1))(react@18.3.1)
-      '@cloudflare/elements': 3.0.3(@cloudflare/style-const@5.7.3(react@18.3.1))(@cloudflare/style-container@7.12.2(@cloudflare/style-const@5.7.3(react@18.3.1))(react@18.3.1))(react@18.3.1)
-      '@cloudflare/intl-react': 1.13.0(react-redux@7.2.9(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(redux@4.2.1)(regenerator-runtime@0.14.1)
-      '@cloudflare/style-const': 5.7.3(react@18.3.1)
-      '@cloudflare/style-container': 7.12.2(@cloudflare/style-const@5.7.3(react@18.3.1))(react@18.3.1)
-      '@cloudflare/style-provider': 3.1.1(@cloudflare/style-const@5.7.3(react@18.3.1))(@cloudflare/style-container@7.12.2(@cloudflare/style-const@5.7.3(react@18.3.1))(react@18.3.1))(react@18.3.1)
-      '@cloudflare/types': 6.23.6(react@18.3.1)
-      '@cloudflare/util-hooks': 1.3.1(react@18.3.1)
-      downshift: 6.1.12(react@18.3.1)
-      match-sorter: 6.3.1
-      react: 18.3.1
-      react-dom: 18.3.1(react@18.3.1)
-    transitivePeerDependencies:
-      - react-redux
-      - redux
-      - regenerator-runtime
 
   '@cloudflare/component-loading@6.1.1(@cloudflare/style-const@5.7.3(react@18.3.1))(@cloudflare/style-container@7.12.2(@cloudflare/style-const@5.7.3(react@18.3.1))(react@18.3.1))(react-redux@7.2.9(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)(redux@4.2.1)(regenerator-runtime@0.14.1)':
     dependencies:
