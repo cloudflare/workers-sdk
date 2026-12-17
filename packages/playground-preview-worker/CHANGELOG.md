@@ -1,5 +1,13 @@
 # playground-preview-worker
 
+## 0.4.1
+
+### Patch Changes
+
+- [#17736](https://github.com/cloudflare/workers-sdk/pull/17736) [`169904b`](https://github.com/cloudflare/workers-sdk/commit/169904b45fa46a6497698ad4ebedfdf4115f7586) Thanks [@penalosa](https://github.com/penalosa)! - Fix missing styles, scripts, and images on the public Workers Playground
+  
+  Restore the path prefix stripped by the public proxy so that the Worker can serve the assets referenced by the landing page.
+
 ## 0.4.0
 
 ### Minor Changes
