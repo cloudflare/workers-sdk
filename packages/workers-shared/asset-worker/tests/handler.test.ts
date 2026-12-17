@@ -1837,4 +1837,36 @@ describe("asset handler entrypoints", () => {
 			(await worker.fetch(new Request("https://example.com/path1"))).status
 		).toBe(500);
 	});
+
+	it("returns an uncacheable 503 when KV has no value for a manifest entry", async ({
+		expect,
+	}) => {
+		const props = {
+			CONFIG: { not_found_handling: "single-page-application" as const },
+			ASSETS_MANIFEST: manifest,
+			ASSETS_KV_NAMESPACE: {
+				async getWithMetadata() {
+					return { value: null, metadata: null, cacheStatus: null };
+				},
+			} as unknown as KVNamespace,
+		};
+		for (const worker of [
+			new AssetWorkerNative(
+				Object.assign(createExecutionContext(), { props }),
+				bindings
+			),
+			new LegacyAssetWorker(createExecutionContext(), {
+				...bindings,
+				...props,
+			}),
+		]) {
+			const response = await worker.fetch(
+				new Request("https://example.com/path1")
+			);
+			expect(response.status).toBe(503);
+			expect(response.headers.get("Cache-Control")).toBe("no-store");
+			expect(response.headers.get("Retry-After")).toBe("60");
+			expect(await response.text()).toBe("");
+		}
+	});
 });

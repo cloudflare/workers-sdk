@@ -51,6 +51,24 @@ export class InternalServerErrorResponse extends Response {
 	}
 }
 
+export class ServiceUnavailableResponse extends Response {
+	static readonly status = 503;
+
+	constructor(retryAfterSeconds: number, init?: ResponseInit) {
+		super(null, {
+			...init,
+			status: ServiceUnavailableResponse.status,
+			statusText: "Service Unavailable",
+			headers: {
+				...init?.headers,
+				// A temporary failure must not be stored by a CDN or browser cache.
+				"Cache-Control": "no-store",
+				"Retry-After": retryAfterSeconds.toString(),
+			},
+		});
+	}
+}
+
 export class NotModifiedResponse extends Response {
 	static readonly status = 304;
 
