@@ -30,6 +30,7 @@ import { ArtifactsHeaders } from "../../workers/artifacts/headers";
 import {
 	assertGitAvailable,
 	GitClient,
+	GitInvalidInputError,
 	GitObjectTooLargeError,
 	MAX_BLOB_BYTES,
 	gitEnvironment,
@@ -274,15 +275,22 @@ async function startGitServer(
 			} else {
 				const storageError = error instanceof LocalRepositoryStorageError;
 				const tooLarge = error instanceof GitObjectTooLargeError;
-				response.writeHead(storageError ? 409 : tooLarge ? 413 : 500, {
-					"Content-Type": "text/plain",
-					...(storageError
-						? { [ArtifactsHeaders.STORAGE_ERROR]: error.kind }
-						: {}),
-					...(tooLarge
-						? { [ArtifactsHeaders.OBJECT_ERROR]: "memory-limit" }
-						: {}),
-				});
+				const invalidInput = error instanceof GitInvalidInputError;
+				response.writeHead(
+					storageError ? 409 : tooLarge ? 413 : invalidInput ? 400 : 500,
+					{
+						"Content-Type": "text/plain",
+						...(storageError
+							? { [ArtifactsHeaders.STORAGE_ERROR]: error.kind }
+							: {}),
+						...(tooLarge
+							? { [ArtifactsHeaders.OBJECT_ERROR]: "memory-limit" }
+							: {}),
+						...(invalidInput
+							? { [ArtifactsHeaders.OBJECT_ERROR]: "invalid-input" }
+							: {}),
+					}
+				);
 				response.end(
 					error instanceof Error ? error.message : "Native Git backend failed"
 				);

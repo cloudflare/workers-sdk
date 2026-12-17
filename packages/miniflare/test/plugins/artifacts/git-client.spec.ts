@@ -19,6 +19,7 @@ import {
 	assertGitAvailable,
 	assertSupportedGitVersion,
 	GitClient,
+	GitInvalidInputError,
 	parseCatFileBatch,
 	gitEnvironment,
 	runGit,
@@ -166,9 +167,8 @@ test("Git client imports, reads and forks a local repository", async ({
 	const tag = (
 		await git(["rev-parse", "refs/tags/v1"], imported.repository)
 	).stdout.trim();
-	await expect(imported.readCommit(tag)).rejects.toThrow(
-		"is a tag, not a commit"
-	);
+	expect(await imported.readCommit(tag)).toBeNull();
+	await expect(imported.readTree(tag)).rejects.toThrow(GitInvalidInputError);
 	expect(await imported.readBlob(tag)).toBeNull();
 	const blob = (
 		await git(["rev-parse", "HEAD:hello.txt"], source)
@@ -696,4 +696,47 @@ test("parseCatFileBatch rejects truncated objects", ({ expect }) => {
 	expect(() =>
 		parseCatFileBatch(Buffer.from(`${"a".repeat(40)} commit 99\nshort\n`))
 	).toThrow("Truncated");
+});
+
+test("readTree(hash) resolves commit SHAs and rejects blobs/tags; readCommit(hash) returns null on non-commits", async ({
+	expect,
+}) => {
+	const repository = path.join(await useTmp(), "repo");
+	await git(["init", "--initial-branch=main", repository]);
+	await writeFile(path.join(repository, "hello.txt"), "hello\n");
+	await git(["add", "."], repository);
+	await git(["commit", "-m", "initial"], repository);
+	await git(["tag", "-a", "v1.0.0", "-m", "release"], repository);
+
+	const commitHash = (
+		await git(["rev-parse", "HEAD"], repository)
+	).stdout.trim();
+	const treeHash = (
+		await git(["rev-parse", "HEAD^{tree}"], repository)
+	).stdout.trim();
+	const blobHash = (
+		await git(["rev-parse", "HEAD:hello.txt"], repository)
+	).stdout.trim();
+	const tagHash = (
+		await git(["rev-parse", "refs/tags/v1.0.0"], repository)
+	).stdout.trim();
+
+	const client = new GitClient(repository);
+	const fromTree = await client.readTree(treeHash);
+	const fromCommit = await client.readTree(commitHash);
+	expect(fromCommit).toEqual(fromTree);
+	expect(fromTree).toEqual([
+		{ name: "hello.txt", mode: "100644", hash: blobHash, type: "blob" },
+	]);
+
+	await expect(client.readTree(blobHash)).rejects.toThrow(GitInvalidInputError);
+	await expect(client.readTree(tagHash)).rejects.toThrow(GitInvalidInputError);
+
+	expect(await client.readCommit(commitHash)).toMatchObject({
+		hash: commitHash,
+		treeHash,
+	});
+	expect(await client.readCommit(treeHash)).toBeNull();
+	expect(await client.readCommit(blobHash)).toBeNull();
+	expect(await client.readCommit(tagHash)).toBeNull();
 });

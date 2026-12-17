@@ -237,6 +237,7 @@ export interface GitTreeEntry {
 	mode: string;
 	hash: string;
 	type: GitTreeEntryType;
+	size?: number;
 }
 
 type GitObjectType = "blob" | "tree" | "commit" | "tag";
@@ -251,6 +252,13 @@ export const MAX_BLOB_BYTES = 32 * 1024 * 1024;
 export class GitObjectTooLargeError extends Error {
 	constructor(hash: string) {
 		super(`Git object ${hash} exceeds the ${MAX_BLOB_BYTES} byte limit`);
+	}
+}
+
+/** Caller input rejected by a Git read operation (`INVALID_INPUT`). */
+export class GitInvalidInputError extends Error {
+	constructor(message: string) {
+		super(message);
 	}
 }
 
@@ -506,31 +514,32 @@ export class GitClient {
 	}
 
 	async readTree(hash: string): Promise<GitTreeEntry[] | null> {
-		if (!(await this.expectObjectType(hash, "tree"))) {
+		const type = await this.objectType(hash);
+		if (type === null) {
 			return null;
 		}
-		const tree = await this.git(["ls-tree", "-z", hash]);
-		return decoder
-			.decode(tree.stdout)
-			.split("\0")
-			.filter(Boolean)
-			.map((line) => {
-				const match = /^(\d+) \w+ ([0-9a-f]{40})\t([\s\S]+)$/.exec(line);
-				if (!match?.[1] || !match[2] || match[3] === undefined) {
-					throw new Error("Invalid git tree output");
-				}
-				const mode = match[1] === "040000" ? "40000" : match[1];
-				return {
-					name: match[3],
-					mode,
-					hash: match[2],
-					type: treeEntryType(mode),
-				};
-			});
+		if (type !== "tree" && type !== "commit") {
+			throw new GitInvalidInputError(
+				`Invalid object requested. SHA must identify a commit or a tree. ${hash} is a ${type}.`
+			);
+		}
+		let treeHash = hash;
+		if (type === "commit") {
+			const resolved = await this.git(
+				["rev-parse", "--verify", "--quiet", `${hash}^{tree}`],
+				{ allowFailure: true }
+			);
+			if (resolved.status !== 0) {
+				return null;
+			}
+			treeHash = decoder.decode(resolved.stdout).trim();
+		}
+		const tree = await this.git(["ls-tree", "-z", treeHash]);
+		return parseLsTree(decoder.decode(tree.stdout), false);
 	}
 
 	async readCommit(hash: string): Promise<CommitMetadata | null> {
-		if (!(await this.expectObjectType(hash, "commit"))) {
+		if ((await this.objectType(hash)) !== "commit") {
 			return null;
 		}
 		const object = await this.git(["cat-file", "commit", hash]);
@@ -573,24 +582,6 @@ export class GitClient {
 		}
 		const object = await this.git(["cat-file", "blob", hash]);
 		return { data: Buffer.from(object.stdout).toString("base64") };
-	}
-
-	/**
-	 * `null` for a missing object. An object of another type is an error, as
-	 * the public `readTree()` and `readCommit()` contracts require.
-	 */
-	private async expectObjectType(
-		hash: string,
-		expected: GitObjectType
-	): Promise<boolean> {
-		const type = await this.objectType(hash);
-		if (type === null) {
-			return false;
-		}
-		if (type !== expected) {
-			throw new Error(`Git object ${hash} is a ${type}, not a ${expected}`);
-		}
-		return true;
 	}
 
 	/**
@@ -962,4 +953,50 @@ function treeEntryType(mode: string): GitTreeEntryType {
 		return "exec";
 	}
 	return "blob";
+}
+
+// Parses a single NUL-delimited entry from `git ls-tree -z` (with or without `-l`).
+const CHUNK_REGEX =
+	/^(?<mode>\d+) \w+ (?<hash>[0-9a-f]{40})(?: +(?<size>-|\d+))?\t(?<name>[\s\S]+)$/;
+
+function parseLsTree(output: string, withSizes: boolean): GitTreeEntry[] {
+	function parseLsTreeChunk(chunk: string): GitTreeEntry {
+		const groups = CHUNK_REGEX.exec(chunk)?.groups;
+		if (
+			!groups?.mode ||
+			!groups.hash ||
+			groups.name === undefined ||
+			(withSizes ? groups.size === undefined : groups.size !== undefined)
+		) {
+			throw new Error("Invalid git tree output");
+		}
+
+		const mode = groups.mode === "040000" ? "40000" : groups.mode;
+		const type = treeEntryType(mode);
+		const entry: GitTreeEntry = {
+			name: groups.name,
+			mode,
+			hash: groups.hash,
+			type,
+		};
+
+		if (
+			withSizes &&
+			groups.size !== "-" &&
+			type !== "tree" &&
+			type !== "gitlink"
+		) {
+			const size = Number(groups.size);
+			if (Number.isSafeInteger(size)) {
+				entry.size = size;
+			}
+		}
+
+		return entry;
+	}
+
+	return output
+		.split("\0")
+		.filter((part) => part.length > 0)
+		.map(parseLsTreeChunk);
 }

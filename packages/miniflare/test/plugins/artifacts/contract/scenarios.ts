@@ -241,6 +241,7 @@ export async function runScenarios(
 			await record(`${kind} invalid hash`, () => read("bad"));
 			await record(`${kind} wrong type`, () => read(wrong));
 		}
+		await record("tree from commit", () => repo.readTree(hash));
 		for (const [label, ref, path] of [
 			["text", "main", "hello.txt"],
 			["binary", "main", "bytes.bin"],

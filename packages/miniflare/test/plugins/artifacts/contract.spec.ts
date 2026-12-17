@@ -120,18 +120,25 @@ test("shared Artifacts contract runs against the local RPC binding and cleans up
 			value: null,
 		});
 	}
-	// Per the binding types, readBlob() returns null for a non-blob, while
-	// readTree() and readCommit() reject an object of another type.
+	// readBlob() and readCommit() return null for an object of another type;
+	// readTree(hash) resolves commits to their root tree and rejects blobs/tags
+	// with INVALID_INPUT.
 	expect(find("blob wrong type")).toMatchObject({
 		outcome: "value",
 		value: null,
 	});
-	for (const kind of ["tree", "commit"]) {
-		expect(find(`${kind} wrong type`)).toMatchObject({
-			outcome: "error",
-			value: { code: "INTERNAL_ERROR" },
-		});
-	}
+	expect(find("tree wrong type")).toMatchObject({
+		outcome: "error",
+		value: { code: "INVALID_INPUT" },
+	});
+	expect(find("commit wrong type")).toMatchObject({
+		outcome: "value",
+		value: null,
+	});
+	expect(find("tree from commit")).toMatchObject({
+		outcome: "value",
+		value: find("tree present")?.value,
+	});
 	expect(find("file missing ref")).toMatchObject({
 		outcome: "value",
 		value: null,

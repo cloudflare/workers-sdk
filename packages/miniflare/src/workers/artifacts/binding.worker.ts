@@ -199,11 +199,12 @@ type BackendRequest =
 	| { action: "file"; ref: string; path: string }
 	| { action: "log"; ref?: string; limit?: number; offset?: number };
 
-interface TreeEntry {
+export interface TreeEntry {
 	name: string;
 	mode: string;
 	hash: string;
 	type: "tree" | "blob" | "symlink" | "gitlink" | "exec";
+	size?: number;
 }
 
 interface CommitMetadata {
@@ -268,7 +269,11 @@ type ArtifactsErrorCode =
 	| "INVALID_TTL"
 	| "INVALID_URL"
 	| "REMOTE_AUTH_REQUIRED"
+	| "OPS_LIMIT_EXCEEDED"
+	| "STORAGE_LIMIT_EXCEEDED"
+	| "REPO_COUNT_LIMIT_EXCEEDED"
 	| "MEMORY_LIMIT"
+	| "RATE_LIMITED"
 	| "UPSTREAM_UNAVAILABLE"
 	| "INTERNAL_ERROR";
 
@@ -280,9 +285,13 @@ const numericCodes: Record<ArtifactsErrorCode, number> = {
 	REMOTE_AUTH_REQUIRED: 10106,
 	NOT_FOUND: 10200,
 	ALREADY_EXISTS: 10201,
+	OPS_LIMIT_EXCEEDED: 10307,
+	STORAGE_LIMIT_EXCEEDED: 10308,
+	REPO_COUNT_LIMIT_EXCEEDED: 10309,
 	INTERNAL_ERROR: 10400,
 	UPSTREAM_UNAVAILABLE: 10401,
 	MEMORY_LIMIT: 10402,
+	RATE_LIMITED: 10403,
 };
 
 class ArtifactsError extends Error {
@@ -1011,6 +1020,12 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 					"MEMORY_LIMIT",
 					"The object is too large to read through the binding."
 				);
+			}
+			if (
+				response.status === 400 &&
+				response.headers.get(ArtifactsHeaders.OBJECT_ERROR) === "invalid-input"
+			) {
+				throw new ArtifactsError("INVALID_INPUT", message || "Invalid input.");
 			}
 			if (request.action === "import") {
 				throw classifyImportError(message);
