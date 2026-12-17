@@ -3110,7 +3110,8 @@ const validateUnsafeSettings =
 	};
 
 /**
- * Check that `workers_dev` is a boolean or an object with boolean `http` and `email` parts.
+ * Check that `workers_dev` is a boolean, or an object whose optional `http` and `email` parts are
+ * booleans. `email` can't be on while `http` is off. Other keys cause a warning.
  */
 const validateWorkersDev: ValidatorFn = (diagnostics, field, value) => {
 	if (value === undefined || typeof value === "boolean") {

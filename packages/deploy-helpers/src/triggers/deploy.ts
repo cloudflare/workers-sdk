@@ -13,7 +13,6 @@ import PQueue from "p-queue";
 import { diffJsonObjects } from "../deploy/helpers/diff-json";
 import {
 	WORKERS_DEV_EMAIL_NOT_ENTITLED_CODE,
-	WORKERS_DEV_EMAIL_ON_ENVIRONMENT_CODE,
 	WORKFLOW_CRON_REQUIRES_PAID_PLAN_CODE,
 	WORKFLOW_JURISDICTION_IMMUTABLE_CODE,
 } from "../deploy/helpers/error-codes";
@@ -1212,13 +1211,12 @@ async function subdomainDeploy(
 	try {
 		after = await updateSubdomain(wantEmail ?? null);
 	} catch (error) {
-		// Keep the deploy going when the account can't use the email address (or the Worker is on a
-		// service environment): apply the rest of the subdomain settings and keep the stored email value.
+		// During the beta, the API refuses `email: true` for accounts that are not in the beta.
+		// Apply the rest of the subdomain settings without the email part, and keep the stored value.
 		if (
 			wantEmail === undefined ||
 			!(error instanceof APIError) ||
-			(error.code !== WORKERS_DEV_EMAIL_NOT_ENTITLED_CODE &&
-				error.code !== WORKERS_DEV_EMAIL_ON_ENVIRONMENT_CODE)
+			error.code !== WORKERS_DEV_EMAIL_NOT_ENTITLED_CODE
 		) {
 			throw error;
 		}
