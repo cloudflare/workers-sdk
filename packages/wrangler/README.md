@@ -10,13 +10,13 @@
 
 ## Quick Start
 
-To scaffold a new project, [install Vite+](https://viteplus.dev/guide/#install-vp-globally) and run:
+To create a standalone Worker, [set up the Cloudflare CLI](https://developers.cloudflare.com/cf/get-started/first-worker/) and run:
 
 ```bash
-vp create
+cf init my-worker
 ```
 
-For more info, visit our [Getting Started](https://developers.cloudflare.com/workers/get-started/guide/) guide.
+For framework-based apps, see the [Workers framework guides](https://developers.cloudflare.com/workers/framework-guides/).
 
 <details><summary>Wrangler System Requirements</summary>
 

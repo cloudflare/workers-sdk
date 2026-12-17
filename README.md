@@ -33,13 +33,13 @@
 
 ## Quick Start
 
-To scaffold a new project with [Vite+](https://viteplus.dev/guide/create), run:
+To create a standalone Worker, [set up the Cloudflare CLI](https://developers.cloudflare.com/cf/get-started/first-worker/) and run:
 
 ```bash
-vp create
+cf init my-worker
 ```
 
-For more info, visit our [Getting Started](https://developers.cloudflare.com/workers/get-started/guide/) guide.
+For framework-based apps, see the [Workers framework guides](https://developers.cloudflare.com/workers/framework-guides/).
 
 ## Documentation
 
@@ -53,13 +53,13 @@ Visit the official Workers documentation [here](https://developers.cloudflare.co
 
 ## Directory
 
-| Package                                                                                                           | Description                                                                                                            | Links                                                           |
-| ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| [`wrangler`](https://github.com/cloudflare/workers-sdk/tree/main/packages/wrangler)                               | A command line tool for building [Cloudflare Workers](https://workers.cloudflare.com/).                                | [Docs](https://developers.cloudflare.com/workers/wrangler/)     |
-| [`create-cloudflare` (C3)](https://github.com/cloudflare/workers-sdk/tree/main/packages/create-cloudflare)        | Retired scaffolding CLI. Use `vp create` instead.                                                                      | [Docs](https://developers.cloudflare.com/pages/get-started/c3/) |
-| [`miniflare`](https://github.com/cloudflare/workers-sdk/tree/main/packages/miniflare)                             | A simulator for developing and testing Cloudflare Workers, powered by [workerd](https://github.com/cloudflare/workerd) | [Docs](https://miniflare.dev)                                   |
-| [`chrome-devtools-patches`](https://github.com/cloudflare/workers-sdk/tree/main/packages/chrome-devtools-patches) | Cloudflare's fork of Chrome DevTools for inspecting your local or remote Workers                                       |                                                                 |
-| [`pages-shared`](https://github.com/cloudflare/workers-sdk/tree/main/packages/pages-shared)                       | Used internally to power Wrangler and Cloudflare Pages. It contains all the code that is shared between these clients. |                                                                 |
+| Package                                                                                                           | Description                                                                                                            | Links                                                                  |
+| ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| [`wrangler`](https://github.com/cloudflare/workers-sdk/tree/main/packages/wrangler)                               | A command line tool for building [Cloudflare Workers](https://workers.cloudflare.com/).                                | [Docs](https://developers.cloudflare.com/workers/wrangler/)            |
+| [`create-cloudflare` (C3)](https://github.com/cloudflare/workers-sdk/tree/main/packages/create-cloudflare)        | Retired scaffolding CLI. Use `cf init` for standalone Workers.                                                         | [Docs](https://developers.cloudflare.com/cf/get-started/first-worker/) |
+| [`miniflare`](https://github.com/cloudflare/workers-sdk/tree/main/packages/miniflare)                             | A simulator for developing and testing Cloudflare Workers, powered by [workerd](https://github.com/cloudflare/workerd) | [Docs](https://miniflare.dev)                                          |
+| [`chrome-devtools-patches`](https://github.com/cloudflare/workers-sdk/tree/main/packages/chrome-devtools-patches) | Cloudflare's fork of Chrome DevTools for inspecting your local or remote Workers                                       |                                                                        |
+| [`pages-shared`](https://github.com/cloudflare/workers-sdk/tree/main/packages/pages-shared)                       | Used internally to power Wrangler and Cloudflare Pages. It contains all the code that is shared between these clients. |                                                                        |
 
 ## Beta releases
 

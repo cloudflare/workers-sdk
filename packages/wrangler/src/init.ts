@@ -55,7 +55,10 @@ export const init = createCommand({
 	async handler(args) {
 		if (!args.fromDash) {
 			throw new UserError(
-				"Please use `vp create` to scaffold a new project, or `wrangler init --from-dash <worker>` to download an existing Worker.",
+				"To create a standalone Worker, run `cf init my-worker`.\n" +
+					"Get started: https://developers.cloudflare.com/cf/get-started/first-worker/\n" +
+					"For framework-based apps, see https://developers.cloudflare.com/workers/framework-guides/\n" +
+					"To download an existing Worker, run `wrangler init --from-dash <worker>`.",
 				{ telemetryMessage: "init missing from dash" }
 			);
 		}

@@ -24,10 +24,10 @@ describe("init", () => {
 	const std = mockConsoleMethods();
 
 	it.for(["init", "init my-worker", "init my-worker -y"])(
-		"points `%s` to Vite+",
+		"points `%s` to the Cloudflare CLI and framework guides",
 		async (command, { expect }) => {
 			await expect(runWrangler(command)).rejects.toThrow(
-				"Please use `vp create`"
+				/`cf init my-worker`[\s\S]*https:\/\/developers\.cloudflare\.com\/workers\/framework-guides\/[\s\S]*`wrangler init --from-dash <worker>`/
 			);
 		}
 	);
