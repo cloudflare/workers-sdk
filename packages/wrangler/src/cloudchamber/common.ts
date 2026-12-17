@@ -401,8 +401,8 @@ export function collectEnvironmentVariables(
 		deploymentEnv.forEach((ev) => envMap.set(ev.name, ev.value));
 	}
 
-	Object.entries(config.vars).forEach(([name, value]) =>
-		envMap.set(name, value?.toString() ?? "")
+	Object.entries({ ...config.vars, ...config.json_vars }).forEach(
+		([name, value]) => envMap.set(name, value?.toString() ?? "")
 	);
 
 	// environment variables passed as command-line arguments are of

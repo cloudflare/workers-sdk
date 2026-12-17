@@ -32,10 +32,17 @@ export function mapWorkerMetadataBindings(
 						break;
 					case "json":
 						{
-							configObj.vars = {
-								...(configObj.vars ?? {}),
-								[binding.name]: binding.json,
-							};
+							if (typeof binding.json === "string") {
+								configObj.json_vars = {
+									...configObj.json_vars,
+									[binding.name]: binding.json,
+								};
+							} else {
+								configObj.vars = {
+									...configObj.vars,
+									[binding.name]: binding.json,
+								};
+							}
 						}
 						break;
 					case "kv_namespace":

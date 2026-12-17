@@ -124,6 +124,7 @@ export type ConfigBindingFieldName =
 	| "version_metadata"
 	| "unsafe"
 	| "vars"
+	| "json_vars"
 	| "wasm_modules"
 	| "dispatch_namespaces"
 	| "mtls_certificates"
@@ -170,6 +171,7 @@ export const friendlyBindingNames: Record<ConfigBindingFieldName, string> = {
 	version_metadata: "Worker Version Metadata",
 	unsafe: "Unsafe Metadata",
 	vars: "Environment Variable",
+	json_vars: "JSON Environment Variable",
 	wasm_modules: "Wasm Module",
 	dispatch_namespaces: "Dispatch Namespace",
 	mtls_certificates: "mTLS Certificate",
@@ -1762,6 +1764,16 @@ function normalizeAndValidateEnvironment(
 			validateVars(envName),
 			{}
 		),
+		json_vars: notInheritable(
+			diagnostics,
+			topLevelEnv,
+			rawConfig,
+			rawEnv,
+			envName,
+			"json_vars",
+			validateJsonVars(envName),
+			undefined
+		),
 		secrets: notInheritable(
 			diagnostics,
 			topLevelEnv,
@@ -2760,6 +2772,29 @@ const validateVars =
 							missingVars.map((varName) => `- ${varName}`).join("\n")
 					);
 				}
+			}
+		}
+		return isValid;
+	};
+
+const validateJsonVars =
+	(envName: string): ValidatorFn =>
+	(diagnostics, field, value, config) => {
+		if (value === undefined) {
+			return true;
+		}
+		const fieldPath = config === undefined ? field : `env.${envName}.${field}`;
+		if (typeof value !== "object" || value === null || Array.isArray(value)) {
+			diagnostics.errors.push(`The field "${fieldPath}" should be an object.`);
+			return false;
+		}
+		let isValid = true;
+		for (const [name, variable] of Object.entries(value)) {
+			if (typeof variable !== "string") {
+				diagnostics.errors.push(
+					`The field "${fieldPath}.${name}" should be a string. Use "vars" for non-string JSON values.`
+				);
+				isValid = false;
 			}
 		}
 		return isValid;
@@ -6093,13 +6128,15 @@ const validateBindingsHaveUniqueNames = (
 	const bindingsGroupedByType = Object.fromEntries(
 		bindingNamesArray.map(([bindingType, binding]) => [
 			binding,
-			getBindingNames(
-				bindingType === "queues"
-					? config[bindingType]?.producers
-					: bindingType === "images" && config.images?.binding === undefined
-						? undefined
-						: config[bindingType]
-			),
+			bindingType === "vars" || bindingType === "json_vars"
+				? Object.keys(config[bindingType] ?? {})
+				: getBindingNames(
+						bindingType === "queues"
+							? config[bindingType]?.producers
+							: bindingType === "images" && config.images?.binding === undefined
+								? undefined
+								: config[bindingType]
+					),
 		])
 	);
 
@@ -7259,6 +7296,7 @@ const validatePreviewsConfig =
 		isValid =
 			validateAdditionalProperties(diagnostics, field, Object.keys(previews), [
 				"vars",
+				"json_vars",
 				"define",
 				"durable_objects",
 				"workflows",
@@ -7311,6 +7349,13 @@ const validatePreviewsConfig =
 				diagnostics,
 				`${field}.vars`,
 				previews.vars,
+				undefined
+			) && isValid;
+		isValid =
+			validateJsonVars(envName)(
+				diagnostics,
+				`${field}.json_vars`,
+				previews.json_vars,
 				undefined
 			) && isValid;
 

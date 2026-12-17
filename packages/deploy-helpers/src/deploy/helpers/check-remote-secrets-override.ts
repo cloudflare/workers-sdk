@@ -47,7 +47,7 @@ export async function checkRemoteSecretsOverride(
 			deployErrorMessage: string;
 	  }
 > {
-	const envVarNames = Object.keys(config.vars ?? {});
+	const envVarNames = Object.keys({ ...config.vars, ...config.json_vars });
 	const bindingNames = extractBindingNames(config);
 
 	if (envVarNames.length + bindingNames.length > 0) {

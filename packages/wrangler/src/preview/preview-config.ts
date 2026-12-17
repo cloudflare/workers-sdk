@@ -457,7 +457,7 @@ export function convertBinding(
 				break;
 			}
 			config = {
-				vars: {
+				[typeof binding.json === "string" ? "json_vars" : "vars"]: {
 					[name]: usePlaceholderValue ? REPLACE_ME : binding.json,
 				},
 			};
