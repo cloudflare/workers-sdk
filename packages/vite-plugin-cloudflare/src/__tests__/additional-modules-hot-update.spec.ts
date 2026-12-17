@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { createServer } from "vite";
-import { afterEach, test, vi } from "vitest";
+import { afterEach, beforeEach, test, vi } from "vitest";
 import type { ViteDevServer } from "vite";
 import type { ExpectStatic } from "vitest";
 
@@ -11,9 +11,19 @@ runInTempDir();
 
 let server: ViteDevServer | undefined;
 
+beforeEach(async () => {
+	// Vite cannot load the Worker entry from Windows 8.3 short temp paths.
+	if (process.platform === "win32") {
+		const root = await fs.realpath(process.cwd());
+		process.chdir(root);
+		vi.stubEnv("PWD", root);
+	}
+});
+
 afterEach(async () => {
 	await server?.close();
 	server = undefined;
+	vi.unstubAllEnvs();
 });
 
 /**
