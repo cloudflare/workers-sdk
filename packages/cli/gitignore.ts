@@ -43,7 +43,8 @@ export const PROJECT_ROOT_ASSETS_IGNORE_ENTRIES = [
  * covers the corresponding non-negated directory-only entry. This checks for
  * existing rules rather than evaluating them, so later exceptions still apply.
  * @param options.requireEnvWildcard When `true`, only an existing `.env*` line
- * counts as covering environment files. Narrower patterns such as `.env` or
+ * counts as covering environment files, and only a `.dev.vars*` line as
+ * covering `.dev.vars` files. Narrower patterns such as `.env` or
  * `.env.local` would leave other variants (for example `.env.production`)
  * unmatched, which matters for ignore files that keep files from being
  * published rather than from being committed.
@@ -74,17 +75,28 @@ export function maybeAppendWranglerToGitIgnoreLikeFile(
 		wranglerGitIgnoreFilesToAdd.push(".wrangler");
 	}
 
-	const hasDotDevDotVars = existingGitIgnoreContent.match(
-		/^\/?\.dev\.vars\*(\s|$)/m
-	);
-	if (!hasDotDevDotVars) {
-		wranglerGitIgnoreFilesToAdd.push(".dev.vars*");
-	}
+	/**
+	 * Besides a `.dev.vars*` line, a `.dev.vars` line together with a
+	 * `.dev.vars.*` line (a common way of writing it) ignores the files Wrangler
+	 * reads, so it also counts unless `requireEnvWildcard` is set. Those two
+	 * lines must hold only the pattern, as Git has no trailing comments.
+	 */
+	const hasDotDevDotVars =
+		/^\/?\.dev\.vars\*(\s|$)/m.test(existingGitIgnoreContent) ||
+		(!requireEnvWildcard &&
+			/^\/?\.dev\.vars[ \t\r]*$/m.test(existingGitIgnoreContent) &&
+			/^\/?\.dev\.vars\.\*[ \t\r]*$/m.test(existingGitIgnoreContent));
 
 	const hasDotDevVarsExample = existingGitIgnoreContent.match(
 		/^!\/?\.dev\.vars\.example(\s|$)/m
 	);
-	if (!hasDotDevVarsExample) {
+
+	// An exception only applies to the rules before it, so an appended
+	// `.dev.vars*` is always followed by `!.dev.vars.example`, even when the
+	// file already has that exception.
+	if (!hasDotDevDotVars) {
+		wranglerGitIgnoreFilesToAdd.push(".dev.vars*", "!.dev.vars.example");
+	} else if (!hasDotDevVarsExample) {
 		wranglerGitIgnoreFilesToAdd.push("!.dev.vars.example");
 	}
 
