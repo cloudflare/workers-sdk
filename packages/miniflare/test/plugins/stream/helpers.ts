@@ -195,6 +195,7 @@ export function createMiniflare(
 				config: {
 					name: "",
 					compatibilityDate: STREAM_COMPAT_DATE,
+					compatibilityFlags: ["enhanced_error_serialization"],
 					env: { STREAM: { type: "stream" } },
 					manifest: singleModuleManifest(WORKER_SCRIPT),
 				},

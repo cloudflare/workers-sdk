@@ -120,7 +120,12 @@ describe("Stream live input outputs", () => {
 					id: li1.id,
 					params: { url: badUrl },
 				})
-			).rejects.toThrow("BadRequestError: Invalid URL to stream to");
+			).rejects.toMatchObject({
+				name: "BadRequestError",
+				code: 10005,
+				statusCode: 400,
+				message: expect.stringContaining("Invalid URL to stream to"),
+			});
 		}
 		for (const badUrl of [
 			"https://example.com/live",
@@ -134,7 +139,11 @@ describe("Stream live input outputs", () => {
 					id: li1.id,
 					params: { url: badUrl },
 				})
-			).rejects.toThrow("InvalidURLError:");
+			).rejects.toMatchObject({
+				name: "InvalidURLError",
+				code: 10010,
+				statusCode: 400,
+			});
 		}
 
 		await expect(

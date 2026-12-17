@@ -426,7 +426,10 @@ function liveInputStmts(db: TypedSql, now: () => string) {
 					modified: now(),
 					enabled: changes.enabled ?? current.enabled,
 					meta: changes.meta ?? current.meta,
-					default_creator: changes.default_creator ?? null,
+					default_creator:
+						changes.default_creator !== undefined
+							? changes.default_creator
+							: current.default_creator,
 					delete_recording_after_days:
 						changes.delete_recording_after_days !== undefined
 							? changes.delete_recording_after_days

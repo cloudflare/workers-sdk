@@ -241,7 +241,15 @@ export class StreamObject extends DurableObject<Env> {
 		}
 	}
 
+	async #purgeExpiredVideos(): Promise<void> {
+		const blobIds = this.#stmts.purgeExpiredVideos();
+		if (blobIds.length > 0) {
+			await Promise.all(blobIds.map((b) => this.#blob.delete(b)));
+		}
+	}
+
 	async getVideo(id: string): Promise<VideoRow> {
+		await this.#purgeExpiredVideos();
 		return this.#requireVideo(id);
 	}
 
@@ -249,10 +257,12 @@ export class StreamObject extends DurableObject<Env> {
 		id: string,
 		params: StreamUpdateVideoParams
 	): Promise<VideoRow> {
+		await this.#purgeExpiredVideos();
 		return this.#stmts.updateVideo(id, params);
 	}
 
 	async deleteVideo(id: string): Promise<void> {
+		await this.#purgeExpiredVideos();
 		const blobIds = this.#stmts.deleteVideo(id);
 		await Promise.all(blobIds.map((b) => this.#blob.delete(b)));
 	}
@@ -261,6 +271,7 @@ export class StreamObject extends DurableObject<Env> {
 		params?: StreamVideosListParams,
 		liveInputId?: string
 	): Promise<VideoRow[]> {
+		await this.#purgeExpiredVideos();
 		if (liveInputId !== undefined) {
 			validatePathSegment(liveInputId, "live input id");
 		}
@@ -512,6 +523,7 @@ export class StreamObject extends DurableObject<Env> {
 	async getVideoBlob(
 		videoId: string
 	): Promise<{ stream: ReadableStream<Uint8Array>; size: number } | null> {
+		await this.#purgeExpiredVideos();
 		const row = get(this.#stmts.getVideo({ id: videoId, now: this.#now() }));
 		if (row === undefined || row.blob_id === null) {
 			return null;

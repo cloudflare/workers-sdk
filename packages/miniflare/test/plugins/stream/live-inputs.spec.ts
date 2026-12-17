@@ -197,9 +197,13 @@ describe("Stream live inputs", () => {
 			sendCmdToWorker(mf, "liveInputs.create", {
 				params: { idempotencyKey: "idem-key-1" },
 			})
-		).rejects.toThrow(
-			"StreamBindingError: The resource previously created with this Idempotency-Key has been deleted"
-		);
+		).rejects.toMatchObject({
+			name: "StreamBindingError",
+			code: 10077,
+			statusCode: 409,
+			message:
+				"The resource previously created with this Idempotency-Key has been deleted",
+		});
 
 		await object.advanceFakeTime(6 * 60 * 60 * 1000);
 		const recreated = (await sendCmdToWorker(mf, "liveInputs.create", {
@@ -383,17 +387,43 @@ describe("Stream live inputs", () => {
 		expect(partial.modified).not.toBe(created.modified);
 		expect(partial.enabled).toBe(false);
 		expect(partial.meta).toEqual({ name: "renamed" });
-		expect(partial.defaultCreator).toBeNull();
+		expect(partial.defaultCreator).toBe("alice");
 		expect(partial.deleteRecordingAfterDays).toBe(60);
 		expect(partial.preferLowLatency).toBe(false);
 		expect(partial.recording).toEqual(created.recording);
+
+		// Omitting defaultCreator completely also preserves it
+		const omittedUpdate = (await sendCmdToWorker(mf, "liveInput.update", {
+			id: created.id,
+			params: { enabled: true },
+		})) as LiveInput;
+		expect(omittedUpdate.defaultCreator).toBe("alice");
+
+		// Invalid defaultCreator values on update are rejected
+		for (const badCreator of ["", "a".repeat(65)]) {
+			await expect(
+				sendCmdToWorker(mf, "liveInput.update", {
+					id: created.id,
+					params: { defaultCreator: badCreator },
+				})
+			).rejects.toMatchObject({
+				name: "BadRequestError",
+				code: 10005,
+				statusCode: 400,
+			});
+		}
 
 		await expect(
 			sendCmdToWorker(mf, "liveInput.update", {
 				id: "00000000-0000-0000-0000-000000000000",
 				params: { deleteRecordingAfterDays: 5 },
 			})
-		).rejects.toThrow("Live input not found");
+		).rejects.toMatchObject({
+			name: "NotFoundError",
+			code: 10003,
+			statusCode: 404,
+			message: expect.stringContaining("Live input not found"),
+		});
 
 		const updatedRecording = (await sendCmdToWorker(mf, "liveInput.update", {
 			id: created.id,

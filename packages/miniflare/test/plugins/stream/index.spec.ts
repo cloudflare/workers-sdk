@@ -1,3 +1,5 @@
+import fs from "node:fs/promises";
+import path from "node:path";
 import { Miniflare, STREAM_COMPAT_DATE } from "miniflare";
 import { describe, test } from "vitest";
 import {
@@ -392,10 +394,91 @@ describe("Stream videos", () => {
 		await object.advanceFakeTime(32 * dayMs);
 		await expect(
 			sendCmdToWorker(mf, "video.details", { id: video.id })
-		).rejects.toThrow("Video not found");
+		).rejects.toMatchObject({
+			name: "NotFoundError",
+			code: 10003,
+			statusCode: 404,
+		});
 		expect(await sendCmdToWorker(mf, "videos.list")).toEqual([]);
 		const watchResp = await fetch(video.preview as string);
 		expect(watchResp.status).toBe(404);
+	});
+
+	test("normalizes scheduledDeletion timezone offsets and cleans up expired blobs on disk", async ({
+		expect,
+	}) => {
+		const tmp = await useTmp();
+		const mf = createMiniflare({ resourcePersistencePath: tmp });
+		useDispose(mf);
+		const object = await getStreamObjectControl(mf);
+		// Fixed instant: 2027-01-01T00:00:00.000Z
+		const startMs = Date.parse("2027-01-01T00:00:00.000Z");
+		await object.enableFakeTimers(startMs);
+
+		const posOffsetVideo = await uploadTestVideo(mf, {
+			// 2027-02-01T03:00:00+02:00 === 2027-02-01T01:00:00.000Z
+			scheduledDeletion: "2027-02-01T03:00:00+02:00",
+		});
+		expect(posOffsetVideo.scheduledDeletion).toBe("2027-02-01T01:00:00.000Z");
+
+		const negOffsetVideo = await uploadTestVideo(mf, {
+			// 2027-02-01T00:00:00-05:00 === 2027-02-01T05:00:00.000Z
+			scheduledDeletion: "2027-02-01T00:00:00-05:00",
+		});
+		expect(negOffsetVideo.scheduledDeletion).toBe("2027-02-01T05:00:00.000Z");
+
+		const wholeSecVideo = await uploadTestVideo(mf, {
+			// Whole-second Z timestamp without milliseconds
+			scheduledDeletion: "2027-02-01T02:00:00Z",
+		});
+		expect(wholeSecVideo.scheduledDeletion).toBe("2027-02-01T02:00:00.000Z");
+
+		// Upload a caption onto posOffsetVideo so both video + caption blobs exist
+		await sendCmdToWorker(mf, "captions.upload", {
+			id: posOffsetVideo.id,
+			language: "en",
+			content: "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHi\n",
+		});
+
+		const blobsDir = path.join(tmp, "stream", "stream-data", "blobs");
+		const blobsBefore = await fs.readdir(blobsDir);
+		// 3 video blobs + 1 caption blob = 4 blobs
+		expect(blobsBefore).toHaveLength(4);
+
+		// 1ms before posOffsetVideo deadline (00:59:59.999Z): still active
+		await object.advanceFakeTime(
+			Date.parse("2027-02-01T00:59:59.999Z") - startMs
+		);
+		const stillActive = (await sendCmdToWorker(mf, "video.details", {
+			id: posOffsetVideo.id,
+		})) as Video;
+		expect(stillActive.id).toBe(posOffsetVideo.id);
+
+		// Exact deadline equality (01:00:00.000Z): posOffsetVideo expires;
+		// explicit delete returns NotFoundError and physically purges its video + caption blobs
+		await object.advanceFakeTime(1);
+		await expect(
+			sendCmdToWorker(mf, "video.delete", { id: posOffsetVideo.id })
+		).rejects.toMatchObject({
+			name: "NotFoundError",
+			code: 10003,
+			statusCode: 404,
+		});
+		const blobsAfterFirstExpiry = await fs.readdir(blobsDir);
+		expect(blobsAfterFirstExpiry).toHaveLength(2);
+
+		// 02:00:00.000Z: wholeSecVideo expires, negOffsetVideo (05:00Z) still active
+		await object.advanceFakeTime(60 * 60 * 1000);
+		const remaining = (await sendCmdToWorker(mf, "videos.list")) as Video[];
+		expect(remaining.map((v) => v.id)).toEqual([negOffsetVideo.id]);
+		const blobsAfterSecondExpiry = await fs.readdir(blobsDir);
+		expect(blobsAfterSecondExpiry).toHaveLength(1);
+
+		// 05:00:00.000Z: negOffsetVideo expires too
+		await object.advanceFakeTime(3 * 60 * 60 * 1000);
+		expect(await sendCmdToWorker(mf, "videos.list")).toEqual([]);
+		const blobsAfterAllExpired = await fs.readdir(blobsDir);
+		expect(blobsAfterAllExpired).toHaveLength(0);
 	});
 });
 

@@ -123,6 +123,17 @@ export function createStreamStatements(
 		"DELETE FROM _mf_stream_videos WHERE id = :id AND (scheduled_deletion IS NULL OR scheduled_deletion > :now) RETURNING blob_id"
 	);
 
+	const stmtGetExpiredVideos = db.stmt<
+		{ now: string },
+		Pick<VideoRow, "id" | "blob_id">
+	>(
+		"SELECT id, blob_id FROM _mf_stream_videos WHERE scheduled_deletion IS NOT NULL AND scheduled_deletion <= :now"
+	);
+
+	const stmtDeleteVideoById = db.stmt<Pick<VideoRow, "id">>(
+		"DELETE FROM _mf_stream_videos WHERE id = :id"
+	);
+
 	const stmtListVideos = db.stmt<Record<string, never>, VideoRow>(
 		"SELECT * FROM _mf_stream_videos ORDER BY created DESC"
 	);
@@ -237,6 +248,26 @@ export function createStreamStatements(
 		return row;
 	}
 
+	const purgeExpiredVideos = db.txn((): BlobId[] => {
+		const expired = all(stmtGetExpiredVideos({ now: now() }));
+		if (expired.length === 0) {
+			return [];
+		}
+		const blobIds: BlobId[] = [];
+		for (const row of expired) {
+			const captionBlobs = all(stmtGetVideoCaptionBlobs({ id: row.id }))
+				.map((r) => r.blob_id)
+				.filter((b): b is BlobId => b !== null);
+			blobIds.push(...captionBlobs);
+			if (row.blob_id !== null) {
+				blobIds.push(row.blob_id);
+			}
+			stmtDeleteVideoDownloads({ id: row.id });
+			stmtDeleteVideoById({ id: row.id });
+		}
+		return blobIds;
+	});
+
 	const deleteVideo = db.txn((id: string): BlobId[] => {
 		const nowIso = now();
 		// Collect caption blob_ids before CASCADE deletes rows
@@ -291,6 +322,7 @@ export function createStreamStatements(
 		insertVideo,
 		updateVideo,
 		deleteVideo,
+		purgeExpiredVideos,
 		listVideos: stmtListVideos,
 		listVideosLimit: stmtListVideosLimit,
 		getCaption: stmtGetCaption,

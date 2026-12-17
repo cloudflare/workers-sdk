@@ -182,7 +182,7 @@ function validateScheduledDeletion(
 				`scheduled deletion date must be a maximum of ${MAX_DELETE_RECORDING_DAYS} days from creation`
 			);
 		}
-		return value as string;
+		return parsed.isoMs;
 	}
 
 	if (context.readyToStreamAtMs === null) {
@@ -201,7 +201,7 @@ function validateScheduledDeletion(
 	if (deletionMs < context.nowMs) {
 		throw new BadRequestError("scheduled deletion date cannot be in the past");
 	}
-	return value as string;
+	return parsed.isoMs;
 }
 
 function validateThumbnailTimestampPct(value: unknown): number {
@@ -448,19 +448,10 @@ export function parseLiveInputSettings(
 		);
 	}
 	if (params.defaultCreator !== undefined) {
-		if (params.defaultCreator === null) {
-			changes.default_creator = null;
-		} else if (mode === "create") {
-			changes.default_creator = parseOrBadRequest(
-				DefaultCreatorSchema,
-				params.defaultCreator
-			);
-		} else {
-			if (typeof params.defaultCreator !== "string") {
-				throw new BadRequestError("defaultCreator must be a string");
-			}
-			changes.default_creator = params.defaultCreator;
-		}
+		changes.default_creator =
+			params.defaultCreator === null
+				? null
+				: parseOrBadRequest(DefaultCreatorSchema, params.defaultCreator);
 	}
 	if (params.deleteRecordingAfterDays !== undefined) {
 		changes.delete_recording_after_days =
