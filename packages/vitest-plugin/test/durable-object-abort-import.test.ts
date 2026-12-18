@@ -30,6 +30,13 @@ test(
 							this.ctx.abort("stopped during an import");
 						}
 					}
+
+					// Aborts once ./tla has been fetched, while it is still evaluating.
+					async abortWhileEvaluating() {
+						void import("./tla").catch(() => {});
+						await scheduler.wait(300);
+						this.ctx.abort("stopped while evaluating");
+					}
 				}
 
 				export default {
@@ -38,6 +45,26 @@ test(
 			`,
 			"lazy.ts": dedent`
 				export const value = 1;
+			`,
+			// Still evaluating for 1 s after its code has been fetched.
+			"tla.ts": dedent`
+				await scheduler.wait(1_000);
+				export const value = 1;
+			`,
+			// A separate file has its own module runner, so the first test file
+			// can't leave this one hung.
+			"evaluating.test.ts": dedent /* javascript */ `
+				import { env } from "cloudflare:test";
+				import { expect, it } from "vitest";
+
+				it("abort while a module is evaluating", async () => {
+					await env.VICTIM.getByName("c").abortWhileEvaluating().catch(() => {});
+					const result = await Promise.race([
+						import("./tla").then(() => "loaded"),
+						scheduler.wait(3_000).then(() => "hung"),
+					]);
+					expect(result).toBe("loaded");
+				}, 10_000);
 			`,
 			// `scheduler.wait(3_000)` guards each import with a 3 s budget, so
 			// a hung import fails the test instead of stalling the run.
@@ -65,11 +92,10 @@ test(
 		});
 
 		const result = await vitestRun();
-		// The control shows the setup works: without an abort, a later import
-		// of the module settles.
-		expect(result.stdout).toContain("✓ control: no abort");
-		// Once the Durable Object is aborted mid-import, imports made by other
-		// contexts (here, the test itself) must still settle.
-		expect(result.stdout).toContain("✓ abort during an import");
+		// Once a Durable Object is aborted mid-import, imports made by other
+		// contexts (here, the test itself) must still settle. The control in
+		// `index.test.ts` shows the setup works without an abort.
+		expect(result.stdout).toContain("Tests  3 passed (3)");
+		expect(await result.exitCode).toBe(0);
 	}
 );
