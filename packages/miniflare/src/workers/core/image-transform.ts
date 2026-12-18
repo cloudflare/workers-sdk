@@ -215,6 +215,9 @@ async function fetchSource(
 			headers.delete("cookie");
 			headers.delete("authorization");
 			headers.delete("proxy-authorization");
+			// The client address is edge metadata for this zone. Forwarding it to another
+			// origin makes Cloudflare answer that fetch with error 1000.
+			headers.delete("cf-connecting-ip");
 		}
 		const via = headers.get("via");
 		headers.set(

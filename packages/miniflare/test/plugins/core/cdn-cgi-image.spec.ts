@@ -546,6 +546,23 @@ describe("/cdn-cgi/image/ local transforms", () => {
 		expect(request.headers.via).toBe("image-resizing");
 	});
 
+	test("doesn't forward the client IP to cross-zone sources", async ({
+		expect,
+	}) => {
+		const origin = await useOrigin();
+		const { mf } = createMiniflare({ enabled: true, allowedOrigins: ["*"] });
+
+		const res = await mf.dispatchFetch(
+			`http://localhost/cdn-cgi/image/width=50/${origin.url}img.png`,
+			{ headers: { "cf-connecting-ip": "203.0.113.7" } }
+		);
+		expect(res.status).toBe(200);
+		await res.arrayBuffer();
+
+		const [request] = origin.requests;
+		expect(request.headers["cf-connecting-ip"]).toBeUndefined();
+	});
+
 	test("checks redirects against allowed origins", async ({ expect }) => {
 		const origin = await useOrigin();
 		const { mf } = createMiniflare({
