@@ -53,6 +53,7 @@ export interface FlagInput {
 	key: string;
 	description?: string | null;
 	enabled: boolean;
+	public?: boolean;
 	default_variation: string;
 	variations: Record<string, unknown>;
 	rules: Rule[];
@@ -70,6 +71,7 @@ export interface Flag extends FlagInput {
 export interface FlagChanges {
 	description?: string | null;
 	enabled?: boolean;
+	public?: boolean;
 	default_variation?: string;
 	variations?: Record<string, unknown>;
 	rules?: Rule[];
@@ -287,6 +289,9 @@ export function validateFlagInput(
 	if (typeof input.enabled !== "boolean") {
 		throw new Error(`Flag '${key}' enabled must be a boolean`);
 	}
+	if (input.public !== undefined && typeof input.public !== "boolean") {
+		throw new Error(`Flag '${key}' public must be a boolean`);
+	}
 	if (!isRecord(input.variations)) {
 		throw new Error(`Flag '${key}' variations must be an object`);
 	}
@@ -450,6 +455,7 @@ export function toStoredFlag(input: FlagInput): Flag {
 		key: input.key,
 		description: input.description ?? null,
 		enabled: input.enabled,
+		...(input.public !== undefined ? { public: input.public } : {}),
 		default_variation: input.default_variation,
 		variations: input.variations,
 		// Evaluation order is defined by priority, not input array order.
