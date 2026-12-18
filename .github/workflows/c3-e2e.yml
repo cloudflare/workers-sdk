@@ -7,12 +7,13 @@ permissions:
   contents: read
   pull-requests: read
 
-# pnpm 11-specific settings - recognised by pnpm 11+ and
-# silently ignored by pnpm 10.
+# Keep the matrix pnpm version from re-executing as the monorepo's pinned
+# pnpm 12.26.0, which would defeat the matrix override.
 #
-# - pmOnFail=ignore: pnpm 11's default `download` would silently re-exec as
-#   the monorepo's pinned pnpm 10.33.0, defeating the matrix override.
-# - verifyDepsBeforeRun=false: pnpm 11's default `install` would re-run
+# - pmOnFail=ignore: read by pnpm 11+. pnpm 10 reads the equivalent
+#   `manage-package-manager-versions` from the `.npmrc` that the "Prepare
+#   workspace" steps write.
+# - verifyDepsBeforeRun=false: pnpm 11+'s default `install` would re-run
 #   `pnpm install` at the monorepo root before invoking the script, which
 #   then trips on engines.pnpm.
 env:
@@ -102,7 +103,7 @@ jobs:
           git config --global user.name 'Wrangler Tester'
 
       # Put the matrix pnpm version on PATH so scaffolded-project installs
-      # run it (not the monorepo's pinned pnpm 10.33.0). Without this, the
+      # run it (not the monorepo's pinned pnpm 12.26.0). Without this, the
       # matrix only relabels C3's `npm_config_user_agent` and pnpm 11
       # regressions go undetected.
       #
@@ -122,6 +123,9 @@ jobs:
             if (pkg.engines && pkg.engines.pnpm) pkg.engines.pnpm = '*';
             fs.writeFileSync('package.json', JSON.stringify(pkg, null, '\t') + '\n');
           "
+          # pnpm 10 re-exports this setting to scripts as an empty variable,
+          # which nested pnpm 10 processes read as true, so set it in a file.
+          printf 'manage-package-manager-versions=false\n' >> .npmrc
       - name: Install matrix pnpm version for scaffolded installs
         if: matrix.pm.name == 'pnpm' && steps.changes.outputs.everything_but_markdown == 'true'
         uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
@@ -129,7 +133,7 @@ jobs:
           version: ${{ matrix.pm.version }}
           package_json_file: .ci-pnpm-setup-stub/package.json
           # Distinct dest so `addPath` prepends ahead of the monorepo's
-          # pinned pnpm 10.x from the earlier `~/setup-pnpm`.
+          # pinned pnpm 12.x from the earlier `~/setup-pnpm`.
           dest: ~/matrix-pnpm
       - name: Verify pnpm on PATH matches matrix version
         if: matrix.pm.name == 'pnpm' && steps.changes.outputs.everything_but_markdown == 'true'
@@ -301,6 +305,9 @@ jobs:
             if (pkg.engines && pkg.engines.pnpm) pkg.engines.pnpm = '*';
             fs.writeFileSync('package.json', JSON.stringify(pkg, null, '\t') + '\n');
           "
+          # pnpm 10 re-exports this setting to scripts as an empty variable,
+          # which nested pnpm 10 processes read as true, so set it in a file.
+          printf 'manage-package-manager-versions=false\n' >> .npmrc
       - name: Install matrix pnpm version for scaffolded installs
         if: matrix.pm.name == 'pnpm' && steps.check-frameworks.outputs.run_frameworks == 'true' && steps.changes.outputs.everything_but_markdown == 'true'
         uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9

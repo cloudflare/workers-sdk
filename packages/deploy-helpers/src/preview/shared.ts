@@ -434,7 +434,7 @@ export function getBindingValue(binding: Binding): string {
 		case "realtimekit":
 			return String(binding.app_id ?? "");
 		case "ratelimit":
-			return String(binding.namespace_id ?? "");
+			return `${binding.namespace_id ?? ""}${binding.scope ? ", global" : ""}`;
 		case "vpc_service":
 			return String(binding.service_id ?? "");
 		case "oidc_token":
@@ -683,6 +683,7 @@ function extractBindings(
 			type: "ratelimit",
 			namespace_id: ratelimit.namespace_id,
 			simple: ratelimit.simple,
+			...(ratelimit.scope ? { scope: ratelimit.scope } : {}),
 		};
 	}
 
@@ -702,8 +703,12 @@ function extractBindings(
 		};
 	}
 
-	for (const { binding, ...credential } of previews?.federated_credentials ??
-		[]) {
+	// `remote` only applies to local development, and the API refuses it.
+	for (const {
+		binding,
+		remote: _remote,
+		...credential
+	} of previews?.federated_credentials ?? []) {
 		env[binding] = { type: "federated_credential", ...credential };
 	}
 

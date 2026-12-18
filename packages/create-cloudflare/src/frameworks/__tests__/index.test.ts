@@ -133,6 +133,22 @@ describe("frameworks", () => {
 				{ env }
 			);
 		});
+
+		test("supports follow-up commands in the project without forwarding create arguments", async ({
+			expect,
+		}) => {
+			mockPackageManager("pnpm", "12.26.0");
+			await runFrameworkGenerator(ctx, ["add", "adapter"], {
+				cwd: ctx.project.path,
+				includeAdditionalArgs: false,
+				env: { FRAMEWORK_TEST: "value" },
+			});
+			expect(runCommand).toHaveBeenCalledExactlyOnceWith(
+				["pnpm", "dlx", cli, "add", "adapter"],
+				{ cwd: ctx.project.path, env: { FRAMEWORK_TEST: "value" } }
+			);
+			expect(ctx.args.additionalArgs).toEqual(["--template", "potato"]);
+		});
 	});
 });
 

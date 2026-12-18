@@ -268,6 +268,20 @@ describe("pages deployment tail", () => {
 			await expect(tooLow).rejects.toThrow();
 		});
 
+		it.for(["0", "abc"])(
+			"should throw for a sampling rate of %s",
+			async (samplingRate, { expect }) => {
+				api = mockTailAPIs();
+				await expect(
+					runWrangler(
+						`pages deployment tail mock-deployment-id --project-name mock-project --sampling-rate ${samplingRate}`
+					)
+				).rejects.toThrow(
+					"A sampling rate must be between 0 and 1 in order to have any effect."
+				);
+			}
+		);
+
 		it("should send sampling rate filter", async ({ expect }) => {
 			api = mockTailAPIs();
 			await runWrangler(

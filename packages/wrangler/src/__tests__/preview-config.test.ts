@@ -177,6 +177,40 @@ describe("Preview configuration conversion", () => {
 		expect(JSON.stringify(result)).not.toContain("production");
 	});
 
+	test("keeps the scope of global rate limit bindings", ({ expect }) => {
+		const result = convertPreviewSettings(
+			{
+				GLOBAL_RL: {
+					type: "ratelimit",
+					namespace_id: "1001",
+					simple: { limit: 100, period: 60 },
+					scope: "global",
+				},
+				LOCAL_RL: {
+					type: "ratelimit",
+					namespace_id: "1002",
+					simple: { limit: 10, period: 60 },
+				},
+			},
+			topLevelSettings(),
+			false
+		);
+
+		expect(result.config.ratelimits).toEqual([
+			{
+				name: "GLOBAL_RL",
+				namespace_id: "1001",
+				simple: { limit: 100, period: 60 },
+				scope: "global",
+			},
+			{
+				name: "LOCAL_RL",
+				namespace_id: "1002",
+				simple: { limit: 10, period: 60 },
+			},
+		]);
+	});
+
 	test("copies OIDC token bindings, dropping an unknown alg or a missing audience", ({
 		expect,
 	}) => {

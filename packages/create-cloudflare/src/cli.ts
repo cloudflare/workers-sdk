@@ -144,14 +144,15 @@ const create = async (ctx: C3Context) => {
 };
 
 const configure = async (ctx: C3Context) => {
+	const usesCf = usesCfCli(ctx.project.path);
 	startSection(
 		`Configuring your application for Cloudflare${
-			ctx.args.experimental ? ` via \`wrangler setup\`` : ""
+			ctx.args.experimental && !usesCf ? ` via \`wrangler setup\`` : ""
 		}`,
 		"Step 2 of 3"
 	);
 
-	if (usesCfCli(ctx.project.path)) {
+	if (usesCf) {
 		await installCf();
 	} else {
 		// This is kept even in the autoconfig case because autoconfig will ultimately end up installing Wrangler anyway
@@ -159,7 +160,7 @@ const configure = async (ctx: C3Context) => {
 		await installWrangler();
 	}
 
-	if (ctx.args.experimental) {
+	if (ctx.args.experimental && !usesCf) {
 		const { npx } = detectPackageManager();
 
 		await runWranglerCommand([
@@ -173,7 +174,9 @@ const configure = async (ctx: C3Context) => {
 	} else {
 		// Note: This _must_ be called before the configure phase since
 		//       pre-existing workers assume its presence in their configure phase
-		await updateWranglerConfig(ctx);
+		if (!usesCf) {
+			await updateWranglerConfig(ctx);
+		}
 
 		const { template } = ctx;
 		if (template.configure) {

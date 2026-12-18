@@ -391,14 +391,13 @@ export function getWranglerContainerConfiguration(
 				exports: config.exports,
 				containerBuildId,
 				configPath,
+				complianceConfig: config,
 			}),
 	};
 }
 
 /**
- * Gets the local Containers that a `cloudflare.config.ts` defines. It has no
- * setting that disables them, so, as in the Vite plugin, every Durable Object
- * that references a Container runs one.
+ * Gets the local Containers that a `cloudflare.config.ts` defines.
  *
  * @param config - The loaded `cloudflare.config.ts`.
  * @param configPath - Absolute path to the `cloudflare.config.ts` file.
@@ -415,6 +414,8 @@ export function getCloudflareConfigContainerConfiguration(
 			compliance_region: resolveCfComplianceRegion(settings.complianceRegion),
 		}),
 		registryConfigureCommand: "cf containers registries create",
+		dockerUnavailableHint:
+			"To run these tests without Docker, pass `containers: false` to `cloudflareTest()`. This leaves `ctx.container` `undefined` in Durable Objects, so code that uses it will fail.",
 		planInputs: [
 			configPath,
 			settings.complianceRegion,
@@ -428,6 +429,7 @@ export function getCloudflareConfigContainerConfiguration(
 				// Like `entrypoint`, image paths are relative to the config's directory
 				root: path.dirname(configPath),
 				containerBuildId,
+				complianceRegion: settings.complianceRegion,
 			}),
 	};
 }

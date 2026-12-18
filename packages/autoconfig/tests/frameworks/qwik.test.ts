@@ -66,7 +66,7 @@ describe("Qwik", () => {
 			await configure({ packageManager, isWorkspaceRoot });
 
 			expect(cliCommand.runCommand).toHaveBeenCalledExactlyOnceWith([
-				packageManager.type === "pnpm" ? "pnpm" : packageManager.npx,
+				...packageManager.exec,
 				"qwik",
 				"add",
 				"cloudflare-workers",

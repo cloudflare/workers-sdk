@@ -157,7 +157,11 @@ function convertDurableObjectContainerImage(
 	image: DurableObjectInputImage
 ): DurableObjectContainerImage {
 	if ("reference" in image) {
-		return { image: image.reference };
+		const converted: DurableObjectContainerImage = { image: image.reference };
+		if (image.jurisdictions !== undefined) {
+			converted.jurisdictions = image.jurisdictions;
+		}
+		return converted;
 	}
 
 	const converted: DurableObjectContainerImage = {
@@ -168,6 +172,9 @@ function convertDurableObjectContainerImage(
 	}
 	if (image.buildVars !== undefined) {
 		converted.build_vars = image.buildVars;
+	}
+	if (image.jurisdictions !== undefined) {
+		converted.jurisdictions = image.jurisdictions;
 	}
 	return converted;
 }
@@ -632,6 +639,7 @@ function convertBindingsAndAssets(
 						binding: name,
 						audience: binding.audience,
 						alg: binding.alg,
+						remote: binding.dev?.remote,
 					})
 				);
 				break;
@@ -646,6 +654,7 @@ function convertBindingsAndAssets(
 								role_arn: binding.roleArn,
 								region: binding.region,
 								audience: binding.audience,
+								remote: binding.dev?.remote,
 							})
 						);
 						break;
@@ -660,6 +669,7 @@ function convertBindingsAndAssets(
 								subject: binding.subject,
 								target_url: binding.targetUrl,
 								audience: binding.audience,
+								remote: binding.dev?.remote,
 							})
 						);
 						break;
@@ -673,6 +683,7 @@ function convertBindingsAndAssets(
 								service_account_id: binding.serviceAccountId,
 								workspace_id: binding.workspaceId,
 								audience: binding.audience,
+								remote: binding.dev?.remote,
 							})
 						);
 						break;
@@ -684,6 +695,7 @@ function convertBindingsAndAssets(
 								identity_provider_id: binding.identityProviderId,
 								service_account_id: binding.serviceAccountId,
 								audience: binding.audience,
+								remote: binding.dev?.remote,
 							})
 						);
 						break;
@@ -722,11 +734,14 @@ function convertBindingsAndAssets(
 				break;
 			}
 			case "rate-limit": {
-				ratelimits.push({
-					name,
-					namespace_id: binding.namespace,
-					simple: binding.simple,
-				});
+				ratelimits.push(
+					omitUndefined({
+						name,
+						namespace_id: binding.namespace,
+						simple: binding.simple,
+						scope: binding.scope,
+					})
+				);
 				break;
 			}
 			case "r2": {

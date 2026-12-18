@@ -12,6 +12,8 @@
 		"@cloudflare/vite-plugin": "workspace:*",
 		"@cloudflare/workers-tsconfig": "workspace:*",
 		"@cloudflare/workers-types": "catalog:default",
+		"@playground/optimizer-main": "file:./packages/optimizer-main",
+		"@playground/optimizer-module": "file:./packages/optimizer-module",
 		"cf": "catalog:default",
 		"typescript": "catalog:default",
 		"vite": "catalog:default"

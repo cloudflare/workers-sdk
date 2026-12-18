@@ -152,6 +152,24 @@ describe("getFixtureShard", () => {
 		}
 	);
 
+	it("launches a native pnpm executable directly", ({ expect }) => {
+		const workspaceRoot = path.resolve(__dirname, "../../..");
+		// Node is a native executable, so it stands in for pnpm 12's binary.
+		// Launched directly, it treats the first pnpm argument as its script.
+		const result = spawnSync(
+			process.execPath,
+			["tools/test/run-fixture-shard.ts", "--shard=1/2"],
+			{
+				cwd: workspaceRoot,
+				env: { ...process.env, npm_execpath: process.execPath },
+				encoding: "utf8",
+			}
+		);
+		expect(result.status).toBe(1);
+		expect(result.stderr).toContain("Cannot find module");
+		expect(result.stderr).toMatch(/[\\/]run'/);
+	});
+
 	it("launches the dedicated fixture and rejects unknown groups", ({
 		expect,
 	}) => {
