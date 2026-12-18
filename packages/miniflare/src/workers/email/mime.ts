@@ -1,5 +1,9 @@
 import PostalMime from "postal-mime";
-import { extractEmailAddress, formatEmailAddress } from "./address";
+import {
+	assertEmailAddress,
+	extractEmailAddress,
+	formatEmailAddress,
+} from "./address";
 import { bytesToBase64 } from "./capture";
 import {
 	foldHeaderValue,
@@ -479,6 +483,10 @@ export function buildReplyFromMessageBuilder(
 	incomingMessage: Email,
 	recipient: string
 ): { raw: Uint8Array; messageId: string; sender: string } {
+	assertEmailAddress(builder.from);
+	if (builder.replyTo !== undefined) {
+		assertEmailAddress(builder.replyTo);
+	}
 	const sender = formatEmailAddress(builder.from);
 	const replyTo =
 		builder.replyTo === undefined

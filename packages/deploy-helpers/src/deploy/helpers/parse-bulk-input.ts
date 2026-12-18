@@ -1,3 +1,4 @@
+import { fstatSync } from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 import {
@@ -30,6 +31,37 @@ export function validateFileSecrets(
 		}
 	}
 	return true;
+}
+
+/**
+ * Throws a `UserError` if `input` is a `/dev/fd/<n>` path whose descriptor is
+ * closed in this process.
+ *
+ * Bash process substitution, such as `--secrets-file <(...)`, passes a
+ * `/dev/fd/<n>` path. Package-manager launchers such as `npx` and `pnpm dlx`
+ * close that descriptor before Wrangler starts, so reading the path would fail
+ * with an unhelpful `EBADF` or `ENOENT`.
+ *
+ * @param input The secrets file path as the user gave it.
+ */
+function assertFileDescriptorPathIsOpen(input: string): void {
+	const match = /^\/dev\/fd\/(\d+)$/.exec(input);
+	if (match === null || process.platform === "win32") {
+		return;
+	}
+	try {
+		fstatSync(Number(match[1]));
+	} catch (e) {
+		if ((e as NodeJS.ErrnoException).code !== "EBADF") {
+			return;
+		}
+		throw new UserError(
+			`Could not read "${input}": its file descriptor was closed before Wrangler could read it.\n` +
+				"This usually happens when Wrangler is run through a package-manager launcher such as `npx` or `pnpm dlx`, which closes the descriptor that Bash process substitution (`<(...)`) passes.\n" +
+				"Pipe the secrets in and pass `/dev/stdin` as the path instead, or write them to a file.",
+			{ telemetryMessage: "secret bulk file descriptor closed" }
+		);
+	}
 }
 
 /** Error thrown when no input is provided to parseBulkInputToObject */
@@ -87,6 +119,7 @@ export async function parseBulkInputToObject(
 
 	if (input) {
 		secretSource = "file";
+		assertFileDescriptorPathIsOpen(input);
 		const jsonFilePath = path.resolve(input);
 		const fileContent = readFileSync(jsonFilePath);
 		try {

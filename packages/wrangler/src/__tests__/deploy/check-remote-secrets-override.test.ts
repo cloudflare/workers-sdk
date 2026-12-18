@@ -219,4 +219,38 @@ describe("checkRemoteSecretsOverride", () => {
 		const result = await runCheckRemoteSecretsOverride({}, ["MY_SECRET"]);
 		expect(result.override).toBeFalsy();
 	});
+
+	it("should fetch secrets from the dispatch namespace when one is given", async ({
+		expect,
+	}) => {
+		msw.use(
+			http.get(
+				"*/accounts/:accountId/workers/scripts/:scriptName/secrets",
+				() => HttpResponse.json(createFetchResult(null, false), { status: 403 })
+			),
+			http.get(
+				"*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/secrets",
+				({ params }) => {
+					expect(params.namespace).toBe("my-namespace");
+					return HttpResponse.json(
+						createFetchResult([{ name: "MY_SECRET", type: "secret_text" }])
+					);
+				}
+			)
+		);
+
+		const checkResult = await checkRemoteSecretsOverride(
+			{
+				name: "test-script",
+				vars: { MY_SECRET: "var" },
+			} as unknown as Config,
+			"test-script",
+			"my-namespace"
+		);
+
+		assert(checkResult.override);
+		expect(checkResult.deployErrorMessage).toBe(
+			"Environment variable `MY_SECRET` conflicts with an existing remote secret. This deployment will replace the remote secret with your environment variable."
+		);
+	});
 });

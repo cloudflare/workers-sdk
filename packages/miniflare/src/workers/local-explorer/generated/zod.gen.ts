@@ -1033,6 +1033,25 @@ export const zWorkersKvNamespaceListANamespaceSKeysResponse =
 		})
 	);
 
+export const zWorkersKvNamespaceReadTheMetadataForAKeyData = z.object({
+	body: z.never().optional(),
+	path: z.object({
+		key_name: zWorkersKvKeyName,
+		namespace_id: zWorkersKvNamespaceIdentifier,
+	}),
+	query: z.never().optional(),
+});
+
+/**
+ * Read the metadata for a key response.
+ */
+export const zWorkersKvNamespaceReadTheMetadataForAKeyResponse =
+	zWorkersKvApiResponseCommon.and(
+		z.object({
+			result: zWorkersKvListMetadata.optional(),
+		})
+	);
+
 export const zWorkersKvNamespaceDeleteKeyValuePairData = z.object({
 	body: z.never().optional(),
 	path: z.object({

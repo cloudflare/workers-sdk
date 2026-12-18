@@ -1,0 +1,10 @@
+{
+	"extends": "../workers-tsconfig/tsconfig.json",
+	"compilerOptions": {
+		"target": "ES2022",
+		"lib": ["ES2022"],
+		"module": "ESNext",
+		"types": ["node"]
+	},
+	"include": ["cloudflare.config.ts", "vite.config.ts", "vitest.config.mts"]
+}

@@ -129,7 +129,6 @@ describe("findDeployablePackageNames()", () => {
 			  "@cloudflare/playground-preview-worker",
 			  "@cloudflare/quick-edit",
 			  "@cloudflare/turbo-r2-archive",
-			  "@cloudflare/workers-playground",
 			  "@cloudflare/workers-shared",
 			}
 		`);

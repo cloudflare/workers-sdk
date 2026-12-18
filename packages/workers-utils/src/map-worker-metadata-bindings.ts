@@ -416,6 +416,9 @@ export function mapWorkerMetadataBindings(
 										limit: binding.simple.limit,
 										period: binding.simple.period,
 									},
+									...(binding.scope === "global"
+										? { scope: binding.scope }
+										: {}),
 								},
 							];
 						}

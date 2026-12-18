@@ -1161,6 +1161,53 @@ test("reply: rejects invalid custom header names", async ({ expect }) => {
 	expect(await response.text()).toContain("invalid headers set");
 });
 
+test("reply: rejects an EmailAddress without a name", async ({ expect }) => {
+	const mf = new Miniflare({
+		unsafeTriggerHandlers: true,
+		workers: [
+			{
+				config: {
+					name: "",
+					compatibilityDate: "2025-03-17",
+					manifest: singleModuleManifest(dedent /* javascript */ `
+						export default {
+							fetch() {},
+							async email(message) {
+								await message.reply({
+									from: { email: "worker@example.com" },
+									subject: "Name-less sender",
+									text: "Reply body",
+								});
+							},
+						};
+					`),
+				},
+			},
+		],
+	});
+	useDispose(mf);
+
+	const response = await mf.dispatchFetch(
+		"http://localhost/cdn-cgi/local/email?from=sender@example.com&to=worker@example.com",
+		{
+			body: dedent`
+				From: sender@example.com
+				To: worker@example.com
+				Message-ID: <incoming@example.com>
+				MIME-Version: 1.0
+				Content-Type: text/plain
+
+				Incoming body.`,
+			method: "POST",
+		}
+	);
+
+	expect(response.status).toBe(500);
+	expect(await response.text()).toContain(
+		"Incorrect type for the 'name' field on 'EmailAddress'"
+	);
+});
+
 test("reply: disallowed header", async ({ expect }) => {
 	const log = new TestLog();
 	const mf = new Miniflare({
@@ -2490,6 +2537,144 @@ test("send() on a MessageBuilder returns a synthesized messageId", async ({
 		messageId: synthesizedMessageId(expect, "sender.domain"),
 	});
 });
+
+test.for(["from", "to", "cc", "bcc", "replyTo"])(
+	"send() on a MessageBuilder rejects a %s EmailAddress without a name",
+	async (field, { expect }) => {
+		const mf = useMessageBuilderMiniflare({
+			workerScript: dedent /* javascript */ `
+				export default {
+					async fetch(request, env) {
+						try {
+							await env.SEND_EMAIL.send(await request.json());
+							return new Response("sent");
+						} catch (e) {
+							return new Response(\`\${e.name}: \${e.message}\`);
+						}
+					},
+				};
+			`,
+		});
+
+		const res = await mf.dispatchFetch("http://localhost", {
+			method: "POST",
+			body: JSON.stringify({
+				from: "sender@sender.domain",
+				to: "recipient@example.com",
+				[field]: { email: "other@example.com" },
+				subject: "s",
+				text: "t",
+			}),
+		});
+
+		expect(await res.text()).toBe(
+			"TypeError: Incorrect type for the 'name' field on 'EmailAddress': the provided value is not of type 'string'."
+		);
+	}
+);
+
+test("send() on a MessageBuilder rejects an EmailAddress without an email", async ({
+	expect,
+}) => {
+	const mf = useMessageBuilderMiniflare({
+		workerScript: dedent /* javascript */ `
+			export default {
+				async fetch(request, env) {
+					try {
+						await env.SEND_EMAIL.send(await request.json());
+						return new Response("sent");
+					} catch (e) {
+						return new Response(\`\${e.name}: \${e.message}\`);
+					}
+				},
+			};
+		`,
+	});
+
+	const res = await mf.dispatchFetch("http://localhost", {
+		method: "POST",
+		body: JSON.stringify({
+			from: "sender@sender.domain",
+			to: { name: "Recipient" },
+			subject: "s",
+			text: "t",
+		}),
+	});
+
+	expect(await res.text()).toBe(
+		"TypeError: Incorrect type for the 'email' field on 'EmailAddress': the provided value is not of type 'string'."
+	);
+});
+
+test.for(["to", "cc", "bcc", "replyTo"])(
+	"send() on a MessageBuilder rejects a null %s",
+	async (field, { expect }) => {
+		const mf = useMessageBuilderMiniflare({
+			workerScript: dedent /* javascript */ `
+				export default {
+					async fetch(request, env) {
+						try {
+							await env.SEND_EMAIL.send(await request.json());
+							return new Response("sent");
+						} catch (e) {
+							return new Response(\`\${e.name}: \${e.message}\`);
+						}
+					},
+				};
+			`,
+		});
+
+		const res = await mf.dispatchFetch("http://localhost", {
+			method: "POST",
+			body: JSON.stringify({
+				from: "sender@sender.domain",
+				to: "recipient@example.com",
+				[field]: null,
+				subject: "s",
+				text: "t",
+			}),
+		});
+
+		expect(await res.text()).toBe(
+			"TypeError: Cannot initialize EmailAddress with required members from an undefined or null value."
+		);
+	}
+);
+
+test.for(["from", "replyTo"])(
+	"send() on a MessageBuilder rejects an array of addresses in %s",
+	async (field, { expect }) => {
+		const mf = useMessageBuilderMiniflare({
+			workerScript: dedent /* javascript */ `
+				export default {
+					async fetch(request, env) {
+						try {
+							await env.SEND_EMAIL.send(await request.json());
+							return new Response("sent");
+						} catch (e) {
+							return new Response(\`\${e.name}: \${e.message}\`);
+						}
+					},
+				};
+			`,
+		});
+
+		const res = await mf.dispatchFetch("http://localhost", {
+			method: "POST",
+			body: JSON.stringify({
+				from: "sender@sender.domain",
+				to: "recipient@example.com",
+				[field]: [{ name: "Other", email: "other@sender.domain" }],
+				subject: "s",
+				text: "t",
+			}),
+		});
+
+		expect(await res.text()).toBe(
+			"TypeError: Incorrect type for the 'name' field on 'EmailAddress': the provided value is not of type 'string'."
+		);
+	}
+);
 
 test("send() on a MessageBuilder larger than 1 MiB is captured without the local explorer", async ({
 	expect,

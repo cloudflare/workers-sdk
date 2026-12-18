@@ -335,7 +335,7 @@ PR review is a critical and required step in the process for landing changes. Th
 
 ## PR Previews
 
-Every PR will have an associated pre-release build for all releasable packages within the repository, powered by [pkg.pr.new](https://github.com/stackblitz-labs/pkg.pr.new). You can find links to prereleases for each package in a comment automatically posted by GitHub Actions on each opened PR ([for example](https://github.com/cloudflare/workers-sdk/pull/9492#issuecomment-2943757675)).
+PRs from branches in `cloudflare/workers-sdk` get pre-release builds powered by [pkg.pr.new](https://github.com/stackblitz-labs/pkg.pr.new). GitHub Actions posts a [comment with links to the packages](https://github.com/cloudflare/workers-sdk/pull/9492#issuecomment-2943757675) on the PR.
 
 It's also possible to generate preview builds for the applications in the repository. These aren't generated automatically because they're pretty slow CI jobs, but you can trigger preview builds by adding one of the following labels to your PR:
 
@@ -406,6 +406,10 @@ A large number of Wrangler, C3 & Vite's E2E tests don't require any authenticati
 - **Wrangler:** `pnpm test:e2e -F wrangler` or `pnpm test:e2e:wrangler`
 
   See [Wrangler E2E tests README](packages/wrangler/e2e/README.md) for more information.
+
+### Cloudflare account requirements
+
+Wrangler's OTLP remote-binding E2E test requires **Agent Tracing** to be enabled on the Cloudflare account used for testing. This applies to both the "DevProd Testing" account used by CI and personal test accounts. See the [Wrangler E2E account requirements](packages/wrangler/e2e/README.md#account-requirements) for details.
 
 ### Creating an API Token
 

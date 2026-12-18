@@ -1,25 +1,13 @@
 import { throwFetchError } from "@cloudflare/workers-utils";
 import { fetchResult, performApiFetch } from "../cfetch";
 import { requireAuth } from "../user";
+import type { Operator } from "./operators";
 import type { FetchResult } from "@cloudflare/workers-utils";
 import type { Config } from "@cloudflare/workers-utils/config";
 
-export type FlagType = "boolean" | "string" | "number" | "json";
+export type { Operator };
 
-export type Operator =
-	| "equals"
-	| "not_equals"
-	| "greater_than"
-	| "less_than"
-	| "greater_than_or_equals"
-	| "less_than_or_equals"
-	| "contains"
-	| "starts_with"
-	| "ends_with"
-	| "in"
-	| "not_in"
-	| "has"
-	| "not_has";
+export type FlagType = "boolean" | "string" | "number" | "json";
 
 export type LogicalOperator = "AND" | "OR";
 

@@ -20,6 +20,7 @@ export type PrintBindingsOptions = {
 	tailConsumers?: CfTailConsumer[];
 	streamingTailConsumers?: CfTailConsumer[];
 	containers?: ContainerApp[];
+	containersDisabled?: boolean;
 	registry?: Record<string, { debugPortAddress?: string }> | null;
 	local?: boolean;
 	isMultiWorker?: boolean;
@@ -419,14 +420,17 @@ export function printBindings(
 
 	if (oidc_tokens.length > 0) {
 		output.push(
-			...oidc_tokens.map(({ binding, audience, alg }) => {
+			...oidc_tokens.map(({ binding, audience, alg, remote }) => {
 				return {
 					name: binding,
 					type: getBindingTypeFriendlyName("oidc_token"),
 					value: alg === undefined ? audience : `${audience}, ${alg}`,
-					// No local signer yet, and a remote proxy session would issue tokens
-					// for the proxy Worker's identity, not this one's.
-					mode: getMode(),
+					// There is no local signer. A remote proxy session issues tokens
+					// for the deployed Worker's development identity.
+					mode: getMode({
+						isSimulatedLocally:
+							remote && !context.remoteBindingsDisabled ? false : undefined,
+					}),
 				};
 			})
 		);
@@ -439,8 +443,14 @@ export function printBindings(
 					name: credential.binding,
 					type: getBindingTypeFriendlyName("federated_credential"),
 					value: describeFederatedCredential(credential),
-					// Like oidc_tokens: there's no local signer.
-					mode: getMode(),
+					// Like oidc_tokens: there's no local signer, so only a remote proxy
+					// session gets credentials, for the Worker's development identity.
+					mode: getMode({
+						isSimulatedLocally:
+							credential.remote && !context.remoteBindingsDisabled
+								? false
+								: undefined,
+					}),
 				};
 			})
 		);
@@ -773,10 +783,10 @@ export function printBindings(
 
 	if (ratelimits.length > 0) {
 		output.push(
-			...ratelimits.map(({ name, simple }) => ({
+			...ratelimits.map(({ name, simple, scope }) => ({
 				name,
 				type: getBindingTypeFriendlyName("ratelimit"),
-				value: `${simple.limit} requests/${simple.period}s`,
+				value: `${simple.limit} requests/${simple.period}s${scope ? `, ${scope}` : ""}`,
 				mode: getMode({ isSimulatedLocally: true }),
 			}))
 		);
@@ -1044,20 +1054,28 @@ export function printBindings(
 	}
 
 	if (containers.length > 0 && !context.provisioning) {
-		let containersTitle = "The following containers are available:";
-		if (context.name && isMultiWorker) {
-			containersTitle = `The following containers are available from ${chalk.blue(context.name)}:`;
-		}
+		if (context.containersDisabled) {
+			log(
+				context.name && isMultiWorker
+					? `Containers from ${chalk.blue(context.name)} are disabled locally.`
+					: "Containers are disabled locally."
+			);
+		} else {
+			let containersTitle = "The following containers are available:";
+			if (context.name && isMultiWorker) {
+				containersTitle = `The following containers are available from ${chalk.blue(context.name)}:`;
+			}
 
-		log(
-			`${containersTitle}\n${containers
-				.map((container) =>
-					container.scheduling_policy === "durable_object"
-						? `- ${container.class_name ?? container.name} (durable_object)`
-						: `- ${container.name} (${container.image})`
-				)
-				.join("\n")}`
-		);
+			log(
+				`${containersTitle}\n${containers
+					.map((container) =>
+						container.scheduling_policy === "durable_object"
+							? `- ${container.class_name ?? container.name} (durable_object)`
+							: `- ${container.name} (${container.image})`
+					)
+					.join("\n")}`
+			);
+		}
 		log("");
 	}
 

@@ -9,7 +9,17 @@ import.meta.hot?.on("worker-event-received", (payload) => {
 });
 
 export default {
-	async fetch() {
+	async fetch(request) {
+		if (new URL(request.url).pathname === "/empty-response") {
+			for (let i = 0; i < 5; i++) {
+				import.meta.hot?.send(
+					"worker-event",
+					`worker-empty-response-event-data-${i}`
+				);
+			}
+			return new Response(null);
+		}
+
 		if (import.meta.hot) {
 			import.meta.hot.send("worker-event", "worker-request-event-data");
 		}
