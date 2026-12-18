@@ -109,7 +109,7 @@ test("parseHeaders should reject any rules after the first 100", ({
   `;
 
 	expect(parseHeaders(input)).toEqual({
-		rules: Array(101)
+		rules: Array(100)
 			.fill(undefined)
 			.map((_, i) => ({
 				path: "/a/" + i,
@@ -118,7 +118,7 @@ test("parseHeaders should reject any rules after the first 100", ({
 			})),
 		invalid: [
 			{
-				message: `Maximum number of rules supported is 100. Skipping remaining 100 lines of file.`,
+				message: `Maximum number of rules supported is 100. Skipping remaining 102 lines of file.`,
 			},
 		],
 	});
