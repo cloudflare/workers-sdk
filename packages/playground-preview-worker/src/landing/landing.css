@@ -4,18 +4,25 @@
 @import "tailwindcss";
 
 @theme {
-  /* Kumo's brand orange is too light for text on light surfaces. */
-  --text-color-accent: light-dark(var(--color-orange-700), var(--text-color-kumo-brand));
+	/* Kumo's brand orange is too light for text on light surfaces. */
+	--text-color-accent: light-dark(
+		var(--color-orange-700),
+		var(--text-color-kumo-brand)
+	);
 }
 
 @layer base {
-  body {
-    @apply bg-kumo-elevated text-kumo-default text-base antialiased;
-  }
+	body {
+		@apply bg-kumo-elevated text-kumo-default text-base antialiased;
+	}
 }
 
 .hero-grid {
-  background-image: radial-gradient(var(--color-kumo-line) 1px, transparent 0);
-  background-size: 20px 20px;
-  mask-image: radial-gradient(ellipse 80% 70% at 50% 40%, #000 30%, transparent);
+	background-image: radial-gradient(var(--color-kumo-line) 1px, transparent 0);
+	background-size: 20px 20px;
+	mask-image: radial-gradient(
+		ellipse 80% 70% at 50% 40%,
+		#000 30%,
+		transparent
+	);
 }
