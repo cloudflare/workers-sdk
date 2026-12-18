@@ -99,6 +99,20 @@ describe("dev log printing", () => {
 		);
 	});
 
+	test("escapes background colours, which could hide text, when keeping colours", ({
+		expect,
+	}) => {
+		const escaped = escapeTerminalControls(
+			"a \\u001b[30;40mhidden\\u001b[0m \\u001b[32mgreen\\u001b[39m",
+			{
+				preserveSgr: true,
+			}
+		);
+
+		expect(escaped).toContain("a \\u001b[30;40mhidden");
+		expect(escaped).toContain("\\u001b[32mgreen\\u001b[39m");
+	});
+
 	test("escapes styles that can hide log text, even when keeping colours", ({
 		expect,
 	}) => {

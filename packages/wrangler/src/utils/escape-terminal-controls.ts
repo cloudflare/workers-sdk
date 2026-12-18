@@ -4,9 +4,10 @@ export type EscapeTerminalControlsOptions = {
 	 * emits, such as `ESC[32m`, as they are.
 	 *
 	 * Use this for text that the runtime has already formatted with colours,
-	 * where the sequences are not part of the logged data. Only plain colours and
-	 * text styles are kept: styles that can hide text (such as conceal) and every
-	 * other terminal control are still escaped.
+	 * where the sequences are not part of the logged data. Only text styles and
+	 * the standard foreground colours are kept: background colours (which could
+	 * hide text by matching the foreground), conceal and every other terminal
+	 * control are still escaped.
 	 */
 	preserveSgr?: boolean;
 };
@@ -15,10 +16,10 @@ export type EscapeTerminalControlsOptions = {
 const SGR_SEQUENCE = /(\u001b\[[0-9;]*m)/;
 
 /**
- * Whether an SGR parameter is a plain style or colour: reset, bold, dim, italic,
- * underline, reverse, strikethrough, their resets, and the 16 standard
- * foreground and background colours. Conceal (8), blink, and extended colours
- * are not.
+ * Whether an SGR parameter is a plain style or foreground colour: reset, bold,
+ * dim, italic, underline, reverse, strikethrough, their resets, and the 16
+ * standard foreground colours. Background colours, conceal (8), blink, and
+ * extended colours are not.
  */
 function isPlainSgrParameter(parameter: string): boolean {
 	if (parameter === "") {
@@ -34,10 +35,7 @@ function isPlainSgrParameter(parameter: string): boolean {
 		code === 29 ||
 		(code >= 30 && code <= 37) ||
 		code === 39 ||
-		(code >= 40 && code <= 47) ||
-		code === 49 ||
-		(code >= 90 && code <= 97) ||
-		(code >= 100 && code <= 107)
+		(code >= 90 && code <= 97)
 	);
 }
 
