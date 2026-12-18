@@ -181,6 +181,11 @@ function CommandRow({ command }: { command: string }): JSX.Element {
 	);
 }
 
+/**
+ * Agent prompt card. The "Copy prompt" button and its coding agent icons follow
+ * the "Copy prompt" button on the Cloudflare Docs homepage
+ * (https://developers.cloudflare.com/).
+ */
 function AgentPrompt(): JSX.Element {
 	const {
 		copy: copyPrompt,
