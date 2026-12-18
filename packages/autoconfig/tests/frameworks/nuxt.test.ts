@@ -73,7 +73,7 @@ describe("Nuxt", () => {
 			workerConfig: { entrypoint: "#server-entry" },
 		});
 		expect(installCloudflareVitePlugin).toHaveBeenCalledWith(
-			expect.objectContaining({ version: "^2.0.0-rc.0" })
+			expect.objectContaining({ version: "^2.0.0" })
 		);
 		expect(readFileSync("tsconfig.json", "utf8")).toMatchInlineSnapshot(`
 			"{

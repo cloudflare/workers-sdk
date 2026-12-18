@@ -136,10 +136,7 @@ function getUserRequest(
 	// https://developers.cloudflare.com/fundamentals/reference/http-request-headers/#accept-encoding
 	request.headers.set("Accept-Encoding", "br, gzip");
 
-	const secFetchMode = request.headers.get(CoreHeaders.SEC_FETCH_MODE);
-	if (secFetchMode) {
-		request.headers.set("Sec-Fetch-Mode", secFetchMode);
-	}
+	// eslint-disable-next-line @typescript-eslint/no-deprecated -- Strip the internal header still sent by older integrations.
 	request.headers.delete(CoreHeaders.SEC_FETCH_MODE);
 
 	if (rewriteHeadersFromOriginalUrl) {

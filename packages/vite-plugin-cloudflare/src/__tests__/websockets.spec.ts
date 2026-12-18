@@ -739,6 +739,42 @@ describe("handleWebSocket", () => {
 		expect(raw).not.toContain("<h1>login page</h1>");
 	});
 
+	test.for([204, 205, 304])(
+		"sends the Worker's bodyless %s response and closes the upgrade socket",
+		async (status, { expect }) => {
+			startMiniflare(`export default {
+				fetch() {
+					return new Response(null, {
+						status: ${status},
+						headers: { Location: "/target", "x-worker-response": "bodyless" },
+					});
+				}
+			}`);
+			await listen();
+
+			const socket = await connect();
+			const closed = once(socket, "close");
+			socket.write(
+				"GET / HTTP/1.1\r\n" +
+					`Host: 127.0.0.1:${port}\r\n` +
+					"Upgrade: websocket\r\n" +
+					"Connection: Upgrade\r\n" +
+					"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
+					"Sec-WebSocket-Version: 13\r\n\r\n"
+			);
+			const raw = await text(socket);
+			await closed;
+			const [headers, body] = raw.split("\r\n\r\n", 2);
+			expect(headers).toMatch(new RegExp(`^HTTP/1\\.1 ${status} `));
+			expect(headers).toContain("\r\nlocation: /target");
+			expect(headers).toContain("\r\nx-worker-response: bodyless");
+			expect(headers).toMatch(/\r\nconnection: close(\r\n|$)/i);
+			expect(body).toBe("");
+			expect(socket.destroyed).toBe(true);
+			expect((await fetch(`http://127.0.0.1:${port}/`)).status).toBe(200);
+		}
+	);
+
 	test("reports the Worker's compressed 401 as an unexpected response to a WebSocket client", async ({
 		expect,
 	}) => {

@@ -131,7 +131,7 @@ describe("deploy", () => {
 			let customDomainRequests = 0;
 			msw.use(
 				http.get(
-					"*/accounts/:accountId/workers/services/:serviceName/environments/:serviceEnvironment/routes",
+					"*/accounts/:accountId/workers/scripts/:serviceName/routes",
 					() => {
 						routeRequests++;
 						return HttpResponse.json({}, { status: 403 });

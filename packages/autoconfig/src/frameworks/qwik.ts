@@ -6,6 +6,7 @@ import {
 	runCommand,
 } from "@cloudflare/cli-shared-helpers/command";
 import { spinner } from "@cloudflare/cli-shared-helpers/interactive";
+import { installPackages } from "@cloudflare/cli-shared-helpers/packages";
 import { transformFile } from "@cloudflare/shared-ast-primitives";
 import * as recast from "recast";
 import * as typescriptParser from "recast/parsers/typescript";
@@ -22,14 +23,12 @@ export class Qwik extends Framework {
 		projectPath,
 		dryRun,
 		packageManager,
+		isWorkspaceRoot,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		if (!dryRun) {
 			// Add the workers integration
 			const cmd = [
-				// For some reason `pnpx qwik add` fails for qwik so we use `pnpm qwik add` instead.
-				packageManager.type === "pnpm"
-					? packageManager.type
-					: packageManager.npx,
+				...packageManager.exec,
 				"qwik",
 				"add",
 				"cloudflare-workers",
@@ -38,10 +37,20 @@ export class Qwik extends Framework {
 			endSection(`Running ${quoteShellArgs(cmd)}`);
 			await runCommand(cmd);
 
+			// Qwik's starter uses TypeScript 5.4, which cannot compile Workers
+			// types v5. Reinstall the adapter's compatible types after setup.
+			// Keep the range in sync with packages/create-cloudflare/templates/qwik/workers/c3.ts.
+			await installPackages(
+				packageManager.type,
+				["@cloudflare/workers-types@^4.20251228.0"],
+				{ cwd: projectPath, dev: true, isWorkspaceRoot }
+			);
+
 			addBindingsProxy(projectPath);
 		}
 		return {
 			buildTool: "wrangler",
+			createsWranglerConfig: true,
 			workerConfig: {
 				entrypoint: "./dist/_worker.js",
 				compatibilityFlags: ["global_fetch_strictly_public"],

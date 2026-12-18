@@ -8,6 +8,7 @@ import * as recast from "recast";
 import { Framework } from "./framework-class";
 import { isPackageInstalled } from "./utils/packages";
 import { installCloudflareVitePlugin } from "./utils/vite-plugin";
+import { WRANGLER_VITE_PLUGIN_VERSION_RANGE } from "./utils/vite-plugin-version";
 import type {
 	ConfigurationOptions,
 	ConfigurationResults,
@@ -58,6 +59,7 @@ export class Vike extends Framework {
 				packageManager: packageManager.type,
 				isWorkspaceRoot,
 				projectPath,
+				version: WRANGLER_VITE_PLUGIN_VERSION_RANGE,
 			});
 
 			addVikePhotonToConfigFile(projectPath);

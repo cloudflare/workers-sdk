@@ -8,7 +8,10 @@ import {
 	hasViteConfig,
 } from "./utils/vite-config";
 import { installCloudflareVitePlugin } from "./utils/vite-plugin";
-import { CF_VITE_PLUGIN_VERSION_RANGE } from "./utils/vite-plugin-version";
+import {
+	CF_VITE_PLUGIN_VERSION_RANGE,
+	WRANGLER_VITE_PLUGIN_VERSION_RANGE,
+} from "./utils/vite-plugin-version";
 import type { AutoConfigTarget } from "../context";
 import type {
 	ConfigurationOptions,
@@ -50,7 +53,10 @@ export class Vite extends Framework {
 				packageManager: packageManager.type,
 				isWorkspaceRoot,
 				projectPath,
-				version: target === "cf" ? CF_VITE_PLUGIN_VERSION_RANGE : undefined,
+				version:
+					target === "cf"
+						? CF_VITE_PLUGIN_VERSION_RANGE
+						: WRANGLER_VITE_PLUGIN_VERSION_RANGE,
 			});
 
 			if (hasViteConfig(projectPath)) {

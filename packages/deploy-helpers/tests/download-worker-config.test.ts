@@ -24,7 +24,7 @@ describe("fetchWorkerConfig", () => {
 		if (resource.endsWith("/schedules")) {
 			return { schedules: [] };
 		}
-		return { script: hasScript ? {} : null };
+		return { default_environment: { script: hasScript ? {} : null } };
 	});
 
 	beforeEach(() => {

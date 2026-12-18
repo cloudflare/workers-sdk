@@ -18,9 +18,9 @@ import {
 	removeDir,
 	removeDirSync,
 } from "@cloudflare/workers-utils";
+import { fetch } from "@cloudflare/workers-utils/http-transport";
 import ci from "ci-info";
 import { install as rosieInstall, agents as rosieAgents } from "rosie-skills";
-import { fetch } from "undici";
 import { confirm } from "./dialogs";
 import { logger } from "./logger";
 import { sendMetricsEvent } from "./metrics";

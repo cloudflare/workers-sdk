@@ -32,7 +32,6 @@ test("puts the Build Output directories in the resolved config that other plugin
 				cloudflare({ inspectorPort: false, persistState: false }),
 			],
 		},
-		// `serve` rather than `build`, which would clean the shared fixture's Build Output
 		"serve"
 	);
 

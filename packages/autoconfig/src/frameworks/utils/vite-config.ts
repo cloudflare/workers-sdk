@@ -126,7 +126,8 @@ export function checkIfViteConfigUsesCloudflarePlugin(
 			const pluginsProp = configObject.properties.findLast((prop) =>
 				isPluginsProp(prop)
 			);
-			if (!pluginsProp || !t.ArrayExpression.check(pluginsProp.value)) {
+			const plugins = getPluginsArray(pluginsProp?.value, n);
+			if (!pluginsProp || !plugins) {
 				context?.logger.debug(
 					`Vite config does not have a valid plugins array. Skipping Cloudflare plugin check.`
 				);
@@ -142,7 +143,7 @@ export function checkIfViteConfigUsesCloudflarePlugin(
 
 			const configScope = n.get("arguments", 0).scope;
 			if (
-				pluginsProp.value.elements.some(
+				plugins.elements.some(
 					(el) =>
 						isDeferredCloudflarePlugin(el) ||
 						(el?.type === "CallExpression" &&
@@ -170,6 +171,43 @@ function lookupBinding(scope: recast.types.NodePath["scope"], name: string) {
 		if (current.declares(name)) {
 			return current;
 		}
+	}
+}
+
+/**
+ * Returns the plugins array to edit: `value` itself when it is an array literal, or the array returned by a `lazyPlugins(() => [...])` callback imported from `vite-plus`.
+ * Returns `undefined` for anything else.
+ *
+ * @param value The value of the `plugins` property in the config object.
+ * @param config The path of the `defineConfig(...)` call. A `lazyPlugins` callback is only accepted when this call is the config's default export.
+ */
+function getPluginsArray(
+	value: types.namedTypes.ObjectProperty["value"] | undefined,
+	config: InstanceType<
+		typeof recast.types.NodePath<types.namedTypes.CallExpression>
+	>
+) {
+	if (value?.type !== "CallExpression" || value.callee.type !== "Identifier") {
+		return t.ArrayExpression.check(value) ? value : undefined;
+	}
+	const [callback] = value.arguments;
+	if (
+		value.arguments.length !== 1 ||
+		callback?.type !== "ArrowFunctionExpression" ||
+		callback.params.length !== 0 ||
+		callback.body.type !== "ArrayExpression"
+	) {
+		return;
+	}
+	const { name } = value.callee;
+	const program: unknown = config.scope?.node;
+	if (
+		t.Program.check(program) &&
+		getExportedViteCall(program) === config.node &&
+		getImportedNames(program, ["vite-plus"], "lazyPlugins").has(name) &&
+		!hasMultipleConfigReturns(config.node.arguments[0])
+	) {
+		return callback.body;
 	}
 }
 
@@ -478,6 +516,18 @@ function getImportedNames(
 	);
 }
 
+function unwrapTypeScriptExpression(expression?: types.ASTNode | null) {
+	while (
+		t.TSAsExpression.check(expression) ||
+		t.TSSatisfiesExpression.check(expression) ||
+		t.TSTypeAssertion.check(expression) ||
+		t.TSNonNullExpression.check(expression)
+	) {
+		expression = expression.expression;
+	}
+	return expression;
+}
+
 function getExportedViteCall(program: types.namedTypes.Program) {
 	const names = getImportedNames(
 		program,
@@ -487,14 +537,36 @@ function getExportedViteCall(program: types.namedTypes.Program) {
 	const exported = program.body.find((statement) =>
 		t.ExportDefaultDeclaration.check(statement)
 	);
-	let expression = exported?.declaration;
-	while (
-		t.TSAsExpression.check(expression) ||
-		t.TSSatisfiesExpression.check(expression) ||
-		t.TSTypeAssertion.check(expression) ||
-		t.TSNonNullExpression.check(expression)
-	) {
-		expression = expression.expression;
+	let expression = unwrapTypeScriptExpression(exported?.declaration);
+	if (t.Identifier.check(expression)) {
+		const name = expression.name;
+		let occurrences = 0;
+		recast.types.visit(program, {
+			visitIdentifier(n) {
+				if (n.node.name === name && isReference(n)) {
+					occurrences++;
+				}
+				this.traverse(n);
+			},
+		});
+		if (occurrences !== 2) {
+			return;
+		}
+		const declarator = program.body
+			.flatMap((statement) =>
+				t.VariableDeclaration.check(statement) && statement.kind === "const"
+					? statement.declarations
+					: []
+			)
+			.find(
+				(declaration) =>
+					t.VariableDeclarator.check(declaration) &&
+					t.Identifier.check(declaration.id) &&
+					declaration.id.name === name
+			);
+		expression = t.VariableDeclarator.check(declarator)
+			? unwrapTypeScriptExpression(declarator.init)
+			: undefined;
 	}
 	if (
 		t.CallExpression.check(expression) &&
@@ -503,16 +575,48 @@ function getExportedViteCall(program: types.namedTypes.Program) {
 	) {
 		return expression;
 	}
-	throw unsupportedViteConfig();
 }
 
-function validateViteCallback(config: types.ASTNode): void {
+function isReference(n: recast.types.NodePath<types.namedTypes.Identifier>) {
+	const parent: types.ASTNode = n.parent.node;
+	const { name } = n.node;
+	if (
+		(n.name === "key" &&
+			!("shorthand" in parent && parent.shorthand) &&
+			(getStaticPropertyName(parent) === name ||
+				((t.ClassProperty.check(parent) || t.ClassMethod.check(parent)) &&
+					!parent.computed))) ||
+		(n.name === "property" &&
+			t.MemberExpression.check(parent) &&
+			!parent.computed)
+	) {
+		return false;
+	}
+	const scope = lookupBinding(n.scope, name);
+	if (!t.Function.check(scope?.node)) {
+		return true;
+	}
+	const childField = (child: recast.types.NodePath) => {
+		while (child.parentPath !== scope.path) {
+			child = child.parentPath;
+		}
+		return child.name;
+	};
+	const bindings: recast.types.NodePath[] = scope.getBindings()[name];
+	// Recast includes computed method keys in the method's scope.
+	return (
+		childField(n) === "key" ||
+		bindings.some((binding) => childField(binding) !== "params")
+	);
+}
+
+function hasMultipleConfigReturns(config: types.ASTNode): boolean {
+	let returnCount = 0;
 	if (
 		(t.ArrowFunctionExpression.check(config) ||
 			t.FunctionExpression.check(config)) &&
 		t.BlockStatement.check(config.body)
 	) {
-		let returnCount = 0;
 		recast.visit(config.body, {
 			visitFunction() {
 				return false;
@@ -522,13 +626,8 @@ function validateViteCallback(config: types.ASTNode): void {
 				return false;
 			},
 		});
-		if (returnCount > 1) {
-			throw new UserError(
-				"Cannot modify Vite config: the config callback has multiple return paths. Return a single config object or add the Cloudflare plugin manually.",
-				{ telemetryMessage: "autoconfig vite config object unsupported" }
-			);
-		}
 	}
+	return returnCount > 1;
 }
 
 /** Rejects explicitly CommonJS Vite configs before a framework installs the ESM-only plugin. */
@@ -576,7 +675,15 @@ function renderViteConfig(
 			if (plainVite) {
 				programScope = n.scope;
 				exportedCall = getExportedViteCall(n.node);
-				validateViteCallback(exportedCall.arguments[0]);
+				if (!exportedCall) {
+					throw unsupportedViteConfig();
+				}
+				if (hasMultipleConfigReturns(exportedCall.arguments[0])) {
+					throw new UserError(
+						"Cannot modify Vite config: the config callback has multiple return paths. Return a single config object or add the Cloudflare plugin manually.",
+						{ telemetryMessage: "autoconfig vite config object unsupported" }
+					);
+				}
 			}
 			// Add an import of the @cloudflare/vite-plugin
 			// ```
@@ -760,7 +867,8 @@ function renderViteConfig(
 				);
 				configObject.properties.push(pluginsProp);
 			}
-			if (!pluginsProp || !t.ArrayExpression.check(pluginsProp.value)) {
+			const plugins = getPluginsArray(pluginsProp?.value, n);
+			if (!pluginsProp || !plugins) {
 				throw new UserError(
 					dedent`
 					Cannot modify Vite config: could not find a valid plugins array.
@@ -792,7 +900,7 @@ function renderViteConfig(
 
 			// Only add the Cloudflare plugin if it's not already present
 			if (
-				!pluginsProp.value.elements.some(
+				!plugins.elements.some(
 					(el) =>
 						isDeferredCloudflarePlugin(el) ||
 						(!deferPluginImport &&
@@ -827,7 +935,7 @@ function renderViteConfig(
 							: []),
 					]
 				);
-				pluginsProp.value.elements.push(
+				plugins.elements.push(
 					deferPluginImport
 						? deferCloudflarePlugin(plugin, pluginCall)
 						: pluginCall
@@ -840,7 +948,7 @@ function renderViteConfig(
 			];
 
 			// Remove incompatible plugins
-			pluginsProp.value.elements = pluginsProp.value.elements.filter((el) => {
+			plugins.elements = plugins.elements.filter((el) => {
 				if (
 					el?.type === "CallExpression" &&
 					el.callee.type === "Identifier" &&

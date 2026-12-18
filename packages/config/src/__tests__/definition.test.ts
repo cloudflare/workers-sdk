@@ -86,33 +86,39 @@ it("preserves JSDoc for define helper fields", ({ expect }) => {
 		expect(languageService.getSemanticDiagnostics(testFilePath)).toEqual([]);
 
 		for (const [marker, expectedDocumentation] of [
-			['name: "inline-worker"', "The name of your Worker."],
+			['name: "inline-worker"', "The name of the Worker."],
 			[
 				'compatibilityDate: "2026-09-25"',
-				"which version of the Workers runtime is used.",
+				"The Worker gets the runtime behavior changes made",
 			],
 			[
 				'value: "inline-message"',
 				"The string value made available to the Worker.",
 			],
-			['storage: "sqlite"', "Selects the SQLite-backed storage engine"],
-			['name: "inline-container"', "Name of the application."],
+			['storage: "sqlite"', "The SQLite storage backend"],
+			['name: "inline-container"', "The name of the Container application."],
 			[
 				'image: { dockerfile: "./inline.Dockerfile" }',
-				"The image to build or deploy.",
+				"The image that the application's instances run.",
 			],
-			['dockerfile: "./inline.Dockerfile"', "The path to a Dockerfile."],
-			['name: "standalone-worker"', "The name of your Worker."],
-			['name: "standalone-container"', "Name of the application."],
+			[
+				'dockerfile: "./inline.Dockerfile"',
+				"The path to the Dockerfile to build.",
+			],
+			['name: "standalone-worker"', "The name of the Worker."],
+			[
+				'name: "standalone-container"',
+				"The name of the Container application.",
+			],
 			[
 				'image: { dockerfile: "./Dockerfile" }',
-				"The image to build or deploy.",
+				"The image that the application's instances run.",
 			],
-			['dockerfile: "./Dockerfile"', "The path to a Dockerfile."],
-			['name: "factory-worker"', "The name of your Worker."],
-			['name: "async-factory-worker"', "The name of your Worker."],
-			['name: "nested-async-worker"', "The name of your Worker."],
-			['name: "async-standalone-worker"', "The name of your Worker."],
+			['dockerfile: "./Dockerfile"', "The path to the Dockerfile to build."],
+			['name: "factory-worker"', "The name of the Worker."],
+			['name: "async-factory-worker"', "The name of the Worker."],
+			['name: "nested-async-worker"', "The name of the Worker."],
+			['name: "async-standalone-worker"', "The name of the Worker."],
 		] as const) {
 			const info = languageService.getQuickInfoAtPosition(
 				testFilePath,

@@ -47,6 +47,9 @@ describe("autoconfig details - confirmAutoConfigDetails()", () => {
 				    "dlx": [
 				      "npx",
 				    ],
+				    "exec": [
+				      "npx",
+				    ],
 				    "lockFiles": [
 				      "package-lock.json",
 				    ],
@@ -133,6 +136,9 @@ describe("autoconfig details - confirmAutoConfigDetails()", () => {
 				    "dlx": [
 				      "npx",
 				    ],
+				    "exec": [
+				      "npx",
+				    ],
 				    "lockFiles": [
 				      "package-lock.json",
 				    ],
@@ -186,6 +192,9 @@ describe("autoconfig details - confirmAutoConfigDetails()", () => {
 				  "outputDir": "",
 				  "packageManager": {
 				    "dlx": [
+				      "npx",
+				    ],
+				    "exec": [
 				      "npx",
 				    ],
 				    "lockFiles": [
@@ -305,6 +314,9 @@ describe("autoconfig details - confirmAutoConfigDetails()", () => {
 				  "outputDir": "./public",
 				  "packageManager": {
 				    "dlx": [
+				      "npx",
+				    ],
+				    "exec": [
 				      "npx",
 				    ],
 				    "lockFiles": [

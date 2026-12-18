@@ -4,6 +4,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	realpathSync,
+	unlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,6 +21,11 @@ const packages = {
 	"packages/vite-plugin-cloudflare": "@cloudflare/vite-plugin",
 	"packages/vitest-plugin": "@cloudflare/vitest-plugin",
 };
+
+const trackedRuntimeTests = [
+	"packages/miniflare/test/existing.spec.ts",
+	"packages/wrangler/src/__tests__/existing.test.ts",
+];
 
 interface Task {
 	taskId: string;
@@ -112,6 +118,10 @@ describe("Turbo test cache inputs", () => {
 			path.join(root, "fixtures/shared/src/helper.ts"),
 			"export {};\n"
 		);
+		for (const file of trackedRuntimeTests) {
+			mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+			writeFileSync(path.join(root, file), "export {};\n");
+		}
 		// A HEAD commit is required for Turbo to use Git rather than its fallback.
 		const index = spawnSync("git", ["add", "."], {
 			cwd: root,
@@ -213,6 +223,35 @@ describe("Turbo test cache inputs", () => {
 			expect(hashes(after, "build")).toEqual(hashes(before, "build"));
 			expect(hashes(after, "test:e2e")["create-cloudflare#test:e2e"]).not.toBe(
 				hashes(before, "test:e2e")["create-cloudflare#test:e2e"]
+			);
+		}
+	);
+
+	// Tools tests check the Wrangler and Miniflare shard estimates and
+	// partitions against these packages' test files.
+	it.for([
+		"packages/miniflare/test/new.spec.ts",
+		"packages/wrangler/src/__tests__/new.test.ts",
+		"packages/wrangler/vitest.config.mts",
+	])("invalidates Tools tests when %s is added", (file, { expect }) => {
+		const before = plan();
+		mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+		writeFileSync(path.join(root, file), "export {};\n");
+		const after = plan();
+		expect(hashes(after, "test:ci")["@cloudflare/tools#test:ci"]).not.toBe(
+			hashes(before, "test:ci")["@cloudflare/tools#test:ci"]
+		);
+	});
+
+	// Deleting a file is what leaves a stale shard estimate behind.
+	it.for(trackedRuntimeTests)(
+		"invalidates Tools tests when %s is deleted",
+		(file, { expect }) => {
+			const before = plan();
+			unlinkSync(path.join(root, file));
+			const after = plan();
+			expect(hashes(after, "test:ci")["@cloudflare/tools#test:ci"]).not.toBe(
+				hashes(before, "test:ci")["@cloudflare/tools#test:ci"]
 			);
 		}
 	);

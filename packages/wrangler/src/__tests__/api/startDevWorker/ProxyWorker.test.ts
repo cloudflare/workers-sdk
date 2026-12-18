@@ -2,9 +2,12 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { runInNewContext } from "node:vm";
 import { transformSync } from "esbuild";
+import { Request } from "undici";
 import { describe, it, vi } from "vitest";
 import proxyWorkerPath from "worker:startDevWorker/ProxyWorker";
 import type { ProxyWorkerIncomingRequestBody } from "../../../api/startDevWorker/events";
+
+vi.unmock("undici");
 
 // Load the bundled Worker so its runtime types do not leak into Node's globals.
 const proxyWorkerCode = transformSync(readFileSync(proxyWorkerPath, "utf8"), {
@@ -13,12 +16,138 @@ const proxyWorkerCode = transformSync(readFileSync(proxyWorkerPath, "utf8"), {
 type ProxyWorkerModule = {
 	ProxyWorker: new (
 		state: { getWebSockets(): never[] },
-		env: { PROXY_CONTROLLER_AUTH_SECRET: string }
+		env: {
+			PROXY_CONTROLLER_AUTH_SECRET: string;
+			LOCAL_SERVER_HOSTNAME: string;
+		}
 	) => {
 		fetch(request: Request): Response | Promise<Response>;
+		requestQueue: Map<Request, unknown>;
 		requestRetryQueue: Map<Request, unknown>;
 	};
 };
+
+function createProxyWorker(
+	userWorkerFetch: typeof globalThis.fetch,
+	serverHostname = "localhost"
+) {
+	const workerModule = { exports: {} };
+	runInNewContext(proxyWorkerCode, {
+		module: workerModule,
+		exports: workerModule.exports,
+		require: createRequire(import.meta.url),
+		fetch: userWorkerFetch,
+		Request,
+		Response: class extends Response {
+			constructor(...args: ConstructorParameters<typeof Response>) {
+				super(...args);
+				Object.assign(this.headers, {
+					getAll: () => this.headers.getSetCookie(),
+				});
+			}
+		},
+		URL,
+		setTimeout,
+		// Node's Headers lacks the Workers getAll() method used by the proxy.
+		Headers: class extends Headers {
+			getAll() {
+				return this.getSetCookie();
+			}
+		},
+	});
+	const { ProxyWorker } = workerModule.exports as ProxyWorkerModule;
+
+	const secret = "proxy-controller-secret";
+	const proxy = new ProxyWorker(
+		{ getWebSockets: () => [] },
+		{
+			PROXY_CONTROLLER_AUTH_SECRET: secret,
+			LOCAL_SERVER_HOSTNAME: serverHostname,
+		}
+	);
+	function send(event: ProxyWorkerIncomingRequestBody) {
+		return proxy.fetch(
+			Object.assign(
+				new Request("http://controller", {
+					headers: { Authorization: secret },
+				}),
+				{ cf: { hostMetadata: event } }
+			)
+		);
+	}
+	return { proxy, send };
+}
+
+describe("ProxyWorker remote preview listener validation", () => {
+	it.for([
+		{ hostname: "192.168.1.2", status: 200 },
+		{ hostname: "[2001:db8::1]", status: 200 },
+		{ hostname: "attacker.example", status: 403 },
+	])(
+		"validates Host $hostname on an IPv6 wildcard listener",
+		async ({ hostname, status }, { expect }) => {
+			const userWorkerFetch = vi
+				.fn<typeof globalThis.fetch>()
+				.mockResolvedValue(new Response("ok"));
+			const { proxy, send } = createProxyWorker(userWorkerFetch, "::");
+			await send({
+				type: "play",
+				proxyData: {
+					userWorkerUrl: {
+						protocol: "https:",
+						hostname: "preview.example",
+						port: "443",
+					},
+					headers: { "cf-workers-preview-token": "preview-token" },
+				},
+			});
+			const origin = `http://${hostname}:8787`;
+			const response = await proxy.fetch(
+				new Request(`${origin}/state`, {
+					headers: { Host: `${hostname}:8787`, Origin: origin },
+				})
+			);
+			expect(response.status).toBe(status);
+			expect(userWorkerFetch).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
+		}
+	);
+});
+
+describe("ProxyWorker programmatic authentication", () => {
+	it.for([null, "", "Bearer app-token"])(
+		"restores programmatic Authorization %s before forwarding",
+		async (authorization, { expect }) => {
+			const userWorkerFetch = vi
+				.fn<typeof globalThis.fetch>()
+				.mockResolvedValue(new Response("ok"));
+			const { proxy, send } = createProxyWorker(userWorkerFetch);
+			await send({
+				type: "play",
+				proxyData: {
+					userWorkerUrl: {
+						protocol: "https:",
+						hostname: "preview.example",
+						port: "443",
+					},
+					headers: { "cf-workers-preview-token": "preview-token" },
+				},
+			});
+			const response = await proxy.fetch(
+				new Request("http://worker.example/", {
+					headers: {
+						Origin: "https://frontend.example",
+						Authorization: `Wrangler-Proxy proxy-controller-secret ${JSON.stringify(authorization)}`,
+					},
+				})
+			);
+			expect(response.status).toBe(200);
+			const [, forwarded] = userWorkerFetch.mock.calls[0];
+			expect(new Headers(forwarded?.headers).get("Authorization")).toBe(
+				authorization
+			);
+		}
+	);
+});
 
 describe("ProxyWorker reload retries", () => {
 	it.for(["before", "after"] as const)(
@@ -29,47 +158,7 @@ describe("ProxyWorker reload retries", () => {
 				.fn<typeof globalThis.fetch>()
 				.mockReturnValueOnce(oldRequest.promise)
 				.mockResolvedValue(new Response("replacement worker"));
-			const workerModule = { exports: {} };
-			runInNewContext(proxyWorkerCode, {
-				module: workerModule,
-				exports: workerModule.exports,
-				require: createRequire(import.meta.url),
-				fetch: userWorkerFetch,
-				Request,
-				Response: class extends Response {
-					constructor(...args: ConstructorParameters<typeof Response>) {
-						super(...args);
-						Object.assign(this.headers, {
-							getAll: () => this.headers.getSetCookie(),
-						});
-					}
-				},
-				URL,
-				setTimeout,
-				// Node's Headers lacks the Workers getAll() method used by the proxy.
-				Headers: class extends Headers {
-					getAll() {
-						return this.getSetCookie();
-					}
-				},
-			});
-			const { ProxyWorker } = workerModule.exports as ProxyWorkerModule;
-
-			const secret = "proxy-controller-secret";
-			const proxy = new ProxyWorker(
-				{ getWebSockets: () => [] },
-				{ PROXY_CONTROLLER_AUTH_SECRET: secret }
-			);
-			function send(event: ProxyWorkerIncomingRequestBody) {
-				return proxy.fetch(
-					Object.assign(
-						new Request("http://controller", {
-							headers: { Authorization: secret },
-						}),
-						{ cf: { hostMetadata: event } }
-					)
-				);
-			}
+			const { proxy, send } = createProxyWorker(userWorkerFetch);
 			const oldOrigin = {
 				protocol: "http:",
 				hostname: "localhost",
@@ -116,4 +205,40 @@ describe("ProxyWorker reload retries", () => {
 			expect(await (await response).text()).toBe("replacement worker");
 		}
 	);
+});
+
+describe("ProxyWorker remote preview queue", () => {
+	it("validates requests queued before remote preview is ready", async ({
+		expect,
+	}) => {
+		const userWorkerFetch = vi.fn<typeof globalThis.fetch>();
+		const { proxy, send } = createProxyWorker(userWorkerFetch);
+		await send({ type: "pause" });
+		const request = new Request("http://localhost:8787/write", {
+			method: "POST",
+			headers: { Host: "localhost:8787", Origin: "https://attacker.example" },
+			body: "attacker",
+		});
+		const response = proxy.fetch(request);
+		expect(proxy.requestQueue.has(request)).toBe(true);
+		expect(userWorkerFetch).not.toHaveBeenCalled();
+
+		await send({
+			type: "play",
+			proxyData: {
+				userWorkerUrl: {
+					protocol: "https:",
+					hostname: "preview.example",
+					port: "443",
+				},
+				headers: {
+					"cf-workers-preview-token": "preview-token",
+					Cookie: "CF_Authorization=access-token",
+				},
+			},
+		});
+		expect((await response).status).toBe(403);
+		expect(proxy.requestQueue.size).toBe(0);
+		expect(userWorkerFetch).not.toHaveBeenCalled();
+	});
 });

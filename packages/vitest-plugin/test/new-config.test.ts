@@ -604,6 +604,27 @@ describe("validation", () => {
 		);
 	});
 
+	test("rejects `containers` without `config`", async ({
+		expect,
+		seed,
+		vitestRun,
+	}) => {
+		await seed({
+			"vitest.config.mts": vitestConfig({
+				wrangler: { configPath: "./wrangler.jsonc" },
+				containers: false,
+			}),
+			"index.test.ts": "",
+		});
+
+		const result = await vitestRun();
+
+		expect(await result.exitCode).toBe(1);
+		expect(result.stderr).toMatch(
+			"`containers` can only be used with `config`. To turn off local Containers with a Wrangler configuration file, set `dev.enable_containers` to `false` in it."
+		);
+	});
+
 	test("reports a missing cloudflare.config.ts", async ({
 		expect,
 		seed,

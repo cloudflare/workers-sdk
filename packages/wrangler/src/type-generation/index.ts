@@ -38,12 +38,14 @@ import {
 	validateEnvInterfaceNames,
 } from "./helpers";
 import { K2_PRODUCER_TYPE } from "./k2";
+import { OTLP_BINDING_TYPE } from "./otlp";
 import { fetchPipelineTypes } from "./pipeline-schema";
 import { generateRuntimeTypes } from "./runtime";
 import { logRuntimeTypesMessage } from "./runtime/log-runtime-types-message";
 import type { Entry } from "@cloudflare/workers-utils";
 import type {
 	Config,
+	FederatedCredentialProvider,
 	RawConfig,
 	RawEnvironment,
 	Rule,
@@ -2998,6 +3000,28 @@ function collectCoreBindings(
 			addBinding(oidcToken.binding, "OidcTokenBinding", "oidc_tokens", envName);
 		}
 
+		for (const [index, credential] of (
+			env.federated_credentials ?? []
+		).entries()) {
+			if (!credential.binding) {
+				throwMissingBindingError({
+					binding: credential,
+					bindingType: "federated_credentials",
+					configPath: args.config,
+					envName,
+					fieldName: "binding",
+					index,
+				});
+			}
+
+			addBinding(
+				credential.binding,
+				federatedCredentialType(credential.provider),
+				"federated_credentials",
+				envName
+			);
+		}
+
 		for (const [index, aiSearchNamespace] of (
 			env.ai_search_namespaces ?? []
 		).entries()) {
@@ -3147,6 +3171,20 @@ function collectCoreBindings(
 				});
 			} else {
 				addBinding(env.media.binding, "MediaBinding", "media", envName);
+			}
+		}
+
+		if (env.otlp) {
+			if (!env.otlp.binding) {
+				throwMissingBindingError({
+					binding: env.otlp,
+					bindingType: "otlp",
+					configPath: args.config,
+					envName,
+					fieldName: "binding",
+				});
+			} else {
+				addBinding(env.otlp.binding, OTLP_BINDING_TYPE, "otlp", envName);
 			}
 		}
 
@@ -4112,6 +4150,27 @@ function collectCoreBindingsPerEnvironment(
 			});
 		}
 
+		for (const [index, credential] of (
+			env.federated_credentials ?? []
+		).entries()) {
+			if (!credential.binding) {
+				throwMissingBindingError({
+					binding: credential,
+					bindingType: "federated_credentials",
+					configPath: args.config,
+					envName,
+					fieldName: "binding",
+					index,
+				});
+			}
+
+			bindings.push({
+				bindingCategory: "federated_credentials",
+				name: credential.binding,
+				type: federatedCredentialType(credential.provider),
+			});
+		}
+
 		// Pipelines handled separately for async schema fetching
 
 		if (env.logfwdr?.bindings?.length) {
@@ -4226,6 +4285,24 @@ function collectCoreBindingsPerEnvironment(
 					bindingCategory: "media",
 					name: env.media.binding,
 					type: "MediaBinding",
+				});
+			}
+		}
+
+		if (env.otlp) {
+			if (!env.otlp.binding) {
+				throwMissingBindingError({
+					binding: env.otlp,
+					bindingType: "otlp",
+					configPath: args.config,
+					envName,
+					fieldName: "binding",
+				});
+			} else {
+				bindings.push({
+					bindingCategory: "otlp",
+					name: env.otlp.binding,
+					type: OTLP_BINDING_TYPE,
 				});
 			}
 		}
@@ -4838,4 +4915,26 @@ function collectPipelinesPerEnvironment(
 	}
 
 	return result;
+}
+
+/**
+ * The runtime type of a federated credential binding, from workerd's types:
+ * only AWS bindings also have `handle()`, for the AWS SDK.
+ *
+ * @param provider - The binding's `provider`
+ * @returns The binding's interface name
+ */
+function federatedCredentialType(
+	provider: FederatedCredentialProvider
+): string {
+	switch (provider) {
+		case "aws":
+			return "AwsCredentialBinding";
+		case "gcp":
+			return "GcpCredentialBinding";
+		case "anthropic":
+			return "AnthropicCredentialBinding";
+		case "openai":
+			return "OpenAiCredentialBinding";
+	}
 }

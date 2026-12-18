@@ -1,8 +1,8 @@
 import { setTimeout } from "node:timers/promises";
 import { blue, brandColor, dim } from "@cloudflare/cli-shared-helpers/colors";
 import { spinner } from "@cloudflare/cli-shared-helpers/interactive";
+import { request } from "@cloudflare/workers-utils/http-transport";
 import dns2 from "dns2";
-import { request } from "undici";
 import type { DnsAnswer, DnsResponse } from "dns2";
 
 const TIMEOUT_MS = 1_000 * 60 * 5;

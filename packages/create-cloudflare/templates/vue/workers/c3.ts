@@ -7,7 +7,10 @@ import {
 import { runFrameworkGenerator } from "frameworks/index";
 import { readJSON, usesTypescript, writeJSON } from "helpers/files";
 import { detectPackageManager } from "helpers/packageManagers";
-import { installPackages } from "helpers/packages";
+import {
+	installPackages,
+	WRANGLER_VITE_PLUGIN_PACKAGE,
+} from "helpers/packages";
 import type { TemplateConfig } from "../../../src/templates";
 import type { C3Context } from "types";
 
@@ -34,7 +37,7 @@ const generate = async (ctx: C3Context) => {
 };
 
 const configure = async (ctx: C3Context) => {
-	await installPackages(["@cloudflare/vite-plugin"], {
+	await installPackages([WRANGLER_VITE_PLUGIN_PACKAGE], {
 		dev: true,
 		startText: "Installing the Cloudflare Vite plugin",
 		doneText: `${brandColor(`installed`)} ${dim("@cloudflare/vite-plugin")}`,

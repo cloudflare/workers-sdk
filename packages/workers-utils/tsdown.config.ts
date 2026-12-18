@@ -62,6 +62,7 @@ export default defineConfig([
 			"src/fs-helpers.ts",
 			"src/glob-matcher.ts",
 			"src/global-wrangler-config-path.ts",
+			"src/http-transport.ts",
 			"src/local-env.ts",
 			"src/node-compat.ts",
 			"src/sourcemap.ts",

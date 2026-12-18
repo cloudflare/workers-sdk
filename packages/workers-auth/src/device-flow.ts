@@ -1,6 +1,6 @@
 import { UserError } from "@cloudflare/workers-utils";
+import { fetch } from "@cloudflare/workers-utils/http-transport";
 import dedent from "ts-dedent";
-import { fetch } from "undici";
 import { domainUsesAccess, getCloudflareAccessHeaders } from "./access";
 import { getAuthDomainFromEnv, getDeviceAuthUrl } from "./env-vars";
 import { toErrorClass } from "./errors";

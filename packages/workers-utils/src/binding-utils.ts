@@ -360,9 +360,20 @@ export function convertConfigToBindings(
 				}
 				break;
 			}
+			case "federated_credentials": {
+				for (const { binding, ...x } of info) {
+					output[binding] = { type: "federated_credential", ...x };
+				}
+				break;
+			}
 			case "media": {
 				const { binding, ...x } = info;
 				output[binding] = { type: "media", ...x };
+				break;
+			}
+			case "otlp": {
+				const { binding, ...x } = info;
+				output[binding] = { type: "otlp", ...x };
 				break;
 			}
 			default:

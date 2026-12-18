@@ -17,11 +17,11 @@ import {
 	planCfDependencyInstallation,
 	planVitePluginDependencyUpgrade,
 	planWranglerDependencyUpgrade,
-	VITE_PLUGIN_VERSION_RANGE,
 } from "../dependencies/install";
 import { MINIMUM_WRANGLER_VERSION } from "../dependencies/wrangler-version";
 import { fileExists } from "../file-exists";
 import { createFollowUp } from "../follow-ups";
+import { CF_VITE_PLUGIN_VERSION_RANGE } from "../frameworks/utils/vite-plugin-version";
 import { convertWranglerBuild, convertWranglerSettings } from "./convert";
 import { findSecretFiles, readWranglerConfig } from "./read";
 import type { DependencyToInstall } from "../dependencies/install";
@@ -187,7 +187,7 @@ export async function migrateBundler(
 	const missingManifestPackages = formatDependencies([
 		"cf@latest",
 		...(bundler === "vite"
-			? [`@cloudflare/vite-plugin@${VITE_PLUGIN_VERSION_RANGE}`]
+			? [`@cloudflare/vite-plugin@${CF_VITE_PLUGIN_VERSION_RANGE}`]
 			: []),
 	]);
 	const dependenciesToInstall: DependencyToInstall[] = [];
@@ -270,7 +270,7 @@ export async function migrateBundler(
 		followUps.push(
 			createFollowUp(
 				"vite-plugin-upgrade-manual",
-				`The Vite migration requires @cloudflare/vite-plugin ${VITE_PLUGIN_VERSION_RANGE}. ${instruction}`
+				`The Vite migration requires @cloudflare/vite-plugin ${CF_VITE_PLUGIN_VERSION_RANGE}. ${instruction}`
 			)
 		);
 	}

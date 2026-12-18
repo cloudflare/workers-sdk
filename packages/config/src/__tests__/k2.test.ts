@@ -45,17 +45,4 @@ describe("K2 producer bindings", () => {
 			BindingSchema.safeParse({ type: "k2", id: stream, staging: true }).success
 		).toBe(false);
 	});
-
-	it.for([
-		{ type: "k2", stream },
-		{ type: "k2", stream, id: stream },
-	])("explains that `stream` was renamed: %j", (binding, { expect }) => {
-		const result = BindingSchema.safeParse(binding);
-		expect(result.success).toBe(false);
-		expect(result.error?.issues[0]).toMatchObject({
-			path: ["stream"],
-			message:
-				'"stream" was renamed to "id". Set "id" to the ID of the K2 stream.',
-		});
-	});
 });

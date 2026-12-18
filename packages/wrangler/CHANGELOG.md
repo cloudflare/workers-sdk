@@ -1,5 +1,512 @@
 # wrangler
 
+## 4.176.0
+
+### Minor Changes
+
+- [#16843](https://github.com/cloudflare/workers-sdk/pull/16843) [`001bb80`](https://github.com/cloudflare/workers-sdk/commit/001bb80346cae919ac6925ff865cf93bb2d67ca9) Thanks [@flakey5](https://github.com/flakey5)! - Push Container images to the registry for `constraints.jurisdiction`
+  
+  For Containers using the default scheduling policy, images built from a Dockerfile are now pushed to the managed registry for the Container's `constraints.jurisdiction` in the public compliance region:
+  
+  - `eu`: `eu.registry.cloudflare.com`
+  - `fedramp`: `frm.registry.cloudflare.com`
+  - `us`: `us.registry.cloudflare.com`
+  
+  This applies to `wrangler deploy` and preview deployments. An existing Container with a jurisdiction gets a new image reference on its next deployment, which starts a rollout even when the image is otherwise unchanged.
+  
+  Containers without a jurisdiction, prebuilt `image` references, and the FedRAMP High compliance region keep their current registry.
+
+- [#16843](https://github.com/cloudflare/workers-sdk/pull/16843) [`001bb80`](https://github.com/cloudflare/workers-sdk/commit/001bb80346cae919ac6925ff865cf93bb2d67ca9) Thanks [@flakey5](https://github.com/flakey5)! - Store experimental Durable Object-managed Container images in jurisdictions
+  
+  Images for Containers using `scheduling_policy: "durable_object"` can now set `jurisdictions` to one or more of `"eu"`, `"fedramp"`, `"retail"`, and `"us"`. Each jurisdiction has its own managed registry, with the same authentication as the default managed registry:
+  
+  - `eu`: `eu.registry.cloudflare.com`
+  - `fedramp`: the FedRAMP Moderate registry, `frm.registry.cloudflare.com`
+  - `retail`: the default managed registry, `registry.cloudflare.com`
+  - `us`: `us.registry.cloudflare.com`
+  
+  ```jsonc
+  // wrangler.jsonc
+  {
+  	"containers": [
+  		{
+  			"name": "sandbox",
+  			"class_name": "Sandbox",
+  			"scheduling_policy": "durable_object",
+  			"images": {
+  				"app": {
+  					"dockerfile": "./container/Dockerfile",
+  					"build_context": "./container",
+  					"jurisdictions": ["retail", "fedramp"],
+  				},
+  			},
+  		},
+  	],
+  }
+  ```
+  
+  Dockerfile images are pushed to, and prepared in, each jurisdiction's registry. Prebuilt `image` entries must be digest-pinned, either in one of their jurisdictions' registries or without a registry host, as `<account-id>/<repository>@sha256:<digest>`, and must already be in every jurisdiction's registry. Images without `jurisdictions` are still built into the default managed registry, and their prebuilt `image` may now be digest-pinned in any of these registries. Listing a jurisdiction more than once is an error.
+  
+  An image in one registry runs from its full reference. An image in several registries runs from its reference without a registry host, which each Container pulls from the registry of its own jurisdiction, with no fallback to the retail registry, so it runs only in Containers whose jurisdiction's registry stores it. `eu` and `us` Containers can also run an image that is only in the retail registry, such as one without `jurisdictions`, but take no snapshots while doing so. Local development pulls an image with `jurisdictions` from the registry of its first jurisdiction.
+  
+  The FedRAMP High compliance region has a single registry, `registry.fed.cloudflare.com`, so `jurisdictions` isn't supported there.
+  
+  `@cloudflare/config` adds the same setting to Durable Object-managed `defineContainer()` images and keeps it in the Build Output.
+
+### Patch Changes
+
+- [#17661](https://github.com/cloudflare/workers-sdk/pull/17661) [`4b4d0a7`](https://github.com/cloudflare/workers-sdk/commit/4b4d0a7a982c1fc38117d27ec887455faee5a4fb) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-14
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17722](https://github.com/cloudflare/workers-sdk/pull/17722) [`11d699e`](https://github.com/cloudflare/workers-sdk/commit/11d699eaec491c69e668bee768968675916a812f) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-16
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17661](https://github.com/cloudflare/workers-sdk/pull/17661) [`4b4d0a7`](https://github.com/cloudflare/workers-sdk/commit/4b4d0a7a982c1fc38117d27ec887455faee5a4fb) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency                | From         | To           |
+  | ------------------------- | ------------ | ------------ |
+  | @cloudflare/workers-types | 5.20261210.1 | 5.20261214.1 |
+  | workerd                   | 1.20261210.1 | 1.20261214.1 |
+
+- [#17722](https://github.com/cloudflare/workers-sdk/pull/17722) [`11d699e`](https://github.com/cloudflare/workers-sdk/commit/11d699eaec491c69e668bee768968675916a812f) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency                | From         | To           |
+  | ------------------------- | ------------ | ------------ |
+  | @cloudflare/workers-types | 5.20261214.1 | 5.20261216.1 |
+  | workerd                   | 1.20261214.1 | 1.20261216.1 |
+
+- [#17605](https://github.com/cloudflare/workers-sdk/pull/17605) [`b6efe36`](https://github.com/cloudflare/workers-sdk/commit/b6efe36c5e985d476c26efa4d02c39589180e1bb) Thanks [@taylorlee](https://github.com/taylorlee)! - Migrate remaining legacy Workers Service Environments API calls to standard Workers script and service endpoints.
+
+- [#17335](https://github.com/cloudflare/workers-sdk/pull/17335) [`dd77839`](https://github.com/cloudflare/workers-sdk/commit/dd7783998bb70dd441e461d7392c9d20fb330fe6) Thanks [@FelixFangX](https://github.com/FelixFangX)! - Close the remote bindings session when `getPlatformProxy` fails to start
+  
+  If `getPlatformProxy` threw after starting a remote bindings session, for example because a binding's options were invalid, the session stayed open and kept Node running. It is now closed before the error is rethrown.
+- Updated dependencies [[`dd77839`](https://github.com/cloudflare/workers-sdk/commit/dd7783998bb70dd441e461d7392c9d20fb330fe6), [`4b4d0a7`](https://github.com/cloudflare/workers-sdk/commit/4b4d0a7a982c1fc38117d27ec887455faee5a4fb), [`11d699e`](https://github.com/cloudflare/workers-sdk/commit/11d699eaec491c69e668bee768968675916a812f), [`4b4d0a7`](https://github.com/cloudflare/workers-sdk/commit/4b4d0a7a982c1fc38117d27ec887455faee5a4fb), [`11d699e`](https://github.com/cloudflare/workers-sdk/commit/11d699eaec491c69e668bee768968675916a812f), [`001bb80`](https://github.com/cloudflare/workers-sdk/commit/001bb80346cae919ac6925ff865cf93bb2d67ca9), [`f168f9c`](https://github.com/cloudflare/workers-sdk/commit/f168f9c54498731558f945451ebd1e103cb15609)]:
+  - miniflare@5.20261216.0
+  - @cloudflare/workers-utils@0.67.0
+
+## 4.175.0
+
+### Minor Changes
+
+- [#17651](https://github.com/cloudflare/workers-sdk/pull/17651) [`9b19885`](https://github.com/cloudflare/workers-sdk/commit/9b19885e23f049aebfd2ff70fc4a2d52470d725e) Thanks [@irvinebroque](https://github.com/irvinebroque)! - Enable logs, sampled traces and Issues when autoconfig supplies the observability settings for a new Worker
+  
+  Assets-only sites and existing Worker configurations keep their settings. Autoconfig also preserves settings written by frameworks. For example, Qwik’s adapter enables only logs.
+  
+  When autoconfig enables tracing, setup explains in the terminal and in CI logs, including Workers Builds, that tracing samples 5% of requests on average. Sampling is not a spending cap; usage charges may apply.
+
+### Patch Changes
+
+- [#17668](https://github.com/cloudflare/workers-sdk/pull/17668) [`bcb9edf`](https://github.com/cloudflare/workers-sdk/commit/bcb9edf8ccef015a644135241bdb081408d8f0b8) Thanks [@edmundhung](https://github.com/edmundhung)! - Fix Astro and Qwik setup in pnpm projects that have an `astro` or `qwik` script
+  
+  Setup ran `pnpm astro add cloudflare`, and pnpm runs a `package.json` script with that name instead of the installed program. A project with a script such as `"astro": "astro dev"` therefore ran that script instead of adding the adapter. Setup now runs the installed `astro` and `qwik` programs directly.
+
+- [#17697](https://github.com/cloudflare/workers-sdk/pull/17697) [`fceee4c`](https://github.com/cloudflare/workers-sdk/commit/fceee4cdb9a62e7222e631f5210f338bd2d6e676) Thanks [@hyfdev](https://github.com/hyfdev)! - Fix missing routes in Waku 1.0 beta and RC projects set up by Wrangler
+  
+  From `1.0.0-beta.0` on, Waku's file router expects page keys under `pages/` by default. Setup now writes `import.meta.glob('./pages/**/*.{tsx,ts}')` for those versions and keeps the `{ base: './pages' }` glob for older ones.
+
+- [#17391](https://github.com/cloudflare/workers-sdk/pull/17391) [`8b0d710`](https://github.com/cloudflare/workers-sdk/commit/8b0d7108a4bf9dd63d1127f31a61c80212642989) Thanks [@prempatelcloud](https://github.com/prempatelcloud)! - Read secrets and settings from the dispatch namespace when deploying with `--dispatch-namespace`
+  
+  `wrangler deploy --dispatch-namespace` read the Worker's secrets and settings from the account-level endpoints instead of the dispatch namespace endpoints. With a namespace-scoped API token, the secrets request returned 403 and blocked deploys of Workers with vars or bindings. The settings request also returned 403, so existing bindings were not inherited.
+
+- [#17519](https://github.com/cloudflare/workers-sdk/pull/17519) [`74b35d5`](https://github.com/cloudflare/workers-sdk/commit/74b35d59f41f5bccb09046b4720d2fdefab29b09) Thanks [@hyfdev](https://github.com/hyfdev)! - Support Vite+ `lazyPlugins` in Wrangler setup and deploy
+  
+  Vite+ defers plugin creation with a `lazyPlugins` callback. Wrangler setup and deploy now handle the array that callback returns in the exported Vite config the same way as a plain `plugins` array.
+- Updated dependencies [[`298cfd5`](https://github.com/cloudflare/workers-sdk/commit/298cfd5e1d238393a38f61d1cee311608aa3fe89), [`bcb9edf`](https://github.com/cloudflare/workers-sdk/commit/bcb9edf8ccef015a644135241bdb081408d8f0b8)]:
+  - miniflare@5.20261210.1
+  - @cloudflare/workers-utils@0.66.0
+
+## 4.174.0
+
+### Minor Changes
+
+- [#16916](https://github.com/cloudflare/workers-sdk/pull/16916) [`d5787f7`](https://github.com/cloudflare/workers-sdk/commit/d5787f7f25b4a280b25fc124b3bcc4f27f5775d8) Thanks [@sesteves](https://github.com/sesteves)! - Add `--jurisdiction` to `wrangler basin sql query`
+  
+  Queries for a warehouse whose R2 bucket is in the `fedramp` jurisdiction must go to the FedRAMP Basin SQL endpoint, `api.fedramp.sql.cloudflarestorage.com`. You can now send them there with `--jurisdiction` (or `-J`):
+  
+  `wrangler basin sql query --jurisdiction fedramp <warehouse> "<query>"`
+  
+  Without the flag, queries still go to `api.sql.cloudflarestorage.com`. The `wrangler r2 sql query` alias accepts the flag too.
+
+- [#17491](https://github.com/cloudflare/workers-sdk/pull/17491) [`32ed580`](https://github.com/cloudflare/workers-sdk/commit/32ed5807cbe95f13311b3d40a304e144a13aad51) Thanks [@efalcao](https://github.com/efalcao)! - Support `remote: true` on `federated_credentials` bindings in local development
+  
+  A `federated_credentials` binding exchanges the Worker's OIDC token, and there's no local signer, so the binding wasn't available in `wrangler dev`, and `remote: true` was a configuration error. With `remote: true`, the binding's requests now go to a remote dev session of the deployed Worker, which gets real credentials from the provider:
+  
+  ```jsonc
+  "federated_credentials": [
+  	{
+  		"binding": "ORDERS_AWS",
+  		"provider": "aws",
+  		"role_arn": "arn:aws:iam::123456789012:role/orders-worker-dev",
+  		"region": "eu-west-1",
+  		"remote": true
+  	}
+  ]
+  ```
+  
+  or in `cloudflare.config.ts`, where the Vite and Vitest plugins use it too:
+  
+  ```ts
+  env: {
+  	ORDERS_AWS: bindings.federatedCredential({
+  		provider: "aws",
+  		roleArn: "arn:aws:iam::123456789012:role/orders-worker-dev",
+  		region: "eu-west-1",
+  		dev: { remote: true },
+  	}),
+  }
+  ```
+  
+  Migrating a Wrangler configuration to `cloudflare.config.ts` keeps the setting, and `remote` isn't uploaded on deploy.
+  
+  The token that the binding exchanges has the subject `worker:<script tag>:dev`, never the deployed Worker's `worker:<script tag>`. A trust policy that matches `worker:<script tag>` exactly refuses it, so use a role, service account or federation rule that trusts the dev subject. The Worker must already be deployed: the session names it by its script tag.
+
+- [#17578](https://github.com/cloudflare/workers-sdk/pull/17578) [`5306ea1`](https://github.com/cloudflare/workers-sdk/commit/5306ea188effec96cd78ca759d5035cfc2a8b604) Thanks [@edevil](https://github.com/edevil)! - Print the trust setup for federated credential bindings after deploy
+  
+  `wrangler deploy` now prints the federated issuer (`https://oidc.cloudflare.com/accounts/<ACCOUNT_ID>/federated`) and the Worker's subject when the Worker has `federated_credentials` bindings. For each binding, it also prints the values that the provider's trust setup needs: the audience (the provider default unless `audience` is set), the AWS role trust policy conditions, the Google Cloud attribute condition, and the Anthropic or OpenAI federation rule match.
+
+- [#17656](https://github.com/cloudflare/workers-sdk/pull/17656) [`c77abd1`](https://github.com/cloudflare/workers-sdk/commit/c77abd12ccf15b5f8aab11ac8cae43b95eaeb683) Thanks [@vaibhavshn](https://github.com/vaibhavshn)! - Accept the `has` and `not_has` condition operators in `wrangler flagship` rules
+  
+  `--rule`, `--add-rule`, `--rule-json` and `--add-rule-json` now accept the `has` and `not_has` operators, which check whether an array-valued context attribute does or does not contain a single value. Previously these were rejected even though Flagship supports them.
+  
+  ```sh
+  wrangler flagship flags update <APP_ID> new-ui --add-rule "serve=on; when=tags has beta AND tags not_has internal"
+  ```
+  
+  Unlike `in` and `not_in`, which take a list, these operators take one string, number or boolean value. `null`, lists and objects are rejected, and the "unknown operator" errors now list the new operators.
+
+- [#17491](https://github.com/cloudflare/workers-sdk/pull/17491) [`32ed580`](https://github.com/cloudflare/workers-sdk/commit/32ed5807cbe95f13311b3d40a304e144a13aad51) Thanks [@efalcao](https://github.com/efalcao)! - Support `remote: true` on `oidc_tokens` bindings in local development
+  
+  There's no local OIDC token signer, so an `oidc_tokens` binding wasn't available in `wrangler dev`, and `remote: true` was a configuration error. With `remote: true`, `getToken()` now goes to a remote dev session of the deployed Worker, which signs real tokens:
+  
+  ```jsonc
+  "oidc_tokens": [{ "binding": "AWS_TOKEN", "audience": "sts.amazonaws.com", "remote": true }]
+  ```
+  
+  or in `cloudflare.config.ts`, where the Vite and Vitest plugins use it too:
+  
+  ```ts
+  env: {
+  	AWS_TOKEN: bindings.oidcToken({
+  		audience: "sts.amazonaws.com",
+  		dev: { remote: true },
+  	}),
+  }
+  ```
+  
+  Migrating a Wrangler configuration to `cloudflare.config.ts` keeps the setting.
+  
+  The tokens' subject is `worker:<script tag>:dev`, never the deployed Worker's `worker:<script tag>`. A trust policy that matches `worker:<script tag>` exactly refuses them, so add the dev subject to a role you use for development. The Worker must already be deployed: the session names it by its script tag.
+
+- [#17577](https://github.com/cloudflare/workers-sdk/pull/17577) [`4bdaacb`](https://github.com/cloudflare/workers-sdk/commit/4bdaacb4b8dd9ed85df1b3b2ff3653758be82178) Thanks [@kvatz](https://github.com/kvatz)! - Add an optional `scope` field to rate limit bindings
+  
+  Rate limit bindings now accept `scope: "global"`. By default each Cloudflare location counts requests on its own. A global binding counts requests across every location, so the limit applies to the namespace as a whole. Global scope is only available to accounts that have been given access; for other accounts, the deploy fails with an API error.
+  
+  In a Cloudflare config (`cloudflare.config.ts`):
+  
+  ```ts
+  import { bindings, defineConfig } from "cf/config";
+  
+  export default defineConfig({
+  	worker: {
+  		// ...
+  		env: {
+  			MY_RATE_LIMITER: bindings.rateLimit({
+  				namespace: "1001",
+  				simple: { limit: 100, period: 60 },
+  				scope: "global",
+  			}),
+  		},
+  	},
+  });
+  ```
+  
+  Or in a Wrangler config (`wrangler.jsonc`):
+  
+  ```jsonc
+  {
+  	"ratelimits": [
+  		{
+  			"name": "MY_RATE_LIMITER",
+  			"namespace_id": "1001",
+  			"simple": { "limit": 100, "period": 60 },
+  			"scope": "global",
+  		},
+  	],
+  }
+  ```
+  
+  `scope` must be `"global"` when set. Leaving it out keeps per-location counting and sends nothing to the API, so existing bindings deploy unchanged. Worker Previews deployments send the scope in the same way. Local development ignores the field and counts requests in one process.
+
+### Patch Changes
+
+- [#17652](https://github.com/cloudflare/workers-sdk/pull/17652) [`4e55a3e`](https://github.com/cloudflare/workers-sdk/commit/4e55a3ee9a3910f89a6c4adda95de68976cbf59e) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Fix framework detection for an application at the root of a workspace
+  
+  When a workspace root is also one of its workspace packages, `wrangler setup`, `wrangler deploy` and `cf build` now only consider the root application's frameworks. Before, frameworks found in the other workspace packages were also considered, which in CI could fail with "multiple frameworks were found".
+
+- [#17558](https://github.com/cloudflare/workers-sdk/pull/17558) [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-09
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17633](https://github.com/cloudflare/workers-sdk/pull/17633) [`82b7299`](https://github.com/cloudflare/workers-sdk/commit/82b7299dcbd1f3c7df611b7942919365d010609e) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-10
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17558](https://github.com/cloudflare/workers-sdk/pull/17558) [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency                | From         | To           |
+  | ------------------------- | ------------ | ------------ |
+  | @cloudflare/workers-types | 5.20261208.1 | 5.20261209.1 |
+  | workerd                   | 1.20261208.1 | 1.20261209.1 |
+
+- [#17633](https://github.com/cloudflare/workers-sdk/pull/17633) [`82b7299`](https://github.com/cloudflare/workers-sdk/commit/82b7299dcbd1f3c7df611b7942919365d010609e) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency                | From         | To           |
+  | ------------------------- | ------------ | ------------ |
+  | @cloudflare/workers-types | 5.20261209.1 | 5.20261210.1 |
+  | workerd                   | 1.20261209.1 | 1.20261210.1 |
+
+- [#17525](https://github.com/cloudflare/workers-sdk/pull/17525) [`454885e`](https://github.com/cloudflare/workers-sdk/commit/454885e41be9e44a5b98729eec55b57e180326af) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Speed up asset uploads for large asset directories
+  
+  Uploads for projects with many thousands of assets now start without a delay that could last minutes.
+
+- [#17630](https://github.com/cloudflare/workers-sdk/pull/17630) [`4605255`](https://github.com/cloudflare/workers-sdk/commit/4605255d7b070b250936f9be5ac6af46ef563336) Thanks [@hyfdev](https://github.com/hyfdev)! - Support Vite configs exported through a top-level `const`
+  
+  When `export default config` refers to a top-level `const config = defineConfig(...)` that nothing else in the file uses, the Vite config rewrite now updates that `defineConfig()` call instead of failing.
+  
+  This fixes `wrangler setup` and `cf migrate` for Vite projects written this way.
+
+- [#17542](https://github.com/cloudflare/workers-sdk/pull/17542) [`4c1b3b5`](https://github.com/cloudflare/workers-sdk/commit/4c1b3b5787ff2523d995f7dd684d5c1f84fa16ce) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Warn when a secret read from stdin is empty
+  
+  When stdin is not a terminal, `wrangler secret put` reads the secret value from stdin. If nothing was piped in, such as when the command ran from a script or CI step, or the command piping the value printed nothing, Wrangler silently uploaded an empty secret and reported success, leaving the Worker to fail later at runtime. Wrangler now warns when stdin provides no value or only whitespace, so an accidental empty secret is easy to spot. The empty value is still uploaded, so scripts that set an empty secret on purpose keep working.
+  
+  This applies to `wrangler secret put`, `wrangler versions secret put`, `wrangler pages secret put`, `wrangler preview secret put` and `wrangler preview base-config secret put`.
+
+- [#17538](https://github.com/cloudflare/workers-sdk/pull/17538) [`0e11098`](https://github.com/cloudflare/workers-sdk/commit/0e11098d460c224dda508ddbef85816e752ef90f) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Explain a closed `/dev/fd/<n>` secrets file, and suggest piping the secrets into `/dev/stdin`
+  
+  Package-manager launchers such as `npx` and `pnpm dlx` close the descriptor that Bash process substitution passes, so `npx wrangler deploy --secrets-file <(...)` failed on macOS with `EBADF: bad file descriptor`. Wrangler now says the descriptor was closed before it could read it, and suggests piping the secrets in and passing `/dev/stdin` as the path, for example `... | npx wrangler deploy --secrets-file /dev/stdin`, or using a file.
+
+- [#17538](https://github.com/cloudflare/workers-sdk/pull/17538) [`0e11098`](https://github.com/cloudflare/workers-sdk/commit/0e11098d460c224dda508ddbef85816e752ef90f) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Pass `/dev/fd/<n>` paths, such as `--secrets-file <(...)`, through to Wrangler on macOS
+  
+  Wrangler runs its CLI in a child Node.js process, which on macOS only received standard input, output and error. A `/dev/fd/<n>` path, such as the one Bash process substitution passes, therefore named a closed file descriptor, and reading it failed with `EBADF`. Wrangler now passes on each open file descriptor, from 4 up, named by a `/dev/fd/<n>` argument. Descriptor 3 is Wrangler's own channel to the CLI process, so it still can't be passed on.
+  
+  This applies when the shell that creates the path starts Wrangler itself, as with a globally installed `wrangler`, `node_modules/.bin/wrangler`, or a `package.json` script that runs `bash -c 'wrangler ... <(...)'`. Launchers that start Wrangler from their own Node.js process, such as `npx` and `pnpm dlx`, close the descriptor on macOS before Wrangler runs, so they still can't pass it on; Wrangler now explains this when it happens.
+
+- [#17646](https://github.com/cloudflare/workers-sdk/pull/17646) [`be462b0`](https://github.com/cloudflare/workers-sdk/commit/be462b04dc60a3e598e1c81161d7e0afe2a1de3d) Thanks [@dario-piotrowicz](https://github.com/dario-piotrowicz)! - Fix SvelteKit setup with the latest Cloudflare adapter
+  
+  Generate SvelteKit projects with the `cf` CLI and the latest Cloudflare adapter in C3, including experimental mode. Use the project's Cloudflare configuration to select its CLI, matching other frameworks that already generate `cf` projects.
+  
+  Keep direct `wrangler setup` compatible with SvelteKit 2 and 3 by using the current Svelte CLI options and installing the appropriate Wrangler-compatible adapter major.
+
+- [#17637](https://github.com/cloudflare/workers-sdk/pull/17637) [`f234c54`](https://github.com/cloudflare/workers-sdk/commit/f234c546b19d846bdede03203fc3a5e91b32a469) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Reject invalid `--sampling-rate` values in `wrangler tail` and `wrangler pages deployment tail` instead of silently ignoring them
+  
+  A sampling rate of `0`, or a value that isn't a number, was dropped without any message, so the tail received every event. These now fail with the same error as other sampling rates outside the range between 0 and 1.
+
+- [#17527](https://github.com/cloudflare/workers-sdk/pull/17527) [`04803f8`](https://github.com/cloudflare/workers-sdk/commit/04803f8075b4d1ea1e1f274c0ec015e69e05bd6e) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Only treat a 302 to an `https://<team>.cloudflareaccess.com` URL as a Cloudflare Access redirect
+  
+  Cloudflare Access detection checked whether the redirect's `Location` header merely contained `cloudflareaccess.com`, so lookalike hosts such as `team.cloudflareaccess.com.example.test`, or unrelated URLs mentioning the Access domain in their path or query string, were mistaken for Access. The `Location` is now parsed and its hostname must be a Cloudflare Access team domain served over HTTPS.
+- Updated dependencies [[`a21ab10`](https://github.com/cloudflare/workers-sdk/commit/a21ab10a8d3d64c2df48b01b91d052769e0191a2), [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb), [`82b7299`](https://github.com/cloudflare/workers-sdk/commit/82b7299dcbd1f3c7df611b7942919365d010609e), [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb), [`82b7299`](https://github.com/cloudflare/workers-sdk/commit/82b7299dcbd1f3c7df611b7942919365d010609e), [`34a38a1`](https://github.com/cloudflare/workers-sdk/commit/34a38a170c889d7bc648210bfd332a4026f4208d), [`f0ba42b`](https://github.com/cloudflare/workers-sdk/commit/f0ba42b0c409f1dd9945e3d96662c9973059b652), [`32ed580`](https://github.com/cloudflare/workers-sdk/commit/32ed5807cbe95f13311b3d40a304e144a13aad51), [`ace5dc3`](https://github.com/cloudflare/workers-sdk/commit/ace5dc390318466bcf08ca82666ac564a7f034c9), [`377d49e`](https://github.com/cloudflare/workers-sdk/commit/377d49e5f847086c32d39e9eaf47349225db12ff), [`b259da3`](https://github.com/cloudflare/workers-sdk/commit/b259da316c1869eadbc88efc5b5fab2c8fb110f8), [`32ed580`](https://github.com/cloudflare/workers-sdk/commit/32ed5807cbe95f13311b3d40a304e144a13aad51), [`4bdaacb`](https://github.com/cloudflare/workers-sdk/commit/4bdaacb4b8dd9ed85df1b3b2ff3653758be82178), [`af31bb3`](https://github.com/cloudflare/workers-sdk/commit/af31bb339e1f9fbe12581160fcde973991ff8f36), [`6a72be1`](https://github.com/cloudflare/workers-sdk/commit/6a72be19f9b32850d88b8243188d0e5379500012)]:
+  - miniflare@5.20261210.0
+  - @cloudflare/workers-utils@0.65.0
+
+## 4.173.1
+
+### Patch Changes
+
+- [#17544](https://github.com/cloudflare/workers-sdk/pull/17544) [`1bb71d0`](https://github.com/cloudflare/workers-sdk/commit/1bb71d0ed28f33340873e6380db3165e1340de9c) Thanks [@penalosa](https://github.com/penalosa)! - Remove session-based suppression of the `cf` recommendation
+
+  Wrangler now shows the existing `cf` recommendation on each invocation in coding-agent sessions, instead of only once per session. This removes the session tracking and temporary coordination files used to suppress repeat notices. Set `WRANGLER_HIDE_BANNER=true` to hide the banner.
+- Updated dependencies [[`f67517f`](https://github.com/cloudflare/workers-sdk/commit/f67517f110001c5d0273666b3da446a1e7e86956), [`4b495b6`](https://github.com/cloudflare/workers-sdk/commit/4b495b6e1eb8fcee930aae8cd59ab17843249e0c), [`a0027ad`](https://github.com/cloudflare/workers-sdk/commit/a0027ad45c2d51af34bb2397abe30c56bc7db30e)]:
+  - miniflare@5.20261208.1
+
+## 4.173.0
+
+### Minor Changes
+
+- [#17415](https://github.com/cloudflare/workers-sdk/pull/17415) [`5a5662a`](https://github.com/cloudflare/workers-sdk/commit/5a5662ada4f6d7c169aa2e0cee6bded00e604ef5) Thanks [@edevil](https://github.com/edevil)! - Add the `federated_credentials` binding
+
+  A federated credential binding exchanges the Worker's OIDC identity for short-lived credentials with a cloud or AI provider, and signs or authenticates the Worker's requests to that provider. No long-lived keys are stored as secrets. Each binding names a `provider` (`aws`, `gcp`, `anthropic` or `openai`) and that provider's fields. In `cloudflare.config.ts`, with `bindings` from `cf/config`:
+
+  ```ts
+  env: {
+  	ORDERS_AWS: bindings.federatedCredential({
+  		provider: "aws",
+  		roleArn: "arn:aws:iam::123456789012:role/orders-worker",
+  		region: "eu-west-1",
+  	}),
+  },
+  ```
+
+  Or in a Wrangler config:
+
+  ```jsonc
+  "federated_credentials": [
+  	{
+  		"binding": "ORDERS_AWS",
+  		"provider": "aws",
+  		"role_arn": "arn:aws:iam::123456789012:role/orders-worker",
+  		"region": "eu-west-1"
+  	}
+  ]
+  ```
+
+  `env.ORDERS_AWS.fetch(request)` sends the request with credentials for the role. Wrangler validates each provider's fields, uploads the binding, generates its type (`AwsCredentialBinding`, `GcpCredentialBinding`, `AnthropicCredentialBinding` or `OpenAiCredentialBinding`), and prints it in the bindings table. `audience` is optional and defaults to the provider's standard audience. A `gcp` entry with `target_url` and `service_account` calls that private Cloud Run service with the service account's ID token instead, and sends only to it. In `cloudflare.config.ts`, the binding's runtime type follows `provider`, and the `wrangler-to-cf` codemod converts `federated_credentials` entries. The binding isn't available in local or remote development yet. Accounts must be enabled for the binding before they can deploy it.
+
+- [#17451](https://github.com/cloudflare/workers-sdk/pull/17451) [`bdc3771`](https://github.com/cloudflare/workers-sdk/commit/bdc377106c230d7aa7ecf849304315059203d92e) Thanks [@vaibhavshn](https://github.com/vaibhavshn)! - Stop `wrangler flagship flags rollout` and `wrangler flagship flags split` from deleting a flag's other rules
+
+  These are open beta commands. Previously, both commands replaced the flag's entire `rules` array. `rollout --percentage 0` sent an empty list, and `--force` skipped the only warning, so targeting rules were silently deleted. These commands now only change the percentage rules they own and never modify, remove, or re-prioritise rules that have conditions.
+
+  - `flags rollout` updates the flag's single percentage rule in place (keeping its priority, and its bucketing attribute unless `--by` is passed). Because the existing rule keeps its priority, it still runs before any targeting rules that have a higher priority number. If there is no percentage rule, it appends one after all existing rules. `--percentage 0` removes only the percentage rule, and leaves the flag unchanged if there is none. Because an existing rule's bucketing attribute is now kept when `--by` is omitted, pass `--by targetingKey` to reset it to the default targeting key.
+  - `flags split` replaces all existing percentage rules with the new split, placed after all kept targeting rules. Targeting rules that used to sit after the old percentage rules therefore now take precedence over the split. This is unavoidable because the split's final rule matches 100% of traffic and must come last.
+  - Both commands now fail with an explanatory error if they would need to add percentage rules after an unconditional rule with no rollout, which would make the new rules unreachable. `rollout` also fails if the existing rollout sits behind such a rule (use `--percentage 0` to remove it), if the flag has multiple percentage rules, or if updating to 100% would shadow later rules.
+  - The confirmation prompt is gone, so `--json` no longer requires `--force`. The `--force` and `-y` options have been removed from both commands, since these commands are in open beta.
+
+- [#17250](https://github.com/cloudflare/workers-sdk/pull/17250) [`4f21146`](https://github.com/cloudflare/workers-sdk/commit/4f21146bb1ba4c1c52bb64e143e35e8beab04f3f) Thanks [@petebacondarwin](https://github.com/petebacondarwin)! - Upgrade Undici to v8 and require Node.js 22.19.0 or later
+
+  The new Undici version stops reusing HTTP/1.1 sockets whose keep-alive timeout has elapsed, even when a busy event loop delays the timeout callback. This fixes intermittent connection resets in local development. Update older Node.js installations before upgrading these packages.
+
+  SDK requests made with Undici default to HTTP/1.1 while retaining proxy routing. Pass a dispatcher in the request options or on an Undici Request to opt in to HTTP/2. The SDK does not pin requests made outside the SDK to HTTP/1.1.
+
+### Patch Changes
+
+- [#17499](https://github.com/cloudflare/workers-sdk/pull/17499) [`c9803f0`](https://github.com/cloudflare/workers-sdk/commit/c9803f060eca0f45568215ebc921afb66a9f8398) Thanks [@G4brym](https://github.com/G4brym)! - List every namespace in the `wrangler ai-search create` interactive picker
+
+  The namespace picker previously only fetched the first page of namespaces (20), hiding the rest on accounts with more namespaces. It now fetches all pages.
+
+- [#17510](https://github.com/cloudflare/workers-sdk/pull/17510) [`6e3a7dc`](https://github.com/cloudflare/workers-sdk/commit/6e3a7dcbf2afc5423def3080cca064da3a8b6d68) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-08
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17510](https://github.com/cloudflare/workers-sdk/pull/17510) [`6e3a7dc`](https://github.com/cloudflare/workers-sdk/commit/6e3a7dcbf2afc5423def3080cca064da3a8b6d68) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+
+  The following dependency versions have been updated:
+
+  | Dependency                | From         | To           |
+  | ------------------------- | ------------ | ------------ |
+  | @cloudflare/workers-types | 5.20261207.1 | 5.20261208.1 |
+  | workerd                   | 1.20261207.1 | 1.20261208.1 |
+
+- [#17502](https://github.com/cloudflare/workers-sdk/pull/17502) [`52e265e`](https://github.com/cloudflare/workers-sdk/commit/52e265e587d1b7685d9b92e850caa5a1b869a880) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Keep `wrangler preview --json` output parseable for Workers with static assets
+
+  Asset upload progress ("🌀 Building list of assets...", "✨ Read 1 file from the assets directory" and so on) was written to stdout ahead of the JSON payload, so scripts piping `wrangler preview --json` into a JSON parser failed for any Worker with assets. In `--json` mode that progress is now logged at debug level, and is still visible with `WRANGLER_LOG=debug`.
+
+- [#17473](https://github.com/cloudflare/workers-sdk/pull/17473) [`a4594a7`](https://github.com/cloudflare/workers-sdk/commit/a4594a7e29c622b290654c1f2ae1bfe77b0a58b8) Thanks [@penalosa](https://github.com/penalosa)! - Recommend using `cf`, the Cloudflare CLI
+
+  The Wrangler banner recommends `cf` in place of the major-upgrade warning. It explains how `cf` brings Workers development and Cloudflare resource management into one CLI and links to the [Cloudflare CLI docs](https://developers.cloudflare.com/cf/). In coding-agent sessions, Wrangler shows the notice once and describes migration previews and global installs as options that require explicit user approval. Set `WRANGLER_HIDE_BANNER=true` to hide the banner.
+- Updated dependencies [[`6e3a7dc`](https://github.com/cloudflare/workers-sdk/commit/6e3a7dcbf2afc5423def3080cca064da3a8b6d68), [`6e3a7dc`](https://github.com/cloudflare/workers-sdk/commit/6e3a7dcbf2afc5423def3080cca064da3a8b6d68), [`5a5662a`](https://github.com/cloudflare/workers-sdk/commit/5a5662ada4f6d7c169aa2e0cee6bded00e604ef5), [`224c67b`](https://github.com/cloudflare/workers-sdk/commit/224c67ba0878b2208585ed590757426872aca3b3), [`74757e2`](https://github.com/cloudflare/workers-sdk/commit/74757e2953110351b5f5fe5f804dd3bcfa40b116), [`5a5662a`](https://github.com/cloudflare/workers-sdk/commit/5a5662ada4f6d7c169aa2e0cee6bded00e604ef5), [`4f21146`](https://github.com/cloudflare/workers-sdk/commit/4f21146bb1ba4c1c52bb64e143e35e8beab04f3f)]:
+  - @cloudflare/workers-utils@0.64.0
+  - miniflare@5.20261208.0
+
+## 4.172.1
+
+### Patch Changes
+
+- [#17452](https://github.com/cloudflare/workers-sdk/pull/17452) [`005ac6c`](https://github.com/cloudflare/workers-sdk/commit/005ac6c40803225bc94aca8536af6d3006d49c2a) Thanks [@dario-piotrowicz](https://github.com/dario-piotrowicz)! - Reject cross-origin browser requests to remote preview
+
+  Validate browser request provenance and the local hostname before adding preview or Cloudflare Access credentials to remote requests. This prevents websites from using a running remote preview session to invoke the Worker's endpoints with the developer's credentials.
+
+  Remote preview now rejects requests from other origins, including frontend dev servers on another localhost port. Wildcard listeners (`--ip 0.0.0.0`, `--ip ::`, or `--ip '*'`) accept IP addresses. `localhost`, `127.0.0.1`, and `[::1]` are always allowed Host values; other DNS hostnames must match the configured `--ip` hostname. For browser access over a LAN, use HTTPS (`--local-protocol https`): plain HTTP requests to non-loopback hosts must include a matching `Origin` or `Sec-Fetch-Site: same-origin` or `none`. Programmatic `Worker.fetch()` calls continue to support arbitrary origins.
+
+  Requests without an `Origin` or accepted Fetch Metadata are also rejected on loopback and HTTPS when they carry browser indicators: a browser User-Agent, Referer, other Fetch Metadata, or HTML or image Accept headers. CLI clients such as curl and Node's `fetch()` remain supported: `Sec-Fetch-Mode: cors` alone is not treated as a browser indicator. Clients that send browser indicators must include a matching `Origin` or accepted Fetch Metadata.
+
+- Updated dependencies [[`005ac6c`](https://github.com/cloudflare/workers-sdk/commit/005ac6c40803225bc94aca8536af6d3006d49c2a)]:
+  - miniflare@5.20261207.1
+
+## 4.172.0
+
+### Minor Changes
+
+- [#17304](https://github.com/cloudflare/workers-sdk/pull/17304) [`96ed5b3`](https://github.com/cloudflare/workers-sdk/commit/96ed5b3f959987b86b9b4913e1e50184617b0710) Thanks [@gpanders](https://github.com/gpanders)! - Open a shell in a Container with `wrangler containers ssh` without SSH keys or OpenSSH
+
+  For Containers that use the `durable_object` scheduling policy, `wrangler containers ssh <ID>` now connects over the Containers shell connection. It no longer needs `authorized_keys` in the Container configuration or a local OpenSSH install. Pass a command after `--` to run it. Wrangler allocates a terminal when stdin and stdout are terminals. Pass `--no-tty` to turn it off:
+
+  `wrangler containers ssh <ID> -- ls /`
+
+  Wrangler runs the command directly, not through a remote shell. To use shell syntax, run `sh -c`:
+
+  `wrangler containers ssh <ID> -- sh -c 'ls / | head'`
+
+  Pass `--legacy-openssh` to use the previous connection with OpenSSH and the Container's authorized keys. `--legacy-openssh` is deprecated and will be removed in a future release. The hidden OpenSSH options also select this connection. Wrangler now exits with the remote command's exit code on this connection too.
+
+  Wrangler still connects with OpenSSH to Containers that cannot use the shell connection yet: Containers that use the `default` scheduling policy, Containers in a jurisdiction, and Containers that started before the shell connection was available.
+
+  OpenSSH `ProxyCommand` setups keep working for port forwarding, SFTP and IDE tools such as VS Code Remote-SSH. With `--stdio`, or when stdin and stdout are both redirected and no command is given, Wrangler proxies SSH traffic to the Container as before. A command after `--` now runs in the Container, even when both streams are redirected. A `ProxyCommand` that passes arguments after `--` must add `--stdio`.
+
+- [#17394](https://github.com/cloudflare/workers-sdk/pull/17394) [`d45921e`](https://github.com/cloudflare/workers-sdk/commit/d45921eaec0e2c2723422f5d796d6f981483ecc5) Thanks [@WalshyDev](https://github.com/WalshyDev)! - Add the `otlp` binding
+
+  An OTLP binding sends OpenTelemetry traces from a Worker to Observability without an API token or endpoint. Configure it in your Wrangler config:
+
+  ```jsonc
+  "otlp": { "binding": "OTLP" }
+  ```
+
+  or in `cloudflare.config.ts`:
+
+  ```ts
+  import { bindings, defineConfig } from "cf/config";
+
+  export default defineConfig({
+    worker: {
+      // ...
+      env: { OTLP: bindings.otlp() },
+    },
+  });
+  ```
+
+  `env.OTLP.ingest(payload, options?)` takes an OTLP traces export request as protobuf bytes, OTLP/JSON text or an OTLP/JSON object, and returns the same empty-body status as OTLP/HTTP `POST /v1/traces`. There is no local simulator, so set `"remote": true` (`dev: { remote: true }` in `cloudflare.config.ts`) to send traces to Observability during local development.
+
+- [#17257](https://github.com/cloudflare/workers-sdk/pull/17257) [`da14a8d`](https://github.com/cloudflare/workers-sdk/commit/da14a8d0343f780d4ba9444e4a8ab0a12e57ff8e) Thanks [@AyobamiH](https://github.com/AyobamiH)! - Export `PlatformProxyCfProperties`, the default Cloudflare request metadata type for `getPlatformProxy()`. Inferred proxy results now emit portable TypeScript declarations, including in projects that do not install `@cloudflare/workers-types` themselves.
+
+  Wrangler now installs the exact version of `@cloudflare/workers-types` its declarations were built against, instead of declaring it as an optional peer dependency. Projects can still choose their own version for Worker code.
+
+### Patch Changes
+
+- [#17463](https://github.com/cloudflare/workers-sdk/pull/17463) [`af3353f`](https://github.com/cloudflare/workers-sdk/commit/af3353ff08733dac87d3e3d97f8452774f7fddd8) Thanks [@jamesopstad](https://github.com/jamesopstad)! - Install Vite plugin v1 when configuring a project for Wrangler
+
+  Vite plugin v2 doesn't load Wrangler configuration files, so automatic configuration now installs `@cloudflare/vite-plugin@^1.72.1` instead of the latest release when it sets up a project for Wrangler. This keeps those projects working once v2 becomes the latest release. Projects set up for `cf` still install v2.
+
+- [#17450](https://github.com/cloudflare/workers-sdk/pull/17450) [`bf8dcea`](https://github.com/cloudflare/workers-sdk/commit/bf8dceaef3712387599766a8d40fbfbde71b4755) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-07
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17450](https://github.com/cloudflare/workers-sdk/pull/17450) [`bf8dcea`](https://github.com/cloudflare/workers-sdk/commit/bf8dceaef3712387599766a8d40fbfbde71b4755) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+
+  The following dependency versions have been updated:
+
+  | Dependency                | From         | To           |
+  | ------------------------- | ------------ | ------------ |
+  | @cloudflare/workers-types | 5.20261203.1 | 5.20261207.1 |
+  | workerd                   | 1.20261203.1 | 1.20261207.1 |
+
+- [#17462](https://github.com/cloudflare/workers-sdk/pull/17462) [`030585d`](https://github.com/cloudflare/workers-sdk/commit/030585daae8761a5ce567e1be77d6aec06411317) Thanks [@dario-piotrowicz](https://github.com/dario-piotrowicz)! - Fix production builds in newly configured Qwik Workers projects
+
+  Use `@cloudflare/workers-types` v4 in the C3 Workers template and Qwik autoconfiguration, matching the adapter's dependency range. This prevents Workers types v5 from breaking the TypeScript 5.4 compiler provided by Qwik's starter, including projects created with C3's experimental setup flow.
+
+- [#17418](https://github.com/cloudflare/workers-sdk/pull/17418) [`d80ceb5`](https://github.com/cloudflare/workers-sdk/commit/d80ceb572fc9528beb59e5f1bc30b071bedd2998) Thanks [@lokeshramchand-ctrl](https://github.com/lokeshramchand-ctrl)! - Stop the startup sweep from deleting temp directories that a running session still uses
+
+  Wrangler removes `.wrangler/tmp` entries older than 24 hours when a new command starts. A long-running `wrangler dev` session can keep its bundle directory unchanged for longer than that, so another wrangler command could delete the files that session is serving. Each temp directory now has an owner file recording the process ID, and the sweep skips directories whose owner is still running.
+
+- [#17279](https://github.com/cloudflare/workers-sdk/pull/17279) [`6785e9e`](https://github.com/cloudflare/workers-sdk/commit/6785e9e8f2f65c966e296e88ed7f268f73f71ed2) Thanks [@irvinebroque](https://github.com/irvinebroque)! - Label Worker secrets as `Secret` in the bindings table
+
+  Secrets were labeled `Environment Variable` in Wrangler's output. They are now labeled `Secret`. This applies to secrets uploaded with `--secrets-file`, values loaded from `.dev.vars` or `.env` during `wrangler dev`, and the output of `wrangler preview secret list` and `wrangler preview base-config secret list`. Values stay hidden, and variables passed with `--var` or `--vars` are still labeled `Environment Variable`.
+
+- [#17388](https://github.com/cloudflare/workers-sdk/pull/17388) [`5719ac1`](https://github.com/cloudflare/workers-sdk/commit/5719ac1f935cccc5e6c52276a6d1ad9d2ae9c3da) Thanks [@martinezjandrew](https://github.com/martinezjandrew)! - Fix `wrangler containers images list` being slow or failing on accounts with many images
+
+  Each page of the listing made the registry start over from the beginning, so listing got slower with every page, and on accounts with very many image tags it could stop with "Registry catalog pagination repeated a cursor". Wrangler now follows the registry's next-page link as given, so each page continues where the previous one stopped.
+
+- Updated dependencies [[`bf8dcea`](https://github.com/cloudflare/workers-sdk/commit/bf8dceaef3712387599766a8d40fbfbde71b4755), [`bf8dcea`](https://github.com/cloudflare/workers-sdk/commit/bf8dceaef3712387599766a8d40fbfbde71b4755), [`61ffeea`](https://github.com/cloudflare/workers-sdk/commit/61ffeeaecf19fc66284b01d3966aa16b1986fd40), [`d80ceb5`](https://github.com/cloudflare/workers-sdk/commit/d80ceb572fc9528beb59e5f1bc30b071bedd2998), [`6785e9e`](https://github.com/cloudflare/workers-sdk/commit/6785e9e8f2f65c966e296e88ed7f268f73f71ed2), [`a75bf21`](https://github.com/cloudflare/workers-sdk/commit/a75bf21d06ad552d06d1cf2c64ca6cf6812da0ce), [`da14a8d`](https://github.com/cloudflare/workers-sdk/commit/da14a8d0343f780d4ba9444e4a8ab0a12e57ff8e), [`af3353f`](https://github.com/cloudflare/workers-sdk/commit/af3353ff08733dac87d3e3d97f8452774f7fddd8), [`d45921e`](https://github.com/cloudflare/workers-sdk/commit/d45921eaec0e2c2723422f5d796d6f981483ecc5)]:
+  - @cloudflare/workers-utils@0.63.0
+  - miniflare@5.20261207.0
+
 ## 4.171.1
 
 ### Patch Changes

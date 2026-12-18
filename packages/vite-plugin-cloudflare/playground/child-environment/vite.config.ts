@@ -3,10 +3,17 @@ import * as path from "node:path";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { defineConfig } from "vite";
 
+const include = [
+	"@playground/optimizer-main/lib/agent.cjs",
+	"@playground/optimizer-module/lib/read-entry.js",
+];
+
 export default defineConfig({
 	build: { assetsInlineLimit: 0 },
 	environments: {
+		parent: { optimizeDeps: { include } },
 		child: {
+			optimizeDeps: { include },
 			build: {
 				rollupOptions: {
 					input: path.resolve(__dirname, "src/child-environment-module.ts"),

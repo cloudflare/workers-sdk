@@ -303,53 +303,25 @@ function getFrameworkTestConfig(pm: string): NamedFrameworkTestConfig[] {
 			nodeCompat: false,
 		},
 		{
-			name: "hono:pages",
-			argv: ["--platform", "pages"],
-			testCommitMessage: true,
-			unsupportedOSs: ["win32"],
-			// `create-hono --install` runs the install inside the generator,
-			// before C3's recovery path can engage. Fails on pnpm 11.
-			unsupportedPmRanges: { pnpm: ">=11.0.0" },
-			verifyDeploy: {
-				route: "/",
-				expectedText: "Hello!",
-			},
-			verifyPreview: {
-				previewArgs: ["--inspector-port=0"],
-				route: "/",
-				expectedText: "Hello!",
-			},
-			nodeCompat: false,
-			promptHandlers: [
-				{
-					matcher: /Do you want to install project dependencies\?/,
-					input: [keys.enter],
-				},
-			],
-		},
-		{
 			name: "hono:workers",
 			argv: ["--platform", "workers"],
 			testCommitMessage: true,
 			unsupportedOSs: ["win32"],
-			// See note on hono:pages above.
-			unsupportedPmRanges: { pnpm: ">=11.0.0" },
 			verifyDeploy: {
-				route: "/message",
+				route: "/",
+				expectedText: "Hello Hono!",
+			},
+			verifyDev: {
+				devArgs: ["--host=127.0.0.1"],
+				route: "/",
 				expectedText: "Hello Hono!",
 			},
 			verifyPreview: {
-				previewArgs: ["--inspector-port=0"],
-				route: "/message",
+				previewArgs: ["--host=127.0.0.1"],
+				route: "/",
 				expectedText: "Hello Hono!",
 			},
 			nodeCompat: false,
-			promptHandlers: [
-				{
-					matcher: /Do you want to install project dependencies\?/,
-					input: [keys.enter],
-				},
-			],
 		},
 		{
 			name: "qwik:pages",
@@ -659,7 +631,7 @@ function getFrameworkTestConfig(pm: string): NamedFrameworkTestConfig[] {
 				expectedText: "SvelteKit app",
 			},
 			verifyPreview: {
-				previewArgs: ["--inspector-port=0"],
+				previewArgs: ["--host=127.0.0.1"],
 				route: "/test",
 				expectedText: "C3_TEST",
 			},
@@ -823,13 +795,11 @@ function getExperimentalFrameworkTestConfig(
 				expectedText: "SvelteKit app",
 			},
 			verifyPreview: {
-				previewArgs: ["--inspector-port=0"],
+				previewArgs: ["--host=127.0.0.1"],
 				route: "/test",
 				expectedText: "C3_TEST",
-				generateTypes: true,
 			},
 			nodeCompat: false,
-			verifyTypes: false,
 		},
 		{
 			name: "docusaurus:workers",

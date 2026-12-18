@@ -588,7 +588,21 @@ class ProxyStubHandler<T extends object>
 		});
 		let result: unknown;
 		if (syncRes.headers.get(CoreHeaders.OP_RESULT_TYPE) === "Function") {
-			result = this.#createFunction(key);
+			const func = this.#createFunction(key);
+			// RPC methods may also be namespaces (e.g. `binding.items.list()`). Members that
+			// exist on functions (`name`, `length`, `call`, `toString`, ...) resolve locally.
+			const nested =
+				syncRes.status === 200
+					? (this.#parseSyncResponse(syncRes, this.get) as object)
+					: undefined;
+			result = nested
+				? new Proxy(func, {
+						get: (target, prop) =>
+							prop in target || prop === "toJSON"
+								? Reflect.get(target, prop)
+								: Reflect.get(nested, prop),
+					})
+				: func;
 		} else {
 			result = this.#parseSyncResponse(syncRes, this.get);
 		}

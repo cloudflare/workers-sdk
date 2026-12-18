@@ -54,7 +54,7 @@ export const CoreHeaders = {
 	ROUTE_OVERRIDE: "MF-Route-Override",
 	CF_BLOB: "MF-CF-Blob",
 	ACCESS_BLOB: "MF-Access-Blob",
-	/** Used by the Vite plugin to pass through the original `sec-fetch-mode` header */
+	/** @deprecated `dispatchFetch()` now forwards `Sec-Fetch-Mode` as sent. */
 	SEC_FETCH_MODE: "MF-Sec-Fetch-Mode",
 
 	// API Proxy

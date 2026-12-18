@@ -45,22 +45,18 @@ describe("persist root startup lock", () => {
 		const root = await useTmp();
 		const childCount = 5;
 		const children = Array.from({ length: childCount }, (_, i) =>
-			childProcess.spawn(
-				process.execPath,
-				["-r", "esbuild-register", "-e", LOCK_CHILD_SCRIPT],
-				{
-					stdio: ["ignore", "ignore", "inherit"],
-					env: {
-						...process.env,
-						LOCK_MODULE: path.resolve(
-							__dirname,
-							"../../src/shared/persist-root-lock.ts"
-						),
-						LOCK_ROOT: root,
-						LOCK_CHILD_ID: String(i),
-					},
-				}
-			)
+			childProcess.spawn(process.execPath, ["-e", LOCK_CHILD_SCRIPT], {
+				stdio: ["ignore", "ignore", "inherit"],
+				env: {
+					...process.env,
+					LOCK_MODULE: path.resolve(
+						__dirname,
+						"../../src/shared/persist-root-lock.ts"
+					),
+					LOCK_ROOT: root,
+					LOCK_CHILD_ID: String(i),
+				},
+			})
 		);
 		const exits = children.map((child) => once(child, "exit"));
 

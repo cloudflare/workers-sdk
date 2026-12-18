@@ -1,0 +1,8 @@
+{
+	"name": "@playground/optimizer-module",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"main": "./lib/main.js",
+	"module": "./lib/module.js"
+}

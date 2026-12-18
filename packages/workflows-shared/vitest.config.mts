@@ -8,6 +8,7 @@ export default mergeConfig(
 		plugins: [
 			cloudflareTest({
 				miniflare: {
+					bindings: { HOST_PLATFORM: process.platform },
 					compatibilityFlags: ["service_binding_extra_handlers"],
 				},
 				wrangler: {

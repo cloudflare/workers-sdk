@@ -469,6 +469,30 @@ describe("flagship", () => {
 			expect(std.out).toContain("30% rollout by user_id");
 		});
 
+		it("renders has and not_has conditions", async ({ expect }) => {
+			mockGet("apps/app-1/flags/new-ui", {
+				key: "new-ui",
+				type: "boolean",
+				enabled: true,
+				default_variation: "off",
+				variations: { on: true, off: false },
+				rules: [
+					{
+						priority: 1,
+						serve_variation: "on",
+						conditions: [
+							{ attribute: "tags", operator: "has", value: "beta" },
+							{ attribute: "groups", operator: "not_has", value: 7 },
+						],
+					},
+				],
+			});
+			await runWrangler("flagship flags get app-1 new-ui");
+			expect(std.out).toContain(
+				'serve "on" when tags has "beta" AND groups not_has 7'
+			);
+		});
+
 		it("encodes flag keys in API paths", async ({ expect }) => {
 			let url = "";
 			msw.use(
@@ -1011,141 +1035,661 @@ describe("flagship", () => {
 			).rejects.toThrow(/--percentage must be between 0 and 100/);
 		});
 
-		it("removes the rollout without changing the default when percentage is 0", async ({
-			expect,
-		}) => {
-			mockGet("apps/app-1/flags/new-ui", {
-				key: "new-ui",
-				enabled: true,
-				default_variation: "off",
-				variations: { on: true, off: false },
-				rules: [
+		describe("rollout and split rule placement", () => {
+			const proRule = {
+				priority: 1,
+				serve_variation: "on",
+				conditions: [{ attribute: "plan", operator: "equals", value: "pro" }],
+			};
+			const betaRule = {
+				priority: 3,
+				serve_variation: "off",
+				conditions: [{ attribute: "beta", operator: "equals", value: true }],
+			};
+			function flagWithRules(rules: unknown[]) {
+				return {
+					key: "new-ui",
+					enabled: true,
+					default_variation: "off",
+					variations: { on: true, off: false },
+					rules,
+				};
+			}
+			function mockFlag(rules: unknown[]) {
+				mockGet("apps/app-1/flags/new-ui", flagWithRules(rules));
+			}
+			function mockFlagAndCapture(rules: unknown[]) {
+				mockFlag(rules);
+				return captureBody(
+					"put",
+					"apps/app-1/flags/new-ui",
+					flagWithRules(rules)
+				);
+			}
+
+			it("preserves targeting rules and appends the rollout after them", async ({
+				expect,
+			}) => {
+				const body = mockFlagAndCapture([proRule, betaRule]);
+				await runWrangler(
+					"flagship flags rollout app-1 new-ui --to on --percentage 25 --by user_id"
+				);
+				await expect(body).resolves.toMatchObject({
+					rules: [
+						proRule,
+						betaRule,
+						{
+							priority: 4,
+							conditions: [],
+							serve_variation: "on",
+							rollout: { percentage: 25, attribute: "user_id" },
+						},
+					],
+				});
+			});
+
+			it("runs without a prompt with --json", async ({ expect }) => {
+				const body = mockFlagAndCapture([proRule]);
+				await runWrangler(
+					"flagship flags rollout app-1 new-ui --to on --percentage 25 --json"
+				);
+				const sent = (await body) as { rules: unknown[] };
+				expect(sent.rules).toEqual([
+					proRule,
+					{
+						priority: 2,
+						conditions: [],
+						serve_variation: "on",
+						rollout: { percentage: 25 },
+					},
+				]);
+			});
+
+			it("appends a 100% rollout after targeting rules", async ({ expect }) => {
+				const body = mockFlagAndCapture([proRule, betaRule]);
+				await runWrangler(
+					"flagship flags rollout app-1 new-ui --to on --percentage 100"
+				);
+				const sent = (await body) as { rules: unknown[] };
+				expect(sent.rules).toEqual([
+					proRule,
+					betaRule,
+					{
+						priority: 4,
+						conditions: [],
+						serve_variation: "on",
+						rollout: { percentage: 100 },
+					},
+				]);
+			});
+
+			it("sets the default variation from --from when appending a rollout", async ({
+				expect,
+			}) => {
+				const body = mockFlagAndCapture([proRule]);
+				await runWrangler(
+					"flagship flags rollout app-1 new-ui --to off --percentage 25 --from on"
+				);
+				await expect(body).resolves.toMatchObject({
+					default_variation: "on",
+					rules: [
+						proRule,
+						{
+							priority: 2,
+							serve_variation: "off",
+							rollout: { percentage: 25 },
+						},
+					],
+				});
+			});
+
+			it("updates a percentage rule that precedes a static catch-all rule", async ({
+				expect,
+			}) => {
+				const catchAll = {
+					priority: 2,
+					conditions: [],
+					serve_variation: "off",
+				};
+				const body = mockFlagAndCapture([
 					{
 						priority: 1,
+						conditions: [],
+						serve_variation: "on",
+						rollout: { percentage: 10 },
+					},
+					catchAll,
+				]);
+				await runWrangler(
+					"flagship flags rollout app-1 new-ui --to on --percentage 20"
+				);
+				const sent = (await body) as { rules: unknown[] };
+				expect(sent.rules).toEqual([
+					{
+						priority: 1,
+						conditions: [],
+						serve_variation: "on",
+						rollout: { percentage: 20 },
+					},
+					catchAll,
+				]);
+			});
+
+			it("errors when updating a percentage rule that precedes a static catch-all to 100%", async ({
+				expect,
+			}) => {
+				mockFlag([
+					{
+						priority: 1,
+						conditions: [],
+						serve_variation: "on",
+						rollout: { percentage: 10 },
+					},
+					{ priority: 2, conditions: [], serve_variation: "off" },
+				]);
+				const error = await runWrangler(
+					"flagship flags rollout app-1 new-ui --to on --percentage 100"
+				).then(
+					() => undefined,
+					(e: unknown) => e
+				);
+				expect(error).toBeInstanceOf(UserError);
+				const { message } = error as UserError;
+				expect(message).toMatch(/would never be reached/);
+				expect(message).toMatch(
+					/rule at priority 2 already serves "off" to all remaining traffic/
+				);
+				expect(message).toMatch(/rules delete/);
+				expect(message).not.toMatch(/reorder/);
+			});
+
+			it("errors when updating a 100% rollout that sits behind a static catch-all", async ({
+				expect,
+			}) => {
+				mockFlag([
+					{ priority: 1, conditions: [], serve_variation: "off" },
+					{
+						priority: 2,
+						conditions: [],
+						serve_variation: "on",
+						rollout: { percentage: 100 },
+					},
+				]);
+				const error = await runWrangler(
+					"flagship flags rollout app-1 new-ui --to on --percentage 100"
+				).then(
+					() => undefined,
+					(e: unknown) => e
+				);
+				expect(error).toBeInstanceOf(UserError);
+				const { message } = error as UserError;
+				expect(message).toMatch(
+					/rule at priority 1 already serves "off" to all traffic/
+				);
+				expect(message).toMatch(/can never be reached/);
+				expect(message).toMatch(/--percentage 0/);
+			});
+
+			it("removes a 100% rollout that sits behind a static catch-all with --percentage 0", async ({
+				expect,
+			}) => {
+				const body = mockFlagAndCapture([
+					{ priority: 1, conditions: [], serve_variation: "off" },
+					{
+						priority: 2,
+						conditions: [],
+						serve_variation: "on",
+						rollout: { percentage: 100 },
+					},
+				]);
+				await runWrangler(
+					"flagship flags rollout app-1 new-ui --to on --percentage 0"
+				);
+				expect(((await body) as { rules: unknown[] }).rules).toEqual([
+					{ priority: 1, conditions: [], serve_variation: "off" },
+				]);
+			});
+
+			it("updates a percentage rule that precedes a targeting rule in place", async ({
+				expect,
+			}) => {
+				const body = mockFlagAndCapture([
+					{
+						priority: 1,
+						conditions: [],
+						serve_variation: "on",
+						rollout: { percentage: 25, attribute: "user_id" },
+					},
+					betaRule,
+				]);
+				await runWrangler(
+					"flagship flags rollout app-1 new-ui --to on --percentage 50"
+				);
+				const sent = (await body) as { rules: unknown[] };
+				expect(sent.rules).toEqual([
+					{
+						priority: 1,
+						conditions: [],
+						serve_variation: "on",
+						rollout: { percentage: 50, attribute: "user_id" },
+					},
+					betaRule,
+				]);
+			});
+
+			it("updates an existing 0% percentage rule in place", async ({
+				expect,
+			}) => {
+				const body = mockFlagAndCapture([
+					proRule,
+					{
+						priority: 2,
+						conditions: [],
+						serve_variation: "off",
+						rollout: { percentage: 0 },
+					},
+				]);
+				await runWrangler(
+					"flagship flags rollout app-1 new-ui --to on --percentage 30"
+				);
+				const sent = (await body) as { rules: unknown[] };
+				expect(sent.rules).toEqual([
+					proRule,
+					{
+						priority: 2,
+						conditions: [],
+						serve_variation: "on",
+						rollout: { percentage: 30 },
+					},
+				]);
+			});
+
+			it("removes an existing 0% percentage rule with --percentage 0", async ({
+				expect,
+			}) => {
+				const body = mockFlagAndCapture([
+					proRule,
+					{
+						priority: 2,
+						conditions: [],
+						serve_variation: "off",
+						rollout: { percentage: 0 },
+					},
+					betaRule,
+				]);
+				await runWrangler(
+					"flagship flags rollout app-1 new-ui --to on --percentage 0"
+				);
+				const sent = (await body) as { rules: unknown[] };
+				expect(sent.rules).toEqual([proRule, betaRule]);
+			});
+
+			it("appends at the highest priority plus one when the API returns rules out of order", async ({
+				expect,
+			}) => {
+				const body = mockFlagAndCapture([betaRule, proRule]);
+				await runWrangler(
+					"flagship flags rollout app-1 new-ui --to on --percentage 25"
+				);
+				const sent = (await body) as { rules: unknown[] };
+				expect(sent.rules).toEqual([
+					betaRule,
+					proRule,
+					{
+						priority: 4,
+						conditions: [],
+						serve_variation: "on",
+						rollout: { percentage: 25 },
+					},
+				]);
+			});
+
+			it("updates the percentage rule in place when the API returns rules out of order", async ({
+				expect,
+			}) => {
+				const body = mockFlagAndCapture([
+					betaRule,
+					{
+						priority: 2,
+						conditions: [],
+						serve_variation: "off",
+						rollout: { percentage: 25 },
+					},
+					proRule,
+				]);
+				await runWrangler(
+					"flagship flags rollout app-1 new-ui --to on --percentage 40"
+				);
+				const sent = (await body) as { rules: unknown[] };
+				expect(sent.rules).toEqual([
+					betaRule,
+					{
+						priority: 2,
+						conditions: [],
+						serve_variation: "on",
+						rollout: { percentage: 40 },
+					},
+					proRule,
+				]);
+			});
+
+			it("keeps unknown rollout fields when updating a percentage rule in place", async ({
+				expect,
+			}) => {
+				const rolloutWithExtra: Record<string, unknown> = {
+					percentage: 10,
+					attribute: "user_id",
+					seed: 42,
+				};
+				const body = mockFlagAndCapture([
+					proRule,
+					{
+						priority: 2,
+						conditions: [],
+						serve_variation: "on",
+						rollout: rolloutWithExtra,
+					},
+				]);
+				await runWrangler(
+					"flagship flags rollout app-1 new-ui --to on --percentage 20"
+				);
+				const sent = (await body) as { rules: unknown[] };
+				expect(sent.rules).toEqual([
+					proRule,
+					{
+						priority: 2,
+						conditions: [],
+						serve_variation: "on",
+						rollout: { percentage: 20, attribute: "user_id", seed: 42 },
+					},
+				]);
+			});
+
+			it("outputs the unchanged flag as JSON without updating it when percentage is 0 and there is no percentage rule", async ({
+				expect,
+			}) => {
+				mockFlag([proRule]);
+				let updated = false;
+				msw.use(
+					http.put(
+						"*/accounts/:accountId/flagship/apps/app-1/flags/new-ui",
+						() => {
+							updated = true;
+							return HttpResponse.json(createFetchResult(null, true));
+						}
+					)
+				);
+				await runWrangler(
+					"flagship flags rollout app-1 new-ui --to on --percentage 0 --json"
+				);
+				expect(updated).toBe(false);
+				expect(JSON.parse(std.out)).toEqual(flagWithRules([proRule]));
+			});
+
+			it("updates an existing percentage rule in place and keeps its attribute", async ({
+				expect,
+			}) => {
+				const body = mockFlagAndCapture([
+					proRule,
+					{
+						priority: 5,
+						serve_variation: "off",
+						conditions: [],
+						rollout: { percentage: 25, attribute: "user_id" },
+					},
+				]);
+				await runWrangler(
+					"flagship flags rollout app-1 new-ui --to on --percentage 50"
+				);
+				await expect(body).resolves.toMatchObject({
+					rules: [
+						proRule,
+						{
+							priority: 5,
+							conditions: [],
+							serve_variation: "on",
+							rollout: { percentage: 50, attribute: "user_id" },
+						},
+					],
+				});
+			});
+
+			it("overrides the attribute of an existing percentage rule with --by", async ({
+				expect,
+			}) => {
+				const body = mockFlagAndCapture([
+					{
+						priority: 2,
 						serve_variation: "on",
 						conditions: [],
 						rollout: { percentage: 25, attribute: "user_id" },
 					},
-				],
+				]);
+				await runWrangler(
+					"flagship flags rollout app-1 new-ui --to on --percentage 50 --by org_id"
+				);
+				await expect(body).resolves.toMatchObject({
+					rules: [
+						{ priority: 2, rollout: { percentage: 50, attribute: "org_id" } },
+					],
+				});
 			});
-			const body = captureBody("put", "apps/app-1/flags/new-ui", {
-				key: "new-ui",
-			});
-			await runWrangler(
-				"flagship flags rollout app-1 new-ui --to on --percentage 0 --from on"
-			);
-			await expect(body).resolves.toMatchObject({
-				default_variation: "off",
-				rules: [],
-			});
-		});
 
-		it("asks for confirmation before a rollout replaces targeting rules with conditions", async ({
-			expect,
-		}) => {
-			mockGet("apps/app-1/flags/new-ui", {
-				key: "new-ui",
-				enabled: true,
-				default_variation: "off",
-				variations: { on: true, off: false },
-				rules: [
+			it("removes only the percentage rule when percentage is 0", async ({
+				expect,
+			}) => {
+				const body = mockFlagAndCapture([
+					proRule,
+					{
+						priority: 2,
+						serve_variation: "on",
+						conditions: [],
+						rollout: { percentage: 25, attribute: "user_id" },
+					},
+					betaRule,
+				]);
+				await runWrangler(
+					"flagship flags rollout app-1 new-ui --to on --percentage 0 --from on"
+				);
+				const sent = (await body) as {
+					default_variation: string;
+					rules: unknown[];
+				};
+				expect(sent.default_variation).toBe("off");
+				expect(sent.rules).toEqual([proRule, betaRule]);
+			});
+
+			it("does not update the flag when percentage is 0 and there is no percentage rule", async ({
+				expect,
+			}) => {
+				mockFlag([proRule]);
+				let updated = false;
+				msw.use(
+					http.put(
+						"*/accounts/:accountId/flagship/apps/app-1/flags/new-ui",
+						() => {
+							updated = true;
+							return HttpResponse.json(createFetchResult(null, true));
+						}
+					)
+				);
+				await runWrangler(
+					"flagship flags rollout app-1 new-ui --to on --percentage 0"
+				);
+				expect(updated).toBe(false);
+				expect(std.out).toContain(
+					"No percentage rollout rule to remove; flag unchanged."
+				);
+				expect(std.out).not.toContain("Updated rollout");
+			});
+
+			it("errors when removing a rollout from a flag with multiple percentage rules", async ({
+				expect,
+			}) => {
+				mockFlag([
 					{
 						priority: 1,
 						serve_variation: "on",
-						conditions: [
-							{ attribute: "plan", operator: "equals", value: "pro" },
-						],
+						conditions: [],
+						rollout: { percentage: 50 },
 					},
-				],
+					{
+						priority: 2,
+						serve_variation: "off",
+						conditions: [],
+						rollout: { percentage: 100 },
+					},
+				]);
+				await expect(
+					runWrangler(
+						"flagship flags rollout app-1 new-ui --to on --percentage 0"
+					)
+				).rejects.toThrow(/multiple percentage rules \(at priorities 1, 2\)/);
 			});
-			mockConfirm({
-				text: "This flag has existing targeting rule(s) with conditions. Continuing will replace them with this rollout. Continue?",
-				result: false,
-			});
-			await runWrangler(
-				"flagship flags rollout app-1 new-ui --to on --percentage 25"
-			);
-			expect(std.out).toContain("Aborting rollout");
-		});
 
-		it("skips the rollout confirmation with --force", async ({ expect }) => {
-			mockGet("apps/app-1/flags/new-ui", {
-				key: "new-ui",
-				enabled: true,
-				default_variation: "off",
-				variations: { on: true, off: false },
-				rules: [
+			it("errors when the flag has multiple percentage rules", async ({
+				expect,
+			}) => {
+				mockFlag([
 					{
 						priority: 1,
 						serve_variation: "on",
-						conditions: [
-							{ attribute: "plan", operator: "equals", value: "pro" },
-						],
+						conditions: [],
+						rollout: { percentage: 50 },
 					},
-				],
+					{
+						priority: 2,
+						serve_variation: "off",
+						conditions: [],
+						rollout: { percentage: 100 },
+					},
+				]);
+				await expect(
+					runWrangler(
+						"flagship flags rollout app-1 new-ui --to on --percentage 10"
+					)
+				).rejects.toThrow(/multiple percentage rules \(at priorities 1, 2\)/);
 			});
-			const body = captureBody("put", "apps/app-1/flags/new-ui", {
-				key: "new-ui",
-			});
-			await runWrangler(
-				"flagship flags rollout app-1 new-ui --to on --percentage 25 --force"
-			);
-			await expect(body).resolves.toMatchObject({
-				rules: [{ priority: 1, serve_variation: "on" }],
-			});
-		});
 
-		it("requires --force to replace targeting rules with --json", async ({
-			expect,
-		}) => {
-			mockGet("apps/app-1/flags/new-ui", {
-				key: "new-ui",
-				enabled: true,
-				default_variation: "off",
-				variations: { on: true, off: false },
-				rules: [
+			it("errors when the flag has a static catch-all rule", async ({
+				expect,
+			}) => {
+				mockFlag([
+					proRule,
+					{ priority: 2, serve_variation: "on", conditions: [] },
+				]);
+				await expect(
+					runWrangler(
+						"flagship flags rollout app-1 new-ui --to on --percentage 10"
+					)
+				).rejects.toThrow(/rule at priority 2 that serves "on" to all traffic/);
+			});
+
+			it("errors when updating to 100% would shadow later rules", async ({
+				expect,
+			}) => {
+				mockFlag([
 					{
 						priority: 1,
 						serve_variation: "on",
-						conditions: [
-							{ attribute: "plan", operator: "equals", value: "pro" },
-						],
+						conditions: [],
+						rollout: { percentage: 25 },
 					},
-				],
+					betaRule,
+				]);
+				await expect(
+					runWrangler(
+						"flagship flags rollout app-1 new-ui --to on --percentage 100"
+					)
+				).rejects.toThrow(
+					/would never be reached\. Use `wrangler flagship flags rules reorder --order <priorities>` to move the percentage rule last/
+				);
 			});
-			await expect(
-				runWrangler(
-					"flagship flags rollout app-1 new-ui --to on --percentage 25 --json"
-				)
-			).rejects.toThrow(/Pass --force to confirm/);
-		});
 
-		it("asks for confirmation before a split replaces targeting rules with conditions", async ({
-			expect,
-		}) => {
-			mockGet("apps/app-1/flags/model", {
-				key: "model",
-				enabled: true,
-				default_variation: "stable",
-				variations: { stable: "v1", candidate: "v2" },
-				rules: [
+			it("splits traffic after targeting rules, replacing previous percentage rules", async ({
+				expect,
+			}) => {
+				const body = mockFlagAndCapture([
+					proRule,
 					{
-						priority: 1,
-						serve_variation: "stable",
-						conditions: [
-							{ attribute: "plan", operator: "equals", value: "pro" },
-						],
+						priority: 2,
+						serve_variation: "on",
+						conditions: [],
+						rollout: { percentage: 10 },
 					},
-				],
+					betaRule,
+				]);
+				await runWrangler(
+					"flagship flags split app-1 new-ui --by user_id -w off=75 -w on=25"
+				);
+				const sent = (await body) as { rules: unknown[] };
+				expect(sent.rules).toEqual([
+					proRule,
+					betaRule,
+					{
+						priority: 4,
+						conditions: [],
+						serve_variation: "off",
+						rollout: { percentage: 75, attribute: "user_id" },
+					},
+					{
+						priority: 5,
+						conditions: [],
+						serve_variation: "on",
+						rollout: { percentage: 100, attribute: "user_id" },
+					},
+				]);
 			});
-			mockConfirm({
-				text: "This flag has existing targeting rule(s) with conditions. Continuing will replace them with this split. Continue?",
-				result: false,
+
+			it("errors on split when the flag has a static catch-all rule", async ({
+				expect,
+			}) => {
+				mockFlag([
+					proRule,
+					{ priority: 2, serve_variation: "off", conditions: [] },
+				]);
+				await expect(
+					runWrangler("flagship flags split app-1 new-ui -w on=50 -w off=50")
+				).rejects.toThrow(
+					/rule at priority 2 that serves "off" to all traffic/
+				);
 			});
-			await runWrangler(
-				"flagship flags split app-1 model -w stable=50 -w candidate=50"
-			);
-			expect(std.out).toContain("Aborting split");
+
+			it("reports an unknown split variation before a static catch-all rule", async ({
+				expect,
+			}) => {
+				mockGet("apps/app-1/flags/model", {
+					key: "model",
+					enabled: true,
+					default_variation: "stable",
+					variations: { stable: "v1", candidate: "v2" },
+					rules: [{ priority: 1, conditions: [], serve_variation: "stable" }],
+				});
+				const error = await runWrangler(
+					"flagship flags split app-1 model -w bogus=50 -w stable=50"
+				).then(
+					() => undefined,
+					(e: unknown) => e
+				);
+				expect(error).toBeInstanceOf(UserError);
+				expect((error as UserError).message).toMatch(
+					/Unknown variation "bogus"/
+				);
+				expect((error as UserError).message).not.toMatch(/to all traffic/);
+			});
+
+			it("errors on split with an unknown --default-variation", async ({
+				expect,
+			}) => {
+				mockFlag([proRule]);
+				await expect(
+					runWrangler(
+						"flagship flags split app-1 new-ui -w on=50 -w off=50 --default-variation missing"
+					)
+				).rejects.toThrow(
+					/Default variation "missing" is not one of the flag's variations/
+				);
+			});
 		});
 
 		it("supports the ls alias", async ({ expect }) => {
@@ -1465,6 +2009,299 @@ describe("flagship", () => {
 				)
 			).rejects.toThrow(/Unexpected field "attribute"/);
 		});
+
+		describe("has and not_has operators", () => {
+			const create =
+				"flagship flags create app-1 f -V on=true -V off=false --default off";
+
+			it.for([
+				["tags has beta", "tags", "has", "beta"],
+				["tags not_has beta", "tags", "not_has", "beta"],
+				["tags has 5", "tags", "has", 5],
+				["tags not_has true", "tags", "not_has", true],
+				['tags has "two words"', "tags", "has", "two words"],
+				['a equals "x has y"', "a", "equals", "x has y"],
+				["a has x not_has y", "a", "has", "x not_has y"],
+				["a not_has x has y", "a", "not_has", "x has y"],
+				["hasBeta equals true", "hasBeta", "equals", true],
+				["has_beta not_has true", "has_beta", "not_has", true],
+				["has has beta", "has", "has", "beta"],
+			])(
+				"parses the shorthand condition %s",
+				async ([condition, attribute, operator, value], { expect }) => {
+					const body = captureBody("post", "apps/app-1/flags", { key: "f" });
+					await runWrangler(
+						`${create} --rule '${`serve=on; when=${condition}`}'`
+					);
+					await expect(body).resolves.toMatchObject({
+						rules: [{ conditions: [{ attribute, operator, value }] }],
+					});
+				}
+			);
+
+			it("combines has and not_has with AND/OR", async ({ expect }) => {
+				const body = captureBody("post", "apps/app-1/flags", { key: "f" });
+				await runWrangler(
+					`${create} --rule "serve=on; when=tags has beta AND tags not_has internal OR country in [US]"`
+				);
+				await expect(body).resolves.toMatchObject({
+					rules: [
+						{
+							conditions: [
+								{
+									logical_operator: "OR",
+									clauses: [
+										{
+											logical_operator: "AND",
+											clauses: [
+												{ attribute: "tags", operator: "has", value: "beta" },
+												{
+													attribute: "tags",
+													operator: "not_has",
+													value: "internal",
+												},
+											],
+										},
+										{ attribute: "country", operator: "in", value: ["US"] },
+									],
+								},
+							],
+						},
+					],
+				});
+			});
+
+			it.for(["has", "not_has"])(
+				"accepts %s in --rule-json with a scalar value",
+				async (operator, { expect }) => {
+					const body = captureBody("post", "apps/app-1/flags", { key: "f" });
+					await runWrangler(
+						`${create} --rule-json '{"serve_variation":"on","conditions":[{"attribute":"tags","operator":"${operator}","value":"beta"}]}'`
+					);
+					await expect(body).resolves.toMatchObject({
+						rules: [
+							{
+								conditions: [{ attribute: "tags", operator, value: "beta" }],
+							},
+						],
+					});
+				}
+			);
+
+			it("accepts numeric and boolean values in --rule-json", async ({
+				expect,
+			}) => {
+				const body = captureBody("post", "apps/app-1/flags", { key: "f" });
+				await runWrangler(
+					`${create} --rule-json '{"serve_variation":"on","conditions":[{"attribute":"ids","operator":"has","value":7},{"attribute":"flags","operator":"not_has","value":false}]}'`
+				);
+				await expect(body).resolves.toMatchObject({
+					rules: [
+						{
+							conditions: [
+								{ attribute: "ids", operator: "has", value: 7 },
+								{ attribute: "flags", operator: "not_has", value: false },
+							],
+						},
+					],
+				});
+			});
+
+			const existingFlag = {
+				key: "f",
+				enabled: true,
+				default_variation: "off",
+				variations: { on: true, off: false },
+				rules: [{ priority: 1, serve_variation: "on", conditions: [] }],
+			};
+
+			it.for(["has", "not_has"])(
+				"accepts %s in --add-rule",
+				async (operator, { expect }) => {
+					mockGet("apps/app-1/flags/f", existingFlag);
+					const body = captureBody("put", "apps/app-1/flags/f", { key: "f" });
+					await runWrangler(
+						`flagship flags update app-1 f --add-rule "serve=off; when=tags ${operator} beta"`
+					);
+					await expect(body).resolves.toMatchObject({
+						rules: [
+							{ priority: 1, serve_variation: "on" },
+							{
+								priority: 2,
+								serve_variation: "off",
+								conditions: [{ attribute: "tags", operator, value: "beta" }],
+							},
+						],
+					});
+				}
+			);
+
+			it.for(["has", "not_has"])(
+				"accepts %s in --add-rule-json",
+				async (operator, { expect }) => {
+					mockGet("apps/app-1/flags/f", existingFlag);
+					const body = captureBody("put", "apps/app-1/flags/f", { key: "f" });
+					await runWrangler(
+						`flagship flags update app-1 f --add-rule-json '{"serve_variation":"off","conditions":[{"attribute":"ids","operator":"${operator}","value":7}]}'`
+					);
+					await expect(body).resolves.toMatchObject({
+						rules: [
+							{ priority: 1, serve_variation: "on" },
+							{
+								priority: 2,
+								serve_variation: "off",
+								conditions: [{ attribute: "ids", operator, value: 7 }],
+							},
+						],
+					});
+				}
+			);
+
+			it.for(["has", "not_has"])(
+				"accepts %s in flags rules update --when",
+				async (operator, { expect }) => {
+					mockGet("apps/app-1/flags/f", existingFlag);
+					const body = captureBody("put", "apps/app-1/flags/f", { key: "f" });
+					await runWrangler(
+						`flagship flags rules update app-1 f --priority 1 --when "tags ${operator} beta"`
+					);
+					await expect(body).resolves.toMatchObject({
+						rules: [
+							{
+								priority: 1,
+								serve_variation: "on",
+								conditions: [{ attribute: "tags", operator, value: "beta" }],
+							},
+						],
+					});
+				}
+			);
+
+			it.for(["has", "not_has"])(
+				"rejects an array value for %s in --rule-json",
+				async (operator, { expect }) => {
+					await expect(
+						runWrangler(
+							`${create} --rule-json '{"serve_variation":"on","conditions":[{"attribute":"tags","operator":"${operator}","value":["a","b"]}]}'`
+						)
+					).rejects.toThrow(
+						new RegExp(`not null, an array or an object\\) for ${operator}\\.`)
+					);
+				}
+			);
+
+			it.for(["has", "not_has"])(
+				"rejects a null value for %s in --rule-json",
+				async (operator, { expect }) => {
+					await expect(
+						runWrangler(
+							`${create} --rule-json '{"serve_variation":"on","conditions":[{"attribute":"tags","operator":"${operator}","value":null}]}'`
+						)
+					).rejects.toThrow(/not null, an array or an object/);
+				}
+			);
+
+			it("rejects an object value for has in --add-rule-json", async ({
+				expect,
+			}) => {
+				mockGet("apps/app-1/flags/f", existingFlag);
+				await expect(
+					runWrangler(
+						`flagship flags update app-1 f --add-rule-json '{"serve_variation":"on","conditions":[{"attribute":"tags","operator":"has","value":{"a":1}}]}'`
+					)
+				).rejects.toThrow(/not null, an array or an object/);
+			});
+
+			it("rejects an invalid has value nested in a logical group", async ({
+				expect,
+			}) => {
+				await expect(
+					runWrangler(
+						`${create} --rule-json '{"serve_variation":"on","conditions":[{"logical_operator":"AND","clauses":[{"attribute":"a","operator":"equals","value":1},{"logical_operator":"OR","clauses":[{"attribute":"tags","operator":"not_has","value":["x"]}]}]}]}'`
+					)
+				).rejects.toThrow(/not null, an array or an object\) for not_has/);
+			});
+
+			it("treats null as a string in the shorthand but rejects JSON null", async ({
+				expect,
+			}) => {
+				const body = captureBody("post", "apps/app-1/flags", { key: "f" });
+				await runWrangler(`${create} --rule "serve=on; when=tags has null"`);
+				await expect(body).resolves.toMatchObject({
+					rules: [
+						{
+							conditions: [
+								{ attribute: "tags", operator: "has", value: "null" },
+							],
+						},
+					],
+				});
+				await expect(
+					runWrangler(
+						`${create} --rule-json '{"serve_variation":"on","conditions":[{"attribute":"tags","operator":"has","value":null}]}'`
+					)
+				).rejects.toThrow(/not null, an array or an object/);
+			});
+
+			it.for([
+				["tags has '[a]'", "'", "[a]"],
+				["tags not_has '{a}'", "'", "{a}"],
+				['tags has "[a,b]"', '"', "[a,b]"],
+				['tags not_has "{}"', '"', "{}"],
+			])(
+				"keeps a quoted bracket value as a string: %s",
+				async ([condition, quote, value], { expect }) => {
+					const body = captureBody("post", "apps/app-1/flags", { key: "f" });
+					const outer = quote === "'" ? '"' : "'";
+					await runWrangler(
+						`${create} --rule ${outer}serve=on; when=${condition}${outer}`
+					);
+					await expect(body).resolves.toMatchObject({
+						rules: [{ conditions: [{ attribute: "tags", value }] }],
+					});
+				}
+			);
+
+			it.for([
+				"tags has [a,b]",
+				"tags not_has [1,2]",
+				'tags has ["a","b"]',
+				'tags has {"a":1}',
+				"a has {}",
+				"a not_has {a",
+			])(
+				"rejects the list or object shorthand %s",
+				async (condition, { expect }) => {
+					await expect(
+						runWrangler(`${create} --rule '${`serve=on; when=${condition}`}'`)
+					).rejects.toThrow(/Expected a single value, not a list or object/);
+				}
+			);
+
+			it("still requires an array for in and not_in", async ({ expect }) => {
+				await expect(
+					runWrangler(
+						`${create} --rule-json '{"serve_variation":"on","conditions":[{"attribute":"tags","operator":"in","value":"a"}]}'`
+					)
+				).rejects.toThrow(/to be an array for in/);
+				await expect(
+					runWrangler(`${create} --rule "serve=on; when=tags not_in a"`)
+				).rejects.toThrow(/Expected a bracketed list/);
+			});
+
+			it("lists has and not_has in the unknown operator errors", async ({
+				expect,
+			}) => {
+				await expect(
+					runWrangler(
+						`${create} --rule-json '{"serve_variation":"on","conditions":[{"attribute":"tags","operator":"bogus","value":"a"}]}'`
+					)
+				).rejects.toThrow(/ends_with, in, not_in, has, not_has\./);
+				await expect(
+					runWrangler(`${create} --rule "serve=on; when=tags bogus a"`)
+				).rejects.toThrow(/ends_with, in, not_in, has, not_has\./);
+			});
+		});
 	});
 
 	describe("split validation", () => {
@@ -1564,6 +2401,27 @@ describe("flagship", () => {
 			expect(std.out).toContain("priority");
 			expect(std.out).toContain("25%@user_id");
 			expect(std.out).toContain("plan equals");
+		});
+
+		it("lists rules that use has and not_has", async ({ expect }) => {
+			mockGet("apps/app-1/flags/new-ui", {
+				key: "new-ui",
+				enabled: true,
+				default_variation: "off",
+				variations: { on: true, off: false },
+				rules: [
+					{
+						priority: 1,
+						serve_variation: "on",
+						conditions: [
+							{ attribute: "tags", operator: "has", value: "beta" },
+							{ attribute: "tags", operator: "not_has", value: "internal" },
+						],
+					},
+				],
+			});
+			await runWrangler("flagship flags rules list app-1 new-ui");
+			expect(std.out).toContain('tags has "beta" AND tags not_has "internal"');
 		});
 
 		it("updates one rule rollout by priority", async ({ expect }) => {
@@ -2008,7 +2866,7 @@ describe("flagship", () => {
 				"flagship flags create app-1 new-ui --type boolean --local"
 			);
 			await runWrangler(
-				"flagship flags rollout app-1 new-ui --to on --percentage 100 --force --local"
+				"flagship flags rollout app-1 new-ui --to on --percentage 100 --local"
 			);
 
 			await runWrangler(
@@ -2016,6 +2874,71 @@ describe("flagship", () => {
 			);
 			expect(std.out).toContain("TARGETING_MATCH");
 			expect(std.out).toContain("true");
+		});
+
+		it("keeps targeting rules when rolling out and evaluates them first", async ({
+			expect,
+		}) => {
+			await runWrangler(
+				`flagship flags create app-1 new-ui -V on=true -V off=false --default off --rule "priority=1; serve=on; when=plan equals pro" --local`
+			);
+			await runWrangler(
+				"flagship flags rollout app-1 new-ui --to on --percentage 0 --local"
+			);
+			await runWrangler(
+				"flagship flags rollout app-1 new-ui --to off --percentage 100 --by user_id --local"
+			);
+
+			const { flags } = await readLocalState();
+			expect(flags[0].rules).toMatchObject([
+				{ priority: 1, serve_variation: "on" },
+				{
+					priority: 2,
+					conditions: [],
+					serve_variation: "off",
+					rollout: { percentage: 100, attribute: "user_id" },
+				},
+			]);
+
+			await runWrangler(
+				"flagship flags evaluate app-1 new-ui --context plan=pro --targeting-key user-1 --json --local"
+			);
+			expect(std.out).toContain('"value": true');
+			expect(std.out).toContain("TARGETING_MATCH");
+		});
+
+		it("keeps targeting rules when splitting and evaluates them first", async ({
+			expect,
+		}) => {
+			await runWrangler(
+				`flagship flags create app-1 new-ui -V on=true -V off=false --default off --rule "priority=1; serve=on; when=plan equals pro" --local`
+			);
+			await runWrangler(
+				"flagship flags split app-1 new-ui --by user_id -w off=50 -w on=50 --local"
+			);
+
+			const { flags } = await readLocalState();
+			expect(flags[0].rules).toMatchObject([
+				{ priority: 1, serve_variation: "on" },
+				{
+					priority: 2,
+					conditions: [],
+					serve_variation: "off",
+					rollout: { percentage: 50, attribute: "user_id" },
+				},
+				{
+					priority: 3,
+					conditions: [],
+					serve_variation: "on",
+					rollout: { percentage: 100, attribute: "user_id" },
+				},
+			]);
+
+			await runWrangler(
+				"flagship flags evaluate app-1 new-ui --context plan=pro --targeting-key user-1 --json --local"
+			);
+			expect(std.out).toContain('"value": true');
+			expect(std.out).toContain("TARGETING_MATCH");
 		});
 
 		it("reports local failures as user errors without falling back", async ({

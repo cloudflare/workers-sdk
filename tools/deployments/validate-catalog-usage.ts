@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { glob } from "tinyglobby";
 
-const ROOT = resolve(__dirname, "../..");
+const ROOT = resolve(import.meta.dirname, "../..");
 
 // Deps that are deliberately pinned outside the catalog (e.g. workerd is
 // bumped in coordinated PRs with its own automation).
@@ -122,7 +122,7 @@ async function main(): Promise<void> {
 	process.exit(errors.length > 0 ? 1 : 0);
 }
 
-if (require.main === module) {
+if (import.meta.main) {
 	main().catch((error) => {
 		console.log("::endgroup::");
 		console.error("An unexpected error occurred", error);

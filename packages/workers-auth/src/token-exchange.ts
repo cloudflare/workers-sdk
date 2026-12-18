@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 import assert from "node:assert";
-import { fetch } from "undici";
+import { fetch } from "@cloudflare/workers-utils/http-transport";
 import { domainUsesAccess, getCloudflareAccessHeaders } from "./access";
 import {
 	getAuthDomainFromEnv,

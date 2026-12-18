@@ -69,7 +69,7 @@ import {
 } from "./helpers/exports-reconciliation";
 import { helpIfErrorIsSizeOrScriptStartup } from "./helpers/friendly-validator-errors";
 import { applyImagesUrlTransformations } from "./helpers/images-url-transformations";
-import { printOidcTokenIdentity } from "./helpers/oidc-tokens";
+import { printOidcIdentity } from "./helpers/oidc-tokens";
 import { collectPackageDependencies } from "./helpers/package-dependencies";
 import { parseBulkInputToObject } from "./helpers/parse-bulk-input";
 import { parseConfigPlacement } from "./helpers/placement";
@@ -303,6 +303,7 @@ async function deployWorker(
 		modules,
 		dependencies,
 		resolvedEntryPointPath,
+		mainModuleName,
 		bundleType,
 		content,
 		sourceMaps,
@@ -362,7 +363,7 @@ async function deployWorker(
 					accountId,
 					assetsOptions.directory,
 					scriptName,
-					props.dispatchNamespace
+					{ dispatchNamespace: props.dispatchNamespace }
 				)
 			: undefined;
 	const assetsJwt = assetsUploadResult?.jwt;
@@ -432,9 +433,8 @@ async function deployWorker(
 
 	const placement = parseConfigPlacement(config.placement);
 
-	const entryPointName = path.basename(resolvedEntryPointPath);
 	const main: CfModule = {
-		name: entryPointName,
+		name: mainModuleName,
 		filePath: resolvedEntryPointPath,
 		content: content,
 		type: bundleType,
@@ -581,6 +581,7 @@ async function deployWorker(
 					d1ListCommand: options.d1ListCommand,
 					d1DeleteCommand: options.d1DeleteCommand,
 					provisioningRecovery: options.provisioningRecovery,
+					dispatchNamespace: props.dispatchNamespace,
 				}
 			);
 		}
@@ -860,7 +861,7 @@ async function deployWorker(
 						return resolvedEntryPointPath;
 					}
 					// Similarly, if the name matches the entrypoint, return its path
-					if (moduleName === entryPointName) {
+					if (moduleName === mainModuleName) {
 						return resolvedEntryPointPath;
 					}
 					// Otherwise, return the file path of the matching module (if any)
@@ -975,6 +976,10 @@ async function deployWorker(
 		}
 	}
 
+	// An assets-only upload sends no bindings, whatever the config has.
+	const uploadedBindings =
+		assetsOptions?.routerConfig.has_user_worker === false ? {} : bindings;
+
 	// Early exit for WfP since it doesn't need the below code
 	if (props.dispatchNamespace !== undefined) {
 		if (props.triggers?.length) {
@@ -983,7 +988,7 @@ async function deployWorker(
 			);
 		}
 		deployWfpUserWorker(props.dispatchNamespace, versionId);
-		printOidcTokenIdentity(bindings, accountId, uploadedWorkerTag);
+		printOidcIdentity(uploadedBindings, accountId, uploadedWorkerTag);
 		return { versionId, workerTag, assetUploadStats, bundleSize };
 	}
 	assert(accountId);
@@ -1006,7 +1011,7 @@ async function deployWorker(
 	});
 
 	// Before the Images update, which can throw after the Worker is deployed.
-	printOidcTokenIdentity(bindings, accountId, uploadedWorkerTag);
+	printOidcIdentity(uploadedBindings, accountId, uploadedWorkerTag);
 
 	await applyImagesUrlTransformations(
 		config,

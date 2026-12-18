@@ -28,8 +28,20 @@ export const getFrameworkCli = (ctx: C3Context, withVersion = true) => {
  *
  * @param ctx - The C3 context object
  * @param args - An array of additional arguments to be used
+ * @param options - Options for running the scaffolding tool
+ * @param options.env - Environment variables to pass to the tool
+ * @param options.cwd - Working directory for the tool
+ * @param options.includeAdditionalArgs - Whether to append the user's framework arguments (defaults to true)
  */
-export const runFrameworkGenerator = async (ctx: C3Context, args: string[]) => {
+export const runFrameworkGenerator = async (
+	ctx: C3Context,
+	args: string[],
+	options: {
+		env?: NodeJS.ProcessEnv;
+		cwd?: string;
+		includeAdditionalArgs?: boolean;
+	} = {}
+) => {
 	const cli = getFrameworkCli(ctx, true);
 	const nodeVersion = process.versions.node;
 	const requiredNodeVersion = ctx.template.frameworkCliNodeVersion;
@@ -38,7 +50,7 @@ export const runFrameworkGenerator = async (ctx: C3Context, args: string[]) => {
 		!semver.satisfies(nodeVersion, requiredNodeVersion)
 	) {
 		throw new Error(
-			`${ctx.template.displayName} requires Node.js ${requiredNodeVersion}. You are using Node.js ${nodeVersion}. Please upgrade Node.js and try again.`
+			`${ctx.template.displayName} requires Node.js ${requiredNodeVersion}. You are using Node.js ${nodeVersion}. Please use a supported Node.js version and try again.`
 		);
 	}
 
@@ -47,12 +59,17 @@ export const runFrameworkGenerator = async (ctx: C3Context, args: string[]) => {
 	// So to retain the ability to lock versions we run it with `npx` and spoof
 	// the user agent so scaffolding tools treat the invocation like yarn
 	const cmd = [...(npm === "yarn" ? ["npx"] : dlx), cli, ...args];
-	const env =
-		npm === "yarn" && !process.env.npm_config_user_agent?.startsWith("yarn")
+	const env = {
+		...(npm === "yarn" && !process.env.npm_config_user_agent?.startsWith("yarn")
 			? { npm_config_user_agent: "yarn/1.22.22" }
-			: {};
+			: {}),
+		...options.env,
+	};
 
-	if (ctx.args.additionalArgs?.length) {
+	if (
+		options.includeAdditionalArgs !== false &&
+		ctx.args.additionalArgs?.length
+	) {
 		cmd.push(...ctx.args.additionalArgs);
 	}
 
@@ -65,5 +82,8 @@ export const runFrameworkGenerator = async (ctx: C3Context, args: string[]) => {
 	// newline
 	logRaw("");
 
-	await runCommand(cmd, { env });
+	await runCommand(cmd, {
+		env,
+		...(options.cwd ? { cwd: options.cwd } : {}),
+	});
 };

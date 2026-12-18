@@ -155,6 +155,26 @@ describe("convertV4MiniflareOptions", () => {
 		);
 	});
 
+	test("converts the OTLP binding to a remote binding", ({ expect }) => {
+		const remoteProxyConnectionString = new URL(
+			"http://127.0.0.1:8787"
+		) as RemoteProxyConnectionString;
+		const converted = convertV4MiniflareOptions({
+			name: "otlp",
+			script: "export default {};",
+			modules: true,
+			otlp: { binding: "OTLP", remoteProxyConnectionString },
+		});
+
+		expect(converted.workers[0].config.env?.OTLP).toEqual({
+			type: "otlp",
+			dev: { remote: true },
+		});
+		expect(converted.workers[0].dev?.remoteProxyConnectionString).toEqual(
+			remoteProxyConnectionString
+		);
+	});
+
 	test("converts local and remote Analytics Engine datasets", ({ expect }) => {
 		const remoteProxyConnectionString = new URL(
 			"http://127.0.0.1:8787"
@@ -337,6 +357,25 @@ describe("convertV4MiniflareOptions", () => {
 			assets: { directory: "./public", binding: "ASSETS" },
 			browserRendering: { binding: "BROWSER", headful: true },
 			analyticsSql: { binding: "ANALYTICS" },
+			oidcTokens: {
+				TOKEN: { audience: "sts.amazonaws.com" },
+				RSA_TOKEN: { audience: "api://token-exchange", alg: "RS256" },
+			},
+			federatedCredentials: {
+				ORDERS_AWS: {
+					provider: "aws",
+					role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+					region: "eu-west-1",
+				},
+				ORDERS_RUN: {
+					provider: "gcp",
+					workload_identity_provider:
+						"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+					service_account: "orders@my-project.iam.gserviceaccount.com",
+					target_url: "https://orders-123.us-central1.run.app",
+					audience: "https://example.com/run",
+				},
+			},
 			workflows: {
 				WORKFLOW: {
 					name: "workflow",
@@ -382,6 +421,34 @@ describe("convertV4MiniflareOptions", () => {
 				QUEUE: { type: "queue", name: "queue" },
 				SERVICE: { type: "worker", worker: "other-worker" },
 				ANALYTICS: { type: "analytics-sql", dev: { remote: false } },
+				TOKEN: {
+					type: "oidc-token",
+					audience: "sts.amazonaws.com",
+					dev: { remote: false },
+				},
+				RSA_TOKEN: {
+					type: "oidc-token",
+					audience: "api://token-exchange",
+					alg: "RS256",
+					dev: { remote: false },
+				},
+				ORDERS_AWS: {
+					type: "federated-credential",
+					provider: "aws",
+					roleArn: "arn:aws:iam::123456789012:role/orders-worker",
+					region: "eu-west-1",
+					dev: { remote: false },
+				},
+				ORDERS_RUN: {
+					type: "federated-credential",
+					provider: "gcp",
+					workloadIdentityProvider:
+						"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+					serviceAccount: "orders@my-project.iam.gserviceaccount.com",
+					targetUrl: "https://orders-123.us-central1.run.app",
+					audience: "https://example.com/run",
+					dev: { remote: false },
+				},
 				ASSETS: { type: "assets" },
 				BROWSER: { type: "browser", headful: true },
 				WORKFLOW: {
@@ -518,6 +585,21 @@ describe("convertV4MiniflareOptions", () => {
 		);
 	});
 
+	test("resolves relative rootPath to cwd when workers is undefined", ({
+		expect,
+	}) => {
+		const converted = convertV4MiniflareOptions({
+			rootPath: "project",
+			script: "export default {};",
+			modules: true,
+			workers: undefined,
+		});
+
+		expect(converted.workers[0].dev?.rootPath).toBe(
+			path.join(process.cwd(), "project")
+		);
+	});
+
 	test("converts pipeline array bindings", ({ expect }) => {
 		const converted = convertV4MiniflareOptions({
 			script: "export default {};",
@@ -553,6 +635,48 @@ describe("convertV4MiniflareOptions", () => {
 			type: "text",
 			value: "value",
 		});
+	});
+
+	test("keeps bindings from valid explicit workers", ({ expect }) => {
+		const converted = convertV4MiniflareOptions({
+			script: "",
+			modules: true,
+			workers: [
+				{
+					name: "worker",
+					script: "export default {};",
+					modules: true,
+					bindings: { FOO: "bar" },
+					hyperdrives: {
+						HYPERDRIVE: "postgres://postgres:local@127.0.0.1:5432/app",
+					},
+				},
+			],
+		});
+
+		expect(converted.workers).toHaveLength(1);
+		expect(converted.workers[0].config.env).toHaveProperty("FOO");
+		expect(converted.workers[0].config.env).toHaveProperty("HYPERDRIVE");
+	});
+
+	test("throws for invalid Hyperdrive options in explicit workers", ({
+		expect,
+	}) => {
+		expect(() =>
+			convertV4MiniflareOptions({
+				script: "",
+				modules: true,
+				workers: [
+					{
+						script: "export default {};",
+						modules: true,
+						hyperdrives: {
+							HYPERDRIVE: "postgres://postgres@127.0.0.1:5432/app",
+						},
+					},
+				],
+			})
+		).toThrow("You must provide a password");
 	});
 
 	test("preserves service-worker source paths separately from rootPath", ({

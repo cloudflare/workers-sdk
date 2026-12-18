@@ -1,4 +1,4 @@
-import { fetch } from "undici";
+import { fetch } from "@cloudflare/workers-utils/http-transport";
 
 // The SPARROW_SOURCE_KEY will be provided at build time through esbuild's `define` option
 // No events will be sent if the env `SPARROW_SOURCE_KEY` is not provided and the value will be set to an empty string instead.

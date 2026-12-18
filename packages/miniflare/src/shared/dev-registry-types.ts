@@ -33,4 +33,13 @@ export type WorkerDefinition = {
 	queueConsumers?: string[];
 	/** Canonical persistence root when this instance can own shared storage. */
 	storageScope?: string;
+	/**
+	 * Local Artifacts namespaces hosted by this instance, scoped by the
+	 * canonical Artifacts persistence root so peers forward to the single
+	 * running owner instead of opening the same storage twice.
+	 */
+	artifactsNamespaces?: {
+		root: string;
+		namespaces: Record<string, string>;
+	};
 };

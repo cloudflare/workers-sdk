@@ -720,6 +720,69 @@ describe("deploy container image build and push", () => {
 		expect(builtImage.localTagCleaned).toBe(true);
 	});
 
+	it.for([
+		{ jurisdiction: "eu", registry: "eu.registry.cloudflare.com" },
+		{ jurisdiction: "fedramp", registry: "frm.registry.cloudflare.com" },
+		{ jurisdiction: "us", registry: "us.registry.cloudflare.com" },
+	])(
+		"pushes a built image to the $registry registry for the $jurisdiction jurisdiction",
+		async ({ jurisdiction, registry }, { expect }) => {
+			const digest = `${registry}/some-account-id/test-app@sha256:${"a".repeat(64)}`;
+			inspectOutputs = ["[]", "53387881 2", JSON.stringify([digest])];
+			const builtImage: BuiltContainerImage = {
+				container: { ...dockerfileContainer, constraints: { jurisdiction } },
+				localTag: TEST_LOCAL_TAG,
+			};
+
+			await expect(
+				pushBuiltContainerImage(
+					builtImage,
+					"Galaxy-Class",
+					"docker",
+					"some-account-id",
+					{ compliance_region: "public" }
+				)
+			).resolves.toStrictEqual({ remoteDigest: digest });
+			expect(
+				ImageRegistriesService.generateImageRegistryCredentials
+			).toHaveBeenCalledWith(registry, expect.anything());
+			expectSpawnWith([
+				"tag",
+				TEST_LOCAL_TAG,
+				`${registry}/some-account-id/test-app:Galaxy`,
+			]);
+			expectSpawnWith(["push", `${registry}/some-account-id/test-app:Galaxy`]);
+		}
+	);
+
+	it("keeps the FedRAMP High registry for a jurisdiction", async ({
+		expect,
+	}) => {
+		const digest = `registry.fed.cloudflare.com/some-account-id/test-app@sha256:${"a".repeat(64)}`;
+		inspectOutputs = ["[]", "53387881 2", JSON.stringify([digest])];
+		const builtImage: BuiltContainerImage = {
+			container: {
+				...dockerfileContainer,
+				constraints: { jurisdiction: "us" },
+			},
+			localTag: TEST_LOCAL_TAG,
+		};
+
+		await expect(
+			pushBuiltContainerImage(
+				builtImage,
+				"Galaxy-Class",
+				"docker",
+				"some-account-id",
+				{ compliance_region: "fedramp_high" }
+			)
+		).resolves.toStrictEqual({ remoteDigest: digest });
+		expectSpawnWith([
+			"push",
+			"registry.fed.cloudflare.com/some-account-id/test-app:Galaxy",
+		]);
+	});
+
 	it("retains a built image when its remote digest already exists", async ({
 		expect,
 	}) => {

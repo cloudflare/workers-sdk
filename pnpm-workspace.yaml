@@ -79,6 +79,12 @@ allowBuilds:
   msw: false # copies mockServiceWorker.js to msw.workerDirectory — unused in this repo
   core-js: false # telemetry
   core-js-pure: false # telemetry
+  # pnpm 10 skipped these with a warning. pnpm 11+ fails the install for any
+  # unlisted build script, so they are listed to keep skipping them.
+  "@cdktf/node-pty-prebuilt-multiarch": false # prebuilt binary is unpacked without the script
+  "@prisma/engines": false # Prisma 7 client generation does not need the downloaded engines
+  "@sentry/cli": false # the binary comes from the platform optional dependency
+  yarn: false # @cloudflare/quick-edit's yarn is never run as a package manager here
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Dependency resolution (migrated from package.json "pnpm" field in pnpm 10)
@@ -129,7 +135,7 @@ peerDependencyRules:
     "@remix-run/server-runtime>typescript": "6"
 
 patchedDependencies:
-  "@cloudflare/component-listbox@1.10.6": "patches/@cloudflare__component-listbox@1.10.6.patch"
+  "@changesets/cli@3.1.0": "patches/@changesets__cli@3.1.0.patch"
   "toucan-js@4.0.0": "patches/toucan-js@4.0.0.patch"
   "postal-mime": "patches/postal-mime.patch"
   "youch@4.1.0-beta.10": "patches/youch@4.1.0-beta.10.patch"
@@ -149,10 +155,10 @@ catalog:
 
   "@vitest/ui": "5.0.4"
   typescript: "6.0.3"
-  undici: "7.30.2"
+  undici: "8.13.1"
   # Override undici-types from @types/node so that the Cloudflare SDK typings match our installed
   # version of Undici
-  undici-types: "7.30.2"
+  undici-types: "8.13.1"
   vitest: "5.0.4"
   vite: "8.3.4"
   "ws": "8.23.1"
@@ -160,8 +166,8 @@ catalog:
   tsdown: "0.23.8"
   "@playwright/test": "1.61.0"
   playwright-chromium: "1.61.0"
-  "@cloudflare/workers-types": "5.20261203.1"
-  workerd: "1.20261203.1"
+  "@cloudflare/workers-types": "5.20261216.1"
+  workerd: "1.20261216.1"
   jsonc-parser: "3.2.0"
   smol-toml: "1.9.0"
   msw: "2.14.6"

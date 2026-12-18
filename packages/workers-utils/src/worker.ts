@@ -2,6 +2,7 @@ import type {
 	CacheOptions,
 	DurableObjectCodeUpdateStrategy,
 	Exports,
+	FederatedCredential,
 	LocalS3Credentials,
 	Observability,
 	Route,
@@ -175,6 +176,14 @@ export interface CfMediaBinding {
 }
 
 /**
+ * A binding that sends OpenTelemetry (OTLP) traces to Observability
+ */
+export interface CfOtlpBinding {
+	binding: string;
+	remote?: boolean;
+}
+
+/**
  * A binding to Cloudflare Stream
  */
 export interface CfStreamBinding {
@@ -324,6 +333,7 @@ export interface CfRateLimit {
 		limit: number;
 		period: 10 | 60;
 	};
+	scope?: "global";
 }
 
 export interface CfHyperdrive {
@@ -386,7 +396,11 @@ export interface CfOidcToken {
 	binding: string;
 	audience: string;
 	alg?: "ES256" | "RS256";
+	remote?: boolean;
 }
+
+/** A binding that authenticates requests to a provider with credentials the Worker never holds. */
+export type CfFederatedCredential = FederatedCredential;
 
 export interface CfAnalyticsEngineDataset {
 	binding: string;
