@@ -93,4 +93,24 @@ export default { plugins: [cloudflare()] };`,
 			`${invocation(resolve("node_modules/vite/cli.js"))} build`
 		);
 	});
+
+	it("does not opt a Worker without a Vite config into the containing package's Vite tooling", async ({
+		expect,
+	}) => {
+		await seedWorkspace(
+			{},
+			{ "@cloudflare/vite-plugin": "^2.0.0", vite: "8.1.0" }
+		);
+		await seed({
+			"packages/api/src/worker/cloudflare.config.ts": "export default {};",
+		});
+
+		const details = await getDetailsForAutoConfig({
+			projectPath: resolve("packages/api/src/worker"),
+			context,
+		});
+
+		expect(details.framework.id).not.toBe("vite");
+		expect(details.buildCommand).toBeUndefined();
+	});
 });

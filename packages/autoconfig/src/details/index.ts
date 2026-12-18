@@ -299,10 +299,13 @@ export async function getDetailsForAutoConfig({
 	const useNativeCommands =
 		!detectedFramework.devCommand && !detectedFramework.buildCommand;
 	// A configured application inside a workspace package, without a package.json
-	// of its own, uses the Vite plugin and runner that package declares.
+	// of its own, uses the Vite plugin and runner that package declares. Its own
+	// default-named Vite config must opt it in, as the package's declarations may
+	// be for another application in it.
 	const vitePackageJson =
 		packageJson ??
 		(configured &&
+		hasViteConfig(projectPath) &&
 		workspaceRoot !== undefined &&
 		workspacePackagePath !== undefined &&
 		resolve(workspacePackagePath) !== resolve(projectPath)
