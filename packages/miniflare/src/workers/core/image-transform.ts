@@ -215,6 +215,9 @@ async function fetchSource(
 			headers.delete("cookie");
 			headers.delete("authorization");
 			headers.delete("proxy-authorization");
+			// Cloudflare-proxied origins reject requests that already carry
+			// `CF-Connecting-IP` (error 1000)
+			headers.delete("cf-connecting-ip");
 		}
 		const via = headers.get("via");
 		headers.set(
