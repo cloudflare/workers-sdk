@@ -44,6 +44,7 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
 - Actions
   - Builds all the packages.
   - Runs formatting, linting and type checks.
+  - Checks that Version Packages consumes all pending changesets. The check runs directly on `changeset-release/main`. In a merge group it compares the candidate with its base and looks for a version change and a new changelog heading for that version in the same package. If a changeset remains, wait for Handle Changesets to refresh Version Packages before retrying.
   - Runs fixture tests, Wrangler unit tests, C3 unit tests, Miniflare unit tests, and Oxlint + Oxfmt checks.
   - Adds the PR to a GitHub project
   - Makes sure that Wrangler's warning for old Node.js versions works.
