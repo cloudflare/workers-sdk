@@ -4,8 +4,13 @@ import path from "node:path";
 import { isValidWorkflowName } from "@cloudflare/workflows-shared/src/lib/validators";
 import { dedent } from "ts-dedent";
 import {
+	getCloudflareApiEnvironmentFromEnv,
+	getCloudflareComplianceRegion,
+	getCloudflareContainerRegistries,
 	getCloudflareContainerRegistry,
+	getContainerImageRegistryConfigs,
 	getCloudflareEnv,
+	splitContainerImageRegistry,
 } from "../environment-variables/misc-variables";
 import { UserError } from "../errors";
 import { isDirectory } from "../fs-helpers";
@@ -18,6 +23,7 @@ import {
 } from "./durable-object-exports";
 import {
 	ARTIFACTS_EVENT_TYPES,
+	DURABLE_OBJECT_CONTAINER_IMAGE_JURISDICTIONS,
 	FEDERATED_CREDENTIAL_FIELDS,
 	WORKFLOW_JURISDICTIONS,
 } from "./environment";
@@ -4279,23 +4285,28 @@ function validateDurableObjectContainerImages(
 			);
 			valid = false;
 		}
-		if (typeof image.image === "string" && image.image.length > 0) {
-			const registry = getCloudflareContainerRegistry(complianceConfig);
-			const prefix = `${registry}/`;
-			const reference = image.image.slice(prefix.length);
-			// Require an account/repository path and an immutable SHA-256 digest.
-			const digestReference = reference.match(
-				/^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)+@sha256:[a-f0-9]{64}$/
-			);
-			if (
-				!image.image.startsWith(prefix) ||
-				digestReference?.[0] !== reference
-			) {
-				diagnostics.errors.push(
-					`"${imageField}.image" must be a digest-pinned image in the managed registry, in the form "${registry}/<account-id>/<repository>@sha256:<64 lowercase hex characters>".`
-				);
-				valid = false;
-			}
+		const jurisdictions = validateDurableObjectContainerImageJurisdictions(
+			diagnostics,
+			`${imageField}.jurisdictions`,
+			image.jurisdictions,
+			complianceConfig
+		);
+		if (jurisdictions === false) {
+			valid = false;
+		}
+		if (
+			typeof image.image === "string" &&
+			image.image.length > 0 &&
+			jurisdictions !== false &&
+			!validateDurableObjectContainerPrebuiltImage(
+				diagnostics,
+				`${imageField}.image`,
+				image.image,
+				jurisdictions,
+				complianceConfig
+			)
+		) {
+			valid = false;
 		}
 
 		const isDockerfileBuild = hasDockerfile && !hasImage;
@@ -4330,6 +4341,7 @@ function validateDurableObjectContainerImages(
 			(property) =>
 				property !== "dockerfile" &&
 				property !== "image" &&
+				property !== "jurisdictions" &&
 				!(
 					isDockerfileBuild &&
 					(property === "build_context" || property === "build_vars")
@@ -4346,6 +4358,115 @@ function validateDurableObjectContainerImages(
 	}
 
 	return valid;
+}
+
+/**
+ * Check a Durable Object-managed Container image's optional `jurisdictions`.
+ *
+ * @returns The valid jurisdictions (or `undefined` when omitted), or `false`
+ * after reporting an error.
+ */
+function validateDurableObjectContainerImageJurisdictions(
+	diagnostics: Diagnostics,
+	field: string,
+	value: unknown,
+	complianceConfig: ComplianceConfig | undefined
+): string[] | undefined | false {
+	if (value === undefined) {
+		return undefined;
+	}
+	// FedRAMP High credentials can't reach the other jurisdictions' registries.
+	if (
+		getCloudflareComplianceRegion(complianceConfig ?? {}) === "fedramp_high"
+	) {
+		diagnostics.errors.push(
+			`"${field}" isn't supported in the FedRAMP High compliance region, where images use ${getCloudflareContainerRegistry(complianceConfig)}.`
+		);
+		return false;
+	}
+	// Staging has no jurisdictional registries yet.
+	if (getCloudflareApiEnvironmentFromEnv() === "staging") {
+		diagnostics.errors.push(`"${field}" cannot be used in staging yet.`);
+		return false;
+	}
+	if (
+		!Array.isArray(value) ||
+		value.length === 0 ||
+		!value.every((jurisdiction) =>
+			DURABLE_OBJECT_CONTAINER_IMAGE_JURISDICTIONS.some(
+				(valid) => valid === jurisdiction
+			)
+		)
+	) {
+		diagnostics.errors.push(
+			`"${field}" must be a non-empty array of jurisdictions. Supported jurisdictions: ${DURABLE_OBJECT_CONTAINER_IMAGE_JURISDICTIONS.map((jurisdiction) => `"${jurisdiction}"`).join(", ")}.`
+		);
+		return false;
+	}
+	if (new Set(value).size !== value.length) {
+		diagnostics.errors.push(
+			`"${field}" must not list a jurisdiction more than once.`
+		);
+		return false;
+	}
+	return value;
+}
+
+/**
+ * Check a Durable Object-managed Container's prebuilt image reference. It must
+ * be digest-pinned, and either have no registry host or be in one of the
+ * registries of the image's `jurisdictions`. Without `jurisdictions`, it may be
+ * in any managed registry.
+ *
+ * @returns Whether the reference is valid; errors are added to `diagnostics`.
+ */
+function validateDurableObjectContainerPrebuiltImage(
+	diagnostics: Diagnostics,
+	field: string,
+	image: string,
+	jurisdictions: string[] | undefined,
+	complianceConfig: ComplianceConfig | undefined
+): boolean {
+	const registryConfigs = getContainerImageRegistryConfigs(
+		complianceConfig ?? {},
+		jurisdictions
+	);
+	const registries = registryConfigs.map((registryConfig) =>
+		getCloudflareContainerRegistry(registryConfig)
+	);
+	const allowedRegistries =
+		jurisdictions === undefined
+			? getCloudflareContainerRegistries(complianceConfig)
+			: registries;
+	const { registry, path: reference } = splitContainerImageRegistry(image);
+	// Require an account/repository path and an immutable SHA-256 digest.
+	const isDigestReference =
+		/^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)+@sha256:[a-f0-9]{64}$/.test(
+			reference
+		);
+	if (
+		isDigestReference &&
+		(registry === undefined || allowedRegistries.includes(registry))
+	) {
+		return true;
+	}
+
+	const [onlyRegistryConfig] = registryConfigs;
+	if (registryConfigs.length === 1 && onlyRegistryConfig !== undefined) {
+		const [onlyRegistry] = registries;
+		const registryReason =
+			onlyRegistry === getCloudflareContainerRegistry(complianceConfig)
+				? ""
+				: ` Images in the "${onlyRegistryConfig.jurisdiction}" jurisdiction use the ${onlyRegistry} registry.`;
+		diagnostics.errors.push(
+			`"${field}" must be a digest-pinned image in the managed registry, in the form "${onlyRegistry}/<account-id>/<repository>@sha256:<64 lowercase hex characters>".${registryReason}`
+		);
+	} else {
+		diagnostics.errors.push(
+			`"${field}" must be a digest-pinned image in one of the managed registries of its jurisdictions (${registries.join(", ")}), in the form "<registry>/<account-id>/<repository>@sha256:<64 lowercase hex characters>", or without a registry host, in the form "<account-id>/<repository>@sha256:<64 lowercase hex characters>".`
+		);
+	}
+	return false;
 }
 
 function validateDurableObjectContainerUnsafe(

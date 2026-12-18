@@ -17,7 +17,10 @@ import * as find from "empathic/find";
 import * as walk from "empathic/walk";
 import dedent from "ts-dedent";
 import { isFrameworkSupported, isKnownFramework } from "../frameworks";
-import { staticFramework } from "../frameworks/all-frameworks";
+import {
+	getBuildInfoEnvironment,
+	staticFramework,
+} from "../frameworks/all-frameworks";
 import type { AutoConfigContext, AutoConfigTarget } from "../context";
 import type { WranglerConfig } from "../types";
 import type { PackageManager } from "@cloudflare/workers-utils";
@@ -75,7 +78,7 @@ export async function detectFramework(
 	fs.logger = context.logger;
 
 	const project = new Project(fs, projectPath, projectPath)
-		.setEnvironment(process.env)
+		.setEnvironment(getBuildInfoEnvironment(target))
 		.setNodeVersion(process.version);
 	const workspaceProject =
 		target === "cf"

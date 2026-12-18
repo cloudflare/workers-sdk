@@ -1,5 +1,21 @@
 # playground-preview-worker
 
+## 0.4.1
+
+### Patch Changes
+
+- [#17736](https://github.com/cloudflare/workers-sdk/pull/17736) [`169904b`](https://github.com/cloudflare/workers-sdk/commit/169904b45fa46a6497698ad4ebedfdf4115f7586) Thanks [@penalosa](https://github.com/penalosa)! - Fix missing styles, scripts, and images on the public Workers Playground
+  
+  Restore the path prefix stripped by the public proxy so that the Worker can serve the assets referenced by the landing page.
+
+## 0.4.0
+
+### Minor Changes
+
+- [#17732](https://github.com/cloudflare/workers-sdk/pull/17732) [`4d49eb5`](https://github.com/cloudflare/workers-sdk/commit/4d49eb5c098d7a91db2d82a21d9642767e6acb8b) Thanks [@penalosa](https://github.com/penalosa)! - Replace the browser-based Workers Playground with a landing page for the Cloudflare CLI
+  
+  The landing page explains how to create and run a Worker locally, deploy it to a temporary account, and share feedback about the retired Playground. It also includes a copyable prompt for coding agents. The existing Playground Worker serves the landing page directly and returns HTTP 410 from the old upload, session, and preview endpoints.
+
 ## 0.3.6
 
 ### Patch Changes

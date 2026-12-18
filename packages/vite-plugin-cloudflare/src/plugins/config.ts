@@ -14,7 +14,7 @@ import {
 	type AssetsOnlyResolvedConfig,
 	type WorkersResolvedConfig,
 } from "../plugin-config";
-import { createPlugin, getOutputDirectory } from "../utils";
+import { createPlugin, getOutputDirectory, isRolldown } from "../utils";
 import { validateWorkerEnvironmentOptions } from "../vite-config";
 import { getServerWatchConfig } from "./cloudflare-watch-ignore";
 import type { PluginContext } from "../context";
@@ -109,10 +109,31 @@ export const configPlugin = createPlugin("config", (ctx) => {
 				environmentNameToWorkerMap,
 				environmentNameToChildEnvironmentNamesMap,
 			} = ctx.resolvedPluginConfig;
-			applyWorkerEsbuildSupported(resolvedViteConfig, [
+			const workerEnvironmentNames = [
 				...environmentNameToWorkerMap.keys(),
 				...[...environmentNameToChildEnvironmentNamesMap.values()].flat(),
-			]);
+			];
+			applyWorkerEsbuildSupported(resolvedViteConfig, workerEnvironmentNames);
+
+			for (const environmentName of workerEnvironmentNames) {
+				const environment = resolvedViteConfig.environments[environmentName];
+				if (!environment) {
+					continue;
+				}
+
+				const { optimizeDeps, resolve } = environment;
+				const options = isRolldown
+					? ((optimizeDeps.rolldownOptions ??= {}).resolve ??= {})
+					: // eslint-disable-next-line @typescript-eslint/no-deprecated -- Vite 7 pre-bundles with esbuild, which reads entry fields from esbuildOptions.
+						(optimizeDeps.esbuildOptions ??= {});
+
+				if (options.mainFields === undefined) {
+					const { mainFields } = resolve;
+					options.mainFields = mainFields.includes("main")
+						? [...mainFields]
+						: [...mainFields, "main"];
+				}
+			}
 		},
 	};
 });

@@ -6010,6 +6010,21 @@ describe("normalizeAndValidateConfig()", () => {
 				it.for([
 					{ registry: "registry.cloudflare.com", staging: false, fed: false },
 					{
+						registry: "eu.registry.cloudflare.com",
+						staging: false,
+						fed: false,
+					},
+					{
+						registry: "frm.registry.cloudflare.com",
+						staging: false,
+						fed: false,
+					},
+					{
+						registry: "us.registry.cloudflare.com",
+						staging: false,
+						fed: false,
+					},
+					{
 						registry: "staging.registry.cloudflare.com",
 						staging: true,
 						fed: false,
@@ -6043,6 +6058,38 @@ describe("normalizeAndValidateConfig()", () => {
 							{ env: undefined }
 						);
 						expect(diagnostics.hasErrors()).toBe(false);
+					}
+				);
+
+				it.for([
+					{ registry: "eu.registry.cloudflare.com", staging: true, fed: false },
+					{
+						registry: "frm.registry.cloudflare.com",
+						staging: false,
+						fed: true,
+					},
+					{ registry: "us.registry.cloudflare.com", staging: true, fed: true },
+				])(
+					"rejects $registry when staging=$staging fed=$fed",
+					({ registry, staging, fed }, { expect }) => {
+						vi.stubEnv(
+							"WRANGLER_API_ENVIRONMENT",
+							staging ? "staging" : "production"
+						);
+						const { diagnostics } = normalizeAndValidateConfig(
+							{
+								compliance_region: fed ? "fedramp_high" : "public",
+								containers: containers(
+									`${registry}/account/app@sha256:${digest}`
+								),
+							},
+							undefined,
+							undefined,
+							{ env: undefined }
+						);
+						expect(diagnostics.renderErrors()).toContain(
+							'"containers.images.app.image" must be a digest-pinned image in the managed registry'
+						);
 					}
 				);
 
@@ -6151,6 +6198,238 @@ describe("normalizeAndValidateConfig()", () => {
 					);
 					expect(diagnostics.renderErrors()).toContain(
 						"registry.fed.cloudflare.com/<account-id>"
+					);
+				});
+			});
+
+			describe("Durable Object-managed image jurisdictions", () => {
+				const digest = "a".repeat(64);
+				function validateImage(image: Record<string, unknown>) {
+					return normalizeAndValidateConfig(
+						{
+							containers: [
+								{
+									name: "sandbox",
+									class_name: "Sandbox",
+									scheduling_policy: "durable_object",
+									images: { app: image },
+								},
+							],
+						} as unknown as RawConfig,
+						undefined,
+						undefined,
+						{ env: undefined }
+					);
+				}
+
+				it.for([
+					{ dockerfile: "./Dockerfile", jurisdictions: ["eu"] },
+					{ dockerfile: "./Dockerfile", jurisdictions: ["fedramp"] },
+					{ dockerfile: "./Dockerfile", jurisdictions: ["us"] },
+					{
+						image: `eu.registry.cloudflare.com/account/app@sha256:${digest}`,
+						jurisdictions: ["eu"],
+					},
+					{
+						image: `frm.registry.cloudflare.com/account/app@sha256:${digest}`,
+						jurisdictions: ["fedramp"],
+					},
+					{
+						image: `us.registry.cloudflare.com/account/app@sha256:${digest}`,
+						jurisdictions: ["us"],
+					},
+					{ dockerfile: "./Dockerfile", jurisdictions: ["retail"] },
+					{
+						image: `registry.cloudflare.com/account/app@sha256:${digest}`,
+						jurisdictions: ["retail"],
+					},
+					{
+						dockerfile: "./Dockerfile",
+						jurisdictions: ["retail", "eu", "fedramp", "us"],
+					},
+					{
+						image: `us.registry.cloudflare.com/account/app@sha256:${digest}`,
+						jurisdictions: ["eu", "us"],
+					},
+					{
+						image: `account/app@sha256:${digest}`,
+						jurisdictions: ["eu", "us"],
+					},
+					{ image: `account/app@sha256:${digest}`, jurisdictions: ["fedramp"] },
+					{ image: `account/app@sha256:${digest}` },
+				])("accepts %j", (image, { expect }) => {
+					const { config, diagnostics } = validateImage(image);
+					expect(diagnostics.hasErrors()).toBe(false);
+					expect(config.containers?.[0].images?.app).toEqual(image);
+				});
+
+				it.for([
+					{ jurisdictions: [] },
+					{ jurisdictions: "fedramp" },
+					{ jurisdictions: ["ca"] },
+					{ jurisdictions: ["FEDRAMP"] },
+					{ jurisdictions: [null] },
+					{ jurisdictions: {} },
+				])(
+					"rejects invalid jurisdictions $jurisdictions",
+					({ jurisdictions }, { expect }) => {
+						const { diagnostics } = validateImage({
+							dockerfile: "./Dockerfile",
+							jurisdictions,
+						});
+						expect(diagnostics.renderErrors()).toContain(
+							'"containers.images.app.jurisdictions" must be a non-empty array of jurisdictions. Supported jurisdictions: "eu", "fedramp", "retail", "us".'
+						);
+					}
+				);
+
+				it("rejects a jurisdiction listed more than once", ({ expect }) => {
+					const { diagnostics } = validateImage({
+						dockerfile: "./Dockerfile",
+						jurisdictions: ["eu", "us", "eu"],
+					});
+					expect(diagnostics.renderErrors()).toContain(
+						'"containers.images.app.jurisdictions" must not list a jurisdiction more than once.'
+					);
+				});
+
+				it("requires an image with several jurisdictions to be in one of their registries", ({
+					expect,
+				}) => {
+					const { diagnostics } = validateImage({
+						image: `frm.registry.cloudflare.com/account/app@sha256:${digest}`,
+						jurisdictions: ["eu", "us"],
+					});
+					expect(diagnostics.renderErrors()).toContain(
+						'"containers.images.app.image" must be a digest-pinned image in one of the managed registries of its jurisdictions (eu.registry.cloudflare.com, us.registry.cloudflare.com), in the form "<registry>/<account-id>/<repository>@sha256:<64 lowercase hex characters>", or without a registry host, in the form "<account-id>/<repository>@sha256:<64 lowercase hex characters>".'
+					);
+				});
+
+				it.for([
+					"account/app:latest",
+					`app@sha256:${digest}`,
+					`docker.io/account/app@sha256:${digest}`,
+				])(
+					"rejects invalid image %s with several jurisdictions",
+					(image, { expect }) => {
+						const { diagnostics } = validateImage({
+							image,
+							jurisdictions: ["retail", "fedramp"],
+						});
+						expect(diagnostics.renderErrors()).toContain(
+							'"containers.images.app.image" must be a digest-pinned image in one of the managed registries of its jurisdictions (registry.cloudflare.com, frm.registry.cloudflare.com)'
+						);
+					}
+				);
+
+				it("requires a fedramp image to be in the FedRAMP Moderate registry", ({
+					expect,
+				}) => {
+					const { diagnostics } = validateImage({
+						image: `registry.cloudflare.com/account/app@sha256:${digest}`,
+						jurisdictions: ["fedramp"],
+					});
+					expect(diagnostics.renderErrors()).toContain(
+						'"containers.images.app.image" must be a digest-pinned image in the managed registry, in the form "frm.registry.cloudflare.com/<account-id>/<repository>@sha256:<64 lowercase hex characters>". Images in the "fedramp" jurisdiction use the frm.registry.cloudflare.com registry.'
+					);
+				});
+
+				it("requires an eu image to be in the eu registry", ({ expect }) => {
+					const { diagnostics } = validateImage({
+						image: `us.registry.cloudflare.com/account/app@sha256:${digest}`,
+						jurisdictions: ["eu"],
+					});
+					expect(diagnostics.renderErrors()).toContain(
+						'Images in the "eu" jurisdiction use the eu.registry.cloudflare.com registry.'
+					);
+				});
+
+				it("accepts a FedRAMP Moderate image without jurisdictions", ({
+					expect,
+				}) => {
+					const { diagnostics } = validateImage({
+						image: `frm.registry.cloudflare.com/account/app@sha256:${digest}`,
+					});
+					expect(diagnostics.hasErrors()).toBe(false);
+				});
+
+				it.for(["eu", "fedramp", "retail", "us"])(
+					"rejects the %s jurisdiction in staging",
+					(jurisdiction, { expect }) => {
+						vi.stubEnv("WRANGLER_API_ENVIRONMENT", "staging");
+						const { diagnostics } = validateImage({
+							dockerfile: "./Dockerfile",
+							jurisdictions: [jurisdiction],
+						});
+						expect(diagnostics.renderErrors()).toContain(
+							'"containers.images.app.jurisdictions" cannot be used in staging yet.'
+						);
+					}
+				);
+
+				it.for(["eu", "fedramp", "retail", "us"])(
+					"rejects the %s jurisdiction in FedRAMP High from the environment",
+					(jurisdiction, { expect }) => {
+						vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", "fedramp_high");
+						const { diagnostics } = validateImage({
+							dockerfile: "./Dockerfile",
+							jurisdictions: [jurisdiction],
+						});
+						expect(diagnostics.renderErrors()).toContain(
+							'"containers.images.app.jurisdictions" isn\'t supported in the FedRAMP High compliance region, where images use registry.fed.cloudflare.com.'
+						);
+					}
+				);
+
+				it("rejects jurisdictions in FedRAMP High from the configuration", ({
+					expect,
+				}) => {
+					const { diagnostics } = normalizeAndValidateConfig(
+						{
+							compliance_region: "fedramp_high",
+							containers: [
+								{
+									name: "sandbox",
+									class_name: "Sandbox",
+									scheduling_policy: "durable_object",
+									images: {
+										app: {
+											image: `registry.fed.cloudflare.com/account/app@sha256:${digest}`,
+											jurisdictions: ["fedramp"],
+										},
+									},
+								},
+							],
+						} as unknown as RawConfig,
+						undefined,
+						undefined,
+						{ env: undefined }
+					);
+					expect(diagnostics.renderErrors()).toContain(
+						'"containers.images.app.jurisdictions" isn\'t supported in the FedRAMP High compliance region, where images use registry.fed.cloudflare.com.'
+					);
+				});
+
+				it("rejects constraints on a Durable Object-managed container", ({
+					expect,
+				}) => {
+					const { diagnostics } = normalizeAndValidateConfig(
+						{
+							containers: [
+								{
+									name: "sandbox",
+									class_name: "Sandbox",
+									scheduling_policy: "durable_object",
+									constraints: { jurisdiction: "fedramp" },
+								},
+							],
+						} as unknown as RawConfig,
+						undefined,
+						undefined,
+						{ env: undefined }
+					);
+					expect(diagnostics.renderErrors()).toContain(
+						'Unsupported fields for Durable Object-managed Containers in containers: "constraints".'
 					);
 				});
 			});
