@@ -141,8 +141,9 @@ export async function migrateWranglerConfig(
  * Migrates the build settings of one exact Wrangler configuration file for a bundler, once
  * {@link migrateWranglerConfig} has written `cloudflare.config.ts`, and installs the packages
  * the migrated project needs. With Wrangler, the settings go to `wrangler.config.ts`; with
- * Vite, the ones it doesn't carry over become follow-ups. Blocking follow-ups are added to
- * the TODO list in `cloudflare.config.ts`.
+ * Vite, the ones it doesn't carry over become follow-ups. Blocking build follow-ups are added
+ * to the TODO list in `cloudflare.config.ts`. Dependency follow-ups are only returned, because
+ * the migration guard is for configuration that still needs editing.
  *
  * @param configPath Path to a Wrangler JSON, JSONC, or TOML configuration file.
  * @param options Optional bundler selection and write-safety controls.
@@ -292,7 +293,7 @@ export async function migrateBundler(
 	}
 	const changedFiles = [
 		...outputs.keys(),
-		...(followUps.some(({ blocking }) => blocking)
+		...(build.followUps.some(({ blocking }) => blocking)
 			? [cloudflareConfigPath]
 			: []),
 	];
@@ -307,12 +308,11 @@ export async function migrateBundler(
 		await writeMigrationOutputs(outputs);
 		await addTodosToCloudflareConfig(
 			cloudflareConfigPath,
-			followUps,
+			build.followUps,
 			outputs.keys()
 		);
 	}
 	if (installDependencies && dependenciesToInstall.length > 0) {
-		let dependencyFollowUp: MigrationFollowUp | undefined;
 		try {
 			const installResult = await installProjectDependencies(
 				projectDirectory,
@@ -343,27 +343,17 @@ export async function migrateBundler(
 			const packageSpecifiers = formatDependencies(
 				pendingDependencies.map(({ name, version }) => `${name}@${version}`)
 			);
-			dependencyFollowUp = createFollowUp(
-				pendingDependencies.some(({ name }) => name === "cf")
-					? "cf-install-failed"
-					: pendingDependencies.some(({ name }) => name === "wrangler")
-						? "wrangler-upgrade-failed"
-						: "vite-plugin-install-failed",
-				`The generated configuration was written, but ${packageNames} could not be installed automatically. Install ${packageSpecifiers} with your package manager before using it.${reason}`
+			followUps.push(
+				createFollowUp(
+					pendingDependencies.some(({ name }) => name === "cf")
+						? "cf-install-failed"
+						: pendingDependencies.some(({ name }) => name === "wrangler")
+							? "wrangler-upgrade-failed"
+							: "vite-plugin-install-failed",
+					`The generated configuration was written, but ${packageNames} could not be installed automatically. Install ${packageSpecifiers} with your package manager before using it.${reason}`
+				)
 			);
 			requiresInstall = true;
-		}
-
-		if (dependencyFollowUp) {
-			followUps.push(dependencyFollowUp);
-			if (!changedFiles.includes(cloudflareConfigPath)) {
-				changedFiles.push(cloudflareConfigPath);
-			}
-			await addTodosToCloudflareConfig(
-				cloudflareConfigPath,
-				[dependencyFollowUp],
-				outputs.keys()
-			);
 		}
 	}
 

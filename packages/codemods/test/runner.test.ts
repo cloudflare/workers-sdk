@@ -86,14 +86,6 @@ describe("codemod runner", () => {
 			.toMatchInlineSnapshot(`
 			"import { defineConfig } from "cf/config";
 
-			/**
-			 * This migration needs manual work. Resolve every TODO in this file, then remove the error below.
-			 */
-			/**
-			 * TODO(@cloudflare): cf migrate: No package.json was found. Create or locate the package that owns this Worker, then install \`cf@latest\` and \`@cloudflare/vite-plugin@^2.0.0\` as dev dependencies before using the generated configuration.
-			 */
-			throw new Error("Migration incomplete. Resolve every cf migrate TODO in \`cloudflare.config.ts\`.");
-
 			export default defineConfig({
 				worker: {
 					name: "runner-test",

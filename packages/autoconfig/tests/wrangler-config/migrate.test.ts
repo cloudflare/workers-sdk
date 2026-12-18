@@ -815,7 +815,7 @@ describe("migrateWranglerConfig", () => {
 		});
 		await expect(
 			readFile(path.join(cwd, "cloudflare.config.ts"), "utf8")
-		).resolves.toContain("Migration incomplete.");
+		).resolves.not.toContain("Migration incomplete.");
 	});
 
 	it("does not require an existing cf dependency to be installed", async ({
@@ -888,7 +888,7 @@ describe("migrateWranglerConfig", () => {
 		});
 		await expect(
 			readFile(path.join(workerDirectory, "cloudflare.config.ts"), "utf8")
-		).resolves.toContain("Migration incomplete.");
+		).resolves.not.toContain("Migration incomplete.");
 	});
 
 	it("reports skipped ancestor installation in writes and dry runs", async ({
@@ -922,9 +922,12 @@ describe("migrateWranglerConfig", () => {
 				status: "needs-intervention",
 			});
 		}
-		await expect(
-			readFile(path.join(writeCwd, "worker/cloudflare.config.ts"), "utf8")
-		).resolves.toContain(
+		const generatedConfig = await readFile(
+			path.join(writeCwd, "worker/cloudflare.config.ts"),
+			"utf8"
+		);
+		expect(generatedConfig).not.toContain("Migration incomplete.");
+		expect(generatedConfig).not.toContain(
 			"An ancestor package.json was found, but it was not modified"
 		);
 	});
@@ -960,6 +963,9 @@ describe("migrateWranglerConfig", () => {
 			});
 		}
 		expect(vi.mocked(installPackages)).not.toHaveBeenCalled();
+		await expect(
+			readFile(path.join(writeCwd, "cloudflare.config.ts"), "utf8")
+		).resolves.not.toContain("Migration incomplete.");
 	});
 
 	it("installs only after writing outputs", async ({ expect }) => {
@@ -1002,12 +1008,12 @@ describe("migrateWranglerConfig", () => {
 			requiresInstall: true,
 			status: "needs-intervention",
 		});
+		expect(result.followUps[0].message).toContain("Registry unavailable.");
 		const cloudflareConfig = await readFile(
 			path.join(cwd, "cloudflare.config.ts"),
 			"utf8"
 		);
-		expect(cloudflareConfig).toContain("Registry unavailable.");
-		expect(cloudflareConfig).toContain("Migration incomplete.");
+		expect(cloudflareConfig).not.toContain("Migration incomplete.");
 	});
 
 	it("reports package files changed before a later install fails", async ({
@@ -1057,7 +1063,7 @@ describe("migrateWranglerConfig", () => {
 		expect(result.followUps[0].message).not.toContain("cf@latest");
 	});
 
-	it("removes outputs when an installation failure cannot be written", async ({
+	it("keeps outputs without a TODO when an installation fails", async ({
 		expect,
 	}) => {
 		const cwd = await createProject({
@@ -1076,20 +1082,23 @@ describe("migrateWranglerConfig", () => {
 		vi.mocked(installPackages).mockRejectedValueOnce(
 			new Error("Registry unavailable.")
 		);
-		vi.mocked(rewriteMigrationOutput).mockRejectedValueOnce(
-			new Error("rewrite failed")
-		);
 
+		const result = await migrate(path.join(cwd, "wrangler.json"), {
+			bundler: "wrangler",
+		});
+
+		expect(vi.mocked(rewriteMigrationOutput)).not.toHaveBeenCalled();
+		expect(result).toMatchObject({
+			followUps: [{ blocking: true, code: "cf-install-failed" }],
+			requiresInstall: true,
+			status: "needs-intervention",
+		});
 		await expect(
-			migrate(path.join(cwd, "wrangler.json"), {
-				bundler: "wrangler",
-			})
-		).rejects.toThrow("rewrite failed");
-		for (const filePath of ["cloudflare.config.ts", "wrangler.config.ts"]) {
-			await expect(
-				readFile(path.join(cwd, filePath), "utf8")
-			).rejects.toMatchObject({ code: "ENOENT" });
-		}
+			readFile(path.join(cwd, "wrangler.config.ts"), "utf8")
+		).resolves.toContain("defineWranglerConfig");
+		expect(
+			await readFile(path.join(cwd, "cloudflare.config.ts"), "utf8")
+		).not.toContain("Migration incomplete.");
 	});
 
 	it("reports unreadable package manifests in writes and dry runs", async ({
@@ -1125,14 +1134,14 @@ describe("migrateWranglerConfig", () => {
 			});
 		}
 		expect(vi.mocked(installPackages)).not.toHaveBeenCalled();
+		expect(writeResult.followUps[0].message).toContain(
+			"Package manifest error:"
+		);
 		const generatedConfig = await readFile(
 			path.join(writeCwd, "cloudflare.config.ts"),
 			"utf8"
 		);
-		expect(generatedConfig).toContain(
-			"Resolve the reported package.json error"
-		);
-		expect(generatedConfig).toContain("Package manifest error:");
+		expect(generatedConfig).not.toContain("Migration incomplete.");
 		await expect(
 			readFile(path.join(dryRunCwd, "cloudflare.config.ts"), "utf8")
 		).rejects.toMatchObject({ code: "ENOENT" });

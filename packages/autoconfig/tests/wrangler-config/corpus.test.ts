@@ -23,6 +23,8 @@ const WRANGLER_CONFIG_PATHS = globSync(
 	}
 ).sort();
 const BUNDLERS = ["vite", "wrangler"] as const satisfies string[];
+const DEPENDENCY_FOLLOW_UP_CODE =
+	/^(cf-install|wrangler-upgrade|vite-plugin-(install|upgrade))-/;
 const MIGRATION_GUARD = `throw new Error("Migration incomplete. Resolve every cf migrate TODO in \`cloudflare.config.ts\`.");`;
 
 async function assertGeneratedConfig(
@@ -77,13 +79,17 @@ describe("Wrangler configuration corpus", () => {
 				const hasBlockingFollowUp = result.followUps.some(
 					({ blocking }) => blocking
 				);
+				const hasBlockingConfigFollowUp = result.followUps.some(
+					({ blocking, code }) =>
+						blocking && !DEPENDENCY_FOLLOW_UP_CODE.test(code)
+				);
 
 				expect(result.changedFiles).toContain("cloudflare.config.ts");
 				expect(result.status).toBe(
 					hasBlockingFollowUp ? "needs-intervention" : "complete"
 				);
 				expect(cloudflareConfig.includes(MIGRATION_GUARD)).toBe(
-					hasBlockingFollowUp
+					hasBlockingConfigFollowUp
 				);
 				await assertGeneratedConfig(cloudflareConfigPath, expect);
 
