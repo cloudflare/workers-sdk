@@ -9,7 +9,7 @@ import {
 } from "@cloudflare/workers-auth/cf";
 import { writeAuthConfigFile as writeWranglerAuthConfigFile } from "@cloudflare/workers-auth/wrangler";
 import { UserError } from "@cloudflare/workers-utils";
-import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
+import { runInTempDir, seed } from "@cloudflare/workers-utils/test-helpers";
 import { beforeEach, describe, it, vi } from "vitest";
 import {
 	ArgParseError,
@@ -180,6 +180,56 @@ describe("cf-wrangler dev", () => {
 			expect(mocks.startDev).not.toHaveBeenCalled();
 		}
 	);
+
+	describe("Hyperdrive local connection strings from dotenv files", () => {
+		const VAR = "CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE";
+		const URL_FROM_FILE = "postgresql://user:password@127.0.0.1:5432/db";
+
+		async function runDevAndReadVar(argv: string[]) {
+			const devEnv = new EventEmitter();
+			let seen: string | undefined;
+			mocks.startDev.mockImplementation(async () => {
+				seen = process.env[VAR];
+				return { devEnv, secondary: [] };
+			});
+			const { result } = runBin(argv);
+			await vi.waitFor(() => assert(devEnv.listenerCount("teardown") === 1));
+			devEnv.emit("teardown");
+			await result;
+			return seen;
+		}
+
+		beforeEach(() => {
+			vi.stubEnv(VAR, undefined);
+		});
+
+		it("exposes the default .env value to startDev", async ({ expect }) => {
+			await seed({ ".env": `${VAR}=${URL_FROM_FILE}\n` });
+			expect(await runDevAndReadVar([])).toBe(URL_FROM_FILE);
+		});
+
+		it("exposes the --mode .env file value to startDev", async ({ expect }) => {
+			await seed({ ".env.staging": `${VAR}=${URL_FROM_FILE}\n` });
+			expect(await runDevAndReadVar(["--mode", "staging"])).toBe(URL_FROM_FILE);
+		});
+
+		it("exposes the --env-file value to startDev", async ({ expect }) => {
+			await seed({ "custom.env": `${VAR}=${URL_FROM_FILE}\n` });
+			expect(await runDevAndReadVar(["--env-file", "custom.env"])).toBe(
+				URL_FROM_FILE
+			);
+		});
+
+		it("lets the shell environment override dotenv files", async ({
+			expect,
+		}) => {
+			await seed({ ".env": `${VAR}=${URL_FROM_FILE}\n` });
+			vi.stubEnv(VAR, "postgresql://shell@127.0.0.1:5432/shell");
+			expect(await runDevAndReadVar([])).toBe(
+				"postgresql://shell@127.0.0.1:5432/shell"
+			);
+		});
+	});
 
 	it("should preserve Wrangler authentication when startup fails", async ({
 		expect,
