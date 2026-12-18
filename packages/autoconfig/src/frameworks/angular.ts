@@ -1,7 +1,7 @@
 import assert from "node:assert";
 import { existsSync, readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
-import { posix, resolve } from "node:path";
+import { basename, posix, resolve } from "node:path";
 import { brandColor, dim } from "@cloudflare/cli-shared-helpers/colors";
 import { spinner } from "@cloudflare/cli-shared-helpers/interactive";
 import { installPackages } from "@cloudflare/cli-shared-helpers/packages";
@@ -159,14 +159,15 @@ function hasRootIndex(index: AngularBuildOptions["index"]): boolean {
 	if (index === undefined) {
 		return true;
 	}
-	if (typeof index === "string") {
-		return posix.basename(index) === "index.html";
+	if (
+		!index ||
+		(typeof index !== "string" && typeof index.input !== "string")
+	) {
+		return false;
 	}
-	return (
-		!!index &&
-		typeof index.input === "string" &&
-		(index.output === undefined || index.output === "index.html")
-	);
+	const output =
+		typeof index === "string" ? index : index.output || "index.html";
+	return typeof output === "string" && basename(output) === "index.html";
 }
 
 /**

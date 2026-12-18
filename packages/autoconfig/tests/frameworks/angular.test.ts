@@ -86,23 +86,25 @@ describe("Angular static site detection", () => {
 		expect(details.staticSite?.outputDir).toBe("dist/app/browser");
 	});
 
-	it("allows the default browser entry point and index output", async ({
-		expect,
-	}) => {
-		await seedApp({
-			builder: "@angular/build:application",
-			options: {
-				tsConfig: "tsconfig.app.json",
-				index: { input: "src/shell.html" },
-			},
-		});
-		await seed({ "src/main.ts": "", "src/shell.html": "<app-root />" });
-		const details = await getDetailsForAutoConfig({ context });
-		expect(details.staticSite).toEqual({
-			outputDir: "dist/app/browser",
-			buildCommand: "ng build",
-		});
-	});
+	it.for([
+		{ input: "src/shell.html" },
+		{ input: "src/shell.html", output: "./index.html" },
+		{ input: "src/shell.html", output: "nested/index.html" },
+	])(
+		"allows the default browser entry point and a root index from %j",
+		async (index, { expect }) => {
+			await seedApp({
+				builder: "@angular/build:application",
+				options: { tsConfig: "tsconfig.app.json", index },
+			});
+			await seed({ "src/main.ts": "", "src/shell.html": "<app-root />" });
+			const details = await getDetailsForAutoConfig({ context });
+			expect(details.staticSite).toEqual({
+				outputDir: "dist/app/browser",
+				buildCommand: "ng build",
+			});
+		}
+	);
 
 	it.for([
 		{ outputPath: "site", expected: "site/browser" },
