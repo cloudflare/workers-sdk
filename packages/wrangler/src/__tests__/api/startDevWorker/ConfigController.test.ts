@@ -389,7 +389,11 @@ describe("ConfigController", () => {
 		const config = await controller.set(
 			{
 				config: "./wrangler.json",
-				dev: { remote: true, watch: false },
+				dev: {
+					remote: true,
+					watch: false,
+					containerEngine: "unix:///tmp/docker.sock",
+				},
 			},
 			true
 		);

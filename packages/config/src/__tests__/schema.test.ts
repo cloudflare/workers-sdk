@@ -1031,6 +1031,63 @@ describe("ContainerConfigSchema", () => {
 		expect(result.success).toBe(true);
 	});
 
+	it("accepts image jurisdictions for a Durable Object Container", ({
+		expect,
+	}) => {
+		const result = ContainerConfigSchema.safeParse({
+			name: "durable-object-container",
+			schedulingPolicy: "durable-object",
+			images: {
+				primary: { dockerfile: "./Dockerfile", jurisdictions: ["fedramp"] },
+				eu: { dockerfile: "./Dockerfile", jurisdictions: ["eu"] },
+				us: { dockerfile: "./Dockerfile", jurisdictions: ["us"] },
+				retail: { dockerfile: "./Dockerfile", jurisdictions: ["retail"] },
+				multiple: {
+					dockerfile: "./Dockerfile",
+					jurisdictions: ["retail", "eu", "fedramp", "us"],
+				},
+				fallback: {
+					reference: "frm.registry.cloudflare.com/account/fallback@sha256:abc",
+					jurisdictions: ["fedramp"],
+				},
+				shared: {
+					reference: "account/shared@sha256:abc",
+					jurisdictions: ["eu", "us"],
+				},
+			},
+		});
+
+		expect(result.success).toBe(true);
+	});
+
+	it.for([
+		{ jurisdictions: [] },
+		{ jurisdictions: ["fedramp", "fedramp"] },
+		{ jurisdictions: ["eu", "us", "eu"] },
+		{ jurisdictions: ["ca"] },
+		{ jurisdictions: "fedramp" },
+	])(
+		"rejects invalid image jurisdictions for a Durable Object Container: $jurisdictions",
+		({ jurisdictions }, { expect }) => {
+			const result = ContainerConfigSchema.safeParse({
+				name: "durable-object-container",
+				schedulingPolicy: "durable-object",
+				images: { primary: { dockerfile: "./Dockerfile", jurisdictions } },
+			});
+
+			expect(result.success).toBe(false);
+		}
+	);
+
+	it("rejects image jurisdictions for a standard Container", ({ expect }) => {
+		const result = ContainerConfigSchema.safeParse({
+			...baseContainer,
+			image: { dockerfile: "./Dockerfile", jurisdictions: ["fedramp"] },
+		});
+
+		expect(result.success).toBe(false);
+	});
+
 	it("accepts a Durable Object Container without images", ({ expect }) => {
 		const result = ContainerConfigSchema.safeParse({
 			name: "durable-object-container",
@@ -1366,6 +1423,31 @@ describe("BuildOutputContainerConfigSchema", () => {
 		});
 
 		expect(result.success).toBe(true);
+	});
+
+	it("preserves image jurisdictions for a Durable Object Container", ({
+		expect,
+	}) => {
+		const container = {
+			name: "durable-object-container",
+			schedulingPolicy: "durable-object",
+			images: {
+				primary: {
+					reference: "frm.registry.cloudflare.com/account/primary@sha256:abc",
+					jurisdictions: ["fedramp"],
+				},
+				local: {
+					localReference: "locally-built:latest",
+					jurisdictions: ["retail", "fedramp"],
+				},
+			},
+		};
+		const result = BuildOutputContainerConfigSchema.safeParse(container);
+
+		expect(result.success).toBe(true);
+		if (result.success) {
+			expect(result.data).toEqual(container);
+		}
 	});
 
 	it("preserves SSH settings for a Durable Object Container", ({ expect }) => {
@@ -2129,6 +2211,15 @@ describe("federated credential bindings", () => {
 		}
 	);
 
+	it.for(Object.entries(valid))(
+		"accepts a %s credential that's remote in development",
+		([, binding], { expect }) => {
+			expect(
+				BindingSchema.safeParse({ ...binding, dev: { remote: true } }).success
+			).toBe(true);
+		}
+	);
+
 	it.for([
 		["an AWS credential without a region", { ...valid.aws, region: undefined }],
 		["a GCP subject without scopes", { ...valid.gcp, scopes: undefined }],
@@ -2163,6 +2254,7 @@ describe("federated credential bindings", () => {
 			{ ...valid.aws, targetUrl: "https://orders-123.us-central1.run.app" },
 		],
 		["no provider", { ...valid.aws, provider: undefined }],
+		["a remote setting outside dev", { ...valid.aws, remote: true }],
 	])("rejects %s", ([, binding], { expect }) => {
 		expect(BindingSchema.safeParse(binding).success).toBe(false);
 	});

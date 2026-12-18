@@ -45,7 +45,7 @@ describe("Astro framework", () => {
 	});
 
 	it.for(["7.3.5", "7.0.0-beta.2"])(
-		"configures Astro %s for cf",
+		"updates Astro %s before configuring it for cf",
 		async (version, { expect }) => {
 			const projectPath = process.cwd();
 
@@ -53,9 +53,13 @@ describe("Astro framework", () => {
 				getOptions(projectPath)
 			);
 
-			expect(cliPackages.installPackages).not.toHaveBeenCalled();
+			expect(cliPackages.installPackages).toHaveBeenCalledWith(
+				"npm",
+				["astro@^7.5.1"],
+				expect.objectContaining({ cwd: projectPath })
+			);
 			expect(cliCommand.runCommand).toHaveBeenCalledWith(
-				["npx", "astro@beta", "add", "@astrojs/cloudflare@beta", "-y"],
+				["npx", "astro", "add", "cloudflare", "-y"],
 				expect.objectContaining({ cwd: projectPath })
 			);
 			expect(existsSync(join(projectPath, "public", ".assetsignore"))).toBe(
@@ -68,6 +72,16 @@ describe("Astro framework", () => {
 			});
 		}
 	);
+
+	it("keeps Astro 7.5.1 when configuring it for cf", async ({ expect }) => {
+		await createFramework("7.5.1").configure(getOptions(process.cwd()));
+
+		expect(cliPackages.installPackages).not.toHaveBeenCalled();
+		expect(cliCommand.runCommand).toHaveBeenCalledWith(
+			["npx", "astro", "add", "cloudflare", "-y"],
+			expect.anything()
+		);
+	});
 
 	it("installs nothing in a dry run for cf", async ({ expect }) => {
 		const result = await createFramework("7.3.5").configure(

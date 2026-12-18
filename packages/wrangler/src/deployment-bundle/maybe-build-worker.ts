@@ -243,6 +243,7 @@ export async function buildWorker(
 		sourceMaps,
 		dependencies,
 		resolvedEntryPointPath,
+		mainModuleName: main.name,
 		bundleType,
 		content,
 	};

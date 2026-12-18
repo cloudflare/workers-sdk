@@ -120,18 +120,93 @@ test("shared Artifacts contract runs against the local RPC binding and cleans up
 			value: null,
 		});
 	}
-	// Per the binding types, readBlob() returns null for a non-blob, while
-	// readTree() and readCommit() reject an object of another type.
+	// readBlob() and readCommit() return null for an object of another type;
+	// readTree(hash) resolves commits to their root tree and rejects blobs/tags
+	// with INVALID_INPUT.
 	expect(find("blob wrong type")).toMatchObject({
 		outcome: "value",
 		value: null,
 	});
-	for (const kind of ["tree", "commit"]) {
-		expect(find(`${kind} wrong type`)).toMatchObject({
-			outcome: "error",
-			value: { code: "INTERNAL_ERROR" },
-		});
-	}
+	expect(find("tree wrong type")).toMatchObject({
+		outcome: "error",
+		value: { code: "INVALID_INPUT" },
+	});
+	expect(find("commit wrong type")).toMatchObject({
+		outcome: "value",
+		value: null,
+	});
+	expect(find("tree from commit")).toMatchObject({
+		outcome: "value",
+		value: find("tree present")?.value,
+	});
+	expect(find("tree listing default")).toMatchObject({
+		outcome: "value",
+		value: {
+			path: "",
+			truncated: false,
+		},
+	});
+	expect(find("tree listing path")).toMatchObject({
+		outcome: "value",
+		value: {
+			path: "folder",
+			truncated: false,
+			entries: [
+				expect.objectContaining({
+					name: "nested.txt",
+					path: "nested.txt",
+					type: "blob",
+					size: 7,
+				}),
+			],
+		},
+	});
+	expect(find("tree listing recursive")).toMatchObject({
+		outcome: "value",
+		value: {
+			path: "",
+			truncated: false,
+			entries: expect.arrayContaining([
+				expect.objectContaining({
+					name: "folder",
+					path: "folder",
+					type: "tree",
+				}),
+				expect.objectContaining({
+					name: "nested.txt",
+					path: "folder/nested.txt",
+					type: "blob",
+					size: 7,
+				}),
+			]),
+		},
+	});
+	expect(find("tree listing missing path")).toMatchObject({
+		outcome: "value",
+		value: null,
+	});
+	expect(find("refs all")).toMatchObject({
+		outcome: "value",
+		value: {
+			head: { target: "refs/heads/main" },
+			refs: [
+				expect.objectContaining({
+					name: "refs/heads/feature",
+					shortName: "feature",
+					kind: "branch",
+				}),
+				expect.objectContaining({
+					name: "refs/heads/main",
+					shortName: "main",
+					kind: "branch",
+				}),
+			],
+		},
+	});
+	expect(find("refs branches")).toMatchObject({
+		outcome: "value",
+		value: find("refs all")?.value,
+	});
 	expect(find("file missing ref")).toMatchObject({
 		outcome: "value",
 		value: null,

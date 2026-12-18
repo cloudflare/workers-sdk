@@ -188,10 +188,9 @@ export async function downloadWorker(accountId: string, workerName: string) {
 	);
 	const defaultEnvironment = serviceMetadata.default_environment.environment;
 
-	// Use the default environment, assuming it's the most up to date code.
 	const { entrypoint, modules } = await fetchWorkerDefinitionFromDash(
 		COMPLIANCE_REGION_CONFIG_UNKNOWN,
-		`/accounts/${accountId}/workers/services/${workerName}/environments/${defaultEnvironment}/content/v2`
+		`/accounts/${accountId}/workers/scripts/${workerName}/content/v2`
 	);
 
 	const config = await downloadWorkerConfig(

@@ -118,13 +118,14 @@ export async function loadNewConfig(
  * The config's remaining secrets and Hyperdrive bindings are then resolved
  * locally. Its assets binding and settings are dropped, unless `miniflare.assets`
  * provides a directory. Durable Object exports that reference a Container get
- * that Container's local runtime options.
+ * that Container's local runtime options, or none when local Containers are
+ * disabled.
  *
  * @param userWorker The Worker under test, converted from `miniflare` options.
  * @param cloudflareConfig The loaded `cloudflare.config.ts`.
  * @param customOptions Whether remote bindings are enabled, the config's remote
- *   proxy session, if any, and the runtime options of its Container-backed
- *   Durable Object classes, if any.
+ *   proxy session, if any, the runtime options of its Container-backed
+ *   Durable Object classes, if any, and whether local Containers are enabled.
  * @returns The merged Worker under test.
  */
 export function mergeCloudflareConfigWorker(
@@ -134,6 +135,7 @@ export function mergeCloudflareConfigWorker(
 		remoteBindings?: boolean;
 		remoteProxyConnectionString?: RemoteProxyConnectionString;
 		containerRuntimeOptions?: Map<string, ContainerDevRuntimeOptions>;
+		enableContainers?: boolean;
 	}
 ): WorkerOptions {
 	const {
@@ -181,6 +183,7 @@ export function mergeCloudflareConfigWorker(
 		createMiniflareExports({
 			exports: configExports,
 			containerRuntimeOptions: customOptions.containerRuntimeOptions,
+			enableContainers: customOptions.enableContainers,
 		});
 	// Binding a Durable Object in `miniflare` options also declares its class,
 	// with `legacy-kv` storage unless `useSQLite` is set, so keep the config's

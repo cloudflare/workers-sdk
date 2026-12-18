@@ -26,6 +26,7 @@ const config = defineWorker({
 			provider: "anthropic",
 			organizationId: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
 			federationRuleId: "fdrl_01AbCdEfGh",
+			dev: { remote: true },
 		}),
 		OPENAI: {
 			type: "federated-credential",

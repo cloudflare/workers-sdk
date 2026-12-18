@@ -174,6 +174,79 @@ describe("createContainerDevPlan", () => {
 		);
 	});
 
+	test.for([
+		{
+			jurisdictions: ["eu" as const, "us" as const],
+			compliance_region: undefined,
+			registry: "eu.registry.cloudflare.com",
+		},
+		{
+			jurisdictions: undefined,
+			compliance_region: undefined,
+			registry: "registry.cloudflare.com",
+		},
+		{
+			jurisdictions: undefined,
+			compliance_region: "fedramp_high" as const,
+			registry: "registry.fed.cloudflare.com",
+		},
+	])(
+		"pulls an image without a registry host from $registry",
+		({ jurisdictions, compliance_region, registry }, { expect }) => {
+			const reference = `account/tools@sha256:${"a".repeat(64)}`;
+			const plan = createContainerDevPlan({
+				containers: [
+					{
+						name: "managed-container",
+						class_name: "ManagedDO",
+						scheduling_policy: "durable_object",
+						images: { tools: { image: reference, jurisdictions } },
+					},
+				],
+				exports: {},
+				containerBuildId: "build-123",
+				complianceConfig: { compliance_region },
+			});
+			expect(plan?.containerOptions).toMatchObject([
+				{ image_name: "tools", image_uri: `${registry}/${reference}` },
+			]);
+		}
+	);
+
+	test.for([
+		{
+			jurisdictions: ["eu" as const],
+			registry: "eu.registry.cloudflare.com",
+		},
+		{ jurisdictions: undefined, registry: "us.registry.cloudflare.com" },
+	])(
+		"pulls a us.registry.cloudflare.com image with jurisdictions $jurisdictions from $registry",
+		({ jurisdictions, registry }, { expect }) => {
+			const imagePath = `account/tools@sha256:${"a".repeat(64)}`;
+			const plan = createContainerDevPlan({
+				containers: [
+					{
+						name: "managed-container",
+						class_name: "ManagedDO",
+						scheduling_policy: "durable_object",
+						images: {
+							tools: {
+								image: `us.registry.cloudflare.com/${imagePath}`,
+								jurisdictions,
+							},
+						},
+					},
+				],
+				exports: {},
+				containerBuildId: "build-123",
+				complianceConfig: {},
+			});
+			expect(plan?.containerOptions).toMatchObject([
+				{ image_name: "tools", image_uri: `${registry}/${imagePath}` },
+			]);
+		}
+	);
+
 	test("requires a build ID only when an image needs preparation", ({
 		expect,
 	}) => {

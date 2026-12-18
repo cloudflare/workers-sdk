@@ -737,6 +737,11 @@ describe("convertToWranglerConfig", () => {
 							audience: "api://token-exchange",
 							alg: "RS256",
 						},
+						DEV_TOKEN: {
+							type: "oidc-token",
+							audience: "sts.amazonaws.com",
+							dev: { remote: true },
+						},
 					},
 				},
 				containers: [],
@@ -748,6 +753,7 @@ describe("convertToWranglerConfig", () => {
 					audience: "api://token-exchange",
 					alg: "RS256",
 				},
+				{ binding: "DEV_TOKEN", audience: "sts.amazonaws.com", remote: true },
 			]);
 		});
 
@@ -791,6 +797,7 @@ describe("convertToWranglerConfig", () => {
 							provider: "openai",
 							identityProviderId: "idp_abc123",
 							serviceAccountId: "svcacct_abc123",
+							dev: { remote: true },
 						},
 					},
 				},
@@ -830,6 +837,7 @@ describe("convertToWranglerConfig", () => {
 					provider: "openai",
 					identity_provider_id: "idp_abc123",
 					service_account_id: "svcacct_abc123",
+					remote: true,
 				},
 			]);
 		});
@@ -892,6 +900,31 @@ describe("convertToWranglerConfig", () => {
 					name: "RL",
 					namespace_id: "ns-1",
 					simple: { limit: 100, period: 60 },
+				},
+			]);
+		});
+
+		it("maps rate-limit scope to ratelimits[].scope", ({ expect }) => {
+			const result = convertToWranglerConfig({
+				worker: {
+					...baseWorker,
+					env: {
+						RL: {
+							type: "rate-limit",
+							namespace: "ns-1",
+							simple: { limit: 100, period: 60 },
+							scope: "global",
+						},
+					},
+				},
+				containers: [],
+			});
+			expect(result.ratelimits).toStrictEqual([
+				{
+					name: "RL",
+					namespace_id: "ns-1",
+					simple: { limit: 100, period: 60 },
+					scope: "global",
 				},
 			]);
 		});
@@ -2019,6 +2052,43 @@ describe("convertToWranglerConfig", () => {
 					authorized_keys: [{ name: "deploy", public_key: "ssh-ed25519 key" }],
 					unsafe: {
 						configuration: { experimental_flags: ["allow_fast_images"] },
+					},
+				},
+			]);
+		});
+
+		it("converts Durable Object-managed Container image jurisdictions", ({
+			expect,
+		}) => {
+			const registryImage =
+				"frm.registry.cloudflare.com/account/base@sha256:" + "a".repeat(64);
+			const result = convertToWranglerConfig({
+				worker: baseWorker,
+				containers: [
+					{
+						name: "managed-container",
+						schedulingPolicy: "durable-object",
+						images: {
+							app: {
+								dockerfile: "./Dockerfile",
+								jurisdictions: ["retail", "fedramp"],
+							},
+							base: { reference: registryImage, jurisdictions: ["fedramp"] },
+						},
+					},
+				],
+			});
+
+			expect(result.containers).toEqual([
+				{
+					name: "managed-container",
+					scheduling_policy: "durable_object",
+					images: {
+						app: {
+							dockerfile: "./Dockerfile",
+							jurisdictions: ["retail", "fedramp"],
+						},
+						base: { image: registryImage, jurisdictions: ["fedramp"] },
 					},
 				},
 			]);
