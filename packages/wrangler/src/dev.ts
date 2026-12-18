@@ -11,6 +11,7 @@ import {
 	formatConfigSnippet,
 } from "@cloudflare/workers-utils/config";
 import { isWebContainer } from "@webcontainer/env";
+import yargs from "yargs/yargs";
 import { getAssetsOptions } from "./assets";
 import { createCommand } from "./core/create-command";
 import { validateRoutes } from "./deployment-bundle/resolve-config-args";
@@ -33,57 +34,76 @@ import type { Json } from "miniflare";
 
 export { getBindings } from "./dev/miniflare-options";
 
-export const dev = createCommand({
-	behaviour: {
-		provideConfig: false,
-		overrideExperimentalFlags: (args) => ({
-			MULTIWORKER: Array.isArray(args.config),
-			RESOURCES_PROVISION: args.experimentalProvision ?? false,
-			AUTOCREATE_RESOURCES: args.experimentalAutoCreate,
-		}),
-		printMetricsBanner: true,
-	},
-	metadata: {
-		description: "👂 Start a local server for developing your Worker",
-		owner: "Workers: Authoring and Testing",
-		status: "stable",
-		category: "Compute & AI",
-	},
-	positionalArgs: ["script"],
-	args: devArgs,
-	async validateArgs(args) {
-		validateDevArgs(args);
+/** Create the dev command with scheduled-event help for the selected runtime. */
+export function createDevCommand(argv: string[]) {
+	// Help is rendered before command validation and middleware run.
+	const { remote } = yargs(argv)
+		.exitProcess(false)
+		.help(false)
+		.version(false)
+		.options({ remote: devArgs.remote })
+		.parseSync();
 
-		if (isWebContainer()) {
-			logger.error(
-				`Oh no! 😟 You tried to run \`wrangler dev\` in a StackBlitz WebContainer. 🤯
+	return createCommand({
+		behaviour: {
+			provideConfig: false,
+			overrideExperimentalFlags: (args) => ({
+				MULTIWORKER: Array.isArray(args.config),
+				RESOURCES_PROVISION: args.experimentalProvision ?? false,
+				AUTOCREATE_RESOURCES: args.experimentalAutoCreate,
+			}),
+			printMetricsBanner: true,
+		},
+		metadata: {
+			description: "👂 Start a local server for developing your Worker",
+			owner: "Workers: Authoring and Testing",
+			status: "stable",
+			category: "Compute & AI",
+		},
+		positionalArgs: ["script"],
+		args: {
+			...devArgs,
+			"test-scheduled": {
+				...devArgs["test-scheduled"],
+				describe: remote
+					? "Test scheduled events at /__scheduled"
+					: devArgs["test-scheduled"].describe,
+			},
+		},
+		async validateArgs(args) {
+			validateDevArgs(args);
+
+			if (isWebContainer()) {
+				logger.error(
+					`Oh no! 😟 You tried to run \`wrangler dev\` in a StackBlitz WebContainer. 🤯
 	This is currently not supported 😭, but we think that we'll get it to work soon... hang in there! 🥺`
-			);
-			process.exitCode = 1;
-			return;
-		}
-	},
-	async handler(args) {
-		const interactiveDevSession =
-			isInteractive() &&
-			!isNonInteractiveTurborepo() &&
-			args.showInteractiveDevSession !== false;
-		const showLocalExplorerAgentHint =
-			!interactiveDevSession &&
-			!args.remote &&
-			getLocalExplorerEnabledFromEnv() &&
-			detectAgent().isAgent;
-		const devInstance = await startDev({
-			...args,
-			showLocalExplorerAgentHint,
-		});
-		assert(devInstance.devEnv !== undefined);
-		await events.once(devInstance.devEnv, "teardown");
-		await Promise.all(devInstance.secondary.map((d) => d.teardown()));
+				);
+				process.exitCode = 1;
+				return;
+			}
+		},
+		async handler(args) {
+			const interactiveDevSession =
+				isInteractive() &&
+				!isNonInteractiveTurborepo() &&
+				args.showInteractiveDevSession !== false;
+			const showLocalExplorerAgentHint =
+				!interactiveDevSession &&
+				!args.remote &&
+				getLocalExplorerEnabledFromEnv() &&
+				detectAgent().isAgent;
+			const devInstance = await startDev({
+				...args,
+				showLocalExplorerAgentHint,
+			});
+			assert(devInstance.devEnv !== undefined);
+			await events.once(devInstance.devEnv, "teardown");
+			await Promise.all(devInstance.secondary.map((d) => d.teardown()));
 
-		devInstance.unregisterHotKeys?.();
-	},
-});
+			devInstance.unregisterHotKeys?.();
+		},
+	});
+}
 
 export type AdditionalDevProps = {
 	/**
@@ -138,7 +158,10 @@ export type AdditionalDevProps = {
 	showLocalExplorerAgentHint?: boolean;
 };
 
-type DevArguments = Omit<(typeof dev)["args"], "installSkills" | "profile">;
+type DevArguments = Omit<
+	ReturnType<typeof createDevCommand>["args"],
+	"installSkills" | "profile"
+>;
 
 export type StartDevOptions = DevArguments &
 	// These options can be passed in directly when called with the `wrangler.dev()` API.
