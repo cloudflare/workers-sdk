@@ -358,7 +358,9 @@ export async function getDetailsForAutoConfig({
 						? `${packageManagerName} run build`
 						: "next build"
 					: getProjectCommand(
-							detectedFramework.buildCommand ?? fallbackCommands?.buildCommand,
+							staticSite?.buildCommand ??
+								detectedFramework.buildCommand ??
+								fallbackCommands?.buildCommand,
 							packageManager,
 							packageJson,
 							target

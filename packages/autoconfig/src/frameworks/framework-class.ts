@@ -13,6 +13,8 @@ import type { PackageJSON } from "@cloudflare/workers-utils";
 export type StaticSite = {
 	/** The directory the settings build into, relative to the project, or `undefined` for the detected one */
 	outputDir?: string;
+	/** The command that builds the static files, or `undefined` for the detected one */
+	buildCommand?: string;
 };
 
 export type StaticSiteDetectionOptions = {
