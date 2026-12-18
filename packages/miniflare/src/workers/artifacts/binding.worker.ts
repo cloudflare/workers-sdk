@@ -21,7 +21,14 @@ import {
 	type RepoPayload,
 } from "./events";
 import { ArtifactsHeaders } from "./headers";
+import {
+	ListRefsOptionsSchema,
+	TreeLookupSchema,
+	type ListRefsOptions,
+	type TreeLookup,
+} from "./schemas";
 import type { Context, MiddlewareHandler } from "hono";
+import type { z } from "zod";
 
 const repoName = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const MAX_LOG_LIMIT = 1000;
@@ -195,15 +202,67 @@ type BackendRequest =
 	  }
 	| { action: "readBlob"; hash: string }
 	| { action: "readTree"; hash: string }
+	| {
+			action: "readTreeAtPath";
+			ref?: string;
+			path?: string;
+			recursive?: boolean;
+			limit?: number;
+			maxDepth?: number;
+			cursor?: string;
+	  }
+	| {
+			action: "listRefs";
+			prefix?: string;
+			limit?: number;
+			cursor?: string;
+	  }
 	| { action: "readCommit"; hash: string }
 	| { action: "file"; ref: string; path: string }
 	| { action: "log"; ref?: string; limit?: number; offset?: number };
 
-interface TreeEntry {
+export interface TreeEntry {
 	name: string;
 	mode: string;
 	hash: string;
 	type: "tree" | "blob" | "symlink" | "gitlink" | "exec";
+	size?: number;
+}
+
+export interface TreePathEntry extends TreeEntry {
+	path: string;
+}
+
+export type { ListRefsOptions, TreeLookup };
+
+export interface TreeListing {
+	treeHash: string;
+	path: string;
+	truncated: boolean;
+	entries: TreePathEntry[];
+	cursor?: string;
+	incomplete?: boolean;
+}
+
+export type GitRefKind = "branch" | "tag" | "other";
+
+export interface GitRefEntry {
+	name: string;
+	shortName: string;
+	kind: GitRefKind;
+	hash: string;
+	peeledHash?: string;
+}
+
+export interface GitHeadRef {
+	target: string;
+	hash: string | null;
+}
+
+export interface ListRefsResult {
+	head: GitHeadRef;
+	refs: GitRefEntry[];
+	cursor?: string;
 }
 
 interface CommitMetadata {
@@ -227,13 +286,16 @@ interface LocalArtifactsRepo {
 	listTokens(): Promise<Outcome<{ total: number; tokens: TokenInfo[] }>>;
 	revokeToken(tokenOrId: string): Promise<Outcome<boolean>>;
 	readBlob(hash: string): Promise<Outcome<RepoFile | null>>;
-	readTree(hash: string): Promise<Outcome<TreeEntry[] | null>>;
+	readTree(
+		hashOrOpts?: string | TreeLookup
+	): Promise<Outcome<TreeEntry[] | TreeListing | null>>;
 	readCommit(hash: string): Promise<Outcome<CommitMetadata | null>>;
 	readFile(args: {
 		ref: string;
 		path: string;
 	}): Promise<Outcome<RepoFile | null>>;
 	log(options?: RepositoryLogOptions): Promise<Outcome<CommitMetadata[]>>;
+	listRefs(options?: ListRefsOptions): Promise<Outcome<ListRefsResult>>;
 	fork(
 		name: string,
 		options?: ForkOptions
@@ -268,7 +330,11 @@ type ArtifactsErrorCode =
 	| "INVALID_TTL"
 	| "INVALID_URL"
 	| "REMOTE_AUTH_REQUIRED"
+	| "OPS_LIMIT_EXCEEDED"
+	| "STORAGE_LIMIT_EXCEEDED"
+	| "REPO_COUNT_LIMIT_EXCEEDED"
 	| "MEMORY_LIMIT"
+	| "RATE_LIMITED"
 	| "UPSTREAM_UNAVAILABLE"
 	| "INTERNAL_ERROR";
 
@@ -280,9 +346,13 @@ const numericCodes: Record<ArtifactsErrorCode, number> = {
 	REMOTE_AUTH_REQUIRED: 10106,
 	NOT_FOUND: 10200,
 	ALREADY_EXISTS: 10201,
+	OPS_LIMIT_EXCEEDED: 10307,
+	STORAGE_LIMIT_EXCEEDED: 10308,
+	REPO_COUNT_LIMIT_EXCEEDED: 10309,
 	INTERNAL_ERROR: 10400,
 	UPSTREAM_UNAVAILABLE: 10401,
 	MEMORY_LIMIT: 10402,
+	RATE_LIMITED: 10403,
 };
 
 class ArtifactsError extends Error {
@@ -1012,6 +1082,12 @@ export class LocalArtifactsNamespaceObject extends DurableObject<LocalArtifactsE
 					"The object is too large to read through the binding."
 				);
 			}
+			if (
+				response.status === 400 &&
+				response.headers.get(ArtifactsHeaders.OBJECT_ERROR) === "invalid-input"
+			) {
+				throw new ArtifactsError("INVALID_INPUT", message || "Invalid input.");
+			}
 			if (request.action === "import") {
 				throw classifyImportError(message);
 			}
@@ -1360,10 +1436,23 @@ function createRepoHandle(
 				});
 				return result === null ? null : repoFile(decodeBase64(result.data));
 			}),
-		readTree: (hash: string) =>
+		readTree: (hashOrOpts?: string | TreeLookup) =>
 			outcome(async () => {
-				validateHash(hash);
-				return await read<TreeEntry[] | null>({ action: "readTree", hash });
+				if (typeof hashOrOpts === "string") {
+					validateHash(hashOrOpts);
+					return await read<TreeEntry[] | null>({
+						action: "readTree",
+						hash: hashOrOpts,
+					});
+				}
+				const options = parseInput(
+					TreeLookupSchema,
+					hashOrOpts === undefined ? {} : hashOrOpts
+				);
+				return await read<TreeListing | null>({
+					action: "readTreeAtPath",
+					...options,
+				});
 			}),
 		readCommit: (hash: string) =>
 			outcome(async () => {
@@ -1386,6 +1475,14 @@ function createRepoHandle(
 						? {}
 						: { limit: Math.min(options.limit, MAX_LOG_LIMIT) }),
 					...(options.offset === undefined ? {} : { offset: options.offset }),
+				});
+			}),
+		listRefs: (options: ListRefsOptions = {}) =>
+			outcome(async () => {
+				const parsed = parseInput(ListRefsOptionsSchema, options);
+				return await read<ListRefsResult>({
+					action: "listRefs",
+					...parsed,
 				});
 			}),
 		fork: (targetName: string, options: ForkOptions = {}) =>
@@ -1801,6 +1898,21 @@ function validateLogOptions(
 			"Invalid offset: must be a non-negative integer."
 		);
 	}
+}
+
+function parseInput<T extends z.ZodType>(
+	schema: T,
+	input: unknown,
+	code: ArtifactsErrorCode = "INVALID_INPUT"
+): z.output<T> {
+	const result = schema.safeParse(input);
+	if (!result.success) {
+		throw new ArtifactsError(
+			code,
+			result.error.issues[0]?.message ?? "Invalid input."
+		);
+	}
+	return result.data;
 }
 
 async function createToken(

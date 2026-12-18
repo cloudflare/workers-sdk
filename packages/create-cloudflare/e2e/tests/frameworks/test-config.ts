@@ -631,7 +631,7 @@ function getFrameworkTestConfig(pm: string): NamedFrameworkTestConfig[] {
 				expectedText: "SvelteKit app",
 			},
 			verifyPreview: {
-				previewArgs: ["--inspector-port=0"],
+				previewArgs: ["--host=127.0.0.1"],
 				route: "/test",
 				expectedText: "C3_TEST",
 			},
@@ -795,13 +795,11 @@ function getExperimentalFrameworkTestConfig(
 				expectedText: "SvelteKit app",
 			},
 			verifyPreview: {
-				previewArgs: ["--inspector-port=0"],
+				previewArgs: ["--host=127.0.0.1"],
 				route: "/test",
 				expectedText: "C3_TEST",
-				generateTypes: true,
 			},
 			nodeCompat: false,
-			verifyTypes: false,
 		},
 		{
 			name: "docusaurus:workers",

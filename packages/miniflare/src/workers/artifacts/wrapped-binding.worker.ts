@@ -7,6 +7,9 @@ import type {
 	LocalArtifactsNamespace,
 	Outcome,
 	RepoFile,
+	TreeEntry,
+	TreeListing,
+	TreeLookup,
 } from "./binding.worker";
 
 interface Env {
@@ -31,10 +34,17 @@ type FileReader<F> = F extends (
 	? (...args: A) => Promise<Blob | null>
 	: never;
 
+type ReadTree = {
+	(opts?: TreeLookup): Promise<TreeListing | null>;
+	(hash: string): Promise<TreeEntry[] | null>;
+};
+
 type Repo = {
 	[K in keyof RepoHandle]: K extends "readBlob" | "readFile"
 		? FileReader<RepoHandle[K]>
-		: Unwrapped<RepoHandle[K]>;
+		: K extends "readTree"
+			? ReadTree
+			: Unwrapped<RepoHandle[K]>;
 } & Disposable;
 
 type Failure = Extract<Outcome<unknown>, { ok: false }>["error"];
@@ -69,6 +79,14 @@ async function toBlob(file: RepoFile | null): Promise<Blob | null> {
 }
 
 function wrapRepo(handle: RepoHandle, dispose: (() => void) | undefined): Repo {
+	async function readTree(opts?: TreeLookup): Promise<TreeListing | null>;
+	async function readTree(hash: string): Promise<TreeEntry[] | null>;
+	async function readTree(
+		hashOrOpts?: string | TreeLookup
+	): Promise<TreeEntry[] | TreeListing | null> {
+		return unwrap(await handle.readTree(hashOrOpts));
+	}
+
 	// A plain object keeps the methods enumerable, like the RPC stub it replaces.
 	return {
 		info: async () => unwrap(await handle.info()),
@@ -78,10 +96,11 @@ function wrapRepo(handle: RepoHandle, dispose: (() => void) | undefined): Repo {
 		revokeToken: async (tokenOrId) =>
 			unwrap(await handle.revokeToken(tokenOrId)),
 		readBlob: async (hash) => toBlob(unwrap(await handle.readBlob(hash))),
-		readTree: async (hash) => unwrap(await handle.readTree(hash)),
+		readTree,
 		readCommit: async (hash) => unwrap(await handle.readCommit(hash)),
 		readFile: async (args) => toBlob(unwrap(await handle.readFile(args))),
 		log: async (options) => unwrap(await handle.log(options)),
+		listRefs: async (options) => unwrap(await handle.listRefs(options)),
 		fork: async (name, options) => unwrap(await handle.fork(name, options)),
 		[Symbol.dispose]() {
 			dispose?.();

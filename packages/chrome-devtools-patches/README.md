@@ -6,7 +6,6 @@ This package contains a Workers specific version of Chrome Devtools that is used
 
 This package is used across multiple Cloudflare products:
 
-- Workers Playground (`workers-playground`)
 - Quick Editor (`@cloudflare/quick-edit`)
 - Wrangler CLI via the `InspectorProxy`
 

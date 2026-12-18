@@ -697,7 +697,7 @@ export function mockGetServiceBindings(
 	serviceName: string,
 	bindings: WorkerMetadataBinding[]
 ) {
-	const resource = `*/accounts/:accountId/workers/services/:serviceName/environments/:serviceEnvironment/bindings`;
+	const resource = `*/accounts/:accountId/workers/scripts/:serviceName/bindings`;
 	msw.use(
 		http.get(resource, async ({ params }) => {
 			expect(params.accountId).toEqual("some-account-id");
@@ -722,7 +722,7 @@ export function mockGetServiceRoutes(
 		script: string;
 	}[]
 ) {
-	const resource = `*/accounts/:accountId/workers/services/:serviceName/environments/:serviceEnvironment/routes`;
+	const resource = `*/accounts/:accountId/workers/scripts/:serviceName/routes`;
 	msw.use(
 		http.get(resource, async ({ params }) => {
 			expect(params.accountId).toEqual("some-account-id");
@@ -772,7 +772,7 @@ export function mockGetServiceSubDomainData(
 ) {
 	msw.use(
 		http.get(
-			`*/accounts/:accountId/workers/services/:workerName/environments/:serviceEnvironment/subdomain`,
+			`*/accounts/:accountId/workers/scripts/:workerName/subdomain`,
 			({ params }) => {
 				expect(params.accountId).toEqual("some-account-id");
 				expect(params.workerName).toEqual(serviceName);
@@ -822,7 +822,7 @@ export function mockGetServiceMetadata(
 ) {
 	msw.use(
 		http.get(
-			`*/accounts/:accountId/workers/services/:workerName/environments/:serviceEnvironment`,
+			`*/accounts/:accountId/workers/services/:workerName`,
 			({ params }) => {
 				expect(params.accountId).toEqual("some-account-id");
 				expect(params.workerName).toEqual(serviceName);
@@ -831,7 +831,16 @@ export function mockGetServiceMetadata(
 					success: true,
 					errors: [],
 					messages: [],
-					result: data,
+					result: {
+						id: serviceName,
+						default_environment: {
+							...data,
+							environment: data.environment ?? "production",
+							script: data.script
+								? { last_deployed_from: "dash", ...data.script }
+								: data.script,
+						},
+					},
 				});
 			}
 		)

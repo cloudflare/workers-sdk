@@ -13,7 +13,7 @@ import { logger } from "../logger";
 import * as metrics from "../metrics";
 import { requireAuth } from "../user";
 import { getLegacyScriptName } from "../utils/getLegacyScriptName";
-import { readFromStdin, trimTrailingWhitespace } from "../utils/std";
+import { readSecretFromStdin, trimTrailingWhitespace } from "../utils/std";
 import type { Config } from "@cloudflare/workers-utils/config";
 
 export const VERSION_NOT_DEPLOYED_ERR_CODE = 10215;
@@ -176,7 +176,7 @@ export const secretPutCommand = createCommand({
 		const secretValue = trimTrailingWhitespace(
 			isInteractive
 				? await prompt("Enter a secret value:", { isSecret: true })
-				: await readFromStdin()
+				: await readSecretFromStdin()
 		);
 
 		logger.log(`🌀 Creating the secret for the Worker "${scriptName}"`);

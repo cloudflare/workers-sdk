@@ -1,0 +1,9 @@
+{
+	"extends": "../workers-tsconfig/tsconfig.json",
+	"compilerOptions": {
+		"target": "ES2022",
+		"lib": ["ES2022", "DOM", "DOM.Iterable"],
+		"module": "ESNext"
+	},
+	"include": ["src/landing/**/*.ts"]
+}
