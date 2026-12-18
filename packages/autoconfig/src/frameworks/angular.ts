@@ -1,6 +1,7 @@
 import assert from "node:assert";
+import { readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { posix, resolve } from "node:path";
 import { brandColor, dim } from "@cloudflare/cli-shared-helpers/colors";
 import { spinner } from "@cloudflare/cli-shared-helpers/interactive";
 import { installPackages } from "@cloudflare/cli-shared-helpers/packages";
@@ -8,13 +9,100 @@ import { parseJSONC } from "@cloudflare/workers-utils";
 import semiver from "semiver";
 import dedent from "ts-dedent";
 import { Framework } from "./framework-class";
+import { configureStaticSite, isStaticOutputDirectory } from "./static";
 import type {
 	ConfigurationOptions,
 	ConfigurationResults,
+	StaticSite,
+	StaticSiteDetectionOptions,
 } from "./framework-class";
 import type { PackageManager } from "@cloudflare/workers-utils";
 
 export class Angular extends Framework {
+	override findStaticSite(
+		projectPath: string,
+		options?: StaticSiteDetectionOptions
+	): StaticSite | undefined {
+		if (options?.target !== "cf" || options.wranglerMain) {
+			return;
+		}
+
+		let workspace: AngularJson;
+		try {
+			workspace = parseJSONC(
+				readFileSync(resolve(projectPath, "angular.json"), "utf8")
+			) as AngularJson;
+		} catch {
+			return;
+		}
+		const projects = Object.entries(workspace?.projects ?? {});
+		if (projects.length !== 1) {
+			return;
+		}
+		const [[name, project]] = projects;
+		const build = project?.architect?.build;
+		if (
+			project?.projectType !== "application" ||
+			(build?.builder !== "@angular/build:application" &&
+				build?.builder !== "@angular-devkit/build-angular:application")
+		) {
+			return;
+		}
+
+		let settings = build.options;
+		if (build.defaultConfiguration) {
+			if (typeof build.defaultConfiguration !== "string") {
+				return;
+			}
+			for (const key of build.defaultConfiguration.split(",")) {
+				const overrides = build.configurations?.[key.trim()];
+				if (!overrides) {
+					return;
+				}
+				settings = { ...settings, ...overrides };
+			}
+		}
+		if (
+			typeof settings?.browser !== "string" ||
+			!settings.browser ||
+			settings.ssr ||
+			settings.server ||
+			settings.outputMode === "server" ||
+			settings.prerender ||
+			settings.appShell
+		) {
+			return;
+		}
+
+		const outputPath = settings.outputPath ?? `dist/${name}`;
+		const { base, browser = "browser" } =
+			typeof outputPath === "string" ? { base: outputPath } : outputPath;
+		if (typeof base !== "string" || typeof browser !== "string") {
+			return;
+		}
+		const directory = base.replace(/\/$/, "");
+		if (
+			!isStaticOutputDirectory(directory) ||
+			(browser !== "" && !isStaticOutputDirectory(browser))
+		) {
+			return;
+		}
+		return {
+			outputDir: posix.join(directory, browser),
+			buildCommand: "ng build",
+		};
+	}
+
+	override configureStaticSite(
+		options: ConfigurationOptions
+	): ConfigurationResults {
+		return {
+			...configureStaticSite(options),
+			workerConfig: { assets: { notFoundHandling: "single-page-application" } },
+			optionalCloudflareConfig: false,
+		};
+	}
+
 	async configure({
 		workerName,
 		outputDir,
@@ -135,18 +223,27 @@ async function installAdditionalDependencies(
 	});
 }
 
+type AngularBuildOptions = {
+	browser?: string;
+	outputPath?: string | { base: string; browser?: string };
+	outputMode?: string;
+	server?: string | false;
+	ssr?: Record<string, unknown> | boolean | null;
+	prerender?: Record<string, unknown> | boolean;
+	appShell?: boolean;
+};
+
 type AngularJson = {
 	projects: Record<
 		string,
 		{
+			projectType: string;
 			architect: {
 				build: {
-					options: {
-						outputPath: string;
-						outputMode: string;
-						ssr?: Record<string, unknown> | boolean | null;
-						assets: string[];
-					};
+					builder: string;
+					options: AngularBuildOptions;
+					defaultConfiguration?: string;
+					configurations?: Record<string, AngularBuildOptions>;
 				};
 			};
 		}

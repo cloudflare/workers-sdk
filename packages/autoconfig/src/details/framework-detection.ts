@@ -24,6 +24,12 @@ import type { PackageManager } from "@cloudflare/workers-utils";
 import type { TelemetryMessage } from "@cloudflare/workers-utils";
 import type { Settings } from "@netlify/build-info";
 
+class CfProjectFS extends NodeFS {
+	override async gracefullyReadFile(path: string): Promise<string | null> {
+		return path === "angular.json" ? null : super.gracefullyReadFile(path);
+	}
+}
+
 /**
  * Detects the framework used by the project at the given path.
  *
@@ -64,7 +70,7 @@ export async function detectFramework(
 	isWorkspaceRoot?: boolean;
 	workspaceRoot?: string;
 }> {
-	const fs = new NodeFS();
+	const fs = target === "cf" ? new CfProjectFS() : new NodeFS();
 
 	fs.logger = context.logger;
 

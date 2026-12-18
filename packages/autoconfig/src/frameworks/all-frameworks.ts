@@ -57,7 +57,7 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 				minimumVersion: "19.0.0",
 				maximumKnownMajorVersion: "22",
 			},
-			supportsCf: false,
+			supportsCf: "static",
 			supported: true,
 		},
 		{
