@@ -148,6 +148,7 @@ describe("Angular static site detection", () => {
 		{ outputPath: "site/", expected: "site/browser" },
 		{ outputPath: { base: "site", browser: "app" }, expected: "site/app" },
 		{ outputPath: { base: "site", browser: "" }, expected: "site" },
+		{ outputPath: { base: "site", browser: "." }, expected: "site" },
 	])(
 		"uses the browser directory for $outputPath",
 		async ({ outputPath, expected }, { expect }) => {
@@ -223,6 +224,7 @@ describe("Angular static site detection", () => {
 		{ options: { browser: "src/main.ts", prerender: true } },
 		{ options: { browser: "src/main.ts", appShell: true } },
 		{ options: { browser: "src/main.ts", outputPath: "../outside" } },
+		{ options: { outputPath: { base: "site", browser: ".." } } },
 		{ options: { browser: "src/main.ts", outputPath: "dist/$NAME" } },
 		{
 			defaultConfiguration: "production",

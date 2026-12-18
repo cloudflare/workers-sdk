@@ -98,7 +98,7 @@ export class Angular extends Framework {
 		const directory = base.replace(/\/$/, "");
 		if (
 			!isStaticOutputDirectory(directory) ||
-			(browser !== "" && !isStaticOutputDirectory(browser))
+			(browser !== "" && browser !== "." && !isStaticOutputDirectory(browser))
 		) {
 			return;
 		}
