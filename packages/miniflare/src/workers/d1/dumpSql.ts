@@ -1,3 +1,5 @@
+import { findSkippedDependents } from "./skipUnsupportedVirtualTables";
+import type { SchemaObject } from "./skipUnsupportedVirtualTables";
 // NOTE: this file is duplicated between miniflare and d1-workers, and should be kept in sync by hand.
 // Please tag someone from the D1 team as a reviewer and they will do this for you.
 //
@@ -28,6 +30,8 @@ export function* dumpSql(
 		noSchema?: boolean;
 		noData?: boolean;
 		tables?: string[];
+		skipUnsupportedVirtualTables?: boolean;
+		onSkipped?: () => void;
 	},
 	/** Optional stats tracking. Will be mutated in place if provided */
 	stats?: DumpSqlStats
@@ -37,7 +41,8 @@ export function* dumpSql(
 
 	// Empty set means include all tables
 	const filterTables = new Set(options?.tables || []);
-	const { noData, noSchema } = options || {};
+	const { noData, noSchema, skipUnsupportedVirtualTables, onSkipped } =
+		options || {};
 
 	// Taken from SQLite shell.c.in https://github.com/sqlite/sqlite/blob/105c20648e1b05839fd0638686b95f2e3998abcb/src/shell.c.in#L8463-L8469
 	// @ts-expect-error -- SqlStorageStatement needs to be callable
@@ -54,9 +59,32 @@ export function* dumpSql(
 		stats.rows_read += tables_cursor.rowsRead;
 		stats.rows_written += tables_cursor.rowsWritten;
 	}
+	const virtualTables = new Set<string>();
+	const shadowTables = new Set<string>();
+	if (skipUnsupportedVirtualTables) {
+		for (const { name, sql } of tables) {
+			if (sql.startsWith("CREATE VIRTUAL TABLE")) virtualTables.add(name);
+		}
+		if (virtualTables.size > 0) {
+			const tableList = db.exec<{ name: string; type: string }>(
+				"PRAGMA main.table_list"
+			);
+			for (const { name, type } of tableList) {
+				if (type === "shadow") shadowTables.add(name);
+			}
+			if (stats) {
+				stats.rows_read += tableList.rowsRead;
+				stats.rows_written += tableList.rowsWritten;
+			}
+		}
+	}
 
 	for (const { name: table, sql } of tables) {
 		if (filterTables.size > 0 && !filterTables.has(table)) {
+			continue;
+		}
+		if (virtualTables.has(table) || shadowTables.has(table)) {
+			onSkipped?.();
 			continue;
 		}
 
@@ -72,7 +100,7 @@ export function* dumpSql(
 			}
 		} else if (sql.startsWith(`CREATE VIRTUAL TABLE`)) {
 			throw new Error(
-				`D1 Export error: cannot export databases with Virtual Tables (fts5)`
+				`D1 Export error: cannot export databases with Virtual Tables (fts5). Add --skip-unsupported-virtual-tables to omit them and their data.`
 			);
 		} else if (table.startsWith("_cf_") || table.startsWith("sqlite_")) {
 			continue;
@@ -178,9 +206,9 @@ export function* dumpSql(
 
 	if (!noSchema) {
 		// Taken from SQLite shell.c.in https://github.com/sqlite/sqlite/blob/105c20648e1b05839fd0638686b95f2e3998abcb/src/shell.c.in#L8473-L8478
-		const rest_of_schema = db.exec(
+		const rest_of_schema = db.exec<SchemaObject>(
 			[
-				"SELECT name, sql",
+				"SELECT name, sql, type, tbl_name",
 				"FROM sqlite_schema AS o",
 				"WHERE (true) AND sql NOT NULL",
 				"  AND type IN ('index', 'trigger', 'view')",
@@ -188,11 +216,20 @@ export function* dumpSql(
 				"ORDER BY type COLLATE NOCASE",
 			].join(" ")
 		);
-		for (const { name, sql } of rest_of_schema) {
-			if (filterTables.size > 0 && !filterTables.has(name as string)) {
+		const objects = Array.from(rest_of_schema);
+		const dependents =
+			virtualTables.size > 0
+				? findSkippedDependents([...virtualTables, ...shadowTables], objects)
+				: undefined;
+		for (const object of objects) {
+			if (filterTables.size > 0 && !filterTables.has(object.name)) {
 				continue;
 			}
-			yield `${sql};`;
+			if (dependents?.has(object)) {
+				onSkipped?.();
+				continue;
+			}
+			yield `${object.sql};`;
 		}
 		if (stats) {
 			stats.rows_read += rest_of_schema.rowsRead;
