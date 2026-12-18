@@ -1,5 +1,193 @@
 # miniflare
 
+## 5.20261216.0
+
+### Minor Changes
+
+- [#17719](https://github.com/cloudflare/workers-sdk/pull/17719) [`f168f9c`](https://github.com/cloudflare/workers-sdk/commit/f168f9c54498731558f945451ebd1e103cb15609) Thanks [@zebp](https://github.com/zebp)! - Add `repo.listRefs()` and overloaded `repo.readTree(opts?)` to the local Artifacts simulator, and align `readTree(hash)` / `readCommit(hash)` object-type handling and error codes with production.
+
+### Patch Changes
+
+- [#17335](https://github.com/cloudflare/workers-sdk/pull/17335) [`dd77839`](https://github.com/cloudflare/workers-sdk/commit/dd7783998bb70dd441e461d7392c9d20fb330fe6) Thanks [@FelixFangX](https://github.com/FelixFangX)! - Stop swallowing worker validation errors in `getPlatformProxy` and `convertV4MiniflareOptions`
+  
+  Invalid options inside an explicit worker array, such as a Hyperdrive connection string without a password, now fail validation instead of being interpreted as an empty single-worker configuration.
+
+- [#17661](https://github.com/cloudflare/workers-sdk/pull/17661) [`4b4d0a7`](https://github.com/cloudflare/workers-sdk/commit/4b4d0a7a982c1fc38117d27ec887455faee5a4fb) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-14
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17722](https://github.com/cloudflare/workers-sdk/pull/17722) [`11d699e`](https://github.com/cloudflare/workers-sdk/commit/11d699eaec491c69e668bee768968675916a812f) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-16
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17661](https://github.com/cloudflare/workers-sdk/pull/17661) [`4b4d0a7`](https://github.com/cloudflare/workers-sdk/commit/4b4d0a7a982c1fc38117d27ec887455faee5a4fb) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency                | From         | To           |
+  | ------------------------- | ------------ | ------------ |
+  | @cloudflare/workers-types | 5.20261210.1 | 5.20261214.1 |
+  | workerd                   | 1.20261210.1 | 1.20261214.1 |
+
+- [#17722](https://github.com/cloudflare/workers-sdk/pull/17722) [`11d699e`](https://github.com/cloudflare/workers-sdk/commit/11d699eaec491c69e668bee768968675916a812f) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency                | From         | To           |
+  | ------------------------- | ------------ | ------------ |
+  | @cloudflare/workers-types | 5.20261214.1 | 5.20261216.1 |
+  | workerd                   | 1.20261214.1 | 1.20261216.1 |
+
+## 5.20261210.1
+
+### Patch Changes
+
+- [#17667](https://github.com/cloudflare/workers-sdk/pull/17667) [`298cfd5`](https://github.com/cloudflare/workers-sdk/commit/298cfd5e1d238393a38f61d1cee311608aa3fe89) Thanks [@mglewis](https://github.com/mglewis)! - Always allow same-host `/cdn-cgi/image/` sources alongside `allowed_origins`
+  
+  This matches production, which now always accepts sources from the Worker's own zone, even when `allowed_origins` is set.
+
+## 5.20261210.0
+
+### Minor Changes
+
+- [#17491](https://github.com/cloudflare/workers-sdk/pull/17491) [`32ed580`](https://github.com/cloudflare/workers-sdk/commit/32ed5807cbe95f13311b3d40a304e144a13aad51) Thanks [@efalcao](https://github.com/efalcao)! - Support `remote: true` on `federated_credentials` bindings in local development
+  
+  A `federated_credentials` binding exchanges the Worker's OIDC token, and there's no local signer, so the binding wasn't available in `wrangler dev`, and `remote: true` was a configuration error. With `remote: true`, the binding's requests now go to a remote dev session of the deployed Worker, which gets real credentials from the provider:
+  
+  ```jsonc
+  "federated_credentials": [
+  	{
+  		"binding": "ORDERS_AWS",
+  		"provider": "aws",
+  		"role_arn": "arn:aws:iam::123456789012:role/orders-worker-dev",
+  		"region": "eu-west-1",
+  		"remote": true
+  	}
+  ]
+  ```
+  
+  or in `cloudflare.config.ts`, where the Vite and Vitest plugins use it too:
+  
+  ```ts
+  env: {
+  	ORDERS_AWS: bindings.federatedCredential({
+  		provider: "aws",
+  		roleArn: "arn:aws:iam::123456789012:role/orders-worker-dev",
+  		region: "eu-west-1",
+  		dev: { remote: true },
+  	}),
+  }
+  ```
+  
+  Migrating a Wrangler configuration to `cloudflare.config.ts` keeps the setting, and `remote` isn't uploaded on deploy.
+  
+  The token that the binding exchanges has the subject `worker:<script tag>:dev`, never the deployed Worker's `worker:<script tag>`. A trust policy that matches `worker:<script tag>` exactly refuses it, so use a role, service account or federation rule that trusts the dev subject. The Worker must already be deployed: the session names it by its script tag.
+
+- [#17533](https://github.com/cloudflare/workers-sdk/pull/17533) [`ace5dc3`](https://github.com/cloudflare/workers-sdk/commit/ace5dc390318466bcf08ca82666ac564a7f034c9) Thanks [@dario-piotrowicz](https://github.com/dario-piotrowicz)! - Add KV key metadata support to the local explorer API
+  
+  The local explorer now implements `GET /storage/kv/namespaces/{namespace_id}/metadata/{key_name}`, returning the metadata stored with a key without fetching its value. This matches the Cloudflare API and enables commands such as `cf kv metadata get --local` to work against local persisted KV state.
+
+- [#17061](https://github.com/cloudflare/workers-sdk/pull/17061) [`377d49e`](https://github.com/cloudflare/workers-sdk/commit/377d49e5f847086c32d39e9eaf47349225db12ff) Thanks [@wperron](https://github.com/wperron)! - Show precise span timings in local observability
+  
+  With local observability on, the Local Explorer now shows each span's real start time and duration. Previously, spans were rebuilt from streaming tail events, which only report coarse I/O times. workerd now exports the spans directly to Miniflare's collector. Logs and exceptions are captured as before.
+  
+  While local observability is on, which it is by default, a streaming tail worker configured locally no longer receives `spanOpen` and `spanClose` events. Spans on streaming tail workers are being deprecated, both in local development and in production.
+
+- [#17491](https://github.com/cloudflare/workers-sdk/pull/17491) [`32ed580`](https://github.com/cloudflare/workers-sdk/commit/32ed5807cbe95f13311b3d40a304e144a13aad51) Thanks [@efalcao](https://github.com/efalcao)! - Support `remote: true` on `oidc_tokens` bindings in local development
+  
+  There's no local OIDC token signer, so an `oidc_tokens` binding wasn't available in `wrangler dev`, and `remote: true` was a configuration error. With `remote: true`, `getToken()` now goes to a remote dev session of the deployed Worker, which signs real tokens:
+  
+  ```jsonc
+  "oidc_tokens": [{ "binding": "AWS_TOKEN", "audience": "sts.amazonaws.com", "remote": true }]
+  ```
+  
+  or in `cloudflare.config.ts`, where the Vite and Vitest plugins use it too:
+  
+  ```ts
+  env: {
+  	AWS_TOKEN: bindings.oidcToken({
+  		audience: "sts.amazonaws.com",
+  		dev: { remote: true },
+  	}),
+  }
+  ```
+  
+  Migrating a Wrangler configuration to `cloudflare.config.ts` keeps the setting.
+  
+  The tokens' subject is `worker:<script tag>:dev`, never the deployed Worker's `worker:<script tag>`. A trust policy that matches `worker:<script tag>` exactly refuses them, so add the dev subject to a role you use for development. The Worker must already be deployed: the session names it by its script tag.
+
+- [#17318](https://github.com/cloudflare/workers-sdk/pull/17318) [`af31bb3`](https://github.com/cloudflare/workers-sdk/commit/af31bb339e1f9fbe12581160fcde973991ff8f36) Thanks [@natewong1313](https://github.com/natewong1313)! - Support `clip()` and `generateToken()` options in the local Stream binding
+  
+  The local Stream binding now supports `env.STREAM.clip()`, the options accepted by `video(id).generateToken()`, and BCP 47 language validation in `video(id).captions.get()`, `captions.list(language)`, and `captions.delete()`.
+
+### Patch Changes
+
+- [#17536](https://github.com/cloudflare/workers-sdk/pull/17536) [`a21ab10`](https://github.com/cloudflare/workers-sdk/commit/a21ab10a8d3d64c2df48b01b91d052769e0191a2) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Speed up matching module rules against long module paths
+  
+  Globs starting with `**/*`, such as Wrangler's default module rules (`**/*.txt`, `**/*.wasm` and so on), are now anchored at the start of the path. They match exactly the same paths as before, but no longer take time quadratic in the path's length to reject a path that doesn't match, which slowed down `@cloudflare/vitest-pool-workers` runs with many long `node_modules` paths.
+
+- [#17558](https://github.com/cloudflare/workers-sdk/pull/17558) [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-09
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17633](https://github.com/cloudflare/workers-sdk/pull/17633) [`82b7299`](https://github.com/cloudflare/workers-sdk/commit/82b7299dcbd1f3c7df611b7942919365d010609e) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-10
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17558](https://github.com/cloudflare/workers-sdk/pull/17558) [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency                | From         | To           |
+  | ------------------------- | ------------ | ------------ |
+  | @cloudflare/workers-types | 5.20261208.1 | 5.20261209.1 |
+  | workerd                   | 1.20261208.1 | 1.20261209.1 |
+
+- [#17633](https://github.com/cloudflare/workers-sdk/pull/17633) [`82b7299`](https://github.com/cloudflare/workers-sdk/commit/82b7299dcbd1f3c7df611b7942919365d010609e) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency                | From         | To           |
+  | ------------------------- | ------------ | ------------ |
+  | @cloudflare/workers-types | 5.20261209.1 | 5.20261210.1 |
+  | workerd                   | 1.20261209.1 | 1.20261210.1 |
+
+- [#17194](https://github.com/cloudflare/workers-sdk/pull/17194) [`34a38a1`](https://github.com/cloudflare/workers-sdk/commit/34a38a170c889d7bc648210bfd332a4026f4208d) Thanks [@exKAZUu](https://github.com/exKAZUu)! - Forward request headers as sent in Miniflare and the Vite plugin
+  
+  Previously, `vite dev`, `vite preview` and `Miniflare#dispatchFetch()` could add default `Accept`, `Accept-Language`, `Sec-Fetch-Mode` and `User-Agent` headers or add `Cache-Control: no-cache` and `Pragma: no-cache` to conditional requests. Workers now receive these headers as the client sent them, including any explicit `Sec-Fetch-Mode` value.
+  
+  `CoreHeaders.SEC_FETCH_MODE` is deprecated. Pass `Sec-Fetch-Mode` directly. Miniflare still strips the legacy `MF-Sec-Fetch-Mode` header before forwarding requests to the Worker.
+
+- [#17528](https://github.com/cloudflare/workers-sdk/pull/17528) [`f0ba42b`](https://github.com/cloudflare/workers-sdk/commit/f0ba42b0c409f1dd9945e3d96662c9973059b652) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Reject a `send_email` `EmailAddress` without a `name` with a `TypeError`
+  
+  Calling `send()` on a `send_email` binding with an `EmailAddress` object that has no `name`, such as `{ email: "user@example.com" }`, used to resolve with a `messageId` locally and then drop the email from the Local Explorer. It now rejects with a `TypeError` up front, as production does: `EmailAddress` requires `name`. `message.reply()` reports the same error for a name-less `from` or `replyTo`.
+  
+  The same check also rejects these with a `TypeError`: an `EmailAddress` without an `email`, a `null` `to`, `cc`, `bcc` or `replyTo`, and an array of addresses in `from` or `replyTo`. Most of these already failed later or were dropped, but a `null` `replyTo` used to be ignored and is now rejected too, matching production.
+
+- [#17537](https://github.com/cloudflare/workers-sdk/pull/17537) [`b259da3`](https://github.com/cloudflare/workers-sdk/commit/b259da316c1869eadbc88efc5b5fab2c8fb110f8) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Report missing keys in the Local Explorer's R2 bulk-delete API
+  
+  Deleting objects through `DELETE /r2/buckets/{bucket_name}/objects` now matches the Cloudflare API when a key does not exist: the keys that exist are still deleted, but the response is `success: false` with `result: null` and one error per missing key, instead of reporting every key as deleted.
+
+## 5.20261208.1
+
+### Minor Changes
+
+- [#16968](https://github.com/cloudflare/workers-sdk/pull/16968) [`f67517f`](https://github.com/cloudflare/workers-sdk/commit/f67517f110001c5d0273666b3da446a1e7e86956) Thanks [@dinasaur404](https://github.com/dinasaur404)! - Manage local Artifacts repositories through the Local Explorer API
+  
+  `cf --local` can now create, list, fork, import, and delete local Artifacts repositories, and create, list, and revoke repository tokens. The Local Explorer API implements these routes with the same request and response shapes as the Artifacts REST API.
+  
+  Repositories share state with `wrangler dev` sessions using the same persistence directory, in either direction. With shared storage, as `cf --local` uses, the `default` namespace is always available and namespaces that already have local state are available without a Worker binding. When a running dev session already serves a namespace for the same persistence directory and dev registry, `cf --local` forwards to that session's explorer so a single process owns the namespace's storage, returns a live Git remote, and publishes to that session's event subscriptions. Each local namespace is guarded by an on-disk ownership lease (`owner.json`) so two processes cannot write concurrently to the same namespace: a bound dev session waits briefly for a short-lived `cf --local` command to finish and fails with a clear error naming the owning PID and lock file if another long-lived session already owns the namespace, while `cf --local` returns `503` if a live owner is unreachable via the dev registry. When no dev session is running, `cf --local` opens local storage directly, advertises the namespace's recorded Git port, and publishes no events. A missing Git installation disables only locally-started unbound namespaces, returning `503` on the Artifacts routes.
+
+### Patch Changes
+
+- [#17524](https://github.com/cloudflare/workers-sdk/pull/17524) [`4b495b6`](https://github.com/cloudflare/workers-sdk/commit/4b495b6e1eb8fcee930aae8cd59ab17843249e0c) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Fix the host process crashing when a refused WebSocket upgrade's connection is reset
+  
+  When Miniflare's internal loopback server refused a WebSocket upgrade, it left the connection without an error handler. If the other side then reset the connection, Node.js threw an unhandled `ECONNRESET` error and the process exited, which could kill a Vitest run with no summary. Socket errors on these connections are now handled, and the connection is closed once the refusal has been sent.
+
+- [#17500](https://github.com/cloudflare/workers-sdk/pull/17500) [`a0027ad`](https://github.com/cloudflare/workers-sdk/commit/a0027ad45c2d51af34bb2397abe30c56bc7db30e) Thanks [@G4brym](https://github.com/G4brym)! - Support nested RPC namespaces on remote bindings
+  
+  Remote bindings now forward nested RPC calls such as `env.AI_SEARCH.items.list()` and `env.AI_SEARCH.jobs.create()`, both from Workers in local dev and from `getPlatformProxy()`. Before this fix, those calls failed with `The RPC receiver does not implement the method "list"` or `items.list is not a function`.
+
 ## 5.20261208.0
 
 ### Minor Changes

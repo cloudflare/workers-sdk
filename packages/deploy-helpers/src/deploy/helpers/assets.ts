@@ -180,13 +180,17 @@ export const syncAssets = async (
 
 	// Create the buckets outside of doUpload so we can retry without losing track of potential duplicate files
 	// But don't add the actual content until uploading so we don't run out of memory
-	const manifestLookup = Object.entries(manifest);
+	// Index the manifest by hash once, keeping the first path for a duplicate hash.
+	const manifestLookup = new Map<string, [string, AssetManifest[string]]>();
+	for (const entry of Object.entries(manifest)) {
+		if (!manifestLookup.has(entry[1].hash)) {
+			manifestLookup.set(entry[1].hash, entry);
+		}
+	}
 	let assetLogCount = 0;
 	const assetBuckets = initializeAssetsResponse.buckets.map((bucket) => {
 		return bucket.map((fileHash) => {
-			const manifestEntry = manifestLookup.find(
-				(file) => file[1].hash === fileHash
-			);
+			const manifestEntry = manifestLookup.get(fileHash);
 			if (manifestEntry === undefined) {
 				throw new FatalError(
 					`A file was requested that does not appear to exist.`,

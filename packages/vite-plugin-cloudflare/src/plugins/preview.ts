@@ -2,6 +2,7 @@ import { prepareContainerImagesForCfConfig } from "@cloudflare/containers-shared
 import { getDockerPath } from "@cloudflare/workers-utils/docker-path";
 import { buildPublicUrl } from "miniflare";
 import colors from "picocolors";
+import { DOCKER_UNAVAILABLE_HINT } from "../constants";
 import { assertIsPreview } from "../context";
 import { getPreviewMiniflareOptions } from "../miniflare-options";
 import { createRequestHandler } from "../request-handler";
@@ -39,6 +40,7 @@ export async function configurePreviewServer(
 			containerOptions,
 			settings: ctx.resolvedPluginConfig.settings,
 			logger: vitePreviewServer.config.logger,
+			dockerUnavailableHint: DOCKER_UNAVAILABLE_HINT,
 		});
 	}
 

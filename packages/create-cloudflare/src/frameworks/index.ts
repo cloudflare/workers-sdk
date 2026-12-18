@@ -28,12 +28,19 @@ export const getFrameworkCli = (ctx: C3Context, withVersion = true) => {
  *
  * @param ctx - The C3 context object
  * @param args - An array of additional arguments to be used
- * @param options - Environment variables to pass to the scaffolding tool
+ * @param options - Options for running the scaffolding tool
+ * @param options.env - Environment variables to pass to the tool
+ * @param options.cwd - Working directory for the tool
+ * @param options.includeAdditionalArgs - Whether to append the user's framework arguments (defaults to true)
  */
 export const runFrameworkGenerator = async (
 	ctx: C3Context,
 	args: string[],
-	options: { env?: NodeJS.ProcessEnv } = {}
+	options: {
+		env?: NodeJS.ProcessEnv;
+		cwd?: string;
+		includeAdditionalArgs?: boolean;
+	} = {}
 ) => {
 	const cli = getFrameworkCli(ctx, true);
 	const nodeVersion = process.versions.node;
@@ -59,7 +66,10 @@ export const runFrameworkGenerator = async (
 		...options.env,
 	};
 
-	if (ctx.args.additionalArgs?.length) {
+	if (
+		options.includeAdditionalArgs !== false &&
+		ctx.args.additionalArgs?.length
+	) {
 		cmd.push(...ctx.args.additionalArgs);
 	}
 
@@ -72,5 +82,8 @@ export const runFrameworkGenerator = async (
 	// newline
 	logRaw("");
 
-	await runCommand(cmd, { env });
+	await runCommand(cmd, {
+		env,
+		...(options.cwd ? { cwd: options.cwd } : {}),
+	});
 };

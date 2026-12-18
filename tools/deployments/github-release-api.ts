@@ -26,18 +26,17 @@ export function getGitHubReleaseContext(): GitHubReleaseContext {
 }
 
 /** Creates a GitHub repository API client for release automation. */
-export function createGitHubReleaseRequest({
-	apiUrl,
-	repository,
-	token,
-	fetchImpl = fetch,
-}: GitHubReleaseContext) {
+export function createGitHubReleaseRequest(
+	{ apiUrl, repository, token, fetchImpl = fetch }: GitHubReleaseContext,
+	signal?: AbortSignal
+) {
 	return async function request(
 		path: string,
 		body?: Record<string, unknown>,
 		method = body ? "POST" : "GET"
 	) {
 		const response = await fetchImpl(`${apiUrl}/repos/${repository}/${path}`, {
+			signal,
 			method,
 			headers: {
 				Authorization: `Bearer ${token}`,

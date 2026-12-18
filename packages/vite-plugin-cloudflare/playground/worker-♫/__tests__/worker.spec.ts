@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { request } from "undici";
 import { test, vi } from "vitest";
 import {
 	getTextResponse,
@@ -71,6 +72,25 @@ test("receives the Vite server host as the `x-forwarded-host` header if the `x-f
 			expect(await getTextResponse("/x-forwarded-host")).toEqual(testUrl.host),
 		WAIT_FOR_OPTIONS
 	);
+});
+
+test("forwards requests without adding fetch defaults", async ({ expect }) => {
+	// Use request() because fetch() would add the headers before reaching Vite.
+	const { body } = await request(`${viteTestUrl}/request-headers`, {
+		headers: { "if-none-match": '"abc"' },
+	});
+	const headers = await body.json();
+	expect(headers).toHaveProperty("if-none-match", '"abc"');
+	for (const name of [
+		"accept",
+		"accept-language",
+		"cache-control",
+		"pragma",
+		"sec-fetch-mode",
+		"user-agent",
+	]) {
+		expect(headers).not.toHaveProperty(name);
+	}
 });
 
 test("receives the original Host header", async ({ expect }) => {

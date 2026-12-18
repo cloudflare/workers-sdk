@@ -337,9 +337,6 @@ export class Nuxt extends Framework {
 				env: {
 					ASSETS: { type: "assets" },
 				},
-				observability: {
-					enabled: true,
-				},
 			},
 			buildConfig: { assetsDirectory: "./.output/public/" },
 		};

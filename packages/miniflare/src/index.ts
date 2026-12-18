@@ -63,6 +63,7 @@ import {
 	getTriggersOfType,
 	getWorkflowBindingServiceName,
 	getWorkflowExporters,
+	getWorkflowsEngineServiceName,
 	HELLO_WORLD_PLUGIN_NAME,
 	HOST_CAPNP_CONNECT,
 	IMAGES_PLUGIN_NAME,
@@ -179,6 +180,7 @@ import type {
 	QueueConsumers,
 	QueueProducers,
 	ReplaceWorkersTypes,
+	TracedServices,
 } from "./plugins";
 import type { QuickActionBrowser } from "./plugins/browser-rendering/quick-actions";
 import type {
@@ -590,6 +592,38 @@ function getQueueProducers(
 		}
 	}
 	return queueProducers;
+}
+
+/**
+ * The services whose spans the observability collector keeps: each user worker,
+ * and the Workflows services that run its workflows (attributed to the
+ * workflow, or for the engine of exported workflows, to the worker). A worker
+ * that isn't registered (`unsafeRegisterWorker: false`) isn't observed, as it
+ * isn't tailed either.
+ */
+function getTracedServices(
+	allWorkerOpts: ParsedWorkerOptions[]
+): TracedServices {
+	const tracedServices: TracedServices = {};
+	for (const { config, dev } of allWorkerOpts) {
+		if (dev?.unsafeRegisterWorker === false) {
+			continue;
+		}
+		tracedServices[getUserServiceName(config.name)] = config.name;
+		for (const [, binding] of getEnvBindingsOfType(config, "workflow")) {
+			tracedServices[getWorkflowBindingServiceName(binding.name)] =
+				binding.name;
+		}
+		const exportedWorkflows = getExportsOfType(config, "workflow");
+		if (exportedWorkflows.length > 0) {
+			tracedServices[getWorkflowsEngineServiceName(config.name)] = config.name;
+		}
+		for (const [, workflow] of exportedWorkflows) {
+			tracedServices[getWorkflowBindingServiceName(workflow.name)] =
+				workflow.name;
+		}
+	}
+	return tracedServices;
 }
 
 function getQueueConsumers(
@@ -1939,6 +1973,14 @@ export class Miniflare {
 		socket: Duplex,
 		head: Buffer
 	) => {
+		// Node removes its own error handler from a socket before emitting
+		// `upgrade`, so we must handle errors (e.g. a peer reset) ourselves.
+		// Otherwise, they'd be thrown as an unhandled `error` event, crashing the
+		// process.
+		socket.on("error", (error) => {
+			this.#log.debug(`Loopback upgrade socket error: ${error}`);
+		});
+
 		// Try handle the request in a worker
 		const response = await this.#handleLoopback(req);
 
@@ -1960,6 +2002,11 @@ export class Miniflare {
 		// https://nodejs.org/api/http.html#event-upgrade_1
 		assert(socket instanceof net.Socket);
 		res.assignSocket(socket);
+		// Node's HTTP parser stops reading from a socket once it's handed to an
+		// `upgrade` listener, so no further request can be served on it. Tell the
+		// client, and close the socket once the response has been sent.
+		res.shouldKeepAlive = false;
+		res.once("finish", () => socket.end());
 
 		// If no response was provided, or it was an "ok" response, log an error
 		if (!response || response.ok) {
@@ -2708,6 +2755,7 @@ export class Miniflare {
 			workflowExporters,
 			allWorkerOpts,
 			artifactsExplorerNamespaces,
+			tracedServices: getTracedServices(allWorkerOpts),
 		});
 		for (const service of globalServices) {
 			// Global services should all have unique names
@@ -2725,6 +2773,15 @@ export class Miniflare {
 			// that Miniflare parses and either forwards to a `handleStructuredLogs`
 			// handler or writes to the console by default.
 			structuredLogging: true,
+			// workerd exports the spans of every invocation to the observability
+			// collector, which keeps those of the user's workers.
+			tracing: sharedOpts.unsafeObservability
+				? {
+						otlp: {
+							name: getUserServiceName(OBSERVABILITY_COLLECTOR_SERVICE_NAME),
+						},
+					}
+				: undefined,
 			autogates: process.env.MINIFLARE_WORKERD_AUTOGATES
 				? process.env.MINIFLARE_WORKERD_AUTOGATES.split(" ")
 				: [],
@@ -3411,7 +3468,8 @@ export class Miniflare {
 			actualRuntimeOrigin,
 			userRuntimeOrigin,
 			cfBlob,
-			options
+			options,
+			forward.headers
 		);
 
 		// Pass `forward` as the input, not `init`, so its body keeps a known length.
@@ -4357,6 +4415,7 @@ export type {
 } from "./config/schema";
 export type {
 	V4DurableObject,
+	V4FederatedCredential,
 	V4FetchHandler,
 	V4IdEntry,
 	V4MiniflareOptions,

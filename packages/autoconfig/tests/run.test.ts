@@ -1,10 +1,15 @@
 import { existsSync, readFileSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import * as cliCommand from "@cloudflare/cli-shared-helpers/command";
 import * as cliPackages from "@cloudflare/cli-shared-helpers/packages";
-import { loadAndParseConfig } from "@cloudflare/config";
+import {
+	CloudflareConfigSchema,
+	loadConfig,
+	convertToWranglerConfig,
+	loadAndParseConfig,
+} from "@cloudflare/config";
 import {
 	NpmPackageManager,
 	PnpmPackageManager,
@@ -1673,6 +1678,115 @@ describe("runAutoConfig()", () => {
 		}
 	);
 
+	it.for([
+		{
+			name: "a package-manager build",
+			deploy: "npm run build && wrangler deploy",
+			suggested: "npm run build && cf deploy --prebuilt",
+		},
+		{
+			name: "a direct Vite build in preview",
+			deploy: "vite build && wrangler deploy",
+			suggested: "vite build && cf deploy --prebuilt",
+			dryRun: true,
+		},
+		{
+			name: "a build using $npm_execpath",
+			deploy: "$npm_execpath run build && wrangler deploy",
+			suggested: "$npm_execpath run build && cf deploy --prebuilt",
+		},
+		{
+			name: "an alias of the default config",
+			deploy: "tsc -b && vite build && wrangler deploy",
+			suggested: "tsc -b && vite build && cf deploy --prebuilt",
+			configAlias: true,
+		},
+		{
+			name: "the Wrangler target",
+			deploy: "npm run build && wrangler deploy",
+			target: "wrangler" as const,
+			dryRun: true,
+		},
+		{
+			name: "a flagged deploy command",
+			deploy: "npm run build && wrangler deploy --minify",
+		},
+		{
+			name: "a command after Wrangler deploy",
+			deploy: "npm run build && wrangler deploy && echo deployed",
+		},
+		{ name: "a standalone Wrangler deploy command", deploy: "wrangler deploy" },
+		{
+			name: "a different config from the default",
+			deploy: "npm run build && wrangler deploy",
+			wranglerConfigPath: "wrangler.staging.jsonc",
+		},
+	])(
+		"reports whether the Vite migration deploy script needs updating for $name",
+		async (
+			{ deploy, suggested, dryRun, target, configAlias, wranglerConfigPath },
+			{ expect }
+		) => {
+			await seed({
+				"package.json": JSON.stringify({
+					name: "vite-app",
+					type: "module",
+					devDependencies: { vite: "^8.0.0", cf: "1.1.0" },
+					scripts: { deploy },
+				}),
+				"package-lock.json": "{}",
+				"vite.config.ts":
+					'import { defineConfig } from "vite";\nimport { cloudflare } from "@cloudflare/vite-plugin";\nexport default defineConfig({ plugins: [cloudflare()] });',
+				"node_modules/vite/package.json": JSON.stringify({
+					name: "vite",
+					version: "8.0.0",
+					bin: { vite: "cli.js" },
+				}),
+				"node_modules/vite/cli.js": "",
+				"wrangler.jsonc": '{ "name": "vite-app", "main": "src/index.ts" }',
+				"wrangler.staging.jsonc":
+					'{ "name": "vite-app-staging", "main": "src/index.ts" }',
+			});
+			if (configAlias) {
+				await symlink(process.cwd(), ".project-alias", "junction");
+				wranglerConfigPath = ".project-alias/wrangler.jsonc";
+			}
+			const context = createMockContext();
+			const details = await getDetailsForAutoConfig({
+				context,
+				wranglerConfigPath,
+			});
+			if (!dryRun) {
+				await seed({
+					"cloudflare.config.ts":
+						'export default { worker: { name: "vite-app", entrypoint: "src/index.ts" } };',
+				});
+			}
+
+			const summary = await runAutoConfig(details, {
+				context,
+				dryRun,
+				target,
+				skipConfirmations: true,
+				runBuild: false,
+			});
+
+			expect(summary.frameworkId).toBe("vite");
+			const warning =
+				"Keeping the existing deploy script, which still deploys with Wrangler.";
+			if (suggested) {
+				expect(std.warn).toContain(
+					`${warning} To deploy the Vite build with \`cloudflare.config.ts\`, change it to "${suggested}".`
+				);
+			} else {
+				expect(std.warn).not.toContain(warning);
+			}
+			expect(
+				JSON.parse(readFileSync("package.json", "utf8")).scripts.deploy
+			).toBe(deploy);
+		}
+	);
+
 	it("adds the cf-generated types to tsconfig.json", async ({ expect }) => {
 		const packageJson = { name: "my-vite-app" };
 		await seed({
@@ -1736,6 +1850,145 @@ describe("runAutoConfig()", () => {
 			'📝 Update tsconfig.json:\n - Add ".cloudflare/types" to "include"'
 		);
 		expect(readFileSync("tsconfig.json", "utf8")).toBe(tsconfig);
+	});
+
+	it("previews Qwik's own observability settings before its adapter writes wrangler.jsonc", async ({
+		expect,
+	}) => {
+		const observability = { enabled: true };
+		await seed({
+			"node_modules/@builder.io/qwik/package.json": JSON.stringify({
+				name: "@builder.io/qwik",
+				version: "1.10.0",
+			}),
+		});
+		vi.spyOn(cliCommand, "runCommand").mockImplementation(async () => {
+			await writeFile("wrangler.jsonc", JSON.stringify({ observability }));
+			return "";
+		});
+		const summary = await runAutoConfig(
+			{
+				configured: false,
+				projectPath: process.cwd(),
+				workerName: "qwik-app",
+				framework: getFrameworkClassInstance("qwik", "wrangler"),
+				outputDir: "dist",
+				packageManager: NpmPackageManager,
+			},
+			{
+				target: "wrangler",
+				context: createMockContext(),
+				skipConfirmations: true,
+				runBuild: false,
+				enableTargetCliInstallation: false,
+			}
+		);
+		expect(cliCommand.runCommand).toHaveBeenCalledOnce();
+		const saved = JSON.parse(readFileSync("wrangler.jsonc", "utf8"));
+		expect(saved.observability).toEqual(observability);
+		expect(summary.wranglerConfig?.observability).toEqual(saved.observability);
+		expect(std.out).not.toContain("5% of requests on average");
+	});
+
+	it.for(["wrangler", "cf"] as const)(
+		"persists observability for a new %s Worker before the first build",
+		async (target, { expect }) => {
+			const projectPath = process.cwd();
+			const observability = {
+				enabled: true,
+				logs: { enabled: true },
+				traces: { enabled: true, head_sampling_rate: 0.05 },
+				issues: { enabled: true },
+			};
+			const runCommand = vi.fn(async () => {
+				if (target === "wrangler") {
+					const config = JSON.parse(readFileSync("wrangler.jsonc", "utf8"));
+					expect(config.observability).toEqual(observability);
+					expect(config).not.toHaveProperty("upload_source_maps");
+				} else {
+					const { config } = await loadConfig(
+						join(projectPath, "cloudflare.config.ts")
+					);
+					const worker = convertToWranglerConfig(
+						CloudflareConfigSchema.parse(config)
+					);
+					expect(worker.observability).toEqual(observability);
+					expect(readFileSync("wrangler.config.ts", "utf8")).not.toContain(
+						"uploadSourceMaps"
+					);
+				}
+			});
+			const summary = await runAutoConfig(
+				{
+					configured: false,
+					projectPath,
+					workerName: "app",
+					framework: new OwnAssetsDirectoryFramework({
+						id: "static",
+						name: "Static",
+					}),
+					buildCommand: "npm run build",
+					outputDir: "dist",
+					packageManager: NpmPackageManager,
+				},
+				{
+					target,
+					context: createMockContext({
+						runCommand,
+						isNonInteractiveOrCI: () => target === "cf",
+					}),
+					skipConfirmations: true,
+					enableTargetCliInstallation: false,
+				}
+			);
+			expect(runCommand).toHaveBeenCalledOnce();
+			expect(std.out.match(/5% of requests on average/g)).toHaveLength(1);
+			expect(std.out.match(/usage charges may apply/g)).toHaveLength(1);
+			if (target === "wrangler") {
+				expect(summary.wranglerConfig?.observability).toEqual(observability);
+				expect(std.out).toMatch(
+					/"head_sampling_rate": 0.05.*5% of requests on average/s
+				);
+			} else {
+				expect(
+					summary.workerConfig?.observability?.traces?.headSamplingRate
+				).toBe(0.05);
+				expect(std.out).toMatch(
+					/"headSamplingRate": 0.05.*5% of requests on average/s
+				);
+			}
+		}
+	);
+
+	it("leaves a framework's explicit observability settings alone", async ({
+		expect,
+	}) => {
+		const framework = new ViteBuildToolFramework({
+			id: "static",
+			name: "Static",
+		});
+		const observability = {
+			enabled: false,
+			traces: { enabled: true, headSamplingRate: 0.01 },
+		};
+		vi.spyOn(framework, "configure").mockReturnValue({
+			buildTool: "vite",
+			workerConfig: { entrypoint: "src/index.ts", observability },
+		});
+		const summary = await runAutoConfig(
+			{
+				configured: false,
+				projectPath: process.cwd(),
+				workerName: "app",
+				framework,
+				outputDir: "dist",
+				packageManager: NpmPackageManager,
+			},
+			{ context: createMockContext(), dryRun: true }
+		);
+		expect(summary.workerConfig?.observability).toEqual(observability);
+		expect(summary.buildConfig).toBeUndefined();
+		expect(std.out).not.toContain("5% of requests on average");
 	});
 
 	it("keeps the Wrangler typegen command for Wrangler projects", async ({
@@ -1808,6 +2061,9 @@ export default { plugins: [analog({ ssr: false }), nitro({ static: true })] };`,
 
 		const config = JSON.parse(readFileSync("wrangler.jsonc", "utf8"));
 		expect(config).not.toHaveProperty("main");
+		expect(config.observability).toEqual({ enabled: true });
+		expect(config).not.toHaveProperty("upload_source_maps");
+		expect(std.out).not.toContain("5% of requests on average");
 		expect(config.assets).toEqual({
 			directory: "./dist/analog/public",
 			not_found_handling: "single-page-application",

@@ -165,6 +165,8 @@ export type ConfigurationResults = {
 	workerConfig: Partial<WorkerConfig> | null;
 	/** Whether the framework's setup generates `cloudflare.config.ts` itself. */
 	createsCloudflareConfig?: boolean;
+	/** Whether the framework's setup writes a Wrangler config that we extend. */
+	createsWranglerConfig?: boolean;
 	/** Whether cf deploys the project without `cloudflare.config.ts`, so setup asks before creating it. */
 	optionalCloudflareConfig?: boolean;
 	/** Build configuration that complements the Worker configuration. */

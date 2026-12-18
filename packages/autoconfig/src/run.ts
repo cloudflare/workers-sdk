@@ -1,6 +1,6 @@
 import assert from "node:assert";
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, realpath, writeFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 import {
 	maybeAppendWranglerToGitIgnoreLikeFile,
@@ -23,6 +23,7 @@ import {
 	readFileSync,
 	toValidWorkerName,
 } from "@cloudflare/workers-utils";
+import { findWranglerConfig } from "@cloudflare/workers-utils/config";
 import * as find from "empathic/find";
 import { getScaffoldedProjectAssetsIgnoreEntries } from "./assets-ignore";
 import {
@@ -226,7 +227,8 @@ export async function runAutoConfig(
 	}
 	const dryRunWorkerConfig = mergeWorkerConfig(
 		defaultWorkerConfig,
-		dryRunConfigurationResults.workerConfig
+		dryRunConfigurationResults,
+		autoConfigDetails
 	);
 	if (
 		target === "cf" &&
@@ -397,10 +399,13 @@ export async function runAutoConfig(
 		context,
 		wranglerConfig: autoConfigDetails.wranglerConfig,
 	});
-	const workerConfig = mergeWorkerConfig(
-		defaultWorkerConfig,
-		skipCloudflareConfig ? null : configurationResults.workerConfig
-	);
+	const workerConfig = skipCloudflareConfig
+		? null
+		: mergeWorkerConfig(
+				defaultWorkerConfig,
+				configurationResults,
+				autoConfigDetails
+			);
 
 	if (hasPackageJson) {
 		const existingPackageJson = JSON.parse(
@@ -755,16 +760,38 @@ function usesStaticSetup(
  * Applies the common Worker defaults to framework-provided configuration.
  *
  * @param defaultWorkerConfig The common Worker configuration defaults
- * @param workerConfig The framework-provided Worker configuration
+ * @param results The framework-provided configuration
+ * @param details The existing project settings
  * @returns The merged Worker configuration, or `null` when an external tool owns it
  */
 function mergeWorkerConfig(
 	defaultWorkerConfig: WorkerConfig,
-	workerConfig: Partial<WorkerConfig> | null
+	{ workerConfig, createsWranglerConfig }: ConfigurationResults,
+	{ projectPath, wranglerConfig }: AutoConfigDetails
 ): WorkerConfig | null {
-	return workerConfig === null
-		? null
-		: { ...defaultWorkerConfig, ...workerConfig };
+	if (workerConfig === null) {
+		return null;
+	}
+	const merged = { ...defaultWorkerConfig, ...workerConfig };
+	// A framework like Qwik writes its own config during setup. Account for it
+	// in the preview too, before the file exists.
+	if (
+		workerConfig.entrypoint &&
+		workerConfig.observability === undefined &&
+		!createsWranglerConfig &&
+		!wranglerConfig?.configPath &&
+		wranglerConfig?.observability === undefined &&
+		!getDirWranglerJsonConfigPath(projectPath) &&
+		!existsSync(resolve(projectPath, "cloudflare.config.ts"))
+	) {
+		merged.observability = {
+			enabled: true,
+			logs: { enabled: true },
+			traces: { enabled: true, headSamplingRate: 0.05 },
+			issues: { enabled: true },
+		};
+	}
+	return merged;
 }
 
 /**
@@ -859,6 +886,10 @@ export async function saveWranglerJsonc(
 	const mergedWranglerConfig = ensureNodejsCompatIsEnabled({
 		...existingWranglerConfig,
 		...wranglerConfig,
+		// The framework CLI may have written its own settings during setup.
+		// Preserve the entire block, including opt-outs and export destinations.
+		observability:
+			existingWranglerConfig.observability ?? wranglerConfig.observability,
 	});
 
 	await writeFile(
@@ -940,6 +971,39 @@ function renderWranglerConfigTs(buildConfig: BuildConfig): string {
  */
 function indentFileContent(content: string): string {
 	return "  " + content.trimEnd().replace(/\n/g, "\n  ");
+}
+
+async function getViteMigrationDeployScript(
+	deployScript: unknown,
+	projectPath: string,
+	wranglerConfigPath: string | undefined
+): Promise<string | undefined> {
+	if (!wranglerConfigPath || typeof deployScript !== "string") {
+		return;
+	}
+
+	const buildSteps = /^(.+&&\s*)wrangler deploy$/.exec(
+		deployScript.trim()
+	)?.[1];
+	if (!buildSteps) {
+		return;
+	}
+
+	const defaultConfigPath = findWranglerConfig(projectPath).userConfigPath;
+	if (!defaultConfigPath) {
+		return;
+	}
+
+	try {
+		if (
+			(await realpath(defaultConfigPath)) ===
+			(await realpath(wranglerConfigPath))
+		) {
+			return `${buildSteps}cf deploy --prebuilt`;
+		}
+	} catch {
+		// The config paths are only needed for the warning.
+	}
 }
 
 /**
@@ -1098,6 +1162,17 @@ export async function buildOperationsSummary(
 			logger.warn(
 				`Keeping the existing deploy script. To deploy the Next.js static export, run: ${summary.deployCommand}`
 			);
+		} else if (configurationResults.buildTool === "vite") {
+			const suggestedScript = await getViteMigrationDeployScript(
+				existingScripts.deploy,
+				projectPath,
+				autoConfigDetails.wranglerConfig?.configPath
+			);
+			if (suggestedScript) {
+				logger.warn(
+					`Keeping the existing deploy script, which still deploys with Wrangler. To deploy the Vite build with \`cloudflare.config.ts\`, change it to ${JSON.stringify(suggestedScript)}.`
+				);
+			}
 		}
 		if (target === "wrangler") {
 			summary.scripts.preview =
@@ -1160,6 +1235,18 @@ export async function buildOperationsSummary(
 		logger.log("");
 	}
 
+	function logObservabilityNotice() {
+		const rate = workerConfig?.observability?.traces?.headSamplingRate;
+		if (
+			rate !== undefined &&
+			configurationResults.workerConfig?.observability === undefined
+		) {
+			logger.log(
+				`After deployment, open Workers Observability to see logs, traces and Issues. Tracing samples ${rate * 100}% of requests on average. Sampling is not a spending cap and usage charges may apply. https://developers.cloudflare.com/workers/observability/`
+			);
+		}
+	}
+
 	// Setup keeps an existing cloudflare.config.ts, such as one cf migrate just wrote
 	if (
 		target === "cf" &&
@@ -1175,6 +1262,7 @@ export async function buildOperationsSummary(
 				)
 			)
 		);
+		logObservabilityNotice();
 		logger.log("");
 	}
 
@@ -1204,6 +1292,7 @@ export async function buildOperationsSummary(
 		logger.log(
 			"  " + JSON.stringify(wranglerConfig, null, 2).replace(/\n/g, "\n  ")
 		);
+		logObservabilityNotice();
 		logger.log("");
 	}
 

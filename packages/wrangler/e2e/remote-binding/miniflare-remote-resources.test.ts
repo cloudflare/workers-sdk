@@ -991,9 +991,9 @@ if (!CLOUDFLARE_ACCOUNT_ID) {
 	});
 
 	// Separate describe block because oidc_tokens is enabled per account, so a
-	// failed deploy must not fail the shared setup of the other test cases. The
-	// binding isn't available in remote dev, so this deploys a Worker with one
-	// and calls it through a remote service binding.
+	// failed deploy must not fail the shared setup of the other test cases. Like
+	// mTLS, a remote oidc_token binding needs a deployed Worker: the session is a
+	// draft of it, and its tokens carry that Worker's script tag.
 	describe("Remote bindings (oidc_tokens)", () => {
 		it("issues tokens for the identity that wrangler deploy printed", async ({
 			expect,
@@ -1076,6 +1076,78 @@ if (!CLOUDFLARE_ACCOUNT_ID) {
 				iss: issuer,
 				sub: subject,
 				aud: audience,
+			});
+		});
+
+		it("issues tokens for the deployed Worker's dev identity through a remote binding", async ({
+			expect,
+		}) => {
+			const helper = new WranglerE2ETestHelper();
+			await helper.seed(path.resolve(__dirname, "./workers"));
+
+			const workerName = generateResourceName();
+			const audience = "https://wrangler-e2e.example.com";
+			const wranglerConfig: RawConfig = {
+				name: workerName,
+				main: "oidc-dev-worker.js",
+				oidc_tokens: [{ binding: "OIDC", audience }],
+			};
+			await helper.seed({
+				"oidc-dev-worker.js": dedent /* javascript */ `
+					export default {
+						fetch() { return new Response("Hello"); }
+					}
+				`,
+				"oidc-dev-wrangler.json": JSON.stringify(wranglerConfig, null, 2),
+			});
+			const { stdout } = await helper.worker({
+				workerName,
+				configPath: "oidc-dev-wrangler.json",
+			});
+			const issuer = stdout.match(/Issuer:\s+(?<value>\S+)/)?.groups?.value;
+			const subject = stdout.match(/Subject:\s+(?<value>\S+)/)?.groups?.value;
+			assert(issuer && subject, `Cannot find the OIDC identity in ${stdout}`);
+
+			// Named after the deployed Worker, so the session is a draft of it.
+			const remoteProxySession = await startRemoteProxySession(
+				{ OIDC: { type: "oidc_token", audience, remote: true } },
+				{ workerName }
+			);
+			helper.onTeardown(() => remoteProxySession.dispose());
+			const mf = new Miniflare({
+				workers: [
+					{
+						config: {
+							name: "",
+							compatibilityDate: "2025-09-06",
+							manifest: createManifest(helper.tmpPath, [
+								"oidc-token-remote-dev.js",
+							]),
+							env: {
+								OIDC: {
+									type: "oidc-token",
+									audience,
+									dev: { remote: true },
+								},
+							},
+						},
+						dev: {
+							remoteProxyConnectionString:
+								remoteProxySession.remoteProxyConnectionString,
+						},
+					},
+				],
+			});
+			helper.onTeardown(() => mf.dispose());
+
+			const resp = await mf.dispatchFetch("http://example.com/");
+			// The dev subject nests under the deployed Worker's, and has no version.
+			expect(await resp.json()).toEqual({
+				iss: issuer,
+				sub: `${subject}:dev`,
+				aud: audience,
+				execution: "dev",
+				version_id: null,
 			});
 		});
 	});
@@ -1165,6 +1237,70 @@ if (!CLOUDFLARE_ACCOUNT_ID) {
 				{ interval: 2_000, timeout: 30_000 }
 			);
 			expect(text).toContain("aws_host_not_allowed");
+		});
+
+		it("reaches the binding through a remote binding", async ({ expect }) => {
+			const helper = new WranglerE2ETestHelper();
+			await helper.seed(path.resolve(__dirname, "./workers"));
+
+			// Like oidc_tokens, the session is a draft of a deployed Worker.
+			const workerName = generateResourceName();
+			await helper.seed({
+				"credential-dev-worker.js": dedent /* javascript */ `
+					export default {
+						fetch() { return new Response("Hello"); }
+					}
+				`,
+			});
+			await helper.worker({
+				workerName,
+				entryPoint: "credential-dev-worker.js",
+			});
+
+			const remoteProxySession = await startRemoteProxySession(
+				{
+					AWS: {
+						type: "federated_credential",
+						provider: "aws",
+						role_arn: "arn:aws:iam::123456789012:role/wrangler-e2e",
+						region: "us-east-1",
+						remote: true,
+					},
+				},
+				{ workerName }
+			);
+			helper.onTeardown(() => remoteProxySession.dispose());
+			const mf = new Miniflare({
+				workers: [
+					{
+						config: {
+							name: "",
+							compatibilityDate: "2025-09-06",
+							manifest: createManifest(helper.tmpPath, [
+								"federated-credential-remote-dev.js",
+							]),
+							env: {
+								AWS: {
+									type: "federated-credential",
+									provider: "aws",
+									roleArn: "arn:aws:iam::123456789012:role/wrangler-e2e",
+									region: "us-east-1",
+									dev: { remote: true },
+								},
+							},
+						},
+						dev: {
+							remoteProxyConnectionString:
+								remoteProxySession.remoteProxyConnectionString,
+						},
+					},
+				],
+			});
+			helper.onTeardown(() => mf.dispose());
+
+			const resp = await mf.dispatchFetch("http://example.com/");
+			// The edge binding answered, so the request went through the session.
+			expect(await resp.text()).toContain("aws_host_not_allowed");
 		});
 	});
 }
