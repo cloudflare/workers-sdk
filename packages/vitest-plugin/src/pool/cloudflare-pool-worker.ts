@@ -2,7 +2,7 @@ import assert from "node:assert";
 import fs from "node:fs";
 import path from "node:path";
 import util from "node:util";
-import { compileModuleRules, testRegExps } from "miniflare";
+import { compileModuleRules, testRegExps, WebSocket } from "miniflare";
 import { type ProvidedContext } from "vitest";
 import { workerdBuiltinModules } from "../shared/builtin-modules";
 import { disposeAllRemoteProxySessions, parseProjectOptions } from "./config";
@@ -25,9 +25,9 @@ import type {
 } from "./config";
 import type { Logger } from "@cloudflare/workers-utils";
 import type {
-	Miniflare,
 	MessageEvent as MiniflareMessageEvent,
-	WebSocket,
+	Miniflare,
+	MiniflareOptions,
 } from "miniflare";
 import type {
 	PoolOptions,
@@ -35,6 +35,11 @@ import type {
 	WorkerRequest,
 	WorkerResponse,
 } from "vitest/node";
+
+type WorkerdExitListener = NonNullable<
+	MiniflareOptions["unsafeHandleRuntimeExit"]
+>;
+const SOCKET_CLOSE_EXIT_GRACE_MS = 1_000;
 
 /**
  * On a filesystem-cache hit, Vitest sends `{ cached: true, tmp }` instead of
@@ -117,7 +122,10 @@ export class CloudflarePoolWorker implements PoolWorker {
 	// Vitest registers at most one listener per event type.
 	private messageListener?: (event: MiniflareMessageEvent) => void;
 	private errorListener?: (event: Event) => void;
-	private closeListener?: () => void;
+	private exitListener?: WorkerdExitListener;
+	private workerdExit?: Parameters<WorkerdExitListener>;
+	private socketCloseTimer?: ReturnType<typeof setTimeout>;
+	private stopPromise?: Promise<void>;
 
 	constructor(
 		private options: PoolOptions,
@@ -175,17 +183,30 @@ export class CloudflarePoolWorker implements PoolWorker {
 			this.options.project.vitest,
 			this.options.project,
 			this.parsedPoolOptions,
-			this.main
+			this.main,
+			this.onWorkerdExit
 		);
 
-		this.socket = await connectToMiniflareSocket(
-			this.mf,
-			getRunnerName(this.options.project)
-		);
+		try {
+			this.socket = await connectToMiniflareSocket(
+				this.mf,
+				getRunnerName(this.options.project)
+			);
+		} catch (error) {
+			await this.stop();
+			throw error;
+		}
 	}
 
-	async stop(): Promise<void> {
-		this.socket?.close();
+	stop(): Promise<void> {
+		return (this.stopPromise ??= this.stopWorker());
+	}
+
+	private async stopWorker(): Promise<void> {
+		this.off("exit");
+		if (this.socket?.readyState === WebSocket.READY_STATE_OPEN) {
+			this.socket.close();
+		}
 		this.socket = undefined;
 		this.moduleFetchRequestIds.clear();
 		// Disposal errors should not override the test result, but log them for
@@ -211,9 +232,43 @@ export class CloudflarePoolWorker implements PoolWorker {
 		}
 	}
 
+	private onWorkerdExit: WorkerdExitListener = (code, signal) => {
+		this.workerdExit = [code, signal];
+		this.reportExit(code, signal);
+	};
+
+	private reportExit(...outcome: Parameters<WorkerdExitListener>): void {
+		const listener = this.exitListener;
+		if (listener === undefined) {
+			return;
+		}
+		this.off("exit");
+		try {
+			listener(...outcome);
+		} finally {
+			void this.stop();
+		}
+	}
+
+	private onSocketClose = (): void => {
+		this.socketCloseTimer ??= setTimeout(() => {
+			this.reportExit(null, null);
+		}, SOCKET_CLOSE_EXIT_GRACE_MS);
+	};
+
 	send(message: WorkerRequest): void {
+		if (this.workerdExit !== undefined) {
+			return;
+		}
 		// Vitest will always call `start()` before calling `send()`
 		assert(this.socket, "Message sent to Worker before initialisation");
+		if (
+			this.exitListener &&
+			this.socket.readyState !== WebSocket.READY_STATE_OPEN
+		) {
+			this.onSocketClose();
+			return;
+		}
 		assert(
 			this.parsedPoolOptions,
 			"Message sent to Worker before initialisation"
@@ -294,7 +349,7 @@ export class CloudflarePoolWorker implements PoolWorker {
 		event: string,
 		callback:
 			| ((maybeError: unknown) => void)
-			| (() => void)
+			| WorkerdExitListener
 			| ((response: WorkerResponse) => void)
 	): void {
 		// Vitest will always call `start()` before calling `on()`
@@ -407,21 +462,31 @@ export class CloudflarePoolWorker implements PoolWorker {
 			};
 			this.socket.addEventListener("error", this.errorListener);
 		} else if (event === "exit") {
-			this.closeListener = callback as () => void;
-			this.socket.addEventListener("close", this.closeListener);
+			this.exitListener = callback as WorkerdExitListener;
+			const outcome = this.workerdExit;
+			if (outcome !== undefined) {
+				queueMicrotask(() => this.reportExit(...outcome));
+			} else {
+				this.socket.addEventListener("close", this.onSocketClose);
+				if (this.socket.readyState !== WebSocket.READY_STATE_OPEN) {
+					this.onSocketClose();
+				}
+			}
 		}
 	}
 
-	off(event: string, _callback: (_arg: unknown) => void): void {
+	off(event: string): void {
 		if (event === "message" && this.messageListener) {
 			this.socket?.removeEventListener("message", this.messageListener);
 			this.messageListener = undefined;
 		} else if (event === "error" && this.errorListener) {
 			this.socket?.removeEventListener("error", this.errorListener);
 			this.errorListener = undefined;
-		} else if (event === "exit" && this.closeListener) {
-			this.socket?.removeEventListener("close", this.closeListener);
-			this.closeListener = undefined;
+		} else if (event === "exit") {
+			this.socket?.removeEventListener("close", this.onSocketClose);
+			clearTimeout(this.socketCloseTimer);
+			this.socketCloseTimer = undefined;
+			this.exitListener = undefined;
 		}
 	}
 

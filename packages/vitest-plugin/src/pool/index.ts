@@ -596,7 +596,8 @@ export async function getProjectMiniflare(
 	ctx: Vitest,
 	project: TestProject,
 	poolOptions: WorkersPoolOptionsWithDefines,
-	main: string | undefined
+	main: string | undefined,
+	onWorkerdExit: NonNullable<MiniflareOptions["unsafeHandleRuntimeExit"]>
 ): Promise<Miniflare> {
 	const mfOptions = await buildProjectMiniflareOptions(
 		ctx,
@@ -610,7 +611,9 @@ export async function getProjectMiniflare(
 			`Starting inspector on port ${mfOptions.inspectorPort} for ${getRelativeProjectPath(project)}`
 		);
 	}
-	return waitForMiniflareReady(new Miniflare(mfOptions));
+	return waitForMiniflareReady(
+		new Miniflare({ ...mfOptions, unsafeHandleRuntimeExit: onWorkerdExit })
+	);
 }
 
 export function maybeGetResolvedMainPath(
