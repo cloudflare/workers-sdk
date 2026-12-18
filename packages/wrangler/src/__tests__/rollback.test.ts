@@ -177,12 +177,17 @@ describe("rollback", () => {
 		mockConfirm(
 			{
 				text: "Are you sure you want to deploy this Worker Version to 100% of traffic?",
+				options: { defaultValue: true },
 				result: true,
 			},
 			{
 				text:
-					`The following secrets have changed since version rollback-version was deployed. Please confirm you wish to continue with the rollback` +
-					"\n  * SECRET\n  * SECRET_TWO",
+					`The following secrets have changed since version rollback-version was deployed:\n` +
+					`  * SECRET\n` +
+					`  * SECRET_TWO\n` +
+					`Rolling back will restore the previous values of these secrets, and any values set since version rollback-version was deployed will no longer be used. ` +
+					`Are you sure you want to continue with the rollback?`,
+				options: { defaultValue: false },
 				result: confirmChangedSecrets,
 			}
 		);
@@ -256,7 +261,51 @@ describe("rollback", () => {
 		expect(std.err).toMatchInlineSnapshot(`""`);
 	});
 
-	test("rolling back with changed secrets (non-interactive)", async ({
+	test("rolling back with changed secrets fails in non-interactive mode without --yes", async ({
+		expect,
+	}) => {
+		setIsTTY(false);
+		mockGetDeployments(expect);
+		mockGetVersion(expect, "version-id-1");
+		mockGetVersion(expect, "rollback-version");
+		const forceParams = mockPostDeploymentWithChangedSecrets(expect);
+
+		await expect(
+			runWrangler("rollback --name script-name --version-id rollback-version")
+		).rejects.toThrow(
+			`The following secrets have changed since version rollback-version was deployed:\n` +
+				`  * SECRET\n` +
+				`  * SECRET_TWO\n` +
+				`Rolling back will restore the previous values of these secrets, and any values set since version rollback-version was deployed will no longer be used.\n` +
+				`Re-run with \`--yes\` (\`-y\`) to confirm and continue with the rollback.`
+		);
+
+		expect(forceParams).toEqual([null]);
+		expect(std.out).not.toContain("has been deployed to 100% of traffic");
+		expect(logs.out).not.toContain("Current Version ID");
+	});
+
+	test("can rollback in non-interactive mode without --yes when no secrets changed", async ({
+		expect,
+	}) => {
+		setIsTTY(false);
+		mockGetDeployments(expect);
+		mockGetVersion(expect, "version-id-1");
+		mockGetVersion(expect, "rollback-version");
+		mockPostDeployment(expect);
+
+		await runWrangler(
+			"rollback --name script-name --version-id rollback-version"
+		);
+
+		expect(std.out).toContain(
+			"Worker Version rollback-version has been deployed to 100% of traffic."
+		);
+		expect(logs.out).toContain("Current Version ID: rollback-version");
+		expect(std.err).toMatchInlineSnapshot(`""`);
+	});
+
+	test("rolling back with changed secrets succeeds in non-interactive mode with --yes", async ({
 		expect,
 	}) => {
 		setIsTTY(false);
@@ -266,10 +315,34 @@ describe("rollback", () => {
 		const forceParams = mockPostDeploymentWithChangedSecrets(expect);
 
 		await runWrangler(
-			"rollback --name script-name --version-id rollback-version"
+			"rollback --name script-name --version-id rollback-version -y"
 		);
 
 		expect(forceParams).toEqual([null, "true"]);
+		expect(std.out).toContain(
+			"Worker Version rollback-version has been deployed to 100% of traffic."
+		);
+		expect(logs.out).toContain("Current Version ID: rollback-version");
+		expect(std.err).toMatchInlineSnapshot(`""`);
+	});
+
+	test("rolling back with changed secrets succeeds in interactive mode with --yes", async ({
+		expect,
+	}) => {
+		setIsTTY(true);
+		mockGetDeployments(expect);
+		mockGetVersion(expect, "version-id-1");
+		mockGetVersion(expect, "rollback-version");
+		const forceParams = mockPostDeploymentWithChangedSecrets(expect);
+
+		await runWrangler(
+			"rollback --name script-name --version-id rollback-version --yes"
+		);
+
+		expect(forceParams).toEqual([null, "true"]);
+		expect(std.out).toContain(
+			"Worker Version rollback-version has been deployed to 100% of traffic."
+		);
 		expect(logs.out).toContain("Current Version ID: rollback-version");
 		expect(std.err).toMatchInlineSnapshot(`""`);
 	});

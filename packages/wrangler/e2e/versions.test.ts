@@ -319,8 +319,6 @@ describe.skipIf(!CLOUDFLARE_ACCOUNT_ID)(
 			├ Finding latest stable Worker Version to rollback to
 			│
 			│
-			? Please provide an optional message for this rollback (120 characters max)
-			🤖 Using default value in non-interactive context: Rollback via e2e test
 			│
 			├  WARNING  You are about to rollback to Worker Version 00000000-0000-0000-0000-000000000000.
 			│ This will immediately replace the current deployment and become the active deployment across all your deployed triggers.
@@ -332,8 +330,6 @@ describe.skipIf(!CLOUDFLARE_ACCOUNT_ID)(
 			│           Tag:  e2e-upload
 			│       Message:  Upload via e2e test
 			│
-			? Are you sure you want to deploy this Worker Version to 100% of traffic?
-			🤖 Using fallback value in non-interactive context: yes
 			Performing rollback...
 			│
 			╰  SUCCESS  Worker Version 00000000-0000-0000-0000-000000000000 has been deployed to 100% of traffic.
@@ -428,8 +424,6 @@ describe.skipIf(!CLOUDFLARE_ACCOUNT_ID)(
 			│           Tag:  e2e-upload
 			│       Message:  Upload via e2e test
 			│
-			? Please provide an optional message for this rollback (120 characters max)
-			🤖 Using default value in non-interactive context: Rollback to old version
 			│
 			├  WARNING  You are about to rollback to Worker Version 00000000-0000-0000-0000-000000000000.
 			│ This will immediately replace the current deployment and become the active deployment across all your deployed triggers.
@@ -441,8 +435,6 @@ describe.skipIf(!CLOUDFLARE_ACCOUNT_ID)(
 			│           Tag:  -
 			│       Message:  -
 			│
-			? Are you sure you want to deploy this Worker Version to 100% of traffic?
-			🤖 Using fallback value in non-interactive context: yes
 			Performing rollback...
 			│
 			╰  SUCCESS  Worker Version 00000000-0000-0000-0000-000000000000 has been deployed to 100% of traffic.
