@@ -17,9 +17,9 @@ const SGR_SEQUENCE = /(\u001b\[[0-9;]*m)/;
 
 /**
  * Whether an SGR parameter is a plain style or foreground colour: reset, bold,
- * dim, italic, underline, reverse, strikethrough, their resets, and the 16
- * standard foreground colours. Background colours, conceal (8), blink, and
- * extended colours are not.
+ * dim, italic, underline, strikethrough, their resets, and the 16 standard
+ * foreground colours. Reverse video (7), background colours, conceal (8),
+ * blink, and extended colours are not, since they can hide logged text.
  */
 function isPlainSgrParameter(parameter: string): boolean {
 	if (parameter === "") {
@@ -28,10 +28,8 @@ function isPlainSgrParameter(parameter: string): boolean {
 	const code = Number(parameter);
 	return (
 		code <= 4 ||
-		code === 7 ||
 		code === 9 ||
 		(code >= 22 && code <= 24) ||
-		code === 27 ||
 		code === 29 ||
 		(code >= 30 && code <= 37) ||
 		code === 39 ||
