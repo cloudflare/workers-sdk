@@ -18,6 +18,12 @@ import { Waku } from "./waku";
 import type { AutoConfigFrameworkPackageInfo, FrameworkInfo } from ".";
 import type { AutoConfigTarget } from "../context";
 
+export function getBuildInfoEnvironment(target: AutoConfigTarget) {
+	return target === "cf"
+		? { ...process.env, ...Angular.cfBuildInfoEnvironment }
+		: process.env;
+}
+
 /**
  * Information about all the known frameworks for a configuration target, including frameworks that we know
  * about but we don't support.

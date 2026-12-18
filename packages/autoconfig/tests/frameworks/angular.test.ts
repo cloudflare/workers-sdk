@@ -1,5 +1,6 @@
+import * as fs from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import * as cliPackages from "@cloudflare/cli-shared-helpers/packages";
 import { NpmPackageManager } from "@cloudflare/workers-utils";
 import {
@@ -48,12 +49,16 @@ describe("Angular static site detection", () => {
 	runInTempDir();
 	mockConsoleMethods();
 
-	async function seedApp(build: Record<string, unknown>) {
+	async function seedApp(
+		build: Record<string, unknown>,
+		targetsKey: "architect" | "targets" = "architect"
+	) {
 		const angularJson = JSON.stringify({
 			projects: {
 				app: {
 					projectType: "application",
-					architect: {
+					sourceRoot: "src",
+					[targetsKey]: {
 						build: {
 							builder: "@angular-devkit/build-angular:application",
 							options: { browser: "src/main.ts" },
@@ -72,6 +77,32 @@ describe("Angular static site detection", () => {
 		});
 		return angularJson;
 	}
+
+	it("recognizes a build defined under targets instead of architect", async ({
+		expect,
+	}) => {
+		await seedApp({}, "targets");
+		const details = await getDetailsForAutoConfig({ context });
+		expect(details.staticSite?.outputDir).toBe("dist/app/browser");
+	});
+
+	it("allows the default browser entry point and index output", async ({
+		expect,
+	}) => {
+		await seedApp({
+			builder: "@angular/build:application",
+			options: {
+				tsConfig: "tsconfig.app.json",
+				index: { input: "src/shell.html" },
+			},
+		});
+		await seed({ "src/main.ts": "", "src/shell.html": "<app-root />" });
+		const details = await getDetailsForAutoConfig({ context });
+		expect(details.staticSite).toEqual({
+			outputDir: "dist/app/browser",
+			buildCommand: "ng build",
+		});
+	});
 
 	it.for([
 		{ outputPath: "site", expected: "site/browser" },
@@ -93,17 +124,60 @@ describe("Angular static site detection", () => {
 		expect,
 	}) => {
 		const angularJson = await seedApp({
+			options: { browser: "src/main.ts", localize: true, index: false },
 			defaultConfiguration: "production",
-			configurations: { production: { outputPath: "production" } },
+			configurations: {
+				production: {
+					outputPath: "production",
+					localize: false,
+					index: "src/index.html",
+				},
+			},
 		});
 		await writeFile("angular.json", `// Angular workspace\n${angularJson}`);
 		const details = await getDetailsForAutoConfig({ context });
+		expect(details.devCommand).toBe("ng serve");
 		expect(details.staticSite?.outputDir).toBe("production/browser");
+	});
+
+	it("preserves other framework matches when angular.json contains comments", async ({
+		expect,
+	}) => {
+		const angularJson = await seedApp({});
+		await seed({
+			"angular.json": `// Angular workspace\n${angularJson}`,
+			"package.json": JSON.stringify({
+				devDependencies: { "@angular/cli": "22", astro: "5" },
+			}),
+		});
+		await expect(
+			getDetailsForAutoConfig({
+				context: createMockContext({ isNonInteractiveOrCI: () => true }),
+			})
+		).rejects.toThrow(
+			/multiple frameworks were found: (Angular, Astro|Astro, Angular)/
+		);
 	});
 
 	it.for([
 		{ builder: "custom:application" },
 		{ defaultConfiguration: ["production"] },
+		{ options: { browser: "" } },
+		{ options: { browser: false } },
+		{ options: { tsConfig: "tsconfig.app.json", server: "src/server.ts" } },
+		{ options: { browser: "src/main.ts", index: false } },
+		{ options: { browser: "src/main.ts", index: "src/other.html" } },
+		{ options: { browser: "src/main.ts", localize: ["fr", "de"] } },
+		{
+			defaultConfiguration: "production",
+			configurations: { production: { localize: true } },
+		},
+		{
+			defaultConfiguration: "production",
+			configurations: {
+				production: { index: { input: "src/index.html", output: "app.html" } },
+			},
+		},
 		{ options: { browser: "src/main.ts", ssr: true } },
 		{ options: { browser: "src/main.ts", server: "src/main.server.ts" } },
 		{ options: { browser: "src/main.ts", outputMode: "server" } },
@@ -118,7 +192,6 @@ describe("Angular static site detection", () => {
 	])(
 		"keeps unsupported builds out of cf's static setup: %j",
 		async (build, { expect }) => {
-			const { existsSync, readFileSync } = await import("node:fs");
 			const angularJson = await seedApp(build);
 			await seed({ "src/server.ts": "original server" });
 			const details = await getDetailsForAutoConfig({ context });
@@ -126,9 +199,9 @@ describe("Angular static site detection", () => {
 			await expect(
 				runAutoConfig(details, { context, skipConfirmations: true })
 			).rejects.toThrow("You can still use Wrangler");
-			expect(readFileSync("angular.json", "utf8")).toBe(angularJson);
-			expect(readFileSync("src/server.ts", "utf8")).toBe("original server");
-			expect(existsSync("cloudflare.config.ts")).toBe(false);
+			expect(fs.readFileSync("angular.json", "utf8")).toBe(angularJson);
+			expect(fs.readFileSync("src/server.ts", "utf8")).toBe("original server");
+			expect(fs.existsSync("cloudflare.config.ts")).toBe(false);
 		}
 	);
 
@@ -145,28 +218,44 @@ describe("Angular static site detection", () => {
 		expect(details.staticSite).toBeUndefined();
 	});
 
-	it("does not replace a configured Worker with static assets", async ({
-		expect,
-	}) => {
-		await seedApp({});
-		await seed({ "wrangler.jsonc": JSON.stringify({ main: "src/worker.ts" }) });
-		const details = await getDetailsForAutoConfig({ context });
-		expect(details.framework?.id).toBe("angular");
-		expect(details.staticSite).toBeUndefined();
-		const editContext = createMockContext();
-		vi.mocked(editContext.dialogs.select).mockResolvedValue("angular");
-		const updated = await confirmAutoConfigDetails(details, editContext);
-		expect(updated.staticSite).toBeUndefined();
-	});
+	it.for([
+		{
+			file: "wrangler.jsonc",
+			config: JSON.stringify({ main: "src/worker.ts" }),
+		},
+		{
+			file: "wrangler.config.ts",
+			config: 'export default { main: "src/worker.ts" };',
+		},
+	])(
+		"does not replace a Worker configured in $file with static assets",
+		async ({ file, config }, { expect }) => {
+			await seedApp({});
+			await seed({ [file]: config });
+			const details = await getDetailsForAutoConfig({ context });
+			expect(details.framework?.id).toBe("angular");
+			expect(details.staticSite).toBeUndefined();
+			const editContext = createMockContext();
+			vi.mocked(editContext.dialogs.select).mockResolvedValue("angular");
+			const updated = await confirmAutoConfigDetails(details, editContext);
+			expect(updated.staticSite).toBeUndefined();
+			await expect(
+				runAutoConfig(updated, { context, skipConfirmations: true })
+			).rejects.toThrow("You can still use Wrangler");
+			expect(fs.existsSync("cloudflare.config.ts")).toBe(false);
+			expect(fs.readFileSync(file, "utf8")).toBe(config);
+		}
+	);
 
 	it("leaves Wrangler's own Angular setup in charge", async ({ expect }) => {
-		await seedApp({});
+		await seedApp({ options: { browser: "src/main.ts", outputPath: "site" } });
 		const details = await getDetailsForAutoConfig({
 			context,
 			target: "wrangler",
 		});
 		expect(details.framework?.id).toBe("angular");
 		expect(details.staticSite).toBeUndefined();
+		expect(details.outputDir).toBe(join("site", "browser"));
 	});
 });
 

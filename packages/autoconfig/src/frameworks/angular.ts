@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { posix, resolve } from "node:path";
 import { brandColor, dim } from "@cloudflare/cli-shared-helpers/colors";
@@ -19,11 +19,19 @@ import type {
 import type { PackageManager } from "@cloudflare/workers-utils";
 
 export class Angular extends Framework {
+	static readonly cfBuildInfoEnvironment = {
+		NETLIFY_ANGULAR_PLUGIN_SKIP: "true",
+	};
+
 	override findStaticSite(
 		projectPath: string,
 		options?: StaticSiteDetectionOptions
 	): StaticSite | undefined {
-		if (options?.target !== "cf" || options.wranglerMain) {
+		if (
+			options?.target !== "cf" ||
+			options.wranglerMain ||
+			existsSync(resolve(projectPath, "wrangler.config.ts"))
+		) {
 			return;
 		}
 
@@ -40,7 +48,7 @@ export class Angular extends Framework {
 			return;
 		}
 		const [[name, project]] = projects;
-		const build = project?.architect?.build;
+		const build = (project?.targets ?? project?.architect)?.build;
 		if (
 			project?.projectType !== "application" ||
 			(build?.builder !== "@angular/build:application" &&
@@ -63,13 +71,17 @@ export class Angular extends Framework {
 			}
 		}
 		if (
-			typeof settings?.browser !== "string" ||
-			!settings.browser ||
+			!settings ||
+			(settings.browser !== undefined &&
+				(typeof settings.browser !== "string" || !settings.browser)) ||
 			settings.ssr ||
 			settings.server ||
 			settings.outputMode === "server" ||
 			settings.prerender ||
-			settings.appShell
+			settings.appShell ||
+			settings.localize === true ||
+			(Array.isArray(settings.localize) && settings.localize.length > 0) ||
+			!hasRootIndex(settings.index)
 		) {
 			return;
 		}
@@ -143,6 +155,20 @@ export class Angular extends Framework {
 	}
 }
 
+function hasRootIndex(index: AngularBuildOptions["index"]): boolean {
+	if (index === undefined) {
+		return true;
+	}
+	if (typeof index === "string") {
+		return posix.basename(index) === "index.html";
+	}
+	return (
+		!!index &&
+		typeof index.input === "string" &&
+		(index.output === undefined || index.output === "index.html")
+	);
+}
+
 /**
  * Checks whether the given Angular project has SSR configured.
  * SSR is considered enabled when `architect.build.options.ssr` exists and is truthy.
@@ -162,6 +188,7 @@ async function updateAngularJson(
 
 	// Update builder
 	const architectSection = angularJson.projects[projectName].architect;
+	assert(architectSection);
 	architectSection.build.options.outputPath = "dist";
 	architectSection.build.options.outputMode = "server";
 	// ssr is guaranteed to be truthy here (checked by hasSsr before calling this).
@@ -225,6 +252,8 @@ async function installAdditionalDependencies(
 
 type AngularBuildOptions = {
 	browser?: string;
+	index?: string | { input: string; output?: string } | false;
+	localize?: boolean | string[];
 	outputPath?: string | { base: string; browser?: string };
 	outputMode?: string;
 	server?: string | false;
@@ -233,19 +262,22 @@ type AngularBuildOptions = {
 	appShell?: boolean;
 };
 
+type AngularTargets = {
+	build: {
+		builder: string;
+		options: AngularBuildOptions;
+		defaultConfiguration?: string;
+		configurations?: Record<string, AngularBuildOptions>;
+	};
+};
+
 type AngularJson = {
 	projects: Record<
 		string,
 		{
 			projectType: string;
-			architect: {
-				build: {
-					builder: string;
-					options: AngularBuildOptions;
-					defaultConfiguration?: string;
-					configurations?: Record<string, AngularBuildOptions>;
-				};
-			};
+			architect?: AngularTargets;
+			targets?: AngularTargets;
 		}
 	>;
 };

@@ -92,7 +92,7 @@ export function validateFrameworkTargetSupport(
 
 	const reason =
 		frameworkInfo.supportsCf === "static"
-			? `cf can only set up ${framework.name} projects that build a single client-rendered application.`
+			? `cf can only set up ${framework.name} projects that build a single client-rendered application with a root index.html and no existing Worker.`
 			: `cf does not support ${framework.name} projects yet.`;
 	throw new AutoConfigFrameworkConfigurationError(
 		`${reason} You can still use Wrangler to develop and deploy this project.`,

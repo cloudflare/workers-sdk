@@ -18,7 +18,7 @@ describe("cf framework configuration support", () => {
 	}) => {
 		const framework = getFrameworkClassInstance("angular", "cf");
 		expect(() => validateFrameworkTargetSupport(framework, "cf")).toThrow(
-			"cf can only set up Angular projects that build a single client-rendered application. You can still use Wrangler to develop and deploy this project."
+			"cf can only set up Angular projects that build a single client-rendered application with a root index.html and no existing Worker. You can still use Wrangler to develop and deploy this project."
 		);
 		expect(() =>
 			validateFrameworkTargetSupport(framework, "cf", {

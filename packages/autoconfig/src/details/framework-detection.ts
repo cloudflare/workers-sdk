@@ -17,18 +17,15 @@ import * as find from "empathic/find";
 import * as walk from "empathic/walk";
 import dedent from "ts-dedent";
 import { isFrameworkSupported, isKnownFramework } from "../frameworks";
-import { staticFramework } from "../frameworks/all-frameworks";
+import {
+	getBuildInfoEnvironment,
+	staticFramework,
+} from "../frameworks/all-frameworks";
 import type { AutoConfigContext, AutoConfigTarget } from "../context";
 import type { WranglerConfig } from "../types";
 import type { PackageManager } from "@cloudflare/workers-utils";
 import type { TelemetryMessage } from "@cloudflare/workers-utils";
 import type { Settings } from "@netlify/build-info";
-
-class CfProjectFS extends NodeFS {
-	override async gracefullyReadFile(path: string): Promise<string | null> {
-		return path === "angular.json" ? null : super.gracefullyReadFile(path);
-	}
-}
 
 /**
  * Detects the framework used by the project at the given path.
@@ -70,12 +67,12 @@ export async function detectFramework(
 	isWorkspaceRoot?: boolean;
 	workspaceRoot?: string;
 }> {
-	const fs = target === "cf" ? new CfProjectFS() : new NodeFS();
+	const fs = new NodeFS();
 
 	fs.logger = context.logger;
 
 	const project = new Project(fs, projectPath, projectPath)
-		.setEnvironment(process.env)
+		.setEnvironment(getBuildInfoEnvironment(target))
 		.setNodeVersion(process.version);
 	const workspaceProject =
 		target === "cf"
