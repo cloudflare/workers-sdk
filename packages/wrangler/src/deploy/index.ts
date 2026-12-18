@@ -49,6 +49,7 @@ import { durableObjectsCodeUpdateModeArg } from "../versions/deployment-args";
 import { maybeRunAutoConfig, promptForMissingDeployConfig } from "./autoconfig";
 import { maybeDelegateToOpenNextDeployCommand } from "./open-next";
 import { provisioningRecovery } from "./provisioning-recovery";
+import { assertNotVoidProject } from "./void";
 import type { Config } from "@cloudflare/workers-utils/config";
 
 export const deployCommand = createCommand({
@@ -168,6 +169,19 @@ export async function runDeployCommandHandler(
 				config,
 				explicitConfigPath: args.config,
 				scriptPath: args.script,
+			},
+			"deploy"
+		);
+	}
+
+	// Runs before autoconfig, so a Void app gets no prompts before the error
+	if (!pagesToWorkersDelegation) {
+		await assertNotVoidProject(
+			{
+				config,
+				explicitConfigPath: args.config,
+				scriptPath: args.script,
+				assetsPath: args.assets,
 			},
 			"deploy"
 		);

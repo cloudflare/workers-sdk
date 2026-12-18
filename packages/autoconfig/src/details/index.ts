@@ -27,6 +27,7 @@ import {
 	hasViteConfig,
 	usesNativeJsViteConfig,
 } from "../frameworks/utils/vite-config";
+import { VOID_CF_BUILD_ERROR } from "../frameworks/void";
 import { readWranglerConfig } from "../wrangler-config/read";
 import { detectFramework } from "./framework-detection";
 import { getViteProjectCommands, usesVitePlus } from "./vite-commands";
@@ -335,7 +336,9 @@ export async function getDetailsForAutoConfig({
 		commandError: viteCommands?.error,
 		...(nextBuild === "unsupported" || nextBuild === "static-capable"
 			? { cfBuildError: OPENNEXT_BUILD_ERROR }
-			: {}),
+			: target === "cf" && framework.id === "void"
+				? { cfBuildError: VOID_CF_BUILD_ERROR }
+				: {}),
 		devCommand: useStaticAssets
 			? undefined
 			: nextExport

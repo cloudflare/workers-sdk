@@ -10,6 +10,7 @@ import { createCommand } from "./core/create-command";
 import { logger } from "./logger";
 import { writeOutput } from "./output";
 import { getPackageManager } from "./package-manager";
+import type { AutoConfigSummary } from "@cloudflare/autoconfig";
 
 export const setupCommand = createCommand({
 	metadata: {
@@ -84,9 +85,9 @@ export const setupCommand = createCommand({
 			}
 		}
 
+		let autoConfigSummary: AutoConfigSummary | undefined;
 		// Only run auto config if the project is not already configured
 		if (!details.configured) {
-			let autoConfigSummary;
 			try {
 				autoConfigSummary = await runAutoConfigLogic(details, {
 					context,
@@ -130,10 +131,15 @@ export const setupCommand = createCommand({
 
 		if (!args.dryRun) {
 			const { type } = await getPackageManager();
+			// A framework that deploys the project itself, such as Void, gets no deploy script
+			const deployCommand = !details.packageJson
+				? "wrangler deploy"
+				: autoConfigSummary?.deployCommand &&
+					  autoConfigSummary.scripts.deploy === undefined
+					? autoConfigSummary.deployCommand
+					: `${type} run deploy`;
 			logCompletionMessage(
-				`You can now deploy with ${brandColor(
-					details.packageJson ? `${type} run deploy` : "wrangler deploy"
-				)}`
+				`You can now deploy with ${brandColor(deployCommand)}`
 			);
 		}
 	},

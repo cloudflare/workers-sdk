@@ -13,6 +13,7 @@ import { fillOpenAPIConfiguration } from "../cloudchamber/common";
 import { containersScope } from "../containers";
 import { createCommand } from "../core/create-command";
 import { provisioningRecovery } from "../deploy/provisioning-recovery";
+import { assertNotVoidProject } from "../deploy/void";
 import { buildDurableObjectContainerImages } from "../deployment-bundle/build-container-images";
 import { assertNoCloudflareBuildOutput } from "../deployment-bundle/cf-build-output-guard";
 import {
@@ -72,6 +73,15 @@ export const versionsUploadCommand = createCommand({
 				"versions upload"
 			);
 		}
+		await assertNotVoidProject(
+			{
+				config,
+				explicitConfigPath: args.config,
+				scriptPath: args.script,
+				assetsPath: args.assets,
+			},
+			"versions upload"
+		);
 
 		// Merge CLI args with config (includes Sites validation and assets validation)
 		const { props, buildProps } = await mergeVersionsUploadConfigArgs(

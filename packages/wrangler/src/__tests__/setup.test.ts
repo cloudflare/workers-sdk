@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import * as run from "@cloudflare/autoconfig";
 import * as cliPackages from "@cloudflare/cli-shared-helpers/packages";
@@ -197,6 +198,37 @@ describe("wrangler setup", () => {
 			  },
 			}
 		`);
+	});
+
+	test("should tell a Void app to deploy with `void deploy` and leave it unchanged", async ({
+		expect,
+	}) => {
+		const packageJson = JSON.stringify({
+			name: "my-void-app",
+			scripts: { build: "vp build", dev: "vp dev" },
+			devDependencies: { void: "^1.14.0", vite: "^8.0.0" },
+		});
+		await seed({
+			"package.json": packageJson,
+			"vite.config.ts": `import { voidPlugin } from "void";\n\nexport default { plugins: [voidPlugin()] };\n`,
+			"void.config.ts": "export default {};\n",
+			"node_modules/void/package.json": JSON.stringify({
+				name: "void",
+				version: "1.14.0",
+			}),
+		});
+		const installSpy = vi
+			.spyOn(cliPackages, "installWrangler")
+			.mockImplementation(async () => {});
+
+		await runWrangler("setup");
+
+		expect(installSpy).not.toHaveBeenCalled();
+		expect(await readFile("package.json", "utf8")).toBe(packageJson);
+		expect(existsSync("wrangler.jsonc")).toBe(false);
+		expect(std.out).toContain(
+			"You can now deploy with npx void deploy --platform cloudflare"
+		);
 	});
 
 	describe("--dry-run", () => {
