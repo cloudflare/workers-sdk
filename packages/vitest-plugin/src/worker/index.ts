@@ -189,6 +189,48 @@ function isUserConsoleLogResponse(response: unknown): boolean {
 // worker's runner outlives the pool connection of the file that patched it.
 const patchedModuleRunners = new WeakSet<object>();
 
+interface SharedWorkModuleRunner {
+	cachedModule?: (...args: unknown[]) => Promise<unknown>;
+	cachedRequest?: (
+		url: string,
+		mod: { evaluated?: boolean },
+		...rest: unknown[]
+	) => Promise<unknown>;
+}
+
+/**
+ * Vite's module runner shares two pending promises between every caller:
+ * `cachedModule()` keeps one lookup per URL, and `cachedRequest()` keeps one
+ * evaluation per module (`mod.promise`). Each is created in the I/O context of
+ * whoever called `import()`. When that caller is a Durable Object that is then
+ * aborted (`ctx.abort()`, `reset()`, `abortAllDurableObjects()`), the promise
+ * never settles, and every later import of that module waits on it forever.
+ *
+ * Running both inside the Runner Durable Object, which lives for the whole test
+ * file, makes the shared promises belong to it. A caller then waits only on its
+ * own call into the Runner object, so an aborted caller loses only that call.
+ */
+function patchModuleRunnerSharedWork(runner: SharedWorkModuleRunner) {
+	const { cachedModule, cachedRequest } = runner;
+	if (
+		typeof cachedModule !== "function" ||
+		typeof cachedRequest !== "function"
+	) {
+		__console.warn(
+			"[vitest-plugin] Could not patch module runner imports. " +
+				"A Durable Object stopped during an import() may make later imports hang."
+		);
+		return;
+	}
+	runner.cachedModule = (...args) =>
+		runInRunnerObject(() => cachedModule.apply(runner, args));
+	runner.cachedRequest = (url, mod, ...rest) =>
+		// An evaluated module is returned from the cache without any I/O.
+		mod.evaluated
+			? cachedRequest.call(runner, url, mod, ...rest)
+			: runInRunnerObject(() => cachedRequest.call(runner, url, mod, ...rest));
+}
+
 let patchedFunction = false;
 function ensurePatchedFunction(unsafeEval: UnsafeEval) {
 	if (patchedFunction) {
@@ -541,6 +583,7 @@ export class __VITEST_POOL_WORKERS_RUNNER_DURABLE_OBJECT__ extends DurableObject
 								"Dynamic import() inside entrypoint/DO handlers may fail."
 						);
 					}
+					patchModuleRunnerSharedWork(moduleRunner as SharedWorkModuleRunner);
 				}
 
 				const evaluator = runner.evaluator;
