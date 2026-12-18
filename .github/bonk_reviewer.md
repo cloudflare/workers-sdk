@@ -11,6 +11,10 @@ Do NOT:
 
 If you want to suggest a code change, post a `suggestion` comment instead of editing the file.
 
+## Review Guidelines
+
+Before reviewing a pull request, read and follow [REVIEW.md](../REVIEW.md) at the repository root. Its mandatory review scope takes precedence over other review guidance in this file.
+
 ## Output rules
 
 **Confirm you are acting on the correct issue or PR**. Verify that the issue or PR number matches what triggered you, and do not write comments or otherwise act on other issues or PRs unless explicitly instructed to.
