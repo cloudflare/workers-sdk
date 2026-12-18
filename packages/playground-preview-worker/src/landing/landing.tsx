@@ -99,7 +99,8 @@ function Intro(): JSX.Element {
 				>
 					Try Workers
 					<br />
-					with <code className="text-accent font-mono text-[0.9em]">cf</code>
+					with{" "}
+					<code className="text-kumo-brand font-mono text-[0.9em]">cf</code>
 				</h1>
 				<p className="text-kumo-subtle max-w-lg text-pretty">
 					Use the Cloudflare CLI to build a Worker locally and deploy it to a

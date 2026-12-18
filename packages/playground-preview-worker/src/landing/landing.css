@@ -3,14 +3,6 @@
 @import "@cloudflare/kumo/styles/tailwind";
 @import "tailwindcss";
 
-@theme {
-	/* Kumo's brand orange is too light for text on light surfaces. */
-	--text-color-accent: light-dark(
-		var(--color-orange-700),
-		var(--text-color-kumo-brand)
-	);
-}
-
 @layer base {
 	body {
 		@apply bg-kumo-elevated text-kumo-default text-base antialiased;
