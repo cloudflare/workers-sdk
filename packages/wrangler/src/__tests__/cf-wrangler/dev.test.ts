@@ -1,6 +1,6 @@
 import assert from "node:assert";
 import { EventEmitter } from "node:events";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { runInNewContext } from "node:vm";
 import {
@@ -180,6 +180,53 @@ describe("cf-wrangler dev", () => {
 			expect(mocks.startDev).not.toHaveBeenCalled();
 		}
 	);
+
+	it.for([
+		{ args: [], file: ".env" },
+		{ args: ["--mode", "staging"], file: ".env.staging" },
+		{ args: ["--env-file", "custom.env"], file: "custom.env" },
+	])(
+		"loads Hyperdrive connections from $file",
+		async ({ args, file }, { expect }) => {
+			const key = "CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_DB";
+			const sourceKey = "TEST_DB_URL";
+			const url = "postgresql://user:password@localhost:5432/db";
+			vi.stubEnv(key, undefined);
+			vi.stubEnv(sourceKey, undefined);
+			writeFileSync(file, `TEST_DB_URL=${url}\n${key}=\${TEST_DB_URL}`);
+			writeFileSync(".dev.vars", "WORKER_SECRET=value");
+			const error = new Error("Stop after checking the environment");
+			mocks.startDev.mockImplementation(async () => {
+				expect(process.env[key]).toBe(url);
+				expect(process.env[sourceKey]).toBeUndefined();
+				throw error;
+			});
+			await expect(runCfWranglerDev(parseArgs(args))).rejects.toBe(error);
+			expect(process.env[key]).toBeUndefined();
+		}
+	);
+
+	it("preserves shell Hyperdrive connections across teardown", async ({
+		expect,
+	}) => {
+		const key = "CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_DB";
+		const url = "postgresql://user:password@localhost:5432/shell";
+		vi.stubEnv(key, url);
+		writeFileSync(
+			".env",
+			`${key}=postgresql://user:password@localhost:5432/file`
+		);
+		const devEnv = new EventEmitter();
+		mocks.startDev.mockImplementation(async () => {
+			expect(process.env[key]).toBe(url);
+			return { devEnv, secondary: [] };
+		});
+		const result = runCfWranglerDev(parseArgs([]));
+		await vi.waitFor(() => expect(devEnv.listenerCount("teardown")).toBe(1));
+		devEnv.emit("teardown");
+		await expect(result).resolves.toBe(0);
+		expect(process.env[key]).toBe(url);
+	});
 
 	it("should preserve Wrangler authentication when startup fails", async ({
 		expect,

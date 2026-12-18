@@ -7,8 +7,10 @@
  * `src/cf-wrangler/args.ts`.
  */
 import events from "node:events";
+import path from "node:path";
 import { createCfProfileStore } from "@cloudflare/workers-auth/cf";
 import { validateDevArgs } from "../dev/args";
+import { getDefaultEnvFiles, loadDotEnv } from "../dev/dev-vars";
 import { startDev } from "../dev/start-dev";
 import { run } from "../experimental-flags";
 import { logger } from "../logger";
@@ -32,6 +34,26 @@ export async function runCfWranglerDev(
 	const profile = createCfProfileStore({ logger }).resolve({
 		cwd: process.cwd(),
 	});
+	// The cf delegate skips Wrangler's CLI dotenv middleware. Hyperdrive
+	// reads process.env before Worker secrets (including .dev.vars) load.
+	const envFiles = options.envFile ?? getDefaultEnvFiles(options.env);
+	const env = loadDotEnv(
+		envFiles.map((file) => path.resolve(file)),
+		{
+			includeProcessEnv: true,
+			silent: true,
+		}
+	);
+	const added: string[] = [];
+	for (const [key, value] of Object.entries(env)) {
+		if (
+			key.startsWith("CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_") &&
+			process.env[key] === undefined
+		) {
+			process.env[key] = value;
+			added.push(key);
+		}
+	}
 	return withCfAuth(profile, async () => {
 		// `startDev` reads experimental flags from async-local storage. This
 		// entrypoint is single-worker and never provisions resources.
@@ -54,5 +76,9 @@ export async function runCfWranglerDev(
 		devInstance.unregisterHotKeys?.();
 
 		return 0;
+	}).finally(() => {
+		for (const key of added) {
+			delete process.env[key];
+		}
 	});
 }
