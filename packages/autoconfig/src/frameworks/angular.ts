@@ -1,7 +1,7 @@
 import assert from "node:assert";
 import { existsSync, readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
-import { basename, normalize, posix, resolve } from "node:path";
+import { basename, join, posix, resolve } from "node:path";
 import { brandColor, dim } from "@cloudflare/cli-shared-helpers/colors";
 import { spinner } from "@cloudflare/cli-shared-helpers/interactive";
 import { installPackages } from "@cloudflare/cli-shared-helpers/packages";
@@ -176,7 +176,7 @@ function hasRootIndex(
 	if (typeof output !== "string" || basename(output) !== "index.html") {
 		return false;
 	}
-	if (normalize(output) === "index.html") {
+	if (join(".", output) === "index.html") {
 		return true;
 	}
 	const builderVersion = getInstalledPackageVersion(

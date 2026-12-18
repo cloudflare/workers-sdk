@@ -89,6 +89,7 @@ describe("Angular static site detection", () => {
 	it.for([
 		{ input: "src/shell.html" },
 		{ input: "src/shell.html", output: "./index.html" },
+		{ input: "src/shell.html", output: "/index.html" },
 	])(
 		"allows the default browser entry point and a root index from %j",
 		async (index, { expect }) => {
