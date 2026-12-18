@@ -288,6 +288,7 @@ overrides:
 
 patchedDependencies:
   '@changesets/cli@3.1.0': be5878391f28873ebd712d6e5e00a0ac4044915724c1a74f9faba764a3700933
+  '@netlify/build-info@11.3.1': 2325ea1f18d2a1d12918d94e477610feaeb7e0741e6dd4f5f1a764f9646b678c
   buffer-equal-constant-time@1.0.1: cc16d31ed54afc06e628965b2acc54f0dbcc6d079da331da5f14040ce4d62024
   postal-mime: 44bc62560d3d339b5c0836c18991f42b3b998db144f5ee7101d6758bbe74d3f2
   toucan-js@4.0.0: 60bdb1dcdbde0a135bb56d6fa1a1027caba891b149e2cfcb48d6a5b3524e0a91
@@ -1932,7 +1933,7 @@ importers:
         version: link:../workers-tsconfig
       '@netlify/build-info':
         specifier: 11.3.1
-        version: 11.3.1
+        version: 11.3.1(patch_hash=2325ea1f18d2a1d12918d94e477610feaeb7e0741e6dd4f5f1a764f9646b678c)
       '@types/esprima':
         specifier: ^4.0.3
         version: 4.0.3
@@ -4936,7 +4937,7 @@ importers:
         version: link:../workflows-shared
       '@netlify/build-info':
         specifier: 11.3.1
-        version: 11.3.1
+        version: 11.3.1(patch_hash=2325ea1f18d2a1d12918d94e477610feaeb7e0741e6dd4f5f1a764f9646b678c)
       '@sentry/node':
         specifier: ^7.86.0
         version: 7.87.0(supports-color@9.2.2)
@@ -18756,7 +18757,7 @@ snapshots:
       outvariant: 1.4.3
       strict-event-emitter: 0.5.1
 
-  '@netlify/build-info@11.3.1':
+  '@netlify/build-info@11.3.1(patch_hash=2325ea1f18d2a1d12918d94e477610feaeb7e0741e6dd4f5f1a764f9646b678c)':
     dependencies:
       '@bugsnag/js': 9.1.0
       dot-prop: 9.0.0

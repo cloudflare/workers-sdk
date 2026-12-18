@@ -61,3 +61,24 @@ export function getStaticDeployCommand(
 		: `cf deploy "${portableDirectory}"`;
 	return buildCommand ? `${buildCommand} && ${deployCommand}` : deployCommand;
 }
+
+/**
+ * Checks that the directory is project-relative, avoids build metadata, and can be
+ * written as a single argument in a package script. Require forward slashes: Windows
+ * accepts them, while POSIX treats a backslash as part of a filename.
+ */
+export function isStaticOutputDirectory(directory: string): boolean {
+	const relative = directory.replace(/^\.\//, "");
+	const [topLevel] = relative.toLowerCase().split("/");
+	return (
+		topLevel !== ".cloudflare" &&
+		topLevel !== ".next" &&
+		/^[\w.]/.test(relative) &&
+		!/[^\w. /-]/.test(relative) &&
+		relative
+			.split("/")
+			.every(
+				(part) => part.trim() === part && part !== "" && !part.endsWith(".")
+			)
+	);
+}
