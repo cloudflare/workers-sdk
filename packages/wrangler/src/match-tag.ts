@@ -5,12 +5,14 @@ export async function verifyWorkerMatchesCITag(
 	complianceConfig: ComplianceConfig,
 	accountId: string,
 	workerName: string,
-	configPath?: string
+	configPath?: string,
+	userConfigPath?: string
 ) {
 	return verifyWorkerMatchesCITagBase(
 		complianceConfig,
 		accountId,
 		workerName,
-		configPath
+		configPath,
+		userConfigPath
 	);
 }

@@ -183,6 +183,24 @@ describe("match-tag", () => {
 			);
 		});
 
+		it("uses userConfigPath when provided alongside a generated json configPath", async ({
+			expect,
+		}) => {
+			vi.stubEnv("WRANGLER_CI_MATCH_TAG", "abc123a");
+			mockWorker("my-worker", "abc123b");
+			await expect(
+				verifyWorkerMatchesCITag(
+					COMPLIANCE_REGION_CONFIG_UNKNOWN,
+					"some-account-id",
+					"my-worker",
+					".cloudflare/output/v1/workers/default/worker.config.json",
+					"cloudflare.config.ts"
+				)
+			).rejects.toMatchInlineSnapshot(
+				`[Error: The name in your cloudflare.config.ts file (my-worker) must match the name of your Worker. Please update the name field in your cloudflare.config.ts file.]`
+			);
+		});
+
 		it("throws validation error if account_id mismatches", async ({
 			expect,
 		}) => {
@@ -284,7 +302,7 @@ describe("match-tag", () => {
 					runWrangler("deploy -c path/config.toml ./index.js")
 				).rejects.toMatchInlineSnapshot(
 					`
-					[Error: The \`account_id\` in your wrangler.toml file must match the \`account_id\` for this account. Please update your wrangler.toml file with \`account_id = "some-other-account-id"
+					[Error: The \`account_id\` in your config.toml file must match the \`account_id\` for this account. Please update your config.toml file with \`account_id = "some-other-account-id"
 					\`]
 				`
 				);
