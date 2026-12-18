@@ -42,6 +42,11 @@ import type { Settings } from "@netlify/build-info";
  *   - `packageManager`: The package manager detected in the project.
  *   - `isWorkspaceRoot`: `true` when the project path is the root of a
  *     monorepo workspace (only present when relevant).
+ *   - `workspaceRoot`: The root of the enclosing workspace, if one includes
+ *     the project.
+ *   - `workspacePackagePath`: The enclosing workspace's package that contains
+ *     the project, which is the project path unless the project has no
+ *     package.json of its own.
  * @throws {UserError} When called from a workspace root that does not itself
  *   contain the targeted project path.
  * @throws {MultipleFrameworksCIError} (via `findDetectedFramework`) in CI /
@@ -63,6 +68,7 @@ export async function detectFramework(
 	packageManager: PackageManager;
 	isWorkspaceRoot?: boolean;
 	workspaceRoot?: string;
+	workspacePackagePath?: string;
 }> {
 	const fs = new NodeFS();
 
@@ -117,6 +123,9 @@ export async function detectFramework(
 	);
 
 	const workspaceRoot = workspaceProject?.workspace?.rootDir;
+	// The workspace package containing the application, which is the application
+	// itself unless it is a directory inside a package without a package.json
+	const workspacePackagePath = workspaceProject?.baseDirectory;
 	const lockFileExists =
 		packageManager.lockFiles.some((lockFile) =>
 			existsSync(join(projectPath, lockFile))
@@ -209,6 +218,7 @@ export async function detectFramework(
 		packageManager,
 		isWorkspaceRoot,
 		workspaceRoot,
+		workspacePackagePath,
 	};
 }
 
