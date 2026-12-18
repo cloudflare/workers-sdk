@@ -2274,6 +2274,11 @@ export interface Observability {
 		/** Whether real-time Issues are enabled. */
 		enabled?: boolean;
 	};
+	/** Profiling settings for this Worker. Requires logs or traces to be enabled. */
+	profiling?: {
+		/** Whether CPU and heap profiling are enabled. */
+		enabled?: boolean;
+	};
 	logs?: {
 		enabled?: boolean;
 		/** The sampling rate */
