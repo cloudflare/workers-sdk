@@ -1,5 +1,5 @@
 ---
-"miniflare": patch
+"miniflare": minor
 ---
 
 Return the caller's `defaultValue` when evaluating disabled Flagship flags via local bindings
