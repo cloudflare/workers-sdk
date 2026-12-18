@@ -1,14 +1,20 @@
 import {
 	Badge,
 	Button,
-	ClipboardText,
 	CloudflareLogo,
 	LayerCard,
 	Link,
 	Text,
 } from "@cloudflare/kumo";
 import { CheckIcon, CopyIcon } from "@phosphor-icons/react";
-import { useEffect, useRef, useState, type JSX } from "react";
+import {
+	Fragment,
+	useEffect,
+	useRef,
+	useState,
+	type JSX,
+	type RefObject,
+} from "react";
 import claudeIcon from "./agents/claude.svg";
 import codexIcon from "./agents/codex.svg";
 import cursorIcon from "./agents/cursor.svg";
@@ -115,10 +121,7 @@ function Intro(): JSX.Element {
 								</span>
 								<div className="flex min-w-0 flex-1 flex-col gap-1.5">
 									<Text variant="secondary">{label}</Text>
-									<ClipboardText
-										labels={{ copyAction: `Copy ${command}` }}
-										text={command}
-									/>
+									<CommandRow command={command} />
 								</div>
 							</li>
 						))}
@@ -126,41 +129,64 @@ function Intro(): JSX.Element {
 				</LayerCard.Primary>
 			</LayerCard>
 			<Text>
-				<Link href="https://github.com/cloudflare/developer-platform/issues/219">
-					Want the Playground back? Tell us how you used it
-					<Link.ExternalIcon />
+				{/* Kumo makes links with an external icon inline-flex, which strands the icon when the text wraps. */}
+				<Link
+					className="inline!"
+					href="https://github.com/cloudflare/developer-platform/issues/219"
+				>
+					Want the Playground back? Tell us how you used{" "}
+					<span className="whitespace-nowrap">
+						it
+						<Link.ExternalIcon className="link-external-icon ml-[0.1875em] inline align-[-0.125em]" />
+					</span>
 				</Link>
 			</Text>
 		</section>
 	);
 }
 
+/**
+ * Command with a copy button. The command wraps rather than truncating so it
+ * stays readable on narrow screens.
+ */
+function CommandRow({ command }: { command: string }): JSX.Element {
+	const { copy, status, targetRef } = useCopyToClipboard<HTMLElement>(command);
+
+	return (
+		<div>
+			<div className="ring-kumo-line bg-kumo-base flex items-start gap-2 rounded-lg py-0.5 pr-0.5 pl-3 ring">
+				<code
+					className="text-kumo-default min-w-0 flex-1 py-[3px] font-mono wrap-break-word"
+					ref={targetRef}
+				>
+					{/* Wrap between arguments, not at the hyphens inside flags. */}
+					{command.split(" ").map((part, index) => (
+						<Fragment key={index}>
+							{index > 0 && " "}
+							<span className="whitespace-nowrap">{part}</span>
+						</Fragment>
+					))}
+				</code>
+				<Button
+					aria-label={`Copy ${command}`}
+					icon={status === "copied" ? CheckIcon : CopyIcon}
+					onClick={copy}
+					shape="square"
+					size="sm"
+					variant="ghost"
+				/>
+			</div>
+			<CopyStatusMessage className="mt-1.5" status={status} />
+		</div>
+	);
+}
+
 function AgentPrompt(): JSX.Element {
-	const promptRef = useRef<HTMLPreElement>(null);
-
-	const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
-
-	useEffect(() => {
-		if (status !== "copied") {
-			return;
-		}
-
-		const reset = window.setTimeout(() => setStatus("idle"), COPIED_RESET_MS);
-		return () => window.clearTimeout(reset);
-	}, [status]);
-
-	async function copyPrompt(): Promise<void> {
-		try {
-			await navigator.clipboard.writeText(AGENT_PROMPT);
-			setStatus("copied");
-		} catch {
-			// Leave the prompt selected so it can be copied with the keyboard.
-			if (promptRef.current) {
-				window.getSelection()?.selectAllChildren(promptRef.current);
-			}
-			setStatus("failed");
-		}
-	}
+	const {
+		copy: copyPrompt,
+		status,
+		targetRef: promptRef,
+	} = useCopyToClipboard<HTMLPreElement>(AGENT_PROMPT);
 
 	return (
 		<section aria-labelledby="prompt-title" className="min-w-0">
@@ -212,15 +238,73 @@ function AgentPrompt(): JSX.Element {
 					</Button>
 				</LayerCard.Secondary>
 			</LayerCard>
-			<p
-				className={
-					status === "failed" ? "text-kumo-danger mt-3 text-center" : "sr-only"
-				}
-				role="status"
-			>
-				{status === "copied" && "Copied to clipboard."}
-				{status === "failed" && "Copy the selected text with your keyboard."}
-			</p>
+			<CopyStatusMessage className="mt-3 text-center" status={status} />
 		</section>
+	);
+}
+
+type CopyStatus = "idle" | "copied" | "failed";
+
+/**
+ * Copies `text` to the clipboard. If the browser denies clipboard access, the
+ * target element's text is selected so it can be copied with the keyboard.
+ *
+ * @param text - The text to copy.
+ * @returns The copy handler, the current status, and a ref for the element to
+ * select on failure.
+ */
+function useCopyToClipboard<T extends HTMLElement>(
+	text: string
+): {
+	copy: () => Promise<void>;
+	status: CopyStatus;
+	targetRef: RefObject<T | null>;
+} {
+	const targetRef = useRef<T>(null);
+
+	const [status, setStatus] = useState<CopyStatus>("idle");
+
+	useEffect(() => {
+		if (status !== "copied") {
+			return;
+		}
+
+		const reset = window.setTimeout(() => setStatus("idle"), COPIED_RESET_MS);
+		return () => window.clearTimeout(reset);
+	}, [status]);
+
+	async function copy(): Promise<void> {
+		try {
+			await navigator.clipboard.writeText(text);
+			setStatus("copied");
+		} catch {
+			if (targetRef.current) {
+				window.getSelection()?.selectAllChildren(targetRef.current);
+			}
+			setStatus("failed");
+		}
+	}
+
+	return { copy, status, targetRef };
+}
+
+/** Announces copy results, and shows the keyboard fallback when copying fails. */
+function CopyStatusMessage({
+	className,
+	status,
+}: {
+	className: string;
+	status: CopyStatus;
+}): JSX.Element {
+	return (
+		<p
+			className={
+				status === "failed" ? `text-kumo-danger ${className}` : "sr-only"
+			}
+			role="status"
+		>
+			{status === "copied" && "Copied to clipboard."}
+			{status === "failed" && "Copy the selected text with your keyboard."}
+		</p>
 	);
 }
