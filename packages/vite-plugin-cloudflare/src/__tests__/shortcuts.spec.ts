@@ -124,6 +124,7 @@ describe.skipIf(!satisfiesMinimumViteVersion("7.2.7"))("shortcuts", () => {
 	async function createMockContext(options?: {
 		auxiliaryWorker?: boolean;
 		remoteBindings?: boolean;
+		containers?: boolean;
 	}) {
 		const mockContext = new PluginContext({
 			restartingDevServerCount: 0,
@@ -134,6 +135,7 @@ describe.skipIf(!satisfiesMinimumViteVersion("7.2.7"))("shortcuts", () => {
 				{
 					types: { generate: false },
 					remoteBindings: options?.remoteBindings,
+					containers: options?.containers,
 					auxiliaryWorkers: options?.auxiliaryWorker
 						? [
 								{
@@ -236,7 +238,7 @@ describe.skipIf(!satisfiesMinimumViteVersion("7.2.7"))("shortcuts", () => {
 		`);
 	});
 
-	test("prints input Containers linked to the Worker", async ({ expect }) => {
+	function writeContainerConfig() {
 		fs.writeFileSync(
 			path.join(tempDir, "cloudflare.config.ts"),
 			[
@@ -253,6 +255,10 @@ describe.skipIf(!satisfiesMinimumViteVersion("7.2.7"))("shortcuts", () => {
 				"});",
 			].join("\n")
 		);
+	}
+
+	test("prints input Containers linked to the Worker", async ({ expect }) => {
+		writeContainerConfig();
 		const mockBindCLIShortcuts = vi.spyOn(mockServer, "bindCLIShortcuts");
 		addShortcuts(mockServer, await createMockContext());
 
@@ -264,6 +270,26 @@ describe.skipIf(!satisfiesMinimumViteVersion("7.2.7"))("shortcuts", () => {
 		expect(normalize(serverLogs.info)).toContain(
 			"The following containers are available:\n- Container (durable_object)"
 		);
+	});
+
+	test("says Containers are disabled when `containers` is `false`", async ({
+		expect,
+	}) => {
+		writeContainerConfig();
+		const mockBindCLIShortcuts = vi.spyOn(mockServer, "bindCLIShortcuts");
+		addShortcuts(mockServer, await createMockContext({ containers: false }));
+
+		const { customShortcuts } = mockBindCLIShortcuts.mock.calls[0]?.[0] ?? {};
+		void customShortcuts
+			?.find((shortcut) => shortcut.key === "b")
+			?.action?.(mockServer);
+
+		expect(normalize(serverLogs.info)).toMatchInlineSnapshot(`
+			"
+			No bindings found.
+			Containers are disabled locally.
+			"
+		`);
 	});
 
 	test("prints bindings with multi Workers", async ({ expect }) => {

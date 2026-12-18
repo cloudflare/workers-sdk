@@ -1,3 +1,7 @@
+import {
+	tailEventsReplacer,
+	tailEventsReviver,
+} from "@cloudflare/workers-utils/tail-events";
 import { RpcTarget, WorkerEntrypoint } from "cloudflare:workers";
 import { getQueueServiceName, HEADER_QUEUE_NAME } from "../queues/constants";
 import { CoreBindings, CoreHeaders, CorePaths } from "./constants";
@@ -7,8 +11,6 @@ import {
 	resolveSharedStorageOwner,
 	resolveTarget,
 	setRegistry,
-	tailEventsReplacer,
-	tailEventsReviver,
 	workerNotFoundMessage,
 } from "./dev-registry-proxy-shared.worker";
 import type {

@@ -71,31 +71,14 @@ describe("validateCatalogPins()", () => {
 		expect(errors[1]).toContain('"typescript"');
 	});
 
-	it("should skip entries in the exceptions allowlist", ({ expect }) => {
+	it("should require Workers Types to be pinned like other dependencies", ({
+		expect,
+	}) => {
 		const errors = validateCatalogPins(
-			new Map([["@cloudflare/workers-types", "^4.20260529.1"]]),
-			new Set(["@cloudflare/workers-types"])
-		);
-		expect(errors).toEqual([]);
-	});
-
-	it("should still flag non-excepted ranged entries", ({ expect }) => {
-		const errors = validateCatalogPins(
-			new Map([
-				["@cloudflare/workers-types", "^4.20260529.1"],
-				["vite", "^8.0.12"],
-			]),
-			new Set(["@cloudflare/workers-types"])
+			new Map([["@cloudflare/workers-types", "^5.20261201.1"]])
 		);
 		expect(errors).toHaveLength(1);
-		expect(errors[0]).toContain('"vite"');
-	});
-
-	it("should use the default exceptions allowlist", ({ expect }) => {
-		const errors = validateCatalogPins(
-			new Map([["@cloudflare/workers-types", "^4.20260529.1"]])
-		);
-		expect(errors).toEqual([]);
+		expect(errors[0]).toContain('"@cloudflare/workers-types"');
 	});
 });
 

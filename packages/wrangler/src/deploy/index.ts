@@ -48,6 +48,7 @@ import { getScriptName } from "../utils/getScriptName";
 import { durableObjectsCodeUpdateModeArg } from "../versions/deployment-args";
 import { maybeRunAutoConfig, promptForMissingDeployConfig } from "./autoconfig";
 import { maybeDelegateToOpenNextDeployCommand } from "./open-next";
+import { provisioningRecovery } from "./provisioning-recovery";
 import type { Config } from "@cloudflare/workers-utils/config";
 
 export const deployCommand = createCommand({
@@ -309,6 +310,7 @@ export async function runDeployCommandHandler(
 				versionsDeployCommand: "wrangler versions deploy",
 				d1ListCommand: "wrangler d1 list",
 				d1DeleteCommand: "wrangler d1 delete <database-name>",
+				provisioningRecovery,
 				queueCreateCommand: (queueName) =>
 					`wrangler queues create ${queueName}`,
 				secretPutCommand: "wrangler secret put",

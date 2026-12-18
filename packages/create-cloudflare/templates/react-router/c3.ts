@@ -5,7 +5,10 @@ import { spinner } from "@cloudflare/cli-shared-helpers/interactive";
 import { runFrameworkGenerator } from "frameworks/index";
 import { readJSON, removeFile, writeJSON } from "helpers/files";
 import { detectPackageManager } from "helpers/packageManagers";
-import { installPackages } from "helpers/packages";
+import {
+	installPackages,
+	WRANGLER_VITE_PLUGIN_PACKAGE,
+} from "helpers/packages";
 import type { TemplateConfig } from "../../src/templates";
 import type { C3Context, PackageJson } from "types";
 
@@ -31,7 +34,7 @@ const configure = async (ctx: C3Context) => {
 	// Our overlaid `vite.config.ts` imports it, so install it now (this also
 	// adds it to `package.json`). `wrangler` is installed separately by
 	// `installWrangler()` in the main configure flow before this runs.
-	await installPackages(["@cloudflare/vite-plugin"], {
+	await installPackages([WRANGLER_VITE_PLUGIN_PACKAGE], {
 		dev: true,
 		startText: "Installing the Cloudflare Vite plugin",
 		doneText: `${brandColor("installed")} ${dim("@cloudflare/vite-plugin")}`,

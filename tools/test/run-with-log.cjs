@@ -12,7 +12,11 @@ if (!logPath || !pnpmCli || args.length === 0) {
 }
 mkdirSync(path.dirname(logPath), { recursive: true });
 const log = createWriteStream(logPath);
-const child = spawn(process.execPath, [pnpmCli, ...args], {
+// pnpm 12's entry point is a native executable; older versions use a JS file.
+const [command, ...commandArgs] = /\.[cm]?js$/i.test(pnpmCli)
+	? [process.execPath, pnpmCli]
+	: [pnpmCli];
+const child = spawn(command, [...commandArgs, ...args], {
 	stdio: ["inherit", "pipe", "pipe"],
 });
 child.stdout.on("data", (chunk) => {

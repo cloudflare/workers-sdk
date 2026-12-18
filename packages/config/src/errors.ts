@@ -1,0 +1,46 @@
+import * as path from "node:path";
+import * as z from "zod";
+
+/** Options for creating a {@link ConfigValidationError}. */
+export interface ConfigValidationErrorOptions {
+	/** Path to the config file that failed validation. */
+	configPath: string;
+	/** The validation issues, with paths relative to the config's root. */
+	issues: z.core.$ZodIssue[];
+}
+
+/**
+ * Thrown by `loadAndParseConfig` and `loadAndParseConfigSettings` when the
+ * config file's default export does not match the schema.
+ *
+ * Its `message` is ready to show to users: a heading naming the file followed
+ * by one entry per issue. Tools that produce structured output can read
+ * `issues` instead.
+ */
+export class ConfigValidationError extends Error {
+	override readonly name = "ConfigValidationError";
+	/** Path to the config file that failed validation. */
+	declare readonly configPath: string;
+	/**
+	 * The validation issues, with paths relative to the config's root. This is
+	 * the plain issue list rather than a `ZodError`, so reading it does not
+	 * depend on a particular copy of Zod.
+	 */
+	declare readonly issues: z.core.$ZodIssue[];
+
+	/**
+	 * @param options The config file's path and its validation issues.
+	 */
+	constructor(options: ConfigValidationErrorOptions) {
+		super(
+			`Invalid \`${path.basename(options.configPath)}\`:\n${z.prettifyError({ issues: options.issues })}`
+		);
+		// Not enumerable, like `ZodError#issues`, because tools such as Vite and
+		// Node.js print an error's enumerable properties after its stack, which
+		// would repeat the message's issues in raw form.
+		Object.defineProperties(this, {
+			configPath: { value: options.configPath },
+			issues: { value: options.issues },
+		});
+	}
+}

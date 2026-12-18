@@ -1,13 +1,63 @@
+import { fileURLToPath } from "node:url";
+import { cloudflare } from "@cloudflare/vite-plugin";
 import { CoreHeaders, Miniflare, Response } from "miniflare";
-import { resolveConfig } from "vite";
+import { esmExternalRequirePlugin, resolveConfig } from "vite";
 import { onTestFinished, test, vi } from "vitest";
 import {
 	CloudflareDevEnvironment,
 	createCloudflareEnvironmentOptions,
 } from "../cloudflare-environment";
+import { nodeBuiltinsRE } from "../nodejs-compat";
 import { GET_EXPORT_TYPES_PATH, UNKNOWN_HOST } from "../shared";
+import { isRolldown } from "../utils";
 import type { ResolvedWorkerConfig } from "../plugin-config";
 import type { UserConfig } from "vite";
+
+test.for([
+	{
+		label: "keeps main in the Worker's resolve order",
+		mainFields: ["browser", "module", "main"],
+		override: false,
+	},
+	{
+		label: "keeps an empty optimizer override",
+		mainFields: [],
+		override: true,
+	},
+	{
+		label: "keeps a nonempty optimizer override",
+		mainFields: ["main"],
+		override: true,
+	},
+])("$label", async ({ mainFields, override }, { expect }) => {
+	const optimizeDeps = isRolldown
+		? { rolldownOptions: { resolve: { mainFields } } }
+		: { esbuildOptions: { mainFields } };
+	const config = await resolveConfig(
+		{
+			root: fileURLToPath(new URL("./fixtures", import.meta.url)),
+			logLevel: "silent",
+			plugins: [
+				cloudflare({
+					inspectorPort: false,
+					persistState: false,
+					viteEnvironment: { name: "worker" },
+				}),
+			],
+			environments: {
+				worker: override ? { optimizeDeps } : { resolve: { mainFields } },
+			},
+		},
+		"serve"
+	);
+
+	expect(config.environments.worker?.optimizeDeps).toHaveProperty(
+		isRolldown
+			? "rolldownOptions.resolve.mainFields"
+			: "esbuildOptions.mainFields",
+		mainFields
+	);
+});
 
 test("surfaces the response body when fetching Worker export types fails", async ({
 	expect,
@@ -68,10 +118,14 @@ test("surfaces the response body when fetching Worker export types fails", async
 	);
 });
 
-function getWorkerSourcemap(userConfig: UserConfig) {
+function getWorkerSourcemap(
+	userConfig: UserConfig,
+	observability?: ResolvedWorkerConfig["observability"]
+) {
 	const options = createCloudflareEnvironmentOptions({
 		workerConfig: {
 			entrypoint: "./src/index.ts",
+			observability,
 		} as ResolvedWorkerConfig,
 		userConfig,
 		mode: "production",
@@ -84,10 +138,29 @@ function getWorkerSourcemap(userConfig: UserConfig) {
 }
 
 test.for([
-	{ label: "by default", userConfig: {}, expected: true },
+	{ label: "by default", userConfig: {}, expected: false },
+	{
+		label: "by default when observability is enabled",
+		userConfig: {},
+		observability: { enabled: true },
+		expected: true,
+	},
+	{
+		label: "by default when only logs are enabled",
+		userConfig: {},
+		observability: { logs: { enabled: true } },
+		expected: true,
+	},
+	{
+		label: "by default when observability is disabled",
+		userConfig: {},
+		observability: { enabled: false },
+		expected: false,
+	},
 	{
 		label: "from the environment's `build.sourcemap`",
 		userConfig: { environments: { worker: { build: { sourcemap: false } } } },
+		observability: { enabled: true },
 		expected: false,
 	},
 	{
@@ -105,8 +178,8 @@ test.for([
 	},
 ])(
 	"resolves the Worker environment's `build.sourcemap` $label",
-	({ userConfig, expected }, { expect }) => {
-		expect(getWorkerSourcemap(userConfig)).toBe(expected);
+	({ userConfig, observability, expected }, { expect }) => {
+		expect(getWorkerSourcemap(userConfig, observability)).toBe(expected);
 	}
 );
 
@@ -145,3 +218,29 @@ test.for([
 		expect(getWorkerCssTarget(userConfig)).toBe(expected);
 	}
 );
+
+test("converts `require` calls to excluded dependencies in child environments", ({
+	expect,
+}) => {
+	const options = createCloudflareEnvironmentOptions({
+		workerConfig: {
+			entrypoint: "./src/index.ts",
+		} as ResolvedWorkerConfig,
+		userConfig: {
+			environments: {
+				child: { optimizeDeps: { exclude: ["excluded-dep"] } },
+			},
+		},
+		mode: "development",
+		environmentName: "child",
+		isParentEnvironment: false,
+		hasNodeJsCompat: false,
+	});
+
+	expect(options.optimizeDeps?.rolldownOptions?.plugins).toEqual([
+		esmExternalRequirePlugin({
+			external: [nodeBuiltinsRE, "excluded-dep"],
+			skipDuplicateCheck: true,
+		}),
+	]);
+});

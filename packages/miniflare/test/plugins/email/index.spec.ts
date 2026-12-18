@@ -1161,6 +1161,53 @@ test("reply: rejects invalid custom header names", async ({ expect }) => {
 	expect(await response.text()).toContain("invalid headers set");
 });
 
+test("reply: rejects an EmailAddress without a name", async ({ expect }) => {
+	const mf = new Miniflare({
+		unsafeTriggerHandlers: true,
+		workers: [
+			{
+				config: {
+					name: "",
+					compatibilityDate: "2025-03-17",
+					manifest: singleModuleManifest(dedent /* javascript */ `
+						export default {
+							fetch() {},
+							async email(message) {
+								await message.reply({
+									from: { email: "worker@example.com" },
+									subject: "Name-less sender",
+									text: "Reply body",
+								});
+							},
+						};
+					`),
+				},
+			},
+		],
+	});
+	useDispose(mf);
+
+	const response = await mf.dispatchFetch(
+		"http://localhost/cdn-cgi/local/email?from=sender@example.com&to=worker@example.com",
+		{
+			body: dedent`
+				From: sender@example.com
+				To: worker@example.com
+				Message-ID: <incoming@example.com>
+				MIME-Version: 1.0
+				Content-Type: text/plain
+
+				Incoming body.`,
+			method: "POST",
+		}
+	);
+
+	expect(response.status).toBe(500);
+	expect(await response.text()).toContain(
+		"Incorrect type for the 'name' field on 'EmailAddress'"
+	);
+});
+
 test("reply: disallowed header", async ({ expect }) => {
 	const log = new TestLog();
 	const mf = new Miniflare({
@@ -1883,6 +1930,94 @@ test("MessageBuilder with multiple recipients", async ({ expect }) => {
 	expect(message).toContain("Bcc: bcc1@example.com, bcc2@example.com");
 });
 
+/**
+ * @see https://github.com/cloudflare/workers-sdk/issues/16789
+ */
+test("MessageBuilder with cc only (no to) succeeds", async ({ expect }) => {
+	const log = new TestLog();
+	const mf = useMessageBuilderMiniflare({
+		log,
+		workerScript: MESSAGE_BUILDER_RETURNS_RESULT_WORKER,
+	});
+
+	const res = await mf.dispatchFetch("http://localhost", {
+		method: "POST",
+		body: JSON.stringify({
+			from: "sender@example.com",
+			cc: "cc@example.com",
+			subject: "CC only",
+			text: "Hello cc",
+		}),
+	});
+
+	expect(res.status).toBe(200);
+	expect(await res.json()).toEqual({
+		messageId: synthesizedMessageId(expect, "example.com"),
+	});
+
+	const message = await waitForMessageBuilderLog(log);
+	expect(message).toContain("From: sender@example.com");
+	expect(message).not.toContain("To:");
+	expect(message).toContain("Cc: cc@example.com");
+	expect(message).toContain("Subject: CC only");
+});
+
+/**
+ * @see https://github.com/cloudflare/workers-sdk/issues/16789
+ */
+test("MessageBuilder with bcc only (no to) succeeds", async ({ expect }) => {
+	const log = new TestLog();
+	const mf = useMessageBuilderMiniflare({
+		log,
+		workerScript: MESSAGE_BUILDER_RETURNS_RESULT_WORKER,
+	});
+
+	const res = await mf.dispatchFetch("http://localhost", {
+		method: "POST",
+		body: JSON.stringify({
+			from: "sender@example.com",
+			bcc: "bcc@example.com",
+			subject: "BCC only",
+			text: "Hello bcc",
+		}),
+	});
+
+	expect(res.status).toBe(200);
+	expect(await res.json()).toEqual({
+		messageId: synthesizedMessageId(expect, "example.com"),
+	});
+
+	const message = await waitForMessageBuilderLog(log);
+	expect(message).toContain("From: sender@example.com");
+	expect(message).not.toContain("To:");
+	expect(message).toContain("Bcc: bcc@example.com");
+	expect(message).toContain("Subject: BCC only");
+});
+
+/**
+ * @see https://github.com/cloudflare/workers-sdk/issues/16789
+ */
+test("MessageBuilder with no recipients throws TypeError", async ({
+	expect,
+}) => {
+	const mf = useMessageBuilderMiniflare();
+
+	const res = await mf.dispatchFetch("http://localhost", {
+		method: "POST",
+		body: JSON.stringify({
+			from: "sender@example.com",
+			subject: "No recipients",
+			text: "Hello nobody",
+		}),
+	});
+
+	expect(res.status).toBe(500);
+	const error = await res.text();
+	expect(error).toContain(
+		'Email must have at least one recipient in "to", "cc", or "bcc".'
+	);
+});
+
 test("MessageBuilder with custom headers", async ({ expect }) => {
 	const mf = useMessageBuilderMiniflare();
 
@@ -1923,6 +2058,70 @@ test("MessageBuilder respects allowed_destination_addresses", async ({
 	expect(res.status).toBe(500);
 	const error = await res.text();
 	expect(error).toContain("not allowed");
+});
+
+test("MessageBuilder allowed_destination_addresses applies to cc-only sends", async ({
+	expect,
+}) => {
+	const mf = useMessageBuilderMiniflare({
+		allowedDestinationAddresses: ["allowed@example.com"],
+	});
+
+	const resDisallowed = await mf.dispatchFetch("http://localhost", {
+		method: "POST",
+		body: JSON.stringify({
+			from: "sender@example.com",
+			cc: "notallowed@example.com",
+			subject: "CC only blocked",
+			text: "Test",
+		}),
+	});
+	expect(resDisallowed.status).toBe(500);
+	expect(await resDisallowed.text()).toContain("not allowed");
+
+	const resAllowed = await mf.dispatchFetch("http://localhost", {
+		method: "POST",
+		body: JSON.stringify({
+			from: "sender@example.com",
+			cc: "allowed@example.com",
+			subject: "CC only allowed",
+			text: "Test",
+		}),
+	});
+	expect(resAllowed.status).toBe(200);
+	expect(await resAllowed.text()).toBe("ok");
+});
+
+test("MessageBuilder allowed_destination_addresses applies to bcc-only sends", async ({
+	expect,
+}) => {
+	const mf = useMessageBuilderMiniflare({
+		allowedDestinationAddresses: ["allowed@example.com"],
+	});
+
+	const resDisallowed = await mf.dispatchFetch("http://localhost", {
+		method: "POST",
+		body: JSON.stringify({
+			from: "sender@example.com",
+			bcc: "notallowed@example.com",
+			subject: "BCC only blocked",
+			text: "Test",
+		}),
+	});
+	expect(resDisallowed.status).toBe(500);
+	expect(await resDisallowed.text()).toContain("not allowed");
+
+	const resAllowed = await mf.dispatchFetch("http://localhost", {
+		method: "POST",
+		body: JSON.stringify({
+			from: "sender@example.com",
+			bcc: "allowed@example.com",
+			subject: "BCC only allowed",
+			text: "Test",
+		}),
+	});
+	expect(resAllowed.status).toBe(200);
+	expect(await resAllowed.text()).toBe("ok");
 });
 
 test("MessageBuilder respects allowed_sender_addresses", async ({ expect }) => {
@@ -2211,11 +2410,12 @@ test("send() on an EmailMessage larger than 1 MiB is captured without the local 
 
 	useDispose(mf);
 
+	const originalMessageId = "<large-send@example.com>";
 	const email =
 		[
 			"From: someone <someone@sender.domain>",
 			"To: someone else <someone-else@example.com>",
-			"Message-ID: <large-send@example.com>",
+			`Message-ID: ${originalMessageId}`,
 			"MIME-Version: 1.0",
 			"Content-Type: text/plain",
 			"",
@@ -2235,15 +2435,13 @@ test("send() on an EmailMessage larger than 1 MiB is captured without the local 
 	expect(await res.json()).toEqual({
 		messageId: synthesizedMessageId(expect, "sender.domain"),
 	});
-	await vi.waitFor(() => {
-		expect(log.logsAtLevel(LogLevel.INFO)).toEqual(
-			expect.arrayContaining([
-				expect.stringContaining(
-					"send_email binding called with the following message:"
-				),
-			])
-		);
-	});
+	await expectPersistedEmail(
+		log,
+		email,
+		originalMessageId,
+		"sender.domain",
+		expect
+	);
 	expect(log.logsAtLevel(LogLevel.WARN)).not.toEqual(
 		expect.arrayContaining([expect.stringContaining("local storage row")])
 	);
@@ -2339,6 +2537,144 @@ test("send() on a MessageBuilder returns a synthesized messageId", async ({
 		messageId: synthesizedMessageId(expect, "sender.domain"),
 	});
 });
+
+test.for(["from", "to", "cc", "bcc", "replyTo"])(
+	"send() on a MessageBuilder rejects a %s EmailAddress without a name",
+	async (field, { expect }) => {
+		const mf = useMessageBuilderMiniflare({
+			workerScript: dedent /* javascript */ `
+				export default {
+					async fetch(request, env) {
+						try {
+							await env.SEND_EMAIL.send(await request.json());
+							return new Response("sent");
+						} catch (e) {
+							return new Response(\`\${e.name}: \${e.message}\`);
+						}
+					},
+				};
+			`,
+		});
+
+		const res = await mf.dispatchFetch("http://localhost", {
+			method: "POST",
+			body: JSON.stringify({
+				from: "sender@sender.domain",
+				to: "recipient@example.com",
+				[field]: { email: "other@example.com" },
+				subject: "s",
+				text: "t",
+			}),
+		});
+
+		expect(await res.text()).toBe(
+			"TypeError: Incorrect type for the 'name' field on 'EmailAddress': the provided value is not of type 'string'."
+		);
+	}
+);
+
+test("send() on a MessageBuilder rejects an EmailAddress without an email", async ({
+	expect,
+}) => {
+	const mf = useMessageBuilderMiniflare({
+		workerScript: dedent /* javascript */ `
+			export default {
+				async fetch(request, env) {
+					try {
+						await env.SEND_EMAIL.send(await request.json());
+						return new Response("sent");
+					} catch (e) {
+						return new Response(\`\${e.name}: \${e.message}\`);
+					}
+				},
+			};
+		`,
+	});
+
+	const res = await mf.dispatchFetch("http://localhost", {
+		method: "POST",
+		body: JSON.stringify({
+			from: "sender@sender.domain",
+			to: { name: "Recipient" },
+			subject: "s",
+			text: "t",
+		}),
+	});
+
+	expect(await res.text()).toBe(
+		"TypeError: Incorrect type for the 'email' field on 'EmailAddress': the provided value is not of type 'string'."
+	);
+});
+
+test.for(["to", "cc", "bcc", "replyTo"])(
+	"send() on a MessageBuilder rejects a null %s",
+	async (field, { expect }) => {
+		const mf = useMessageBuilderMiniflare({
+			workerScript: dedent /* javascript */ `
+				export default {
+					async fetch(request, env) {
+						try {
+							await env.SEND_EMAIL.send(await request.json());
+							return new Response("sent");
+						} catch (e) {
+							return new Response(\`\${e.name}: \${e.message}\`);
+						}
+					},
+				};
+			`,
+		});
+
+		const res = await mf.dispatchFetch("http://localhost", {
+			method: "POST",
+			body: JSON.stringify({
+				from: "sender@sender.domain",
+				to: "recipient@example.com",
+				[field]: null,
+				subject: "s",
+				text: "t",
+			}),
+		});
+
+		expect(await res.text()).toBe(
+			"TypeError: Cannot initialize EmailAddress with required members from an undefined or null value."
+		);
+	}
+);
+
+test.for(["from", "replyTo"])(
+	"send() on a MessageBuilder rejects an array of addresses in %s",
+	async (field, { expect }) => {
+		const mf = useMessageBuilderMiniflare({
+			workerScript: dedent /* javascript */ `
+				export default {
+					async fetch(request, env) {
+						try {
+							await env.SEND_EMAIL.send(await request.json());
+							return new Response("sent");
+						} catch (e) {
+							return new Response(\`\${e.name}: \${e.message}\`);
+						}
+					},
+				};
+			`,
+		});
+
+		const res = await mf.dispatchFetch("http://localhost", {
+			method: "POST",
+			body: JSON.stringify({
+				from: "sender@sender.domain",
+				to: "recipient@example.com",
+				[field]: [{ name: "Other", email: "other@sender.domain" }],
+				subject: "s",
+				text: "t",
+			}),
+		});
+
+		expect(await res.text()).toBe(
+			"TypeError: Incorrect type for the 'name' field on 'EmailAddress': the provided value is not of type 'string'."
+		);
+	}
+);
 
 test("send() on a MessageBuilder larger than 1 MiB is captured without the local explorer", async ({
 	expect,

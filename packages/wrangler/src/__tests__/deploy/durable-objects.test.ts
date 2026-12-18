@@ -71,6 +71,10 @@ describe("deploy", () => {
 			http.get(
 				"*/accounts/:accountId/workers/scripts/:scriptName/secrets",
 				() => HttpResponse.json(createFetchResult([]))
+			),
+			http.get(
+				"*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/secrets",
+				() => HttpResponse.json(createFetchResult([]))
 			)
 		);
 		vi.mocked(getInstalledPackageVersion).mockReturnValue(undefined);

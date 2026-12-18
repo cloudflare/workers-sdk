@@ -562,8 +562,7 @@ describe.skipIf(!CLOUDFLARE_ACCOUNT_ID)(
 							"containers": [
 								{
 									"name": "${workerName}-container",
-									"image": "registry.cloudflare.com/hello:world",
-									"max_instances": 1,
+									"scheduling_policy": "durable_object",
 								},
 							],
 							"exports": {

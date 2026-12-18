@@ -92,6 +92,44 @@ describe("resolveBindingRemote", () => {
 			remoteBindingsDisabled: false,
 			expected: false,
 		},
+		{
+			type: "otlp",
+			remote: true,
+			remoteBindingsDisabled: false,
+			expected: true,
+		},
+		{
+			type: "otlp",
+			remote: undefined,
+			remoteBindingsDisabled: false,
+			expected: false,
+		},
+		// No local signer: only `remote: true` reaches one, as worker:<tag>:dev.
+		{
+			type: "oidc_token",
+			remote: true,
+			remoteBindingsDisabled: false,
+			expected: true,
+		},
+		{
+			type: "oidc_token",
+			remote: undefined,
+			remoteBindingsDisabled: false,
+			expected: false,
+		},
+		// A federated credential exchanges one of those tokens.
+		{
+			type: "federated_credential",
+			remote: true,
+			remoteBindingsDisabled: false,
+			expected: true,
+		},
+		{
+			type: "federated_credential",
+			remote: undefined,
+			remoteBindingsDisabled: false,
+			expected: false,
+		},
 		// Fixed modes ignore the setting.
 		{
 			type: "ratelimit",
@@ -181,6 +219,18 @@ describe("validateBindingRemoteSetting", () => {
 			expect(warn).toHaveBeenCalledWith(
 				expect.stringContaining(
 					"RealtimeKit bindings do not support local development"
+				)
+			);
+		});
+
+		it("treats OTLP bindings as remote-only", ({ expect }) => {
+			expect(() => validateBindingRemoteSetting("otlp", false, warn)).toThrow(
+				"OTLP bindings do not support local development. You can set `remote: true` for the binding definition in your configuration file to access a remote version of the resource."
+			);
+			validateBindingRemoteSetting("otlp", undefined, warn);
+			expect(warn).toHaveBeenCalledWith(
+				expect.stringContaining(
+					"OTLP bindings do not support local development"
 				)
 			);
 		});

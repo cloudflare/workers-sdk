@@ -126,6 +126,7 @@ describe("WorkerConfigSchema", () => {
 					MY_ANALYTICS: { type: "analytics-sql" },
 					MY_IMAGES: { type: "images" },
 					MY_MEDIA: { type: "media" },
+					MY_OTLP: { type: "otlp" },
 					MY_STREAM: { type: "stream" },
 					MY_VERSION_METADATA: { type: "version-metadata" },
 				},
@@ -1030,6 +1031,63 @@ describe("ContainerConfigSchema", () => {
 		expect(result.success).toBe(true);
 	});
 
+	it("accepts image jurisdictions for a Durable Object Container", ({
+		expect,
+	}) => {
+		const result = ContainerConfigSchema.safeParse({
+			name: "durable-object-container",
+			schedulingPolicy: "durable-object",
+			images: {
+				primary: { dockerfile: "./Dockerfile", jurisdictions: ["fedramp"] },
+				eu: { dockerfile: "./Dockerfile", jurisdictions: ["eu"] },
+				us: { dockerfile: "./Dockerfile", jurisdictions: ["us"] },
+				retail: { dockerfile: "./Dockerfile", jurisdictions: ["retail"] },
+				multiple: {
+					dockerfile: "./Dockerfile",
+					jurisdictions: ["retail", "eu", "fedramp", "us"],
+				},
+				fallback: {
+					reference: "frm.registry.cloudflare.com/account/fallback@sha256:abc",
+					jurisdictions: ["fedramp"],
+				},
+				shared: {
+					reference: "account/shared@sha256:abc",
+					jurisdictions: ["eu", "us"],
+				},
+			},
+		});
+
+		expect(result.success).toBe(true);
+	});
+
+	it.for([
+		{ jurisdictions: [] },
+		{ jurisdictions: ["fedramp", "fedramp"] },
+		{ jurisdictions: ["eu", "us", "eu"] },
+		{ jurisdictions: ["ca"] },
+		{ jurisdictions: "fedramp" },
+	])(
+		"rejects invalid image jurisdictions for a Durable Object Container: $jurisdictions",
+		({ jurisdictions }, { expect }) => {
+			const result = ContainerConfigSchema.safeParse({
+				name: "durable-object-container",
+				schedulingPolicy: "durable-object",
+				images: { primary: { dockerfile: "./Dockerfile", jurisdictions } },
+			});
+
+			expect(result.success).toBe(false);
+		}
+	);
+
+	it("rejects image jurisdictions for a standard Container", ({ expect }) => {
+		const result = ContainerConfigSchema.safeParse({
+			...baseContainer,
+			image: { dockerfile: "./Dockerfile", jurisdictions: ["fedramp"] },
+		});
+
+		expect(result.success).toBe(false);
+	});
+
 	it("accepts a Durable Object Container without images", ({ expect }) => {
 		const result = ContainerConfigSchema.safeParse({
 			name: "durable-object-container",
@@ -1365,6 +1423,31 @@ describe("BuildOutputContainerConfigSchema", () => {
 		});
 
 		expect(result.success).toBe(true);
+	});
+
+	it("preserves image jurisdictions for a Durable Object Container", ({
+		expect,
+	}) => {
+		const container = {
+			name: "durable-object-container",
+			schedulingPolicy: "durable-object",
+			images: {
+				primary: {
+					reference: "frm.registry.cloudflare.com/account/primary@sha256:abc",
+					jurisdictions: ["fedramp"],
+				},
+				local: {
+					localReference: "locally-built:latest",
+					jurisdictions: ["retail", "fedramp"],
+				},
+			},
+		};
+		const result = BuildOutputContainerConfigSchema.safeParse(container);
+
+		expect(result.success).toBe(true);
+		if (result.success) {
+			expect(result.data).toEqual(container);
+		}
 	});
 
 	it("preserves SSH settings for a Durable Object Container", ({ expect }) => {
@@ -2048,5 +2131,131 @@ describe("oidc-token bindings", () => {
 				alg: "HS256",
 			}).success
 		).toBe(false);
+	});
+});
+
+describe("otlp bindings", () => {
+	it("accepts a binding with only a type", ({ expect }) => {
+		expect(BindingSchema.safeParse({ type: "otlp" }).success).toBe(true);
+	});
+
+	it("accepts dev.remote", ({ expect }) => {
+		expect(
+			BindingSchema.safeParse({ type: "otlp", dev: { remote: true } }).success
+		).toBe(true);
+	});
+
+	it("rejects unknown fields", ({ expect }) => {
+		expect(
+			BindingSchema.safeParse({ type: "otlp", endpoint: "https://example.com" })
+				.success
+		).toBe(false);
+	});
+
+	it("rejects more than one otlp binding on a Worker", ({ expect }) => {
+		const result = WorkerConfigSchema.safeParse({
+			...baseConfig,
+			env: { OTLP: { type: "otlp" }, OTHER_OTLP: { type: "otlp" } },
+		});
+
+		expect(result.success).toBe(false);
+	});
+});
+
+describe("federated credential bindings", () => {
+	const valid = {
+		aws: {
+			type: "federated-credential",
+			provider: "aws",
+			roleArn: "arn:aws:iam::123456789012:role/orders-worker",
+			region: "eu-west-1",
+		},
+		gcp: {
+			type: "federated-credential",
+			provider: "gcp",
+			workloadIdentityProvider:
+				"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+			serviceAccount: "vertex@my-project.iam.gserviceaccount.com",
+			scopes: ["https://www.googleapis.com/auth/cloud-platform"],
+			subject: "admin@example.com",
+		},
+		cloudRun: {
+			type: "federated-credential",
+			provider: "gcp",
+			workloadIdentityProvider:
+				"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+			serviceAccount: "orders@my-project.iam.gserviceaccount.com",
+			targetUrl: "https://orders-123.us-central1.run.app",
+		},
+		anthropic: {
+			type: "federated-credential",
+			provider: "anthropic",
+			organizationId: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+			federationRuleId: "fdrl_01AbCdEfGh",
+			serviceAccountId: "svac_01AbCdEfGh",
+			workspaceId: "wrkspc_01AbCdEfGh",
+			audience: "https://api.anthropic.com",
+		},
+		openai: {
+			type: "federated-credential",
+			provider: "openai",
+			identityProviderId: "idp_abc123",
+			serviceAccountId: "svcacct_abc123",
+		},
+	};
+
+	it.for(Object.entries(valid))(
+		"accepts a %s credential",
+		([, binding], { expect }) => {
+			expect(BindingSchema.safeParse(binding).success).toBe(true);
+		}
+	);
+
+	it.for(Object.entries(valid))(
+		"accepts a %s credential that's remote in development",
+		([, binding], { expect }) => {
+			expect(
+				BindingSchema.safeParse({ ...binding, dev: { remote: true } }).success
+			).toBe(true);
+		}
+	);
+
+	it.for([
+		["an AWS credential without a region", { ...valid.aws, region: undefined }],
+		["a GCP subject without scopes", { ...valid.gcp, scopes: undefined }],
+		["GCP scopes that aren't a list", { ...valid.gcp, scopes: "x" }],
+		[
+			"an Anthropic credential without a rule ID",
+			{ ...valid.anthropic, federationRuleId: undefined },
+		],
+		["an audience that isn't a string", { ...valid.openai, audience: 1 }],
+		[
+			"another provider's field",
+			{ ...valid.aws, serviceAccount: "x@y.iam.gserviceaccount.com" },
+		],
+		["an unknown provider", { ...valid.aws, provider: "azure" }],
+		[
+			"a Cloud Run URL without a service account",
+			{ ...valid.cloudRun, serviceAccount: undefined },
+		],
+		[
+			"a Cloud Run URL with scopes",
+			{
+				...valid.cloudRun,
+				scopes: ["https://www.googleapis.com/auth/cloud-platform"],
+			},
+		],
+		[
+			"a Cloud Run URL with a subject",
+			{ ...valid.cloudRun, subject: "admin@example.com" },
+		],
+		[
+			"a Cloud Run URL on another provider",
+			{ ...valid.aws, targetUrl: "https://orders-123.us-central1.run.app" },
+		],
+		["no provider", { ...valid.aws, provider: undefined }],
+		["a remote setting outside dev", { ...valid.aws, remote: true }],
+	])("rejects %s", ([, binding], { expect }) => {
+		expect(BindingSchema.safeParse(binding).success).toBe(false);
 	});
 });

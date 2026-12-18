@@ -128,12 +128,15 @@ export type GetPlatformProxyOptions = {
 const warnForArtifactsLocalDefault =
 	createArtifactsLocalDefaultWarner("wrangler");
 
+/** Cloudflare request metadata returned by `getPlatformProxy` by default. */
+export type PlatformProxyCfProperties = IncomingRequestCfProperties;
+
 /**
  * Result of the `getPlatformProxy` utility
  */
 export type PlatformProxy<
 	Env = Record<string, unknown>,
-	CfProperties extends Record<string, unknown> = IncomingRequestCfProperties,
+	CfProperties extends Record<string, unknown> = PlatformProxyCfProperties,
 > = {
 	/**
 	 * Environment object containing the various Cloudflare bindings
@@ -167,7 +170,7 @@ export type PlatformProxy<
  */
 export async function getPlatformProxy<
 	Env = Record<string, unknown>,
-	CfProperties extends Record<string, unknown> = IncomingRequestCfProperties,
+	CfProperties extends Record<string, unknown> = PlatformProxyCfProperties,
 >(
 	options: GetPlatformProxyOptions = {}
 ): Promise<PlatformProxy<Env, CfProperties>> {
@@ -202,19 +205,30 @@ export async function getPlatformProxy<
 		).session;
 	}
 
-	const miniflareOptions = await getMiniflareOptionsFromConfig({
-		config,
-		options,
-		remoteProxyConnectionString:
-			remoteProxySession?.remoteProxyConnectionString,
-	});
+	let mf: Miniflare | undefined;
+	let bindings: Env;
+	let cf: Record<string, unknown>;
+	try {
+		const miniflareOptions = await getMiniflareOptionsFromConfig({
+			config,
+			options,
+			remoteProxyConnectionString:
+				remoteProxySession?.remoteProxyConnectionString,
+		});
 
-	const mf = new Miniflare(convertV4MiniflareOptions(miniflareOptions));
+		mf = new Miniflare(convertV4MiniflareOptions(miniflareOptions));
 
-	const bindings: Env = await mf.getBindings();
+		bindings = await mf.getBindings();
 
-	const cf = await mf.getCf();
-	deepFreeze(cf);
+		cf = await mf.getCf();
+		deepFreeze(cf);
+	} catch (error) {
+		// The caller only gets `dispose` on success, so release anything
+		// already started (the remote proxy session keeps Node alive).
+		await Promise.allSettled([remoteProxySession?.dispose(), mf?.dispose()]);
+		throw error;
+	}
+	const miniflare = mf;
 
 	return {
 		env: bindings,
@@ -223,7 +237,7 @@ export async function getPlatformProxy<
 		caches: new CacheStorage(),
 		dispose: async () => {
 			await remoteProxySession?.dispose();
-			await mf.dispose();
+			await miniflare.dispose();
 		},
 	};
 }

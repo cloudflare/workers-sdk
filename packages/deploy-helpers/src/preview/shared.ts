@@ -1,6 +1,7 @@
 import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import {
+	describeFederatedCredential,
 	getCIOverrideName,
 	getWorkersCIBranchName,
 	UserError,
@@ -433,13 +434,15 @@ export function getBindingValue(binding: Binding): string {
 		case "realtimekit":
 			return String(binding.app_id ?? "");
 		case "ratelimit":
-			return String(binding.namespace_id ?? "");
+			return `${binding.namespace_id ?? ""}${binding.scope ? ", global" : ""}`;
 		case "vpc_service":
 			return String(binding.service_id ?? "");
 		case "oidc_token":
 			return binding.alg
 				? `${binding.audience}, ${binding.alg}`
 				: String(binding.audience ?? "");
+		case "federated_credential":
+			return describeFederatedCredential(binding);
 		case "send_email":
 			return String(binding.destination_address ?? "");
 		default:
@@ -680,6 +683,7 @@ function extractBindings(
 			type: "ratelimit",
 			namespace_id: ratelimit.namespace_id,
 			simple: ratelimit.simple,
+			...(ratelimit.scope ? { scope: ratelimit.scope } : {}),
 		};
 	}
 
@@ -697,6 +701,15 @@ function extractBindings(
 			audience: token.audience,
 			...(token.alg !== undefined && { alg: token.alg }),
 		};
+	}
+
+	// `remote` only applies to local development, and the API refuses it.
+	for (const {
+		binding,
+		remote: _remote,
+		...credential
+	} of previews?.federated_credentials ?? []) {
+		env[binding] = { type: "federated_credential", ...credential };
 	}
 
 	if (previews?.browser) {
@@ -721,6 +734,10 @@ function extractBindings(
 
 	if (previews?.media) {
 		env[previews.media.binding] = { type: "media" };
+	}
+
+	if (previews?.otlp) {
+		env[previews.otlp.binding] = { type: "otlp" };
 	}
 
 	if (previews?.version_metadata) {

@@ -1,0 +1,15 @@
+{
+	"defaultSeconds": 9,
+	"seconds": {
+		"dev-registry": 100,
+		"vitest-plugin-examples": 91,
+		"entrypoints-rpc-tests": 80,
+		"worker-logs": 58,
+		"get-platform-proxy": 41,
+		"create-test-server-example": 33,
+		"workflow": 27,
+		"pages-workerjs-app": 26,
+		"node-env": 23,
+		"browser-run": 23
+	}
+}

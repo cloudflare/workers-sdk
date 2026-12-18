@@ -1113,7 +1113,25 @@ describe("wrangler deploy with containers", () => {
 			Current Version ID: Galaxy-Class"
 		`);
 		expect(std.err).toMatchInlineSnapshot(`""`);
-		expect(std.warn).toMatchInlineSnapshot(`""`);
+		expect(std.warn).toMatchInlineSnapshot(`
+			"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mDEPRECATED: Legacy container scheduling[0m
+
+
+			  \`wrangler deploy\` detected deprecated scheduling in your configuration:
+			    - my-container (class: ExampleDurableObject)
+
+			  The default scheduling policy is assumed when no policy is specified.
+
+			  Migrate to Durable Object scheduling. Existing applications need
+			  code changes and a replacement application; changing the setting alone will
+			  not migrate them.
+
+			  This warning does not block deployment.
+			  Migration guide:
+			  [4mhttps://developers.cloudflare.com/containers/guides/migrate-to-durable-object-scheduling-policy/[0m
+
+			"
+		`);
 		expect(cliStd.stdout).toMatchInlineSnapshot(`
 			"╭ Deploy a container application deploy changes to your application
 			│
@@ -1146,6 +1164,53 @@ describe("wrangler deploy with containers", () => {
 			"
 		`);
 	});
+
+	it.for([
+		{ jurisdiction: "eu" as const, registry: "eu.registry.cloudflare.com" },
+		{
+			jurisdiction: "fedramp" as const,
+			registry: "frm.registry.cloudflare.com",
+		},
+		{ jurisdiction: "us" as const, registry: "us.registry.cloudflare.com" },
+	])(
+		"pushes a Dockerfile image to $registry for constraints.jurisdiction $jurisdiction",
+		async ({ jurisdiction, registry }, { expect }) => {
+			mockGetVersion("Galaxy-Class");
+			setupDockerMocks(
+				expect,
+				"my-container",
+				"Galaxy",
+				undefined,
+				undefined,
+				registry
+			);
+			writeWranglerConfig({
+				...DEFAULT_DURABLE_OBJECTS,
+				containers: [
+					{
+						...DEFAULT_CONTAINER_FROM_DOCKERFILE,
+						constraints: { jurisdiction },
+					},
+				],
+			});
+			mockGetApplications([]);
+			fs.writeFileSync("./Dockerfile", "FROM scratch");
+			mockGenerateImageRegistryCredentials(expect, registry);
+			mockCreateApplication(expect, {
+				name: "my-container",
+				configuration: {
+					image: `${registry}/some-account-id/my-container@sha256:${"a".repeat(64)}`,
+				},
+			});
+
+			await runWrangler("deploy index.js");
+
+			expect(std.out).toContain(
+				`Image does not exist remotely, pushing: ${registry}/some-account-id/my-container:Galaxy`
+			);
+			expect(std.err).toMatchInlineSnapshot(`""`);
+		}
+	);
 
 	it("cleans up built container images when Worker upload fails", async ({
 		expect,
@@ -1298,7 +1363,25 @@ describe("wrangler deploy with containers", () => {
 			Current Version ID: Galaxy-Class"
 		`);
 		expect(std.err).toMatchInlineSnapshot(`""`);
-		expect(std.warn).toMatchInlineSnapshot(`""`);
+		expect(std.warn).toMatchInlineSnapshot(`
+			"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mDEPRECATED: Legacy container scheduling[0m
+
+
+			  \`wrangler deploy\` detected deprecated scheduling in your configuration:
+			    - my-container (class: ExampleDurableObject)
+
+			  The default scheduling policy is assumed when no policy is specified.
+
+			  Migrate to Durable Object scheduling. Existing applications need
+			  code changes and a replacement application; changing the setting alone will
+			  not migrate them.
+
+			  This warning does not block deployment.
+			  Migration guide:
+			  [4mhttps://developers.cloudflare.com/containers/guides/migrate-to-durable-object-scheduling-policy/[0m
+
+			"
+		`);
 		expect(cliStd.stdout).toMatchInlineSnapshot(`
 			"╭ Deploy a container application deploy changes to your application
 			│
@@ -1395,6 +1478,23 @@ describe("wrangler deploy with containers", () => {
 
 			    - "containers.configuration" is deprecated. Use top level "containers" fields instead.
 			  "configuration.image" should be "image", limits should be set via "instance_type".
+
+
+			[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mDEPRECATED: Legacy container scheduling[0m
+
+
+			  \`wrangler deploy\` detected deprecated scheduling in your configuration:
+			    - my-container (class: ExampleDurableObject)
+
+			  The default scheduling policy is assumed when no policy is specified.
+
+			  Migrate to Durable Object scheduling. Existing applications need
+			  code changes and a replacement application; changing the setting alone will
+			  not migrate them.
+
+			  This warning does not block deployment.
+			  Migration guide:
+			  [4mhttps://developers.cloudflare.com/containers/guides/migrate-to-durable-object-scheduling-policy/[0m
 
 			"
 		`);
@@ -1493,8 +1593,26 @@ describe("wrangler deploy with containers", () => {
 			  https://test-name.test-sub-domain.workers.dev
 			Current Version ID: Galaxy-Class"
 		`);
-		// no deprecation warnings should show up on this run
-		expect(std.warn).toMatchInlineSnapshot(`""`);
+		// Only the legacy scheduling deprecation warning should show up on this run.
+		expect(std.warn).toMatchInlineSnapshot(`
+			"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mDEPRECATED: Legacy container scheduling[0m
+
+
+			  \`wrangler deploy\` detected deprecated scheduling in your configuration:
+			    - my-container (class: ExampleDurableObject)
+
+			  The default scheduling policy is assumed when no policy is specified.
+
+			  Migrate to Durable Object scheduling. Existing applications need
+			  code changes and a replacement application; changing the setting alone will
+			  not migrate them.
+
+			  This warning does not block deployment.
+			  Migration guide:
+			  [4mhttps://developers.cloudflare.com/containers/guides/migrate-to-durable-object-scheduling-policy/[0m
+
+			"
+		`);
 		expect(std.err).toMatchInlineSnapshot(`""`);
 
 		expect(cliStd.stdout).toMatchInlineSnapshot(`
@@ -1608,7 +1726,25 @@ describe("wrangler deploy with containers", () => {
 			`);
 
 		expect(std.err).toMatchInlineSnapshot(`""`);
-		expect(std.warn).toMatchInlineSnapshot(`""`);
+		expect(std.warn).toMatchInlineSnapshot(`
+			"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mDEPRECATED: Legacy container scheduling[0m
+
+
+			  \`wrangler deploy\` detected deprecated scheduling in your configuration:
+			    - my-container (class: ExampleDurableObject)
+
+			  The default scheduling policy is assumed when no policy is specified.
+
+			  Migrate to Durable Object scheduling. Existing applications need
+			  code changes and a replacement application; changing the setting alone will
+			  not migrate them.
+
+			  This warning does not block deployment.
+			  Migration guide:
+			  [4mhttps://developers.cloudflare.com/containers/guides/migrate-to-durable-object-scheduling-policy/[0m
+
+			"
+		`);
 	});
 
 	it("should resolve dockerfile path relative to wrangler config path", async ({
@@ -1677,7 +1813,25 @@ describe("wrangler deploy with containers", () => {
 		`);
 
 		expect(std.err).toMatchInlineSnapshot(`""`);
-		expect(std.warn).toMatchInlineSnapshot(`""`);
+		expect(std.warn).toMatchInlineSnapshot(`
+			"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mDEPRECATED: Legacy container scheduling[0m
+
+
+			  \`wrangler deploy\` detected deprecated scheduling in your configuration:
+			    - my-container (class: ExampleDurableObject)
+
+			  The default scheduling policy is assumed when no policy is specified.
+
+			  Migrate to Durable Object scheduling. Existing applications need
+			  code changes and a replacement application; changing the setting alone will
+			  not migrate them.
+
+			  This warning does not block deployment.
+			  Migration guide:
+			  [4mhttps://developers.cloudflare.com/containers/guides/migrate-to-durable-object-scheduling-policy/[0m
+
+			"
+		`);
 	});
 
 	it("should be able to redeploy an existing application ", async ({
@@ -1741,7 +1895,25 @@ describe("wrangler deploy with containers", () => {
 		await runWrangler("deploy index.js");
 
 		expect(std.err).toMatchInlineSnapshot(`""`);
-		expect(std.warn).toMatchInlineSnapshot(`""`);
+		expect(std.warn).toMatchInlineSnapshot(`
+			"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mDEPRECATED: Legacy container scheduling[0m
+
+
+			  \`wrangler deploy\` detected deprecated scheduling in your configuration:
+			    - my-container (class: ExampleDurableObject)
+
+			  The default scheduling policy is assumed when no policy is specified.
+
+			  Migrate to Durable Object scheduling. Existing applications need
+			  code changes and a replacement application; changing the setting alone will
+			  not migrate them.
+
+			  This warning does not block deployment.
+			  Migration guide:
+			  [4mhttps://developers.cloudflare.com/containers/guides/migrate-to-durable-object-scheduling-policy/[0m
+
+			"
+		`);
 		expect(cliStd.stdout).toMatchInlineSnapshot(`
 			"╭ Deploy a container application deploy changes to your application
 			│
@@ -1994,7 +2166,25 @@ describe("wrangler deploy with containers", () => {
 		await runWrangler("deploy index.js");
 
 		expect(std.err).toMatchInlineSnapshot(`""`);
-		expect(std.warn).toMatchInlineSnapshot(`""`);
+		expect(std.warn).toMatchInlineSnapshot(`
+			"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mDEPRECATED: Legacy container scheduling[0m
+
+
+			  \`wrangler deploy\` detected deprecated scheduling in your configuration:
+			    - my-container (class: ExampleDurableObject)
+
+			  The default scheduling policy is assumed when no policy is specified.
+
+			  Migrate to Durable Object scheduling. Existing applications need
+			  code changes and a replacement application; changing the setting alone will
+			  not migrate them.
+
+			  This warning does not block deployment.
+			  Migration guide:
+			  [4mhttps://developers.cloudflare.com/containers/guides/migrate-to-durable-object-scheduling-policy/[0m
+
+			"
+		`);
 		expect(cliStd.stdout).toMatchInlineSnapshot(`
 			"╭ Deploy a container application deploy changes to your application
 			│
@@ -3551,7 +3741,25 @@ describe("wrangler deploy with containers", () => {
 			"
 		`);
 		expect(std.err).toMatchInlineSnapshot(`""`);
-		expect(std.warn).toMatchInlineSnapshot(`""`);
+		expect(std.warn).toMatchInlineSnapshot(`
+			"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mDEPRECATED: Legacy container scheduling[0m
+
+
+			  \`wrangler deploy\` detected deprecated scheduling in your configuration:
+			    - my-container (class: ExampleDurableObject)
+
+			  The default scheduling policy is assumed when no policy is specified.
+
+			  Migrate to Durable Object scheduling. Existing applications need
+			  code changes and a replacement application; changing the setting alone will
+			  not migrate them.
+
+			  This warning does not block deployment.
+			  Migration guide:
+			  [4mhttps://developers.cloudflare.com/containers/guides/migrate-to-durable-object-scheduling-policy/[0m
+
+			"
+		`);
 	});
 
 	it("should use digest when an existing tagged image already exists remotely", async ({
@@ -3676,7 +3884,25 @@ describe("wrangler deploy with containers", () => {
 			"
 		`);
 		expect(std.err).toMatchInlineSnapshot(`""`);
-		expect(std.warn).toMatchInlineSnapshot(`""`);
+		expect(std.warn).toMatchInlineSnapshot(`
+			"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mDEPRECATED: Legacy container scheduling[0m
+
+
+			  \`wrangler deploy\` detected deprecated scheduling in your configuration:
+			    - my-container (class: ExampleDurableObject)
+
+			  The default scheduling policy is assumed when no policy is specified.
+
+			  Migrate to Durable Object scheduling. Existing applications need
+			  code changes and a replacement application; changing the setting alone will
+			  not migrate them.
+
+			  This warning does not block deployment.
+			  Migration guide:
+			  [4mhttps://developers.cloudflare.com/containers/guides/migrate-to-durable-object-scheduling-policy/[0m
+
+			"
+		`);
 	});
 
 	it("should enable ssh when provided for new container", async ({
@@ -3727,7 +3953,25 @@ describe("wrangler deploy with containers", () => {
 
 		await runWrangler("deploy index.js");
 
-		expect(std.warn).toBe("");
+		expect(std.warn).toMatchInlineSnapshot(`
+			"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mDEPRECATED: Legacy container scheduling[0m
+
+
+			  \`wrangler deploy\` detected deprecated scheduling in your configuration:
+			    - my-container (class: ExampleDurableObject)
+
+			  The default scheduling policy is assumed when no policy is specified.
+
+			  Migrate to Durable Object scheduling. Existing applications need
+			  code changes and a replacement application; changing the setting alone will
+			  not migrate them.
+
+			  This warning does not block deployment.
+			  Migration guide:
+			  [4mhttps://developers.cloudflare.com/containers/guides/migrate-to-durable-object-scheduling-policy/[0m
+
+			"
+		`);
 		expect(std.err).toBe("");
 
 		expect(cliStd.stdout).toMatchInlineSnapshot(`
@@ -3837,7 +4081,25 @@ describe("wrangler deploy with containers", () => {
 
 		await runWrangler("deploy index.js");
 
-		expect(std.warn).toMatchInlineSnapshot(`""`);
+		expect(std.warn).toMatchInlineSnapshot(`
+			"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mDEPRECATED: Legacy container scheduling[0m
+
+
+			  \`wrangler deploy\` detected deprecated scheduling in your configuration:
+			    - my-container (class: ExampleDurableObject)
+
+			  The default scheduling policy is assumed when no policy is specified.
+
+			  Migrate to Durable Object scheduling. Existing applications need
+			  code changes and a replacement application; changing the setting alone will
+			  not migrate them.
+
+			  This warning does not block deployment.
+			  Migration guide:
+			  [4mhttps://developers.cloudflare.com/containers/guides/migrate-to-durable-object-scheduling-policy/[0m
+
+			"
+		`);
 		expect(std.err).toMatchInlineSnapshot(`""`);
 
 		expect(cliStd.stdout).toMatchInlineSnapshot(`
@@ -3906,7 +4168,25 @@ describe("wrangler deploy with containers", () => {
 
 		await runWrangler("deploy index.js --config ./wrangler.jsonc");
 
-		expect(std.warn).toBe("");
+		expect(std.warn).toMatchInlineSnapshot(`
+			"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mDEPRECATED: Legacy container scheduling[0m
+
+
+			  \`wrangler deploy\` detected deprecated scheduling in your configuration:
+			    - my-container (class: ExampleDurableObject)
+
+			  The default scheduling policy is assumed when no policy is specified.
+
+			  Migrate to Durable Object scheduling. Existing applications need
+			  code changes and a replacement application; changing the setting alone will
+			  not migrate them.
+
+			  This warning does not block deployment.
+			  Migration guide:
+			  [4mhttps://developers.cloudflare.com/containers/guides/migrate-to-durable-object-scheduling-policy/[0m
+
+			"
+		`);
 		expect(std.err).toBe("");
 	});
 
@@ -4038,7 +4318,25 @@ describe("wrangler deploy with containers", () => {
 				Current Version ID: Galaxy-Class"
 			`);
 			expect(std.err).toMatchInlineSnapshot(`""`);
-			expect(std.warn).toMatchInlineSnapshot(`""`);
+			expect(std.warn).toMatchInlineSnapshot(`
+				"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mDEPRECATED: Legacy container scheduling[0m
+
+
+				  \`wrangler deploy\` detected deprecated scheduling in your configuration:
+				    - my-container (class: ExampleDurableObject)
+
+				  The default scheduling policy is assumed when no policy is specified.
+
+				  Migrate to Durable Object scheduling. Existing applications need
+				  code changes and a replacement application; changing the setting alone will
+				  not migrate them.
+
+				  This warning does not block deployment.
+				  Migration guide:
+				  [4mhttps://developers.cloudflare.com/containers/guides/migrate-to-durable-object-scheduling-policy/[0m
+
+				"
+			`);
 			expect(cliStd.stdout).toMatchInlineSnapshot(`
 				"╭ Deploy a container application deploy changes to your application
 				│
@@ -4204,18 +4502,35 @@ describe("wrangler deploy with containers", () => {
 			await runWrangler("deploy index.js");
 
 			expect(std.err).toMatchInlineSnapshot(`""`);
-			expect(std.warn).toMatchInlineSnapshot(`""`);
+			expect(std.warn).toMatchInlineSnapshot(`
+				"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mDEPRECATED: Legacy container scheduling[0m
+
+
+				  \`wrangler deploy\` detected deprecated scheduling in your configuration:
+				    - my-container (class: ExampleDurableObject)
+
+				  The default scheduling policy is assumed when no policy is specified.
+
+				  Migrate to Durable Object scheduling. Existing applications need
+				  code changes and a replacement application; changing the setting alone will
+				  not migrate them.
+
+				  This warning does not block deployment.
+				  Migration guide:
+				  [4mhttps://developers.cloudflare.com/containers/guides/migrate-to-durable-object-scheduling-policy/[0m
+
+				"
+			`);
 			expect(cliStd.stdout).toContain("NEW my-container");
 			expect(cliStd.stdout).toContain(
 				"SUCCESS  Created application my-container"
 			);
 		});
 
-		it.for(["populated", "empty"] as const)(
+		it.for(["populated", "fedramp", "empty"] as const)(
 			"deploys a name-only managed Container export with %s images",
 			async (imageMap, { expect }) => {
-				const image =
-					"registry.cloudflare.com/some-account-id/app@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+				const image = `${imageMap === "fedramp" ? "frm." : ""}registry.cloudflare.com/some-account-id/app@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`;
 				const imageRefs: Record<string, string> =
 					imageMap === "empty" ? {} : { app: image };
 				const namespaceId = "14758f1afd44c09b7992073ccf00b43d";
@@ -4237,7 +4552,16 @@ describe("wrangler deploy with containers", () => {
 								{ name: "laptop", public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1" },
 							],
 							unsafe: { configuration: { experimental_flags: ["test-flag"] } },
-							...(imageMap === "populated" && { images: { app: { image } } }),
+							...(imageMap !== "empty" && {
+								images: {
+									app: {
+										image,
+										...(imageMap === "fedramp" && {
+											jurisdictions: ["fedramp" as const],
+										}),
+									},
+								},
+							}),
 						},
 					],
 					exports,
@@ -4253,7 +4577,7 @@ describe("wrangler deploy with containers", () => {
 						{
 							name: "managed-app",
 							class_name: "Sandbox",
-							...(imageMap === "populated" && { images: imageRefs }),
+							...(imageMap !== "empty" && { images: imageRefs }),
 						},
 					],
 					expectedExports: exports,
@@ -4462,7 +4786,25 @@ describe("wrangler deploy with containers", () => {
 			await runWrangler("deploy index.js");
 
 			expect(std.err).toMatchInlineSnapshot(`""`);
-			expect(std.warn).toMatchInlineSnapshot(`""`);
+			expect(std.warn).toMatchInlineSnapshot(`
+				"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mDEPRECATED: Legacy container scheduling[0m
+
+
+				  \`wrangler deploy\` detected deprecated scheduling in your configuration:
+				    - my-container (class: ExampleDurableObject)
+
+				  The default scheduling policy is assumed when no policy is specified.
+
+				  Migrate to Durable Object scheduling. Existing applications need
+				  code changes and a replacement application; changing the setting alone will
+				  not migrate them.
+
+				  This warning does not block deployment.
+				  Migration guide:
+				  [4mhttps://developers.cloudflare.com/containers/guides/migrate-to-durable-object-scheduling-policy/[0m
+
+				"
+			`);
 			expect(cliStd.stdout).toMatchInlineSnapshot(`
 				"╭ Deploy a container application deploy changes to your application
 				│
@@ -4639,7 +4981,7 @@ describe("wrangler deploy with containers and dispatch namespace", () => {
 		msw.use(...mswListNewDeploymentsLatestFull);
 		msw.use(
 			http.get(
-				`*/accounts/:accountId/workers/scripts/:scriptName/secrets`,
+				`*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/secrets`,
 				() => HttpResponse.json(createFetchResult([])),
 				{ once: false }
 			)
@@ -5048,7 +5390,8 @@ function createDockerMockChain(
 	containerName: string,
 	tag: string,
 	dockerfilePath?: string,
-	buildContext?: string
+	buildContext?: string,
+	registry = getCloudflareContainerRegistry()
 ) {
 	const localTag = TEST_CONTAINER_BUILD_TAG;
 	const mocks = [
@@ -5070,13 +5413,14 @@ function createDockerMockChain(
 			containerName,
 			"some-account-id/" + containerName,
 			localTag,
-			tag
+			tag,
+			registry
 		),
-		mockDockerPush(expect, "some-account-id/" + containerName, tag),
+		mockDockerPush(expect, "some-account-id/" + containerName, tag, registry),
 		mockDockerImageInspectDigestsForImage(
 			expect,
-			`${getCloudflareContainerRegistry()}/some-account-id/${containerName}:${tag}`,
-			`${getCloudflareContainerRegistry()}/some-account-id/${containerName}@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`
+			`${registry}/some-account-id/${containerName}:${tag}`,
+			`${registry}/some-account-id/${containerName}@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`
 		),
 		mockDockerImageDelete(expect, containerName, localTag),
 	];
@@ -5089,14 +5433,16 @@ function setupDockerMocks(
 	containerName: string,
 	tag: string,
 	dockerfilePath?: string,
-	buildContext?: string
+	buildContext?: string,
+	registry?: string
 ) {
 	const mocks = createDockerMockChain(
 		expect,
 		containerName,
 		tag,
 		dockerfilePath,
-		buildContext
+		buildContext,
+		registry
 	);
 
 	// Clear any existing mock state
@@ -5400,10 +5746,13 @@ function mockTrackApplicationRollout() {
 	return rolloutSpy;
 }
 
-function mockGenerateImageRegistryCredentials(expect: ExpectStatic) {
+function mockGenerateImageRegistryCredentials(
+	expect: ExpectStatic,
+	registry = getCloudflareContainerRegistry()
+) {
 	msw.use(
 		http.post(
-			`*/registries/${getCloudflareContainerRegistry()}/credentials`,
+			`*/registries/${registry}/credentials`,
 			async ({ request }) => {
 				const json =
 					(await request.json()) as ImageRegistryCredentialsConfiguration;
@@ -5413,7 +5762,7 @@ function mockGenerateImageRegistryCredentials(expect: ExpectStatic) {
 					success: true,
 					result: {
 						account_id: "some-account-id",
-						registry_host: getCloudflareContainerRegistry(),
+						registry_host: registry,
 						username: "v1",
 						password: "mockpassword",
 					} as AccountRegistryToken,
@@ -5679,14 +6028,12 @@ function mockDockerLogin(expect: ExpectStatic, expectedPassword: string) {
 function mockDockerPush(
 	expect: ExpectStatic,
 	containerName: string,
-	tag: string
+	tag: string,
+	registry = getCloudflareContainerRegistry()
 ) {
 	return (cmd: string, args: readonly string[]) => {
 		expect(cmd).toBe("/usr/bin/docker");
-		expect(args).toEqual([
-			"push",
-			`${getCloudflareContainerRegistry()}/${containerName}:${tag}`,
-		]);
+		expect(args).toEqual(["push", `${registry}/${containerName}:${tag}`]);
 		return defaultChildProcess();
 	};
 }
@@ -5696,14 +6043,15 @@ function mockDockerTag(
 	from: string,
 	to: string,
 	fromTag: string,
-	toTag: string = fromTag
+	toTag: string = fromTag,
+	registry = getCloudflareContainerRegistry()
 ) {
 	return (cmd: string, args: readonly string[]) => {
 		expect(cmd).toBe("/usr/bin/docker");
 		expect(args).toEqual([
 			"tag",
 			`${from}:${fromTag}`,
-			`${getCloudflareContainerRegistry()}/${to}:${toTag}`,
+			`${registry}/${to}:${toTag}`,
 		]);
 		return defaultChildProcess();
 	};

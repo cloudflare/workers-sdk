@@ -51,8 +51,103 @@ process.on = function (eventName, listener) {
 	});
 }
 
+/**
+ * Runs `bin/wrangler.js deploy --dry-run <secretsFileArg>` from Bash, with a
+ * stand-in CLI that prints the secrets file it was given.
+ *
+ * On macOS, Node spawns child processes with `POSIX_SPAWN_CLOEXEC_DEFAULT`, so a
+ * child receives only the file descriptors listed in its `stdio` option. The
+ * launcher must therefore pass on the descriptor behind a `/dev/fd/<n>` path.
+ */
+async function runWranglerFromBash(
+	secretsFileArg: string
+): Promise<{ code: number | null; stdout: string; stderr: string }> {
+	mkdirSync("bin");
+	copyFileSync(wranglerBin, "bin/wrangler.js");
+	mkdirSync("wrangler-dist");
+	writeFileSync(
+		"wrangler-dist/cli.js",
+		`const fs = require("node:fs");
+const args = process.argv.slice(2);
+const secretsFile = args.includes("--secrets-file")
+	? args[args.indexOf("--secrets-file") + 1]
+	: args.find((arg) => arg.startsWith("--secrets-file=")).slice("--secrets-file=".length);
+try {
+	process.stdout.write(fs.readFileSync(secretsFile, "utf8"));
+} catch (e) {
+	process.stderr.write(\`Could not read file: \${secretsFile}\\n\${e.message}\\n\`);
+	process.exitCode = 1;
+}
+`
+	);
+	return new Promise((resolve, reject) => {
+		const child = spawn(
+			"bash",
+			[
+				"-c",
+				`"$0" "$1" deploy --dry-run ${secretsFileArg}`,
+				process.execPath,
+				path.resolve("bin/wrangler.js"),
+			],
+			{ stdio: ["ignore", "pipe", "pipe"] }
+		);
+		let stdout = "";
+		let stderr = "";
+		child.stdout.on("data", (chunk) => (stdout += chunk));
+		child.stderr.on("data", (chunk) => (stderr += chunk));
+		child.on("error", reject);
+		child.on("close", (code) => resolve({ code, stdout, stderr }));
+	});
+}
+
 describe("Wrangler executable", () => {
 	runInTempDir();
+
+	describe.skipIf(process.platform !== "darwin")(
+		"--secrets-file on macOS",
+		() => {
+			it("reads a regular file", async ({ expect }) => {
+				writeFileSync("secrets.env", "DUMMY_SECRET=value\n");
+
+				const result = await runWranglerFromBash("--secrets-file secrets.env");
+
+				expect(result).toEqual({
+					code: 0,
+					stdout: "DUMMY_SECRET=value\n",
+					stderr: "",
+				});
+			});
+
+			// https://github.com/cloudflare/workers-sdk/issues/16425
+			it("reads a /dev/fd path from Bash process substitution", async ({
+				expect,
+			}) => {
+				const result = await runWranglerFromBash(
+					`--secrets-file <(printf "DUMMY_SECRET=value\\n")`
+				);
+
+				expect(result).toEqual({
+					code: 0,
+					stdout: "DUMMY_SECRET=value\n",
+					stderr: "",
+				});
+			});
+
+			it("reads a /dev/fd path passed as --secrets-file=<path>", async ({
+				expect,
+			}) => {
+				const result = await runWranglerFromBash(
+					`--secrets-file=<(printf "DUMMY_SECRET=value\\n")`
+				);
+
+				expect(result).toEqual({
+					code: 0,
+					stdout: "DUMMY_SECRET=value\n",
+					stderr: "",
+				});
+			});
+		}
+	);
 
 	it("forwards SIGINT and exits with its shell status", async ({ expect }) => {
 		const result = await runWranglerWithSignal("SIGINT");

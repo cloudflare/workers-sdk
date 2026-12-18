@@ -25,8 +25,7 @@ export const EXTERNAL_DEPENDENCIES = [
 	// Wrangler depends on a pinned version of Miniflare.
 	"miniflare",
 
-	// @cloudflare/workers-types is an optional peer dependency of wrangler, so users can
-	// get the types by installing the package (to what version they prefer) themselves
+	// Wrangler's published declarations reference Workers Types directly.
 	"@cloudflare/workers-types",
 
 	// unenv must be external because it contains unenv/runtime code which needs to be resolved

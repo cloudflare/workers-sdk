@@ -110,8 +110,6 @@ export const installPackages = async (
 		// So let's just fix that up now by rewriting the package.json.
 		const pkgJsonPath = path.join(cwd, "package.json");
 		const pkgJson = parsePackageJSON(readFileSync(pkgJsonPath), pkgJsonPath);
-		const deps = config.dev ? pkgJson.devDependencies : pkgJson.dependencies;
-		assert(deps, "dependencies should be defined");
 		for (const pkg of packages) {
 			const versionMarker = pkg.lastIndexOf("@");
 			if (versionMarker > 0) {
@@ -119,6 +117,11 @@ export const installPackages = async (
 				const pkgName = pkg.slice(0, versionMarker);
 				const pkgVersion = pkg.slice(versionMarker + 1);
 				if (pkgVersion !== "latest") {
+					// Without `--save-dev`, npm still keeps an existing dev dependency in `devDependencies`
+					const deps = [pkgJson.dependencies, pkgJson.devDependencies].find(
+						(section) => section?.[pkgName] !== undefined
+					);
+					assert(deps, `${pkgName} should be in package.json`);
 					deps[pkgName] = pkgVersion;
 				}
 			}
@@ -158,18 +161,24 @@ function getWorkspaceInstallRootFlag(
 
 /**
  *  Installs the latest version of wrangler in the project directory if it isn't already.
+ *
+ * @param packageManager - The package manager to use for installation
+ * @param isWorkspaceRoot - Whether the project is the root of a workspace
+ * @param cwd - The project directory, defaults to the current working directory
  */
 export async function installWrangler(
 	packageManager: "npm" | "pnpm" | "yarn" | "bun" | "nub",
-	isWorkspaceRoot: boolean
+	isWorkspaceRoot: boolean,
+	cwd = process.cwd()
 ) {
 	const packages = [`wrangler@latest`] satisfies string[];
-	if (hasDependency("@cloudflare/workers-types")) {
+	if (hasDependency("@cloudflare/workers-types", cwd)) {
 		packages.push("@cloudflare/workers-types@latest");
 	}
 
 	// Even if Wrangler is already installed, make sure we install the latest version, as some framework CLIs are pinned to an older version
 	await installPackages(packageManager, packages, {
+		cwd,
 		dev: true,
 		isWorkspaceRoot,
 		startText: `Installing wrangler ${dim(
@@ -181,8 +190,8 @@ export async function installWrangler(
 	});
 }
 
-function hasDependency(packageName: string): boolean {
-	const pkgJsonPath = path.join(process.cwd(), "package.json");
+function hasDependency(packageName: string, projectPath: string): boolean {
+	const pkgJsonPath = path.join(projectPath, "package.json");
 	if (!existsSync(pkgJsonPath)) {
 		return false;
 	}

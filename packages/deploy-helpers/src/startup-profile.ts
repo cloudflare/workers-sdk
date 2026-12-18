@@ -313,6 +313,7 @@ type MiniflareBindingOptions = Pick<
 	| "kvNamespaces"
 	| "media"
 	| "mtlsCertificates"
+	| "otlp"
 	| "pipelines"
 	| "k2"
 	| "queueProducers"
@@ -366,6 +367,7 @@ async function convertWorkerBundleBindings(
 	let images: MiniflareBindingOption<"images"> | undefined;
 	const kvNamespaces: Record<string, { id: string }> = {};
 	let media: MiniflareBindingOption<"media"> | undefined;
+	let otlp: MiniflareBindingOption<"otlp"> | undefined;
 	const mtlsCertificates: MiniflareBindingOption<"mtlsCertificates"> = {};
 	const pipelines: Record<string, { stream: string } | { pipeline: string }> =
 		{};
@@ -473,6 +475,9 @@ async function convertWorkerBundleBindings(
 			case "media":
 				media = { binding: binding.name };
 				break;
+			case "otlp":
+				otlp = { binding: binding.name };
+				break;
 			case "send_email": {
 				const shared = {
 					name: binding.name,
@@ -572,6 +577,7 @@ async function convertWorkerBundleBindings(
 				workerLoaders[binding.name] = {};
 				break;
 			case "oidc_token":
+			case "federated_credential":
 				// There is no local OIDC token signer.
 				unsupportedBindings.push(binding);
 				break;
@@ -624,6 +630,7 @@ async function convertWorkerBundleBindings(
 			kvNamespaces,
 			media,
 			mtlsCertificates,
+			otlp,
 			pipelines,
 			k2,
 			queueProducers,

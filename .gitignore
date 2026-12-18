@@ -198,7 +198,6 @@ packages/miniflare/dist-types/
 fixtures/remix-pages-app/public/build
 fixtures/remix-pages-app/functions/\[\[path\]\].js
 
-tools/deployment-status.json
 
 .mf
 .tmp

@@ -62,6 +62,7 @@ export function addShortcuts(
 						workerConfig,
 						containers: ctx.resolvedPluginConfig.containers,
 					}),
+					containersDisabled: !ctx.resolvedPluginConfig.enableContainers,
 					warnIfNoBindings: true,
 					isMultiWorker: workerConfigs.length > 1,
 					name: workerConfig.name ?? "Your Worker",

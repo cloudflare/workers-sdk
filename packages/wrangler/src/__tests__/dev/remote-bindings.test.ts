@@ -431,6 +431,20 @@ describe("dev with remote bindings", { concurrent: false, retry: 2 }, () => {
 			],
 		},
 		{
+			name: "otlp",
+			config: {
+				otlp: { binding: "OTLP", remote: true },
+			},
+			expectedProxyWorkerBindings: {
+				OTLP: { remote: true, type: "otlp" },
+			},
+			expectedWorkerOptions: [
+				expect.objectContaining({
+					otlp: { binding: "OTLP", remoteProxyConnectionString },
+				}),
+			],
+		},
+		{
 			name: "r2 bucket",
 			config: {
 				r2_buckets: [
@@ -1051,7 +1065,6 @@ describe("dev with remote bindings", { concurrent: false, retry: 2 }, () => {
 			cliDisplayName: "Wrangler",
 			complianceRegion: undefined,
 			workerName: "worker",
-			lazy: false,
 		});
 		assert(auth);
 		expect(await unwrapHook(auth)).toEqual({
@@ -1097,7 +1110,6 @@ describe("dev with remote bindings", { concurrent: false, retry: 2 }, () => {
 			cliDisplayName: "Wrangler",
 			complianceRegion: undefined,
 			workerName: "worker",
-			lazy: false,
 		});
 		assert(auth2);
 		expect(await unwrapHook(auth2)).toEqual({

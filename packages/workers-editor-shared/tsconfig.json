@@ -15,6 +15,5 @@
 		"allowSyntheticDefaultImports": true,
 		"strict": true
 	},
-	"include": ["lib"],
-	"references": [{ "path": "./tsconfig.node.json" }]
+	"include": ["lib"]
 }

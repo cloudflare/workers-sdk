@@ -61,33 +61,33 @@ test("remote bindings sessions share auth by profile directory and profile", asy
 		warn: vi.fn(),
 		error: vi.fn(),
 	};
-	const first = getRemoteBindingsAuth(
-		"cf",
-		"/shared-project",
-		undefined,
-		logger
-	);
-	const second = getRemoteBindingsAuth(
-		"cf",
-		"/shared-project",
-		undefined,
-		logger
-	);
-	assert(typeof first.hook === "function");
-	assert(typeof second.hook === "function");
+	const first = getRemoteBindingsAuth({
+		target: "cf",
+		profileDir: "/shared-project",
+		accountId: undefined,
+		logger,
+	});
+	const second = getRemoteBindingsAuth({
+		target: "cf",
+		profileDir: "/shared-project",
+		accountId: undefined,
+		logger,
+	});
 
 	expect(createCfAuth).not.toHaveBeenCalled();
-	await Promise.all([first.hook(), second.hook()]);
+	await Promise.all([
+		first.hook({ complianceRegion: undefined }),
+		second.hook({ complianceRegion: undefined }),
+	]);
 	expect(createCfAuth).toHaveBeenCalledOnce();
 
-	const other = getRemoteBindingsAuth(
-		"cf",
-		"/other-project",
-		undefined,
-		logger
-	);
-	assert(typeof other.hook === "function");
-	await other.hook();
+	const other = getRemoteBindingsAuth({
+		target: "cf",
+		profileDir: "/other-project",
+		accountId: undefined,
+		logger,
+	});
+	await other.hook({ complianceRegion: undefined });
 	expect(createCfAuth).toHaveBeenCalledTimes(2);
 });
 
@@ -104,39 +104,36 @@ test("remote bindings sessions track the resolved profile", async ({
 		error: vi.fn(),
 	};
 	mocks.resolveProfile.mockReturnValueOnce("work");
-	const work = getRemoteBindingsAuth(
-		"cf",
-		"/profile-project",
-		undefined,
-		logger
-	);
+	const work = getRemoteBindingsAuth({
+		target: "cf",
+		profileDir: "/profile-project",
+		accountId: undefined,
+		logger,
+	});
 	mocks.resolveProfile.mockReturnValueOnce("personal");
-	const personal = getRemoteBindingsAuth(
-		"cf",
-		"/profile-project",
-		undefined,
-		logger
-	);
-	assert(typeof work.hook === "function");
-	assert(typeof personal.hook === "function");
+	const personal = getRemoteBindingsAuth({
+		target: "cf",
+		profileDir: "/profile-project",
+		accountId: undefined,
+		logger,
+	});
 
 	expect(personal.key).not.toBe(work.key);
-	await work.hook();
-	await personal.hook();
+	await work.hook({ complianceRegion: undefined });
+	await personal.hook({ complianceRegion: undefined });
 	expect(createCfAuth).toHaveBeenCalledTimes(2);
 	expect(mocks.cfAuth.setProfile).toHaveBeenNthCalledWith(1, "work");
 	expect(mocks.cfAuth.setProfile).toHaveBeenNthCalledWith(2, "personal");
 
 	mocks.resolveProfile.mockReturnValueOnce("work");
-	const workAgain = getRemoteBindingsAuth(
-		"cf",
-		"/profile-project",
-		undefined,
-		logger
-	);
-	assert(typeof workAgain.hook === "function");
+	const workAgain = getRemoteBindingsAuth({
+		target: "cf",
+		profileDir: "/profile-project",
+		accountId: undefined,
+		logger,
+	});
 	expect(workAgain.key).toBe(work.key);
-	await workAgain.hook();
+	await workAgain.hook({ complianceRegion: undefined });
 	expect(createCfAuth).toHaveBeenCalledTimes(2);
 });
 
@@ -151,9 +148,13 @@ test("account selection explains how to configure the account", async ({
 		warn: vi.fn(),
 		error: vi.fn(),
 	};
-	const auth = getRemoteBindingsAuth("cf", "/project", undefined, logger);
-	assert(typeof auth.hook === "function");
-	await auth.hook();
+	const auth = getRemoteBindingsAuth({
+		target: "cf",
+		profileDir: "/project",
+		accountId: undefined,
+		logger,
+	});
+	await auth.hook({ complianceRegion: undefined });
 	assert(mocks.authContext !== undefined);
 
 	await expect(
@@ -176,15 +177,14 @@ test("Wrangler configs use Wrangler credentials", async ({ expect }) => {
 		warn: vi.fn(),
 		error: vi.fn(),
 	};
-	const auth = getRemoteBindingsAuth(
-		"wrangler",
-		"/wrangler-project",
-		"configured-account",
-		logger
-	);
-	assert(typeof auth.hook === "function");
+	const auth = getRemoteBindingsAuth({
+		target: "wrangler",
+		profileDir: "/wrangler-project",
+		accountId: "configured-account",
+		logger,
+	});
 
-	await expect(auth.hook()).resolves.toEqual({
+	await expect(auth.hook({ complianceRegion: undefined })).resolves.toEqual({
 		accountId: "wrangler-account-id",
 		apiToken: { apiToken: "wrangler-token" },
 	});

@@ -43,6 +43,7 @@ const reorderableBindings = {
 	vpc_services: true,
 	vpc_networks: true,
 	oidc_tokens: true,
+	federated_credentials: true,
 
 	// Wrapper objects containing binding arrays
 	durable_objects: true,
@@ -60,6 +61,7 @@ const reorderableBindings = {
 	images: false,
 	stream: false,
 	media: false,
+	otlp: false,
 	version_metadata: false,
 	unsafe: false,
 	assets: false,
@@ -346,6 +348,19 @@ function removeRemoteConfigFieldFromBindings(normalizedConfig: Config): void {
 		);
 	}
 
+	if (normalizedConfig.oidc_tokens?.length) {
+		normalizedConfig.oidc_tokens = normalizedConfig.oidc_tokens.map(
+			({ remote: _, ...binding }) => binding
+		);
+	}
+
+	if (normalizedConfig.federated_credentials?.length) {
+		normalizedConfig.federated_credentials =
+			normalizedConfig.federated_credentials.map(
+				({ remote: _, ...binding }) => binding
+			);
+	}
+
 	const singleBindingFields = [
 		"browser",
 		"analytics",
@@ -353,6 +368,7 @@ function removeRemoteConfigFieldFromBindings(normalizedConfig: Config): void {
 		"images",
 		"stream",
 		"media",
+		"otlp",
 	] as const;
 	for (const singleBindingField of singleBindingFields) {
 		if (

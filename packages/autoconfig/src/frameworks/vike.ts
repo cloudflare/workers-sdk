@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { brandColor } from "@cloudflare/cli-shared-helpers/colors";
 import { installPackages } from "@cloudflare/cli-shared-helpers/packages";
@@ -8,6 +8,7 @@ import * as recast from "recast";
 import { Framework } from "./framework-class";
 import { isPackageInstalled } from "./utils/packages";
 import { installCloudflareVitePlugin } from "./utils/vite-plugin";
+import { WRANGLER_VITE_PLUGIN_VERSION_RANGE } from "./utils/vite-plugin-version";
 import type {
 	ConfigurationOptions,
 	ConfigurationResults,
@@ -58,6 +59,7 @@ export class Vike extends Framework {
 				packageManager: packageManager.type,
 				isWorkspaceRoot,
 				projectPath,
+				version: WRANGLER_VITE_PLUGIN_VERSION_RANGE,
 			});
 
 			addVikePhotonToConfigFile(projectPath);
@@ -85,7 +87,7 @@ function addVikePhotonToConfigFile(projectPath: string) {
 	const filePath = getConfigPath(projectPath);
 	let programNode: types.namedTypes.Program | undefined;
 
-	transformFile(filePath, {
+	const code = transformFile(filePath, {
 		visitProgram(n) {
 			programNode = n.node;
 			addVikePhotonImportToConfigFile(n);
@@ -96,6 +98,9 @@ function addVikePhotonToConfigFile(projectPath: string) {
 			return this.traverse(n);
 		},
 	});
+	if (code !== null) {
+		writeFileSync(filePath, code);
+	}
 }
 
 /** Name of the vike config property that needs to include vikePhoton */

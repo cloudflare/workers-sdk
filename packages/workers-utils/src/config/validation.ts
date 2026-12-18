@@ -4,8 +4,13 @@ import path from "node:path";
 import { isValidWorkflowName } from "@cloudflare/workflows-shared/src/lib/validators";
 import { dedent } from "ts-dedent";
 import {
+	getCloudflareApiEnvironmentFromEnv,
+	getCloudflareComplianceRegion,
+	getCloudflareContainerRegistries,
 	getCloudflareContainerRegistry,
+	getContainerImageRegistryConfigs,
 	getCloudflareEnv,
+	splitContainerImageRegistry,
 } from "../environment-variables/misc-variables";
 import { UserError } from "../errors";
 import { isDirectory } from "../fs-helpers";
@@ -16,7 +21,12 @@ import {
 	getDurableObjectExports,
 	isLiveDurableObjectExport,
 } from "./durable-object-exports";
-import { ARTIFACTS_EVENT_TYPES, WORKFLOW_JURISDICTIONS } from "./environment";
+import {
+	ARTIFACTS_EVENT_TYPES,
+	DURABLE_OBJECT_CONTAINER_IMAGE_JURISDICTIONS,
+	FEDERATED_CREDENTIAL_FIELDS,
+	WORKFLOW_JURISDICTIONS,
+} from "./environment";
 import { partitionExports } from "./exports";
 import {
 	all,
@@ -58,6 +68,7 @@ import type {
 	DispatchNamespaceOutbound,
 	DurableObjectExport,
 	Environment,
+	FederatedCredentialProvider,
 	Observability,
 	RawEnvironment,
 	Rule,
@@ -109,6 +120,7 @@ export type ConfigBindingFieldName =
 	| "images"
 	| "stream"
 	| "media"
+	| "otlp"
 	| "version_metadata"
 	| "unsafe"
 	| "vars"
@@ -128,7 +140,8 @@ export type ConfigBindingFieldName =
 	| "worker_loaders"
 	| "vpc_services"
 	| "vpc_networks"
-	| "oidc_tokens";
+	| "oidc_tokens"
+	| "federated_credentials";
 
 export const friendlyBindingNames: Record<ConfigBindingFieldName, string> = {
 	data_blobs: "Data Blob",
@@ -153,6 +166,7 @@ export const friendlyBindingNames: Record<ConfigBindingFieldName, string> = {
 	images: "Images",
 	stream: "Stream",
 	media: "Media",
+	otlp: "OTLP",
 	version_metadata: "Worker Version Metadata",
 	unsafe: "Unsafe Metadata",
 	vars: "Environment Variable",
@@ -173,6 +187,7 @@ export const friendlyBindingNames: Record<ConfigBindingFieldName, string> = {
 	vpc_services: "VPC Service",
 	vpc_networks: "VPC Network",
 	oidc_tokens: "OIDC Token",
+	federated_credentials: "Federated Credential",
 } as const;
 
 /**
@@ -180,9 +195,8 @@ export const friendlyBindingNames: Record<ConfigBindingFieldName, string> = {
  * These are mostly (but not always) non-plural versions of friendlyBindingNames
  */
 const bindingTypeFriendlyNames: Record<Binding["type"], string> = {
-	// The 3 binding types below are all rendered as "Environment Variable" to preserve existing behaviour (friendlyBindingNames.vars)
 	plain_text: "Environment Variable",
-	secret_text: "Environment Variable",
+	secret_text: "Secret",
 	json: "Environment Variable",
 	kv_namespace: "KV Namespace",
 	send_email: "Send Email",
@@ -223,7 +237,9 @@ const bindingTypeFriendlyNames: Record<Binding["type"], string> = {
 	vpc_service: "VPC Service",
 	vpc_network: "VPC Network",
 	oidc_token: "OIDC Token",
+	federated_credential: "Federated Credential",
 	media: "Media",
+	otlp: "OTLP",
 	assets: "Assets",
 	inherit: "Inherited",
 } as const;
@@ -331,6 +347,17 @@ export function normalizeAndValidateConfig(
 		// Remove the field so it is not also reported as an unexpected top-level field.
 		delete (rawConfig as Record<string, unknown>).legacy_env;
 	}
+
+	deprecated(
+		diagnostics,
+		rawConfig,
+		// @ts-expect-error Removed from the config type
+		"type",
+		`The "type" field was removed in Wrangler v4 and is no longer needed, so please remove it. Wrangler bundles JavaScript, TypeScript, JSX, and modules out of the box. For a custom build step, use \`build.command\` instead.`,
+		true,
+		"Removed",
+		"warning"
+	);
 
 	validateOptionalProperty(
 		diagnostics,
@@ -1552,6 +1579,17 @@ function normalizeAndValidateEnvironment(
 		"error"
 	);
 
+	deprecated(
+		diagnostics,
+		rawEnv,
+		// @ts-expect-error Removed from the config type
+		"zone_id",
+		`The "zone_id" field was removed in Wrangler v4, so please remove it. Wrangler infers each route's zone from its pattern. If a route needs an explicit zone (such as an SSL for SaaS wildcard route), set \`zone_id\` on that route instead, as \`{ pattern, zone_id }\`.`,
+		true,
+		"Removed",
+		"warning"
+	);
+
 	if (topLevelEnv === undefined || rawConfig?.unsafe === undefined) {
 		experimental(diagnostics, rawEnv, "unsafe");
 	}
@@ -2059,6 +2097,16 @@ function normalizeAndValidateEnvironment(
 			validateNamedSimpleBinding(envName),
 			undefined
 		),
+		otlp: notInheritable(
+			diagnostics,
+			topLevelEnv,
+			rawConfig,
+			rawEnv,
+			envName,
+			"otlp",
+			validateNamedSimpleBinding(envName),
+			undefined
+		),
 		pipelines: notInheritable(
 			diagnostics,
 			topLevelEnv,
@@ -2177,6 +2225,16 @@ function normalizeAndValidateEnvironment(
 			envName,
 			"oidc_tokens",
 			validateBindingArray(envName, validateOidcTokenBinding),
+			[]
+		),
+		federated_credentials: notInheritable(
+			diagnostics,
+			topLevelEnv,
+			rawConfig,
+			rawEnv,
+			envName,
+			"federated_credentials",
+			validateBindingArray(envName, validateFederatedCredentialBinding),
 			[]
 		),
 		version_metadata: notInheritable(
@@ -3919,8 +3977,10 @@ const validateUnsafeBinding: ValidatorFn = (diagnostics, field, value) => {
 			"realtimekit",
 			"vpc_network",
 			"oidc_token",
+			"federated_credential",
 			"stream",
 			"media",
+			"otlp",
 			"artifacts",
 		];
 
@@ -4225,23 +4285,28 @@ function validateDurableObjectContainerImages(
 			);
 			valid = false;
 		}
-		if (typeof image.image === "string" && image.image.length > 0) {
-			const registry = getCloudflareContainerRegistry(complianceConfig);
-			const prefix = `${registry}/`;
-			const reference = image.image.slice(prefix.length);
-			// Require an account/repository path and an immutable SHA-256 digest.
-			const digestReference = reference.match(
-				/^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)+@sha256:[a-f0-9]{64}$/
-			);
-			if (
-				!image.image.startsWith(prefix) ||
-				digestReference?.[0] !== reference
-			) {
-				diagnostics.errors.push(
-					`"${imageField}.image" must be a digest-pinned image in the managed registry, in the form "${registry}/<account-id>/<repository>@sha256:<64 lowercase hex characters>".`
-				);
-				valid = false;
-			}
+		const jurisdictions = validateDurableObjectContainerImageJurisdictions(
+			diagnostics,
+			`${imageField}.jurisdictions`,
+			image.jurisdictions,
+			complianceConfig
+		);
+		if (jurisdictions === false) {
+			valid = false;
+		}
+		if (
+			typeof image.image === "string" &&
+			image.image.length > 0 &&
+			jurisdictions !== false &&
+			!validateDurableObjectContainerPrebuiltImage(
+				diagnostics,
+				`${imageField}.image`,
+				image.image,
+				jurisdictions,
+				complianceConfig
+			)
+		) {
+			valid = false;
 		}
 
 		const isDockerfileBuild = hasDockerfile && !hasImage;
@@ -4276,6 +4341,7 @@ function validateDurableObjectContainerImages(
 			(property) =>
 				property !== "dockerfile" &&
 				property !== "image" &&
+				property !== "jurisdictions" &&
 				!(
 					isDockerfileBuild &&
 					(property === "build_context" || property === "build_vars")
@@ -4292,6 +4358,115 @@ function validateDurableObjectContainerImages(
 	}
 
 	return valid;
+}
+
+/**
+ * Check a Durable Object-managed Container image's optional `jurisdictions`.
+ *
+ * @returns The valid jurisdictions (or `undefined` when omitted), or `false`
+ * after reporting an error.
+ */
+function validateDurableObjectContainerImageJurisdictions(
+	diagnostics: Diagnostics,
+	field: string,
+	value: unknown,
+	complianceConfig: ComplianceConfig | undefined
+): string[] | undefined | false {
+	if (value === undefined) {
+		return undefined;
+	}
+	// FedRAMP High credentials can't reach the other jurisdictions' registries.
+	if (
+		getCloudflareComplianceRegion(complianceConfig ?? {}) === "fedramp_high"
+	) {
+		diagnostics.errors.push(
+			`"${field}" isn't supported in the FedRAMP High compliance region, where images use ${getCloudflareContainerRegistry(complianceConfig)}.`
+		);
+		return false;
+	}
+	// Staging has no jurisdictional registries yet.
+	if (getCloudflareApiEnvironmentFromEnv() === "staging") {
+		diagnostics.errors.push(`"${field}" cannot be used in staging yet.`);
+		return false;
+	}
+	if (
+		!Array.isArray(value) ||
+		value.length === 0 ||
+		!value.every((jurisdiction) =>
+			DURABLE_OBJECT_CONTAINER_IMAGE_JURISDICTIONS.some(
+				(valid) => valid === jurisdiction
+			)
+		)
+	) {
+		diagnostics.errors.push(
+			`"${field}" must be a non-empty array of jurisdictions. Supported jurisdictions: ${DURABLE_OBJECT_CONTAINER_IMAGE_JURISDICTIONS.map((jurisdiction) => `"${jurisdiction}"`).join(", ")}.`
+		);
+		return false;
+	}
+	if (new Set(value).size !== value.length) {
+		diagnostics.errors.push(
+			`"${field}" must not list a jurisdiction more than once.`
+		);
+		return false;
+	}
+	return value;
+}
+
+/**
+ * Check a Durable Object-managed Container's prebuilt image reference. It must
+ * be digest-pinned, and either have no registry host or be in one of the
+ * registries of the image's `jurisdictions`. Without `jurisdictions`, it may be
+ * in any managed registry.
+ *
+ * @returns Whether the reference is valid; errors are added to `diagnostics`.
+ */
+function validateDurableObjectContainerPrebuiltImage(
+	diagnostics: Diagnostics,
+	field: string,
+	image: string,
+	jurisdictions: string[] | undefined,
+	complianceConfig: ComplianceConfig | undefined
+): boolean {
+	const registryConfigs = getContainerImageRegistryConfigs(
+		complianceConfig ?? {},
+		jurisdictions
+	);
+	const registries = registryConfigs.map((registryConfig) =>
+		getCloudflareContainerRegistry(registryConfig)
+	);
+	const allowedRegistries =
+		jurisdictions === undefined
+			? getCloudflareContainerRegistries(complianceConfig)
+			: registries;
+	const { registry, path: reference } = splitContainerImageRegistry(image);
+	// Require an account/repository path and an immutable SHA-256 digest.
+	const isDigestReference =
+		/^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)+@sha256:[a-f0-9]{64}$/.test(
+			reference
+		);
+	if (
+		isDigestReference &&
+		(registry === undefined || allowedRegistries.includes(registry))
+	) {
+		return true;
+	}
+
+	const [onlyRegistryConfig] = registryConfigs;
+	if (registryConfigs.length === 1 && onlyRegistryConfig !== undefined) {
+		const [onlyRegistry] = registries;
+		const registryReason =
+			onlyRegistry === getCloudflareContainerRegistry(complianceConfig)
+				? ""
+				: ` Images in the "${onlyRegistryConfig.jurisdiction}" jurisdiction use the ${onlyRegistry} registry.`;
+		diagnostics.errors.push(
+			`"${field}" must be a digest-pinned image in the managed registry, in the form "${onlyRegistry}/<account-id>/<repository>@sha256:<64 lowercase hex characters>".${registryReason}`
+		);
+	} else {
+		diagnostics.errors.push(
+			`"${field}" must be a digest-pinned image in one of the managed registries of its jurisdictions (${registries.join(", ")}), in the form "<registry>/<account-id>/<repository>@sha256:<64 lowercase hex characters>", or without a registry host, in the form "<account-id>/<repository>@sha256:<64 lowercase hex characters>".`
+		);
+	}
+	return false;
 }
 
 function validateDurableObjectContainerUnsafe(
@@ -5705,11 +5880,134 @@ const validateOidcTokenBinding: ValidatorFn = (diagnostics, field, value) => {
 		isValid = false;
 	}
 
+	if (!isRemoteValid(value, field, diagnostics)) {
+		isValid = false;
+	}
+
 	validateAdditionalProperties(diagnostics, field, Object.keys(value), [
 		"binding",
 		"audience",
 		"alg",
+		"remote",
 	]);
+
+	return isValid;
+};
+
+const FEDERATED_CREDENTIAL_PROVIDERS = Object.keys(FEDERATED_CREDENTIAL_FIELDS);
+
+// Only the shape is checked here: the API validates each field's format, so
+// Wrangler doesn't reject values the API has since started accepting.
+const validateFederatedCredentialBinding: ValidatorFn = (
+	diagnostics,
+	field,
+	value
+) => {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) {
+		diagnostics.errors.push(
+			`"federated_credentials" bindings should be objects, but got ${JSON.stringify(
+				value
+			)}`
+		);
+		return false;
+	}
+	const entry = value as Record<string, unknown>;
+	const got = JSON.stringify(value);
+	let isValid = true;
+	if (!isRequiredProperty(entry, "binding", "string")) {
+		diagnostics.errors.push(
+			`"${field}" bindings should have a string "binding" field but got ${got}.`
+		);
+		isValid = false;
+	}
+	const providers = FEDERATED_CREDENTIAL_PROVIDERS.map((p) => `"${p}"`).join(
+		", "
+	);
+	if (!isRequiredProperty(entry, "provider", "string")) {
+		diagnostics.errors.push(
+			`"${field}" bindings must have a "provider" field: one of ${providers}, but got ${got}.`
+		);
+		return false;
+	}
+	const provider = entry.provider as string;
+	const fields = Object.hasOwn(FEDERATED_CREDENTIAL_FIELDS, provider)
+		? FEDERATED_CREDENTIAL_FIELDS[provider as FederatedCredentialProvider]
+		: undefined;
+	if (fields === undefined) {
+		diagnostics.errors.push(
+			`"${field}" bindings have an unsupported "provider" field "${provider}". Supported: ${providers}.`
+		);
+		return false;
+	}
+
+	// The API refuses another provider's fields, so they're errors, not warnings.
+	const known = new Set([
+		"binding",
+		"provider",
+		"audience",
+		// Only for local development: it isn't uploaded.
+		"remote",
+		...fields.required,
+		...fields.optional,
+	]);
+	const unknown = Object.keys(entry).filter((key) => !known.has(key));
+	if (unknown.length > 0) {
+		diagnostics.errors.push(
+			`"${field}" bindings with provider "${provider}" have unsupported fields: ${unknown.map((key) => `"${key}"`).join(", ")}.`
+		);
+		isValid = false;
+	}
+
+	for (const key of fields.required) {
+		if (!isRequiredProperty(entry, key, "string")) {
+			diagnostics.errors.push(
+				`"${field}" bindings with provider "${provider}" must have a string "${key}" field, but got ${got}.`
+			);
+			isValid = false;
+		}
+	}
+	for (const key of ["audience", ...fields.optional]) {
+		const isScopes = key === "scopes";
+		const valid = isScopes
+			? !hasProperty(entry, key) ||
+				(Array.isArray(entry.scopes) &&
+					entry.scopes.every((scope) => typeof scope === "string"))
+			: isOptionalProperty(entry, key, "string");
+		if (!valid) {
+			diagnostics.errors.push(
+				`"${field}" bindings with provider "${provider}" must have ${isScopes ? "an array of strings" : "a string"} for "${key}" if one is set, but got ${got}.`
+			);
+			isValid = false;
+		}
+	}
+
+	if (hasProperty(entry, "target_url")) {
+		// Cloud Run gets the service account's ID token for that service, not an access token.
+		if (
+			!hasProperty(entry, "service_account") ||
+			hasProperty(entry, "scopes") ||
+			hasProperty(entry, "subject")
+		) {
+			diagnostics.errors.push(
+				`"${field}" bindings that set "target_url" must also set "service_account", and can't set "scopes" or "subject", but got ${got}.`
+			);
+			isValid = false;
+		}
+	} else if (
+		// Domain-wide delegation acts through a service account, for the scopes a
+		// Workspace admin authorized for it.
+		hasProperty(entry, "subject") &&
+		!(hasProperty(entry, "service_account") && hasProperty(entry, "scopes"))
+	) {
+		diagnostics.errors.push(
+			`"${field}" bindings that set "subject" must also set "service_account" and "scopes", but got ${got}.`
+		);
+		isValid = false;
+	}
+
+	if (!isRemoteValid(entry, field, diagnostics)) {
+		isValid = false;
+	}
 
 	return isValid;
 };
@@ -6882,10 +7180,25 @@ const validateRateLimitBinding: ValidatorFn = (diagnostics, field, value) => {
 		);
 	}
 
+	// `scope: undefined` is treated like an omitted scope.
+	if (
+		hasProperty(value, "scope") &&
+		value.scope !== undefined &&
+		value.scope !== "global"
+	) {
+		diagnostics.errors.push(
+			`"${field}" bindings "scope" must be "global" but got ${JSON.stringify(
+				value.scope
+			)}.`
+		);
+		isValid = false;
+	}
+
 	validateAdditionalProperties(diagnostics, field, Object.keys(value), [
 		"name",
 		"namespace_id",
 		"simple",
+		"scope",
 	]);
 
 	return isValid;
@@ -6971,6 +7284,7 @@ const validatePreviewsConfig =
 				"images",
 				"stream",
 				"media",
+				"otlp",
 				"pipelines",
 				"k2",
 				"secrets_store_secrets",
@@ -6982,6 +7296,7 @@ const validatePreviewsConfig =
 				"ratelimits",
 				"vpc_services",
 				"oidc_tokens",
+				"federated_credentials",
 				"version_metadata",
 				"containers",
 				"logpush",
@@ -7233,6 +7548,16 @@ const validatePreviewsConfig =
 				) && isValid;
 		}
 
+		if (previews.otlp !== undefined) {
+			isValid =
+				validateNamedSimpleBinding(envName)(
+					diagnostics,
+					`${field}.otlp`,
+					previews.otlp,
+					undefined
+				) && isValid;
+		}
+
 		isValid =
 			validateBindingArray(envName, validatePipelineBinding)(
 				diagnostics,
@@ -7318,6 +7643,14 @@ const validatePreviewsConfig =
 				diagnostics,
 				`${field}.oidc_tokens`,
 				previews.oidc_tokens,
+				undefined
+			) && isValid;
+
+		isValid =
+			validateBindingArray(envName, validateFederatedCredentialBinding)(
+				diagnostics,
+				`${field}.federated_credentials`,
+				previews.federated_credentials,
 				undefined
 			) && isValid;
 

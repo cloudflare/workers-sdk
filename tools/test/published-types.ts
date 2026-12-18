@@ -9,21 +9,30 @@ import path from "node:path";
 import ts from "typescript";
 
 /**
- * Type-check a Worker project using a package's published declarations and
+ * Type-check a consumer project using a package's published declarations and
  * installed dependencies.
  *
  * @param consumerRoot - Absolute path to an empty temporary directory.
  * @param packageRoot - Absolute path to the workspace package.
  * @param buildDirectory - Directory containing the package's built output.
  * @param source - TypeScript source importing the package's public API.
+ * @param consumerOptions - Explicit ambient packages, libraries and module settings.
  * @returns Diagnostics in the consumer, package, and workspace dependencies.
  */
 export function checkPublishedTypes(
 	consumerRoot: string,
 	packageRoot: string,
 	buildDirectory: string,
-	source: string
+	source: string,
+	consumerOptions: Pick<
+		ts.CompilerOptions,
+		"types" | "lib" | "module" | "moduleResolution"
+	> = {}
 ): string[] {
+	const ambientTypes = consumerOptions.types ?? [
+		"node",
+		"@cloudflare/workers-types/experimental",
+	];
 	const manifest = JSON.parse(
 		readFileSync(path.join(packageRoot, "package.json"), "utf8")
 	) as {
@@ -51,7 +60,9 @@ export function checkPublishedTypes(
 		...Object.keys(manifest.dependencies ?? {}),
 		...Object.keys(manifest.peerDependencies ?? {}),
 		"@types/node",
-		"@cloudflare/workers-types",
+		...(ambientTypes.includes("@cloudflare/workers-types/experimental")
+			? ["@cloudflare/workers-types"]
+			: []),
 	])) {
 		const destination = path.join(consumerRoot, "node_modules", name);
 		mkdirSync(path.dirname(destination), { recursive: true });
@@ -69,11 +80,12 @@ export function checkPublishedTypes(
 	writeFileSync(consumer, source);
 	const options: ts.CompilerOptions = {
 		module: ts.ModuleKind.NodeNext,
+		...consumerOptions,
 		target: ts.ScriptTarget.ES2022,
 		strict: true,
 		skipLibCheck: false,
 		noEmit: true,
-		types: ["node", "@cloudflare/workers-types/experimental"],
+		types: ambientTypes,
 	};
 	const host = ts.createCompilerHost(options);
 	host.getCurrentDirectory = () => consumerRoot;

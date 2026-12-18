@@ -8,7 +8,7 @@ import { spinner } from "@cloudflare/cli-shared-helpers/interactive";
 import { transformFile } from "@cloudflare/shared-ast-primitives";
 import { runFrameworkGenerator } from "frameworks/index";
 import { loadTemplateSnippets } from "helpers/codemod";
-import { usesTypescript } from "helpers/files";
+import { usesTypescript, writeFile } from "helpers/files";
 import { detectPackageManager } from "helpers/packageManagers";
 import * as recast from "recast";
 import type { TemplateConfig } from "../../../src/templates";
@@ -49,7 +49,7 @@ const addBindingsProxy = (ctx: C3Context) => {
 	const snippets = loadTemplateSnippets(ctx);
 	const b = recast.types.builders;
 
-	transformFile("vite.config.ts", {
+	const code = transformFile("vite.config.ts", {
 		// Insert the env declaration after the last import (but before the rest of the body)
 		visitProgram: function (n) {
 			const lastImportIndex = n.node.body.findLastIndex(
@@ -94,6 +94,9 @@ const addBindingsProxy = (ctx: C3Context) => {
 			return false;
 		},
 	});
+	if (code !== null) {
+		writeFile("vite.config.ts", code);
+	}
 
 	s.stop(`${brandColor("updated")} \`vite.config.ts\``);
 };
@@ -113,6 +116,11 @@ const config: TemplateConfig = {
 	generate,
 	configure,
 	transformPackageJson: async () => ({
+		devDependencies: {
+			// Match Qwik's Workers adapter and Wrangler 3's peer dependency. Newer
+			// types require a newer TypeScript than Qwik's starter provides.
+			"@cloudflare/workers-types": "^4.20251228.0",
+		},
 		scripts: {
 			deploy: `${npm} run build && wrangler pages deploy`,
 			preview: `${npm} run build && wrangler pages dev`,

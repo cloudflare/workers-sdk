@@ -41,6 +41,7 @@ import {
 } from "../r2";
 import {
 	buildRemoteProxyProps,
+	getRouteHostname,
 	parseRoutes,
 	ProxyNodeBinding,
 	remoteProxyClientWorker,
@@ -81,7 +82,7 @@ import {
 	convertManifestModule,
 	withSourceURL,
 } from "./modules";
-import { getObservabilityServices } from "./observability";
+import { getObservabilityServices, type TracedServices } from "./observability";
 import { PROXY_SECRET } from "./proxy";
 import type {
 	Extension,
@@ -92,6 +93,7 @@ import type {
 	Worker_Module,
 } from "../../runtime";
 import type { Awaitable } from "../../workers";
+import type { LocalArtifactsExplorerNamespaces } from "../artifacts";
 import type {
 	DurableObjectClassNames,
 	MiniflareServiceBinding,
@@ -104,6 +106,8 @@ import type {
 	WorkflowOption,
 } from "../shared";
 import type { BindingIdMap } from "./types";
+
+export type { TracedServices };
 
 // `workerd`'s `trustBrowserCas` should probably be named `trustSystemCas`.
 // Rather than using a bundled CA store like Node, it uses
@@ -565,22 +569,18 @@ export const CORE_PLUGIN: Plugin = {
 		const services: Service[] = [];
 		const extensions: Extension[] = [];
 		// When local observability is on, attach the collector to every user worker
-		// (as a streaming tail consumer) and add the compatibility flags workerd
-		// needs to emit those tail events. This is done here so wrangler and the
-		// Vite plugin don't each have to repeat it.
+		// (as a streaming tail consumer, for logs and exceptions) and add the
+		// compatibility flags workerd needs to emit those tail events. Spans reach
+		// the collector separately, over OTLP (see `#assembleConfig()`). This is
+		// done here so wrangler and the Vite plugin don't each have to repeat it.
 		const observabilityEnabled =
 			sharedOptions.unsafeObservability === true &&
 			dev?.unsafeRegisterWorker !== false;
 		const streamingTailConsumers = observabilityEnabled
 			? [
 					...(config.experimental?.streamingTailConsumers ?? []),
-					// Pass the worker's name to the collector via binding props. workerd
-					// doesn't populate the tail onset's `scriptName` locally, so this is
-					// how the collector attributes each captured invocation to its worker
-					// (each worker streams to the collector with its own props).
 					{
 						worker: OBSERVABILITY_COLLECTOR_SERVICE_NAME,
-						props: { worker: config.name },
 					},
 				]
 			: (config.experimental?.streamingTailConsumers ?? []);
@@ -766,7 +766,21 @@ export interface GlobalServicesOptions {
 	workflowExporters: WorkflowExporters;
 	/** All worker options for building per-worker resource bindings */
 	allWorkerOpts?: ParsedWorkerOptions[];
+	/** Local Artifacts namespaces the explorer can manage */
+	artifactsExplorerNamespaces?: LocalArtifactsExplorerNamespaces;
+	/**
+	 * The services whose spans the observability collector keeps, mapped to the
+	 * worker name each one's spans are attributed to
+	 */
+	tracedServices: TracedServices;
 }
+function getFirstRouteHostname(
+	routes: string[] | undefined
+): string | undefined {
+	const route = routes?.[0];
+	return route === undefined ? undefined : getRouteHostname(route);
+}
+
 export function getGlobalServices({
 	sharedOptions,
 	loopbackSecret,
@@ -778,6 +792,8 @@ export function getGlobalServices({
 	durableObjectClassNames,
 	workflowExporters,
 	allWorkerOpts,
+	artifactsExplorerNamespaces,
+	tracedServices,
 }: GlobalServicesOptions): Service[] {
 	// Collect list of workers we could route to, then parse and sort all routes
 	const workerNames = [...allWorkerRoutes.keys()];
@@ -820,6 +836,18 @@ export function getGlobalServices({
 		{
 			name: CoreBindings.STRIP_DISABLE_PRETTY_ERROR,
 			json: JSON.stringify(sharedOptions.stripDisablePrettyError),
+		},
+		{
+			name: CoreBindings.IMAGE_URL_TRANSFORMATIONS_PASSTHROUGH,
+			json: JSON.stringify(
+				!!sharedOptions.unsafeImageUrlTransformationsPassthrough
+			),
+		},
+		{
+			name: CoreBindings.IMAGE_URL_TRANSFORMATIONS_FETCH_VIA_PUBLIC_URL,
+			json: JSON.stringify(
+				!!sharedOptions.unsafeImageUrlTransformationsFetchViaPublicUrl
+			),
 		},
 		// Add `proxyBindings` here, they'll be added to the `ProxyServer` `env`
 		...proxyBindings,
@@ -923,6 +951,24 @@ export function getGlobalServices({
 			serviceEntryBindings.push({
 				name: CoreBindings.JSON_ACCESS_BLOB_PREFIX + workerOpt.config.name,
 				json: JSON.stringify(accessBlob),
+			});
+		}
+	}
+	// Per-worker `/cdn-cgi/image/` config, keyed by worker name so the entry
+	// worker can pick the correct one after routing.
+	for (const workerOpt of allWorkerOpts ?? []) {
+		const urlTransformations = workerOpt.config.images?.urlTransformations;
+		if (urlTransformations !== undefined) {
+			serviceEntryBindings.push({
+				name:
+					CoreBindings.JSON_IMAGE_URL_TRANSFORMATIONS_PREFIX +
+					workerOpt.config.name,
+				json: JSON.stringify({
+					...urlTransformations,
+					routeHostname:
+						workerOpt.dev?.routeHostname ??
+						getFirstRouteHostname(allWorkerRoutes.get(workerOpt.config.name)),
+				}),
 			});
 		}
 	}
@@ -1032,7 +1078,8 @@ export function getGlobalServices({
 			proxyBindings,
 			durableObjectClassNames,
 			workflowExporters,
-			workflowOptions
+			workflowOptions,
+			artifactsExplorerNamespaces
 		);
 		const hasDurableObjects = Object.keys(IDToBindingMap.do).length > 0;
 
@@ -1057,13 +1104,14 @@ export function getGlobalServices({
 	}
 
 	// Register the trace collector service. It's attached to each user worker's
-	// tail above.
+	// tail above, and receives the spans of the services in `tracedServices`.
 	if (sharedOptions.unsafeObservability) {
 		services.push(
 			...getObservabilityServices(
 				tmpPath,
 				sharedOptions.isolatedResourcePersistencePath,
-				sharedOptions.unsafeRuntimeEnv
+				sharedOptions.unsafeRuntimeEnv,
+				tracedServices
 			)
 		);
 	}

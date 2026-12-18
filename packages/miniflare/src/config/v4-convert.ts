@@ -32,7 +32,7 @@ export function convertV4MiniflareOptions(
 ): MiniflareOptions {
 	const parsed = V4MiniflareOptionsSchema.parse(options);
 	const sharedRootPath = path.resolve(
-		"workers" in parsed ? (parsed.rootPath ?? ".") : "."
+		parsed.workers !== undefined ? (parsed.rootPath ?? ".") : "."
 	);
 	const converted: MiniflareOptions = {
 		...convertSharedOptions(parsed),
@@ -77,6 +77,10 @@ function convertSharedOptions(options: ParsedV4MiniflareOptions) {
 		isolatedResourcePersistencePath: options.isolatedResourcePersistencePath,
 		resourceTmpPath: options.resourceTmpPath,
 		stripDisablePrettyError: options.stripDisablePrettyError,
+		unsafeImageUrlTransformationsPassthrough:
+			options.unsafeImageUrlTransformationsPassthrough,
+		unsafeImageUrlTransformationsFetchViaPublicUrl:
+			options.unsafeImageUrlTransformationsFetchViaPublicUrl,
 		telemetry: options.telemetry,
 		publicUrl: options.publicUrl,
 		containerEngine: options.containerEngine,
@@ -86,7 +90,7 @@ function convertSharedOptions(options: ParsedV4MiniflareOptions) {
 function getV4Workers(
 	options: ParsedV4MiniflareOptions
 ): ParsedV4WorkerOptions[] {
-	if ("workers" in options) {
+	if (options.workers !== undefined) {
 		return options.workers;
 	}
 	return [options];
@@ -207,8 +211,12 @@ function convertWorkerOptions(
 	dev.unsafeEphemeralDurableObjects = worker.unsafeEphemeralDurableObjects;
 	dev.stripCfConnectingIp = worker.stripCfConnectingIp;
 	dev.zone = worker.zone;
+	dev.routeHostname = worker.routeHostname;
 	if (worker.access !== undefined) {
 		config.access = { dev: worker.access };
+	}
+	if (worker.imageUrlTransformations !== undefined) {
+		config.images = { urlTransformations: worker.imageUrlTransformations };
 	}
 
 	const options: WorkerOptions = { config };
@@ -693,6 +701,22 @@ function addProductBindings(
 			dev: { remote: isRemote(binding.remoteProxyConnectionString) },
 		};
 	}
+	for (const [name, binding] of Object.entries(worker.oidcTokens ?? {})) {
+		env[name] = {
+			type: "oidc-token",
+			audience: binding.audience,
+			...(binding.alg === undefined ? {} : { alg: binding.alg }),
+			dev: { remote: isRemote(binding.remoteProxyConnectionString) },
+		};
+	}
+	for (const [name, binding] of Object.entries(
+		worker.federatedCredentials ?? {}
+	)) {
+		env[name] = {
+			...convertFederatedCredential(binding),
+			dev: { remote: isRemote(binding.remoteProxyConnectionString) },
+		};
+	}
 	for (const [name, binding] of Object.entries(
 		worker.aiSearchNamespaces ?? {}
 	)) {
@@ -833,6 +857,7 @@ function addProductBindings(
 	addSingletonBinding(env, worker.images, "images", isRemote);
 	addSingletonBinding(env, worker.stream, "stream", isRemote);
 	addSingletonBinding(env, worker.media, "media", isRemote);
+	addSingletonBinding(env, worker.otlp, "otlp", isRemote);
 	if (worker.versionMetadata) {
 		env[worker.versionMetadata] = { type: "version-metadata" };
 	}
@@ -858,6 +883,59 @@ function addProductBindings(
 								: { limits: { steps: workflow.stepLimit } }),
 						},
 		};
+	}
+}
+
+/** A federated credential option, under the config's names, without the fields that are unset. */
+function convertFederatedCredential(
+	binding: NonNullable<ParsedV4WorkerOptions["federatedCredentials"]>[string]
+): Extract<Env[string], { type: "federated-credential" }> {
+	const set = <T extends Record<string, unknown>>(fields: T) =>
+		Object.fromEntries(
+			Object.entries(fields).filter(([, value]) => value !== undefined)
+		) as T;
+	const common = {
+		type: "federated-credential" as const,
+		...set({ audience: binding.audience }),
+	};
+	switch (binding.provider) {
+		case "aws":
+			return {
+				...common,
+				provider: binding.provider,
+				roleArn: binding.role_arn,
+				region: binding.region,
+			};
+		case "gcp":
+			return {
+				...common,
+				provider: binding.provider,
+				workloadIdentityProvider: binding.workload_identity_provider,
+				...set({
+					serviceAccount: binding.service_account,
+					scopes: binding.scopes,
+					subject: binding.subject,
+					targetUrl: binding.target_url,
+				}),
+			};
+		case "anthropic":
+			return {
+				...common,
+				provider: binding.provider,
+				organizationId: binding.organization_id,
+				federationRuleId: binding.federation_rule_id,
+				...set({
+					serviceAccountId: binding.service_account_id,
+					workspaceId: binding.workspace_id,
+				}),
+			};
+		case "openai":
+			return {
+				...common,
+				provider: binding.provider,
+				identityProviderId: binding.identity_provider_id,
+				serviceAccountId: binding.service_account_id,
+			};
 	}
 }
 
@@ -989,7 +1067,7 @@ function addBrowserRenderingBinding(
 }
 
 function addSingletonBinding<
-	T extends "browser" | "images" | "stream" | "media",
+	T extends "browser" | "images" | "stream" | "media" | "otlp",
 >(
 	env: Env,
 	binding:

@@ -1,4 +1,3 @@
-import assert from "node:assert";
 import { createCfAuth } from "@cloudflare/workers-auth/cf";
 import { describe, it, vi } from "vitest";
 import { getRemoteBindingsAuth } from "../auth";
@@ -23,10 +22,13 @@ describe("getRemoteBindingsAuth", () => {
 		expect,
 	}) => {
 		const ctx = createServerContext();
-		const auth = getRemoteBindingsAuth(ctx, "/project", "account-id");
-		assert(typeof auth.hook === "function");
+		const auth = getRemoteBindingsAuth({
+			ctx,
+			profileDir: "/project",
+			accountId: "account-id",
+		});
 
-		await expect(auth.hook()).resolves.toEqual({
+		await expect(auth.hook({ complianceRegion: undefined })).resolves.toEqual({
 			accountId: "cf-account-id",
 			apiToken: { apiToken: "cf-token" },
 		});
@@ -37,9 +39,12 @@ describe("getRemoteBindingsAuth", () => {
 		});
 
 		// The server's other Workers share the profile's auth
-		const otherAuth = getRemoteBindingsAuth(ctx, "/other", undefined);
-		assert(typeof otherAuth.hook === "function");
-		await otherAuth.hook();
+		const otherAuth = getRemoteBindingsAuth({
+			ctx,
+			profileDir: "/other",
+			accountId: undefined,
+		});
+		await otherAuth.hook({ complianceRegion: undefined });
 		expect(createCfAuth).toHaveBeenCalledOnce();
 		expect(mocks.cfAuth.requireAuth).toHaveBeenLastCalledWith({});
 	});
@@ -48,7 +53,11 @@ describe("getRemoteBindingsAuth", () => {
 		expect,
 	}) => {
 		const key = (accountId: string) =>
-			getRemoteBindingsAuth(createServerContext(), "/project", accountId).key;
+			getRemoteBindingsAuth({
+				ctx: createServerContext(),
+				profileDir: "/project",
+				accountId,
+			}).key;
 
 		expect(key("account-id")).toBe(key("account-id"));
 		expect(key("other-account")).not.toBe(key("account-id"));

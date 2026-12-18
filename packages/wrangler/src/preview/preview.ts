@@ -108,6 +108,8 @@ export const previewCommand = createCommand({
 				compatibilityDate: previewConfig.compatibility_date,
 				compatibilityFlags: previewConfig.compatibility_flags,
 				uploadSourceMaps: previewConfig.upload_source_maps,
+				observability:
+					previewConfig.previews?.observability ?? previewConfig.observability,
 				jsxFactory: previewConfig.jsx_factory,
 				jsxFragment: previewConfig.jsx_fragment,
 				tsconfig: previewConfig.tsconfig,

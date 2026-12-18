@@ -38,6 +38,8 @@ export {
 	experimental_readRawConfig,
 } from ".";
 export { readConfig } from "./read-config";
+export { isObservabilityEnabled } from "./observability";
+export type { ObservabilitySwitches } from "./observability";
 export { experimental_patchConfig, PatchConfigError } from "./patch-config";
 export {
 	getBindingTypeFriendlyName,

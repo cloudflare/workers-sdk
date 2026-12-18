@@ -90,12 +90,18 @@ async function clockedWorker(): Promise<string> {
 	// The resolved tail lets the first mutation run immediately.`,
 		],
 		[
-			'return this.ctx.storage.put("repos", repositories);',
+			`return this.ctx.storage.put({
+			repos: repositories,
+			namespaceUpdatedAt: new Date().toISOString(),
+		});`,
 			`if (this.failNextSave) {
 			this.failNextSave = false;
 			throw new Error("Injected metadata write failure");
 		}
-		return this.ctx.storage.put("repos", repositories);`,
+		return this.ctx.storage.put({
+			repos: repositories,
+			namespaceUpdatedAt: new Date().toISOString(),
+		});`,
 		],
 	];
 	for (const [original, replacement] of replacements) {
@@ -115,7 +121,7 @@ async function clockedWorker(): Promise<string> {
 		bundle: true,
 		format: "esm",
 		write: false,
-		external: ["cloudflare:workers"],
+		external: ["cloudflare:workers", "miniflare:zod"],
 	});
 	return result.outputFiles[0].text;
 }

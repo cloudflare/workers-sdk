@@ -1,7 +1,7 @@
 import { getWranglerSendErrorReportsFromEnv } from "@cloudflare/workers-utils";
+import { fetch } from "@cloudflare/workers-utils/http-transport";
 import * as Sentry from "@sentry/node";
 import { rejectedSyncPromise } from "@sentry/utils";
-import { fetch } from "undici";
 import { version as wranglerVersion } from "../../package.json";
 import { confirm } from "../dialogs";
 import { logger } from "../logger";

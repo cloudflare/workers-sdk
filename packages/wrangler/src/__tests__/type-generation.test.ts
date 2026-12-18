@@ -491,6 +491,7 @@ const bindingsConfigMock: Omit<
 		{ binding: "MTLS_BINDING", certificate_id: "MTLS_CERTIFICATE_ID" },
 	],
 	oidc_tokens: [{ binding: "OIDC_TOKEN_BINDING", audience: "api://example" }],
+	federated_credentials: [],
 	browser: {
 		binding: "BROWSER_BINDING",
 	},
@@ -505,6 +506,9 @@ const bindingsConfigMock: Omit<
 	},
 	media: {
 		binding: "MEDIA_BINDING",
+	},
+	otlp: {
+		binding: "OTLP_BINDING",
 	},
 	version_metadata: {
 		binding: "VERSION_METADATA_BINDING",
@@ -1120,6 +1124,12 @@ describe("generate types - CLI", () => {
 				IMAGES_BINDING: ImagesBinding;
 				STREAM_BINDING: StreamBinding;
 				MEDIA_BINDING: MediaBinding;
+				OTLP_BINDING: {
+					ingest(
+						payload: Uint8Array | ArrayBuffer | string | Record<string, unknown>,
+						options?: { contentType?: "application/x-protobuf" | "application/json" } | null
+					): Promise<Response>;
+				};
 				VERSION_METADATA_BINDING: WorkerVersionMetadata;
 				ASSETS_BINDING: Fetcher;
 				PIPELINE: import("cloudflare:pipelines").Pipeline<import("cloudflare:pipelines").PipelineRecord>;
@@ -1252,6 +1262,12 @@ describe("generate types - CLI", () => {
 				IMAGES_BINDING: ImagesBinding;
 				STREAM_BINDING: StreamBinding;
 				MEDIA_BINDING: MediaBinding;
+				OTLP_BINDING: {
+					ingest(
+						payload: Uint8Array | ArrayBuffer | string | Record<string, unknown>,
+						options?: { contentType?: "application/x-protobuf" | "application/json" } | null
+					): Promise<Response>;
+				};
 				VERSION_METADATA_BINDING: WorkerVersionMetadata;
 				ASSETS_BINDING: Fetcher;
 				PIPELINE: import("cloudflare:pipelines").Pipeline<import("cloudflare:pipelines").PipelineRecord>;
@@ -1447,6 +1463,12 @@ describe("generate types - CLI", () => {
 				IMAGES_BINDING: ImagesBinding;
 				STREAM_BINDING: StreamBinding;
 				MEDIA_BINDING: MediaBinding;
+				OTLP_BINDING: {
+					ingest(
+						payload: Uint8Array | ArrayBuffer | string | Record<string, unknown>,
+						options?: { contentType?: "application/x-protobuf" | "application/json" } | null
+					): Promise<Response>;
+				};
 				VERSION_METADATA_BINDING: WorkerVersionMetadata;
 				ASSETS_BINDING: Fetcher;
 				PIPELINE: import("cloudflare:pipelines").Pipeline<import("cloudflare:pipelines").PipelineRecord>;
@@ -4191,6 +4213,78 @@ describe("generate types - CLI", () => {
 			interface __BaseEnv_Env {
 				API_TOKEN: OidcTokenBinding;
 				RSA_TOKEN: OidcTokenBinding;
+			}
+			declare namespace Cloudflare {
+				interface GlobalProps {
+					mainModule: typeof import("./index");
+				}
+				interface Env extends __BaseEnv_Env {}
+			}
+			interface Env extends __BaseEnv_Env {}
+
+			────────────────────────────────────────────────────────────
+			✨ Types written to worker-configuration.d.ts
+
+			📣 Remember to rerun 'wrangler types' after you change your wrangler.json file.
+			"
+		`);
+	});
+
+	it("should generate a type per provider for federated credential bindings", async ({
+		expect,
+	}) => {
+		fs.writeFileSync(
+			"./index.ts",
+			`export default { async fetch(request, env) { return env.ORDERS_AWS.fetch(request); } };`
+		);
+		fs.writeFileSync(
+			"./wrangler.json",
+			JSON.stringify({
+				compatibility_date: "2022-01-12",
+				name: "test-federated-credentials",
+				main: "./index.ts",
+				federated_credentials: [
+					{
+						binding: "ORDERS_AWS",
+						provider: "aws",
+						role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+						region: "eu-west-1",
+					},
+					{
+						binding: "VERTEX",
+						provider: "gcp",
+						workload_identity_provider:
+							"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+					},
+					{
+						binding: "CLAUDE",
+						provider: "anthropic",
+						organization_id: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+						federation_rule_id: "fdrl_01AbCdEfGh",
+					},
+					{
+						binding: "OPENAI",
+						provider: "openai",
+						identity_provider_id: "idp_abc123",
+						service_account_id: "svcacct_abc123",
+					},
+				],
+			}),
+			"utf-8"
+		);
+
+		await runWrangler("types --include-runtime=false");
+		expect(std.out).toMatchInlineSnapshot(`
+			"
+			 ⛅️ wrangler x.x.x
+			──────────────────
+			Generating project types...
+
+			interface __BaseEnv_Env {
+				ORDERS_AWS: AwsCredentialBinding;
+				VERTEX: GcpCredentialBinding;
+				CLAUDE: AnthropicCredentialBinding;
+				OPENAI: OpenAiCredentialBinding;
 			}
 			declare namespace Cloudflare {
 				interface GlobalProps {
