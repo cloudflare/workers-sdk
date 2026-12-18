@@ -89,7 +89,6 @@ describe("Angular static site detection", () => {
 	it.for([
 		{ input: "src/shell.html" },
 		{ input: "src/shell.html", output: "./index.html" },
-		{ input: "src/shell.html", output: "nested/index.html" },
 	])(
 		"allows the default browser entry point and a root index from %j",
 		async (index, { expect }) => {
@@ -103,6 +102,43 @@ describe("Angular static site detection", () => {
 				outputDir: "dist/app/browser",
 				buildCommand: "ng build",
 			});
+		}
+	);
+
+	it.for([
+		{ builder: "@angular/build", version: "19.0.2", supported: false },
+		{ builder: "@angular/build", version: "19.0.3", supported: true },
+		{
+			builder: "@angular-devkit/build-angular",
+			version: "19.0.2",
+			supported: false,
+		},
+		{
+			builder: "@angular-devkit/build-angular",
+			version: "19.0.3",
+			supported: true,
+		},
+		{ builder: "@angular/build", version: undefined, supported: false },
+	])(
+		"only accepts nested index outputs when $builder@$version emits a root index.html",
+		async ({ builder, version, supported }, { expect }) => {
+			await seedApp({
+				builder: `${builder}:application`,
+				options: {
+					browser: "src/main.ts",
+					index: { input: "src/index.html", output: "nested/index.html" },
+				},
+			});
+			if (version) {
+				await seed({
+					[`node_modules/${builder}/package.json`]: JSON.stringify({
+						name: builder,
+						version,
+					}),
+				});
+			}
+			const details = await getDetailsForAutoConfig({ context });
+			expect(details.staticSite !== undefined).toBe(supported);
 		}
 	);
 

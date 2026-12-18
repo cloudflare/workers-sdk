@@ -1,11 +1,14 @@
 import assert from "node:assert";
 import { existsSync, readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
-import { basename, posix, resolve } from "node:path";
+import { basename, normalize, posix, resolve } from "node:path";
 import { brandColor, dim } from "@cloudflare/cli-shared-helpers/colors";
 import { spinner } from "@cloudflare/cli-shared-helpers/interactive";
 import { installPackages } from "@cloudflare/cli-shared-helpers/packages";
-import { parseJSONC } from "@cloudflare/workers-utils";
+import {
+	getInstalledPackageVersion,
+	parseJSONC,
+} from "@cloudflare/workers-utils";
 import semiver from "semiver";
 import dedent from "ts-dedent";
 import { Framework } from "./framework-class";
@@ -81,7 +84,7 @@ export class Angular extends Framework {
 			settings.appShell ||
 			settings.localize === true ||
 			(Array.isArray(settings.localize) && settings.localize.length > 0) ||
-			!hasRootIndex(settings.index)
+			!hasRootIndex(settings.index, build.builder, projectPath)
 		) {
 			return;
 		}
@@ -155,19 +158,32 @@ export class Angular extends Framework {
 	}
 }
 
-function hasRootIndex(index: AngularBuildOptions["index"]): boolean {
+function hasRootIndex(
+	index: AngularBuildOptions["index"],
+	builder: string,
+	projectPath: string
+): boolean {
 	if (index === undefined) {
 		return true;
 	}
-	if (
-		!index ||
-		(typeof index !== "string" && typeof index.input !== "string")
-	) {
+	if (typeof index === "string") {
+		return basename(index) === "index.html";
+	}
+	if (!index || typeof index.input !== "string") {
 		return false;
 	}
-	const output =
-		typeof index === "string" ? index : index.output || "index.html";
-	return typeof output === "string" && basename(output) === "index.html";
+	const output = index.output || "index.html";
+	if (typeof output !== "string" || basename(output) !== "index.html") {
+		return false;
+	}
+	if (normalize(output) === "index.html") {
+		return true;
+	}
+	const builderVersion = getInstalledPackageVersion(
+		builder.split(":")[0],
+		projectPath
+	);
+	return builderVersion !== undefined && semiver(builderVersion, "19.0.3") >= 0;
 }
 
 /**
