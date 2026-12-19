@@ -711,6 +711,64 @@ describe("runAutoConfig()", () => {
 		}
 	);
 
+	it("keeps OpenNext's generated self-reference in sync with the CI Worker name", async ({
+		expect,
+	}) => {
+		vi.stubEnv("WRANGLER_CI_OVERRIDE_NAME", "pos");
+		await seed({
+			"package.json": JSON.stringify({
+				name: "ecommerce-pos",
+				dependencies: { next: "16.1.0" },
+				scripts: { build: "next build" },
+			}),
+			"package-lock.json": "{}",
+			"node_modules/next/package.json": JSON.stringify({
+				name: "next",
+				version: "16.1.0",
+			}),
+		});
+		const migrate = vi
+			.spyOn(cliCommand, "runCommand")
+			.mockImplementation(async () => {
+				await seed({
+					"wrangler.jsonc": JSON.stringify({
+						name: "ecommerce-pos",
+						main: ".open-next/worker.js",
+						assets: { directory: ".open-next/assets", binding: "ASSETS" },
+						services: [
+							{ binding: "WORKER_SELF_REFERENCE", service: "ecommerce-pos" },
+						],
+					}),
+				});
+				return "";
+			});
+		const context = createMockContext();
+		const details = await getDetailsForAutoConfig({
+			context,
+			target: "wrangler",
+		});
+		expect(details.workerName).toBe("pos");
+
+		await runAutoConfig(details, {
+			context,
+			target: "wrangler",
+			skipConfirmations: true,
+			enableTargetCliInstallation: false,
+			runBuild: false,
+		});
+
+		expect(migrate).toHaveBeenCalledExactlyOnceWith(
+			["npx", "@opennextjs/cloudflare", "migrate", "--force-install"],
+			{ cwd: process.cwd() }
+		);
+		expect(JSON.parse(readFileSync("wrangler.jsonc", "utf8"))).toMatchObject({
+			name: "pos",
+			main: ".open-next/worker.js",
+			assets: { directory: ".open-next/assets", binding: "ASSETS" },
+			services: [{ binding: "WORKER_SELF_REFERENCE", service: "pos" }],
+		});
+	});
+
 	it.for([
 		{
 			build: "opennextjs-cloudflare build",
