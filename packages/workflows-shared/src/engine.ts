@@ -516,10 +516,57 @@ export class Engine extends DurableObject<Env, EngineProps> {
 			});
 		});
 
-		this.timeoutHandler = new GracePeriodSemaphore(
-			startGracePeriod,
-			ENGINE_TIMEOUT
-		);
+		this.timeoutHandler = new GracePeriodSemaphore((engine, timeoutMs) => {
+			startGracePeriod(engine, timeoutMs);
+			// The last running step finished: a pending sleep or waitForEvent
+			// may now be all that is left.
+			void engine.syncWaitingStatus();
+		}, ENGINE_TIMEOUT);
+	}
+
+	// Number of `step.sleep`, `step.sleepUntil` and `step.waitForEvent` calls
+	// currently waiting in this lifetime.
+	#activeWaits = 0;
+
+	/** Marks the start of a sleep or waitForEvent, for `waiting` status. */
+	async enterWait(): Promise<void> {
+		this.#activeWaits += 1;
+		await this.syncWaitingStatus();
+	}
+
+	/** Marks the end of a sleep or waitForEvent, for `waiting` status. */
+	async exitWait(): Promise<void> {
+		this.#activeWaits = Math.max(this.#activeWaits - 1, 0);
+		await this.syncWaitingStatus();
+	}
+
+	/**
+	 * Moves the instance between `running` and `waiting`. An instance is
+	 * waiting while at least one sleep or waitForEvent is pending and no step
+	 * is running. Every other status, such as paused or complete, is left
+	 * alone.
+	 */
+	async syncWaitingStatus(): Promise<void> {
+		if (this.accountId === undefined || this.instanceId === undefined) {
+			return;
+		}
+		const status =
+			await this.ctx.storage.get<InstanceStatus>(ENGINE_STATUS_KEY);
+		const shouldWait =
+			this.#activeWaits > 0 && !this.timeoutHandler.isRunningStep();
+		if (shouldWait && status === InstanceStatus.Running) {
+			await this.setStatus(
+				this.accountId,
+				this.instanceId,
+				InstanceStatus.Waiting
+			);
+		} else if (!shouldWait && status === InstanceStatus.Waiting) {
+			await this.setStatus(
+				this.accountId,
+				this.instanceId,
+				InstanceStatus.Running
+			);
+		}
 	}
 
 	writeLog(

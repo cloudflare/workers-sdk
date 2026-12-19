@@ -161,12 +161,12 @@ describe("Workflows on ctx.exports", () => {
 		expect(
 			await fetchJson(fetch, `/create?id=instance&params=${params}`)
 		).toEqual({ id: "instance" });
-		await waitForStatus(fetch, "id=instance", "running", ["step-0"]);
+		await waitForStatus(fetch, "id=instance", "waiting", ["step-0"]);
 
 		await fetchJson(fetch, "/pause?id=instance");
 		await waitForStatus(fetch, "id=instance", "paused");
 		await fetchJson(fetch, "/resume?id=instance");
-		await waitForStatus(fetch, "id=instance", "running", ["step-0"]);
+		await waitForStatus(fetch, "id=instance", "waiting", ["step-0"]);
 
 		await fetchJson(fetch, "/event?id=instance");
 		expect(await waitForStatus(fetch, "id=instance", "complete")).toMatchObject(
@@ -174,7 +174,7 @@ describe("Workflows on ctx.exports", () => {
 		);
 
 		await fetchJson(fetch, "/restart?id=instance");
-		await waitForStatus(fetch, "id=instance", "running", ["step-0"]);
+		await waitForStatus(fetch, "id=instance", "waiting", ["step-0"]);
 		await fetchJson(fetch, "/terminate?id=instance");
 		await waitForStatus(fetch, "id=instance", "terminated");
 

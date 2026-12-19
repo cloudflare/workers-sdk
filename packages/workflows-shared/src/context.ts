@@ -537,6 +537,7 @@ export class Context extends RpcTarget {
 			);
 
 			await this.#engine.timeoutHandler.acquire(this.#engine);
+			await this.#engine.syncWaitingStatus();
 
 			if (stepState.attemptedCount == 0) {
 				this.#engine.writeLog(events.start, cacheKey, stepNameWithCounter, {
@@ -565,6 +566,7 @@ export class Context extends RpcTarget {
 						disableRetryDelay ? 0 : retryEntryPQ.targetTimestamp - Date.now()
 					);
 					await this.#engine.timeoutHandler.acquire(this.#engine);
+					await this.#engine.syncWaitingStatus();
 					// @ts-expect-error priorityQueue is initiated in init
 					this.#engine.priorityQueue.remove({
 						hash: priorityQueueHash,
@@ -1241,16 +1243,22 @@ export class Context extends RpcTarget {
 			// in case the engine dies while sleeping and wakes up before the retry period
 			if (entryPQ !== undefined) {
 				const pauseSignal = this.#engine.pauseController.signal;
-				const raceResult = await raceAgainstAbort(
-					schedulerWait(
-						disableSleep ? 0 : entryPQ.targetTimestamp - Date.now(),
-						{ signal: pauseSignal }
-					),
-					pauseSignal
-				);
+				await this.#engine.enterWait();
+				let sleepAborted: boolean;
+				try {
+					({ aborted: sleepAborted } = await raceAgainstAbort(
+						schedulerWait(
+							disableSleep ? 0 : entryPQ.targetTimestamp - Date.now(),
+							{ signal: pauseSignal }
+						),
+						pauseSignal
+					));
+				} finally {
+					await this.#engine.exitWait();
+				}
 				const statusAfterSleep = await this.#engine.getStatus();
 				const pausedDuringSleep =
-					raceResult.aborted ||
+					sleepAborted ||
 					statusAfterSleep === InstanceStatus.Paused ||
 					statusAfterSleep === InstanceStatus.WaitingForPause;
 				if (pausedDuringSleep) {
@@ -1301,10 +1309,15 @@ export class Context extends RpcTarget {
 		const pauseSignal = this.#engine.pauseController.signal;
 		const sleepDuration = disableSleep ? 0 : duration;
 
-		await raceAgainstAbort(
-			schedulerWait(sleepDuration, { signal: pauseSignal }),
-			pauseSignal
-		);
+		await this.#engine.enterWait();
+		try {
+			await raceAgainstAbort(
+				schedulerWait(sleepDuration, { signal: pauseSignal }),
+				pauseSignal
+			);
+		} finally {
+			await this.#engine.exitWait();
+		}
 
 		// Check if we were paused during the sleep
 		const statusAfterSleep = await this.#engine.getStatus();
@@ -1512,6 +1525,7 @@ export class Context extends RpcTarget {
 			this.#engine.waiters.set(options.type, callbacks);
 		});
 
+		await this.#engine.enterWait();
 		try {
 			// Race event and timeout against the pause signal.
 			const raceResult = await raceAgainstAbort(
@@ -1564,6 +1578,7 @@ export class Context extends RpcTarget {
 			return event as WorkflowStepEvent<T>;
 		} finally {
 			timeoutAbortController.abort();
+			await this.#engine.exitWait();
 		}
 	}
 }

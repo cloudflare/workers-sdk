@@ -146,7 +146,7 @@ test(
 						id: "sleep",
 						params: { mode: "sleep" },
 					});
-					await expect.poll(() => status("sleep")).toBe("running");
+					await expect.poll(() => status("sleep")).toBe("waiting");
 					await sleeping.terminate();
 					await expect.poll(() => status("sleep")).toBe("terminated");
 				});

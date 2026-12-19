@@ -1489,7 +1489,7 @@ describe("WorkflowBinding", () => {
 
 describe("WorkflowHandle", () => {
 	describe("status()", () => {
-		it("should return running status for a workflow waiting for an event", async ({
+		it("should return waiting status for a workflow waiting for an event", async ({
 			expect,
 		}) => {
 			const id = uniqueId();
@@ -1505,18 +1505,89 @@ describe("WorkflowHandle", () => {
 			});
 
 			await binding.create({ id });
-			await waitUntilLogEvent(engineStub, InstanceEvent.WAIT_START);
+			await waitUntilLogEvent(engineStub, InstanceEvent.WORKFLOW_WAITING);
 
 			const instance = await binding.get(id);
 			const status = await instance.status();
 
-			expect(status.status).toBe("running");
+			expect(status.status).toBe("waiting");
 			expect(status.output).toBeNull();
 			expect(status.error).toBeUndefined();
 
 			// Terminate the waiting workflow so the init() RPC settles
 			// before teardown (the 2-second waitForEvent timeout would
 			// otherwise leave the workflow running past test end).
+			await instance.terminate();
+		});
+
+		// https://github.com/cloudflare/workers-sdk/issues/16963
+		it("should return waiting status while a workflow sleeps, then running after it wakes", async ({
+			expect,
+		}) => {
+			const id = uniqueId();
+			const binding = createBinding();
+			const engineStub = env.ENGINE.get(env.ENGINE.idFromName(id));
+			let releaseStep: () => void = () => {};
+			const stepReleased = new Promise<void>((resolve) => {
+				releaseStep = resolve;
+			});
+
+			setTestWorkflowCallback(async (_event, step) => {
+				await step.sleep("nap", "500 millis");
+				await step.do("after-sleep", async () => {
+					await stepReleased;
+					return "ok";
+				});
+				return "completed";
+			});
+
+			await binding.create({ id });
+			await waitUntilLogEvent(engineStub, InstanceEvent.WORKFLOW_WAITING);
+			const instance = await binding.get(id);
+			expect((await instance.status()).status).toBe("waiting");
+
+			await waitUntilLogEvent(engineStub, InstanceEvent.STEP_START);
+			expect((await instance.status()).status).toBe("running");
+
+			releaseStep();
+			await vi.waitUntil(
+				async () => (await instance.status()).status === "complete",
+				{ timeout: 5000 }
+			);
+		});
+
+		it("should stay running while a step runs alongside a sleep", async ({
+			expect,
+		}) => {
+			const id = uniqueId();
+			const binding = createBinding();
+			const engineStub = env.ENGINE.get(env.ENGINE.idFromName(id));
+			let releaseStep: () => void = () => {};
+			const stepReleased = new Promise<void>((resolve) => {
+				releaseStep = resolve;
+			});
+
+			setTestWorkflowCallback(async (_event, step) => {
+				await Promise.all([
+					step.do("busy", async () => {
+						await stepReleased;
+						return "ok";
+					}),
+					step.sleep("nap", "2 seconds"),
+				]);
+				return "completed";
+			});
+
+			await binding.create({ id });
+			await waitUntilLogEvent(engineStub, InstanceEvent.SLEEP_START);
+			const instance = await binding.get(id);
+			expect((await instance.status()).status).toBe("running");
+
+			// Once the step finishes, only the sleep is left.
+			releaseStep();
+			await waitUntilLogEvent(engineStub, InstanceEvent.WORKFLOW_WAITING);
+			expect((await instance.status()).status).toBe("waiting");
+
 			await instance.terminate();
 		});
 
@@ -2501,8 +2572,10 @@ describe("WorkflowHandle", () => {
 			// The service binding (USER_WORKFLOW) survives the abort, so no re-setup needed
 			await instance.restart();
 
+			// The restarted run goes straight into a sleep, so it may already
+			// report "waiting".
 			const statusAfterRestart = await instance.status();
-			expect(statusAfterRestart.status).toBe("running");
+			expect(["running", "waiting"]).toContain(statusAfterRestart.status);
 
 			// Wait for the restarted workflow to complete via status polling
 			await vi.waitUntil(
@@ -2709,8 +2782,8 @@ describe("WorkflowBinding instance methods by id", () => {
 		});
 
 		await binding.create({ id });
-		await waitUntilLogEvent(engineStub, InstanceEvent.WAIT_START);
-		expect((await binding.status(id)).status).toBe("running");
+		await waitUntilLogEvent(engineStub, InstanceEvent.WORKFLOW_WAITING);
+		expect((await binding.status(id)).status).toBe("waiting");
 
 		await binding.sendEvent(id, { type: "some-event", payload: "hello" });
 
