@@ -19,7 +19,6 @@ import { downloadWorkerConfig } from "./utils/download-worker-config";
 import * as shellquote from "./utils/shell-quote";
 import { isWorkerNotFoundError } from "./utils/worker-not-found-error";
 import type { PackageManager } from "./package-manager";
-import type { ServiceMetadataRes } from "@cloudflare/workers-utils";
 import type { ReadableStream } from "node:stream/web";
 
 export const init = createCommand({
@@ -81,10 +80,10 @@ export const init = createCommand({
 		if (args.fromDash && !args.delegateC3) {
 			const accountId = await requireAuth({});
 			try {
-				await fetchResult<ServiceMetadataRes>(
+				await fetchResult(
 					// `wrangler init` is not run from within a Workers project, so there will be no config file to define the compliance region.
 					COMPLIANCE_REGION_CONFIG_UNKNOWN,
-					`/accounts/${accountId}/workers/services/${args.fromDash}`
+					`/accounts/${accountId}/workers/workers/${args.fromDash}`
 				);
 			} catch (err) {
 				if (isWorkerNotFoundError(err)) {
@@ -182,12 +181,6 @@ function isNpm(packageManager: PackageManager) {
 }
 
 export async function downloadWorker(accountId: string, workerName: string) {
-	const serviceMetadata = await fetchResult<ServiceMetadataRes>(
-		COMPLIANCE_REGION_CONFIG_UNKNOWN,
-		`/accounts/${accountId}/workers/services/${workerName}`
-	);
-	const defaultEnvironment = serviceMetadata.default_environment.environment;
-
 	const { entrypoint, modules } = await fetchWorkerDefinitionFromDash(
 		COMPLIANCE_REGION_CONFIG_UNKNOWN,
 		`/accounts/${accountId}/workers/scripts/${workerName}/content/v2`
@@ -196,7 +189,6 @@ export async function downloadWorker(accountId: string, workerName: string) {
 	const config = await downloadWorkerConfig(
 		COMPLIANCE_REGION_CONFIG_UNKNOWN,
 		workerName,
-		defaultEnvironment,
 		entrypoint,
 		accountId,
 		true,
