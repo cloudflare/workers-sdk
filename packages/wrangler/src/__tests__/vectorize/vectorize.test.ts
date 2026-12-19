@@ -1251,6 +1251,29 @@ describe("vectorize commands", () => {
 });
 
 describe("vectorize query filter", () => {
+	it("should accept the $gte operator (#17531)", async ({ expect }) => {
+		expect(validateQueryFilter({ price: { $gte: 10 } })).toEqual({
+			price: { $gte: 10 },
+		});
+
+		expect(
+			validateQueryFilter({
+				timestamp: { $gte: 1734242400, $lt: 1734328800 },
+			})
+		).toEqual({ timestamp: { $gte: 1734242400, $lt: 1734328800 } });
+
+		// A $gte field must not be silently dropped when other fields are valid
+		expect(
+			validateQueryFilter({ category: "books", price: { $gte: 10 } })
+		).toEqual({ category: "books", price: { $gte: 10 } });
+	});
+
+	it("should reject the operator `gte` without a $ (#17531)", async ({
+		expect,
+	}) => {
+		expect(validateQueryFilter({ price: { gte: 10 } })).toBe(null);
+	});
+
 	it("should parse correctly", async ({ expect }) => {
 		let jsonString =
 			'{ "p1": "abc", "p2": { "$ne": true }, "p3": 10, "p4": false, "nested.p5": "abcd", "p6": { "$in": ["a", 3, 4] }, "p7": {"$gt": 4, "$lte": "aaa"} }'; // Successful parse
