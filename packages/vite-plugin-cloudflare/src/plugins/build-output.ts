@@ -31,12 +31,13 @@ export const buildOutputCleanPlugin = createPlugin(
 			enforce: "pre",
 			buildApp: {
 				order: "pre",
-				async handler(builder) {
+				async handler() {
+					const { buildOutputRoot } = ctx.resolvedPluginConfig;
 					// Lets the build remove stale Container image tags
-					if (existsSync(getContainersDir(builder.config.root))) {
+					if (existsSync(getContainersDir(buildOutputRoot))) {
 						ctx.setPreviousOutputHadContainers();
 					}
-					await cleanBuildOutputDir(builder.config.root);
+					await cleanBuildOutputDir(buildOutputRoot);
 				},
 			},
 		};
@@ -84,6 +85,7 @@ export const buildOutputPlugin = createPlugin("build-output", (ctx) => {
 			order: "post",
 			async handler(builder) {
 				assertIsNotPreview(ctx);
+				const { buildOutputRoot } = ctx.resolvedPluginConfig;
 				await buildApp(
 					builder,
 					ctx.resolvedPluginConfig,
@@ -92,7 +94,7 @@ export const buildOutputPlugin = createPlugin("build-output", (ctx) => {
 
 				if (ctx.resolvedPluginConfig.type === "assets-only") {
 					await writeBuildOutputWorkerConfig({
-						root: builder.config.root,
+						root: buildOutputRoot,
 						config: ctx.resolvedPluginConfig.config,
 					});
 				}
@@ -116,6 +118,7 @@ export const buildOutputPlugin = createPlugin("build-output", (ctx) => {
 				await buildAndWriteContainerOutput({
 					containers: ctx.resolvedPluginConfig.containers,
 					root: builder.config.root,
+					outputRoot: buildOutputRoot,
 					pathToDocker: getDockerPath(),
 					previousOutputHadContainers: ctx.previousOutputHadContainers,
 				});
@@ -129,6 +132,7 @@ export const buildOutputPlugin = createPlugin("build-output", (ctx) => {
 		environmentName: string,
 		workerDirectoryName: string
 	): Promise<void> {
+		const { buildOutputRoot } = ctx.resolvedPluginConfig;
 		const workerConfig = ctx.getWorkerNewConfig(environmentName);
 		assert(
 			workerConfig,
@@ -151,22 +155,19 @@ export const buildOutputPlugin = createPlugin("build-output", (ctx) => {
 				);
 			}
 			await writeBuildOutputWorkerConfig({
-				root: builder.config.root,
+				root: buildOutputRoot,
 				config: workerConfig,
 				directoryName: workerDirectoryName,
 			});
 			return;
 		}
 
-		const bundleDir = getWorkerBundleDir(
-			builder.config.root,
-			workerDirectoryName
-		);
+		const bundleDir = getWorkerBundleDir(buildOutputRoot, workerDirectoryName);
 		const mainModule = environmentNameToMainModule.get(environmentName);
 		assert(mainModule, `Expected entry chunk with name "${MAIN_ENTRY_NAME}"`);
 
 		await writeBuildOutputWorkerConfig({
-			root: builder.config.root,
+			root: buildOutputRoot,
 			config: workerConfig,
 			manifest: {
 				type: "partial",
@@ -236,7 +237,7 @@ export const buildOutputPlugin = createPlugin("build-output", (ctx) => {
 		}
 
 		await writeBuildOutputRootConfig({
-			root: ctx.resolvedViteConfig.root,
+			root: ctx.resolvedPluginConfig.buildOutputRoot,
 			settings: ctx.resolvedPluginConfig.settings,
 			buildContext: {
 				isPreview: isPreviewBuild(),
