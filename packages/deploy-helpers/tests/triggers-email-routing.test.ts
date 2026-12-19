@@ -21,12 +21,12 @@ const TEST_TRIGGER_GUIDANCE = {
 };
 
 describe("triggersDeploy Email Routing integration", () => {
-	let metadataRequests: number;
+	let workerRequests: number;
 	let planRequests: number;
 	let planError: Error | undefined;
 
 	beforeEach(() => {
-		metadataRequests = 0;
+		workerRequests = 0;
 		planRequests = 0;
 		planError = undefined;
 
@@ -47,13 +47,12 @@ describe("triggersDeploy Email Routing integration", () => {
 					return { enabled: false, previews_enabled: false };
 				}
 				if (path.endsWith(`/workers/workers/${WORKER_NAME}`)) {
+					workerRequests++;
 					return {
+						id: WORKER_TAG,
+						name: WORKER_NAME,
 						subdomain: { enabled: false, previews_enabled: false },
 					};
-				}
-				if (path.endsWith(`/workers/services/${WORKER_NAME}`)) {
-					metadataRequests++;
-					return { default_environment: { script: { tag: WORKER_TAG } } };
 				}
 				if (path.endsWith("/schedules")) {
 					throw new Error("trigger deployment failed");
@@ -106,7 +105,8 @@ describe("triggersDeploy Email Routing integration", () => {
 		});
 
 		expect(planRequests).toBe(1);
-		expect(metadataRequests).toBe(0);
+		// Only getWorkerSubdomain fetches `/workers/workers/:name`; email routing reuses workerTag.
+		expect(workerRequests).toBe(1);
 	});
 
 	it("reconciles once and resolves the tag for standalone trigger deploy", async ({
@@ -125,7 +125,8 @@ describe("triggersDeploy Email Routing integration", () => {
 		});
 
 		expect(planRequests).toBe(1);
-		expect(metadataRequests).toBe(1);
+		// Both getWorkerSubdomain and resolveOwnerWorkerTag fetch `/workers/workers/:name`.
+		expect(workerRequests).toBe(2);
 	});
 
 	it("rethrows an email routing failure when no other trigger failed", async ({
@@ -202,11 +203,10 @@ describe("triggersDeploy preflight", () => {
 				}
 				if (path.endsWith(`/workers/workers/${WORKER_NAME}`)) {
 					return {
+						id: WORKER_TAG,
+						name: WORKER_NAME,
 						subdomain: { enabled: false, previews_enabled: false },
 					};
-				}
-				if (path.endsWith(`/workers/services/${WORKER_NAME}`)) {
-					return { default_environment: { script: { tag: WORKER_TAG } } };
 				}
 				if (
 					init?.method === "POST" &&

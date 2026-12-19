@@ -20,7 +20,6 @@ import type {
 	EmailRoutingPlanRequest,
 	EmailRoutingPlanResponse,
 } from "./email-routing-plan";
-import type { ServiceMetadataRes } from "@cloudflare/workers-utils";
 import type { Config } from "@cloudflare/workers-utils/config";
 
 /**
@@ -106,14 +105,11 @@ async function resolveOwnerWorkerTag(
 	const deadline = Date.now() + PLAN_RETRY_TIMEOUT_MS;
 	for (;;) {
 		try {
-			const { default_environment } = await fetchResult<ServiceMetadataRes>(
+			const worker = await fetchResult<{ id: string }>(
 				config,
-				`/accounts/${accountId}/workers/services/${scriptName}`
+				`/accounts/${accountId}/workers/workers/${scriptName}`
 			);
-			const tag = default_environment.script?.tag;
-			if (tag) {
-				return tag;
-			}
+			return worker.id;
 		} catch (error) {
 			if (!isWorkerNotFoundError(error)) {
 				throw error;
