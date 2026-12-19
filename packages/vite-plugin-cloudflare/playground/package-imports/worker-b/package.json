@@ -1,0 +1,7 @@
+{
+	"private": true,
+	"type": "module",
+	"imports": {
+		"#cloudflare-types/workers": "./.cloudflare/types/workers.js"
+	}
+}
