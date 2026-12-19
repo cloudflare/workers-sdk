@@ -1,5 +1,13 @@
 # create-cloudflare
 
+## 2.76.4
+
+### Patch Changes
+
+- [#17756](https://github.com/cloudflare/workers-sdk/pull/17756) [`126e855`](https://github.com/cloudflare/workers-sdk/commit/126e8554eb6b362a944e36e64e6f59604316cb4b) Thanks [@hyfdev](https://github.com/hyfdev)! - Generate the TanStack Start route tree in the standard setup flow
+  
+  Run the starter's route generation script after installing dependencies so the first TypeScript check can resolve the route tree.
+
 ## 2.76.3
 
 ### Patch Changes
