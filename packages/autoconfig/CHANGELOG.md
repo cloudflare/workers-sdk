@@ -1,5 +1,13 @@
 # @cloudflare/autoconfig
 
+## 0.22.0
+
+### Minor Changes
+
+- [#17742](https://github.com/cloudflare/workers-sdk/pull/17742) [`dd0b70d`](https://github.com/cloudflare/workers-sdk/commit/dd0b70ddf5c5116996b5fc9e639fcb29863c1200) Thanks [@petebacondarwin](https://github.com/petebacondarwin)! - Support client-rendered Angular CLI applications in `cf`
+  
+  Use `ng serve` for development and `ng build` to produce static assets with single-page application routing. Detect the browser output directory from `angular.json` without changing the Angular project or running Wrangler's server setup.
+
 ## 0.21.1
 
 ### Patch Changes

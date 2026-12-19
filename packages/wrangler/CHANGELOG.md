@@ -1,5 +1,13 @@
 # wrangler
 
+## 4.176.1
+
+### Patch Changes
+
+- [#17454](https://github.com/cloudflare/workers-sdk/pull/17454) [`f95b1db`](https://github.com/cloudflare/workers-sdk/commit/f95b1dbc27523be477230711887a6a6e792640b0) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Show the colours of pretty-printed `console.log` output in `wrangler dev`
+  
+  Since 4.171.0, `wrangler dev` escaped every terminal control character in a Worker's logs, including the colour codes that the runtime adds when it pretty-prints an object. These appeared as literal `\u001b[32m` text. Text styles and foreground colours are now left intact, while background colours, reverse video, conceal and all other terminal control characters are still escaped.
+
 ## 4.176.0
 
 ### Minor Changes
