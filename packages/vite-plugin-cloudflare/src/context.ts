@@ -64,6 +64,7 @@ export class PluginContext {
 	#resolvedPluginConfig?: ResolvedPluginConfig;
 	#resolvedViteConfig?: vite.ResolvedConfig;
 	#previousOutputHadContainers = false;
+	#previewMiniflare?: Miniflare;
 	#environmentNameToAdditionalModules = new Map<
 		string,
 		Map<string, ModuleType>
@@ -90,15 +91,31 @@ export class PluginContext {
 		return auth.instance;
 	}
 
+	/** Dev servers share Miniflare to survive restarts; preview servers never restart, so each owns one. */
+	get #miniflareInstance(): Miniflare | undefined {
+		return this.#resolvedPluginConfig?.type === "preview"
+			? this.#previewMiniflare
+			: this.#sharedContext.miniflare;
+	}
+
+	#setMiniflareInstance(miniflare: Miniflare | undefined): void {
+		if (this.#resolvedPluginConfig?.type === "preview") {
+			this.#previewMiniflare = miniflare;
+		} else {
+			this.#sharedContext.miniflare = miniflare;
+		}
+	}
+
 	/** Creates a new Miniflare instance or updates the existing instance */
 	async startOrUpdateMiniflare(options: MiniflareOptions): Promise<void> {
 		const { Miniflare } = await import("miniflare");
-		if (!this.#sharedContext.miniflare) {
+		const miniflare = this.#miniflareInstance;
+		if (!miniflare) {
 			debuglog("Creating new Miniflare instance");
-			this.#sharedContext.miniflare = new Miniflare(options);
+			this.#setMiniflareInstance(new Miniflare(options));
 		} else {
 			debuglog("Updating the existing Miniflare instance");
-			await this.#sharedContext.miniflare.setOptions(options);
+			await miniflare.setOptions(options);
 		}
 		debuglog("Miniflare is ready");
 	}
@@ -106,36 +123,34 @@ export class PluginContext {
 	/**
 	 * Disposes the Miniflare instance and clears the export types it was configured with.
 	 * A server created later in the same process starts again from its own config.
-	 * The shared instance is cleared before it is disposed, so that overlapping calls,
+	 * The instance is cleared before it is disposed, so that overlapping calls,
 	 * such as from concurrent restarts, dispose it only once.
 	 */
 	async disposeMiniflare(): Promise<void> {
-		const miniflare = this.#sharedContext.miniflare;
-		this.#sharedContext.miniflare = undefined;
+		const miniflare = this.#miniflareInstance;
+		this.#setMiniflareInstance(undefined);
 		this.#sharedContext.workerNameToExportTypesMap = undefined;
 		this.#sharedContext.auth = undefined;
 		await miniflare?.dispose();
 	}
 
 	get miniflare(): Miniflare {
-		assert(this.#sharedContext.miniflare, "Expected `miniflare` to be defined");
+		const miniflare = this.#miniflareInstance;
+		assert(miniflare, "Expected `miniflare` to be defined");
 
-		return this.#sharedContext.miniflare;
+		return miniflare;
 	}
 
 	/**
 	 * Gets the resolved inspector port provided by Miniflare
 	 */
 	async getResolvedInspectorPort(): Promise<number | null> {
-		if (
-			this.resolvedPluginConfig.inspectorPort === false ||
-			!this.#sharedContext.miniflare
-		) {
+		const miniflare = this.#miniflareInstance;
+		if (this.resolvedPluginConfig.inspectorPort === false || !miniflare) {
 			return null;
 		}
 
-		const miniflareInspectorUrl =
-			await this.#sharedContext.miniflare.getInspectorURL();
+		const miniflareInspectorUrl = await miniflare.getInspectorURL();
 
 		return Number.parseInt(miniflareInspectorUrl.port);
 	}

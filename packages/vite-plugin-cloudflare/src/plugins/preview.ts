@@ -1,4 +1,8 @@
+import * as fsp from "node:fs/promises";
+import * as os from "node:os";
+import * as path from "node:path";
 import { prepareContainerImagesForCfConfig } from "@cloudflare/containers-shared";
+import { removeDir, removeDirSync } from "@cloudflare/workers-utils";
 import { getDockerPath } from "@cloudflare/workers-utils/docker-path";
 import { buildPublicUrl } from "miniflare";
 import colors from "picocolors";
@@ -6,9 +10,22 @@ import { DOCKER_UNAVAILABLE_HINT } from "../constants";
 import { assertIsPreview } from "../context";
 import { getPreviewMiniflareOptions } from "../miniflare-options";
 import { createRequestHandler } from "../request-handler";
+import { debuglog } from "../utils";
 import { handleWebSocket } from "../websockets";
-import type { PluginContext } from "../context";
+import type { PluginContext, PreviewPluginContext } from "../context";
 import type * as vite from "vite";
+
+const isolatedPaths = new Set<string>();
+// Ctrl+C exits through Miniflare's SIGINT handler without closing the server
+process.on("exit", () => {
+	for (const isolatedPath of isolatedPaths) {
+		try {
+			removeDirSync(isolatedPath);
+		} catch (error) {
+			debuglog("Failed to remove isolated preview storage", error);
+		}
+	}
+});
 
 /** Configure the Cloudflare runtime for Vite preview. */
 export async function configurePreviewServer(
@@ -17,14 +34,27 @@ export async function configurePreviewServer(
 ) {
 	assertIsPreview(ctx);
 
+	const sharedStorage = await createSharedStorage(ctx);
+
 	// Ensure Miniflare is disposed when the preview server is closed during prerendering
 	const closePreviewServer = vitePreviewServer.close.bind(vitePreviewServer);
 	vitePreviewServer.close = async () => {
-		await Promise.all([ctx.disposeMiniflare(), closePreviewServer()]);
+		const results = await Promise.allSettled([
+			ctx.disposeMiniflare(),
+			closePreviewServer(),
+		]);
+		// workerd must release the directory before it can be removed
+		await sharedStorage?.remove();
+		const failure = results.find(
+			(result): result is PromiseRejectedResult => result.status === "rejected"
+		);
+		if (failure) {
+			throw failure.reason;
+		}
 	};
 
 	const { miniflareOptions, containerOptions } =
-		await getPreviewMiniflareOptions(ctx, vitePreviewServer);
+		await getPreviewMiniflareOptions(ctx, vitePreviewServer, sharedStorage);
 	await ctx.startOrUpdateMiniflare(miniflareOptions);
 
 	if (containerOptions !== undefined) {
@@ -71,4 +101,30 @@ export async function configurePreviewServer(
 			return ctx.miniflare.dispatchFetch(request, { redirect: "manual" });
 		})
 	);
+}
+
+async function createSharedStorage(
+	ctx: PreviewPluginContext
+): Promise<
+	| { isolatedResourcePersistencePath: string; remove: () => Promise<void> }
+	| undefined
+> {
+	const { experimental, persistState } = ctx.resolvedPluginConfig;
+	// Shared storage is coordinated through the persisted state directory
+	if (!experimental.sharedPreviewStorage || persistState === false) {
+		return;
+	}
+
+	const isolatedPath = await fsp.mkdtemp(
+		path.join(os.tmpdir(), "vite-plugin-cloudflare-")
+	);
+	isolatedPaths.add(isolatedPath);
+
+	return {
+		isolatedResourcePersistencePath: isolatedPath,
+		async remove() {
+			await removeDir(isolatedPath);
+			isolatedPaths.delete(isolatedPath);
+		},
+	};
 }
