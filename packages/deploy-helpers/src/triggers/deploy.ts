@@ -12,6 +12,7 @@ import chalk from "chalk";
 import PQueue from "p-queue";
 import { diffJsonObjects } from "../deploy/helpers/diff-json";
 import {
+	WORKERS_DEV_EMAIL_NOT_ENTITLED_CODE,
 	WORKFLOW_CRON_REQUIRES_PAID_PLAN_CODE,
 	WORKFLOW_JURISDICTION_IMMUTABLE_CODE,
 } from "../deploy/helpers/error-codes";
@@ -229,15 +230,16 @@ export async function triggersDeploy(
 		name: string;
 		deployment: Promise<TriggerDeployment>;
 	}[] = [];
-	const { wantWorkersDev, workersDevInSync } = await subdomainDeploy(
-		props,
-		accountId,
-		scriptName,
-		workerUrl,
-		routes,
-		deployments,
-		props.firstDeploy
-	);
+	const { wantWorkersDev, workersDevInSync, workersDevEmail } =
+		await subdomainDeploy(
+			props,
+			accountId,
+			scriptName,
+			workerUrl,
+			routes,
+			deployments,
+			props.firstDeploy
+		);
 
 	if (!wantWorkersDev && workersDevInSync && routesOnly.length !== 0) {
 		// TODO is this true? How does last subdomain status affect route confict??
@@ -614,6 +616,12 @@ export async function triggersDeploy(
 		logger.log(`Deployed ${workerName} triggers`, formatTime(deployMs));
 		for (const target of targets) {
 			logger.log(" ", target);
+			if (target === workersDevEmail?.url) {
+				logger.log(
+					" ",
+					`Email: ${workersDevEmail.address}${workersDevEmail.state}`
+				);
+			}
 		}
 	} else {
 		logger.log("No targets deployed for", workerName, formatTime(deployMs));
@@ -931,10 +939,64 @@ function aggregateTelemetryMessages(errors: Error[]): string {
 	return Array.from(new Set(labels)).sort().join(", ");
 }
 
+/**
+ * Short text for each `email_inactive_reason` that Wrangler knows. The API can add values,
+ * and Wrangler shows a value that it does not know as plain "off".
+ */
+const WORKERS_DEV_EMAIL_ROUTE_DISABLED_REASONS: Record<string, string> = {
+	workers_dev_disabled: "the workers.dev URL is off",
+	email_off: "email is turned off",
+	email_unset: "email is not turned on",
+	not_deployed: "the Worker has no deployment",
+	version_without_email: "a deployed version does not export email()",
+};
+
+/**
+ * Returns the state after the workers.dev email address: empty when it receives mail, otherwise
+ * " (off)" with the reason when Wrangler knows it.
+ */
+function formatWorkersDevEmailState(
+	routeEnabled: boolean,
+	reason: string | undefined
+): string {
+	if (routeEnabled) {
+		return "";
+	}
+	const text =
+		reason !== undefined &&
+		Object.hasOwn(WORKERS_DEV_EMAIL_ROUTE_DISABLED_REASONS, reason)
+			? WORKERS_DEV_EMAIL_ROUTE_DISABLED_REASONS[reason]
+			: undefined;
+	return text === undefined ? " (off)" : ` (off: ${text})`;
+}
+
+/**
+ * Returns the HTTP part of `workers_dev`, which is the whole value in its boolean form.
+ */
+function getWorkersDevHttp(
+	config_workers_dev: Config["workers_dev"]
+): boolean | undefined {
+	return typeof config_workers_dev === "object"
+		? config_workers_dev.http
+		: config_workers_dev;
+}
+
+/**
+ * Returns the email part of `workers_dev`. It is only set in the object form.
+ * When it is undefined, the subdomain call sends null, which resets the stored value to the default.
+ */
+export function getWorkersDevEmail(
+	config_workers_dev: Config["workers_dev"]
+): boolean | undefined {
+	return typeof config_workers_dev === "object"
+		? config_workers_dev.email
+		: undefined;
+}
+
 // getSubdomainValues returns the values for workers_dev and preview_urls.
 // Defaults are computed at the API level.
 export function getSubdomainValues(
-	config_workers_dev: boolean | undefined,
+	config_workers_dev: Config["workers_dev"],
 	config_preview_urls: boolean | undefined,
 	routes: Route[]
 ): {
@@ -942,7 +1004,8 @@ export function getSubdomainValues(
 	preview_urls?: boolean;
 } {
 	const defaultWorkersDev = routes.length === 0; // Default to true only if there aren't any routes defined.
-	const workers_dev = config_workers_dev ?? defaultWorkersDev;
+	const workers_dev =
+		getWorkersDevHttp(config_workers_dev) ?? defaultWorkersDev;
 	const defaultPreviewUrls = undefined; // Undefined lets the API compute the default.
 	const preview_urls = config_preview_urls ?? defaultPreviewUrls;
 	return {
@@ -954,7 +1017,7 @@ export function getSubdomainValues(
 // getSubdomainValuesAPIMock returns the values for workers_dev and preview_urls.
 // Mimics the logic in the API, ideally we would obtain defaults from the API.
 export function getSubdomainValuesAPIMock(
-	config_workers_dev: boolean | undefined,
+	config_workers_dev: Config["workers_dev"],
 	config_preview_urls: boolean | undefined,
 	routes: Route[]
 ): {
@@ -962,7 +1025,8 @@ export function getSubdomainValuesAPIMock(
 	preview_urls: boolean;
 } {
 	const defaultWorkersDev = routes.length === 0; // Default to true only if there aren't any routes defined.
-	const workers_dev = config_workers_dev ?? defaultWorkersDev;
+	const workers_dev =
+		getWorkersDevHttp(config_workers_dev) ?? defaultWorkersDev;
 	const defaultPreviewUrls = defaultWorkersDev; // Default to workers_dev status.
 	const preview_urls = config_preview_urls ?? defaultPreviewUrls;
 	return {
@@ -1094,13 +1158,15 @@ async function subdomainDeploy(
 
 	const { workers_dev: wantWorkersDev, preview_urls: wantPreviews } =
 		getSubdomainValues(config.workers_dev, config.preview_urls, routes);
+	const wantEmail = getWorkersDevEmail(config.workers_dev);
 	const before = await getWorkerSubdomain(config, accountId, scriptName, {
 		fallbackToScriptOnNotFound: firstDeploy,
 	});
 
 	// workers.dev URL is only set if we want to deploy to workers.dev.
+	let workersDevHostname: string | undefined;
 	if (wantWorkersDev) {
-		const workersDevHostname = before.url
+		workersDevHostname = before.url
 			? new URL(before.url).hostname
 			: `${scriptName}.${await getWorkersDevSubdomain(config, accountId, {
 					configPath: config.configPath,
@@ -1115,29 +1181,83 @@ async function subdomainDeploy(
 	// Update subdomain status.
 	// Occasionally this update to the subdomain endpoint fails due to some internal API error,
 	// we retry this request a few times to mitigate that.
-	const after = await retryOnAPIFailure(
-		async () =>
-			fetchResult<{
-				enabled: boolean;
-				previews_enabled: boolean;
-			}>(config, `${workerUrl}/subdomain`, {
-				method: "POST",
-				body: JSON.stringify({
-					enabled: wantWorkersDev,
-					previews_enabled: wantPreviews,
+	// An undefined `emailEnabled` omits the field, so the API keeps the stored value.
+	const updateSubdomain = (emailEnabled: boolean | null | undefined) =>
+		retryOnAPIFailure(
+			async () =>
+				fetchResult<{
+					enabled: boolean;
+					previews_enabled: boolean;
+					email_enabled?: boolean | null;
+					email_active?: boolean;
+					email_inactive_reason?: string;
+				}>(config, `${workerUrl}/subdomain`, {
+					method: "POST",
+					body: JSON.stringify({
+						enabled: wantWorkersDev,
+						previews_enabled: wantPreviews,
+						email_enabled: emailEnabled,
+					}),
+					headers: {
+						"Content-Type": "application/json",
+						"Cloudflare-Workers-Script-Api-Date": "2025-08-01",
+					},
 				}),
-				headers: {
-					"Content-Type": "application/json",
-					"Cloudflare-Workers-Script-Api-Date": "2025-08-01",
-				},
-			}),
-		logger
-	);
+			logger
+		);
+
+	let after: Awaited<ReturnType<typeof updateSubdomain>>;
+	let emailRejected = false;
+	try {
+		after = await updateSubdomain(wantEmail ?? null);
+	} catch (error) {
+		// During the beta, the API refuses `email: true` for accounts that are not in the beta.
+		// Apply the rest of the subdomain settings without the email part, and keep the stored value.
+		if (
+			wantEmail === undefined ||
+			!(error instanceof APIError) ||
+			error.code !== WORKERS_DEV_EMAIL_NOT_ENTITLED_CODE
+		) {
+			throw error;
+		}
+		logger.warn(
+			[
+				`Could not set the workers.dev email address of this Worker, so "${props.workersDevConfigFieldName}.email" was not applied:`,
+				...error.notes.map((note) => `  ${note.text}`),
+			].join("\n")
+		);
+		emailRejected = true;
+		after = await updateSubdomain(undefined);
+	}
+
+	// An API without the email setting ignores the field and does not return it.
+	if (
+		wantEmail !== undefined &&
+		!emailRejected &&
+		after.email_enabled === undefined
+	) {
+		logger.warn(
+			`"${props.workersDevConfigFieldName}.email" was not applied, because the workers.dev email address is not available for this account.`
+		);
+	}
+
+	// The address needs the workers.dev URL. With the URL off, the targets list has no workers.dev
+	// line, so no "(off: ...)" email line is printed and this warning is the only message.
+	if (
+		wantEmail === true &&
+		!wantWorkersDev &&
+		!emailRejected &&
+		after.email_enabled !== undefined
+	) {
+		logger.warn(
+			`"${props.workersDevConfigFieldName}.email" is on, but the workers.dev URL is off, so the workers.dev email address of this Worker will not receive mail. Email on workers.dev needs the workers.dev URL: set "${props.workersDevConfigFieldName}.http" to true.`
+		);
+	}
 
 	// Warn about mismatching config and current values.
 	if (
 		!firstDeploy &&
-		config.workers_dev == undefined &&
+		getWorkersDevHttp(config.workers_dev) === undefined &&
 		after.enabled !== before.enabled
 	) {
 		logger.warn(
@@ -1182,11 +1302,29 @@ async function subdomainDeploy(
 		props.previewUrlsConfigAssignment
 	);
 
+	// The API decides whether the address receives mail (`email_active`) and why not. The
+	// response is read after the write and the deploy, so it has the new state. Wrangler prints the
+	// address when it receives mail, or when email is on but the address does not receive mail.
+	const workersDevEmail =
+		workersDevHostname !== undefined &&
+		after.email_active !== undefined &&
+		(after.email_active || after.email_enabled === true)
+			? {
+					url: `https://${workersDevHostname}`,
+					address: workersDevHostname.replace(".", "@"),
+					state: formatWorkersDevEmailState(
+						after.email_active,
+						after.email_inactive_reason
+					),
+				}
+			: undefined;
+
 	return {
 		wantWorkersDev,
 		wantPreviews,
 		workersDevInSync: before.enabled === after.enabled,
 		previewsInSync: before.previews_enabled === after.previews_enabled,
+		workersDevEmail,
 	};
 }
 

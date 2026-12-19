@@ -74,6 +74,7 @@ import type {
 	Rule,
 	StreamingTailConsumer,
 	TailConsumer,
+	WorkersDevSettings,
 } from "./environment";
 import type { TypeofType, ValidatorFn } from "./validation-helpers";
 
@@ -1617,7 +1618,7 @@ function normalizeAndValidateEnvironment(
 		topLevelEnv,
 		rawEnv,
 		"workers_dev",
-		isBoolean,
+		validateWorkersDev,
 		undefined
 	);
 
@@ -3107,6 +3108,48 @@ const validateUnsafeSettings =
 
 		return true;
 	};
+
+/**
+ * Check that `workers_dev` is a boolean, or an object whose optional `http` and `email` parts are
+ * booleans. `email` can't be on while `http` is off. Other keys cause a warning.
+ */
+const validateWorkersDev: ValidatorFn = (diagnostics, field, value) => {
+	if (value === undefined || typeof value === "boolean") {
+		return true;
+	}
+	if (typeof value !== "object" || value === null || Array.isArray(value)) {
+		diagnostics.errors.push(
+			`Expected "${field}" to be a boolean or an object with optional boolean "http" and "email" fields but got ${JSON.stringify(
+				value
+			)}.`
+		);
+		return false;
+	}
+
+	const { http, email } = value as WorkersDevSettings;
+	let isValid = true;
+	isValid =
+		validateOptionalProperty(diagnostics, field, "http", http, "boolean") &&
+		isValid;
+	isValid =
+		validateOptionalProperty(diagnostics, field, "email", email, "boolean") &&
+		isValid;
+
+	// The email address is reached through the workers.dev route, so it needs the URL.
+	if (http === false && email === true) {
+		diagnostics.errors.push(
+			`"${field}.email" cannot be true when "${field}.http" is false. The workers.dev email address needs the workers.dev URL to be turned on.`
+		);
+		isValid = false;
+	}
+
+	validateAdditionalProperties(diagnostics, field, Object.keys(value), [
+		"http",
+		"email",
+	]);
+
+	return isValid;
+};
 
 /**
  * Check that the given field is a valid "durable_object" binding object.

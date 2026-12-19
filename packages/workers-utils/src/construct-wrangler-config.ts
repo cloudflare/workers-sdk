@@ -47,7 +47,24 @@ interface APIWorkerConfig {
 	subdomain: {
 		enabled: boolean;
 		previews_enabled: boolean;
+		/** The stored email part of `workers_dev`. Null when unset, and missing when the API does not have the feature. */
+		email_enabled?: boolean | null;
 	};
+}
+
+/**
+ * Builds `workers_dev` from the Worker's subdomain settings. The object form is only used
+ * when an explicit email value is stored, so Workers without one keep the boolean form.
+ * An address with the URL off can't be written in a valid config, so it becomes `false`.
+ */
+function constructWorkersDev(
+	subdomain: APIWorkerConfig["subdomain"]
+): RawConfig["workers_dev"] {
+	const { enabled, email_enabled } = subdomain;
+	if (typeof email_enabled !== "boolean" || (!enabled && email_enabled)) {
+		return enabled;
+	}
+	return { http: enabled, email: email_enabled };
 }
 
 /**
@@ -88,7 +105,7 @@ export function constructWranglerConfig(config: APIWorkerConfig): RawConfig {
 	return {
 		name: config.name,
 		main: config.entrypoint,
-		workers_dev: config.subdomain.enabled,
+		workers_dev: constructWorkersDev(config.subdomain),
 		preview_urls: config.subdomain.previews_enabled,
 		compatibility_date: config.compatibility_date ?? DEFAULT_COMPAT_DATE,
 		compatibility_flags: config.compatibility_flags,
