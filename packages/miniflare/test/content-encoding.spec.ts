@@ -1,3 +1,4 @@
+import zlib from "node:zlib";
 import { Miniflare } from "miniflare";
 import { test } from "vitest";
 import { singleModuleManifest, useDispose, useServer } from "./test-shared";
@@ -66,3 +67,107 @@ test.for(undecodableCodings)(
 		expect(res.headers.get("Content-Encoding")).toBe(coding);
 	}
 );
+
+/**
+ * Starts Miniflare with a Worker that returns the encoded bytes of
+ * `env.BODY` as is, with the headers a request's `X-Test-*` headers ask for.
+ */
+async function useEncodedBodyWorker(body: Uint8Array) {
+	const mf = new Miniflare({
+		workers: [
+			{
+				config: {
+					name: "",
+					compatibilityDate: "2025-05-01",
+					env: {
+						BODY: { type: "text", value: Buffer.from(body).toString("base64") },
+					},
+					manifest: singleModuleManifest(`
+						export default {
+							async fetch(request, env) {
+								const bytes = Uint8Array.from(atob(env.BODY), (c) => c.charCodeAt(0));
+								const encoding = request.headers.get("X-Test-Encoding");
+								const status = Number(request.headers.get("X-Test-Status") ?? 200);
+								const headers = {
+									"Content-Type": "application/octet-stream",
+									"Content-Encoding": encoding,
+								};
+								if (status === 304) {
+									return new Response(null, { status, headers });
+								}
+								headers["Content-Length"] = String(bytes.byteLength);
+								// \`encodeBody: "manual"\` sends the bytes as they are
+								return new Response(bytes, { status, headers, encodeBody: "manual" });
+							}
+						}
+					`),
+				},
+			},
+		],
+	});
+	useDispose(mf);
+	return mf;
+}
+
+const decodedText = "hello ".repeat(100);
+
+test("Miniflare: dispatchFetch() decodes a response, replacing both of its encoded headers", async ({
+	expect,
+}) => {
+	const gzipped = zlib.gzipSync(decodedText);
+	const mf = await useEncodedBodyWorker(gzipped);
+
+	const res = await mf.dispatchFetch("http://localhost", {
+		method: "GET",
+		headers: { "X-Test-Encoding": "gzip" },
+	});
+
+	expect(await res.text()).toBe(decodedText);
+	expect(res.headers.get("MF-Content-Encoding")).toBe("gzip");
+	// Both described the encoded bytes, not the decoded body
+	expect(res.headers.get("Content-Encoding")).toBe(null);
+	expect(res.headers.get("Content-Length")).toBe(null);
+});
+
+test.for([
+	["HEAD", "gzip", 200],
+	["GET", "br", 304],
+] as const)(
+	"Miniflare: dispatchFetch() keeps the headers of a %s %s response with status %i, as it has no body to decode",
+	async ([method, encoding, status], { expect }) => {
+		const mf = await useEncodedBodyWorker(zlib.gzipSync(decodedText));
+
+		const res = await mf.dispatchFetch("http://localhost", {
+			method,
+			headers: {
+				"X-Test-Encoding": encoding,
+				"X-Test-Status": String(status),
+			},
+		});
+
+		expect(await res.text()).toBe("");
+		expect(res.headers.get("Content-Encoding")).toBe(encoding);
+		expect(res.headers.get("MF-Content-Encoding")).toBe(null);
+	}
+);
+
+test("Miniflare: dispatchFetch() keeps a stack of codings it can only partly decode as it was sent", async ({
+	expect,
+}) => {
+	// `undici` can't decode `dcz`, so it leaves the whole stack alone
+	const encodedBody = zlib.gzipSync(decodedText);
+	const mf = await useEncodedBodyWorker(encodedBody);
+
+	const res = await mf.dispatchFetch("http://localhost", {
+		headers: { "X-Test-Encoding": "gzip, dcz" },
+	});
+
+	expect(new Uint8Array(await res.arrayBuffer())).toEqual(
+		new Uint8Array(encodedBody)
+	);
+	expect(res.headers.get("Content-Encoding")).toBe("gzip, dcz");
+	expect(res.headers.get("Content-Length")).toBe(
+		String(encodedBody.byteLength)
+	);
+	expect(res.headers.get("MF-Content-Encoding")).toBe(null);
+});

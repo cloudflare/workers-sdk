@@ -3478,7 +3478,9 @@ export class Miniflare {
 		// Technically, at this point, this a malformed response so let's remove the header
 		// Retain it as MF-Content-Encoding so we can tell the body was actually compressed.
 		// Rejected WebSocket upgrades keep it: `ws` doesn't decompress their body.
-		// So do codings undici can't decode, which leave the body encoded.
+		// So do codings undici can't decode, which leave the body encoded, and
+		// responses without a body (`HEAD`, `304`), which undici doesn't decode.
+		// A successful WebSocket upgrade has no body either, but still moves it.
 		const isRejectedWebSocketUpgrade =
 			forward.method === "GET" &&
 			forward.headers.get("Upgrade") === "websocket" &&
@@ -3486,11 +3488,14 @@ export class Miniflare {
 		const contentEncoding = response.headers.get("Content-Encoding");
 		if (
 			!isRejectedWebSocketUpgrade &&
+			(response.body !== null || response.webSocket) &&
 			contentEncoding !== null &&
 			isDecodedByUndiciFetch(contentEncoding)
 		) {
 			response.headers.set("MF-Content-Encoding", contentEncoding);
 			response.headers.delete("Content-Encoding");
+			// The body is decoded now, so the length of the encoded one is wrong
+			response.headers.delete("Content-Length");
 		}
 
 		if (
