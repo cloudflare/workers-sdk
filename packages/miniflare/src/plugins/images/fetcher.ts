@@ -7,6 +7,15 @@ import type {
 import type { FitEnum, Sharp } from "sharp";
 import type { Request } from "undici";
 
+type TrimRect = {
+	top?: number;
+	bottom?: number;
+	left?: number;
+	right?: number;
+	width?: number;
+	height?: number;
+};
+
 type Transform = {
 	imageIndex?: number;
 	rotate?: number;
@@ -15,6 +24,7 @@ type Transform = {
 	fit?: RequestInitCfPropertiesImage["fit"];
 	gravity?: RequestInitCfPropertiesImage["gravity"];
 	background?: string;
+	trim?: RequestInitCfPropertiesImage["trim"];
 };
 
 function validateTransforms(inputTransforms: unknown): Transform[] | null {
@@ -23,9 +33,26 @@ function validateTransforms(inputTransforms: unknown): Transform[] | null {
 	}
 
 	for (const transform of inputTransforms) {
+		if (typeof transform !== "object" || transform === null) {
+			return null;
+		}
 		for (const key of ["imageIndex", "rotate", "width", "height"]) {
 			if (transform[key] !== undefined && typeof transform[key] != "number") {
 				return null;
+			}
+		}
+		if (
+			transform.trim !== undefined &&
+			typeof transform.trim === "object" &&
+			transform.trim !== null
+		) {
+			for (const key of ["top", "bottom", "left", "right", "width", "height"]) {
+				if (
+					transform.trim[key] !== undefined &&
+					typeof transform.trim[key] !== "number"
+				) {
+					return null;
+				}
 			}
 		}
 	}
@@ -100,11 +127,7 @@ export async function imagesLocalFetcher(request: Request): Promise<Response> {
 			// Production applies EXIF orientation before any transforms.
 			// autoOrient bakes the rotation into the pixels at decode so
 			// EXIF-rotated photos (e.g. phone portraits) come out upright.
-			return runTransform(
-				sharp(source, { autoOrient: true }),
-				transforms,
-				outputFormat
-			);
+			return runTransform(sharp, source, transforms, outputFormat);
 		} catch {
 			return badTransformsResponse;
 		}
@@ -169,11 +192,83 @@ async function runInfo(transformer: Sharp): Promise<Response> {
 	return Response.json(resp);
 }
 
+function resolveTrimRegion(
+	trim: TrimRect,
+	imageWidth: number,
+	imageHeight: number
+): { left: number; top: number; width: number; height: number } | null {
+	if (
+		trim.left === undefined &&
+		trim.top === undefined &&
+		trim.right === undefined &&
+		trim.bottom === undefined &&
+		trim.width === undefined &&
+		trim.height === undefined
+	) {
+		return null;
+	}
+
+	const rawLeft =
+		trim.left !== undefined
+			? Math.round(trim.left)
+			: trim.right !== undefined && trim.width !== undefined
+				? imageWidth - Math.round(trim.right) - Math.round(trim.width)
+				: 0;
+	const rawTop =
+		trim.top !== undefined
+			? Math.round(trim.top)
+			: trim.bottom !== undefined && trim.height !== undefined
+				? imageHeight - Math.round(trim.bottom) - Math.round(trim.height)
+				: 0;
+
+	const left = Math.max(0, Math.min(imageWidth - 1, rawLeft));
+	const top = Math.max(0, Math.min(imageHeight - 1, rawTop));
+
+	const rawWidth =
+		trim.width !== undefined
+			? Math.round(trim.width)
+			: imageWidth - left - Math.round(trim.right ?? 0);
+	const rawHeight =
+		trim.height !== undefined
+			? Math.round(trim.height)
+			: imageHeight - top - Math.round(trim.bottom ?? 0);
+
+	const width = Math.max(1, Math.min(imageWidth - left, rawWidth));
+	const height = Math.max(1, Math.min(imageHeight - top, rawHeight));
+
+	return { left, top, width, height };
+}
+
 async function runTransform(
-	transformer: Sharp,
+	sharp: typeof import("sharp").default,
+	source: ArrayBuffer,
 	transforms: Transform[],
 	outputFormat: string | null
 ): Promise<Response> {
+	let transformer = sharp(source, { autoOrient: true });
+	let dirty = false;
+
+	// Sharp collapses multiple resize/extract/rotate calls queued on a single
+	// instance rather than executing them in pipeline order. Flushing to a
+	// lossless sRGB raw buffer between stages preserves Cloudflare's transform
+	// ordering (e.g. `resize -> trim -> resize`) and gives `trim` post-EXIF
+	// upright dimensions.
+	const flush = async () => {
+		const { data: raw, info } = await transformer
+			.toColorspace("srgb")
+			.raw()
+			.toBuffer({ resolveWithObject: true });
+		transformer = sharp(raw, {
+			raw: {
+				width: info.width,
+				height: info.height,
+				channels: info.channels,
+			},
+		});
+		dirty = false;
+		return info;
+	};
+
 	for (const transform of transforms) {
 		if (transform.imageIndex !== undefined && transform.imageIndex !== 0) {
 			// We don't support draws, and this transform doesn't apply to the root
@@ -181,20 +276,52 @@ async function runTransform(
 			continue;
 		}
 
+		// Within a single transform, Cloudflare applies trim before rotation,
+		// and rotation before resize.
+		if (transform.trim && typeof transform.trim === "object") {
+			const trim = transform.trim;
+			if (
+				trim.left !== undefined ||
+				trim.top !== undefined ||
+				trim.right !== undefined ||
+				trim.bottom !== undefined ||
+				trim.width !== undefined ||
+				trim.height !== undefined
+			) {
+				const info = await flush();
+				const region = resolveTrimRegion(trim, info.width, info.height);
+				if (region) {
+					transformer.extract(region);
+					dirty = true;
+				}
+			}
+		}
+
 		if (transform.rotate !== undefined) {
+			if (dirty) {
+				await flush();
+			}
 			transformer.rotate(transform.rotate);
+			dirty = true;
 		}
 
 		if (transform.width !== undefined || transform.height !== undefined) {
-			const { fit, withoutEnlargement } = resolveFit(transform.fit);
+			if (dirty) {
+				await flush();
+			}
+			const { fit, withoutEnlargement, withoutReduction } = resolveFit(
+				transform.fit
+			);
 			transformer.resize(transform.width || null, transform.height || null, {
 				fit,
 				withoutEnlargement,
+				withoutReduction,
 				position: resolveGravity(transform.gravity),
 				background:
 					transform.background ??
 					(transform.fit === "pad" ? "#ffffff" : undefined),
 			});
+			dirty = true;
 		}
 	}
 
@@ -283,6 +410,7 @@ function resolveQuality(
 function resolveFit(fit: RequestInitCfPropertiesImage["fit"]): {
 	fit: keyof FitEnum;
 	withoutEnlargement?: boolean;
+	withoutReduction?: boolean;
 } {
 	switch (fit) {
 		case "contain":
@@ -295,6 +423,8 @@ function resolveFit(fit: RequestInitCfPropertiesImage["fit"]): {
 			return { fit: "contain" };
 		case "squeeze":
 			return { fit: "fill" };
+		case "scale-up":
+			return { fit: "inside", withoutReduction: true };
 		case "scale-down":
 		default:
 			return { fit: "inside", withoutEnlargement: true };
@@ -358,10 +488,13 @@ function applyCfImageTransforms(
 			: undefined;
 
 	if (width !== undefined || height !== undefined) {
-		const { fit, withoutEnlargement } = resolveFit(options.fit);
+		const { fit, withoutEnlargement, withoutReduction } = resolveFit(
+			options.fit
+		);
 		transformer.resize(width ?? null, height ?? null, {
 			fit,
 			withoutEnlargement,
+			withoutReduction,
 			position: resolveGravity(options.gravity),
 			background:
 				options.background ?? (options.fit === "pad" ? "#ffffff" : undefined),
