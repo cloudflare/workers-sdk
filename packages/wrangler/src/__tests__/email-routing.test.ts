@@ -1135,6 +1135,40 @@ describe("email sending commands", () => {
 			expect(std.out).toContain("Queued for: queued@example.com");
 			expect(std.warn).toContain("Permanently bounced: bounced@example.com");
 		});
+
+		it("should display suppressed recipients (#17361)", async ({ expect }) => {
+			mockSendEmailWithResult({
+				delivered: ["accepted@example.com"],
+				queued: [],
+				permanent_bounces: [],
+				suppressed_recipients: ["suppressed@example.com"],
+			});
+
+			await runWrangler(
+				"email sending send --from sender@example.com --to accepted@example.com suppressed@example.com --subject 'Test' --text 'Hi'"
+			);
+
+			expect(std.out).toContain("Delivered to: accepted@example.com");
+			expect(`${std.out}\n${std.warn}`).toContain("suppressed@example.com");
+		});
+
+		it("should not report success when every recipient was suppressed (#17361)", async ({
+			expect,
+		}) => {
+			mockSendEmailWithResult({
+				delivered: [],
+				queued: [],
+				permanent_bounces: [],
+				suppressed_recipients: ["suppressed@example.com"],
+			});
+
+			await runWrangler(
+				"email sending send --from sender@example.com --to suppressed@example.com --subject 'Test' --text 'Hi'"
+			);
+
+			expect(`${std.out}\n${std.warn}`).toContain("suppressed@example.com");
+			expect(std.out).not.toContain("Email sent successfully.");
+		});
 	});
 
 	// --- send-raw ---
@@ -1156,6 +1190,36 @@ describe("email sending commands", () => {
 			});
 
 			expect(std.out).toContain("Delivered to: recipient@example.com");
+		});
+
+		it("should display suppressed recipients (#17361)", async ({ expect }) => {
+			msw.use(
+				http.post(
+					"*/accounts/:accountId/email/sending/send_raw",
+					() =>
+						HttpResponse.json(
+							createFetchResult(
+								{
+									delivered: [],
+									queued: [],
+									permanent_bounces: [],
+									suppressed_recipients: ["suppressed@example.com"],
+								},
+								true
+							)
+						),
+					{ once: true }
+				)
+			);
+
+			await runWrangler(
+				"email sending send-raw --from sender@example.com --to suppressed@example.com --mime 'From: sender@example.com\r\nTo: suppressed@example.com\r\nSubject: Hi\r\n\r\nHi'"
+			);
+
+			expect(std.warn).toContain(
+				"Dropped (suppressed): suppressed@example.com"
+			);
+			expect(std.out).not.toContain("Email sent successfully.");
 		});
 
 		it("should send a raw MIME email from file", async ({ expect }) => {
@@ -1628,6 +1692,7 @@ function mockSendEmailWithResult(result: {
 	delivered: string[];
 	queued: string[];
 	permanent_bounces: string[];
+	suppressed_recipients?: string[];
 }) {
 	msw.use(
 		http.post(
