@@ -68,6 +68,41 @@ function containsGeneratedPlaceholder(value: unknown): boolean {
 	return false;
 }
 
+/**
+ * `wrangler deploy` can provision KV, D1 and R2 bindings that have no
+ * resource identifier, but Previews cannot. Sending such a binding makes the
+ * Preview deployments API reject it (for KV, error 10021), so name each one
+ * before anything is created or uploaded.
+ */
+function findPreviewBindingsWithoutResource(
+	previews: PreviewsConfig,
+	field: string
+): string[] {
+	const missing: string[] = [];
+	previews.kv_namespaces?.forEach((kv, index) => {
+		if (kv.id === undefined) {
+			missing.push(
+				`- ${field}.kv_namespaces[${index}] ("${kv.binding}") has no "id".`
+			);
+		}
+	});
+	previews.d1_databases?.forEach((d1, index) => {
+		if (d1.database_id === undefined) {
+			missing.push(
+				`- ${field}.d1_databases[${index}] ("${d1.binding}") has no "database_id".`
+			);
+		}
+	});
+	previews.r2_buckets?.forEach((r2, index) => {
+		if (r2.bucket_name === undefined) {
+			missing.push(
+				`- ${field}.r2_buckets[${index}] ("${r2.binding}") has no "bucket_name".`
+			);
+		}
+	});
+	return missing;
+}
+
 function writePreviewsConfig(config: Config, previews: PreviewsConfig): void {
 	const configPath = config.userConfigPath;
 	if (configPath === undefined) {
@@ -93,6 +128,21 @@ export async function ensurePreviewsConfig(
 				{
 					telemetryMessage:
 						"preview command previews configuration placeholder",
+				}
+			);
+		}
+		const missingResources = findPreviewBindingsWithoutResource(
+			config.previews,
+			config.targetEnvironment
+				? `env.${config.targetEnvironment}.previews`
+				: "previews"
+		);
+		if (missingResources.length > 0) {
+			throw new UserError(
+				`Wrangler does not create resources for Previews, so each of these bindings needs an existing Preview-safe resource:\n${missingResources.join("\n")}\nLearn more: https://developers.cloudflare.com/workers/previews/configuration/#wrangler-configuration-file`,
+				{
+					telemetryMessage:
+						"preview command previews binding missing resource identifier",
 				}
 			);
 		}

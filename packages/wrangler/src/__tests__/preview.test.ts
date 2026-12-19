@@ -1877,6 +1877,77 @@ describe("wrangler preview", () => {
 				expect(deploymentRequests).toBe(0);
 			});
 
+			// https://github.com/cloudflare/workers-sdk/issues/16775
+			test("rejects Preview KV, D1 and R2 bindings without a resource before deployment", async ({
+				expect,
+			}) => {
+				writeWranglerConfig(
+					{
+						name: "test-worker",
+						main: "src/index.ts",
+						previews: {
+							kv_namespaces: [
+								{ binding: "CACHE", id: "preview-kv-id" },
+								{ binding: "SESSION" },
+							],
+							d1_databases: [{ binding: "DB" }],
+							r2_buckets: [{ binding: "BUCKET" }],
+						},
+					},
+					"wrangler.json"
+				);
+				let deploymentRequests = 0;
+				mockContainerPreview({
+					previewId: "preview-missing-resource",
+					onCreateDeployment: () => deploymentRequests++,
+				});
+
+				const error = await runWrangler(
+					"preview --name test-preview --config wrangler.json"
+				).catch((e: unknown) => e);
+
+				expect(error).toBeInstanceOf(Error);
+				expect((error as Error).message).toMatchInlineSnapshot(`
+					"Wrangler does not create resources for Previews, so each of these bindings needs an existing Preview-safe resource:
+					- previews.kv_namespaces[1] ("SESSION") has no "id".
+					- previews.d1_databases[0] ("DB") has no "database_id".
+					- previews.r2_buckets[0] ("BUCKET") has no "bucket_name".
+					Learn more: https://developers.cloudflare.com/workers/previews/configuration/#wrangler-configuration-file"
+				`);
+				expect(deploymentRequests).toBe(0);
+			});
+
+			test("names the environment of a Preview KV binding without an id", async ({
+				expect,
+			}) => {
+				writeWranglerConfig(
+					{
+						name: "test-worker",
+						main: "src/index.ts",
+						env: {
+							staging: {
+								previews: { kv_namespaces: [{ binding: "SESSION" }] },
+							},
+						},
+					},
+					"wrangler.json"
+				);
+				let deploymentRequests = 0;
+				mockContainerPreview({
+					previewId: "preview-missing-resource-env",
+					onCreateDeployment: () => deploymentRequests++,
+				});
+
+				await expect(
+					runWrangler(
+						"preview --name test-preview --config wrangler.json --env staging"
+					)
+				).rejects.toThrow(
+					'env.staging.previews.kv_namespaces[0] ("SESSION") has no "id".'
+				);
+				expect(deploymentRequests).toBe(0);
+			});
+
 			test("allows Preview values that only contain the placeholder text", async ({
 				expect,
 			}) => {
