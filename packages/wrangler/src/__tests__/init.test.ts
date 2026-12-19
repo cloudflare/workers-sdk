@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import path from "node:path";
-import { DEFAULT_COMPAT_DATE } from "@cloudflare/workers-utils";
+import { DEFAULT_COMPAT_DATE, parseJSONC } from "@cloudflare/workers-utils";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { http, HttpResponse } from "msw";
 import * as TOML from "smol-toml";
@@ -1188,6 +1188,29 @@ describe("init", () => {
 						main: "src/index.js",
 					}),
 				},
+			});
+		});
+
+		it("writes JSON strings separately from plain-text variables", async ({
+			expect,
+		}) => {
+			worker = makeWorker({
+				bindings: [
+					{ type: "json", name: "JSON_STRING", json: "hello" },
+					{ type: "plain_text", name: "TEXT", text: "hello" },
+				],
+			});
+
+			await runWrangler(
+				"init --from-dash isolinear-optical-chip --no-delegate-c3"
+			);
+
+			const config = parseJSONC(
+				fs.readFileSync("isolinear-optical-chip/wrangler.jsonc", "utf8")
+			);
+			expect(config).toMatchObject({
+				json_vars: { JSON_STRING: "hello" },
+				vars: { TEXT: "hello" },
 			});
 		});
 

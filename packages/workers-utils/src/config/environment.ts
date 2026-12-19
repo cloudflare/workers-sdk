@@ -1129,6 +1129,14 @@ export interface EnvironmentNonInheritable {
 	vars: Record<string, string | Json>;
 
 	/**
+	 * String-valued JSON environment variables. Strings in `vars` are instead
+	 * uploaded as plain text bindings. Use `vars` for non-string JSON values.
+	 *
+	 * @nonInheritable
+	 */
+	json_vars?: Record<string, string>;
+
+	/**
 	 * Secrets configuration.
 	 *
 	 * NOTE: This field is not automatically inherited from the top level environment,

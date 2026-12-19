@@ -65,13 +65,22 @@ export function getVarsForDev(
 	{
 		silent = false,
 		secrets,
+		jsonVars,
 		logger,
-	}: { silent?: boolean; secrets?: Config["secrets"]; logger: Logger }
+	}: {
+		silent?: boolean;
+		secrets?: Config["secrets"];
+		jsonVars?: Config["json_vars"];
+		logger: Logger;
+	}
 ): Record<string, VarBinding> {
 	// Start with config vars (plain_text or json, not secret)
 	const result: Record<string, VarBinding> = {};
 	for (const [key, value] of Object.entries(vars)) {
 		result[key] = toVarBinding(value);
+	}
+	for (const [key, value] of Object.entries(jsonVars ?? {})) {
+		result[key] = { type: "json", value };
 	}
 
 	const configDir = path.resolve(configPath ? path.dirname(configPath) : ".");

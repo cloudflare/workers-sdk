@@ -23,6 +23,7 @@ type ValidKeys = Exclude<
 	| "browser"
 	| "analytics"
 	| "vars"
+	| "json_vars"
 	| "wasm_modules"
 	| "text_blobs"
 	| "data_blobs"
