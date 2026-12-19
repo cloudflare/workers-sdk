@@ -15,6 +15,21 @@ type FixtureGroup = "all" | "dev-registry" | "remaining";
 const estimatedSeconds: Record<string, number> = estimates.seconds;
 
 /**
+ * Whether CI leaves a fixture's tests out on `platform`. Browser Run needs
+ * Chrome, which AppArmor stops on Ubuntu:
+ * https://pptr.dev/troubleshooting#issues-with-apparmor-on-ubuntu
+ */
+export function isFixtureSkippedOn(
+	name: string,
+	platform: NodeJS.Platform
+): boolean {
+	return (
+		platform === "linux" &&
+		(name === "browser-run" || name === "browser-run-quick-actions")
+	);
+}
+
+/**
  * Assign all fixture packages with CI tests to disjoint, deterministic shards.
  * Whole packages preserve custom test scripts, including multi-project suites.
  *
@@ -46,10 +61,7 @@ export function getFixtureShard(
 			const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
 			return (
 				manifest.scripts?.["test:ci"] !== undefined &&
-				!(
-					platform === "linux" &&
-					(name === "browser-run" || name === "browser-run-quick-actions")
-				)
+				!isFixtureSkippedOn(name, platform)
 			);
 		})
 		.filter((name) =>
