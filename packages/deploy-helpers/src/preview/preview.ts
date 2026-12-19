@@ -130,10 +130,6 @@ export type PreviewBuildOutput = {
 	containers?: ParsedBuildOutputContainerConfig[];
 };
 
-type PreviewWorkerBuildResult = WorkerBuildResult & {
-	mainModuleName?: string;
-};
-
 /** Verify that Build Output was produced with Preview configuration. */
 export function assertPreviewBuildOutputRootConfig(
 	rootConfig: ParsedBuildOutputRootConfig | undefined
@@ -634,15 +630,13 @@ function getPreviewMigrationsToUpload(
 }
 
 function buildResultToDeploymentModules(
-	buildResult: PreviewWorkerBuildResult | undefined,
+	buildResult: WorkerBuildResult | undefined,
 	assetFiles?: { _headers?: string; _redirects?: string }
 ): { main_module?: string; modules: PreviewDeploymentModule[] } {
 	let mainModuleName: string | undefined;
 	const deploymentModules: PreviewDeploymentModule[] = [];
 	if (buildResult) {
-		mainModuleName =
-			buildResult.mainModuleName ??
-			path.basename(buildResult.resolvedEntryPointPath);
+		mainModuleName = buildResult.mainModuleName;
 		deploymentModules.push(
 			{
 				name: mainModuleName,
@@ -691,7 +685,7 @@ function buildResultToDeploymentModules(
 
 async function assemblePreviewDeploymentSettings(
 	config: Config,
-	buildResult: PreviewWorkerBuildResult | undefined,
+	buildResult: WorkerBuildResult | undefined,
 	accountId: string,
 	workerName: string,
 	previewIdentifier: string,
@@ -1092,7 +1086,7 @@ async function runPreview(
 	accountId: string,
 	args: PreviewArgs,
 	config: Config,
-	buildResult: PreviewWorkerBuildResult | undefined,
+	buildResult: WorkerBuildResult | undefined,
 	assetsOptions: PreviewAssetsOptions | undefined,
 	options: PreviewOptions,
 	workerName: string,
@@ -1426,10 +1420,6 @@ export async function previewBuildOutput(
 			}
 		);
 	}
-	const previewBuildResult = buildResult && {
-		...buildResult,
-		mainModuleName: workerConfig.manifest?.mainModule,
-	};
 	const bindings = extractBuildOutputBindings(convertedConfig);
 	const previewConfig: Config = {
 		...defaultWranglerConfig,
@@ -1478,7 +1468,7 @@ export async function previewBuildOutput(
 		accountId,
 		{ ...args, ignoreBaseConfig: false },
 		previewConfig,
-		previewBuildResult,
+		buildResult,
 		assetsOptions,
 		options ?? {
 			getNormalizedContainerOptions: undefined,

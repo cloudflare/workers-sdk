@@ -185,6 +185,36 @@ export default { plugins: [cloudflare()] };`,
 		expect(details.buildCommand).toBe(`${invocation(binary)} build`);
 	});
 
+	it("uses native commands in CI for a configured application at the root of a workspace with other packages", async ({
+		expect,
+	}) => {
+		const binary = await seedProject();
+		await seed({
+			"package.json": JSON.stringify({
+				name: "root",
+				dependencies: { hono: "4.0.0" },
+				devDependencies: {
+					"@cloudflare/vite-plugin": "beta",
+					vite: "8.1.0",
+				},
+			}),
+			"pnpm-workspace.yaml": "packages:\n  - .\n  - packages/*\n",
+			"pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+			"packages/core/package.json": JSON.stringify({
+				name: "core",
+				devDependencies: { typescript: "5.0.0" },
+			}),
+		});
+		const details = await getDetailsForAutoConfig({
+			context: createMockContext({ isNonInteractiveOrCI: () => true }),
+		});
+
+		expect(details.configured).toBe(true);
+		expect(details.commandError).toBeUndefined();
+		expect(details.framework?.id).toBe("vite");
+		expect(details.buildCommand).toBe(`${invocation(binary)} build`);
+	});
+
 	it("can plan setup for an undetected project before the plugin is configured", async ({
 		expect,
 	}) => {

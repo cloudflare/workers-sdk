@@ -503,6 +503,28 @@ parameter in module format Workers.
   `writeDataPoint()` calls are discarded. If `remoteProxyConnectionString` is
   set, they are written to the remote dataset instead.
 
+#### OIDC Tokens
+
+- `oidcTokens?: Record<string, { audience: string; alg?: "ES256" | "RS256"; remoteProxyConnectionString?: RemoteProxyConnectionString }>`
+
+  Record mapping binding name to an OIDC token binding's audience and signing
+  algorithm. There is no local signer. If `remoteProxyConnectionString` is set,
+  `getToken()` is proxied to a remote development session of the deployed
+  Worker, which signs tokens with the subject `worker:<script tag>:dev`.
+  Without it, `getToken()` fails.
+
+#### Federated Credentials
+
+- `federatedCredentials?: Record<string, { provider: "aws" | "gcp" | "anthropic" | "openai"; audience?: string; remoteProxyConnectionString?: RemoteProxyConnectionString } & ProviderFields>`
+
+  Record mapping binding name to a federated credential binding's provider and
+  that provider's fields, under the names of Wrangler's `federated_credentials`
+  configuration, such as `role_arn` and `region` for `"aws"`. The binding
+  exchanges the Worker's OIDC token, and there is no local signer. If
+  `remoteProxyConnectionString` is set, requests are proxied to a remote
+  development session of the deployed Worker, which gets credentials for the
+  subject `worker:<script tag>:dev`. Without it, requests fail.
+
 #### Sending Email, Vectorize and Workers for Platforms
 
 _Not yet supported_

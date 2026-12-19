@@ -576,6 +576,11 @@ export interface RateLimitBindingOptions {
 		/** The length of the period, in seconds. */
 		period: 10 | 60;
 	};
+	/**
+	 * `"global"` counts requests across all Cloudflare locations.
+	 * When omitted, requests are counted per location.
+	 */
+	scope?: "global";
 }
 
 /**
@@ -770,6 +775,12 @@ export interface OidcTokenBindingOptions {
 	 * @default "ES256"
 	 */
 	alg?: "ES256" | "RS256";
+	/**
+	 * Options that only apply during local development. There's no local signer:
+	 * with `remote: true`, the binding signs real tokens through a remote dev
+	 * session of the deployed Worker, with the subject `worker:<script tag>:dev`.
+	 */
+	dev?: BindingDevOptions;
 }
 
 /**
@@ -856,6 +867,13 @@ export type FederatedCredentialBindingOptions<
 			 * @default the provider's usual audience
 			 */
 			audience?: string;
+			/**
+			 * Options that only apply during local development. There's no local
+			 * signer: with `remote: true`, the binding gets real credentials through
+			 * a remote dev session of the deployed Worker, by exchanging a token
+			 * with the subject `worker:<script tag>:dev`.
+			 */
+			dev?: BindingDevOptions;
 		} & FederatedCredentialProviderOptions[TProvider]
 	: never;
 

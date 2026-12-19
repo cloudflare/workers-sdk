@@ -79,6 +79,36 @@ describe("autoconfig run - saveWranglerJsonc()", () => {
 		]);
 	});
 
+	test.for([
+		{ file: "wrangler.json", uploadSourceMaps: true },
+		{ file: "wrangler.jsonc", uploadSourceMaps: false },
+	])(
+		"preserves opt-outs and nested settings in a framework-generated $file",
+		async ({ file, uploadSourceMaps }, { expect }) => {
+			const observability = {
+				enabled: false,
+				traces: {
+					enabled: true,
+					head_sampling_rate: 0.01,
+					destinations: ["my-export"],
+				},
+				issues: { enabled: false },
+			};
+			await seed({
+				[file]: JSON.stringify({
+					observability,
+					upload_source_maps: uploadSourceMaps,
+				}),
+			});
+			await saveWranglerJsonc(process.cwd(), {
+				observability: { enabled: true, issues: { enabled: true } },
+			});
+			const config = readWrittenConfig();
+			expect(config.observability).toEqual(observability);
+			expect(config.upload_source_maps).toBe(uploadSourceMaps);
+		}
+	);
+
 	test("writes the config when the project has none yet", async ({
 		expect,
 	}) => {

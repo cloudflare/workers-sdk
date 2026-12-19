@@ -13,6 +13,20 @@ import type { UndiciHeaders } from "undici/types/dispatcher";
 
 const ignored = ["transfer-encoding", "connection", "keep-alive", "expect"];
 
+// `undici.fetch()` supplies missing Accept, Accept-Language and User-Agent
+// headers on every request. It also adds Pragma and Cache-Control on conditional
+// requests (e.g. If-None-Match) and for some non-default cache modes.
+// On potentially trustworthy URLs (e.g. localhost), it overwrites Sec-Fetch-Mode
+// with the request's mode. The entry worker already normalises Accept-Encoding.
+const fetchDefaultedHeaders = [
+	"accept",
+	"accept-language",
+	"cache-control",
+	"pragma",
+	"sec-fetch-mode",
+	"user-agent",
+];
+
 export async function fetch(
 	input: RequestInfo,
 	init?: RequestInit | Request
@@ -269,6 +283,10 @@ export class DispatchFetchDispatcher extends undici.Dispatcher {
 	 * 														(initial URL passed by user to `dispatchFetch()`)
 	 * @param cfBlob							`request.cf` blob override for runtime requests
 	 * @param options Options applied only when dispatching runtime requests
+	 * @param requestHeaders			Headers of the request passed to `dispatchFetch()`.
+	 * 														Runtime requests carry these values for the headers
+	 * 														`undici.fetch()` adds or overwrites, so the Worker
+	 * 														receives them as the caller sent them.
 	 */
 	constructor(
 		private readonly globalDispatcher: undici.Dispatcher,
@@ -276,7 +294,8 @@ export class DispatchFetchDispatcher extends undici.Dispatcher {
 		private readonly actualRuntimeOrigin: string,
 		private readonly userRuntimeOrigin: string,
 		cfBlob?: IncomingRequestCfProperties,
-		private readonly options?: DispatchFetchOptions
+		private readonly options?: DispatchFetchOptions,
+		private readonly requestHeaders?: undici.Headers
 	) {
 		super();
 		if (cfBlob !== undefined) {
@@ -342,6 +361,16 @@ export class DispatchFetchDispatcher extends undici.Dispatcher {
 			}
 
 			const headers = convertUndiciHeadersToStandard(options.headers ?? {});
+			if (this.requestHeaders !== undefined) {
+				for (const name of fetchDefaultedHeaders) {
+					const value = this.requestHeaders.get(name);
+					if (value === null) {
+						headers.delete(name);
+					} else {
+						headers.set(name, value);
+					}
+				}
+			}
 
 			this.addHeaders(headers, path);
 

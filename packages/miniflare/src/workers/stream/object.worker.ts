@@ -9,6 +9,8 @@ import {
 } from "miniflare:shared";
 import { BadRequestError, InvalidURLError, NotFoundError } from "./errors";
 import { SQL_SCHEMA } from "./schemas";
+import { createStreamStatements } from "./sql";
+import { buildLocalSignedToken } from "./token";
 import type {
 	CaptionRow,
 	DownloadRow,
@@ -19,6 +21,23 @@ import type { BlobId, TypedSql } from "miniflare:shared";
 
 const BLOB_NAMESPACE = "stream-data";
 
+const LOCAL_GENERATED_CAPTION_VTT = `WEBVTT
+
+00:00:00.000 --> 00:00:05.000
+Generated captions are not available in local development.
+`;
+
+function validateLanguageTag(language: unknown): asserts language is string {
+	if (typeof language === "string") {
+		try {
+			Intl.getCanonicalLocales(language);
+			return;
+		} catch {}
+	}
+
+	throw new BadRequestError(`Invalid BCP 47 language tag: ${language}`);
+}
+
 interface Env {
 	MINIFLARE_BLOBS?: Fetcher;
 	[SharedBindings.MAYBE_JSON_ENABLE_CONTROL_ENDPOINTS]?: boolean;
@@ -28,7 +47,7 @@ export class StreamObject extends DurableObject<Env> {
 	readonly timers = new Timers();
 	readonly #blob: BlobStore;
 	readonly #db: TypedSql;
-	readonly #stmts: ReturnType<typeof sqlStmts>;
+	readonly #stmts: ReturnType<typeof createStreamStatements>;
 
 	#now() {
 		return new Date(this.timers.now()).toISOString();
@@ -40,7 +59,7 @@ export class StreamObject extends DurableObject<Env> {
 		db.exec("PRAGMA foreign_keys = ON");
 		db.exec(SQL_SCHEMA);
 		this.#db = db;
-		this.#stmts = sqlStmts(db, () => this.#now());
+		this.#stmts = createStreamStatements(db, () => this.#now());
 		this.#blob = new BlobStore(env.MINIFLARE_BLOBS as Fetcher, BLOB_NAMESPACE);
 	}
 
@@ -71,7 +90,7 @@ export class StreamObject extends DurableObject<Env> {
 			]);
 		}
 
-		this.#stmts.insertVideo({
+		return this.#stmts.insertVideo({
 			id,
 			creator: params.creator ?? null,
 			meta: JSON.stringify(params.meta ?? {}),
@@ -85,14 +104,103 @@ export class StreamObject extends DurableObject<Env> {
 			status_state: body !== null ? "ready" : "pendingupload",
 			ready_to_stream: body !== null ? 1 : 0,
 			size,
+			duration: -1,
+			input_width: 0,
+			input_height: 0,
+			clipped_from_id: null,
 			blob_id: blobId,
 		});
+	}
 
-		const row = get(this.#stmts.getVideo({ id }));
-		if (row === undefined) {
-			throw new NotFoundError(`Video not found: ${id}`);
+	/**
+	 * Creates a new video from a time range of an existing video.
+	 *
+	 * Local mode cannot trim video, so the clip stores a copy of the full source file.
+	 *
+	 * @param videoId The source video to clip from.
+	 * @param params The time range to clip.
+	 * @returns The newly created clip.
+	 */
+	async clipVideo(
+		videoId: string,
+		params: StreamClipParams | undefined
+	): Promise<VideoRow> {
+		// Params come from user code over RPC, so the declared type isn't guaranteed
+		const start = params?.startTimeSeconds;
+		const end = params?.endTimeSeconds;
+		if (
+			typeof start !== "number" ||
+			typeof end !== "number" ||
+			!Number.isFinite(start) ||
+			!Number.isFinite(end)
+		) {
+			throw new BadRequestError(
+				"startTimeSeconds and endTimeSeconds must be numbers"
+			);
 		}
-		return row;
+
+		const source = get(this.#stmts.getVideo({ id: videoId }));
+		if (source === undefined) {
+			throw new NotFoundError(`Video not found: ${videoId}`);
+		}
+
+		// Matches the production clipping API's validation order and messages
+		if (source.live_input_id !== null) {
+			throw new BadRequestError(
+				"to clip recordings of live streams, please refer to our live instant clipping documentation https://developers.cloudflare.com/stream/stream-live/live-instant-clipping/"
+			);
+		}
+		if (start < 0 || end < 0) {
+			throw new BadRequestError("negative input ranges failed validation");
+		}
+		if (end === 0) {
+			throw new BadRequestError(
+				"end time seconds failed validation for being 0"
+			);
+		}
+		if (start >= end) {
+			throw new BadRequestError(
+				"start time must be strictly less than the end time"
+			);
+		}
+		// Uploads don't record a duration locally (-1), so only clips can be
+		// checked against the end of their source.
+		if (source.duration >= 0 && end > source.duration) {
+			throw new BadRequestError(
+				"clip range must not exceed the duration of the parent media"
+			);
+		}
+
+		const sourceBlob =
+			source.blob_id === null ? null : await this.#blob.get(source.blob_id);
+		if (sourceBlob === null) {
+			throw new BadRequestError("Video is not ready to be clipped");
+		}
+
+		const blobId = await this.#blob.put(sourceBlob);
+		const now = this.#now();
+
+		return this.#stmts.insertVideo({
+			id: crypto.randomUUID(),
+			creator: null,
+			meta: "{}",
+			allowed_origins: "[]",
+			require_signed_urls: 0,
+			scheduled_deletion: null,
+			thumbnail_timestamp_pct: 0,
+			created: now,
+			modified: now,
+			uploaded: now,
+			status_state: "ready",
+			ready_to_stream: 1,
+			size: source.size,
+			// Round to ms so float error (0.3 - 0.1 = 0.1999…) can't reject a nested clip ending at 0.2
+			duration: Math.round((end - start) * 1000) / 1000,
+			input_width: source.input_width,
+			input_height: source.input_height,
+			clipped_from_id: source.id,
+			blob_id: blobId,
+		});
 	}
 
 	async getVideo(id: string): Promise<VideoRow> {
@@ -162,18 +270,15 @@ export class StreamObject extends DurableObject<Env> {
 		return Array.from(this.#db.exec<VideoRow>(sql, ...values));
 	}
 
-	async generateToken(id: string): Promise<string> {
+	async generateToken(
+		id: string,
+		options?: StreamSignedTokenOptions
+	): Promise<string> {
 		const row = get(this.#stmts.getVideo({ id }));
 		if (row === undefined) {
 			throw new NotFoundError(`Video not found: ${id}`);
 		}
-
-		const payload = {
-			sub: id,
-			kid: "local-mode-key",
-			exp: Math.floor(this.timers.now() / 1000) + 6 * 60 * 60,
-		};
-		return btoa(JSON.stringify(payload));
+		return buildLocalSignedToken(id, options, this.timers.now() / 1000);
 	}
 
 	async generateCaption(
@@ -184,6 +289,7 @@ export class StreamObject extends DurableObject<Env> {
 		if (video === undefined) {
 			throw new NotFoundError(`Video not found: ${videoId}`);
 		}
+		validateLanguageTag(language);
 
 		const label =
 			new Intl.DisplayNames(["en"], { type: "language" }).of(language) ??
@@ -197,7 +303,7 @@ export class StreamObject extends DurableObject<Env> {
 			await this.#blob.delete(existing.blob_id);
 		}
 
-		this.#stmts.upsertCaption({
+		return this.#stmts.upsertCaption({
 			video_id: videoId,
 			language,
 			generated: 1,
@@ -205,12 +311,6 @@ export class StreamObject extends DurableObject<Env> {
 			status: "ready",
 			blob_id: null,
 		});
-
-		const row = get(this.#stmts.getCaption({ video_id: videoId, language }));
-		if (row === undefined) {
-			throw new NotFoundError(`Caption not found: ${videoId}/${language}`);
-		}
-		return row;
 	}
 
 	async uploadCaption(
@@ -222,6 +322,7 @@ export class StreamObject extends DurableObject<Env> {
 		if (video === undefined) {
 			throw new NotFoundError(`Video not found: ${videoId}`);
 		}
+		validateLanguageTag(language);
 
 		const label =
 			new Intl.DisplayNames(["en"], { type: "language" }).of(language) ??
@@ -237,7 +338,7 @@ export class StreamObject extends DurableObject<Env> {
 
 		const blobId = await this.#blob.put(input);
 
-		this.#stmts.upsertCaption({
+		return this.#stmts.upsertCaption({
 			video_id: videoId,
 			language,
 			generated: 0,
@@ -245,12 +346,6 @@ export class StreamObject extends DurableObject<Env> {
 			status: "ready",
 			blob_id: blobId,
 		});
-
-		const row = get(this.#stmts.getCaption({ video_id: videoId, language }));
-		if (row === undefined) {
-			throw new NotFoundError(`Caption not found: ${videoId}/${language}`);
-		}
-		return row;
 	}
 
 	async listCaptions(
@@ -262,13 +357,21 @@ export class StreamObject extends DurableObject<Env> {
 			throw new NotFoundError(`Video not found: ${videoId}`);
 		}
 
-		if (language !== undefined) {
+		if (language) {
+			validateLanguageTag(language);
 			const row = get(this.#stmts.getCaption({ video_id: videoId, language }));
 			return row !== undefined ? [row] : [];
 		}
 		return all(this.#stmts.listCaptionsByVideo({ video_id: videoId }));
 	}
 
+	/**
+	 * Gets the WebVTT file for a caption track.
+	 *
+	 * @param videoId The video the caption belongs to.
+	 * @param language The BCP 47 language tag of the track.
+	 * @returns The track's WebVTT file.
+	 */
 	async getCaptionFile(
 		videoId: string,
 		language: string
@@ -277,16 +380,19 @@ export class StreamObject extends DurableObject<Env> {
 		if (video === undefined) {
 			throw new NotFoundError(`Video not found: ${videoId}`);
 		}
-		const row = get(this.#stmts.getCaption({ video_id: videoId, language }));
-		if (row === undefined) {
+		validateLanguageTag(language);
+
+		const caption = get(
+			this.#stmts.getCaption({ video_id: videoId, language })
+		);
+		if (caption === undefined) {
 			throw new NotFoundError(`Caption not found: ${videoId}/${language}`);
 		}
-		// Generated captions have no content in local mode, so return an empty
-		// WebVTT file for them
-		if (row.blob_id === null) {
-			return new Blob(["WEBVTT\n"]).stream();
+		if (caption.blob_id === null) {
+			return new Blob([LOCAL_GENERATED_CAPTION_VTT]).stream();
 		}
-		const stream = await this.#blob.get(row.blob_id);
+
+		const stream = await this.#blob.get(caption.blob_id);
 		if (stream === null) {
 			throw new NotFoundError(`Caption not found: ${videoId}/${language}`);
 		}
@@ -294,6 +400,7 @@ export class StreamObject extends DurableObject<Env> {
 	}
 
 	async deleteCaption(videoId: string, language: string): Promise<void> {
+		validateLanguageTag(language);
 		const deleted = get(
 			this.#stmts.deleteCaption({ video_id: videoId, language })
 		);
@@ -329,18 +436,13 @@ export class StreamObject extends DurableObject<Env> {
 		params: StreamWatermarkCreateParams
 	): Promise<WatermarkRow> {
 		const size = buffer.byteLength;
-		const blobId = await this.#blob.put(
-			new Response(buffer).body as ReadableStream<Uint8Array>
-		);
+		const blobId = await this.#blob.put(new Blob([buffer]).stream());
 
-		const id = crypto.randomUUID();
-		const now = this.#now();
-
-		this.#stmts.insertWatermark({
-			id,
+		return this.#stmts.insertWatermark({
+			id: crypto.randomUUID(),
 			name: params.name ?? "",
 			size,
-			created: now,
+			created: this.#now(),
 			downloaded_from: downloadedFrom,
 			opacity: params.opacity ?? 1.0,
 			padding: params.padding ?? 0.05,
@@ -348,12 +450,6 @@ export class StreamObject extends DurableObject<Env> {
 			position: params.position ?? "upperRight",
 			blob_id: blobId,
 		});
-
-		const row = get(this.#stmts.getWatermark({ id }));
-		if (row === undefined) {
-			throw new NotFoundError(`Watermark not found: ${id}`);
-		}
-		return row;
 	}
 
 	async getWatermark(id: string): Promise<WatermarkRow> {
@@ -463,265 +559,4 @@ export class StreamObject extends DurableObject<Env> {
 
 		return new Response(null, { status: 404 });
 	}
-}
-
-// Helper functions to return all db statements
-function sqlStmts(db: TypedSql, now: () => string) {
-	// Videos
-
-	const stmtGetVideo = db.stmt<Pick<VideoRow, "id">, VideoRow>(
-		"SELECT * FROM _mf_stream_videos WHERE id = :id"
-	);
-
-	const stmtInsertVideo = db.stmt<
-		Pick<
-			VideoRow,
-			| "id"
-			| "creator"
-			| "meta"
-			| "allowed_origins"
-			| "require_signed_urls"
-			| "scheduled_deletion"
-			| "thumbnail_timestamp_pct"
-			| "created"
-			| "modified"
-			| "uploaded"
-			| "status_state"
-			| "ready_to_stream"
-			| "size"
-			| "blob_id"
-		>
-	>(`INSERT INTO _mf_stream_videos (
-		id, creator, meta, allowed_origins, require_signed_urls,
-		scheduled_deletion, thumbnail_timestamp_pct, created, modified,
-		uploaded, status_state, ready_to_stream, size, blob_id
-	) VALUES (
-		:id, :creator, :meta, :allowed_origins, :require_signed_urls,
-		:scheduled_deletion, :thumbnail_timestamp_pct, :created, :modified,
-		:uploaded, :status_state, :ready_to_stream, :size, :blob_id
-	)`);
-
-	const stmtUpdateVideo = db.stmt<
-		Pick<
-			VideoRow,
-			| "id"
-			| "modified"
-			| "creator"
-			| "meta"
-			| "allowed_origins"
-			| "require_signed_urls"
-			| "scheduled_deletion"
-			| "thumbnail_timestamp_pct"
-			| "max_duration_seconds"
-		>
-	>(`UPDATE _mf_stream_videos SET
-		modified = :modified,
-		creator = :creator,
-		meta = :meta,
-		allowed_origins = :allowed_origins,
-		require_signed_urls = :require_signed_urls,
-		scheduled_deletion = :scheduled_deletion,
-		thumbnail_timestamp_pct = :thumbnail_timestamp_pct,
-		max_duration_seconds = :max_duration_seconds
-	WHERE id = :id`);
-
-	const stmtGetVideoCaptionBlobs = db.stmt<
-		Pick<VideoRow, "id">,
-		Pick<CaptionRow, "blob_id">
-	>("SELECT blob_id FROM _mf_stream_captions WHERE video_id = :id");
-
-	const stmtDeleteVideoDownloads = db.stmt<Pick<VideoRow, "id">>(
-		"DELETE FROM _mf_stream_downloads WHERE video_id = :id"
-	);
-
-	const stmtDeleteVideo = db.stmt<
-		Pick<VideoRow, "id">,
-		Pick<VideoRow, "blob_id">
-	>("DELETE FROM _mf_stream_videos WHERE id = :id RETURNING blob_id");
-
-	const stmtListVideos = db.stmt<Record<string, never>, VideoRow>(
-		"SELECT * FROM _mf_stream_videos ORDER BY created DESC"
-	);
-
-	const stmtListVideosLimit = db.stmt<{ limit: number }, VideoRow>(
-		"SELECT * FROM _mf_stream_videos ORDER BY created DESC LIMIT :limit"
-	);
-
-	// Captions
-
-	const stmtGetCaption = db.stmt<
-		Pick<CaptionRow, "video_id" | "language">,
-		CaptionRow
-	>(
-		"SELECT * FROM _mf_stream_captions WHERE video_id = :video_id AND language = :language"
-	);
-
-	const stmtUpsertCaption = db.stmt<
-		Pick<
-			CaptionRow,
-			"video_id" | "language" | "generated" | "label" | "status" | "blob_id"
-		>
-	>(`INSERT INTO _mf_stream_captions (video_id, language, generated, label, status, blob_id)
-		VALUES (:video_id, :language, :generated, :label, :status, :blob_id)
-		ON CONFLICT (video_id, language) DO UPDATE SET
-			generated = excluded.generated,
-			label = excluded.label,
-			status = excluded.status,
-			blob_id = excluded.blob_id`);
-
-	const stmtListCaptionsByVideo = db.stmt<
-		Pick<CaptionRow, "video_id">,
-		CaptionRow
-	>("SELECT * FROM _mf_stream_captions WHERE video_id = :video_id");
-
-	const stmtDeleteCaption = db.stmt<
-		Pick<CaptionRow, "video_id" | "language">,
-		Pick<CaptionRow, "blob_id">
-	>(
-		"DELETE FROM _mf_stream_captions WHERE video_id = :video_id AND language = :language RETURNING blob_id"
-	);
-
-	// Watermarks
-
-	const stmtGetWatermark = db.stmt<Pick<WatermarkRow, "id">, WatermarkRow>(
-		"SELECT * FROM _mf_stream_watermarks WHERE id = :id"
-	);
-
-	const stmtInsertWatermark = db.stmt<
-		Pick<
-			WatermarkRow,
-			| "id"
-			| "name"
-			| "size"
-			| "created"
-			| "downloaded_from"
-			| "opacity"
-			| "padding"
-			| "scale"
-			| "position"
-			| "blob_id"
-		>
-	>(`INSERT INTO _mf_stream_watermarks
-		(id, name, size, height, width, created, downloaded_from, opacity, padding, scale, position, blob_id)
-		VALUES (:id, :name, :size, 0, 0, :created, :downloaded_from, :opacity, :padding, :scale, :position, :blob_id)`);
-
-	const stmtListWatermarks = db.stmt<Record<string, never>, WatermarkRow>(
-		"SELECT * FROM _mf_stream_watermarks ORDER BY created DESC"
-	);
-
-	const stmtDeleteWatermark = db.stmt<
-		Pick<WatermarkRow, "id">,
-		Pick<WatermarkRow, "blob_id">
-	>("DELETE FROM _mf_stream_watermarks WHERE id = :id RETURNING blob_id");
-
-	// Downloads
-
-	const stmtUpsertDownload = db.stmt<
-		Pick<
-			DownloadRow,
-			"video_id" | "download_type" | "status" | "percent_complete"
-		>
-	>(`INSERT INTO _mf_stream_downloads (video_id, download_type, status, percent_complete)
-		VALUES (:video_id, :download_type, :status, :percent_complete)
-		ON CONFLICT (video_id, download_type) DO UPDATE SET
-			status = excluded.status,
-			percent_complete = excluded.percent_complete`);
-
-	const stmtListDownloads = db.stmt<Pick<DownloadRow, "video_id">, DownloadRow>(
-		"SELECT * FROM _mf_stream_downloads WHERE video_id = :video_id"
-	);
-
-	const stmtDeleteDownload = db.stmt<
-		Pick<DownloadRow, "video_id" | "download_type">,
-		Pick<DownloadRow, "video_id">
-	>(
-		"DELETE FROM _mf_stream_downloads WHERE video_id = :video_id AND download_type = :download_type RETURNING video_id"
-	);
-
-	// Operations using transactions
-
-	const deleteVideo = db.txn((id: string): BlobId[] => {
-		// Collect caption blob_ids before CASCADE deletes rows
-		const captionBlobs = all(stmtGetVideoCaptionBlobs({ id }))
-			.map((r) => r.blob_id)
-			.filter((b): b is BlobId => b !== null);
-
-		stmtDeleteVideoDownloads({ id });
-
-		const videoRow = get(stmtDeleteVideo({ id }));
-		if (videoRow === undefined) {
-			throw new NotFoundError(`Video not found: ${id}`);
-		}
-
-		const blobIds = captionBlobs;
-		if (videoRow.blob_id !== null) {
-			blobIds.push(videoRow.blob_id);
-		}
-		return blobIds;
-	});
-
-	const updateVideo = db.txn(
-		(id: string, params: StreamUpdateVideoParams): VideoRow => {
-			const current = get(stmtGetVideo({ id }));
-			if (current === undefined) {
-				throw new NotFoundError(`Video not found: ${id}`);
-			}
-
-			const nowValue = now();
-			stmtUpdateVideo({
-				id,
-				modified: nowValue,
-				creator:
-					"creator" in params ? (params.creator ?? null) : current.creator,
-				meta:
-					params.meta !== undefined
-						? JSON.stringify(params.meta)
-						: current.meta,
-				allowed_origins:
-					params.allowedOrigins !== undefined
-						? JSON.stringify(params.allowedOrigins)
-						: current.allowed_origins,
-				require_signed_urls:
-					params.requireSignedURLs !== undefined
-						? params.requireSignedURLs
-							? 1
-							: 0
-						: current.require_signed_urls,
-				scheduled_deletion:
-					"scheduledDeletion" in params
-						? (params.scheduledDeletion ?? null)
-						: current.scheduled_deletion,
-				thumbnail_timestamp_pct:
-					params.thumbnailTimestampPct ?? current.thumbnail_timestamp_pct,
-				max_duration_seconds:
-					params.maxDurationSeconds ?? current.max_duration_seconds,
-			});
-
-			const updated = get(stmtGetVideo({ id }));
-			if (updated === undefined) {
-				throw new NotFoundError(`Video not found: ${id}`);
-			}
-			return updated;
-		}
-	);
-
-	return {
-		getVideo: stmtGetVideo,
-		insertVideo: stmtInsertVideo,
-		updateVideo,
-		deleteVideo,
-		listVideos: stmtListVideos,
-		listVideosLimit: stmtListVideosLimit,
-		getCaption: stmtGetCaption,
-		upsertCaption: stmtUpsertCaption,
-		listCaptionsByVideo: stmtListCaptionsByVideo,
-		deleteCaption: stmtDeleteCaption,
-		getWatermark: stmtGetWatermark,
-		insertWatermark: stmtInsertWatermark,
-		listWatermarks: stmtListWatermarks,
-		deleteWatermark: stmtDeleteWatermark,
-		upsertDownload: stmtUpsertDownload,
-		listDownloads: stmtListDownloads,
-		deleteDownload: stmtDeleteDownload,
-	};
 }

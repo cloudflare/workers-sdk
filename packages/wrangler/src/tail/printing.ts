@@ -92,7 +92,7 @@ export function prettyPrintLogs(data: WebSocket.RawData): void {
 			eventMessage.event.consumedEvents
 				.map((consumedEvent) => consumedEvent.scriptName)
 				.filter((scriptName): scriptName is string => !!scriptName)
-				.map(escapeTerminalControls)
+				.map((value) => escapeTerminalControls(value))
 		);
 
 		logger.log(

@@ -19,6 +19,10 @@ export default {
 			return new Response(request.headers.get("X-Forwarded-Host"));
 		}
 
+		if (url.pathname.endsWith("/request-headers")) {
+			return Response.json(Object.fromEntries(request.headers));
+		}
+
 		if (url.pathname.endsWith("/host-header")) {
 			return new Response(request.headers.get("Host"));
 		}

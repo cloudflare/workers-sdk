@@ -209,6 +209,7 @@ export type WorkerMetadataBinding =
 			name: string;
 			namespace_id: string;
 			simple: { limit: number; period: 10 | 60 };
+			scope?: "global";
 	  }
 	| { type: "vpc_service"; name: string; service_id: string }
 	| {
@@ -227,10 +228,11 @@ export type WorkerMetadataBinding =
 			audience: string;
 			alg?: "ES256" | "RS256";
 	  }
+	// `remote` only applies to local development: it isn't uploaded.
 	| ({
 			type: "federated_credential";
 			name: string;
-	  } & DistributiveOmit<CfFederatedCredential, "binding">)
+	  } & DistributiveOmit<CfFederatedCredential, "binding" | "remote">)
 	| {
 			type: "logfwdr";
 			name: string;

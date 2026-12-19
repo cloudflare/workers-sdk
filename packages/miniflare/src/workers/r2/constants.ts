@@ -30,4 +30,6 @@ export const R2Headers = {
 	ERROR: "cf-r2-error",
 	REQUEST: "cf-r2-request",
 	METADATA_SIZE: "cf-r2-metadata-size",
+	/** On a delete response: how many of the requested keys did not exist */
+	MISSING_KEYS: "cf-r2-missing-keys",
 } as const;

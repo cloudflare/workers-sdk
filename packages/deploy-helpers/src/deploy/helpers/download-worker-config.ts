@@ -55,17 +55,17 @@ export async function fetchWorkerConfig(
 		routes,
 		customDomains,
 		subdomainStatus,
-		serviceEnvMetadata,
+		serviceMetadata,
 		cronTriggers,
 	] = await Promise.all([
 		fetchResult<WorkerMetadataBinding[]>(
 			complianceConfig,
-			`/accounts/${accountId}/workers/services/${workerName}/environments/${environment}/bindings`
+			`/accounts/${accountId}/workers/scripts/${workerName}/bindings`
 		),
 		fetchRoutes
 			? fetchResult<RoutesRes>(
 					complianceConfig,
-					`/accounts/${accountId}/workers/services/${workerName}/environments/${environment}/routes?show_zonename=true`
+					`/accounts/${accountId}/workers/scripts/${workerName}/routes?show_zonename=true`
 				)
 			: Promise.resolve([]),
 		fetchCustomDomains
@@ -76,11 +76,11 @@ export async function fetchWorkerConfig(
 			: Promise.resolve([]),
 		fetchResult<WorkerSubdomainRes>(
 			complianceConfig,
-			`/accounts/${accountId}/workers/services/${workerName}/environments/${environment}/subdomain`
+			`/accounts/${accountId}/workers/scripts/${workerName}/subdomain`
 		),
-		fetchResult<ServiceMetadataRes["default_environment"]>(
+		fetchResult<ServiceMetadataRes>(
 			complianceConfig,
-			`/accounts/${accountId}/workers/services/${workerName}/environments/${environment}`
+			`/accounts/${accountId}/workers/services/${workerName}`
 		),
 		fetchResult<CronTriggersRes>(
 			complianceConfig,
@@ -97,7 +97,7 @@ export async function fetchWorkerConfig(
 		routes,
 		customDomains,
 		subdomainStatus,
-		serviceEnvMetadata,
+		serviceEnvMetadata: serviceMetadata.default_environment,
 		cronTriggers,
 	};
 }

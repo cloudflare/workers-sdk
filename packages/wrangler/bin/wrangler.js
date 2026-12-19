@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 const { spawn } = require("child_process");
+const fs = require("node:fs");
 const { constants } = require("node:os");
 const path = require("path");
 
@@ -47,7 +48,7 @@ Consider using a Node.js version manager such as https://volta.sh/ or https://gi
 			...process.argv.slice(2),
 		],
 		{
-			stdio: ["inherit", "inherit", "inherit", "ipc"],
+			stdio: getWranglerStdio(process.argv.slice(2)),
 		}
 	)
 		.on("exit", (code, signal) => process.exit(getExitCode(code, signal)))
@@ -61,6 +62,56 @@ Consider using a Node.js version manager such as https://volta.sh/ or https://gi
 				process.disconnect();
 			}
 		});
+}
+
+/**
+ * Builds the `stdio` option for the Wrangler CLI process.
+ *
+ * On macOS, a spawned process receives only the file descriptors listed in
+ * `stdio`. An argument naming an open descriptor of this process, such as the
+ * `/dev/fd/63` path that Bash process substitution passes for
+ * `--secrets-file <(...)`, would otherwise name a closed descriptor in the CLI.
+ * Those descriptors are forwarded at the same numbers so the paths stay valid.
+ *
+ * @param {string[]} args The arguments passed to Wrangler.
+ * @returns {Array<"inherit" | "ipc" | "ignore" | number>} The `stdio` option.
+ */
+function getWranglerStdio(args) {
+	/** @type {Array<"inherit" | "ipc" | "ignore" | number>} */
+	const stdio = ["inherit", "inherit", "inherit", "ipc"];
+	// Descriptors 0-2 are already inherited, and 3 is the IPC channel.
+	const firstForwardedFd = 4;
+	if (process.platform === "win32") {
+		return stdio;
+	}
+	for (const arg of args) {
+		const match = /^(?:-[^=]*=)?\/dev\/fd\/(\d+)$/.exec(arg);
+		if (match === null) {
+			continue;
+		}
+		const fd = Number(match[1]);
+		if (fd < firstForwardedFd || !isOpenFileDescriptor(fd)) {
+			continue;
+		}
+		while (stdio.length < fd) {
+			stdio.push("ignore");
+		}
+		stdio[fd] = fd;
+	}
+	return stdio;
+}
+
+/**
+ * @param {number} fd
+ * @returns {boolean} Whether `fd` is an open file descriptor of this process.
+ */
+function isOpenFileDescriptor(fd) {
+	try {
+		fs.fstatSync(fd);
+		return true;
+	} catch {
+		return false;
+	}
 }
 
 // semiver implementation via https://github.com/lukeed/semiver/blob/ae7eebe6053c96be63032b14fb0b68e2553fcac4/src/index.js

@@ -479,6 +479,7 @@ async function resolveConfig(
 					exports: config.exports,
 					containerBuildId: dev.containerBuildId,
 					configPath: config.configPath,
+					complianceConfig: config,
 				})
 			: undefined;
 	const normalizedSchedulerImageUris = new Map(

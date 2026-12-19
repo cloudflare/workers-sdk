@@ -1,6 +1,9 @@
 import { describe, it } from "vitest";
+import { renderCloudflareConfig } from "../../src/cloudflare-config/render";
 import { convertBindings } from "../../src/wrangler-config/bindings";
+import { convertWranglerConfig } from "../../src/wrangler-config/convert";
 import type { MigrationFollowUp } from "../../src/wrangler-config/types";
+import type { RawConfig } from "@cloudflare/workers-utils/config";
 
 describe("Wrangler binding conversion", () => {
 	it("converts supported bindings and reports manual work", ({ expect }) => {
@@ -524,6 +527,92 @@ describe("Wrangler binding conversion", () => {
 				sourcePath: "env.staging.previews.durable_objects.bindings[1]",
 			},
 		]);
+	});
+
+	it("keeps remote development on an OIDC token binding", ({ expect }) => {
+		const converted = convertWranglerConfig(
+			{
+				compatibility_date: "2026-09-23",
+				name: "orders",
+				oidc_tokens: [
+					{
+						binding: "AWS_TOKEN",
+						audience: "sts.amazonaws.com",
+						alg: "RS256",
+						remote: true,
+					},
+				],
+			} satisfies RawConfig,
+			"wrangler",
+			[]
+		);
+
+		expect(converted.followUps).toEqual([]);
+		expect(renderCloudflareConfig(converted)).toMatchInlineSnapshot(`
+			"import { bindings, defineConfig } from "cf/config";
+
+			export default defineConfig({
+				worker: {
+					name: "orders",
+					compatibilityDate: "2026-09-23",
+					env: {
+						AWS_TOKEN: bindings.oidcToken({
+							audience: "sts.amazonaws.com",
+							alg: "RS256",
+							dev: {
+								remote: true,
+							},
+						}),
+					},
+				},
+			});
+			"
+		`);
+	});
+
+	it("keeps remote development on a federated credential binding", ({
+		expect,
+	}) => {
+		const converted = convertWranglerConfig(
+			{
+				compatibility_date: "2026-09-23",
+				name: "orders",
+				federated_credentials: [
+					{
+						binding: "ORDERS_AWS",
+						provider: "aws",
+						role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+						region: "eu-west-1",
+						remote: true,
+					},
+				],
+			} satisfies RawConfig,
+			"wrangler",
+			[]
+		);
+
+		expect(converted.followUps).toEqual([]);
+		expect(renderCloudflareConfig(converted)).toMatchInlineSnapshot(`
+			"import { bindings, defineConfig } from "cf/config";
+
+			export default defineConfig({
+				worker: {
+					name: "orders",
+					compatibilityDate: "2026-09-23",
+					env: {
+						ORDERS_AWS: bindings.federatedCredential({
+							provider: "aws",
+							roleArn: "arn:aws:iam::123456789012:role/orders-worker",
+							region: "eu-west-1",
+							dev: {
+								remote: true,
+							},
+						}),
+					},
+				},
+			});
+			"
+		`);
 	});
 
 	it("does not report a self-binding that was not migrated", ({ expect }) => {
