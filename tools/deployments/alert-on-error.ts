@@ -3,13 +3,6 @@ if (import.meta.main) {
 	const status = [];
 
 	if (process.env.PUBLISH_STATUS === "failure") {
-		if (process.env.HAS_CHANGESETS === "true") {
-			console.log(
-				"Version PR creation failed. Please retry the job if needed."
-			);
-			process.exit(1);
-		}
-
 		status.push({
 			label: "NPM publish",
 			details: "Packages failed to publish",
@@ -48,8 +41,16 @@ if (import.meta.main) {
 		});
 	}
 
+	if (status.length === 0 && process.env.JOB_STATUS === "failure") {
+		status.push({
+			label: "Version Packages",
+			details:
+				"Release failed. Check the workflow before preparing another release.",
+		});
+	}
+
 	if (status.length > 0) {
-		void fetch(
+		await fetch(
 			"https://devprod-status-bot.devprod.workers.dev/release-failure",
 			{
 				body: JSON.stringify({ status, url: process.env.RUN_URL }),
