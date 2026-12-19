@@ -91,6 +91,30 @@ describe("Cli", () => {
 			expect(result.args.template).toBeUndefined();
 		});
 
+		test.for(["--wrangler-defaults", "--accept-defaults"])(
+			"imports the existing script instead of scaffolding with %s",
+			async (defaults, { expect }) => {
+				const result = await parseArgs([
+					"my-worker",
+					"--existing-script",
+					"my-worker",
+					defaults,
+				]);
+
+				assert(result.type === "default");
+				expect(result.args).toMatchObject({
+					projectName: "my-worker",
+					existingScript: "my-worker",
+					category: "others",
+					type: "pre-existing",
+					deploy: false,
+				});
+				expect(result.args.framework).toBeUndefined();
+				expect(result.args.template).toBeUndefined();
+				expect(result.args.lang).toBeUndefined();
+			}
+		);
+
 		test("parsing optional C3 arguments + additional arguments correctly", async ({
 			expect,
 		}) => {

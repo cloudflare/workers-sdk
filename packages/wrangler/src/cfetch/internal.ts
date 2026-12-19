@@ -335,6 +335,13 @@ export async function fetchWorkerDefinitionFromDash(
 		}
 	);
 
+	if (response.status === 204) {
+		throw new UserError(
+			"Cloudflare returned no Worker script to download. `wrangler init --from-dash` does not support importing static assets. If your Worker serves only static assets, use the original project files.",
+			{ telemetryMessage: "init from dash no script content" }
+		);
+	}
+
 	if (!response.ok || !response.body) {
 		logger.error(response.ok, response.body);
 		throw new Error(
