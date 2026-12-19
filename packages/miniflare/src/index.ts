@@ -4045,18 +4045,32 @@ export class Miniflare {
 	): Promise<ReplaceWorkersTypes<KVNamespace>> {
 		return this.#getProxy(KV_PLUGIN_NAME, bindingName, workerName);
 	}
+
+	/** Wraps a thenable RPC method so returning it doesn't await the property. */
+	async #getAdminApi<T>(
+		pluginName: string,
+		apiKey: string,
+		bindingName: string,
+		workerName?: string
+	): Promise<() => T> {
+		const binding = await this.#getProxy<Record<string, () => T>>(
+			pluginName,
+			bindingName,
+			workerName
+		);
+		return () => binding[apiKey]();
+	}
+
 	getSecretsStoreSecretAPI(
 		bindingName: string,
 		workerName?: string
 	): Promise<() => SecretsStoreSecretAdmin> {
-		return this.#getProxy(
+		return this.#getAdminApi(
 			SECRET_STORE_PLUGIN_NAME,
+			ADMIN_API,
 			bindingName,
 			workerName
-		).then((binding) => {
-			// @ts-expect-error We exposed an admin API on this key
-			return binding[ADMIN_API];
-		});
+		);
 	}
 	getSecretsStoreSecret(
 		bindingName: string,
@@ -4101,11 +4115,11 @@ export class Miniflare {
 		bindingName: string,
 		workerName?: string
 	): Promise<() => FlagshipAdmin> {
-		return this.#getProxy(FLAGSHIP_PLUGIN_NAME, bindingName, workerName).then(
-			(binding) => {
-				// @ts-expect-error We exposed an admin API on this key
-				return binding[FLAGSHIP_ADMIN_API];
-			}
+		return this.#getAdminApi(
+			FLAGSHIP_PLUGIN_NAME,
+			FLAGSHIP_ADMIN_API,
+			bindingName,
+			workerName
 		);
 	}
 	getStreamBinding(
