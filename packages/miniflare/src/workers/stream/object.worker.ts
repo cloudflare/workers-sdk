@@ -4,20 +4,43 @@ import {
 	BlobStore,
 	createTypedSql,
 	get,
+	isTypedValue,
 	SharedBindings,
 	Timers,
 } from "miniflare:shared";
 import { BadRequestError, InvalidURLError, NotFoundError } from "./errors";
+import { LiveInputStore } from "./live-inputs";
 import { SQL_SCHEMA } from "./schemas";
-import { createStreamStatements } from "./sql";
+import { CANONICAL_UTC_GLOB, createStreamStatements } from "./sql";
 import { buildLocalSignedToken } from "./token";
+import {
+	buildCreatedListQuery,
+	buildTimeRangeConditions,
+	parseVideoCreateParams,
+	resolveVideosListLimit,
+	validatePathSegment,
+} from "./validation";
 import type {
 	CaptionRow,
 	DownloadRow,
+	LiveInputOutputRow,
+	LiveInputRow,
+	LiveInputSummaryRow,
 	VideoRow,
 	WatermarkRow,
 } from "./schemas";
-import type { BlobId, TypedSql } from "miniflare:shared";
+import type {
+	StreamLiveInputCreateParams,
+	StreamLiveInputOutputCreateParams,
+	StreamLiveInputOutputUpdateParams,
+	StreamLiveInputsListParams,
+	StreamLiveInputUpdateParams,
+} from "./types";
+import type {
+	BlobId,
+	MiniflareDurableObjectCf,
+	TypedSql,
+} from "miniflare:shared";
 
 const BLOB_NAMESPACE = "stream-data";
 
@@ -48,9 +71,18 @@ export class StreamObject extends DurableObject<Env> {
 	readonly #blob: BlobStore;
 	readonly #db: TypedSql;
 	readonly #stmts: ReturnType<typeof createStreamStatements>;
+	readonly #liveInputs: LiveInputStore;
 
 	#now() {
 		return new Date(this.timers.now()).toISOString();
+	}
+
+	#requireVideo(id: string): VideoRow {
+		const row = get(this.#stmts.getVideo({ id, now: this.#now() }));
+		if (row === undefined) {
+			throw new NotFoundError(`Video not found: ${id}`);
+		}
+		return row;
 	}
 
 	constructor(state: DurableObjectState, env: Env) {
@@ -59,7 +91,13 @@ export class StreamObject extends DurableObject<Env> {
 		db.exec("PRAGMA foreign_keys = ON");
 		db.exec(SQL_SCHEMA);
 		this.#db = db;
-		this.#stmts = createStreamStatements(db, () => this.#now());
+		this.#stmts = createStreamStatements(
+			db,
+			() => this.#now(),
+			() => this.timers.now()
+		);
+		this.#stmts.normalizeLegacyScheduledDeletions();
+		this.#liveInputs = new LiveInputStore(db, this.timers);
 		this.#blob = new BlobStore(env.MINIFLARE_BLOBS as Fetcher, BLOB_NAMESPACE);
 	}
 
@@ -67,8 +105,10 @@ export class StreamObject extends DurableObject<Env> {
 		body: ReadableStream<Uint8Array> | null,
 		params: StreamUrlUploadParams
 	): Promise<VideoRow> {
+		const nowMs = this.timers.now();
+		const parsed = parseVideoCreateParams(params, nowMs);
 		const id = crypto.randomUUID();
-		const now = this.#now();
+		const now = new Date(nowMs).toISOString();
 
 		let blobId: BlobId | null = null;
 		let size = 0;
@@ -92,21 +132,17 @@ export class StreamObject extends DurableObject<Env> {
 
 		return this.#stmts.insertVideo({
 			id,
-			creator: params.creator ?? null,
-			meta: JSON.stringify(params.meta ?? {}),
-			allowed_origins: JSON.stringify(params.allowedOrigins ?? []),
-			require_signed_urls: params.requireSignedURLs ? 1 : 0,
-			scheduled_deletion: params.scheduledDeletion ?? null,
-			thumbnail_timestamp_pct: params.thumbnailTimestampPct ?? 0,
+			...parsed,
 			created: now,
 			modified: now,
 			uploaded: body !== null ? now : null,
 			status_state: body !== null ? "ready" : "pendingupload",
 			ready_to_stream: body !== null ? 1 : 0,
+			ready_to_stream_at: body !== null ? now : null,
 			size,
 			duration: -1,
-			input_width: 0,
-			input_height: 0,
+			input_width: -1,
+			input_height: -1,
 			clipped_from_id: null,
 			blob_id: blobId,
 		});
@@ -139,10 +175,7 @@ export class StreamObject extends DurableObject<Env> {
 			);
 		}
 
-		const source = get(this.#stmts.getVideo({ id: videoId }));
-		if (source === undefined) {
-			throw new NotFoundError(`Video not found: ${videoId}`);
-		}
+		const source = this.#requireVideo(videoId);
 
 		// Matches the production clipping API's validation order and messages
 		if (source.live_input_id !== null) {
@@ -180,104 +213,94 @@ export class StreamObject extends DurableObject<Env> {
 		const blobId = await this.#blob.put(sourceBlob);
 		const now = this.#now();
 
-		return this.#stmts.insertVideo({
-			id: crypto.randomUUID(),
-			creator: null,
-			meta: "{}",
-			allowed_origins: "[]",
-			require_signed_urls: 0,
-			scheduled_deletion: null,
-			thumbnail_timestamp_pct: 0,
-			created: now,
-			modified: now,
-			uploaded: now,
-			status_state: "ready",
-			ready_to_stream: 1,
-			size: source.size,
-			// Round to ms so float error (0.3 - 0.1 = 0.1999…) can't reject a nested clip ending at 0.2
-			duration: Math.round((end - start) * 1000) / 1000,
-			input_width: source.input_width,
-			input_height: source.input_height,
-			clipped_from_id: source.id,
-			blob_id: blobId,
-		});
+		try {
+			return this.#stmts.insertVideo({
+				id: crypto.randomUUID(),
+				creator: null,
+				meta: "{}",
+				allowed_origins: "[]",
+				require_signed_urls: null,
+				scheduled_deletion: null,
+				thumbnail_timestamp_pct: 0,
+				created: now,
+				modified: now,
+				uploaded: now,
+				status_state: "ready",
+				ready_to_stream: 1,
+				ready_to_stream_at: now,
+				size: source.size,
+				// Round to ms so float error (0.3 - 0.1 = 0.1999…) can't reject a nested clip ending at 0.2
+				duration: Math.round((end - start) * 1000) / 1000,
+				input_width: source.input_width,
+				input_height: source.input_height,
+				clipped_from_id: source.id,
+				blob_id: blobId,
+			});
+		} catch (error) {
+			await this.#blob.delete(blobId);
+			throw error;
+		}
+	}
+
+	async #purgeExpiredVideos(): Promise<void> {
+		const blobIds = this.#stmts.purgeExpiredVideos();
+		if (blobIds.length > 0) {
+			await Promise.all(blobIds.map((b) => this.#blob.delete(b)));
+		}
 	}
 
 	async getVideo(id: string): Promise<VideoRow> {
-		const row = get(this.#stmts.getVideo({ id }));
-		if (row === undefined) {
-			throw new NotFoundError(`Video not found: ${id}`);
-		}
-		return row;
+		await this.#purgeExpiredVideos();
+		return this.#requireVideo(id);
 	}
 
 	async updateVideo(
 		id: string,
 		params: StreamUpdateVideoParams
 	): Promise<VideoRow> {
+		await this.#purgeExpiredVideos();
 		return this.#stmts.updateVideo(id, params);
 	}
 
 	async deleteVideo(id: string): Promise<void> {
+		await this.#purgeExpiredVideos();
 		const blobIds = this.#stmts.deleteVideo(id);
 		await Promise.all(blobIds.map((b) => this.#blob.delete(b)));
 	}
 
-	async listVideos(params?: StreamVideosListParams): Promise<VideoRow[]> {
-		if (params?.before === undefined && params?.after === undefined) {
-			if (params?.limit === undefined) {
-				return all(this.#stmts.listVideos({}));
-			}
-			return all(this.#stmts.listVideosLimit({ limit: params.limit }));
+	async listVideos(
+		params?: StreamVideosListParams,
+		liveInputId?: string
+	): Promise<VideoRow[]> {
+		await this.#purgeExpiredVideos();
+		if (liveInputId !== undefined) {
+			validatePathSegment(liveInputId, "live input id");
 		}
-
-		const compToSql: Record<string, string> = {
-			eq: "=",
-			gt: ">",
-			gte: ">=",
-			lt: "<",
-			lte: "<=",
-		};
-		const conditions: string[] = [];
-		const values: (string | number)[] = [];
-
-		if (params.before !== undefined) {
-			const op = compToSql[params.beforeComp ?? "lt"];
-			if (op === undefined) {
-				throw new BadRequestError(
-					"Invalid comparison operator: " + String(params.beforeComp)
-				);
-			}
-			conditions.push("created " + op + " ?");
-			values.push(params.before);
+		const limit = resolveVideosListLimit(params);
+		const { conditions, values } = buildTimeRangeConditions(params);
+		conditions.unshift(
+			`(scheduled_deletion IS NULL OR scheduled_deletion NOT GLOB '${CANONICAL_UTC_GLOB}' OR scheduled_deletion > ?)`
+		);
+		values.unshift(this.#now());
+		if (liveInputId !== undefined) {
+			conditions.unshift("live_input_id = ?");
+			values.unshift(liveInputId);
 		}
-		if (params.after !== undefined) {
-			const op = compToSql[params.afterComp ?? "gte"];
-			if (op === undefined) {
-				throw new BadRequestError(
-					"Invalid comparison operator: " + String(params.afterComp)
-				);
-			}
-			conditions.push("created " + op + " ?");
-			values.push(params.after);
-		}
-
-		values.push(params.limit ?? 1000);
-		const sql =
-			"SELECT * FROM _mf_stream_videos WHERE " +
-			conditions.join(" AND ") +
-			" ORDER BY created DESC LIMIT ?";
-		return Array.from(this.#db.exec<VideoRow>(sql, ...values));
+		const query = buildCreatedListQuery({
+			table: "_mf_stream_videos",
+			conditions,
+			values,
+			order: "DESC",
+			limit,
+		});
+		return all(this.#db.exec<VideoRow>(query.sql, ...query.values));
 	}
 
 	async generateToken(
 		id: string,
 		options?: StreamSignedTokenOptions
 	): Promise<string> {
-		const row = get(this.#stmts.getVideo({ id }));
-		if (row === undefined) {
-			throw new NotFoundError(`Video not found: ${id}`);
-		}
+		this.#requireVideo(id);
 		return buildLocalSignedToken(id, options, this.timers.now() / 1000);
 	}
 
@@ -285,10 +308,7 @@ export class StreamObject extends DurableObject<Env> {
 		videoId: string,
 		language: string
 	): Promise<CaptionRow> {
-		const video = get(this.#stmts.getVideo({ id: videoId }));
-		if (video === undefined) {
-			throw new NotFoundError(`Video not found: ${videoId}`);
-		}
+		this.#requireVideo(videoId);
 		validateLanguageTag(language);
 
 		const label =
@@ -318,10 +338,7 @@ export class StreamObject extends DurableObject<Env> {
 		language: string,
 		input: ReadableStream
 	): Promise<CaptionRow> {
-		const video = get(this.#stmts.getVideo({ id: videoId }));
-		if (video === undefined) {
-			throw new NotFoundError(`Video not found: ${videoId}`);
-		}
+		this.#requireVideo(videoId);
 		validateLanguageTag(language);
 
 		const label =
@@ -352,10 +369,7 @@ export class StreamObject extends DurableObject<Env> {
 		videoId: string,
 		language?: string
 	): Promise<CaptionRow[]> {
-		const video = get(this.#stmts.getVideo({ id: videoId }));
-		if (video === undefined) {
-			throw new NotFoundError(`Video not found: ${videoId}`);
-		}
+		this.#requireVideo(videoId);
 
 		if (language) {
 			validateLanguageTag(language);
@@ -376,10 +390,7 @@ export class StreamObject extends DurableObject<Env> {
 		videoId: string,
 		language: string
 	): Promise<ReadableStream<Uint8Array>> {
-		const video = get(this.#stmts.getVideo({ id: videoId }));
-		if (video === undefined) {
-			throw new NotFoundError(`Video not found: ${videoId}`);
-		}
+		this.#requireVideo(videoId);
 		validateLanguageTag(language);
 
 		const caption = get(
@@ -478,10 +489,7 @@ export class StreamObject extends DurableObject<Env> {
 		videoId: string,
 		downloadType: StreamDownloadType = "default"
 	): Promise<DownloadRow[]> {
-		const video = get(this.#stmts.getVideo({ id: videoId }));
-		if (video === undefined) {
-			throw new NotFoundError(`Video not found: ${videoId}`);
-		}
+		this.#requireVideo(videoId);
 
 		this.#stmts.upsertDownload({
 			video_id: videoId,
@@ -494,10 +502,7 @@ export class StreamObject extends DurableObject<Env> {
 	}
 
 	async listDownloads(videoId: string): Promise<DownloadRow[]> {
-		const video = get(this.#stmts.getVideo({ id: videoId }));
-		if (video === undefined) {
-			throw new NotFoundError(`Video not found: ${videoId}`);
-		}
+		this.#requireVideo(videoId);
 		return all(this.#stmts.listDownloads({ video_id: videoId }));
 	}
 
@@ -519,7 +524,8 @@ export class StreamObject extends DurableObject<Env> {
 	async getVideoBlob(
 		videoId: string
 	): Promise<{ stream: ReadableStream<Uint8Array>; size: number } | null> {
-		const row = get(this.#stmts.getVideo({ id: videoId }));
+		await this.#purgeExpiredVideos();
+		const row = get(this.#stmts.getVideo({ id: videoId, now: this.#now() }));
 		if (row === undefined || row.blob_id === null) {
 			return null;
 		}
@@ -530,17 +536,95 @@ export class StreamObject extends DurableObject<Env> {
 		return { stream, size: row.size };
 	}
 
-	async fetch(
-		req: Request<
-			unknown,
-			{ miniflare?: { controlOp?: { name: string; args?: unknown[] } } }
-		>
-	) {
+	// Live inputs
+
+	async createLiveInput(
+		params?: StreamLiveInputCreateParams
+	): Promise<LiveInputRow> {
+		return this.#liveInputs.createLiveInput(params);
+	}
+
+	async getLiveInput(id: string): Promise<LiveInputRow> {
+		return this.#liveInputs.getLiveInput(id);
+	}
+
+	async updateLiveInput(
+		id: string,
+		params: StreamLiveInputUpdateParams
+	): Promise<LiveInputRow> {
+		return this.#liveInputs.updateLiveInput(id, params);
+	}
+
+	async deleteLiveInput(id: string): Promise<void> {
+		this.#liveInputs.deleteLiveInput(id);
+	}
+
+	async rotateLiveInputKeys(id: string): Promise<LiveInputRow> {
+		return this.#liveInputs.rotateLiveInputKeys(id);
+	}
+
+	async listLiveInputs(
+		params?: StreamLiveInputsListParams & { includeCounts?: boolean }
+	): Promise<{
+		rows: LiveInputSummaryRow[];
+		counts?: { total: number; range: number };
+	}> {
+		return this.#liveInputs.listLiveInputs(params);
+	}
+
+	async listLiveInputOutputs(
+		liveInputId: string
+	): Promise<LiveInputOutputRow[]> {
+		return this.#liveInputs.listLiveInputOutputs(liveInputId);
+	}
+
+	async createLiveInputOutput(
+		liveInputId: string,
+		params: StreamLiveInputOutputCreateParams
+	): Promise<LiveInputOutputRow> {
+		return this.#liveInputs.createLiveInputOutput(liveInputId, params);
+	}
+
+	async updateLiveInputOutput(
+		liveInputId: string,
+		outputId: string,
+		params: StreamLiveInputOutputUpdateParams
+	): Promise<LiveInputOutputRow> {
+		return this.#liveInputs.updateLiveInputOutput(
+			liveInputId,
+			outputId,
+			params
+		);
+	}
+
+	async deleteLiveInputOutput(
+		liveInputId: string,
+		outputId: string
+	): Promise<void> {
+		this.#liveInputs.deleteLiveInputOutput(liveInputId, outputId);
+	}
+
+	async listLiveInputVideos(
+		liveInputId: string,
+		params?: StreamVideosListParams
+	): Promise<VideoRow[]> {
+		return this.listVideos(params, liveInputId);
+	}
+
+	async fetch(req: Request) {
 		if (this.env[SharedBindings.MAYBE_JSON_ENABLE_CONTROL_ENDPOINTS] === true) {
-			const controlOp = req.cf?.miniflare?.controlOp;
+			const controlOp = (req.cf as MiniflareDurableObjectCf | undefined)
+				?.miniflare?.controlOp;
 			if (controlOp !== undefined) {
 				const args = controlOp.args ?? [];
 				switch (controlOp.name) {
+					case "sqlQuery": {
+						const [query, ...params] = args;
+						if (typeof query !== "string" || !params.every(isTypedValue)) {
+							return new Response("Invalid sqlQuery", { status: 400 });
+						}
+						return Response.json(all(this.#db.exec(query, ...params)));
+					}
 					case "enableFakeTimers":
 						await this.timers.enableFakeTimers(args[0] as number);
 						return Response.json(null);

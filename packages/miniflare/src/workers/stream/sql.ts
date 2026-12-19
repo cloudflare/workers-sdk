@@ -1,5 +1,6 @@
 import { all, get } from "miniflare:shared";
 import { NotFoundError } from "./errors";
+import { parseVideoUpdateParams, tryNormalizeRfc3339 } from "./validation";
 import type {
 	CaptionRow,
 	DownloadRow,
@@ -22,6 +23,7 @@ type InsertVideoParams = Pick<
 	| "uploaded"
 	| "status_state"
 	| "ready_to_stream"
+	| "ready_to_stream_at"
 	| "size"
 	| "duration"
 	| "input_width"
@@ -55,23 +57,30 @@ type InsertWatermarkParams = Pick<
  * @param db The typed SQL wrapper around Durable Object storage.
  * @param now Returns the current ISO timestamp (respecting fake timers).
  */
-export function createStreamStatements(db: TypedSql, now: () => string) {
+export const CANONICAL_UTC_GLOB = "????-??-??T??:??:??.???Z";
+export const UNEXPIRED_VIDEO_SQL = `(scheduled_deletion IS NULL OR scheduled_deletion NOT GLOB '${CANONICAL_UTC_GLOB}' OR scheduled_deletion > :now)`;
+
+export function createStreamStatements(
+	db: TypedSql,
+	now: () => string,
+	nowMs: () => number
+) {
 	// Videos
 
-	const stmtGetVideo = db.stmt<Pick<VideoRow, "id">, VideoRow>(
-		"SELECT * FROM _mf_stream_videos WHERE id = :id"
+	const stmtGetVideo = db.stmt<{ id: string; now: string }, VideoRow>(
+		`SELECT * FROM _mf_stream_videos WHERE id = :id AND ${UNEXPIRED_VIDEO_SQL}`
 	);
 
 	const stmtInsertVideo = db.stmt<InsertVideoParams, VideoRow>(
 		`INSERT INTO _mf_stream_videos (
 		id, creator, meta, allowed_origins, require_signed_urls,
 		scheduled_deletion, thumbnail_timestamp_pct, created, modified,
-		uploaded, status_state, ready_to_stream, size, duration,
+		uploaded, status_state, ready_to_stream, ready_to_stream_at, size, duration,
 		input_width, input_height, clipped_from_id, blob_id
 	) VALUES (
 		:id, :creator, :meta, :allowed_origins, :require_signed_urls,
 		:scheduled_deletion, :thumbnail_timestamp_pct, :created, :modified,
-		:uploaded, :status_state, :ready_to_stream, :size, :duration,
+		:uploaded, :status_state, :ready_to_stream, :ready_to_stream_at, :size, :duration,
 		:input_width, :input_height, :clipped_from_id, :blob_id
 	) RETURNING *`
 	);
@@ -111,16 +120,35 @@ export function createStreamStatements(db: TypedSql, now: () => string) {
 	);
 
 	const stmtDeleteVideo = db.stmt<
-		Pick<VideoRow, "id">,
+		{ id: string; now: string },
 		Pick<VideoRow, "blob_id">
-	>("DELETE FROM _mf_stream_videos WHERE id = :id RETURNING blob_id");
-
-	const stmtListVideos = db.stmt<Record<string, never>, VideoRow>(
-		"SELECT * FROM _mf_stream_videos ORDER BY created DESC"
+	>(
+		`DELETE FROM _mf_stream_videos WHERE id = :id AND ${UNEXPIRED_VIDEO_SQL} RETURNING blob_id`
 	);
 
-	const stmtListVideosLimit = db.stmt<{ limit: number }, VideoRow>(
-		"SELECT * FROM _mf_stream_videos ORDER BY created DESC LIMIT :limit"
+	const stmtGetExpiredVideos = db.stmt<
+		{ now: string },
+		Pick<VideoRow, "id" | "blob_id">
+	>(
+		`SELECT id, blob_id FROM _mf_stream_videos WHERE scheduled_deletion IS NOT NULL AND scheduled_deletion GLOB '${CANONICAL_UTC_GLOB}' AND scheduled_deletion <= :now`
+	);
+
+	const stmtGetNonCanonicalScheduledDeletions = db.stmt<
+		Record<string, never>,
+		{ id: string; scheduled_deletion: string }
+	>(
+		`SELECT id, scheduled_deletion FROM _mf_stream_videos WHERE scheduled_deletion IS NOT NULL AND scheduled_deletion NOT GLOB '${CANONICAL_UTC_GLOB}'`
+	);
+
+	const stmtSetScheduledDeletion = db.stmt<{
+		id: string;
+		scheduled_deletion: string;
+	}>(
+		"UPDATE _mf_stream_videos SET scheduled_deletion = :scheduled_deletion WHERE id = :id"
+	);
+
+	const stmtDeleteVideoById = db.stmt<Pick<VideoRow, "id">>(
+		"DELETE FROM _mf_stream_videos WHERE id = :id"
 	);
 
 	// Captions
@@ -229,18 +257,52 @@ export function createStreamStatements(db: TypedSql, now: () => string) {
 		return row;
 	}
 
+	const normalizeLegacyScheduledDeletions = db.txn((): void => {
+		const rows = all(stmtGetNonCanonicalScheduledDeletions({}));
+		for (const row of rows) {
+			const normalized = tryNormalizeRfc3339(row.scheduled_deletion);
+			if (normalized !== null) {
+				stmtSetScheduledDeletion({
+					id: row.id,
+					scheduled_deletion: normalized,
+				});
+			}
+		}
+	});
+
+	const purgeExpiredVideos = db.txn((): BlobId[] => {
+		const expired = all(stmtGetExpiredVideos({ now: now() }));
+		if (expired.length === 0) {
+			return [];
+		}
+		const blobIds: BlobId[] = [];
+		for (const row of expired) {
+			const captionBlobs = all(stmtGetVideoCaptionBlobs({ id: row.id }))
+				.map((r) => r.blob_id)
+				.filter((b): b is BlobId => b !== null);
+			blobIds.push(...captionBlobs);
+			if (row.blob_id !== null) {
+				blobIds.push(row.blob_id);
+			}
+			stmtDeleteVideoDownloads({ id: row.id });
+			stmtDeleteVideoById({ id: row.id });
+		}
+		return blobIds;
+	});
+
 	const deleteVideo = db.txn((id: string): BlobId[] => {
+		const nowIso = now();
 		// Collect caption blob_ids before CASCADE deletes rows
 		const captionBlobs = all(stmtGetVideoCaptionBlobs({ id }))
 			.map((r) => r.blob_id)
 			.filter((b): b is BlobId => b !== null);
 
-		stmtDeleteVideoDownloads({ id });
-
-		const videoRow = get(stmtDeleteVideo({ id }));
+		const videoRow = get(stmtDeleteVideo({ id, now: nowIso }));
 		if (videoRow === undefined) {
 			throw new NotFoundError(`Video not found: ${id}`);
 		}
+
+		stmtDeleteVideoDownloads({ id });
 
 		const blobIds = captionBlobs;
 		if (videoRow.blob_id !== null) {
@@ -251,39 +313,23 @@ export function createStreamStatements(db: TypedSql, now: () => string) {
 
 	const updateVideo = db.txn(
 		(id: string, params: StreamUpdateVideoParams): VideoRow => {
-			const current = get(stmtGetVideo({ id }));
+			const currentNowMs = nowMs();
+			const currentNowIso = new Date(currentNowMs).toISOString();
+			const current = get(stmtGetVideo({ id, now: currentNowIso }));
 			if (current === undefined) {
 				throw new NotFoundError(`Video not found: ${id}`);
 			}
 
+			const updatedFields = parseVideoUpdateParams(
+				params,
+				current,
+				currentNowMs
+			);
 			const updated = get(
 				stmtUpdateVideo({
 					id,
-					modified: now(),
-					creator:
-						"creator" in params ? (params.creator ?? null) : current.creator,
-					meta:
-						params.meta !== undefined
-							? JSON.stringify(params.meta)
-							: current.meta,
-					allowed_origins:
-						params.allowedOrigins !== undefined
-							? JSON.stringify(params.allowedOrigins)
-							: current.allowed_origins,
-					require_signed_urls:
-						params.requireSignedURLs !== undefined
-							? params.requireSignedURLs
-								? 1
-								: 0
-							: current.require_signed_urls,
-					scheduled_deletion:
-						"scheduledDeletion" in params
-							? (params.scheduledDeletion ?? null)
-							: current.scheduled_deletion,
-					thumbnail_timestamp_pct:
-						params.thumbnailTimestampPct ?? current.thumbnail_timestamp_pct,
-					max_duration_seconds:
-						params.maxDurationSeconds ?? current.max_duration_seconds,
+					modified: currentNowIso,
+					...updatedFields,
 				})
 			);
 			if (updated === undefined) {
@@ -298,8 +344,8 @@ export function createStreamStatements(db: TypedSql, now: () => string) {
 		insertVideo,
 		updateVideo,
 		deleteVideo,
-		listVideos: stmtListVideos,
-		listVideosLimit: stmtListVideosLimit,
+		purgeExpiredVideos,
+		normalizeLegacyScheduledDeletions,
 		getCaption: stmtGetCaption,
 		upsertCaption,
 		listCaptionsByVideo: stmtListCaptionsByVideo,
