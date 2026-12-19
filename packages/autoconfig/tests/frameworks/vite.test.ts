@@ -170,10 +170,8 @@ export default defineConfig({ plugins: [cloudflare()] });\n`
 			);
 			expect(content).toContain("plugins: [cloudflare()]");
 
-			expect(result.workerConfig).toEqual({
-				assets: {
-					notFoundHandling: "single-page-application",
-				},
+			expect(result.assets).toEqual({
+				notFoundHandling: "single-page-application",
 			});
 			expect(result.buildTool).toBe("vite");
 		});
@@ -237,10 +235,8 @@ export default defineConfig({
 			expect(existsSync("vite.config.ts")).toBe(false);
 			expect(existsSync("vite.config.js")).toBe(false);
 			expect(existsSync("vite.config.mts")).toBe(false);
-			expect(result.workerConfig).toEqual({
-				assets: {
-					notFoundHandling: "single-page-application",
-				},
+			expect(result.assets).toEqual({
+				notFoundHandling: "single-page-application",
 			});
 		});
 

@@ -49,16 +49,12 @@ export class Waku extends Framework {
 
 		return {
 			buildTool: "wrangler",
-			workerConfig: {
-				entrypoint: "./src/waku.server",
-				assets: {
-					htmlHandling: "drop-trailing-slash",
-				},
-				env: {
-					ASSETS: { type: "assets" },
-				},
+			entrypoint: "./src/waku.server",
+			assets: {
+				directory: "./dist/public",
+				binding: "ASSETS",
+				htmlHandling: "drop-trailing-slash",
 			},
-			buildConfig: { assetsDirectory: "./dist/public" },
 		};
 	}
 }
