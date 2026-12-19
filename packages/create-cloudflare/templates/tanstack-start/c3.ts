@@ -46,6 +46,10 @@ const configure = async () => {
 		warn(
 			`TanStack route generation failed. Run \`${npm} run generate-routes\` in your project to retry.`
 		);
+		// The last lines of the captured build output say why it failed.
+		logRaw(
+			dim((error as Error).message.trim().split("\n").slice(-20).join("\n"))
+		);
 	}
 };
 
