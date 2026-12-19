@@ -530,6 +530,19 @@ const config = {
 							description:
 								"Set to 'true' to return only metadata (HEAD-like behavior)",
 						},
+						{
+							in: "header",
+							name: "if-none-match",
+							schema: { type: "string" },
+							description: "Return 304 if the object matches an ETag.",
+						},
+						{
+							in: "header",
+							name: "if-modified-since",
+							schema: { type: "string" },
+							description:
+								"Return 304 if the object has not changed since this HTTP date.",
+						},
 					],
 					responses: {
 						"200": {
@@ -556,6 +569,13 @@ const config = {
 								},
 							},
 							description: "Object content or metadata.",
+						},
+						"304": {
+							description: "Object unchanged. The response has no body.",
+							headers: {
+								ETag: { schema: { type: "string" } },
+								"Last-Modified": { schema: { type: "string" } },
+							},
 						},
 						"4XX": {
 							content: {
