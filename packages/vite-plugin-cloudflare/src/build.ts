@@ -11,6 +11,65 @@ import type {
 import type * as vite from "vite";
 
 const CLIENT_FALLBACK_ENTRY_NAME = "__cloudflare_fallback_entry__";
+const firstWatchBuilds = new WeakMap<
+	vite.ViteBuilder,
+	Map<string, Promise<boolean>>
+>();
+
+/** Observe the first build of each watcher, including ones started by frameworks. */
+export function trackFirstWatchBuilds(builder: vite.ViteBuilder): void {
+	if (
+		firstWatchBuilds.has(builder) ||
+		!Object.values(builder.environments).some(
+			({ config }) => config.build.watch
+		)
+	) {
+		return;
+	}
+
+	const builds = new Map<string, Promise<boolean>>();
+	firstWatchBuilds.set(builder, builds);
+	const build = builder.build.bind(builder);
+	builder.build = async (environment) => {
+		const output = await build(environment);
+		if ("on" in output) {
+			builds.set(
+				environment.name,
+				new Promise<boolean>((resolve) => {
+					let completedBundles = 0;
+					let failed = false;
+					let finished = false;
+					output.on("event", ({ code }) => {
+						if (finished) {
+							return;
+						}
+						if (code === "START") {
+							completedBundles = 0;
+							failed = false;
+						} else if (code === "BUNDLE_END") {
+							completedBundles++;
+						} else if (code === "ERROR") {
+							failed = true;
+						} else if (code === "END" && completedBundles > 0 && !failed) {
+							finished = true;
+							resolve(true);
+						}
+					});
+					output.on("close", () => resolve(!failed && completedBundles > 0));
+				})
+			);
+		}
+		return output;
+	};
+}
+
+async function waitForFirstWatchBuild(builder: vite.ViteBuilder, name: string) {
+	if ((await firstWatchBuilds.get(builder)?.get(name)) === false) {
+		throw new Error(
+			`The "${name}" watcher closed before its first successful build.`
+		);
+	}
+}
 
 /** Build the remaining Worker and client environments and transfer imported assets. */
 export async function buildApp(
@@ -45,6 +104,28 @@ export async function buildApp(
 			.map((environment) => builder.build(environment))
 	);
 
+	if (firstWatchBuilds.has(builder)) {
+		const outputWorkerNames = new Set(
+			workerEnvironments.map(({ name }) => name)
+		);
+		if (resolvedPluginConfig.type === "workers") {
+			outputWorkerNames.add(resolvedPluginConfig.entryWorkerEnvironmentName);
+		}
+		const environmentNames = [
+			clientEnvironment.name,
+			...outputWorkerNames,
+			...[...outputWorkerNames].flatMap(
+				(name) =>
+					resolvedPluginConfig.environmentNameToChildEnvironmentNamesMap.get(
+						name
+					) ?? []
+			),
+		];
+		await Promise.all(
+			environmentNames.map((name) => waitForFirstWatchBuild(builder, name))
+		);
+	}
+
 	const assetEnvironments = workerEnvironments
 		.filter(
 			(environment) =>
@@ -78,6 +159,7 @@ export async function buildApp(
 	if (!clientEnvironment.isBuilt) {
 		if (hasClientEntry) {
 			await builder.build(clientEnvironment);
+			await waitForFirstWatchBuild(builder, clientEnvironment.name);
 		} else if (
 			assetEnvironments.some(
 				({ environment }) =>
@@ -183,6 +265,7 @@ async function fallbackBuild(
 	};
 
 	await builder.build(environment);
+	await waitForFirstWatchBuild(builder, environment.name);
 
 	const fallbackEntryPath = path.resolve(
 		builder.config.root,

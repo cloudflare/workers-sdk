@@ -438,6 +438,55 @@ test.for([
 	}
 );
 
+test.for([
+	{ name: "a Worker without a client app", client: false, framework: false },
+	{ name: "a Worker with a client app", client: true, framework: false },
+	{ name: "a framework-started Worker", client: false, framework: true },
+])("writes the first watch build output for $name", async (app, context) => {
+	const { expect, onTestFinished } = context;
+	createFixture();
+	if (!app.client) {
+		fs.unlinkSync("index.html");
+	}
+	const root = fs.realpathSync.native(process.cwd());
+	await buildFixture({
+		viteConfig: {
+			root,
+			build: { watch: {}, assetsInlineLimit: 0 },
+			builder: {
+				async buildApp(builder) {
+					const build = builder.build.bind(builder);
+					builder.build = async (environment) => {
+						const output = await build(environment);
+						if ("close" in output) {
+							onTestFinished(() => output.close());
+						}
+						return output;
+					};
+					if (app.framework) {
+						const environment = builder.environments.ssr;
+						assert(environment);
+						await builder.build(environment);
+					}
+				},
+			},
+		},
+	});
+
+	const { workers } = await readBuildOutput(root);
+	expect(workers.default.config.manifest?.mainModule).toBeDefined();
+	const assetsDir = getWorkerAssetsDir(root);
+	if (app.client) {
+		expect(fs.existsSync(path.join(assetsDir, "index.html"))).toBe(true);
+	}
+	const assets = path.join(assetsDir, "assets");
+	expect(
+		fs
+			.readdirSync(assets)
+			.map((file) => fs.readFileSync(path.join(assets, file), "utf8"))
+	).toEqual(["Asset imported by the Worker"]);
+});
+
 test.for(["imported", "public", "none"])(
 	"builds a fallback client only when needed with %s assets and no index.html",
 	async (assets, { expect }) => {

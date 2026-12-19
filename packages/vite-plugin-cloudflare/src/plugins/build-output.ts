@@ -12,7 +12,7 @@ import {
 import { buildAndWriteContainerOutput } from "@cloudflare/containers-shared";
 import { getDockerPath } from "@cloudflare/workers-utils/docker-path";
 import * as vite from "vite";
-import { buildApp } from "../build";
+import { buildApp, trackFirstWatchBuilds } from "../build";
 import { isPreviewBuild } from "../build-output-env";
 import { MAIN_ENTRY_NAME } from "../cloudflare-environment";
 import { assertIsNotPreview } from "../context";
@@ -27,7 +27,7 @@ export const buildOutputCleanPlugin = createPlugin(
 	"build-output-clean",
 	(ctx) => {
 		return {
-			// Runs ahead of other plugins' `pre` `buildApp` hooks
+			// Runs ahead of `pre` `buildApp` hooks from plugins with default enforcement.
 			enforce: "pre",
 			buildApp: {
 				order: "pre",
@@ -37,6 +37,7 @@ export const buildOutputCleanPlugin = createPlugin(
 						ctx.setPreviousOutputHadContainers();
 					}
 					await cleanBuildOutputDir(builder.config.root);
+					trackFirstWatchBuilds(builder);
 				},
 			},
 		};
