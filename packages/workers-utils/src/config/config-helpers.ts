@@ -9,6 +9,13 @@ import type { ComputedFields, RawConfig, RedirectedRawConfig } from "./config";
 
 export type ResolveConfigPathOptions = {
 	useRedirectIfAvailable?: boolean;
+	/**
+	 * Whether to also look for a configuration file in parent directories of the
+	 * working directory. Defaults to `true`, which is wrangler's usual behaviour.
+	 * Set to `false` when a config in a parent folder must not be picked up, for
+	 * example when a single folder is deployed as static assets.
+	 */
+	searchParentDirectories?: boolean;
 };
 
 export type ConfigPaths = {
@@ -36,7 +43,7 @@ export function resolveWranglerConfigPath(
 		config?: string;
 		script?: string;
 	},
-	options: { useRedirectIfAvailable?: boolean }
+	options: ResolveConfigPathOptions
 ): ConfigPaths {
 	if (config !== undefined) {
 		return {
@@ -56,14 +63,29 @@ export function resolveWranglerConfigPath(
  * Find the wrangler configuration file by searching up the file-system
  * from the current working directory.
  */
+/**
+ * Looks for a configuration file directly in `directory`, without walking up to
+ * parent directories.
+ */
+function findConfigInDirectory(
+	directory: string,
+	fileName: string
+): string | undefined {
+	const candidate = path.resolve(directory, fileName);
+	return existsSync(candidate) ? candidate : undefined;
+}
+
 export function findWranglerConfig(
 	referencePath: string = process.cwd(),
-	{ useRedirectIfAvailable = false } = {}
+	{ useRedirectIfAvailable = false, searchParentDirectories = true } = {}
 ): ConfigPaths {
-	const userConfigPath =
-		find.file(`wrangler.json`, { cwd: referencePath }) ??
-		find.file(`wrangler.jsonc`, { cwd: referencePath }) ??
-		find.file(`wrangler.toml`, { cwd: referencePath });
+	const userConfigPath = searchParentDirectories
+		? (find.file(`wrangler.json`, { cwd: referencePath }) ??
+			find.file(`wrangler.jsonc`, { cwd: referencePath }) ??
+			find.file(`wrangler.toml`, { cwd: referencePath }))
+		: (findConfigInDirectory(referencePath, `wrangler.json`) ??
+			findConfigInDirectory(referencePath, `wrangler.jsonc`) ??
+			findConfigInDirectory(referencePath, `wrangler.toml`));
 
 	if (!useRedirectIfAvailable) {
 		return {

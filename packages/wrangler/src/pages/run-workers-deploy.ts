@@ -103,8 +103,11 @@ export async function runPagesToWorkersDeploy(
 		if (assetsDirectory !== undefined) {
 			assertAssetsDirectoryExists(assetsDirectory);
 		}
+		// A config in a parent folder belongs to a different project, so only a
+		// config directly in the deployed folder may be used.
 		const config = readConfig(deployArgs, {
 			useRedirectIfAvailable: true,
+			searchParentDirectories: false,
 		});
 		const hasWorkersConfig =
 			config.configPath !== undefined && !config.pages_build_output_dir;
