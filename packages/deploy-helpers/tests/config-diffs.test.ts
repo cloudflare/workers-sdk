@@ -1,6 +1,16 @@
-import { mapWorkerMetadataBindings } from "@cloudflare/workers-utils";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+	mapWorkerMetadataBindings,
+	removeDirSync,
+} from "@cloudflare/workers-utils";
+import { experimental_patchConfig } from "@cloudflare/workers-utils/config";
 import { describe, it } from "vitest";
-import { getRemoteConfigDiff } from "../src/deploy/helpers/config-diffs";
+import {
+	getConfigPatch,
+	getRemoteConfigDiff,
+} from "../src/deploy/helpers/config-diffs";
 import type { Config, Route } from "@cloudflare/workers-utils/config";
 
 function compareRoutes(remoteRoutes: Route[], localRoutes: Route[]) {
@@ -10,6 +20,7 @@ function compareRoutes(remoteRoutes: Route[], localRoutes: Route[]) {
 }
 
 const customDomain = { pattern: "app.example.com", custom_domain: true };
+const workerRoute = { pattern: "example.com/*", zone_name: "example.com" };
 const remoteCustomDomain = {
 	...customDomain,
 	zone_name: "example.com",
@@ -18,6 +29,62 @@ const remoteCustomDomain = {
 };
 
 describe("custom-domain remote config diffs", () => {
+	it("ignores reordering routes and custom domains after normalization", ({
+		expect,
+	}) => {
+		const remoteRoutes = [workerRoute, remoteCustomDomain];
+		const localRoutes = [customDomain, workerRoute];
+		expect(compareRoutes(remoteRoutes, localRoutes)).toEqual({
+			diff: null,
+			nonDestructive: true,
+		});
+		expect(remoteRoutes).toEqual([workerRoute, remoteCustomDomain]);
+		expect(localRoutes).toEqual([customDomain, workerRoute]);
+	});
+
+	it("still detects a route change alongside reordering", ({ expect }) => {
+		const result = compareRoutes(
+			[workerRoute, remoteCustomDomain],
+			[customDomain, { ...workerRoute, pattern: "example.com/api/*" }]
+		);
+		expect(result.diff?.toString()).toContain("example.com/api/*");
+		expect(result.nonDestructive).toBe(false);
+	});
+
+	it("restores a changed route without overwriting the unchanged one", ({
+		expect,
+		onTestFinished,
+	}) => {
+		const unchangedRoute = { ...workerRoute, pattern: "example.com/other/*" };
+		const localRoutes = [
+			{ ...workerRoute, pattern: "example.com/new/*" },
+			unchangedRoute,
+		];
+		const remoteRoutes = [workerRoute, unchangedRoute];
+		const directory = mkdtempSync(join(tmpdir(), "restore-worker-routes-"));
+		onTestFinished(() => removeDirSync(directory));
+		const configPath = join(directory, "wrangler.jsonc");
+		writeFileSync(configPath, JSON.stringify({ routes: localRoutes }));
+
+		const { diff } = compareRoutes(remoteRoutes, localRoutes);
+		const patchedConfig = experimental_patchConfig(
+			configPath,
+			getConfigPatch(diff),
+			false
+		);
+
+		expect(JSON.parse(patchedConfig)).toEqual({ routes: remoteRoutes });
+	});
+
+	it("does not hide repeated routes in the remote config", ({ expect }) => {
+		const result = compareRoutes(
+			[workerRoute, remoteCustomDomain, workerRoute],
+			[customDomain, workerRoute]
+		);
+		expect(result.diff).not.toBeNull();
+		expect(result.nonDestructive).toBe(false);
+	});
+
 	it("ignores inferred zone metadata and effective defaults", ({ expect }) => {
 		expect(compareRoutes([remoteCustomDomain], [customDomain])).toEqual({
 			diff: null,
