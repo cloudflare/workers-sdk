@@ -47,10 +47,7 @@ import {
 	resolveDurableObjectsCodeUpdateStrategy,
 } from "./deployment-args";
 import type { Percentage, VersionCache, VersionId } from "./types";
-import type {
-	ComplianceConfig,
-	ServiceMetadataRes,
-} from "@cloudflare/workers-utils";
+import type { ComplianceConfig } from "@cloudflare/workers-utils";
 import type { Config } from "@cloudflare/workers-utils/config";
 
 const EPSILON = 0.001; // used to avoid floating-point errors. Comparions to a value +/- EPSILON will mean "roughly equals the value".
@@ -353,11 +350,11 @@ export const versionsDeployCommand = createCommand({
 
 		let workerTag: string | null = null;
 		try {
-			const serviceMetaData = await fetchResult<ServiceMetadataRes>(
+			const worker = await fetchResult<{ id: string }>(
 				config,
-				`/accounts/${accountId}/workers/services/${workerName}`
+				`/accounts/${accountId}/workers/workers/${workerName}`
 			);
-			workerTag = serviceMetaData.default_environment.script?.tag ?? null;
+			workerTag = worker.id;
 		} catch {
 			// If the fetch fails then we just output a null for the workerTag.
 		}
