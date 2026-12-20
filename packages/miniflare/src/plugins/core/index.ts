@@ -320,6 +320,21 @@ function getAccessIdentityServiceName(workerIndex: number) {
 	return `access-identity:${workerIndex}`;
 }
 
+// Whether a Worker's `fetch()` decodes `br` bodies, like workerd's
+// `brotli_content_encoding` flag, which is on by default from 2024-04-29
+function isBrotliContentEncodingEnabled(
+	compatibilityDate: string,
+	compatibilityFlags: string[] | undefined
+): boolean {
+	if (compatibilityFlags?.includes("no_brotli_content_encoding")) {
+		return false;
+	}
+	return (
+		compatibilityFlags?.includes("brotli_content_encoding") === true ||
+		compatibilityDate >= "2024-04-29"
+	);
+}
+
 function getOutboundInterceptorName(workerIndex: number) {
 	return `outbound:${workerIndex}`;
 }
@@ -719,6 +734,15 @@ export const CORE_PLUGIN: Plugin = {
 						{
 							name: "STRIP_CF_CONNECTING_IP",
 							json: JSON.stringify(dev?.stripCfConnectingIp ?? true),
+						},
+						{
+							name: "BROTLI_CONTENT_ENCODING",
+							json: JSON.stringify(
+								isBrotliContentEncodingEnabled(
+									compatibilityDate,
+									compatibilityFlags
+								)
+							),
 						},
 						WORKER_BINDING_SERVICE_LOOPBACK,
 					],

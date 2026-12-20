@@ -7,18 +7,23 @@
 //   1. `stripCfConnectingIp` — removes the `CF-Connecting-IP` header and sets
 //      `CF-Worker`, matching production edge behaviour. Toggled by the public
 //      `stripCfConnectingIp` Miniflare option.
-//   2. `cf.image` — when a request carries `cf.image` transform options
+//   2. `Accept-Encoding` — keeps only the content codings the user Worker's
+//      `fetch()` can decode, matching production, where Cloudflare's proxy
+//      chooses what to ask origins for. Always on.
+//   3. `cf.image` — when a request carries `cf.image` transform options
 //      (`fetch(url, { cf: { image: { ... } } })`), the origin image is fetched
 //      and transformed locally via Sharp, mirroring the production
 //      "transform via Workers" feature. This is always on.
 
 import { LogLevel, SharedHeaders } from "miniflare:shared";
+import { decodableEncodings } from "./accept-encoding";
 import { CoreBindings, CoreHeaders } from "./constants";
 import type { RequestInitCfPropertiesImage } from "@cloudflare/workers-types/experimental";
 
 interface Env {
 	CF_WORKER_ZONE: string;
 	STRIP_CF_CONNECTING_IP: boolean;
+	BROTLI_CONTENT_ENCODING: boolean;
 	[CoreBindings.SERVICE_LOOPBACK]: Fetcher;
 }
 
@@ -39,7 +44,7 @@ export default {
 			Object.keys(image).length > 0;
 
 		if (!hasImageOptions) {
-			const headers = strippedHeaders(request, env);
+			const headers = outboundHeaders(request, env);
 			return headers ? fetch(request, { headers }) : fetch(request);
 		}
 
@@ -47,13 +52,28 @@ export default {
 	},
 } satisfies ExportedHandler<Env>;
 
-function strippedHeaders(request: Request, env: Env): Headers | undefined {
-	if (!env.STRIP_CF_CONNECTING_IP) {
+// Returns the headers to send in place of the request's, or `undefined` to send
+// them unchanged
+function outboundHeaders(request: Request, env: Env): Headers | undefined {
+	const acceptEncoding = request.headers.get("Accept-Encoding");
+	const decodableAcceptEncoding =
+		acceptEncoding === null
+			? null
+			: decodableEncodings(acceptEncoding, env.BROTLI_CONTENT_ENCODING);
+	if (
+		!env.STRIP_CF_CONNECTING_IP &&
+		decodableAcceptEncoding === acceptEncoding
+	) {
 		return undefined;
 	}
 	const headers = new Headers(request.headers);
-	headers.delete("CF-Connecting-IP");
-	headers.set("CF-Worker", env.CF_WORKER_ZONE);
+	if (env.STRIP_CF_CONNECTING_IP) {
+		headers.delete("CF-Connecting-IP");
+		headers.set("CF-Worker", env.CF_WORKER_ZONE);
+	}
+	if (decodableAcceptEncoding !== null) {
+		headers.set("Accept-Encoding", decodableAcceptEncoding);
+	}
 	return headers;
 }
 
@@ -62,7 +82,7 @@ async function resizeImage(
 	env: Env,
 	image: RequestInitCfPropertiesImage
 ): Promise<Response> {
-	const headers = strippedHeaders(request, env) ?? new Headers(request.headers);
+	const headers = outboundHeaders(request, env) ?? new Headers(request.headers);
 	const via = headers.get("via");
 	headers.set(
 		"via",
