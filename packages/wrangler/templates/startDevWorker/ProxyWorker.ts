@@ -233,7 +233,10 @@ export class ProxyWorker implements DurableObject {
 
 							await checkForPreviewTokenError(res, this.env, proxyData);
 
-							if (isHtmlResponse(res)) {
+							// Rewriting the html decodes it, and sending it on with its
+							// `Content-Encoding` would encode it again in a way that holds a
+							// streamed body back, so only rewrite when there's a script to add
+							if (proxyData.liveReload && isHtmlResponse(res)) {
 								res = insertLiveReloadScript(request, res, this.env, proxyData);
 							}
 
@@ -586,7 +589,17 @@ function insertLiveReloadScript(
 		},
 	});
 
-	return htmlRewriter.transform(response);
+	// The rewritten body leaves decoded. Miniflare's entry worker compresses it
+	// again for the client, as it streams.
+	const transformed = htmlRewriter.transform(response);
+	const headers = new Headers(transformed.headers);
+	headers.delete("Content-Encoding");
+	headers.delete("Content-Length");
+	return new Response(transformed.body, {
+		status: transformed.status,
+		statusText: transformed.statusText,
+		headers,
+	});
 }
 
 const liveReloadScript = `

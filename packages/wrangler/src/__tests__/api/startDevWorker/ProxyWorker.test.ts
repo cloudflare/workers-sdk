@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { runInNewContext } from "node:vm";
+import { gzipSync } from "node:zlib";
 import { transformSync } from "esbuild";
 import { Request } from "undici";
 import { describe, it, vi } from "vitest";
@@ -27,6 +28,18 @@ type ProxyWorkerModule = {
 	};
 };
 
+// Records the responses it transforms and passes their bodies through as they are
+class FakeHTMLRewriter {
+	static transformed: Response[] = [];
+	onDocument() {
+		return this;
+	}
+	transform(response: Response) {
+		FakeHTMLRewriter.transformed.push(response);
+		return new Response(response.body, response);
+	}
+}
+
 function createProxyWorker(
 	userWorkerFetch: typeof globalThis.fetch,
 	serverHostname = "localhost"
@@ -48,6 +61,7 @@ function createProxyWorker(
 		},
 		URL,
 		setTimeout,
+		HTMLRewriter: FakeHTMLRewriter,
 		// Node's Headers lacks the Workers getAll() method used by the proxy.
 		Headers: class extends Headers {
 			getAll() {
@@ -240,5 +254,58 @@ describe("ProxyWorker remote preview queue", () => {
 		expect((await response).status).toBe(403);
 		expect(proxy.requestQueue.size).toBe(0);
 		expect(userWorkerFetch).not.toHaveBeenCalled();
+	});
+});
+
+describe("ProxyWorker html responses", () => {
+	const gzippedHtml = gzipSync("<p>Hello</p>");
+
+	async function fetchHtml(liveReload: boolean) {
+		FakeHTMLRewriter.transformed = [];
+		const userWorkerFetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+			new Response(gzippedHtml, {
+				headers: {
+					"Content-Type": "text/html",
+					"Content-Encoding": "gzip",
+					"Content-Length": String(gzippedHtml.byteLength),
+				},
+			})
+		);
+		const { proxy, send } = createProxyWorker(userWorkerFetch);
+		await send({
+			type: "play",
+			proxyData: {
+				userWorkerUrl: {
+					protocol: "http:",
+					hostname: "localhost",
+					port: "10001",
+				},
+				headers: {},
+				liveReload,
+			},
+		});
+		return proxy.fetch(new Request("http://localhost/"));
+	}
+
+	// Rewriting decodes the html, and sending it on with its Content-Encoding
+	// encoded it again in a way that held a streamed body back:
+	// https://github.com/cloudflare/workers-sdk/issues/6577
+	it("passes html through as it is without live reload", async ({ expect }) => {
+		const response = await fetchHtml(false);
+
+		expect(FakeHTMLRewriter.transformed).toHaveLength(0);
+		expect(response.headers.get("Content-Encoding")).toBe("gzip");
+		expect(Buffer.from(await response.arrayBuffer())).toEqual(gzippedHtml);
+	});
+
+	it("sends rewritten html on without its encoding headers", async ({
+		expect,
+	}) => {
+		const response = await fetchHtml(true);
+
+		expect(FakeHTMLRewriter.transformed).toHaveLength(1);
+		expect(response.headers.get("Content-Type")).toBe("text/html");
+		expect(response.headers.has("Content-Encoding")).toBe(false);
+		expect(response.headers.has("Content-Length")).toBe(false);
 	});
 });
