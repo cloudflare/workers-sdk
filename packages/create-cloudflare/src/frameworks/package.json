@@ -1,7 +1,7 @@
 {
 	"name": "frameworks_clis_info",
 	"dependencies": {
-		"@angular/create": "22.3.1",
+		"@angular/create": "22.3.2",
 		"@tanstack/cli": "0.72.16",
 		"create-analog": "3.2.0",
 		"create-astro": "5.3.3",
