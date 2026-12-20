@@ -124,15 +124,44 @@ function negotiateResponseEncoding(
 	const body =
 		originCoding === coding
 			? response.body
-			: response.body.pipeThrough(
-					Duplex.toWeb(
-						coding === "br" ? createBrotliDecompress() : createGunzip()
-					) as unknown as ReadableWritablePair<Uint8Array, Uint8Array>
-				);
+			: decodeOriginBody(response.body, coding);
 	const decoded = new Response(body, response);
 	decoded.headers.delete("Content-Encoding");
 	decoded.headers.delete("Content-Length");
 	return decoded;
+}
+
+function decodeOriginBody(
+	body: ReadableStream<Uint8Array>,
+	coding: "br" | "gzip"
+) {
+	const { readable, writable } = Duplex.toWeb(
+		coding === "br" ? createBrotliDecompress() : createGunzip()
+	) as unknown as ReadableWritablePair<Uint8Array, Uint8Array>;
+	const abort = new AbortController();
+	const reader = readable.getReader();
+	const originDone = body.pipeTo(writable, { signal: abort.signal }).then(
+		() => ({ ok: true }) as const,
+		(error: unknown) => ({ ok: false, error }) as const
+	);
+	return new ReadableStream<Uint8Array>({
+		async pull(controller) {
+			const result = await reader.read();
+			if (!result.done) {
+				controller.enqueue(result.value);
+				return;
+			}
+			const origin = await originDone;
+			if (!origin.ok) {
+				throw origin.error;
+			}
+			controller.close();
+		},
+		cancel(reason) {
+			abort.abort(reason);
+			return reader.cancel(reason);
+		},
+	});
 }
 
 function acceptsResponseEncoding(

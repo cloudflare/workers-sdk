@@ -112,6 +112,37 @@ function useWorker(
 }
 
 describe("outbound Accept-Encoding", () => {
+	test.for([
+		["GZIP", zlib.gzipSync, "\0junk"],
+		["BR", zlib.brotliCompressSync, "junk"],
+	] as const)(
+		"does not mistake decoder EOF for origin EOF on %s",
+		async ([coding, encode, suffix], { expect }) => {
+			const encoded = Buffer.concat([encode("hello"), Buffer.from(suffix)]);
+			const { http } = await useServer((request, response) => {
+				const short = request.url === "/short";
+				response.writeHead(200, {
+					"Content-Encoding": coding,
+					"Content-Length": encoded.length + (short ? 10 : 0),
+				});
+				if (short) {
+					response.write(encoded, () => response.socket?.end());
+				} else {
+					response.end(encoded);
+				}
+			});
+			const fetchFromWorker = useWorker("2025-05-01");
+			const complete = await fetchFromWorker(http, "identity");
+			expect(await complete.json()).toEqual({
+				contentEncoding: null,
+				contentLength: null,
+				body: "hello",
+			});
+			const short = await fetchFromWorker(new URL("/short", http), "identity");
+			expect(await short.json()).toMatchObject({ error: expect.any(String) });
+		}
+	);
+
 	test("decodes every gzip member when the origin labels it GZIP", async ({
 		expect,
 	}) => {
