@@ -73,9 +73,12 @@ function useWorker(compatibilityDate: string, compatibilityFlags?: string[]) {
 					compatibilityFlags,
 					manifest: singleModuleManifest(`export default {
 						async fetch(request) {
-							const { origin, acceptEncoding } = await request.json();
+							const { origin, acceptEncoding, headers } = await request.json();
 							const response = await fetch(origin, {
-								headers: acceptEncoding === null ? {} : { "Accept-Encoding": acceptEncoding },
+								headers: {
+									...headers,
+									...(acceptEncoding === null ? {} : { "Accept-Encoding": acceptEncoding }),
+								},
 							});
 							return Response.json({
 								contentEncoding: response.headers.get("Content-Encoding"),
@@ -88,10 +91,14 @@ function useWorker(compatibilityDate: string, compatibilityFlags?: string[]) {
 		],
 	});
 	useDispose(mf);
-	return async (origin: URL, acceptEncoding: string | null) => {
+	return async (
+		origin: URL,
+		acceptEncoding: string | null,
+		headers: Record<string, string> = {}
+	) => {
 		const response = await mf.dispatchFetch("http://localhost", {
 			method: "POST",
-			body: JSON.stringify({ origin: origin.href, acceptEncoding }),
+			body: JSON.stringify({ origin: origin.href, acceptEncoding, headers }),
 		});
 		return (await response.json()) as {
 			contentEncoding: string | null;
@@ -155,5 +162,19 @@ describe("outbound Accept-Encoding", () => {
 
 		expect(seen.slice(0, 2)).toEqual(["gzip;q=0.5, br", "identity"]);
 		expect(withoutHeader.body).toBe(html);
+	});
+
+	// wrangler's dev proxy forwards the browser's request to the user Worker's
+	// entry worker, which records it as the client's Accept-Encoding
+	test("leaves Accept-Encoding unchanged on requests to a Miniflare entry worker", async ({
+		expect,
+	}) => {
+		const seen: (string | undefined)[] = [];
+		const origin = await useOrigin(seen);
+		const fetchFromWorker = useWorker("2025-05-01");
+
+		await fetchFromWorker(origin, "hello", { "MF-Original-URL": origin.href });
+
+		expect(seen).toEqual(["hello"]);
 	});
 });

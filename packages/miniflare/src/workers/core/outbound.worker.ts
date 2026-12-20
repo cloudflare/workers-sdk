@@ -56,9 +56,13 @@ export default {
 // them unchanged
 function outboundHeaders(request: Request, env: Env): Headers | undefined {
 	const acceptEncoding = request.headers.get("Accept-Encoding");
+	// A request with `MF-Original-URL` goes to a Miniflare entry worker, such as
+	// wrangler's dev proxy forwarding the browser's request to the user Worker.
+	// That stands in for the client, so its `Accept-Encoding` goes on as it is.
+	const toMiniflare = request.headers.has(CoreHeaders.ORIGINAL_URL);
 	const decodableAcceptEncoding =
-		acceptEncoding === null
-			? null
+		acceptEncoding === null || toMiniflare
+			? acceptEncoding
 			: decodableEncodings(acceptEncoding, env.BROTLI_CONTENT_ENCODING);
 	if (
 		!env.STRIP_CF_CONNECTING_IP &&
