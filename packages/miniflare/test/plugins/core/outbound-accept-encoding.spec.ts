@@ -11,7 +11,10 @@ const encoders = new Map([
 	["gzip", zlib.gzipSync],
 ]);
 
-function originHandler(seen: (string | undefined)[]): RequestListener {
+function originHandler(
+	seen: (string | undefined)[],
+	uppercase = false
+): RequestListener {
 	return (request, response) => {
 		const acceptEncoding = request.headers["accept-encoding"];
 		seen.push(acceptEncoding);
@@ -22,11 +25,19 @@ function originHandler(seen: (string | undefined)[]): RequestListener {
 			.map((item) => item.trim());
 		const coding = offered.find((item) => codings.includes(item));
 		const data = Buffer.from(html);
-		const body = (coding && encoders.get(coding)?.(data)) || data;
-		response.writeHead(path === "/range" ? 206 : 200, {
+		const representation = (coding && encoders.get(coding)?.(data)) || data;
+		const partial =
+			path === "/range" && request.headers.range === "bytes=10-19";
+		const body = partial ? representation.subarray(10, 20) : representation;
+		response.writeHead(partial ? 206 : 200, {
 			"Content-Type": "text/html",
 			"Content-Length": body.length,
-			...(coding ? { "Content-Encoding": coding } : {}),
+			...(coding
+				? { "Content-Encoding": uppercase ? coding.toUpperCase() : coding }
+				: {}),
+			...(partial
+				? { "Content-Range": `bytes 10-19/${representation.length}` }
+				: {}),
 		});
 		response.end(body);
 	};
@@ -54,10 +65,15 @@ function useWorker(
 								},
 							});
 							if (passthrough) return response;
+							const contentEncoding = response.headers.get("Content-Encoding");
+							const contentRange = response.headers.get("Content-Range");
 							return Response.json({
-								contentEncoding: response.headers.get("Content-Encoding"),
+								contentEncoding,
 								contentLength: response.headers.get("Content-Length"),
-								body: await response.text(),
+								...(contentRange === null ? {} : { contentRange, status: response.status }),
+								...await (contentEncoding === "GZIP" || contentEncoding === "BR"
+									? response.arrayBuffer().then(data => Array.from(new Uint8Array(data)))
+									: response.text()).then(body => ({ body }), error => ({ error: String(error) })),
 							});
 						}
 					}`),
@@ -154,18 +170,49 @@ describe("outbound Accept-Encoding", () => {
 		expect(passthrough.headers.get("MF-Content-Encoding")).toBe("gzip");
 	});
 
-	test("does not remove the encoding from a partial response", async ({
+	test.for([
+		["https://origin.example/", "BR", zlib.brotliCompressSync],
+		["http://origin.example/", "GZIP", zlib.gzipSync],
+	] as const)(
+		"decodes unaccepted %s responses labeled %s",
+		async ([origin, coding, encode], { expect }) => {
+			const fetchFromWorker = useWorker(
+				"2025-05-01",
+				[],
+				originHandler([], true)
+			);
+			const unaccepted = await fetchFromWorker(origin, "identity");
+			expect(await unaccepted.json()).toEqual({
+				contentEncoding: null,
+				contentLength: null,
+				body: html,
+			});
+
+			const compressed = encode(Buffer.from(html));
+			const accepted = await fetchFromWorker(origin, coding.toLowerCase());
+			expect(await accepted.json()).toEqual({
+				contentEncoding: coding,
+				contentLength: String(compressed.length),
+				body: Array.from(compressed),
+			});
+		}
+	);
+
+	test("preserves the encoding and offsets of a gzip byte range", async ({
 		expect,
 	}) => {
 		const seen: (string | undefined)[] = [];
 		const { http } = await useServer(originHandler(seen));
 		const fetchFromWorker = useWorker("2025-05-01");
 		const result = await fetchFromWorker(new URL("/range", http), "identity", {
-			Range: "bytes=0-100",
+			Range: "bytes=10-19",
 		});
-		expect(await result.json()).toMatchObject({
+		expect(await result.json()).toEqual({
+			status: 206,
 			contentEncoding: "gzip",
-			body: html,
+			contentRange: `bytes 10-19/${zlib.gzipSync(html).length}`,
+			contentLength: "10",
+			error: "TypeError: Gzip decompression failed.",
 		});
 		expect(seen).toEqual(["gzip"]);
 	});

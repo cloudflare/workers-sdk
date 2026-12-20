@@ -109,7 +109,8 @@ function negotiateResponseEncoding(
 	response: Response,
 	acceptEncoding: string | null
 ): Response {
-	const coding = response.headers.get("Content-Encoding")?.trim().toLowerCase();
+	const originCoding = response.headers.get("Content-Encoding");
+	const coding = originCoding?.trim().toLowerCase();
 	if (
 		response.body === null ||
 		response.status === 206 ||
@@ -118,7 +119,13 @@ function negotiateResponseEncoding(
 	) {
 		return response;
 	}
-	const decoded = new Response(response.body, response);
+	const body =
+		originCoding === coding
+			? response.body
+			: response.body.pipeThrough(
+					new DecompressionStream(coding === "br" ? "brotli" : "gzip")
+				);
+	const decoded = new Response(body, response);
 	decoded.headers.delete("Content-Encoding");
 	decoded.headers.delete("Content-Length");
 	return decoded;
