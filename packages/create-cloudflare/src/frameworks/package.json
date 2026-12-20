@@ -19,7 +19,7 @@
 		"create-waku": "0.13.0-1.0.0-rc.6-0",
 		"gatsby": "5.16.1",
 		"nuxi": "4.2.0",
-		"sv": "1.10.0"
+		"sv": "1.11.0"
 	},
 	"info": [
 		"This package.json is only used to keep track of the frameworks cli dependencies",
