@@ -836,18 +836,25 @@ export class R2BucketObject extends MiniflareDurableObject {
 		digesting: TransformStream<Uint8Array, Uint8Array>
 	): Promise<BlobId> {
 		const { readable, writable } = new IdentityTransformStream();
-		const blobId = this.blob.put(readable);
-		try {
+		const stored = this.blob.put(readable);
+		const complete = value
+			.pipeThrough(digesting)
 			// Don't pass `value`'s error on to the blob store, which would report it
-			// as uncaught too
-			await value
-				.pipeThrough(digesting)
-				.pipeTo(writable, { preventAbort: true });
-		} catch {
-			await writable.close().catch(() => {});
-			// If the blob store failed, it rejects with why. Otherwise `value`
-			// failed, and the Worker that sent it has already seen its own error.
-			this.#backgroundDelete(await blobId);
+			// as uncaught too. Close instead, so the blob store finishes.
+			.pipeTo(writable, { preventAbort: true })
+			.then(
+				() => true,
+				async () => {
+					await writable.close().catch(() => {});
+					return false;
+				}
+			);
+		// If the blob store fails, this rejects with why
+		const [blobId, isComplete] = await Promise.all([stored, complete]);
+		if (!isComplete) {
+			// `value` failed, and the Worker that sent it has already seen its own
+			// error
+			this.#backgroundDelete(blobId);
 			throw new InternalError();
 		}
 		return blobId;
