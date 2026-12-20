@@ -191,18 +191,31 @@ async function tryParseFile(
 			values: parse(await fs.readFile(filePath, "utf8")),
 		};
 	} catch (error) {
-		if (isMissingFileError(error)) {
+		if (isMissingOrUnreadableError(error)) {
 			return;
 		}
 		throw error;
 	}
 }
 
-function isMissingFileError(error: unknown): boolean {
+/**
+ * Reports whether a file system error means the candidate cannot be used, so
+ * it is skipped instead of failing the load.
+ *
+ * `EPERM` and `EACCES` occur when the process may not stat or read the file,
+ * for example in sandboxed environments that deny reads of secret files.
+ * Vite's `loadEnv` skips files it cannot stat as well, and `autoconfig`
+ * already treats these codes as expected. Any other error still propagates so
+ * real problems stay visible.
+ */
+function isMissingOrUnreadableError(error: unknown): boolean {
 	return (
 		error instanceof Error &&
 		"code" in error &&
-		(error.code === "ENOENT" || error.code === "ENOTDIR")
+		(error.code === "ENOENT" ||
+			error.code === "ENOTDIR" ||
+			error.code === "EPERM" ||
+			error.code === "EACCES")
 	);
 }
 

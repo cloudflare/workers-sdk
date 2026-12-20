@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
-import { describe, it, vi } from "vitest";
+import { beforeEach, describe, it, vi } from "vitest";
 import {
 	getDevVarsCandidatePaths,
 	getEnvPaths,
@@ -10,6 +10,46 @@ import {
 	loadEnv,
 	parseAndExpandDotEnv,
 } from "../src/local-env";
+
+const deniedPaths = vi.hoisted(() => ({
+	stat: new Map<string, string>(),
+	readFile: new Map<string, string>(),
+}));
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+	const original = await importOriginal<typeof import("node:fs/promises")>();
+
+	function throwConfiguredError(
+		errors: Map<string, string>,
+		filePath: unknown
+	) {
+		const stringPath = String(filePath);
+		const code = errors.get(stringPath);
+		if (code !== undefined) {
+			throw Object.assign(new Error(`${code}: ${stringPath}`), {
+				code,
+				path: stringPath,
+			});
+		}
+	}
+
+	return {
+		...original,
+		stat: (...args: Parameters<typeof original.stat>) => {
+			throwConfiguredError(deniedPaths.stat, args[0]);
+			return Reflect.apply(original.stat, undefined, args);
+		},
+		readFile: (...args: Parameters<typeof original.readFile>) => {
+			throwConfiguredError(deniedPaths.readFile, args[0]);
+			return Reflect.apply(original.readFile, undefined, args);
+		},
+	};
+});
+
+beforeEach(() => {
+	deniedPaths.stat.clear();
+	deniedPaths.readFile.clear();
+});
 
 describe("parseAndExpandDotEnv", () => {
 	it("parses and expands dotenv values", ({ expect }) => {
@@ -192,6 +232,26 @@ describe("loadEnv", () => {
 		expect(result.values.FILE_VALUE).toBeUndefined();
 	});
 
+	it("skips a candidate the process cannot stat", async ({ expect }) => {
+		writeFile(".env", "FILE_VALUE=file");
+		writeFile(".env.local", "LOCAL_ONLY=local");
+		deniedPaths.stat.set(path.resolve(".env"), "EPERM");
+
+		const result = await loadEnv(process.cwd());
+
+		expect(result.values.FILE_VALUE).toBeUndefined();
+		expect(result.values.LOCAL_ONLY).toBe("local");
+	});
+
+	it("skips a candidate the process cannot read", async ({ expect }) => {
+		writeFile(".env", "FILE_VALUE=file");
+		deniedPaths.readFile.set(path.resolve(".env"), "EACCES");
+
+		const result = await loadEnv(process.cwd());
+
+		expect(result.values.FILE_VALUE).toBeUndefined();
+	});
+
 	it("propagates unexpected file system errors", async ({ expect }) => {
 		await expect(loadEnv("\0")).rejects.toMatchObject({
 			code: "ERR_INVALID_ARG_VALUE",
@@ -250,6 +310,16 @@ describe("loadDevVars", () => {
 		writeFile(".env", "FILE_VALUE=file");
 
 		expect(await loadDevVars(process.cwd())).toBeUndefined();
+	});
+
+	it("skips a candidate the process cannot stat", async ({ expect }) => {
+		writeFile(".dev.vars", "VALUE=base");
+		writeFile(".dev.vars.staging", "VALUE=staging");
+		deniedPaths.stat.set(path.resolve(".dev.vars.staging"), "EPERM");
+
+		expect(await loadDevVars(process.cwd(), "staging")).toEqual({
+			VALUE: "base",
+		});
 	});
 });
 
