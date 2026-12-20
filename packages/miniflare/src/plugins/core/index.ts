@@ -725,7 +725,11 @@ export const CORE_PLUGIN: Plugin = {
 						},
 					],
 					compatibilityDate: "2025-01-01",
-					compatibilityFlags: ["connect_pass_through", "experimental"],
+					compatibilityFlags: [
+						"connect_pass_through",
+						"experimental",
+						"nodejs_compat",
+					],
 					bindings: [
 						{
 							name: "CF_WORKER_ZONE",

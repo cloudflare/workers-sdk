@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import zlib from "node:zlib";
 import { Miniflare } from "miniflare";
 import { describe, test } from "vitest";
@@ -64,6 +65,13 @@ function useWorker(
 									...(acceptEncoding === null ? {} : { "Accept-Encoding": acceptEncoding }),
 								},
 							});
+							if (passthrough === "pause") {
+								const reader = response.body.getReader();
+								await reader.read();
+								await scheduler.wait(400);
+								await reader.cancel();
+								return new Response("cancelled");
+							}
 							if (passthrough) return response;
 							const contentEncoding = response.headers.get("Content-Encoding");
 							const contentRange = response.headers.get("Content-Range");
@@ -89,7 +97,7 @@ function useWorker(
 		origin: URL | string,
 		acceptEncoding: string | null,
 		headers: Record<string, string> = {},
-		passthrough = false
+		passthrough: boolean | "pause" = false
 	) =>
 		mf.dispatchFetch("http://localhost", {
 			method: "POST",
@@ -104,6 +112,78 @@ function useWorker(
 }
 
 describe("outbound Accept-Encoding", () => {
+	test("decodes every gzip member when the origin labels it GZIP", async ({
+		expect,
+	}) => {
+		const encoded = Buffer.concat([
+			zlib.gzipSync("hello"),
+			zlib.gzipSync("world"),
+		]);
+		const { http } = await useServer((_request, response) => {
+			response.writeHead(200, {
+				"Content-Encoding": "GZIP",
+				"Content-Length": encoded.length,
+			});
+			response.end(encoded);
+		});
+		const fetchFromWorker = useWorker("2025-05-01");
+		const decoded = await fetchFromWorker(http, "identity");
+		expect(await decoded.json()).toEqual({
+			contentEncoding: null,
+			contentLength: null,
+			body: "helloworld",
+		});
+		const accepted = await fetchFromWorker(http, "gzip");
+		expect(await accepted.json()).toEqual({
+			contentEncoding: "GZIP",
+			contentLength: String(encoded.length),
+			body: Array.from(encoded),
+		});
+	});
+
+	test.for(["GZIP", "BR"] as const)(
+		"applies backpressure and cancels a paused %s response",
+		async (coding, { expect }) => {
+			const data = randomBytes(32 * 1024 * 1024);
+			const encoded =
+				coding === "GZIP"
+					? zlib.gzipSync(data, { level: 0 })
+					: zlib.brotliCompressSync(data, {
+							params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 0 },
+						});
+			let bytesWritten = 0;
+			const closed = Promise.withResolvers<void>();
+			const { http } = await useServer((_request, response) => {
+				response.writeHead(200, {
+					"Content-Encoding": coding,
+					"Content-Length": encoded.length,
+				});
+				response.once("close", closed.resolve);
+				function send() {
+					while (!response.destroyed && bytesWritten < encoded.length) {
+						const chunk = encoded.subarray(
+							bytesWritten,
+							bytesWritten + 64 * 1024
+						);
+						bytesWritten += chunk.length;
+						if (!response.write(chunk)) {
+							response.once("drain", send);
+							return;
+						}
+					}
+					response.end();
+				}
+				send();
+			});
+			const fetchFromWorker = useWorker("2025-05-01");
+			const response = await fetchFromWorker(http, "identity", {}, "pause");
+			expect(await response.text()).toBe("cancelled");
+			await closed.promise;
+			expect(bytesWritten).toBeGreaterThan(0);
+			expect(bytesWritten).toBeLessThan(encoded.length / 2);
+		}
+	);
+
 	test.for([
 		["2025-05-01", [], "gzip, br", "br"],
 		["2024-01-01", ["brotli_content_encoding"], "gzip, br", "br"],

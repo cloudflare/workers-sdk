@@ -14,6 +14,8 @@
 //      and transformed locally via Sharp, mirroring the production
 //      "transform via Workers" feature. This is always on.
 
+import { Duplex } from "node:stream";
+import { createBrotliDecompress, createGunzip } from "node:zlib";
 import { LogLevel, SharedHeaders } from "miniflare:shared";
 import { CoreBindings, CoreHeaders } from "./constants";
 import type { RequestInitCfPropertiesImage } from "@cloudflare/workers-types/experimental";
@@ -123,7 +125,9 @@ function negotiateResponseEncoding(
 		originCoding === coding
 			? response.body
 			: response.body.pipeThrough(
-					new DecompressionStream(coding === "br" ? "brotli" : "gzip")
+					Duplex.toWeb(
+						coding === "br" ? createBrotliDecompress() : createGunzip()
+					) as unknown as ReadableWritablePair<Uint8Array, Uint8Array>
 				);
 	const decoded = new Response(body, response);
 	decoded.headers.delete("Content-Encoding");
