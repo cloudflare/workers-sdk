@@ -7,16 +7,14 @@
 //   1. `stripCfConnectingIp` — removes the `CF-Connecting-IP` header and sets
 //      `CF-Worker`, matching production edge behaviour. Toggled by the public
 //      `stripCfConnectingIp` Miniflare option.
-//   2. `Accept-Encoding` — keeps only the content codings the user Worker's
-//      `fetch()` can decode, matching production, where Cloudflare's proxy
-//      chooses what to ask origins for. Always on.
+//   2. `Accept-Encoding` — negotiates with the origin separately from the
+//      user Worker, like Cloudflare's production proxy.
 //   3. `cf.image` — when a request carries `cf.image` transform options
 //      (`fetch(url, { cf: { image: { ... } } })`), the origin image is fetched
 //      and transformed locally via Sharp, mirroring the production
 //      "transform via Workers" feature. This is always on.
 
 import { LogLevel, SharedHeaders } from "miniflare:shared";
-import { decodableEncodings } from "./accept-encoding";
 import { CoreBindings, CoreHeaders } from "./constants";
 import type { RequestInitCfPropertiesImage } from "@cloudflare/workers-types/experimental";
 
@@ -43,30 +41,56 @@ export default {
 			typeof image === "object" &&
 			Object.keys(image).length > 0;
 
+		const acceptEncoding = request.headers.get("Accept-Encoding");
+		const originEncoding = originAcceptEncoding(request, env);
+		const headers = outboundHeaders(
+			request,
+			env,
+			originEncoding,
+			acceptEncoding
+		);
 		if (!hasImageOptions) {
-			const headers = outboundHeaders(request, env);
-			return headers ? fetch(request, { headers }) : fetch(request);
+			const response = await (headers
+				? fetch(request, { headers })
+				: fetch(request));
+			return originEncoding === undefined
+				? response
+				: negotiateResponseEncoding(response, acceptEncoding);
 		}
 
-		return resizeImage(request, env, image);
+		return resizeImage(
+			request,
+			env,
+			image,
+			headers ?? new Headers(request.headers)
+		);
 	},
 } satisfies ExportedHandler<Env>;
 
-// Returns the headers to send in place of the request's, or `undefined` to send
-// them unchanged
-function outboundHeaders(request: Request, env: Env): Headers | undefined {
-	const acceptEncoding = request.headers.get("Accept-Encoding");
+function originAcceptEncoding(request: Request, env: Env): string | undefined {
 	// A request with `MF-Original-URL` goes to a Miniflare entry worker, such as
 	// wrangler's dev proxy forwarding the browser's request to the user Worker.
 	// That stands in for the client, so its `Accept-Encoding` goes on as it is.
-	const toMiniflare = request.headers.has(CoreHeaders.ORIGINAL_URL);
-	const decodableAcceptEncoding =
-		acceptEncoding === null || toMiniflare
-			? acceptEncoding
-			: decodableEncodings(acceptEncoding, env.BROTLI_CONTENT_ENCODING);
+	if (request.headers.has(CoreHeaders.ORIGINAL_URL)) {
+		return undefined;
+	}
+	if (!env.BROTLI_CONTENT_ENCODING || !request.url.startsWith("https:")) {
+		return "gzip";
+	}
+	return request.method === "GET" && request.headers.has("Range")
+		? undefined
+		: "gzip, br";
+}
+
+function outboundHeaders(
+	request: Request,
+	env: Env,
+	originEncoding: string | undefined,
+	acceptEncoding: string | null
+): Headers | undefined {
 	if (
 		!env.STRIP_CF_CONNECTING_IP &&
-		decodableAcceptEncoding === acceptEncoding
+		(originEncoding === undefined || originEncoding === acceptEncoding)
 	) {
 		return undefined;
 	}
@@ -75,18 +99,55 @@ function outboundHeaders(request: Request, env: Env): Headers | undefined {
 		headers.delete("CF-Connecting-IP");
 		headers.set("CF-Worker", env.CF_WORKER_ZONE);
 	}
-	if (decodableAcceptEncoding !== null) {
-		headers.set("Accept-Encoding", decodableAcceptEncoding);
+	if (originEncoding !== undefined) {
+		headers.set("Accept-Encoding", originEncoding);
 	}
 	return headers;
+}
+
+function negotiateResponseEncoding(
+	response: Response,
+	acceptEncoding: string | null
+): Response {
+	const coding = response.headers.get("Content-Encoding")?.trim().toLowerCase();
+	if (
+		response.body === null ||
+		response.status === 206 ||
+		(coding !== "gzip" && coding !== "br") ||
+		acceptsResponseEncoding(acceptEncoding, coding)
+	) {
+		return response;
+	}
+	const decoded = new Response(response.body, response);
+	decoded.headers.delete("Content-Encoding");
+	decoded.headers.delete("Content-Length");
+	return decoded;
+}
+
+function acceptsResponseEncoding(
+	acceptEncoding: string | null,
+	coding: "gzip" | "br"
+): boolean {
+	return (
+		acceptEncoding?.split(",").some((entry) => {
+			const [token, ...parameters] = entry.toLowerCase().split(";");
+			const name = token.trim();
+			return (
+				(name === coding || (coding === "gzip" && name === "x-gzip")) &&
+				!parameters.some((parameter) =>
+					/^\s*q\s*=\s*0(?:\.0{0,3})?\s*$/.test(parameter)
+				)
+			);
+		}) ?? false
+	);
 }
 
 async function resizeImage(
 	request: Request,
 	env: Env,
-	image: RequestInitCfPropertiesImage
+	image: RequestInitCfPropertiesImage,
+	headers: Headers
 ): Promise<Response> {
-	const headers = outboundHeaders(request, env) ?? new Headers(request.headers);
 	const via = headers.get("via");
 	headers.set(
 		"via",
