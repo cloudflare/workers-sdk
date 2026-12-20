@@ -1137,3 +1137,191 @@ describe("local Hyperdrive connection cleanup", () => {
 		expect(connections).toHaveLength(1);
 	});
 });
+
+describe("local Hyperdrive MySQL TLS handshake", () => {
+	const CLIENT_CONNECT_WITH_DB = 0x8;
+	const CLIENT_PROTOCOL_41 = 0x200;
+	const CLIENT_SSL = 0x800;
+	const CLIENT_SECURE_CONNECTION = 0x8000;
+	const CLIENT_PLUGIN_AUTH = 0x80000;
+	// What mysql2 sends when its connection has no TLS of its own.
+	const CLIENT_CAPABILITIES =
+		CLIENT_CONNECT_WITH_DB |
+		CLIENT_PROTOCOL_41 |
+		CLIENT_SECURE_CONNECTION |
+		CLIENT_PLUGIN_AUTH;
+
+	let tmpDir: string;
+	let certs: TestCerts;
+	let controller: HyperdriveProxyController;
+	let database: net.Server;
+	let client: net.Socket | undefined;
+	const sockets: net.Socket[] = [];
+
+	beforeAll(() => {
+		tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "hyperdrive-mysql-tls-"));
+		certs = generateCerts(tmpDir);
+	});
+	afterAll(() => removeDirSync(tmpDir));
+	afterEach(() => {
+		client?.destroy();
+		controller.dispose();
+		for (const socket of sockets.splice(0)) {
+			socket.destroy();
+		}
+		database.close();
+	});
+
+	function packet(sequenceId: number, payload: Buffer): Buffer {
+		return Buffer.concat([
+			Buffer.from([
+				payload.length & 0xff,
+				(payload.length >> 8) & 0xff,
+				(payload.length >> 16) & 0xff,
+				sequenceId,
+			]),
+			payload,
+		]);
+	}
+
+	/** Reads whole MySQL packets, however the bytes were chunked on the wire. */
+	function createPacketReader(socket: net.Socket) {
+		let buffered = Buffer.alloc(0);
+		const waiting: (() => void)[] = [];
+		socket.on("data", (data) => {
+			buffered = Buffer.concat([buffered, data]);
+			waiting.splice(0).forEach((wake) => wake());
+		});
+		return async () => {
+			for (;;) {
+				if (buffered.length >= 4) {
+					const length = buffered.readUIntLE(0, 3);
+					if (buffered.length >= 4 + length) {
+						const result = {
+							sequenceId: buffered[3],
+							payload: buffered.subarray(4, 4 + length),
+						};
+						buffered = buffered.subarray(4 + length);
+						return result;
+					}
+				}
+				await new Promise<void>((resolve) => waiting.push(resolve));
+			}
+		};
+	}
+
+	/**
+	 * A MySQL server that behaves like the real one over TLS: it takes the
+	 * client's capabilities from the SSL request, and numbers its packets after
+	 * a real exchange (greeting 0, SSL request 1, handshake response 2).
+	 */
+	async function startDatabase() {
+		const sslRequests: Buffer[] = [];
+		const handshakeSequenceIds: number[] = [];
+		const greetingPayload = Buffer.concat([
+			Buffer.from([10]),
+			Buffer.from("test\0"),
+			Buffer.alloc(4),
+			Buffer.alloc(8),
+			Buffer.from([0, 0, 8]), // capability flags (lower): CLIENT_SSL
+		]);
+		database = net.createServer((socket) => {
+			sockets.push(socket);
+			socket.on("error", () => {});
+			socket.write(packet(0, greetingPayload));
+			socket.once("readable", () => {
+				const request = socket.read(36) as Buffer;
+				sslRequests.push(request);
+				const secure = new tls.TLSSocket(socket, {
+					isServer: true,
+					key: certs.localhost.key,
+					cert: certs.localhost.cert,
+				});
+				sockets.push(secure);
+				secure.on("error", () => {});
+				const read = createPacketReader(secure);
+				void read().then((handshake) => {
+					handshakeSequenceIds.push(handshake.sequenceId);
+					// caching_sha2_password fast path: AuthMoreData, then OK
+					secure.write(
+						Buffer.concat([
+							packet(handshake.sequenceId + 1, Buffer.from([0x01, 0x03])),
+							packet(
+								handshake.sequenceId + 2,
+								Buffer.from([0x00, 0, 0, 2, 0, 0, 0])
+							),
+						])
+					);
+				});
+			});
+		});
+		await new Promise<void>((resolve) =>
+			database.listen(0, "127.0.0.1", resolve)
+		);
+		const address = database.address();
+		if (address === null || typeof address === "string") {
+			throw new Error("Expected TCP port");
+		}
+		return { port: address.port, sslRequests, handshakeSequenceIds };
+	}
+
+	/** Connects like mysql2 does, without TLS of its own, and logs in. */
+	async function login(targetPort: number) {
+		controller = new HyperdriveProxyController();
+		const proxyPort = await controller.createProxyServer({
+			name: "mysql-tls",
+			targetHost: "127.0.0.1",
+			targetPort: String(targetPort),
+			scheme: "mysql",
+			sslmode: "require",
+		});
+		client = net.connect(proxyPort, "127.0.0.1");
+		client.on("error", () => {});
+		await once(client, "connect");
+		const read = createPacketReader(client);
+		const greeting = await read();
+		const capabilities = Buffer.alloc(4);
+		capabilities.writeUInt32LE(CLIENT_CAPABILITIES);
+		const maxPacketSize = Buffer.alloc(4);
+		const response = Buffer.concat([
+			capabilities,
+			maxPacketSize,
+			Buffer.from([0x2d]), // utf8mb4_general_ci
+			Buffer.alloc(23),
+			Buffer.from("app\0"),
+			Buffer.from([0]), // empty auth response
+			Buffer.from("app\0"),
+			Buffer.from("caching_sha2_password\0"),
+		]);
+		client.write(packet(greeting.sequenceId + 1, response));
+		const authMoreData = await read();
+		const ok = await read();
+		return { authMoreData, ok };
+	}
+
+	test("the SSL request carries the capabilities the client sent", async ({
+		expect,
+	}) => {
+		const mysql = await startDatabase();
+		await login(mysql.port);
+		expect(mysql.sslRequests).toHaveLength(1);
+		const request = mysql.sslRequests[0];
+		expect(request.readUIntLE(0, 3)).toBe(32);
+		expect(request[3]).toBe(1);
+		expect(request.readUInt32LE(4)).toBe(CLIENT_CAPABILITIES | CLIENT_SSL);
+		expect(request[12]).toBe(0x2d);
+	});
+
+	test("the client sees consecutive sequence ids for the whole login", async ({
+		expect,
+	}) => {
+		const mysql = await startDatabase();
+		const { authMoreData, ok } = await login(mysql.port);
+		// the client's response was packet 1, so the replies are 2 and 3
+		expect(mysql.handshakeSequenceIds).toEqual([2]);
+		expect(authMoreData).toMatchObject({ sequenceId: 2 });
+		expect(authMoreData.payload).toEqual(Buffer.from([0x01, 0x03]));
+		expect(ok.sequenceId).toBe(3);
+		expect(ok.payload[0]).toBe(0x00);
+	});
+});
