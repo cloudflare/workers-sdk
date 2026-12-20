@@ -820,6 +820,39 @@ export class R2BucketObject extends MiniflareDurableObject {
 		return new InternalR2ObjectBody(row, value, r2Range);
 	}
 
+	/**
+	 * Stores `value` in the blob store, passing it through `digesting` on the
+	 * way.
+	 *
+	 * We pipe `value` here, rather than giving the blob store
+	 * `value.pipeThrough(digesting)`: if that errors part way, such as when a
+	 * Worker's `put()` stream ends early, the blob store still stores what it
+	 * received, and the runtime reports the error as an uncaught rejection
+	 * instead of rejecting. That left the request waiting forever for
+	 * `digesting.digests`, and a partial blob behind.
+	 */
+	async #putBlob(
+		value: ReadableStream<Uint8Array>,
+		digesting: TransformStream<Uint8Array, Uint8Array>
+	): Promise<BlobId> {
+		const { readable, writable } = new IdentityTransformStream();
+		const blobId = this.blob.put(readable);
+		try {
+			// Don't pass `value`'s error on to the blob store, which would report it
+			// as uncaught too
+			await value
+				.pipeThrough(digesting)
+				.pipeTo(writable, { preventAbort: true });
+		} catch {
+			await writable.close().catch(() => {});
+			// If the blob store failed, it rejects with why. Otherwise `value`
+			// failed, and the Worker that sent it has already seen its own error.
+			this.#backgroundDelete(await blobId);
+			throw new InternalError();
+		}
+		return blobId;
+	}
+
 	async #put(
 		key: string,
 		value: ReadableStream<Uint8Array>,
@@ -836,7 +869,7 @@ export class R2BucketObject extends MiniflareDurableObject {
 			}
 		}
 		const digesting = new DigestingStream(algorithms);
-		const blobId = await this.blob.put(value.pipeThrough(digesting));
+		const blobId = await this.#putBlob(value, digesting);
 		const digests = await digesting.digests;
 		const md5Digest = digests.get("MD5");
 		assert(md5Digest !== undefined);
@@ -1042,7 +1075,7 @@ export class R2BucketObject extends MiniflareDurableObject {
 
 		// Store value in the blob store, computing MD5 digest as we go
 		const digesting = new DigestingStream(["MD5"]);
-		const blobId = await this.blob.put(value.pipeThrough(digesting));
+		const blobId = await this.#putBlob(value, digesting);
 		const digests = await digesting.digests;
 		const md5Digest = digests.get("MD5");
 		assert(md5Digest !== undefined);
