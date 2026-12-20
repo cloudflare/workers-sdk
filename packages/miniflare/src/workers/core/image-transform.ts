@@ -235,6 +235,9 @@ async function fetchSource(
 				);
 			} else if (sameHost) {
 				headers.set("host", url.host);
+				// The entry worker compresses a response for the client's
+				// `Accept-Encoding` into bytes we'd have to decode, so ask it not to
+				headers.delete("accept-encoding");
 				response = await dispatch(
 					new Request(url, { headers, redirect: "manual" })
 				);
