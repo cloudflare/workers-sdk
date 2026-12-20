@@ -130,6 +130,30 @@ test("Miniflare: dispatchFetch() decodes a response, replacing both of its encod
 });
 
 test.for([
+	// `undici` decodes the codings it lists, one after the other
+	["zstd", () => zlib.zstdCompressSync(decodedText)],
+	// The first coding applied is the first one listed
+	["deflate, gzip", () => zlib.gzipSync(zlib.deflateSync(decodedText))],
+] as const)(
+	"Miniflare: dispatchFetch() decodes a %s response, replacing both of its encoded headers",
+	async ([encoding, encode], { expect }) => {
+		const encodedBody = encode();
+		const mf = await useEncodedBodyWorker(encodedBody);
+
+		const res = await mf.dispatchFetch("http://localhost", {
+			// The Worker returns the coding it's asked for, whatever `Accept-Encoding`
+			headers: { "X-Test-Encoding": encoding },
+		});
+
+		expect(await res.text()).toBe(decodedText);
+		expect(res.headers.get("MF-Content-Encoding")).toBe(encoding);
+		// Both described the encoded bytes, not the decoded body
+		expect(res.headers.get("Content-Encoding")).toBe(null);
+		expect(res.headers.get("Content-Length")).toBe(null);
+	}
+);
+
+test.for([
 	["HEAD", "gzip", 200],
 	["GET", "br", 304],
 ] as const)(
