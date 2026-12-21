@@ -2967,15 +2967,39 @@ importers:
 
   packages/playground-preview-worker:
     devDependencies:
+      '@cloudflare/kumo':
+        specifier: ^1.18.0
+        version: 1.18.0(@phosphor-icons/react@2.1.10(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@types/react@19.2.13)(echarts@6.0.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.6)
       '@cloudflare/vite-plugin':
         specifier: workspace:*
         version: link:../vite-plugin-cloudflare
       '@cloudflare/workers-types':
         specifier: catalog:default
         version: 5.20261217.1
+      '@phosphor-icons/react':
+        specifier: ^2.1.10
+        version: 2.1.10(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+      '@tailwindcss/vite':
+        specifier: ^4.2.1
+        version: 4.2.2(vite@8.3.4(@types/node@22.15.17)(esbuild@0.28.2)(jiti@2.6.1)(tsx@4.23.15)(yaml@2.9.0))
+      '@types/react':
+        specifier: ^19.2.0
+        version: 19.2.13
+      '@types/react-dom':
+        specifier: ^19.2.0
+        version: 19.2.3(@types/react@19.2.13)
       cf:
         specifier: catalog:default
         version: 1.0.0-rc.6(@types/node@22.15.17)(kerberos@2.2.2)
+      react:
+        specifier: ^19.2.0
+        version: 19.2.4
+      react-dom:
+        specifier: ^19.2.0
+        version: 19.2.4(react@19.2.4)
+      tailwindcss:
+        specifier: ^4.0.15
+        version: 4.2.2
       vite:
         specifier: catalog:default
         version: 8.3.4(@types/node@22.15.17)(esbuild@0.28.2)(jiti@2.6.1)(tsx@4.23.15)(yaml@2.9.0)
