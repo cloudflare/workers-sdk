@@ -30,8 +30,13 @@ export class InspectorProxy {
 		// Without a listener, an error on this socket is thrown as an uncaught
 		// exception. The runtime resets the connection when it shuts down, such as
 		// when Miniflare is disposed or reloads, which is expected and not worth
-		// reporting as an error.
+		// reporting as an error. Closing the socket on purpose, even before its
+		// handshake finishes, also makes `ws` emit an error, so ignore errors once
+		// it is closing.
 		this.#runtimeWs.on("error", (error: NodeJS.ErrnoException) => {
+			if (this.#runtimeWs.readyState >= WebSocket.CLOSING) {
+				return;
+			}
 			if (error.code === "ECONNRESET") {
 				this.#log.debug(`Inspector connection to ${workerName} was reset`);
 			} else {
