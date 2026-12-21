@@ -46,6 +46,8 @@ type VariableNames =
 	| "CLOUDFLARE_INCLUDE_PROCESS_ENV"
 	/** Include a trace header in all API requests that Wrangler makes (for internal use only) */
 	| "WRANGLER_TRACE_ID"
+	/** Origin that remote previews send requests to instead of the Worker's preview host, such as a local test server (for internal use only). */
+	| "WRANGLER_EDGE_PREVIEW_URL"
 	/** Disable the check for mixed state of subdomain flags (`workers_dev`, `preview_urls`, etc.) (default: false). */
 	| "WRANGLER_DISABLE_SUBDOMAIN_MIXED_STATE_CHECK"
 

@@ -165,6 +165,46 @@ export const getCloudflareApiBaseUrl = (complianceConfig: ComplianceConfig) =>
 	getCloudflareApiBaseUrlFromEnv() ??
 	`https://api${getComplianceRegionSubdomain(complianceConfig)}${getStagingSubdomain()}.cloudflare.com/client/v4`;
 
+const getEdgePreviewUrlFromEnv = getEnvironmentVariableFactory({
+	variableName: "WRANGLER_EDGE_PREVIEW_URL",
+});
+
+/**
+ * Reads the origin set by `WRANGLER_EDGE_PREVIEW_URL`. Remote previews send
+ * requests there instead of to the Worker's preview host.
+ *
+ * This is for internal testing. It lets tests run remote previews and remote
+ * bindings against a local server that stands in for Cloudflare's network.
+ *
+ * @returns The origin's protocol, hostname and port, or `undefined` when the variable is unset or empty.
+ * @throws {UserError} If the value is not an `http:` or `https:` origin.
+ */
+export function getEdgePreviewOriginFromEnv():
+	| Pick<URL, "protocol" | "hostname" | "port">
+	| undefined {
+	const value = getEdgePreviewUrlFromEnv();
+	if (!value) {
+		return undefined;
+	}
+
+	const url = URL.parse(value);
+	if (
+		(url?.protocol !== "http:" && url?.protocol !== "https:") ||
+		url.href !== `${url.origin}/`
+	) {
+		throw new UserError(
+			`\`WRANGLER_EDGE_PREVIEW_URL\` must be an http or https origin, such as \`http://127.0.0.1:8787\`, but got \`${value}\`.`,
+			{ telemetryMessage: "dev remote preview origin invalid" }
+		);
+	}
+
+	return {
+		protocol: url.protocol,
+		hostname: url.hostname,
+		port: url.port || (url.protocol === "https:" ? "443" : "80"),
+	};
+}
+
 /**
  * Compute the subdomain for the compliance region.
  */
