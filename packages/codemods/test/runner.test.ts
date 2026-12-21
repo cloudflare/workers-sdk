@@ -609,6 +609,82 @@ export default defineWorkersProject({
 		).toBe("file:../vitest-plugin");
 	});
 
+	it("updates catalog entries and keeps the rest of the workspace file", async ({
+		expect,
+	}) => {
+		const yaml = (name: string, ranges: string[]) =>
+			[
+				"packages: [packages/*]",
+				"catalogs:",
+				"  range:",
+				`    '${name}' : '${ranges[0]}'`,
+				`  flow: { '${name}': ${ranges[1]}, vitest: ^4.1.0 }`,
+				"catalog:",
+				`  "${name}": ${ranges[2]} # Workers tests`,
+				"  vitest: ^4.1.0",
+				"overrides:",
+				"  '@cloudflare/vitest-pool-workers>zod': ^4.0.0",
+				"patchedDependencies:",
+				"  '@cloudflare/vitest-pool-workers@0.16.0': patches/pool.patch",
+				"",
+			].join("\n");
+		const cwd = await createProject({
+			"pnpm-workspace.yaml": yaml("@cloudflare/vitest-pool-workers", [
+				">=0.16.0 <0.20.0",
+				"~0.18.0",
+				"^0.16.0",
+			]),
+			".yarnrc.yml": 'catalog:\n  "@cloudflare/vitest-pool-workers": ^0.16.0\n',
+			"package.json": JSON.stringify({
+				workspaces: {
+					catalog: { "@cloudflare/vitest-pool-workers": "^0.16.0" },
+					catalogs: {
+						tests: { "@cloudflare/vitest-pool-workers": "~0.18.0" },
+					},
+				},
+			}),
+		});
+
+		await runCodemod("vitest:pool-workers-to-vitest-plugin", {
+			cwd,
+			dryRun: false,
+		});
+
+		expect(await readFile(path.join(cwd, "pnpm-workspace.yaml"), "utf8")).toBe(
+			yaml("@cloudflare/vitest-plugin", ["^1.0.0", "^1.0.0", "^1.0.0"])
+		);
+		expect(await readFile(path.join(cwd, ".yarnrc.yml"), "utf8")).toBe(
+			'catalog:\n  "@cloudflare/vitest-plugin": ^1.0.0\n'
+		);
+		expect(
+			JSON.parse(await readFile(path.join(cwd, "package.json"), "utf8"))
+		).toEqual({
+			workspaces: {
+				catalog: { "@cloudflare/vitest-plugin": "^1.0.0" },
+				catalogs: { tests: { "@cloudflare/vitest-plugin": "^1.0.0" } },
+			},
+		});
+	});
+
+	it("leaves a catalog that already lists the new package", async ({
+		expect,
+	}) => {
+		const migrated =
+			'  migrated:\n    "@cloudflare/vitest-plugin": ^1.4.0\n    "@cloudflare/vitest-pool-workers": ^0.16.0\n';
+		const cwd = await createProject({
+			"pnpm-workspace.yaml": `catalogs:\n  tests:\n    "@cloudflare/vitest-pool-workers": ^0.16.0\n${migrated}`,
+		});
+
+		await runCodemod("vitest:pool-workers-to-vitest-plugin", {
+			cwd,
+			dryRun: false,
+		});
+
+		expect(await readFile(path.join(cwd, "pnpm-workspace.yaml"), "utf8")).toBe(
+			`catalogs:\n  tests:\n    "@cloudflare/vitest-plugin": ^1.0.0\n${migrated}`
+		);
+	});
+
 	it("throws for an unknown codemod", async ({ expect }) => {
 		const cwd = await createProject({});
 		await expect(

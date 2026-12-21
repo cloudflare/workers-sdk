@@ -1,11 +1,14 @@
+import { isMap, isNode, isScalar, parseDocument } from "yaml";
 import { transformFiles } from "../files";
 import transformV3ToV4 from "./vitest-v3-to-v4";
 import type { Codemod } from "../types";
+import type { Node } from "yaml";
 
 const OLD_PACKAGE = "@cloudflare/vitest-pool-workers";
 const NEW_PACKAGE = "@cloudflare/vitest-plugin";
 const V1_RANGE = "^1.0.0";
 const SOURCE_PATTERNS = ["**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx,json,jsonc}"];
+const WORKSPACE_YAML_PATTERNS = ["**/pnpm-workspace.yaml", "**/.yarnrc.yml"];
 const PRESERVED_PROTOCOLS = /^(?:(?:workspace|catalog|link|file|npm):|\$)/;
 
 /** Returns the v1 range while preserving package-manager protocol references. */
@@ -65,6 +68,46 @@ function renameVersionMap(value: unknown): boolean {
 	return changed;
 }
 
+/** Renames the Vitest package in the catalogs of a workspace YAML file and keeps all other text. */
+function renameYamlCatalogEntries(source: string): string {
+	const document = parseDocument(source);
+	const named = document.get("catalogs");
+	const edits: { start: number; end: number; text: string }[] = [];
+	const replaceNode = ({ range }: Node, text: string) => {
+		if (range) {
+			const [start, valueEnd] = range;
+			const { length } = source.slice(start, valueEnd).trimEnd();
+			edits.push({ start, end: start + length, text });
+		}
+	};
+	for (const catalog of [
+		document.get("catalog"),
+		...(isMap(named) ? named.items.map((item) => item.value) : []),
+	]) {
+		// Renaming next to the new package would create a duplicate key.
+		if (!isMap(catalog) || catalog.has(NEW_PACKAGE)) {
+			continue;
+		}
+		for (const { key, value } of catalog.items) {
+			if (isScalar(key) && key.value === OLD_PACKAGE && isNode(value)) {
+				replaceNode(key, NEW_PACKAGE);
+				replaceNode(
+					value,
+					isScalar(value) ? getV1Specifier(String(value.value)) : V1_RANGE
+				);
+			}
+		}
+	}
+
+	// Edit from the end, so that the positions of earlier edits stay valid.
+	return edits
+		.sort((a, b) => b.start - a.start)
+		.reduce((text, edit) => {
+			const quote = /["']/.exec(source[edit.start])?.[0] ?? "";
+			return `${text.slice(0, edit.start)}${quote}${edit.text}${quote}${text.slice(edit.end)}`;
+		}, source);
+}
+
 /** Renames the Vitest package and updates version-bearing package.json fields. */
 function renamePackageDependency(source: string): string {
 	let packageJson: {
@@ -77,6 +120,12 @@ function renamePackageDependency(source: string): string {
 		pnpm?: {
 			overrides?: Record<string, unknown>;
 			packageExtensions?: Record<string, unknown>;
+		};
+		catalog?: Record<string, unknown>;
+		catalogs?: Record<string, unknown>;
+		workspaces?: {
+			catalog?: Record<string, unknown>;
+			catalogs?: Record<string, unknown>;
 		};
 	};
 	try {
@@ -125,6 +174,10 @@ function renamePackageDependency(source: string): string {
 		packageJson.resolutions,
 		packageJson.pnpm?.overrides,
 		packageJson.pnpm?.packageExtensions,
+		packageJson.catalog,
+		packageJson.catalogs,
+		packageJson.workspaces?.catalog,
+		packageJson.workspaces?.catalogs,
 	]) {
 		changed = renameVersionMap(versionMap) || changed;
 	}
@@ -167,11 +220,15 @@ export const vitestCodemods: Codemod[] = [
 		async run(context) {
 			const changedFiles = await transformFiles(
 				context,
-				SOURCE_PATTERNS,
-				(source, filePath) =>
-					filePath.endsWith("package.json")
-						? renamePackageDependency(source)
-						: source.replaceAll(OLD_PACKAGE, NEW_PACKAGE)
+				[...SOURCE_PATTERNS, ...WORKSPACE_YAML_PATTERNS],
+				(source, filePath) => {
+					if (filePath.endsWith("package.json")) {
+						return renamePackageDependency(source);
+					}
+					return /\.ya?ml$/.test(filePath)
+						? renameYamlCatalogEntries(source)
+						: source.replaceAll(OLD_PACKAGE, NEW_PACKAGE);
+				}
 			);
 			return { changedFiles };
 		},
