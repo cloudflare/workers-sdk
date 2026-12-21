@@ -129,8 +129,6 @@ type VariableNames =
 
 	// ## CI-specific Variables (Internal Use)
 
-	/** Override command used by `wrangler init` (default: "create cloudflare"). */
-	| "WRANGLER_C3_COMMAND"
 	/** Enable/disable telemetry data collection. */
 	| "WRANGLER_SEND_METRICS"
 	/** Enable/disable error reporting to Sentry. */

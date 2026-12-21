@@ -4,7 +4,7 @@ import { DEFAULT_COMPAT_DATE } from "@cloudflare/workers-utils";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { http, HttpResponse } from "msw";
 import * as TOML from "smol-toml";
-import { NonZeroExitError, x } from "tinyexec";
+import { x } from "tinyexec";
 import dedent from "ts-dedent";
 import { parseConfigFileTextToJson } from "typescript";
 import { FormData } from "undici";
@@ -12,263 +12,94 @@ import { FormData } from "undici";
  * Uses expect in MSW handlers outside test callbacks
  * TODO: remove this `expect` import
  */
-import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { downloadWorker } from "../init";
 import { writeMetricsConfig } from "../metrics/metrics-config";
-import { getPackageManager } from "../package-manager";
+import {
+	getPackageManager,
+	NpmPackageManager,
+	PnpmPackageManager,
+	YarnPackageManager,
+} from "../package-manager";
 import { mockAccountId, mockApiToken } from "./helpers/mock-account-id";
 import { mockConsoleMethods } from "./helpers/mock-console";
-import { clearDialogs } from "./helpers/mock-dialogs";
-import { useMockIsTTY } from "./helpers/mock-istty";
 import { msw } from "./helpers/msw";
 import { runWrangler } from "./helpers/run-wrangler";
-import type { PackageManager } from "../package-manager";
 import type { RawConfig, UserLimits } from "@cloudflare/workers-utils/config";
-import type { Mock } from "vitest";
 
 describe("init", () => {
-	let mockPackageManager: PackageManager;
 	runInTempDir();
-	const { setIsTTY } = useMockIsTTY();
-
-	beforeEach(() => {
-		setIsTTY(true);
-
-		mockPackageManager = {
-			cwd: process.cwd(),
-			// @ts-expect-error we're making a fake package manager here
-			type: "mockpm",
-			addDevDeps: vi.fn(),
-			install: vi.fn(),
-		};
-		(getPackageManager as Mock).mockResolvedValue(mockPackageManager);
-	});
-
-	afterEach(() => {
-		clearDialogs();
-	});
-
 	const std = mockConsoleMethods();
 
-	describe("`wrangler init` now delegates to c3 by default", () => {
-		test("shows that it delegates to C3", async () => {
-			await runWrangler("init");
-
-			checkFiles({
-				items: {
-					"./src/index.js": false,
-					"./src/index.ts": false,
-					"./tsconfig.json": false,
-					"./package.json": false,
-					"./wrangler.jsonc": false,
-				},
-			});
-
-			expect(std).toMatchInlineSnapshot(`
-				{
-				  "debug": "",
-				  "err": "",
-				  "info": "",
-				  "out": "
-				 ⛅️ wrangler x.x.x
-				──────────────────
-				🌀 Running \`mockpm create cloudflare\`...",
-				  "warn": "",
-				}
-			`);
-
-			expect(x).toHaveBeenCalledWith("mockpm", ["create", "cloudflare"], {
-				nodeOptions: {
-					stdio: ["inherit", "pipe", "pipe"],
-				},
-				throwOnError: true,
-				nodePath: false,
-			});
-		});
-
-		it("if `-y` is used, delegate to c3 with --wrangler-defaults", async () => {
-			await runWrangler("init -y");
-
-			expect(x).toHaveBeenCalledWith(
-				"mockpm",
-				["create", "cloudflare", "--wrangler-defaults"],
-				{
-					nodeOptions: {
-						stdio: ["inherit", "pipe", "pipe"],
-					},
-					throwOnError: true,
-					nodePath: false,
-				}
+	it.for(["init", "init my-worker", "init my-worker -y"])(
+		"points `%s` to the Cloudflare CLI and framework guides",
+		async (command, { expect }) => {
+			await expect(runWrangler(command)).rejects.toThrow(
+				/`cf init my-worker`[\s\S]*https:\/\/developers\.cloudflare\.com\/workers\/framework-guides\/[\s\S]*`wrangler init --from-dash <worker>`/
 			);
-		});
+		}
+	);
 
-		describe("with yarn package manager", () => {
-			beforeEach(() => {
-				mockPackageManager = {
-					type: "yarn",
-					npx: "yarn",
-					dlx: ["yarn", "dlx"],
-					exec: ["yarn"],
-					lockFiles: ["yarn.lock"],
-				};
-				(getPackageManager as Mock).mockResolvedValue(mockPackageManager);
-
-				// Update the mock to handle "yarn" for these tests
-				(x as Mock).mockImplementation((command: string) => {
-					if (command === "yarn" || command === "mockpm") {
-						return Promise.resolve({ stdout: "", stderr: "", exitCode: 0 });
-					}
-					return Promise.reject(new Error(`Unexpected command: ${command}`));
+	describe("dashboard import delegation", () => {
+		it.for([
+			{ manager: NpmPackageManager, command: "npx", args: ["-y", "--"] },
+			{ manager: PnpmPackageManager, command: "pnpm", args: ["dlx"] },
+			{
+				manager: YarnPackageManager,
+				command: "yarn",
+				args: ["dlx"],
+				version: "4.0.0",
+			},
+			{
+				manager: YarnPackageManager,
+				command: "npx",
+				args: ["-y", "--"],
+				version: "1.22.22",
+			},
+		])(
+			"uses pinned C3 with $manager.type ($command)",
+			async ({ manager, command, args, version }, { expect }) => {
+				vi.mocked(getPackageManager).mockResolvedValueOnce(manager);
+				if (version) {
+					vi.mocked(x).mockResolvedValueOnce({
+						stdout: version,
+						stderr: "",
+						exitCode: 0,
+					});
+				}
+				vi.mocked(x).mockResolvedValueOnce({
+					stdout: "",
+					stderr: "",
+					exitCode: 0,
 				});
-			});
-
-			test("uses C3 command without version specifier for yarn", async () => {
-				await runWrangler("init");
-
-				// No version specifier needed since C3 has auto-update behavior
-				expect(x).toHaveBeenCalledWith("yarn", ["create", "cloudflare"], {
-					nodeOptions: {
-						stdio: ["inherit", "pipe", "pipe"],
-					},
-					throwOnError: true,
-					nodePath: false,
+				writeMetricsConfig({
+					permission: { enabled: false, date: new Date(2024, 11, 11) },
 				});
-			});
 
-			test("uses C3 command without version specifier when using --from-dash with yarn", async () => {
-				await runWrangler("init --from-dash my-worker");
+				await runWrangler("init --from-dash my-worker -y");
 
-				expect(x).toHaveBeenCalledWith(
-					"yarn",
+				expect(x).toHaveBeenLastCalledWith(
+					command,
 					[
-						"create",
-						"cloudflare",
+						...args,
+						"create-cloudflare@^2",
 						"my-worker",
 						"--existing-script",
 						"my-worker",
+						"--no-auto-update",
+						"--wrangler-defaults",
 					],
 					{
 						nodeOptions: {
 							stdio: ["inherit", "pipe", "pipe"],
+							env: { CREATE_CLOUDFLARE_TELEMETRY_DISABLED: "1" },
 						},
 						throwOnError: true,
 						nodePath: false,
 					}
 				);
-			});
-		});
-
-		describe("with custom C3 command", () => {
-			beforeEach(() => {
-				vi.stubEnv("WRANGLER_C3_COMMAND", "run create-cloudflare");
-			});
-
-			test("shows that it delegates to C3", async () => {
-				await runWrangler("init");
-
-				checkFiles({
-					items: {
-						"./src/index.js": false,
-						"./src/index.ts": false,
-						"./tsconfig.json": false,
-						"./package.json": false,
-						"./wrangler.jsonc": false,
-					},
-				});
-
-				expect(std).toMatchInlineSnapshot(`
-					{
-					  "debug": "",
-					  "err": "",
-					  "info": "",
-					  "out": "
-					 ⛅️ wrangler x.x.x
-					──────────────────
-					🌀 Running \`mockpm run create-cloudflare\`...",
-					  "warn": "",
-					}
-				`);
-
-				expect(x).toHaveBeenCalledWith("mockpm", ["run", "create-cloudflare"], {
-					nodeOptions: {
-						stdio: ["inherit", "pipe", "pipe"],
-					},
-					throwOnError: true,
-					nodePath: false,
-				});
-			});
-
-			it("if `-y` is used, delegate to c3 with --wrangler-defaults", async () => {
-				await runWrangler("init -y");
-
-				expect(x).toHaveBeenCalledWith(
-					"mockpm",
-					["run", "create-cloudflare", "--wrangler-defaults"],
-					{
-						nodeOptions: {
-							stdio: ["inherit", "pipe", "pipe"],
-						},
-						throwOnError: true,
-						nodePath: false,
-					}
-				);
-			});
-		});
-
-		test("if telemetry is disabled in wrangler, then disable for c3 too", async () => {
-			writeMetricsConfig({
-				permission: {
-					enabled: false,
-					date: new Date(2024, 11, 11),
-				},
-			});
-			await runWrangler("init");
-
-			expect(x).toHaveBeenCalledWith("mockpm", ["create", "cloudflare"], {
-				nodeOptions: {
-					env: {
-						CREATE_CLOUDFLARE_TELEMETRY_DISABLED: "1",
-					},
-					stdio: ["inherit", "pipe", "pipe"],
-				},
-				throwOnError: true,
-				nodePath: false,
-			});
-		});
-
-		describe("when C3 fails", () => {
-			it("reports a stable message that names the command and carries the output on the cause", async ({
-				expect,
-			}) => {
-				const output = { stdout: "some stdout", stderr: "some stderr" };
-				const cause = new NonZeroExitError(
-					{ pid: 1234, killed: false, exitCode: 2 },
-					{ ...output, exitCode: 2 }
-				);
-				(x as Mock).mockRejectedValueOnce(cause);
-
-				await expect(runWrangler("init")).rejects.toThrow(
-					expect.objectContaining({
-						// The message must not embed the command output, otherwise every
-						// C3 failure becomes a distinct Sentry issue.
-						message: "`mockpm create cloudflare` failed with exit code 2",
-						cause,
-					})
-				);
-			});
-
-			it("reports a process terminated by a signal as a failure", async ({
-				expect,
-			}) => {
-				// `throwOnError` does not fire for signal termination: tinyexec resolves
-				// with no exit code at all.
-				(x as Mock).mockResolvedValueOnce({ stdout: "", stderr: "" });
-
-				await expect(runWrangler("init")).rejects.toThrow(
-					"`mockpm create cloudflare` was terminated by a signal"
-				);
-			});
-		});
+			}
+		);
 	});
 
 	describe("--from-dash --no-delegate-c3", () => {
@@ -846,51 +677,37 @@ describe("init", () => {
 			);
 		}
 
-		test("delegates to C3 --type pre-existing", async () => {
-			await runWrangler("init --from-dash existing-memory-crystal");
+		it("does not overwrite an existing project", async ({ expect }) => {
+			const project = "isolinear-optical-chip";
+			fs.mkdirSync(path.join(project, "src"), { recursive: true });
+			fs.writeFileSync(path.join(project, "src/index.js"), "local source");
+			fs.writeFileSync(path.join(project, "wrangler.jsonc"), "{}\n");
 
-			checkFiles({
-				items: {
-					"./src/index.js": false,
-					"./src/index.ts": false,
-					"./tsconfig.json": false,
-					"./package.json": false,
-					"./wrangler.jsonc": false,
-				},
-			});
-
-			expect(std).toMatchInlineSnapshot(`
-				{
-				  "debug": "",
-				  "err": "",
-				  "info": "",
-				  "out": "
-				 ⛅️ wrangler x.x.x
-				──────────────────
-				🌀 Running \`mockpm create cloudflare existing-memory-crystal --existing-script existing-memory-crystal\`...",
-				  "warn": "",
-				}
-			`);
-
-			expect(x).toHaveBeenCalledTimes(1);
-			expect(x).toHaveBeenCalledWith(
-				"mockpm",
-				[
-					"create",
-					"cloudflare",
-					"existing-memory-crystal",
-					"--existing-script",
-					"existing-memory-crystal",
-				],
-				{
-					nodeOptions: {
-						stdio: ["inherit", "pipe", "pipe"],
-					},
-					throwOnError: true,
-					nodePath: false,
-				}
+			await expect(
+				runWrangler(`init --from-dash ${project} --no-delegate-c3`)
+			).rejects.toThrow(
+				"the destination must be an empty directory or not exist"
 			);
+			expect(fs.readFileSync(path.join(project, "src/index.js"), "utf8")).toBe(
+				"local source"
+			);
+			expect(
+				fs.readFileSync(path.join(project, "wrangler.jsonc"), "utf8")
+			).toBe("{}\n");
 		});
+
+		it("still downloads into an empty directory with legacy init flags", async ({
+			expect,
+		}) => {
+			const project = "isolinear-optical-chip";
+			fs.mkdirSync(project);
+
+			await runWrangler(`init --from-dash ${project} -y --no-delegate-c3`);
+
+			expect(fs.existsSync(path.join(project, "src/index.js"))).toBe(true);
+			expect(fs.existsSync(path.join(project, "wrangler.jsonc"))).toBe(true);
+		});
+
 		it("should download routes + custom domains + workers dev", async () => {
 			worker = makeWorker({
 				customDomains: [
@@ -968,9 +785,7 @@ describe("init", () => {
 				)
 			);
 			await expect(
-				runWrangler(
-					"init isolinear-optical-chip --from-dash i-dont-exist --no-delegate-c3"
-				)
+				runWrangler("init --from-dash i-dont-exist --no-delegate-c3")
 			).rejects.toThrow();
 
 			expect(std.err).toMatchInlineSnapshot(`
@@ -1189,7 +1004,7 @@ describe("init", () => {
 			worker = makeWorker({ id: "isolinear-optical-chip" });
 
 			await runWrangler(
-				"init  --from-dash isolinear-optical-chip --no-delegate-c3"
+				"init --from-dash isolinear-optical-chip --no-delegate-c3"
 			);
 
 			checkFiles({
@@ -1257,7 +1072,7 @@ describe("init", () => {
 			});
 
 			await runWrangler(
-				"init  --from-dash isolinear-optical-chip --no-delegate-c3"
+				"init --from-dash isolinear-optical-chip --no-delegate-c3"
 			);
 
 			checkFiles({
@@ -1386,7 +1201,7 @@ describe("init", () => {
 			});
 
 			await runWrangler(
-				"init --from-dash isolinear-optical-chip  --no-delegate-c3"
+				"init --from-dash isolinear-optical-chip --no-delegate-c3"
 			);
 
 			checkFiles({

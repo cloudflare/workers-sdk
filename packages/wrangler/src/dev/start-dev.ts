@@ -379,7 +379,6 @@ function maybePrintScheduledWorkerWarning(
 /**
  * Keep the message in sync with:
  * - packages/vite-plugin-cloudflare/src/plugins/agent-hint.ts (printLocalExplorerAgentHint)
- * - packages/create-cloudflare/src/agents-md.ts (Local Explorer section)
  */
 function printLocalExplorerAgentHint(url: URL): void {
 	const displayUrl = new URL(url.href);

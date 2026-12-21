@@ -2,7 +2,6 @@ import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import dedent from "ts-dedent";
 import { describe, it, vitest } from "vitest";
-import createCloudflarePackage from "../../../packages/create-cloudflare/package.json";
 import statusBotPackage from "../../../packages/devprod-status-bot/package.json";
 import wranglerPackage from "../../../packages/wrangler/package.json";
 import {
@@ -42,13 +41,6 @@ vitest.mock("../../deployments/validate-changesets", () => ({
 	findPackages: vitest.fn(
 		() =>
 			new Map<string, PackageJSON>([
-				[
-					"create-cloudflare",
-					{
-						name: "create-cloudflare",
-						devDependencies: { "@cloudflare/workers-utils": "workspace:*" },
-					},
-				],
 				[
 					"wrangler",
 					{
@@ -155,7 +147,6 @@ describe("main()", () => {
 					dedent`
 						---
 						"@cloudflare/workers-utils": patch
-						"create-cloudflare": patch
 						"wrangler": patch
 						---
 
@@ -268,13 +259,11 @@ describe("getPackageDependants()", () => {
 		expect,
 	}) => {
 		const packages = new Map<string, PackageJSON>(
-			[createCloudflarePackage, statusBotPackage, wranglerPackage].map(
-				(pkg) => [pkg.name, pkg]
-			)
+			[statusBotPackage, wranglerPackage].map((pkg) => [pkg.name, pkg])
 		);
 
 		expect(getPackageDependants("@cloudflare/workers-utils", packages)).toEqual(
-			["create-cloudflare", "wrangler"]
+			["wrangler"]
 		);
 	});
 

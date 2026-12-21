@@ -18,6 +18,41 @@ You can also run the turbo task directly if you want more fine grained control a
 pnpm test:e2e -F wrangler -- <extra-vitest-params>
 ```
 
+## Framework autoconfig
+
+The framework starter suite exercises `wrangler setup`, then builds and serves
+the resulting applications using their configured scripts. Run it separately on
+Node.js 24 (required by the SolidStart starter):
+
+```sh
+pnpm exec turbo test:e2e:autoconfig --filter=wrangler
+```
+
+Use `-- -t SvelteKit` to focus the suite on one framework. To also deploy to a
+disposable Cloudflare test account, set `WRANGLER_AUTOCONFIG_DEPLOY_TESTS=true`
+and provide the credentials below.
+
+CI exercises pnpm starters with pnpm 10, pnpm 11, and the version pinned by
+the workspace. To run a pnpm-only lane locally, set
+`WRANGLER_AUTOCONFIG_PNPM_VERSION` to an exact version (for example, `11.29.1`).
+This changes the pnpm used by the starter projects, not the workspace install.
+
+If the RedwoodSDK generator hits GitHub's API rate limit locally, set
+`GITHUB_TOKEN` to a read-only token. CI supplies its own token, and the test
+passes it as `GITHUB_API_TOKEN` only to the RedwoodSDK generator.
+
+The npm package versions used by the starters are pinned in
+[`autoconfig/package.json`](./autoconfig/package.json) and updated by Dependabot.
+This manifest is not a workspace package; the tests fetch the generators on demand.
+The SolidStart Git template revision is maintained separately in `frameworks.ts`.
+Astro 5 exercises the legacy configuration and bindings. The separate Astro
+(latest) case uses the current starter and checks the adapter with `astro build`
+and `astro preview`, without a root Wrangler configuration file or live deployment.
+
+The Nuxt UI and Next.js starters disable remote fonts and Cache Components,
+respectively, after setup so preview tests exercise the generated Workers
+configuration without depending on those starter-specific features.
+
 ## Configuration
 
 You can configure how these e2e tests are run:
@@ -80,10 +115,10 @@ account uses `wrangler-wildcard-test-`.
 ### Focusing on a single e2e test file
 
 If you want to run a subset of tests (e.g. just one) while retaining the turborepo cache for the builds of the dependencies, you can provide the list of test files via the `WRANGLER_E2E_TEST_FILE` environment variable.
-For example to run the C3 integration test file only:
+For example, to run only the deployment tests:
 
 ```zsh
-WRANGLER_E2E_TEST_FILE=c3-integration.test pnpm test:e2e:wrangler
+WRANGLER_E2E_TEST_FILE=e2e/deploy.test.ts pnpm test:e2e --filter wrangler
 ```
 
 ## How tests are written

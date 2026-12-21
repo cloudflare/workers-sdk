@@ -1,9 +1,8 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, writeFile } from "node:fs/promises";
 import path, { dirname } from "node:path";
 import {
 	COMPLIANCE_REGION_CONFIG_UNKNOWN,
 	FatalError,
-	getC3CommandFromEnv,
 	UserError,
 } from "@cloudflare/workers-utils";
 import { NonZeroExitError, x } from "tinyexec";
@@ -12,18 +11,16 @@ import { fetchWorkerDefinitionFromDash } from "./cfetch/internal";
 import { createCommand } from "./core/create-command";
 import { logger } from "./logger";
 import { readMetricsConfig } from "./metrics/metrics-config";
-import { getPackageManager } from "./package-manager";
+import { getPackageManager, NpmPackageManager } from "./package-manager";
 import { requireAuth } from "./user";
 import { createBatches } from "./utils/create-batches";
 import { downloadWorkerConfig } from "./utils/download-worker-config";
-import * as shellquote from "./utils/shell-quote";
 import { isWorkerNotFoundError } from "./utils/worker-not-found-error";
-import type { PackageManager } from "./package-manager";
 import type { ReadableStream } from "node:stream/web";
 
 export const init = createCommand({
 	metadata: {
-		description: "📥 Initialize a basic Worker",
+		description: "📥 Download an existing Worker for local development",
 		owner: "Workers: Authoring and Testing",
 		status: "stable",
 		category: "Compute & AI",
@@ -32,24 +29,25 @@ export const init = createCommand({
 		name: {
 			describe: "The name of your worker",
 			type: "string",
+			hidden: true,
 		},
 		yes: {
-			describe: 'Answer "yes" to any prompts for new projects',
+			describe: 'Answer "yes" to prompts when importing a Worker',
 			type: "boolean",
 			alias: "y",
+		},
+		"delegate-c3": {
+			describe: "Delegate dashboard imports to Create Cloudflare v2",
+			type: "boolean",
+			alias: "c3",
+			hidden: true,
+			default: true,
 		},
 		"from-dash": {
 			describe:
 				"The name of the Worker you wish to download from the Cloudflare dashboard for local development.",
 			type: "string",
 			requiresArg: true,
-		},
-		"delegate-c3": {
-			describe: "Delegate to Create Cloudflare CLI (C3)",
-			type: "boolean",
-			hidden: true,
-			default: true,
-			alias: "c3",
 		},
 	},
 	behaviour: {
@@ -58,126 +56,147 @@ export const init = createCommand({
 	},
 	positionalArgs: ["name"],
 	async handler(args) {
-		const yesFlag = args.yes ?? false;
+		if (!args.fromDash) {
+			throw new UserError(
+				"To create a standalone Worker, run `cf init my-worker`.\n" +
+					"Get started: https://developers.cloudflare.com/cf/get-started/first-worker/\n" +
+					"For framework-based apps, see https://developers.cloudflare.com/workers/framework-guides/\n" +
+					"To download an existing Worker, run `wrangler init --from-dash <worker>`.",
+				{ telemetryMessage: "init missing from dash" }
+			);
+		}
 
-		const packageManager = await getPackageManager();
+		if (args.delegateC3) {
+			await importWithC3(args.fromDash, args.yes ?? false);
+			return;
+		}
 
-		const name = args.fromDash ?? args.name;
-
-		const c3CommandParts = shellquote.parse(getC3CommandFromEnv());
-		const c3Arguments = [
-			...c3CommandParts,
-			...(name ? [name] : []),
-			...(yesFlag && isNpm(packageManager) ? ["-y"] : []), // --yes arg for npx
-			...(isNpm(packageManager) ? ["--"] : []),
-			...(args.fromDash ? ["--existing-script", args.fromDash] : []),
-			...(yesFlag ? ["--wrangler-defaults"] : []),
-		];
-		const replacementC3Command = `\`${packageManager.type} ${c3Arguments.join(
-			" "
-		)}\``;
-
-		if (args.fromDash && !args.delegateC3) {
-			const accountId = await requireAuth({});
-			try {
-				await fetchResult(
-					// `wrangler init` is not run from within a Workers project, so there will be no config file to define the compliance region.
-					COMPLIANCE_REGION_CONFIG_UNKNOWN,
-					`/accounts/${accountId}/workers/workers/${args.fromDash}`
+		const accountId = await requireAuth({});
+		try {
+			await fetchResult(
+				// `wrangler init` is not run from within a Workers project, so there will be no config file to define the compliance region.
+				COMPLIANCE_REGION_CONFIG_UNKNOWN,
+				`/accounts/${accountId}/workers/workers/${args.fromDash}`
+			);
+		} catch (err) {
+			if (isWorkerNotFoundError(err)) {
+				throw new UserError(
+					"wrangler couldn't find a Worker with that name in your account.\nRun `wrangler whoami` to confirm you're logged into the correct account.",
+					{
+						telemetryMessage: "init from dash worker not found",
+					}
 				);
-			} catch (err) {
-				if (isWorkerNotFoundError(err)) {
-					throw new UserError(
-						"wrangler couldn't find a Worker with that name in your account.\nRun `wrangler whoami` to confirm you're logged into the correct account.",
-						{
-							telemetryMessage: "init from dash worker not found",
-						}
-					);
-				}
+			}
+			throw err;
+		}
+
+		const creationDir = path.join(process.cwd(), args.fromDash);
+
+		const { modules, config } = await downloadWorker(accountId, args.fromDash);
+		try {
+			await mkdir(creationDir);
+		} catch (err) {
+			if (!(err instanceof Error && "code" in err && err.code === "EEXIST")) {
 				throw err;
 			}
-
-			const creationDir = path.join(process.cwd(), args.fromDash);
-
-			await mkdir(creationDir, { recursive: true });
-			const { modules, config } = await downloadWorker(
-				accountId,
-				args.fromDash
-			);
-
-			await mkdir(path.join(creationDir, "./src"), {
-				recursive: true,
-			});
-
-			config.main = `src/${config.main}`;
-			config.name = args.fromDash;
-
-			// writeFile in small batches (of 10) to not exhaust system file descriptors
-			for (const files of createBatches(modules, 10)) {
-				await Promise.all(
-					files.map(async (file) => {
-						const filepath = path.join(creationDir, `./src/${file.name}`);
-						const directory = dirname(filepath);
-
-						await mkdir(directory, { recursive: true });
-						await writeFile(filepath, file.stream() as ReadableStream);
-					})
+			if (
+				!(await lstat(creationDir)).isDirectory() ||
+				(await readdir(creationDir)).length > 0
+			) {
+				throw new UserError(
+					`Cannot download into ${creationDir}: the destination must be an empty directory or not exist.`,
+					{ telemetryMessage: "init from dash occupied destination" }
 				);
 			}
-
-			await writeFile(
-				path.join(creationDir, "wrangler.jsonc"),
-				JSON.stringify(config, null, 2)
-			);
-		} else {
-			logger.log(`🌀 Running ${replacementC3Command}...`);
-
-			// if telemetry is disabled in wrangler, prevent c3 from sending metrics too
-			const metricsConfig = readMetricsConfig();
-			try {
-				const childProcess = x(packageManager.type, c3Arguments, {
-					nodeOptions: {
-						// Note: we need to pipe stdout and stderr otherwise tinyexec won't
-						//       capture those on the command's error, but we want it to so
-						//       that they are attached to the error Sentry receives
-						stdio: ["inherit", "pipe", "pipe"],
-						...(metricsConfig.permission?.enabled === false && {
-							env: { CREATE_CLOUDFLARE_TELEMETRY_DISABLED: "1" },
-						}),
-					},
-					throwOnError: true,
-					nodePath: false,
-				});
-				childProcess.process?.stdout?.pipe(process.stdout);
-				childProcess.process?.stderr?.pipe(process.stderr);
-				const { exitCode } = await childProcess;
-				// `throwOnError` only covers non-zero exit codes, so a process that
-				// was terminated by a signal would otherwise look like a success.
-				if (exitCode === undefined) {
-					throw new Error(
-						`${replacementC3Command} was terminated by ${childProcess.process?.signalCode ?? "a signal"}`
-					);
-				}
-			} catch (e: unknown) {
-				if (e instanceof NonZeroExitError) {
-					// C3 has already streamed its output to the terminal, so keep it out
-					// of the message: a stable message is what lets Sentry group these
-					// failures together. The captured output rides along on the cause,
-					// which is what Sentry reports, allowing us to better monitor C3
-					// errors.
-					throw new Error(
-						`${replacementC3Command} failed with exit code ${e.exitCode ?? "unknown"}`,
-						{ cause: e }
-					);
-				}
-				throw e;
-			}
 		}
+
+		await mkdir(path.join(creationDir, "src"));
+
+		config.main = `src/${config.main}`;
+		config.name = args.fromDash;
+
+		// writeFile in small batches (of 10) to not exhaust system file descriptors
+		for (const files of createBatches(modules, 10)) {
+			await Promise.all(
+				files.map(async (file) => {
+					const filepath = path.join(creationDir, `./src/${file.name}`);
+					const directory = dirname(filepath);
+
+					await mkdir(directory, { recursive: true });
+					await writeFile(filepath, file.stream() as ReadableStream, {
+						flag: "wx",
+					});
+				})
+			);
+		}
+
+		await writeFile(
+			path.join(creationDir, "wrangler.jsonc"),
+			JSON.stringify(config, null, 2),
+			{ flag: "wx" }
+		);
 	},
 });
 
-function isNpm(packageManager: PackageManager) {
-	return packageManager.type === "npm";
+async function importWithC3(workerName: string, yes: boolean) {
+	let packageManager = await getPackageManager();
+	if (packageManager.type === "yarn") {
+		const { stdout: version } = await x("yarn", ["--version"], {
+			nodePath: false,
+		});
+		if (version.trim().startsWith("1.")) {
+			packageManager = NpmPackageManager;
+		}
+	}
+
+	const [command, ...runnerArgs] = packageManager.dlx;
+	const commandArgs = [
+		...runnerArgs,
+		...(packageManager.type === "npm" ? [...(yes ? ["-y"] : []), "--"] : []),
+		"create-cloudflare@^2",
+	];
+	const displayCommand = `\`${[command, ...commandArgs].join(" ")}\``;
+	logger.log(`🌀 Running ${displayCommand} to download an existing Worker...`);
+
+	try {
+		const childProcess = x(
+			command,
+			[
+				...commandArgs,
+				workerName,
+				"--existing-script",
+				workerName,
+				"--no-auto-update",
+				...(yes ? ["--wrangler-defaults"] : []),
+			],
+			{
+				nodeOptions: {
+					stdio: ["inherit", "pipe", "pipe"],
+					...(readMetricsConfig().permission?.enabled === false && {
+						env: { CREATE_CLOUDFLARE_TELEMETRY_DISABLED: "1" },
+					}),
+				},
+				throwOnError: true,
+				nodePath: false,
+			}
+		);
+		childProcess.process?.stdout?.pipe(process.stdout);
+		childProcess.process?.stderr?.pipe(process.stderr);
+		const { exitCode } = await childProcess;
+		if (exitCode === undefined) {
+			throw new Error(
+				`${displayCommand} was terminated by ${childProcess.process?.signalCode ?? "a signal"}`
+			);
+		}
+	} catch (error) {
+		if (error instanceof NonZeroExitError) {
+			throw new Error(
+				`${displayCommand} failed with exit code ${error.exitCode ?? "unknown"}`,
+				{ cause: error }
+			);
+		}
+		throw error;
+	}
 }
 
 export async function downloadWorker(accountId: string, workerName: string) {
