@@ -10,12 +10,12 @@ export const tunnelListCommand = createCommand({
 	},
 	args: {},
 	behaviour: { printBanner: false, printResourceLocation: false },
-	async handler(args, { config, logger, sdk }) {
+	async handler(_, { config, logger }) {
 		const accountId = await requireAuth(config);
 
 		logger.log(`Listing Cloudflare Tunnels`);
 
-		const tunnels = await listTunnels(sdk, accountId);
+		const tunnels = await listTunnels(config, accountId);
 
 		if (tunnels.length === 0) {
 			logger.log("No tunnels found.");

@@ -2,11 +2,7 @@ import { COMPLIANCE_REGION_CONFIG_UNKNOWN } from "@cloudflare/workers-utils";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, it, vi } from "vitest";
 import { fetchListResult, fetchResult } from "../cfetch";
-import {
-	createCloudflareClient,
-	fetchKVGetValue,
-	fetchR2Objects,
-} from "../cfetch/internal";
+import { fetchKVGetValue, fetchR2Objects } from "../cfetch/internal";
 import { logger } from "../logger";
 import { mockApiToken } from "./helpers/mock-account-id";
 import { mockConsoleMethods } from "./helpers/mock-console";
@@ -21,7 +17,7 @@ describe("custom API headers", () => {
 	});
 
 	it.for([undefined, "true", "false"])(
-		"always applies the API and SDK header allowlist with sanitization=%s",
+		"always applies the API header allowlist with sanitization=%s",
 		async (sanitize, { expect }) => {
 			vi.stubEnv("WRANGLER_LOG", "debug");
 			vi.stubEnv("WRANGLER_LOG_SANITIZE", sanitize);
@@ -58,14 +54,11 @@ describe("custom API headers", () => {
 			await fetchResult(COMPLIANCE_REGION_CONFIG_UNKNOWN, "/accounts", {
 				headers: { "X-CUSTOM-HEADER": "request-secret" },
 			});
-			await createCloudflareClient(
-				COMPLIANCE_REGION_CONFIG_UNKNOWN
-			).accounts.list();
-			expect(requests).toBe(2);
+			expect(requests).toBe(1);
 			const headerDiagnostics = diagnostics.mock.calls.filter(
 				([label]) => label === "HEADERS:"
 			);
-			expect(headerDiagnostics).toHaveLength(4);
+			expect(headerDiagnostics).toHaveLength(2);
 			for (const [, headers] of headerDiagnostics) {
 				expect(headers).toContain('"x-auth-key": "[REDACTED]"');
 				expect(headers).toContain('"authorization": "[REDACTED]"');
@@ -126,7 +119,7 @@ describe("custom API headers", () => {
 		expect(JSON.stringify(debug.mock.calls)).toContain("[REDACTED]");
 	});
 
-	it("overrides authentication on API, SDK, and raw requests", async ({
+	it("overrides authentication on JSON and raw API requests", async ({
 		expect,
 	}) => {
 		const custom = {
@@ -151,15 +144,12 @@ describe("custom API headers", () => {
 			})
 		);
 		await fetchResult(COMPLIANCE_REGION_CONFIG_UNKNOWN, "/accounts");
-		await createCloudflareClient(
-			COMPLIANCE_REGION_CONFIG_UNKNOWN
-		).accounts.list();
 		await fetchKVGetValue(COMPLIANCE_REGION_CONFIG_UNKNOWN, "id", "ns", "key");
 		await fetchR2Objects(
 			COMPLIANCE_REGION_CONFIG_UNKNOWN,
 			"/accounts/id/r2/buckets/test/objects/key"
 		);
-		expect(requests).toBe(4);
+		expect(requests).toBe(3);
 	});
 
 	it("adds headers on every page", async ({ expect }) => {
@@ -181,30 +171,6 @@ describe("custom API headers", () => {
 				"/accounts/id/workers/scripts"
 			)
 		).toEqual([1, 2]);
-		expect(requests).toBe(2);
-	});
-
-	it("adds headers to SDK requests, including retries", async ({ expect }) => {
-		let requests = 0;
-		msw.use(
-			http.get("*/accounts", ({ request }) => {
-				requests++;
-				expect(request.headers.get("x-custom-header")).toBe("value");
-				return requests === 1
-					? new HttpResponse(null, {
-							status: 503,
-							headers: { "retry-after-ms": "1" },
-						})
-					: HttpResponse.json({
-							success: true,
-							result: [],
-							result_info: { page: 1, total_pages: 1 },
-						});
-			})
-		);
-		await createCloudflareClient(
-			COMPLIANCE_REGION_CONFIG_UNKNOWN
-		).accounts.list();
 		expect(requests).toBe(2);
 	});
 

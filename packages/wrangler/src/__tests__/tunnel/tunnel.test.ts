@@ -44,7 +44,6 @@ const defaultTunnel: CloudflareTunnel = {
 	status: "healthy",
 	created_at: "2024-01-15T10:30:00Z",
 	tun_type: "cfd_tunnel",
-	account_tag: "some-account-id",
 };
 
 const secondTunnel: CloudflareTunnel = {
@@ -53,7 +52,6 @@ const secondTunnel: CloudflareTunnel = {
 	status: "inactive",
 	created_at: "2024-01-10T15:45:00Z",
 	tun_type: "cfd_tunnel",
-	account_tag: "some-account-id",
 };
 
 describe("tunnel help", () => {
@@ -343,6 +341,28 @@ describe("tunnel commands", () => {
 	});
 
 	describe("tunnel run", () => {
+		it("fetches the tunnel token for a tunnel ID", async ({ expect }) => {
+			const { spawnCloudflared } = await import("@cloudflare/workers-utils");
+			msw.use(
+				http.get(
+					`*/accounts/some-account-id/cfd_tunnel/${defaultTunnel.id}/token`,
+					({ request }) => {
+						expect(request.headers.get("authorization")).toBe(
+							"Bearer some-api-token"
+						);
+						return HttpResponse.json(createFetchResult("TEST_TOKEN"));
+					},
+					{ once: true }
+				)
+			);
+			await runWrangler(`tunnel run ${defaultTunnel.id}`);
+
+			expect(spawnCloudflared).toHaveBeenCalledWith(
+				expect.any(Array),
+				expect.objectContaining({ env: { TUNNEL_TOKEN: "TEST_TOKEN" } })
+			);
+		});
+
 		it("should pass token via TUNNEL_TOKEN env var, not CLI args", async ({
 			expect,
 		}) => {
@@ -403,10 +423,8 @@ function mockTunnelList(tunnels: CloudflareTunnel[]) {
 		http.get("*/accounts/:accountId/cfd_tunnel", ({ request }) => {
 			const url = new URL(request.url);
 			const page = Number(url.searchParams.get("page") || 1);
-			const perPage = Number(url.searchParams.get("per_page") || 20);
-
-			// Return tunnels on first page, empty on subsequent pages
-			const result = page === 1 ? tunnels : [];
+			const perPage = 1;
+			const result = tunnels.slice((page - 1) * perPage, page * perPage);
 
 			return HttpResponse.json(
 				createFetchResult(result, true, [], [], {

@@ -47,7 +47,8 @@ type KvArgs = {
 export async function createKVNamespace(
 	complianceConfig: ComplianceConfig,
 	accountId: string,
-	title: string
+	title: string,
+	{ jurisdiction, mode }: { jurisdiction?: string; mode?: string } = {}
 ): Promise<string> {
 	const response = await fetchResult<{ id: string }>(
 		complianceConfig,
@@ -59,6 +60,8 @@ export async function createKVNamespace(
 			},
 			body: JSON.stringify({
 				title,
+				jurisdiction,
+				mode,
 			}),
 		}
 	);

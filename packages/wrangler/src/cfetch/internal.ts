@@ -7,12 +7,10 @@ import {
 	getCloudflareApiBaseUrl,
 	parseRetryAfterMs,
 	performApiFetchBase,
-	sanitizeHeaders,
 	UserError,
 } from "@cloudflare/workers-utils";
 import { fetch } from "@cloudflare/workers-utils/http-transport";
-import Cloudflare from "cloudflare";
-import { FormData, Headers, Request, Response } from "undici";
+import { Headers, Response } from "undici";
 import { version as wranglerVersion } from "../../package.json";
 import { logger } from "../logger";
 import { loginOrRefreshIfRequired, requireApiToken } from "../user";
@@ -22,76 +20,7 @@ import type {
 	Message,
 } from "@cloudflare/workers-utils";
 import type { URLSearchParams } from "node:url";
-import type { HeadersInit, RequestInfo, RequestInit } from "undici";
-
-async function logRequest(request: Request, init?: RequestInit) {
-	logger.debug(`-- START CF API REQUEST: ${request.method} ${request.url}`);
-	logger.debugWithSanitization(
-		"HEADERS:",
-		JSON.stringify(sanitizeHeaders(request.headers), null, 2)
-	);
-
-	logger.debugWithSanitization(
-		"INIT:",
-		JSON.stringify(
-			{ ...init, headers: sanitizeHeaders(new Headers(init?.headers)) },
-			null,
-			2
-		)
-	);
-	if (request.body instanceof FormData) {
-		logger.debugWithSanitization(
-			"BODY:",
-			await new Response(request.body).text(),
-			null,
-			2
-		);
-	}
-	logger.debug("-- END CF API REQUEST");
-}
-
-async function logResponse(response: Response) {
-	const jsonText = await response.clone().text();
-	logger.debug(
-		"-- START CF API RESPONSE:",
-		response.statusText,
-		response.status
-	);
-	logger.debugWithSanitization(
-		"HEADERS:",
-		JSON.stringify(sanitizeHeaders(response.headers), null, 2)
-	);
-	logger.debugWithSanitization("RESPONSE:", jsonText);
-	logger.debug("-- END CF API RESPONSE");
-}
-/**
- * This function constructs an instance of the `Cloudflare` SDK client,
- * with a custom fetcher that uses `fetchInternal`.
- */
-export function createCloudflareClient(complianceConfig: ComplianceConfig) {
-	return new Cloudflare({
-		fetch: async (url: RequestInfo, init?: RequestInit): Promise<Response> => {
-			const request = new Request(url, { ...init, duplex: "half" });
-			await requireLoggedIn(complianceConfig);
-			const apiToken = requireApiToken();
-
-			addAuthorizationHeader(
-				request.headers,
-				apiToken,
-				/* The CF SDK will inject `Bearer dummy` */ true
-			);
-			addUserAgent(request.headers);
-			addCustomApiHeaders(request.headers);
-
-			await logRequest(request, init);
-
-			const response = await fetch(request, { dispatcher: init?.dispatcher });
-			await logResponse(response);
-			return response;
-		},
-		baseURL: getCloudflareApiBaseUrl(complianceConfig),
-	});
-}
+import type { HeadersInit, RequestInit } from "undici";
 
 /*
  * performApiFetch does everything required to make a CF API request,

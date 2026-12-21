@@ -3,6 +3,7 @@ import { Blob } from "node:buffer";
 import { arrayBuffer } from "node:stream/consumers";
 import { StringDecoder } from "node:string_decoder";
 import {
+	APIError,
 	CommandLineArgsError,
 	parseJSON,
 	readFileSync,
@@ -10,7 +11,6 @@ import {
 	UserError,
 } from "@cloudflare/workers-utils";
 import chalk from "chalk";
-import { Cloudflare } from "cloudflare";
 import dedent from "ts-dedent";
 import { readConfig } from "../config";
 import { demandOneOfOption } from "../core";
@@ -27,6 +27,7 @@ import { getValidBindingName } from "../utils/getValidBindingName";
 import { isLocal, printResourceLocation } from "../utils/is-local";
 import {
 	BATCH_MAX_ERRORS_WARNINGS,
+	createKVNamespace,
 	deleteKVBulkKeyValue,
 	deleteKVKeyValue,
 	deleteKVNamespace,
@@ -114,7 +115,7 @@ export const kvNamespaceCreateCommand = createCommand({
 		...sharedResourceCreationArgs,
 	},
 	positionalArgs: ["namespace"],
-	async handler(args, { sdk }) {
+	async handler(args) {
 		const config = readConfig(args);
 		const environment = args.env ? `${args.env}-` : "";
 		const preview = args.preview ? "_preview" : "";
@@ -132,22 +133,12 @@ export const kvNamespaceCreateCommand = createCommand({
 
 		let namespaceId: string;
 		try {
-			const createParams: Cloudflare.KV.Namespaces.NamespaceCreateParams & {
-				jurisdiction?: string;
-				mode?: string;
-			} = {
-				account_id: accountId,
-				title,
+			namespaceId = await createKVNamespace(config, accountId, title, {
 				jurisdiction,
 				mode,
-			};
-			const result = await sdk.kv.namespaces.create(createParams);
-			namespaceId = result.id;
+			});
 		} catch (e) {
-			if (
-				e instanceof Cloudflare.APIError &&
-				e.errors.some((err) => err.code === 10014)
-			) {
+			if (e instanceof APIError && e.code === 10014) {
 				throw new UserError(
 					dedent`
 					A KV namespace with the title "${title}" already exists.
@@ -200,19 +191,9 @@ export const kvNamespaceListCommand = createCommand({
 		printBanner: false,
 		printResourceLocation: false,
 	},
-	async handler(_, { config, sdk }) {
+	async handler(_, { config }) {
 		const accountId = await requireAuth(config);
-
-		const allNamespaces = [];
-
-		for await (const namespace of sdk.kv.namespaces.list({
-			account_id: accountId,
-			per_page: 1000,
-			order: "title",
-			direction: "asc",
-		})) {
-			allNamespaces.push(namespace);
-		}
+		const allNamespaces = await listKVNamespaces(config, accountId);
 
 		logger.log(JSON.stringify(allNamespaces, null, "  "));
 		metrics.sendMetricsEvent("list kv namespaces", {

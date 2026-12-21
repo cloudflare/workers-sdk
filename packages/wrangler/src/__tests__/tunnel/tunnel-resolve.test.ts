@@ -2,11 +2,12 @@ import {
 	APIError,
 	resolveNamedTunnel as resolveNamedTunnelWithCredentials,
 } from "@cloudflare/workers-utils";
+import { http, HttpResponse } from "msw";
 import { describe, it, vi } from "vitest";
 import { resolveNamedTunnel, resolveTunnelId } from "../../tunnel/client";
 import * as user from "../../user";
 import { mockApiToken } from "../helpers/mock-account-id";
-import type Cloudflare from "cloudflare";
+import { createFetchResult, msw } from "../helpers/msw";
 
 vi.mock("@cloudflare/workers-utils", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@cloudflare/workers-utils")>()),
@@ -17,45 +18,33 @@ describe("resolveTunnelId", () => {
 	mockApiToken();
 
 	it("returns UUID input without calling API", async ({ expect }) => {
-		const sdk = {
-			zeroTrust: {
-				tunnels: {
-					cloudflared: {
-						list() {
-							throw new Error("should not be called");
-						},
-					},
-				},
-			},
-		} as unknown as Cloudflare;
-
 		await expect(
-			resolveTunnelId(sdk, "account", "f70ff985-a4ef-4643-bbbc-4a0ed4fc8415")
+			resolveTunnelId({}, "account", "f70ff985-a4ef-4643-bbbc-4a0ed4fc8415")
 		).resolves.toBe("f70ff985-a4ef-4643-bbbc-4a0ed4fc8415");
 	});
 
-	it("resolves a unique tunnel name via SDK list", async ({ expect }) => {
-		const sdk = {
-			zeroTrust: {
-				tunnels: {
-					cloudflared: {
-						list({ name }: { name?: string }) {
-							expect(name).toBe("my-tunnel");
-							return [
-								{
-									id: "11111111-1111-4111-8111-111111111111",
-									name: "my-tunnel",
-								},
-							];
-						},
-					},
-				},
-			},
-		} as unknown as Cloudflare;
-
-		await expect(resolveTunnelId(sdk, "account", "my-tunnel")).resolves.toBe(
-			"11111111-1111-4111-8111-111111111111"
+	it("looks up a tunnel by name and excludes deleted tunnels", async ({
+		expect,
+	}) => {
+		const id = "11111111-1111-4111-8111-111111111111";
+		const name = "my-tunnel";
+		msw.use(
+			http.get("*/accounts/account/cfd_tunnel", ({ request }) => {
+				const { searchParams } = new URL(request.url);
+				expect(searchParams.get("name")).toBe(name);
+				expect(searchParams.get("is_deleted")).toBe("false");
+				return HttpResponse.json(
+					createFetchResult([{ id, name }], true, [], [], {
+						page: 1,
+						per_page: 20,
+						count: 1,
+						total_count: 1,
+					})
+				);
+			})
 		);
+
+		await expect(resolveTunnelId({}, "account", name)).resolves.toBe(id);
 	});
 
 	it("resolves a named tunnel target from matching ingress rules", async ({
