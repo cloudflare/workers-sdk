@@ -82,6 +82,52 @@ describe("openInBrowser", () => {
 		);
 	});
 
+	it("logs a warning and the URL when open() rejects with null", async ({
+		expect,
+	}) => {
+		// A `null` rejection carries no `code`; the handler must still
+		// degrade to the warn-and-print-URL fallback instead of throwing
+		// while inspecting the error value.
+		mockOpen.mockRejectedValue(null);
+
+		await expect(
+			openInBrowser("https://example.com", logger)
+		).resolves.toBeUndefined();
+		expect(logger.warn).toHaveBeenCalledWith(
+			expect.stringContaining("Failed to open a browser automatically")
+		);
+		expect(logger.warn).toHaveBeenCalledWith(
+			expect.stringContaining("https://example.com")
+		);
+		expect(logger.warn).not.toHaveBeenCalledWith(
+			expect.stringContaining("xdg-utils")
+		);
+		expect(logger.debug).toHaveBeenCalledWith(
+			expect.stringContaining("null")
+		);
+	});
+
+	it("logs a warning and the URL when open() throws null synchronously", async ({
+		expect,
+	}) => {
+		mockOpen.mockImplementation(() => {
+			throw null;
+		});
+
+		await expect(
+			openInBrowser("https://example.com", logger)
+		).resolves.toBeUndefined();
+		expect(logger.warn).toHaveBeenCalledWith(
+			expect.stringContaining("Failed to open a browser automatically")
+		);
+		expect(logger.warn).toHaveBeenCalledWith(
+			expect.stringContaining("https://example.com")
+		);
+		expect(logger.warn).not.toHaveBeenCalledWith(
+			expect.stringContaining("xdg-utils")
+		);
+	});
+
 	it("logs a warning and the URL when open() throws synchronously", async ({
 		expect,
 	}) => {
