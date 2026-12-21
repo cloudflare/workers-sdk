@@ -78,7 +78,7 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
 ### Wrangler Autoconfig E2E tests (e2e-autoconfig.yml)
 
 - Triggers
-  - PRs that change Wrangler, Autoconfig, or related dependencies and workflow files.
+  - All PRs, regardless of which files changed.
   - PRs in the merge queue, or a manual workflow dispatch.
 - Actions
   - Runs the [framework starter suite](../../packages/wrangler/e2e/README.md#framework-autoconfig) in three shards without Cloudflare API credentials.
