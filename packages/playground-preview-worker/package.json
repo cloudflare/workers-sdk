@@ -1,6 +1,6 @@
 {
 	"name": "@cloudflare/playground-preview-worker",
-	"version": "0.4.1",
+	"version": "0.4.2",
 	"private": true,
 	"type": "module",
 	"scripts": {
@@ -11,9 +11,17 @@
 		"test:ci": "vitest run"
 	},
 	"devDependencies": {
+		"@cloudflare/kumo": "^1.18.0",
 		"@cloudflare/vite-plugin": "workspace:*",
 		"@cloudflare/workers-types": "catalog:default",
+		"@phosphor-icons/react": "^2.1.10",
+		"@tailwindcss/vite": "^4.2.1",
+		"@types/react": "^19.2.0",
+		"@types/react-dom": "^19.2.0",
 		"cf": "catalog:default",
+		"react": "^19.2.0",
+		"react-dom": "^19.2.0",
+		"tailwindcss": "^4.0.15",
 		"vite": "catalog:default"
 	},
 	"volta": {

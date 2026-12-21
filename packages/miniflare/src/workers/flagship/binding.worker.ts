@@ -201,6 +201,9 @@ export class FlagshipBinding extends WorkerEntrypoint<Env, Props> {
 		expectedType: FlagType,
 		context?: EvaluationContext
 	): Promise<EvaluationDetails<T>> {
+		if (defaultValue === undefined) {
+			throw new Error("defaultValue is required");
+		}
 		const failure = (
 			errorCode: ErrorCode,
 			errorMessage: string
@@ -224,6 +227,14 @@ export class FlagshipBinding extends WorkerEntrypoint<Env, Props> {
 		}
 
 		const metadata = result.metadata ? { metadata: result.metadata } : {};
+		if (result.reason === "DISABLED") {
+			return {
+				flagKey,
+				value: defaultValue,
+				reason: "DISABLED",
+				...metadata,
+			};
+		}
 		if (!matchesType(result.value, expectedType)) {
 			return {
 				...failure(
@@ -249,7 +260,10 @@ export class FlagshipBinding extends WorkerEntrypoint<Env, Props> {
 		context?: EvaluationContext
 	): Promise<unknown> {
 		try {
-			return (await this.#evaluate(flagKey, context ?? {})).value;
+			const result = await this.#evaluate(flagKey, context ?? {});
+			return result.reason === "DISABLED" && defaultValue !== undefined
+				? defaultValue
+				: result.value;
 		} catch (error) {
 			if (errorCodeFor(error) !== undefined && defaultValue !== undefined) {
 				return defaultValue;

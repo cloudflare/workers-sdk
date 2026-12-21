@@ -1,5 +1,20 @@
 # @cloudflare/vite-plugin
 
+## 2.2.1
+
+### Patch Changes
+
+- [#17786](https://github.com/cloudflare/workers-sdk/pull/17786) [`3bdbd5a`](https://github.com/cloudflare/workers-sdk/commit/3bdbd5ad0e7918c0761dab8abec2fe9f8687bf3a) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-17
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17718](https://github.com/cloudflare/workers-sdk/pull/17718) [`8f8a9e2`](https://github.com/cloudflare/workers-sdk/commit/8f8a9e26f5d3aed1b07def2c35a12fa00e838c13) Thanks [@hyfdev](https://github.com/hyfdev)! - Stop restarting the dev server when files imported with `?raw` or `?url` in a Worker change
+- Updated dependencies [[`3bdbd5a`](https://github.com/cloudflare/workers-sdk/commit/3bdbd5ad0e7918c0761dab8abec2fe9f8687bf3a), [`3bdbd5a`](https://github.com/cloudflare/workers-sdk/commit/3bdbd5ad0e7918c0761dab8abec2fe9f8687bf3a), [`f11045e`](https://github.com/cloudflare/workers-sdk/commit/f11045e23de2710f9dcd5ac5c33cca600585d3b4), [`8bad1d5`](https://github.com/cloudflare/workers-sdk/commit/8bad1d5d2c47e824095dc6121e0224e6aa922ea0)]:
+  - @cloudflare/build-output-utils@1.0.5
+  - @cloudflare/config@1.3.1
+  - @cloudflare/runtime-types@1.0.7
+  - miniflare@5.20261217.0
+
 ## 2.2.0
 
 ### Minor Changes

@@ -1,5 +1,23 @@
 # @cloudflare/autoconfig
 
+## 0.22.0
+
+### Minor Changes
+
+- [#17742](https://github.com/cloudflare/workers-sdk/pull/17742) [`dd0b70d`](https://github.com/cloudflare/workers-sdk/commit/dd0b70ddf5c5116996b5fc9e639fcb29863c1200) Thanks [@petebacondarwin](https://github.com/petebacondarwin)! - Support client-rendered Angular CLI applications in `cf`
+  
+  Use `ng serve` for development and `ng build` to produce static assets with single-page application routing. Detect the browser output directory from `angular.json` without changing the Angular project or running Wrangler's server setup.
+
+### Patch Changes
+
+- [#17786](https://github.com/cloudflare/workers-sdk/pull/17786) [`3bdbd5a`](https://github.com/cloudflare/workers-sdk/commit/3bdbd5ad0e7918c0761dab8abec2fe9f8687bf3a) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-17
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+- Updated dependencies [[`3bdbd5a`](https://github.com/cloudflare/workers-sdk/commit/3bdbd5ad0e7918c0761dab8abec2fe9f8687bf3a)]:
+  - @cloudflare/workers-utils@0.67.1
+  - @cloudflare/cli-shared-helpers@0.4.9
+  - @cloudflare/config@1.3.1
+
 ## 0.21.1
 
 ### Patch Changes

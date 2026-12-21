@@ -1,5 +1,19 @@
 # @cloudflare/vitest-plugin
 
+## 1.13.1
+
+### Patch Changes
+
+- [#17786](https://github.com/cloudflare/workers-sdk/pull/17786) [`3bdbd5a`](https://github.com/cloudflare/workers-sdk/commit/3bdbd5ad0e7918c0761dab8abec2fe9f8687bf3a) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-17
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17562](https://github.com/cloudflare/workers-sdk/pull/17562) [`bc9cf71`](https://github.com/cloudflare/workers-sdk/commit/bc9cf71d0cdc722ebf56f820b83e8abead4ebc93) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Fix the Workers runtime exiting before the next test file when a large Worker is loaded through `cloudflare:test`
+  
+  When tests imported `cloudflare:test`, directly or through a setup file, and one worker ran several test files in a row, such as with `--maxWorkers=1`, later files failed with "Worker exited unexpectedly" if the Worker's `main` module graph was large. The pool sent every module a file needed as one message, which could exceed the runtime's 32 MiB WebSocket message limit. The pool now sends only part of that code at once, and the rest is fetched module by module.
+- Updated dependencies [[`3bdbd5a`](https://github.com/cloudflare/workers-sdk/commit/3bdbd5ad0e7918c0761dab8abec2fe9f8687bf3a), [`3bdbd5a`](https://github.com/cloudflare/workers-sdk/commit/3bdbd5ad0e7918c0761dab8abec2fe9f8687bf3a), [`f11045e`](https://github.com/cloudflare/workers-sdk/commit/f11045e23de2710f9dcd5ac5c33cca600585d3b4), [`8bad1d5`](https://github.com/cloudflare/workers-sdk/commit/8bad1d5d2c47e824095dc6121e0224e6aa922ea0)]:
+  - miniflare@5.20261217.0
+
 ## 1.13.0
 
 ### Minor Changes

@@ -1,5 +1,43 @@
 # miniflare
 
+## 5.20261217.0
+
+### Patch Changes
+
+- [#17786](https://github.com/cloudflare/workers-sdk/pull/17786) [`3bdbd5a`](https://github.com/cloudflare/workers-sdk/commit/3bdbd5ad0e7918c0761dab8abec2fe9f8687bf3a) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-17
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17786](https://github.com/cloudflare/workers-sdk/pull/17786) [`3bdbd5a`](https://github.com/cloudflare/workers-sdk/commit/3bdbd5ad0e7918c0761dab8abec2fe9f8687bf3a) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency                | From         | To           |
+  | ------------------------- | ------------ | ------------ |
+  | @cloudflare/workers-types | 5.20261216.1 | 5.20261217.1 |
+  | workerd                   | 1.20261216.1 | 1.20261217.1 |
+  
+  Keep remote TCP tunnels closing cleanly after the target sends EOF by letting the proxy relay manage socket teardown.
+
+- [#17546](https://github.com/cloudflare/workers-sdk/pull/17546) [`f11045e`](https://github.com/cloudflare/workers-sdk/commit/f11045e23de2710f9dcd5ac5c33cca600585d3b4) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Fix `dispatchFetch()` responses whose `Content-Encoding` and `Content-Length` didn't match their body
+  
+  `Miniflare#dispatchFetch()` decodes compressed response bodies and moves their `Content-Encoding` header to `MF-Content-Encoding`. Previously it did this for every response, so a body in an encoding it can't decode, such as `compress` or a dictionary-compressed `dcz`, came back still compressed with no `Content-Encoding`, and a `HEAD` or `304` response lost its `Content-Encoding` although it has no body to decode. It also kept the `Content-Length` of the compressed bytes on a body it had decoded. Now only a decoded body has its `Content-Encoding` moved to `MF-Content-Encoding` and its `Content-Length` removed; other responses keep their headers, so callers like the Vite plugin pass them on intact. WebSocket upgrades are unchanged.
+
+- [#17783](https://github.com/cloudflare/workers-sdk/pull/17783) [`8bad1d5`](https://github.com/cloudflare/workers-sdk/commit/8bad1d5d2c47e824095dc6121e0224e6aa922ea0) Thanks [@IgorMinar](https://github.com/IgorMinar)! - Ask origins only for content codings a Worker's `fetch()` can decode
+  
+  When a Worker requested `zstd`, Miniflare forwarded it to the origin, and `response.text()` could return compressed bytes instead of text. For ordinary subrequests, Miniflare now negotiates `gzip` over HTTP and `gzip, br` over HTTPS when the Worker enables Brotli, like the production proxy. It retains a supported `Content-Encoding` when the Worker explicitly accepts it; otherwise the Worker receives the decoded body without that header.
+  
+  ```js
+  const response = await fetch("https://example.com", {
+  	headers: { "Accept-Encoding": "zstd" },
+  });
+  await response.text(); // the decoded html
+  ```
+  
+  Local dev proxy requests keep the original header. HTTPS `GET` range requests also keep it when the Worker enables Brotli, matching the uncached production path.
+  
+  As in production, Miniflare decodes unaccepted gzip and Brotli responses even when the origin capitalizes `Content-Encoding`, and leaves explicitly accepted uppercase encodings and their bytes intact. It does not rewrite the encoding or offsets of a `206` response; reading a partial gzip stream can still fail to decompress, as it does in production.
+
 ## 5.20261216.0
 
 ### Minor Changes
