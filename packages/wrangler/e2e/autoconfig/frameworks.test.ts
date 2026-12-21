@@ -151,6 +151,12 @@ describe.concurrent("wrangler setup on framework starters", () => {
 			project,
 			env
 		);
+		if (framework.usesAstroAdapter) {
+			expect(findWranglerConfig(project)).toBeUndefined();
+			expect(
+				await readFile(join(project, "astro.config.mjs"), "utf8")
+			).toContain("@astrojs/cloudflare");
+		}
 		if (framework.vitePlugin && pm === "pnpm") {
 			const workspace = await readFile(
 				join(project, "pnpm-workspace.yaml"),
@@ -192,7 +198,7 @@ describe.concurrent("wrangler setup on framework starters", () => {
 			);
 		}
 
-		if (runDeployTests) {
+		if (runDeployTests && !framework.usesAstroAdapter) {
 			onTestFinished(async () => {
 				await run(
 					pm,
@@ -253,7 +259,8 @@ describe.concurrent("wrangler setup on framework starters", () => {
 			env,
 			preview.path,
 			preview.text,
-			preview.args
+			preview.args,
+			framework.usesAstroAdapter ? "astro" : undefined
 		);
 	});
 });
@@ -334,15 +341,16 @@ async function verifyRoute(
 	env: NodeJS.ProcessEnv,
 	path: string,
 	text: string,
-	args: string[] = []
+	args: string[] = [],
+	cli?: string
 ) {
 	const port = await getPort();
 	const command = new LongLivedCommand(
 		[
 			pm,
-			"run",
+			...(cli ? ["exec", ...(pm === "npm" ? ["--"] : []), cli] : ["run"]),
 			script,
-			...(pm === "npm" ? ["--"] : []),
+			...(!cli && pm === "npm" ? ["--"] : []),
 			...args,
 			"--port",
 			String(port),
@@ -392,6 +400,12 @@ async function verifyRoute(
 	}
 }
 
+function findWranglerConfig(project: string) {
+	return ["wrangler.jsonc", "wrangler.json", "wrangler.toml"].find((filename) =>
+		existsSync(join(project, filename))
+	);
+}
+
 async function addPreviewFixture(framework: string, project: string) {
 	const files = {
 		SvelteKit: {
@@ -410,14 +424,12 @@ async function addPreviewFixture(framework: string, project: string) {
 	const fixture =
 		framework === "SvelteKit"
 			? files.SvelteKit
-			: framework === "Astro"
+			: framework === "Astro 5"
 				? files.Astro
 				: framework.startsWith("Nuxt ")
 					? files.Nuxt
 					: undefined;
-	const filename = ["wrangler.jsonc", "wrangler.json", "wrangler.toml"].find(
-		(candidate) => existsSync(join(project, candidate))
-	);
+	const filename = findWranglerConfig(project);
 	if (filename) {
 		const path = join(project, filename);
 		const source = await readFile(path, "utf8");

@@ -45,7 +45,9 @@ The npm package versions used by the starters are pinned in
 [`autoconfig/package.json`](./autoconfig/package.json) and updated by Dependabot.
 This manifest is not a workspace package; the tests fetch the generators on demand.
 The SolidStart Git template revision is maintained separately in `frameworks.ts`.
-The Astro template stays on Astro 5 to exercise the legacy configuration path.
+Astro 5 exercises the legacy configuration and bindings. The separate Astro
+(latest) case uses the current starter and checks the adapter with `astro build`
+and `astro preview`, without a root Wrangler configuration file or live deployment.
 
 The Nuxt UI and Next.js starters disable remote fonts and Cache Components,
 respectively, after setup so preview tests exercise the generated Workers

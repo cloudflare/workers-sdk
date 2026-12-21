@@ -18,6 +18,7 @@ type FrameworkCase = {
 	dev?: boolean;
 	types?: boolean;
 	vitePlugin?: boolean;
+	usesAstroAdapter?: boolean;
 };
 
 export const frameworks: FrameworkCase[] = [
@@ -57,7 +58,7 @@ export const frameworks: FrameworkCase[] = [
 		page: "Dinosaurs are cool",
 	},
 	{
-		name: "Astro",
+		name: "Astro 5",
 		generator: [
 			"create-astro",
 			"{project}",
@@ -225,5 +226,21 @@ export const frameworks: FrameworkCase[] = [
 		name: "Waku",
 		generator: ["create-waku", "--project-name", "{project}"],
 		page: "Waku",
+	},
+	{
+		name: "Astro (latest)",
+		generator: [
+			"create-astro",
+			"{project}",
+			"--skip-houston",
+			"--no-install",
+			"--no-git",
+			"--template",
+			"minimal",
+			"--yes",
+		],
+		page: "Astro",
+		build: true,
+		usesAstroAdapter: true,
 	},
 ];
