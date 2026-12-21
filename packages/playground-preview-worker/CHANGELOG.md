@@ -1,5 +1,13 @@
 # playground-preview-worker
 
+## 0.4.2
+
+### Patch Changes
+
+- [#17746](https://github.com/cloudflare/workers-sdk/pull/17746) [`70f2eda`](https://github.com/cloudflare/workers-sdk/commit/70f2eda9f659b1bf6994a78ed9c4f21f293cae28) Thanks [@NuroDev](https://github.com/NuroDev)! - Restyle the Workers Playground landing page with Kumo
+  
+  Rebuild the landing page with Cloudflare's Kumo design system components and tokens, keeping the existing layout and content. The page now follows the system light or dark colour scheme.
+
 ## 0.4.1
 
 ### Patch Changes
