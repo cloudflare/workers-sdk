@@ -107,14 +107,17 @@ test("InspectorProxy: propagates bind failure through Miniflare", async ({
 	await expect(mf.dispose()).rejects.toBe(bindError);
 });
 
-test("InspectorProxy: disposing without a DevTools client raises no uncaught errors", async ({
+test("InspectorProxy: disposing without a DevTools client reports no errors", async ({
 	expect,
 }) => {
 	const uncaught: unknown[] = [];
 	const onUncaught = (error: unknown) => uncaught.push(error);
 	process.on("uncaughtException", onUncaught);
 	try {
+		// `TestLog#error()` throws, so an error logged during disposal is also
+		// raised as an uncaught exception
 		const mf = new Miniflare({
+			log: new TestLog(),
 			inspectorPort: 0,
 			workers: [
 				{
