@@ -1,5 +1,21 @@
 # @cloudflare/deploy-helpers
 
+## 0.38.0
+
+### Minor Changes
+
+- [#17740](https://github.com/cloudflare/workers-sdk/pull/17740) [`e133041`](https://github.com/cloudflare/workers-sdk/commit/e133041ddc7917ca29fbcd5bde84bc969075f93a) Thanks [@taylorlee](https://github.com/taylorlee)! - Migrate Worker metadata lookups and deletion off legacy `/workers/services/:name` endpoints
+  
+  Worker tag lookups (`WRANGLER_CI_MATCH_TAG`, Email Routing reconciliation, `wrangler versions deploy`), `wrangler init --from-dash` existence checks, and `wrangler delete` now call the documented `/workers/workers/:name` endpoints.
+  
+  `fetchWorkerConfig` and `downloadWorkerConfig` no longer accept the unused `environment` parameter and omit `&environment=` when listing `/workers/domains/records`, returning the same single-script result without the extra Worker metadata lookup.
+
+### Patch Changes
+
+- Updated dependencies [[`2a8bb63`](https://github.com/cloudflare/workers-sdk/commit/2a8bb63ff119373b3be0990eede89b595deff059), [`af7b95e`](https://github.com/cloudflare/workers-sdk/commit/af7b95e2f22e876811c3cdde9c618131ecc2e93b), [`b185b05`](https://github.com/cloudflare/workers-sdk/commit/b185b05af71e1b4d8fbcc635d6c668251b4c8a64)]:
+  - miniflare@5.20261217.1
+  - @cloudflare/workers-utils@0.67.1
+
 ## 0.37.1
 
 ### Patch Changes
