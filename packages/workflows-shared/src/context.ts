@@ -782,7 +782,7 @@ export class Context extends RpcTarget {
 					// Stop waiting for the callback once another step fails the
 					// instance, so do() rejects while run() can still handle it.
 					const fatalSignal = this.#engine.fatalStepController.signal;
-					let rejectFatal!: (reason: unknown) => void;
+					let rejectFatal: (reason: unknown) => void = () => {};
 					const fatalTask = new Promise<never>((_resolve, reject) => {
 						rejectFatal = reject;
 					});

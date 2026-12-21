@@ -224,7 +224,7 @@ it.for([
 		let attempts = 0;
 		let parallelError: unknown;
 		await runWorkflowAndAwait(id, async (_event, step) => {
-			let failed!: () => void;
+			let failed: () => void = () => {};
 			const afterFailure = new Promise<void>((resolve) => {
 				failed = resolve;
 			});
@@ -302,11 +302,11 @@ it("logs no attempt failure when another step's result can't be stored during a 
 	await runWorkflowAndAwait(id, async (_event, step) => {
 		// The parallel step fails first; its delay function waits for the
 		// other step to fail the instance.
-		let delayStarted!: () => void;
+		let delayStarted: () => void = () => {};
 		const inDelay = new Promise<void>((resolve) => {
 			delayStarted = resolve;
 		});
-		let failed!: () => void;
+		let failed: () => void = () => {};
 		const afterFailure = new Promise<void>((resolve) => {
 			failed = resolve;
 		});
