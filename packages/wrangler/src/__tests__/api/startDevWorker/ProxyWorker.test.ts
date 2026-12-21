@@ -262,7 +262,7 @@ describe("ProxyWorker html responses", () => {
 
 	async function fetchHtml(
 		liveReload: boolean,
-		body: BodyInit | null = gzippedHtml
+		body: typeof gzippedHtml | null = gzippedHtml
 	) {
 		FakeHTMLRewriter.transformed = [];
 		const userWorkerFetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
