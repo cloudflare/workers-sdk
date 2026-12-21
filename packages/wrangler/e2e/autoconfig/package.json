@@ -1,5 +1,5 @@
 {
-	"name": "wrangler-autoconfig-framework-versions",
+	"name": "@cloudflare/wrangler-autoconfig-framework-versions",
 	"private": true,
 	"description": "Dependabot-managed versions used by Wrangler's framework starter tests; not installed in the workspace.",
 	"dependencies": {
