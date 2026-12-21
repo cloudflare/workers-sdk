@@ -98,6 +98,18 @@ export const configPlugin = createPlugin("config", (ctx) => {
 				return;
 			}
 
+			// Checked here so that the build fails before it deletes the previous Build Output
+			if (
+				resolvedViteConfig.command === "build" &&
+				Object.values(resolvedViteConfig.environments).some(
+					(environment) => environment.build.watch
+				)
+			) {
+				throw new Error(
+					"`vite build --watch` isn't supported by `@cloudflare/vite-plugin` yet, because rebuilds can't keep the Build Output in sync. Use `vite dev`, or rerun `vite build`."
+				);
+			}
+
 			validateWorkerEnvironmentOptions(
 				ctx.resolvedPluginConfig,
 				ctx.resolvedViteConfig
