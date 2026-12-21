@@ -18,6 +18,7 @@ export class InspectorProxy {
 	#log: Log;
 	#workerName: string;
 	#runtimeWs: WebSocket;
+	#disposed = false;
 
 	#devtoolsWs?: WebSocket;
 	#devtoolsHaveFileSystemAccess = false;
@@ -27,6 +28,13 @@ export class InspectorProxy {
 		this.#workerName = workerName;
 		this.#runtimeWs = runtimeWs;
 		this.#runtimeWs.once("open", () => this.#handleRuntimeWebSocketOpen());
+		// Without a listener, an error on this socket, such as the runtime resetting
+		// the connection as it shuts down, is thrown as an uncaught exception.
+		this.#runtimeWs.on("error", (error) => {
+			if (!this.#disposed) {
+				this.#log.error(error);
+			}
+		});
 	}
 
 	get workerName() {
@@ -161,6 +169,7 @@ export class InspectorProxy {
 	}
 
 	async dispose(): Promise<void> {
+		this.#disposed = true;
 		clearInterval(this.#runtimeKeepAliveInterval);
 
 		this.#devtoolsWs?.close();
