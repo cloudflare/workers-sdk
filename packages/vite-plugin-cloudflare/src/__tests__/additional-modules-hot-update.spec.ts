@@ -99,3 +99,45 @@ test("restarts the dev server when the Worker imports the changed index.html", a
 
 	expect(restart).toHaveBeenCalled();
 });
+
+test("does not restart the dev server when the Worker imports the changed file with ?raw", async ({
+	expect,
+}) => {
+	await fs.writeFile("one.txt", "Before");
+	const { url, restart } = await startDevServer(
+		`import text from "./one.txt?raw";
+		export default { fetch() { return new Response(text); } };`
+	);
+	const endpoint = new URL("/api/text", url);
+	const initialResponse = await fetch(endpoint);
+	expect(await initialResponse.text()).toBe("Before");
+
+	await fs.writeFile("one.txt", "After");
+	await vi.waitFor(
+		async () => {
+			const response = await fetch(endpoint);
+			const text = await response.text();
+			expect(restart).not.toHaveBeenCalled();
+			expect(text).toBe("After");
+		},
+		{ timeout: 10_000, interval: 100 }
+	);
+});
+
+test("restarts the dev server when the Worker imports the changed Text module", async ({
+	expect,
+}) => {
+	await fs.writeFile("one.txt", "Before");
+	const { url, restart } = await startDevServer(
+		`import text from "./one.txt";
+		export default { fetch() { return new Response(text); } };`
+	);
+	const response = await fetch(new URL("/api/text", url));
+	expect(await response.text()).toBe("Before");
+
+	await fs.writeFile("one.txt", "After");
+	await vi.waitFor(() => expect(restart).toHaveBeenCalled(), {
+		timeout: 10_000,
+		interval: 100,
+	});
+});
