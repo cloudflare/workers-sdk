@@ -1,5 +1,31 @@
 # wrangler
 
+## 4.176.1
+
+### Patch Changes
+
+- [#17786](https://github.com/cloudflare/workers-sdk/pull/17786) [`3bdbd5a`](https://github.com/cloudflare/workers-sdk/commit/3bdbd5ad0e7918c0761dab8abec2fe9f8687bf3a) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-17
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17786](https://github.com/cloudflare/workers-sdk/pull/17786) [`3bdbd5a`](https://github.com/cloudflare/workers-sdk/commit/3bdbd5ad0e7918c0761dab8abec2fe9f8687bf3a) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency                | From         | To           |
+  | ------------------------- | ------------ | ------------ |
+  | @cloudflare/workers-types | 5.20261216.1 | 5.20261217.1 |
+  | workerd                   | 1.20261216.1 | 1.20261217.1 |
+  
+  Keep remote TCP tunnels closing cleanly after the target sends EOF by letting the proxy relay manage socket teardown.
+
+- [#17454](https://github.com/cloudflare/workers-sdk/pull/17454) [`f95b1db`](https://github.com/cloudflare/workers-sdk/commit/f95b1dbc27523be477230711887a6a6e792640b0) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Show the colours of pretty-printed `console.log` output in `wrangler dev`
+  
+  Since 4.171.0, `wrangler dev` escaped every terminal control character in a Worker's logs, including the colour codes that the runtime adds when it pretty-prints an object. These appeared as literal `\u001b[32m` text. Text styles and foreground colours are now left intact, while background colours, reverse video, conceal and all other terminal control characters are still escaped.
+- Updated dependencies [[`3bdbd5a`](https://github.com/cloudflare/workers-sdk/commit/3bdbd5ad0e7918c0761dab8abec2fe9f8687bf3a), [`3bdbd5a`](https://github.com/cloudflare/workers-sdk/commit/3bdbd5ad0e7918c0761dab8abec2fe9f8687bf3a), [`f11045e`](https://github.com/cloudflare/workers-sdk/commit/f11045e23de2710f9dcd5ac5c33cca600585d3b4), [`8bad1d5`](https://github.com/cloudflare/workers-sdk/commit/8bad1d5d2c47e824095dc6121e0224e6aa922ea0)]:
+  - @cloudflare/workers-utils@0.67.1
+  - miniflare@5.20261217.0
+
 ## 4.176.0
 
 ### Minor Changes

@@ -1,5 +1,89 @@
 # create-cloudflare
 
+## 2.76.4
+
+### Patch Changes
+
+- [#17768](https://github.com/cloudflare/workers-sdk/pull/17768) [`fa8573c`](https://github.com/cloudflare/workers-sdk/commit/fa8573c1ed8f0da139acdbdd538edccf4b39673f) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency      | From   | To     |
+  | --------------- | ------ | ------ |
+  | create-next-app | 16.5.1 | 16.5.3 |
+
+- [#17769](https://github.com/cloudflare/workers-sdk/pull/17769) [`14e3095`](https://github.com/cloudflare/workers-sdk/commit/14e30958f3717730a905da7a2e5ef58023fae340) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency  | From    | To      |
+  | ----------- | ------- | ------- |
+  | create-vike | 0.0.701 | 0.0.702 |
+
+- [#17770](https://github.com/cloudflare/workers-sdk/pull/17770) [`314572b`](https://github.com/cloudflare/workers-sdk/commit/314572b00f122d339cfcd0b3d934fed7eeab71ed) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency  | From  | To    |
+  | ----------- | ----- | ----- |
+  | create-vite | 9.4.0 | 9.4.1 |
+
+- [#17771](https://github.com/cloudflare/workers-sdk/pull/17771) [`d481175`](https://github.com/cloudflare/workers-sdk/commit/d4811751cb2f365928e7e04fd8c03cf006d0d3dd) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency | From   | To     |
+  | ---------- | ------ | ------ |
+  | sv         | 1.10.0 | 1.11.0 |
+
+- [#17772](https://github.com/cloudflare/workers-sdk/pull/17772) [`c45ba6b`](https://github.com/cloudflare/workers-sdk/commit/c45ba6b441218ef684f62c5412dd470cb2b3dd7c) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency      | From   | To     |
+  | --------------- | ------ | ------ |
+  | @angular/create | 22.3.1 | 22.3.2 |
+
+- [#17773](https://github.com/cloudflare/workers-sdk/pull/17773) [`41a9bb5`](https://github.com/cloudflare/workers-sdk/commit/41a9bb5c95cc238e0c332d069b921a160892f577) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency  | From                | To                  |
+  | ----------- | ------------------- | ------------------- |
+  | create-waku | 0.13.0-1.0.0-rc.6-0 | 0.13.0-1.0.0-rc.7-0 |
+
+- [#17774](https://github.com/cloudflare/workers-sdk/pull/17774) [`14424bf`](https://github.com/cloudflare/workers-sdk/commit/14424bf964cce8a2259ec0fa2b14a11e1d1fd579) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency          | From  | To    |
+  | ------------------- | ----- | ----- |
+  | create-react-router | 8.5.4 | 8.5.5 |
+
+- [#17775](https://github.com/cloudflare/workers-sdk/pull/17775) [`1be39f6`](https://github.com/cloudflare/workers-sdk/commit/1be39f62a00c115e09e191a726a7e8d4a01e8f2e) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency    | From  | To    |
+  | ------------- | ----- | ----- |
+  | create-analog | 3.1.0 | 3.2.0 |
+
+- [#17776](https://github.com/cloudflare/workers-sdk/pull/17776) [`1fbc4d5`](https://github.com/cloudflare/workers-sdk/commit/1fbc4d52e1bdce42ee64770f4583af05b3f5cbc4) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency | From  | To    |
+  | ---------- | ----- | ----- |
+  | nuxi       | 4.1.1 | 4.2.0 |
+
+- [#17756](https://github.com/cloudflare/workers-sdk/pull/17756) [`126e855`](https://github.com/cloudflare/workers-sdk/commit/126e8554eb6b362a944e36e64e6f59604316cb4b) Thanks [@hyfdev](https://github.com/hyfdev)! - Generate the TanStack Start route tree in the standard setup flow
+  
+  Run the starter's route generation script after installing dependencies so the first TypeScript check can resolve the route tree.
+
+- [#17786](https://github.com/cloudflare/workers-sdk/pull/17786) [`3bdbd5a`](https://github.com/cloudflare/workers-sdk/commit/3bdbd5ad0e7918c0761dab8abec2fe9f8687bf3a) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-17
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
 ## 2.76.3
 
 ### Patch Changes
