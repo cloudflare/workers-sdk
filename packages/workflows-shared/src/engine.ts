@@ -1555,6 +1555,10 @@ export class Engine extends DurableObject<Env, EngineProps> {
 
 		void this.timeoutHandler
 			.waitUntilNothingIsRunning("pause", async () => {
+				// A step's output failed the instance meanwhile: it stays errored.
+				if (this.fatalStepFailure !== undefined) {
+					return;
+				}
 				await this.ctx.storage.put(PAUSE_DATETIME, new Date());
 				await this.setStatus(
 					metadata.accountId,

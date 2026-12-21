@@ -883,11 +883,11 @@ export class Context extends RpcTarget {
 							instance.id,
 							InstanceStatus.Errored
 						);
-						await this.#engine.timeoutHandler.release(this.#engine);
 						this.#engine.failAfterRun(
 							ABORT_REASONS.NOT_SERIALISABLE,
 							workflowError
 						);
+						await this.#engine.timeoutHandler.release(this.#engine);
 						return;
 					}
 
@@ -919,11 +919,11 @@ export class Context extends RpcTarget {
 							instance.id,
 							InstanceStatus.Errored
 						);
-						await this.#engine.timeoutHandler.release(this.#engine);
 						this.#engine.failAfterRun(
 							ABORT_REASONS.STORAGE_LIMIT_EXCEEDED,
 							workflowError
 						);
+						await this.#engine.timeoutHandler.release(this.#engine);
 						return;
 					}
 
@@ -958,11 +958,11 @@ export class Context extends RpcTarget {
 							instance.id,
 							InstanceStatus.Errored
 						);
-						await this.#engine.timeoutHandler.release(this.#engine);
 						this.#engine.failAfterRun(
 							ABORT_REASONS.NOT_SERIALISABLE,
 							workflowError
 						);
+						await this.#engine.timeoutHandler.release(this.#engine);
 					} else if (
 						e instanceof Error &&
 						e.message.includes("string or blob too big: SQLITE_TOOBIG")

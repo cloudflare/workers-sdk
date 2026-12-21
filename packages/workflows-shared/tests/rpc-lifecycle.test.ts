@@ -8,7 +8,7 @@ import { WorkflowInstanceIntrospectorHandle } from "../src/introspection";
 import { normalizeForStorage } from "../src/lib/serialization";
 import { WorkflowInstanceModifier } from "../src/modifier";
 import { setTestWorkflowCallback } from "./test-entry";
-import { runWorkflowAndAwait } from "./utils";
+import { runWorkflow, runWorkflowAndAwait } from "./utils";
 import type { WorkflowBinding as IntrospectionBinding } from "../src/types";
 
 afterEach(async () => {
@@ -349,6 +349,38 @@ it("logs no attempt failure when another step's result can't be stored during a 
 			.filter((log) => log.target === "parallel step-1")
 			.map((log) => log.event)
 	).toEqual([InstanceEvent.STEP_START, InstanceEvent.ATTEMPT_START]);
+});
+
+it("keeps the instance errored when a pause was requested while its step ran", async ({
+	expect,
+}) => {
+	// Flags, not promises: run() executes in another request context.
+	const id = crypto.randomUUID();
+	const state = { started: false, mayFinish: false, settled: false };
+	const engine = await runWorkflow(id, async (_event, step) => {
+		try {
+			await step.do("non-cloneable result", async () => {
+				state.started = true;
+				while (!state.mayFinish) {
+					await scheduler.wait(1);
+				}
+				return () => 42;
+			});
+		} finally {
+			state.settled = true;
+		}
+	});
+
+	await vi.waitUntil(() => state.started, { timeout: 5000 });
+	await runInDurableObject(engine, async (instance) => {
+		await instance.changeInstanceStatus("pause");
+	});
+	state.mayFinish = true;
+	await vi.waitUntil(() => state.settled, { timeout: 5000 });
+
+	expect(await env.ENGINE.get(env.ENGINE.idFromName(id)).getStatus()).toBe(
+		InstanceStatus.Errored
+	);
 });
 
 it.for(["sleep", "waitForEvent"] as const)(
