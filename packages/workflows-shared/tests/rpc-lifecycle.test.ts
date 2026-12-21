@@ -267,6 +267,90 @@ it.for([
 	}
 );
 
+it("stops waiting for a running parallel step once another step's result can't be stored", async ({
+	expect,
+}) => {
+	const id = crypto.randomUUID();
+	let parallelError: unknown;
+	let finalized = false;
+	await runWorkflowAndAwait(id, async (_event, step) => {
+		try {
+			await Promise.allSettled([
+				step.do("non-cloneable result", async () => () => 42),
+				step
+					.do("never finishes", async () => {
+						await new Promise<never>(() => {});
+					})
+					.catch((error) => {
+						parallelError = error;
+					}),
+			]);
+		} finally {
+			finalized = true;
+		}
+	});
+
+	expect(String(parallelError)).toContain("not serialisable");
+	expect(finalized).toBe(true);
+});
+
+it("logs no attempt failure when another step's result can't be stored during a delay function", async ({
+	expect,
+}) => {
+	const id = crypto.randomUUID();
+	let parallelError: unknown;
+	await runWorkflowAndAwait(id, async (_event, step) => {
+		// The parallel step fails first; its delay function waits for the
+		// other step to fail the instance.
+		let delayStarted!: () => void;
+		const inDelay = new Promise<void>((resolve) => {
+			delayStarted = resolve;
+		});
+		let failed!: () => void;
+		const afterFailure = new Promise<void>((resolve) => {
+			failed = resolve;
+		});
+		await Promise.all([
+			step
+				.do("non-cloneable result", async () => {
+					await inDelay;
+					return () => 42;
+				})
+				.catch(() => failed()),
+			step
+				.do(
+					"parallel step",
+					{
+						retries: {
+							limit: 1,
+							delay: async () => {
+								delayStarted();
+								await afterFailure;
+								return 0;
+							},
+						},
+					},
+					async () => {
+						throw new Error("parallel step failed");
+					}
+				)
+				.catch((error) => {
+					parallelError = error;
+				}),
+		]);
+	});
+
+	expect(String(parallelError)).toContain("not serialisable");
+
+	const engine = env.ENGINE.get(env.ENGINE.idFromName(id));
+	const { logs } = await engine.readLogs();
+	expect(
+		logs
+			.filter((log) => log.target === "parallel step-1")
+			.map((log) => log.event)
+	).toEqual([InstanceEvent.STEP_START, InstanceEvent.ATTEMPT_START]);
+});
+
 it.for(["sleep", "waitForEvent"] as const)(
 	"ends a pending %s once another step's result can't be stored",
 	async (kind, { expect }) => {

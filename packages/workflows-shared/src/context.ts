@@ -779,8 +779,21 @@ export class Context extends RpcTarget {
 						attempt: stepState.attemptedCount,
 						config: toEngineStepConfig(config),
 					});
+					// Stop waiting for the callback once another step fails the
+					// instance, so do() rejects while run() can still handle it.
+					const fatalSignal = this.#engine.fatalStepController.signal;
+					let rejectFatal!: (reason: unknown) => void;
+					const fatalTask = new Promise<never>((_resolve, reject) => {
+						rejectFatal = reject;
+					});
+					const onFatal = (): void => rejectFatal(fatalSignal.reason);
+					if (fatalSignal.aborted) {
+						onFatal();
+					} else {
+						fatalSignal.addEventListener("abort", onFatal, { once: true });
+					}
 					try {
-						result = await Promise.race([callbackTask, timeoutTask]);
+						result = await Promise.race([callbackTask, timeoutTask, fatalTask]);
 					} catch (error) {
 						// A timeout does not cancel the callback RPC. Release any late
 						// result without waiting for it before retrying. Successful race
@@ -806,6 +819,8 @@ export class Context extends RpcTarget {
 							// attempt's original error or become an unhandled rejection.
 							.catch(() => {});
 						throw error;
+					} finally {
+						fatalSignal.removeEventListener("abort", onFatal);
 					}
 				}
 
@@ -1114,6 +1129,12 @@ export class Context extends RpcTarget {
 						userError.isUserError = true;
 						delayFailure = userError;
 					}
+				}
+
+				// Another step failed the instance while the delay function ran.
+				if (this.#engine.fatalStepFailure !== undefined) {
+					await this.#engine.timeoutHandler.release(this.#engine);
+					return;
 				}
 
 				this.#engine.writeLog(
