@@ -1,6 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
+import { ms } from "itty-time";
 import { afterEach, describe, it, vi } from "vitest";
 import workerdUnsafe from "workerd:unsafe";
 import { DEFAULT_STEP_LIMIT, InstanceEvent, InstanceStatus } from "../src";
@@ -899,6 +900,58 @@ describe("Engine", () => {
 				expect(success?.metadata.result).toEqual({ completed: steps });
 				expect(progress.completed).toBe(steps);
 				progress.phase = "complete";
+			}
+		);
+	});
+
+	describe("wait duration limit", () => {
+		it.for([
+			{
+				step: "sleep",
+				wait: (step: WorkflowStep) => step.sleep("too far", "6 years"),
+				message: 'Sleep duration for "too far" exceeds the maximum of 5 years',
+			},
+			{
+				step: "sleepUntil",
+				wait: (step: WorkflowStep) =>
+					step.sleepUntil("too far", Date.now() + ms("6 years")),
+				message: 'Sleep duration for "too far" exceeds the maximum of 5 years',
+			},
+			{
+				step: "waitForEvent",
+				wait: (step: WorkflowStep) =>
+					step.waitForEvent("too far", {
+						type: "never-sent",
+						timeout: "6 years",
+					}),
+				message:
+					'Wait for Event timeout duration for "too far" exceeds the maximum of 5 years',
+			},
+		])(
+			"should fail the instance when step.$step waits over 5 years",
+			async ({ step, wait, message }, { expect }) => {
+				const engineStub = await runWorkflow(
+					`WAIT-OVER-MAX-${step}`,
+					async (_event, workflowStep) => {
+						await wait(workflowStep);
+					}
+				);
+
+				await vi.waitUntil(
+					async () => {
+						const logs = (await engineStub.readLogs()) as EngineLogs;
+						return logs.logs.some(
+							(val) => val.event === InstanceEvent.WORKFLOW_FAILURE
+						);
+					},
+					{ timeout: 5000 }
+				);
+
+				const logs = (await engineStub.readLogs()) as EngineLogs;
+				const workflowFailure = logs.logs.find(
+					(val) => val.event === InstanceEvent.WORKFLOW_FAILURE
+				);
+				expect(workflowFailure?.metadata.error.message).toContain(message);
 			}
 		);
 	});
