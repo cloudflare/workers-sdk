@@ -484,3 +484,10 @@ test.for(["assets-only", "dev-only-worker"])(
 		).toBeUndefined();
 	}
 );
+
+test("rejects watch builds of a Worker", async ({ expect }) => {
+	createFixture();
+	await expect(
+		buildFixture({ viteConfig: { build: { watch: {} } } })
+	).rejects.toThrow("`vite build --watch` isn't supported");
+});

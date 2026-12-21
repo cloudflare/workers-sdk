@@ -39,6 +39,12 @@ export async function buildApp(
 			return environment;
 		});
 
+	if (workerEnvironments.some(({ config }) => config.build.watch)) {
+		throw new Error(
+			"`vite build --watch` isn't supported by `@cloudflare/vite-plugin` yet, because rebuilds can't keep the Build Output in sync. Use `vite dev`, or rerun `vite build`."
+		);
+	}
+
 	await Promise.all(
 		workerEnvironments
 			.filter((environment) => !environment.isBuilt)
