@@ -510,6 +510,7 @@ export function throwFetchError(
 	if (code) {
 		error.code = code;
 	}
+	error.codes = errors.map((err) => err.code).filter(Number.isInteger);
 	// hoist the first error's `meta` (if any) so consumers can inspect
 	// endpoint-specific structured error payloads without re-parsing the body
 	const meta = errors[0]?.meta;

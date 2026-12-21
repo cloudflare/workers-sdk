@@ -138,7 +138,7 @@ export const kvNamespaceCreateCommand = createCommand({
 				mode,
 			});
 		} catch (e) {
-			if (e instanceof APIError && e.code === 10014) {
+			if (e instanceof APIError && e.codes?.includes(10014)) {
 				throw new UserError(
 					dedent`
 					A KV namespace with the title "${title}" already exists.
@@ -193,7 +193,9 @@ export const kvNamespaceListCommand = createCommand({
 	},
 	async handler(_, { config }) {
 		const accountId = await requireAuth(config);
-		const allNamespaces = await listKVNamespaces(config, accountId);
+		const allNamespaces = await listKVNamespaces(config, accountId, {
+			pageSize: 1000,
+		});
 
 		logger.log(JSON.stringify(allNamespaces, null, "  "));
 		metrics.sendMetricsEvent("list kv namespaces", {

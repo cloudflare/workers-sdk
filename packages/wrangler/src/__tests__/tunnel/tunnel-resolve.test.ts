@@ -23,28 +23,33 @@ describe("resolveTunnelId", () => {
 		).resolves.toBe("f70ff985-a4ef-4643-bbbc-4a0ed4fc8415");
 	});
 
-	it("looks up a tunnel by name and excludes deleted tunnels", async ({
+	it("stops a filtered tunnel lookup at the first empty page", async ({
 		expect,
 	}) => {
 		const id = "11111111-1111-4111-8111-111111111111";
 		const name = "my-tunnel";
+		const pages: number[] = [];
 		msw.use(
 			http.get("*/accounts/account/cfd_tunnel", ({ request }) => {
 				const { searchParams } = new URL(request.url);
 				expect(searchParams.get("name")).toBe(name);
 				expect(searchParams.get("is_deleted")).toBe("false");
+				const page = Number(searchParams.get("page"));
+				pages.push(page);
+				const tunnels = page === 1 ? [{ id, name }] : [];
 				return HttpResponse.json(
-					createFetchResult([{ id, name }], true, [], [], {
-						page: 1,
+					createFetchResult(tunnels, true, [], [], {
+						page,
 						per_page: 20,
-						count: 1,
-						total_count: 1,
+						count: tunnels.length,
+						total_count: 200,
 					})
 				);
 			})
 		);
 
 		await expect(resolveTunnelId({}, "account", name)).resolves.toBe(id);
+		expect(pages).toEqual([1, 2]);
 	});
 
 	it("resolves a named tunnel target from matching ingress rules", async ({
@@ -80,6 +85,25 @@ describe("resolveTunnelId", () => {
 				userAgent: expect.stringMatching(/^wrangler\//),
 			}
 		);
+	});
+
+	it("preserves the API error and retry delay when named tunnel lookup is rate limited", async ({
+		expect,
+	}) => {
+		const error = new APIError({
+			text: "A request to the Cloudflare API failed.",
+			telemetryMessage: false,
+			status: 429,
+			retryAfterMs: 42_000,
+		});
+		vi.mocked(resolveNamedTunnelWithCredentials).mockRejectedValueOnce(error);
+
+		await expect(
+			resolveNamedTunnel("my-tunnel", new URL("http://localhost:8787"), {
+				accountId: "account",
+				complianceRegion: undefined,
+			})
+		).rejects.toBe(error);
 	});
 
 	it("shows API token guidance for named tunnel permission errors", async ({

@@ -81,19 +81,17 @@ export interface KVNamespaceInfo {
 /**
  * Fetch a list of all the namespaces under the given `accountId`.
  *
- * Keep in sync with the local provisioning copy in
+ * Keep the query parameters in sync with the local provisioning copy in
  * packages/deploy-helpers/src/deploy/helpers/provision-bindings.ts.
  */
 export async function listKVNamespaces(
 	complianceConfig: ComplianceConfig,
 	accountId: string,
-	limitCalls: boolean = false
+	{ pageSize = 100 }: { pageSize?: number } = {}
 ): Promise<KVNamespaceInfo[]> {
-	const pageSize = 100;
-	let page = 1;
 	const results: KVNamespaceInfo[] = [];
-	while (results.length % pageSize === 0) {
-		const json = await fetchResult<KVNamespaceInfo[]>(
+	for (let page = 1; ; page++) {
+		const namespaces = await fetchResult<KVNamespaceInfo[]>(
 			complianceConfig,
 			`/accounts/${accountId}/storage/kv/namespaces`,
 			{},
@@ -104,16 +102,11 @@ export async function listKVNamespaces(
 				page: page.toString(),
 			})
 		);
-		page++;
-		results.push(...json);
-		if (limitCalls) {
-			break;
-		}
-		if (json.length < pageSize) {
-			break;
+		results.push(...namespaces);
+		if (namespaces.length < pageSize) {
+			return results;
 		}
 	}
-	return results;
 }
 
 export interface NamespaceKeyInfo {

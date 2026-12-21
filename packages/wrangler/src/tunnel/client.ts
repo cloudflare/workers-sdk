@@ -1,12 +1,11 @@
 import { URLSearchParams } from "node:url";
 import {
 	APIError,
-	ParseError,
 	resolveNamedTunnel as resolveNamedTunnelWithCredentials,
 	UserError,
 } from "@cloudflare/workers-utils";
 import { version as wranglerVersion } from "../../package.json";
-import { fetchPagedListResult, fetchResult } from "../cfetch";
+import { fetchResult } from "../cfetch";
 import { logger } from "../logger";
 import { requireApiToken, requireAuth } from "../user";
 import type { ComplianceConfig } from "@cloudflare/workers-utils";
@@ -49,11 +48,7 @@ async function withTunnelErrorHandling<T>(
 					telemetryMessage: "tunnel api permission error",
 				});
 			}
-			throw new ParseError({
-				text: error.text,
-				notes: error.notes,
-				telemetryMessage: "tunnel api error",
-			});
+			error.preventReport();
 		}
 		throw error;
 	}
@@ -104,14 +99,24 @@ export async function listTunnels(
 	accountId: string,
 	queryParams?: URLSearchParams
 ): Promise<CloudflareTunnel[]> {
-	return withTunnelErrorHandling(() =>
-		fetchPagedListResult(
-			complianceConfig,
-			`/accounts/${accountId}/cfd_tunnel`,
-			{},
-			queryParams
-		)
-	);
+	return withTunnelErrorHandling(async () => {
+		const params = new URLSearchParams(queryParams);
+		const tunnels: CloudflareTunnel[] = [];
+		for (let page = 1; ; page++) {
+			params.set("page", String(page));
+			const results = await fetchResult<CloudflareTunnel[] | null>(
+				complianceConfig,
+				`/accounts/${accountId}/cfd_tunnel`,
+				{},
+				params
+			);
+			// The API's total_count can include tunnels excluded by the filters.
+			if (!results?.length) {
+				return tunnels;
+			}
+			tunnels.push(...results);
+		}
+	});
 }
 
 /** Delete a tunnel by ID. */
