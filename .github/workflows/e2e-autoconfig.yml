@@ -3,14 +3,6 @@ name: Wrangler Autoconfig E2E
 on:
   merge_group:
   pull_request:
-    paths:
-      - .github/actions/install-dependencies/**
-      - .github/workflows/e2e-autoconfig.yml
-      - packages/autoconfig/**
-      - packages/wrangler/**
-      - packages/mock-npm-registry/**
-      - package.json
-      - pnpm-lock.yaml
   workflow_dispatch:
 
 permissions:
@@ -18,7 +10,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.head_ref != 'changeset-release/main' }}
 
 jobs:
   autoconfig:
