@@ -2487,6 +2487,17 @@ describe("wrangler preview", () => {
 				| undefined;
 
 			msw.use(
+				// KV namespace endpoints, for an implementation that provisions
+				// the namespace the binding lacks.
+				http.get(`*/accounts/:accountId/storage/kv/namespaces`, () =>
+					HttpResponse.json({ success: true, result: [] })
+				),
+				http.post(`*/accounts/:accountId/storage/kv/namespaces`, () =>
+					HttpResponse.json({
+						success: true,
+						result: { id: "provisioned-kv-id", title: "SESSION" },
+					})
+				),
 				http.get(
 					`*/accounts/:accountId/workers/workers/:workerId/previews/:previewId`,
 					() =>
@@ -2540,14 +2551,15 @@ describe("wrangler preview", () => {
 
 			// The API rejects identifier-less KV bindings ("binding SESSION of
 			// type kv_namespace must have a namespace_id specified", error
-			// 10021), so the deployment request must never carry one: the
-			// binding must be resolved to a namespace id (or rejected with a
-			// clear configuration error before any request is made).
-			const sessionBinding = deploymentRequestBody?.env?.SESSION;
-			expect(
-				sessionBinding === undefined ||
-					typeof sessionBinding.namespace_id === "string"
-			).toBe(true);
+			// 10021). A `previews` KV binding with no `id` is meant to be
+			// provisioned, as `wrangler deploy` does, so the deployment request
+			// must carry the binding with the id of the namespace that was
+			// provisioned for it: neither dropped nor sent without an id, and
+			// `wrangler preview` must not fail early.
+			expect(deploymentRequestBody?.env?.SESSION).toMatchObject({
+				type: "kv_namespace",
+				namespace_id: expect.any(String),
+			});
 		});
 
 		test("should use ai_search bindings from local previews config", async ({
