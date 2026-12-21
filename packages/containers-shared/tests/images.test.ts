@@ -470,6 +470,54 @@ describe("prepareContainerImagesForDev", () => {
 		}
 	);
 
+	for (const [override, expected] of [
+		[undefined, "linux/amd64"],
+		["", "linux/amd64"],
+		["linux/arm64", "linux/arm64"],
+	] as const) {
+		it(`builds and pulls application images for ${expected} with DOCKER_DEFAULT_PLATFORM=${override}`, async ({
+			expect,
+			onTestFinished,
+		}) => {
+			const os = vi.spyOn(process, "platform", "get").mockReturnValue("linux");
+			onTestFinished(() => os.mockRestore());
+			vi.stubEnv("DOCKER_DEFAULT_PLATFORM", override);
+			vi.mocked(runDockerCmd).mockClear();
+			vi.mocked(startContainerBuild).mockResolvedValueOnce({
+				abort: vi.fn(),
+				ready: Promise.resolve(),
+			});
+			const image = "registry.example.com/app:test";
+			await prepareContainerImagesForDev({
+				dockerPath: "docker",
+				containerOptions: [
+					{
+						class_name: "Built",
+						image_tag: "built:test",
+						dockerfile: "Dockerfile",
+						image_build_context: ".",
+					},
+					{ class_name: "Pulled", image_uri: image, image_tag: image },
+				],
+				onContainerImagePreparationStart: vi.fn(),
+				onContainerImagePreparationEnd: vi.fn(),
+				registryConfigureCommand: "test registry configure",
+				logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+			});
+			expect(startContainerBuild).toHaveBeenLastCalledWith(
+				expect.objectContaining({
+					build: expect.objectContaining({ platform: expected }),
+				})
+			);
+			expect(runDockerCmd).toHaveBeenCalledWith("docker", [
+				"pull",
+				image,
+				"--platform",
+				expected,
+			]);
+		});
+	}
+
 	it("adds the caller's hint to the native Windows error", async ({
 		expect,
 		onTestFinished,

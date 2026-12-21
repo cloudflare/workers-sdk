@@ -52,6 +52,7 @@ export async function pullEgressInterceptorImage(
  * @param options - Container image and local development tag configuration.
  * @param logger - Logger used for recoverable registry credential warnings.
  * @param complianceConfig - Compliance configuration used to identify the managed registry.
+ * @param platform - Docker platform to pull for the local runtime.
  * @returns An object with an `abort` function and a `ready` promise.
  */
 export async function pullImage(
@@ -59,7 +60,8 @@ export async function pullImage(
 	options: Exclude<ContainerDevOptions, DockerfileConfig>,
 	logger: WranglerLogger | ViteLogger,
 	complianceConfig: ComplianceConfig | undefined,
-	registryConfigureCommand: string
+	registryConfigureCommand: string,
+	platform = "linux/amd64"
 ): Promise<{ abort: () => void; ready: Promise<{ aborted: boolean }> }> {
 	const domain = new URL(`http://${options.image_uri}`).hostname;
 
@@ -83,9 +85,8 @@ export async function pullImage(
 	const pull = runDockerCmd(dockerPath, [
 		"pull",
 		options.image_uri,
-		// All containers running on our platform need to be built for amd64 architecture, but by default docker pull seems to look for an image matching the host system, so we need to specify this here
 		"--platform",
-		"linux/amd64",
+		platform,
 	]);
 	const ready = pull.ready.then(async ({ aborted }: { aborted: boolean }) => {
 		// During Vite preview, remote Build Output references are pulled under the
@@ -169,6 +170,7 @@ export async function prepareContainerImagesForDev(args: {
 				: "the configured image",
 		hint: args.dockerUnavailableHint,
 	});
+	const platform = process.env.DOCKER_DEFAULT_PLATFORM || "linux/amd64";
 	for (const options of containerOptions) {
 		if ("dockerfile" in options) {
 			const build = await startContainerBuild({
@@ -179,7 +181,7 @@ export async function prepareContainerImagesForDev(args: {
 					pathToDockerfile: options.dockerfile,
 					buildContext: options.image_build_context,
 					args: options.image_vars,
-					platform: "linux/amd64",
+					platform,
 				},
 			});
 			onContainerImagePreparationStart({
@@ -200,7 +202,8 @@ export async function prepareContainerImagesForDev(args: {
 				options,
 				args.logger,
 				args.complianceConfig,
-				args.registryConfigureCommand
+				args.registryConfigureCommand,
+				platform
 			);
 			onContainerImagePreparationStart({
 				containerOptions: options,
