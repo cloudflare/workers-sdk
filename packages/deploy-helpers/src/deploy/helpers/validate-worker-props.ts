@@ -279,7 +279,6 @@ export async function preUploadApiChecks(
 				const remoteWorkerConfig = await downloadWorkerConfig(
 					config,
 					name,
-					serviceMetaData.default_environment.environment,
 					props.entry.file,
 					accountId,
 					routesOnly.length > 0,

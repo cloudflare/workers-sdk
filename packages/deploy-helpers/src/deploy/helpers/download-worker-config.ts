@@ -46,7 +46,6 @@ export async function fetchWorkerConfig(
 	complianceConfig: ComplianceConfig,
 	accountId: string,
 	workerName: string,
-	environment: string,
 	fetchRoutes: boolean,
 	fetchCustomDomains: boolean
 ) {
@@ -71,7 +70,7 @@ export async function fetchWorkerConfig(
 		fetchCustomDomains
 			? fetchResult<CustomDomainsRes>(
 					complianceConfig,
-					`/accounts/${accountId}/workers/domains/records?page=0&per_page=5&service=${workerName}&environment=${environment}`
+					`/accounts/${accountId}/workers/domains/records?page=0&per_page=5&service=${workerName}`
 				)
 			: Promise.resolve([]),
 		fetchResult<WorkerSubdomainRes>(
@@ -109,7 +108,6 @@ export async function fetchWorkerConfig(
 export async function downloadWorkerConfig(
 	complianceConfig: ComplianceConfig,
 	workerName: string,
-	environment: string,
 	entrypoint: string,
 	accountId: string,
 	fetchRoutes: boolean,
@@ -126,7 +124,6 @@ export async function downloadWorkerConfig(
 		complianceConfig,
 		accountId,
 		workerName,
-		environment,
 		fetchRoutes,
 		fetchCustomDomains
 	);
