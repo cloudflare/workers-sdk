@@ -4,12 +4,30 @@ import { BadRequestError, InvalidURLError } from "./errors";
 import {
 	rowToStreamCaption,
 	rowToStreamDownload,
+	rowToStreamLiveInput,
+	rowToStreamLiveInputOutput,
+	rowToStreamLiveInputSummary,
 	rowToStreamVideo,
 	rowToStreamWatermark,
 } from "./schemas";
 import type { StreamObject } from "./object.worker";
 import type { VideoRow } from "./schemas";
-import type { StreamBinding as StreamBindingInterface } from "@cloudflare/workers-types/experimental";
+import type {
+	StreamBinding as StreamBindingInterface,
+	StreamLiveInput,
+	StreamLiveInputCreateParams,
+	StreamLiveInputHandle,
+	StreamLiveInputOutput,
+	StreamLiveInputOutputCreateParams,
+	StreamLiveInputOutputs,
+	StreamLiveInputOutputUpdateParams,
+	StreamLiveInputs,
+	StreamLiveInputsListParams,
+	StreamLiveInputsListWithCountsResponse,
+	StreamLiveInputSummary,
+	StreamLiveInputUpdateParams,
+	StreamLiveInputVideos,
+} from "./types";
 
 interface Env {
 	store: DurableObjectNamespace<StreamObject>;
@@ -119,6 +137,14 @@ export class StreamBinding
 
 	get watermarks(): StreamWatermarks {
 		return new StreamWatermarksImpl(this.env);
+	}
+
+	get liveInputs(): StreamLiveInputs {
+		return new StreamLiveInputsImpl(this.env);
+	}
+
+	liveInput(id: string): StreamLiveInputHandle {
+		return new StreamLiveInputHandleImpl(this.env, id);
 	}
 }
 
@@ -310,5 +336,156 @@ class StreamWatermarksImpl extends RpcTarget implements StreamWatermarks {
 	async delete(watermarkId: string): Promise<void> {
 		const stub = getStub(this.#env);
 		await stub.deleteWatermark(watermarkId);
+	}
+}
+
+class StreamLiveInputsImpl extends RpcTarget implements StreamLiveInputs {
+	readonly #env: Env;
+
+	constructor(env: Env) {
+		super();
+		this.#env = env;
+	}
+
+	async create(params?: StreamLiveInputCreateParams): Promise<StreamLiveInput> {
+		const stub = getStub(this.#env);
+		const row = await stub.createLiveInput(params);
+		return rowToStreamLiveInput(row, { applyLowLatencyTimeoutOverride: false });
+	}
+
+	async list(
+		params: StreamLiveInputsListParams & { includeCounts: true }
+	): Promise<StreamLiveInputsListWithCountsResponse>;
+	async list(
+		params?: StreamLiveInputsListParams & { includeCounts?: false }
+	): Promise<StreamLiveInputSummary[]>;
+	async list(
+		params?: StreamLiveInputsListParams & { includeCounts?: boolean }
+	): Promise<
+		StreamLiveInputSummary[] | StreamLiveInputsListWithCountsResponse
+	> {
+		const stub = getStub(this.#env);
+		const result = await stub.listLiveInputs(params);
+		const liveInputs = result.rows.map(rowToStreamLiveInputSummary);
+		if (result.counts !== undefined) {
+			return {
+				liveInputs,
+				total: result.counts.total,
+				range: result.counts.range,
+			};
+		}
+		return liveInputs;
+	}
+}
+
+class StreamScopedLiveInputOutputsImpl
+	extends RpcTarget
+	implements StreamLiveInputOutputs
+{
+	readonly #env: Env;
+	readonly #liveInputId: string;
+
+	constructor(env: Env, liveInputId: string) {
+		super();
+		this.#env = env;
+		this.#liveInputId = liveInputId;
+	}
+
+	async list(): Promise<StreamLiveInputOutput[]> {
+		const stub = getStub(this.#env);
+		const rows = await stub.listLiveInputOutputs(this.#liveInputId);
+		return rows.map(rowToStreamLiveInputOutput);
+	}
+
+	async create(
+		params: StreamLiveInputOutputCreateParams
+	): Promise<StreamLiveInputOutput> {
+		const stub = getStub(this.#env);
+		const row = await stub.createLiveInputOutput(this.#liveInputId, params);
+		return rowToStreamLiveInputOutput(row);
+	}
+
+	async update(
+		outputId: string,
+		params: StreamLiveInputOutputUpdateParams
+	): Promise<StreamLiveInputOutput> {
+		const stub = getStub(this.#env);
+		const row = await stub.updateLiveInputOutput(
+			this.#liveInputId,
+			outputId,
+			params
+		);
+		return rowToStreamLiveInputOutput(row);
+	}
+
+	async delete(outputId: string): Promise<void> {
+		const stub = getStub(this.#env);
+		await stub.deleteLiveInputOutput(this.#liveInputId, outputId);
+	}
+}
+
+class StreamScopedLiveInputVideosImpl
+	extends RpcTarget
+	implements StreamLiveInputVideos
+{
+	readonly #env: Env;
+	readonly #liveInputId: string;
+
+	constructor(env: Env, liveInputId: string) {
+		super();
+		this.#env = env;
+		this.#liveInputId = liveInputId;
+	}
+
+	async list(params?: StreamVideosListParams): Promise<StreamVideo[]> {
+		const stub = getStub(this.#env);
+		const rows = await stub.listLiveInputVideos(this.#liveInputId, params);
+		const entryUrl = await getPublicUrl(this.#env.MINIFLARE_LOOPBACK);
+		return rows.map((row) => rowToStreamVideo(row, entryUrl));
+	}
+}
+
+class StreamLiveInputHandleImpl
+	extends RpcTarget
+	implements StreamLiveInputHandle
+{
+	readonly id: string;
+	readonly #env: Env;
+
+	constructor(env: Env, id: string) {
+		super();
+		this.#env = env;
+		this.id = id;
+	}
+
+	async details(): Promise<StreamLiveInput> {
+		const stub = getStub(this.#env);
+		const row = await stub.getLiveInput(this.id);
+		return rowToStreamLiveInput(row);
+	}
+
+	async update(params: StreamLiveInputUpdateParams): Promise<StreamLiveInput> {
+		const stub = getStub(this.#env);
+		const row = await stub.updateLiveInput(this.id, params);
+		return rowToStreamLiveInput(row);
+	}
+
+	async delete(): Promise<void> {
+		const stub = getStub(this.#env);
+		await stub.deleteLiveInput(this.id);
+	}
+
+	async rotateKeys(): Promise<StreamLiveInput> {
+		const stub = getStub(this.#env);
+		const row = await stub.rotateLiveInputKeys(this.id);
+		return rowToStreamLiveInput(row, { applyLowLatencyTimeoutOverride: false });
+	}
+
+	get outputs(): StreamLiveInputOutputs {
+		return new StreamScopedLiveInputOutputsImpl(this.#env, this.id);
+	}
+
+	get videos(): StreamLiveInputVideos {
+		return new StreamScopedLiveInputVideosImpl(this.#env, this.id);
 	}
 }

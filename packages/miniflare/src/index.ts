@@ -206,6 +206,7 @@ import type {
 import type { WorkerDefinition } from "./shared/dev-registry-types";
 import type { Awaitable } from "./workers";
 import type { FlagshipAdmin } from "./workers/flagship/admin";
+import type { StreamBinding } from "./workers/stream/types";
 import type {
 	CacheStorage,
 	D1Database,
@@ -217,7 +218,6 @@ import type {
 	KVNamespaceListKey,
 	Queue,
 	R2Bucket,
-	StreamBinding,
 } from "@cloudflare/workers-types/experimental";
 import type {
 	WorkflowBinding,
@@ -4393,6 +4393,34 @@ export interface SecretsStoreSecretAdmin {
 	get(id: string): Promise<string>;
 }
 
+export type {
+	StreamBinding,
+	StreamLiveInput,
+	StreamLiveInputCreateParams,
+	StreamLiveInputHandle,
+	StreamLiveInputIngestProtocol,
+	StreamLiveInputOutput,
+	StreamLiveInputOutputCreateParams,
+	StreamLiveInputOutputs,
+	StreamLiveInputOutputUpdateParams,
+	StreamLiveInputRecordingMode,
+	StreamLiveInputRecordingParams,
+	StreamLiveInputRecordingSettings,
+	StreamLiveInputRtmpEndpoint,
+	StreamLiveInputs,
+	StreamLiveInputsListParams,
+	StreamLiveInputsListWithCountsResponse,
+	StreamLiveInputSrtEndpoint,
+	StreamLiveInputState,
+	StreamLiveInputStateReason,
+	StreamLiveInputStatus,
+	StreamLiveInputStatusEntry,
+	StreamLiveInputSummary,
+	StreamLiveInputUpdateParams,
+	StreamLiveInputVideos,
+	TooManyLiveInputsError,
+	TooManyLiveOutputsError,
+} from "./workers/stream/types";
 export * from "./http";
 export * from "./plugins";
 export * from "./runtime";

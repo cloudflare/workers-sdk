@@ -42,7 +42,7 @@ export function getStreamService(
 		sharedOptions,
 		{
 			entrypoint: STREAM_BINDING_ENTRYPOINT,
-			rpcProperties: ["videos", "watermarks"],
+			rpcProperties: ["videos", "watermarks", "liveInputs"],
 		}
 	);
 	return service.name === STREAM_BINDING_SERVICE_NAME
@@ -124,7 +124,11 @@ export const STREAM_PLUGIN: Plugin = {
 			name: STREAM_OBJECT_SERVICE_NAME,
 			worker: {
 				compatibilityDate: STREAM_COMPAT_DATE,
-				compatibilityFlags: ["nodejs_compat", "experimental"],
+				compatibilityFlags: [
+					"nodejs_compat",
+					"experimental",
+					"enhanced_error_serialization",
+				],
 				modules: [
 					{
 						name: "object.worker.js",
@@ -156,7 +160,11 @@ export const STREAM_PLUGIN: Plugin = {
 			name: STREAM_BINDING_SERVICE_NAME,
 			worker: {
 				compatibilityDate: STREAM_COMPAT_DATE,
-				compatibilityFlags: ["nodejs_compat", "experimental"],
+				compatibilityFlags: [
+					"nodejs_compat",
+					"experimental",
+					"enhanced_error_serialization",
+				],
 				modules: [
 					{
 						name: "binding.worker.js",

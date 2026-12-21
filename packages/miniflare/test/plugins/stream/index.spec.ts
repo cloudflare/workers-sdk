@@ -1,3 +1,5 @@
+import fs from "node:fs/promises";
+import path from "node:path";
 import { Miniflare, STREAM_COMPAT_DATE } from "miniflare";
 import { describe, test } from "vitest";
 import {
@@ -205,7 +207,7 @@ describe("Stream videos", () => {
 		expect(updated.thumbnailTimestampPct).toBe(0.3);
 	});
 
-	test("update can null-clear creator and scheduledDeletion", async ({
+	test("update clears scheduledDeletion with null and leaves creator untouched on null", async ({
 		expect,
 	}) => {
 		const mf = createMiniflare();
@@ -214,24 +216,324 @@ describe("Stream videos", () => {
 			staticBytesListener(TEST_VIDEO_BYTES)
 		);
 
+		const scheduledDeletion = new Date(
+			Date.now() + 45 * 24 * 60 * 60 * 1000
+		).toISOString();
 		const video = (await sendCmdToWorker(mf, "upload", {
 			url: videoUrl.toString(),
 			params: {
-				creator: "will-be-cleared",
-				scheduledDeletion: new Date(Date.now() + 86_400_000).toISOString(),
+				creator: "keep-on-null",
+				scheduledDeletion,
 			},
 		})) as Video;
 
-		expect(video.creator).toBe("will-be-cleared");
-		expect(video.scheduledDeletion).toBeTruthy();
+		expect(video.creator).toBe("keep-on-null");
+		expect(video.scheduledDeletion).toBe(scheduledDeletion);
 
 		const updated = (await sendCmdToWorker(mf, "video.update", {
 			id: video.id,
 			params: { creator: null, scheduledDeletion: null },
 		})) as Video;
 
-		expect(updated.creator).toBeNull();
+		expect(updated.creator).toBe("keep-on-null");
 		expect(updated.scheduledDeletion).toBeNull();
+	});
+
+	test("update preserves creator and scheduledDeletion when passed explicit undefined over RPC", async ({
+		expect,
+	}) => {
+		const mf = createMiniflare();
+		useDispose(mf);
+		const { http: videoUrl } = await useServer(
+			staticBytesListener(TEST_VIDEO_BYTES)
+		);
+
+		const scheduledDeletion = new Date(
+			Date.now() + 45 * 24 * 60 * 60 * 1000
+		).toISOString();
+		const video = (await sendCmdToWorker(mf, "upload", {
+			url: videoUrl.toString(),
+			params: {
+				creator: "keep-me",
+				scheduledDeletion,
+			},
+		})) as Video;
+
+		const updated = (await sendCmdToWorker(mf, "video.update", {
+			id: video.id,
+			params: { meta: { title: "Updated" } },
+			undefinedKeys: ["creator", "scheduledDeletion"],
+		})) as Video;
+
+		expect(updated.creator).toBe("keep-me");
+		expect(updated.scheduledDeletion).toBe(scheduledDeletion);
+		expect(updated.meta).toEqual({ title: "Updated" });
+
+		await expect(
+			sendCmdToWorker(mf, "video.update", {
+				id: video.id,
+				rawParams: null,
+			})
+		).rejects.toThrow("Invalid update parameters");
+	});
+
+	test("validates video fields, strips internal meta keys, and hides expired scheduledDeletion videos", async ({
+		expect,
+	}) => {
+		const mf = createMiniflare();
+		useDispose(mf);
+		const { http: videoUrl } = await useServer(
+			staticBytesListener(TEST_VIDEO_BYTES)
+		);
+		const object = await getStreamObjectControl(mf);
+		await object.enableFakeTimers(FAKE_TIME_START);
+
+		const video = (await sendCmdToWorker(mf, "upload", {
+			url: videoUrl.toString(),
+			params: {
+				meta: {
+					title: "ok",
+					"cf-internal": "drop",
+					"CF-Upper": "drop",
+					video: "drop",
+				},
+			},
+		})) as Video;
+
+		expect(video.readyToStreamAt).toBe(video.created);
+		expect(video.input).toEqual({ width: -1, height: -1 });
+		expect(video.liveInputId).toBeUndefined();
+		expect(video.publicDetails).toEqual({
+			title: null,
+			share_link: null,
+			channel_link: null,
+			logo: null,
+		});
+		expect(video.meta).toEqual({ title: "ok" });
+
+		await expect(
+			sendCmdToWorker(mf, "video.update", {
+				id: video.id,
+				params: { allowedOrigins: ["https://example.com"] },
+			})
+		).rejects.toThrow("protocol");
+		await expect(
+			sendCmdToWorker(mf, "video.update", {
+				id: video.id,
+				params: { creator: "" },
+			})
+		).rejects.toThrow("creator");
+		await expect(
+			sendCmdToWorker(mf, "video.update", {
+				id: video.id,
+				params: { creator: "x".repeat(65) },
+			})
+		).rejects.toThrow("creator");
+		await expect(
+			sendCmdToWorker(mf, "video.update", {
+				id: video.id,
+				params: { thumbnailTimestampPct: 1.5 },
+			})
+		).rejects.toThrow("thumbnailTimestampPct");
+		await expect(
+			sendCmdToWorker(mf, "video.update", {
+				id: video.id,
+				params: { maxDurationSeconds: 0 },
+			})
+		).rejects.toThrow("maxDurationSeconds");
+
+		const afterMaxDur = (await sendCmdToWorker(mf, "video.update", {
+			id: video.id,
+			params: {
+				maxDurationSeconds: 120,
+				meta: { keep: "yes", "cf-secret": "no", video: "no" },
+			},
+		})) as Video;
+		expect(afterMaxDur.maxDurationSeconds).toBeNull();
+		expect(afterMaxDur.meta).toEqual({ keep: "yes" });
+
+		const dayMs = 24 * 60 * 60 * 1000;
+		await expect(
+			sendCmdToWorker(mf, "video.update", {
+				id: video.id,
+				params: {
+					scheduledDeletion: new Date(
+						FAKE_TIME_START + 29 * dayMs
+					).toISOString(),
+				},
+			})
+		).rejects.toThrow("minimum of 30 days");
+		await expect(
+			sendCmdToWorker(mf, "video.update", {
+				id: video.id,
+				params: {
+					scheduledDeletion: new Date(
+						FAKE_TIME_START + 1097 * dayMs
+					).toISOString(),
+				},
+			})
+		).rejects.toThrow("maximum of 1096 days");
+		await expect(
+			sendCmdToWorker(mf, "video.update", {
+				id: video.id,
+				params: {
+					scheduledDeletion: new Date(FAKE_TIME_START + 45 * dayMs)
+						.toISOString()
+						.toLowerCase(),
+				},
+			})
+		).rejects.toThrow("not valid RFC3339");
+
+		const validDeletion = new Date(FAKE_TIME_START + 31 * dayMs).toISOString();
+		const scheduled = (await sendCmdToWorker(mf, "video.update", {
+			id: video.id,
+			params: { scheduledDeletion: validDeletion },
+		})) as Video;
+		expect(scheduled.scheduledDeletion).toBe(validDeletion);
+
+		await object.advanceFakeTime(32 * dayMs);
+		await expect(
+			sendCmdToWorker(mf, "video.details", { id: video.id })
+		).rejects.toMatchObject({
+			name: "NotFoundError",
+			code: 10003,
+			statusCode: 404,
+		});
+		expect(await sendCmdToWorker(mf, "videos.list")).toEqual([]);
+		const watchResp = await fetch(video.preview as string);
+		expect(watchResp.status).toBe(404);
+	});
+
+	test("normalizes scheduledDeletion timezone offsets and cleans up expired blobs on disk", async ({
+		expect,
+	}) => {
+		const tmp = await useTmp();
+		const mf = createMiniflare({ resourcePersistencePath: tmp });
+		useDispose(mf);
+		const object = await getStreamObjectControl(mf);
+		// Fixed instant: 2027-01-01T00:00:00.000Z
+		const startMs = Date.parse("2027-01-01T00:00:00.000Z");
+		await object.enableFakeTimers(startMs);
+
+		const posOffsetVideo = await uploadTestVideo(mf, {
+			// 2027-02-01T03:00:00+02:00 === 2027-02-01T01:00:00.000Z
+			scheduledDeletion: "2027-02-01T03:00:00+02:00",
+		});
+		expect(posOffsetVideo.scheduledDeletion).toBe("2027-02-01T01:00:00.000Z");
+
+		const negOffsetVideo = await uploadTestVideo(mf, {
+			// 2027-02-01T00:00:00-05:00 === 2027-02-01T05:00:00.000Z
+			scheduledDeletion: "2027-02-01T00:00:00-05:00",
+		});
+		expect(negOffsetVideo.scheduledDeletion).toBe("2027-02-01T05:00:00.000Z");
+
+		const wholeSecVideo = await uploadTestVideo(mf, {
+			// Whole-second Z timestamp without milliseconds
+			scheduledDeletion: "2027-02-01T02:00:00Z",
+		});
+		expect(wholeSecVideo.scheduledDeletion).toBe("2027-02-01T02:00:00.000Z");
+
+		// Upload a caption onto posOffsetVideo so both video + caption blobs exist
+		await sendCmdToWorker(mf, "captions.upload", {
+			id: posOffsetVideo.id,
+			language: "en",
+			content: "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHi\n",
+		});
+
+		const blobsDir = path.join(tmp, "stream", "stream-data", "blobs");
+		const blobsBefore = await fs.readdir(blobsDir);
+		// 3 video blobs + 1 caption blob = 4 blobs
+		expect(blobsBefore).toHaveLength(4);
+
+		// 1ms before posOffsetVideo deadline (00:59:59.999Z): still active
+		await object.advanceFakeTime(
+			Date.parse("2027-02-01T00:59:59.999Z") - startMs
+		);
+		const stillActive = (await sendCmdToWorker(mf, "video.details", {
+			id: posOffsetVideo.id,
+		})) as Video;
+		expect(stillActive.id).toBe(posOffsetVideo.id);
+
+		// Exact deadline equality (01:00:00.000Z): posOffsetVideo expires;
+		// explicit delete returns NotFoundError and physically purges its video + caption blobs
+		await object.advanceFakeTime(1);
+		await expect(
+			sendCmdToWorker(mf, "video.delete", { id: posOffsetVideo.id })
+		).rejects.toMatchObject({
+			name: "NotFoundError",
+			code: 10003,
+			statusCode: 404,
+		});
+		const blobsAfterFirstExpiry = await fs.readdir(blobsDir);
+		expect(blobsAfterFirstExpiry).toHaveLength(2);
+
+		// 02:00:00.000Z: wholeSecVideo expires, negOffsetVideo (05:00Z) still active
+		await object.advanceFakeTime(60 * 60 * 1000);
+		const remaining = (await sendCmdToWorker(mf, "videos.list")) as Video[];
+		expect(remaining.map((v) => v.id)).toEqual([negOffsetVideo.id]);
+		const blobsAfterSecondExpiry = await fs.readdir(blobsDir);
+		expect(blobsAfterSecondExpiry).toHaveLength(1);
+
+		// 05:00:00.000Z: negOffsetVideo expires too
+		await object.advanceFakeTime(3 * 60 * 60 * 1000);
+		expect(await sendCmdToWorker(mf, "videos.list")).toEqual([]);
+		const blobsAfterAllExpired = await fs.readdir(blobsDir);
+		expect(blobsAfterAllExpired).toHaveLength(0);
+	});
+
+	test("normalizes legacy persisted scheduledDeletion timestamps on startup without premature deletion", async ({
+		expect,
+	}) => {
+		const tmp = await useTmp();
+
+		// Seed a persisted database containing legacy non-UTC and unparseable values
+		const mf1 = createMiniflare({ resourcePersistencePath: tmp });
+		const object1 = await getStreamObjectControl(mf1);
+		const offsetVideo = await uploadTestVideo(mf1);
+		const unparseableVideo = await uploadTestVideo(mf1);
+		await object1.sqlQuery(
+			"UPDATE _mf_stream_videos SET scheduled_deletion = ? WHERE id = ?",
+			"2027-02-01T00:00:00-05:00",
+			offsetVideo.id
+		);
+		await object1.sqlQuery(
+			"UPDATE _mf_stream_videos SET scheduled_deletion = ? WHERE id = ?",
+			"0000-not-a-timestamp",
+			unparseableVideo.id
+		);
+		await mf1.dispose();
+
+		// Reopen against the persisted DB; startup should normalize the offset row to 05:00Z
+		const mf2 = createMiniflare({ resourcePersistencePath: tmp });
+		useDispose(mf2);
+		const object2 = await getStreamObjectControl(mf2);
+		const beforeDeadlineMs = Date.parse("2027-02-01T01:30:00.000Z");
+		await object2.enableFakeTimers(beforeDeadlineMs);
+
+		const blobsDir = path.join(tmp, "stream", "stream-data", "blobs");
+
+		// At 01:30Z (before 05:00Z), listing and playback must retain both videos and their blobs
+		const listed = (await sendCmdToWorker(mf2, "videos.list")) as Video[];
+		expect(listed.map((v) => v.id).sort()).toEqual(
+			[offsetVideo.id, unparseableVideo.id].sort()
+		);
+		const restoredOffset = listed.find((v) => v.id === offsetVideo.id);
+		expect(restoredOffset?.scheduledDeletion).toBe("2027-02-01T05:00:00.000Z");
+		const watchResp = await fetch(restoredOffset?.preview as string);
+		expect(watchResp.status).toBe(200);
+		expect(await fs.readdir(blobsDir)).toHaveLength(2);
+
+		// At 05:00Z (exact UTC deadline), offsetVideo expires and purges its blob,
+		// while unparseable legacy value is not mistakenly treated as expired
+		await object2.advanceFakeTime(
+			Date.parse("2027-02-01T05:00:00.000Z") - beforeDeadlineMs
+		);
+		const afterDeadline = (await sendCmdToWorker(
+			mf2,
+			"videos.list"
+		)) as Video[];
+		expect(afterDeadline.map((v) => v.id)).toEqual([unparseableVideo.id]);
+		expect(await fs.readdir(blobsDir)).toHaveLength(1);
 	});
 });
 

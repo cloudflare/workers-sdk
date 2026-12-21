@@ -282,6 +282,25 @@ describe("owner presence integration", { concurrent: false }, () => {
 							downloads: await video.downloads.get(),
 						});
 					}
+					if (url.pathname === "/live-input") {
+						const id = url.searchParams.get("id");
+						if (request.method === "POST") {
+							const liveInput = await env.STREAM.liveInputs.create({
+								meta: { name: "shared-live" },
+							});
+							const output = await env.STREAM.liveInput(liveInput.id).outputs.create({
+								url: "rtmp://a.rtmp.youtube.com/live2",
+								streamKey: "k1",
+							});
+							return Response.json({ liveInput, output });
+						}
+						const handle = env.STREAM.liveInput(id);
+						return Response.json({
+							details: await handle.details(),
+							outputs: await handle.outputs.list(),
+							list: await env.STREAM.liveInputs.list(),
+						});
+					}
 					if (url.pathname === "/watermark") {
 						const id = url.searchParams.get("id");
 						if (request.method === "POST") {
@@ -385,6 +404,15 @@ describe("owner presence integration", { concurrent: false }, () => {
 				new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7])
 			);
 
+			const createdLive = (await (
+				await client.dispatchFetch("http://x/live-input", { method: "POST" })
+			).json()) as {
+				liveInput: { id: string; meta: Record<string, string> };
+				output: { id: string; url: string };
+			};
+			expect(createdLive.liveInput.meta).toEqual({ name: "shared-live" });
+			expect(createdLive.output.url).toBe("rtmp://a.rtmp.youtube.com/live2");
+
 			await owner.dispose();
 			let failedOverPreview = "";
 			await vi.waitFor(
@@ -410,6 +438,24 @@ describe("owner presence integration", { concurrent: false }, () => {
 			expect(
 				new Uint8Array(await failedOverVideoResponse.arrayBuffer())
 			).toEqual(new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7]));
+
+			const afterFailoverLive = (await (
+				await client.dispatchFetch(
+					`http://x/live-input?id=${createdLive.liveInput.id}`
+				)
+			).json()) as {
+				details: { id: string; meta: Record<string, string> };
+				outputs: { id: string }[];
+				list: { id: string }[];
+			};
+			expect(afterFailoverLive.details.id).toBe(createdLive.liveInput.id);
+			expect(afterFailoverLive.details.meta).toEqual({ name: "shared-live" });
+			expect(afterFailoverLive.outputs.map((o) => o.id)).toEqual([
+				createdLive.output.id,
+			]);
+			expect(afterFailoverLive.list.map((l) => l.id)).toEqual([
+				createdLive.liveInput.id,
+			]);
 		} finally {
 			await client.dispose().catch(() => {});
 			await owner.dispose().catch(() => {});
