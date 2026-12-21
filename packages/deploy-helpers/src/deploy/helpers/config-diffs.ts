@@ -2,6 +2,7 @@ import assert from "node:assert";
 import {
 	getSubdomainValuesAPIMock,
 	getWorkersDevEmail,
+	getWorkersDevHttp,
 } from "../../triggers/deploy";
 import {
 	diffJsonObjects,
@@ -124,23 +125,21 @@ export function getRemoteConfigDiff(
 	);
 	const nonDestructive = isNonDestructive(diff);
 
-	// A config patch can't add parts to the boolean form, so `getConfigPatch` must write back
-	// the whole remote `workers_dev` value instead of the changed parts. A config patch also keeps
-	// the parts that it doesn't set, so without a remote email part it writes back the boolean,
-	// which replaces a local email part.
 	if (
 		diff?.workers_dev !== undefined &&
 		!isModifiedDiffValue(diff.workers_dev)
 	) {
-		const remoteWorkersDev = normalizedRemoteConfig.workers_dev;
-		diff.workers_dev = {
-			__old: (typeof remoteWorkersDev === "object" &&
-			remoteWorkersDev.email === undefined &&
-			remoteWorkersDev.http !== undefined
-				? remoteWorkersDev.http
-				: remoteWorkersDev) as JsonLike,
-			__new: normalizedLocalConfig.workers_dev as JsonLike,
-		};
+		if (isNonDestructive(diff.workers_dev)) {
+			// Only the local config sets the email part, so there is no remote value to write back.
+			delete diff.workers_dev;
+		} else {
+			// `getConfigPatch` must write back the whole remote value: a patch of the changed parts
+			// would keep a local email part that the remote value does not have.
+			diff.workers_dev = {
+				__old: remoteConfig.workers_dev as JsonLike,
+				__new: normalizedLocalConfig.workers_dev as JsonLike,
+			};
+		}
 	}
 
 	return {
@@ -169,14 +168,8 @@ function alignWorkersDevForms(
 	if (remoteEmail === undefined && localEmail === undefined) {
 		return;
 	}
-	const remoteHttp =
-		typeof remoteConfig.workers_dev === "object"
-			? remoteConfig.workers_dev.http
-			: remoteConfig.workers_dev;
-	const localHttp =
-		typeof localConfig.workers_dev === "object"
-			? localConfig.workers_dev.http
-			: localConfig.workers_dev;
+	const remoteHttp = getWorkersDevHttp(remoteConfig.workers_dev);
+	const localHttp = getWorkersDevHttp(localConfig.workers_dev);
 	remoteConfig.workers_dev = {
 		http: remoteHttp,
 		...(remoteEmail !== undefined && { email: remoteEmail }),

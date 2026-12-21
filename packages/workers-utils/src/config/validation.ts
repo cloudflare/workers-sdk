@@ -1621,7 +1621,6 @@ function normalizeAndValidateEnvironment(
 		validateWorkersDev,
 		undefined
 	);
-
 	const preview_urls = inheritable(
 		diagnostics,
 		topLevelEnv,

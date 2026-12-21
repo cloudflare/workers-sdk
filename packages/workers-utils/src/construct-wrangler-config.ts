@@ -55,7 +55,8 @@ interface APIWorkerConfig {
 /**
  * Builds `workers_dev` from the Worker's subdomain settings. The object form is only used
  * when an explicit email value is stored, so Workers without one keep the boolean form.
- * An address with the URL off can't be written in a valid config, so it becomes `false`.
+ * The email address needs the workers.dev URL, so a config can't express the address on with
+ * the URL off. That stored state becomes `false`, and the next deploy turns the address off.
  */
 function constructWorkersDev(
 	subdomain: APIWorkerConfig["subdomain"]

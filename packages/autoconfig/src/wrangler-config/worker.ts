@@ -147,24 +147,7 @@ export function convertWorkerConfig(
 
 	addProperty(properties, source, "compatibility_flags", "compatibilityFlags");
 	addProperty(properties, source, "main", "entrypoint");
-	const workersDev = source.workers_dev;
-	if (isRecord(workersDev)) {
-		// `workersDev` is only the workers.dev URL, so the object form keeps its `http` part.
-		addProperty(properties, workersDev, "http", "workersDev");
-		if (hasOwn(workersDev, "email")) {
-			report(
-				createFollowUp(
-					"unsupported-field",
-					"The workers.dev email address setting has no Cloudflare config equivalent and was not migrated.",
-					{
-						sourcePath: `${sourcePrefix ? `${sourcePrefix}.` : ""}workers_dev.email`,
-					}
-				)
-			);
-		}
-	} else {
-		addProperty(properties, source, "workers_dev", "workersDev");
-	}
+	addProperty(properties, source, "workers_dev", "workersDev");
 	addProperty(properties, source, "preview_urls", "previewUrls");
 	addProperty(properties, source, "logpush");
 	addProperty(properties, source, "placement", "placement", (value) =>

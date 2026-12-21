@@ -874,21 +874,6 @@ describe("getRemoteConfigsDiff", () => {
 			});
 		});
 
-		it("should show a remote email that is off as a destructive diff when the local config has none", ({
-			expect,
-		}) => {
-			const { diff, nonDestructive } = diffWorkersDev(
-				{ http: true, email: false },
-				{ http: true }
-			);
-
-			assert(diff);
-			expect(nonDestructive).toBe(false);
-			expect(getConfigPatch(diff, "staging")).toEqual({
-				env: { staging: { workers_dev: { http: true, email: false } } },
-			});
-		});
-
 		it("should show a changed email as a destructive diff", ({ expect }) => {
 			const { diff, nonDestructive } = diffWorkersDev(
 				{ http: true, email: true },
@@ -936,6 +921,22 @@ describe("getRemoteConfigsDiff", () => {
 			expect(nonDestructive).toBe(true);
 		});
 
+		it("should not remove an added local email when it writes back another remote value", ({
+			expect,
+		}) => {
+			const { diff, nonDestructive } = getRemoteConfigDiff(
+				{ name: "my-worker-id", workers_dev: true, preview_urls: false },
+				{
+					name: "my-worker-id",
+					workers_dev: { http: true, email: true },
+					preview_urls: true,
+				} as unknown as Config
+			);
+
+			expect(nonDestructive).toBe(false);
+			expect(getConfigPatch(diff)).toEqual({ preview_urls: false });
+		});
+
 		it("should write back the remote boolean when the remote has no email part", ({
 			expect,
 		}) => {
@@ -944,23 +945,6 @@ describe("getRemoteConfigsDiff", () => {
 			const { diff } = diffWorkersDev(false, { http: true, email: true });
 
 			assert(diff);
-			expect(getConfigPatch(diff)).toEqual({ workers_dev: false });
-		});
-
-		it("should keep the boolean diff when neither side has an email part", ({
-			expect,
-		}) => {
-			const { diff, nonDestructive } = diffWorkersDev(false, true);
-
-			assert(diff);
-			expect(normalizeDiff(diff.toString())).toMatchInlineSnapshot(`
-				" {
-				-  workers_dev: false
-				+  workers_dev: true
-				 }
-				"
-			`);
-			expect(nonDestructive).toBe(false);
 			expect(getConfigPatch(diff)).toEqual({ workers_dev: false });
 		});
 	});

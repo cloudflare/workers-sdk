@@ -67,59 +67,33 @@ describe("constructWranglerConfig", () => {
 		});
 	});
 
-	describe("workers_dev email part", () => {
-		it.for([
-			{ email_enabled: undefined, expected: true },
-			{ email_enabled: null, expected: true },
-			{ email_enabled: true, expected: { http: true, email: true } },
-			{ email_enabled: false, expected: { http: true, email: false } },
-		])(
-			"maps email_enabled $email_enabled with workers.dev on",
-			({ email_enabled, expected }, { expect }) => {
-				const result = constructWranglerConfig(
-					makeWorkerConfig({
-						subdomain: {
-							enabled: true,
-							previews_enabled: false,
-							email_enabled,
-						},
-					})
-				);
-
-				expect(result.workers_dev).toEqual(expected);
-			}
-		);
-
-		it("keeps workers.dev off as false when the stored email is on", ({
-			expect,
-		}) => {
+	it.for([
+		{ enabled: true, email_enabled: undefined, expected: true },
+		{ enabled: true, email_enabled: null, expected: true },
+		{
+			enabled: true,
+			email_enabled: true,
+			expected: { http: true, email: true },
+		},
+		{
+			enabled: false,
+			email_enabled: false,
+			expected: { http: false, email: false },
+		},
+		// The config can't express the address on with the URL off.
+		{ enabled: false, email_enabled: true, expected: false },
+	])(
+		"maps workers.dev $enabled with email_enabled $email_enabled",
+		({ enabled, email_enabled, expected }, { expect }) => {
 			const result = constructWranglerConfig(
 				makeWorkerConfig({
-					subdomain: {
-						enabled: false,
-						previews_enabled: false,
-						email_enabled: true,
-					},
+					subdomain: { enabled, previews_enabled: false, email_enabled },
 				})
 			);
 
-			expect(result.workers_dev).toBe(false);
-		});
-
-		it("keeps an explicit email off with workers.dev off", ({ expect }) => {
-			const result = constructWranglerConfig(
-				makeWorkerConfig({
-					subdomain: {
-						enabled: false,
-						previews_enabled: false,
-						email_enabled: false,
-					},
-				})
-			);
-
-			expect(result.workers_dev).toEqual({ http: false, email: false });
-		});
-	});
+			expect(result.workers_dev).toEqual(expected);
+		}
+	);
 
 	describe("routes", () => {
 		it("merges API routes and custom domains into a unified routes array", ({

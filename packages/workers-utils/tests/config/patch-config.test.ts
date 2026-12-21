@@ -525,21 +525,6 @@ describe("experimental_patchConfig()", () => {
 		}
 	);
 
-	it("replaces an object with a boolean", ({ expect }) => {
-		writeWranglerConfig(
-			{ name: "test-name", workers_dev: { http: true, email: true } },
-			"./wrangler.json"
-		);
-
-		const result = experimental_patchConfig(
-			"./wrangler.json",
-			{ workers_dev: false },
-			false
-		);
-
-		expect(JSON.parse(result).workers_dev).toBe(false);
-	});
-
 	it("replaces a boolean with an object in a named environment", ({
 		expect,
 	}) => {

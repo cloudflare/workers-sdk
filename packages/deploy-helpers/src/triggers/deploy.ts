@@ -46,6 +46,7 @@ import {
 import { getZoneForRoute } from "./zones";
 import type { JsonLike } from "../deploy/helpers/diff-json";
 import type { TriggerDeployment, TriggerProps } from "../shared/types";
+import type { WorkerSubdomain } from "./subdomain";
 import type {
 	Config,
 	CustomDomainRoute,
@@ -63,6 +64,12 @@ export async function triggersDeploy(
 	if (props.validated !== true) {
 		validateEventTriggerTargets(config, scriptName);
 		validateOwnedWorkflowDeclarations(config, scriptName);
+		validateWorkersDevEmail(
+			config.workers_dev,
+			routes,
+			props.workersDevConfigFieldName,
+			"triggers deploy workers.dev email without workers.dev URL"
+		);
 	}
 
 	const { routesOnly, customDomainsOnly } = partitionRoutes(routes);
@@ -973,7 +980,7 @@ function formatWorkersDevEmailState(
 /**
  * Returns the HTTP part of `workers_dev`, which is the whole value in its boolean form.
  */
-function getWorkersDevHttp(
+export function getWorkersDevHttp(
 	config_workers_dev: Config["workers_dev"]
 ): boolean | undefined {
 	return typeof config_workers_dev === "object"
@@ -983,7 +990,7 @@ function getWorkersDevHttp(
 
 /**
  * Returns the email part of `workers_dev`. It is only set in the object form.
- * When it is undefined, the subdomain call sends null, which resets the stored value to the default.
+ * When it is undefined, a deploy resets a stored value to the default.
  */
 export function getWorkersDevEmail(
 	config_workers_dev: Config["workers_dev"]
@@ -991,6 +998,34 @@ export function getWorkersDevEmail(
 	return typeof config_workers_dev === "object"
 		? config_workers_dev.email
 		: undefined;
+}
+
+/**
+ * Throws when `workers_dev.email` is on but the workers.dev URL is off for this deployment. The
+ * email address needs the URL, as in the dashboard. It runs at deploy time, so it sees the routes of
+ * the deployed environment, including routes from `--route`.
+ *
+ * @param config_workers_dev The `workers_dev` setting
+ * @param routes The routes of this deployment
+ * @param workersDevConfigFieldName The name of the `workers_dev` setting in the consumer's config
+ * @param telemetryMessage The telemetry message of the error
+ */
+export function validateWorkersDevEmail(
+	config_workers_dev: Config["workers_dev"],
+	routes: Route[],
+	workersDevConfigFieldName: string,
+	telemetryMessage: string
+): void {
+	if (
+		getWorkersDevEmail(config_workers_dev) !== true ||
+		getSubdomainValues(config_workers_dev, undefined, routes).workers_dev
+	) {
+		return;
+	}
+	throw new UserError(
+		`"${workersDevConfigFieldName}.email" is true, but the workers.dev URL is off by default because this deployment has routes. The workers.dev email address needs the workers.dev URL: set "${workersDevConfigFieldName}.http" to true.`,
+		{ telemetryMessage }
+	);
 }
 
 // getSubdomainValues returns the values for workers_dev and preview_urls.
@@ -1062,6 +1097,56 @@ export function renderWorkersDevDefaultWarning(
 	return [
 		`Because '${workersDevConfigFieldName}' is not in your ${configFile}, it will be ${status(afterEnabled, true)} for this deployment by default.`,
 		`To override this setting, you can ${status(beforeEnabled, false)} workers.dev by explicitly setting '${workersDevAssignment}' in your ${configFile}.`,
+	].join("\n");
+}
+
+/**
+ * Renders the warning shown when the default changes the workers.dev URL and `workers_dev` is an
+ * object without `http`. It names only that part, because a boolean would remove the email part. It
+ * describes the change instead of an assignment, because the syntax depends on the config file.
+ */
+function renderWorkersDevHttpDefaultWarning(
+	beforeEnabled: boolean,
+	wantEmail: boolean | undefined,
+	configFile: string,
+	workersDevConfigFieldName: string
+): string {
+	const field = `${workersDevConfigFieldName}.http`;
+	return [
+		`Because '${field}' is not in your ${configFile}, it will be ${beforeEnabled ? "disabled" : "enabled"} for this deployment by default.`,
+		`To override this setting, you can ${beforeEnabled ? "enable" : "disable"} workers.dev by setting '${field}' to ${beforeEnabled} in your ${configFile}.${
+			wantEmail && !beforeEnabled
+				? ` The workers.dev email address needs the workers.dev URL, so also set '${workersDevConfigFieldName}.email' to false.`
+				: ""
+		}`,
+	].join("\n");
+}
+
+/**
+ * Renders the warning shown when a deploy resets a stored workers.dev email setting, because the
+ * config does not set it. The setting can be changed outside the config, for example in the
+ * dashboard, which does not create a version, so the remote config diff does not show it.
+ *
+ * @param storedEnabled The stored email setting that the deploy resets.
+ * @param workersDevEnabled Whether the workers.dev URL is on for the deployment.
+ * @param configFile The name of the config file.
+ * @param workersDevConfigFieldName The name of the `workers_dev` setting in the consumer's config.
+ * @returns The warning text.
+ */
+export function renderWorkersDevEmailDefaultWarning(
+	storedEnabled: boolean,
+	workersDevEnabled: boolean,
+	configFile: string,
+	workersDevConfigFieldName: string
+): string {
+	const state = storedEnabled ? "on" : "off";
+	return [
+		`Because '${workersDevConfigFieldName}.email' is not in your ${configFile}, the workers.dev email address of this Worker will be reset to its default (off during the beta) for this deployment. It was turned ${state}, for example in the dashboard.`,
+		`To keep it ${state}, set '${workersDevConfigFieldName}.email' to ${storedEnabled} in your ${configFile}.${
+			storedEnabled && !workersDevEnabled
+				? ` The address also needs the workers.dev URL, so set '${workersDevConfigFieldName}.http' to true.`
+				: ""
+		}`,
 	].join("\n");
 }
 
@@ -1139,6 +1224,92 @@ async function validateSubdomainMixedState(
 	return after;
 }
 
+/**
+ * Writes the subdomain settings of a Worker and returns the stored state. Occasionally this
+ * request fails because of an internal API error, so it is retried a few times. An undefined
+ * `emailEnabled` omits the field, so the API keeps the stored value.
+ */
+function updateWorkerSubdomain(
+	config: Config,
+	workerUrl: string,
+	settings: { enabled: boolean; previews_enabled?: boolean },
+	emailEnabled: boolean | null | undefined
+): Promise<WorkerSubdomain> {
+	return retryOnAPIFailure(
+		async () =>
+			fetchResult<WorkerSubdomain>(config, `${workerUrl}/subdomain`, {
+				method: "POST",
+				body: JSON.stringify({ ...settings, email_enabled: emailEnabled }),
+				headers: {
+					"Content-Type": "application/json",
+					"Cloudflare-Workers-Script-Api-Date": "2025-08-01",
+				},
+			}),
+		logger
+	);
+}
+
+/**
+ * Writes the subdomain settings of a Worker, with the email part of `workers_dev`, and returns
+ * the stored state.
+ *
+ * @param wantEmail The email part of the config. When it is undefined, the deploy resets a stored
+ * value to the default, and warns first when `warnOnReset` is true.
+ */
+async function setWorkerSubdomain(
+	props: TriggerProps,
+	workerUrl: string,
+	settings: { enabled: boolean; previews_enabled?: boolean },
+	wantEmail: boolean | undefined,
+	warnOnReset: boolean,
+	configFile: string
+): Promise<WorkerSubdomain> {
+	const update = (emailEnabled: boolean | null | undefined) =>
+		updateWorkerSubdomain(props.config, workerUrl, settings, emailEnabled);
+
+	if (wantEmail === undefined) {
+		// Omit the email part first: the API keeps the stored value and returns it, so the deploy can
+		// warn before it clears a value that was set outside the config, such as in the dashboard. A
+		// stored value that is not a boolean (unset, or an account without the feature) needs no
+		// second request.
+		const stored = await update(undefined);
+		if (typeof stored.email_enabled !== "boolean") {
+			return stored;
+		}
+		if (warnOnReset) {
+			logger.warn(
+				renderWorkersDevEmailDefaultWarning(
+					stored.email_enabled,
+					settings.enabled,
+					configFile,
+					props.workersDevConfigFieldName
+				)
+			);
+		}
+		return update(null);
+	}
+
+	try {
+		return await update(wantEmail);
+	} catch (error) {
+		// During the beta, the API refuses `email: true` for accounts that are not in the beta.
+		// Apply the rest of the subdomain settings without the email part, and keep the stored value.
+		if (
+			!(error instanceof APIError) ||
+			error.code !== WORKERS_DEV_EMAIL_NOT_ENTITLED_CODE
+		) {
+			throw error;
+		}
+		logger.warn(
+			[
+				`Could not set the workers.dev email address of this Worker, so "${props.workersDevConfigFieldName}.email" was not applied:`,
+				...error.notes.map((note) => `  ${note.text}`),
+			].join("\n")
+		);
+		return update(undefined);
+	}
+}
+
 async function subdomainDeploy(
 	props: TriggerProps,
 	accountId: string,
@@ -1178,81 +1349,14 @@ async function subdomainDeploy(
 		);
 	}
 
-	// Update subdomain status.
-	// Occasionally this update to the subdomain endpoint fails due to some internal API error,
-	// we retry this request a few times to mitigate that.
-	// An undefined `emailEnabled` omits the field, so the API keeps the stored value.
-	const updateSubdomain = (emailEnabled: boolean | null | undefined) =>
-		retryOnAPIFailure(
-			async () =>
-				fetchResult<{
-					enabled: boolean;
-					previews_enabled: boolean;
-					email_enabled?: boolean | null;
-					email_active?: boolean;
-					email_inactive_reason?: string;
-				}>(config, `${workerUrl}/subdomain`, {
-					method: "POST",
-					body: JSON.stringify({
-						enabled: wantWorkersDev,
-						previews_enabled: wantPreviews,
-						email_enabled: emailEnabled,
-					}),
-					headers: {
-						"Content-Type": "application/json",
-						"Cloudflare-Workers-Script-Api-Date": "2025-08-01",
-					},
-				}),
-			logger
-		);
-
-	let after: Awaited<ReturnType<typeof updateSubdomain>>;
-	let emailRejected = false;
-	try {
-		after = await updateSubdomain(wantEmail ?? null);
-	} catch (error) {
-		// During the beta, the API refuses `email: true` for accounts that are not in the beta.
-		// Apply the rest of the subdomain settings without the email part, and keep the stored value.
-		if (
-			wantEmail === undefined ||
-			!(error instanceof APIError) ||
-			error.code !== WORKERS_DEV_EMAIL_NOT_ENTITLED_CODE
-		) {
-			throw error;
-		}
-		logger.warn(
-			[
-				`Could not set the workers.dev email address of this Worker, so "${props.workersDevConfigFieldName}.email" was not applied:`,
-				...error.notes.map((note) => `  ${note.text}`),
-			].join("\n")
-		);
-		emailRejected = true;
-		after = await updateSubdomain(undefined);
-	}
-
-	// An API without the email setting ignores the field and does not return it.
-	if (
-		wantEmail !== undefined &&
-		!emailRejected &&
-		after.email_enabled === undefined
-	) {
-		logger.warn(
-			`"${props.workersDevConfigFieldName}.email" was not applied, because the workers.dev email address is not available for this account.`
-		);
-	}
-
-	// The address needs the workers.dev URL. With the URL off, the targets list has no workers.dev
-	// line, so no "(off: ...)" email line is printed and this warning is the only message.
-	if (
-		wantEmail === true &&
-		!wantWorkersDev &&
-		!emailRejected &&
-		after.email_enabled !== undefined
-	) {
-		logger.warn(
-			`"${props.workersDevConfigFieldName}.email" is on, but the workers.dev URL is off, so the workers.dev email address of this Worker will not receive mail. Email on workers.dev needs the workers.dev URL: set "${props.workersDevConfigFieldName}.http" to true.`
-		);
-	}
+	const after = await setWorkerSubdomain(
+		props,
+		workerUrl,
+		{ enabled: wantWorkersDev, previews_enabled: wantPreviews },
+		wantEmail,
+		!firstDeploy,
+		displayConfigFileName
+	);
 
 	// Warn about mismatching config and current values.
 	if (
@@ -1261,13 +1365,20 @@ async function subdomainDeploy(
 		after.enabled !== before.enabled
 	) {
 		logger.warn(
-			renderWorkersDevDefaultWarning(
-				before.enabled,
-				after.enabled,
-				displayConfigFileName,
-				props.workersDevConfigFieldName,
-				props.workersDevConfigAssignment
-			)
+			typeof config.workers_dev === "object"
+				? renderWorkersDevHttpDefaultWarning(
+						before.enabled,
+						wantEmail,
+						displayConfigFileName,
+						props.workersDevConfigFieldName
+					)
+				: renderWorkersDevDefaultWarning(
+						before.enabled,
+						after.enabled,
+						displayConfigFileName,
+						props.workersDevConfigFieldName,
+						props.workersDevConfigAssignment
+					)
 		);
 	}
 

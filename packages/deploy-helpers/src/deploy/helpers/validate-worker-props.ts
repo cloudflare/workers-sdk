@@ -16,6 +16,7 @@ import { partitionRoutes } from "../../shared/partition-routes";
 import {
 	getSubdomainValues,
 	validateEventTriggerTargets,
+	validateWorkersDevEmail,
 } from "../../triggers/deploy";
 import { ensureQueuesExistByConfig } from "../../triggers/queue-consumers";
 import { getWorkersDevSubdomainIfAccessible } from "../../triggers/subdomain";
@@ -152,6 +153,12 @@ See https://developers.cloudflare.com/workers/platform/compatibility-dates for m
 			props.routes
 		).workers_dev;
 		validateRoutes(props.routes, props.assetsOptions, workersDevEnabled);
+		validateWorkersDevEmail(
+			config.workers_dev,
+			props.routes,
+			"workers_dev",
+			"deploy workers.dev email without workers.dev URL"
+		);
 		assert(
 			!config.site || config.site.bucket,
 			"A [site] definition requires a `bucket` field with a path to the site's assets directory."

@@ -55,11 +55,15 @@ export type WorkersDevSettings = {
 	http?: boolean;
 	/**
 	 * Whether a Worker that exports an `email()` handler receives email at
-	 * <name>@<subdomain>.workers.dev. This is a beta feature. When not set,
-	 * a deploy resets it to the default, which is off during the beta, and
-	 * clears a value that was set in the dashboard. When the Worker was last
-	 * deployed from the dashboard, the remote configuration diff shows that
-	 * value first.
+	 * <name>@<subdomain>.workers.dev. This is a beta feature, and the account
+	 * must be in the beta. It is off by default during the beta.
+	 *
+	 * The address needs the workers.dev URL, so `email: true` is a
+	 * configuration error when `http` is false, or when `http` is not set and
+	 * routes are configured.
+	 *
+	 * When not set, a deploy resets it to the default, and warns when this
+	 * clears a value that was set in the dashboard.
 	 */
 	email?: boolean;
 };

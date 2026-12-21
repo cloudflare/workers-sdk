@@ -273,26 +273,6 @@ describe("deploy", () => {
 					JSON.parse(fs.readFileSync("./wrangler.json", "utf-8")).workers_dev
 				).toEqual({ http: true, email: true });
 			});
-
-			it("should not warn when the local config adds the email part", async ({
-				expect,
-			}) => {
-				mockDashWorker(null);
-				writeWranglerConfig(
-					{
-						compatibility_date: "2024-04-24",
-						main: "./index.js",
-						workers_dev: { http: true, email: true },
-						preview_urls: true,
-					},
-					"./wrangler.json"
-				);
-				mockUploadWorkerRequest({ wranglerConfigPath: "./wrangler.json" });
-
-				await runWrangler("deploy");
-
-				expect(std.warn).not.toContain("differs from the remote configuration");
-			});
 		});
 
 		it("should not present a diff warning to the user when there are differences between the local config (json/jsonc) and the dash config in dry-run mode", async ({

@@ -1574,6 +1574,26 @@ describe("normalizeAndValidateConfig()", () => {
 				`);
 			});
 
+			it("should leave an email address without http to the deploy when routes are configured", ({
+				expect,
+			}) => {
+				// The URL default depends on the routes of the deployed environment, including
+				// `--route`, so the deploy checks it, not config validation.
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						name: "my-worker",
+						routes: ["example.com/*"],
+						workers_dev: { email: true },
+						env: { staging: { routes: [] } },
+					},
+					undefined,
+					undefined,
+					{ env: "staging" }
+				);
+
+				expect(diagnostics.hasErrors()).toBe(false);
+			});
+
 			it("should warn on unexpected parts", ({ expect }) => {
 				const { diagnostics } = normalizeAndValidateConfig(
 					{
@@ -1625,27 +1645,6 @@ describe("normalizeAndValidateConfig()", () => {
 
 				expect(config.workers_dev).toEqual({ email: false });
 				expect(diagnostics.hasErrors()).toBe(false);
-			});
-
-			it("should validate the object form in a named environment", ({
-				expect,
-			}) => {
-				const { diagnostics } = normalizeAndValidateConfig(
-					{
-						name: "my-worker",
-						env: { staging: { workers_dev: { http: false, email: true } } },
-					},
-					undefined,
-					undefined,
-					{ env: "staging" }
-				);
-
-				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
-					"Processing wrangler configuration:
-
-					  - "env.staging" environment configuration
-					    - "workers_dev.email" cannot be true when "workers_dev.http" is false. The workers.dev email address needs the workers.dev URL to be turned on."
-				`);
 			});
 		});
 

@@ -35,6 +35,16 @@ describe("convertToWranglerConfig", () => {
 			});
 		});
 
+		it("passes the object form of workersDev through unchanged", ({
+			expect,
+		}) => {
+			const result = convertToWranglerConfig({
+				worker: { ...baseWorker, workersDev: { http: true, email: true } },
+				containers: [],
+			});
+			expect(result.workers_dev).toEqual({ http: true, email: true });
+		});
+
 		it("passes placement through unchanged", ({ expect }) => {
 			const result = convertToWranglerConfig({
 				worker: {
