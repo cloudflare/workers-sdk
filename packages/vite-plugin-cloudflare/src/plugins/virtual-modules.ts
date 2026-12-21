@@ -1,4 +1,5 @@
 import assert from "node:assert";
+import { getInitialWorkerNameToExportTypesMap } from "../export-types";
 import { assertHasNodeJsCompat } from "../nodejs-compat";
 import {
 	VIRTUAL_EXPORT_TYPES,
@@ -74,6 +75,8 @@ if (import.meta.hot) {
 				}
 
 				if (id === `\0${VIRTUAL_EXPORT_TYPES}`) {
+					const config = ctx.resolvedPluginConfig;
+					const worker = ctx.getWorkerConfig(this.environment.name);
 					return `
 import {
 	WorkerEntrypoint,
@@ -86,6 +89,7 @@ const baseClasses = new Map([
 	["DurableObject", DurableObject],
 	["WorkflowEntrypoint", WorkflowEntrypoint],
 ]);
+const configured = ${JSON.stringify(config.type === "workers" && worker ? getInitialWorkerNameToExportTypesMap(config).get(worker.name) : undefined)};
 
 export function getExportTypes(module) {
 	const exportTypes = {};
@@ -105,14 +109,30 @@ export function getExportTypes(module) {
 				}
 			}
 
-			if (!exportType) {
+			// This deliberately differs from production, where every other exported function is a Durable Object class.
+			// Counting a helper function (e.g. TanStack Start's createServerEntry) would restart Miniflare at every startup, because the config doesn't declare it.
+			if (!exportType && /^\\s*class\\b/.test(Function.prototype.toString.call(value))) {
 				exportType = "DurableObject";
+			}
+
+			if (!exportType) {
+				for (
+					let prototype = value.prototype;
+					prototype !== Object.prototype && prototype === Object(prototype);
+					prototype = Object.getPrototypeOf(prototype)
+				) {
+					const names = Object.getOwnPropertyNames(prototype);
+					if (names.some((name) => name !== "constructor")) {
+						exportType = "DurableObject";
+						break;
+					}
+				}
 			}
 		} else if (typeof value === "object" && value !== null) {
 			exportType = "WorkerEntrypoint";
 		}
 
-		exportTypes[key] = exportType;
+		exportTypes[key] = exportType ?? (configured?.[key] === "DurableObject" ? "DurableObject" : undefined);
 	}
 
 	return exportTypes;
