@@ -563,6 +563,12 @@ export class Context extends RpcTarget {
 			);
 
 			await this.#engine.timeoutHandler.acquire(this.#engine);
+			// Another step may have failed the instance while this one waited to
+			// start, such as behind a pending pause.
+			if (this.#engine.fatalStepFailure !== undefined) {
+				await this.#engine.timeoutHandler.release(this.#engine);
+				this.#throwIfFailedFatally();
+			}
 
 			if (stepState.attemptedCount == 0) {
 				this.#engine.writeLog(events.start, cacheKey, stepNameWithCounter, {
