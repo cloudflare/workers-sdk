@@ -10,9 +10,14 @@ const V1_RANGE = "^1.0.0";
 const SOURCE_PATTERNS = ["**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx,json,jsonc}"];
 const WORKSPACE_YAML_PATTERNS = ["**/pnpm-workspace.yaml", "**/.yarnrc.yml"];
 const PRESERVED_PROTOCOLS = /^(?:(?:workspace|catalog|link|file|npm):|\$)/;
+// Yarn also writes a plain range as `npm:^0.16.0`. `npm:name@range` is an alias.
+const NPM_RANGE = /^npm:[\d^~<>=*]/;
 
 /** Returns the v1 range while preserving package-manager protocol references. */
 function getV1Specifier(specifier: string): string {
+	if (NPM_RANGE.test(specifier)) {
+		return `npm:${V1_RANGE}`;
+	}
 	return PRESERVED_PROTOCOLS.test(specifier) ? specifier : V1_RANGE;
 }
 
@@ -42,6 +47,12 @@ function renameVersionMap(value: unknown): boolean {
 	let changed = false;
 	for (const [key, entryValue] of entries) {
 		const renamedKey = renamePackageSelector(key);
+		if (renamedKey !== key && renamedKey in value) {
+			// Keep the version that is already set for the new package.
+			delete (value as Record<string, unknown>)[key];
+			changed = true;
+			continue;
+		}
 		if (
 			renamedKey !== key &&
 			entryValue &&
@@ -91,10 +102,11 @@ function renameYamlCatalogEntries(source: string): string {
 		for (const { key, value } of catalog.items) {
 			if (isScalar(key) && key.value === OLD_PACKAGE && isNode(value)) {
 				replaceNode(key, NEW_PACKAGE);
-				replaceNode(
-					value,
-					isScalar(value) ? getV1Specifier(String(value.value)) : V1_RANGE
-				);
+				const range = isScalar(value) ? String(value.value) : "";
+				const v1Range = getV1Specifier(range);
+				if (v1Range !== range) {
+					replaceNode(value, v1Range);
+				}
 			}
 		}
 	}

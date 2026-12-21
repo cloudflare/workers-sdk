@@ -634,7 +634,8 @@ export default defineWorkersProject({
 				"~0.18.0",
 				"^0.16.0",
 			]),
-			".yarnrc.yml": 'catalog:\n  "@cloudflare/vitest-pool-workers": ^0.16.0\n',
+			".yarnrc.yml":
+				'catalog:\n  "@cloudflare/vitest-pool-workers": npm:^0.16.0\n',
 			"package.json": JSON.stringify({
 				workspaces: {
 					catalog: { "@cloudflare/vitest-pool-workers": "^0.16.0" },
@@ -654,7 +655,7 @@ export default defineWorkersProject({
 			yaml("@cloudflare/vitest-plugin", ["^1.0.0", "^1.0.0", "^1.0.0"])
 		);
 		expect(await readFile(path.join(cwd, ".yarnrc.yml"), "utf8")).toBe(
-			'catalog:\n  "@cloudflare/vitest-plugin": ^1.0.0\n'
+			'catalog:\n  "@cloudflare/vitest-plugin": npm:^1.0.0\n'
 		);
 		expect(
 			JSON.parse(await readFile(path.join(cwd, "package.json"), "utf8"))
@@ -666,13 +667,21 @@ export default defineWorkersProject({
 		});
 	});
 
-	it("leaves a catalog that already lists the new package", async ({
+	it("keeps the new package's version in a catalog that already lists it", async ({
 		expect,
 	}) => {
 		const migrated =
 			'  migrated:\n    "@cloudflare/vitest-plugin": ^1.4.0\n    "@cloudflare/vitest-pool-workers": ^0.16.0\n';
 		const cwd = await createProject({
 			"pnpm-workspace.yaml": `catalogs:\n  tests:\n    "@cloudflare/vitest-pool-workers": ^0.16.0\n${migrated}`,
+			"package.json": JSON.stringify({
+				workspaces: {
+					catalog: {
+						"@cloudflare/vitest-plugin": "1.4.0",
+						"@cloudflare/vitest-pool-workers": "^0.16.0",
+					},
+				},
+			}),
 		});
 
 		await runCodemod("vitest:pool-workers-to-vitest-plugin", {
@@ -682,6 +691,28 @@ export default defineWorkersProject({
 
 		expect(await readFile(path.join(cwd, "pnpm-workspace.yaml"), "utf8")).toBe(
 			`catalogs:\n  tests:\n    "@cloudflare/vitest-plugin": ^1.0.0\n${migrated}`
+		);
+		expect(
+			JSON.parse(await readFile(path.join(cwd, "package.json"), "utf8"))
+		).toEqual({
+			workspaces: { catalog: { "@cloudflare/vitest-plugin": "1.4.0" } },
+		});
+	});
+
+	it("keeps a quoted path in a catalog", async ({ expect }) => {
+		const yaml = (name: string) =>
+			`catalog:\n  "${name}": 'file:../O''Brien/plugin.tgz'\n`;
+		const cwd = await createProject({
+			"pnpm-workspace.yaml": yaml("@cloudflare/vitest-pool-workers"),
+		});
+
+		await runCodemod("vitest:pool-workers-to-vitest-plugin", {
+			cwd,
+			dryRun: false,
+		});
+
+		expect(await readFile(path.join(cwd, "pnpm-workspace.yaml"), "utf8")).toBe(
+			yaml("@cloudflare/vitest-plugin")
 		);
 	});
 
