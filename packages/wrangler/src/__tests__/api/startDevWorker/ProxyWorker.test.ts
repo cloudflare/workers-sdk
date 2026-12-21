@@ -260,10 +260,13 @@ describe("ProxyWorker remote preview queue", () => {
 describe("ProxyWorker html responses", () => {
 	const gzippedHtml = gzipSync("<p>Hello</p>");
 
-	async function fetchHtml(liveReload: boolean) {
+	async function fetchHtml(
+		liveReload: boolean,
+		body: BodyInit | null = gzippedHtml
+	) {
 		FakeHTMLRewriter.transformed = [];
 		const userWorkerFetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
-			new Response(gzippedHtml, {
+			new Response(body, {
 				headers: {
 					"Content-Type": "text/html",
 					"Content-Encoding": "gzip",
@@ -284,7 +287,11 @@ describe("ProxyWorker html responses", () => {
 				liveReload,
 			},
 		});
-		return proxy.fetch(new Request("http://localhost/"));
+		return proxy.fetch(
+			new Request("http://localhost/", {
+				method: body === null ? "HEAD" : "GET",
+			})
+		);
 	}
 
 	// Rewriting decodes the html, and sending it on with its Content-Encoding
@@ -307,5 +314,17 @@ describe("ProxyWorker html responses", () => {
 		expect(response.headers.get("Content-Type")).toBe("text/html");
 		expect(response.headers.has("Content-Encoding")).toBe(false);
 		expect(response.headers.has("Content-Length")).toBe(false);
+	});
+
+	it("preserves the representation headers on bodyless HTML", async ({
+		expect,
+	}) => {
+		const response = await fetchHtml(true, null);
+
+		expect(FakeHTMLRewriter.transformed).toHaveLength(0);
+		expect(response.headers.get("Content-Encoding")).toBe("gzip");
+		expect(response.headers.get("Content-Length")).toBe(
+			String(gzippedHtml.byteLength)
+		);
 	});
 });

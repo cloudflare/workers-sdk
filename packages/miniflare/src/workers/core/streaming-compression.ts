@@ -19,7 +19,11 @@ export function createStreamingCompression(
 	encoding: "gzip" | "br"
 ): TransformStream<Uint8Array, Uint8Array> {
 	const compressor =
-		encoding === "gzip" ? zlib.createGzip() : zlib.createBrotliCompress();
+		encoding === "gzip"
+			? zlib.createGzip()
+			: zlib.createBrotliCompress({
+					params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 },
+				});
 	let controller!: TransformStreamDefaultController<Uint8Array>;
 	let failure: unknown;
 	compressor.on("data", (chunk: Buffer) => {

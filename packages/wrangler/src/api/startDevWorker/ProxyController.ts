@@ -97,7 +97,7 @@ export class ProxyController extends Controller {
 				{
 					name: "ProxyWorker",
 					compatibilityDate: "2023-12-18",
-					compatibilityFlags: ["nodejs_compat"],
+					compatibilityFlags: ["nodejs_compat", "brotli_content_encoding"],
 					modulesRoot: path.dirname(proxyWorkerPath),
 					modules: [{ type: "ESModule", path: proxyWorkerPath }],
 					durableObjects: {
