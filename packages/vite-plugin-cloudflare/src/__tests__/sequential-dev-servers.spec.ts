@@ -89,24 +89,29 @@ describe("sequential dev servers", () => {
 
 	test.for([
 		{
+			description: "a plain class with no base class",
+			config: [],
+			entry: ["export class Legacy {}"],
+		},
+		{
 			description: "a function with a prototype method",
 			config: [],
-			entry: ["Legacy.prototype.fetch = () => new Response('ok');"],
+			entry: [
+				"export function Legacy() {}",
+				"Legacy.prototype.fetch = () => new Response('ok');",
+			],
 		},
 		{
 			description: "a function declared in the config",
 			config: [
 				"    exports: { Legacy: { type: 'durable-object', storage: 'sqlite' } },",
 			],
-			entry: [],
+			entry: ["export function Legacy() {}"],
 		},
 	])(
 		"detects $description as a Durable Object",
 		async ({ config, entry }, { expect }) => {
-			const root = createWorker({
-				config,
-				entry: ["export function Legacy() {}", ...entry],
-			});
+			const root = createWorker({ config, entry });
 			const exportTypes = await fetchFromNewServer(root, GET_EXPORT_TYPES_PATH);
 			expect(JSON.parse(exportTypes)).toEqual({ Legacy: "DurableObject" });
 		}

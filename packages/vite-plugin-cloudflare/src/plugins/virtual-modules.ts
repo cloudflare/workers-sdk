@@ -108,6 +108,8 @@ export function getExportTypes(module) {
 				}
 			}
 
+			// This deliberately differs from production, where every other exported function is a Durable Object class.
+			// Counting a helper function (e.g. TanStack Start's createServerEntry) would restart Miniflare at every startup, because the config doesn't declare it.
 			if (!exportType && /^\\s*class\\b/.test(Function.prototype.toString.call(value))) {
 				exportType = "DurableObject";
 			}
