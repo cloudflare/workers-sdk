@@ -1,5 +1,16 @@
 # @cloudflare/vite-plugin
 
+## 2.2.2
+
+### Patch Changes
+
+- [#17694](https://github.com/cloudflare/workers-sdk/pull/17694) [`1a9836a`](https://github.com/cloudflare/workers-sdk/commit/1a9836ad96b4f3480c75a8f8234ae4d914054d20) Thanks [@hyfdev](https://github.com/hyfdev)! - Fix `vite dev` restarting Miniflare at startup when the Worker exports a helper function
+  
+  A function export now counts as a Durable Object only when it is a class, has methods on its prototype, or is declared as a Durable Object in the config.
+- Updated dependencies [[`2a8bb63`](https://github.com/cloudflare/workers-sdk/commit/2a8bb63ff119373b3be0990eede89b595deff059), [`af7b95e`](https://github.com/cloudflare/workers-sdk/commit/af7b95e2f22e876811c3cdde9c618131ecc2e93b), [`b185b05`](https://github.com/cloudflare/workers-sdk/commit/b185b05af71e1b4d8fbcc635d6c668251b4c8a64)]:
+  - miniflare@5.20261217.1
+  - @cloudflare/runtime-types@1.0.8
+
 ## 2.2.1
 
 ### Patch Changes

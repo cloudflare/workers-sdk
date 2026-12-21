@@ -1,5 +1,23 @@
 # miniflare
 
+## 5.20261217.1
+
+### Minor Changes
+
+- [#17744](https://github.com/cloudflare/workers-sdk/pull/17744) [`2a8bb63`](https://github.com/cloudflare/workers-sdk/commit/2a8bb63ff119373b3be0990eede89b595deff059) Thanks [@ramyak-mehra](https://github.com/ramyak-mehra)! - Return the caller's `defaultValue` when evaluating disabled Flagship flags via local bindings
+  
+  When a Flagship flag has `enabled: false`, local `FlagshipBinding` typed evaluation methods (`get*Value` and `get*Details`) now return the caller's `defaultValue` with `reason: "DISABLED"`, preserved `metadata`, no `variant`, and no `TYPE_MISMATCH`, and throw `"defaultValue is required"` when `defaultValue` is omitted. Direct evaluation (`admin.evaluateFlag` / Local Explorer `/evaluate`) continues to return `default_variation`.
+
+### Patch Changes
+
+- [#17784](https://github.com/cloudflare/workers-sdk/pull/17784) [`af7b95e`](https://github.com/cloudflare/workers-sdk/commit/af7b95e2f22e876811c3cdde9c618131ecc2e93b) Thanks [@IgorMinar](https://github.com/IgorMinar)! - Stream responses that Miniflare compresses for the client
+  
+  When a client accepts `gzip` or `br` and a Worker returns a streamed `text/html` (or other compressible) response, Miniflare compresses it, as Cloudflare does in production. It did so by setting `Content-Encoding`, which makes workerd compress with an encoder that only flushes for `text/event-stream`. So a streamed response, such as a server-rendered page sent in chunks, reached the client only once its body ended. Now Miniflare compresses these responses itself, flushing after every chunk, so they stream in local development as they do in production.
+
+- [#17789](https://github.com/cloudflare/workers-sdk/pull/17789) [`b185b05`](https://github.com/cloudflare/workers-sdk/commit/b185b05af71e1b4d8fbcc635d6c668251b4c8a64) Thanks [@pombosilva](https://github.com/pombosilva)! - Limit Workflow sleeps and `waitForEvent` timeouts to 5 years
+  
+  `step.sleep()`, `step.sleepUntil()` and `step.waitForEvent()` now fail the instance when they would wait more than 5 years. The error says `Sleep duration for "<name>" exceeds the maximum of 5 years` or `Wait for Event timeout duration for "<name>" exceeds the maximum of 5 years`.
+
 ## 5.20261217.0
 
 ### Patch Changes
