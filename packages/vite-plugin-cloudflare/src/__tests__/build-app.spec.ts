@@ -485,9 +485,21 @@ test.for(["assets-only", "dev-only-worker"])(
 	}
 );
 
-test("rejects watch builds of a Worker", async ({ expect }) => {
-	createFixture();
-	await expect(
-		buildFixture({ viteConfig: { build: { watch: {} } } })
-	).rejects.toThrow("`vite build --watch` isn't supported");
-});
+test.for(["worker", "assets-only"])(
+	"rejects watch builds of a project of type %s and keeps the previous Build Output",
+	async (type, { expect }) => {
+		createFixture();
+		if (type === "assets-only") {
+			fs.writeFileSync(
+				"cloudflare.config.ts",
+				`export default { worker: { name: "build-app", compatibilityDate: "2024-12-30" } };`
+			);
+		}
+		await buildFixture();
+		const previousOutput = await readBuildOutput(process.cwd());
+		await expect(
+			buildFixture({ viteConfig: { build: { watch: {} } } })
+		).rejects.toThrow("`vite build --watch` isn't supported");
+		expect(await readBuildOutput(process.cwd())).toEqual(previousOutput);
+	}
+);

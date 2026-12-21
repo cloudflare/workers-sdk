@@ -2,6 +2,6 @@
 "@cloudflare/vite-plugin": patch
 ---
 
-Show a clear error for `vite build --watch` in projects with a Worker
+Show a clear error for `vite build --watch`
 
-These builds stopped with `Expected entry chunk with name "index"`. The error now says that watch mode isn't supported and suggests `vite dev` or rerunning `vite build`.
+In projects with a Worker, these builds stopped with `Expected entry chunk with name "index"`. In assets-only projects, they crashed or missed changes to the Cloudflare config. Watch builds now fail before anything is built, and the error suggests `vite dev` or rerunning `vite build`.
