@@ -11,7 +11,7 @@ const SOURCE_PATTERNS = ["**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx,json,jsonc}"];
 const WORKSPACE_YAML_PATTERNS = ["**/pnpm-workspace.yaml", "**/.yarnrc.yml"];
 const PRESERVED_PROTOCOLS = /^(?:(?:workspace|catalog|link|file|npm):|\$)/;
 // Yarn also writes a plain range as `npm:^0.16.0`. `npm:name@range` is an alias.
-const NPM_RANGE = /^npm:(?:[\^~<>=*]|\d+(?:\.|$))/;
+const NPM_RANGE = /^npm:(?:[\^~<>=*]|\d+(?:[.\s|]|$))/;
 
 /** Returns the v1 range while preserving package-manager protocol references. */
 function getV1Specifier(specifier: string): string {
