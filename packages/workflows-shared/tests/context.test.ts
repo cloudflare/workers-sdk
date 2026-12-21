@@ -1611,3 +1611,35 @@ describe("Sensitive step output", () => {
 		expect(stepLog?.metadata.result).toBe(REDACTED_STEP_OUTPUT);
 	});
 });
+
+describe("Context - non-serialisable step output (issue #17804)", () => {
+	it("rejects step.do() so run() can catch and clean up", async ({
+		expect,
+	}) => {
+		const observed: { caught?: string; finalized: boolean } = {
+			finalized: false,
+		};
+
+		await runWorkflow("NOT-SERIALISABLE-REJECTS", async (_event, step) => {
+			try {
+				await step.do(
+					"my-step",
+					{ retries: { limit: 0, delay: 100 } },
+					async () => {
+						return () => "a function cannot be stored";
+					}
+				);
+			} catch (error) {
+				observed.caught = String(error);
+				throw error;
+			} finally {
+				observed.finalized = true;
+			}
+		});
+
+		// The engine aborts itself after marking the instance errored, so its
+		// stub can't be read back. run() must still see step.do() reject.
+		await vi.waitUntil(() => observed.finalized, { timeout: 5000 });
+		expect(observed.caught).toContain("not serialisable");
+	});
+});
