@@ -204,6 +204,18 @@ export class Context extends RpcTarget {
 		]);
 	}
 
+	/**
+	 * Once another step's output has failed the instance, releases this step's
+	 * slot and returns true, so the step stops without logging anything more.
+	 */
+	async #releaseIfFailedFatally(): Promise<boolean> {
+		if (this.#engine.fatalStepFailure === undefined) {
+			return false;
+		}
+		await this.#engine.timeoutHandler.release(this.#engine);
+		return true;
+	}
+
 	#getCount(name: string): number {
 		let val = this.#counters.get(name) ?? 0;
 		// 1-indexed, as we're increasing the value before write
@@ -565,8 +577,7 @@ export class Context extends RpcTarget {
 			await this.#engine.timeoutHandler.acquire(this.#engine);
 			// Another step may have failed the instance while this one waited to
 			// start, such as behind a pending pause.
-			if (this.#engine.fatalStepFailure !== undefined) {
-				await this.#engine.timeoutHandler.release(this.#engine);
+			if (await this.#releaseIfFailedFatally()) {
 				this.#throwIfFailedFatally();
 			}
 
@@ -844,8 +855,7 @@ export class Context extends RpcTarget {
 					});
 
 					// Another step already failed the instance: log nothing more.
-					if (this.#engine.fatalStepFailure !== undefined) {
-						await this.#engine.timeoutHandler.release(this.#engine);
+					if (await this.#releaseIfFailedFatally()) {
 						return;
 					}
 
@@ -994,8 +1004,7 @@ export class Context extends RpcTarget {
 
 				// Another step failed the instance while this one ran: don't log
 				// success, so do() rejects like the rest.
-				if (this.#engine.fatalStepFailure !== undefined) {
-					await this.#engine.timeoutHandler.release(this.#engine);
+				if (await this.#releaseIfFailedFatally()) {
 					return;
 				}
 
@@ -1034,8 +1043,7 @@ export class Context extends RpcTarget {
 
 				// Another step failed the instance while this one ran: neither log
 				// nor retry this attempt, so do() rejects like the rest.
-				if (this.#engine.fatalStepFailure !== undefined) {
-					await this.#engine.timeoutHandler.release(this.#engine);
+				if (await this.#releaseIfFailedFatally()) {
 					return;
 				}
 
@@ -1138,8 +1146,7 @@ export class Context extends RpcTarget {
 				}
 
 				// Another step failed the instance while the delay function ran.
-				if (this.#engine.fatalStepFailure !== undefined) {
-					await this.#engine.timeoutHandler.release(this.#engine);
+				if (await this.#releaseIfFailedFatally()) {
 					return;
 				}
 
