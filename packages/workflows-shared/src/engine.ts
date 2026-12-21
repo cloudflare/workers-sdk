@@ -479,6 +479,8 @@ export class Engine extends DurableObject<Env, EngineProps> {
 	 * rejection reaches run() and its catch and finally blocks run.
 	 */
 	fatalStepFailure: { reason: string; error: WorkflowFatalError } | undefined;
+	/** Aborted with fatalStepFailure, to end sleeps and waits already pending. */
+	fatalStepController: AbortController = new AbortController();
 	#fatalStepAbortTimer: ReturnType<typeof setTimeout> | undefined;
 
 	constructor(state: DurableObjectState, env: Env) {
@@ -1250,6 +1252,7 @@ export class Engine extends DurableObject<Env, EngineProps> {
 			return;
 		}
 		this.fatalStepFailure = { reason, error };
+		this.fatalStepController.abort(error);
 		this.#fatalStepAbortTimer = setTimeout(() => {
 			void this.abort(reason).catch(() => {});
 		}, FATAL_STEP_FAILURE_ABORT_TIMEOUT_MS);

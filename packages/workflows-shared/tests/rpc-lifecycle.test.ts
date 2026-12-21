@@ -267,6 +267,38 @@ it.for([
 	}
 );
 
+it.for(["sleep", "waitForEvent"] as const)(
+	"ends a pending %s once another step's result can't be stored",
+	async (kind, { expect }) => {
+		const id = crypto.randomUUID();
+		let waitError: unknown;
+		await runWorkflowAndAwait(id, async (_event, step) => {
+			const wait =
+				kind === "sleep"
+					? step.sleep("long wait", "1 hour")
+					: step.waitForEvent("long wait", {
+							type: "never-sent",
+							timeout: "1 hour",
+						});
+			await Promise.allSettled([
+				step.do("non-cloneable result", async () => () => 42),
+				wait.catch((error) => {
+					waitError = error;
+				}),
+			]);
+		});
+
+		expect(String(waitError)).toContain("not serialisable");
+
+		const engine = env.ENGINE.get(env.ENGINE.idFromName(id));
+		const { logs } = await engine.readLogs();
+		const events = logs.map((log) => log.event);
+		expect(events).not.toContain(InstanceEvent.SLEEP_COMPLETE);
+		expect(events).not.toContain(InstanceEvent.WAIT_COMPLETE);
+		expect(events).not.toContain(InstanceEvent.WAIT_TIMED_OUT);
+	}
+);
+
 it("preserves data from class instances with prototype methods", async ({
 	expect,
 }) => {

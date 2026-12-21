@@ -196,6 +196,14 @@ export class Context extends RpcTarget {
 		}
 	}
 
+	/** Aborts on pause, or once a step's output has failed the instance. */
+	#pauseOrFatalSignal(): AbortSignal {
+		return AbortSignal.any([
+			this.#engine.pauseController.signal,
+			this.#engine.fatalStepController.signal,
+		]);
+	}
+
 	#getCount(name: string): number {
 		let val = this.#counters.get(name) ?? 0;
 		// 1-indexed, as we're increasing the value before write
@@ -1163,7 +1171,9 @@ export class Context extends RpcTarget {
 					// Race retry wait against the pause signal so pause
 					// takes effect immediately during retries
 					{
-						const retryPauseSignal = this.#engine.pauseController.signal;
+						// A retry that would start after another step fails the instance
+						// rejects at the top of doWrapper instead.
+						const retryPauseSignal = this.#pauseOrFatalSignal();
 						await raceAgainstAbort(
 							schedulerWait(effectiveDuration, { signal: retryPauseSignal }),
 							retryPauseSignal
@@ -1361,14 +1371,16 @@ export class Context extends RpcTarget {
 			type: "sleep",
 		});
 
-		// Race the sleep against the pause signal
-		const pauseSignal = this.#engine.pauseController.signal;
+		// Race the sleep against the pause signal, and against another step
+		// failing the instance.
+		const pauseSignal = this.#pauseOrFatalSignal();
 		const sleepDuration = disableSleep ? 0 : duration;
 
 		await raceAgainstAbort(
 			schedulerWait(sleepDuration, { signal: pauseSignal }),
 			pauseSignal
 		);
+		this.#throwIfFailedFatally();
 
 		// Check if we were paused during the sleep
 		const statusAfterSleep = await this.#engine.getStatus();
@@ -1529,7 +1541,7 @@ export class Context extends RpcTarget {
 			throw timeoutError;
 		}
 
-		const pauseSignal = this.#engine.pauseController.signal;
+		const pauseSignal = this.#pauseOrFatalSignal();
 		const timeoutAbortController = new AbortController();
 		const timeoutSignal = AbortSignal.any([
 			timeoutAbortController.signal,
@@ -1617,6 +1629,7 @@ export class Context extends RpcTarget {
 
 			// Pause signal won the race — throw to stop the workflow
 			if (raceResult.aborted) {
+				this.#throwIfFailedFatally();
 				throw new Error(ABORT_REASONS.USER_PAUSE);
 			}
 			const event = raceResult.value;
