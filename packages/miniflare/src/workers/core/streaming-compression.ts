@@ -42,7 +42,14 @@ export function createStreamingCompression(
 			return new Promise<void>((resolve, reject) => {
 				compressor.write(chunk);
 				// Brotli flushes with `BROTLI_OPERATION_FLUSH`, gzip with `Z_SYNC_FLUSH`
-				compressor.flush(() => (failure ? reject(failure) : resolve()));
+				compressor.flush((error?: Error | null) => {
+					const flushError = error ?? failure;
+					if (flushError !== undefined) {
+						reject(flushError);
+					} else {
+						resolve();
+					}
+				});
 			});
 		},
 		flush() {
@@ -53,6 +60,9 @@ export function createStreamingCompression(
 				// `end` is only emitted once the readable side has been consumed
 				compressor.resume();
 			});
+		},
+		cancel() {
+			compressor.destroy();
 		},
 	});
 }

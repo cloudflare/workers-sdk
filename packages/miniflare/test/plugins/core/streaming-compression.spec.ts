@@ -5,8 +5,8 @@ import { describe, test } from "vitest";
 import { singleModuleManifest, useDispose } from "../../test-shared";
 
 // A Worker that streams html: the first chunk now, the second after
-// \`SECOND_CHUNK_DELAY\` ms. With
-// \`X-Content-Encoding\`, it sends the html already encoded and flushed chunk by
+// `SECOND_CHUNK_DELAY` ms. With
+// `X-Content-Encoding`, it sends the html already encoded and flushed chunk by
 // chunk, like an origin whose response the Worker passes through.
 const SECOND_CHUNK_DELAY = 2_000;
 
