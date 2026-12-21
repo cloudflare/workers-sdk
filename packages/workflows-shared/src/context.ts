@@ -534,6 +534,10 @@ export class Context extends RpcTarget {
 		const doWrapper = async (
 			doWrapperClosure: (ctx: WorkflowStepContext) => Promise<unknown>
 		): Promise<unknown | void | undefined> => {
+			// Also stops a retry from starting once another step has failed the
+			// instance.
+			this.#throwIfFailedFatally();
+
 			const stepState = ((await this.#state.storage.get(
 				stepStateKey
 			)) as StepState) ?? {
@@ -810,6 +814,12 @@ export class Context extends RpcTarget {
 						type: "timeout",
 					});
 
+					// Another step already failed the instance: log nothing more.
+					if (this.#engine.fatalStepFailure !== undefined) {
+						await this.#engine.timeoutHandler.release(this.#engine);
+						return;
+					}
+
 					if (e instanceof WorkflowTimeoutError) {
 						throw e;
 					}
@@ -953,6 +963,13 @@ export class Context extends RpcTarget {
 					type: "timeout",
 				});
 
+				// Another step failed the instance while this one ran: don't log
+				// success, so do() rejects like the rest.
+				if (this.#engine.fatalStepFailure !== undefined) {
+					await this.#engine.timeoutHandler.release(this.#engine);
+					return;
+				}
+
 				this.#engine.writeLog(
 					events.attemptSuccess,
 					cacheKey,
@@ -984,6 +1001,13 @@ export class Context extends RpcTarget {
 					} catch {
 						// Best-effort cleanup
 					}
+				}
+
+				// Another step failed the instance while this one ran: neither log
+				// nor retry this attempt, so do() rejects like the rest.
+				if (this.#engine.fatalStepFailure !== undefined) {
+					await this.#engine.timeoutHandler.release(this.#engine);
+					return;
 				}
 
 				if (

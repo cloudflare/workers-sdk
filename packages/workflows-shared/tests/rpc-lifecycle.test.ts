@@ -214,6 +214,59 @@ it("runs no more steps once a step result can't be stored", async ({
 	expect(events).not.toContain(InstanceEvent.WORKFLOW_SUCCESS);
 });
 
+it.for([
+	{ name: "succeeds", fail: false },
+	{ name: "throws", fail: true },
+])(
+	"logs nothing more for a parallel step that $name after another step's result can't be stored",
+	async ({ fail }, { expect }) => {
+		const id = crypto.randomUUID();
+		let attempts = 0;
+		let parallelError: unknown;
+		await runWorkflowAndAwait(id, async (_event, step) => {
+			let failed!: () => void;
+			const afterFailure = new Promise<void>((resolve) => {
+				failed = resolve;
+			});
+			await Promise.all([
+				step
+					.do("non-cloneable result", async () => () => 42)
+					.catch(() => failed()),
+				step
+					.do(
+						"parallel step",
+						{ retries: { limit: 1, delay: 0 } },
+						async () => {
+							attempts++;
+							await afterFailure;
+							if (fail) {
+								throw new Error("parallel step failed");
+							}
+							return "ok";
+						}
+					)
+					.catch((error) => {
+						parallelError = error;
+					}),
+			]);
+		});
+
+		expect(attempts).toBe(1);
+		expect(String(parallelError)).toContain("not serialisable");
+
+		const engine = env.ENGINE.get(env.ENGINE.idFromName(id));
+		const { logs } = await engine.readLogs();
+		expect(
+			logs
+				.filter((log) => log.target === "parallel step-1")
+				.map((log) => log.event)
+		).toEqual([InstanceEvent.STEP_START, InstanceEvent.ATTEMPT_START]);
+		expect(
+			logs.filter((log) => log.event === InstanceEvent.WORKFLOW_FAILURE)
+		).toHaveLength(1);
+	}
+);
+
 it("preserves data from class instances with prototype methods", async ({
 	expect,
 }) => {
