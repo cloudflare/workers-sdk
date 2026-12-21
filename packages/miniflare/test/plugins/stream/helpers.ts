@@ -140,6 +140,10 @@ async function handleCommand(stream, op, args) {
 			return null;
 		case "createDirectUpload":
 			return stream.createDirectUpload(args.params || {});
+		case "liveInput":
+			return stream.liveInput(args.id).details();
+		case "liveInputs":
+			return stream.liveInputs.list();
 		default:
 			throw new Error("Unknown op: " + op);
 	}

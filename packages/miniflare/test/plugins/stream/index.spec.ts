@@ -1414,6 +1414,18 @@ describe("Stream downloads", () => {
 });
 
 describe("Stream unsupported binding operations", () => {
+	test.for(["liveInput", "liveInputs"])(
+		"%s is not supported",
+		async (op, { expect }) => {
+			const mf = createMiniflare();
+			useDispose(mf);
+
+			await expect(
+				sendCmdToWorker(mf, op, { id: "live-input-id" })
+			).rejects.toThrow(`${op} is not supported in local mode`);
+		}
+	);
+
 	test("createDirectUpload is not supported", async ({ expect }) => {
 		const mf = createMiniflare();
 		useDispose(mf);
