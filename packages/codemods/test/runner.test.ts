@@ -609,6 +609,39 @@ export default defineWorkersProject({
 		).toBe("file:../vitest-plugin");
 	});
 
+	it("keeps npm aliases and nested overrides", async ({ expect }) => {
+		const cwd = await createProject({
+			"package.json": JSON.stringify({
+				devDependencies: {
+					"@cloudflare/vitest-pool-workers": "npm:3d-vitest-pool@^1.0.0",
+				},
+				overrides: {
+					"@cloudflare/vitest-plugin": "^1.0.0",
+					"@cloudflare/vitest-pool-workers": {
+						".": "^0.16.0",
+						miniflare: "^4.0.0",
+					},
+				},
+			}),
+		});
+
+		await runCodemod("vitest:pool-workers-to-vitest-plugin", {
+			cwd,
+			dryRun: false,
+		});
+
+		expect(
+			JSON.parse(await readFile(path.join(cwd, "package.json"), "utf8"))
+		).toEqual({
+			devDependencies: {
+				"@cloudflare/vitest-plugin": "npm:3d-vitest-pool@^1.0.0",
+			},
+			overrides: {
+				"@cloudflare/vitest-plugin": { ".": "^1.0.0", miniflare: "^4.0.0" },
+			},
+		});
+	});
+
 	it("updates catalog entries and keeps the rest of the workspace file", async ({
 		expect,
 	}) => {
