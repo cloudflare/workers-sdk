@@ -703,10 +703,9 @@ export default defineWorkersProject({
 	it("keeps the new package's version in a catalog that already lists it", async ({
 		expect,
 	}) => {
-		const migrated =
-			'  migrated:\n    "@cloudflare/vitest-plugin": ^1.4.0\n    "@cloudflare/vitest-pool-workers": ^0.16.0\n';
 		const cwd = await createProject({
-			"pnpm-workspace.yaml": `catalogs:\n  tests:\n    "@cloudflare/vitest-pool-workers": ^0.16.0\n${migrated}`,
+			"pnpm-workspace.yaml":
+				'catalogs:\n  tests:\n    "@cloudflare/vitest-pool-workers": ^0.16.0\n  migrated:\n    "@cloudflare/vitest-pool-workers": ^0.16.0 # v0\n    "@cloudflare/vitest-plugin": ^1.4.0 # v1\n',
 			"package.json": JSON.stringify({
 				workspaces: {
 					catalog: {
@@ -723,7 +722,7 @@ export default defineWorkersProject({
 		});
 
 		expect(await readFile(path.join(cwd, "pnpm-workspace.yaml"), "utf8")).toBe(
-			`catalogs:\n  tests:\n    "@cloudflare/vitest-plugin": ^1.0.0\n${migrated}`
+			'catalogs:\n  tests:\n    "@cloudflare/vitest-plugin": ^1.0.0\n  migrated:\n    "@cloudflare/vitest-plugin": ^1.4.0 # v1\n'
 		);
 		expect(
 			JSON.parse(await readFile(path.join(cwd, "package.json"), "utf8"))

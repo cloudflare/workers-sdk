@@ -99,12 +99,23 @@ function renameYamlCatalogEntries(source: string): string {
 		document.get("catalog"),
 		...(isMap(named) ? named.items.map((item) => item.value) : []),
 	]) {
-		// Renaming next to the new package would create a duplicate key.
-		if (!isMap(catalog) || catalog.has(NEW_PACKAGE)) {
+		if (!isMap(catalog)) {
 			continue;
 		}
+		const hasNewPackage = catalog.has(NEW_PACKAGE);
 		for (const { key, value } of catalog.items) {
 			if (isScalar(key) && key.value === OLD_PACKAGE && isNode(value)) {
+				if (hasNewPackage) {
+					// Keep the version that is already set for the new package.
+					if (!catalog.flow && !value.anchor && key.range && value.range) {
+						edits.push({
+							start: source.lastIndexOf("\n", key.range[0]) + 1,
+							end: value.range[2],
+							text: "",
+						});
+					}
+					continue;
+				}
 				replaceNode(key, NEW_PACKAGE);
 				const range = isScalar(value) ? String(value.value) : "";
 				const v1Range = getV1Specifier(range);
