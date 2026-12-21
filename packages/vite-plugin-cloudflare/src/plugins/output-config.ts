@@ -203,15 +203,13 @@ export function getOutputConfig({
 						return [
 							name,
 							{
+								...image,
 								dockerfile: rebasePathToOutput(image.dockerfile),
 								...(image.build_context === undefined
 									? {}
 									: {
 											build_context: rebasePathToOutput(image.build_context),
 										}),
-								...(image.build_vars === undefined
-									? {}
-									: { build_vars: image.build_vars }),
 							},
 						];
 					})

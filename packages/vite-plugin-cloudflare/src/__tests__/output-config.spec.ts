@@ -171,6 +171,7 @@ describe("getWorkerOutputConfig", () => {
 								dockerfile: "./images/Dockerfile",
 								build_context: "./context",
 								build_vars: { NODE_ENV: "test" },
+								jurisdictions: ["eu"],
 							},
 							release: { image: "docker.io/example/release:latest" },
 						},
@@ -188,6 +189,7 @@ describe("getWorkerOutputConfig", () => {
 				dockerfile: "../../workers/api/images/Dockerfile",
 				build_context: "../../workers/api/context",
 				build_vars: { NODE_ENV: "test" },
+				jurisdictions: ["eu"],
 			},
 			release: { image: "docker.io/example/release:latest" },
 		});
