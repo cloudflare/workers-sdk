@@ -1,0 +1,13 @@
+diff --git a/lib/frameworks/angular.js b/lib/frameworks/angular.js
+index 6c4e31e7212406fc231a665633edfe3605303290..8862be5801b36bcd8b60ebb39fc5eaba8b40b376 100644
+--- a/lib/frameworks/angular.js
++++ b/lib/frameworks/angular.js
+@@ -24,7 +24,7 @@ export class Angular extends BaseFramework {
+     async detect() {
+         await super.detect();
+         if (this.detected) {
+-            if (this.version && gte(this.version, '17.0.0-rc') && !process.env.NETLIFY_ANGULAR_PLUGIN_SKIP) {
++            if (this.version && gte(this.version, '17.0.0-rc') && !(this.project.getEnv('NETLIFY_ANGULAR_PLUGIN_SKIP') ?? process.env.NETLIFY_ANGULAR_PLUGIN_SKIP)) {
+                 this.plugins.push('@netlify/angular-runtime');
+                 const angularJson = await this.project.fs.gracefullyReadFile('angular.json');
+                 if (angularJson) {

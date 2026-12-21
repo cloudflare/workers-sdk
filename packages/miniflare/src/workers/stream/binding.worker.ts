@@ -113,6 +113,16 @@ export class StreamBinding
 		return new StreamVideoHandleImpl(this.env, id);
 	}
 
+	/** Live input handles are not available in local mode. */
+	liveInput(_id: string): StreamLiveInputHandle {
+		throw new BadRequestError("liveInput is not supported in local mode");
+	}
+
+	/** Live input management is not available in local mode. */
+	get liveInputs(): StreamLiveInputs {
+		throw new BadRequestError("liveInputs is not supported in local mode");
+	}
+
 	get videos(): StreamVideos {
 		return new StreamVideosImpl(this.env);
 	}

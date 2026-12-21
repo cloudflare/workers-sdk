@@ -478,6 +478,68 @@ describe("runAutoConfig()", () => {
 		);
 	});
 
+	it("sets up a new Angular CLI app as a static site without changing its Angular files", async ({
+		expect,
+	}) => {
+		const angularJson = JSON.stringify({
+			projects: {
+				storefront: {
+					projectType: "application",
+					architect: {
+						build: {
+							builder: "@angular/build:application",
+							options: { browser: "src/main.ts" },
+							defaultConfiguration: "production",
+							configurations: { production: { outputHashing: "all" } },
+						},
+					},
+				},
+			},
+		});
+		await seed({
+			"package.json": JSON.stringify({
+				name: "my-worker",
+				devDependencies: { "@angular/cli": "^22.0.0" },
+				scripts: { start: "ng serve", build: "ng build" },
+			}),
+			"package-lock.json": "{}",
+			"tsconfig.json": "{}",
+			"angular.json": angularJson,
+		});
+		const context = createMockContext();
+		const details = await getDetailsForAutoConfig({ context });
+		expect(details).toMatchObject({
+			framework: { id: "angular" },
+			devCommand: "ng serve",
+			buildCommand: "ng build",
+			outputDir: "dist/storefront/browser",
+		});
+
+		const summary = await runAutoConfig(details, {
+			context,
+			skipConfirmations: true,
+		});
+		expect(context.runCommand).toHaveBeenCalledExactlyOnceWith(
+			"ng build",
+			process.cwd(),
+			"[build]"
+		);
+		expect(summary.scripts.deploy).toBe(
+			"ng build && cf deploy dist/storefront/browser"
+		);
+		expect(summary.workerConfig?.assets?.notFoundHandling).toBe(
+			"single-page-application"
+		);
+		expect(existsSync("cloudflare.config.ts")).toBe(true);
+		expect(existsSync("wrangler.config.ts")).toBe(false);
+		expect(readFileSync("angular.json", "utf8")).toBe(angularJson);
+		expect(cliPackages.installPackages).toHaveBeenCalledExactlyOnceWith(
+			"npm",
+			["cf@latest"],
+			{ cwd: process.cwd(), dev: true, isWorkspaceRoot: false }
+		);
+	});
+
 	it("sets up an Astro site whose config sets up no adapter as a static site on cf, without changing its config", async ({
 		expect,
 	}) => {

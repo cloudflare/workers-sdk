@@ -141,7 +141,11 @@ export async function runAutoConfig(
 
 	autoConfigDetails = updatedAutoConfigDetails;
 	assertNonConfigured(autoConfigDetails);
-	validateFrameworkTargetSupport(autoConfigDetails.framework, target);
+	validateFrameworkTargetSupport(
+		autoConfigDetails.framework,
+		target,
+		autoConfigDetails.staticSite
+	);
 
 	if (isKnownFramework(autoConfigDetails.framework.id, target)) {
 		const frameworkIsSupported = isFrameworkSupported(

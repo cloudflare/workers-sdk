@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "recast/parsers/typescript";
+import { isStaticOutputDirectory } from "./static";
 import type {
 	ConfigurationOptions,
 	ConfigurationResults,
@@ -14,7 +15,7 @@ export function configureNextStaticExport({
 	buildCommand,
 }: ConfigurationOptions): ConfigurationResults {
 	assert(
-		isNextExportDirectory(outputDir),
+		isStaticOutputDirectory(outputDir),
 		"Invalid Next.js static export directory"
 	);
 	const directoryArg = outputDir.includes(" ") ? `"${outputDir}"` : outputDir;
@@ -152,28 +153,10 @@ function parseExportDirectory(source: string): string | undefined {
 	}
 	const directory =
 		distDir === undefined || distDir === ".next" ? "out" : distDir;
-	if (settings.get("output") === "export" && isNextExportDirectory(directory)) {
+	if (
+		settings.get("output") === "export" &&
+		isStaticOutputDirectory(directory)
+	) {
 		return directory;
 	}
-}
-
-/**
- * Checks that the directory is project-relative, avoids build metadata, and can be
- * written as a single argument in a package script. Require forward slashes: Windows
- * accepts them, while POSIX treats a backslash as part of a filename.
- */
-function isNextExportDirectory(directory: string): boolean {
-	const relative = directory.replace(/^\.\//, "");
-	const [topLevel] = relative.toLowerCase().split("/");
-	return (
-		topLevel !== ".cloudflare" &&
-		topLevel !== ".next" &&
-		/^[\w.]/.test(relative) &&
-		!/[^\w. /-]/.test(relative) &&
-		relative
-			.split("/")
-			.every(
-				(part) => part.trim() === part && part !== "" && !part.endsWith(".")
-			)
-	);
 }

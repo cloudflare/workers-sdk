@@ -160,7 +160,7 @@ function handleConnect(request: Request, env: Env): Response {
 	const { 0: client, 1: server } = new WebSocketPair();
 	server.accept();
 
-	const socket = fetcher.connect(address);
+	const socket = fetcher.connect(address, { allowHalfOpen: true });
 	// Relay runs for the lifetime of the tunnel; failures are surfaced by closing
 	// the WebSocket with code 1011 (see pipeSocketOverWebSocket).
 	pipeSocketOverWebSocket(socket, server).catch(() => {});
