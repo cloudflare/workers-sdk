@@ -12,6 +12,12 @@ const skipContainerProjects =
 	(process.platform !== "linux" &&
 		(process.env.CI === "true" || process.env.CI === "1"));
 
+// Reasons `ImporterDO` in `dynamic-import/src/index.ts` passes to `ctx.abort()`
+const expectedAbortReasons = new Set([
+	"aborted during an import",
+	"aborted while a module was evaluating",
+]);
+
 export default defineConfig({
 	test: {
 		reporters: ["default"],
@@ -27,5 +33,13 @@ export default defineConfig({
 				: []),
 		],
 		globalSetup: ["./vitest.global.ts"],
+		// `ctx.abort()` also rejects a promise that nothing in the Worker can
+		// handle. `dynamic-import/test/abort-during-import.test.ts` aborts on
+		// purpose, so that rejection shouldn't fail the run.
+		onUnhandledError(error) {
+			if (expectedAbortReasons.has(error.message)) {
+				return false;
+			}
+		},
 	},
 });

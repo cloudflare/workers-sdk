@@ -14,6 +14,7 @@ export default defineConfig({
 		},
 		exports: {
 			GreeterDO: exports.durableObject({ storage: "legacy-kv" }),
+			ImporterDO: exports.durableObject({ storage: "legacy-kv" }),
 		},
 	},
 });

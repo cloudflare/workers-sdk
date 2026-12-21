@@ -175,9 +175,46 @@ function isDifferentIOContextError(e: unknown) {
 	);
 }
 
-// Module runners whose transport, `createRequire` and `createImportMeta` are
-// patched already (see `onModuleRunner` below). Module scope, as a reused
-// worker's runner outlives the pool connection of the file that patched it.
+// Key under which Vite's module runner passes a module its `import()`
+// implementation (`ssrDynamicImportKey` in `vite/module-runner`).
+const ssrDynamicImportKey = "__vite_ssr_dynamic_import__";
+
+/**
+ * Returns a module evaluation `context` whose dynamic `import()` runs inside the
+ * Runner Durable Object's I/O context, whichever context calls it.
+ *
+ * Vite's module runner shares the work of an import that is in progress, the
+ * module lookup and the module's evaluation, between everyone importing that
+ * module. That work belongs to the I/O context of whoever started the import.
+ * If that context is a user Durable Object that is then aborted (`ctx.abort()`,
+ * `reset()` or `abortAllDurableObjects()`), the shared promises never settle,
+ * and every later import of the module hangs until the test file ends. Running
+ * the import inside the Runner Durable Object, which lives for the whole test
+ * file, means an aborted caller only stops waiting for its own import.
+ * See https://github.com/cloudflare/workers-sdk/issues/16785
+ *
+ * @param context The context Vite passes to `ModuleEvaluator#runInlinedModule()`
+ * @returns `context`, with its dynamic `import()` wrapped
+ */
+function runDynamicImportsInRunnerObject(context: unknown): unknown {
+	if (typeof context !== "object" || context === null) {
+		return context;
+	}
+	const dynamicImport: unknown = Reflect.get(context, ssrDynamicImportKey);
+	if (typeof dynamicImport !== "function") {
+		return context;
+	}
+	return {
+		...context,
+		[ssrDynamicImportKey]: (...args: unknown[]) =>
+			runInRunnerObject(() => Reflect.apply(dynamicImport, undefined, args)),
+	};
+}
+
+// Module runners whose transport, `createRequire`, `createImportMeta` and
+// dynamic `import()` are patched already (see `onModuleRunner` below). Module
+// scope, as a reused worker's runner outlives the pool connection of the file
+// that patched it.
 const patchedModuleRunners = new WeakSet<object>();
 
 let patchedFunction = false;
@@ -471,9 +508,9 @@ export class __VITEST_POOL_WORKERS_RUNNER_DURABLE_OBJECT__ extends DurableObject
 				}
 				// Vitest passes a reused worker's module runner to `onModuleRunner` again
 				// for every test file it runs there (`isolate: false`). Patching it again
-				// would wrap `transport.invoke`, `createRequire` and `createImportMeta` in
-				// one more layer per file, so each module import would cost more than the
-				// one before.
+				// would wrap `transport.invoke`, `createRequire`, `createImportMeta` and
+				// `runInlinedModule` in one more layer per file, so each module import
+				// would cost more than the one before.
 				if (!patchedModuleRunners.has(runner)) {
 					patchedModuleRunners.add(runner);
 					if (runner.evaluator?.createRequire) {
@@ -518,6 +555,21 @@ export class __VITEST_POOL_WORKERS_RUNNER_DURABLE_OBJECT__ extends DurableObject
 						__console.warn(
 							"[vitest-plugin] Could not patch module runner transport. " +
 								"Dynamic import() inside entrypoint/DO handlers may fail."
+						);
+					}
+					if (runner.evaluator?.runInlinedModule) {
+						const originalRunInlinedModule =
+							runner.evaluator.runInlinedModule.bind(runner.evaluator);
+						runner.evaluator.runInlinedModule = (context, code, module) =>
+							originalRunInlinedModule(
+								runDynamicImportsInRunnerObject(context),
+								code,
+								module
+							);
+					} else {
+						__console.warn(
+							"[vitest-plugin] Could not patch module runner dynamic import(). " +
+								"Aborting a Durable Object during an import() may make later imports of that module hang."
 						);
 					}
 				}
