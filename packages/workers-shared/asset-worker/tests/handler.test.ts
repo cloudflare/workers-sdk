@@ -558,6 +558,103 @@ describe("[Asset Worker] `handleRequest`", () => {
 				"Custom-Foo-Value"
 			);
 		});
+
+		describe("404 responses are not cached", () => {
+			const immutable = "public, max-age=31536000, immutable";
+			const configuration: AssetConfig = normalizeConfiguration({
+				html_handling: "none",
+				not_found_handling: "none",
+				headers: {
+					version: 2,
+					rules: {
+						"/*": {
+							set: {
+								"Cache-Control": immutable,
+							},
+						},
+					},
+				},
+			});
+			const getByETag = async () => ({
+				readableStream: new ReadableStream(),
+				contentType: "text/html",
+				cacheStatus: "HIT",
+			});
+
+			it("sets no-store on a bare 404", async ({ expect }) => {
+				const response = await handleRequest(
+					new Request("https://example.com/missing.js"),
+					// @ts-expect-error Empty config default to using mocked jaeger
+					mockEnv,
+					configuration,
+					async () => null,
+					getByETag,
+					analytics
+				);
+
+				expect(response.status).toBe(404);
+				expect(response.headers.get("Cache-Control")).toBe("no-store");
+			});
+
+			it("sets no-store on a custom 404 page", async ({ expect }) => {
+				const response = await handleRequest(
+					new Request("https://example.com/missing.js"),
+					// @ts-expect-error Empty config default to using mocked jaeger
+					mockEnv,
+					{ ...configuration, not_found_handling: "404-page" },
+					async (pathname: string) =>
+						pathname === "/404.html" ? "404-etag" : null,
+					getByETag,
+					analytics
+				);
+
+				expect(response.status).toBe(404);
+				expect(response.headers.get("ETag")).toBe(`"404-etag"`);
+				expect(response.headers.get("Cache-Control")).toBe("no-store");
+			});
+
+			it("sets no-store on a 404 from a rewrite to a missing asset", async ({
+				expect,
+			}) => {
+				const response = await handleRequest(
+					new Request("https://example.com/proxy"),
+					// @ts-expect-error Empty config default to using mocked jaeger
+					mockEnv,
+					{
+						...configuration,
+						redirects: {
+							version: 1,
+							staticRules: {},
+							rules: { "/proxy": { status: 200, to: "/missing" } },
+						},
+					},
+					async () => null,
+					getByETag,
+					analytics
+				);
+
+				expect(response.status).toBe(404);
+				expect(response.headers.get("Cache-Control")).toBe("no-store");
+			});
+
+			it("keeps the configured Cache-Control on a found asset", async ({
+				expect,
+			}) => {
+				const response = await handleRequest(
+					new Request("https://example.com/app.js"),
+					// @ts-expect-error Empty config default to using mocked jaeger
+					mockEnv,
+					configuration,
+					async (pathname: string) =>
+						pathname === "/app.js" ? "app-etag" : null,
+					getByETag,
+					analytics
+				);
+
+				expect(response.status).toBe(200);
+				expect(response.headers.get("Cache-Control")).toBe(immutable);
+			});
+		});
 	});
 
 	describe("_redirects", () => {
