@@ -574,10 +574,11 @@ function insertLiveReloadScript(
 	proxyData: ProxyData
 ) {
 	const encoding = response.headers.get("Content-Encoding");
+	const isIdentity = encoding?.toLowerCase() === "identity";
 	if (
 		response.body === null ||
 		(encoding !== null &&
-			encoding !== "identity" &&
+			!isIdentity &&
 			encoding !== "gzip" &&
 			encoding !== "br")
 	) {
@@ -603,7 +604,7 @@ function insertLiveReloadScript(
 	// The rewritten body leaves decoded. Miniflare's entry worker compresses it
 	// again for the client, as it streams.
 	const transformed = htmlRewriter.transform(response);
-	if (encoding !== "identity") {
+	if (!isIdentity) {
 		transformed.headers.delete("Content-Encoding");
 	}
 	transformed.headers.delete("Content-Length");

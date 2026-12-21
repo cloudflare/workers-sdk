@@ -23,7 +23,7 @@ describe("live reload with compressed HTML", () => {
 		const bodies = {
 			br: [...brotliCompressSync(html)],
 			deflate: [...deflateSync(html)],
-			identity: [...Buffer.from(html)],
+			Identity: [...Buffer.from(html)],
 		};
 		await seed({
 			"index.js": `export default { fetch(request) {
@@ -46,7 +46,7 @@ describe("live reload with compressed HTML", () => {
 			},
 		});
 		try {
-			for (const encoding of ["br", "deflate", "identity"] as const) {
+			for (const encoding of ["br", "deflate", "Identity"] as const) {
 				const response = await request(
 					new URL(`/${encoding}`, await worker.url),
 					{
