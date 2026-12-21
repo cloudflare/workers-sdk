@@ -411,7 +411,12 @@ export function createDurableObjectWrapper(
 				exportName
 			)) as DurableObjectConstructor;
 
-			if (typeof ctor !== "function") {
+			// A class with no base class is a valid Durable Object, but another entrypoint isn't
+			if (
+				typeof ctor !== "function" ||
+				ctor.prototype instanceof WorkerEntrypoint ||
+				ctor.prototype instanceof WorkflowEntrypoint
+			) {
 				throw new TypeError(
 					`Expected "${exportName}" export of "${workerEntryPath}" to be a subclass of \`DurableObject\`.`
 				);

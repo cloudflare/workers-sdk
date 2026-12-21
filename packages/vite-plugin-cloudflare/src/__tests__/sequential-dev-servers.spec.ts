@@ -117,6 +117,25 @@ describe("sequential dev servers", () => {
 		}
 	);
 
+	test("rejects a declared Durable Object that extends another entrypoint class", async ({
+		expect,
+	}) => {
+		const root = createWorker({
+			config: [
+				"    exports: { Room: { type: 'durable-object', storage: 'sqlite' } },",
+				"    env: { ROOM: bindings.durableObject({ worker: 'worker', exportName: 'Room' }) },",
+			],
+			entry: [
+				"import { WorkerEntrypoint } from 'cloudflare:workers';",
+				"export class Room extends WorkerEntrypoint { fetch() { return new Response('ok'); } }",
+				"export default { fetch: (request, env) => env.ROOM.getByName('a').fetch(request).catch((error) => new Response(error.message)) };",
+			],
+		});
+		expect(await fetchFromNewServer(root)).toBe(
+			'Expected "Room" export of "./src/index.ts" to be a subclass of `DurableObject`.'
+		);
+	});
+
 	// Reference: https://github.com/cloudflare/workers-sdk/issues/16324
 	test("a server created after another one has closed uses its own Worker exports", async ({
 		expect,
