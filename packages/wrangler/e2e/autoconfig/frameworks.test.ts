@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { startMockNpmRegistry } from "@cloudflare/mock-npm-registry";
 import { overrideConfigEnv } from "@cloudflare/mock-npm-registry/config-env";
@@ -12,13 +13,15 @@ import { applyEdits, modify } from "jsonc-parser";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
 import { fetch } from "undici";
 import { beforeAll, describe, test } from "vitest";
+import { parse as parseYaml } from "yaml";
 import { packageManager } from "../../../../package.json";
 import { version } from "../../package.json";
 import { LongLivedCommand } from "../helpers/command";
 import { generateResourceName } from "../helpers/generate-resource-name";
 import { seed } from "../helpers/setup";
 import { waitForWorkersDev } from "../helpers/wait-for-workers-dev";
-import { frameworks } from "./frameworks";
+import { frameworkPackage, frameworks } from "./frameworks";
+import { dependencies as frameworkVersions } from "./package.json";
 
 const runDeployTests = process.env.WRANGLER_AUTOCONFIG_DEPLOY_TESTS === "true";
 const canDeploy = Boolean(
@@ -27,17 +30,47 @@ const canDeploy = Boolean(
 const previewTimeout = 300_000;
 const failureOutputLimit = 20_000;
 const shard = Number(process.env.WRANGLER_AUTOCONFIG_SHARD ?? 0);
+const pnpmVersion = process.env.WRANGLER_AUTOCONFIG_PNPM_VERSION;
+const projectPackageManager = pnpmVersion
+	? `pnpm@${pnpmVersion}`
+	: packageManager;
 const cases = frameworks.filter(
-	(_, index) => shard === 0 || (index % 3) + 1 === shard
+	(framework, index) =>
+		(shard === 0 || (index % 3) + 1 === shard) &&
+		(!pnpmVersion || framework.packageManager !== "npm")
 );
-assert(cases.length > 0, "Autoconfig shard must be between 1 and 3");
+assert(
+	[0, 1, 2, 3].includes(shard),
+	"Autoconfig shard must be between 1 and 3"
+);
 
 describe.concurrent("wrangler setup on framework starters", () => {
+	let pnpmBinDir: string | undefined;
+
 	beforeAll(async () => {
 		assert(
 			!runDeployTests || canDeploy,
 			"Deployment tests require Cloudflare test account credentials"
 		);
+		if (pnpmVersion) {
+			pnpmBinDir = execFileSync(
+				"pnpm",
+				[
+					"--reporter=silent",
+					`--package=${projectPackageManager}`,
+					"dlx",
+					"node",
+					"-p",
+					'process.env.PATH.split(require("node:path").delimiter)[0]',
+				],
+				{
+					encoding: "utf8",
+					env: { ...process.env, GITHUB_TOKEN: undefined },
+					timeout: 120_000,
+				}
+			).trim();
+			assert(pnpmBinDir, `Could not locate ${projectPackageManager}`);
+		}
 		return startMockNpmRegistry("wrangler");
 	});
 
@@ -49,7 +82,7 @@ describe.concurrent("wrangler setup on framework starters", () => {
 		const name = generateResourceName("autoconfig", 8);
 		const project = join(root, name);
 		const pm = framework.packageManager ?? "pnpm";
-		const env = frameworkEnv(root, pm);
+		const env = frameworkEnv(root, pm, pm === "pnpm" ? pnpmBinDir : undefined);
 		const deployEnv = {
 			...env,
 			CLOUDFLARE_API_TOKEN: process.env.CLOUDFLARE_API_TOKEN,
@@ -59,17 +92,25 @@ describe.concurrent("wrangler setup on framework starters", () => {
 		if (pm === "pnpm") {
 			await writeFile(
 				join(root, "package.json"),
-				JSON.stringify({ private: true, packageManager })
+				JSON.stringify({ private: true, packageManager: projectPackageManager })
 			);
+			const actualVersion = (
+				await run("pnpm", ["--version"], root, env)
+			).trim();
+			expect(`pnpm@${actualVersion}`).toBe(projectPackageManager);
 		}
-		const generator = framework.generator.map((arg) =>
-			arg === "{project}" ? name : arg
-		);
+		const [generator, ...generatorArgs] = framework.generator;
 		await run(
 			pm,
-			[...(pm === "npm" ? ["exec", "--yes", "--"] : ["dlx"]), ...generator],
+			[
+				...(pm === "npm" ? ["exec", "--yes", "--"] : ["dlx"]),
+				frameworkPackage(generator),
+				...generatorArgs.map((arg) => (arg === "{project}" ? name : arg)),
+			],
 			root,
-			env,
+			generator === "create-rwsdk"
+				? { ...env, GITHUB_API_TOKEN: process.env.GITHUB_TOKEN }
+				: env,
 			framework.prompts
 		);
 
@@ -82,7 +123,7 @@ describe.concurrent("wrangler setup on framework starters", () => {
 		};
 		pkg.name = name;
 		if (pm === "pnpm") {
-			pkg.packageManager = packageManager;
+			pkg.packageManager = projectPackageManager;
 		} else {
 			delete pkg.packageManager;
 			await rm(join(project, "pnpm-lock.yaml"), { force: true });
@@ -92,7 +133,7 @@ describe.concurrent("wrangler setup on framework starters", () => {
 		if (framework.name === "Vike") {
 			for (const dependencies of [pkg.dependencies, pkg.devDependencies]) {
 				if (dependencies?.["vike-react"]) {
-					dependencies["vike-react"] = "0.6.33";
+					dependencies["vike-react"] = frameworkVersions["vike-react"];
 				}
 			}
 		}
@@ -110,6 +151,22 @@ describe.concurrent("wrangler setup on framework starters", () => {
 			project,
 			env
 		);
+		if (framework.vitePlugin && pm === "pnpm") {
+			const workspace = await readFile(
+				join(project, "pnpm-workspace.yaml"),
+				"utf8"
+			);
+			expect(parseYaml(workspace)).toMatchObject({
+				allowBuilds: { esbuild: true, workerd: true },
+			});
+			await removeDir(join(project, "node_modules"));
+			await run(
+				pm,
+				["install", "--frozen-lockfile"],
+				project,
+				overrideConfigEnv(env, { "strict-dep-builds": "true" }).env
+			);
+		}
 		if (framework.name === "Nuxt UI") {
 			const configPath = join(project, "nuxt.config.ts");
 			const config = await readFile(configPath, "utf8");
@@ -201,10 +258,16 @@ describe.concurrent("wrangler setup on framework starters", () => {
 	});
 });
 
-function frameworkEnv(root: string, pm: string): NodeJS.ProcessEnv {
+function frameworkEnv(
+	root: string,
+	pm: string,
+	pnpmBinDir?: string
+): NodeJS.ProcessEnv {
 	return overrideConfigEnv(
 		{
-			PATH: process.env.PATH,
+			PATH: pnpmBinDir
+				? [pnpmBinDir, process.env.PATH].join(delimiter)
+				: process.env.PATH,
 			HOME: root,
 			TMPDIR: process.env.TMPDIR,
 			CI: "true",
@@ -225,6 +288,7 @@ function frameworkEnv(root: string, pm: string): NodeJS.ProcessEnv {
 			...(pm === "pnpm" && {
 				"minimum-release-age": "0",
 				"manage-package-manager-versions": "false",
+				"pm-on-fail": "ignore",
 				"strict-dep-builds": "false",
 				"store-dir": join(root, "store"),
 			}),

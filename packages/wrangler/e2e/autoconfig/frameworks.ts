@@ -1,6 +1,14 @@
+import { dependencies } from "./package.json";
+
+type FrameworkDependency = keyof typeof dependencies;
+
+export function frameworkPackage(name: FrameworkDependency): string {
+	return `${name}@${dependencies[name]}`;
+}
+
 type FrameworkCase = {
 	name: string;
-	generator: string[];
+	generator: [FrameworkDependency, ...string[]];
 	packageManager?: "npm";
 	page: string;
 	deployScript?: string;
@@ -15,14 +23,14 @@ type FrameworkCase = {
 export const frameworks: FrameworkCase[] = [
 	{
 		name: "Gatsby",
-		generator: ["gatsby-cli@5.16.0", "new", "{project}"],
+		generator: ["gatsby-cli", "new", "{project}"],
 		packageManager: "npm",
 		page: "Gatsby!",
 	},
 	{
 		name: "SvelteKit",
 		generator: [
-			"sv@1.7.1",
+			"sv",
 			"create",
 			"{project}",
 			"--no-install",
@@ -39,7 +47,7 @@ export const frameworks: FrameworkCase[] = [
 	{
 		name: "Docusaurus",
 		generator: [
-			"create-docusaurus@3.10.2",
+			"create-docusaurus",
 			"{project}",
 			"classic",
 			"--javascript",
@@ -51,7 +59,7 @@ export const frameworks: FrameworkCase[] = [
 	{
 		name: "Astro",
 		generator: [
-			"create-astro@5.3.3",
+			"create-astro",
 			"{project}",
 			"--skip-houston",
 			"--no-install",
@@ -59,7 +67,7 @@ export const frameworks: FrameworkCase[] = [
 			"--template",
 			"blog",
 			"--ref",
-			"astro@5.18.0",
+			frameworkPackage("astro"),
 			"--typescript",
 			"strict",
 			"--yes",
@@ -71,7 +79,7 @@ export const frameworks: FrameworkCase[] = [
 	{
 		name: "TanStack Start",
 		generator: [
-			"@tanstack/cli@0.72.16",
+			"@tanstack/cli",
 			"create",
 			"{project}",
 			"--deployment",
@@ -87,7 +95,7 @@ export const frameworks: FrameworkCase[] = [
 	{
 		name: "Angular",
 		generator: [
-			"@angular/create@22.3.0",
+			"@angular/create",
 			"{project}",
 			"--ssr",
 			"--style",
@@ -103,7 +111,7 @@ export const frameworks: FrameworkCase[] = [
 	{
 		name: "Nuxt UI",
 		generator: [
-			"nuxi@4.1.1",
+			"nuxi",
 			"init",
 			"{project}",
 			"--packageManager",
@@ -120,7 +128,7 @@ export const frameworks: FrameworkCase[] = [
 	{
 		name: "Nuxt minimal",
 		generator: [
-			"nuxi@4.1.1",
+			"nuxi",
 			"init",
 			"{project}",
 			"--packageManager",
@@ -136,7 +144,7 @@ export const frameworks: FrameworkCase[] = [
 	{
 		name: "SolidStart",
 		generator: [
-			"degit@2.8.4",
+			"degit",
 			"solidjs/templates/solid-start-v2/basic#331a9bd96a7b1103e3fe1e037c41551445793844",
 			"{project}",
 		],
@@ -144,19 +152,19 @@ export const frameworks: FrameworkCase[] = [
 	},
 	{
 		name: "Qwik",
-		generator: ["create-qwik@1.20.4", "playground", "{project}"],
+		generator: ["create-qwik", "playground", "{project}"],
 		page: "Welcome to Qwik",
 	},
 	{
 		name: "Vue",
-		generator: ["create-vue@3.24.0", "{project}", "--router", "--ts"],
+		generator: ["create-vue", "{project}", "--router", "--ts"],
 		page: "Vite App",
 		preview: { path: "/", text: "Vite App", args: ["--host=127.0.0.1"] },
 	},
 	{
 		name: "React",
 		generator: [
-			"create-vite@9.4.0",
+			"create-vite",
 			"{project}",
 			"--template",
 			"react-ts",
@@ -169,7 +177,7 @@ export const frameworks: FrameworkCase[] = [
 	{
 		name: "React Router",
 		generator: [
-			"create-react-router@8.5.3",
+			"create-react-router",
 			"{project}",
 			"--no-install",
 			"--no-git-init",
@@ -180,7 +188,7 @@ export const frameworks: FrameworkCase[] = [
 	},
 	{
 		name: "RedwoodSDK",
-		generator: ["create-rwsdk@3.1.3", "{project}"],
+		generator: ["create-rwsdk", "{project}"],
 		page: "RedwoodSDK",
 		deployScript: "release",
 		build: true,
@@ -188,7 +196,7 @@ export const frameworks: FrameworkCase[] = [
 	{
 		name: "Analog",
 		generator: [
-			"create-analog@3.0.1",
+			"create-analog",
 			"{project}",
 			"--template=latest",
 			"--skipTailwind",
@@ -199,7 +207,7 @@ export const frameworks: FrameworkCase[] = [
 	{
 		name: "Next.js",
 		generator: [
-			"create-next-app@16.5.0",
+			"create-next-app",
 			"{project}",
 			"--skip-install",
 			"--disable-git",
@@ -209,17 +217,13 @@ export const frameworks: FrameworkCase[] = [
 	},
 	{
 		name: "Vike",
-		generator: ["create-vike@0.0.699", "{project}", "--no-git"],
+		generator: ["create-vike", "{project}", "--no-git"],
 		prompts: [/Select a UI framework:/],
 		page: "Vike",
 	},
 	{
 		name: "Waku",
-		generator: [
-			"create-waku@0.12.5-1.0.0-alpha.10-0",
-			"--project-name",
-			"{project}",
-		],
+		generator: ["create-waku", "--project-name", "{project}"],
 		page: "Waku",
 	},
 ];

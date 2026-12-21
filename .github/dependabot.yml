@@ -1,5 +1,25 @@
 version: 2
 updates:
+  - package-ecosystem: "npm"
+    directory: "/packages/wrangler/e2e/autoconfig"
+    open-pull-requests-limit: 10
+    schedule:
+      interval: "weekly"
+      day: "sunday"
+      time: "06:00"
+    versioning-strategy: increase
+    cooldown:
+      default-days: 1
+    ignore:
+      - dependency-name: "astro"
+        versions: [">=6"]
+    commit-message:
+      prefix: "[wrangler]"
+    labels:
+      - "package:wrangler"
+      - "dependencies"
+      - "ci:skip-pr-description-validation"
+
   # Check for workerd & workers-types updates for Miniflare
   - package-ecosystem: "npm"
     # If you restrict the update to a directory that is not the root

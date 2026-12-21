@@ -81,7 +81,7 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
   - All PRs, regardless of which files changed.
   - PRs in the merge queue, or a manual workflow dispatch.
 - Actions
-  - Runs the [framework starter suite](../../packages/wrangler/e2e/README.md#framework-autoconfig) in three shards without Cloudflare API credentials.
+  - Runs the [framework starter suite](../../packages/wrangler/e2e/README.md#framework-autoconfig) in three shards per pnpm version, without Cloudflare API credentials. npm-only starters run once, alongside the workspace pnpm version.
 
 ### Vite Plugin E2E tests (e2e-vite.yml)
 

@@ -86,12 +86,14 @@
 				"CLOUDFLARE_ACCOUNT_ID",
 				"CLOUDFLARE_API_TOKEN",
 				"COREPACK_HOME",
+				"GITHUB_TOKEN",
 				"TMPDIR",
 				"XDG_CONFIG_HOME",
 				"NPM_CONFIG_USERCONFIG",
 				"npm_config_userconfig",
 				"npm_config_registry",
 				"WRANGLER_AUTOCONFIG_DEPLOY_TESTS",
+				"WRANGLER_AUTOCONFIG_PNPM_VERSION",
 				"WRANGLER_AUTOCONFIG_SHARD"
 			]
 		},

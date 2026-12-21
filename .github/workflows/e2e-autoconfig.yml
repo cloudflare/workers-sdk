@@ -14,12 +14,13 @@ concurrency:
 
 jobs:
   autoconfig:
-    name: Framework starters (${{ matrix.shard }}/3)
+    name: Framework starters (pnpm ${{ matrix.pnpm || 'workspace' }}, ${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
+        pnpm: ["", "10.34.10", "11.29.1"]
         shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
@@ -30,4 +31,6 @@ jobs:
           node-version: "24"
       - run: pnpm exec turbo test:e2e:autoconfig --filter=wrangler
         env:
+          GITHUB_TOKEN: ${{ github.token }}
+          WRANGLER_AUTOCONFIG_PNPM_VERSION: ${{ matrix.pnpm }}
           WRANGLER_AUTOCONFIG_SHARD: ${{ matrix.shard }}

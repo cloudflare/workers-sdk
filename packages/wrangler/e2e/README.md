@@ -32,6 +32,21 @@ Use `-- -t SvelteKit` to focus the suite on one framework. To also deploy to a
 disposable Cloudflare test account, set `WRANGLER_AUTOCONFIG_DEPLOY_TESTS=true`
 and provide the credentials below.
 
+CI exercises pnpm starters with pnpm 10, pnpm 11, and the version pinned by
+the workspace. To run a pnpm-only lane locally, set
+`WRANGLER_AUTOCONFIG_PNPM_VERSION` to an exact version (for example, `11.29.1`).
+This changes the pnpm used by the starter projects, not the workspace install.
+
+If the RedwoodSDK generator hits GitHub's API rate limit locally, set
+`GITHUB_TOKEN` to a read-only token. CI supplies its own token, and the test
+passes it as `GITHUB_API_TOKEN` only to the RedwoodSDK generator.
+
+The npm package versions used by the starters are pinned in
+[`autoconfig/package.json`](./autoconfig/package.json) and updated by Dependabot.
+This manifest is not a workspace package; the tests fetch the generators on demand.
+The SolidStart Git template revision is maintained separately in `frameworks.ts`.
+The Astro template stays on Astro 5 to exercise the legacy configuration path.
+
 The Nuxt UI and Next.js starters disable remote fonts and Cache Components,
 respectively, after setup so preview tests exercise the generated Workers
 configuration without depending on those starter-specific features.
