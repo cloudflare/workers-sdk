@@ -3,6 +3,8 @@ import { onHibernate } from "cloudflare:durable-objects";
 import {
 	DurableObject as DurableObjectClass,
 	env as runtimeEnv,
+	RpcStub,
+	RpcTarget,
 	WorkerEntrypoint,
 	WorkflowEntrypoint,
 } from "cloudflare:workers";
@@ -101,26 +103,112 @@ type InvocationQueueOwner =
 function getRPCPropertyCallableThenable(
 	key: string,
 	property: Promise<unknown>,
-	queueOwner: InvocationQueueOwner
+	queueOwner: InvocationQueueOwner,
+	path: string[] = []
 ) {
 	const fn = async function (...args: unknown[]) {
 		return enqueueInvocation(queueOwner, async (release) => {
 			try {
-				const maybeFn = await property;
-				if (typeof maybeFn === "function") {
-					return maybeFn(...args);
+				const { parent, member } = resolveRPCPath(await property, path);
+				if (typeof member === "function") {
+					// Call synchronously so the method starts before the queue is released.
+					return Reflect.apply(member, parent, args);
 				} else {
-					throw new TypeError(`${JSON.stringify(key)} is not a function.`);
+					throw new TypeError(
+						`${JSON.stringify(path.at(-1) ?? key)} is not a function.`
+					);
 				}
 			} finally {
 				release();
 			}
 		});
 	} as Promise<unknown> & ((...args: unknown[]) => Promise<unknown>);
-	fn.then = (onFulfilled, onRejected) => property.then(onFulfilled, onRejected);
-	fn.catch = (onRejected) => property.catch(onRejected);
-	fn.finally = (onFinally) => property.finally(onFinally);
-	return fn;
+	// A probe of a property must not start a call or create a rejected promise.
+	const read = () =>
+		path.length === 0
+			? property
+			: property.then((value) => resolveRPCPath(value, path).member);
+	fn.then = (onFulfilled, onRejected) => read().then(onFulfilled, onRejected);
+	fn.catch = (onRejected) => read().catch(onRejected);
+	fn.finally = (onFinally) => read().finally(onFinally);
+
+	return new Proxy(fn, {
+		// Let workerd traverse `stub.a.b` before the getter for `a` resolves.
+		getPrototypeOf: () => RpcTarget.prototype,
+		get(target, prop) {
+			if (
+				typeof prop === "symbol" ||
+				["then", "catch", "finally"].includes(prop)
+			) {
+				return Reflect.get(target, prop);
+			}
+			return getRPCPropertyCallableThenable(key, property, queueOwner, [
+				...path,
+				prop,
+			]);
+		},
+	});
+}
+
+/**
+ * Resolve a pipelined path like `items.list` on the value returned by a getter,
+ * following the lookup rules of `workerd`'s Workers RPC implementation.
+ *
+ * @param root The resolved value of the getter
+ * @param path The member names accessed after the getter
+ * @returns The resolved member and the receiver to call it with
+ */
+function resolveRPCPath(
+	root: unknown,
+	path: string[]
+): { parent: unknown; member: unknown } {
+	let parent: unknown;
+	let member = root;
+	let remote = false;
+	for (const key of path) {
+		// Past a stub or service binding, workerd performs member lookup and forwarding itself.
+		remote ||= isNativeRPCStub(member);
+		parent = member;
+		member = remote
+			? Reflect.get(member as object, key)
+			: getLocalRPCMember(member, key);
+	}
+	return { parent, member };
+}
+
+function isNativeRPCStub(value: unknown): boolean {
+	// Service bindings and Durable Object stubs are `Fetcher`s, which isn't a global.
+	const fetcherPrototype: object = Object.getPrototypeOf(
+		(runtimeEnv as Cloudflare.Env).__VITEST_POOL_WORKERS_LOOPBACK_SERVICE
+	);
+	return (
+		Object.prototype.isPrototypeOf.call(fetcherPrototype, value as object) ||
+		value instanceof RpcStub
+	);
+}
+
+function getLocalRPCMember(parent: unknown, key: string): unknown {
+	if (
+		typeof parent === "object" &&
+		parent !== null &&
+		Object.getPrototypeOf(parent) === Object.prototype
+	) {
+		if (Object.hasOwn(parent, key)) {
+			return Reflect.get(parent, key);
+		}
+	} else if (parent instanceof RpcTarget) {
+		if (!Object.hasOwn(parent, key)) {
+			const value: unknown = Reflect.get(parent, key);
+			if (value !== Reflect.get(Object.prototype, key)) {
+				return value;
+			}
+		}
+	} else if (typeof parent === "function" && Object.hasOwn(parent, key)) {
+		return Reflect.get(parent, key);
+	}
+	throw new TypeError(
+		`The RPC receiver does not implement the method ${JSON.stringify(key)}.`
+	);
 }
 
 const invocationQueues = new WeakMap<InvocationQueueOwner, Promise<void>>();

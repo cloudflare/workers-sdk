@@ -57,6 +57,64 @@ describe("named entrypoints", () => {
 		result.increment();
 		expect(await result.asObject()).toMatchObject({ val: 1 });
 	});
+
+	it("forwards calls and reads through a nested RpcStub", async ({
+		expect,
+	}) => {
+		expect(await exports.TestNamedEntrypoint.remote.counter.increment()).toBe(
+			2
+		);
+		expect(await exports.TestNamedEntrypoint.remote.counter.value).toBe(1);
+	});
+
+	it("forwards calls through service bindings and Durable Object stubs", async ({
+		expect,
+	}) => {
+		// Workers types don't model bindings and stubs as RPC results yet.
+		const bindings = exports.TestNamedEntrypoint.bindings as unknown as {
+			service: { superMethod(): Promise<string> };
+			object: { increment(by: number): Promise<number> };
+		};
+		expect(await bindings.service.superMethod()).toBe("🦸");
+		expect(await bindings.object.increment(2)).toBe(2);
+	});
+
+	it("calls methods supplied by a proxied RpcTarget", async ({ expect }) => {
+		expect(await exports.TestNamedEntrypoint.virtual.ping()).toBe("pong");
+	});
+
+	it("rejects pipelined calls through values RPC can't traverse", async ({
+		expect,
+	}) => {
+		await expect(
+			async () => await exports.TestNamedEntrypoint.fruits.slice(0, 1)
+		).rejects.toThrow(
+			'The RPC receiver does not implement the method "slice".'
+		);
+		expect(await exports.TestNamedEntrypoint.fruits).toEqual(["apple", "pear"]);
+	});
+
+	it("calls methods through properties with rpc pipelining", async ({
+		expect,
+	}) => {
+		expect(await exports.TestNamedEntrypoint.counter.increment(2)).toBe(3);
+		expect(await exports.TestNamedEntrypoint.counter.value).toBe(1);
+		using clone = await exports.TestNamedEntrypoint.counter.clone();
+		expect(await clone.increment()).toBe(2);
+		expect(await exports.TestNamedEntrypoint.api.greet("world")).toBe(
+			"hello world"
+		);
+		expect(await exports.TestNamedEntrypoint.api.nested.counter.value).toBe(2);
+		expect(await exports.TestNamedEntrypoint.api.makeTally().increment()).toBe(
+			2
+		);
+		await expect(
+			// @ts-expect-error intentionally testing incorrect types
+			async () => await exports.TestNamedEntrypoint.counter.missing()
+		).rejects.toThrow(
+			'The RPC receiver does not implement the method "missing".'
+		);
+	});
 });
 
 describe("Durable Object", () => {
@@ -111,6 +169,27 @@ describe("Durable Object", () => {
 		const id = exports.ProxiedTestObject.newUniqueId();
 		const stub = exports.ProxiedTestObject.get(id);
 		expect(await stub.readPrivateValue()).toBe("private value");
+	});
+	it("calls methods through properties with rpc pipelining", async ({
+		expect,
+	}) => {
+		const stub = exports.TestObject.get(exports.TestObject.newUniqueId());
+		await stub.increment(3);
+		expect(await stub.counter.increment(2)).toBe(5);
+		expect(await stub.getLog()).toEqual([]);
+	});
+	it("starts pipelined and direct calls in the order they were sent", async ({
+		expect,
+	}) => {
+		const stub = exports.TestObject.get(exports.TestObject.newUniqueId());
+		const values = await Promise.all(
+			Array.from({ length: orderingCalls }, (_, i) =>
+				Promise.all([stub.settings.setValue(i), stub.increment(0)])
+			)
+		);
+		expect(values.map(([, value]) => value)).toEqual(
+			Array.from({ length: orderingCalls }, (_, i) => i)
+		);
 	});
 	it("rejects instance overrides of prototype methods", async ({ expect }) => {
 		const id = exports.TestObject.newUniqueId();
