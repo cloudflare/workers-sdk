@@ -242,6 +242,138 @@ describe("flagship plugin", () => {
 		expect(await call(mf, "get", "missing", false)).toBe(false);
 	});
 
+	test("requires a default value for typed binding methods", async ({
+		expect,
+	}) => {
+		const mf = new Miniflare(options());
+		useDispose(mf);
+		await (await getAdmin(mf)).createFlag(BOOL_FLAG);
+
+		for (const method of [
+			"getBooleanValue",
+			"getBooleanDetails",
+			"getStringValue",
+			"getStringDetails",
+			"getNumberValue",
+			"getNumberDetails",
+			"getObjectValue",
+			"getObjectDetails",
+		]) {
+			await expect(call(mf, method, BOOL_FLAG.key)).rejects.toThrow(
+				"defaultValue is required"
+			);
+		}
+	});
+
+	test("returns caller defaults for disabled flags", async ({ expect }) => {
+		const mf = new Miniflare(options());
+		useDispose(mf);
+		const admin = await getAdmin(mf);
+		const metadata = { owner: "growth" };
+		await admin.createFlag({ ...BOOL_FLAG, enabled: false, metadata });
+
+		expect(
+			await call(mf, "getBooleanValue", BOOL_FLAG.key, true, { plan: "pro" })
+		).toBe(true);
+		expect(
+			await call(mf, "getBooleanDetails", BOOL_FLAG.key, true, { plan: "pro" })
+		).toEqual({
+			flagKey: BOOL_FLAG.key,
+			value: true,
+			reason: "DISABLED",
+			metadata,
+		});
+		expect(await call(mf, "getStringValue", BOOL_FLAG.key, "fallback")).toBe(
+			"fallback"
+		);
+		expect(
+			await call(mf, "getStringDetails", BOOL_FLAG.key, "fallback")
+		).toEqual({
+			flagKey: BOOL_FLAG.key,
+			value: "fallback",
+			reason: "DISABLED",
+			metadata,
+		});
+		expect(await call(mf, "getNumberValue", BOOL_FLAG.key, 0)).toBe(0);
+		expect(await call(mf, "getNumberDetails", BOOL_FLAG.key, 42)).toEqual({
+			flagKey: BOOL_FLAG.key,
+			value: 42,
+			reason: "DISABLED",
+			metadata,
+		});
+		expect(
+			await call(mf, "getObjectValue", BOOL_FLAG.key, { theme: "dark" })
+		).toEqual({ theme: "dark" });
+		expect(
+			await call(mf, "getObjectDetails", BOOL_FLAG.key, { theme: "dark" })
+		).toEqual({
+			flagKey: BOOL_FLAG.key,
+			value: { theme: "dark" },
+			reason: "DISABLED",
+			metadata,
+		});
+
+		expect(await call(mf, "get", BOOL_FLAG.key, true)).toBe(true);
+		expect(await call(mf, "get", BOOL_FLAG.key)).toBe(false);
+		expect(await admin.evaluateFlag(BOOL_FLAG.key, { plan: "pro" })).toEqual({
+			flagKey: BOOL_FLAG.key,
+			value: false,
+			variant: "off",
+			reason: "DISABLED",
+			metadata,
+		});
+
+		await admin.patchFlag(BOOL_FLAG.key, { metadata: null });
+		expect(await call(mf, "getBooleanDetails", BOOL_FLAG.key, true)).toEqual({
+			flagKey: BOOL_FLAG.key,
+			value: true,
+			reason: "DISABLED",
+		});
+	});
+
+	test("reports parse errors for corrupt disabled flags", async ({
+		expect,
+	}) => {
+		const persistence = await useTmp();
+		const opts = { ...options(), resourcePersistencePath: persistence };
+		const first = new Miniflare(opts);
+		await (await getAdmin(first)).createFlag({ ...BOOL_FLAG, enabled: false });
+		await first.dispose();
+
+		for (const file of await readdir(persistence, { recursive: true })) {
+			if (!file.endsWith(".sqlite")) {
+				continue;
+			}
+			const db = new DatabaseSync(path.join(persistence, file));
+			const hasFlags = db
+				.prepare("SELECT 1 FROM sqlite_master WHERE name = 'flags'")
+				.get();
+			if (hasFlags !== undefined) {
+				db.prepare(
+					"UPDATE flags SET definition = json_set(definition, '$.default_variation', 'missing')"
+				).run();
+			}
+			db.close();
+		}
+
+		const second = new Miniflare(opts);
+		useDispose(second);
+		expect(
+			await call(second, "getBooleanDetails", BOOL_FLAG.key, true)
+		).toEqual({
+			flagKey: BOOL_FLAG.key,
+			value: true,
+			variant: "default",
+			reason: "ERROR",
+			errorCode: "PARSE_ERROR",
+			errorMessage: "Flag 'new_checkout' variation 'missing' is not defined",
+		});
+		expect(await call(second, "get", BOOL_FLAG.key, true)).toBe(true);
+		await expect(call(second, "get", BOOL_FLAG.key)).rejects.toThrow(
+			"Flag 'new_checkout' variation 'missing' is not defined"
+		);
+	});
+
 	test("supports every admin mutation", async ({ expect }) => {
 		const mf = new Miniflare(options());
 		useDispose(mf);
