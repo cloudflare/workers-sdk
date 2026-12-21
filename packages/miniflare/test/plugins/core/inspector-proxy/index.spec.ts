@@ -170,6 +170,30 @@ test("InspectorProxy: disposing before the runtime handshake finishes reports no
 	expect(logError).not.toHaveBeenCalled();
 });
 
+test("InspectorProxy: reports failures to connect to the runtime", async ({
+	expect,
+}) => {
+	// Find a port nothing is listening on
+	const server = net.createServer();
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+	const { port } = server.address() as net.AddressInfo;
+	await new Promise((resolve) => server.close(resolve));
+
+	const log = new TestLog();
+	const logError = vi.spyOn(log, "error").mockImplementation(() => {});
+	const proxy = new InspectorProxy(
+		log,
+		"worker",
+		new WebSocket(`ws://127.0.0.1:${port}/core:user:worker`)
+	);
+
+	await vi.waitFor(() => expect(logError).toHaveBeenCalledOnce());
+	expect(logError).toHaveBeenCalledWith(
+		expect.objectContaining({ code: "ECONNREFUSED" })
+	);
+	await proxy.dispose();
+});
+
 test("InspectorProxy: /json/version should provide details about the inspector version", async ({
 	expect,
 }) => {
