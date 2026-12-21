@@ -1,5 +1,5 @@
 import { RpcTarget } from "cloudflare:workers";
-import { ms } from "itty-time";
+import { duration as formatDuration, ms } from "itty-time";
 import { INSTANCE_METADATA, InstanceEvent, InstanceStatus } from "./instance";
 import { computeHash } from "./lib/cache";
 import {
@@ -42,6 +42,7 @@ import {
 	isValidStepConfig,
 	isValidStepName,
 	MAX_STEP_NAME_LENGTH,
+	MAX_WAIT_DURATION_MS,
 	SENSITIVE_STEP_OUTPUT,
 } from "./lib/validators";
 import { MODIFIER_KEYS } from "./modifier";
@@ -1273,6 +1274,14 @@ export class Context extends RpcTarget {
 			return;
 		}
 
+		if (duration > MAX_WAIT_DURATION_MS) {
+			const error = new WorkflowFatalError(
+				`Sleep duration for "${name}" exceeds the maximum of ${formatDuration(MAX_WAIT_DURATION_MS)}`
+			) as Error & UserErrorField;
+			error.isUserError = true;
+			throw error;
+		}
+
 		this.#engine.writeLog(
 			InstanceEvent.SLEEP_START,
 			cacheKey,
@@ -1411,6 +1420,14 @@ export class Context extends RpcTarget {
 		);
 
 		if (!maybeRegistered) {
+			if (ms(options.timeout) > MAX_WAIT_DURATION_MS) {
+				const error = new WorkflowFatalError(
+					`Wait for Event timeout duration for "${name}" exceeds the maximum of ${formatDuration(MAX_WAIT_DURATION_MS)}`
+				) as Error & UserErrorField;
+				error.isUserError = true;
+				throw error;
+			}
+
 			this.#engine.writeLog(
 				InstanceEvent.WAIT_START,
 				cacheKey,
