@@ -102,9 +102,7 @@ describe("openInBrowser", () => {
 		expect(logger.warn).not.toHaveBeenCalledWith(
 			expect.stringContaining("xdg-utils")
 		);
-		expect(logger.debug).toHaveBeenCalledWith(
-			expect.stringContaining("null")
-		);
+		expect(logger.debug).toHaveBeenCalledWith(expect.stringContaining("null"));
 	});
 
 	it("logs a warning and the URL when open() throws null synchronously", async ({
