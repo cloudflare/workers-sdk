@@ -144,6 +144,10 @@ const EVENT_MAP_PREFIX = "EVENT_MAP";
 
 export const DEFAULT_STEP_LIMIT = 10_000;
 
+// How long run() has to settle after a step's output fails the instance,
+// before the engine aborts anyway.
+const FATAL_STEP_FAILURE_ABORT_TIMEOUT_MS = 5_000;
+
 const PAUSE_DATETIME = "PAUSE_DATETIME";
 
 export type RollbackPhase = "replay" | "rollback";
@@ -468,6 +472,14 @@ export class Engine extends DurableObject<Env, EngineProps> {
 	rollbackRegistry: Map<string, RollbackRegistryEntry> = new Map();
 
 	subscribers = new Set<WorkflowSubscriptionState>();
+
+	/**
+	 * Set when a step's output can't be stored. The instance is already
+	 * errored, but the engine only aborts once run() settles, so the step's
+	 * rejection reaches run() and its catch and finally blocks run.
+	 */
+	fatalStepFailure: { reason: string; error: WorkflowFatalError } | undefined;
+	#fatalStepAbortTimer: ReturnType<typeof setTimeout> | undefined;
 
 	constructor(state: DurableObjectState, env: Env) {
 		super(state, env);
@@ -1229,6 +1241,28 @@ export class Engine extends DurableObject<Env, EngineProps> {
 		this.ctx.abort(reason);
 	}
 
+	/**
+	 * Fails the instance after a step's output couldn't be stored. The engine
+	 * aborts once run() settles, or after a short timeout if it never does.
+	 */
+	failAfterRun(reason: string, error: WorkflowFatalError): void {
+		if (this.fatalStepFailure !== undefined) {
+			return;
+		}
+		this.fatalStepFailure = { reason, error };
+		this.#fatalStepAbortTimer = setTimeout(() => {
+			void this.abort(reason).catch(() => {});
+		}, FATAL_STEP_FAILURE_ABORT_TIMEOUT_MS);
+	}
+
+	async #abortAfterFatalStepFailure(reason: string): Promise<void> {
+		if (this.#fatalStepAbortTimer !== undefined) {
+			clearTimeout(this.#fatalStepAbortTimer);
+		}
+		this.isRunning = false;
+		await this.abort(reason);
+	}
+
 	// Called by the dispose function when introspecting the instance in tests
 	// TODO: Ideally this abort should be done by `abortAllDurableObjects` from worked called by vitest-plugin
 	async unsafeAbort(reason?: string) {
@@ -1733,6 +1767,10 @@ export class Engine extends DurableObject<Env, EngineProps> {
 				event,
 				stubStep as unknown as WorkflowStep
 			);
+			if (this.fatalStepFailure !== undefined) {
+				await this.#abortAfterFatalStepFailure(this.fatalStepFailure.reason);
+				return;
+			}
 			await this.ctx.storage.put(WORKFLOW_OUTPUT_KEY, {
 				value: normalizeForStorage(result),
 			});
@@ -1748,6 +1786,12 @@ export class Engine extends DurableObject<Env, EngineProps> {
 			clearRollbackRegistry(this.rollbackRegistry);
 			this.isRunning = false;
 		} catch (err) {
+			// The instance already failed and its rollbacks don't run.
+			if (this.fatalStepFailure !== undefined) {
+				await this.#abortAfterFatalStepFailure(this.fatalStepFailure.reason);
+				return;
+			}
+
 			if (isAbortError(err)) {
 				this.isRunning = false;
 				return;

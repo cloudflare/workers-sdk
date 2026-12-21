@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, it, vi } from "vitest";
 import workerdUnsafe from "workerd:unsafe";
 import { WorkflowBinding } from "../src/binding";
-import { InstanceEvent } from "../src/instance";
+import { InstanceEvent, InstanceStatus } from "../src/instance";
 import { WorkflowInstanceIntrospectorHandle } from "../src/introspection";
 import { normalizeForStorage } from "../src/lib/serialization";
 import { WorkflowInstanceModifier } from "../src/modifier";
@@ -176,6 +176,43 @@ it.for([
 		);
 	}
 );
+
+it("runs no more steps once a step result can't be stored", async ({
+	expect,
+}) => {
+	// run() sees the step reject (issue #17804), but the instance has already
+	// failed: a later step rejects the same way, and returning doesn't
+	// complete the instance.
+	const id = crypto.randomUUID();
+	let laterStepRan = false;
+	let laterStepError: unknown;
+	await runWorkflowAndAwait(id, async (_event, step) => {
+		try {
+			await step.do("non-cloneable result", async () => () => 42);
+		} catch {
+			// Swallowed on purpose.
+		}
+		try {
+			await step.do("later step", async () => {
+				laterStepRan = true;
+				return "ok";
+			});
+		} catch (error) {
+			laterStepError = error;
+		}
+		return "done";
+	});
+
+	expect(laterStepRan).toBe(false);
+	expect(String(laterStepError)).toContain("not serialisable");
+
+	const engine = env.ENGINE.get(env.ENGINE.idFromName(id));
+	expect(await engine.getStatus()).toBe(InstanceStatus.Errored);
+	const { logs } = await engine.readLogs();
+	const events = logs.map((log) => log.event);
+	expect(events).toContain(InstanceEvent.WORKFLOW_FAILURE);
+	expect(events).not.toContain(InstanceEvent.WORKFLOW_SUCCESS);
+});
 
 it("preserves data from class instances with prototype methods", async ({
 	expect,

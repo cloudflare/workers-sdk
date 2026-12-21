@@ -185,6 +185,17 @@ export class Context extends RpcTarget {
 		}
 	}
 
+	/**
+	 * Rejects once a step's output has failed the instance: no further steps
+	 * run while run() handles the error, before the engine aborts.
+	 */
+	#throwIfFailedFatally(): void {
+		const fatalError = this.#engine.fatalStepFailure?.error;
+		if (fatalError !== undefined) {
+			throw fatalError;
+		}
+	}
+
 	#getCount(name: string): number {
 		let val = this.#counters.get(name) ?? 0;
 		// 1-indexed, as we're increasing the value before write
@@ -230,6 +241,8 @@ export class Context extends RpcTarget {
 		name: string,
 		...rest: unknown[]
 	): Promise<unknown | void | undefined> {
+		this.#throwIfFailedFatally();
+
 		let closure: (ctx: WorkflowStepContext) => Promise<T>;
 		let stepConfig: WorkflowStepConfig;
 		let rollbackOptions: WorkflowStepRollbackOptions | undefined;
@@ -801,9 +814,9 @@ export class Context extends RpcTarget {
 						throw e;
 					}
 
-					// Fatal serialization/storage errors abort the DO immediately, so
-					// previously registered rollbacks do not run for these paths.
-					// This matches the existing terminal behavior for unrecoverable output.
+					// Fatal serialization/storage errors fail the instance. step.do()
+					// rejects so run() can handle the error, and the engine aborts once
+					// run() settles; previously registered rollbacks do not run.
 					// Stream-specific fatal errors
 					if (
 						e instanceof InvalidStepReadableStreamError ||
@@ -825,10 +838,11 @@ export class Context extends RpcTarget {
 							stepNameWithCounter,
 							{}
 						);
+						const workflowError = new WorkflowFatalError(
+							`The execution of the Workflow instance was terminated, as the step "${name}" returned an invalid ReadableStream output. ${e.message}`
+						);
 						this.#engine.writeLog(InstanceEvent.WORKFLOW_FAILURE, null, null, {
-							error: new WorkflowFatalError(
-								`The execution of the Workflow instance was terminated, as the step "${name}" returned an invalid ReadableStream output. ${e.message}`
-							),
+							error: workflowError,
 						});
 
 						await this.#engine.setStatus(
@@ -837,7 +851,10 @@ export class Context extends RpcTarget {
 							InstanceStatus.Errored
 						);
 						await this.#engine.timeoutHandler.release(this.#engine);
-						await this.#engine.abort(ABORT_REASONS.NOT_SERIALISABLE);
+						this.#engine.failAfterRun(
+							ABORT_REASONS.NOT_SERIALISABLE,
+							workflowError
+						);
 						return;
 					}
 
@@ -857,10 +874,11 @@ export class Context extends RpcTarget {
 							stepNameWithCounter,
 							{}
 						);
+						const workflowError = new WorkflowFatalError(
+							"The instance has exceeded the 1GiB storage limit"
+						);
 						this.#engine.writeLog(InstanceEvent.WORKFLOW_FAILURE, null, null, {
-							error: new WorkflowFatalError(
-								"The instance has exceeded the 1GiB storage limit"
-							),
+							error: workflowError,
 						});
 
 						await this.#engine.setStatus(
@@ -869,7 +887,10 @@ export class Context extends RpcTarget {
 							InstanceStatus.Errored
 						);
 						await this.#engine.timeoutHandler.release(this.#engine);
-						await this.#engine.abort(ABORT_REASONS.STORAGE_LIMIT_EXCEEDED);
+						this.#engine.failAfterRun(
+							ABORT_REASONS.STORAGE_LIMIT_EXCEEDED,
+							workflowError
+						);
 						return;
 					}
 
@@ -892,10 +913,11 @@ export class Context extends RpcTarget {
 							stepNameWithCounter,
 							{}
 						);
+						const workflowError = new WorkflowFatalError(
+							`The execution of the Workflow instance was terminated, as the step "${name}" returned a value which is not serialisable`
+						);
 						this.#engine.writeLog(InstanceEvent.WORKFLOW_FAILURE, null, null, {
-							error: new WorkflowFatalError(
-								`The execution of the Workflow instance was terminated, as the step "${name}" returned a value which is not serialisable`
-							),
+							error: workflowError,
 						});
 
 						await this.#engine.setStatus(
@@ -904,7 +926,10 @@ export class Context extends RpcTarget {
 							InstanceStatus.Errored
 						);
 						await this.#engine.timeoutHandler.release(this.#engine);
-						await this.#engine.abort(ABORT_REASONS.NOT_SERIALISABLE);
+						this.#engine.failAfterRun(
+							ABORT_REASONS.NOT_SERIALISABLE,
+							workflowError
+						);
 					} else if (
 						e instanceof Error &&
 						e.message.includes("string or blob too big: SQLITE_TOOBIG")
@@ -1194,6 +1219,10 @@ export class Context extends RpcTarget {
 
 		const result = await doWrapper(closure);
 
+		// A step whose output can't be stored fails the instance. Reject so
+		// run() can handle it; the engine aborts once run() settles.
+		this.#throwIfFailedFatally();
+
 		// Check if a pause was requested while this step was running.
 		// Rollback steps may run while the instance is paused; don't let stale pause
 		// state abort rollback cleanup after the rollback step itself succeeds.
@@ -1205,6 +1234,8 @@ export class Context extends RpcTarget {
 	}
 
 	async sleep(name: string, duration: WorkflowSleepDuration): Promise<void> {
+		this.#throwIfFailedFatally();
+
 		if (this.#engine.rollbackPhase === "replay") {
 			return;
 		}
@@ -1365,6 +1396,8 @@ export class Context extends RpcTarget {
 			timeout?: string | number;
 		}
 	): Promise<WorkflowStepEvent<T>> {
+		this.#throwIfFailedFatally();
+
 		if (this.#engine.rollbackPhase === "rollback") {
 			throw new WorkflowFatalError(
 				"Cannot execute steps during rollback phase"
