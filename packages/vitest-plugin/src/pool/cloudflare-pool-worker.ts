@@ -215,7 +215,7 @@ export class CloudflarePoolWorker implements PoolWorker {
 			resolvedPoolOptions,
 			this.logger
 		);
-		this.main = maybeGetResolvedMainPath(
+		this.main = await maybeGetResolvedMainPath(
 			this.options.project,
 			this.parsedPoolOptions
 		);

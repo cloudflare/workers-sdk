@@ -159,6 +159,7 @@ export type WorkersPoolOptions = z.input<typeof WorkersPoolOptionsSchema> & {
 
 export type WorkersPoolOptionsWithDefines = WorkersPoolOptions & {
 	defines?: Record<string, string>;
+	mainConfigPath?: string;
 	moduleRules?: V4ModuleRule[];
 	/** Container engine prepared from the resolved Worker configuration. */
 	containerEngine?: V4MiniflareOptions["containerEngine"];
@@ -743,14 +744,6 @@ async function parseCustomPoolOptions(
 		remoteProxyConnectionString =
 			remoteProxySessionData?.session?.remoteProxyConnectionString;
 
-		// If `main` wasn't explicitly configured, fall back to the config's entrypoint
-		if (worker.entrypoint !== undefined) {
-			options.main ??= path.resolve(
-				path.dirname(configPath),
-				worker.entrypoint
-			);
-		}
-
 		// `cloudflare.config.ts` has no module rules, so `miniflare` rules come
 		// before the defaults, where a Wrangler config's rules go. After them, a
 		// rule for a type the defaults cover would be ignored.
@@ -773,7 +766,10 @@ async function parseCustomPoolOptions(
 		// `getMiniflareWorkerOptions` without re-parsing it.
 		config = readConfig(
 			{ config: configPath, env: environment },
-			{ logger: developmentLogger.once ?? developmentLogger }
+			{
+				logger: developmentLogger.once ?? developmentLogger,
+				preserveOriginalMain: true,
+			}
 		);
 	}
 
@@ -818,7 +814,7 @@ async function parseCustomPoolOptions(
 
 		const { getMiniflareWorkerOptions } =
 			await import("@cloudflare/dev-helpers/miniflare-options");
-		const { workerOptions, externalWorkers, define, main } =
+		const { workerOptions, externalWorkers, define } =
 			getMiniflareWorkerOptions(config, environment, {
 				logger: developmentLogger,
 				overrides: {
@@ -828,9 +824,6 @@ async function parseCustomPoolOptions(
 				remoteProxyConnectionString:
 					remoteProxySessionData?.session?.remoteProxyConnectionString,
 			});
-
-		// If `main` wasn't explicitly configured, fall back to the config's entrypoint
-		options.main ??= main;
 
 		options.miniflare.workers = [
 			...options.miniflare.workers,
@@ -862,6 +855,12 @@ async function parseCustomPoolOptions(
 
 		// Record any `define`s from the config
 		options.defines = define;
+	}
+
+	const configMain = cloudflareConfig?.worker.entrypoint ?? config?.main;
+	if (options.main === undefined && configMain !== undefined) {
+		options.main = configMain;
+		options.mainConfigPath = configPath;
 	}
 
 	// Some assets plumbing that should be hidden from the end user

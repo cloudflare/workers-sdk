@@ -29,7 +29,10 @@ import {
 } from "./helpers";
 import { createLoopbackHandler } from "./loopback";
 import { waitForMiniflareReady } from "./miniflare-startup";
-import { handleModuleFallbackRequest } from "./module-fallback";
+import {
+	handleModuleFallbackRequest,
+	trimViteVersionHash,
+} from "./module-fallback";
 import type { ProjectWorkers, WorkersPoolOptionsWithDefines } from "./config";
 import type {
 	MiniflareOptions,
@@ -613,20 +616,31 @@ export async function getProjectMiniflare(
 	return waitForMiniflareReady(new Miniflare(mfOptions));
 }
 
-export function maybeGetResolvedMainPath(
+export async function maybeGetResolvedMainPath(
 	project: TestProject,
 	options: WorkersPoolOptionsWithDefines
-): string | undefined {
-	const projectPath = getProjectPath(project);
-	const main = options.main;
+): Promise<string | undefined> {
+	const { main, mainConfigPath } = options;
 	if (main === undefined) {
 		return;
 	}
-	if (typeof projectPath === "string") {
-		return path.resolve(projectPath, main);
-	} else {
-		return path.resolve(main);
+	const mainPath = path.resolve(
+		getProjectPath(project),
+		path.dirname(mainConfigPath ?? "."),
+		main
+	);
+
+	// If a resolver throws, leave the error to the tests that import `main`,
+	// so that the others still run.
+	const { pluginContainer } = project.vite.environments.ssr;
+	if (await pluginContainer.resolveId(mainPath).catch(() => true)) {
+		return mainPath;
 	}
+	const resolved = await pluginContainer
+		.resolveId(main, mainConfigPath)
+		.catch(() => null);
+	const id = trimViteVersionHash(resolved?.id ?? "");
+	return path.isAbsolute(id) ? id : mainPath;
 }
 
 export async function connectToMiniflareSocket(
