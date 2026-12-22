@@ -446,6 +446,33 @@ describe("wrangler build --experimental-cf-build-output", () => {
 		expect(fs.existsSync(assetsPath("secrets.txt"))).toBe(false);
 	});
 
+	it("runs the custom build command before validating the assets directory it creates", async ({
+		expect,
+	}) => {
+		await seed({
+			"cloudflare.config.ts": `export default { worker: {
+				name: "${WORKER_NAME}",
+				compatibilityDate: "2026-05-18",
+				entrypoint: "./src/index.js",
+			} };`,
+			"wrangler.config.ts": `export default {
+				assetsDirectory: "./dist/public",
+				build: {
+					command: "node -e \\"require('fs').mkdirSync('dist/public', { recursive: true }); require('fs').writeFileSync('dist/public/index.html', 'hello')\\"",
+				},
+			};`,
+			"src/index.js": `export default {
+				async fetch() { return new Response("hi"); }
+			};`,
+		});
+
+		await runWrangler(
+			"build --experimental-new-config --experimental-cf-build-output"
+		);
+
+		expect(fs.readFileSync(assetsPath("index.html"), "utf8")).toBe("hello");
+	});
+
 	it("reports an invalid assets ignore file as a user error", async ({
 		expect,
 	}) => {
