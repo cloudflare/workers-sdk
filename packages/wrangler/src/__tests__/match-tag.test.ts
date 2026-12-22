@@ -16,21 +16,16 @@ import { writeWorkerSource } from "./helpers/write-worker-source";
 describe("match-tag", () => {
 	mockAccountId();
 	mockApiToken();
-	function mockWorker(workerName: string, tag: string | null) {
+	function mockWorker(workerName: string, tag: string) {
 		const dummyWorker = {
-			id: workerName,
-			default_environment: {
-				environment: "production",
-				created_on: "1987-09-27",
-				modified_on: "1987-09-27",
-				script: tag === null ? null : { id: workerName, tag },
-			},
+			id: tag,
+			name: workerName,
 			created_on: "1987-09-27",
-			modified_on: "1987-09-27",
+			updated_on: "1987-09-27",
 		};
 		msw.use(
 			http.get(
-				`*/accounts/:accountId/workers/services/:workerName`,
+				`*/accounts/:accountId/workers/workers/:workerName`,
 				({ params }) => {
 					if (params.workerName === workerName) {
 						return HttpResponse.json(
@@ -63,12 +58,12 @@ describe("match-tag", () => {
 								success: false,
 								errors: [
 									{
-										code: 10090,
+										code: 10007,
 									},
 								],
 								messages: [],
 							},
-							{ status: 200 }
+							{ status: 404 }
 						);
 					}
 				},
@@ -119,20 +114,6 @@ describe("match-tag", () => {
 			);
 		});
 
-		it("reports a missing script as a Worker not found", async ({ expect }) => {
-			vi.stubEnv("WRANGLER_CI_MATCH_TAG", "abc123");
-			mockWorker("my-worker", null);
-			await expect(
-				verifyWorkerMatchesCITag(
-					COMPLIANCE_REGION_CONFIG_UNKNOWN,
-					"some-account-id",
-					"my-worker"
-				)
-			).rejects.toThrow(
-				'The Worker "my-worker" was not found in your account.'
-			);
-		});
-
 		it("catches all other API errors and throws proper error", async ({
 			expect,
 		}) => {
@@ -147,7 +128,7 @@ describe("match-tag", () => {
 			).rejects.toMatchInlineSnapshot(
 				`
 				[Error: An error occurred while trying to validate that the Worker name matches what is expected by the build system.
-				A request to the Cloudflare API (/accounts/some-account-id/workers/services/auth-error-worker) failed.
+				A request to the Cloudflare API (/accounts/some-account-id/workers/workers/auth-error-worker) failed.
 				Authentication error [code: 10000]]
 			`
 			);
@@ -230,7 +211,7 @@ describe("match-tag", () => {
 				).rejects.toMatchInlineSnapshot(
 					`
 					[Error: An error occurred while trying to validate that the Worker name matches what is expected by the build system.
-					A request to the Cloudflare API (/accounts/some-account-id/workers/services/auth-error-worker) failed.
+					A request to the Cloudflare API (/accounts/some-account-id/workers/workers/auth-error-worker) failed.
 					Authentication error [code: 10000]]
 				`
 				);

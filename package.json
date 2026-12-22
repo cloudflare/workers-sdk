@@ -33,7 +33,6 @@
 		"test:ci:logged": "node tools/test/run-with-log.cjs",
 		"test:packed-types": "node tools/test/check-packed-types.ts",
 		"test:e2e": "dotenv -- turbo test:e2e",
-		"test:e2e:c3": "dotenv -- node packages/create-cloudflare/scripts/e2e/run-tests.mts",
 		"test:e2e:wrangler": "dotenv -- node tools/e2e/runIndividualE2EFiles.ts",
 		"test:watch": "turbo test:watch",
 		"type:tests": "dotenv -- turbo type:tests",

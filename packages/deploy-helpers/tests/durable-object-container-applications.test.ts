@@ -765,10 +765,384 @@ describe("Container image preparation", () => {
 			sourceTag: builtImage.localTag,
 			targetTag: builtImage.localTag,
 			accountId: "account",
-			complianceConfig: config,
+			complianceConfig: { compliance_region: undefined },
 			cleanupSourceTag: false,
 		});
 		expect(builtImage.localTagCleaned).toBeUndefined();
+	});
+	it("pushes a fedramp Dockerfile image to the FedRAMP Moderate registry", async ({
+		expect,
+	}) => {
+		const frmImage = `frm.registry.cloudflare.com/account/tools@sha256:${"a".repeat(64)}`;
+		const prepare = vi
+			.spyOn(ContainerImagePreparationsService, "prepareContainerImage")
+			.mockResolvedValue({
+				image: frmImage,
+				status: ContainerImagePreparationStatus.READY,
+			});
+		const push = vi.mocked(pushImageIfChanged).mockResolvedValue({
+			remoteDigest: frmImage,
+		});
+		const builtImage: BuiltDurableObjectContainerImage = {
+			className: "Sandbox",
+			imageName: "tools",
+			localTag: "worker-sandbox-tools:wrangler-test",
+		};
+		const result = await prepareDurableObjectContainerApplications(
+			{ ...config, compliance_region: "public" },
+			[
+				{
+					...durableObjectContainerConfig[0],
+					images: {
+						tools: { dockerfile: "./Dockerfile", jurisdictions: ["fedramp"] },
+					},
+				},
+			],
+			[builtImage],
+			args
+		);
+		expect(result).toEqual({ Sandbox: { tools: frmImage } });
+		expect(push).toHaveBeenCalledOnce();
+		expect(push).toHaveBeenCalledWith(
+			expect.objectContaining({
+				sourceTag: builtImage.localTag,
+				complianceConfig: {
+					compliance_region: "public",
+					jurisdiction: "fedramp",
+				},
+				cleanupSourceTag: false,
+			})
+		);
+		expect(prepare).toHaveBeenCalledWith({ image: frmImage });
+		expect(builtImage.localTagCleaned).toBeUndefined();
+	});
+	it("pushes a shared local tag to each image's registry", async ({
+		expect,
+	}) => {
+		const frmImage = `frm.registry.cloudflare.com/account/tools@sha256:${"a".repeat(64)}`;
+		const prepare = vi
+			.spyOn(ContainerImagePreparationsService, "prepareContainerImage")
+			.mockResolvedValue({
+				image,
+				status: ContainerImagePreparationStatus.READY,
+			});
+		const push = vi
+			.mocked(pushImageIfChanged)
+			.mockResolvedValueOnce({ remoteDigest: image })
+			.mockResolvedValueOnce({ remoteDigest: frmImage });
+		const localTag = "worker-sandbox-tools:wrangler-test";
+		const builtImages: BuiltDurableObjectContainerImage[] = [
+			{ className: "Sandbox", imageName: "tools", localTag },
+			{ className: "Sandbox", imageName: "fedramp", localTag },
+			{ className: "Sandbox", imageName: "alias", localTag },
+		];
+
+		const result = await prepareDurableObjectContainerApplications(
+			{ ...config, compliance_region: "public" },
+			[
+				{
+					...durableObjectContainerConfig[0],
+					images: {
+						tools: { dockerfile: "./Dockerfile" },
+						fedramp: { dockerfile: "./Dockerfile", jurisdictions: ["fedramp"] },
+						alias: { dockerfile: "./Dockerfile", jurisdictions: ["fedramp"] },
+					},
+				},
+			],
+			builtImages,
+			args
+		);
+
+		expect(result).toEqual({
+			Sandbox: { tools: image, fedramp: frmImage, alias: frmImage },
+		});
+		expect(push).toHaveBeenCalledTimes(2);
+		expect(push).toHaveBeenNthCalledWith(
+			1,
+			expect.objectContaining({
+				sourceTag: localTag,
+				complianceConfig: { compliance_region: "public" },
+			})
+		);
+		expect(push).toHaveBeenNthCalledWith(
+			2,
+			expect.objectContaining({
+				sourceTag: localTag,
+				complianceConfig: {
+					compliance_region: "public",
+					jurisdiction: "fedramp",
+				},
+			})
+		);
+		expect(prepare).toHaveBeenNthCalledWith(1, { image });
+		expect(prepare).toHaveBeenNthCalledWith(2, { image: frmImage });
+		expect(prepare).toHaveBeenCalledTimes(2);
+	});
+	it("prepares a prebuilt image from the FedRAMP Moderate registry", async ({
+		expect,
+	}) => {
+		const frmImage = `frm.registry.cloudflare.com/account/tools@sha256:${"a".repeat(64)}`;
+		const prepare = vi
+			.spyOn(ContainerImagePreparationsService, "prepareContainerImage")
+			.mockResolvedValue({
+				image: frmImage,
+				status: ContainerImagePreparationStatus.READY,
+			});
+		const result = await prepareDurableObjectContainerApplications(
+			config,
+			[
+				{
+					...durableObjectContainerConfig[0],
+					images: { tools: { image: frmImage, jurisdictions: ["fedramp"] } },
+				},
+			],
+			[],
+			args
+		);
+		expect(result).toEqual({ Sandbox: { tools: frmImage } });
+		expect(prepare).toHaveBeenCalledWith({ image: frmImage });
+		expect(pushImageIfChanged).not.toHaveBeenCalled();
+	});
+	it.for([
+		"eu.registry.cloudflare.com",
+		"frm.registry.cloudflare.com",
+		"us.registry.cloudflare.com",
+	])(
+		"prepares a prebuilt image without jurisdictions from %s",
+		async (registry, { expect }) => {
+			const registryImage = `${registry}/account/tools@sha256:${"a".repeat(64)}`;
+			const prepare = vi
+				.spyOn(ContainerImagePreparationsService, "prepareContainerImage")
+				.mockResolvedValue({
+					image: registryImage,
+					status: ContainerImagePreparationStatus.READY,
+				});
+			const result = await prepareDurableObjectContainerApplications(
+				config,
+				[
+					{
+						...durableObjectContainerConfig[0],
+						images: { tools: { image: registryImage } },
+					},
+				],
+				[],
+				args
+			);
+			expect(result).toEqual({ Sandbox: { tools: registryImage } });
+			expect(prepare).toHaveBeenCalledExactlyOnceWith({ image: registryImage });
+			expect(pushImageIfChanged).not.toHaveBeenCalled();
+		}
+	);
+	it("uploads the full reference of a retail Dockerfile image", async ({
+		expect,
+	}) => {
+		const prepare = vi
+			.spyOn(ContainerImagePreparationsService, "prepareContainerImage")
+			.mockResolvedValue({
+				image,
+				status: ContainerImagePreparationStatus.READY,
+			});
+		const push = vi
+			.mocked(pushImageIfChanged)
+			.mockResolvedValue({ remoteDigest: image });
+		const localTag = "worker-sandbox-tools:wrangler-test";
+
+		const result = await prepareDurableObjectContainerApplications(
+			{ ...config, compliance_region: "public" },
+			[
+				{
+					...durableObjectContainerConfig[0],
+					images: {
+						tools: { dockerfile: "./Dockerfile", jurisdictions: ["retail"] },
+					},
+				},
+			],
+			[{ className: "Sandbox", imageName: "tools", localTag }],
+			args
+		);
+
+		expect(result).toEqual({ Sandbox: { tools: image } });
+		expect(push).toHaveBeenCalledOnce();
+		expect(push).toHaveBeenCalledWith(
+			expect.objectContaining({
+				complianceConfig: {
+					compliance_region: "public",
+					jurisdiction: "retail",
+				},
+			})
+		);
+		expect(prepare).toHaveBeenCalledExactlyOnceWith({ image });
+	});
+	it("uploads a Dockerfile image in several registries without a registry host", async ({
+		expect,
+	}) => {
+		const frmImage = `frm.registry.cloudflare.com/account/tools@sha256:${"a".repeat(64)}`;
+		const prepare = vi
+			.spyOn(ContainerImagePreparationsService, "prepareContainerImage")
+			.mockResolvedValue({
+				image,
+				status: ContainerImagePreparationStatus.READY,
+			});
+		const push = vi
+			.mocked(pushImageIfChanged)
+			.mockResolvedValueOnce({ remoteDigest: image })
+			.mockResolvedValueOnce({ remoteDigest: frmImage });
+		const localTag = "worker-sandbox-tools:wrangler-test";
+
+		const result = await prepareDurableObjectContainerApplications(
+			{ ...config, compliance_region: "public" },
+			[
+				{
+					...durableObjectContainerConfig[0],
+					images: {
+						tools: {
+							dockerfile: "./Dockerfile",
+							jurisdictions: ["retail", "fedramp"],
+						},
+					},
+				},
+			],
+			[{ className: "Sandbox", imageName: "tools", localTag }],
+			args
+		);
+
+		expect(result).toEqual({
+			Sandbox: { tools: `account/tools@sha256:${"a".repeat(64)}` },
+		});
+		expect(push).toHaveBeenCalledTimes(2);
+		expect(push).toHaveBeenNthCalledWith(
+			1,
+			expect.objectContaining({
+				sourceTag: localTag,
+				complianceConfig: {
+					compliance_region: "public",
+					jurisdiction: "retail",
+				},
+			})
+		);
+		expect(push).toHaveBeenNthCalledWith(
+			2,
+			expect.objectContaining({
+				sourceTag: localTag,
+				complianceConfig: {
+					compliance_region: "public",
+					jurisdiction: "fedramp",
+				},
+			})
+		);
+		expect(prepare).toHaveBeenCalledTimes(2);
+		expect(prepare).toHaveBeenNthCalledWith(1, { image });
+		expect(prepare).toHaveBeenNthCalledWith(2, { image: frmImage });
+	});
+	it.for([
+		{ source: "a full reference", reference: image },
+		{
+			source: "a reference without a registry host",
+			reference: `account/tools@sha256:${"a".repeat(64)}`,
+		},
+	])(
+		"prepares a prebuilt image from $source in each of its registries",
+		async ({ reference }, { expect }) => {
+			const euImage = `eu.registry.cloudflare.com/account/tools@sha256:${"a".repeat(64)}`;
+			const prepare = vi
+				.spyOn(ContainerImagePreparationsService, "prepareContainerImage")
+				.mockResolvedValue({
+					image,
+					status: ContainerImagePreparationStatus.READY,
+				});
+
+			const result = await prepareDurableObjectContainerApplications(
+				config,
+				[
+					{
+						...durableObjectContainerConfig[0],
+						images: {
+							tools: { image: reference, jurisdictions: ["retail", "eu"] },
+						},
+					},
+				],
+				[],
+				args
+			);
+
+			expect(result).toEqual({
+				Sandbox: { tools: `account/tools@sha256:${"a".repeat(64)}` },
+			});
+			expect(prepare).toHaveBeenCalledTimes(2);
+			expect(prepare).toHaveBeenNthCalledWith(1, { image });
+			expect(prepare).toHaveBeenNthCalledWith(2, { image: euImage });
+			expect(pushImageIfChanged).not.toHaveBeenCalled();
+		}
+	);
+	it("uploads the full FedRAMP High reference of an image without a registry host", async ({
+		expect,
+	}) => {
+		const fedImage = `registry.fed.cloudflare.com/account/tools@sha256:${"a".repeat(64)}`;
+		const prepare = vi
+			.spyOn(ContainerImagePreparationsService, "prepareContainerImage")
+			.mockResolvedValue({
+				image: fedImage,
+				status: ContainerImagePreparationStatus.READY,
+			});
+
+		const result = await prepareDurableObjectContainerApplications(
+			{ ...config, compliance_region: "fedramp_high" },
+			[
+				{
+					...durableObjectContainerConfig[0],
+					images: {
+						tools: { image: `account/tools@sha256:${"a".repeat(64)}` },
+					},
+				},
+			],
+			[],
+			args
+		);
+
+		expect(result).toEqual({ Sandbox: { tools: fedImage } });
+		expect(prepare).toHaveBeenCalledExactlyOnceWith({ image: fedImage });
+	});
+	it("rejects an image with a different digest in each registry", async ({
+		expect,
+	}) => {
+		const frmImage = `frm.registry.cloudflare.com/account/tools@sha256:${"b".repeat(64)}`;
+		vi.spyOn(
+			ContainerImagePreparationsService,
+			"prepareContainerImage"
+		).mockResolvedValue({
+			image,
+			status: ContainerImagePreparationStatus.READY,
+		});
+		vi.mocked(pushImageIfChanged)
+			.mockResolvedValueOnce({ remoteDigest: image })
+			.mockResolvedValueOnce({ remoteDigest: frmImage });
+
+		await expect(
+			prepareDurableObjectContainerApplications(
+				config,
+				[
+					{
+						...durableObjectContainerConfig[0],
+						images: {
+							tools: {
+								dockerfile: "./Dockerfile",
+								jurisdictions: ["retail", "fedramp"],
+							},
+						},
+					},
+				],
+				[
+					{
+						className: "Sandbox",
+						imageName: "tools",
+						localTag: "worker-sandbox-tools:wrangler-test",
+					},
+				],
+				args
+			)
+		).rejects.toThrow(
+			`The container image "tools" must have the same digest in each of its registries, but has:\n  ${image}\n  ${frmImage}`
+		);
 	});
 	it("pushes a shared local tag once and retains every image and class alias", async ({
 		expect,

@@ -813,6 +813,31 @@ export function _transformsForContentEncodingAndContentType(
 	return encoders;
 }
 
+/**
+ * Whether `undici.fetch()` decodes a response body with this `Content-Encoding`.
+ * It decodes only `gzip`, `x-gzip`, `deflate`, `br` and `zstd`, and passes the
+ * body through still encoded if any listed coding is another:
+ * https://github.com/nodejs/undici/blob/v8.13.1/lib/web/fetch/index.js#L2301-L2332
+ *
+ * @param contentEncoding The response's `Content-Encoding` header
+ * @returns `true` if `undici.fetch()` decodes every listed coding
+ */
+function isDecodedByUndiciFetch(contentEncoding: string): boolean {
+	return contentEncoding
+		.toLowerCase()
+		.split(",")
+		.every((coding) => {
+			coding = coding.trim();
+			return (
+				coding === "gzip" ||
+				coding === "x-gzip" ||
+				coding === "deflate" ||
+				coding === "br" ||
+				coding === "zstd"
+			);
+		});
+}
+
 function safeReadableStreamFrom(iterable: AsyncIterable<Uint8Array>) {
 	// Adapted from `undici`, catches errors from `next()` to avoid unhandled
 	// rejections from aborted request body streams:
@@ -3468,7 +3493,8 @@ export class Miniflare {
 			actualRuntimeOrigin,
 			userRuntimeOrigin,
 			cfBlob,
-			options
+			options,
+			forward.headers
 		);
 
 		// Pass `forward` as the input, not `init`, so its body keeps a known length.
@@ -3497,16 +3523,24 @@ export class Miniflare {
 		// Technically, at this point, this a malformed response so let's remove the header
 		// Retain it as MF-Content-Encoding so we can tell the body was actually compressed.
 		// Rejected WebSocket upgrades keep it: `ws` doesn't decompress their body.
+		// So do codings undici can't decode, which leave the body encoded, and
+		// responses without a body (`HEAD`, `304`), which undici doesn't decode.
+		// A successful WebSocket upgrade has no body either, but still moves it.
 		const isRejectedWebSocketUpgrade =
 			forward.method === "GET" &&
 			forward.headers.get("Upgrade") === "websocket" &&
 			!response.webSocket;
-		if (!isRejectedWebSocketUpgrade) {
-			const contentEncoding = response.headers.get("Content-Encoding");
-			if (contentEncoding) {
-				response.headers.set("MF-Content-Encoding", contentEncoding);
-			}
+		const contentEncoding = response.headers.get("Content-Encoding");
+		if (
+			!isRejectedWebSocketUpgrade &&
+			(response.body !== null || response.webSocket) &&
+			contentEncoding !== null &&
+			isDecodedByUndiciFetch(contentEncoding)
+		) {
+			response.headers.set("MF-Content-Encoding", contentEncoding);
 			response.headers.delete("Content-Encoding");
+			// The body is decoded now, so the length of the encoded one is wrong
+			response.headers.delete("Content-Length");
 		}
 
 		if (

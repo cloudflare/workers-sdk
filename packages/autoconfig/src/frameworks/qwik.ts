@@ -28,10 +28,7 @@ export class Qwik extends Framework {
 		if (!dryRun) {
 			// Add the workers integration
 			const cmd = [
-				// For some reason `pnpx qwik add` fails for qwik so we use `pnpm qwik add` instead.
-				packageManager.type === "pnpm"
-					? packageManager.type
-					: packageManager.npx,
+				...packageManager.exec,
 				"qwik",
 				"add",
 				"cloudflare-workers",
@@ -42,7 +39,6 @@ export class Qwik extends Framework {
 
 			// Qwik's starter uses TypeScript 5.4, which cannot compile Workers
 			// types v5. Reinstall the adapter's compatible types after setup.
-			// Keep the range in sync with packages/create-cloudflare/templates/qwik/workers/c3.ts.
 			await installPackages(
 				packageManager.type,
 				["@cloudflare/workers-types@^4.20251228.0"],
@@ -53,6 +49,7 @@ export class Qwik extends Framework {
 		}
 		return {
 			buildTool: "wrangler",
+			createsWranglerConfig: true,
 			workerConfig: {
 				entrypoint: "./dist/_worker.js",
 				compatibilityFlags: ["global_fetch_strictly_public"],

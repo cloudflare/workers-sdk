@@ -1,5 +1,54 @@
 # @cloudflare/remote-bindings
 
+## 0.0.85
+
+### Patch Changes
+
+- Updated dependencies [[`2a8bb63`](https://github.com/cloudflare/workers-sdk/commit/2a8bb63ff119373b3be0990eede89b595deff059), [`e133041`](https://github.com/cloudflare/workers-sdk/commit/e133041ddc7917ca29fbcd5bde84bc969075f93a), [`af7b95e`](https://github.com/cloudflare/workers-sdk/commit/af7b95e2f22e876811c3cdde9c618131ecc2e93b), [`b185b05`](https://github.com/cloudflare/workers-sdk/commit/b185b05af71e1b4d8fbcc635d6c668251b4c8a64)]:
+  - miniflare@5.20261217.1
+  - @cloudflare/deploy-helpers@0.38.0
+  - @cloudflare/workers-utils@0.67.1
+
+## 0.0.84
+
+### Patch Changes
+
+- Updated dependencies [[`3bdbd5a`](https://github.com/cloudflare/workers-sdk/commit/3bdbd5ad0e7918c0761dab8abec2fe9f8687bf3a), [`3bdbd5a`](https://github.com/cloudflare/workers-sdk/commit/3bdbd5ad0e7918c0761dab8abec2fe9f8687bf3a), [`f11045e`](https://github.com/cloudflare/workers-sdk/commit/f11045e23de2710f9dcd5ac5c33cca600585d3b4), [`8bad1d5`](https://github.com/cloudflare/workers-sdk/commit/8bad1d5d2c47e824095dc6121e0224e6aa922ea0)]:
+  - @cloudflare/workers-utils@0.67.1
+  - @cloudflare/deploy-helpers@0.37.1
+  - @cloudflare/workers-auth@0.20.4
+  - miniflare@5.20261217.0
+
+## 0.0.83
+
+### Patch Changes
+
+- Updated dependencies [[`dd77839`](https://github.com/cloudflare/workers-sdk/commit/dd7783998bb70dd441e461d7392c9d20fb330fe6), [`4b4d0a7`](https://github.com/cloudflare/workers-sdk/commit/4b4d0a7a982c1fc38117d27ec887455faee5a4fb), [`11d699e`](https://github.com/cloudflare/workers-sdk/commit/11d699eaec491c69e668bee768968675916a812f), [`4b4d0a7`](https://github.com/cloudflare/workers-sdk/commit/4b4d0a7a982c1fc38117d27ec887455faee5a4fb), [`11d699e`](https://github.com/cloudflare/workers-sdk/commit/11d699eaec491c69e668bee768968675916a812f), [`001bb80`](https://github.com/cloudflare/workers-sdk/commit/001bb80346cae919ac6925ff865cf93bb2d67ca9), [`b6efe36`](https://github.com/cloudflare/workers-sdk/commit/b6efe36c5e985d476c26efa4d02c39589180e1bb), [`f168f9c`](https://github.com/cloudflare/workers-sdk/commit/f168f9c54498731558f945451ebd1e103cb15609)]:
+  - miniflare@5.20261216.0
+  - @cloudflare/workers-utils@0.67.0
+  - @cloudflare/deploy-helpers@0.37.0
+  - @cloudflare/workers-auth@0.20.3
+
+## 0.0.82
+
+### Patch Changes
+
+- Updated dependencies [[`8b0d710`](https://github.com/cloudflare/workers-sdk/commit/8b0d7108a4bf9dd63d1127f31a61c80212642989), [`298cfd5`](https://github.com/cloudflare/workers-sdk/commit/298cfd5e1d238393a38f61d1cee311608aa3fe89), [`bcb9edf`](https://github.com/cloudflare/workers-sdk/commit/bcb9edf8ccef015a644135241bdb081408d8f0b8)]:
+  - @cloudflare/deploy-helpers@0.36.1
+  - miniflare@5.20261210.1
+  - @cloudflare/workers-utils@0.66.0
+  - @cloudflare/workers-auth@0.20.2
+
+## 0.0.81
+
+### Patch Changes
+
+- Updated dependencies [[`a21ab10`](https://github.com/cloudflare/workers-sdk/commit/a21ab10a8d3d64c2df48b01b91d052769e0191a2), [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb), [`82b7299`](https://github.com/cloudflare/workers-sdk/commit/82b7299dcbd1f3c7df611b7942919365d010609e), [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb), [`82b7299`](https://github.com/cloudflare/workers-sdk/commit/82b7299dcbd1f3c7df611b7942919365d010609e), [`6e05e58`](https://github.com/cloudflare/workers-sdk/commit/6e05e586b24b8e0aea505566d90a6244e7eb399e), [`34a38a1`](https://github.com/cloudflare/workers-sdk/commit/34a38a170c889d7bc648210bfd332a4026f4208d), [`f0ba42b`](https://github.com/cloudflare/workers-sdk/commit/f0ba42b0c409f1dd9945e3d96662c9973059b652), [`454885e`](https://github.com/cloudflare/workers-sdk/commit/454885e41be9e44a5b98729eec55b57e180326af), [`32ed580`](https://github.com/cloudflare/workers-sdk/commit/32ed5807cbe95f13311b3d40a304e144a13aad51), [`5306ea1`](https://github.com/cloudflare/workers-sdk/commit/5306ea188effec96cd78ca759d5035cfc2a8b604), [`ace5dc3`](https://github.com/cloudflare/workers-sdk/commit/ace5dc390318466bcf08ca82666ac564a7f034c9), [`377d49e`](https://github.com/cloudflare/workers-sdk/commit/377d49e5f847086c32d39e9eaf47349225db12ff), [`b259da3`](https://github.com/cloudflare/workers-sdk/commit/b259da316c1869eadbc88efc5b5fab2c8fb110f8), [`32ed580`](https://github.com/cloudflare/workers-sdk/commit/32ed5807cbe95f13311b3d40a304e144a13aad51), [`4bdaacb`](https://github.com/cloudflare/workers-sdk/commit/4bdaacb4b8dd9ed85df1b3b2ff3653758be82178), [`0e11098`](https://github.com/cloudflare/workers-sdk/commit/0e11098d460c224dda508ddbef85816e752ef90f), [`af31bb3`](https://github.com/cloudflare/workers-sdk/commit/af31bb339e1f9fbe12581160fcde973991ff8f36), [`04803f8`](https://github.com/cloudflare/workers-sdk/commit/04803f8075b4d1ea1e1f274c0ec015e69e05bd6e), [`6a72be1`](https://github.com/cloudflare/workers-sdk/commit/6a72be19f9b32850d88b8243188d0e5379500012)]:
+  - miniflare@5.20261210.0
+  - @cloudflare/workers-utils@0.65.0
+  - @cloudflare/deploy-helpers@0.36.0
+  - @cloudflare/workers-auth@0.20.1
+
 ## 0.0.80
 
 ### Patch Changes

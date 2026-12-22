@@ -358,7 +358,9 @@ export async function getDetailsForAutoConfig({
 						? `${packageManagerName} run build`
 						: "next build"
 					: getProjectCommand(
-							detectedFramework.buildCommand ?? fallbackCommands?.buildCommand,
+							staticSite?.buildCommand ??
+								detectedFramework.buildCommand ??
+								fallbackCommands?.buildCommand,
 							packageManager,
 							packageJson,
 							target
@@ -496,7 +498,7 @@ function canInspectViteProject({
 	const frameworkInfo = getAllFrameworksInfos(target).find(
 		({ id }) => id === detectedFramework.framework.id
 	);
-	return frameworkInfo?.supported === true && frameworkInfo.supportsCf;
+	return frameworkInfo?.supported === true && frameworkInfo.supportsCf === true;
 }
 
 /**
@@ -720,6 +722,7 @@ export async function confirmAutoConfigDetails(
 						target,
 						packageJson: updatedAutoConfigDetails.packageJson,
 						configured: false,
+						wranglerMain: updatedAutoConfigDetails.wranglerConfig?.main,
 					}
 				);
 

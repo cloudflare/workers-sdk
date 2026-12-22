@@ -642,7 +642,7 @@ describe("/cdn-cgi/image/ local transforms", () => {
 			"ERROR 9401: Transformation origin is not in allowed origins list\n"
 		);
 
-		// Without a route, the Worker's production hostname isn't known
+		// The Worker's own zone is always allowed
 		const sameZone = await mf.dispatchFetch(
 			"http://localhost/cdn-cgi/image/width=50/img.png"
 		);
@@ -650,48 +650,19 @@ describe("/cdn-cgi/image/ local transforms", () => {
 		await sameZone.arrayBuffer();
 	});
 
-	test("checks same-host sources against allowed origins as the route hostname", async ({
+	test("allows same-host sources alongside allowed origins", async ({
 		expect,
 	}) => {
-		const notListed = createMiniflare(
+		const { mf } = createMiniflare(
 			{ enabled: true, allowedOrigins: ["images.example.com"] },
 			undefined,
 			"app.example.com"
-		).mf;
-		const denied = await notListed.dispatchFetch(
+		);
+		const res = await mf.dispatchFetch(
 			"http://localhost/cdn-cgi/image/width=50/img.png"
 		);
-		expect(denied.status).toBe(403);
-		expect(await denied.text()).toBe(
-			"ERROR 9401: Transformation origin is not in allowed origins list\n"
-		);
-
-		const listed = createMiniflare(
-			{ enabled: true, allowedOrigins: ["app.example.com/images"] },
-			undefined,
-			"app.example.com"
-		).mf;
-		const allowed = await listed.dispatchFetch(
-			"http://localhost/cdn-cgi/image/width=50/images/img.png"
-		);
-		expect(allowed.status).toBe(200);
-		expect((await metadata(allowed)).width).toBe(50);
-		const wrongPath = await listed.dispatchFetch(
-			"http://localhost/cdn-cgi/image/width=50/other/img.png"
-		);
-		expect(wrongPath.status).toBe(403);
-		await wrongPath.arrayBuffer();
-
-		const sameZoneOnly = createMiniflare(
-			{ enabled: true },
-			undefined,
-			"app.example.com"
-		).mf;
-		const sameZone = await sameZoneOnly.dispatchFetch(
-			"http://localhost/cdn-cgi/image/width=50/img.png"
-		);
-		expect(sameZone.status).toBe(200);
-		await sameZone.arrayBuffer();
+		expect(res.status).toBe(200);
+		expect((await metadata(res)).width).toBe(50);
 	});
 
 	test("serves SVG sources unchanged", async ({ expect }) => {

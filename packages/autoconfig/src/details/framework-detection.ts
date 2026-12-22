@@ -17,7 +17,10 @@ import * as find from "empathic/find";
 import * as walk from "empathic/walk";
 import dedent from "ts-dedent";
 import { isFrameworkSupported, isKnownFramework } from "../frameworks";
-import { staticFramework } from "../frameworks/all-frameworks";
+import {
+	getBuildInfoEnvironment,
+	staticFramework,
+} from "../frameworks/all-frameworks";
 import type { AutoConfigContext, AutoConfigTarget } from "../context";
 import type { WranglerConfig } from "../types";
 import type { PackageManager } from "@cloudflare/workers-utils";
@@ -69,7 +72,7 @@ export async function detectFramework(
 	fs.logger = context.logger;
 
 	const project = new Project(fs, projectPath, projectPath)
-		.setEnvironment(process.env)
+		.setEnvironment(getBuildInfoEnvironment(target))
 		.setNodeVersion(process.version);
 	const workspaceProject =
 		target === "cf"
@@ -79,18 +82,26 @@ export async function detectFramework(
 		project.packageManager = workspaceProject.packageManager;
 	}
 
-	const buildSettings = await project.getBuildSettings();
+	let buildSettings = await project.getBuildSettings();
 
 	const isWorkspaceRoot = !!project.workspace?.isRoot;
 
 	if (isWorkspaceRoot) {
 		const resolvedProjectPath = resolve(projectPath);
 
-		const workspaceRootIncludesProject = project.workspace?.packages.some(
-			(pkg) => resolve(pkg.path) === resolvedProjectPath
+		const workspaceRootDir = project.workspace?.rootDir ?? projectPath;
+		const projectPackage = project.workspace?.packages.find(
+			(pkg) => resolve(workspaceRootDir, pkg.path) === resolvedProjectPath
 		);
 
-		if (!workspaceRootIncludesProject) {
+		if (projectPackage) {
+			// From a workspace root @netlify/build-info returns the settings of every
+			// workspace package, but only the root's own application is targeted here.
+			// Frameworks found in the other packages must not compete with it.
+			buildSettings = buildSettings.filter(
+				(settings) => settings.packagePath === projectPackage.path
+			);
+		} else {
 			throw new UserError(
 				"The Cloudflare application detection logic has been run in the root of a workspace instead of targeting a specific project. Change your working directory to one of the applications in the workspace and try again.",
 				{
@@ -133,9 +144,15 @@ export async function detectFramework(
 		// built-in commands. cf needs direct commands for supported frameworks, but
 		// delegates unsupported frameworks to an installed Cloudflare dev server and
 		// must not execute their generic package scripts.
+		// @netlify/build-info keys a root that the workspace lists as a package by ".",
+		// while its baseDirectory stays "".
+		const frameworksKey =
+			maybeDetectedFramework.packagePath === "."
+				? "."
+				: (maybeDetectedFramework.baseDirectory ?? "");
 		const detectedFrameworkSettings = frameworkIsSupported
 			? project.frameworks
-					.get(maybeDetectedFramework.baseDirectory ?? "")
+					.get(frameworksKey)
 					?.find(({ id }) => id === frameworkId)
 			: undefined;
 		const buildCommand = detectedFrameworkSettings?.build?.command;
@@ -319,6 +336,7 @@ function throwMultipleFrameworksNonInteractiveError(
 /** Framework metadata, commands, and output directory found during detection. */
 export type DetectedFramework = {
 	baseDirectory?: string;
+	packagePath?: string;
 	framework: {
 		name: string;
 		id: string;

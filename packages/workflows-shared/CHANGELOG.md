@@ -1,5 +1,13 @@
 # @cloudflare/workflows-shared
 
+## 0.15.5
+
+### Patch Changes
+
+- [#17789](https://github.com/cloudflare/workers-sdk/pull/17789) [`b185b05`](https://github.com/cloudflare/workers-sdk/commit/b185b05af71e1b4d8fbcc635d6c668251b4c8a64) Thanks [@pombosilva](https://github.com/pombosilva)! - Limit Workflow sleeps and `waitForEvent` timeouts to 5 years
+  
+  `step.sleep()`, `step.sleepUntil()` and `step.waitForEvent()` now fail the instance when they would wait more than 5 years. The error says `Sleep duration for "<name>" exceeds the maximum of 5 years` or `Wait for Event timeout duration for "<name>" exceeds the maximum of 5 years`.
+
 ## 0.15.4
 
 ### Patch Changes

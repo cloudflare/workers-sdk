@@ -469,6 +469,30 @@ describe("flagship", () => {
 			expect(std.out).toContain("30% rollout by user_id");
 		});
 
+		it("renders has and not_has conditions", async ({ expect }) => {
+			mockGet("apps/app-1/flags/new-ui", {
+				key: "new-ui",
+				type: "boolean",
+				enabled: true,
+				default_variation: "off",
+				variations: { on: true, off: false },
+				rules: [
+					{
+						priority: 1,
+						serve_variation: "on",
+						conditions: [
+							{ attribute: "tags", operator: "has", value: "beta" },
+							{ attribute: "groups", operator: "not_has", value: 7 },
+						],
+					},
+				],
+			});
+			await runWrangler("flagship flags get app-1 new-ui");
+			expect(std.out).toContain(
+				'serve "on" when tags has "beta" AND groups not_has 7'
+			);
+		});
+
 		it("encodes flag keys in API paths", async ({ expect }) => {
 			let url = "";
 			msw.use(
@@ -2089,6 +2113,299 @@ describe("flagship", () => {
 				)
 			).rejects.toThrow(/Unexpected field "attribute"/);
 		});
+
+		describe("has and not_has operators", () => {
+			const create =
+				"flagship flags create app-1 f -V on=true -V off=false --default off";
+
+			it.for([
+				["tags has beta", "tags", "has", "beta"],
+				["tags not_has beta", "tags", "not_has", "beta"],
+				["tags has 5", "tags", "has", 5],
+				["tags not_has true", "tags", "not_has", true],
+				['tags has "two words"', "tags", "has", "two words"],
+				['a equals "x has y"', "a", "equals", "x has y"],
+				["a has x not_has y", "a", "has", "x not_has y"],
+				["a not_has x has y", "a", "not_has", "x has y"],
+				["hasBeta equals true", "hasBeta", "equals", true],
+				["has_beta not_has true", "has_beta", "not_has", true],
+				["has has beta", "has", "has", "beta"],
+			])(
+				"parses the shorthand condition %s",
+				async ([condition, attribute, operator, value], { expect }) => {
+					const body = captureBody("post", "apps/app-1/flags", { key: "f" });
+					await runWrangler(
+						`${create} --rule '${`serve=on; when=${condition}`}'`
+					);
+					await expect(body).resolves.toMatchObject({
+						rules: [{ conditions: [{ attribute, operator, value }] }],
+					});
+				}
+			);
+
+			it("combines has and not_has with AND/OR", async ({ expect }) => {
+				const body = captureBody("post", "apps/app-1/flags", { key: "f" });
+				await runWrangler(
+					`${create} --rule "serve=on; when=tags has beta AND tags not_has internal OR country in [US]"`
+				);
+				await expect(body).resolves.toMatchObject({
+					rules: [
+						{
+							conditions: [
+								{
+									logical_operator: "OR",
+									clauses: [
+										{
+											logical_operator: "AND",
+											clauses: [
+												{ attribute: "tags", operator: "has", value: "beta" },
+												{
+													attribute: "tags",
+													operator: "not_has",
+													value: "internal",
+												},
+											],
+										},
+										{ attribute: "country", operator: "in", value: ["US"] },
+									],
+								},
+							],
+						},
+					],
+				});
+			});
+
+			it.for(["has", "not_has"])(
+				"accepts %s in --rule-json with a scalar value",
+				async (operator, { expect }) => {
+					const body = captureBody("post", "apps/app-1/flags", { key: "f" });
+					await runWrangler(
+						`${create} --rule-json '{"serve_variation":"on","conditions":[{"attribute":"tags","operator":"${operator}","value":"beta"}]}'`
+					);
+					await expect(body).resolves.toMatchObject({
+						rules: [
+							{
+								conditions: [{ attribute: "tags", operator, value: "beta" }],
+							},
+						],
+					});
+				}
+			);
+
+			it("accepts numeric and boolean values in --rule-json", async ({
+				expect,
+			}) => {
+				const body = captureBody("post", "apps/app-1/flags", { key: "f" });
+				await runWrangler(
+					`${create} --rule-json '{"serve_variation":"on","conditions":[{"attribute":"ids","operator":"has","value":7},{"attribute":"flags","operator":"not_has","value":false}]}'`
+				);
+				await expect(body).resolves.toMatchObject({
+					rules: [
+						{
+							conditions: [
+								{ attribute: "ids", operator: "has", value: 7 },
+								{ attribute: "flags", operator: "not_has", value: false },
+							],
+						},
+					],
+				});
+			});
+
+			const existingFlag = {
+				key: "f",
+				enabled: true,
+				default_variation: "off",
+				variations: { on: true, off: false },
+				rules: [{ priority: 1, serve_variation: "on", conditions: [] }],
+			};
+
+			it.for(["has", "not_has"])(
+				"accepts %s in --add-rule",
+				async (operator, { expect }) => {
+					mockGet("apps/app-1/flags/f", existingFlag);
+					const body = captureBody("put", "apps/app-1/flags/f", { key: "f" });
+					await runWrangler(
+						`flagship flags update app-1 f --add-rule "serve=off; when=tags ${operator} beta"`
+					);
+					await expect(body).resolves.toMatchObject({
+						rules: [
+							{ priority: 1, serve_variation: "on" },
+							{
+								priority: 2,
+								serve_variation: "off",
+								conditions: [{ attribute: "tags", operator, value: "beta" }],
+							},
+						],
+					});
+				}
+			);
+
+			it.for(["has", "not_has"])(
+				"accepts %s in --add-rule-json",
+				async (operator, { expect }) => {
+					mockGet("apps/app-1/flags/f", existingFlag);
+					const body = captureBody("put", "apps/app-1/flags/f", { key: "f" });
+					await runWrangler(
+						`flagship flags update app-1 f --add-rule-json '{"serve_variation":"off","conditions":[{"attribute":"ids","operator":"${operator}","value":7}]}'`
+					);
+					await expect(body).resolves.toMatchObject({
+						rules: [
+							{ priority: 1, serve_variation: "on" },
+							{
+								priority: 2,
+								serve_variation: "off",
+								conditions: [{ attribute: "ids", operator, value: 7 }],
+							},
+						],
+					});
+				}
+			);
+
+			it.for(["has", "not_has"])(
+				"accepts %s in flags rules update --when",
+				async (operator, { expect }) => {
+					mockGet("apps/app-1/flags/f", existingFlag);
+					const body = captureBody("put", "apps/app-1/flags/f", { key: "f" });
+					await runWrangler(
+						`flagship flags rules update app-1 f --priority 1 --when "tags ${operator} beta"`
+					);
+					await expect(body).resolves.toMatchObject({
+						rules: [
+							{
+								priority: 1,
+								serve_variation: "on",
+								conditions: [{ attribute: "tags", operator, value: "beta" }],
+							},
+						],
+					});
+				}
+			);
+
+			it.for(["has", "not_has"])(
+				"rejects an array value for %s in --rule-json",
+				async (operator, { expect }) => {
+					await expect(
+						runWrangler(
+							`${create} --rule-json '{"serve_variation":"on","conditions":[{"attribute":"tags","operator":"${operator}","value":["a","b"]}]}'`
+						)
+					).rejects.toThrow(
+						new RegExp(`not null, an array or an object\\) for ${operator}\\.`)
+					);
+				}
+			);
+
+			it.for(["has", "not_has"])(
+				"rejects a null value for %s in --rule-json",
+				async (operator, { expect }) => {
+					await expect(
+						runWrangler(
+							`${create} --rule-json '{"serve_variation":"on","conditions":[{"attribute":"tags","operator":"${operator}","value":null}]}'`
+						)
+					).rejects.toThrow(/not null, an array or an object/);
+				}
+			);
+
+			it("rejects an object value for has in --add-rule-json", async ({
+				expect,
+			}) => {
+				mockGet("apps/app-1/flags/f", existingFlag);
+				await expect(
+					runWrangler(
+						`flagship flags update app-1 f --add-rule-json '{"serve_variation":"on","conditions":[{"attribute":"tags","operator":"has","value":{"a":1}}]}'`
+					)
+				).rejects.toThrow(/not null, an array or an object/);
+			});
+
+			it("rejects an invalid has value nested in a logical group", async ({
+				expect,
+			}) => {
+				await expect(
+					runWrangler(
+						`${create} --rule-json '{"serve_variation":"on","conditions":[{"logical_operator":"AND","clauses":[{"attribute":"a","operator":"equals","value":1},{"logical_operator":"OR","clauses":[{"attribute":"tags","operator":"not_has","value":["x"]}]}]}]}'`
+					)
+				).rejects.toThrow(/not null, an array or an object\) for not_has/);
+			});
+
+			it("treats null as a string in the shorthand but rejects JSON null", async ({
+				expect,
+			}) => {
+				const body = captureBody("post", "apps/app-1/flags", { key: "f" });
+				await runWrangler(`${create} --rule "serve=on; when=tags has null"`);
+				await expect(body).resolves.toMatchObject({
+					rules: [
+						{
+							conditions: [
+								{ attribute: "tags", operator: "has", value: "null" },
+							],
+						},
+					],
+				});
+				await expect(
+					runWrangler(
+						`${create} --rule-json '{"serve_variation":"on","conditions":[{"attribute":"tags","operator":"has","value":null}]}'`
+					)
+				).rejects.toThrow(/not null, an array or an object/);
+			});
+
+			it.for([
+				["tags has '[a]'", "'", "[a]"],
+				["tags not_has '{a}'", "'", "{a}"],
+				['tags has "[a,b]"', '"', "[a,b]"],
+				['tags not_has "{}"', '"', "{}"],
+			])(
+				"keeps a quoted bracket value as a string: %s",
+				async ([condition, quote, value], { expect }) => {
+					const body = captureBody("post", "apps/app-1/flags", { key: "f" });
+					const outer = quote === "'" ? '"' : "'";
+					await runWrangler(
+						`${create} --rule ${outer}serve=on; when=${condition}${outer}`
+					);
+					await expect(body).resolves.toMatchObject({
+						rules: [{ conditions: [{ attribute: "tags", value }] }],
+					});
+				}
+			);
+
+			it.for([
+				"tags has [a,b]",
+				"tags not_has [1,2]",
+				'tags has ["a","b"]',
+				'tags has {"a":1}',
+				"a has {}",
+				"a not_has {a",
+			])(
+				"rejects the list or object shorthand %s",
+				async (condition, { expect }) => {
+					await expect(
+						runWrangler(`${create} --rule '${`serve=on; when=${condition}`}'`)
+					).rejects.toThrow(/Expected a single value, not a list or object/);
+				}
+			);
+
+			it("still requires an array for in and not_in", async ({ expect }) => {
+				await expect(
+					runWrangler(
+						`${create} --rule-json '{"serve_variation":"on","conditions":[{"attribute":"tags","operator":"in","value":"a"}]}'`
+					)
+				).rejects.toThrow(/to be an array for in/);
+				await expect(
+					runWrangler(`${create} --rule "serve=on; when=tags not_in a"`)
+				).rejects.toThrow(/Expected a bracketed list/);
+			});
+
+			it("lists has and not_has in the unknown operator errors", async ({
+				expect,
+			}) => {
+				await expect(
+					runWrangler(
+						`${create} --rule-json '{"serve_variation":"on","conditions":[{"attribute":"tags","operator":"bogus","value":"a"}]}'`
+					)
+				).rejects.toThrow(/ends_with, in, not_in, has, not_has\./);
+				await expect(
+					runWrangler(`${create} --rule "serve=on; when=tags bogus a"`)
+				).rejects.toThrow(/ends_with, in, not_in, has, not_has\./);
+			});
+		});
 	});
 
 	describe("split validation", () => {
@@ -2188,6 +2505,27 @@ describe("flagship", () => {
 			expect(std.out).toContain("priority");
 			expect(std.out).toContain("25%@user_id");
 			expect(std.out).toContain("plan equals");
+		});
+
+		it("lists rules that use has and not_has", async ({ expect }) => {
+			mockGet("apps/app-1/flags/new-ui", {
+				key: "new-ui",
+				enabled: true,
+				default_variation: "off",
+				variations: { on: true, off: false },
+				rules: [
+					{
+						priority: 1,
+						serve_variation: "on",
+						conditions: [
+							{ attribute: "tags", operator: "has", value: "beta" },
+							{ attribute: "tags", operator: "not_has", value: "internal" },
+						],
+					},
+				],
+			});
+			await runWrangler("flagship flags rules list app-1 new-ui");
+			expect(std.out).toContain('tags has "beta" AND tags not_has "internal"');
 		});
 
 		it("updates one rule rollout by priority", async ({ expect }) => {

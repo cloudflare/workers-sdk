@@ -49,7 +49,6 @@ describe("findPackageNames()", () => {
 				"@cloudflare/vitest-plugin",
 				"@cloudflare/workers-auth",
 				"@cloudflare/workers-editor-shared",
-				"@cloudflare/workers-playground",
 				"@cloudflare/workers-shared",
 				"@cloudflare/workers-utils",
 				"@cloudflare/workflows-shared",
@@ -323,6 +322,29 @@ describe("validateChangesets()", () => {
 		);
 		expect(errors).toEqual([
 			'Major version bumps are not allowed for package "@cloudflare/runtime-types" in changeset at "major-runtime-types.md".',
+		]);
+	});
+
+	it("allows the one-time Create Cloudflare retirement major bump", ({
+		expect,
+	}) => {
+		const contents = dedent`
+			---
+			"create-cloudflare": major
+			---
+
+			Retire the CLI`;
+		const errors = validateChangesets(
+			new Map([
+				["create-cloudflare", { name: "create-cloudflare", version: "2.75.6" }],
+			]),
+			[
+				{ file: "retire-create-cloudflare.md", contents },
+				{ file: "another-major.md", contents },
+			]
+		);
+		expect(errors).toEqual([
+			'Major version bumps are not allowed for package "create-cloudflare" in changeset at "another-major.md".',
 		]);
 	});
 

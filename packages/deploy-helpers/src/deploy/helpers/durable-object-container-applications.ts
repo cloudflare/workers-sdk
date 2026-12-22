@@ -13,7 +13,13 @@ import {
 	resolveImageName,
 	SchedulingPolicy,
 } from "@cloudflare/containers-shared";
-import { getDockerPath, UserError } from "@cloudflare/workers-utils";
+import {
+	getCloudflareContainerRegistry,
+	getContainerImageRegistryConfigs,
+	getDockerPath,
+	splitContainerImageRegistry,
+	UserError,
+} from "@cloudflare/workers-utils";
 import {
 	configFileName,
 	getResolvedDurableObjectContainerApps,
@@ -502,6 +508,12 @@ function getBuiltImage(
 	return builtImage;
 }
 
+/**
+ * Push a built image to, or resolve a prebuilt image in, the registry of each
+ * of the image's `jurisdictions`.
+ *
+ * @returns One full image reference per distinct registry.
+ */
 async function pushOrResolveImage(
 	config: ContainerlessConfig,
 	container: ResolvedDurableObjectContainerApp,
@@ -510,32 +522,55 @@ async function pushOrResolveImage(
 	builtImages: BuiltDurableObjectContainerImage[],
 	dryRun: boolean,
 	accountId: string | undefined
-): Promise<string> {
+): Promise<string[]> {
+	const registryConfigs = getContainerImageRegistryConfigs(
+		config,
+		imageConfig.jurisdictions
+	);
 	if (isRegistryImage(imageConfig)) {
 		if (dryRun) {
-			return imageConfig.image;
+			return [imageConfig.image];
 		}
 		assert(accountId, "Expected accountId to resolve container image name");
-		return resolveImageName(accountId, imageConfig.image, config);
+		const { registry, path } = splitContainerImageRegistry(imageConfig.image);
+		// Without `jurisdictions`, the image stays in whichever managed registry
+		// it names.
+		if (imageConfig.jurisdictions === undefined && registry !== undefined) {
+			return [resolveImageName(accountId, imageConfig.image, config)];
+		}
+		// Otherwise it names one of the image's registries or none.
+		return registryConfigs.map((registryConfig) =>
+			resolveImageName(
+				accountId,
+				`${getCloudflareContainerRegistry(registryConfig)}/${path}`,
+				registryConfig
+			)
+		);
 	}
 
 	const builtImage = getBuiltImage(container, imageName, builtImages);
 	if (dryRun) {
-		return builtImage.localTag;
+		return [builtImage.localTag];
 	}
 
 	try {
-		const imageRef = await pushImageIfChanged({
-			pathToDocker: getDockerPath(),
-			sourceTag: builtImage.localTag,
-			targetTag: builtImage.localTag,
-			accountId,
-			complianceConfig: config,
-			// Leave cleanup to the caller's complete upload workflow.
-			cleanupSourceTag: false,
-		});
+		const imageRefs: string[] = [];
+		for (const registryConfig of registryConfigs) {
+			const imageRef = await pushImageIfChanged({
+				pathToDocker: getDockerPath(),
+				sourceTag: builtImage.localTag,
+				targetTag: builtImage.localTag,
+				accountId,
+				complianceConfig: registryConfig,
+				// Leave cleanup to the caller's complete upload workflow.
+				cleanupSourceTag: false,
+			});
+			imageRefs.push(
+				"remoteDigest" in imageRef ? imageRef.remoteDigest : imageRef.newTag
+			);
+		}
 
-		return "remoteDigest" in imageRef ? imageRef.remoteDigest : imageRef.newTag;
+		return imageRefs;
 	} catch (error) {
 		if (error instanceof Error) {
 			throw new UserError(error.message, {
@@ -547,6 +582,41 @@ async function pushOrResolveImage(
 			telemetryMessage: "durable object container image push failed",
 		});
 	}
+}
+
+/**
+ * Choose the reference the Worker upload names for an image. An image in one
+ * registry keeps its full reference. An image in several registries is named
+ * without a registry host, so each Container pulls it from the registry of its
+ * own jurisdiction.
+ *
+ * @param imageName - The image's name in the configuration.
+ * @param images - One full reference per registry the image is in.
+ * @returns The reference to upload.
+ */
+function getUploadImageReference(imageName: string, images: string[]): string {
+	const [image, ...otherImages] = images;
+	assert(image, `Expected an image reference for ${imageName}`);
+	if (otherImages.length === 0) {
+		return image;
+	}
+
+	const paths = new Set(
+		images.map(
+			(registryImage) => splitContainerImageRegistry(registryImage).path
+		)
+	);
+	const [path] = paths;
+	if (paths.size !== 1 || path === undefined) {
+		throw new UserError(
+			`The container image "${imageName}" must have the same digest in each of its registries, but has:\n${images.map((registryImage) => `  ${registryImage}`).join("\n")}`,
+			{
+				telemetryMessage:
+					"durable object container image digests differ across registries",
+			}
+		);
+	}
+	return path;
 }
 
 async function waitForImagePreparation(image: string): Promise<void> {
@@ -674,12 +744,18 @@ export async function prepareDurableObjectContainerApplications(
 		for (const [imageName, imageConfig] of Object.entries(
 			container.images ?? {}
 		)) {
-			const source = isRegistryImage(imageConfig)
-				? `image:${imageConfig.image}`
-				: `built:${getBuiltImage(container, imageName, builtImages).localTag}`;
+			// One local tag or reference can be bound for different registries.
+			const source = JSON.stringify([
+				isRegistryImage(imageConfig)
+					? `image:${imageConfig.image}`
+					: `built:${getBuiltImage(container, imageName, builtImages).localTag}`,
+				getContainerImageRegistryConfigs(config, imageConfig.jurisdictions).map(
+					(registryConfig) => getCloudflareContainerRegistry(registryConfig)
+				),
+			]);
 			let image = preparedImages.get(source);
 			if (image === undefined) {
-				image = await pushOrResolveImage(
+				const images = await pushOrResolveImage(
 					config,
 					container,
 					imageName,
@@ -690,13 +766,16 @@ export async function prepareDurableObjectContainerApplications(
 				);
 
 				if (!dryRun) {
-					const imageLine = `  ${image}`;
-					updateStatus(
-						`Preparing ${imageName} for Cloudflare Containers\n${imageLine}`
-					);
-					await waitForImagePreparation(image);
-					updateStatus(`${imageName} is ready to run\n${imageLine}`);
+					for (const registryImage of images) {
+						const imageLine = `  ${registryImage}`;
+						updateStatus(
+							`Preparing ${imageName} for Cloudflare Containers\n${imageLine}`
+						);
+						await waitForImagePreparation(registryImage);
+						updateStatus(`${imageName} is ready to run\n${imageLine}`);
+					}
 				}
+				image = getUploadImageReference(imageName, images);
 				preparedImages.set(source, image);
 			}
 

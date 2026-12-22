@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { removeDirSync } from "@cloudflare/workers-utils";
@@ -105,8 +106,52 @@ describe("resolvePluginConfig", () => {
 			fs.writeFileSync(path.join(root, wranglerConfigFilename), "");
 
 			await expect(resolvePluginConfig({}, { root }, buildEnv)).rejects.toThrow(
-				`Found \`${wranglerConfigFilename}\` but no \`cloudflare.config.ts\`. The Cloudflare Vite plugin no longer reads Wrangler configuration files, so this configuration would be ignored. Run \`npx cf migrate --bundler vite\` to generate \`cloudflare.config.ts\`.`
+				`Found \`${wranglerConfigFilename}\` but no \`cloudflare.config.ts\`. The Cloudflare Vite plugin no longer reads Wrangler configuration files, so this configuration would be ignored. Run \`npx cf migrate --wrangler-config ${path.join(root, wranglerConfigFilename)}\` to generate \`cloudflare.config.ts\`.`
 			);
+		}
+	);
+
+	test("points to the Wrangler config in a nested Vite root", async ({
+		expect,
+	}) => {
+		const viteRoot = path.join(root, "worker app");
+		fs.mkdirSync(viteRoot);
+		fs.writeFileSync(path.join(root, "wrangler.jsonc"), "");
+		const configPath = path.join(viteRoot, "wrangler.jsonc");
+		fs.writeFileSync(configPath, "");
+		const quote = process.platform === "win32" ? `"` : "'";
+
+		await expect(
+			resolvePluginConfig({}, { root: viteRoot }, buildEnv)
+		).rejects.toThrow(
+			`\`npx cf migrate --wrangler-config ${quote}${configPath}${quote}\``
+		);
+	});
+
+	test.skipIf(process.platform === "win32").for(["worker(1)", "worker's"])(
+		"passes the Wrangler config under %s as one shell argument",
+		async (directory, { expect }) => {
+			const viteRoot = path.join(root, directory);
+			fs.mkdirSync(viteRoot);
+			const configPath = path.join(viteRoot, "wrangler.jsonc");
+			fs.writeFileSync(configPath, "");
+
+			const rejection: unknown = await resolvePluginConfig(
+				{},
+				{ root: viteRoot },
+				buildEnv
+			).catch((error: unknown) => error);
+			const message = rejection instanceof Error ? rejection.message : "";
+			const argument =
+				/`npx cf migrate --wrangler-config (.+?)` to generate/s.exec(
+					message
+				)?.[1];
+			expect(argument).toBeDefined();
+			const parsedPath = execFileSync("sh", ["-s"], {
+				input: `set -- ${argument}\n[ "$#" -eq 1 ] && printf '%s' "$1"\n`,
+				encoding: "utf8",
+			});
+			expect(parsedPath).toBe(configPath);
 		}
 	);
 

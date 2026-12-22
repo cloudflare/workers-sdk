@@ -432,7 +432,14 @@ export async function getDevMiniflareOptions(
 									// Unlike Vite's `indexHtmlMiddleware`, which serves a fallback
 									// loading page and relies on an HMR reload, we intentionally
 									// block briefly and serve the real HTML.
-									await bundledDev.triggerBundleRegenerationIfStale();
+									// Vite 8.4.4 renamed `triggerBundleRegenerationIfStale()` to
+									// `prepareOutputForPageLoad()` (vitejs/vite#24365).
+									const bundle = bundledDev as
+										| { prepareOutputForPageLoad(): Promise<boolean> }
+										| { triggerBundleRegenerationIfStale(): Promise<boolean> };
+									await ("prepareOutputForPageLoad" in bundle
+										? bundle.prepareOutputForPageLoad()
+										: bundle.triggerBundleRegenerationIfStale());
 
 									const key = pathname.slice(1);
 									let file = bundledDev.memoryFiles.get(key);
@@ -526,6 +533,7 @@ export async function getDevMiniflareOptions(
 					resolvedPluginConfig.containers.length === 0
 						? undefined
 						: generateContainerBuildId(),
+				complianceRegion: resolvedPluginConfig.settings.complianceRegion,
 			});
 			if (plan !== undefined) {
 				containerPlansByWorkerName.set(worker.config.name, plan);
@@ -873,6 +881,7 @@ export async function getPreviewMiniflareOptions(
 			const plan = createContainerPreviewPlanForCfConfig({
 				containers: resolvedPluginConfig.containers,
 				exports: previewWorker.config.exports,
+				complianceRegion: resolvedPluginConfig.settings.complianceRegion,
 			});
 			if (plan !== undefined) {
 				containerPlansByWorkerName.set(previewWorker.config.name, plan);

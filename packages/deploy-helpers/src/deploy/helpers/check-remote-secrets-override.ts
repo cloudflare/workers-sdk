@@ -2,20 +2,42 @@ import { fetchResult } from "../../shared/context";
 import { isWorkerNotFoundError } from "./worker-not-found-error";
 import type { Config } from "@cloudflare/workers-utils/config";
 
+/**
+ * Fetches the names and types of a Worker's secrets.
+ *
+ * @param config The Wrangler configuration
+ * @param scriptName The name of the Worker
+ * @param accountId The account that owns the Worker
+ * @param dispatchNamespace The dispatch namespace that contains the Worker, or undefined for an account-level Worker
+ * @returns The Worker's secrets
+ */
 export async function fetchSecrets(
 	config: Config,
 	scriptName: string,
-	accountId: string
+	accountId: string,
+	dispatchNamespace?: string
 ): Promise<{ name: string; type: string }[]> {
-	const url = `/accounts/${accountId}/workers/scripts/${scriptName}/secrets`;
+	const url = dispatchNamespace
+		? `/accounts/${accountId}/workers/dispatch/namespaces/${dispatchNamespace}/scripts/${scriptName}/secrets`
+		: `/accounts/${accountId}/workers/scripts/${scriptName}/secrets`;
 
 	return fetchResult<{ name: string; type: string }[]>(config, url);
 }
 
+/**
+ * Checks whether the configured vars or bindings would replace any of the Worker's remote secrets.
+ *
+ * @param config The Wrangler configuration
+ * @param scriptName The name of the Worker
+ * @param accountId The account that owns the Worker
+ * @param dispatchNamespace The dispatch namespace that contains the Worker, or undefined for an account-level Worker
+ * @returns Whether secrets would be replaced, with a message describing them
+ */
 export async function checkRemoteSecretsOverride(
 	config: Config,
 	scriptName: string,
-	accountId: string
+	accountId: string,
+	dispatchNamespace?: string
 ): Promise<
 	| {
 			override: false;
@@ -32,7 +54,12 @@ export async function checkRemoteSecretsOverride(
 		const secretNames = new Set<string>();
 
 		try {
-			const secrets = await fetchSecrets(config, scriptName, accountId);
+			const secrets = await fetchSecrets(
+				config,
+				scriptName,
+				accountId,
+				dispatchNamespace
+			);
 
 			for (const secret of secrets) {
 				secretNames.add(secret.name);
