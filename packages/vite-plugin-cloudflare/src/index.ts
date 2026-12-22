@@ -7,7 +7,7 @@ import {
 	buildOutputCleanPlugin,
 	buildOutputPlugin,
 } from "./plugins/build-output";
-import { configPlugin } from "./plugins/config";
+import { configPlugin, deniedFilesPlugin } from "./plugins/config";
 import { debugPlugin } from "./plugins/debug";
 import {
 	nodeJsAlsPlugin,
@@ -140,8 +140,11 @@ export function cloudflare(pluginConfig: PluginConfig = {}): vite.Plugin[] {
 
 	// Vitest runs tests in Node.js or a browser, so its server needs neither the
 	// Workers runtime nor the Worker's build settings.
-	return plugins.map((plugin) => ({
-		...plugin,
-		apply: (config) => !isVitestServer(config),
-	}));
+	return [
+		...plugins.map((plugin) => ({
+			...plugin,
+			apply: (config: vite.UserConfig) => !isVitestServer(config),
+		})),
+		deniedFilesPlugin(ctx),
+	];
 }
