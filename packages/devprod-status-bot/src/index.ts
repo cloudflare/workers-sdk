@@ -309,6 +309,37 @@ function isCheckRunCompleted(
 	);
 }
 
+/** Returns the failed cleanup check and its validated GitHub Actions job URL. */
+function getE2EProjectCleanupFailure(message: WebhookEvent) {
+	if (
+		!isCheckRunCompleted(message) ||
+		message.repository?.full_name !== "cloudflare/workers-sdk"
+	) {
+		return null;
+	}
+
+	const checkRun = message.check_run;
+	if (
+		checkRun?.app?.slug !== "github-actions" ||
+		checkRun.name !== "Cleanup Test Projects" ||
+		(checkRun.conclusion !== "failure" && checkRun.conclusion !== "timed_out")
+	) {
+		return null;
+	}
+
+	const jobUrl = checkRun.html_url;
+	if (
+		typeof jobUrl !== "string" ||
+		!/^https:\/\/github\.com\/cloudflare\/workers-sdk\/actions\/runs\/[0-9]+\/job\/[0-9]+$/.test(
+			jobUrl
+		)
+	) {
+		return null;
+	}
+
+	return { jobUrl, timedOut: checkRun.conclusion === "timed_out" };
+}
+
 /**
  * Returns information about a failed Version Packages PR check run, or null if the event is not relevant.
  */
@@ -887,6 +918,17 @@ export default {
 				await sendVersionPackagesCIFailureAlert(
 					env.ALERTS_WEBHOOK,
 					maybeVersionPackagesFailure
+				);
+			}
+			const cleanupFailure = getE2EProjectCleanupFailure(body);
+			if (cleanupFailure) {
+				const { jobUrl, timedOut } = cleanupFailure;
+				await sendMessage(
+					env.ALERTS_WEBHOOK,
+					{
+						text: `${timedOut ? "⏱️ *E2E Project Cleanup timed out*" : "❌ *E2E Project Cleanup failed*"}\n<${jobUrl}|View Cleanup Test Projects job>`,
+					},
+					"-e2e-project-cleanup-failure"
 				);
 			}
 			// Notifies when an issue is opened with the `api` label, or the `api` label is added to an existing issue

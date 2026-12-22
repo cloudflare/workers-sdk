@@ -141,9 +141,10 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
 ### E2E Project Cleanup (e2e-project-cleanup.yml)
 
 - Triggers
-  - Scheduled to run at 3am each day.
+  - Runs every two hours and can be dispatched manually.
 - Actions
   - Deletes any Workers and Pages projects that were not properly cleaned up by the E2E tests.
+  - The DevProd Status Bot posts to ANT: Alerts when the cleanup job fails or times out.
 
 ### Refresh shard estimates (refresh-shard-estimates.yml)
 
