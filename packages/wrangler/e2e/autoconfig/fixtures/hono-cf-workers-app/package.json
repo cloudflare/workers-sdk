@@ -7,7 +7,7 @@
 		"dev": "wrangler dev"
 	},
 	"dependencies": {
-		"hono": "^4.11.1"
+		"hono": "^5.0.4"
 	},
 	"devDependencies": {
 		"wrangler": "^4.176.1"
