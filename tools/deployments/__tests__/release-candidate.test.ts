@@ -1,8 +1,12 @@
+import { execFileSync } from "node:child_process";
 import { describe, it } from "vitest";
+import { mockConsoleMethods } from "../../../packages/workers-utils/src/test-helpers/mock";
+import { runInTempDir } from "../../../packages/workers-utils/src/test-helpers/run-in-tmp";
 import {
 	beforePreparation,
 	dispatchPublication,
 	recordCandidate,
+	runCandidateCommand,
 	verifyPublication,
 } from "../release-candidate";
 import type { VersionPR } from "../release-candidate";
@@ -116,6 +120,45 @@ function setup() {
 	return { context, pr, commit, refs, reviews, run, writes, merge, workflows };
 }
 
+describe("release candidate workflow outputs", () => {
+	const std = mockConsoleMethods();
+	runInTempDir();
+
+	it("requests a draft conversion only for a ready PR", async ({ expect }) => {
+		const { context, pr } = setup();
+		await runCandidateCommand(context, ["prepare"]);
+		expect(std.getAndClearOut()).toBe("");
+		pr.draft = false;
+		await runCandidateCommand(context, ["prepare"]);
+		expect(std.out).toBe("draft=42");
+	});
+
+	it("emits the recorded head after verifying the local Git tree", async ({
+		expect,
+	}) => {
+		const { context, commit } = setup();
+		execFileSync("git", ["init", "--quiet"]);
+		commit.commit.tree.sha = execFileSync("git", ["write-tree"], {
+			encoding: "utf8",
+		}).trim();
+		await runCandidateCommand(context, ["record", "42", "123/2"]);
+		expect(std.out).toBe(`head=${head}`);
+	});
+
+	it("emits the squash SHA only for a verified, unpublished candidate", async ({
+		expect,
+	}) => {
+		const { context, merge, refs } = setup();
+		merge();
+		const release = { ...context, sha: head };
+		await runCandidateCommand(release, ["verify", tag]);
+		expect(std.getAndClearOut()).toBe(`merge=${squash}`);
+		refs.set(`workers-sdk-published/${head}`, squash);
+		await runCandidateCommand(release, ["verify", tag]);
+		expect(std.out).toBe("");
+	});
+});
+
 describe("Prepare Release", () => {
 	it("refreshes the same PR, dismisses stale approvals and preserves the release notes", async ({
 		expect,
@@ -178,19 +221,17 @@ describe("Prepare Release", () => {
 });
 
 describe("Publish Version Packages", () => {
-	it("accepts GitHub's ref-qualified workflow path for main", async ({
-		expect,
-	}) => {
-		const { context, merge, run } = setup();
-		merge();
-		run.path += "@main";
-		await expect(
-			verifyPublication({ ...context, sha: head }, 42)
-		).resolves.toEqual({
-			merge: squash,
-			tag,
-		});
-	});
+	it.for(["@main", "@refs/heads/main"])(
+		"accepts a workflow path qualified with %s",
+		async (suffix, { expect }) => {
+			const { context, merge, run } = setup();
+			merge();
+			run.path += suffix;
+			await expect(
+				verifyPublication({ ...context, sha: head }, 42)
+			).resolves.toEqual({ merge: squash, tag });
+		}
+	);
 
 	it("dispatches the tested A+B tag even when C landed before the squash", async ({
 		expect,
@@ -225,6 +266,8 @@ describe("Publish Version Packages", () => {
 		"tag",
 		"workflow",
 		"workflow ref",
+		"workflow tag",
+		"workflow branch",
 		"cutoff",
 		"failed",
 		"review",
@@ -256,6 +299,13 @@ describe("Publish Version Packages", () => {
 		}
 		if (field === "workflow ref") {
 			run.path += "@other";
+		}
+		if (field === "workflow tag") {
+			run.path += "@refs/tags/main";
+		}
+		if (field === "workflow branch") {
+			run.path += "@refs/heads/main";
+			run.head_branch = "other";
 		}
 		if (field === "cutoff") {
 			run.head_sha = later;

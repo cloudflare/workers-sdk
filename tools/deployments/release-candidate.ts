@@ -288,7 +288,9 @@ export async function verifyCandidate(
 		`actions/runs/${candidate.run}/attempts/${candidate.attempt}`
 	);
 	assert(
-		(run.path === workflow || run.path === `${workflow}@main`) &&
+		[workflow, `${workflow}@main`, `${workflow}@refs/heads/main`].includes(
+			run.path
+		) &&
 			run.head_branch === "main" &&
 			run.head_sha === candidate.base &&
 			(run.event === "workflow_dispatch" || run.event === "schedule"),
@@ -359,9 +361,11 @@ export async function dispatchPublication(
 	}
 }
 
-async function main() {
-	const context = getGitHubReleaseContext();
-	const [command, value, revision] = process.argv.slice(2);
+/** Runs a release workflow step, emitting its GitHub Actions outputs on stdout. */
+export async function runCandidateCommand(
+	context: GitHubReleaseContext,
+	[command, value, revision]: string[]
+) {
 	switch (command) {
 		case "prepare": {
 			const open = await beforePreparation(context);
@@ -416,5 +420,5 @@ async function main() {
 }
 
 if (import.meta.main) {
-	await main();
+	await runCandidateCommand(getGitHubReleaseContext(), process.argv.slice(2));
 }
