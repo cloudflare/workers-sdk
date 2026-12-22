@@ -20,7 +20,7 @@ test("restarts while the Worker throws, and then applies changes to the Worker",
 		`export default { worker: {
 			name: "worker",
 			entrypoint: "./worker.ts",
-			compatibilityDate: "2024-12-30",
+			compatibilityDate: "2025-12-01",
 		} };`
 	);
 
@@ -57,6 +57,15 @@ test("restarts while the Worker throws, and then applies changes to the Worker",
 	expect(server.config).not.toBe(config);
 	await waitForResponse("broken Worker");
 
-	await fs.writeFile("worker.ts", worker("repaired"));
+	await fs.writeFile(
+		"worker.ts",
+		`import { WorkerEntrypoint } from "cloudflare:workers";
+		export class Added extends WorkerEntrypoint {
+			greet() { return "repaired"; }
+		}
+		export default {
+			fetch: async (request, env, ctx) => new Response(await ctx.exports.Added.greet()),
+		};`
+	);
 	await waitForResponse("repaired");
 });
