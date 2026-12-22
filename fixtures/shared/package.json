@@ -4,6 +4,6 @@
 	"description": "Shared fixtures for testing",
 	"devDependencies": {
 		"@cloudflare/workers-utils": "0.67.1",
-		"wrangler": "4.176.1"
+		"wrangler": "4.177.0"
 	}
 }
