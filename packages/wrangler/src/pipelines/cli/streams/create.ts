@@ -5,6 +5,7 @@ import { confirm } from "../../../dialogs";
 import { logger } from "../../../logger";
 import { requireAuth } from "../../../user";
 import { createStream } from "../../client";
+import { JURISDICTION_CHOICES } from "../../index";
 import { validateEntityName } from "../../validate";
 import { displayStreamConfiguration } from "./utils";
 import type { CreateStreamRequest, SchemaField } from "../../types";
@@ -40,6 +41,13 @@ export const pipelinesStreamsCreateCommand = createCommand({
 			describe: "CORS origin",
 			type: "string",
 			array: true,
+		},
+		jurisdiction: {
+			describe:
+				"The jurisdiction to create the stream in, which must match the jurisdiction of the sinks it feeds",
+			alias: "J",
+			type: "string",
+			choices: JURISDICTION_CHOICES,
 		},
 	},
 	validateArgs: (args) => {
@@ -118,6 +126,7 @@ export const pipelinesStreamsCreateCommand = createCommand({
 				enabled: true,
 			},
 			...(schema && { schema }),
+			...(args.jurisdiction && { jurisdiction: args.jurisdiction }),
 		};
 
 		logger.log(`🌀 Creating stream '${streamName}'...`);

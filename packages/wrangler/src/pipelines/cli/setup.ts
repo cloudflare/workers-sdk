@@ -23,7 +23,11 @@ import {
 	validateSql,
 } from "../client";
 import { SINK_DEFAULTS } from "../defaults";
-import { authorizeR2Bucket, verifyR2Credentials } from "../index";
+import {
+	authorizeR2Bucket,
+	JURISDICTION_CHOICES,
+	verifyR2Credentials,
+} from "../index";
 import { validateEntityName } from "../validate";
 import {
 	displayUsageExamples,
@@ -82,10 +86,11 @@ async function promptWithRetry<T>(
 async function ensureBucketExists(
 	config: Config,
 	accountId: string,
-	bucketName: string
+	bucketName: string,
+	jurisdiction?: string
 ): Promise<boolean> {
 	try {
-		await getR2Bucket(config, accountId, bucketName);
+		await getR2Bucket(config, accountId, bucketName, jurisdiction);
 		logger.log(`  Using existing bucket "${bucketName}"`);
 		return false;
 	} catch (err) {
@@ -97,7 +102,7 @@ async function ensureBucketExists(
 	}
 
 	process.stdout.write(`  Creating bucket "${bucketName}"...`);
-	await createR2Bucket(config, accountId, bucketName);
+	await createR2Bucket(config, accountId, bucketName, undefined, jurisdiction);
 	logger.log(chalk.green(" done"));
 	return true;
 }
@@ -124,30 +129,66 @@ async function promptBucketName(): Promise<string> {
 	);
 }
 
+/** API error code for a bucket that has no catalog yet. */
+const CATALOG_NOT_FOUND_CODE = 40401;
+/** API error code for a catalog token that fails validation. */
+const CATALOG_CREDENTIAL_NOT_VALID_CODE = 30004;
+
+/**
+ * Check the bucket's catalog and enable it when possible.
+ *
+ * A default-jurisdiction catalog is enabled here. A catalog in another
+ * jurisdiction can't be created without a maintenance token, so for those this
+ * returns `true` and {@link promptCatalogToken} enables the catalog once the
+ * user has entered one.
+ *
+ * Catalog names are unique across jurisdictions, so an existing catalog with a
+ * different jurisdiction belongs to a same-named bucket elsewhere and can't be
+ * used.
+ *
+ * @param config - The Wrangler config, used for API calls.
+ * @param accountId - The account that owns the bucket.
+ * @param bucketName - The bucket to check.
+ * @param jurisdiction - The bucket's jurisdiction; undefined for default.
+ * @returns Whether the catalog still needs to be enabled with a token.
+ */
 async function ensureCatalogEnabled(
 	config: Config,
 	accountId: string,
-	bucketName: string
-): Promise<void> {
-	let catalogEnabled = false;
+	bucketName: string,
+	jurisdiction: string | undefined
+): Promise<boolean> {
+	let catalog: Awaited<ReturnType<typeof getR2Catalog>> | undefined;
 	try {
-		const catalog = await getR2Catalog(config, accountId, bucketName);
-		catalogEnabled = catalog.status === "active";
+		catalog = await getR2Catalog(config, accountId, bucketName);
 	} catch (err) {
-		if (err instanceof APIError && err.code === 40401) {
-			// Catalog not enabled yet
-		} else {
+		if (!(err instanceof APIError && err.code === CATALOG_NOT_FOUND_CODE)) {
 			throw err;
 		}
 	}
 
-	if (catalogEnabled) {
-		logger.log("  Basin Catalog already enabled");
-	} else {
-		process.stdout.write("  Enabling Basin Catalog...");
-		await enableR2Catalog(config, accountId, bucketName);
-		logger.log(chalk.green(" done"));
+	const wanted = jurisdiction ?? "default";
+	const existing = catalog?.jurisdiction ?? "default";
+	if (catalog && existing !== wanted) {
+		throw new UserError(
+			`Bucket "${bucketName}" already has a Basin Catalog in the ${existing} jurisdiction. Catalog names must be unique across jurisdictions, so the ${wanted} bucket "${bucketName}" can't have one. Choose a different bucket name.`,
+			{ telemetryMessage: "pipelines setup catalog jurisdiction mismatch" }
+		);
 	}
+
+	if (catalog?.status === "active") {
+		logger.log("  Basin Catalog already enabled");
+		return false;
+	}
+
+	if (jurisdiction) {
+		return true;
+	}
+
+	process.stdout.write("  Enabling Basin Catalog...");
+	await enableR2Catalog(config, accountId, bucketName);
+	logger.log(chalk.green(" done"));
+	return false;
 }
 
 function displayCatalogTokenInstructions(accountId: string): void {
@@ -256,7 +297,8 @@ async function promptRollingPolicy(options?: {
 async function promptCatalogToken(
 	config: Config,
 	accountId: string,
-	bucketName: string
+	bucketName: string,
+	enable: { jurisdiction: string } | undefined
 ): Promise<string> {
 	while (true) {
 		const token = await prompt("Catalog API token:", { isSecret: true });
@@ -274,13 +316,34 @@ async function promptCatalogToken(
 			continue;
 		}
 
-		process.stdout.write("  Validating token...");
 		try {
-			await upsertR2CatalogCredential(config, accountId, bucketName, token);
+			if (enable) {
+				// The enable call validates the token and stores it as the
+				// catalog's maintenance credential.
+				process.stdout.write("  Enabling Basin Catalog...");
+				await enableR2Catalog(config, accountId, bucketName, {
+					jurisdiction: enable.jurisdiction,
+					token,
+				});
+			} else {
+				process.stdout.write("  Validating token...");
+				await upsertR2CatalogCredential(config, accountId, bucketName, token);
+			}
 			logger.log(chalk.green(" done"));
 			return token;
-		} catch {
+		} catch (err) {
 			logger.log(chalk.red(" failed"));
+			// Enable also fails for reasons a new token won't fix, such as a
+			// missing bucket or an account without access to the jurisdiction.
+			if (
+				enable &&
+				!(
+					err instanceof APIError &&
+					err.code === CATALOG_CREDENTIAL_NOT_VALID_CODE
+				)
+			) {
+				throw err;
+			}
 			logger.log(
 				chalk.dim(
 					'  Token invalid or missing permissions. Ensure it has "Admin Read & Write" access.'
@@ -301,7 +364,8 @@ async function promptCatalogToken(
 
 async function promptR2Credentials(
 	accountId: string,
-	bucketName: string
+	bucketName: string,
+	jurisdiction: string | undefined
 ): Promise<{ access_key_id: string; secret_access_key: string }> {
 	while (true) {
 		const accessKeyId = await prompt("R2 Access Key ID:");
@@ -340,7 +404,8 @@ async function promptR2Credentials(
 				accountId,
 				bucketName,
 				accessKeyId,
-				secretAccessKey
+				secretAccessKey,
+				jurisdiction
 			);
 			logger.log(chalk.green(" done"));
 			return {
@@ -374,6 +439,8 @@ interface SetupConfig {
 	streamConfig: CreateStreamRequest;
 	sinkConfig: CreateSinkRequest;
 	pipelineConfig?: CreatePipelineRequest;
+	/** The stream's and bucket's jurisdiction; absent for default. */
+	jurisdiction?: string;
 }
 
 export const pipelinesSetupCommand = createCommand({
@@ -387,6 +454,13 @@ export const pipelinesSetupCommand = createCommand({
 			describe: "Pipeline name",
 			type: "string",
 		},
+		jurisdiction: {
+			describe:
+				"The jurisdiction of the stream and of the R2 bucket, which is created if it doesn't exist",
+			alias: "J",
+			type: "string",
+			choices: JURISDICTION_CHOICES,
+		},
 	},
 	async handler(args, { config }) {
 		await requireAuth(config);
@@ -395,9 +469,14 @@ export const pipelinesSetupCommand = createCommand({
 
 		try {
 			const setupConfig = await setupPipelineNaming(args.name);
+			setupConfig.jurisdiction = args.jurisdiction;
 
 			await setupStreamConfiguration(setupConfig);
 			await setupSinkConfiguration(config, setupConfig);
+			// A pipeline's stream and sink must share a jurisdiction.
+			if (setupConfig.jurisdiction) {
+				setupConfig.streamConfig.jurisdiction = setupConfig.jurisdiction;
+			}
 			const created = await reviewAndCreateStreamSink(config, setupConfig);
 			await setupSQLTransformationWithValidation(config, setupConfig);
 			await createPipelineIfNeeded(config, setupConfig, created, args);
@@ -765,8 +844,9 @@ async function setupSimpleR2Sink(
 	accountId: string,
 	setupConfig: SetupConfig
 ): Promise<void> {
+	const { jurisdiction } = setupConfig;
 	const bucket = await promptBucketName();
-	await ensureBucketExists(config, accountId, bucket);
+	await ensureBucketExists(config, accountId, bucket, jurisdiction);
 
 	process.stdout.write("  Generating credentials...");
 	const cleanedSinkName = setupConfig.sinkName.replace(/_/g, "-");
@@ -775,7 +855,7 @@ async function setupSimpleR2Sink(
 		cleanedSinkName,
 		accountId,
 		bucket,
-		{ quiet: true }
+		{ quiet: true, jurisdiction }
 	);
 	logger.log(chalk.green(" done"));
 
@@ -788,6 +868,7 @@ async function setupSimpleR2Sink(
 		},
 		config: {
 			bucket,
+			...(jurisdiction && { jurisdiction }),
 			partitioning: {
 				time_pattern: "year=%Y/month=%m/day=%d",
 			},
@@ -808,9 +889,15 @@ async function setupSimpleDataCatalogSink(
 	accountId: string,
 	setupConfig: SetupConfig
 ): Promise<void> {
+	const { jurisdiction } = setupConfig;
 	const bucket = await promptBucketName();
-	await ensureBucketExists(config, accountId, bucket);
-	await ensureCatalogEnabled(config, accountId, bucket);
+	await ensureBucketExists(config, accountId, bucket, jurisdiction);
+	const enableWithToken = await ensureCatalogEnabled(
+		config,
+		accountId,
+		bucket,
+		jurisdiction
+	);
 
 	const tableName = await promptWithRetry(
 		() => "Table name",
@@ -825,7 +912,12 @@ async function setupSimpleDataCatalogSink(
 	);
 
 	displayCatalogTokenInstructions(accountId);
-	const token = await promptCatalogToken(config, accountId, bucket);
+	const token = await promptCatalogToken(
+		config,
+		accountId,
+		bucket,
+		enableWithToken && jurisdiction ? { jurisdiction } : undefined
+	);
 
 	setupConfig.sinkConfig = {
 		name: setupConfig.sinkName,
@@ -836,6 +928,7 @@ async function setupSimpleDataCatalogSink(
 		},
 		config: {
 			bucket,
+			...(jurisdiction && { jurisdiction }),
 			namespace: "default",
 			table_name: tableName,
 			token,
@@ -852,8 +945,9 @@ async function setupR2Sink(
 	accountId: string,
 	setupConfig: SetupConfig
 ): Promise<void> {
+	const { jurisdiction } = setupConfig;
 	const bucket = await promptBucketName();
-	await ensureBucketExists(config, accountId, bucket);
+	await ensureBucketExists(config, accountId, bucket, jurisdiction);
 
 	const path = await prompt(
 		"The base prefix in your bucket where data will be written (optional):",
@@ -900,7 +994,7 @@ async function setupR2Sink(
 			cleanedSinkName,
 			accountId,
 			bucket,
-			{ quiet: true }
+			{ quiet: true, jurisdiction }
 		);
 		logger.log(chalk.green(" done"));
 		credentials = {
@@ -909,7 +1003,7 @@ async function setupR2Sink(
 		};
 	} else {
 		displayR2CredentialsInstructions(accountId);
-		credentials = await promptR2Credentials(accountId, bucket);
+		credentials = await promptR2Credentials(accountId, bucket, jurisdiction);
 	}
 
 	setupConfig.sinkConfig = {
@@ -918,6 +1012,7 @@ async function setupR2Sink(
 		format: formatConfig,
 		config: {
 			bucket,
+			...(jurisdiction && { jurisdiction }),
 			...(path && { path }),
 			...(timePartitionPattern && {
 				partitioning: {
@@ -938,9 +1033,15 @@ async function setupDataCatalogSink(
 	accountId: string,
 	setupConfig: SetupConfig
 ): Promise<void> {
+	const { jurisdiction } = setupConfig;
 	const bucket = await promptBucketName();
-	await ensureBucketExists(config, accountId, bucket);
-	await ensureCatalogEnabled(config, accountId, bucket);
+	await ensureBucketExists(config, accountId, bucket, jurisdiction);
+	const enableWithToken = await ensureCatalogEnabled(
+		config,
+		accountId,
+		bucket,
+		jurisdiction
+	);
 
 	const namespace = await promptWithRetry(
 		() => "Namespace",
@@ -967,7 +1068,12 @@ async function setupDataCatalogSink(
 	);
 
 	displayCatalogTokenInstructions(accountId);
-	const token = await promptCatalogToken(config, accountId, bucket);
+	const token = await promptCatalogToken(
+		config,
+		accountId,
+		bucket,
+		enableWithToken && jurisdiction ? { jurisdiction } : undefined
+	);
 
 	const compression = await promptParquetCompression();
 	// Basin Catalog sinks require minimum 60 second intervals to prevent compaction issues
@@ -984,6 +1090,7 @@ async function setupDataCatalogSink(
 		},
 		config: {
 			bucket,
+			...(jurisdiction && { jurisdiction }),
 			namespace,
 			table_name: tableName,
 			token,
@@ -1139,6 +1246,10 @@ async function reviewAndCreateStreamSink(
 	const schemaStatus = setupConfig.streamConfig.schema?.fields
 		? `${setupConfig.streamConfig.schema.fields.length} field${setupConfig.streamConfig.schema.fields.length === 1 ? "" : "s"}`
 		: "unstructured";
+
+	if (setupConfig.jurisdiction) {
+		logger.log(`  Jurisdiction  ${setupConfig.jurisdiction}\n`);
+	}
 
 	logger.log(`  Stream    ${setupConfig.streamName}`);
 	logger.log(chalk.dim(`            HTTP ${httpStatus}, ${schemaStatus}\n`));

@@ -6,6 +6,11 @@ type R2Warehouse = {
 	name: string;
 	bucket: string;
 	status: "active" | "inactive";
+	/**
+	 * Where the catalog and its bucket live, such as `default` or `fedramp`.
+	 * Older API responses omit it, which means `default`.
+	 */
+	jurisdiction?: string;
 };
 
 /**
@@ -30,19 +35,53 @@ type R2WarehouseEnableResponse = {
 	name: string;
 };
 
+export interface EnableR2CatalogOptions {
+	/**
+	 * The bucket's jurisdiction, such as `fedramp`. Omit for a default bucket.
+	 * The jurisdiction is fixed when the catalog is created; enabling an
+	 * existing catalog with a different one fails with 409 (code 40904).
+	 */
+	jurisdiction?: string;
+	/**
+	 * A Cloudflare API token that the catalog stores for table maintenance.
+	 * Required to create a catalog in a non-default jurisdiction, where the API
+	 * returns 400 (code 40017) without one.
+	 */
+	token?: string;
+}
+
 /**
  * Activate the R2 bucket as an Iceberg warehouse
+ *
+ * @param complianceConfig - The compliance region for API calls.
+ * @param accountId - The account that owns the bucket.
+ * @param bucketName - The bucket to enable the catalog on.
+ * @param options - The catalog's jurisdiction and maintenance credential.
+ * @returns The warehouse ID and name.
  */
 export async function enableR2Catalog(
 	complianceConfig: ComplianceConfig,
 	accountId: string,
-	bucketName: string
+	bucketName: string,
+	options: EnableR2CatalogOptions = {}
 ): Promise<R2WarehouseEnableResponse> {
+	const { jurisdiction, token } = options;
+	const body = {
+		...(jurisdiction && { jurisdiction }),
+		...(token && { credential: { token } }),
+	};
+	// Send no body when there is nothing to set, as clients did before the
+	// API accepted one.
+	const hasBody = Object.keys(body).length > 0;
 	return await fetchResult(
 		complianceConfig,
 		`/accounts/${accountId}/r2-catalog/${bucketName}/enable`,
 		{
 			method: "POST",
+			...(hasBody && {
+				body: JSON.stringify(body),
+				headers: { "Content-Type": "application/json" },
+			}),
 		}
 	);
 }
