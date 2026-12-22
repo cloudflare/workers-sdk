@@ -1,6 +1,7 @@
 import type { AutoConfigContext, AutoConfigTarget } from "./context";
 import type { Framework } from "./frameworks/framework-class";
 import type { BuildConfig, StaticSite } from "./frameworks/framework-class";
+import type { MigrationResult } from "./wrangler-config/types";
 import type { WorkerConfig } from "@cloudflare/config";
 import type { PackageManager } from "@cloudflare/workers-utils";
 import type { PackageJSON } from "@cloudflare/workers-utils";
@@ -67,7 +68,11 @@ export type AutoConfigDetailsForConfiguredProject = Optional<
 	configured: true;
 };
 
-export type AutoConfigDetailsForNonConfiguredProject = AutoConfigDetailsBase & {
+export type AutoConfigDetailsForNonConfiguredProject = Optional<
+	AutoConfigDetailsBase,
+	// A Wrangler project without a framework can serve a Worker without static assets
+	"outputDir"
+> & {
 	configured: false;
 };
 
@@ -109,11 +114,13 @@ export type AutoConfigSummary = {
 	buildTool?: "vite" | "wrangler";
 	wranglerConfig?: RawConfig;
 	frameworkConfiguration?: string;
-	outputDir: string;
+	outputDir?: string;
 	frameworkId?: string;
 	/** The framework's static-site detection result, when setup uses it. */
 	staticSite?: StaticSite;
 	buildCommand?: string;
 	deployCommand?: string;
 	versionCommand?: string;
+	/** The migration of the project's Wrangler config to `cloudflare.config.ts`, on cf */
+	wranglerMigration?: MigrationResult;
 };

@@ -44,6 +44,7 @@ export class Vite extends Framework {
 		packageManager,
 		isWorkspaceRoot,
 		target,
+		wranglerConfig,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		if (hasViteConfig(projectPath)) {
 			configureViteConfig(projectPath, false, target);
@@ -68,11 +69,10 @@ export class Vite extends Framework {
 
 		return {
 			buildTool: "vite",
-			workerConfig: {
-				assets: {
-					notFoundHandling: "single-page-application",
-				},
-			},
+			// A Wrangler config already decides how unmatched paths are routed
+			assets: wranglerConfig?.configPath
+				? undefined
+				: { notFoundHandling: "single-page-application" },
 		};
 	}
 }

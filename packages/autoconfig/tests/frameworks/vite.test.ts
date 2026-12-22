@@ -170,12 +170,31 @@ export default defineConfig({ plugins: [cloudflare()] });\n`
 			);
 			expect(content).toContain("plugins: [cloudflare()]");
 
-			expect(result.workerConfig).toEqual({
-				assets: {
-					notFoundHandling: "single-page-application",
-				},
+			expect(result.assets).toEqual({
+				notFoundHandling: "single-page-application",
 			});
 			expect(result.buildTool).toBe("vite");
+		});
+
+		it("leaves routing to the project's Wrangler config", async ({
+			expect,
+		}) => {
+			const framework = new Vite({ id: "vite", name: "Vite" });
+			const options = { ...BASE_OPTIONS, dryRun: true };
+			const migrated = await framework.configure({
+				...options,
+				wranglerConfig: { configPath: "wrangler.jsonc" },
+			});
+			expect(migrated.assets).toBeUndefined();
+
+			// Wrangler passes its config even when the project has no config file
+			const withoutFile = await framework.configure({
+				...options,
+				wranglerConfig: {},
+			});
+			expect(withoutFile.assets).toEqual({
+				notFoundHandling: "single-page-application",
+			});
 		});
 
 		it("installs Vite plugin v1 for Wrangler", async ({ expect }) => {
@@ -237,10 +256,8 @@ export default defineConfig({
 			expect(existsSync("vite.config.ts")).toBe(false);
 			expect(existsSync("vite.config.js")).toBe(false);
 			expect(existsSync("vite.config.mts")).toBe(false);
-			expect(result.workerConfig).toEqual({
-				assets: {
-					notFoundHandling: "single-page-application",
-				},
+			expect(result.assets).toEqual({
+				notFoundHandling: "single-page-application",
 			});
 		});
 

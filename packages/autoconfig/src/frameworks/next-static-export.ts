@@ -13,6 +13,7 @@ export function configureNextStaticExport({
 	outputDir,
 	packageManager,
 	buildCommand,
+	wranglerConfig,
 }: ConfigurationOptions): ConfigurationResults {
 	assert(
 		isStaticOutputDirectory(outputDir),
@@ -24,8 +25,11 @@ export function configureNextStaticExport({
 	const standaloneBuild =
 		scriptBuild === "next build" ? `${npx} next build` : scriptBuild;
 	return {
-		workerConfig: { assets: { notFoundHandling: "404-page" } },
-		buildConfig: { assetsDirectory: outputDir },
+		assets: {
+			directory: outputDir,
+			// A Wrangler config already decides how unmatched paths are routed
+			notFoundHandling: wranglerConfig?.configPath ? undefined : "404-page",
+		},
 		packageJsonScriptsOverrides: {
 			deploy: `${scriptBuild} && cf deploy ${directoryArg}`,
 		},
