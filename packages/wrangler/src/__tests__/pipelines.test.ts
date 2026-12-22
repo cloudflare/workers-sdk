@@ -1,12 +1,16 @@
 import { writeFileSync } from "node:fs";
+import { openInBrowser } from "@cloudflare/workers-utils";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { http, HttpResponse } from "msw";
-import { describe, it } from "vitest";
+import { Request } from "undici";
+import { beforeAll, describe, it } from "vitest";
+import { __testSkipDelays, getAccountR2Endpoint } from "../pipelines/index";
 import { mockAccountId, mockApiToken } from "./helpers/mock-account-id";
 import { mockConsoleMethods } from "./helpers/mock-console";
 import { mockConfirm } from "./helpers/mock-dialogs";
+import { mockHttpServer } from "./helpers/mock-http-server";
 import { useMockIsTTY } from "./helpers/mock-istty";
-import { msw } from "./helpers/msw";
+import { createFetchResult, msw } from "./helpers/msw";
 import { runWrangler } from "./helpers/run-wrangler";
 import type {
 	Pipeline,
@@ -15,7 +19,7 @@ import type {
 	SinkFormat,
 	Stream,
 } from "../pipelines/types";
-import type { ExpectStatic } from "vitest";
+import type { ExpectStatic, Mock } from "vitest";
 
 describe("wrangler pipelines", () => {
 	const std = mockConsoleMethods();
@@ -1512,6 +1516,63 @@ describe("wrangler pipelines", () => {
 			return requests;
 		}
 
+		/**
+		 * Mock stream creation and return the request body once Wrangler sends it.
+		 * The API reports `default` for streams created without a jurisdiction.
+		 */
+		function mockCreateStreamInJurisdiction(jurisdiction: string) {
+			const captured: { body?: Record<string, unknown> } = {};
+			msw.use(
+				http.post(
+					`*/accounts/${accountId}/pipelines/v1/streams`,
+					async ({ request }) => {
+						captured.body = (await request.json()) as Record<string, unknown>;
+						return HttpResponse.json(
+							createFetchResult({
+								id: "stream_123",
+								name: "my_stream",
+								version: 1,
+								endpoint: "https://pipelines.cloudflare.com/my_stream",
+								format: { type: "json" },
+								schema: { fields: [] },
+								http: { enabled: true, authentication: true },
+								worker_binding: { enabled: true },
+								jurisdiction,
+							})
+						);
+					},
+					{ once: true }
+				)
+			);
+			writeFileSync("schema.json", JSON.stringify({ fields: [] }));
+			return captured;
+		}
+
+		it("creates the stream in the --jurisdiction", async ({ expect }) => {
+			const captured = mockCreateStreamInJurisdiction("fedramp");
+
+			await runWrangler(
+				"pipelines streams create my_stream --schema-file schema.json --jurisdiction fedramp"
+			);
+
+			expect(captured.body).toMatchObject({
+				name: "my_stream",
+				jurisdiction: "fedramp",
+			});
+			expect(std.out).toContain("Jurisdiction:  fedramp");
+		});
+
+		it("sends no jurisdiction without --jurisdiction", async ({ expect }) => {
+			const captured = mockCreateStreamInJurisdiction("default");
+
+			await runWrangler(
+				"pipelines streams create my_stream --schema-file schema.json"
+			);
+
+			expect(captured.body).not.toHaveProperty("jurisdiction");
+			expect(std.out).not.toContain("Jurisdiction");
+		});
+
 		it("should error when no stream name provided", async ({ expect }) => {
 			await expect(
 				runWrangler("pipelines streams create")
@@ -2364,6 +2425,140 @@ describe("wrangler pipelines", () => {
 			expect(createRequest.count).toBe(1);
 			expect(std.err).toMatchInlineSnapshot(`""`);
 		});
+
+		describe("bucket jurisdiction", () => {
+			const fetchOAuthCallback = mockHttpServer();
+
+			beforeAll(() => {
+				// Skips the S3 credential check, which would contact R2.
+				__testSkipDelays();
+			});
+
+			/**
+			 * Mock the bucket lookup, the Pipelines OAuth flow, and sink creation,
+			 * recording what Wrangler sends to each.
+			 */
+			function mockR2SinkSetup() {
+				const captured: {
+					bucketJurisdictionHeader?: string | null;
+					oauthUrl?: string;
+					sinkConfig?: Record<string, unknown>;
+				} = {};
+
+				msw.use(
+					http.get(
+						`*/accounts/${accountId}/r2/buckets/my-bucket`,
+						({ request }) => {
+							captured.bucketJurisdictionHeader =
+								request.headers.get("cf-r2-jurisdiction");
+							return HttpResponse.json(
+								createFetchResult({ name: "my-bucket" })
+							);
+						},
+						{ once: true }
+					),
+					http.post(
+						`*/accounts/${accountId}/pipelines/v1/sinks`,
+						async ({ request }) => {
+							const body = (await request.json()) as {
+								type: string;
+								config: Record<string, unknown>;
+							};
+							captured.sinkConfig = body.config;
+							return HttpResponse.json(
+								createFetchResult({
+									id: "sink_123",
+									name: "my_sink",
+									type: body.type,
+									format: { type: "parquet", compression: "zstd" },
+									schema: null,
+									config: body.config,
+								})
+							);
+						},
+						{ once: true }
+					)
+				);
+
+				(openInBrowser as Mock).mockImplementation(async (url: string) => {
+					captured.oauthUrl = url;
+					await fetchOAuthCallback(
+						new Request(
+							"http://localhost:8976/?access-key-id=key123&secret-access-key=secret123"
+						)
+					);
+				});
+
+				return captured;
+			}
+
+			it("sends no jurisdiction for a default bucket", async ({ expect }) => {
+				const captured = mockR2SinkSetup();
+
+				await runWrangler(
+					"pipelines sinks create my_sink --type r2 --bucket my-bucket"
+				);
+
+				expect(captured.bucketJurisdictionHeader).toBeNull();
+				expect(captured.oauthUrl).toBe(
+					"https://oauth.pipelines.cloudflare.com/oauth/login?accountId=some-account-id&bucketName=my-bucket&pipelineName=my_sink"
+				);
+				expect(captured.sinkConfig).toMatchObject({
+					bucket: "my-bucket",
+					credentials: {
+						access_key_id: "key123",
+						secret_access_key: "secret123",
+					},
+				});
+				expect(captured.sinkConfig).not.toHaveProperty("jurisdiction");
+			});
+
+			it("passes a FedRAMP bucket's jurisdiction to R2, OAuth, and the sink", async ({
+				expect,
+			}) => {
+				const captured = mockR2SinkSetup();
+
+				await runWrangler(
+					"pipelines sinks create my_sink --type r2 --bucket my-bucket --jurisdiction fedramp"
+				);
+
+				expect(captured.bucketJurisdictionHeader).toBe("fedramp");
+				expect(captured.oauthUrl).toBe(
+					"https://oauth.pipelines.cloudflare.com/oauth/login?accountId=some-account-id&bucketName=my-bucket&pipelineName=my_sink&jurisdiction=fedramp"
+				);
+				expect(captured.sinkConfig).toMatchObject({
+					bucket: "my-bucket",
+					jurisdiction: "fedramp",
+				});
+				expect(std.out).toContain("Jurisdiction:  fedramp");
+			});
+
+			it("sets the jurisdiction on a Basin Catalog sink", async ({
+				expect,
+			}) => {
+				const captured = mockR2SinkSetup();
+
+				await runWrangler(
+					"pipelines sinks create my_sink --type r2-data-catalog --bucket my-bucket --namespace default --table my-table --catalog-token token123 --jurisdiction fedramp"
+				);
+
+				expect(captured.oauthUrl).toBeUndefined();
+				expect(captured.sinkConfig).toMatchObject({
+					bucket: "my-bucket",
+					jurisdiction: "fedramp",
+				});
+			});
+
+			it("rejects jurisdictions that are still rolling out", async ({
+				expect,
+			}) => {
+				await expect(
+					runWrangler(
+						"pipelines sinks create my_sink --type r2 --bucket my-bucket --jurisdiction eu"
+					)
+				).rejects.toThrow(/Invalid values/);
+			});
+		});
 	});
 
 	describe("pipelines sinks list", () => {
@@ -2615,6 +2810,29 @@ describe("wrangler pipelines", () => {
 				Format:
 				  Type:  json"
 			`);
+		});
+
+		it("shows a sink's jurisdiction unless it is default", async ({
+			expect,
+		}) => {
+			const sinkIn = (jurisdiction: string): Sink => ({
+				id: "sink_123",
+				name: "my_sink",
+				type: "r2",
+				format: { type: "json" },
+				schema: null,
+				config: { bucket: "my-bucket", jurisdiction },
+				created_at: "2024-01-01T00:00:00Z",
+				modified_at: "2024-01-01T00:00:00Z",
+			});
+
+			mockGetSinkRequest("sink_123", sinkIn("default"));
+			await runWrangler("pipelines sinks get sink_123");
+			expect(std.out).not.toContain("Jurisdiction");
+
+			mockGetSinkRequest("sink_123", sinkIn("fedramp"));
+			await runWrangler("pipelines sinks get sink_123");
+			expect(std.out).toContain("Jurisdiction:  fedramp");
 		});
 
 		it("resolves sink by name", async ({ expect }) => {
@@ -2890,5 +3108,21 @@ describe("wrangler pipelines", () => {
 				✨ Successfully deleted sink 'my_sink' with id 'sink_123'."
 			`);
 		});
+	});
+});
+
+describe("getAccountR2Endpoint", () => {
+	it("uses the account's default endpoint without a jurisdiction", ({
+		expect,
+	}) => {
+		expect(getAccountR2Endpoint("abc")).toBe(
+			"https://abc.r2.cloudflarestorage.com"
+		);
+	});
+
+	it("includes the jurisdiction in the endpoint", ({ expect }) => {
+		expect(getAccountR2Endpoint("abc", "fedramp")).toBe(
+			"https://abc.fedramp.r2.cloudflarestorage.com"
+		);
 	});
 });

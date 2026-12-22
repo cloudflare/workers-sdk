@@ -31,6 +31,12 @@ export function displaySinkConfiguration(
 		Bucket: sink.config.bucket,
 	};
 
+	// Hide "default" to match the stream display, where the API reports it for
+	// resources created without a jurisdiction.
+	if (sink.config.jurisdiction && sink.config.jurisdiction !== "default") {
+		destination.Jurisdiction = sink.config.jurisdiction;
+	}
+
 	if (sink.type === "r2") {
 		destination.Path = sink.config.path || "(root)";
 		destination.Partitioning =

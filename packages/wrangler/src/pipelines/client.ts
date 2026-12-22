@@ -10,7 +10,6 @@ import { openInBrowser } from "@cloudflare/workers-utils";
 import { fetchResult } from "../cfetch";
 import { logger } from "../logger";
 import { requireAuth } from "../user";
-import type { R2BucketInfo } from "../r2/helpers/bucket";
 import type {
 	CreatePipelineRequest,
 	CreateSinkRequest,
@@ -24,7 +23,6 @@ import type {
 	ValidateSqlRequest,
 	ValidateSqlResponse,
 } from "./types";
-import type { ComplianceConfig } from "@cloudflare/workers-utils";
 import type { Config } from "@cloudflare/workers-utils/config";
 
 export async function listPipelines(
@@ -314,11 +312,13 @@ export interface S3AccessKey {
  * @param accountId
  * @param bucketName
  * @param pipelineName
+ * @param jurisdiction - The bucket's jurisdiction, which scopes the token; omit for a default bucket.
  */
 export async function generateR2ServiceToken(
 	accountId: string,
 	bucketName: string,
-	pipelineName: string
+	pipelineName: string,
+	jurisdiction?: string
 ): Promise<S3AccessKey> {
 	// TODO: Refactor into startHttpServerWithTimeout function and update `getOauthToken`
 	const controller = new AbortController();
@@ -384,7 +384,7 @@ export async function generateR2ServiceToken(
 			? "oauth.pipelines-staging.cloudflare.com"
 			: "oauth.pipelines.cloudflare.com";
 
-	const urlToOpen = `https://${oauthDomain}/oauth/login?accountId=${accountId}&bucketName=${bucketName}&pipelineName=${pipelineName}`;
+	const urlToOpen = `https://${oauthDomain}/oauth/login?accountId=${accountId}&bucketName=${bucketName}&pipelineName=${pipelineName}${jurisdiction ? `&jurisdiction=${jurisdiction}` : ""}`;
 	logger.log(`Opening a link in your default browser: ${urlToOpen}`);
 	await openInBrowser(urlToOpen, logger);
 
@@ -398,16 +398,4 @@ export async function generateR2ServiceToken(
 	}
 
 	return result as S3AccessKey;
-}
-
-// Get R2 bucket information from v4 API
-export async function getR2Bucket(
-	complianceConfig: ComplianceConfig,
-	accountId: string,
-	name: string
-): Promise<R2BucketInfo> {
-	return await fetchResult<R2BucketInfo>(
-		complianceConfig,
-		`/accounts/${accountId}/r2/buckets/${name}`
-	);
 }

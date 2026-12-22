@@ -67,13 +67,16 @@ describe("wrangler pipelines setup", () => {
 		expectedName: string,
 		options: { fail?: boolean } = {}
 	) {
-		const requests = { count: 0 };
+		const requests: { count: number; body?: Record<string, unknown> } = {
+			count: 0,
+		};
 		msw.use(
 			http.post(
 				`*/accounts/${accountId}/pipelines/v1/streams`,
 				async ({ request }) => {
 					requests.count++;
 					const body = (await request.json()) as { name: string };
+					requests.body = body;
 					expect(body.name).toBe(expectedName);
 
 					if (options.fail) {
@@ -419,9 +422,9 @@ describe("wrangler pipelines setup", () => {
 
 	function mockGetR2Catalog(
 		bucketName: string,
-		options: { exists?: boolean; active?: boolean } = {}
+		options: { exists?: boolean; active?: boolean; jurisdiction?: string } = {}
 	) {
-		const { exists = true, active = true } = options;
+		const { exists = true, active = true, jurisdiction } = options;
 		msw.use(
 			http.get(
 				`*/accounts/${accountId}/r2-catalog/${bucketName}`,
@@ -440,6 +443,7 @@ describe("wrangler pipelines setup", () => {
 							name: bucketName,
 							bucket: bucketName,
 							status: active ? "active" : "inactive",
+							...(jurisdiction && { jurisdiction }),
 						})
 					);
 				},
@@ -448,11 +452,28 @@ describe("wrangler pipelines setup", () => {
 		);
 	}
 
-	function mockEnableR2Catalog(bucketName: string) {
+	/**
+	 * Mock enabling a catalog, recording the request body. A `failCode` makes
+	 * the API reject the request with that error code.
+	 */
+	function mockEnableR2Catalog(
+		bucketName: string,
+		options: { failCode?: number } = {}
+	) {
+		const received: { body?: string } = {};
 		msw.use(
 			http.post(
 				`*/accounts/${accountId}/r2-catalog/${bucketName}/enable`,
-				() => {
+				async ({ request }) => {
+					received.body = await request.text();
+					if (options.failCode !== undefined) {
+						return HttpResponse.json(
+							createFetchResult(null, false, [
+								{ code: options.failCode, message: "Request failed" },
+							]),
+							{ status: 400 }
+						);
+					}
 					return HttpResponse.json(
 						createFetchResult({
 							id: "catalog_123",
@@ -463,6 +484,7 @@ describe("wrangler pipelines setup", () => {
 				{ once: true }
 			)
 		);
+		return received;
 	}
 
 	function mockUpsertR2CatalogCredential(
@@ -1371,6 +1393,165 @@ describe("wrangler pipelines setup", () => {
 	});
 
 	describe("Basin Catalog full flow", () => {
+		/**
+		 * Mock the prompts and API calls of a simple FedRAMP catalog setup up to
+		 * the catalog token, recording the bucket lookup's jurisdiction header.
+		 */
+		function mockFedrampCatalogSetupStart() {
+			setIsTTY(true);
+			mockSinkDialogs("r2_data_catalog", "simple");
+			mockPrompt({
+				text: "R2 bucket name (will be created if it doesn't exist):",
+				result: "test-bucket",
+			});
+			const received: { bucketJurisdictionHeader?: string | null } = {};
+			msw.use(
+				http.get(
+					`*/accounts/${accountId}/r2/buckets/test-bucket`,
+					({ request }) => {
+						received.bucketJurisdictionHeader =
+							request.headers.get("cf-r2-jurisdiction");
+						return HttpResponse.json(
+							createFetchResult({ name: "test-bucket" })
+						);
+					},
+					{ once: true }
+				)
+			);
+			return received;
+		}
+
+		it("puts the stream, bucket, and catalog in the --jurisdiction", async ({
+			expect,
+		}) => {
+			const bucket = mockFedrampCatalogSetupStart();
+			mockGetR2Catalog("test-bucket", { exists: false });
+			mockPrompt({
+				text: "Table name (e.g. events, user_activity):",
+				result: "events",
+			});
+			mockPrompt({
+				text: "Catalog API token:",
+				result: "test-catalog-token",
+			});
+			// A new FedRAMP catalog takes its token in the enable request, so no
+			// separate credential call is mocked.
+			const enableCatalog = mockEnableR2Catalog("test-bucket");
+			mockConfirm({ text: "Create resources?", result: true });
+
+			const streamRequest = mockCreateStreamRequest(
+				expect,
+				"test_pipeline_stream"
+			);
+			mockCreateSinkRequest(expect, "test_pipeline_sink", {
+				expectedFormat: { type: "parquet", compression: "zstd" },
+			});
+			mockSelect({ text: "Query:", result: "simple" });
+			mockValidateSql(
+				expect,
+				"INSERT INTO test_pipeline_sink SELECT * FROM test_pipeline_stream;"
+			);
+			mockCreatePipeline(expect, "test_pipeline");
+
+			await runWrangler(
+				'pipelines setup --name "test_pipeline" --jurisdiction fedramp'
+			);
+
+			expect(bucket.bucketJurisdictionHeader).toBe("fedramp");
+			expect(JSON.parse(enableCatalog.body ?? "")).toEqual({
+				jurisdiction: "fedramp",
+				credential: { token: "test-catalog-token" },
+			});
+			expect(streamRequest.body).toMatchObject({ jurisdiction: "fedramp" });
+			expect(std.out).toContain("Jurisdiction  fedramp");
+		});
+
+		it("asks for another token when enabling a FedRAMP catalog rejects it", async ({
+			expect,
+		}) => {
+			mockFedrampCatalogSetupStart();
+			mockGetR2Catalog("test-bucket", { exists: false });
+			mockPrompt({
+				text: "Table name (e.g. events, user_activity):",
+				result: "events",
+			});
+			mockPrompt({ text: "Catalog API token:", result: "bad-token" });
+			mockEnableR2Catalog("test-bucket", { failCode: 30004 });
+			mockConfirm({ text: "Would you like to try again?", result: false });
+
+			await expect(
+				runWrangler(
+					'pipelines setup --name "test_pipeline" --jurisdiction fedramp'
+				)
+			).rejects.toThrowErrorMatchingInlineSnapshot(
+				`[Error: Catalog API token validation failed]`
+			);
+		});
+
+		it("stops without retrying when enabling a FedRAMP catalog fails for another reason", async ({
+			expect,
+		}) => {
+			mockFedrampCatalogSetupStart();
+			mockGetR2Catalog("test-bucket", { exists: false });
+			mockPrompt({
+				text: "Table name (e.g. events, user_activity):",
+				result: "events",
+			});
+			mockPrompt({ text: "Catalog API token:", result: "test-catalog-token" });
+			// 40306: the account isn't allowed to use the jurisdiction.
+			mockEnableR2Catalog("test-bucket", { failCode: 40306 });
+
+			await expect(
+				runWrangler(
+					'pipelines setup --name "test_pipeline" --jurisdiction fedramp'
+				)
+			).rejects.toThrow(
+				"A request to the Cloudflare API (/accounts/some-account-id/r2-catalog/test-bucket/enable) failed."
+			);
+		});
+
+		it("rejects a bucket whose name already has a catalog in another jurisdiction", async ({
+			expect,
+		}) => {
+			mockFedrampCatalogSetupStart();
+			mockGetR2Catalog("test-bucket", {
+				exists: true,
+				jurisdiction: "default",
+			});
+
+			await expect(
+				runWrangler(
+					'pipelines setup --name "test_pipeline" --jurisdiction fedramp'
+				)
+			).rejects.toThrowErrorMatchingInlineSnapshot(
+				`[Error: Bucket "test-bucket" already has a Basin Catalog in the default jurisdiction. Catalog names must be unique across jurisdictions, so the fedramp bucket "test-bucket" can't have one. Choose a different bucket name.]`
+			);
+		});
+
+		it("enables a default catalog with no request body", async ({ expect }) => {
+			setIsTTY(true);
+			mockSinkDialogs("r2_data_catalog", "simple");
+			mockPrompt({
+				text: "R2 bucket name (will be created if it doesn't exist):",
+				result: "test-bucket",
+			});
+			mockGetR2Bucket("test-bucket", true);
+			mockGetR2Catalog("test-bucket", { exists: false });
+			const enableCatalog = mockEnableR2Catalog("test-bucket");
+			mockPrompt({
+				text: "Table name (e.g. events, user_activity):",
+				result: "events",
+			});
+			mockPrompt({ text: "Catalog API token:", result: "bad-token" });
+			mockUpsertR2CatalogCredential("test-bucket", { fail: true });
+			mockConfirm({ text: "Would you like to try again?", result: false });
+
+			await expect(
+				runWrangler('pipelines setup --name "test_pipeline"')
+			).rejects.toThrow("Catalog API token validation failed");
+			expect(enableCatalog.body).toBe("");
+		});
+
 		it("completes full setup from bucket to pipeline creation", async ({
 			expect,
 		}) => {
