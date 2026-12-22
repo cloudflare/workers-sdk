@@ -4732,9 +4732,6 @@ importers:
       '@types/yargs':
         specifier: 17.0.24
         version: 17.0.24
-      cloudflare:
-        specifier: 5.2.0
-        version: 5.2.0
       devtools-protocol:
         specifier: 0.0.1182435
         version: 0.0.1182435

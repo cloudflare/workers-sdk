@@ -89,7 +89,6 @@
 		"@cloudflare/workers-utils": "workspace:*",
 		"@cspotcode/source-map-support": "0.8.1",
 		"@types/yargs": "17.0.24",
-		"cloudflare": "5.2.0",
 		"devtools-protocol": "0.0.1182435",
 		"esbuild": "catalog:default",
 		"miniflare": "workspace:*",

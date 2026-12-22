@@ -6,9 +6,8 @@ export const EXTERNAL_DEPENDENCIES = [
 	// stays bundled because Wrangler is CommonJS and workers-utils is ESM-only.
 	"@cloudflare/workers-utils",
 
-	// The public API exposes SDK and protocol types. Keep these packages installed
-	// so consumers can resolve their declarations without bundling their namespaces.
-	"cloudflare",
+	// The public API exposes protocol and yargs types. Keep these packages
+	// installed so consumers can resolve their declarations.
 	"devtools-protocol",
 	"@types/yargs",
 
