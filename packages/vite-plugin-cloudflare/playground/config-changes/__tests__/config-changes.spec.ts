@@ -119,4 +119,105 @@ describe("config-changes", () => {
 			);
 		}
 	);
+
+	test.runIf(!isBuild)(
+		"keeps running when a Durable Object is added to the Worker config before its class",
+		async ({ expect }) => {
+			await vi.waitFor(
+				async () =>
+					expect(await getTextResponse()).toContain(
+						'The value of MY_VAR is "one"'
+					),
+				WAIT_FOR_OPTIONS
+			);
+
+			mockFileChange(path.join(__dirname, "../wrangler.json"), (content) =>
+				JSON.stringify({
+					...JSON.parse(content),
+					durable_objects: {
+						bindings: [{ name: "COUNTER", class_name: "Counter" }],
+					},
+					migrations: [{ tag: "v1", new_sqlite_classes: ["Counter"] }],
+					vars: {
+						MY_VAR: "two",
+					},
+				})
+			);
+
+			// The Worker doesn't export `Counter` yet but keeps responding
+			await vi.waitFor(
+				async () =>
+					expect(await getTextResponse()).toContain(
+						'The value of MY_VAR is "two"'
+					),
+				WAIT_FOR_OPTIONS
+			);
+
+			mockFileChange(path.join(__dirname, "../src/index.ts"), (content) =>
+				`import { DurableObject } from "cloudflare:workers";\n${content}`
+					.replace(
+						"return new Response(\n",
+						'return new Response(\n\t\t\t(await env.COUNTER.get(env.COUNTER.idFromName("a")).count()) +\n'
+					)
+					.concat(
+						'export class Counter extends DurableObject {\n\tcount() {\n\t\treturn "The count is 1. ";\n\t}\n}\n'
+					)
+			);
+
+			await vi.waitFor(
+				async () =>
+					expect(await getTextResponse()).toContain("The count is 1."),
+				WAIT_FOR_OPTIONS
+			);
+		}
+	);
+
+	test.runIf(!isBuild)(
+		"keeps running when a Workflow is added to the Worker config before its class",
+		async ({ expect }) => {
+			await vi.waitFor(
+				async () =>
+					expect(await getTextResponse()).toContain(
+						'The value of MY_VAR is "one"'
+					),
+				WAIT_FOR_OPTIONS
+			);
+
+			mockFileChange(path.join(__dirname, "../wrangler.json"), (content) =>
+				JSON.stringify({
+					...JSON.parse(content),
+					workflows: [{ name: "flow", binding: "FLOW", class_name: "Flow" }],
+					vars: {
+						MY_VAR: "two",
+					},
+				})
+			);
+
+			// The Worker doesn't export `Flow` yet but keeps responding
+			await vi.waitFor(
+				async () =>
+					expect(await getTextResponse()).toContain(
+						'The value of MY_VAR is "two"'
+					),
+				WAIT_FOR_OPTIONS
+			);
+
+			mockFileChange(path.join(__dirname, "../src/index.ts"), (content) =>
+				`import { WorkflowEntrypoint } from "cloudflare:workers";\n${content}`
+					.replace(
+						"return new Response(\n",
+						'const instance = await env.FLOW.create();\n\t\tlet status = await instance.status();\n\t\twhile (status.status !== "complete" && status.status !== "errored") {\n\t\t\tawait scheduler.wait(50);\n\t\t\tstatus = await instance.status();\n\t\t}\n\t\treturn new Response(\n\t\t\t(status.output ?? status.error.message) +\n'
+					)
+					.concat(
+						'export class Flow extends WorkflowEntrypoint {\n\tasync run() {\n\t\treturn "The Workflow ran. ";\n\t}\n}\n'
+					)
+			);
+
+			await vi.waitFor(
+				async () =>
+					expect(await getTextResponse()).toContain("The Workflow ran."),
+				WAIT_FOR_OPTIONS
+			);
+		}
+	);
 });

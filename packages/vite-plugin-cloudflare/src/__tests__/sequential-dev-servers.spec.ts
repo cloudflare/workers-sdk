@@ -118,6 +118,53 @@ describe("sequential dev servers", () => {
 		}
 	);
 
+	test("rejects a declared Durable Object that extends another entrypoint class", async ({
+		expect,
+	}) => {
+		const root = createWorker({
+			config: {
+				durable_objects: { bindings: [{ name: "ROOM", class_name: "Room" }] },
+				migrations: [{ tag: "v1", new_sqlite_classes: ["Room"] }],
+			},
+			entry: [
+				"import { WorkerEntrypoint } from 'cloudflare:workers';",
+				"export class Room extends WorkerEntrypoint { fetch() { return new Response('ok'); } }",
+				"export default { fetch: (request, env) => env.ROOM.getByName('a').fetch(request).catch((error) => new Response(error.message)) };",
+			],
+		});
+		expect(await fetchFromNewServer(root)).toBe(
+			`Expected "Room" export of "${path.join(root, "src/index.ts")}" to be a subclass of \`DurableObject\`.`
+		);
+	});
+
+	test("rejects a declared Workflow that extends another entrypoint class", async ({
+		expect,
+	}) => {
+		const root = createWorker({
+			config: {
+				workflows: [{ name: "flow", binding: "FLOW", class_name: "Flow" }],
+			},
+			entry: [
+				"import { DurableObject } from 'cloudflare:workers';",
+				"export class Flow extends DurableObject { run() {} }",
+				"export default {",
+				"  async fetch(request, env) {",
+				"    const instance = await env.FLOW.create();",
+				"    let status = await instance.status();",
+				"    while (status.status !== 'complete' && status.status !== 'errored') {",
+				"      await scheduler.wait(50);",
+				"      status = await instance.status();",
+				"    }",
+				"    return new Response(status.error?.message);",
+				"  },",
+				"};",
+			],
+		});
+		expect(await fetchFromNewServer(root)).toBe(
+			`Expected "Flow" export of "${path.join(root, "src/index.ts")}" to be a subclass of \`WorkflowEntrypoint\`.`
+		);
+	});
+
 	// Reference: https://github.com/cloudflare/workers-sdk/issues/16324
 	test("a server created after another one has closed uses its own Worker exports", async ({
 		expect,

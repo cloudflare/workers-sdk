@@ -40,6 +40,7 @@ import {
 } from "./constants";
 import { getDockerPath } from "./containers";
 import { getInputInspectorPort } from "./debug";
+import { getInitialWorkerNameToExportTypesMap } from "./export-types";
 import { additionalModuleRE } from "./plugins/additional-modules";
 import { ENVIRONMENT_NAME_HEADER } from "./shared";
 import { checkForNpmUpdate } from "./update-check";
@@ -517,10 +518,13 @@ export async function getDevMiniflareOptions(
 								`export default createWorkerEntrypointWrapper("default");`,
 							];
 
-							const exportTypes = ctx.workerNameToExportTypesMap.get(
-								worker.config.name
-							);
-							assert(exportTypes, `Expected exportTypes to be defined`);
+							// The types kept from before a restart can lack an export that was just added to the config, and `workerd` doesn't start without it.
+							const exportTypes = {
+								...ctx.workerNameToExportTypesMap.get(worker.config.name),
+								...getInitialWorkerNameToExportTypesMap(
+									resolvedPluginConfig
+								).get(worker.config.name),
+							};
 
 							for (const [name, type] of Object.entries(exportTypes)) {
 								wrappers.push(
