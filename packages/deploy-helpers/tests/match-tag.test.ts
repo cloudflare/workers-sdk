@@ -28,9 +28,7 @@ describe("verifyWorkerMatchesCITag", () => {
 	it("uses userConfigPath instead of generated json configPath on tag mismatch", async ({
 		expect,
 	}) => {
-		vi.mocked(fetchResult).mockResolvedValue({
-			default_environment: { script: { tag: "other-tag" } },
-		});
+		vi.mocked(fetchResult).mockResolvedValue({ id: "other-tag" });
 
 		await expect(
 			verifyWorkerMatchesCITag(
@@ -46,9 +44,7 @@ describe("verifyWorkerMatchesCITag", () => {
 	});
 
 	it("uses userConfigPath when the Worker is not found", async ({ expect }) => {
-		vi.mocked(fetchResult).mockResolvedValue({
-			default_environment: { script: null },
-		});
+		vi.mocked(fetchResult).mockRejectedValue({ code: 10007 });
 
 		await expect(
 			verifyWorkerMatchesCITag(
@@ -82,9 +78,7 @@ describe("verifyWorkerMatchesCITag", () => {
 	it("passes config.userConfigPath from preUploadApiChecks", async ({
 		expect,
 	}) => {
-		vi.mocked(fetchResult).mockResolvedValue({
-			default_environment: { script: { tag: "other-tag" } },
-		});
+		vi.mocked(fetchResult).mockResolvedValue({ id: "other-tag" });
 
 		const props = {
 			command: "deploy",
