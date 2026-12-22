@@ -22,7 +22,13 @@ import { createRequestHandler, resolveRequestTarget } from "../request-handler";
 import { UNKNOWN_HOST } from "../shared";
 import { debuglog } from "../utils";
 import { handleWebSocket } from "../websockets";
-import type { PluginContext } from "../context";
+import type {
+	AssetsOnlyPluginContext,
+	PluginContext,
+	WorkersPluginContext,
+} from "../context";
+import type { ResolvedPluginConfig } from "../plugin-config";
+import type { ContainerDevOptions } from "@cloudflare/containers-shared";
 import type { StaticRouting } from "@cloudflare/workers-shared/utils/types";
 import type * as vite from "vite";
 
@@ -34,21 +40,67 @@ import type * as vite from "vite";
  */
 export async function restoreMiniflareAfterFailedRestart(
 	ctx: PluginContext,
-	viteDevServer: vite.ViteDevServer
+	viteDevServer: vite.ViteDevServer,
+	resolvedConfigs: {
+		resolvedPluginConfig: ResolvedPluginConfig;
+		resolvedViteConfig: vite.ResolvedConfig;
+	}
 ): Promise<void> {
 	if (!ctx.isMiniflareConfiguredForOtherDevServer(viteDevServer)) {
 		return;
 	}
 
-	assertIsNotPreview(ctx);
 	debuglog("Restart failed. Configuring Miniflare for the previous server");
 	ctx.setMiniflareDevServer(viteDevServer);
-	const { miniflareOptions } = await getDevMiniflareOptions(ctx, viteDevServer);
+	// Vite reuses plugin instances that are passed inline, so the replacement server may
+	// have replaced the configs that `ctx` holds for `viteDevServer`.
+	ctx.setResolvedPluginConfig(resolvedConfigs.resolvedPluginConfig);
+	ctx.setResolvedViteConfig(resolvedConfigs.resolvedViteConfig);
+	assertIsNotPreview(ctx);
+	const { miniflareOptions, containerOptions } = await getDevMiniflareOptions(
+		ctx,
+		viteDevServer
+	);
 	await ctx.startOrUpdateMiniflare(miniflareOptions);
 
 	if (ctx.resolvedPluginConfig.type === "workers") {
 		await initRunners(ctx.resolvedPluginConfig, viteDevServer, ctx.miniflare);
 	}
+
+	// The options name new image tags for the containers, so build them again.
+	if (containerOptions !== undefined) {
+		await prepareContainerImages(ctx, viteDevServer, containerOptions);
+	}
+}
+
+/** Builds or pulls the container images that the Miniflare options name. */
+async function prepareContainerImages(
+	ctx: AssetsOnlyPluginContext | WorkersPluginContext,
+	viteDevServer: vite.ViteDevServer,
+	containerOptions: ContainerDevOptions[]
+): Promise<void> {
+	const dockerPath = getDockerPath();
+	viteDevServer.config.logger.info(
+		colors.dim(
+			colors.yellow("∷ Building container images for local development...\n")
+		)
+	);
+
+	await prepareContainerImagesForCfConfig({
+		dockerPath,
+		containerOptions,
+		settings: ctx.resolvedPluginConfig.settings,
+		logger: viteDevServer.config.logger,
+		dockerUnavailableHint: DOCKER_UNAVAILABLE_HINT,
+	});
+
+	viteDevServer.config.logger.info(
+		colors.dim(
+			colors.yellow(
+				"\n⚡️ Containers successfully built. To rebuild your containers during development, restart the Vite dev server (r + enter)."
+			)
+		)
+	);
 }
 
 /** Configure the Cloudflare runtime for Vite development. */
@@ -219,30 +271,7 @@ export async function configureDevServer(
 		}
 
 		if (containerOptions !== undefined) {
-			const dockerPath = getDockerPath();
-			viteDevServer.config.logger.info(
-				colors.dim(
-					colors.yellow(
-						"∷ Building container images for local development...\n"
-					)
-				)
-			);
-
-			await prepareContainerImagesForCfConfig({
-				dockerPath,
-				containerOptions,
-				settings: ctx.resolvedPluginConfig.settings,
-				logger: viteDevServer.config.logger,
-				dockerUnavailableHint: DOCKER_UNAVAILABLE_HINT,
-			});
-
-			viteDevServer.config.logger.info(
-				colors.dim(
-					colors.yellow(
-						"\n⚡️ Containers successfully built. To rebuild your containers during development, restart the Vite dev server (r + enter)."
-					)
-				)
-			);
+			await prepareContainerImages(ctx, viteDevServer, containerOptions);
 		}
 	}
 

@@ -89,6 +89,7 @@ export function cloudflare(pluginConfig: PluginConfig = {}): vite.Plugin[] {
 			},
 			async configureServer(viteDevServer) {
 				ctx.configChangeCoordinator.registerServer(ctx, viteDevServer);
+				const { resolvedPluginConfig, resolvedViteConfig } = ctx;
 
 				// Patch the `server.restart` method to track whether the server is restarting or not.
 				// The dev plugin keeps the Miniflare instance across a restart for the restarted
@@ -115,7 +116,10 @@ export function cloudflare(pluginConfig: PluginConfig = {}): vite.Plugin[] {
 							try {
 								const { restoreMiniflareAfterFailedRestart } =
 									await import("./plugins/dev");
-								await restoreMiniflareAfterFailedRestart(ctx, viteDevServer);
+								await restoreMiniflareAfterFailedRestart(ctx, viteDevServer, {
+									resolvedPluginConfig,
+									resolvedViteConfig,
+								});
 							} catch (error) {
 								viteDevServer.config.logger.error(
 									`Failed to reconnect the Worker runtime after the restart failed: ${error instanceof Error ? error.message : String(error)}`,
