@@ -9,9 +9,10 @@
  * `/v1/logs` carries the invocations' `console` calls. Two kinds of stored log
  * come from the spans instead, because only an invocation's span has what they
  * need: one log per invocation, so that a worker that never logs still shows in
- * the Logs view, and one error log per uncaught exception, named after the
- * invocation. workerd also exports each uncaught exception as a log record;
- * that record is skipped so the exception isn't stored twice.
+ * the Logs view, and one error log per exception on a span, whether uncaught or
+ * recorded with `span.recordException()`. workerd also exports each uncaught
+ * exception as a log record; that record is skipped so the exception isn't
+ * stored twice.
  *
  * Only the fields workerd sets are decoded, by a small protobuf reader rather
  * than an OpenTelemetry dependency. We keep the attribute names workerd sends,
@@ -32,7 +33,7 @@ export type TracedServices = Record<string, string>;
 /** The rows decoded from one `/v1/traces` request. */
 export interface DecodedTraces {
 	spans: SpanInput[];
-	/** The invocation and uncaught-exception logs derived from the spans. */
+	/** The invocation and exception logs derived from the spans. */
 	logs: LogInput[];
 }
 
@@ -178,8 +179,10 @@ function decodeSpan(
 				setKeyValue(attributes, span.message());
 				break;
 			case 11: {
-				// Event. workerd records each uncaught exception as an `exception`
-				// event; the last one describes the span's error.
+				// Event. An uncaught exception, or one passed to
+				// `span.recordException()`, is an `exception` event. The last one
+				// describes the span's error if the span failed; recording an
+				// exception doesn't fail it.
 				const event = span.message();
 				let eventName = "";
 				let timeNs = 0n;
@@ -323,7 +326,9 @@ function decodeLogRecord(record: Reader): LogInput | null {
 				severityText = record.string();
 				break;
 			case 5:
-				body = decodeAnyValue(record.message());
+				// workerd encodes the integers in a `console` call's JSON as int64s,
+				// but they were JavaScript numbers, so they're stored as numbers.
+				body = decodeAnyValue(record.message(), Number);
 				break;
 			case 6:
 				setKeyValue(attributes, record.message());
@@ -444,12 +449,13 @@ function friendlyKind(faasTrigger: unknown, name: string): string {
 /** The `KeyValue`s at `field` of `message`, as a plain object. */
 function decodeAttributes(
 	message: Reader,
-	field: number
+	field: number,
+	decodeInt64: DecodeInt64 = int64ToJson
 ): Record<string, unknown> {
 	const attributes: Record<string, unknown> = {};
 	while (message.next()) {
 		if (message.field === field) {
-			setKeyValue(attributes, message.message());
+			setKeyValue(attributes, message.message(), decodeInt64);
 		} else {
 			message.skip();
 		}
@@ -461,14 +467,18 @@ function decodeAttributes(
  * Sets the `KeyValue` in `keyValue` on `target`, as an own property even for a
  * key such as `__proto__`: logged objects are the developer's data.
  */
-function setKeyValue(target: Record<string, unknown>, keyValue: Reader): void {
+function setKeyValue(
+	target: Record<string, unknown>,
+	keyValue: Reader,
+	decodeInt64: DecodeInt64 = int64ToJson
+): void {
 	let key = "";
 	let value: unknown = null;
 	while (keyValue.next()) {
 		if (keyValue.field === 1) {
 			key = keyValue.string();
 		} else if (keyValue.field === 2) {
-			value = decodeAnyValue(keyValue.message());
+			value = decodeAnyValue(keyValue.message(), decodeInt64);
 		} else {
 			keyValue.skip();
 		}
@@ -481,7 +491,10 @@ function setKeyValue(target: Record<string, unknown>, keyValue: Reader): void {
 	});
 }
 
-function decodeAnyValue(anyValue: Reader): unknown {
+/** How an int64 is stored, including those nested in arrays and objects. */
+type DecodeInt64 = (value: bigint) => number | string;
+
+function decodeAnyValue(anyValue: Reader, decodeInt64: DecodeInt64): unknown {
 	let value: unknown = null;
 	while (anyValue.next()) {
 		switch (anyValue.field) {
@@ -492,7 +505,7 @@ function decodeAnyValue(anyValue: Reader): unknown {
 				value = anyValue.varint() !== 0n;
 				break;
 			case 3:
-				value = int64ToJson(BigInt.asIntN(64, anyValue.varint()));
+				value = decodeInt64(BigInt.asIntN(64, anyValue.varint()));
 				break;
 			case 4:
 				value = anyValue.double();
@@ -503,7 +516,7 @@ function decodeAnyValue(anyValue: Reader): unknown {
 				const values: unknown[] = [];
 				while (array.next()) {
 					if (array.field === 1) {
-						values.push(decodeAnyValue(array.message()));
+						values.push(decodeAnyValue(array.message(), decodeInt64));
 					} else {
 						array.skip();
 					}
@@ -513,7 +526,7 @@ function decodeAnyValue(anyValue: Reader): unknown {
 			}
 			case 6:
 				// KeyValueList: a logged object.
-				value = decodeAttributes(anyValue.message(), 1);
+				value = decodeAttributes(anyValue.message(), 1, decodeInt64);
 				break;
 			case 7:
 				value = toHex(anyValue.bytes());

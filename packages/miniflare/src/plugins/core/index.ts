@@ -1101,8 +1101,8 @@ export function getGlobalServices({
 		);
 	}
 
-	// Register the trace collector service. It's attached to each user worker's
-	// tail above, and receives the spans of the services in `tracedServices`.
+	// Register the trace collector service. workerd exports every service's spans
+	// and logs to it over OTLP; it keeps those of the services in `tracedServices`.
 	if (sharedOptions.unsafeObservability) {
 		services.push(
 			...getObservabilityServices(

@@ -11,8 +11,8 @@ export const SERVICE_ENTRY = `${CORE_PLUGIN_NAME}:entry`;
 export const SERVICE_LOCAL_EXPLORER = `${CORE_PLUGIN_NAME}:local-explorer`;
 // Disk service for local explorer UI assets
 export const LOCAL_EXPLORER_DISK = `${CORE_PLUGIN_NAME}:local-explorer-disk`;
-// Local observability collector. workerd exports spans to it over OTLP
-// (`tracing.otlp`), and user workers' `streamingTails` point here for logs.
+// Local observability collector. workerd exports spans and logs to it over OTLP
+// (`tracing.otlp`, with `exportLogs`).
 // Prefixed via getUserServiceName(), so the name itself must not contain a
 // colon (it collides with the `core:user:` service namespacing).
 export const OBSERVABILITY_COLLECTOR_SERVICE_NAME =

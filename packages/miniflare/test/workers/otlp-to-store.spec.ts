@@ -775,3 +775,27 @@ test("keeps a logged object's __proto__ key as data", ({ expect }) => {
 	expect(log.message).toBe('[{"__proto__":"polluted"}]');
 	expect(({} as Record<string, unknown>).polluted).toBeUndefined();
 });
+
+test("keeps logged integers beyond the safe-integer range as numbers", ({
+	expect,
+}) => {
+	// workerd's int64 for `1.7e18`, as an argument and nested in one.
+	const int = 1_700_000_000_000_000_000n;
+	const [log] = decodeExportLogsServiceRequest(
+		request(
+			resourceLogs("core:user:my-worker", [
+				consoleLog(
+					"log",
+					9,
+					{ int },
+					{ kvlist: { timestampNs: { int }, list: { array: [{ int: -int }] } } }
+				),
+			])
+		),
+		TRACED
+	);
+
+	expect(log.message).toBe(
+		'[1700000000000000000,{"timestampNs":1700000000000000000,"list":[-1700000000000000000]}]'
+	);
+});
