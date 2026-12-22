@@ -35,7 +35,11 @@ export interface SharedContext {
 	 * fails after the replacement server configured Miniflare leaves these different from
 	 * those of the server that Vite keeps.
 	 */
-	miniflareDevEnvironments?: Record<string, vite.DevEnvironment>;
+	miniflareDevEnvironments?: DevEnvironments;
+	/** The state that each dev server, keyed by its environments, configured Miniflare with */
+	miniflareDevServerStates?: WeakMap<DevEnvironments, MiniflareDevServerState>;
+	/** Settles once Miniflare is configured again for the server Vite kept after a failed restart */
+	devServerRecovery?: Promise<void>;
 	workerNameToExportTypesMap?: Map<string, ExportTypes>;
 	/** Tracks the number of in-flight dev server restarts (0 means no restart in progress) */
 	restartingDevServerCount: number;
@@ -53,6 +57,15 @@ export interface SharedContext {
 		 */
 		apiToken: string | undefined;
 	};
+}
+
+type DevEnvironments = vite.ViteDevServer["environments"];
+
+interface MiniflareDevServerState {
+	ctx: PluginContext;
+	resolvedPluginConfig: ResolvedPluginConfig;
+	resolvedViteConfig: vite.ResolvedConfig;
+	workerNameToExportTypesMap: Map<string, ExportTypes> | undefined;
 }
 
 /** An explicitly typed additional module emitted by a Vite environment. */
@@ -131,23 +144,62 @@ export class PluginContext {
 		return this.#sharedContext.miniflare;
 	}
 
-	/** Records that Miniflare is being configured for `viteDevServer`. */
+	/** Records that Miniflare is being configured for `viteDevServer` with this context's state. */
 	setMiniflareDevServer(viteDevServer: vite.ViteDevServer): void {
-		this.#sharedContext.miniflareDevEnvironments = viteDevServer.environments;
+		const environments = viteDevServer.environments;
+		this.#sharedContext.miniflareDevEnvironments = environments;
+		this.#sharedContext.miniflareDevServerStates ??= new WeakMap();
+		this.#sharedContext.miniflareDevServerStates.set(environments, {
+			ctx: this,
+			resolvedPluginConfig: this.resolvedPluginConfig,
+			resolvedViteConfig: this.resolvedViteConfig,
+			workerNameToExportTypesMap:
+				this.#sharedContext.workerNameToExportTypesMap,
+		});
 	}
 
 	/**
-	 * Whether Miniflare was last configured for a dev server other than `viteDevServer`,
-	 * such as a replacement server that failed during a restart.
+	 * If Miniflare was last configured for a dev server other than `viteDevServer`, such as
+	 * a replacement server that failed during a restart, restores the state that
+	 * `viteDevServer` configured Miniflare with. Vite reuses plugin instances that are passed
+	 * inline, so the replacement server may have replaced it.
+	 * @returns The plugin context that configured Miniflare for `viteDevServer`, to configure it again
 	 */
-	isMiniflareConfiguredForOtherDevServer(
+	restoreMiniflareDevServer(
 		viteDevServer: vite.ViteDevServer
-	): boolean {
-		const environments = this.#sharedContext.miniflareDevEnvironments;
+	): PluginContext | undefined {
+		const environments = viteDevServer.environments;
+		const currentEnvironments = this.#sharedContext.miniflareDevEnvironments;
+		const state =
+			this.#sharedContext.miniflareDevServerStates?.get(environments);
+		if (
+			currentEnvironments === undefined ||
+			currentEnvironments === environments ||
+			state === undefined
+		) {
+			return;
+		}
 
-		return (
-			environments !== undefined && environments !== viteDevServer.environments
-		);
+		this.#sharedContext.miniflareDevEnvironments = environments;
+		this.#sharedContext.workerNameToExportTypesMap =
+			state.workerNameToExportTypesMap;
+		state.ctx.setResolvedPluginConfig(state.resolvedPluginConfig);
+		state.ctx.setResolvedViteConfig(state.resolvedViteConfig);
+
+		return state.ctx;
+	}
+
+	/** Settles once a running recovery from a failed restart has finished */
+	get devServerRecovery(): Promise<void> | undefined {
+		return this.#sharedContext.devServerRecovery;
+	}
+
+	/** Runs `recover` unless a recovery is already running, then waits for it to finish. */
+	async recoverDevServer(recover: () => Promise<void>): Promise<void> {
+		this.#sharedContext.devServerRecovery ??= recover().finally(() => {
+			this.#sharedContext.devServerRecovery = undefined;
+		});
+		await this.#sharedContext.devServerRecovery;
 	}
 
 	/**

@@ -89,7 +89,6 @@ export function cloudflare(pluginConfig: PluginConfig = {}): vite.Plugin[] {
 			},
 			async configureServer(viteDevServer) {
 				ctx.configChangeCoordinator.registerServer(ctx, viteDevServer);
-				const { resolvedPluginConfig, resolvedViteConfig } = ctx;
 
 				// Patch the `server.restart` method to track whether the server is restarting or not.
 				// The dev plugin keeps the Miniflare instance across a restart for the restarted
@@ -100,6 +99,8 @@ export function cloudflare(pluginConfig: PluginConfig = {}): vite.Plugin[] {
 				viteDevServer.restart = async () => {
 					try {
 						ctx.beginRestartingDevServer();
+						// Don't start a restart while a recovery from a failed restart is running.
+						await ctx.devServerRecovery;
 						debuglog("From server.restart(): Restarting server...");
 						await restartServer();
 						if (
@@ -113,22 +114,22 @@ export function cloudflare(pluginConfig: PluginConfig = {}): vite.Plugin[] {
 								debuglog("Failed to dispose Miniflare instance:", error);
 							}
 						} else {
-							try {
-								const { restoreMiniflareAfterFailedRestart } =
-									await import("./plugins/dev");
-								await restoreMiniflareAfterFailedRestart(ctx, viteDevServer, {
-									resolvedPluginConfig,
-									resolvedViteConfig,
-								});
-							} catch (error) {
-								viteDevServer.config.logger.error(
-									`Failed to reconnect the Worker runtime after the restart failed: ${error instanceof Error ? error.message : String(error)}`,
-									{
-										timestamp: true,
-										error: error instanceof Error ? error : undefined,
-									}
-								);
-							}
+							// Callers that shared this restart all wait for the same recovery.
+							await ctx.recoverDevServer(async () => {
+								try {
+									const { restoreMiniflareAfterFailedRestart } =
+										await import("./plugins/dev");
+									await restoreMiniflareAfterFailedRestart(ctx, viteDevServer);
+								} catch (error) {
+									viteDevServer.config.logger.error(
+										`Failed to reconnect the Worker runtime after the restart failed: ${error instanceof Error ? error.message : String(error)}`,
+										{
+											timestamp: true,
+											error: error instanceof Error ? error : undefined,
+										}
+									);
+								}
+							});
 						}
 						debuglog("From server.restart(): Restarted server...");
 					} finally {
