@@ -210,7 +210,7 @@ Negative examples:
 - Floating promises
 - Missing curly braces on control flow
 - `console.log` in Wrangler source
-- Direct Cloudflare REST API calls instead of the Cloudflare TypeScript SDK
+- Adding the `cloudflare` package for API calls instead of the existing `fetchResult` request helpers
 - Named imports from `ci-info`
 - Runtime `dependencies` in published packages without explicit approval
 - Suggestion-only responses when the user explicitly asked for a fix

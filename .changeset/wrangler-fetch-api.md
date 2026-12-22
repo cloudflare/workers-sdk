@@ -4,4 +4,4 @@
 
 Reduce Wrangler's runtime dependencies by removing the Cloudflare TypeScript SDK.
 
-KV namespace commands, AI model schema lookups, and Cloudflare Tunnel commands now use Wrangler's shared API request helpers.
+Installing Wrangler no longer pulls in the `cloudflare` package and its dependencies, such as the deprecated `node-domexception`.
