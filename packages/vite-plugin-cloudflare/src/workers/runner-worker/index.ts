@@ -520,7 +520,10 @@ export function createWorkflowEntrypointWrapper(
 				exportName
 			)) as WorkflowEntrypointConstructor;
 			const userEnv = stripInternalEnv(this.env);
-			const instance = new ctor(this.ctx, userEnv);
+			// A Durable Object's constructor throws when given a Workflow's context
+			const instance =
+				!(ctor.prototype instanceof DurableObject) &&
+				new ctor(this.ctx, userEnv);
 
 			if (!(instance instanceof WorkflowEntrypoint)) {
 				throw new TypeError(
