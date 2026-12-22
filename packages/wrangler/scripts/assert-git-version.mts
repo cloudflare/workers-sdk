@@ -1,5 +1,6 @@
 import assert from "node:assert";
 import { spawnSync } from "node:child_process";
+import semiver from "semiver";
 
 const error = new Error(
 	"Git version 2.28 or higher must be installed to run the wrangler test suite!"
@@ -15,10 +16,4 @@ if (gitVersionOutput === null) {
 
 const installedGitVersion = gitVersionOutput[0];
 
-assert(
-	new Intl.Collator("en", { numeric: true }).compare(
-		installedGitVersion,
-		"2.28.0"
-	) >= 0,
-	error
-);
+assert(semiver(installedGitVersion, "2.28.0") >= 0, error);

@@ -1,4 +1,9 @@
 {
-	"extends": "@cloudflare/workers-tsconfig/node-strip-types.json",
-	"include": ["*.mts"]
+	"extends": "@cloudflare/workers-tsconfig",
+	"compilerOptions": {
+		"module": "preserve",
+		"types": ["node"]
+	},
+	"include": ["bundle.mts"],
+	"exclude": []
 }

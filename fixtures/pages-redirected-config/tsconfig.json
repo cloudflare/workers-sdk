@@ -3,13 +3,11 @@
 		"target": "ES2020",
 		"esModuleInterop": true,
 		"module": "preserve",
-		"erasableSyntaxOnly": true,
-		"verbatimModuleSyntax": true,
 		"lib": ["ES2020"],
 		"types": ["node"],
 		"skipLibCheck": true,
 		"moduleResolution": "bundler",
 		"noEmit": true
 	},
-	"include": ["tests", "tools/*.mts"]
+	"include": ["tests"]
 }

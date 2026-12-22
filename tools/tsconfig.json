@@ -1,6 +1,15 @@
 {
 	"root": true,
-	"extends": "@cloudflare/workers-tsconfig/node-strip-types.json",
+	"extends": "@cloudflare/workers-tsconfig/tsconfig.json",
 	"include": ["**/*.ts", "**/*.js", "**/*.mts"],
-	"exclude": ["node_modules"]
+	"exclude": ["node_modules"],
+	"compilerOptions": {
+		"module": "preserve",
+		"allowImportingTsExtensions": true,
+		"allowJs": true,
+		"types": ["node"],
+		"resolveJsonModule": true,
+		"erasableSyntaxOnly": true,
+		"verbatimModuleSyntax": true
+	}
 }
