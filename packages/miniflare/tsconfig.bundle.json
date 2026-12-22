@@ -3,7 +3,16 @@
 	"compilerOptions": {
 		"paths": {
 			"miniflare:shared": ["./dist-types/src/workers/shared/index.d.ts"],
-			"miniflare:zod": ["./dist-types/src/workers/shared/zod.worker.d.ts"]
+			"miniflare:zod": ["./dist-types/src/workers/shared/zod.worker.d.ts"],
+			"@cloudflare/workers-shared": [
+				"./dist-types/private-packages/workers-shared/index.d.ts"
+			],
+			"@cloudflare/workers-shared/*": [
+				"./dist-types/private-packages/workers-shared/*"
+			],
+			"@cloudflare/workflows-shared/src/types": [
+				"./dist-types/private-packages/workflows-shared/src/types.d.ts"
+			]
 		}
 	}
 }

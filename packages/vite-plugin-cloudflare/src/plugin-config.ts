@@ -5,24 +5,20 @@ import {
 	DEFAULT_WORKER_DIRECTORY_NAME,
 	normalizeDirectoryName,
 } from "@cloudflare/build-output-utils";
+import { quoteShellArgs } from "@cloudflare/cli-shared-helpers/command";
 import {
 	generateTypes,
 	CloudflareConfigSchema,
 	WorkerConfigSchema,
 	loadAndParseConfig,
 } from "@cloudflare/config";
-import {
-	generateRuntimeTypes,
-	RUNTIME_TYPES_MARKER,
-} from "@cloudflare/runtime-types";
+import { appendRuntimeTypes } from "@cloudflare/runtime-types";
 import { parseStaticRouting } from "@cloudflare/workers-shared/utils/configuration/parseStaticRouting";
 import {
 	DEFAULT_COMPAT_DATE,
-	formatZodError,
 	getWorkerNameFromProject,
 } from "@cloudflare/workers-utils";
 import { loadDevVars, loadEnv } from "@cloudflare/workers-utils/local-env";
-import * as vite from "vite";
 import { PRERENDER_WORKER_DIRECTORY_NAME } from "./build-output";
 import { isPreviewBuild } from "./build-output-env";
 import { readBuildOutputPreview } from "./build-output-preview";
@@ -37,6 +33,7 @@ import type {
 } from "@cloudflare/config";
 import type { StaticRouting } from "@cloudflare/workers-shared/utils/types";
 import type { LoadedEnv } from "@cloudflare/workers-utils/local-env";
+import type * as vite from "vite";
 
 /** Parsed configuration with the entry Worker required by the Vite plugin. */
 export type CloudflareConfig = Omit<ParsedCloudflareConfig, "worker"> & {
@@ -140,6 +137,14 @@ export interface PluginConfig extends EntryWorkerOptions {
 	persistState?: PersistState;
 	inspectorPort?: number | false;
 	remoteBindings?: boolean;
+	/**
+	 * Whether to run Containers locally during dev and preview. Defaults to
+	 * `true`. Set to `false` to work without Docker, skipping image builds and
+	 * pulls. This leaves `ctx.container` `undefined` in Durable Objects, so
+	 * code that uses it will fail. Builds, including pages they prerender, are
+	 * unaffected.
+	 */
+	containers?: boolean;
 	tunnel?: boolean | TunnelConfig;
 	/**
 	 * Options for generating Worker types from `cloudflare.config.ts`. Type
@@ -168,6 +173,7 @@ interface BaseResolvedConfig {
 	types: ResolvedTypeGenerationOptions;
 	experimental: Pick<Experimental, "headersAndRedirectsDevModeSupport">;
 	remoteBindings: boolean;
+	enableContainers: boolean;
 	tunnel: TunnelConfig;
 	localEnv: LoadedEnv;
 	devVars: Record<string, string> | undefined;
@@ -265,6 +271,51 @@ function resolveWorkerType(options: {
 	};
 }
 
+// `CLOUDFLARE_*` values copied from environment files into `process.env`, by
+// name, so the next load can tell them apart from values set in the shell.
+const copiedCloudflareEnv = new Map<string, string>();
+
+/**
+ * Load the environment files and copy their `CLOUDFLARE_*` values into
+ * `process.env`, where Cloudflare tooling reads them.
+ *
+ * Vite reloads the config in the same process when an environment file
+ * changes. `loadEnv` gives `process.env` precedence over the files, so values
+ * copied by the previous load are removed first. Otherwise a value removed from
+ * or changed in a file would keep its old value. A value that has since changed
+ * in `process.env` is left alone.
+ *
+ * TODO: Replace this process-global compatibility bridge by explicitly passing
+ * typed Cloudflare tool settings to the services that consume them.
+ *
+ * @param envDir - The resolved environment directory, or `false` to skip files.
+ * @param mode - The mode whose environment files are loaded, if any.
+ * @returns The loaded values and their sources.
+ */
+async function loadLocalEnv(
+	envDir: string | false,
+	mode?: string
+): Promise<LoadedEnv> {
+	for (const [name, value] of copiedCloudflareEnv) {
+		if (process.env[name] === value) {
+			delete process.env[name];
+		}
+	}
+	copiedCloudflareEnv.clear();
+
+	const localEnv = await loadEnv(envDir, mode);
+	for (const [name, value] of Object.entries(localEnv.values)) {
+		if (
+			name.startsWith("CLOUDFLARE_") &&
+			localEnv.sources[name]?.type === "file"
+		) {
+			process.env[name] = value;
+			copiedCloudflareEnv.set(name, value);
+		}
+	}
+	return localEnv;
+}
+
 export async function resolvePluginConfig(
 	pluginConfig: PluginConfig,
 	userConfig: vite.UserConfig,
@@ -285,28 +336,21 @@ export async function resolvePluginConfig(
 			: viteEnv.mode;
 	const root = userConfig.root ? path.resolve(userConfig.root) : process.cwd();
 	const envDir = resolveEnvDir(root, userConfig.envDir);
+	// Set when a build starts a preview, e.g. to prerender pages
+	const isPrerender = !!process.env.CLOUDFLARE_VITE_BUILD;
 	const preview = viteEnv.isPreview
-		? await readBuildOutputPreview(root, !!process.env.CLOUDFLARE_VITE_BUILD)
+		? await readBuildOutputPreview(root, isPrerender)
 		: undefined;
 	const localEnvMode = preview ? preview.rootConfig.buildContext.mode : mode;
 	const [localEnv, devVars] = await Promise.all([
-		loadEnv(envDir, localEnvMode),
+		loadLocalEnv(envDir, localEnvMode),
 		loadDevVars(envDir, localEnvMode),
 	]);
-	// TODO: Replace this process-global compatibility bridge by explicitly
-	// passing typed Cloudflare tool settings to the services that consume them.
-	Object.assign(
-		process.env,
-		Object.fromEntries(
-			Object.entries(localEnv.values).filter(([name]) =>
-				name.startsWith("CLOUDFLARE_")
-			)
-		)
-	);
 	const types = normalizeTypes(pluginConfig.types);
 	const shared = {
 		persistState: pluginConfig.persistState ?? true,
 		inspectorPort: pluginConfig.inspectorPort,
+		enableContainers: pluginConfig.containers ?? true,
 		types,
 		tunnel:
 			typeof pluginConfig.tunnel === "boolean"
@@ -332,6 +376,9 @@ export async function resolvePluginConfig(
 		const { accountId, complianceRegion } = preview.rootConfig.settings ?? {};
 		return {
 			...shared,
+			// `containers` is a local setting, so it doesn't change what a build
+			// prerenders
+			enableContainers: shared.enableContainers || isPrerender,
 			remoteBindings,
 			type: "preview",
 			mode: localEnvMode,
@@ -671,6 +718,15 @@ const WRANGLER_CONFIG_FILENAMES = [
 const TYPES_OUTPUT_PATH = ".cloudflare/types/index.d.ts";
 const CONFIG_PACKAGE = "cf/config";
 
+function quoteWranglerConfigPath(configPath: string): string {
+	if (process.platform === "win32") {
+		return quoteShellArgs([configPath]);
+	}
+	return /^[A-Za-z0-9_@%+=:,./-]+$/.test(configPath)
+		? configPath
+		: `'${configPath.replaceAll("'", "'\\''")}'`;
+}
+
 /**
  * Load and validate `cloudflare.config.ts` via `@cloudflare/config`, if it
  * exists. Returns the parsed default export, the absolute path of the loaded file, and
@@ -698,25 +754,25 @@ async function loadCloudflareConfig(options: {
 			fs.existsSync(path.resolve(options.root, filename))
 		);
 		if (wranglerConfigFilename !== undefined) {
+			const wranglerConfigPath = path.resolve(
+				options.root,
+				wranglerConfigFilename
+			);
 			throw new Error(
-				`Found \`${wranglerConfigFilename}\` but no \`${CONFIG_FILENAME}\`. The Cloudflare Vite plugin no longer reads Wrangler configuration files, so this configuration would be ignored. Run \`npx cf migrate --bundler vite\` to generate \`${CONFIG_FILENAME}\`.`
+				`Found \`${wranglerConfigFilename}\` but no \`${CONFIG_FILENAME}\`. The Cloudflare Vite plugin no longer reads Wrangler configuration files, so this configuration would be ignored. Run \`npx cf migrate --wrangler-config ${quoteWranglerConfigPath(wranglerConfigPath)}\` to generate \`${CONFIG_FILENAME}\`.`
 			);
 		}
 		return;
 	}
 
-	const { result, dependencies } = await loadAndParseConfig(configPath, {
+	// Throws a `ConfigValidationError`, with a message ready to show, if the
+	// config is invalid
+	const { config, dependencies } = await loadAndParseConfig(configPath, {
 		isPreview: isPreviewBuild(),
 		mode: options.mode,
 	});
 
-	if (!result.success) {
-		throw new Error(
-			`Invalid \`${CONFIG_FILENAME}\`:\n${formatZodError(result.error)}`
-		);
-	}
-
-	const worker = result.data.worker;
+	const worker = config.worker;
 	if (worker === undefined) {
 		throw new Error(
 			`\`${CONFIG_FILENAME}\` must define a Worker using the \`worker\` property.`
@@ -734,7 +790,7 @@ async function loadCloudflareConfig(options: {
 	}
 
 	return {
-		parsedConfig: { ...result.data, worker },
+		parsedConfig: { ...config, worker },
 		configPath,
 		dependencies,
 	};
@@ -762,13 +818,6 @@ async function writeCloudflareTypes(options: {
 	compatibilityFlags: string[];
 }): Promise<void> {
 	const outputPath = path.resolve(options.root, TYPES_OUTPUT_PATH);
-	const outputDir = path.dirname(outputPath);
-	const relativeConfigPath = vite.normalizePath(
-		path.relative(outputDir, options.configPath)
-	);
-	const configImportPath = relativeConfigPath.startsWith(".")
-		? relativeConfigPath
-		: `./${relativeConfigPath}`;
 
 	let existingContent: string | undefined;
 	try {
@@ -778,21 +827,21 @@ async function writeCloudflareTypes(options: {
 	}
 
 	let content = generateTypes({
-		configPath: configImportPath,
+		configPath: options.configPath,
+		outputPath,
 		packageName: CONFIG_PACKAGE,
 	});
 
 	if (options.includeRuntime) {
-		const { runtimeHeader, runtimeTypes } = await generateRuntimeTypes({
+		content = await appendRuntimeTypes(content, {
 			compatibilityDate: options.compatibilityDate,
 			compatibilityFlags: options.compatibilityFlags,
 			existingContent,
 		});
-		content += `\n${runtimeHeader}\n${RUNTIME_TYPES_MARKER}\n${runtimeTypes}`;
 	}
 
 	if (existingContent !== content) {
-		await fsp.mkdir(outputDir, { recursive: true });
+		await fsp.mkdir(path.dirname(outputPath), { recursive: true });
 		await fsp.writeFile(outputPath, content);
 	}
 }

@@ -1,30 +1,28 @@
 {
 	"name": "@cloudflare/playground-preview-worker",
-	"version": "0.3.6",
+	"version": "0.4.2",
 	"private": true,
+	"type": "module",
 	"scripts": {
-		"build-middleware": "pnpm run build-middleware:common && pnpm run build-middleware:loader",
-		"build-middleware:common": "pnpm dlx esbuild ../wrangler/templates/middleware/common.ts --outfile=src/middleware/common.module.template",
-		"build-middleware:loader": "pnpm dlx esbuild ../wrangler/templates/middleware/loader-modules.ts --outfile=src/middleware/loader.module.template",
-		"check:type": "tsc",
-		"deploy": "wrangler deploy",
-		"deploy:testing": "wrangler deploy -e testing",
-		"start": "wrangler dev",
-		"test:e2e": "vitest run --test-timeout 30000"
-	},
-	"dependencies": {
-		"hono": "^4.13.11",
-		"zod": "catalog:default"
+		"build": "vite build",
+		"check:type": "tsrs --build",
+		"deploy": "vite build && cf deploy --prebuilt",
+		"dev": "vite",
+		"test:ci": "vitest run"
 	},
 	"devDependencies": {
+		"@cloudflare/kumo": "^1.18.0",
+		"@cloudflare/vite-plugin": "workspace:*",
 		"@cloudflare/workers-types": "catalog:default",
-		"@cloudflare/workers-utils": "workspace:*",
-		"@types/cookie": "^0.6.0",
-		"cookie": "^0.7.2",
-		"itty-router": "^4.0.13",
-		"toucan-js": "4.0.0",
-		"undici": "catalog:default",
-		"wrangler": "workspace:*"
+		"@phosphor-icons/react": "^2.1.10",
+		"@tailwindcss/vite": "^4.2.1",
+		"@types/react": "^19.2.0",
+		"@types/react-dom": "^19.2.0",
+		"cf": "catalog:default",
+		"react": "^19.2.0",
+		"react-dom": "^19.2.0",
+		"tailwindcss": "^4.0.15",
+		"vite": "catalog:default"
 	},
 	"volta": {
 		"extends": "../../package.json"

@@ -114,6 +114,30 @@ describe("managed registry image operations", () => {
 			`https://${getCloudflareContainerRegistry()}/v2/_catalog?tags=true&last=next`
 		);
 	});
+	it("forwards the next link's page token and page size", async ({
+		expect,
+	}) => {
+		fetchMock
+			.mockResolvedValueOnce(
+				Response.json(
+					{ repositories: { "account/app": ["v1"] } },
+					{
+						headers: {
+							Link: '</v2/_catalog?tags=true&n=1000&last=account%2Fapp&page_token=mkv1.abc>; rel="next"',
+						},
+					}
+				)
+			)
+			.mockResolvedValueOnce(
+				Response.json({ repositories: { "account/app": ["v2"] } })
+			);
+		expect(await listContainerImages(options)).toEqual([
+			{ name: "app", tags: ["v1", "v2"] },
+		]);
+		expect(fetchMock.mock.calls[1][0]).toBe(
+			`https://${getCloudflareContainerRegistry()}/v2/_catalog?tags=true&n=1000&last=account%2Fapp&page_token=mkv1.abc`
+		);
+	});
 	it("rejects repeated cursors instead of looping", async ({ expect }) => {
 		fetchMock.mockImplementation(async () =>
 			Response.json(

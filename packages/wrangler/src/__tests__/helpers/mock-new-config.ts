@@ -40,10 +40,14 @@ export async function createConfigMock(importOriginal: () => Promise<unknown>) {
 
 	async function loadAndParseConfig(configPath: string, ctx: unknown) {
 		const { config, dependencies } = await loadConfig(configPath);
-		return {
-			result: await actual.resolveAndParseConfig(config, ctx),
-			dependencies,
-		};
+		const result = await actual.resolveAndParseConfig(config, ctx);
+		if (!result.success) {
+			throw new actual.ConfigValidationError({
+				configPath: path.resolve(configPath),
+				issues: result.error.issues,
+			});
+		}
+		return { config: result.data, dependencies };
 	}
 
 	return {

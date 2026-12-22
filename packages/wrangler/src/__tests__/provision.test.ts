@@ -1,5 +1,6 @@
 import { rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { getSettings } from "@cloudflare/deploy-helpers";
 import {
 	readWranglerConfig,
 	runInTempDir,
@@ -122,6 +123,94 @@ describe("resource provisioning", () => {
 		`);
 		expect(std.err).toMatchInlineSnapshot(`""`);
 		expect(std.warn).toMatchInlineSnapshot(`""`);
+	});
+
+	describe("with --dispatch-namespace", () => {
+		beforeEach(() => {
+			writeWranglerConfig({
+				main: "index.js",
+				vars: { MY_VAR: "value" },
+				kv_namespaces: [{ binding: "KV" }],
+			});
+		});
+
+		it("should inherit bindings from the dispatch namespace Worker's settings", async ({
+			expect,
+		}) => {
+			mockServiceScriptData({
+				dispatchNamespace: "my-namespace",
+				script: { id: "test-name" },
+			});
+			msw.use(
+				http.get(
+					"*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/secrets",
+					() => HttpResponse.json(createFetchResult([]))
+				),
+				http.get(
+					"*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/settings",
+					() =>
+						HttpResponse.json(
+							createFetchResult({
+								bindings: [
+									{ type: "kv_namespace", name: "KV", namespace_id: "kv-id" },
+								],
+							})
+						)
+				)
+			);
+			mockUploadWorkerRequest({
+				useOldUploadApi: true,
+				expectedDispatchNamespace: "my-namespace",
+				expectedBindings: [
+					{ name: "MY_VAR", type: "plain_text", text: "value" },
+					{ name: "KV", type: "inherit" },
+				],
+			});
+
+			await runWrangler(
+				"deploy --dispatch-namespace my-namespace --x-auto-create=false"
+			);
+			expect(std.out).toContain("env.KV (inherited)");
+		});
+
+		it("should not fetch secrets for a new Worker in a dispatch namespace", async ({
+			expect,
+		}) => {
+			writeWranglerConfig({ main: "index.js", vars: { MY_VAR: "value" } });
+			mockServiceScriptData({ dispatchNamespace: "my-namespace" });
+			let secretsFetched = false;
+			let settingsFetched = false;
+			msw.use(
+				http.get(
+					"*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/secrets",
+					() => {
+						secretsFetched = true;
+						return HttpResponse.json(createFetchResult([]));
+					}
+				),
+				http.get(
+					"*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/settings",
+					() => {
+						settingsFetched = true;
+						return HttpResponse.json(
+							createFetchResult(null, false, [
+								{ code: 10007, message: "workers.api.error.script_not_found" },
+							]),
+							{ status: 404 }
+						);
+					}
+				)
+			);
+			mockUploadWorkerRequest({
+				useOldUploadApi: true,
+				expectedDispatchNamespace: "my-namespace",
+			});
+
+			await runWrangler("deploy --dispatch-namespace my-namespace");
+			expect(std.out).toContain("Uploaded test-name");
+			expect(secretsFetched).toBe(false);
+			expect(settingsFetched).toBe(true);
+		});
 	});
 
 	it("auto-provisions Queue, Dispatch Namespace, and Flagship bindings", async ({
@@ -256,6 +345,79 @@ describe("resource provisioning", () => {
 		await expect(runWrangler("deploy")).rejects.toThrow(
 			"A request to the Cloudflare API"
 		);
+	});
+
+	it.for(["deploy", "versions upload"])(
+		"shows how to recover from an R2 bucket name conflict during %s",
+		async (command, { expect }) => {
+			writeWranglerConfig({
+				main: "index.js",
+				r2_buckets: [{ binding: "R2", jurisdiction: "eu" }],
+			});
+			mockGetSettings();
+			msw.use(
+				http.get("*/accounts/:accountId/r2/buckets", () =>
+					HttpResponse.json(createFetchResult({ buckets: [] }))
+				),
+				http.post("*/accounts/:accountId/r2/buckets", () =>
+					HttpResponse.json(
+						createFetchResult(null, false, [
+							{ code: 10004, message: "Bucket already exists." },
+						]),
+						{ status: 409 }
+					)
+				)
+			);
+
+			await expect(runWrangler(`${command} --x-provision --x-auto-create`))
+				.rejects.toMatchInlineSnapshot(`
+				[Error: Couldn't provision R2 Bucket binding "R2" for Worker "test-name".
+				The R2 Bucket "test-name-r2" already exists. A previous deploy may have created it before the Worker upload failed.
+
+				Look for it with \`wrangler r2 bucket info test-name-r2 --jurisdiction eu\`
+
+				If this is the R2 Bucket you want, set 'bucket_name' to "test-name-r2" on the "R2" binding in your project config. Otherwise, set a valid, unused name. Then retry your command.]
+			`);
+		}
+	);
+
+	it("shows the full KV conflict error with a copyable namespace ID", async ({
+		expect,
+	}) => {
+		writeWranglerConfig({
+			main: "index.js",
+			kv_namespaces: [{ binding: "STATE" }],
+		});
+		mockGetSettings();
+		mockListKVNamespacesRequest(expect, {
+			title: "test-name-state",
+			id: "existing-kv-id",
+		});
+		msw.use(
+			http.post("*/accounts/:accountId/storage/kv/namespaces", () =>
+				HttpResponse.json(
+					createFetchResult(null, false, [
+						{
+							code: 10014,
+							message:
+								"A namespace with this account ID and title already exists",
+						},
+					]),
+					{ status: 400 }
+				)
+			)
+		);
+
+		await expect(runWrangler("deploy --x-provision --x-auto-create")).rejects
+			.toMatchInlineSnapshot(`
+			[Error: Couldn't provision KV Namespace binding "STATE" for Worker "test-name".
+			The KV Namespace "test-name-state" already exists. A previous deploy may have created it before the Worker upload failed.
+			Existing resource ID: \`existing-kv-id\`
+
+			Look for it with \`wrangler kv namespace list\`
+
+			If this is the resource you want, set 'id' on the "STATE" binding in your project config to the ID above. To use a new resource, create one with an unused name using \`wrangler kv namespace create <new-title>\` and set 'id' to the returned ID. Then retry your command.]
+		`);
 	});
 
 	it("warns after a successful deploy when every provisionable binding skipped provisioning", async ({
@@ -2656,3 +2818,39 @@ function mockCreateAgentMemoryNamespace(
 		)
 	);
 }
+
+describe("getSettings", () => {
+	mockAccountId();
+	mockApiToken();
+
+	it("should fetch settings from the dispatch namespace when one is given", async ({
+		expect,
+	}) => {
+		msw.use(
+			http.get(
+				"*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/settings",
+				({ params }) => {
+					expect(params.namespace).toBe("my-namespace");
+					expect(params.scriptName).toBe("test-name");
+					return HttpResponse.json(
+						createFetchResult({
+							bindings: [
+								{ type: "kv_namespace", name: "KV", namespace_id: "kv-id" },
+							],
+						})
+					);
+				}
+			)
+		);
+
+		const settings = await getSettings(
+			{},
+			"some-account-id",
+			"test-name",
+			"my-namespace"
+		);
+		expect(settings.bindings).toEqual([
+			{ type: "kv_namespace", name: "KV", namespace_id: "kv-id" },
+		]);
+	});
+});

@@ -9,7 +9,6 @@ import type {
 	RemoteProxySessionData,
 } from "./maybe-start-or-update-session";
 import type { startRemoteProxySession } from "./start-remote-proxy-session";
-import type { Binding } from "@cloudflare/workers-utils";
 import type { RemoteProxyConnectionString } from "miniflare";
 
 function createTestLogger(): RemoteBindingsLogger {
@@ -41,89 +40,6 @@ function createTestSession() {
 }
 
 describe("maybeStartOrUpdateRemoteProxySession", () => {
-	it.for<{ bindings: Record<string, Binding>; lazy: boolean }>([
-		{ bindings: { AI: { type: "ai" } }, lazy: true },
-		{ bindings: { AI: { type: "ai", remote: true } }, lazy: true },
-		{
-			bindings: {
-				VECTORS: { type: "vectorize", index_name: "search", remote: true },
-			},
-			lazy: true,
-		},
-		{
-			bindings: {
-				AI: { type: "ai" },
-				ORDERS: { type: "k2", stream: "orders" },
-			},
-			lazy: true,
-		},
-		{
-			bindings: {
-				AI: { type: "ai" },
-				KV: { type: "kv_namespace", id: "kv", remote: true },
-			},
-			lazy: false,
-		},
-	])(
-		"defers the connection only for remote-only resources (%j)",
-		async ({ bindings, lazy }, { expect }) => {
-			const startSession = vi
-				.fn<typeof startRemoteProxySession>()
-				.mockResolvedValue(createTestSession());
-			await maybeStartOrUpdateRemoteProxySession(
-				{ bindings },
-				undefined,
-				testAuth,
-				{ cliDisplayName: "Wrangler", logger: createTestLogger() },
-				startSession
-			);
-			expect(startSession).toHaveBeenCalledWith(
-				bindings,
-				expect.objectContaining({ lazy, auth: testAuth })
-			);
-		}
-	);
-
-	it("restarts when adding a local-capable remote binding requires an eager connection", async ({
-		expect,
-	}) => {
-		const startSession = vi
-			.fn<typeof startRemoteProxySession>()
-			.mockImplementation(async () => createTestSession());
-		const context: RemoteBindingsContext = {
-			cliDisplayName: "Wrangler",
-			logger: createTestLogger(),
-		};
-		const first = await maybeStartOrUpdateRemoteProxySession(
-			{ bindings: { AI: { type: "ai" } } },
-			undefined,
-			testAuth,
-			context,
-			startSession
-		);
-		const removed = await maybeStartOrUpdateRemoteProxySession(
-			{ bindings: {} },
-			first,
-			testAuth,
-			context,
-			startSession
-		);
-		expect(removed?.session).toBe(first?.session);
-		const next = await maybeStartOrUpdateRemoteProxySession(
-			{ bindings: { KV: { type: "kv_namespace", id: "kv", remote: true } } },
-			removed,
-			testAuth,
-			context,
-			startSession
-		);
-		expect(first?.session.dispose).toHaveBeenCalledOnce();
-		expect(next?.session).not.toBe(first?.session);
-		expect(startSession).toHaveBeenCalledTimes(2);
-		expect(startSession).toHaveBeenLastCalledWith(
-			expect.anything(),
-			expect.objectContaining({ lazy: false })
-		);
-	});
 	it.for([undefined, true])(
 		"selects K2 bindings for remote development with remote=%s",
 		(remote, { expect }) => {
@@ -274,6 +190,7 @@ describe("maybeStartOrUpdateRemoteProxySession", () => {
 					accountId: "account",
 					apiToken: { apiToken: "token" },
 				}),
+				key: "account",
 			},
 			{ cliDisplayName: "Wrangler", logger: createTestLogger() },
 			startSession
@@ -282,6 +199,285 @@ describe("maybeStartOrUpdateRemoteProxySession", () => {
 		expect(startSession).toHaveBeenCalledWith(
 			{ AI: { type: "ai", remote: true } },
 			expect.anything()
+		);
+	});
+
+	it("starts a session for a cloudflare.config.ts OIDC token binding only when it opts in", async ({
+		expect,
+	}) => {
+		const startSession = vi.fn<typeof startRemoteProxySession>(async () =>
+			createTestSession()
+		);
+		const auth = { hook: testAuth, key: "account" };
+		const context: RemoteBindingsContext = {
+			cliDisplayName: "cf",
+			logger: createTestLogger(),
+		};
+
+		// The binding is the only remote one, so it alone has to start the session
+		// that signs its tokens.
+		await maybeStartOrUpdateRemoteProxySession(
+			{
+				target: "cf",
+				env: {
+					AWS_TOKEN: {
+						type: "oidc-token",
+						audience: "sts.amazonaws.com",
+						dev: { remote: true },
+					},
+				},
+			},
+			undefined,
+			auth,
+			context,
+			startSession
+		);
+
+		expect(startSession).toHaveBeenCalledExactlyOnceWith(
+			{
+				AWS_TOKEN: {
+					type: "oidc_token",
+					audience: "sts.amazonaws.com",
+					alg: undefined,
+					remote: true,
+				},
+			},
+			expect.anything()
+		);
+
+		const withoutOptIn = await maybeStartOrUpdateRemoteProxySession(
+			{
+				target: "cf",
+				env: {
+					AWS_TOKEN: { type: "oidc-token", audience: "sts.amazonaws.com" },
+				},
+			},
+			undefined,
+			auth,
+			context,
+			startSession
+		);
+
+		expect(withoutOptIn).toBeNull();
+		expect(startSession).toHaveBeenCalledOnce();
+	});
+
+	it("starts a session for a cloudflare.config.ts federated credential binding only when it opts in", async ({
+		expect,
+	}) => {
+		const startSession = vi.fn<typeof startRemoteProxySession>(async () =>
+			createTestSession()
+		);
+		const auth = { hook: testAuth, key: "account" };
+		const context: RemoteBindingsContext = {
+			cliDisplayName: "cf",
+			logger: createTestLogger(),
+		};
+		const credential = {
+			type: "federated-credential",
+			provider: "aws",
+			roleArn: "arn:aws:iam::123456789012:role/orders-worker",
+			region: "eu-west-1",
+		} as const;
+
+		await maybeStartOrUpdateRemoteProxySession(
+			{
+				target: "cf",
+				env: { ORDERS_AWS: { ...credential, dev: { remote: true } } },
+			},
+			undefined,
+			auth,
+			context,
+			startSession
+		);
+
+		expect(startSession).toHaveBeenCalledExactlyOnceWith(
+			{
+				ORDERS_AWS: {
+					type: "federated_credential",
+					provider: "aws",
+					role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+					region: "eu-west-1",
+					audience: undefined,
+					remote: true,
+				},
+			},
+			expect.anything()
+		);
+
+		const withoutOptIn = await maybeStartOrUpdateRemoteProxySession(
+			{ target: "cf", env: { ORDERS_AWS: credential } },
+			undefined,
+			auth,
+			context,
+			startSession
+		);
+
+		expect(withoutOptIn).toBeNull();
+		expect(startSession).toHaveBeenCalledOnce();
+	});
+
+	it.for<{
+		name: string;
+		variable: string | undefined;
+		configured: "public" | "fedramp-high" | undefined;
+		region: string;
+	}>([
+		{
+			name: "public without a region",
+			variable: undefined,
+			configured: undefined,
+			region: "public",
+		},
+		{
+			name: "the configured region",
+			variable: undefined,
+			configured: "fedramp-high",
+			region: "fedramp_high",
+		},
+		{
+			name: "CLOUDFLARE_COMPLIANCE_REGION over the configured region",
+			variable: "public",
+			configured: "fedramp-high",
+			region: "public",
+		},
+	])(
+		"uses $name for a cloudflare.config.ts session and its credentials",
+		async ({ variable, configured, region }, { expect, onTestFinished }) => {
+			onTestFinished(() => {
+				vi.unstubAllEnvs();
+			});
+			vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", variable);
+			const startSession = vi.fn<typeof startRemoteProxySession>(async () =>
+				createTestSession()
+			);
+			const hook = vi.fn(testAuth);
+
+			const result = await maybeStartOrUpdateRemoteProxySession(
+				{
+					target: "cf",
+					env: { AI: { type: "ai", dev: { remote: true } } },
+					complianceRegion: configured,
+				},
+				undefined,
+				{ hook, key: "account" },
+				{ cliDisplayName: "cf", logger: createTestLogger() },
+				startSession
+			);
+
+			expect(startSession).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ complianceRegion: region })
+			);
+			expect(result?.complianceRegion).toBe(region);
+			// The session resolves its credentials through the hook it's given
+			const sessionAuth = startSession.mock.calls[0]?.[1].auth;
+			expect(typeof sessionAuth).toBe("function");
+			await (sessionAuth as () => Promise<unknown>)();
+			expect(hook).toHaveBeenCalledWith({ complianceRegion: region });
+		}
+	);
+
+	it("passes the configured region of a Wrangler configuration as is", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		// Wrangler's helpers resolve it, reporting an error when they differ
+		vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", "fedramp_high");
+		const startSession = vi.fn<typeof startRemoteProxySession>(async () =>
+			createTestSession()
+		);
+
+		await maybeStartOrUpdateRemoteProxySession(
+			{ bindings: { AI: { type: "ai", remote: true } } },
+			undefined,
+			testAuth,
+			{ cliDisplayName: "Wrangler", logger: createTestLogger() },
+			startSession
+		);
+
+		expect(startSession).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ complianceRegion: undefined, auth: testAuth })
+		);
+	});
+
+	it("doesn't read CLOUDFLARE_COMPLIANCE_REGION when no session is needed", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", "invalid");
+
+		await expect(
+			maybeStartOrUpdateRemoteProxySession(
+				{ target: "cf", env: { KV: { type: "kv", id: "local-only" } } },
+				undefined,
+				{ hook: testAuth, key: "account" },
+				{ cliDisplayName: "cf", logger: createTestLogger() },
+				vi.fn<typeof startRemoteProxySession>()
+			)
+		).resolves.toBeNull();
+	});
+
+	it("restarts a session when its compliance region changes", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		const startSession = vi.fn<typeof startRemoteProxySession>(async () =>
+			createTestSession()
+		);
+		const workerConfig = {
+			target: "cf" as const,
+			env: { AI: { type: "ai" as const, dev: { remote: true } } },
+			complianceRegion: "fedramp-high" as const,
+		};
+		const auth = { hook: testAuth, key: "account" };
+		const context: RemoteBindingsContext = {
+			cliDisplayName: "cf",
+			logger: createTestLogger(),
+		};
+
+		const first = await maybeStartOrUpdateRemoteProxySession(
+			workerConfig,
+			undefined,
+			auth,
+			context,
+			startSession
+		);
+		// The same effective region keeps the session
+		vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", "fedramp_high");
+		const second = await maybeStartOrUpdateRemoteProxySession(
+			workerConfig,
+			first,
+			auth,
+			context,
+			startSession
+		);
+		expect(second?.session).toBe(first?.session);
+
+		vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", "public");
+		const third = await maybeStartOrUpdateRemoteProxySession(
+			workerConfig,
+			second,
+			auth,
+			context,
+			startSession
+		);
+
+		expect(first?.session.dispose).toHaveBeenCalled();
+		expect(third?.session).not.toBe(first?.session);
+		expect(startSession).toHaveBeenLastCalledWith(
+			expect.anything(),
+			expect.objectContaining({ complianceRegion: "public" })
 		);
 	});
 
@@ -377,5 +573,130 @@ describe("maybeStartOrUpdateRemoteProxySession", () => {
 		);
 		expect(first?.session.dispose).toHaveBeenCalled();
 		expect(startSession).toHaveBeenCalledTimes(2);
+	});
+
+	it("keeps the session live when a key change fails, so a revert reuses it", async ({
+		expect,
+	}) => {
+		const original = createTestSession();
+		const startSession = vi
+			.fn<typeof startRemoteProxySession>()
+			.mockResolvedValueOnce(original)
+			.mockRejectedValueOnce(
+				new Error("Failed to start the remote proxy session.")
+			);
+		const workerConfig = {
+			bindings: {
+				KV: { type: "kv_namespace" as const, id: "kv", remote: true },
+			},
+		};
+		const context: RemoteBindingsContext = {
+			cliDisplayName: "Wrangler",
+			logger: createTestLogger(),
+		};
+
+		const started = await maybeStartOrUpdateRemoteProxySession(
+			workerConfig,
+			undefined,
+			{ hook: testAuth, key: "account-a" },
+			context,
+			startSession
+		);
+		expect(started?.session).toBe(original);
+
+		// Callers keep their session data when the call throws
+		await expect(
+			maybeStartOrUpdateRemoteProxySession(
+				workerConfig,
+				started,
+				{ hook: testAuth, key: "malformed-account" },
+				context,
+				startSession
+			)
+		).rejects.toThrow("Failed to start the remote proxy session.");
+		expect(original.dispose).not.toHaveBeenCalled();
+
+		const reverted = await maybeStartOrUpdateRemoteProxySession(
+			workerConfig,
+			started,
+			{ hook: testAuth, key: "account-a" },
+			context,
+			startSession
+		);
+		expect(reverted?.session).toBe(original);
+		expect(original.dispose).not.toHaveBeenCalled();
+		expect(original.updateBindings).not.toHaveBeenCalled();
+		expect(startSession).toHaveBeenCalledTimes(2);
+	});
+
+	it("disposes the replaced session once its replacement is ready", async ({
+		expect,
+	}) => {
+		const steps: string[] = [];
+		const previous = createTestSession();
+		previous.dispose.mockImplementation(async () => {
+			steps.push("dispose previous");
+		});
+		const startSession = vi.fn<typeof startRemoteProxySession>(async () => {
+			steps.push("start replacement");
+			return {
+				...createTestSession(),
+				ready: new Promise<void>((resolve) =>
+					setTimeout(() => {
+						steps.push("replacement ready");
+						resolve();
+					})
+				),
+			};
+		});
+		const remoteBindings = {
+			KV: { type: "kv_namespace" as const, id: "kv", remote: true },
+		};
+
+		const result = await maybeStartOrUpdateRemoteProxySession(
+			{ bindings: remoteBindings },
+			{ session: previous, remoteBindings, authKey: "account-a" },
+			{ hook: testAuth, key: "account-b" },
+			{ cliDisplayName: "Wrangler", logger: createTestLogger() },
+			startSession
+		);
+
+		expect(result?.session).not.toBe(previous);
+		expect(steps).toEqual([
+			"start replacement",
+			"replacement ready",
+			"dispose previous",
+		]);
+	});
+
+	it("returns the replacement when the replaced session fails to dispose", async ({
+		expect,
+	}) => {
+		const previous = createTestSession();
+		const disposeError = new Error("teardown failed");
+		previous.dispose.mockRejectedValue(disposeError);
+		const replacement = createTestSession();
+		const startSession = vi
+			.fn<typeof startRemoteProxySession>()
+			.mockResolvedValue(replacement);
+		const logger = createTestLogger();
+		const remoteBindings = {
+			KV: { type: "kv_namespace" as const, id: "kv", remote: true },
+		};
+
+		const result = await maybeStartOrUpdateRemoteProxySession(
+			{ bindings: remoteBindings },
+			{ session: previous, remoteBindings, authKey: "account-a" },
+			{ hook: testAuth, key: "account-b" },
+			{ cliDisplayName: "Wrangler", logger },
+			startSession
+		);
+
+		expect(result?.session).toBe(replacement);
+		expect(result?.authKey).toBe("account-b");
+		expect(logger.debug).toHaveBeenCalledWith(
+			expect.stringContaining("Failed to dispose"),
+			disposeError
+		);
 	});
 });

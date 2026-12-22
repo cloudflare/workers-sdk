@@ -24,7 +24,7 @@ describe("fetchWorkerConfig", () => {
 		if (resource.endsWith("/schedules")) {
 			return { schedules: [] };
 		}
-		return { script: hasScript ? {} : null };
+		return { default_environment: { script: hasScript ? {} : null } };
 	});
 
 	beforeEach(() => {
@@ -72,7 +72,6 @@ describe("fetchWorkerConfig", () => {
 			COMPLIANCE_REGION_CONFIG_UNKNOWN,
 			"account-id",
 			"worker-name",
-			"production",
 			testCase.fetchRoutes,
 			testCase.fetchCustomDomains
 		);
@@ -84,6 +83,9 @@ describe("fetchWorkerConfig", () => {
 		expect(
 			resources.some((resource) => resource.includes("/domains/records?"))
 		).toBe(testCase.fetchCustomDomains);
+		expect(
+			resources.some((resource) => resource.includes("environment="))
+		).toBe(false);
 	});
 
 	it("cannot download config for a Worker with no script", async ({
@@ -94,7 +96,6 @@ describe("fetchWorkerConfig", () => {
 			downloadWorkerConfig(
 				COMPLIANCE_REGION_CONFIG_UNKNOWN,
 				"worker-name",
-				"production",
 				"index.js",
 				"account-id",
 				false,

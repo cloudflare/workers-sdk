@@ -114,7 +114,9 @@ describe.runIf(isBuild)("Build Output Specification files", () => {
 		expect(Object.keys(config.manifest.modules)).toHaveLength(1);
 	});
 
-	test("emits source maps by default", ({ expect }) => {
+	test("emits source maps by default when observability is enabled", ({
+		expect,
+	}) => {
 		const configPath = path.join(getBuildOutputDir(), "worker.config.json");
 		const config = JSON.parse(fs.readFileSync(configPath, "utf-8")) as {
 			manifest: { mainModule: string };

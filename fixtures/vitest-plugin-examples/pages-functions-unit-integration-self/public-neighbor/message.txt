@@ -1,1 +1,0 @@
-A file outside the output directory.

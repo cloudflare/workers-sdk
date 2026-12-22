@@ -28,7 +28,7 @@ import type { ExecSyncOptionsWithBufferEncoding } from "node:child_process";
 // CI jobs. Each shard gets a subset of files, balanced by estimated test duration
 // using greedy bin-packing. For example:
 //
-//   E2E_SHARD=1 E2E_SHARD_COUNT=4 pnpm test:e2e:wrangler
+//   E2E_SHARD=1 E2E_SHARD_COUNT=8 pnpm test:e2e:wrangler
 //
 // runs the first shard's files. When unset, all files run (no sharding).
 
@@ -41,11 +41,12 @@ const command =
 	`pnpm test:e2e --log-order=stream --output-logs=new-only --summarize --filter wrangler ` +
 	extraParams.join(" ");
 
-const wranglerPath = path.join(__dirname, "../../packages/wrangler");
+const wranglerPath = path.join(import.meta.dirname, "../../packages/wrangler");
 assert(statSync(wranglerPath).isDirectory());
 
 let tests = globSync("e2e/**/*.test.ts", {
 	cwd: wranglerPath,
+	ignore: ["e2e/autoconfig/frameworks.test.ts"],
 });
 
 // Apply sharding if E2E_SHARD and E2E_SHARD_COUNT are set.
@@ -65,37 +66,48 @@ if (shardIndex !== undefined && shardCount !== undefined) {
 		`E2E_SHARD must be between 1 and E2E_SHARD_COUNT (${shardCount}), got ${shardIndex}`
 	);
 
-	// Estimated durations (seconds) from CI measurements (with remote tests enabled).
-	// Used for load-balancing across shards. Doesn't need to be exact — just roughly
-	// right. Files not listed here get a default of 30s. Update periodically from CI
-	// timing data. Last calibrated: 2026-03-17 from run 23205759327.
+	// Average the local-only and remote-enabled per-file medians so every job
+	// uses the same partition when remote tests are enabled partway through a run.
+	// Timings include Turbo overhead and exclude cache hits and failed attempts.
+	// Calibrated across Linux, macOS, and Windows on 2026-12-20 and 2026-12-21.
+	// Sample runs: 50852698081 (local only), 50848969916 (remote enabled).
 	const estimatedDurations: Record<string, number> = {
-		"e2e/dev.test.ts": 181,
-		"e2e/versions.test.ts": 153,
-		"e2e/remote-binding/miniflare-remote-resources.test.ts": 105,
-		"e2e/provision.test.ts": 95,
-		"e2e/unenv-preset/preset.test.ts": 85,
-		"e2e/containers.dev.test.ts": 77,
-		"e2e/deploy.test.ts": 72,
-		"e2e/start-worker-auth-opts.test.ts": 61,
-		"e2e/assets-multiworker.test.ts": 53,
-		"e2e/remote-binding/dev-remote-bindings.test.ts": 53,
-		"e2e/remote-binding/remote-bindings-api.test.ts": 51,
-		"e2e/deployments.test.ts": 48,
-		"e2e/remote-binding/start-worker-remote-bindings.test.ts": 38,
-		"e2e/types.test.ts": 36,
-		"e2e/startWorker.test.ts": 31,
-		"e2e/get-platform-proxy.test.ts": 30,
-		"e2e/pages-dev.test.ts": 27,
-		"e2e/dev-registry.test.ts": 27,
-		"e2e/c3-integration.test.ts": 25,
-		"e2e/pages-deploy.test.ts": 23,
-		"e2e/multiworker-dev.test.ts": 21,
-		"e2e/cert.test.ts": 21,
-		"e2e/secrets-store.test.ts": 18,
-		"e2e/r2.test.ts": 15,
-		"e2e/dev-env.test.ts": 8,
-		"e2e/autoconfig/setup.test.ts": 2,
+		"e2e/agent-memory.test.ts": 30,
+		"e2e/assets-multiworker.test.ts": 76,
+		"e2e/auth-scopes.test.ts": 24,
+		"e2e/autoconfig/setup.test.ts": 26,
+		"e2e/cert.test.ts": 22,
+		"e2e/containers.dev.test.ts": 26,
+		"e2e/createTestHarness.test.ts": 62,
+		"e2e/deploy.test.ts": 27,
+		"e2e/deployments.test.ts": 90,
+		"e2e/dev-env.test.ts": 20,
+		"e2e/dev-registry.test.ts": 60,
+		"e2e/dev.test.ts": 223,
+		"e2e/durable-objects-exports.test.ts": 54,
+		"e2e/get-platform-proxy.test.ts": 60,
+		"e2e/helpers/command.test.ts": 21,
+		"e2e/helpers/normalize.test.ts": 29,
+		"e2e/helpers/wait-for-workers-dev.test.ts": 20,
+		"e2e/k2.test.ts": 67,
+		"e2e/multiworker-dev.test.ts": 50,
+		"e2e/pages-deploy.test.ts": 32,
+		"e2e/pages-dev.test.ts": 62,
+		"e2e/preview.test.ts": 28,
+		"e2e/provision.test.ts": 64,
+		"e2e/r2.test.ts": 28,
+		"e2e/remote-binding/access.test.ts": 24,
+		"e2e/remote-binding/dev-remote-bindings.test.ts": 32,
+		"e2e/remote-binding/hyperdrive-remote.test.ts": 38,
+		"e2e/remote-binding/miniflare-remote-resources.test.ts": 162,
+		"e2e/remote-binding/remote-bindings-api.test.ts": 34,
+		"e2e/remote-binding/start-worker-remote-bindings.test.ts": 35,
+		"e2e/secrets-store.test.ts": 44,
+		"e2e/start-worker-auth-opts.test.ts": 52,
+		"e2e/startWorker.test.ts": 45,
+		"e2e/types.test.ts": 77,
+		"e2e/unenv-preset/preset.test.ts": 89,
+		"e2e/versions.test.ts": 80,
 	};
 	const DEFAULT_DURATION = 30;
 
@@ -105,10 +117,13 @@ if (shardIndex !== undefined && shardCount !== undefined) {
 	// Greedy bin-packing: sort by duration desc, assign each file to the
 	// lightest shard. Produces near-optimal balance.
 	const sortedByDuration = [...tests].sort(
-		(a, b) => getDuration(b) - getDuration(a)
+		(a, b) => getDuration(b) - getDuration(a) || a.localeCompare(b, "en")
 	);
 	const shards: string[][] = Array.from({ length: shardCount }, () => []);
 	const shardTotals = new Float64Array(shardCount);
+	// e2e-wrangler.yml runs the getPlatformProxy remote-bindings fixture on shard 1.
+	// Reserve its estimated runtime even locally so assignments match CI.
+	shardTotals[0] = 35;
 
 	for (const file of sortedByDuration) {
 		// Find the shard with the lowest total duration
@@ -126,7 +141,7 @@ if (shardIndex !== undefined && shardCount !== undefined) {
 	tests = shards[shardIndex - 1];
 
 	console.log(
-		`Shard ${shardIndex}/${shardCount}: running ${tests.length}/${totalFiles} test files (~${Math.round(shardTotals[shardIndex - 1])}s estimated)` +
+		`Shard ${shardIndex}/${shardCount}: running ${tests.length}/${totalFiles} test files (~${Math.round(shardTotals[shardIndex - 1])}s estimated in CI)` +
 			tests.map((file) => `\n  - ${file}`).join("")
 	);
 

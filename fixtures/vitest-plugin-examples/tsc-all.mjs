@@ -16,17 +16,25 @@ async function* walkTsConfigs(rootPath) {
 	}
 }
 
-assert(
-	process.env.PATH?.includes(path.join(__dirname, "node_modules/.bin")),
-	"Expected `tsc-all.mjs` to be run with `pnpm check:type`"
-);
-
+const tsconfigPaths = [];
 for await (const tsconfigPath of walkTsConfigs(__dirname)) {
-	console.log(`Checking ${path.relative(__dirname, tsconfigPath)}...`);
-	const result = childProcess.spawnSync("tsc", ["-p", tsconfigPath], {
-		stdio: "inherit",
-		cwd: __dirname,
-		shell: true,
-	});
-	if (result.status !== 0) process.exitCode = 1;
+	tsconfigPaths.push(path.relative(__dirname, tsconfigPath));
+}
+
+// `--list` prints the projects for the repository-wide type check, which checks
+// them together with every other package's projects.
+if (process.argv.includes("--list")) {
+	console.log(tsconfigPaths.join("\n"));
+} else {
+	assert(
+		process.env.PATH?.includes(path.join(__dirname, "node_modules/.bin")),
+		"Expected `tsc-all.mjs` to be run with `pnpm check:type`"
+	);
+	// tsrs spreads the projects across cores itself.
+	const result = childProcess.spawnSync(
+		"tsrs",
+		["-b", "--noEmit", ...tsconfigPaths],
+		{ cwd: __dirname, shell: true, stdio: "inherit" }
+	);
+	process.exitCode = result.status ?? 1;
 }

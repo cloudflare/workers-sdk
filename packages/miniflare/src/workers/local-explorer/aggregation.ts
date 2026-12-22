@@ -93,12 +93,13 @@ export async function getPeerUrlsIfAggregating(
 
 export function getPeerEntrypoint(
 	peerDebugPortAddress: string,
-	service: string
+	service: string,
+	entrypoint?: string
 ): Fetcher {
 	const client = (env as AppContext["env"]).DEV_REGISTRY_DEBUG_PORT.connect(
 		peerDebugPortAddress
 	);
-	return client.getEntrypoint(service);
+	return client.getEntrypoint(service, entrypoint);
 }
 
 /**

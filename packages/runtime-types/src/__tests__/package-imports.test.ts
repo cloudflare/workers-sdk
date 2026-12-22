@@ -18,10 +18,11 @@ it.skipIf(typeof module.registerHooks !== "function")(
 				return nextResolve(specifier, context);
 			},
 		});
-		const { getRuntimeHeader, generateRuntimeTypes, RUNTIME_HEADER_COMMENT_PREFIX, RUNTIME_TYPES_MARKER } = await import("@cloudflare/runtime-types");
+		const { appendRuntimeTypes, getRuntimeHeader, generateRuntimeTypes, RUNTIME_HEADER_COMMENT_PREFIX, RUNTIME_TYPES_MARKER } = await import("@cloudflare/runtime-types");
 		assert.equal(getRuntimeHeader("test-version", "2024-11-06"), RUNTIME_HEADER_COMMENT_PREFIX + "test-version 2024-11-06");
 		assert.equal(RUNTIME_TYPES_MARKER, "// Begin runtime types");
 		await assert.rejects(generateRuntimeTypes({ compatibilityDate: "2024-11-06" }), /Unexpected runtime import: workerd/);
+		await assert.rejects(appendRuntimeTypes("", { compatibilityDate: "2024-11-06" }), /Unexpected runtime import: workerd/);
 		console.log("ok");
 	`;
 		const output = execFileSync(

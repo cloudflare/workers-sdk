@@ -1,6 +1,6 @@
 import { connect } from "@cloudflare/puppeteer";
 import { Response } from "../../../http";
-import { launchBrowser } from "../index";
+import { launchBrowser } from "../launch";
 import { closeBrowserProcess } from "../process";
 import {
 	accessibilityTree,

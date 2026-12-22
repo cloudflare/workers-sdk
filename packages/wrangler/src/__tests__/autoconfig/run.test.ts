@@ -14,9 +14,11 @@ import {
 	runInTempDir,
 	writeWranglerConfig,
 } from "@cloudflare/workers-utils/test-helpers";
+import prompts from "prompts";
 import { afterEach, beforeEach, describe, it, vi } from "vitest";
 import { createWranglerAutoConfigContext } from "../../autoconfig-context";
 import * as format from "../../deployment-bundle/guess-worker-format";
+import * as bundle from "../../deployment-bundle/maybe-build-worker";
 import { clearOutputFilePath } from "../../output";
 import { mockAccountId, mockApiToken } from "../helpers/mock-account-id";
 import { mockConsoleMethods } from "../helpers/mock-console";
@@ -45,8 +47,7 @@ import type { MockInstance } from "vitest";
 class MockStaticFramework extends Framework {
 	configure({ outputDir }: ConfigurationOptions): ConfigurationResults {
 		return {
-			workerConfig: {},
-			buildConfig: { assetsDirectory: outputDir },
+			assets: { directory: outputDir },
 		};
 	}
 }
@@ -58,7 +59,7 @@ class MockStaticFramework extends Framework {
  */
 class MockAstroFramework extends Framework {
 	async configure(): Promise<ConfigurationResults> {
-		return { workerConfig: {}, buildConfig: { assetsDirectory: "dist" } };
+		return { assets: { directory: "dist" } };
 	}
 }
 
@@ -215,6 +216,7 @@ describe("autoconfig (deploy)", () => {
 
 		expect(getDetailsSpy).toHaveBeenCalled();
 		expect(runSpy).not.toHaveBeenCalled();
+		expect(std.out).not.toContain("usage charges may apply");
 	});
 
 	it("should warn and prompt when Pages project is detected", async ({
@@ -228,7 +230,7 @@ describe("autoconfig (deploy)", () => {
 				framework: {
 					id: "cloudflare-pages",
 					name: "Cloudflare Pages",
-					configure: async () => ({ workerConfig: {} }),
+					configure: async () => ({}),
 					isConfigured: () => false,
 				} as unknown as Framework,
 				outputDir: "public",
@@ -265,6 +267,84 @@ describe("autoconfig (deploy)", () => {
 			context = createWranglerAutoConfigContext();
 		});
 
+		it("logs the sampling notice once during Workers Builds without prompting or changing structured output", async ({
+			expect,
+		}) => {
+			setIsTTY(false);
+			await writeFile(
+				"server.js",
+				"export default { fetch() { return new Response(); } };"
+			);
+			vi.spyOn(autoconfig, "getDetailsForAutoConfig").mockResolvedValueOnce({
+				configured: false,
+				projectPath: process.cwd(),
+				workerName: "my-worker",
+				outputDir: "dist",
+				packageManager: NpmPackageManager,
+				framework: new MockFixedConfigFramework({
+					entrypoint: "./server.js",
+				}),
+			});
+			// Exercise the real deploy handler, including config reload, but stop before upload.
+			vi.spyOn(bundle, "buildWorker").mockRejectedValueOnce(
+				new Error("Stopped before upload")
+			);
+			await expect(
+				runWrangler("deploy", {
+					WORKERS_CI: "1",
+					WRANGLER_OUTPUT_FILE_PATH: "output.jsonl",
+				})
+			).rejects.toThrow("Stopped before upload");
+
+			expect(prompts).not.toHaveBeenCalled();
+			expect(std.out.match(/5% of requests on average/g)).toHaveLength(1);
+			expect(std.out).toContain("usage charges may apply");
+			const output = readFileSync("output.jsonl");
+			expect(output).not.toContain("usage charges may apply");
+			expect(
+				output
+					.trim()
+					.split("\n")
+					.map((line) => JSON.parse(line))
+			).toContainEqual(
+				expect.objectContaining({
+					type: "autoconfig",
+					command: "deploy",
+				})
+			);
+		});
+
+		it("deploys generated config without bundling when a referenced source map is missing", async ({
+			expect,
+		}) => {
+			await writeFile(
+				"server.js",
+				'export default { fetch() { return new Response("hello"); } }\n//# sourceMappingURL=missing.js.map'
+			);
+			await autoconfig.runAutoConfig(
+				{
+					projectPath: process.cwd(),
+					workerName: "my-worker",
+					configured: false,
+					outputDir: "dist",
+					framework: new MockFixedConfigFramework({
+						entrypoint: "./server.js",
+					}),
+					packageManager: NpmPackageManager,
+				},
+				{
+					target: "wrangler",
+					context,
+					skipConfirmations: true,
+					runBuild: false,
+					enableTargetCliInstallation: false,
+				}
+			);
+
+			await runWrangler("deploy --no-bundle --dry-run");
+			expect(std.out).toContain("--dry-run: exiting now.");
+		});
+
 		it("happy path", async ({ expect }) => {
 			await writeFile(
 				"package.json",
@@ -284,8 +364,7 @@ describe("autoconfig (deploy)", () => {
 			const configureSpy = vi.fn(
 				async ({ outputDir }) =>
 					({
-						workerConfig: {},
-						buildConfig: { assetsDirectory: outputDir },
+						assets: { directory: outputDir },
 					}) satisfies ReturnType<Framework["configure"]>
 			);
 			await autoconfig.runAutoConfig(
@@ -897,8 +976,8 @@ describe("autoconfig (deploy)", () => {
 					configured: false,
 					outputDir: ".",
 					framework: new MockFixedConfigFramework({
-						workerConfig: { entrypoint: "./.output/server/index.mjs" },
-						buildConfig: { assetsDirectory: "./.output/public/" },
+						entrypoint: "./.output/server/index.mjs",
+						assets: { directory: "./.output/public/" },
 					}),
 					packageManager: NpmPackageManager,
 				},
@@ -928,8 +1007,7 @@ describe("autoconfig (deploy)", () => {
 					configured: false,
 					outputDir: "public",
 					framework: new MockFixedConfigFramework({
-						workerConfig: {},
-						buildConfig: { assetsDirectory: "./" },
+						assets: { directory: "./" },
 					}),
 					packageManager: NpmPackageManager,
 				},
@@ -959,8 +1037,8 @@ describe("autoconfig (deploy)", () => {
 					configured: false,
 					outputDir: ".",
 					framework: new MockFixedConfigFramework({
-						workerConfig: { entrypoint: "./_worker.js/index.js" },
-						buildConfig: { assetsDirectory: "." },
+						entrypoint: "./_worker.js/index.js",
+						assets: { directory: "." },
 					}),
 					packageManager: NpmPackageManager,
 				},
@@ -1015,7 +1093,7 @@ describe("autoconfig (deploy)", () => {
 						framework: {
 							id: "cloudflare-pages",
 							name: "Cloudflare Pages",
-							configure: async () => ({ workerConfig: {} }),
+							configure: async () => ({}),
 							isConfigured: () => false,
 						} as unknown as Framework,
 						workerName: "my-worker",
@@ -1045,7 +1123,7 @@ describe("autoconfig (deploy)", () => {
 						framework: {
 							id: "hono",
 							name: "Hono",
-							configure: async () => ({ workerConfig: {} }),
+							configure: async () => ({}),
 							isConfigured: () => false,
 						} as unknown as Framework,
 						workerName: "my-worker",
@@ -1089,8 +1167,7 @@ describe("autoconfig (deploy)", () => {
 							id: "static",
 							name: "Static",
 							configure: async () => ({
-								workerConfig: {},
-								buildConfig: { assetsDirectory: "dist" },
+								assets: { directory: "dist" },
 							}),
 							isConfigured: () => false,
 						} as unknown as Framework,
@@ -1126,10 +1203,8 @@ describe("autoconfig (deploy)", () => {
 							id: "static",
 							name: "Static",
 							configure: async () => ({
-								workerConfig: {
-									compatibilityFlags: ["global_fetch_strictly_public"],
-								},
-								buildConfig: { assetsDirectory: "dist" },
+								compatibilityFlags: ["global_fetch_strictly_public"],
+								assets: { directory: "dist" },
 							}),
 							isConfigured: () => false,
 						} as unknown as Framework,
@@ -1169,10 +1244,8 @@ describe("autoconfig (deploy)", () => {
 							id: "static",
 							name: "Static",
 							configure: async () => ({
-								workerConfig: {
-									compatibilityFlags: ["nodejs_compat"],
-								},
-								buildConfig: { assetsDirectory: "dist" },
+								compatibilityFlags: ["nodejs_compat"],
+								assets: { directory: "dist" },
 							}),
 							isConfigured: () => false,
 						} as unknown as Framework,
@@ -1207,10 +1280,8 @@ describe("autoconfig (deploy)", () => {
 							id: "static",
 							name: "Nodejs Als Framework",
 							configure: async () => ({
-								workerConfig: {
-									compatibilityFlags: ["nodejs_als", "some_other_flag"],
-								},
-								buildConfig: { assetsDirectory: "dist" },
+								compatibilityFlags: ["nodejs_als", "some_other_flag"],
+								assets: { directory: "dist" },
 							}),
 							isConfigured: () => false,
 						} as unknown as Framework,
@@ -1250,8 +1321,7 @@ describe("autoconfig (deploy)", () => {
 			vi.spyOn(framework, "configure").mockImplementation(async () => {
 				callOrder.push("configure");
 				return {
-					workerConfig: {},
-					buildConfig: { assetsDirectory: "dist" },
+					assets: { directory: "dist" },
 				};
 			});
 

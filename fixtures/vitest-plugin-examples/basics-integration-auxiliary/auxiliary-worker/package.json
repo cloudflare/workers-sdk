@@ -1,0 +1,10 @@
+{
+	"name": "@fixture/vitest-plugin-examples-basics-integration-auxiliary-worker",
+	"private": true,
+	"type": "module",
+	"devDependencies": {
+		"@cloudflare/vite-plugin": "workspace:*",
+		"cf": "catalog:default",
+		"vite": "catalog:default"
+	}
+}

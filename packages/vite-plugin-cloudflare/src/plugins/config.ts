@@ -1,8 +1,5 @@
-import { existsSync } from "node:fs";
 import * as path from "node:path";
 import {
-	cleanBuildOutputDir,
-	getContainersDir,
 	getWorkerAssetsDir,
 	getWorkerBundleDir,
 } from "@cloudflare/build-output-utils";
@@ -17,7 +14,7 @@ import {
 	type AssetsOnlyResolvedConfig,
 	type WorkersResolvedConfig,
 } from "../plugin-config";
-import { createPlugin, getOutputDirectory } from "../utils";
+import { createPlugin, getOutputDirectory, isRolldown } from "../utils";
 import { validateWorkerEnvironmentOptions } from "../vite-config";
 import { getServerWatchConfig } from "./cloudflare-watch-ignore";
 import type { PluginContext } from "../context";
@@ -101,6 +98,18 @@ export const configPlugin = createPlugin("config", (ctx) => {
 				return;
 			}
 
+			// Checked here so that the build fails before it deletes the previous Build Output
+			if (
+				resolvedViteConfig.command === "build" &&
+				Object.values(resolvedViteConfig.environments).some(
+					(environment) => environment.build.watch
+				)
+			) {
+				throw new Error(
+					"`vite build --watch` isn't supported by `@cloudflare/vite-plugin` yet, because rebuilds can't keep the Build Output in sync. Use `vite dev`, or rerun `vite build`."
+				);
+			}
+
 			validateWorkerEnvironmentOptions(
 				ctx.resolvedPluginConfig,
 				ctx.resolvedViteConfig
@@ -112,19 +121,30 @@ export const configPlugin = createPlugin("config", (ctx) => {
 				environmentNameToWorkerMap,
 				environmentNameToChildEnvironmentNamesMap,
 			} = ctx.resolvedPluginConfig;
-			applyWorkerEsbuildSupported(resolvedViteConfig, [
+			const workerEnvironmentNames = [
 				...environmentNameToWorkerMap.keys(),
 				...[...environmentNameToChildEnvironmentNamesMap.values()].flat(),
-			]);
+			];
+			applyWorkerEsbuildSupported(resolvedViteConfig, workerEnvironmentNames);
 
-			if (ctx.resolvedViteConfig.command === "build") {
-				// Checked before cleaning, so that a project with no Containers, now
-				// or in the output being replaced, does not run Docker to look for
-				// stale image tags at the end of the build.
-				if (existsSync(getContainersDir(ctx.resolvedViteConfig.root))) {
-					ctx.setPreviousOutputHadContainers();
+			for (const environmentName of workerEnvironmentNames) {
+				const environment = resolvedViteConfig.environments[environmentName];
+				if (!environment) {
+					continue;
 				}
-				await cleanBuildOutputDir(ctx.resolvedViteConfig.root);
+
+				const { optimizeDeps, resolve } = environment;
+				const options = isRolldown
+					? ((optimizeDeps.rolldownOptions ??= {}).resolve ??= {})
+					: // eslint-disable-next-line @typescript-eslint/no-deprecated -- Vite 7 pre-bundles with esbuild, which reads entry fields from esbuildOptions.
+						(optimizeDeps.esbuildOptions ??= {});
+
+				if (options.mainFields === undefined) {
+					const { mainFields } = resolve;
+					options.mainFields = mainFields.includes("main")
+						? [...mainFields]
+						: [...mainFields, "main"];
+				}
 			}
 		},
 	};

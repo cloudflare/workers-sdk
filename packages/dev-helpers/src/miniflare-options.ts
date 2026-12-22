@@ -2,6 +2,7 @@ import assert from "node:assert";
 import path from "node:path";
 import { createContainerDevPlan } from "@cloudflare/containers-shared";
 import {
+	getHostnameFromRoute,
 	getWranglerHiddenDirPath,
 	getZoneFromRoute,
 	UserError,
@@ -332,6 +333,8 @@ type WorkerOptionsBindings = Pick<
 	| "aiSearchNamespaces"
 	| "aiSearchInstances"
 	| "agentMemory"
+	| "oidcTokens"
+	| "federatedCredentials"
 	| "analyticsSql"
 	| "textBlobBindings"
 	| "dataBlobBindings"
@@ -369,6 +372,7 @@ type WorkerOptionsBindings = Pick<
 	| "unsafeBindings"
 	| "additionalUnboundDurableObjects"
 	| "media"
+	| "otlp"
 	| "versionMetadata"
 	| "stream"
 >;
@@ -463,9 +467,15 @@ export function buildMiniflareBindingOptions(
 	);
 	const aiSearchInstanceBindings = extractBindingsOfType("ai_search", bindings);
 	const agentMemoryBindings = extractBindingsOfType("agent_memory", bindings);
+	const oidcTokenBindings = extractBindingsOfType("oidc_token", bindings);
+	const federatedCredentialBindings = extractBindingsOfType(
+		"federated_credential",
+		bindings
+	);
 	const analyticsSqlBindings = extractBindingsOfType("analytics", bindings);
 	const imagesBindings = extractBindingsOfType("images", bindings);
 	const mediaBindings = extractBindingsOfType("media", bindings);
+	const otlpBindings = extractBindingsOfType("otlp", bindings);
 	const browserBindings = extractBindingsOfType("browser", bindings);
 	const versionMetadataBindings = extractBindingsOfType(
 		"version_metadata",
@@ -601,12 +611,28 @@ export function buildMiniflareBindingOptions(
 		validateBindingRemoteSetting("agent_memory", memory.remote, logger.warn);
 	}
 
+	for (const token of oidcTokenBindings) {
+		validateBindingRemoteSetting("oidc_token", token.remote, logger.warn);
+	}
+
+	for (const credential of federatedCredentialBindings) {
+		validateBindingRemoteSetting(
+			"federated_credential",
+			credential.remote,
+			logger.warn
+		);
+	}
+
 	for (const analytics of analyticsSqlBindings) {
 		validateBindingRemoteSetting("analytics", analytics.remote, logger.warn);
 	}
 
 	for (const media of mediaBindings) {
 		validateBindingRemoteSetting("media", media.remote, logger.warn);
+	}
+
+	for (const otlp of otlpBindings) {
+		validateBindingRemoteSetting("otlp", otlp.remote, logger.warn);
 	}
 
 	for (const artifact of artifactsBindings) {
@@ -753,6 +779,37 @@ export function buildMiniflareBindingOptions(
 					remoteProxyConnectionString,
 				},
 			])
+		),
+
+		// There's no local signer: only `remote: true` reaches one, as worker:<tag>:dev.
+		oidcTokens: Object.fromEntries(
+			oidcTokenBindings.map((token) => [
+				token.binding,
+				{
+					audience: token.audience,
+					alg: token.alg,
+					remoteProxyConnectionString:
+						token.remote && remoteProxyConnectionString
+							? remoteProxyConnectionString
+							: undefined,
+				},
+			])
+		),
+
+		// They exchange an OIDC token, so the same holds: only `remote: true` gets credentials.
+		federatedCredentials: Object.fromEntries(
+			federatedCredentialBindings.map(
+				({ binding, type: _type, remote, ...credential }) => [
+					binding,
+					{
+						...credential,
+						remoteProxyConnectionString:
+							remote && remoteProxyConnectionString
+								? remoteProxyConnectionString
+								: undefined,
+					},
+				]
+			)
 		),
 
 		analyticsSql:
@@ -923,6 +980,18 @@ export function buildMiniflareBindingOptions(
 				? {
 						binding: mediaBindings[0].binding,
 						remoteProxyConnectionString,
+					}
+				: undefined,
+		otlp:
+			otlpBindings.length > 0
+				? {
+						binding: otlpBindings[0].binding,
+						remoteProxyConnectionString: resolveBindingRemote(
+							"otlp",
+							otlpBindings[0].remote
+						)
+							? remoteProxyConnectionString
+							: undefined,
 					}
 				: undefined,
 		browserRendering:
@@ -1282,6 +1351,21 @@ export function getZoneFromConfig(config: Config): string | undefined {
 	return undefined;
 }
 
+/**
+ * Gets the hostname of a normalized Wrangler config's first route. Miniflare
+ * checks same-host `/cdn-cgi/image/` sources against `allowed_origins` as if
+ * they came from it.
+ *
+ * @param config The Wrangler config.
+ * @returns The hostname, if the Worker has a route with one.
+ */
+export function getRouteHostnameFromConfig(config: Config): string | undefined {
+	const firstRoute = config.route ?? config.routes?.[0];
+	return firstRoute === undefined
+		? undefined
+		: getHostnameFromRoute(firstRoute);
+}
+
 export type SourcelessWorkerOptions = Omit<
 	V4WorkerOptions,
 	"script" | "scriptPath" | "modules" | "modulesRoot"
@@ -1343,6 +1427,7 @@ export function getMiniflareWorkerOptions(
 				exports: config.exports,
 				containerBuildId: options?.containerBuildId,
 				configPath: config.configPath,
+				complianceConfig: config,
 			})
 		: undefined;
 	const bindings = getBindings(
@@ -1408,7 +1493,11 @@ export function getMiniflareWorkerOptions(
 		compatibilityFlags: config.compatibility_flags,
 		modulesRules,
 		zone: getZoneFromConfig(config),
+		routeHostname: getRouteHostnameFromConfig(config),
 		access: config.access?.dev,
+		imageUrlTransformations: buildImageUrlTransformationsOptions(
+			config.images?.url_transformations
+		),
 		connectHandlers: config.connect.map((handler) => ({
 			protocol: handler.protocol,
 			port: handler.port,
@@ -1502,4 +1591,23 @@ function assignWorkflowEvents(
 		}
 	}
 	return assignment;
+}
+
+/**
+ * Converts the Wrangler `images.url_transformations` config to Miniflare's
+ * `imageUrlTransformations` option.
+ *
+ * @param urlTransformations The Wrangler `images.url_transformations` config.
+ * @returns The Miniflare option, or `undefined` if not configured.
+ */
+export function buildImageUrlTransformationsOptions(
+	urlTransformations: NonNullable<Config["images"]>["url_transformations"]
+): V4WorkerOptions["imageUrlTransformations"] {
+	if (urlTransformations === undefined) {
+		return undefined;
+	}
+	return {
+		enabled: urlTransformations.enabled,
+		allowedOrigins: urlTransformations.allowed_origins,
+	};
 }

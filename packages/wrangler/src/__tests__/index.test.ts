@@ -66,7 +66,7 @@ describe("wrangler", () => {
 				  wrangler dev [script]           👂 Start a local server for developing your Worker
 				  wrangler dispatch-namespace     🏗️ Manage dispatch namespaces
 				  wrangler flagship               🚩 Manage Flagship apps and feature flags [open beta]
-				  wrangler init [name]            📥 Initialize a basic Worker
+				  wrangler init [name]            📥 Download an existing Worker for local development
 				  wrangler pages                  ⚡️ Configure Cloudflare Pages
 				  wrangler preview [script]       👀 Create a Preview deployment of the current Worker [open beta]
 				  wrangler queues                 📬 Manage Workers Queues
@@ -168,7 +168,7 @@ describe("wrangler", () => {
 				  wrangler dev [script]           👂 Start a local server for developing your Worker
 				  wrangler dispatch-namespace     🏗️ Manage dispatch namespaces
 				  wrangler flagship               🚩 Manage Flagship apps and feature flags [open beta]
-				  wrangler init [name]            📥 Initialize a basic Worker
+				  wrangler init [name]            📥 Download an existing Worker for local development
 				  wrangler pages                  ⚡️ Configure Cloudflare Pages
 				  wrangler preview [script]       👀 Create a Preview deployment of the current Worker [open beta]
 				  wrangler queues                 📬 Manage Workers Queues

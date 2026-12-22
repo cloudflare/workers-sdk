@@ -9,6 +9,7 @@ const VERSION = 1;
 export enum EntrypointType {
 	Outer = 0,
 	Inner = 1,
+	Native = 2,
 }
 
 export type ServedBy =

@@ -1,5 +1,367 @@
 # create-cloudflare
 
+## 2.76.4
+
+### Patch Changes
+
+- [#17768](https://github.com/cloudflare/workers-sdk/pull/17768) [`fa8573c`](https://github.com/cloudflare/workers-sdk/commit/fa8573c1ed8f0da139acdbdd538edccf4b39673f) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency      | From   | To     |
+  | --------------- | ------ | ------ |
+  | create-next-app | 16.5.1 | 16.5.3 |
+
+- [#17769](https://github.com/cloudflare/workers-sdk/pull/17769) [`14e3095`](https://github.com/cloudflare/workers-sdk/commit/14e30958f3717730a905da7a2e5ef58023fae340) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency  | From    | To      |
+  | ----------- | ------- | ------- |
+  | create-vike | 0.0.701 | 0.0.702 |
+
+- [#17770](https://github.com/cloudflare/workers-sdk/pull/17770) [`314572b`](https://github.com/cloudflare/workers-sdk/commit/314572b00f122d339cfcd0b3d934fed7eeab71ed) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency  | From  | To    |
+  | ----------- | ----- | ----- |
+  | create-vite | 9.4.0 | 9.4.1 |
+
+- [#17771](https://github.com/cloudflare/workers-sdk/pull/17771) [`d481175`](https://github.com/cloudflare/workers-sdk/commit/d4811751cb2f365928e7e04fd8c03cf006d0d3dd) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency | From   | To     |
+  | ---------- | ------ | ------ |
+  | sv         | 1.10.0 | 1.11.0 |
+
+- [#17772](https://github.com/cloudflare/workers-sdk/pull/17772) [`c45ba6b`](https://github.com/cloudflare/workers-sdk/commit/c45ba6b441218ef684f62c5412dd470cb2b3dd7c) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency      | From   | To     |
+  | --------------- | ------ | ------ |
+  | @angular/create | 22.3.1 | 22.3.2 |
+
+- [#17773](https://github.com/cloudflare/workers-sdk/pull/17773) [`41a9bb5`](https://github.com/cloudflare/workers-sdk/commit/41a9bb5c95cc238e0c332d069b921a160892f577) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency  | From                | To                  |
+  | ----------- | ------------------- | ------------------- |
+  | create-waku | 0.13.0-1.0.0-rc.6-0 | 0.13.0-1.0.0-rc.7-0 |
+
+- [#17774](https://github.com/cloudflare/workers-sdk/pull/17774) [`14424bf`](https://github.com/cloudflare/workers-sdk/commit/14424bf964cce8a2259ec0fa2b14a11e1d1fd579) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency          | From  | To    |
+  | ------------------- | ----- | ----- |
+  | create-react-router | 8.5.4 | 8.5.5 |
+
+- [#17775](https://github.com/cloudflare/workers-sdk/pull/17775) [`1be39f6`](https://github.com/cloudflare/workers-sdk/commit/1be39f62a00c115e09e191a726a7e8d4a01e8f2e) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency    | From  | To    |
+  | ------------- | ----- | ----- |
+  | create-analog | 3.1.0 | 3.2.0 |
+
+- [#17776](https://github.com/cloudflare/workers-sdk/pull/17776) [`1fbc4d5`](https://github.com/cloudflare/workers-sdk/commit/1fbc4d52e1bdce42ee64770f4583af05b3f5cbc4) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency | From  | To    |
+  | ---------- | ----- | ----- |
+  | nuxi       | 4.1.1 | 4.2.0 |
+
+- [#17756](https://github.com/cloudflare/workers-sdk/pull/17756) [`126e855`](https://github.com/cloudflare/workers-sdk/commit/126e8554eb6b362a944e36e64e6f59604316cb4b) Thanks [@hyfdev](https://github.com/hyfdev)! - Generate the TanStack Start route tree in the standard setup flow
+  
+  Run the starter's route generation script after installing dependencies so the first TypeScript check can resolve the route tree.
+
+- [#17786](https://github.com/cloudflare/workers-sdk/pull/17786) [`3bdbd5a`](https://github.com/cloudflare/workers-sdk/commit/3bdbd5ad0e7918c0761dab8abec2fe9f8687bf3a) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-17
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+## 2.76.3
+
+### Patch Changes
+
+- [#17661](https://github.com/cloudflare/workers-sdk/pull/17661) [`4b4d0a7`](https://github.com/cloudflare/workers-sdk/commit/4b4d0a7a982c1fc38117d27ec887455faee5a4fb) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-14
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17722](https://github.com/cloudflare/workers-sdk/pull/17722) [`11d699e`](https://github.com/cloudflare/workers-sdk/commit/11d699eaec491c69e668bee768968675916a812f) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-16
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+## 2.76.2
+
+### Patch Changes
+
+- [#17697](https://github.com/cloudflare/workers-sdk/pull/17697) [`fceee4c`](https://github.com/cloudflare/workers-sdk/commit/fceee4cdb9a62e7222e631f5210f338bd2d6e676) Thanks [@hyfdev](https://github.com/hyfdev)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency  | From                    | To                  |
+  | ----------- | ----------------------- | ------------------- |
+  | create-waku | 0.12.5-1.0.0-alpha.10-0 | 0.13.0-1.0.0-rc.6-0 |
+
+## 2.76.1
+
+### Patch Changes
+
+- [#17636](https://github.com/cloudflare/workers-sdk/pull/17636) [`24e42ad`](https://github.com/cloudflare/workers-sdk/commit/24e42adc9cdc4eb5db80251f20bb1b8874ae1ea8) Thanks [@petebacondarwin](https://github.com/petebacondarwin)! - Fix deployment and type generation scripts for Astro Workers projects that use the Cloudflare CLI
+  
+  C3 now generates `cf deploy` and `cf workers types` scripts for Astro projects with `cloudflare.config.ts`. These projects no longer try to use Wrangler without a Wrangler configuration file. Astro projects that still use a Wrangler configuration keep their existing scripts.
+
+- [#17618](https://github.com/cloudflare/workers-sdk/pull/17618) [`8ab7937`](https://github.com/cloudflare/workers-sdk/commit/8ab7937792ed66e2454041172db90f0775c439c4) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency  | From   | To     |
+  | ----------- | ------ | ------ |
+  | create-qwik | 1.20.4 | 1.20.5 |
+
+- [#17620](https://github.com/cloudflare/workers-sdk/pull/17620) [`8383725`](https://github.com/cloudflare/workers-sdk/commit/838372525537eb81a86e96dd00970bad0d8dd70c) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency      | From   | To     |
+  | --------------- | ------ | ------ |
+  | create-next-app | 16.5.0 | 16.5.1 |
+
+- [#17621](https://github.com/cloudflare/workers-sdk/pull/17621) [`543be9c`](https://github.com/cloudflare/workers-sdk/commit/543be9ccedde30b2691677ee6ae77717d2f24d2d) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency      | From   | To     |
+  | --------------- | ------ | ------ |
+  | @angular/create | 22.3.0 | 22.3.1 |
+
+- [#17622](https://github.com/cloudflare/workers-sdk/pull/17622) [`32a054d`](https://github.com/cloudflare/workers-sdk/commit/32a054db2b16c7e9b875192d23f731c27834a047) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency          | From  | To    |
+  | ------------------- | ----- | ----- |
+  | create-react-router | 8.5.3 | 8.5.4 |
+
+- [#17624](https://github.com/cloudflare/workers-sdk/pull/17624) [`21123ff`](https://github.com/cloudflare/workers-sdk/commit/21123ff39568612cfc034960bd38fc65be5ac001) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency    | From  | To    |
+  | ------------- | ----- | ----- |
+  | create-analog | 3.0.1 | 3.1.0 |
+
+- [#17625](https://github.com/cloudflare/workers-sdk/pull/17625) [`fa8f3fd`](https://github.com/cloudflare/workers-sdk/commit/fa8f3fdabc1be818a5349635f52d7df711c35b2c) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency  | From    | To      |
+  | ----------- | ------- | ------- |
+  | create-vike | 0.0.699 | 0.0.701 |
+
+- [#17558](https://github.com/cloudflare/workers-sdk/pull/17558) [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-09
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17633](https://github.com/cloudflare/workers-sdk/pull/17633) [`82b7299`](https://github.com/cloudflare/workers-sdk/commit/82b7299dcbd1f3c7df611b7942919365d010609e) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-10
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17646](https://github.com/cloudflare/workers-sdk/pull/17646) [`be462b0`](https://github.com/cloudflare/workers-sdk/commit/be462b04dc60a3e598e1c81161d7e0afe2a1de3d) Thanks [@dario-piotrowicz](https://github.com/dario-piotrowicz)! - Fix SvelteKit setup with the latest Cloudflare adapter
+  
+  Generate SvelteKit projects with the `cf` CLI and the latest Cloudflare adapter in C3, including experimental mode. Use the project's Cloudflare configuration to select its CLI, matching other frameworks that already generate `cf` projects.
+  
+  Keep direct `wrangler setup` compatible with SvelteKit 2 and 3 by using the current Svelte CLI options and installing the appropriate Wrangler-compatible adapter major.
+
+- [#17636](https://github.com/cloudflare/workers-sdk/pull/17636) [`24e42ad`](https://github.com/cloudflare/workers-sdk/commit/24e42adc9cdc4eb5db80251f20bb1b8874ae1ea8) Thanks [@petebacondarwin](https://github.com/petebacondarwin)! - Update the Next.js (vinext) generator to `create-vinext-app` 1.4.9
+  
+  New vinext projects install the stable Cloudflare Vite plugin instead of requesting the unavailable `beta` tag.
+
+## 2.76.0
+
+### Minor Changes
+
+- [#17250](https://github.com/cloudflare/workers-sdk/pull/17250) [`4f21146`](https://github.com/cloudflare/workers-sdk/commit/4f21146bb1ba4c1c52bb64e143e35e8beab04f3f) Thanks [@petebacondarwin](https://github.com/petebacondarwin)! - Upgrade Undici to v8 and require Node.js 22.19.0 or later
+  
+  The new Undici version stops reusing HTTP/1.1 sockets whose keep-alive timeout has elapsed, even when a busy event loop delays the timeout callback. This fixes intermittent connection resets in local development. Update older Node.js installations before upgrading these packages.
+  
+  SDK requests made with Undici default to HTTP/1.1 while retaining proxy routing. Pass a dispatcher in the request options or on an Undici Request to opt in to HTTP/2. The SDK does not pin requests made outside the SDK to HTTP/1.1.
+
+### Patch Changes
+
+- [#17510](https://github.com/cloudflare/workers-sdk/pull/17510) [`6e3a7dc`](https://github.com/cloudflare/workers-sdk/commit/6e3a7dcbf2afc5423def3080cca064da3a8b6d68) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-08
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17514](https://github.com/cloudflare/workers-sdk/pull/17514) [`8527cce`](https://github.com/cloudflare/workers-sdk/commit/8527cce59a120e4957ad3ccce14be82b5ceae538) Thanks [@dario-piotrowicz](https://github.com/dario-piotrowicz)! - Fix Vike React project creation and preview by pinning a compatible `vike-react` version for starters using Vike 0.4.
+  
+  Newer `vike-react` releases require Vike 0.5, while the upstream generator still scaffolds Vike 0.4 projects. Apply the pin before installing dependencies in both normal and experimental scaffolding so npm installs and preview builds succeed.
+
+## 2.75.6
+
+### Patch Changes
+
+- [#17402](https://github.com/cloudflare/workers-sdk/pull/17402) [`9419530`](https://github.com/cloudflare/workers-sdk/commit/94195307ae6d66c49feaacfcad807e867d3cce50) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+
+  The following dependency versions have been updated:
+
+  | Dependency  | From    | To      |
+  | ----------- | ------- | ------- |
+  | create-vike | 0.0.697 | 0.0.699 |
+
+- [#17404](https://github.com/cloudflare/workers-sdk/pull/17404) [`4ab2aaf`](https://github.com/cloudflare/workers-sdk/commit/4ab2aaf92cd72fc89c0118f88918197f83ca9204) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+
+  The following dependency versions have been updated:
+
+  | Dependency    | From  | To    |
+  | ------------- | ----- | ----- |
+  | create-analog | 3.0.0 | 3.0.1 |
+
+- [#17463](https://github.com/cloudflare/workers-sdk/pull/17463) [`af3353f`](https://github.com/cloudflare/workers-sdk/commit/af3353ff08733dac87d3e3d97f8452774f7fddd8) Thanks [@jamesopstad](https://github.com/jamesopstad)! - Install Vite plugin v1 in templates that use a Wrangler configuration file
+
+  Vite plugin v2 doesn't load Wrangler configuration files, so these templates now install `@cloudflare/vite-plugin@^1.72.1` instead of the latest release. This keeps new projects working once v2 becomes the latest release.
+
+- [#17450](https://github.com/cloudflare/workers-sdk/pull/17450) [`bf8dcea`](https://github.com/cloudflare/workers-sdk/commit/bf8dceaef3712387599766a8d40fbfbde71b4755) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-07
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17462](https://github.com/cloudflare/workers-sdk/pull/17462) [`030585d`](https://github.com/cloudflare/workers-sdk/commit/030585daae8761a5ce567e1be77d6aec06411317) Thanks [@dario-piotrowicz](https://github.com/dario-piotrowicz)! - Fix scaffolding Hono Workers projects with the latest starter
+
+  New Hono Workers projects use `cf dev`, `cf build`, and `cf deploy`. The `cf-typegen` script runs `cf workers types`, and the `preview` script builds the project before starting Vite's production preview. Report unsupported Node.js versions before creating the project. Keep the hidden Pages template on the last create-hono release that supports it.
+
+- [#17442](https://github.com/cloudflare/workers-sdk/pull/17442) [`002b9f2`](https://github.com/cloudflare/workers-sdk/commit/002b9f2e4410422806ab106c66a3f349945355ab) Thanks [@dario-piotrowicz](https://github.com/dario-piotrowicz)! - Fix production builds in newly created Qwik Pages projects
+
+  Constrain `@cloudflare/workers-types` to v4, matching Qwik's Workers adapter and Wrangler 3's peer dependency. This prevents newer type definitions from breaking the TypeScript 5.4 compiler provided by Qwik's starter.
+
+- [#17462](https://github.com/cloudflare/workers-sdk/pull/17462) [`030585d`](https://github.com/cloudflare/workers-sdk/commit/030585daae8761a5ce567e1be77d6aec06411317) Thanks [@dario-piotrowicz](https://github.com/dario-piotrowicz)! - Fix production builds in newly configured Qwik Workers projects
+
+  Use `@cloudflare/workers-types` v4 in the C3 Workers template and Qwik autoconfiguration, matching the adapter's dependency range. This prevents Workers types v5 from breaking the TypeScript 5.4 compiler provided by Qwik's starter, including projects created with C3's experimental setup flow.
+
+## 2.75.5
+
+### Patch Changes
+
+- [#17401](https://github.com/cloudflare/workers-sdk/pull/17401) [`e09ef1d`](https://github.com/cloudflare/workers-sdk/commit/e09ef1d6f21b5d884ecf85bff7c8eec13fa9a807) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+
+  The following dependency versions have been updated:
+
+  | Dependency      | From   | To     |
+  | --------------- | ------ | ------ |
+  | create-next-app | 16.4.6 | 16.5.0 |
+
+- [#17403](https://github.com/cloudflare/workers-sdk/pull/17403) [`83eeeca`](https://github.com/cloudflare/workers-sdk/commit/83eeeca505bbec436c30651ea37650467c27a349) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+
+  The following dependency versions have been updated:
+
+  | Dependency | From  | To    |
+  | ---------- | ----- | ----- |
+  | nuxi       | 4.1.0 | 4.1.1 |
+
+- [#17405](https://github.com/cloudflare/workers-sdk/pull/17405) [`2fd3e13`](https://github.com/cloudflare/workers-sdk/commit/2fd3e13e8ba1ab96c8c14fb341c84625537f75b9) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+
+  The following dependency versions have been updated:
+
+  | Dependency   | From  | To    |
+  | ------------ | ----- | ----- |
+  | create-astro | 5.3.2 | 5.3.3 |
+
+- [#17377](https://github.com/cloudflare/workers-sdk/pull/17377) [`ce261ba`](https://github.com/cloudflare/workers-sdk/commit/ce261ba7aa4a615e92368d780ef5dc9f021d6a6e) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-02
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17410](https://github.com/cloudflare/workers-sdk/pull/17410) [`cf49002`](https://github.com/cloudflare/workers-sdk/commit/cf49002afb4439475cdc864f589e5a9cddfd3aa1) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-03
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+## 2.75.4
+
+### Patch Changes
+
+- [#17334](https://github.com/cloudflare/workers-sdk/pull/17334) [`265616b`](https://github.com/cloudflare/workers-sdk/commit/265616b3d5df034f0ee53faa7a8cb6279e349f6e) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-01
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17305](https://github.com/cloudflare/workers-sdk/pull/17305) [`222f836`](https://github.com/cloudflare/workers-sdk/commit/222f8368ccaff74dcc6e830def7a7c33f04748f8) Thanks [@edmundhung](https://github.com/edmundhung)! - Keep the final newline and line-ending style of config files edited during setup
+
+  Setup used to drop the trailing newline from every config file it edited, such as `vite.config.ts`, even when nothing else changed, and rewrote its line endings to the operating system's. Edited files now keep their final newline and use the LF or CRLF style of their first line.
+
+## 2.75.3
+
+### Patch Changes
+
+- [#17266](https://github.com/cloudflare/workers-sdk/pull/17266) [`b9bb1b0`](https://github.com/cloudflare/workers-sdk/commit/b9bb1b0764a1330b3df612352e17f494b702ac8d) Thanks [@dependabot](https://github.com/apps/dependabot)! - Scaffold new Analog projects with `create-analog` 3.0.0
+
+  C3 configures Analog 3's standalone Nitro plugin to build for Cloudflare Workers, so new projects can use the generated preview and deploy scripts.
+
+- [#17267](https://github.com/cloudflare/workers-sdk/pull/17267) [`d61c0d6`](https://github.com/cloudflare/workers-sdk/commit/d61c0d6255e113f0d6837ce6e6b607638be180a2) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+
+  The following dependency versions have been updated:
+
+  | Dependency  | From  | To    |
+  | ----------- | ----- | ----- |
+  | create-vite | 9.3.4 | 9.4.0 |
+
+- [#17268](https://github.com/cloudflare/workers-sdk/pull/17268) [`18eaa76`](https://github.com/cloudflare/workers-sdk/commit/18eaa76a696966a1b1a0f2ee5bbce7cb64310d53) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+
+  The following dependency versions have been updated:
+
+  | Dependency  | From    | To      |
+  | ----------- | ------- | ------- |
+  | create-vike | 0.0.695 | 0.0.697 |
+
+- [#17269](https://github.com/cloudflare/workers-sdk/pull/17269) [`2ea11ca`](https://github.com/cloudflare/workers-sdk/commit/2ea11ca95e402b2d4e9b4010179304a6143a8281) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+
+  The following dependency versions have been updated:
+
+  | Dependency | From  | To    |
+  | ---------- | ----- | ----- |
+  | nuxi       | 4.0.3 | 4.1.0 |
+
+- [#17270](https://github.com/cloudflare/workers-sdk/pull/17270) [`cc5128a`](https://github.com/cloudflare/workers-sdk/commit/cc5128ab4888f61f12d615fa1a0145ea058558e1) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+
+  The following dependency versions have been updated:
+
+  | Dependency          | From  | To    |
+  | ------------------- | ----- | ----- |
+  | create-react-router | 8.5.2 | 8.5.3 |
+
+- [#17271](https://github.com/cloudflare/workers-sdk/pull/17271) [`c7d8fe6`](https://github.com/cloudflare/workers-sdk/commit/c7d8fe650e8203877a6a2afee03da08b94e9bd79) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "create-cloudflare"
+
+  The following dependency versions have been updated:
+
+  | Dependency | From  | To    |
+  | ---------- | ----- | ----- |
+  | sv         | 1.7.0 | 1.7.1 |
+
+- [#17266](https://github.com/cloudflare/workers-sdk/pull/17266) [`b9bb1b0`](https://github.com/cloudflare/workers-sdk/commit/b9bb1b0764a1330b3df612352e17f494b702ac8d) Thanks [@dependabot](https://github.com/apps/dependabot)! - Support Analog 3 in `wrangler setup`
+
+  Configure Analog’s standalone Nitro Vite plugin for Cloudflare Workers. Both `wrangler setup` and `create-cloudflare` configure the Minimal starter as a static site. Analog 2 projects continue to use the Nitro options on the Analog Vite plugin. Projects using native Nitro 3 (`nitro/vite`) should use Nitro’s generated Wrangler configuration instead.
+
+- [#17284](https://github.com/cloudflare/workers-sdk/pull/17284) [`5b6e6bf`](https://github.com/cloudflare/workers-sdk/commit/5b6e6bf27a5f3e2d5e16c09b7185f906bc55e7b4) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-11-29
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+## 2.75.2
+
+### Patch Changes
+
+- [#17140](https://github.com/cloudflare/workers-sdk/pull/17140) [`b645124`](https://github.com/cloudflare/workers-sdk/commit/b6451243417e541f61f239c6275b20c59927b497) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-11-24
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17160](https://github.com/cloudflare/workers-sdk/pull/17160) [`8d3e953`](https://github.com/cloudflare/workers-sdk/commit/8d3e9538d67c46cab48201c97e2fcdff7edf451f) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-11-25
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17220](https://github.com/cloudflare/workers-sdk/pull/17220) [`b89dfcf`](https://github.com/cloudflare/workers-sdk/commit/b89dfcf23a473860649138dd5641141d7569cca6) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-11-27
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
 ## 2.75.1
 
 ### Patch Changes

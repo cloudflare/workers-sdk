@@ -1,10 +1,5 @@
-# create-cloudflare
+# Create Cloudflare
 
-A CLI for creating and deploying new applications to [Cloudflare](https://developers.cloudflare.com/).
+`create-cloudflare` is now deprecated, and no longer scaffolds projects. To create a standalone Worker, run `cf init my-worker` and follow the [first Worker guide](https://developers.cloudflare.com/cf/get-started/first-worker/). For framework-based apps, see the [Workers framework guides](https://developers.cloudflare.com/workers/framework-guides/).
 
-For more details on how to use the create-cloudflare CLI (C3) please visit the [official C3 documentation](https://developers.cloudflare.com/pages/get-started/c3).
-
-### Community
-
-- Join us [on Discord](https://discord.cloudflare.com)
-- File an issue [on GitHub](https://github.com/cloudflare/workers-sdk/issues/new/choose)
+To import a deployed Worker, run `cf init --from-worker <worker>`.

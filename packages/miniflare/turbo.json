@@ -9,7 +9,15 @@
 		},
 		"test:ci": {
 			"dependsOn": ["build"],
-			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tools/test/vitest-shard.cjs"],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/tools/test/vitest-shard.cjs",
+				"$TURBO_ROOT$/tools/test/check-built-entry-points.ts",
+				"$TURBO_ROOT$/tools/test/published-types.ts",
+				"$TURBO_ROOT$/tools/test/vitest-duration-sequencer.ts",
+				"$TURBO_ROOT$/tools/test/vitest-shard-estimates.ts",
+				"$TURBO_ROOT$/tools/test/vitest-shard-estimates.json"
+			],
 			"env": [
 				"CI_TEST_SHARD",
 				"MINIFLARE_WORKERD_PATH",

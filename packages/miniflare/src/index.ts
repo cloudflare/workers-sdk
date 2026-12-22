@@ -1,3 +1,4 @@
+import "./http/startup-proxy";
 import assert from "node:assert";
 import crypto from "node:crypto";
 import dgram from "node:dgram";
@@ -12,6 +13,10 @@ import util from "node:util";
 import zlib from "node:zlib";
 import { checkMacOSVersion } from "@cloudflare/cli-shared-helpers";
 import { removeDir, removeDirSync } from "@cloudflare/workers-utils/fs-helpers";
+import {
+	getDefaultHttpDispatcher,
+	getRequestDispatcher,
+} from "@cloudflare/workers-utils/http-transport";
 import { formatZodError } from "@cloudflare/workers-utils/zod-format";
 import {
 	WorkflowInstanceIntrospectorHandle,
@@ -19,7 +24,7 @@ import {
 } from "@cloudflare/workflows-shared/src/introspection";
 import { $ as colors$, bold, dim, green, yellow } from "kleur/colors";
 import stoppable from "stoppable";
-import { getGlobalDispatcher, Pool } from "undici";
+import { Agent, EnvHttpProxyAgent, getGlobalDispatcher, Pool } from "undici";
 import SCRIPT_DEV_REGISTRY_PROXY from "worker:core/dev-registry-proxy";
 import SCRIPT_MINIFLARE_SHARED from "worker:shared/index";
 import SCRIPT_MINIFLARE_ZOD from "worker:shared/zod";
@@ -41,6 +46,7 @@ import {
 	Request,
 	Response,
 } from "./http";
+import { getStartupProxyOptions } from "./http/startup-proxy";
 import {
 	D1_PLUGIN_NAME,
 	DURABLE_OBJECTS_PLUGIN_NAME,
@@ -57,11 +63,11 @@ import {
 	getTriggersOfType,
 	getWorkflowBindingServiceName,
 	getWorkflowExporters,
+	getWorkflowsEngineServiceName,
 	HELLO_WORLD_PLUGIN_NAME,
 	HOST_CAPNP_CONNECT,
 	IMAGES_PLUGIN_NAME,
 	KV_PLUGIN_NAME,
-	launchBrowser,
 	loadExternalPlugins,
 	PLUGIN_ENTRIES,
 	ProxyClient,
@@ -81,11 +87,17 @@ import {
 	WORKER_BINDING_SERVICE_LOOPBACK,
 	WORKFLOWS_PLUGIN_NAME,
 } from "./plugins";
-import { getLocalArtifactsNamespaceNames } from "./plugins/artifacts";
+import {
+	getHostedArtifactsNamespacesRecord,
+	getLocalArtifactsExplorerNamespaces,
+	getLocalArtifactsNamespaceNames,
+	getUnboundArtifactsExplorerServices,
+} from "./plugins/artifacts";
 import { ArtifactsController } from "./plugins/artifacts/controller";
 import { getArtifactsEventSubscriptions } from "./plugins/artifacts/events";
 import { RPC_PROXY_SERVICE_NAME } from "./plugins/assets/constants";
 import { BROWSER_VERSION } from "./plugins/browser-rendering/browser-version";
+import { launchBrowser } from "./plugins/browser-rendering/launch";
 import { closeBrowserProcess } from "./plugins/browser-rendering/process";
 import {
 	CUSTOM_SERVICE_KNOWN_OUTBOUND,
@@ -168,6 +180,7 @@ import type {
 	QueueConsumers,
 	QueueProducers,
 	ReplaceWorkersTypes,
+	TracedServices,
 } from "./plugins";
 import type { QuickActionBrowser } from "./plugins/browser-rendering/quick-actions";
 import type {
@@ -581,6 +594,38 @@ function getQueueProducers(
 	return queueProducers;
 }
 
+/**
+ * The services whose spans the observability collector keeps: each user worker,
+ * and the Workflows services that run its workflows (attributed to the
+ * workflow, or for the engine of exported workflows, to the worker). A worker
+ * that isn't registered (`unsafeRegisterWorker: false`) isn't observed, as it
+ * isn't tailed either.
+ */
+function getTracedServices(
+	allWorkerOpts: ParsedWorkerOptions[]
+): TracedServices {
+	const tracedServices: TracedServices = {};
+	for (const { config, dev } of allWorkerOpts) {
+		if (dev?.unsafeRegisterWorker === false) {
+			continue;
+		}
+		tracedServices[getUserServiceName(config.name)] = config.name;
+		for (const [, binding] of getEnvBindingsOfType(config, "workflow")) {
+			tracedServices[getWorkflowBindingServiceName(binding.name)] =
+				binding.name;
+		}
+		const exportedWorkflows = getExportsOfType(config, "workflow");
+		if (exportedWorkflows.length > 0) {
+			tracedServices[getWorkflowsEngineServiceName(config.name)] = config.name;
+		}
+		for (const [, workflow] of exportedWorkflows) {
+			tracedServices[getWorkflowBindingServiceName(workflow.name)] =
+				workflow.name;
+		}
+	}
+	return tracedServices;
+}
+
 function getQueueConsumers(
 	allWorkerOpts: ParsedWorkerOptions[]
 ): QueueConsumers {
@@ -768,6 +813,31 @@ export function _transformsForContentEncodingAndContentType(
 	return encoders;
 }
 
+/**
+ * Whether `undici.fetch()` decodes a response body with this `Content-Encoding`.
+ * It decodes only `gzip`, `x-gzip`, `deflate`, `br` and `zstd`, and passes the
+ * body through still encoded if any listed coding is another:
+ * https://github.com/nodejs/undici/blob/v8.13.1/lib/web/fetch/index.js#L2301-L2332
+ *
+ * @param contentEncoding The response's `Content-Encoding` header
+ * @returns `true` if `undici.fetch()` decodes every listed coding
+ */
+function isDecodedByUndiciFetch(contentEncoding: string): boolean {
+	return contentEncoding
+		.toLowerCase()
+		.split(",")
+		.every((coding) => {
+			coding = coding.trim();
+			return (
+				coding === "gzip" ||
+				coding === "x-gzip" ||
+				coding === "deflate" ||
+				coding === "br" ||
+				coding === "zstd"
+			);
+		});
+}
+
 function safeReadableStreamFrom(iterable: AsyncIterable<Uint8Array>) {
 	// Adapted from `undici`, catches errors from `next()` to avoid unhandled
 	// rejections from aborted request body streams:
@@ -908,6 +978,10 @@ export class Miniflare {
 	publicUrl?: string;
 	#socketPorts?: SocketPorts;
 	#runtimeDispatcher?: Dispatcher;
+	// Fetches `/cdn-cgi/image/` sources from `publicUrl`, accepting the dev
+	// server's self-signed certificate
+	#imageSourceDispatcher?: Dispatcher;
+	#startupProxyDispatcher?: EnvHttpProxyAgent;
 	#dispatchConnectTcpSockets = new Set<net.Socket>();
 	#dispatchConnectDatagramSockets = new Set<dgram.Socket>();
 	#proxyClient?: ProxyClient;
@@ -946,6 +1020,10 @@ export class Miniflare {
 	#previousRuntimeInspectorPort?: number;
 
 	#artifactsController = new ArtifactsController(() => this.#log);
+	#hostedArtifactsNamespaces?: {
+		root: string;
+		namespaces: Record<string, string>;
+	};
 	#containerPrivilegesCache = new ContainerPrivilegesCache();
 	// Session of the running workerd's Containers; see `ContainerSession`.
 	#containerSession?: ContainerSession;
@@ -967,6 +1045,10 @@ export class Miniflare {
 	// Artifacts namespace, so the warning appears once per instance rather
 	// than on every `setOptions()`.
 	#warnedArtifactsEventsWithoutLocalNamespace = false;
+
+	// Keys of `/core/log` messages sent with `MF-Log-Once` that have already
+	// been logged, so embedded workers can warn once per instance
+	#loggedOnce = new Set<string>();
 
 	constructor(opts: MiniflareOptions) {
 		// Split and validate options
@@ -1295,6 +1377,49 @@ export class Miniflare {
 			}
 			res.end(getErrorMessage(error));
 		}
+	}
+
+	/**
+	 * Fetches a same-host `/cdn-cgi/image/` source image from the public URL.
+	 * The request is made from Node so a dev server's self-signed certificate
+	 * can be accepted; only the public URL is ever fetched.
+	 *
+	 * @param url in format: /core/image-source?pathname&search
+	 */
+	async #handleLoopbackImageSourceRequest(
+		request: Request,
+		url: URL
+	): Promise<Response> {
+		const publicUrl = this.publicUrl ?? this.#runtimeEntryURL?.toString();
+		if (publicUrl === undefined) {
+			return new Response("Public URL is not available.", { status: 503 });
+		}
+		// Assign the path rather than resolving it against the public URL, so a
+		// path such as `//example.com/` can't change the host
+		const target = new URL(publicUrl);
+		target.pathname = url.searchParams.get("pathname") ?? "/";
+		target.search = url.searchParams.get("search") ?? "";
+
+		const headers = new Headers(request.headers);
+		headers.delete("host");
+		this.#imageSourceDispatcher ??= new Agent({
+			allowH2: false,
+			connect: { rejectUnauthorized: false },
+		});
+		const res = await fetch(target, {
+			headers,
+			redirect: "manual",
+			dispatcher: this.#imageSourceDispatcher,
+		});
+		// `fetch` decodes the body, so its encoding and length no longer apply
+		const resHeaders = new Headers(res.headers);
+		resHeaders.delete("content-encoding");
+		resHeaders.delete("content-length");
+		return new Response(res.body, {
+			status: res.status,
+			statusText: res.statusText,
+			headers: resHeaders,
+		});
 	}
 
 	/**
@@ -1658,11 +1783,17 @@ export class Miniflare {
 					`Expected ${SharedHeaders.LOG_LEVEL} header to be log level, got ${level}`
 				);
 				const logLevel = level as LogLevel;
-				let message = await request.text();
-				if (!colors$.enabled) {
-					message = stripAnsi(message);
+				const onceKey = request.headers.get(SharedHeaders.LOG_ONCE);
+				if (onceKey === null || !this.#loggedOnce.has(onceKey)) {
+					if (onceKey !== null) {
+						this.#loggedOnce.add(onceKey);
+					}
+					let message = await request.text();
+					if (!colors$.enabled) {
+						message = stripAnsi(message);
+					}
+					this.#log.logWithLevel(logLevel, message);
 				}
-				this.#log.logWithLevel(logLevel, message);
 				response = new Response(null, { status: 204 });
 			} else if (url.pathname === "/core/remote-bindings-access-warning") {
 				// Reported by the remote-bindings proxy CLIENT worker when it sees
@@ -1817,6 +1948,8 @@ export class Miniflare {
 							this.#devRegistry.instanceId,
 					},
 				});
+			} else if (url.pathname === "/core/image-source") {
+				response = await this.#handleLoopbackImageSourceRequest(request, url);
 			} else if (url.pathname === "/core/public-url") {
 				// Returns the public URL for this Miniflare instance. If a publicUrl
 				// has been set (e.g. the Vite dev server URL), use that; otherwise
@@ -1865,6 +1998,14 @@ export class Miniflare {
 		socket: Duplex,
 		head: Buffer
 	) => {
+		// Node removes its own error handler from a socket before emitting
+		// `upgrade`, so we must handle errors (e.g. a peer reset) ourselves.
+		// Otherwise, they'd be thrown as an unhandled `error` event, crashing the
+		// process.
+		socket.on("error", (error) => {
+			this.#log.debug(`Loopback upgrade socket error: ${error}`);
+		});
+
 		// Try handle the request in a worker
 		const response = await this.#handleLoopback(req);
 
@@ -1886,6 +2027,11 @@ export class Miniflare {
 		// https://nodejs.org/api/http.html#event-upgrade_1
 		assert(socket instanceof net.Socket);
 		res.assignSocket(socket);
+		// Node's HTTP parser stops reading from a socket once it's handed to an
+		// `upgrade` listener, so no further request can be served on it. Tell the
+		// client, and close the socket once the response has been sent.
+		res.shouldKeepAlive = false;
+		res.once("finish", () => socket.end());
 
 		// If no response was provided, or it was an "ok" response, log an error
 		if (!response || response.ok) {
@@ -2110,7 +2256,9 @@ export class Miniflare {
 
 		await this.#loadExternalPlugins(this.#workerOpts);
 
-		sharedOpts.cf = await setupCf(this.#log, sharedOpts.cf);
+		sharedOpts.cf = await setupCf(this.#log, sharedOpts.cf, () =>
+			this.#getExternalDispatcher()
+		);
 		this.#cfObject = sharedOpts.cf;
 
 		// Bindings to Workers outside this instance go through the dev registry
@@ -2141,6 +2289,17 @@ export class Miniflare {
 				"Workflow events are only published by local Artifacts namespaces, and this instance has none."
 			);
 		}
+		const artifactsExplorerNamespaces =
+			await getLocalArtifactsExplorerNamespaces(
+				allWorkerOpts,
+				sharedOpts,
+				this.#tmpPath,
+				this.#devRegistry.isEnabled()
+					? this.#devRegistry.getRegistry()
+					: undefined,
+				this.#devRegistry.instanceId,
+				this.#artifactsController.ownerId
+			);
 		// When the dev registry is enabled, queue brokers bind to the dev-registry
 		// proxy so they can deliver to consumers in other `wrangler dev` processes
 		// (see `ExternalQueueProxy`), so the proxy worker must exist whenever
@@ -2556,6 +2715,44 @@ export class Miniflare {
 			});
 		}
 
+		const unboundArtifacts = await getUnboundArtifactsExplorerServices({
+			sharedOptions: sharedOpts,
+			tmpPath: this.#tmpPath,
+			unbound: artifactsExplorerNamespaces.unbound,
+			artifactsController: this.#artifactsController,
+			eventSubscriptions: artifactsEventSubscriptions,
+		});
+		for (const service of unboundArtifacts.services) {
+			if (service.name !== undefined && !services.has(service.name)) {
+				services.set(service.name, service);
+			}
+		}
+		for (const socket of unboundArtifacts.sockets) {
+			if (!sockets.some((existing) => existing.name === socket.name)) {
+				sockets.push(socket);
+			}
+		}
+		if (unboundArtifacts.externallyOwned.length > 0) {
+			const contested = new Set(unboundArtifacts.externallyOwned);
+			artifactsExplorerNamespaces.namespaces =
+				artifactsExplorerNamespaces.namespaces.filter(
+					(namespace) => !contested.has(namespace)
+				);
+			artifactsExplorerNamespaces.unbound =
+				artifactsExplorerNamespaces.unbound.filter(
+					(namespace) => !contested.has(namespace)
+				);
+			artifactsExplorerNamespaces.externallyOwned = [
+				...new Set([
+					...(artifactsExplorerNamespaces.externallyOwned ?? []),
+					...unboundArtifacts.externallyOwned,
+				]),
+			].sort();
+		}
+		this.#hostedArtifactsNamespaces = getHostedArtifactsNamespacesRecord(
+			artifactsExplorerNamespaces
+		);
+
 		const globalServices = getGlobalServices({
 			sharedOptions: sharedOpts,
 			loopbackSecret: this.#loopbackSecret,
@@ -2582,6 +2779,8 @@ export class Miniflare {
 			durableObjectClassNames,
 			workflowExporters,
 			allWorkerOpts,
+			artifactsExplorerNamespaces,
+			tracedServices: getTracedServices(allWorkerOpts),
 		});
 		for (const service of globalServices) {
 			// Global services should all have unique names
@@ -2599,6 +2798,15 @@ export class Miniflare {
 			// that Miniflare parses and either forwards to a `handleStructuredLogs`
 			// handler or writes to the console by default.
 			structuredLogging: true,
+			// workerd exports the spans of every invocation to the observability
+			// collector, which keeps those of the user's workers.
+			tracing: sharedOpts.unsafeObservability
+				? {
+						otlp: {
+							name: getUserServiceName(OBSERVABILITY_COLLECTOR_SERVICE_NAME),
+						},
+					}
+				: undefined,
 			autogates: process.env.MINIFLARE_WORKERD_AUTOGATES
 				? process.env.MINIFLARE_WORKERD_AUTOGATES.split(" ")
 				: [],
@@ -2901,6 +3109,7 @@ export class Miniflare {
 			// leaking sockets from the old Pool.
 			void this.#runtimeDispatcher?.close().catch(() => {});
 			this.#runtimeDispatcher = new Pool(this.#runtimeEntryURL, {
+				allowH2: false,
 				connect: { rejectUnauthorized: false },
 				// Close idle client sockets before workerd's 5s idle timeout
 				keepAliveTimeout: 1_000,
@@ -2922,7 +3131,8 @@ export class Miniflare {
 			this.#devRegistryPort = devRegistryPort;
 			if (devRegistryPort !== undefined) {
 				this.#devRegistryDispatcher = new Pool(
-					new URL(`http://127.0.0.1:${devRegistryPort}`)
+					new URL(`http://127.0.0.1:${devRegistryPort}`),
+					{ allowH2: false }
 				);
 			} else {
 				this.#devRegistryDispatcher = undefined;
@@ -3050,6 +3260,7 @@ export class Miniflare {
 		);
 
 		const entries: [string, WorkerDefinition][] = [];
+		const artifactsNamespaces = this.#hostedArtifactsNamespaces;
 		const storageScope = this.#sharedOpts.unsafeEnableSharedStorage
 			? getStorageScope(this.#sharedOpts.resourcePersistencePath)
 			: undefined;
@@ -3061,6 +3272,7 @@ export class Miniflare {
 					defaultEntrypointService: "",
 					userWorkerService: "",
 					storageScope,
+					...(artifactsNamespaces !== undefined ? { artifactsNamespaces } : {}),
 				},
 			]);
 		}
@@ -3095,6 +3307,7 @@ export class Miniflare {
 					defaultEntrypointService,
 					userWorkerService: getUserServiceName(workerName),
 					...(queueConsumers.length > 0 ? { queueConsumers } : {}),
+					...(artifactsNamespaces !== undefined ? { artifactsNamespaces } : {}),
 				},
 			]);
 		}
@@ -3242,7 +3455,18 @@ export class Miniflare {
 		return this.#runtimeMutex.runWith(() => this.#setOptions(opts));
 	}
 
-	dispatchFetch: DispatchFetch = async (input, init) => {
+	#getExternalDispatcher(): Dispatcher {
+		const globalDispatcher = getGlobalDispatcher();
+		const startupProxyOptions = getStartupProxyOptions(globalDispatcher);
+		return startupProxyOptions
+			? (this.#startupProxyDispatcher ??= new EnvHttpProxyAgent({
+					...startupProxyOptions,
+					allowH2: false,
+				}))
+			: getDefaultHttpDispatcher(globalDispatcher);
+	}
+
+	dispatchFetch: DispatchFetch = async (input, init, options) => {
 		this.#checkDisposed();
 		await this.ready;
 
@@ -3264,11 +3488,13 @@ export class Miniflare {
 
 		const cfBlob = forward.cf ? { ...fallbackCf, ...forward.cf } : undefined;
 		const dispatcher = new DispatchFetchDispatcher(
-			getGlobalDispatcher(),
+			getRequestDispatcher(forward) ?? this.#getExternalDispatcher(),
 			this.#runtimeDispatcher,
 			actualRuntimeOrigin,
 			userRuntimeOrigin,
-			cfBlob
+			cfBlob,
+			options,
+			forward.headers
 		);
 
 		// Pass `forward` as the input, not `init`, so its body keeps a known length.
@@ -3296,11 +3522,26 @@ export class Miniflare {
 		// on the Content-Encoding header rather than trying to infer it from the body.
 		// Technically, at this point, this a malformed response so let's remove the header
 		// Retain it as MF-Content-Encoding so we can tell the body was actually compressed.
+		// Rejected WebSocket upgrades keep it: `ws` doesn't decompress their body.
+		// So do codings undici can't decode, which leave the body encoded, and
+		// responses without a body (`HEAD`, `304`), which undici doesn't decode.
+		// A successful WebSocket upgrade has no body either, but still moves it.
+		const isRejectedWebSocketUpgrade =
+			forward.method === "GET" &&
+			forward.headers.get("Upgrade") === "websocket" &&
+			!response.webSocket;
 		const contentEncoding = response.headers.get("Content-Encoding");
-		if (contentEncoding) {
+		if (
+			!isRejectedWebSocketUpgrade &&
+			(response.body !== null || response.webSocket) &&
+			contentEncoding !== null &&
+			isDecodedByUndiciFetch(contentEncoding)
+		) {
 			response.headers.set("MF-Content-Encoding", contentEncoding);
+			response.headers.delete("Content-Encoding");
+			// The body is decoded now, so the length of the encoded one is wrong
+			response.headers.delete("Content-Length");
 		}
-		response.headers.delete("Content-Encoding");
 
 		if (
 			process.env.MINIFLARE_ASSERT_BODIES_CONSUMED === "true" &&
@@ -4027,9 +4268,13 @@ export class Miniflare {
 		try {
 			await this.#runtimeDispatcher?.close();
 		} catch {}
+		await this.#startupProxyDispatcher?.destroy();
 		// Also close the dev-registry dispatcher (same issue as above).
 		try {
 			await this.#devRegistryDispatcher?.close();
+		} catch {}
+		try {
+			await this.#imageSourceDispatcher?.close();
 		} catch {}
 
 		await this.#stopLoopbackServer();
@@ -4093,6 +4338,27 @@ export class Miniflare {
 	}
 }
 
+export type {
+	ArtifactsEventSubscription,
+	ArtifactsEventType,
+	BindingDevOptions,
+	FederatedCredentialBinding,
+	FederatedCredentialBindingOptions,
+	FederatedCredentialProvider,
+	ParsedWorkerConfig,
+	SendEmailBinding,
+	SendEmailBindingOptions,
+	VpcNetworkBinding,
+	VpcNetworkBindingOptions,
+} from "@cloudflare/config";
+export type { AssetConfig, RouterConfig } from "@cloudflare/workers-shared";
+export type {
+	ModifierCallback,
+	WorkflowInstanceModifier,
+	WorkflowInstanceIntrospector,
+	WorkflowIntrospector,
+	WorkflowStepSelector,
+} from "@cloudflare/workflows-shared/src/types";
 export type { WorkerdStructuredLog } from "./plugins/core";
 
 export type { FlagshipAdmin } from "./workers/flagship/admin";
@@ -4182,6 +4448,7 @@ export type {
 } from "./config/schema";
 export type {
 	V4DurableObject,
+	V4FederatedCredential,
 	V4FetchHandler,
 	V4IdEntry,
 	V4MiniflareOptions,

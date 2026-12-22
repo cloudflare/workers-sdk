@@ -2,40 +2,12 @@ import path from "node:path";
 import { dedent } from "ts-dedent";
 import { UserError } from "../errors";
 import { getGlobalConfigPath } from "../global-wrangler-config-path";
+import { getCloudflareComplianceRegionFromEnv } from "./compliance-region";
 import {
 	getBooleanEnvironmentVariableFactory,
 	getEnvironmentVariableFactory,
 } from "./factory";
 import type { Config } from "../config";
-
-/**
- * `WRANGLER_C3_COMMAND` can override the command used by `wrangler init` when delegating to C3.
- *
- * By default this will use `create cloudflare`.
- *
- * To run against the beta release of C3 use:
- *
- * ```sh
- * # Tell Wrangler to use the beta version of create-cloudflare
- * WRANGLER_C3_COMMAND="create cloudflare@beta" npx wrangler init
- * ```
- *
- * To test the integration between wrangler and C3 locally, use:
- *
- * ```sh
- * # Ensure both Wrangler and C3 are built
- * npm run build
- * # Tell Wrangler to use the local version of create-cloudflare
- * WRANGLER_C3_COMMAND="exec ./packages/create-cloudflare" npx wrangler init temp
- * ```
- *
- * Note that you cannot use `WRANGLER_C3_COMMAND="create cloudflare@2"` if you are
- * running Wrangler from inside the monorepo as the bin paths get messed up.
- */
-export const getC3CommandFromEnv = getEnvironmentVariableFactory({
-	variableName: "WRANGLER_C3_COMMAND",
-	defaultValue: () => "create cloudflare",
-});
 
 const getDoNotTrackFromEnv = getEnvironmentVariableFactory({
 	variableName: "DO_NOT_TRACK",
@@ -117,11 +89,6 @@ export const COMPLIANCE_REGION_CONFIG_UNKNOWN: ComplianceConfig = {
 	compliance_region: undefined,
 };
 
-const getCloudflareComplianceRegionFromEnv = getEnvironmentVariableFactory({
-	variableName: "CLOUDFLARE_COMPLIANCE_REGION",
-	choices: ["public", "fedramp_high", "fedramp-high"] as const,
-});
-
 /**
  * Set `CLOUDFLARE_COMPLIANCE_REGION` environment variable to "fedramp_high"
  * or "fedramp-high", or set the `compliance_region` property in the Wrangler
@@ -181,24 +148,158 @@ export function getComplianceRegionSubdomain(
 }
 
 /**
- * Returns the managed container registry for the configured API environment and compliance region.
+ * Selects the managed container registry for a Container image.
+ */
+export type ContainerRegistryConfig = ComplianceConfig & {
+	/**
+	 * One of the image's `jurisdictions`. In the public compliance region's
+	 * production environment, each jurisdiction selects its own managed registry.
+	 */
+	jurisdiction?: string;
+};
+
+/** Jurisdictions with their own managed container registry. */
+const CONTAINER_REGISTRY_JURISDICTIONS = ["eu", "fedramp", "us"] as const;
+
+/**
+ * Managed registry subdomain for each Container image jurisdiction. `retail`
+ * names the default public registry, so it has no subdomain.
+ */
+const CONTAINER_REGISTRY_JURISDICTION_SUBDOMAINS = new Map<string, string>([
+	["eu", "eu"],
+	["fedramp", "frm"],
+	["retail", ""],
+	["us", "us"],
+] satisfies [
+	(typeof CONTAINER_REGISTRY_JURISDICTIONS)[number] | "retail",
+	string,
+][]);
+
+/**
+ * Returns the managed container registry for the configured API environment,
+ * compliance region, and image jurisdiction.
  *
- * @param complianceConfig - Compliance configuration used to select the public or FedRAMP registry.
+ * @param registryConfig - Compliance region, and optionally one of the image's jurisdictions.
  * @returns The managed registry hostname, respecting `CLOUDFLARE_CONTAINER_REGISTRY` and `WRANGLER_API_ENVIRONMENT`.
  */
 export function getCloudflareContainerRegistry(
-	complianceConfig: ComplianceConfig = COMPLIANCE_REGION_CONFIG_UNKNOWN
+	registryConfig: ContainerRegistryConfig = COMPLIANCE_REGION_CONFIG_UNKNOWN
 ): string {
 	if (process.env.CLOUDFLARE_CONTAINER_REGISTRY) {
 		return process.env.CLOUDFLARE_CONTAINER_REGISTRY;
 	}
 
-	const environmentPrefix =
-		process.env.WRANGLER_API_ENVIRONMENT === "staging" ? "staging." : "";
+	const isStaging = process.env.WRANGLER_API_ENVIRONMENT === "staging";
+	const environmentPrefix = isStaging ? "staging." : "";
+	const jurisdictionSubdomain =
+		registryConfig.jurisdiction === undefined
+			? undefined
+			: CONTAINER_REGISTRY_JURISDICTION_SUBDOMAINS.get(
+					registryConfig.jurisdiction
+				);
+	// Only public production has jurisdictional registries. Staging and FedRAMP
+	// High each have a single registry, which every jurisdiction uses.
+	if (
+		jurisdictionSubdomain !== undefined &&
+		!isStaging &&
+		getCloudflareComplianceRegion(registryConfig) === "public"
+	) {
+		return jurisdictionSubdomain === ""
+			? "registry.cloudflare.com"
+			: `${jurisdictionSubdomain}.registry.cloudflare.com`;
+	}
 	const complianceRegionSubdomain =
-		getComplianceRegionSubdomain(complianceConfig);
+		getComplianceRegionSubdomain(registryConfig);
 
 	return `${environmentPrefix}registry${complianceRegionSubdomain}.cloudflare.com`;
+}
+
+/**
+ * Returns the registry selection for each of a Container image's
+ * `jurisdictions`, or the default registry when it has none.
+ *
+ * @param complianceConfig - Compliance configuration used to select the managed registries.
+ * @param jurisdictions - The image's `jurisdictions`.
+ * @returns One registry selection per distinct registry the image is pushed
+ * to. Jurisdictions that resolve to an earlier entry's registry, such as when
+ * `CLOUDFLARE_CONTAINER_REGISTRY` is set, are dropped.
+ */
+export function getContainerImageRegistryConfigs(
+	complianceConfig: ComplianceConfig,
+	jurisdictions: readonly string[] | undefined
+): ContainerRegistryConfig[] {
+	const { compliance_region } = complianceConfig;
+	if (jurisdictions === undefined || jurisdictions.length === 0) {
+		return [{ compliance_region }];
+	}
+
+	const registryConfigs = new Map<string, ContainerRegistryConfig>();
+	for (const jurisdiction of jurisdictions) {
+		const registryConfig = { compliance_region, jurisdiction };
+		const registry = getCloudflareContainerRegistry(registryConfig);
+		if (!registryConfigs.has(registry)) {
+			registryConfigs.set(registry, registryConfig);
+		}
+	}
+	return [...registryConfigs.values()];
+}
+
+/**
+ * Splits a container image reference into its registry host and the rest of
+ * the reference. Like Docker, the first path segment is a registry host only
+ * when it contains `.` or `:`, or is `localhost`.
+ *
+ * @param image - Image reference, with or without a registry host.
+ * @returns The registry host, if any, and the reference without it.
+ */
+export function splitContainerImageRegistry(image: string): {
+	registry?: string;
+	path: string;
+} {
+	const separator = image.indexOf("/");
+	if (separator === -1) {
+		return { path: image };
+	}
+	const host = image.slice(0, separator);
+	if (!/[.:]/.test(host) && host !== "localhost") {
+		return { path: image };
+	}
+	return { registry: host, path: image.slice(separator + 1) };
+}
+
+/**
+ * Returns the account's Cloudflare-managed container registries, including the
+ * registries used by images with `jurisdictions`.
+ *
+ * @param complianceConfig - Compliance configuration used to select the managed registries.
+ * @returns The distinct managed registry hostnames, default registry first.
+ */
+export function getCloudflareContainerRegistries(
+	complianceConfig: ComplianceConfig = COMPLIANCE_REGION_CONFIG_UNKNOWN
+): string[] {
+	const registries = [undefined, ...CONTAINER_REGISTRY_JURISDICTIONS].map(
+		(jurisdiction) =>
+			getCloudflareContainerRegistry({
+				compliance_region: complianceConfig.compliance_region,
+				jurisdiction,
+			})
+	);
+	return [...new Set(registries)];
+}
+
+/**
+ * Whether a hostname is one of the account's Cloudflare-managed container
+ * registries, including the registries used by images with `jurisdictions`.
+ *
+ * @param hostname - Registry hostname to check.
+ * @param complianceConfig - Compliance configuration used to select the managed registries.
+ * @returns Whether the hostname is a Cloudflare-managed registry.
+ */
+export function isCloudflareContainerRegistry(
+	hostname: string,
+	complianceConfig: ComplianceConfig = COMPLIANCE_REGION_CONFIG_UNKNOWN
+): boolean {
+	return getCloudflareContainerRegistries(complianceConfig).includes(hostname);
 }
 
 /**

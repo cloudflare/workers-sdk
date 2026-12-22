@@ -1,7 +1,7 @@
 import {
 	COMPLIANCE_REGION_CONFIG_UNKNOWN,
 	getCloudflareApiBaseUrl,
-	toApiComplianceRegion,
+	resolveCfComplianceRegion,
 } from "@cloudflare/workers-utils/compliance";
 import { UserError } from "@cloudflare/workers-utils/errors";
 import {
@@ -70,7 +70,8 @@ export function normalizeContainerImageUris(options: {
  * Builds or pulls the images in a Cloudflare config Container development plan.
  *
  * @param options - Planned images, project settings, Docker executable, logger,
- *   and the operation named when Docker is unavailable (defaults to `"running dev"`).
+ *   the operation named when Docker is unavailable (defaults to `"running dev"`),
+ *   and how to run without Docker, added to that error.
  * @returns A promise that resolves when every image is ready.
  */
 export async function prepareContainerImagesForCfConfig(options: {
@@ -79,14 +80,15 @@ export async function prepareContainerImagesForCfConfig(options: {
 	settings: ParsedSettings;
 	logger: ViteLogger;
 	operation?: string;
+	dockerUnavailableHint?: string;
 }): Promise<void> {
-	const complianceRegion = toApiComplianceRegion(
-		options.settings.complianceRegion
-	);
-	const complianceConfig =
-		complianceRegion === undefined
-			? undefined
-			: { compliance_region: complianceRegion };
+	// `CLOUDFLARE_COMPLIANCE_REGION` and `CLOUDFLARE_ACCOUNT_ID` take precedence
+	// over the configured settings, as in `cf`
+	const complianceConfig: ComplianceConfig = {
+		compliance_region: resolveCfComplianceRegion(
+			options.settings.complianceRegion
+		),
+	};
 	let containerOptions = options.containerOptions;
 	const hasCloudflareRegistryImages = containerOptions.some(
 		(containerOption) =>
@@ -97,7 +99,7 @@ export async function prepareContainerImagesForCfConfig(options: {
 	if (hasCloudflareRegistryImages) {
 		const apiToken = process.env.CLOUDFLARE_API_TOKEN;
 		const accountId =
-			options.settings.accountId ?? process.env.CLOUDFLARE_ACCOUNT_ID;
+			process.env.CLOUDFLARE_ACCOUNT_ID || options.settings.accountId;
 
 		if (!apiToken || !accountId) {
 			throw new UserError(
@@ -128,5 +130,6 @@ export async function prepareContainerImagesForCfConfig(options: {
 		// hardcoded value once `cf` can provide it directly.
 		registryConfigureCommand: "cf containers registries create",
 		operation: options.operation,
+		dockerUnavailableHint: options.dockerUnavailableHint,
 	});
 }

@@ -1,26 +1,22 @@
 version: 2
 updates:
-  # Automatically check for updates in framework CLIs for C3
   - package-ecosystem: "npm"
+    directory: "/packages/wrangler/e2e/autoconfig"
     open-pull-requests-limit: 10
-    directory: "/packages/create-cloudflare/src/frameworks"
     schedule:
       interval: "weekly"
-      # Don't run these at midday on Mondays, when we are busy trying to land PRs
       day: "sunday"
       time: "06:00"
     versioning-strategy: increase
-    # Match the 24h minimumReleaseAge enforced by pnpm in pnpm-workspace.yaml
-    # so Dependabot doesn't open PRs that CI will then reject.
     cooldown:
       default-days: 1
-    # the following is used to add the [C3] prefix to the PR title,
-    # we override the commit message but setting a prefix like this
-    # makes it so that also the PR title gets such prefix
+    ignore:
+      - dependency-name: "astro"
+        versions: [">=6"]
     commit-message:
-      prefix: "[C3] "
+      prefix: "[wrangler]"
     labels:
-      - "package:c3"
+      - "package:wrangler"
       - "dependencies"
       - "ci:skip-pr-description-validation"
 

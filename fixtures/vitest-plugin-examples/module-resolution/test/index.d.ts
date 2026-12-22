@@ -3,7 +3,7 @@ declare module "ext-dep" {
 	export default x;
 }
 
-// .sql files are loaded as Text modules by default in wrangler
+// .sql files are loaded as Text modules by default
 declare module "*.sql" {
 	const content: string;
 	export default content;

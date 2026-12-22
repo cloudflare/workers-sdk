@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { relative } from "node:path";
 import {
 	HEADERS_VERSION,
@@ -93,14 +94,35 @@ export function constructRedirects({
 	};
 }
 
+/**
+ * Match the Workers deploy pipeline's Go JSON encoding, which sorts path keys
+ * by UTF-8 bytes before the asset worker reads the rules in key order.
+ */
+function orderHeaderRulesForAssetWorker(
+	rules: MetadataHeaders
+): MetadataHeaders {
+	return Object.fromEntries(
+		Object.entries(rules).sort(([left], [right]) =>
+			Buffer.compare(Buffer.from(left), Buffer.from(right))
+		)
+	);
+}
+
+/**
+ * Builds header metadata using the selected deployment's rules. Pages keeps
+ * the last valid block for each path and preserves the order in which paths
+ * first appeared. Workers Static Assets merges repeated blocks and sorts paths.
+ */
 export function constructHeaders({
 	headers,
 	headersFile,
 	logger,
+	mode,
 }: {
 	headers?: ParsedHeaders;
 	headersFile?: string;
 	logger: Logger;
+	mode: "pages" | "workers-static-assets";
 }): Pick<AssetConfig, "headers"> {
 	if (!headers) {
 		return {};
@@ -143,13 +165,23 @@ export function constructHeaders({
 
 	const rules: MetadataHeaders = {};
 	for (const rule of headers.rules) {
-		const configuredRule: MetadataHeaders[string] = {};
+		const configuredRule: MetadataHeaders[string] =
+			(mode === "workers-static-assets" ? rules[rule.path] : undefined) ?? {};
+		const set = { ...configuredRule.set };
 
-		if (Object.keys(rule.headers).length) {
-			configuredRule.set = rule.headers;
-		}
 		if (rule.unsetHeaders.length) {
-			configuredRule.unset = rule.unsetHeaders;
+			configuredRule.unset = [
+				...(configuredRule.unset ?? []),
+				...rule.unsetHeaders,
+			];
+		}
+		for (const [name, value] of Object.entries(rule.headers)) {
+			const existingValue = set[name];
+			set[name] = existingValue ? `${existingValue}, ${value}` : value;
+		}
+
+		if (Object.keys(set).length) {
+			configuredRule.set = set;
 		}
 
 		rules[rule.path] = configuredRule;
@@ -158,7 +190,10 @@ export function constructHeaders({
 	return {
 		headers: {
 			version: HEADERS_VERSION,
-			rules,
+			rules:
+				mode === "workers-static-assets"
+					? orderHeaderRulesForAssetWorker(rules)
+					: rules,
 		},
 	};
 }

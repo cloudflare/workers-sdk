@@ -11,6 +11,9 @@ import type { WorkerMetadataBinding } from "@cloudflare/workers-utils";
 
 export function assertNever(_value: never) {}
 
+/** Authentication scheme reserved for Wrangler's in-process Worker.fetch(). */
+export const PROXY_WORKER_FETCH_AUTH_SCHEME = "Wrangler-Proxy";
+
 /**
  * When to proactively refresh the preview token.
  *
@@ -407,6 +410,7 @@ export function convertWorkerMetadataBindingsToFlatBindings(
 			case "stream":
 			case "version_metadata":
 			case "media":
+			case "otlp":
 			case "inherit": {
 				// These have the same structure (just type and possibly some flags)
 				const { name: _name, ...rest } = binding;

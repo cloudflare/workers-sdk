@@ -362,6 +362,35 @@ describe("tail", () => {
 			await tailPromise;
 		});
 
+		it.for(["0", "abc"])(
+			"rejects a sampling rate of %s",
+			async (samplingRate, { expect }) => {
+				api = mockWebsocketAPIs(expect);
+				const tailPromise = runWrangler(
+					`tail test-worker --sampling-rate ${samplingRate}`
+				);
+				activeTailPromise = tailPromise;
+
+				// If the invalid rate is wrongly accepted, the tail connects (and would
+				// otherwise run forever), so race the rejection against the connection.
+				const outcome = await Promise.race([
+					tailPromise.then(
+						() => "resolved",
+						(e: Error) => e.message
+					),
+					api.ws.connected.then(() => "connected"),
+				]);
+
+				if (outcome === "connected") {
+					await api.closeHelper();
+					await tailPromise;
+				}
+				expect(outcome).toContain(
+					"A sampling rate must be between 0 and 1 in order to have any effect."
+				);
+			}
+		);
+
 		it("sends single status filters", async ({ expect }) => {
 			api = mockWebsocketAPIs(expect);
 			const { tailPromise } = await startTail(

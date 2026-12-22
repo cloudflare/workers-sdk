@@ -248,6 +248,7 @@ describe("project Container environments", () => {
 			exports: config.exports,
 			containerBuildId: "build-id",
 			configPath: CONFIG_PATH,
+			complianceConfig: config,
 		});
 		expect(resolveDockerHost).toHaveBeenCalledWith("docker");
 		expect(prepareContainerImagesForDev).toHaveBeenCalledWith({
@@ -500,6 +501,13 @@ describe("project Container environments", () => {
 			vi.mocked(createContainerDevPlanForCfConfig).mockImplementation(
 				actual.createContainerDevPlanForCfConfig
 			);
+			// The variable takes precedence over the configured region, so a
+			// value from the shell would change what these tests expect
+			vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", undefined);
+		});
+
+		afterEach(() => {
+			vi.unstubAllEnvs();
 		});
 
 		function prepareCloudflareConfig({
@@ -562,8 +570,38 @@ describe("project Container environments", () => {
 						}),
 					],
 					complianceConfig: { compliance_region: "fedramp_high" },
-					dockerUnavailableHint: undefined,
+					dockerUnavailableHint: expect.stringContaining("`containers: false`"),
 					registryConfigureCommand: "cf containers registries create",
+				})
+			);
+		});
+
+		it("lets CLOUDFLARE_COMPLIANCE_REGION take precedence over the configured region", async ({
+			expect,
+		}) => {
+			vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", "public");
+
+			await prepareCloudflareConfig({
+				settings: { complianceRegion: "fedramp-high" },
+				containers: [
+					{
+						name: "app",
+						image: { dockerfile: "./Dockerfile" },
+						maxInstances: 1,
+					},
+				],
+				exports: {
+					Container: {
+						type: "durable-object",
+						storage: "sqlite",
+						container: "app",
+					},
+				},
+			});
+
+			expect(prepareContainerImagesForDev).toHaveBeenCalledWith(
+				expect.objectContaining({
+					complianceConfig: { compliance_region: "public" },
 				})
 			);
 		});
@@ -571,6 +609,8 @@ describe("project Container environments", () => {
 		it("does not use Docker without Container-backed Durable Objects", async ({
 			expect,
 		}) => {
+			// Nor read the region, which is only needed for images
+			vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", "invalid");
 			await expect(
 				prepareCloudflareConfig({
 					settings: {},

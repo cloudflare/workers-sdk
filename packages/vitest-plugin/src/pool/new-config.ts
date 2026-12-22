@@ -1,10 +1,14 @@
 import { existsSync } from "node:fs";
 import {
+	ConfigValidationError,
 	loadAndParseConfig,
 	SINGLETON_BINDING_TYPES,
 } from "@cloudflare/config";
 import { createMiniflareExports } from "@cloudflare/containers-shared";
-import { formatZodError, getWorkerZone } from "@cloudflare/workers-utils";
+import {
+	getWorkerRouteHostname,
+	getWorkerZone,
+} from "@cloudflare/workers-utils";
 import { loadDevVars, loadEnv } from "@cloudflare/workers-utils/local-env";
 import { Log, LogLevel, resolveLocalBindings } from "miniflare";
 import type {
@@ -59,18 +63,23 @@ export async function loadNewConfig(
 		);
 	}
 
-	const { result } = await loadAndParseConfig(configPath, {
-		isPreview: false,
-		mode,
-	});
-
-	if (!result.success) {
-		throw new TypeError(
-			`Invalid \`${NEW_CONFIG_FILENAME}\`:\n${formatZodError(result.error)}`
-		);
+	let config: ParsedCloudflareConfig;
+	try {
+		({ config } = await loadAndParseConfig(configPath, {
+			isPreview: false,
+			mode,
+		}));
+	} catch (e) {
+		// `parseProjectOptions()` would report the error's `issues` as invalid
+		// pool options. Vitest also prints an error's `cause` after it, which
+		// would repeat the message.
+		if (e instanceof ConfigValidationError) {
+			throw new TypeError(e.message);
+		}
+		throw e;
 	}
 
-	const worker = result.data.worker;
+	const worker = config.worker;
 
 	if (worker === undefined) {
 		throw new TypeError(
@@ -84,11 +93,11 @@ export async function loadNewConfig(
 	]);
 	return {
 		settings: {
-			accountId: result.data.accountId,
-			complianceRegion: result.data.complianceRegion,
+			accountId: config.accountId,
+			complianceRegion: config.complianceRegion,
 		},
 		worker,
-		containers: result.data.containers ?? [],
+		containers: config.containers ?? [],
 		mode,
 		localEnv: localEnv.values,
 		devVars,
@@ -109,13 +118,14 @@ export async function loadNewConfig(
  * The config's remaining secrets and Hyperdrive bindings are then resolved
  * locally. Its assets binding and settings are dropped, unless `miniflare.assets`
  * provides a directory. Durable Object exports that reference a Container get
- * that Container's local runtime options.
+ * that Container's local runtime options, or none when local Containers are
+ * disabled.
  *
  * @param userWorker The Worker under test, converted from `miniflare` options.
  * @param cloudflareConfig The loaded `cloudflare.config.ts`.
  * @param customOptions Whether remote bindings are enabled, the config's remote
- *   proxy session, if any, and the runtime options of its Container-backed
- *   Durable Object classes, if any.
+ *   proxy session, if any, the runtime options of its Container-backed
+ *   Durable Object classes, if any, and whether local Containers are enabled.
  * @returns The merged Worker under test.
  */
 export function mergeCloudflareConfigWorker(
@@ -125,6 +135,7 @@ export function mergeCloudflareConfigWorker(
 		remoteBindings?: boolean;
 		remoteProxyConnectionString?: RemoteProxyConnectionString;
 		containerRuntimeOptions?: Map<string, ContainerDevRuntimeOptions>;
+		enableContainers?: boolean;
 	}
 ): WorkerOptions {
 	const {
@@ -172,6 +183,7 @@ export function mergeCloudflareConfigWorker(
 		createMiniflareExports({
 			exports: configExports,
 			containerRuntimeOptions: customOptions.containerRuntimeOptions,
+			enableContainers: customOptions.enableContainers,
 		});
 	// Binding a Durable Object in `miniflare` options also declares its class,
 	// with `legacy-kv` storage unless `useSQLite` is set, so keep the config's
@@ -248,6 +260,8 @@ export function mergeCloudflareConfigWorker(
 		dev: {
 			...userWorker.dev,
 			zone: userWorker.dev?.zone ?? getWorkerZone(worker),
+			routeHostname:
+				userWorker.dev?.routeHostname ?? getWorkerRouteHostname(worker),
 			remoteProxyConnectionString:
 				userRemoteProxyConnectionString ?? remoteProxyConnectionString,
 		},

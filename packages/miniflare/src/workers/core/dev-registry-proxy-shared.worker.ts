@@ -44,6 +44,10 @@ export interface RegistryEntry {
 	created: number;
 	instanceId?: string;
 	storageScope?: string;
+	artifactsNamespaces?: {
+		root: string;
+		namespaces: Record<string, string>;
+	};
 }
 
 let registry = new Map<string, RegistryEntry>();
@@ -258,35 +262,4 @@ export function createProxyDurableObjectClass({
 			return fetcher.fetch(request);
 		}
 	} as unknown as typeof DurableObject;
-}
-
-const SERIALIZED_DATE = "___serialized_date___";
-const SERIALIZED_BIGINT = "___serialized_bigint___";
-
-/**
- * JSON replacer that serializes `Date` and `bigint` values into tagged
- * objects so they survive a JSON round-trip in tail event forwarding.
- */
-export function tailEventsReplacer(_: string, value: any) {
-	if (value instanceof Date) {
-		return { [SERIALIZED_DATE]: value.toISOString() };
-	} else if (typeof value === "bigint") {
-		return { [SERIALIZED_BIGINT]: value.toString() };
-	}
-	return value;
-}
-
-/**
- * JSON reviver that restores `Date` and `bigint` values from the tagged
- * objects produced by {@link tailEventsReplacer}.
- */
-export function tailEventsReviver(_: string, value: any) {
-	if (value && typeof value === "object") {
-		if (SERIALIZED_DATE in value) {
-			return new Date(value[SERIALIZED_DATE]);
-		} else if (SERIALIZED_BIGINT in value) {
-			return BigInt(value[SERIALIZED_BIGINT]);
-		}
-	}
-	return value;
 }

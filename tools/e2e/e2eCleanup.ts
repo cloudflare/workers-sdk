@@ -21,7 +21,7 @@ import {
 	listTmpK2Streams,
 	listTmpKVNamespaces,
 	listTmpR2Buckets,
-} from "./common";
+} from "./common.ts";
 
 if (!process.env.CLOUDFLARE_API_TOKEN) {
 	console.error("CLOUDFLARE_API_TOKEN must be set");

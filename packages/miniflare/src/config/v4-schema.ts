@@ -57,6 +57,43 @@ const JsonSchema: z.ZodType<Json> = z.lazy(() =>
 const RemoteProxyConnectionStringSchema =
 	z.custom<RemoteProxyConnectionString>();
 
+// Only the shape, under Wrangler's names: Miniflare proxies the binding, and
+// the API validates each field's format.
+const V4FederatedCredentialSchema = z
+	.discriminatedUnion("provider", [
+		z.object({
+			provider: z.literal("aws"),
+			role_arn: z.string(),
+			region: z.string(),
+		}),
+		z.object({
+			provider: z.literal("gcp"),
+			workload_identity_provider: z.string(),
+			service_account: z.string().optional(),
+			scopes: z.array(z.string()).optional(),
+			subject: z.string().optional(),
+			target_url: z.string().optional(),
+		}),
+		z.object({
+			provider: z.literal("anthropic"),
+			organization_id: z.string(),
+			federation_rule_id: z.string(),
+			service_account_id: z.string().optional(),
+			workspace_id: z.string().optional(),
+		}),
+		z.object({
+			provider: z.literal("openai"),
+			identity_provider_id: z.string(),
+			service_account_id: z.string(),
+		}),
+	])
+	.and(
+		z.object({
+			audience: z.string().optional(),
+			remoteProxyConnectionString: RemoteProxyConnectionStringSchema.optional(),
+		})
+	);
+
 const V4AssetConfigSchema = AssetConfigSchema.omit({
 	compatibility_date: true,
 	compatibility_flags: true,
@@ -402,11 +439,18 @@ const V4WorkerOptionsShapeSchema = z.object({
 	streamingTails: z.array(V4ServiceDesignatorSchema).optional(),
 	stripCfConnectingIp: z.boolean().default(true),
 	zone: z.string().optional(),
+	routeHostname: z.string().optional(),
 	/** Cloudflare Access authentication metadata exposed as `ctx.access` */
 	access: z
 		.object({
 			aud: z.string(),
 			identity: z.record(z.string(), z.unknown()).optional(),
+		})
+		.optional(),
+	imageUrlTransformations: z
+		.object({
+			enabled: z.boolean(),
+			allowedOrigins: z.array(z.string()).optional(),
 		})
 		.optional(),
 	unsafeBindings: z
@@ -539,6 +583,20 @@ const V4WorkerOptionsShapeSchema = z.object({
 			})
 		)
 		.optional(),
+	oidcTokens: z
+		.record(
+			z.string(),
+			z.object({
+				audience: z.string(),
+				alg: z.enum(["ES256", "RS256"]).optional(),
+				remoteProxyConnectionString:
+					RemoteProxyConnectionStringSchema.optional(),
+			})
+		)
+		.optional(),
+	federatedCredentials: z
+		.record(z.string(), V4FederatedCredentialSchema)
+		.optional(),
 	aiSearchNamespaces: z
 		.record(
 			z.string(),
@@ -662,6 +720,7 @@ const V4WorkerOptionsShapeSchema = z.object({
 		.optional(),
 	workerLoaders: z.record(z.string(), z.object({})).optional(),
 	media: V4RemoteBindingWithNameSchema.optional(),
+	otlp: V4RemoteBindingWithNameSchema.optional(),
 	versionMetadata: z.string().optional(),
 });
 
@@ -718,6 +777,8 @@ export const V4SharedOptionsSchema = z.object({
 	/** Project temp directory for plugin files; relative to cwd if not absolute. */
 	resourceTmpPath: z.string().optional(),
 	stripDisablePrettyError: z.boolean().default(true),
+	unsafeImageUrlTransformationsPassthrough: z.boolean().optional(),
+	unsafeImageUrlTransformationsFetchViaPublicUrl: z.boolean().optional(),
 	telemetry: z
 		.object({
 			enabled: z.boolean().default(false),
@@ -742,7 +803,7 @@ export const V4SharedOptionsSchema = z.object({
 export const V4MiniflareOptionsSchema = V4SharedOptionsSchema.and(
 	z.union([
 		z.object({ workers: z.array(V4WorkerOptionsSchema) }),
-		V4WorkerOptionsSchema,
+		V4WorkerOptionsSchema.and(z.object({ workers: z.never().optional() })),
 	])
 );
 
@@ -826,6 +887,30 @@ export type V4RemoteBinding = {
 	remoteProxyConnectionString?: RemoteProxyConnectionString;
 };
 export type V4RemoteBindingWithName = V4RemoteBinding & { binding: string };
+/** A federated credential binding's provider and that provider's fields, under Wrangler's names. */
+export type V4FederatedCredential = (
+	| { provider: "aws"; role_arn: string; region: string }
+	| {
+			provider: "gcp";
+			workload_identity_provider: string;
+			service_account?: string;
+			scopes?: string[];
+			subject?: string;
+			target_url?: string;
+	  }
+	| {
+			provider: "anthropic";
+			organization_id: string;
+			federation_rule_id: string;
+			service_account_id?: string;
+			workspace_id?: string;
+	  }
+	| {
+			provider: "openai";
+			identity_provider_id: string;
+			service_account_id: string;
+	  }
+) & { audience?: string } & V4RemoteBinding;
 export type V4WorkerOptionsShape = {
 	[key: string]: unknown;
 	name?: string;
@@ -867,7 +952,9 @@ export type V4WorkerOptionsShape = {
 	streamingTails?: V4ServiceDesignator[];
 	stripCfConnectingIp?: boolean;
 	zone?: string;
+	routeHostname?: string;
 	access?: { aud: string; identity?: Record<string, unknown> };
+	imageUrlTransformations?: { enabled: boolean; allowedOrigins?: string[] };
 	unsafeBindings?: Array<{
 		name: string;
 		type: string;
@@ -977,6 +1064,11 @@ export type V4WorkerOptionsShape = {
 	ai?: V4RemoteBindingWithName;
 	analyticsSql?: V4RemoteBindingWithName;
 	agentMemory?: Record<string, { namespace: string } & V4RemoteBinding>;
+	oidcTokens?: Record<
+		string,
+		{ audience: string; alg?: "ES256" | "RS256" } & V4RemoteBinding
+	>;
+	federatedCredentials?: Record<string, V4FederatedCredential>;
 	aiSearchNamespaces?: Record<
 		string,
 		{ namespace?: string; instance_name?: string } & V4RemoteBinding
@@ -1005,6 +1097,7 @@ export type V4WorkerOptionsShape = {
 	artifacts?: Record<string, { namespace: string } & V4RemoteBinding>;
 	workerLoaders?: Record<string, Record<string, never>>;
 	media?: V4RemoteBindingWithName;
+	otlp?: V4RemoteBindingWithName;
 	versionMetadata?: string;
 };
 export type V4WorkerOptions = V4SourceOptions & V4WorkerOptionsShape;
@@ -1040,6 +1133,8 @@ export type V4SharedOptions = {
 	isolatedResourcePersistencePath?: string;
 	resourceTmpPath?: string;
 	stripDisablePrettyError?: boolean;
+	unsafeImageUrlTransformationsPassthrough?: boolean;
+	unsafeImageUrlTransformationsFetchViaPublicUrl?: boolean;
 	telemetry?: { enabled?: boolean; deviceId?: string };
 	publicUrl?: string;
 	containerEngine?:

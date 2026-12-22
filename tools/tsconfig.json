@@ -5,6 +5,7 @@
 	"exclude": ["node_modules"],
 	"compilerOptions": {
 		"module": "preserve",
+		"allowImportingTsExtensions": true,
 		"allowJs": true,
 		"types": ["node"],
 		"resolveJsonModule": true

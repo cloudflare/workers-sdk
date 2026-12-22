@@ -6,9 +6,10 @@ import path from "node:path";
 import { removeDir } from "@cloudflare/workers-utils/fs-helpers";
 import { getGlobalWranglerCachePath } from "@cloudflare/workers-utils/global-wrangler-config-path";
 import { Browser, computeExecutablePath } from "@puppeteer/browsers";
-import { launchBrowser, Log } from "miniflare";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { BROWSER_VERSION } from "../../../src/plugins/browser-rendering/browser-version";
+import { launchBrowser } from "../../../src/plugins/browser-rendering/launch";
+import { Log } from "../../../src/shared/log";
 
 let tmpPath: string;
 let configuration: Record<string, string>;
@@ -64,7 +65,7 @@ beforeEach(async () => {
 		);
 	}
 
-	// Supply an inert cached executable so this test exercises the published
+	// Supply an inert cached executable so this test exercises the internal
 	// launcher and Puppeteer's real spawn path without downloading Chrome.
 	const executablePath = computeExecutablePath({
 		cacheDir: getGlobalWranglerCachePath(),

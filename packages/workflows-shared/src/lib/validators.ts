@@ -11,6 +11,8 @@ export const MAX_ADDRESSABLE_WORKFLOW_INSTANCE_ID_LENGTH = 271;
 
 export const MAX_STEP_NAME_LENGTH = 256;
 
+export const MAX_WAIT_DURATION_MS = ms("5 years");
+
 export const ALLOWED_STRING_ID_PATTERN = "^[a-zA-Z0-9_][a-zA-Z0-9-_]*$";
 export const ALLOWED_ADDRESSABLE_WORKFLOW_INSTANCE_ID_PATTERN =
 	"^[a-zA-Z0-9, */#_-]+$";
@@ -46,6 +48,27 @@ export function isValidWorkflowInstanceId(id: string): boolean {
 	}
 
 	return ALLOWED_WORKFLOW_INSTANCE_ID_REGEX.test(id);
+}
+
+// IDs that would collide with Workflows REST API routes.
+const RESERVED_WORKFLOW_INSTANCE_IDS: ReadonlySet<string> = new Set([
+	"batch",
+	"terminate",
+	"terminateAll",
+]);
+// The shape of instance IDs that Workflows generates itself.
+const RESERVED_GENERATED_WORKFLOW_INSTANCE_ID_REGEX = /^cf_[0-9a-f]{64}$/;
+
+/**
+ * Checks for IDs that a new instance can't use even though they pass
+ * `isValidWorkflowInstanceId()`. Only `create()` and `createBatch()` reject
+ * them.
+ */
+export function isReservedWorkflowInstanceId(id: string): boolean {
+	return (
+		RESERVED_WORKFLOW_INSTANCE_IDS.has(id) ||
+		RESERVED_GENERATED_WORKFLOW_INSTANCE_ID_REGEX.test(id)
+	);
 }
 
 /** Validates IDs that address existing instances, including generated cron IDs. */

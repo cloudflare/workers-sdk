@@ -7,6 +7,7 @@ import { mockConsoleMethods } from "@cloudflare/workers-utils/test-helpers";
 import { beforeEach, describe, it, vi } from "vitest";
 import { getFrameworkPackageInfo } from "../../src/frameworks/all-frameworks";
 import { NextJs } from "../../src/frameworks/next";
+import { configureNextStaticExport } from "../../src/frameworks/next-static-export";
 import { getInstalledPackageVersion } from "../../src/frameworks/utils/packages";
 import { createMockContext } from "../helpers/mock-context";
 import type { AutoConfigTarget } from "../../src/context";
@@ -63,6 +64,14 @@ function getOptions(
 	};
 }
 
+describe("Next.js framework findStaticSite()", () => {
+	it("returns undefined when called with only a project path", ({ expect }) => {
+		const framework = new NextJs({ id: "next", name: "Next.js" });
+
+		expect(framework.findStaticSite("/project")).toBeUndefined();
+	});
+});
+
 describe("Next.js framework configure()", () => {
 	beforeEach(() => {
 		vi.mocked(runCommand).mockResolvedValue("");
@@ -92,7 +101,7 @@ describe("Next.js framework configure()", () => {
 			);
 			expect(results).toEqual({
 				buildTool: "vite",
-				workerConfig: null,
+				createsWorkerConfig: true,
 				buildCommandOverride: "npx vite build",
 			});
 			expect(framework.configurationDescription).toBe(
@@ -167,7 +176,7 @@ describe("Next.js framework configure()", () => {
 			);
 
 			expect(runCommand).not.toHaveBeenCalled();
-			expect(results.workerConfig).toBeNull();
+			expect(results.createsWorkerConfig).toBe(true);
 			expect(framework.configurationDescription).toBe(
 				"Configuring project for Next.js with vinext by running `vinext init`"
 			);
@@ -175,23 +184,15 @@ describe("Next.js framework configure()", () => {
 	});
 
 	describe("with OpenNext", () => {
-		it("runs `@opennextjs/cloudflare migrate` for the cf target on Next.js versions older than 16", async ({
+		it("rejects OpenNext setup for the cf target on Next.js versions older than 16", async ({
 			expect,
 		}) => {
 			const framework = createNextJs("15.5.4");
 
-			const results = await framework.configure(getOptions("cf"));
-
-			expect(runCommand).toHaveBeenCalledWith(
-				["npx", "@opennextjs/cloudflare", "migrate", "--force-install"],
-				{ cwd: "/project" }
+			await expect(framework.configure(getOptions("cf"))).rejects.toThrow(
+				"migrate this project to vinext"
 			);
-			expect(results.buildCommandOverride).toBe(
-				"npx opennextjs-cloudflare build"
-			);
-			expect(framework.configurationDescription).toBe(
-				"Configuring project for Next.js with OpenNext by running `@opennextjs/cloudflare migrate`"
-			);
+			expect(runCommand).not.toHaveBeenCalled();
 		});
 
 		it("runs `@opennextjs/cloudflare migrate` for the wrangler target on Next.js 16", async ({
@@ -206,7 +207,6 @@ describe("Next.js framework configure()", () => {
 				{ cwd: "/project" }
 			);
 			expect(results).toEqual({
-				workerConfig: {},
 				packageJsonScriptsOverrides: {
 					preview:
 						"opennextjs-cloudflare build && opennextjs-cloudflare preview",
@@ -223,11 +223,34 @@ describe("Next.js framework configure()", () => {
 		}) => {
 			const framework = createNextJs("16.0.0-canary.1");
 
-			await framework.configure(getOptions("cf"));
-
-			expect(vi.mocked(runCommand).mock.calls[0]?.[0]).toContain(
-				"@opennextjs/cloudflare"
+			await expect(framework.configure(getOptions("cf"))).rejects.toThrow(
+				"migrate this project to vinext"
 			);
+			expect(runCommand).not.toHaveBeenCalled();
 		});
+	});
+});
+
+describe("configureNextStaticExport()", () => {
+	it("leaves routing to the project's Wrangler config", ({ expect }) => {
+		const options = {
+			target: "cf" as const,
+			projectPath: ".",
+			workerName: "my-next-app",
+			outputDir: "out",
+			dryRun: false,
+			packageManager: NpmPackageManager,
+			isWorkspaceRoot: false,
+			context,
+		};
+		expect(configureNextStaticExport(options).assets?.notFoundHandling).toBe(
+			"404-page"
+		);
+		expect(
+			configureNextStaticExport({
+				...options,
+				wranglerConfig: { configPath: "wrangler.jsonc" },
+			}).assets?.notFoundHandling
+		).toBeUndefined();
 	});
 });

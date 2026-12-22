@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { endSection } from "@cloudflare/cli-shared-helpers";
 import { brandColor } from "@cloudflare/cli-shared-helpers/colors";
 import {
@@ -5,6 +6,7 @@ import {
 	runCommand,
 } from "@cloudflare/cli-shared-helpers/command";
 import { spinner } from "@cloudflare/cli-shared-helpers/interactive";
+import { installPackages } from "@cloudflare/cli-shared-helpers/packages";
 import { transformFile } from "@cloudflare/shared-ast-primitives";
 import * as recast from "recast";
 import * as typescriptParser from "recast/parsers/typescript";
@@ -21,14 +23,12 @@ export class Qwik extends Framework {
 		projectPath,
 		dryRun,
 		packageManager,
+		isWorkspaceRoot,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		if (!dryRun) {
 			// Add the workers integration
 			const cmd = [
-				// For some reason `pnpx qwik add` fails for qwik so we use `pnpm qwik add` instead.
-				packageManager.type === "pnpm"
-					? packageManager.type
-					: packageManager.npx,
+				...packageManager.exec,
 				"qwik",
 				"add",
 				"cloudflare-workers",
@@ -37,18 +37,22 @@ export class Qwik extends Framework {
 			endSection(`Running ${quoteShellArgs(cmd)}`);
 			await runCommand(cmd);
 
+			// Qwik's starter uses TypeScript 5.4, which cannot compile Workers
+			// types v5. Reinstall the adapter's compatible types after setup.
+			await installPackages(
+				packageManager.type,
+				["@cloudflare/workers-types@^4.20251228.0"],
+				{ cwd: projectPath, dev: true, isWorkspaceRoot }
+			);
+
 			addBindingsProxy(projectPath);
 		}
 		return {
 			buildTool: "wrangler",
-			workerConfig: {
-				entrypoint: "./dist/_worker.js",
-				compatibilityFlags: ["global_fetch_strictly_public"],
-				env: {
-					ASSET: { type: "assets" },
-				},
-			},
-			buildConfig: { assetsDirectory: "./dist" },
+			createsWranglerConfig: true,
+			entrypoint: "./dist/_worker.js",
+			compatibilityFlags: ["global_fetch_strictly_public"],
+			assets: { directory: "./dist", binding: "ASSET" },
 			packageJsonScriptsOverrides: {
 				preview: `${packageManager.type} run build && wrangler dev`,
 				deploy: `${packageManager.type} run build && wrangler deploy`,
@@ -86,7 +90,7 @@ function addBindingsProxy(projectPath: string) {
 		).program as Program
 	).body;
 
-	transformFile("vite.config.ts", {
+	const code = transformFile("vite.config.ts", {
 		// Insert the env declaration after the last import (but before the rest of the body)
 		visitProgram: function (n) {
 			const lastImportIndex = n.node.body.findLastIndex(
@@ -131,6 +135,9 @@ function addBindingsProxy(projectPath: string) {
 			return false;
 		},
 	});
+	if (code !== null) {
+		writeFileSync("vite.config.ts", code);
+	}
 
 	s.stop(`${brandColor("updated")} \`vite.config.ts\``);
 }

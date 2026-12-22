@@ -1,7 +1,10 @@
 import { Framework } from "./framework-class";
 import { transformViteConfig } from "./utils/vite-config";
 import { installCloudflareVitePlugin } from "./utils/vite-plugin";
-import { CF_VITE_PLUGIN_VERSION_RANGE } from "./utils/vite-plugin-version";
+import {
+	CF_VITE_PLUGIN_VERSION_RANGE,
+	WRANGLER_VITE_PLUGIN_VERSION_RANGE,
+} from "./utils/vite-plugin-version";
 import type {
 	ConfigurationOptions,
 	ConfigurationResults,
@@ -18,23 +21,26 @@ export class TanstackStart extends Framework {
 		packageManager,
 		isWorkspaceRoot,
 		target,
+		wranglerConfig,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		if (!dryRun) {
 			await installCloudflareVitePlugin({
 				packageManager: packageManager.type,
 				isWorkspaceRoot,
 				projectPath,
-				version: target === "cf" ? CF_VITE_PLUGIN_VERSION_RANGE : undefined,
+				version:
+					target === "cf"
+						? CF_VITE_PLUGIN_VERSION_RANGE
+						: WRANGLER_VITE_PLUGIN_VERSION_RANGE,
 			});
 
-			transformViteConfig(projectPath, { viteEnvironmentName: "ssr" });
+			transformViteConfig(projectPath, { target, viteEnvironmentName: "ssr" });
 		}
 
 		return {
 			buildTool: "vite",
-			workerConfig: {
-				entrypoint: "@tanstack/react-start/server-entry",
-			},
+			// A Wrangler config's `main` is the project's own Worker entry, which already serves the app
+			entrypoint: wranglerConfig?.main ?? "@tanstack/react-start/server-entry",
 		};
 	}
 

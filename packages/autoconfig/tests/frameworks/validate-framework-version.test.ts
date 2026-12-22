@@ -16,7 +16,7 @@ vi.mock("../../src/frameworks/utils/packages");
 /** Minimal concrete subclass so we can instantiate the abstract Framework */
 class TestFramework extends Framework {
 	configure(_options: ConfigurationOptions): ConfigurationResults {
-		return { workerConfig: null };
+		return {};
 	}
 }
 
@@ -174,20 +174,20 @@ describe("Framework.validateFrameworkVersion()", () => {
 	);
 
 	it.for([
-		{ target: "cf", version: "2.0.0", throws: false },
-		{ target: "cf", version: "1.3.2", throws: true },
-		{ target: "wrangler", version: "1.3.2", throws: false },
+		{ id: "nuxt", target: "cf", version: "4.7.0", throws: false },
+		{ id: "nuxt", target: "cf", version: "4.6.4", throws: true },
+		{ id: "nuxt", target: "wrangler", version: "4.6.4", throws: false },
+		{ id: "solid-start", target: "cf", version: "2.0.0", throws: false },
+		{ id: "solid-start", target: "cf", version: "1.3.2", throws: true },
+		{ id: "solid-start", target: "wrangler", version: "1.3.2", throws: false },
 	] as const)(
-		"checks the SolidStart version for $target ($version)",
-		({ target, version, throws }, { expect }) => {
+		"checks the $id version for $target ($version)",
+		({ id, target, version, throws }, { expect }) => {
 			vi.mocked(getInstalledPackageVersion).mockReturnValue(version);
-			const framework = new TestFramework({
-				id: "solid-start",
-				name: "Solid Start",
-			});
-			const packageInfo = getFrameworkPackageInfo("solid-start", target);
+			const framework = new TestFramework({ id, name: id });
+			const packageInfo = getFrameworkPackageInfo(id, target);
 			if (packageInfo === undefined) {
-				throw new Error("Expected SolidStart to have package information");
+				throw new Error(`Expected ${id} to have package information`);
 			}
 
 			const validate = () =>

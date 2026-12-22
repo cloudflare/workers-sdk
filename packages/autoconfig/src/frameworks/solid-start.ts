@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { updateStatus } from "@cloudflare/cli-shared-helpers";
 import { blue } from "@cloudflare/cli-shared-helpers/colors";
 import {
@@ -7,6 +9,7 @@ import {
 import { DEFAULT_COMPAT_DATE } from "@cloudflare/workers-utils";
 import * as recast from "recast";
 import semiver from "semiver";
+import { createFollowUp } from "../follow-ups";
 import { usesTypescript } from "../uses-typescript";
 import { Framework } from "./framework-class";
 import {
@@ -31,6 +34,7 @@ export class SolidStart extends Framework {
 		packageManager,
 		isWorkspaceRoot,
 		context,
+		wranglerConfig,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		if (target === "cf") {
 			// SolidStart 2 runs on Vite environments, so its `ssr` environment can run on the
@@ -42,19 +46,39 @@ export class SolidStart extends Framework {
 					projectPath,
 					version: CF_VITE_PLUGIN_VERSION_RANGE,
 				});
-				transformViteConfig(projectPath);
+				transformViteConfig(projectPath, { target });
 				// SolidStart 2.2.3 and later add this exclude themselves
 				if (semiver(this.frameworkVersion, "2.2.3") < 0) {
 					excludeSolidStartFromServerPrebundling(projectPath, context);
 				}
 			}
 
+			// cf builds SolidStart with Vite instead of Nitro, so a Wrangler `main` that points at
+			// Nitro's build output, as SolidStart's Wrangler setup writes it, is replaced. Any other
+			// `main` is the project's own Worker, which only its author can adapt
+			const customEntrypoint =
+				wranglerConfig?.main !== undefined &&
+				resolve(
+					wranglerConfig.configPath
+						? dirname(wranglerConfig.configPath)
+						: projectPath,
+					wranglerConfig.main
+				) !== resolve(projectPath, ".output/server/index.mjs")
+					? wranglerConfig.main
+					: undefined;
 			return {
 				buildTool: "vite",
-				workerConfig: {
-					// SolidStart resolves this alias to its server entry, wherever `appRoot` puts it
-					entrypoint: "@solidjs/start/server/entry",
-				},
+				// SolidStart resolves this alias to its server entry, wherever `appRoot` puts it
+				entrypoint: customEntrypoint ?? "@solidjs/start/server/entry",
+				followUps: customEntrypoint
+					? [
+							createFollowUp(
+								"custom-entrypoint",
+								"cf builds SolidStart with Vite instead of Nitro, using the server entry `@solidjs/start/server/entry`. Have this Worker delegate to it, or set `entrypoint` to it.",
+								{ sourcePath: "main" }
+							),
+						]
+					: undefined,
 			};
 		}
 
@@ -70,13 +94,8 @@ export class SolidStart extends Framework {
 
 		return {
 			buildTool: "wrangler",
-			workerConfig: {
-				entrypoint: "./.output/server/index.mjs",
-				env: {
-					ASSETS: { type: "assets" },
-				},
-			},
-			buildConfig: { assetsDirectory: "./.output/public" },
+			entrypoint: "./.output/server/index.mjs",
+			assets: { directory: "./.output/public", binding: "ASSETS" },
 		};
 	}
 }
@@ -99,7 +118,8 @@ function excludeSolidStartFromServerPrebundling(
 ): void {
 	const b = recast.types.builders;
 
-	transformFile(getViteConfigPath(projectPath), {
+	const filePath = getViteConfigPath(projectPath);
+	const code = transformFile(filePath, {
 		visitCallExpression: function (n) {
 			const callee = n.node.callee as recast.types.namedTypes.Identifier;
 			if (callee.name !== "defineConfig") {
@@ -143,6 +163,9 @@ function excludeSolidStartFromServerPrebundling(
 			return false;
 		},
 	});
+	if (code !== null) {
+		writeFileSync(filePath, code);
+	}
 }
 
 /**
@@ -156,7 +179,7 @@ function excludeSolidStartFromServerPrebundling(
 function updateViteConfigFile(projectPath: string): void {
 	const filePath = `vite.config.${usesTypescript(projectPath) ? "ts" : "js"}`;
 
-	transformFile(filePath, {
+	const code = transformFile(filePath, {
 		visitCallExpression: function (n) {
 			const callee = n.node.callee as recast.types.namedTypes.Identifier;
 			if (callee.name !== "nitro") {
@@ -181,6 +204,9 @@ function updateViteConfigFile(projectPath: string): void {
 			return false;
 		},
 	});
+	if (code !== null) {
+		writeFileSync(filePath, code);
+	}
 }
 
 /**
@@ -200,7 +226,7 @@ function updateAppConfigFile(projectPath: string): void {
 
 	updateStatus(`Updating configuration in ${blue(filePath)}`);
 
-	transformFile(filePath, {
+	const code = transformFile(filePath, {
 		visitCallExpression: function (n) {
 			const callee = n.node.callee as recast.types.namedTypes.Identifier;
 			if (callee.name !== "defineConfig") {
@@ -231,4 +257,7 @@ function updateAppConfigFile(projectPath: string): void {
 			return false;
 		},
 	});
+	if (code !== null) {
+		writeFileSync(filePath, code);
+	}
 }

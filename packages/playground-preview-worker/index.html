@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<link rel="icon" type="image/x-icon" href="/src/landing/favicon.ico" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<meta
+			name="description"
+			content="Try Cloudflare Workers with the Cloudflare CLI and a temporary account."
+		/>
+		<title>Workers Playground | Cloudflare</title>
+	</head>
+	<body>
+		<div id="root"></div>
+		<noscript>
+			<p>
+				The browser Playground has retired. Try Workers with the Cloudflare CLI:
+			</p>
+			<pre>
+npx cf init
+npx cf dev
+npx cf deploy --temporary-account</pre>
+		</noscript>
+		<script type="module" src="/src/landing/main.tsx"></script>
+	</body>
+</html>

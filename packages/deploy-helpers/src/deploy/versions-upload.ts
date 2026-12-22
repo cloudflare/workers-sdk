@@ -64,6 +64,7 @@ import type {
 	WorkerBuildResult,
 } from "../shared/types";
 import type { AssetUploadStats } from "./helpers/assets";
+import type { ProvisioningRecovery } from "./helpers/provision-bindings";
 import type { RetrieveSourceMapFunction } from "./helpers/sourcemap";
 import type { CfWorkerInit } from "@cloudflare/workers-utils";
 import type { FormData } from "undici";
@@ -75,6 +76,7 @@ export type VersionsUploadOptions = {
 	triggersDeployCommand: string;
 	d1ListCommand: string;
 	d1DeleteCommand: string;
+	provisioningRecovery?: ProvisioningRecovery;
 	queueCreateCommand: (queueName: string) => string;
 	versionsSecretPutCommand: string;
 	/**
@@ -137,7 +139,11 @@ async function uploadWorkerVersion(
 	const assetsOptions = resolveAssetOptions(props, config);
 
 	// Any validation that does not require API calls should go in validateWorkerProps()
-	const { name } = validateWorkerProps(props, config);
+	const { name } = validateWorkerProps(
+		props,
+		config,
+		options.versionsUploadCommand
+	);
 
 	// any validation that DOES require API calls should go in preUploadApiChecks()
 	const { workerTag, tags, aborted } = await preUploadApiChecks(
@@ -164,6 +170,7 @@ async function uploadWorkerVersion(
 		modules,
 		dependencies,
 		resolvedEntryPointPath,
+		mainModuleName,
 		bundleType,
 		content,
 		sourceMaps,
@@ -250,9 +257,8 @@ async function uploadWorkerVersion(
 
 	const placement = parseConfigPlacement(config.placement);
 
-	const entryPointName = path.basename(resolvedEntryPointPath);
 	const main = {
-		name: entryPointName,
+		name: mainModuleName,
 		filePath: resolvedEntryPointPath,
 		content: content,
 		type: bundleType,
@@ -340,6 +346,7 @@ async function uploadWorkerVersion(
 					skipConfigWriteback: props.skipProvisioningConfigWriteback,
 					d1ListCommand: options.d1ListCommand,
 					d1DeleteCommand: options.d1DeleteCommand,
+					provisioningRecovery: options.provisioningRecovery,
 				}
 			);
 		}
@@ -449,7 +456,7 @@ async function uploadWorkerVersion(
 						return resolvedEntryPointPath;
 					}
 					// Similarly, if the name matches the entrypoint, return its path
-					if (moduleName === entryPointName) {
+					if (moduleName === mainModuleName) {
 						return resolvedEntryPointPath;
 					}
 					// Otherwise, return the file path of the matching module (if any)

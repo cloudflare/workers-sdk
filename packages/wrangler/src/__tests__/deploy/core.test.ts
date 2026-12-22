@@ -218,6 +218,18 @@ describe("deploy", () => {
 		mockUploadWorkerRequest();
 		mockSubDomainRequest();
 		mockGetWorkerSubdomain({ enabled: false });
+		// Registered after mockGetWorkerSubdomain (MSW LIFO) so verifyWorkerMatchesCITag
+		// consumes this handler first before getWorkerSubdomain runs.
+		msw.use(
+			http.get(
+				"*/accounts/:accountId/workers/workers/:workerName",
+				() =>
+					HttpResponse.json(
+						createFetchResult({ id: "abc123", name: "test-name" })
+					),
+				{ once: true }
+			)
+		);
 		mockUpdateWorkerSubdomain({ enabled: true });
 		mockPublishRoutesRequest({ routes: ["example.com/some-route/*"] });
 

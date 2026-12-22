@@ -6,8 +6,6 @@ import {
 
 const WRANGLER_ONLY_FRAMEWORKS = [
 	"analog",
-	"angular",
-	"nuxt",
 	"qwik",
 	"svelte-kit",
 	"vike",
@@ -15,6 +13,23 @@ const WRANGLER_ONLY_FRAMEWORKS = [
 ] as const;
 
 describe("cf framework configuration support", () => {
+	it("only allows Angular setup on cf for a detected static site", ({
+		expect,
+	}) => {
+		const framework = getFrameworkClassInstance("angular", "cf");
+		expect(() => validateFrameworkTargetSupport(framework, "cf")).toThrow(
+			"cf can only set up Angular projects that build a single client-rendered application with a root index.html and no existing Worker. You can still use Wrangler to develop and deploy this project."
+		);
+		expect(() =>
+			validateFrameworkTargetSupport(framework, "cf", {
+				outputDir: "dist/app/browser",
+			})
+		).not.toThrow();
+		expect(() =>
+			validateFrameworkTargetSupport(framework, "wrangler")
+		).not.toThrow();
+	});
+
 	it.for(WRANGLER_ONLY_FRAMEWORKS)(
 		"rejects %s projects with Wrangler guidance",
 		(id, { expect }) => {
@@ -22,6 +37,9 @@ describe("cf framework configuration support", () => {
 
 			expect(() => validateFrameworkTargetSupport(framework, "cf")).toThrow(
 				`cf does not support ${framework.name} projects yet. You can still use Wrangler to develop and deploy this project.`
+			);
+			expect(() => validateFrameworkTargetSupport(framework, "cf", {})).toThrow(
+				"You can still use Wrangler"
 			);
 		}
 	);
@@ -40,6 +58,7 @@ describe("cf framework configuration support", () => {
 	it.for([
 		"astro",
 		"next",
+		"nuxt",
 		"react-router",
 		"solid-start",
 		"static",

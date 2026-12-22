@@ -135,8 +135,8 @@ describe("deploy secrets", () => {
 				Worker Startup Time: 100 ms
 				Your Worker has access to the following bindings:
 				Binding                       Resource
-				env.SECRET1 ("(hidden)")      Environment Variable
-				env.SECRET2 ("(hidden)")      Environment Variable
+				env.SECRET1 ("(hidden)")      Secret
+				env.SECRET2 ("(hidden)")      Secret
 
 				Uploaded test-name (TIMINGS)
 				Deployed test-name triggers (TIMINGS)
@@ -195,9 +195,9 @@ SECRET3=value3`
 				Worker Startup Time: 100 ms
 				Your Worker has access to the following bindings:
 				Binding                       Resource
-				env.SECRET1 ("(hidden)")      Environment Variable
-				env.SECRET2 ("(hidden)")      Environment Variable
-				env.SECRET3 ("(hidden)")      Environment Variable
+				env.SECRET1 ("(hidden)")      Secret
+				env.SECRET2 ("(hidden)")      Secret
+				env.SECRET3 ("(hidden)")      Secret
 
 				Uploaded test-name (TIMINGS)
 				Deployed test-name triggers (TIMINGS)
@@ -317,7 +317,7 @@ SECRET3=value3`
 				Worker Startup Time: 100 ms
 				Your Worker has access to the following bindings:
 				Binding                         Resource
-				env.MY_SECRET ("(hidden)")      Environment Variable
+				env.MY_SECRET ("(hidden)")      Secret
 
 				Uploaded test-name (TIMINGS)
 				Deployed test-name triggers (TIMINGS)

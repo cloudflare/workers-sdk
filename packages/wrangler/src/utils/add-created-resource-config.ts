@@ -34,6 +34,7 @@ type ValidKeys = Exclude<
 	| "images"
 	| "stream"
 	| "media"
+	| "otlp"
 	| "unsafe"
 	| "ratelimits"
 	| "workflows"

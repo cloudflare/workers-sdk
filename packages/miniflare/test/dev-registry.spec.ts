@@ -1939,6 +1939,94 @@ describe("DevRegistry", { concurrent: false }, () => {
 		expect(result2).toEqual(`["DevReg: log event"]`);
 	});
 
+	test("tail events keep Date and bigint values across instances", async ({
+		expect,
+	}) => {
+		const unsafeDevRegistryPath = await useTmp();
+		const remote = new Miniflare({
+			unsafeDevRegistryPath,
+			workers: [
+				{
+					dev: { unsafeRegisterWorker: true },
+					config: {
+						name: "remote-worker",
+						compatibilityDate: "2025-05-01",
+						compatibilityFlags: ["experimental"],
+						manifest: singleModuleManifest(`
+				let resolve;
+				const promise = new Promise((res) => (resolve = res));
+				export default {
+					async fetch() {
+						try {
+							const event = await Promise.race([
+								promise,
+								new Promise((_, cancel) => setTimeout(cancel, 1000))
+							]);
+							const { at, count } = event[0].diagnosticsChannelEvents[0].message;
+							return Response.json({
+								at: at instanceof Date ? at.toISOString() : typeof at,
+								count: typeof count === "bigint" ? count.toString() : typeof count,
+							});
+						} catch {
+							return new Response("No tail event received", { status: 500 });
+						}
+					},
+					tail(e) {
+						resolve(e);
+					}
+				};
+			`),
+					},
+				},
+			],
+		});
+		useDispose(remote);
+
+		await remote.ready;
+
+		const local = new Miniflare({
+			unsafeDevRegistryPath,
+			handleStructuredLogs: () => {},
+			workers: [
+				{
+					config: {
+						name: "local-worker",
+						compatibilityDate: "2025-05-01",
+						compatibilityFlags: ["experimental", "nodejs_compat"],
+						manifest: singleModuleManifest(`
+				import diagnosticsChannel from "node:diagnostics_channel";
+				export default {
+					async fetch(request, env) {
+						if (request.url.includes("remote-worker")) {
+							return env.remote.fetch(request)
+						}
+						diagnosticsChannel
+							.channel("dev-registry-test")
+							.publish({ at: new Date(0), count: 9007199254740993n });
+						return new Response("Hello from local-worker!");
+					}
+				}
+			`),
+						tailConsumers: [{ worker: "remote-worker" }],
+						env: {
+							remote: { type: "worker", worker: "remote-worker" },
+						},
+					},
+				},
+			],
+		});
+		useDispose(local);
+
+		const res = await local.dispatchFetch("http://example.com");
+		expect(await res.text()).toBe("Hello from local-worker!");
+
+		const res2 = await local.dispatchFetch("http://example.com/remote-worker");
+		expect(await res2.json()).toEqual({
+			at: "1970-01-01T00:00:00.000Z",
+			count: "9007199254740993",
+		});
+	});
+
 	test("tail to unknown worker", async ({ expect }) => {
 		const unsafeDevRegistryPath = await useTmp();
 		const mf = new Miniflare({

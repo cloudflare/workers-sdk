@@ -7,6 +7,7 @@ import {
 import { describe, it } from "vitest";
 import {
 	checkIfViteConfigUsesCloudflarePlugin,
+	configureViteConfig,
 	hasViteConfig,
 	transformViteConfig,
 } from "../src/frameworks/utils/vite-config";
@@ -173,7 +174,296 @@ export default defineConfig({
 		});
 	});
 
+	describe("lazyPlugins", () => {
+		it("adds and detects the Cloudflare plugin in a lazyPlugins callback", async ({
+			expect,
+		}) => {
+			await writeFile(
+				"vite.config.ts",
+				`import react from "@vitejs/plugin-react";
+import { defineConfig, lazyPlugins } from "vite-plus";
+export default defineConfig({ plugins: lazyPlugins(() => [react()]) });
+`
+			);
+
+			configureViteConfig(".", true, "wrangler");
+			const edited = readFileSync("vite.config.ts", "utf8");
+			expect(edited).toContain(
+				'import { cloudflare } from "@cloudflare/vite-plugin";'
+			);
+			expect(edited).toContain("lazyPlugins(() => [react(), cloudflare()])");
+			expect(checkIfViteConfigUsesCloudflarePlugin(".")).toBe(true);
+		});
+
+		it("adds and detects the Cloudflare plugin in an async lazyPlugins callback", async ({
+			expect,
+		}) => {
+			await writeFile(
+				"vite.config.ts",
+				`import react from "@vitejs/plugin-react";
+import { defineConfig, lazyPlugins } from "vite-plus";
+export default defineConfig({ plugins: lazyPlugins(async () => [await react()]) });
+`
+			);
+
+			configureViteConfig(".", true, "wrangler");
+			const edited = readFileSync("vite.config.ts", "utf8");
+			expect(edited).toContain(
+				'import { cloudflare } from "@cloudflare/vite-plugin";'
+			);
+			expect(edited).toContain(
+				"lazyPlugins(async () => [await react(), cloudflare()])"
+			);
+			expect(checkIfViteConfigUsesCloudflarePlugin(".")).toBe(true);
+		});
+
+		it("adds and detects the Cloudflare plugin when lazyPlugins is imported under an alias", async ({
+			expect,
+		}) => {
+			await writeFile(
+				"vite.config.ts",
+				`import react from "@vitejs/plugin-react";
+import { defineConfig, lazyPlugins as defer } from "vite-plus";
+export default defineConfig({ plugins: defer(() => [react()]) });
+`
+			);
+
+			configureViteConfig(".", true, "wrangler");
+			const edited = readFileSync("vite.config.ts", "utf8");
+			expect(edited).toContain(
+				'import { cloudflare } from "@cloudflare/vite-plugin";'
+			);
+			expect(edited).toContain("defer(() => [react(), cloudflare()])");
+			expect(checkIfViteConfigUsesCloudflarePlugin(".")).toBe(true);
+		});
+
+		it("adds and detects the Cloudflare plugin in a const-exported lazyPlugins config", async ({
+			expect,
+		}) => {
+			await writeFile(
+				"vite.config.ts",
+				`import { defineConfig, lazyPlugins } from "vite-plus";
+import react from "@vitejs/plugin-react";
+
+const config = defineConfig({ plugins: lazyPlugins(() => [react()]) });
+export default config;
+`
+			);
+
+			expect(checkIfViteConfigUsesCloudflarePlugin(".")).toBe(false);
+			configureViteConfig(".", true, "wrangler");
+			const edited = readFileSync("vite.config.ts", "utf8");
+			expect(edited).toContain(
+				"const config = defineConfig({ plugins: lazyPlugins(() => [react(), cloudflare()]) });"
+			);
+			expect(edited).toContain("export default config;");
+			expect(checkIfViteConfigUsesCloudflarePlugin(".")).toBe(true);
+		});
+
+		it("skips lazyPlugins when the config const is also a named export", async ({
+			expect,
+		}) => {
+			await writeFile(
+				"vite.config.ts",
+				`import { defineConfig, lazyPlugins } from "vite-plus";
+import { cloudflare } from "@cloudflare/vite-plugin";
+
+const config = defineConfig({ plugins: lazyPlugins(() => [cloudflare()]) });
+export { config };
+export default config;
+`
+			);
+
+			expect(checkIfViteConfigUsesCloudflarePlugin(".")).toBe(false);
+		});
+
+		it("adds the SSR environment option to a lazy array", async ({
+			expect,
+		}) => {
+			await writeFile(
+				"vite.config.ts",
+				`import { defineConfig, lazyPlugins } from "vite-plus";
+export default defineConfig({ plugins: lazyPlugins(() => []) });
+`
+			);
+
+			transformViteConfig(".", { viteEnvironmentName: "ssr" });
+			expect(readFileSync("vite.config.ts", "utf8")).toMatch(
+				/lazyPlugins\(\(\) => \[cloudflare\(\{\s*viteEnvironment: \{\s*name: "ssr"/
+			);
+		});
+
+		it("configures the default export when a named lazy config calls cloudflare", async ({
+			expect,
+		}) => {
+			const source = `import { defineConfig, lazyPlugins } from "vite-plus";
+import { cloudflare } from "@cloudflare/vite-plugin";
+export const other = defineConfig({ plugins: lazyPlugins(() => [cloudflare()]) });
+export default defineConfig({ plugins: [] });
+`;
+			await writeFile("vite.config.ts", source);
+
+			expect(checkIfViteConfigUsesCloudflarePlugin(".")).toBe(false);
+			configureViteConfig(".", true, "wrangler");
+			expect(readFileSync("vite.config.ts", "utf8")).toBe(
+				source.replace(
+					"export default defineConfig({ plugins: [] });",
+					"export default defineConfig({ plugins: [cloudflare()] });"
+				)
+			);
+		});
+
+		it("reports multiple returns even when a lazy array calls cloudflare", async ({
+			expect,
+		}) => {
+			const source = `import { defineConfig, lazyPlugins } from "vite-plus";
+import { cloudflare } from "@cloudflare/vite-plugin";
+export default defineConfig(({ mode }) => {
+  if (mode === "test") return { plugins: lazyPlugins(() => []) };
+  return { plugins: lazyPlugins(() => [cloudflare()]) };
+});
+`;
+			await writeFile("vite.config.ts", source);
+
+			expect(checkIfViteConfigUsesCloudflarePlugin(".")).toBe(false);
+			expect(() => configureViteConfig(".", true, "wrangler")).toThrow(
+				"the config callback has multiple return paths"
+			);
+			expect(readFileSync("vite.config.ts", "utf8")).toBe(source);
+		});
+
+		it("edits and detects a lazyPlugins(() => [...]) array the same way as a plain plugins: [...] array", async ({
+			expect,
+		}) => {
+			for (const [
+				declaration,
+				pluginArray,
+				editConfig = () =>
+					transformViteConfig(".", { viteEnvironmentName: "ssr" }),
+			] of [
+				[
+					'const netlify = async () => ({ name: "local-preview" });',
+					"[await netlify()]",
+					() => configureViteConfig(".", true, "wrangler"),
+				],
+				[
+					'import { cloudflare as netlify } from "@cloudflare/vite-plugin";',
+					"[]",
+				],
+				[
+					'import { cloudflare as netlify, cloudflare } from "@cloudflare/vite-plugin";',
+					"[netlify()]",
+				],
+				[
+					'import { cloudflare as first, cloudflare as cf } from "@cloudflare/vite-plugin";',
+					"[cf()]",
+				],
+				[
+					'import { cloudflare as first, cloudflare } from "@cloudflare/vite-plugin";',
+					"[cloudflare()]",
+				],
+				[
+					'import { cloudflare as cf } from "@cloudflare/vite-plugin";',
+					"[await cf()]",
+				],
+			] as const) {
+				const configPreamble = `import { defineConfig, lazyPlugins } from "vite-plus";\n${declaration}\n`;
+
+				await writeFile(
+					"vite.config.ts",
+					`${configPreamble}export default defineConfig({ plugins: ${pluginArray} });\n`
+				);
+				const plainArrayDetectedBeforeEdit =
+					checkIfViteConfigUsesCloudflarePlugin(".");
+				editConfig();
+				const plainArrayResult = {
+					detectedBeforeEdit: plainArrayDetectedBeforeEdit,
+					detectedAfterEdit: checkIfViteConfigUsesCloudflarePlugin("."),
+					source: readFileSync("vite.config.ts", "utf8"),
+				};
+
+				await writeFile(
+					"vite.config.ts",
+					`${configPreamble}export default defineConfig({ plugins: lazyPlugins(async () => ${pluginArray}) });\n`
+				);
+				const lazyPluginsDetectedBeforeEdit =
+					checkIfViteConfigUsesCloudflarePlugin(".");
+				editConfig();
+				const lazyPluginsResult = {
+					detectedBeforeEdit: lazyPluginsDetectedBeforeEdit,
+					detectedAfterEdit: checkIfViteConfigUsesCloudflarePlugin("."),
+					source: readFileSync("vite.config.ts", "utf8").replace(
+						/lazyPlugins\(async \(\) => (\[.*\])\)/s,
+						"$1"
+					),
+				};
+				expect(lazyPluginsResult, `${declaration} ${pluginArray}`).toEqual(
+					plainArrayResult
+				);
+			}
+		});
+	});
+
 	describe("transformViteConfig", () => {
+		it.for(["js", "ts"])(
+			"uses an idempotent dynamic import for a typeless package's .%s config",
+			async (extension, { expect }) => {
+				const file = `vite.config.${extension}`;
+				const manifest = '{"name":"vite-app"}\n';
+				await writeFile("package.json", manifest);
+				await writeFile(
+					file,
+					'import { defineConfig } from "vite"; export default defineConfig({ plugins: [] });'
+				);
+				transformViteConfig(".", { target: "cf", viteEnvironmentName: "ssr" });
+				const config = readFileSync(file, "utf8");
+				expect(config).toContain('import("@cloudflare/vite-plugin").then(');
+				expect(config).toContain('name: "ssr"');
+				expect(checkIfViteConfigUsesCloudflarePlugin(".")).toBe(true);
+				transformViteConfig(".", { target: "cf", viteEnvironmentName: "ssr" });
+				expect(readFileSync(file, "utf8")).toBe(config);
+				expect(readFileSync("package.json", "utf8")).toBe(manifest);
+			}
+		);
+
+		it("keeps the static plugin import for an ESM package", async ({
+			expect,
+		}) => {
+			await writeFile("package.json", '{"type":"module"}');
+			await writeFile(
+				"vite.config.ts",
+				'import { defineConfig } from "vite"; export default defineConfig({ plugins: [] });'
+			);
+			transformViteConfig(".", { target: "cf" });
+			expect(readFileSync("vite.config.ts", "utf8")).toContain(
+				'import { cloudflare } from "@cloudflare/vite-plugin"'
+			);
+		});
+
+		it.for([undefined, "module"])(
+			"reuses an existing static plugin import (package type: %s)",
+			async (type, { expect }) => {
+				const config = `import { cloudflare } from "@cloudflare/vite-plugin";
+import { defineConfig } from "vite";
+export default defineConfig({ plugins: [] });
+`;
+				await writeFile(
+					"package.json",
+					JSON.stringify({ name: "vite-app", type })
+				);
+				await writeFile("vite.config.ts", config);
+
+				transformViteConfig(".", { target: "cf" });
+
+				const result = readFileSync("vite.config.ts", "utf8");
+				expect(result).toBe(
+					config.replace("plugins: []", "plugins: [cloudflare()]")
+				);
+				transformViteConfig(".", { target: "cf" });
+				expect(readFileSync("vite.config.ts", "utf8")).toBe(result);
+			}
+		);
+
 		it.for(["cjs", "cts"])(
 			"does not insert ESM imports into a .%s file even with ESM syntax",
 			async (extension, { expect }) => {

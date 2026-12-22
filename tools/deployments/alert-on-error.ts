@@ -1,5 +1,5 @@
 /* eslint-disable turbo/no-undeclared-env-vars -- this script reads CI environment variables */
-if (require.main === module) {
+if (import.meta.main) {
 	const status = [];
 
 	if (process.env.PUBLISH_STATUS === "failure") {
@@ -13,6 +13,13 @@ if (require.main === module) {
 		status.push({
 			label: "NPM publish",
 			details: "Packages failed to publish",
+		});
+	}
+
+	if (process.env.RELEASE_STATUS === "failure") {
+		status.push({
+			label: "GitHub release",
+			details: "Failed to finalize GitHub tags or releases",
 		});
 	}
 
@@ -34,6 +41,11 @@ if (require.main === module) {
 				details: `Failed to parse deployment status: ${e}. Received: "${process.env.DEPLOYMENT_STATUS}"`,
 			});
 		}
+	} else if (process.env.DEPLOY_STEP_STATUS === "failure") {
+		status.push({
+			label: "Deployment",
+			details: "Deployment step failed without reporting package results",
+		});
 	}
 
 	if (status.length > 0) {

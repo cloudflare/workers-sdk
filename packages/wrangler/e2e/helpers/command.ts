@@ -86,12 +86,14 @@ export class LongLivedCommand {
 	private commandProcess: ChildProcessWithoutNullStreams;
 
 	constructor(
-		private command: string,
+		private command: string | readonly [string, ...string[]],
 		{ cwd, env, timeout, silent = false }: CommandOptions
 	) {
 		const signal = createTimeoutSignal(timeout);
-		this.commandProcess = spawn(command, [], {
-			shell: true,
+		const [executable, ...args] =
+			typeof command === "string" ? [command] : command;
+		this.commandProcess = spawn(executable, args, {
+			shell: typeof command === "string",
 			cwd,
 			stdio: "pipe",
 			env,
@@ -196,6 +198,11 @@ export class LongLivedCommand {
 		return this.exitPromise.then((e) => e[0]);
 	}
 
+	/** Answer a prompt on the child's stdin. */
+	writeInput(input: string) {
+		this.commandProcess.stdin.write(input);
+	}
+
 	async stop() {
 		if (
 			this.commandProcess.exitCode !== null ||
@@ -247,7 +254,5 @@ function createTimeoutSignal(timeout: number | undefined) {
 	if (timeout === undefined) {
 		return undefined;
 	}
-	const ctrl = new AbortController();
-	void setTimeout(timeout).then(() => ctrl.abort());
-	return ctrl.signal;
+	return AbortSignal.timeout(timeout);
 }

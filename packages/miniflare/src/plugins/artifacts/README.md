@@ -61,6 +61,26 @@ reconnects, but existing workerd connections do not recover automatically.
 Restart the dev server or reload its configuration if Git operations stop
 working after a sidecar exit.
 
+## Local Explorer API
+
+Ordinary dev sessions only host Artifacts namespaces bound by their Workers.
+With `unsafeEnableSharedStorage` (as `cf --local` uses), Miniflare also
+discovers namespaces recorded in `namespace.json` under `<persist>/artifacts/`
+plus `default`. If a live peer in the dev registry already hosts a namespace on
+the same canonical Artifacts persistence root, Miniflare skips starting local
+metadata/Git storage for that namespace and forwards explorer RPC calls directly
+to the peer's `LocalArtifactsExplorer` entrypoint, keeping one storage owner per
+namespace. If Git is unavailable, only locally-started unbound namespaces are
+skipped, and the Artifacts routes return `503` when no namespace is available.
+
+Each locally hosted namespace advertises its service name in the dev registry
+and exposes a `LocalArtifactsExplorer` entrypoint, which reuses the binding's
+operations and adds REST-only views: repository IDs, namespace summaries, fork
+object counts, and token revocation by ID. Locally-started unbound namespaces
+keep the recorded Git port in their remote URLs even when another process holds
+it, so a standalone `cf --local` returns the URL a later dev server serves, and
+never rewrites `git-port`.
+
 ## Local binding RPC
 
 For example, `env.REPOS.create("demo")`:

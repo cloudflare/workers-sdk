@@ -37,7 +37,11 @@ import {
 	ensureQueuesExistByConfig,
 	updateQueueConsumers,
 } from "./queue-consumers";
-import { getWorkerSubdomain, getWorkersDevSubdomain } from "./subdomain";
+import {
+	getWorkerSubdomain,
+	getWorkersDevSubdomain,
+	getWorkersDevSubdomainIfAccessible,
+} from "./subdomain";
 import { getZoneForRoute } from "./zones";
 import type { JsonLike } from "../deploy/helpers/diff-json";
 import type { TriggerDeployment, TriggerProps } from "../shared/types";
@@ -332,7 +336,7 @@ export async function triggersDeploy(
 	}
 
 	if (!wantWorkersDev && ownedWorkflows.length > 0) {
-		await getWorkersDevSubdomain(config, accountId, {
+		await getWorkersDevSubdomainIfAccessible(config, accountId, {
 			configPath: config.configPath,
 			registrationContext: "workflows",
 		});
@@ -837,7 +841,7 @@ async function fetchRemoteTriggers(
 			localRoutes.length > 0
 				? fetchResult<Route[]>(
 						config,
-						`/accounts/${accountId}/workers/services/${workerName}/environments/production/routes?show_zonename=true`
+						`/accounts/${accountId}/workers/scripts/${workerName}/routes?show_zonename=true`
 					)
 				: [],
 			localCustomDomains.length > 0

@@ -187,7 +187,7 @@ When doing normal development, you may want to run these checks individually.
 
 The code is checked for type errors by [TypeScript](https://www.typescriptlang.org/).
 
-- Type check all the code in the repository
+- Type check all the code in the repository. This builds the packages, generates Worker types, and then checks every project that the packages' `check:type` and `type:tests` scripts check, in one `tsrs -b` run. To check one package, run its own script, for example `pnpm run check:type --filter wrangler`.
 
   ```sh
   pnpm run check:type
@@ -335,7 +335,7 @@ PR review is a critical and required step in the process for landing changes. Th
 
 ## PR Previews
 
-Every PR will have an associated pre-release build for all releasable packages within the repository, powered by [pkg.pr.new](https://github.com/stackblitz-labs/pkg.pr.new). You can find links to prereleases for each package in a comment automatically posted by GitHub Actions on each opened PR ([for example](https://github.com/cloudflare/workers-sdk/pull/9492#issuecomment-2943757675)).
+PRs from branches in `cloudflare/workers-sdk` get pre-release builds powered by [pkg.pr.new](https://github.com/stackblitz-labs/pkg.pr.new). GitHub Actions posts a [comment with links to the packages](https://github.com/cloudflare/workers-sdk/pull/9492#issuecomment-2943757675) on the PR.
 
 It's also possible to generate preview builds for the applications in the repository. These aren't generated automatically because they're pretty slow CI jobs, but you can trigger preview builds by adding one of the following labels to your PR:
 
@@ -346,10 +346,9 @@ Once built, you can find the preview link for these applications in the [Deploy 
 
 ## PR Tests
 
-Every PR should include tests for the functionality that's being added. Most changes will be to [Wrangler](packages/wrangler/src/__tests__) (using Vitest), [Miniflare](packages/miniflare/test) (using Ava), or [C3](packages/create-cloudflare/src/__tests__) (using Vitest), and should include unit tests within the testing harness of those packages. For documentation on how these testing frameworks work, see:
+Every PR should include tests for the functionality that's being added. Most changes will be to [Wrangler](packages/wrangler/src/__tests__) (using Vitest) or [Miniflare](packages/miniflare/test) (using Vitest), and should include unit tests within the testing harness of those packages. For documentation on how these testing frameworks work, see:
 
 - Vitest: <https://vitest.dev/guide>
-- Ava: <https://github.com/avajs/ava?tab=readme-ov-file#documentation>
 
 If your PR includes functionality that's difficult to unit test, you can add a fixture test by creating a new package in the `fixtures/` folder. This allows for adding a test that requires a specific filesystem or worker setup (for instance, `fixtures/no-bundle-import` tests the interaction of Wrangler with a specific set of JS, WASM, text, and binary modules on the filesystem). When adding a fixture test, include a `vitest.config.mts` file within the new package, which will ensure it's run as part of the `workers-sdk` CI. You should merge your own configuration with the default config from the root of the repo.
 
@@ -382,14 +381,14 @@ Remote E2E tests run automatically in these cases:
 - **Version Packages PRs** (branch `changeset-release/main`) — acts as a pre-release safety net, catching remote-test failures before packages are published.
 - **Merge queue** — final check before code lands on `main`.
 
-If you need remote E2E tests on your PR (e.g. you're changing deployment logic or binding behavior), apply the **`ci:run-remote-tests`** label. This triggers a re-run of the Wrangler and Vite E2E workflows with API credentials enabled. C3 E2E tests do not receive Cloudflare API credentials.
+If you need remote E2E tests on your PR (e.g. you're changing deployment logic or binding behavior), apply the **`ci:run-remote-tests`** label. This triggers a re-run of the Wrangler and Vite E2E workflows with API credentials enabled.
 
 > [!NOTE]
 > Remote tests cannot run on PRs from forks because GitHub does not expose repository secrets to fork PRs. Applying the `ci:run-remote-tests` label to a fork PR will fail its Wrangler and Vite E2E checks until the label is removed.
 
 ## Running E2E tests locally
 
-A large number of Wrangler, C3 & Vite's E2E tests don't require any authentication, and can be run with no Cloudflare account credentials. These can be run as follows, optionally providing [`CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` environment variables.](#creating-an-api-token):
+A large number of Wrangler and Vite E2E tests don't require any authentication, and can be run with no Cloudflare account credentials. These can be run as follows, optionally providing [`CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` environment variables.](#creating-an-api-token):
 
 - **Vite:** `pnpm test:e2e -F @cloudflare/vite-plugin`
 
@@ -399,13 +398,13 @@ A large number of Wrangler, C3 & Vite's E2E tests don't require any authenticati
   pnpm test:e2e -F @cloudflare/vite-plugin [file-pattern] --bail=1
   ```
 
-- **C3:** `pnpm test:e2e -F create-cloudflare`
-
-  See [C3 E2E tests README](packages/create-cloudflare/e2e/README.md) for more information.
-
 - **Wrangler:** `pnpm test:e2e -F wrangler` or `pnpm test:e2e:wrangler`
 
   See [Wrangler E2E tests README](packages/wrangler/e2e/README.md) for more information.
+
+### Cloudflare account requirements
+
+Wrangler's OTLP remote-binding E2E test requires **Agent Tracing** to be enabled on the Cloudflare account used for testing. This applies to both the "DevProd Testing" account used by CI and personal test accounts. See the [Wrangler E2E account requirements](packages/wrangler/e2e/README.md#account-requirements) for details.
 
 ### Creating an API Token
 
@@ -425,9 +424,6 @@ Once you've created the token, you can use it when running E2E tests to test aga
 ```sh
 # Vite
 CLOUDFLARE_ACCOUNT_ID="<Account ID for the token you just created>" CLOUDFLARE_API_TOKEN="<Token you just created>" pnpm test:e2e -F @cloudflare/vite-plugin
-
-# C3
-CLOUDFLARE_ACCOUNT_ID="<Account ID for the token you just created>" CLOUDFLARE_API_TOKEN="<Token you just created>" pnpm test:e2e -F @create-cloudflare
 
 # Wrangler
 CLOUDFLARE_ACCOUNT_ID="<Account ID for the token you just created>" CLOUDFLARE_API_TOKEN="<Token you just created>" pnpm test:e2e:wrangler
@@ -486,7 +482,7 @@ Because external dependencies are installed into downstream users' dependency tr
 This is enforced by `pnpm check:pinned-deps`, which requires:
 
 - Every `dependencies` and `optionalDependencies` entry of a published package to be an exact version, or a `workspace:`/`catalog:` reference.
-- Every entry in the pnpm `catalog:` (in `pnpm-workspace.yaml`) to be an exact version, so that any `catalog:default` reference is also pinned. Deliberate exceptions live in `CATALOG_PIN_EXCEPTIONS` in `tools/deployments/validate-pinned-dependencies.ts` (currently only `@cloudflare/workers-types`, which is consumed as a peer dependency).
+- Every entry in the pnpm `catalog:` (in `pnpm-workspace.yaml`) to be an exact version, so that any `catalog:default` reference is also pinned.
 
 `peerDependencies` are exempt — ranges there are intentional, since they describe the set of consumer-provided versions a package is compatible with.
 

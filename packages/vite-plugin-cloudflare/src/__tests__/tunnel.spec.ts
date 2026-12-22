@@ -10,7 +10,7 @@ import {
 	onTestFinished,
 	vi,
 } from "vitest";
-import { createAuth, createLogger } from "../auth";
+import { createAuth, createAuthForProfile, createLogger } from "../auth";
 import { PluginContext } from "../context";
 import {
 	QUICK_TUNNEL_ALLOWED_HOST,
@@ -51,6 +51,7 @@ function createMockPluginContext(options: {
 	type: "workers" | "preview";
 	tunnel?: TunnelConfig;
 	account_id?: string;
+	complianceRegion?: "public" | "fedramp-high";
 }) {
 	const ctx = new PluginContext({
 		restartingDevServerCount: 0,
@@ -59,7 +60,10 @@ function createMockPluginContext(options: {
 	Object.defineProperty(ctx, "resolvedPluginConfig", {
 		value: {
 			type: options.type,
-			settings: { accountId: options.account_id },
+			settings: {
+				accountId: options.account_id,
+				complianceRegion: options.complianceRegion,
+			},
 			tunnel: {
 				autoStart: options.tunnel?.autoStart ?? false,
 				name: options.tunnel?.name,
@@ -626,7 +630,7 @@ describe("tunnel plugin", () => {
 				abortSignal: expect.any(AbortSignal),
 				accountId: "account-id",
 				apiToken: { apiToken: "test-token" },
-				complianceRegion: undefined,
+				complianceRegion: "public",
 				logger: expect.any(Object),
 				userAgent: expect.stringMatching(/^vite-plugin\//),
 			}
@@ -636,6 +640,67 @@ describe("tunnel plugin", () => {
 			"https://preview.example.com",
 		]);
 	});
+
+	it.for<{
+		name: string;
+		variable: string | undefined;
+		region: string;
+	}>([
+		{
+			name: "the configured region",
+			variable: undefined,
+			region: "fedramp_high",
+		},
+		{
+			name: "CLOUDFLARE_COMPLIANCE_REGION over the configured region",
+			variable: "public",
+			region: "public",
+		},
+	])(
+		"uses $name for a named tunnel",
+		async ({ variable, region }, { expect }) => {
+			vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", variable);
+			onTestFinished(() => {
+				vi.unstubAllEnvs();
+			});
+			vi.mocked(resolveNamedTunnel).mockResolvedValue({
+				hostnames: ["preview.example.com"],
+				token: "TOKEN",
+			});
+			vi.mocked(startTunnel).mockReturnValue({
+				ready: vi.fn().mockResolvedValue({ mode: "named" }),
+				isOpen: vi.fn(() => true),
+				extendExpiry: vi.fn(),
+				dispose: vi.fn(),
+			});
+			const previewServer = await preview({
+				preview: { allowedHosts: [".example.com"] },
+			});
+			onTestFinished(() => previewServer.close());
+			const tunnelManager = new TunnelManager(
+				previewServer.config.logger as vite.Logger
+			);
+			const ctx = createMockPluginContext({
+				type: "preview",
+				tunnel: { autoStart: true, name: "my-tunnel" },
+				account_id: "account-id",
+				complianceRegion: "fedramp-high",
+			});
+
+			await setupPreviewTunnel(previewServer, ctx, tunnelManager);
+
+			const auth = vi.mocked(createAuthForProfile).mock.results.at(-1)?.value;
+			expect(auth?.requireAuth).toHaveBeenCalledWith({
+				account_id: "account-id",
+				compliance_region: region,
+			});
+			expect(resolveNamedTunnel).toHaveBeenCalledWith(
+				"my-tunnel",
+				expect.any(URL),
+				expect.objectContaining({ complianceRegion: region })
+			);
+		}
+	);
 
 	it("throws when no named preview tunnel hosts are allowed", async ({
 		expect,

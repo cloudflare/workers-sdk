@@ -1953,7 +1953,7 @@ describe("wrangler dev", { concurrent: false }, () => {
 				Your Worker has access to the following bindings:
 				Binding                               Resource                  Mode
 				env.CONFIG_VAR ("visible value")      Environment Variable      local
-				env.SECRET_VAR ("(hidden)")           Environment Variable      local
+				env.SECRET_VAR ("(hidden)")           Secret                    local
 				env.CLI_VAR ("(hidden)")              Environment Variable      local
 
 				"
@@ -2023,13 +2023,13 @@ describe("wrangler dev", { concurrent: false }, () => {
 				Using secrets defined in .dev.vars
 				Your Worker has access to the following bindings:
 				Binding                                        Resource                  Mode
-				env.VAR_1 ("(hidden)")                         Environment Variable      local
+				env.VAR_1 ("(hidden)")                         Secret                    local
 				env.VAR_2 ("original value 2")                 Environment Variable      local
-				env.VAR_3 ("(hidden)")                         Environment Variable      local
-				env.VAR_MULTI_LINE_1 ("(hidden)")              Environment Variable      local
-				env.VAR_MULTI_LINE_2 ("(hidden)")              Environment Variable      local
-				env.EMPTY ("(hidden)")                         Environment Variable      local
-				env.UNQUOTED ("(hidden)")                      Environment Variable      local
+				env.VAR_3 ("(hidden)")                         Secret                    local
+				env.VAR_MULTI_LINE_1 ("(hidden)")              Secret                    local
+				env.VAR_MULTI_LINE_2 ("(hidden)")              Secret                    local
+				env.EMPTY ("(hidden)")                         Secret                    local
+				env.UNQUOTED ("(hidden)")                      Secret                    local
 
 				"
 			`);
@@ -2066,8 +2066,8 @@ describe("wrangler dev", { concurrent: false }, () => {
 				──────────────────
 				Using secrets defined in .dev.vars.custom
 				Your Worker has access to the following bindings:
-				Binding                          Resource                  Mode
-				env.CUSTOM_VAR ("(hidden)")      Environment Variable      local
+				Binding                          Resource      Mode
+				env.CUSTOM_VAR ("(hidden)")      Secret        local
 
 				"
 			`);
@@ -2355,10 +2355,10 @@ describe("wrangler dev", { concurrent: false }, () => {
 				Using secrets defined in .env.local"
 			`);
 			expect(extractBindings(out)).toMatchInlineSnapshot(`
-				"env.__DOT_ENV_LOCAL_DEV_VAR_1 ("(hidden)")          Environment Variable      local
-				env.__DOT_ENV_LOCAL_DEV_VAR_2 ("(hidden)")          Environment Variable      local
-				env.__DOT_ENV_LOCAL_DEV_VAR_3 ("(hidden)")          Environment Variable      local
-				env.__DOT_ENV_LOCAL_DEV_VAR_LOCAL ("(hidden)")      Environment Variable      local"
+				"env.__DOT_ENV_LOCAL_DEV_VAR_1 ("(hidden)")          Secret        local
+				env.__DOT_ENV_LOCAL_DEV_VAR_2 ("(hidden)")          Secret        local
+				env.__DOT_ENV_LOCAL_DEV_VAR_3 ("(hidden)")          Secret        local
+				env.__DOT_ENV_LOCAL_DEV_VAR_LOCAL ("(hidden)")      Secret        local"
 			`);
 		});
 
@@ -2377,8 +2377,8 @@ describe("wrangler dev", { concurrent: false }, () => {
 				`"Using secrets defined in .env.local"`
 			);
 			expect(extractBindings(std.out)).toMatchInlineSnapshot(`
-				"env.__DOT_ENV_LOCAL_DEV_VAR_1 ("(hidden)")          Environment Variable      local
-				env.__DOT_ENV_LOCAL_DEV_VAR_LOCAL ("(hidden)")      Environment Variable      local"
+				"env.__DOT_ENV_LOCAL_DEV_VAR_1 ("(hidden)")          Secret        local
+				env.__DOT_ENV_LOCAL_DEV_VAR_LOCAL ("(hidden)")      Secret        local"
 			`);
 			expect(std.warn).toContain(
 				'The file ".env" is not UTF-8 encoded, so its variables cannot be read.'
@@ -2402,8 +2402,8 @@ describe("wrangler dev", { concurrent: false }, () => {
 				"Using secrets defined in .dev.vars"
 			`);
 			expect(extractBindings(out)).toMatchInlineSnapshot(`
-				"env.__DOT_DEV_DOT_VARS_LOCAL_DEV_VAR_1 ("(hidden)")      Environment Variable      local
-				env.__DOT_DEV_DOT_VARS_LOCAL_DEV_VAR_2 ("(hidden)")      Environment Variable      local"
+				"env.__DOT_DEV_DOT_VARS_LOCAL_DEV_VAR_1 ("(hidden)")      Secret        local
+				env.__DOT_DEV_DOT_VARS_LOCAL_DEV_VAR_2 ("(hidden)")      Secret        local"
 			`);
 		});
 
@@ -2430,10 +2430,10 @@ describe("wrangler dev", { concurrent: false }, () => {
 				Using secrets defined in .env.local"
 			`);
 			expect(extractBindings(out)).toMatchInlineSnapshot(`
-				"env.__DOT_ENV_LOCAL_DEV_VAR_1 ("(hidden)")          Environment Variable      local
-				env.__DOT_ENV_LOCAL_DEV_VAR_2 ("(hidden)")          Environment Variable      local
-				env.__DOT_ENV_LOCAL_DEV_VAR_3 ("(hidden)")          Environment Variable      local
-				env.__DOT_ENV_LOCAL_DEV_VAR_LOCAL ("(hidden)")      Environment Variable      local"
+				"env.__DOT_ENV_LOCAL_DEV_VAR_1 ("(hidden)")          Secret        local
+				env.__DOT_ENV_LOCAL_DEV_VAR_2 ("(hidden)")          Secret        local
+				env.__DOT_ENV_LOCAL_DEV_VAR_3 ("(hidden)")          Secret        local
+				env.__DOT_ENV_LOCAL_DEV_VAR_LOCAL ("(hidden)")      Secret        local"
 			`);
 		});
 
@@ -2447,10 +2447,10 @@ describe("wrangler dev", { concurrent: false }, () => {
 				Using secrets defined in .env.local"
 			`);
 			expect(extractBindings(out)).toMatchInlineSnapshot(`
-				"env.__DOT_ENV_LOCAL_DEV_VAR_1 ("(hidden)")          Environment Variable      local
-				env.__DOT_ENV_LOCAL_DEV_VAR_2 ("(hidden)")          Environment Variable      local
-				env.__DOT_ENV_LOCAL_DEV_VAR_3 ("(hidden)")          Environment Variable      local
-				env.__DOT_ENV_LOCAL_DEV_VAR_LOCAL ("(hidden)")      Environment Variable      local"
+				"env.__DOT_ENV_LOCAL_DEV_VAR_1 ("(hidden)")          Secret        local
+				env.__DOT_ENV_LOCAL_DEV_VAR_2 ("(hidden)")          Secret        local
+				env.__DOT_ENV_LOCAL_DEV_VAR_3 ("(hidden)")          Secret        local
+				env.__DOT_ENV_LOCAL_DEV_VAR_LOCAL ("(hidden)")      Secret        local"
 			`);
 		});
 
@@ -2501,8 +2501,8 @@ describe("wrangler dev", { concurrent: false }, () => {
 				`"Using secrets defined in other/.env"`
 			);
 			expect(extractBindings(out)).toMatchInlineSnapshot(`
-				"env.__DOT_ENV_LOCAL_DEV_VAR_2 ("(hidden)")      Environment Variable      local
-				env.__DOT_ENV_LOCAL_DEV_VAR_3 ("(hidden)")      Environment Variable      local"
+				"env.__DOT_ENV_LOCAL_DEV_VAR_2 ("(hidden)")      Secret        local
+				env.__DOT_ENV_LOCAL_DEV_VAR_3 ("(hidden)")      Secret        local"
 			`);
 		});
 
@@ -2535,10 +2535,10 @@ describe("wrangler dev", { concurrent: false }, () => {
 				Using secrets defined in other/.env.local"
 			`);
 			expect(extractBindings(out)).toMatchInlineSnapshot(`
-				"env.__DOT_ENV_LOCAL_DEV_VAR_1 ("(hidden)")          Environment Variable      local
-				env.__DOT_ENV_LOCAL_DEV_VAR_2 ("(hidden)")          Environment Variable      local
-				env.__DOT_ENV_LOCAL_DEV_VAR_3 ("(hidden)")          Environment Variable      local
-				env.__DOT_ENV_LOCAL_DEV_VAR_LOCAL ("(hidden)")      Environment Variable      local"
+				"env.__DOT_ENV_LOCAL_DEV_VAR_1 ("(hidden)")          Secret        local
+				env.__DOT_ENV_LOCAL_DEV_VAR_2 ("(hidden)")          Secret        local
+				env.__DOT_ENV_LOCAL_DEV_VAR_3 ("(hidden)")          Secret        local
+				env.__DOT_ENV_LOCAL_DEV_VAR_LOCAL ("(hidden)")      Secret        local"
 			`);
 		});
 	});
@@ -2896,8 +2896,8 @@ describe("wrangler dev", { concurrent: false }, () => {
 				Your Worker has access to the following bindings:
 				Binding                         Resource                  Mode
 				env.variable (123)              Environment Variable      local
-				env.overriden ("(hidden)")      Environment Variable      local
-				env.SECRET ("(hidden)")         Environment Variable      local
+				env.overriden ("(hidden)")      Secret                    local
+				env.SECRET ("(hidden)")         Secret                    local
 
 				"
 			`);

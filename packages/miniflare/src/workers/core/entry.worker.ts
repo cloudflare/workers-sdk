@@ -10,9 +10,12 @@ import {
 } from "./constants";
 import { handleEmail } from "./email";
 import { STATUS_CODES } from "./http";
+import { handleImageTransform, isImageTransformPath } from "./image-transform";
 import { matchRoutes } from "./routing";
 import { handleScheduled } from "./scheduled";
+import { createStreamingCompression } from "./streaming-compression";
 import type { EmailStoreService } from "../email/storage";
+import type { ImageUrlTransformationsConfig } from "./image-transform";
 import type { WorkerRoute } from "./routing";
 import type { Colorize } from "kleur/colors";
 
@@ -37,6 +40,8 @@ type Env = {
 	[CoreBindings.TRIGGER_HANDLERS]: boolean;
 	[CoreBindings.LOG_REQUESTS]: boolean;
 	[CoreBindings.STRIP_DISABLE_PRETTY_ERROR]: boolean;
+	[CoreBindings.IMAGE_URL_TRANSFORMATIONS_PASSTHROUGH]: boolean;
+	[CoreBindings.IMAGE_URL_TRANSFORMATIONS_FETCH_VIA_PUBLIC_URL]: boolean;
 } & {
 	[K in `${typeof CoreBindings.SERVICE_USER_ROUTE_PREFIX}${string}`]:
 		| Fetcher
@@ -45,6 +50,10 @@ type Env = {
 	[K in `${typeof CoreBindings.JSON_ACCESS_BLOB_PREFIX}${string}`]:
 		| { app_aud: string; jwt_claims?: Record<string, unknown> }
 		| undefined;
+} & {
+	[
+		K in `${typeof CoreBindings.JSON_IMAGE_URL_TRANSFORMATIONS_PREFIX}${string}`
+	]: ImageUrlTransformationsConfig | undefined;
 };
 
 const encoder = new TextEncoder();
@@ -128,10 +137,7 @@ function getUserRequest(
 	// https://developers.cloudflare.com/fundamentals/reference/http-request-headers/#accept-encoding
 	request.headers.set("Accept-Encoding", "br, gzip");
 
-	const secFetchMode = request.headers.get(CoreHeaders.SEC_FETCH_MODE);
-	if (secFetchMode) {
-		request.headers.set("Sec-Fetch-Mode", secFetchMode);
-	}
+	// eslint-disable-next-line @typescript-eslint/no-deprecated -- Strip the internal header still sent by older integrations.
 	request.headers.delete(CoreHeaders.SEC_FETCH_MODE);
 
 	if (rewriteHeadersFromOriginalUrl) {
@@ -437,9 +443,26 @@ function ensureAcceptableEncoding(
 		if (contentEncoding === desiredEncoding) {
 			return response;
 		}
-		response = new Response(response.body, response); // Ensure mutable headers
-		response.headers.set("Content-Encoding", desiredEncoding); // Use desired
-		return response;
+		if (response.body === null) {
+			response = new Response(response.body, response); // Ensure mutable headers
+			response.headers.set("Content-Encoding", desiredEncoding); // Use desired
+			return response;
+		}
+		// Reading the body decodes it, if it was encoded. Compress it ourselves
+		// rather than through `Content-Encoding`, which would hold a streamed
+		// body back until it ends.
+		const headers = new Headers(response.headers);
+		headers.set("Content-Encoding", desiredEncoding);
+		headers.delete("Content-Length");
+		return new Response(
+			response.body.pipeThrough(createStreamingCompression(desiredEncoding)),
+			{
+				status: response.status,
+				statusText: response.statusText,
+				headers,
+				encodeBody: "manual",
+			}
+		);
 	}
 }
 
@@ -510,8 +533,12 @@ function handleProxy(request: Request, env: Env) {
 	return stub.fetch(request);
 }
 
-export default <ExportedHandler<Env>>{
-	async fetch(request, env, ctx) {
+const handler = {
+	async fetch(
+		request: Request<unknown, IncomingRequestCfProperties>,
+		env: Env,
+		ctx: ExecutionContext
+	): Promise<Response> {
 		const startTime = Date.now();
 
 		const clientIp = request.cf?.clientIp as string;
@@ -668,6 +695,31 @@ export default <ExportedHandler<Env>>{
 				return await r2S3Service.fetch(s3Request);
 			}
 
+			if (
+				isImageTransformPath(url.pathname) &&
+				!env[CoreBindings.IMAGE_URL_TRANSFORMATIONS_PASSTHROUGH]
+			) {
+				let response = await handleImageTransform(
+					request,
+					url,
+					env[
+						`${CoreBindings.JSON_IMAGE_URL_TRANSFORMATIONS_PREFIX}${routeTarget}`
+					],
+					env,
+					ctx,
+					(sourceRequest) =>
+						handler.fetch(
+							sourceRequest as Request<unknown, IncomingRequestCfProperties>,
+							env,
+							ctx
+						)
+				);
+				if (env[CoreBindings.LOG_REQUESTS]) {
+					response = maybeLogRequest(request, response, env, ctx, startTime);
+				}
+				return response;
+			}
+
 			// Inject per-worker Cloudflare Access blob header so workerd populates ctx.access
 			const accessBlob =
 				env[`${CoreBindings.JSON_ACCESS_BLOB_PREFIX}${routeTarget}`];
@@ -691,5 +743,7 @@ export default <ExportedHandler<Env>>{
 		}
 	},
 };
+
+export default handler satisfies ExportedHandler<Env>;
 
 export { ProxyServer } from "./proxy.worker";

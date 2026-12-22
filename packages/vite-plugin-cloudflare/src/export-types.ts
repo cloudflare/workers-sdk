@@ -32,7 +32,8 @@ function getWorkerNameToWorkerEntrypointExportsMap(
 			}
 		}
 		for (const [name, value] of Object.entries(worker.config.exports ?? {})) {
-			if (value.type === "worker") {
+			// The default export is always wrapped separately
+			if (value.type === "worker" && name !== "default") {
 				workerNameToWorkerEntrypointExportsMap
 					.get(worker.config.name)
 					?.add(name);

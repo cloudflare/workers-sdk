@@ -2,6 +2,11 @@ import assert from "node:assert";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import {
+	getCloudflareContainerRegistry,
+	resolveCfComplianceRegion,
+	splitContainerImageRegistry,
+} from "@cloudflare/workers-utils/compliance";
+import {
 	getResolvedDurableObjectContainerApps,
 	isDockerfile,
 	isDurableObjectContainerApp,
@@ -20,7 +25,9 @@ import type {
 	ParsedWorkerConfig,
 	ParsedBuildOutputContainerConfig,
 	ParsedBuildOutputWorkerConfig,
+	ParsedSettings,
 } from "@cloudflare/config";
+import type { ComplianceConfig } from "@cloudflare/workers-utils/compliance";
 import type { Config } from "@cloudflare/workers-utils/config";
 
 type CreateContainerDevPlanOptions = {
@@ -28,6 +35,8 @@ type CreateContainerDevPlanOptions = {
 	exports: Config["exports"];
 	configPath?: string;
 	containerBuildId?: string;
+	/** Selects the registry that Durable Object images without a host are pulled from. */
+	complianceConfig?: ComplianceConfig;
 };
 
 type NamedContainerDevOptions = ContainerDevOptions & { image_name: string };
@@ -54,7 +63,7 @@ type ContainerPlanDefinition<TImage> =
 	| {
 			name: string;
 			schedulingPolicy: "durable-object";
-			images?: Record<string, TImage>;
+			images?: Record<string, TImage & { jurisdictions?: readonly string[] }>;
 	  }
 	| {
 			name: string;
@@ -102,6 +111,45 @@ function getDockerRepositorySlug(value: string): string {
 		.replace(/^-+|-+$/g, "");
 }
 
+/**
+ * Returns a Durable Object-managed Container image reference that Docker can
+ * pull. An image with `jurisdictions` is pulled from the first one's registry,
+ * whatever host its reference names, since deploys also use the registries of
+ * its jurisdictions. Without `jurisdictions`, a reference with a registry host
+ * is pulled as written, and one without from the default registry.
+ *
+ * @param image - Image reference, with or without a registry host.
+ * @param jurisdictions - The image's `jurisdictions`.
+ * @param getComplianceConfig - Returns the compliance configuration used to
+ * select the registry. Only called when this function selects the registry.
+ * @returns The reference with a registry host.
+ */
+function getPullableDurableObjectImageReference(
+	image: string,
+	jurisdictions: readonly string[] | undefined,
+	getComplianceConfig: () => ComplianceConfig | undefined
+): string {
+	const { registry, path: imagePath } = splitContainerImageRegistry(image);
+	if (registry !== undefined && jurisdictions === undefined) {
+		return image;
+	}
+	const imageRegistry = getCloudflareContainerRegistry({
+		compliance_region: getComplianceConfig()?.compliance_region,
+		jurisdiction: jurisdictions?.[0],
+	});
+	return `${imageRegistry}/${imagePath}`;
+}
+
+/**
+ * `CLOUDFLARE_COMPLIANCE_REGION` takes precedence over the configured region,
+ * as in `cf`.
+ */
+function getCfComplianceConfig(
+	complianceRegion: ParsedSettings["complianceRegion"]
+): ComplianceConfig {
+	return { compliance_region: resolveCfComplianceRegion(complianceRegion) };
+}
+
 function requireContainerBuildId(containerBuildId: string | undefined): string {
 	if (containerBuildId === undefined) {
 		throw new Error(
@@ -123,7 +171,13 @@ function requireContainerBuildId(containerBuildId: string | undefined): string {
 export function createContainerDevPlan(
 	options: CreateContainerDevPlanOptions
 ): ContainerDevPlan | undefined {
-	const { containers, exports, containerBuildId, configPath } = options;
+	const {
+		containers,
+		exports,
+		containerBuildId,
+		configPath,
+		complianceConfig,
+	} = options;
 
 	if (!containers?.length) {
 		return undefined;
@@ -171,7 +225,11 @@ export function createContainerDevPlan(
 					});
 				} else {
 					namedOptions.push({
-						image_uri: image.image,
+						image_uri: getPullableDurableObjectImageReference(
+							image.image,
+							image.jurisdictions,
+							() => complianceConfig
+						),
 						class_name: className,
 						image_name: imageName,
 						image_tag: imageTag,
@@ -232,7 +290,9 @@ export function createContainerDevPlan(
  * Builds the local image and runtime plan directly from parsed
  * `cloudflare.config.ts` Container configuration.
  *
- * @param options - Input Container definitions, Worker exports, project root, and build ID.
+ * @param options - Input Container definitions, Worker exports, project root,
+ * build ID, and the configured compliance region, which selects the registry
+ * for Durable Object images without a host.
  * @returns The image preparation and runtime plan, or `undefined` when no export links a Container.
  * @throws If a linked Container is missing or image preparation has no build ID.
  */
@@ -241,12 +301,13 @@ export function createContainerDevPlanForCfConfig(options: {
 	exports: ParsedWorkerConfig["exports"];
 	root: string;
 	containerBuildId?: string;
+	complianceRegion?: ParsedSettings["complianceRegion"];
 }): ContainerDevPlan | undefined {
 	return createContainerPlanForCfConfig({
 		containers: options.containers,
 		exports: options.exports,
 		containerDescription: "Container",
-		createImagePlan: ({ image, className, imageName }) => {
+		createImagePlan: ({ image, className, imageName, jurisdictions }) => {
 			const buildId = requireContainerBuildId(options.containerBuildId);
 			const imageTag =
 				imageName === undefined
@@ -267,7 +328,14 @@ export function createContainerDevPlanForCfConfig(options: {
 					"reference" in resolvedImage
 						? {
 								...containerOptionBase,
-								image_uri: resolvedImage.reference,
+								image_uri:
+									imageName === undefined
+										? resolvedImage.reference
+										: getPullableDurableObjectImageReference(
+												resolvedImage.reference,
+												jurisdictions,
+												() => getCfComplianceConfig(options.complianceRegion)
+											),
 							}
 						: {
 								...containerOptionBase,
@@ -285,24 +353,34 @@ export function createContainerDevPlanForCfConfig(options: {
  * Local references need no preparation; remote references also produce a
  * pull-only preparation option without generating a replacement tag.
  *
- * @param options - Parsed Container and Worker Build Output configuration.
+ * @param options - Parsed Container and Worker Build Output configuration, and
+ * the configured compliance region, which selects the registry for Durable
+ * Object images without a host.
  * @returns Runtime metadata keyed by Durable Object export, or `undefined` when none use Containers.
  * @throws If Build Output omits a Container referenced by a Worker export.
  */
 export function createContainerPreviewPlanForCfConfig(options: {
 	containers: ParsedBuildOutputContainerConfig[];
 	exports: ParsedBuildOutputWorkerConfig["exports"];
+	complianceRegion?: ParsedSettings["complianceRegion"];
 }): ContainerDevPlan | undefined {
 	return createContainerPlanForCfConfig({
 		containers: options.containers,
 		exports: options.exports,
 		containerDescription: "Build Output Container",
-		createImagePlan: ({ image, className, imageName }) => {
-			const reference =
-				"reference" in image ? image.reference : image.localReference;
+		createImagePlan: ({ image, className, imageName, jurisdictions }) => {
 			if (!("reference" in image)) {
-				return { reference };
+				return { reference: image.localReference };
 			}
+			// The runtime uses the pulled reference itself, so resolve it first.
+			const reference =
+				imageName === undefined
+					? image.reference
+					: getPullableDurableObjectImageReference(
+							image.reference,
+							jurisdictions,
+							() => getCfComplianceConfig(options.complianceRegion)
+						);
 
 			return {
 				reference,
@@ -322,19 +400,25 @@ export function createContainerPreviewPlanForCfConfig(options: {
  * `cloudflare.config.ts` or Build Output configuration with the runtime
  * options of the Containers' prepared images.
  *
- * @param options - Worker exports and the runtime options of their Container plan.
+ * @param options - Worker exports, the runtime options of their Container plan,
+ *   and whether local Containers are enabled (defaults to `true`). When they
+ *   are disabled, no export gets a Container, so `ctx.container` is
+ *   `undefined` in every Durable Object.
  * @returns Exports accepted by Miniflare's native Worker config schema.
  * @throws If a Container-backed Durable Object export has no runtime options.
  */
 export function createMiniflareExports(options: {
 	exports: ContainerPlanExports;
 	containerRuntimeOptions: Map<string, ContainerDevRuntimeOptions> | undefined;
+	enableContainers?: boolean;
 }): Record<string, MiniflareWorkerExport> {
 	const workerExports: Record<string, MiniflareWorkerExport> = {};
 	for (const [name, workerExport] of Object.entries(options.exports ?? {})) {
 		if (workerExport.type === "durable-object" && "storage" in workerExport) {
 			const containerName =
-				"container" in workerExport ? workerExport.container : undefined;
+				options.enableContainers !== false && "container" in workerExport
+					? workerExport.container
+					: undefined;
 			const container =
 				containerName === undefined
 					? undefined
@@ -358,7 +442,10 @@ function createContainerPlanForCfConfig<TImage>(options: {
 	createImagePlan: (options: {
 		image: TImage;
 		className: string;
+		/** Set for a Durable Object-managed Container's named images. */
 		imageName?: string;
+		/** The named image's `jurisdictions`. */
+		jurisdictions?: readonly string[];
 	}) => ContainerImagePlan;
 }): ContainerDevPlan | undefined {
 	const containersByName = indexContainersByName(options.containers);
@@ -379,6 +466,7 @@ function createContainerPlanForCfConfig<TImage>(options: {
 					const imagePlan = options.createImagePlan({
 						image,
 						className,
+						jurisdictions: image.jurisdictions,
 						imageName: name,
 					});
 					if (imagePlan.containerOption !== undefined) {
