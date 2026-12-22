@@ -2,6 +2,12 @@
 
 Tools for helping with CI
 
+TypeScript scripts run directly with `node` should be covered by a type-check
+project that enables `erasableSyntaxOnly` and `verbatimModuleSyntax`. Use
+`@cloudflare/workers-tsconfig/node-strip-types.json` for new script projects and
+include them in the package's `check:type` script. Keep bundled code in its own
+project so it can continue to use TypeScript syntax that needs a transform.
+
 - `deployments/deploy-non-npm-packages()` - Deploy all packages that had updates but are not deployed to npm automatically by the changesets tooling.
   This is used by the changesets.yml GitHub workflow to deploy non-npm packages (e.g. Workers and Pages projects).
 

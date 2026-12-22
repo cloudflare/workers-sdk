@@ -69,7 +69,7 @@
 	"scripts": {
 		"assert-git-version": "node scripts/assert-git-version.mts",
 		"build": "pnpm run clean && pnpm tsdown && pnpm run generate-json-schema",
-		"check:type": "tsrs -p ./tsconfig.json && tsrs -p ./templates/tsconfig.json",
+		"check:type": "tsrs -p ./tsconfig.json && tsrs -p ./templates/tsconfig.json && tsrs -p ./scripts/tsconfig.json",
 		"clean": "node ../../tools/clean/clean.ts wrangler-dist miniflare-dist emitted-types",
 		"dev": "pnpm run clean && concurrently -c black,blue --kill-others-on-fail false \"pnpm tsdown --watch\" \"pnpm exec tsc -p tsconfig.json --watch --preserveWatchOutput\"",
 		"generate-json-schema": "node scripts/generate-json-schema.mts",

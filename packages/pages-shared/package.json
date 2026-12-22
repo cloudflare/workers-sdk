@@ -15,7 +15,7 @@
 	],
 	"scripts": {
 		"build": "node ./scripts/build.mts",
-		"check:type": "tsrs",
+		"check:type": "tsrs && tsrs -p ./scripts/tsconfig.json",
 		"prepack": "npm run build",
 		"test": "vitest run",
 		"test:ci": "vitest run"

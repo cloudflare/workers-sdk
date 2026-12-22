@@ -7,7 +7,7 @@
 		"tsBuildInfoFile": ".tsbuildinfo",
 		"allowImportingTsExtensions": true
 	},
-	"include": ["**/*.ts", "**/*.tsx", "**/*.js", "scripts/**/*.mts"],
+	"include": ["**/*.ts", "**/*.tsx", "**/*.js"],
 	"exclude": [
 		"emitted-types",
 		"node_modules",

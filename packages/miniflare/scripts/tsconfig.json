@@ -1,0 +1,4 @@
+{
+	"extends": "../../workers-tsconfig/node-strip-types.json",
+	"include": ["*.mts"]
+}

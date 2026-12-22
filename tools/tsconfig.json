@@ -1,13 +1,6 @@
 {
 	"root": true,
-	"extends": "@cloudflare/workers-tsconfig/tsconfig.json",
+	"extends": "@cloudflare/workers-tsconfig/node-strip-types.json",
 	"include": ["**/*.ts", "**/*.js", "**/*.mts"],
-	"exclude": ["node_modules"],
-	"compilerOptions": {
-		"module": "preserve",
-		"allowImportingTsExtensions": true,
-		"allowJs": true,
-		"types": ["node"],
-		"resolveJsonModule": true
-	}
+	"exclude": ["node_modules"]
 }
