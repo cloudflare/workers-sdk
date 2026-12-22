@@ -22,6 +22,7 @@ import { getScriptName } from "../utils/getScriptName";
 import { resolveDurableObjectsCodeUpdateStrategy } from "../versions/deployment-args";
 import { getEntry } from "./entry";
 import { applyZoneArgsToRoutes } from "./route-zone-args";
+import { runCommand } from "./run-custom-build";
 import type { HandlerArgs } from "../core/types";
 import type { DeployArgs } from "../deploy/index";
 import type { VersionsUploadArgs } from "../versions/upload";
@@ -236,23 +237,28 @@ export async function mergeBuildOutputProps(config: Config): Promise<{
 	buildProps: BuildProps | undefined;
 	assetsOptions: AssetsOptions | undefined;
 }> {
-	// `getEntry()` runs the custom build, which may create the assets directory,
-	// so validate the assets only after it has run, as `wrangler deploy` does.
-	// For an assets-only Worker it resolves a placeholder entry, which is never
-	// bundled.
-	const entry = await getEntry({}, config, "deploy");
-	const assetsOptions = getAssetsOptions({
-		args: { assets: undefined },
-		config,
-	});
-	const isAssetsOnly =
-		assetsOptions !== undefined &&
-		assetsOptions.routerConfig.has_user_worker === false;
+	// The custom build may create the assets directory, so validate the assets
+	// only after it has run, as `wrangler deploy` does.
+	const resolveAssetsOptions = () =>
+		getAssetsOptions({
+			args: { assets: undefined },
+			config,
+		});
 
-	if (isAssetsOnly) {
-		return { buildProps: undefined, assetsOptions };
+	// An assets-only Worker has no script to resolve or bundle, so run just its
+	// custom build.
+	if (config.main === undefined && config.assets !== undefined) {
+		if (config.build.command) {
+			await runCommand(config.build.command, config.build.cwd, undefined, {
+				wranglerCommand: "deploy",
+			});
+		}
+		return { buildProps: undefined, assetsOptions: resolveAssetsOptions() };
 	}
 
+	// `getEntry()` runs the custom build.
+	const entry = await getEntry({}, config, "deploy");
+	const assetsOptions = resolveAssetsOptions();
 	const buildProps: BuildProps = {
 		entry,
 		name: config.name,
