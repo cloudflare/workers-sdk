@@ -24,6 +24,7 @@ import { debuglog } from "../utils";
 import { handleWebSocket } from "../websockets";
 import type { PluginContext } from "../context";
 import type { StaticRouting } from "@cloudflare/workers-shared/utils/types";
+import type { Miniflare } from "miniflare";
 import type * as vite from "vite";
 
 /** Configure the Cloudflare runtime for Vite development. */
@@ -34,7 +35,6 @@ export async function configureDevServer(
 	assertIsNotPreview(ctx);
 	const initialOptions = await getDevMiniflareOptions(ctx, viteDevServer);
 	let containerOptions = initialOptions.containerOptions;
-	await ctx.startOrUpdateMiniflare(initialOptions.miniflareOptions);
 
 	// Dispose Miniflare when the dev server shuts down.
 	// Note Vite's `restartServer` calls `server.close()` on every restart, so we skip
@@ -74,9 +74,15 @@ export async function configureDevServer(
 		});
 	}
 
+	const connectRunners = async (miniflare: Miniflare) => {
+		if (ctx.resolvedPluginConfig.type === "workers") {
+			debuglog("Initializing the Vite module runners");
+			await initRunners(ctx.resolvedPluginConfig, viteDevServer, miniflare);
+		}
+	};
+	await ctx.connectRuntime(initialOptions.miniflareOptions, connectRunners);
+
 	if (ctx.resolvedPluginConfig.type === "workers") {
-		debuglog("Initializing the Vite module runners");
-		await initRunners(ctx.resolvedPluginConfig, viteDevServer, ctx.miniflare);
 		const currentWorkerNameToExportTypesMap =
 			await getCurrentWorkerNameToExportTypesMap(
 				ctx.resolvedPluginConfig,
@@ -92,8 +98,7 @@ export async function configureDevServer(
 			ctx.setWorkerNameToExportTypesMap(currentWorkerNameToExportTypesMap);
 			const updatedOptions = await getDevMiniflareOptions(ctx, viteDevServer);
 			containerOptions = updatedOptions.containerOptions;
-			await ctx.startOrUpdateMiniflare(updatedOptions.miniflareOptions);
-			await initRunners(ctx.resolvedPluginConfig, viteDevServer, ctx.miniflare);
+			await ctx.connectRuntime(updatedOptions.miniflareOptions, connectRunners);
 		}
 
 		for (const environmentName of ctx.resolvedPluginConfig.environmentNameToWorkerMap.keys()) {
@@ -144,7 +149,7 @@ export async function configureDevServer(
 		if (viteDevServer.httpServer) {
 			handleWebSocket(
 				viteDevServer.httpServer,
-				ctx.miniflare,
+				{ dispatchFetch: ctx.dispatchToRunner },
 				entryWorkerName,
 				viteDevServer.config.server.ws !== false
 			);
@@ -165,7 +170,7 @@ export async function configureDevServer(
 			const userWorkerHandler = createRequestHandler(async (request) => {
 				request.headers.set(CoreHeaders.ROUTE_OVERRIDE, entryWorkerName);
 
-				return ctx.miniflare.dispatchFetch(request, {
+				return ctx.dispatchToRunner(request, {
 					redirect: "manual",
 				});
 			});

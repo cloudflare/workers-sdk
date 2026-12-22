@@ -18,7 +18,7 @@ import type * as vite from "vite";
  */
 export function handleWebSocket(
 	httpServer: vite.HttpServer,
-	miniflare: Miniflare,
+	miniflare: Pick<Miniflare, "dispatchFetch">,
 	entryWorkerName?: string,
 	viteWebSocketEnabled = false
 ) {
