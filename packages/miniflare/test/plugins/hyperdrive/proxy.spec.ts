@@ -293,6 +293,87 @@ describe("HyperdriveProxyController TLS modes", () => {
 		removeDirSync(tmpDir);
 	});
 
+	test.for([{ cached: true }, { cached: false }])(
+		"MySQL login over TLS is transparent to a plaintext client (cached: $cached)",
+		async ({ cached }, { expect }) => {
+			const packet = (sequence: number, payload: Uint8Array | number[]) =>
+				Buffer.from([payload.length, 0, 0, sequence, ...payload]);
+			// Protocol 10, version, thread id + salt + filler, CLIENT_SSL
+			const greeting = packet(0, [10, 0, ...Buffer.alloc(13), 0x00, 0x08]);
+			// Capabilities without CLIENT_SSL, max packet size, charset, reserved, user
+			const login = packet(1, [
+				...[0x00, 0x82, 0x08, 0x00],
+				...[0, 0, 0, 1],
+				0xe0,
+				...Buffer.alloc(23),
+				...Buffer.from("user\0"),
+			]);
+			const ok = [0, 0, 0];
+			const fromProxy: Buffer[] = [];
+
+			const server = net.createServer((socket) => {
+				socket.write(greeting);
+				socket.once("readable", () => {
+					fromProxy.push(socket.read(36));
+					const secure = new tls.TLSSocket(socket, {
+						isServer: true,
+						...certs.localhost,
+					});
+					secure.on("error", () => {});
+					secure.once("data", (data) => {
+						fromProxy.push(data);
+						if (cached) {
+							// Both packets in one write, so the proxy has to split them
+							secure.write(Buffer.concat([packet(3, [1, 3]), packet(4, ok)]));
+							return;
+						}
+						secure.write(packet(3, [1, 4]));
+						secure.once("data", (password) => {
+							fromProxy.push(password);
+							secure.write(packet(5, ok));
+						});
+					});
+				});
+			});
+			server.listen(0, "127.0.0.1");
+			await once(server, "listening");
+			const proxyPort = await controller.createProxyServer({
+				name: `test-mysql-${cached}`,
+				targetHost: "127.0.0.1",
+				targetPort: String((server.address() as net.AddressInfo).port),
+				scheme: "mysql",
+				sslmode: "require",
+				password: "secret",
+			});
+			const client = net.connect(proxyPort, "127.0.0.1");
+			try {
+				let received = Buffer.alloc(0);
+				client.on("data", (data) => {
+					received = Buffer.concat([received, data]);
+				});
+				await once(client, "data");
+				client.write(login);
+
+				await vi.waitFor(() =>
+					expect(received).toEqual(
+						Buffer.concat([greeting, packet(2, [1, 3]), packet(3, ok)])
+					)
+				);
+				// The SSL request repeats the login's header, plus CLIENT_SSL
+				const sslRequest = packet(1, login.subarray(4, 36));
+				sslRequest[5] |= 0x08;
+				expect(fromProxy).toEqual([
+					sslRequest,
+					packet(2, login.subarray(4)),
+					...(cached ? [] : [packet(4, Buffer.from("secret\0"))]),
+				]);
+			} finally {
+				client.destroy();
+				server.close();
+			}
+		}
+	);
+
 	test("sslmode=require connects with self-signed cert (rejectUnauthorized=false)", async ({
 		expect,
 	}) => {

@@ -26,6 +26,8 @@ export interface HyperdriveProxyConfig {
 	sslmode: string;
 	// The path to the SSL root certificate, or "system" to use the system CA store
 	sslrootcert?: string;
+	// The password of the target database, used for MySQL full authentication
+	password?: string;
 }
 
 const schemes = {
@@ -250,6 +252,7 @@ export class HyperdriveProxyController {
 			scheme,
 			sslmode,
 			sslrootcert,
+			config.password,
 		]);
 		const update = this.#update;
 		const existing = this.#servers.get(key);
@@ -293,7 +296,8 @@ export class HyperdriveProxyController {
 				scheme,
 				sslmode,
 				owner,
-				sslrootcert
+				sslrootcert,
+				config.password
 			).catch(() => owner.close());
 		});
 		return this.#startServer(key, entry, "proxy server", name, update);
@@ -363,7 +367,8 @@ export class HyperdriveProxyController {
 		scheme: string,
 		sslmode: string,
 		owner: ConnectionOwner,
-		sslrootcert?: string
+		sslrootcert?: string,
+		password?: string
 	) {
 		// Track outbound sockets before any connect or TLS wait can yield.
 		const dbSocket = owner.track(
@@ -400,10 +405,10 @@ export class HyperdriveProxyController {
 						dbSocket,
 						clientSocket,
 						targetHost,
-						targetPort,
 						sslmodeRequire || sslmodeStrict,
 						tlsConfig,
-						owner
+						owner,
+						password
 					);
 				}
 			} catch (e) {
@@ -770,58 +775,23 @@ async function handleMySQLTlsConnection(
 	dbSocket: net.Socket,
 	clientSocket: net.Socket,
 	targetHost: string,
-	targetPort: number,
 	sslmodeRequire: boolean,
 	tlsConfig: TlsConfig,
-	owner: ConnectionOwner
+	owner: ConnectionOwner,
+	password = ""
 ) {
-	const initPacketChunk = await readAsync(dbSocket);
-	// Little-endian parse payload header length
-	const payloadHeaderLength =
-		initPacketChunk[0] | (initPacketChunk[1] << 8) | (initPacketChunk[2] << 16);
+	const greeting = await readMySQLPacket(dbSocket);
 
-	// Handle reading bytes until correct amount payload body length
-	let fullPayloadBody: Buffer<ArrayBuffer>;
-	const payloadStart = 4;
-	const alreadyRead = initPacketChunk.length - payloadStart;
-	if (alreadyRead === payloadHeaderLength) {
-		fullPayloadBody = Buffer.from(initPacketChunk.subarray(payloadStart));
-	} else if (alreadyRead < payloadHeaderLength) {
-		const chunks = [initPacketChunk.subarray(payloadStart)];
-		let totalRead = alreadyRead;
-		while (totalRead < payloadHeaderLength) {
-			const chunk = await readAsync(dbSocket);
-			chunks.push(chunk);
-			totalRead += chunk.length;
-		}
-		fullPayloadBody = Buffer.concat(chunks);
-		// Trim if we read too much
-		if (totalRead > payloadHeaderLength) {
-			fullPayloadBody = fullPayloadBody.subarray(0, payloadHeaderLength);
-		}
-	} else {
-		throw Error("Could not parse header properly.");
-	}
+	if (mysqlSupportsSSL(greeting.subarray(4))) {
+		await writeAsync(clientSocket, greeting);
+		const clientAuth = await readMySQLPacket(clientSocket);
 
-	if (mysqlSupportsSSL(fullPayloadBody)) {
-		// Send our own fixed SSL request to MySQL server with minimal capabilities
-		const sslRequestPacket: number[] = [
-			0x20,
-			0x00,
-			0x00,
-			0x01, // payload length = 32, sequence id = 1
-			0x00,
-			0x0a,
-			0x00,
-			0x00, // capability_flags = CLIENT_SSL | CLIENT_PROTOCOL_41
-			0x00,
-			0x00,
-			0x00,
-			0x00, // max_packet_size = 0
-			0x21, // character_set = utf8_general_ci
-			...new Array(23).fill(0x00), // reserved (23 bytes)
-		];
-		await writeAsync(dbSocket, sslRequestPacket);
+		// The server takes capabilities and charset from the SSL request, so it
+		// must repeat the first 32 payload bytes of the client's own response.
+		const sslRequest = Buffer.from(clientAuth.subarray(0, 36));
+		sslRequest.writeUIntLE(32, 0, 3);
+		sslRequest[5] |= MYSQL_SSL_CAPABILITY_FLAG >> 8;
+		await writeAsync(dbSocket, sslRequest);
 
 		// Upgrade server connection to TLS
 		const tlsOptions = buildTlsConnectionOptions(
@@ -831,53 +801,82 @@ async function handleMySQLTlsConnection(
 			{ minVersion: "TLSv1.2" }
 		);
 
-		try {
-			const tlsSocket = await tlsConnect(tlsOptions, owner);
-
-			// Send original init packet to client (with SSL capability)
-			const fullInitPacket = Buffer.concat([
-				initPacketChunk.subarray(0, 4),
-				fullPayloadBody,
-			]);
-			await writeAsync(clientSocket, fullInitPacket);
-			const clientAuthPayload = await readAsync(clientSocket);
-
-			// Forward client auth to server and increment sequence ID byte to keep client driver/server in sync
-			clientAuthPayload[3]++;
-			await writeAsync(tlsSocket, clientAuthPayload);
-
-			// Read and forward server's response, and fix sequence ID byte back to client
-			const authResponsePayload = await readAsync(tlsSocket);
-			authResponsePayload[3]--;
-			await writeAsync(clientSocket, authResponsePayload);
-
-			// Set up pipes with error handler
-			setupTLSConnection(clientSocket, tlsSocket);
-			return;
-		} catch (e) {
-			if (sslmodeRequire) {
-				throw e;
-			}
-			// Attempt to fall back to plain TCP
-		}
+		// The client has already answered this server's greeting, so failures from
+		// here on can't fall back to a new plain TCP connection.
+		const tlsSocket = await tlsConnect(tlsOptions, owner);
+		await relayMySQLAuth(clientSocket, tlsSocket, clientAuth, password);
+		setupTLSConnection(clientSocket, tlsSocket);
+		return;
 	}
 	if (sslmodeRequire) {
 		throw new Error("Server SSL failed, but client requires SSL.");
 	}
-	// Disconnect original socket to DB
-	dbSocket.destroy();
+	// Nothing has been sent yet, so carry on over the same plain connection
+	dbSocket.unshift(greeting);
+	setupTLSConnection(clientSocket, dbSocket);
+}
 
-	// Create new connection and send init packet without SSL capability
-	const newDbSocket = await createPlainTCPConnection(
-		targetHost,
-		targetPort,
-		clientSocket,
-		owner
-	);
+/**
+ * Relays MySQL authentication until the server accepts or rejects the login,
+ * hiding from the client the packets that only the server side exchanges.
+ */
+async function relayMySQLAuth(
+	clientSocket: net.Socket,
+	tlsSocket: net.Socket,
+	clientPacket: Buffer,
+	password: string
+) {
+	// How far the server's sequence ids are ahead, starting with the SSL request
+	let sequenceOffset = 1;
+	clientPacket[3] += sequenceOffset;
+	await writeAsync(tlsSocket, clientPacket);
 
-	// Pipe plain TCP sockets
-	setupTLSConnection(clientSocket, newDbSocket);
-	return;
+	while (true) {
+		const packet = await readMySQLPacket(tlsSocket);
+		packet[3] -= sequenceOffset;
+		// caching_sha2_password status: 0x01 0x03 (cached) or 0x01 0x04 (full auth)
+		const isStatus = packet.length === 6 && packet[4] === 0x01;
+		if (isStatus && packet[5] === 0x04) {
+			// Over TLS the server wants the cleartext password, which the client
+			// won't send as it sees a plain connection. Answer on its behalf.
+			const answer = Buffer.from(`\0\0\0\0${password}\0`);
+			answer.writeUIntLE(answer.length - 4, 0, 3);
+			sequenceOffset++;
+			answer[3] = packet[3] + sequenceOffset;
+			await writeAsync(tlsSocket, answer);
+			packet[5] = 0x03;
+		}
+		await writeAsync(clientSocket, packet);
+
+		if (packet[4] === 0x00 || packet[4] === 0xff) {
+			return;
+		}
+		if (isStatus) {
+			continue;
+		}
+		const reply = await readMySQLPacket(clientSocket);
+		reply[3] += sequenceOffset;
+		await writeAsync(tlsSocket, reply);
+	}
+}
+
+/** Reads exactly one MySQL packet, leaving any following bytes on the socket. */
+async function readMySQLPacket(socket: net.Socket): Promise<Buffer> {
+	let buffer: Buffer = Buffer.alloc(0);
+	let length = 4;
+	while (buffer.length < length) {
+		// Hold later bytes until the next read or pipe attaches a listener
+		socket.once("data", () => socket.pause());
+		socket.resume();
+		buffer = Buffer.concat([buffer, await readAsync(socket)]);
+		if (buffer.length >= 4) {
+			length = 4 + buffer.readUIntLE(0, 3);
+		}
+	}
+	if (buffer.length > length) {
+		socket.unshift(buffer.subarray(length));
+	}
+	return buffer.subarray(0, length);
 }
 
 /** Creates a fallback socket only while the client still owns the connection. */
@@ -1010,7 +1009,7 @@ const MYSQL_AUTH_PLUGIN_DATA_PART_1_LENGTH = 8;
 const MYSQL_FILLER_LENGTH = 1;
 const MYSQL_CAPABILITY_FLAGS_LOWER_LENGTH = 2;
 const MYSQL_SSL_CAPABILITY_FLAG = 2048;
-function mysqlSupportsSSL(payload: Buffer<ArrayBuffer>): boolean {
+function mysqlSupportsSSL(payload: Buffer): boolean {
 	const payloadLength = payload.length;
 	let offset = 1;
 
