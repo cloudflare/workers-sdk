@@ -66,6 +66,7 @@
 		"@cloudflare/local-explorer-ui": "workspace:*",
 		"@cloudflare/puppeteer": "^2.0.1",
 		"@cloudflare/workers-shared": "workspace:*",
+		"@cloudflare/workers-tsconfig": "workspace:*",
 		"@cloudflare/workers-utils": "workspace:*",
 		"@cloudflare/workflows-shared": "workspace:*",
 		"@hey-api/openapi-ts": "catalog:default",
