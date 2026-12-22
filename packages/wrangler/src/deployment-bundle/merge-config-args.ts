@@ -236,25 +236,23 @@ export async function mergeBuildOutputProps(config: Config): Promise<{
 	buildProps: BuildProps | undefined;
 	assetsOptions: AssetsOptions | undefined;
 }> {
-	const resolveAssetsOptions = () =>
-		getAssetsOptions({
-			args: { assets: undefined },
-			config,
-		});
-
-	// Without a Worker script there is nothing to bundle, so an assets-only
-	// Worker is written from its assets alone.
-	if (config.main === undefined) {
-		const assetsOptions = resolveAssetsOptions();
-		if (assetsOptions !== undefined) {
-			return { buildProps: undefined, assetsOptions };
-		}
-	}
-
 	// `getEntry()` runs the custom build, which may create the assets directory,
 	// so validate the assets only after it has run, as `wrangler deploy` does.
+	// For an assets-only Worker it resolves a placeholder entry, which is never
+	// bundled.
 	const entry = await getEntry({}, config, "deploy");
-	const assetsOptions = resolveAssetsOptions();
+	const assetsOptions = getAssetsOptions({
+		args: { assets: undefined },
+		config,
+	});
+	const isAssetsOnly =
+		assetsOptions !== undefined &&
+		assetsOptions.routerConfig.has_user_worker === false;
+
+	if (isAssetsOnly) {
+		return { buildProps: undefined, assetsOptions };
+	}
+
 	const buildProps: BuildProps = {
 		entry,
 		name: config.name,
