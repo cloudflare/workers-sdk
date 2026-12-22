@@ -1,5 +1,13 @@
 # @cloudflare/deploy-helpers
 
+## 0.38.1
+
+### Patch Changes
+
+- [#17466](https://github.com/cloudflare/workers-sdk/pull/17466) [`cf28e2a`](https://github.com/cloudflare/workers-sdk/commit/cf28e2a5e7228b2993342536a0c0067794b4bb53) Thanks [@camc314](https://github.com/camc314)! - Show the user's configuration filename in Workers Builds validation errors
+  
+  When a Workers Builds deployment fails because the Worker name, `account_id`, or target Worker does not match the build configuration, error messages now reference your actual configuration file (such as `cloudflare.config.ts`, `wrangler.jsonc`, or a custom config path) instead of `wrangler.json`.
+
 ## 0.38.0
 
 ### Minor Changes
