@@ -710,3 +710,19 @@ describe("Angular framework configure()", () => {
 		});
 	});
 });
+
+describe("Angular framework configureStaticSite()", () => {
+	it("leaves routing to the project's Wrangler config", ({ expect }) => {
+		const framework = new Angular({ id: "angular", name: "Angular" });
+		const options = { ...BASE_OPTIONS, target: "cf" as const };
+		expect(
+			framework.configureStaticSite(options).assets?.notFoundHandling
+		).toBe("single-page-application");
+		expect(
+			framework.configureStaticSite({
+				...options,
+				wranglerConfig: { configPath: "wrangler.jsonc" },
+			}).assets?.notFoundHandling
+		).toBeUndefined();
+	});
+});

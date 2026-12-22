@@ -116,7 +116,10 @@ export class Angular extends Framework {
 			...results,
 			assets: {
 				...results.assets,
-				notFoundHandling: "single-page-application",
+				// A Wrangler config already decides how unmatched paths are routed
+				notFoundHandling: options.wranglerConfig?.configPath
+					? undefined
+					: "single-page-application",
 			},
 			optionalCloudflareConfig: false,
 		};

@@ -176,6 +176,27 @@ export default defineConfig({ plugins: [cloudflare()] });\n`
 			expect(result.buildTool).toBe("vite");
 		});
 
+		it("leaves routing to the project's Wrangler config", async ({
+			expect,
+		}) => {
+			const framework = new Vite({ id: "vite", name: "Vite" });
+			const options = { ...BASE_OPTIONS, dryRun: true };
+			const migrated = await framework.configure({
+				...options,
+				wranglerConfig: { configPath: "wrangler.jsonc" },
+			});
+			expect(migrated.assets).toBeUndefined();
+
+			// Wrangler passes its config even when the project has no config file
+			const withoutFile = await framework.configure({
+				...options,
+				wranglerConfig: {},
+			});
+			expect(withoutFile.assets).toEqual({
+				notFoundHandling: "single-page-application",
+			});
+		});
+
 		it("installs Vite plugin v1 for Wrangler", async ({ expect }) => {
 			const framework = new Vite({ id: "vite", name: "Vite" });
 			await framework.configure({ ...BASE_OPTIONS, target: "wrangler" });
