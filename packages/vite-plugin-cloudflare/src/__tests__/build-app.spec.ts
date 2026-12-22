@@ -154,19 +154,3 @@ test("copies prerender imports to client assets while preserving prerender outpu
 		fs.readFileSync(path.join("dist/client/assets", assets[0]), "utf8")
 	).toBe("Worker asset");
 });
-
-test("rejects `vite build --watch` before building anything", async ({
-	expect,
-}) => {
-	createFixture();
-	await expect(
-		createBuilder({
-			root: process.cwd(),
-			configFile: false,
-			logLevel: "silent",
-			build: { watch: {} },
-			plugins: [cloudflare({ inspectorPort: false, persistState: false })],
-		})
-	).rejects.toThrow("`vite build --watch` isn't supported");
-	expect(fs.existsSync("dist")).toBe(false);
-});

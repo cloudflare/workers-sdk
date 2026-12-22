@@ -102,18 +102,6 @@ export const configPlugin = createPlugin("config", (ctx) => {
 				return;
 			}
 
-			// Checked here so that the build fails before anything is built
-			if (
-				resolvedViteConfig.command === "build" &&
-				Object.values(resolvedViteConfig.environments).some(
-					(environment) => environment.build.watch
-				)
-			) {
-				throw new Error(
-					"`vite build --watch` isn't supported by `@cloudflare/vite-plugin` yet. Use `vite dev`, or rerun `vite build`."
-				);
-			}
-
 			validateWorkerEnvironmentOptions(
 				ctx.resolvedPluginConfig,
 				ctx.resolvedViteConfig
