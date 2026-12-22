@@ -10,10 +10,7 @@ import {
 } from "@cloudflare/workers-utils/config";
 import { fetchResult, logger } from "../../shared/context";
 import { isWorkerNotFoundError } from "./worker-not-found-error";
-import type {
-	ComplianceConfig,
-	ServiceMetadataRes,
-} from "@cloudflare/workers-utils";
+import type { ComplianceConfig } from "@cloudflare/workers-utils";
 
 const getCloudflareAccountIdFromEnv = getEnvironmentVariableFactory({
 	variableName: "CLOUDFLARE_ACCOUNT_ID",
@@ -59,9 +56,9 @@ export async function verifyWorkerMatchesCITag(
 		);
 	}
 
-	const worker = await fetchResult<ServiceMetadataRes>(
+	const worker = await fetchResult<{ id: string }>(
 		complianceConfig,
-		`/accounts/${accountId}/workers/services/${workerName}`
+		`/accounts/${accountId}/workers/workers/${workerName}`
 	).catch((e: unknown) => {
 		logger.debug(e);
 		if (isWorkerNotFoundError(e)) {
@@ -82,13 +79,13 @@ export async function verifyWorkerMatchesCITag(
 			{ telemetryMessage: "ci match tag validation failed" }
 		);
 	});
-	const tag = worker?.default_environment.script?.tag;
-	if (!tag) {
+	if (!worker) {
 		throw new FatalError(
 			`The Worker "${workerName}" was not found in your account. Check that the name in your ${displayConfigFileName} file is correct and that the Worker exists in this account.`,
 			{ telemetryMessage: "ci match tag worker not found" }
 		);
 	}
+	const tag = worker.id;
 	logger.debug(`API returned with tag: ${tag} for worker: ${workerName}`);
 	if (tag !== matchTag) {
 		logger.debug(

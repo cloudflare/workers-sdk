@@ -1,3 +1,4 @@
+import { onHibernate } from "cloudflare:durable-objects";
 import {
 	DurableObject,
 	WorkerEntrypoint,
@@ -317,6 +318,7 @@ const kEnsureInstance = Symbol("kEnsureInstance");
 interface DurableObjectInstance {
 	ctor: DurableObjectConstructor;
 	instance: DurableObject;
+	onHibernateHandler?: (info: DurableObjectHibernationInfo) => unknown;
 }
 
 /**
@@ -419,8 +421,29 @@ export function createDurableObjectWrapper(
 			if (!this[kInstance] || this[kInstance].ctor !== ctor) {
 				const userEnv = stripInternalEnv(this.env);
 				const instance = new ctor(this.ctx, userEnv);
+				// Capture `[onHibernate]` once right after construction to mirror
+				// `workerd`'s `readOnHibernateHandler()` semantics (later mutations
+				// to the instance property do not take effect, and a throwing lookup
+				// is logged without failing construction).
+				let onHibernateHandler:
+					| ((info: DurableObjectHibernationInfo) => unknown)
+					| undefined;
+				if (typeof onHibernate === "symbol") {
+					try {
+						const maybeOnHibernate = (
+							instance as unknown as Record<symbol, unknown>
+						)[onHibernate];
+						if (typeof maybeOnHibernate === "function") {
+							onHibernateHandler = maybeOnHibernate as (
+								info: DurableObjectHibernationInfo
+							) => unknown;
+						}
+					} catch (error) {
+						console.error(error);
+					}
+				}
 
-				this[kInstance] = { ctor, instance };
+				this[kInstance] = { ctor, instance, onHibernateHandler };
 
 				// Wait for `blockConcurrencyWhile()`s in the constructor to complete
 				await this.ctx.blockConcurrencyWhile(async () => {});
@@ -444,6 +467,31 @@ export function createDurableObjectWrapper(
 			// eslint-disable-next-line @typescript-eslint/no-explicit-any -- dynamic method assignment in a loop can't satisfy the intersection of all method signatures
 			return (maybeFn as (...args: unknown[]) => any).apply(instance, args);
 		};
+	}
+
+	// Forward `onHibernate` without calling `[kEnsureInstance]()`, since the
+	// runtime only invokes it on an already-constructed Durable Object during
+	// idle eviction. `workerd` reads `[onHibernate]` synchronously right after
+	// constructing `Wrapper` (before Vite lazily imports the user class), so the
+	// wrapper registers this method up front. Because `workerd` always sees a
+	// handler when `onHibernate` is a symbol, hookless Durable Objects still go
+	// through the runtime's `onHibernate` event dispatch and storage flush path
+	// on eviction, and only the JavaScript callback here is a no-op. Guard with
+	// `typeof` because `onHibernate` is `undefined` at runtime unless the
+	// `experimental` compatibility flag is enabled.
+	if (typeof onHibernate === "symbol") {
+		(Wrapper.prototype as unknown as Record<symbol, unknown>)[onHibernate] =
+			function (
+				this: DurableObjectWrapper,
+				info: DurableObjectHibernationInfo
+			) {
+				const entry = this[kInstance];
+				if (entry?.onHibernateHandler !== undefined) {
+					return Reflect.apply(entry.onHibernateHandler, entry.instance, [
+						info,
+					]);
+				}
+			};
 	}
 
 	return Wrapper;

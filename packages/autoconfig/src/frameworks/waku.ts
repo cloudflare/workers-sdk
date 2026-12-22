@@ -7,9 +7,11 @@ import { blue, brandColor } from "@cloudflare/cli-shared-helpers/colors";
 import { installPackages } from "@cloudflare/cli-shared-helpers/packages";
 import { transformFile } from "@cloudflare/shared-ast-primitives";
 import * as recast from "recast";
+import semiver from "semiver";
 import dedent from "ts-dedent";
 import { Framework } from "./framework-class";
 import { installCloudflareVitePlugin } from "./utils/vite-plugin";
+import { WRANGLER_VITE_PLUGIN_VERSION_RANGE } from "./utils/vite-plugin-version";
 import type {
 	ConfigurationOptions,
 	ConfigurationResults,
@@ -38,24 +40,21 @@ export class Waku extends Framework {
 				packageManager: packageManager.type,
 				projectPath,
 				isWorkspaceRoot,
+				version: WRANGLER_VITE_PLUGIN_VERSION_RANGE,
 			});
 
-			await createWakuServerFile(projectPath);
+			await createWakuServerFile(projectPath, this.frameworkVersion);
 			await updateWakuConfig(projectPath);
 		}
 
 		return {
 			buildTool: "wrangler",
-			workerConfig: {
-				entrypoint: "./src/waku.server",
-				assets: {
-					htmlHandling: "drop-trailing-slash",
-				},
-				env: {
-					ASSETS: { type: "assets" },
-				},
+			entrypoint: "./src/waku.server",
+			assets: {
+				directory: "./dist/public",
+				binding: "ASSETS",
+				htmlHandling: "drop-trailing-slash",
 			},
-			buildConfig: { assetsDirectory: "./dist/public" },
 		};
 	}
 }
@@ -64,8 +63,17 @@ export class Waku extends Framework {
  * Created a waku.server.tsx file that uses the Cloudflare adapter
  *
  * @param projectPath Path to the project
+ * @param frameworkVersion Installed Waku version
  */
-async function createWakuServerFile(projectPath: string) {
+async function createWakuServerFile(
+	projectPath: string,
+	frameworkVersion: string
+) {
+	const pagesGlob =
+		semiver(frameworkVersion, "1.0.0-beta.0") >= 0
+			? "import.meta.glob('./pages/**/*.{tsx,ts}')"
+			: "import.meta.glob('./**/*.{tsx,ts}', { base: './pages' })";
+
 	await writeFile(
 		`${projectPath}/src/waku.server.tsx`,
 		dedent`
@@ -73,7 +81,7 @@ async function createWakuServerFile(projectPath: string) {
 			import adapter from 'waku/adapters/cloudflare';
 
 			export default adapter(
-				fsRouter(import.meta.glob('./**/*.{tsx,ts}', { base: './pages' })),
+				fsRouter(${pagesGlob}),
 				{
 					handlers: {
 					// Define additional Cloudflare Workers handlers here

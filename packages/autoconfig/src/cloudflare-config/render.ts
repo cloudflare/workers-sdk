@@ -24,9 +24,13 @@ function sanitizeComment(value: string): string {
 
 function renderComment(comment: OutputComment, depth: number): string[] {
 	const prefix = indent(depth);
+	// Only blocking comments are TODOs, because the migration guard asks to
+	// resolve every TODO before it is removed.
+	const label =
+		comment.blocking === false ? "cf migrate" : "TODO(@cloudflare): cf migrate";
 	const lines = [
 		`${prefix}/**`,
-		`${prefix} * TODO(@cloudflare): cf migrate: ${sanitizeComment(comment.message)}`,
+		`${prefix} * ${label}: ${sanitizeComment(comment.message)}`,
 	];
 
 	if (comment.docsUrl) {

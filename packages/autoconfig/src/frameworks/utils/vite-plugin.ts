@@ -13,7 +13,8 @@ import type { PackageManager } from "@cloudflare/workers-utils";
  * @param packageManager the type of package manager to use for installation
  * @param projectPath the path of the project (used to check the installed Vite version)
  * @param isWorkspaceRoot whether the current project is a workspace root
- * @param version optional npm version or dist-tag; defaults to the latest release
+ * @param version npm version range or dist-tag to install. Required because
+ * `latest` is v2, which doesn't load Wrangler configuration files.
  */
 export async function installCloudflareVitePlugin({
 	packageManager,
@@ -24,9 +25,9 @@ export async function installCloudflareVitePlugin({
 	packageManager: PackageManager["type"];
 	projectPath: string;
 	isWorkspaceRoot: boolean;
-	version?: string;
+	version: string;
 }): Promise<void> {
-	const packageSpecifier = `@cloudflare/vite-plugin${version ? `@${version}` : ""}`;
+	const packageSpecifier = `@cloudflare/vite-plugin@${version}`;
 	const viteVersion = getInstalledPackageVersion("vite", projectPath);
 
 	if (

@@ -1,5 +1,280 @@
 # @cloudflare/workers-utils
 
+## 0.67.1
+
+### Patch Changes
+
+- [#17786](https://github.com/cloudflare/workers-sdk/pull/17786) [`3bdbd5a`](https://github.com/cloudflare/workers-sdk/commit/3bdbd5ad0e7918c0761dab8abec2fe9f8687bf3a) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-17
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+## 0.67.0
+
+### Minor Changes
+
+- [#16843](https://github.com/cloudflare/workers-sdk/pull/16843) [`001bb80`](https://github.com/cloudflare/workers-sdk/commit/001bb80346cae919ac6925ff865cf93bb2d67ca9) Thanks [@flakey5](https://github.com/flakey5)! - Store experimental Durable Object-managed Container images in jurisdictions
+  
+  Images for Containers using `scheduling_policy: "durable_object"` can now set `jurisdictions` to one or more of `"eu"`, `"fedramp"`, `"retail"`, and `"us"`. Each jurisdiction has its own managed registry, with the same authentication as the default managed registry:
+  
+  - `eu`: `eu.registry.cloudflare.com`
+  - `fedramp`: the FedRAMP Moderate registry, `frm.registry.cloudflare.com`
+  - `retail`: the default managed registry, `registry.cloudflare.com`
+  - `us`: `us.registry.cloudflare.com`
+  
+  ```jsonc
+  // wrangler.jsonc
+  {
+  	"containers": [
+  		{
+  			"name": "sandbox",
+  			"class_name": "Sandbox",
+  			"scheduling_policy": "durable_object",
+  			"images": {
+  				"app": {
+  					"dockerfile": "./container/Dockerfile",
+  					"build_context": "./container",
+  					"jurisdictions": ["retail", "fedramp"],
+  				},
+  			},
+  		},
+  	],
+  }
+  ```
+  
+  Dockerfile images are pushed to, and prepared in, each jurisdiction's registry. Prebuilt `image` entries must be digest-pinned, either in one of their jurisdictions' registries or without a registry host, as `<account-id>/<repository>@sha256:<digest>`, and must already be in every jurisdiction's registry. Images without `jurisdictions` are still built into the default managed registry, and their prebuilt `image` may now be digest-pinned in any of these registries. Listing a jurisdiction more than once is an error.
+  
+  An image in one registry runs from its full reference. An image in several registries runs from its reference without a registry host, which each Container pulls from the registry of its own jurisdiction, with no fallback to the retail registry, so it runs only in Containers whose jurisdiction's registry stores it. `eu` and `us` Containers can also run an image that is only in the retail registry, such as one without `jurisdictions`, but take no snapshots while doing so. Local development pulls an image with `jurisdictions` from the registry of its first jurisdiction.
+  
+  The FedRAMP High compliance region has a single registry, `registry.fed.cloudflare.com`, so `jurisdictions` isn't supported there.
+  
+  `@cloudflare/config` adds the same setting to Durable Object-managed `defineContainer()` images and keeps it in the Build Output.
+
+### Patch Changes
+
+- [#17661](https://github.com/cloudflare/workers-sdk/pull/17661) [`4b4d0a7`](https://github.com/cloudflare/workers-sdk/commit/4b4d0a7a982c1fc38117d27ec887455faee5a4fb) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-14
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17722](https://github.com/cloudflare/workers-sdk/pull/17722) [`11d699e`](https://github.com/cloudflare/workers-sdk/commit/11d699eaec491c69e668bee768968675916a812f) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-16
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+## 0.66.0
+
+### Minor Changes
+
+- [#17668](https://github.com/cloudflare/workers-sdk/pull/17668) [`bcb9edf`](https://github.com/cloudflare/workers-sdk/commit/bcb9edf8ccef015a644135241bdb081408d8f0b8) Thanks [@edmundhung](https://github.com/edmundhung)! - Add `exec` to `PackageManager` for running a program installed in the project
+  
+  Unlike `pnpm <name>`, the `exec` command (such as `pnpm exec`) doesn't run a `package.json` script of the same name instead of the program. Yarn's stays `yarn`, because Yarn 1's `yarn exec` can't start installed programs on Windows.
+
+## 0.65.0
+
+### Minor Changes
+
+- [#17491](https://github.com/cloudflare/workers-sdk/pull/17491) [`32ed580`](https://github.com/cloudflare/workers-sdk/commit/32ed5807cbe95f13311b3d40a304e144a13aad51) Thanks [@efalcao](https://github.com/efalcao)! - Support `remote: true` on `federated_credentials` bindings in local development
+  
+  A `federated_credentials` binding exchanges the Worker's OIDC token, and there's no local signer, so the binding wasn't available in `wrangler dev`, and `remote: true` was a configuration error. With `remote: true`, the binding's requests now go to a remote dev session of the deployed Worker, which gets real credentials from the provider:
+  
+  ```jsonc
+  "federated_credentials": [
+  	{
+  		"binding": "ORDERS_AWS",
+  		"provider": "aws",
+  		"role_arn": "arn:aws:iam::123456789012:role/orders-worker-dev",
+  		"region": "eu-west-1",
+  		"remote": true
+  	}
+  ]
+  ```
+  
+  or in `cloudflare.config.ts`, where the Vite and Vitest plugins use it too:
+  
+  ```ts
+  env: {
+  	ORDERS_AWS: bindings.federatedCredential({
+  		provider: "aws",
+  		roleArn: "arn:aws:iam::123456789012:role/orders-worker-dev",
+  		region: "eu-west-1",
+  		dev: { remote: true },
+  	}),
+  }
+  ```
+  
+  Migrating a Wrangler configuration to `cloudflare.config.ts` keeps the setting, and `remote` isn't uploaded on deploy.
+  
+  The token that the binding exchanges has the subject `worker:<script tag>:dev`, never the deployed Worker's `worker:<script tag>`. A trust policy that matches `worker:<script tag>` exactly refuses it, so use a role, service account or federation rule that trusts the dev subject. The Worker must already be deployed: the session names it by its script tag.
+
+- [#17491](https://github.com/cloudflare/workers-sdk/pull/17491) [`32ed580`](https://github.com/cloudflare/workers-sdk/commit/32ed5807cbe95f13311b3d40a304e144a13aad51) Thanks [@efalcao](https://github.com/efalcao)! - Support `remote: true` on `oidc_tokens` bindings in local development
+  
+  There's no local OIDC token signer, so an `oidc_tokens` binding wasn't available in `wrangler dev`, and `remote: true` was a configuration error. With `remote: true`, `getToken()` now goes to a remote dev session of the deployed Worker, which signs real tokens:
+  
+  ```jsonc
+  "oidc_tokens": [{ "binding": "AWS_TOKEN", "audience": "sts.amazonaws.com", "remote": true }]
+  ```
+  
+  or in `cloudflare.config.ts`, where the Vite and Vitest plugins use it too:
+  
+  ```ts
+  env: {
+  	AWS_TOKEN: bindings.oidcToken({
+  		audience: "sts.amazonaws.com",
+  		dev: { remote: true },
+  	}),
+  }
+  ```
+  
+  Migrating a Wrangler configuration to `cloudflare.config.ts` keeps the setting.
+  
+  The tokens' subject is `worker:<script tag>:dev`, never the deployed Worker's `worker:<script tag>`. A trust policy that matches `worker:<script tag>` exactly refuses them, so add the dev subject to a role you use for development. The Worker must already be deployed: the session names it by its script tag.
+
+- [#17577](https://github.com/cloudflare/workers-sdk/pull/17577) [`4bdaacb`](https://github.com/cloudflare/workers-sdk/commit/4bdaacb4b8dd9ed85df1b3b2ff3653758be82178) Thanks [@kvatz](https://github.com/kvatz)! - Add an optional `scope` field to rate limit bindings
+  
+  Rate limit bindings now accept `scope: "global"`. By default each Cloudflare location counts requests on its own. A global binding counts requests across every location, so the limit applies to the namespace as a whole. Global scope is only available to accounts that have been given access; for other accounts, the deploy fails with an API error.
+  
+  In a Cloudflare config (`cloudflare.config.ts`):
+  
+  ```ts
+  import { bindings, defineConfig } from "cf/config";
+  
+  export default defineConfig({
+  	worker: {
+  		// ...
+  		env: {
+  			MY_RATE_LIMITER: bindings.rateLimit({
+  				namespace: "1001",
+  				simple: { limit: 100, period: 60 },
+  				scope: "global",
+  			}),
+  		},
+  	},
+  });
+  ```
+  
+  Or in a Wrangler config (`wrangler.jsonc`):
+  
+  ```jsonc
+  {
+  	"ratelimits": [
+  		{
+  			"name": "MY_RATE_LIMITER",
+  			"namespace_id": "1001",
+  			"simple": { "limit": 100, "period": 60 },
+  			"scope": "global",
+  		},
+  	],
+  }
+  ```
+  
+  `scope` must be `"global"` when set. Leaving it out keeps per-location counting and sends nothing to the API, so existing bindings deploy unchanged. Worker Previews deployments send the scope in the same way. Local development ignores the field and counts requests in one process.
+
+- [#17254](https://github.com/cloudflare/workers-sdk/pull/17254) [`6a72be1`](https://github.com/cloudflare/workers-sdk/commit/6a72be19f9b32850d88b8243188d0e5379500012) Thanks [@edmundhung](https://github.com/edmundhung)! - Add a `containersDisabled` option to `printBindings`
+  
+  With it set, `printBindings` says containers are disabled locally instead of listing them as available.
+
+### Patch Changes
+
+- [#17536](https://github.com/cloudflare/workers-sdk/pull/17536) [`a21ab10`](https://github.com/cloudflare/workers-sdk/commit/a21ab10a8d3d64c2df48b01b91d052769e0191a2) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Speed up matching module rules against long module paths
+  
+  Globs starting with `**/*`, such as Wrangler's default module rules (`**/*.txt`, `**/*.wasm` and so on), are now anchored at the start of the path. They match exactly the same paths as before, but no longer take time quadratic in the path's length to reject a path that doesn't match, which slowed down `@cloudflare/vitest-pool-workers` runs with many long `node_modules` paths.
+
+- [#17558](https://github.com/cloudflare/workers-sdk/pull/17558) [`1b0449f`](https://github.com/cloudflare/workers-sdk/commit/1b0449fc169fd894aa01eebba9543ea26720ffeb) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-09
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17633](https://github.com/cloudflare/workers-sdk/pull/17633) [`82b7299`](https://github.com/cloudflare/workers-sdk/commit/82b7299dcbd1f3c7df611b7942919365d010609e) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-10
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+## 0.64.0
+
+### Minor Changes
+
+- [#17415](https://github.com/cloudflare/workers-sdk/pull/17415) [`5a5662a`](https://github.com/cloudflare/workers-sdk/commit/5a5662ada4f6d7c169aa2e0cee6bded00e604ef5) Thanks [@edevil](https://github.com/edevil)! - Add the `federated_credentials` binding
+  
+  A federated credential binding exchanges the Worker's OIDC identity for short-lived credentials with a cloud or AI provider, and signs or authenticates the Worker's requests to that provider. No long-lived keys are stored as secrets. Each binding names a `provider` (`aws`, `gcp`, `anthropic` or `openai`) and that provider's fields. In `cloudflare.config.ts`, with `bindings` from `cf/config`:
+  
+  ```ts
+  env: {
+  	ORDERS_AWS: bindings.federatedCredential({
+  		provider: "aws",
+  		roleArn: "arn:aws:iam::123456789012:role/orders-worker",
+  		region: "eu-west-1",
+  	}),
+  },
+  ```
+  
+  Or in a Wrangler config:
+  
+  ```jsonc
+  "federated_credentials": [
+  	{
+  		"binding": "ORDERS_AWS",
+  		"provider": "aws",
+  		"role_arn": "arn:aws:iam::123456789012:role/orders-worker",
+  		"region": "eu-west-1"
+  	}
+  ]
+  ```
+  
+  `env.ORDERS_AWS.fetch(request)` sends the request with credentials for the role. Wrangler validates each provider's fields, uploads the binding, generates its type (`AwsCredentialBinding`, `GcpCredentialBinding`, `AnthropicCredentialBinding` or `OpenAiCredentialBinding`), and prints it in the bindings table. `audience` is optional and defaults to the provider's standard audience. A `gcp` entry with `target_url` and `service_account` calls that private Cloud Run service with the service account's ID token instead, and sends only to it. In `cloudflare.config.ts`, the binding's runtime type follows `provider`, and the `wrangler-to-cf` codemod converts `federated_credentials` entries. The binding isn't available in local or remote development yet. Accounts must be enabled for the binding before they can deploy it.
+
+- [#17250](https://github.com/cloudflare/workers-sdk/pull/17250) [`4f21146`](https://github.com/cloudflare/workers-sdk/commit/4f21146bb1ba4c1c52bb64e143e35e8beab04f3f) Thanks [@petebacondarwin](https://github.com/petebacondarwin)! - Upgrade Undici to v8 and require Node.js 22.19.0 or later
+  
+  The new Undici version stops reusing HTTP/1.1 sockets whose keep-alive timeout has elapsed, even when a busy event loop delays the timeout callback. This fixes intermittent connection resets in local development. Update older Node.js installations before upgrading these packages.
+  
+  SDK requests made with Undici default to HTTP/1.1 while retaining proxy routing. Pass a dispatcher in the request options or on an Undici Request to opt in to HTTP/2. The SDK does not pin requests made outside the SDK to HTTP/1.1.
+
+### Patch Changes
+
+- [#17510](https://github.com/cloudflare/workers-sdk/pull/17510) [`6e3a7dc`](https://github.com/cloudflare/workers-sdk/commit/6e3a7dcbf2afc5423def3080cca064da3a8b6d68) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-08
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+## 0.63.0
+
+### Minor Changes
+
+- [#17394](https://github.com/cloudflare/workers-sdk/pull/17394) [`d45921e`](https://github.com/cloudflare/workers-sdk/commit/d45921eaec0e2c2723422f5d796d6f981483ecc5) Thanks [@WalshyDev](https://github.com/WalshyDev)! - Add the `otlp` binding
+
+  An OTLP binding sends OpenTelemetry traces from a Worker to Observability without an API token or endpoint. Configure it in your Wrangler config:
+
+  ```jsonc
+  "otlp": { "binding": "OTLP" }
+  ```
+
+  or in `cloudflare.config.ts`:
+
+  ```ts
+  import { bindings, defineConfig } from "cf/config";
+
+  export default defineConfig({
+    worker: {
+      // ...
+      env: { OTLP: bindings.otlp() },
+    },
+  });
+  ```
+
+  `env.OTLP.ingest(payload, options?)` takes an OTLP traces export request as protobuf bytes, OTLP/JSON text or an OTLP/JSON object, and returns the same empty-body status as OTLP/HTTP `POST /v1/traces`. There is no local simulator, so set `"remote": true` (`dev: { remote: true }` in `cloudflare.config.ts`) to send traces to Observability during local development.
+
+### Patch Changes
+
+- [#17450](https://github.com/cloudflare/workers-sdk/pull/17450) [`bf8dcea`](https://github.com/cloudflare/workers-sdk/commit/bf8dceaef3712387599766a8d40fbfbde71b4755) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-07
+
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17350](https://github.com/cloudflare/workers-sdk/pull/17350) [`61ffeea`](https://github.com/cloudflare/workers-sdk/commit/61ffeeaecf19fc66284b01d3966aa16b1986fd40) Thanks [@petebacondarwin](https://github.com/petebacondarwin)! - Fix TypeScript declaration resolution for package exports
+
+  Conditional exports are order-sensitive. Putting `types` first lets TypeScript select the declaration entry before another condition matches. The `@cloudflare/workers-utils` root export keeps separate declarations for browser and Node consumers without changing either runtime entry point.
+
+- [#17418](https://github.com/cloudflare/workers-sdk/pull/17418) [`d80ceb5`](https://github.com/cloudflare/workers-sdk/commit/d80ceb572fc9528beb59e5f1bc30b071bedd2998) Thanks [@lokeshramchand-ctrl](https://github.com/lokeshramchand-ctrl)! - Stop the startup sweep from deleting temp directories that a running session still uses
+
+  Wrangler removes `.wrangler/tmp` entries older than 24 hours when a new command starts. A long-running `wrangler dev` session can keep its bundle directory unchanged for longer than that, so another wrangler command could delete the files that session is serving. Each temp directory now has an owner file recording the process ID, and the sweep skips directories whose owner is still running.
+
+- [#17279](https://github.com/cloudflare/workers-sdk/pull/17279) [`6785e9e`](https://github.com/cloudflare/workers-sdk/commit/6785e9e8f2f65c966e296e88ed7f268f73f71ed2) Thanks [@irvinebroque](https://github.com/irvinebroque)! - Label Worker secrets as `Secret` in the bindings table
+
+  Secrets were labeled `Environment Variable` in Wrangler's output. They are now labeled `Secret`. This applies to secrets uploaded with `--secrets-file`, values loaded from `.dev.vars` or `.env` during `wrangler dev`, and the output of `wrangler preview secret list` and `wrangler preview base-config secret list`. Values stay hidden, and variables passed with `--var` or `--vars` are still labeled `Environment Variable`.
+
 ## 0.62.0
 
 ### Minor Changes

@@ -18,6 +18,12 @@ import { Waku } from "./waku";
 import type { AutoConfigFrameworkPackageInfo, FrameworkInfo } from ".";
 import type { AutoConfigTarget } from "../context";
 
+export function getBuildInfoEnvironment(target: AutoConfigTarget) {
+	return target === "cf"
+		? { ...process.env, ...Angular.cfBuildInfoEnvironment }
+		: process.env;
+}
+
 /**
  * Information about all the known frameworks for a configuration target, including frameworks that we know
  * about but we don't support.
@@ -57,7 +63,7 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 				minimumVersion: "19.0.0",
 				maximumKnownMajorVersion: "22",
 			},
-			supportsCf: false,
+			supportsCf: "static",
 			supported: true,
 		},
 		{
@@ -215,7 +221,7 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 				// added Workers Static Assets support (cfTarget:workers option)
 				// See: https://github.com/sveltejs/kit/releases/tag/%40sveltejs%2Fadapter-cloudflare%407.0.0
 				minimumVersion: "2.20.3",
-				maximumKnownMajorVersion: "2",
+				maximumKnownMajorVersion: "3",
 			},
 			supportsCf: false,
 			supported: true,

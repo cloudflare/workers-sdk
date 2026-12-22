@@ -173,7 +173,8 @@ as well as runtime tests.
   its own default. A `@default` tag in JSDoc documents the default but does not
   set it.
 - When a field is renamed, keep the old name as a deprecated field that accepts
-  no value, with an error message that names the replacement.
+  no value, with an error message that names the replacement. Remove it in the
+  next major release.
 
 ## Build Output and Wrangler
 

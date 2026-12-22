@@ -42,7 +42,7 @@ describe("asset upload sessions", () => {
 			fetchResult.mockRejectedValueOnce(error).mockResolvedValueOnce(session);
 
 			await expect(
-				syncAssets({}, "account", "assets", "worker", dispatchNamespace)
+				syncAssets({}, "account", "assets", "worker", { dispatchNamespace })
 			).resolves.toMatchObject({ jwt: session.jwt });
 
 			expect(fetchResult).toHaveBeenCalledTimes(2);

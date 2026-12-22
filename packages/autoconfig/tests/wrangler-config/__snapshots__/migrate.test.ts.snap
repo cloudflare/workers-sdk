@@ -38,6 +38,10 @@ export default defineConfig({
 		entrypoint: "src/index.ts",
 		env: {
 			COUNTER: bindings.durableObject({
+				/**
+				 * cf migrate: \`COUNTER\` binds to \`Counter\`, which this Worker exports. Use \`exports.Counter\` from \`cloudflare:workers\` (or \`ctx.exports.Counter\`) instead: it's typed, and in a Preview it stays inside the Preview. Then remove \`COUNTER\` from \`worker.env\`.
+				 * @see https://developers.cloudflare.com/workers/runtime-apis/context/#exports
+				 */
 				worker: "counter-worker",
 				exportName: "Counter",
 			}),
@@ -69,6 +73,10 @@ export default defineConfig({
 		entrypoint: "src/index.ts",
 		env: {
 			COUNTER: bindings.durableObject({
+				/**
+				 * cf migrate: \`COUNTER\` binds to \`Counter\`, which this Worker exports. Use \`exports.Counter\` from \`cloudflare:workers\` (or \`ctx.exports.Counter\`) instead: it's typed, and in a Preview it stays inside the Preview. Then remove \`COUNTER\` from \`worker.env\`.
+				 * @see https://developers.cloudflare.com/workers/runtime-apis/context/#exports
+				 */
 				worker: "counter-worker",
 				exportName: "Counter",
 			}),

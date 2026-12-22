@@ -159,7 +159,7 @@ export default defineConfig({ plugins: [cloudflare()] });\n`
 			const result = await framework.configure(BASE_OPTIONS);
 			expect(cliPackages.installPackages).toHaveBeenCalledWith(
 				"npm",
-				["@cloudflare/vite-plugin@^2.0.0-rc.0"],
+				["@cloudflare/vite-plugin@^2.0.0"],
 				expect.anything()
 			);
 
@@ -170,21 +170,40 @@ export default defineConfig({ plugins: [cloudflare()] });\n`
 			);
 			expect(content).toContain("plugins: [cloudflare()]");
 
-			expect(result.workerConfig).toEqual({
-				assets: {
-					notFoundHandling: "single-page-application",
-				},
+			expect(result.assets).toEqual({
+				notFoundHandling: "single-page-application",
 			});
 			expect(result.buildTool).toBe("vite");
 		});
 
-		it("installs the stable plugin for Wrangler", async ({ expect }) => {
+		it("leaves routing to the project's Wrangler config", async ({
+			expect,
+		}) => {
+			const framework = new Vite({ id: "vite", name: "Vite" });
+			const options = { ...BASE_OPTIONS, dryRun: true };
+			const migrated = await framework.configure({
+				...options,
+				wranglerConfig: { configPath: "wrangler.jsonc" },
+			});
+			expect(migrated.assets).toBeUndefined();
+
+			// Wrangler passes its config even when the project has no config file
+			const withoutFile = await framework.configure({
+				...options,
+				wranglerConfig: {},
+			});
+			expect(withoutFile.assets).toEqual({
+				notFoundHandling: "single-page-application",
+			});
+		});
+
+		it("installs Vite plugin v1 for Wrangler", async ({ expect }) => {
 			const framework = new Vite({ id: "vite", name: "Vite" });
 			await framework.configure({ ...BASE_OPTIONS, target: "wrangler" });
 
 			expect(cliPackages.installPackages).toHaveBeenCalledWith(
 				"npm",
-				["@cloudflare/vite-plugin"],
+				["@cloudflare/vite-plugin@^1.72.1"],
 				expect.anything()
 			);
 		});
@@ -237,10 +256,8 @@ export default defineConfig({
 			expect(existsSync("vite.config.ts")).toBe(false);
 			expect(existsSync("vite.config.js")).toBe(false);
 			expect(existsSync("vite.config.mts")).toBe(false);
-			expect(result.workerConfig).toEqual({
-				assets: {
-					notFoundHandling: "single-page-application",
-				},
+			expect(result.assets).toEqual({
+				notFoundHandling: "single-page-application",
 			});
 		});
 
@@ -503,6 +520,119 @@ export default defineConfig({});
 			expect(result).toContain("plugins: [cloudflare()]");
 			expect(result).toContain("as UserConfig) satisfies UserConfig");
 		});
+
+		it("updates the exported const initializer", async ({ expect }) => {
+			const otherConfig = "const other = defineConfig({ plugins: [] });";
+			const source = `import { defineConfig } from "vite";
+${otherConfig}
+const config = defineConfig({ plugins: [] });
+export default config;
+`;
+			await writeFile("vite.config.ts", source);
+			await new Vite({ id: "vite", name: "Vite" }).configure(BASE_OPTIONS);
+			const result = readFileSync("vite.config.ts", "utf8");
+			expect(result).toContain(otherConfig);
+			expect(result).toContain(
+				"const config = defineConfig({ plugins: [cloudflare()] });"
+			);
+			expect(result).toContain("export default config;");
+		});
+
+		it.for([
+			{
+				scenario: "an alias key",
+				options:
+					'{ plugins: [], resolve: { alias: { config: "/src/config.ts" } } }',
+			},
+			{
+				scenario: "a member property",
+				options: "{ plugins: [], mode: process.env.config }",
+			},
+			{
+				scenario: "a method hook parameter",
+				options:
+					'{ plugins: [{ name: "example", configResolved(config) { config.logger.info("ready"); } }] }',
+			},
+			{
+				scenario: "an arrow hook parameter",
+				options:
+					'{ plugins: [{ name: "example", config: (config, env) => config }] }',
+			},
+		])(
+			"updates the exported const with $scenario",
+			async ({ options }, { expect }) => {
+				await writeFile(
+					"vite.config.ts",
+					`import { defineConfig } from "vite";\nconst config = defineConfig(${options});\nexport default config;\n`
+				);
+				await new Vite({ id: "vite", name: "Vite" }).configure(BASE_OPTIONS);
+				const result = readFileSync("vite.config.ts", "utf8");
+				expect(result).toContain("cloudflare()");
+				expect(result).toContain("export default config;");
+			}
+		);
+
+		it.for([
+			{ initializer: "", exported: " satisfies UserConfig" },
+			{ initializer: " satisfies UserConfig", exported: "" },
+			{ initializer: " as UserConfig", exported: "" },
+		])(
+			"preserves the exported const's TypeScript wrappers ($initializer, $exported)",
+			async ({ initializer, exported }, { expect }) => {
+				await writeFile(
+					"vite.config.ts",
+					`import { defineConfig, type UserConfig } from "vite";
+const config = defineConfig({ plugins: [] })${initializer};
+export default config${exported};
+`
+				);
+				await new Vite({ id: "vite", name: "Vite" }).configure(BASE_OPTIONS);
+				const result = readFileSync("vite.config.ts", "utf8");
+				expect(result).toContain(
+					`const config = defineConfig({ plugins: [cloudflare()] })${initializer};`
+				);
+				expect(result).toContain(`export default config${exported};`);
+			}
+		);
+
+		it.for([
+			{
+				scenario: "a mutable declaration",
+				body: "let config = defineConfig({ plugins: [] });",
+			},
+			{
+				scenario: "a plugin added after the declaration",
+				body: `const config = defineConfig({ plugins: [] });
+config.plugins?.push({ name: "other" });`,
+			},
+			{
+				scenario: "a shorthand reference",
+				body: "const config = defineConfig({}); const other = { config };",
+			},
+			{
+				scenario: "a computed key",
+				body: "const config = defineConfig({}); const other = { [config.mode](config) {} };",
+			},
+			{
+				scenario: "a named export",
+				body: "const config = defineConfig({}); export { config };",
+			},
+			{
+				scenario: "a spread",
+				body: "const config = defineConfig({}); const other = { ...config };",
+			},
+		])(
+			"rejects a config with $scenario before installing packages",
+			async ({ body }, { expect }) => {
+				const source = `import { defineConfig } from "vite";\n${body}\nexport default config;\n`;
+				await writeFile("vite.config.ts", source);
+				await expect(
+					new Vite({ id: "vite", name: "Vite" }).configure(BASE_OPTIONS)
+				).rejects.toThrow("could not find a supported defineConfig() call");
+				expect(cliPackages.installPackages).not.toHaveBeenCalled();
+				expect(readFileSync("vite.config.ts", "utf8")).toBe(source);
+			}
+		);
 
 		it("rejects a callback-local plugin that shadows an existing import", async ({
 			expect,

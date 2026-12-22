@@ -9,7 +9,6 @@ export async function fetchWorkerConfig(
 	complianceConfig: ComplianceConfig,
 	accountId: string,
 	workerName: string,
-	environment: string,
 	fetchRoutes: boolean,
 	fetchCustomDomains: boolean
 ): ReturnType<typeof fetchWorkerConfigBase> {
@@ -17,7 +16,6 @@ export async function fetchWorkerConfig(
 		complianceConfig,
 		accountId,
 		workerName,
-		environment,
 		fetchRoutes,
 		fetchCustomDomains
 	);
@@ -26,7 +24,6 @@ export async function fetchWorkerConfig(
 export async function downloadWorkerConfig(
 	complianceConfig: ComplianceConfig,
 	workerName: string,
-	environment: string,
 	entrypoint: string,
 	accountId: string,
 	fetchRoutes: boolean,
@@ -35,7 +32,6 @@ export async function downloadWorkerConfig(
 	return downloadWorkerConfigBase(
 		complianceConfig,
 		workerName,
-		environment,
 		entrypoint,
 		accountId,
 		fetchRoutes,

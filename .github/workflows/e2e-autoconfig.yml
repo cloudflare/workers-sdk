@@ -1,0 +1,60 @@
+name: Wrangler Autoconfig E2E
+
+on:
+  merge_group:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.head_ref != 'changeset-release/main' }}
+
+jobs:
+  autoconfig:
+    name: Framework starters (pnpm ${{ matrix.pnpm || 'workspace' }}, ${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        pnpm: ["", "10.34.10", "11.29.1"]
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/install-dependencies
+        with:
+          node-version: "24"
+      - run: pnpm exec turbo test:e2e:autoconfig --filter=wrangler
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          WRANGLER_AUTOCONFIG_PNPM_VERSION: ${{ matrix.pnpm }}
+          WRANGLER_AUTOCONFIG_SHARD: ${{ matrix.shard }}
+
+  autoconfig-check:
+    name: Wrangler Starters
+    needs: autoconfig
+    if: always()
+    permissions:
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all Wrangler Starters shards to pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEST_RESULT: ${{ needs.autoconfig.result }}
+        run: |
+          if [ "$TEST_RESULT" = "success" ]; then
+            exit 0
+          fi
+
+          echo "::error::Wrangler Starters shards did not all pass: $TEST_RESULT"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
+            --jq '.jobs[] | select(.name | startswith("Framework starters (pnpm ")) | select(.conclusion != "success") | "::error::\(.name): \(.conclusion // .status)"' \
+            || echo "::warning::Could not fetch individual shard results. See the workflow run for details."
+          exit 1

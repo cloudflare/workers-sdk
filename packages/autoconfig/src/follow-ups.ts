@@ -4,6 +4,7 @@ export const CONFIGURATION_DOCS_URL = `https://developers.cloudflare.com/workers
 export const DURABLE_OBJECT_EXPORTS_DOCS_URL = `https://developers.cloudflare.com/workers/runtime-apis/context/#exports`;
 export const ENVIRONMENTS_DOCS_URL = `https://developers.cloudflare.com/workers/wrangler/environments/`;
 export const PREVIEWS_DOCS_URL = `https://developers.cloudflare.com/workers/wrangler/configuration/#previews`;
+export const PREVIEW_DURABLE_OBJECTS_DOCS_URL = `https://developers.cloudflare.com/workers/previews/resources/#use-cf-configuration`;
 export const SECRETS_DOCS_URL = `https://developers.cloudflare.com/workers/configuration/secrets/`;
 export const SOURCE_MAPS_DOCS_URL = `https://developers.cloudflare.com/workers/observability/source-maps/`;
 
@@ -27,6 +28,7 @@ export function createFollowUp(
 
 export function followUpToComment(followUp: MigrationFollowUp): OutputComment {
 	return {
+		blocking: followUp.blocking,
 		docsUrl: followUp.docsUrl,
 		message: followUp.message,
 	};

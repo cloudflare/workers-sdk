@@ -13,6 +13,7 @@ import type {
 	D1Binding,
 	DispatchNamespaceBinding,
 	DurableObjectBinding,
+	FederatedCredentialBinding,
 	FlagshipBinding,
 	HyperdriveBinding,
 	ImagesBinding,
@@ -125,6 +126,7 @@ type Binding =
 	| D1Binding
 	| DispatchNamespaceBinding
 	| DurableObjectBinding
+	| FederatedCredentialBinding
 	| FlagshipBinding
 	| RealtimeKitBinding
 	| HyperdriveBinding
@@ -194,6 +196,30 @@ type ContainerImage =
 			 */
 			reference: string;
 	  };
+
+/** An image source accepted for a Durable Object-managed Container. */
+type DurableObjectContainerImage = ContainerImage & {
+	/**
+	 * Jurisdictions whose managed registries store this image. A Dockerfile
+	 * image is pushed to each jurisdiction's registry, and a `reference` must
+	 * already be in each of them. `eu` uses `eu.registry.cloudflare.com`,
+	 * `fedramp` uses the FedRAMP Moderate registry,
+	 * `frm.registry.cloudflare.com`, `retail` uses `registry.cloudflare.com`, and
+	 * `us` uses `us.registry.cloudflare.com`. Without `jurisdictions`, the image
+	 * uses the default managed registry.
+	 *
+	 * A `reference` is either in one of these registries, or has no registry
+	 * host (`<account-id>/<repository>@sha256:<digest>`). An image in one
+	 * registry runs from its full reference. An image in several registries runs
+	 * from a reference without a registry host, which each Container pulls from
+	 * the registry of its own jurisdiction, with no fallback to the retail
+	 * registry. `eu` and `us` Containers can also run an image that is only in
+	 * the retail registry, such as one without `jurisdictions`, but take no
+	 * snapshots while doing so. Not supported in the FedRAMP High compliance
+	 * region, which has a single registry.
+	 */
+	jurisdictions?: ("eu" | "fedramp" | "retail" | "us")[];
+};
 
 /** Observability settings for a Container application. */
 export interface ContainerObservabilityConfig {
@@ -396,7 +422,7 @@ export interface DurableObjectContainerConfig extends BaseContainerConfig {
 	 * Named images that the Durable Object can start, available as
 	 * `ctx.container.images.<name>`.
 	 */
-	images?: Record<string, ContainerImage>;
+	images?: Record<string, DurableObjectContainerImage>;
 }
 
 /**

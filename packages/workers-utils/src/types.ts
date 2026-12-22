@@ -40,6 +40,7 @@ import type {
 	CfModule,
 	CfOidcToken,
 	CfOtlpBinding,
+	CfFederatedCredential,
 	CfPipeline,
 	CfK2Binding,
 	CfPlacement,
@@ -208,6 +209,7 @@ export type WorkerMetadataBinding =
 			name: string;
 			namespace_id: string;
 			simple: { limit: number; period: 10 | 60 };
+			scope?: "global";
 	  }
 	| { type: "vpc_service"; name: string; service_id: string }
 	| {
@@ -226,6 +228,11 @@ export type WorkerMetadataBinding =
 			audience: string;
 			alg?: "ES256" | "RS256";
 	  }
+	// `remote` only applies to local development: it isn't uploaded.
+	| ({
+			type: "federated_credential";
+			name: string;
+	  } & DistributiveOmit<CfFederatedCredential, "binding" | "remote">)
 	| {
 			type: "logfwdr";
 			name: string;
@@ -543,6 +550,7 @@ export type Binding =
 	| ({ type: "vpc_service" } & BindingOmit<CfVpcService>)
 	| ({ type: "vpc_network" } & BindingOmit<CfVpcNetwork>)
 	| ({ type: "oidc_token" } & BindingOmit<CfOidcToken>)
+	| ({ type: "federated_credential" } & BindingOmit<CfFederatedCredential>)
 	| ({ type: "media" } & BindingOmit<CfMediaBinding>)
 	| ({ type: "otlp" } & BindingOmit<CfOtlpBinding>)
 	| ({ type: `unsafe_${string}` } & Omit<CfUnsafeBinding, "name" | "type">)

@@ -15,14 +15,14 @@ Tools for helping with CI
   Used by the test-and-check.yml GitHub Action workflow, as part of the `check` npm script (`pnpm check:pinned-deps`).
 
 - `dependabot/generate-dependabot-pr-changesets.ts` - Generates and commits a changeset for a Dependabot PR.
-  Used by the c3-dependabot-versioning-prs.yml and miniflare-dependabot-versioning-prs.yml GitHub Action workflows.
+  Used by the miniflare-dependabot-versioning-prs.yml GitHub Actions workflow.
 
 - `e2e/e2eCleanup.ts` - Ensures that any orphaned Pages projects and Workers that were left behind from e2e tests are deleted.
 
 - `e2e/runIndividualE2EFiles.ts` - Used to shard the e2e tests into separately cache-able Turbo runs, which helps with flakey tests.
 
 - `test/check-built-entry-points.ts` - Checks that the built Wrangler, Miniflare, and Vite plugin declarations resolve in a temporary consumer project. Also checks that Wrangler's CLI and experimental config entry points load in Node.
-  CI runs the checks after building. Locally, run `pnpm run build --filter=wrangler --filter=miniflare --filter=@cloudflare/vite-plugin`, then `node -r esbuild-register tools/test/check-built-entry-points.ts <wrangler|vite-plugin-cloudflare|miniflare>` for the package you want to check.
+  CI runs the checks after building. Locally, run `pnpm run build --filter=wrangler --filter=miniflare --filter=@cloudflare/vite-plugin`, then `node tools/test/check-built-entry-points.ts <wrangler|vite-plugin-cloudflare|miniflare>` for the package you want to check.
 
 - `test/check-packed-types.ts` - Checks real Wrangler and Miniflare tarballs in separate consumer installs, with TypeScript 5.8.3 and the workspace compiler. Run `pnpm run build --filter=wrangler`, then `pnpm run test:packed-types`.
 

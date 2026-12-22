@@ -104,6 +104,32 @@ describe("resolveBindingRemote", () => {
 			remoteBindingsDisabled: false,
 			expected: false,
 		},
+		// No local signer: only `remote: true` reaches one, as worker:<tag>:dev.
+		{
+			type: "oidc_token",
+			remote: true,
+			remoteBindingsDisabled: false,
+			expected: true,
+		},
+		{
+			type: "oidc_token",
+			remote: undefined,
+			remoteBindingsDisabled: false,
+			expected: false,
+		},
+		// A federated credential exchanges one of those tokens.
+		{
+			type: "federated_credential",
+			remote: true,
+			remoteBindingsDisabled: false,
+			expected: true,
+		},
+		{
+			type: "federated_credential",
+			remote: undefined,
+			remoteBindingsDisabled: false,
+			expected: false,
+		},
 		// Fixed modes ignore the setting.
 		{
 			type: "ratelimit",

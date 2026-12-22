@@ -8,7 +8,10 @@ import {
 	hasViteConfig,
 } from "./utils/vite-config";
 import { installCloudflareVitePlugin } from "./utils/vite-plugin";
-import { CF_VITE_PLUGIN_VERSION_RANGE } from "./utils/vite-plugin-version";
+import {
+	CF_VITE_PLUGIN_VERSION_RANGE,
+	WRANGLER_VITE_PLUGIN_VERSION_RANGE,
+} from "./utils/vite-plugin-version";
 import type { AutoConfigTarget } from "../context";
 import type {
 	ConfigurationOptions,
@@ -41,6 +44,7 @@ export class Vite extends Framework {
 		packageManager,
 		isWorkspaceRoot,
 		target,
+		wranglerConfig,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		if (hasViteConfig(projectPath)) {
 			configureViteConfig(projectPath, false, target);
@@ -50,7 +54,10 @@ export class Vite extends Framework {
 				packageManager: packageManager.type,
 				isWorkspaceRoot,
 				projectPath,
-				version: target === "cf" ? CF_VITE_PLUGIN_VERSION_RANGE : undefined,
+				version:
+					target === "cf"
+						? CF_VITE_PLUGIN_VERSION_RANGE
+						: WRANGLER_VITE_PLUGIN_VERSION_RANGE,
 			});
 
 			if (hasViteConfig(projectPath)) {
@@ -62,11 +69,10 @@ export class Vite extends Framework {
 
 		return {
 			buildTool: "vite",
-			workerConfig: {
-				assets: {
-					notFoundHandling: "single-page-application",
-				},
-			},
+			// A Wrangler config already decides how unmatched paths are routed
+			assets: wranglerConfig?.configPath
+				? undefined
+				: { notFoundHandling: "single-page-application" },
 		};
 	}
 }

@@ -61,6 +61,14 @@ const FIELD_CASES = {
 	},
 	env: { staging: { vars: { MODE: "staging" } } },
 	exports: { WorkerEntrypoint: { type: "worker" } },
+	federated_credentials: [
+		{
+			binding: "ORDERS_AWS",
+			provider: "aws",
+			role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+			region: "eu-west-1",
+		},
+	],
 	find_additional_modules: true,
 	first_party_worker: true,
 	flagship: [{ app_id: "app-id", binding: "FLAGSHIP" }],

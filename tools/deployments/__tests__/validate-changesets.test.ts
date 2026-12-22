@@ -49,7 +49,6 @@ describe("findPackageNames()", () => {
 				"@cloudflare/vitest-plugin",
 				"@cloudflare/workers-auth",
 				"@cloudflare/workers-editor-shared",
-				"@cloudflare/workers-playground",
 				"@cloudflare/workers-shared",
 				"@cloudflare/workers-utils",
 				"@cloudflare/workflows-shared",
@@ -169,13 +168,50 @@ describe("validateChangesets()", () => {
 				},
 			]
 		);
-		expect(errors).toMatchInlineSnapshot(`
+		expect(errors).toEqual([
+			expect.stringContaining("file is empty."),
+			'Unknown package name "package-invalid" in changeset at "invalid-package.md".',
+			expect.stringContaining("package-a: Invalid change type"),
+		]);
+		expect(errors[0]).toContain('In changeset at "invalid-frontmatter.md".');
+		expect(errors[2]).toContain('In changeset at "invalid-type.md".');
+	});
+
+	it("rejects frontmatter attribution but accepts body overrides", ({
+		expect,
+	}) => {
+		const errors = validateChangesets(
+			new Map<string, PackageJSON>([["package-a", { name: "package-a" }]]),
 			[
-			  "Error: could not parse changeset - invalid frontmatter: at file "invalid-frontmatter.md"",
-			  "Unknown package name "package-invalid" in changeset at "invalid-package.md".",
-			  "Invalid type "foo" for package "package-a" in changeset at "invalid-type.md".",
+				{
+					file: "frontmatter-overrides.md",
+					contents: dedent`
+						---
+						"package-a": patch
+						_: { pr: 123 }
+						---
+
+						Fix release notes`,
+				},
+				{
+					file: "body-overrides.md",
+					contents: dedent`
+						---
+						"package-a": patch
+						---
+
+						pr: 123
+						author: example
+
+						Fix release notes`,
+				},
 			]
-		`);
+		);
+		expect(errors).toEqual([
+			expect.stringContaining(
+				'Changeset frontmatter metadata ("_") is not supported by the release workflow at "frontmatter-overrides.md".'
+			),
+		]);
 	});
 
 	it("should allow major bumps for private packages", ({ expect }) => {
@@ -201,7 +237,10 @@ describe("validateChangesets()", () => {
 	it("should report errors for disallowed major bumps", ({ expect }) => {
 		const errors = validateChangesets(
 			new Map<string, PackageJSON>([
-				["@cloudflare/vitest-plugin", { name: "@cloudflare/vitest-plugin" }],
+				[
+					"@cloudflare/runtime-types",
+					{ name: "@cloudflare/runtime-types", version: "0.2.0" },
+				],
 				[
 					"miniflare",
 					{
@@ -216,10 +255,10 @@ describe("validateChangesets()", () => {
 			]),
 			[
 				{
-					file: "major-vitest-plugin.md",
+					file: "major-runtime-types.md",
 					contents: dedent`
 						---
-						"@cloudflare/vitest-plugin": major
+						"@cloudflare/runtime-types": major
 						---
 
 						Release v1`,
@@ -257,6 +296,87 @@ describe("validateChangesets()", () => {
 			  "Major version bumps are not allowed for package "package-c" in changeset at "major-three.md".",
 			]
 		`);
+	});
+
+	it("should report errors for @cloudflare/runtime-types major bumps after v1", ({
+		expect,
+	}) => {
+		const errors = validateChangesets(
+			new Map<string, PackageJSON>([
+				[
+					"@cloudflare/runtime-types",
+					{ name: "@cloudflare/runtime-types", version: "1.0.0" },
+				],
+			]),
+			[
+				{
+					file: "major-runtime-types.md",
+					contents: dedent`
+						---
+						"@cloudflare/runtime-types": major
+						---
+
+						Release v2`,
+				},
+			]
+		);
+		expect(errors).toEqual([
+			'Major version bumps are not allowed for package "@cloudflare/runtime-types" in changeset at "major-runtime-types.md".',
+		]);
+	});
+
+	it("allows the one-time Create Cloudflare retirement major bump", ({
+		expect,
+	}) => {
+		const contents = dedent`
+			---
+			"create-cloudflare": major
+			---
+
+			Retire the CLI`;
+		const errors = validateChangesets(
+			new Map([
+				["create-cloudflare", { name: "create-cloudflare", version: "2.75.6" }],
+			]),
+			[
+				{ file: "retire-create-cloudflare.md", contents },
+				{ file: "another-major.md", contents },
+			]
+		);
+		expect(errors).toEqual([
+			'Major version bumps are not allowed for package "create-cloudflare" in changeset at "another-major.md".',
+		]);
+	});
+
+	it("should allow major bumps that release a prerelease's stable version", ({
+		expect,
+	}) => {
+		const packages: Array<[string, string]> = [
+			["release-candidate", "1.0.0-rc.8"],
+			["next-major-release-candidate", "2.0.0-rc.10"],
+			["miniflare-beta", "5.20261203.0-beta"],
+			["patch-prerelease", "1.0.1-rc.0"],
+			["stable", "1.0.0"],
+		];
+		const errors = validateChangesets(
+			new Map<string, PackageJSON>(
+				packages.map(([name, version]) => [name, { name, version }])
+			),
+			packages.map(([name]) => ({
+				file: `${name}.md`,
+				contents: dedent`
+					---
+					"${name}": major
+					---
+
+					Release`,
+			}))
+		);
+		expect(errors).toEqual([
+			'Major version bumps are not allowed for package "miniflare-beta" in changeset at "miniflare-beta.md".',
+			'Major version bumps are not allowed for package "patch-prerelease" in changeset at "patch-prerelease.md".',
+			'Major version bumps are not allowed for package "stable" in changeset at "stable.md".',
+		]);
 	});
 
 	it("should validate npm prerelease configuration", ({ expect }) => {

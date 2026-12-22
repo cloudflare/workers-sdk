@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { NpmPackageManager } from "@cloudflare/workers-utils";
 import { runInTempDir, seed } from "@cloudflare/workers-utils/test-helpers";
 import { dedent } from "ts-dedent";
@@ -14,14 +15,19 @@ vi.mock("../../src/frameworks/utils/vite-plugin", () => ({
 /**
  * Configures the project in the current directory for cf.
  *
+ * @param main The `main` of the project's Wrangler config, if it has one
  * @returns The configuration results
  */
-function configureForCf() {
+function configureForCf(main?: string) {
 	return new Nuxt({ id: "nuxt", name: "Nuxt" }).configure({
 		target: "cf",
 		projectPath: process.cwd(),
 		outputDir: "dist",
 		workerName: "my-nuxt-app",
+		wranglerConfig:
+			main === undefined
+				? undefined
+				: { main, configPath: resolve("wrangler.jsonc") },
 		dryRun: false,
 		packageManager: NpmPackageManager,
 		isWorkspaceRoot: false,
@@ -70,10 +76,10 @@ describe("Nuxt", () => {
 
 		expect(result).toEqual({
 			buildTool: "vite",
-			workerConfig: { entrypoint: "#server-entry" },
+			entrypoint: "#server-entry",
 		});
 		expect(installCloudflareVitePlugin).toHaveBeenCalledWith(
-			expect.objectContaining({ version: "^2.0.0-rc.0" })
+			expect.objectContaining({ version: "^2.0.0" })
 		);
 		expect(readFileSync("tsconfig.json", "utf8")).toMatchInlineSnapshot(`
 			"{
@@ -125,11 +131,55 @@ describe("Nuxt", () => {
 
 		expect(result).toEqual({
 			buildTool: "vite",
-			workerConfig: {
-				assets: { notFoundHandling: "single-page-application" },
-			},
+			entrypoint: null,
+			assets: { notFoundHandling: "single-page-application" },
 		});
 	});
+
+	it.for([
+		{ ssr: true, results: { entrypoint: "#server-entry" } },
+		{
+			ssr: false,
+			results: {
+				entrypoint: null,
+				assets: { notFoundHandling: "single-page-application" },
+			},
+		},
+	])(
+		"replaces the Nitro server entrypoint of a Wrangler config (ssr: $ssr)",
+		async ({ ssr, results }, { expect }) => {
+			await seed({
+				"nuxt.config.ts": `export default defineNuxtConfig({ ssr: ${ssr} })`,
+			});
+
+			await expect(
+				configureForCf("./.output/server/index.mjs")
+			).resolves.toEqual({
+				buildTool: "vite",
+				...results,
+			});
+		}
+	);
+
+	it.for([true, false])(
+		"keeps a custom Worker entrypoint of a Wrangler config, with a TODO (ssr: %s)",
+		async (ssr, { expect }) => {
+			await seed({
+				"nuxt.config.ts": `export default defineNuxtConfig({ ssr: ${ssr} })`,
+			});
+
+			const result = await configureForCf("./worker.ts");
+
+			expect(result.entrypoint).toBe("./worker.ts");
+			expect(result.followUps).toEqual([
+				expect.objectContaining({
+					blocking: true,
+					code: "custom-entrypoint",
+					sourcePath: "main",
+				}),
+			]);
+		}
+	);
 
 	it("edits a JavaScript Nuxt config when configuring for cf", async ({
 		expect,
@@ -146,9 +196,8 @@ describe("Nuxt", () => {
 
 		expect(result).toEqual({
 			buildTool: "vite",
-			workerConfig: {
-				assets: { notFoundHandling: "single-page-application" },
-			},
+			entrypoint: null,
+			assets: { notFoundHandling: "single-page-application" },
 		});
 		expect(readFileSync("nuxt.config.mjs", "utf8")).toMatchInlineSnapshot(`
 			"import { cloudflare } from "@cloudflare/vite-plugin";

@@ -737,6 +737,11 @@ describe("convertToWranglerConfig", () => {
 							audience: "api://token-exchange",
 							alg: "RS256",
 						},
+						DEV_TOKEN: {
+							type: "oidc-token",
+							audience: "sts.amazonaws.com",
+							dev: { remote: true },
+						},
 					},
 				},
 				containers: [],
@@ -747,6 +752,92 @@ describe("convertToWranglerConfig", () => {
 					binding: "RSA_TOKEN",
 					audience: "api://token-exchange",
 					alg: "RS256",
+				},
+				{ binding: "DEV_TOKEN", audience: "sts.amazonaws.com", remote: true },
+			]);
+		});
+
+		it("maps each federated credential to federated_credentials", ({
+			expect,
+		}) => {
+			const result = convertToWranglerConfig({
+				worker: {
+					...baseWorker,
+					env: {
+						ORDERS_AWS: {
+							type: "federated-credential",
+							provider: "aws",
+							roleArn: "arn:aws:iam::123456789012:role/orders-worker",
+							region: "eu-west-1",
+						},
+						VERTEX: {
+							type: "federated-credential",
+							provider: "gcp",
+							workloadIdentityProvider:
+								"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+							scopes: ["https://www.googleapis.com/auth/cloud-platform"],
+						},
+						ORDERS_RUN: {
+							type: "federated-credential",
+							provider: "gcp",
+							workloadIdentityProvider:
+								"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+							serviceAccount: "orders@my-project.iam.gserviceaccount.com",
+							targetUrl: "https://orders-123.us-central1.run.app",
+						},
+						CLAUDE: {
+							type: "federated-credential",
+							provider: "anthropic",
+							organizationId: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+							federationRuleId: "fdrl_01AbCdEfGh",
+							audience: "https://example.com/claude",
+						},
+						OPENAI: {
+							type: "federated-credential",
+							provider: "openai",
+							identityProviderId: "idp_abc123",
+							serviceAccountId: "svcacct_abc123",
+							dev: { remote: true },
+						},
+					},
+				},
+				containers: [],
+			});
+			expect(result.federated_credentials).toEqual([
+				{
+					binding: "ORDERS_AWS",
+					provider: "aws",
+					role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+					region: "eu-west-1",
+				},
+				{
+					binding: "VERTEX",
+					provider: "gcp",
+					workload_identity_provider:
+						"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+					scopes: ["https://www.googleapis.com/auth/cloud-platform"],
+				},
+				{
+					binding: "ORDERS_RUN",
+					provider: "gcp",
+					workload_identity_provider:
+						"projects/123/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+					service_account: "orders@my-project.iam.gserviceaccount.com",
+					target_url: "https://orders-123.us-central1.run.app",
+				},
+				{
+					binding: "CLAUDE",
+					provider: "anthropic",
+					organization_id: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+					federation_rule_id: "fdrl_01AbCdEfGh",
+					audience: "https://example.com/claude",
+				},
+				{
+					binding: "OPENAI",
+					provider: "openai",
+					identity_provider_id: "idp_abc123",
+					service_account_id: "svcacct_abc123",
+					remote: true,
 				},
 			]);
 		});
@@ -809,6 +900,31 @@ describe("convertToWranglerConfig", () => {
 					name: "RL",
 					namespace_id: "ns-1",
 					simple: { limit: 100, period: 60 },
+				},
+			]);
+		});
+
+		it("maps rate-limit scope to ratelimits[].scope", ({ expect }) => {
+			const result = convertToWranglerConfig({
+				worker: {
+					...baseWorker,
+					env: {
+						RL: {
+							type: "rate-limit",
+							namespace: "ns-1",
+							simple: { limit: 100, period: 60 },
+							scope: "global",
+						},
+					},
+				},
+				containers: [],
+			});
+			expect(result.ratelimits).toStrictEqual([
+				{
+					name: "RL",
+					namespace_id: "ns-1",
+					simple: { limit: 100, period: 60 },
+					scope: "global",
 				},
 			]);
 		});
@@ -1936,6 +2052,43 @@ describe("convertToWranglerConfig", () => {
 					authorized_keys: [{ name: "deploy", public_key: "ssh-ed25519 key" }],
 					unsafe: {
 						configuration: { experimental_flags: ["allow_fast_images"] },
+					},
+				},
+			]);
+		});
+
+		it("converts Durable Object-managed Container image jurisdictions", ({
+			expect,
+		}) => {
+			const registryImage =
+				"frm.registry.cloudflare.com/account/base@sha256:" + "a".repeat(64);
+			const result = convertToWranglerConfig({
+				worker: baseWorker,
+				containers: [
+					{
+						name: "managed-container",
+						schedulingPolicy: "durable-object",
+						images: {
+							app: {
+								dockerfile: "./Dockerfile",
+								jurisdictions: ["retail", "fedramp"],
+							},
+							base: { reference: registryImage, jurisdictions: ["fedramp"] },
+						},
+					},
+				],
+			});
+
+			expect(result.containers).toEqual([
+				{
+					name: "managed-container",
+					scheduling_policy: "durable_object",
+					images: {
+						app: {
+							dockerfile: "./Dockerfile",
+							jurisdictions: ["retail", "fedramp"],
+						},
+						base: { image: registryImage, jurisdictions: ["fedramp"] },
 					},
 				},
 			]);

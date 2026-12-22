@@ -4,6 +4,6 @@
 		"module": "preserve",
 		"types": ["node"]
 	},
-	"include": ["bundle.ts"],
+	"include": ["bundle.mts"],
 	"exclude": []
 }

@@ -43,6 +43,7 @@ const reorderableBindings = {
 	vpc_services: true,
 	vpc_networks: true,
 	oidc_tokens: true,
+	federated_credentials: true,
 
 	// Wrapper objects containing binding arrays
 	durable_objects: true,
@@ -345,6 +346,19 @@ function removeRemoteConfigFieldFromBindings(normalizedConfig: Config): void {
 		normalizedConfig.artifacts = normalizedConfig.artifacts.map(
 			({ remote: _, ...binding }) => binding
 		);
+	}
+
+	if (normalizedConfig.oidc_tokens?.length) {
+		normalizedConfig.oidc_tokens = normalizedConfig.oidc_tokens.map(
+			({ remote: _, ...binding }) => binding
+		);
+	}
+
+	if (normalizedConfig.federated_credentials?.length) {
+		normalizedConfig.federated_credentials =
+			normalizedConfig.federated_credentials.map(
+				({ remote: _, ...binding }) => binding
+			);
 	}
 
 	const singleBindingFields = [

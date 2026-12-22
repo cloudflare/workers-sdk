@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { INCONSISTENT_EXPORTS_ACROSS_VERSIONS_CODE } from "@cloudflare/deploy-helpers";
+import { clearOutputFilePath } from "@cloudflare/workers-utils";
 import {
 	runInTempDir,
 	writeWranglerConfig,
@@ -257,7 +259,17 @@ describe("versions deploy", () => {
 			mswGetVersion(),
 			mswPostNewDeployment,
 			mswPatchNonVersionedScriptSettings,
-			...mswSuccessDeploymentScriptMetadata
+			...mswSuccessDeploymentScriptMetadata,
+			http.get(
+				"*/accounts/:accountId/workers/workers/:workerName",
+				({ params }) =>
+					HttpResponse.json(
+						createFetchResult({
+							id: `tag:${params.workerName}`,
+							name: params.workerName,
+						})
+					)
+			)
 		);
 	});
 
@@ -623,6 +635,35 @@ describe("versions deploy", () => {
 			await expect(result).rejects.toMatchInlineSnapshot(
 				`[Error: You need to provide a name for your Worker. Either pass it as a CLI arg with \`--name <name>\` or set the \`name\` field in your Wrangler configuration file (e.g. wrangler.json).]`
 			);
+		});
+
+		test("writes worker_tag from Workers v2 API to output file", async ({
+			expect,
+		}) => {
+			clearOutputFilePath();
+			try {
+				await runWrangler(
+					"versions deploy 10000000-0000-0000-0000-000000000000 --name named-worker --yes",
+					{
+						...process.env,
+						WRANGLER_OUTPUT_FILE_PATH: "output.jsonl",
+					}
+				);
+
+				const entries = readFileSync("output.jsonl", "utf8")
+					.trim()
+					.split("\n")
+					.map((line) => JSON.parse(line));
+				expect(entries).toContainEqual(
+					expect.objectContaining({
+						type: "version-deploy",
+						worker_name: "named-worker",
+						worker_tag: "tag:named-worker",
+					})
+				);
+			} finally {
+				clearOutputFilePath();
+			}
 		});
 	});
 

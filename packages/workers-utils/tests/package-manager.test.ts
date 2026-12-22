@@ -25,6 +25,7 @@ describe("package managers", () => {
 			type: "nub",
 			npx: "nubx",
 			dlx: ["nubx"],
+			exec: ["nubx"],
 			lockFiles: ["nub.lock"],
 		});
 	});

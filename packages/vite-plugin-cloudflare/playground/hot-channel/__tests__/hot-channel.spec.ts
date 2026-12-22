@@ -1,5 +1,12 @@
-import { describe, test } from "vitest";
-import { isBuild, page, serverLogs, viteTestUrl } from "../../__test-utils__";
+import { describe, test, vi } from "vitest";
+import {
+	getTextResponse,
+	isBuild,
+	page,
+	serverLogs,
+	viteTestUrl,
+	WAIT_FOR_OPTIONS,
+} from "../../__test-utils__";
 
 describe.runIf(!isBuild)("hot-channel", () => {
 	test("receives custom events sent from the dev server to the Worker", async ({
@@ -25,5 +32,19 @@ describe.runIf(!isBuild)("hot-channel", () => {
 		expect(serverLogs.info.join()).toContain(
 			"__worker-request-event-data-received__"
 		);
+	});
+
+	// https://github.com/cloudflare/workers-sdk/issues/16251
+	test("receives custom events sent from the Worker request scope when the response body is empty", async ({
+		expect,
+	}) => {
+		await getTextResponse("/empty-response");
+		await vi.waitFor(() => {
+			for (let i = 0; i < 5; i++) {
+				expect(serverLogs.info.join()).toContain(
+					`__worker-empty-response-event-data-${i}-received__`
+				);
+			}
+		}, WAIT_FOR_OPTIONS);
 	});
 });

@@ -40,7 +40,7 @@ describe("applyEmailRoutingAddresses", () => {
 	let nonInteractive: boolean;
 	let failTarget: string | undefined;
 	let metadataRequests: number;
-	let metadataFailures: (number | null)[];
+	let metadataFailures: number[];
 	let planFailures: APIError[];
 	let planBody: unknown;
 	let holdRuleWrites: boolean;
@@ -94,16 +94,13 @@ describe("applyEmailRoutingAddresses", () => {
 		const body =
 			typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
 
-		if (path.endsWith(`/workers/services/${WORKER_NAME}`)) {
+		if (path.endsWith(`/workers/workers/${WORKER_NAME}`)) {
 			metadataRequests++;
 			const code = metadataFailures.shift();
-			if (code === null) {
-				return { default_environment: { script: null } };
-			}
 			if (code !== undefined) {
 				throw { code };
 			}
-			return { default_environment: { script: { tag: WORKER_TAG } } };
+			return { id: WORKER_TAG };
 		}
 		if (path.endsWith("/email/routing/rules/plan")) {
 			const error = planFailures.shift();
@@ -205,23 +202,22 @@ describe("applyEmailRoutingAddresses", () => {
 		expect(logs.join("\n")).toContain("Email Routing rules are up to date.");
 	});
 
-	it.for([10007, null])(
-		"retries Worker metadata while a new Worker propagates (failure: %s)",
-		async (failure, { expect }) => {
-			vi.useFakeTimers();
-			metadataFailures = [failure];
+	it("retries Worker metadata while a new Worker propagates", async ({
+		expect,
+	}) => {
+		vi.useFakeTimers();
+		metadataFailures = [10007];
 
-			try {
-				const applying = apply(["support@example.com"], null);
-				await vi.advanceTimersByTimeAsync(PLAN_RETRY_DELAY_MS);
-				await applying;
-				expect(metadataRequests).toBe(2);
-				expect(planBody).toMatchObject({ owner_worker_tag: WORKER_TAG });
-			} finally {
-				vi.useRealTimers();
-			}
+		try {
+			const applying = apply(["support@example.com"], null);
+			await vi.advanceTimersByTimeAsync(PLAN_RETRY_DELAY_MS);
+			await applying;
+			expect(metadataRequests).toBe(2);
+			expect(planBody).toMatchObject({ owner_worker_tag: WORKER_TAG });
+		} finally {
+			vi.useRealTimers();
 		}
-	);
+	});
 
 	it("retries the plan while the Worker propagates to Email Routing", async ({
 		expect,

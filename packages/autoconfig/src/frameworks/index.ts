@@ -3,7 +3,7 @@ import { AutoConfigFrameworkConfigurationError } from "../errors";
 import { getAllFrameworksInfos, staticFramework } from "./all-frameworks";
 import { NoOpFramework } from "./no-op";
 import type { AutoConfigTarget } from "../context";
-import type { Framework } from "./framework-class";
+import type { Framework, StaticSite } from "./framework-class";
 
 export type { Framework, PackageJsonScriptsOverrides } from "./framework-class";
 
@@ -72,7 +72,8 @@ export function isFrameworkSupported(
  */
 export function validateFrameworkTargetSupport(
 	framework: Framework,
-	target: AutoConfigTarget
+	target: AutoConfigTarget,
+	staticSite?: StaticSite
 ): void {
 	if (target !== "cf") {
 		return;
@@ -81,12 +82,20 @@ export function validateFrameworkTargetSupport(
 	const frameworkInfo = getAllFrameworksInfos(target).find(
 		({ id }) => id === framework.id
 	);
-	if (frameworkInfo?.supported !== true || frameworkInfo.supportsCf) {
+	if (
+		frameworkInfo?.supported !== true ||
+		frameworkInfo.supportsCf === true ||
+		(frameworkInfo.supportsCf === "static" && staticSite !== undefined)
+	) {
 		return;
 	}
 
+	const reason =
+		frameworkInfo.supportsCf === "static"
+			? `cf can only set up ${framework.name} projects that build a single client-rendered application with a root index.html and no existing Worker.`
+			: `cf does not support ${framework.name} projects yet.`;
 	throw new AutoConfigFrameworkConfigurationError(
-		`cf does not support ${framework.name} projects yet. You can still use Wrangler to develop and deploy this project.`,
+		`${reason} You can still use Wrangler to develop and deploy this project.`,
 		{ telemetryMessage: "autoconfig framework unsupported for cf" }
 	);
 }
@@ -99,7 +108,7 @@ export type FrameworkInfo = {
 	| {
 			/** Whether autoconfig can set the framework up for the configuration target */
 			supported: boolean;
-			supportsCf: boolean;
+			supportsCf: boolean | "static";
 			class: typeof Framework;
 			/** `undefined` for a framework without an npm package, such as Hugo */
 			frameworkPackageInfo: AutoConfigFrameworkPackageInfo | undefined;

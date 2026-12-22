@@ -29,16 +29,19 @@ export class Analog extends Framework {
 			dryRun
 		);
 
-		return {
-			buildTool: "wrangler",
-			workerConfig: staticSite
-				? { assets: { notFoundHandling: "single-page-application" } }
-				: {
-						entrypoint: "./dist/analog/server/index.mjs",
-						env: { ASSETS: { type: "assets" } },
+		return staticSite
+			? {
+					buildTool: "wrangler",
+					assets: {
+						directory: "./dist/analog/public",
+						notFoundHandling: "single-page-application",
 					},
-			buildConfig: { assetsDirectory: "./dist/analog/public" },
-		};
+				}
+			: {
+					buildTool: "wrangler",
+					entrypoint: "./dist/analog/server/index.mjs",
+					assets: { directory: "./dist/analog/public", binding: "ASSETS" },
+				};
 	}
 }
 

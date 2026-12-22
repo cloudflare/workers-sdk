@@ -11,6 +11,8 @@ export const MAX_ADDRESSABLE_WORKFLOW_INSTANCE_ID_LENGTH = 271;
 
 export const MAX_STEP_NAME_LENGTH = 256;
 
+export const MAX_WAIT_DURATION_MS = ms("5 years");
+
 export const ALLOWED_STRING_ID_PATTERN = "^[a-zA-Z0-9_][a-zA-Z0-9-_]*$";
 export const ALLOWED_ADDRESSABLE_WORKFLOW_INSTANCE_ID_PATTERN =
 	"^[a-zA-Z0-9, */#_-]+$";

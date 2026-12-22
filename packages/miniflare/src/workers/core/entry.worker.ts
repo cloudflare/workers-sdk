@@ -13,6 +13,7 @@ import { STATUS_CODES } from "./http";
 import { handleImageTransform, isImageTransformPath } from "./image-transform";
 import { matchRoutes } from "./routing";
 import { handleScheduled } from "./scheduled";
+import { createStreamingCompression } from "./streaming-compression";
 import type { EmailStoreService } from "../email/storage";
 import type { ImageUrlTransformationsConfig } from "./image-transform";
 import type { WorkerRoute } from "./routing";
@@ -136,10 +137,7 @@ function getUserRequest(
 	// https://developers.cloudflare.com/fundamentals/reference/http-request-headers/#accept-encoding
 	request.headers.set("Accept-Encoding", "br, gzip");
 
-	const secFetchMode = request.headers.get(CoreHeaders.SEC_FETCH_MODE);
-	if (secFetchMode) {
-		request.headers.set("Sec-Fetch-Mode", secFetchMode);
-	}
+	// eslint-disable-next-line @typescript-eslint/no-deprecated -- Strip the internal header still sent by older integrations.
 	request.headers.delete(CoreHeaders.SEC_FETCH_MODE);
 
 	if (rewriteHeadersFromOriginalUrl) {
@@ -445,9 +443,26 @@ function ensureAcceptableEncoding(
 		if (contentEncoding === desiredEncoding) {
 			return response;
 		}
-		response = new Response(response.body, response); // Ensure mutable headers
-		response.headers.set("Content-Encoding", desiredEncoding); // Use desired
-		return response;
+		if (response.body === null) {
+			response = new Response(response.body, response); // Ensure mutable headers
+			response.headers.set("Content-Encoding", desiredEncoding); // Use desired
+			return response;
+		}
+		// Reading the body decodes it, if it was encoded. Compress it ourselves
+		// rather than through `Content-Encoding`, which would hold a streamed
+		// body back until it ends.
+		const headers = new Headers(response.headers);
+		headers.set("Content-Encoding", desiredEncoding);
+		headers.delete("Content-Length");
+		return new Response(
+			response.body.pipeThrough(createStreamingCompression(desiredEncoding)),
+			{
+				status: response.status,
+				statusText: response.statusText,
+				headers,
+				encodeBody: "manual",
+			}
+		);
 	}
 }
 

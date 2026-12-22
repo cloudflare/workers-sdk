@@ -97,6 +97,17 @@ type UnsafeBinding = {
 	[key: string]: unknown;
 };
 
+/** Jurisdictions a Durable Object-managed Container image can be stored in. */
+export const DURABLE_OBJECT_CONTAINER_IMAGE_JURISDICTIONS = [
+	"eu",
+	"fedramp",
+	"retail",
+	"us",
+] as const;
+
+export type DurableObjectContainerImageJurisdiction =
+	(typeof DURABLE_OBJECT_CONTAINER_IMAGE_JURISDICTIONS)[number];
+
 /**
  * An image Wrangler prepares for a Durable Object-managed container.
  */
@@ -113,13 +124,49 @@ export type DurableObjectContainerImage =
 			build_context?: string;
 			/** Variables available to the image only while it is being built. */
 			build_vars?: Record<string, string>;
+			/**
+			 * Jurisdictions whose managed registries Wrangler pushes this image to:
+			 * `eu` uses `eu.registry.cloudflare.com`, `fedramp` uses the FedRAMP
+			 * Moderate registry, `frm.registry.cloudflare.com`, `retail` uses
+			 * `registry.cloudflare.com`, and `us` uses `us.registry.cloudflare.com`.
+			 * Without `jurisdictions`, the default managed registry is used.
+			 *
+			 * An image in one registry runs from its full reference. An image in
+			 * several registries runs from a reference without a registry host,
+			 * which each Container pulls from the registry of its own jurisdiction,
+			 * with no fallback to the retail registry. `eu` and `us` Containers can
+			 * also run an image that is only in the retail registry, such as one
+			 * without `jurisdictions`, but take no snapshots while doing so.
+			 * Not supported in the FedRAMP High compliance region, which has a
+			 * single registry.
+			 */
+			jurisdictions?: DurableObjectContainerImageJurisdiction[];
 			image?: never;
 	  }
 	| {
 			/**
-			 * Digest-pinned image in the account's managed registry.
+			 * Digest-pinned image, either in one of the managed registries of the
+			 * image's `jurisdictions` (the default managed registry without them),
+			 * or without a registry host:
+			 * `<account-id>/<repository>@sha256:<digest>`.
 			 */
 			image: string;
+			/**
+			 * Jurisdictions whose managed registries store this image: `eu` uses
+			 * `eu.registry.cloudflare.com`, `fedramp` uses the FedRAMP Moderate
+			 * registry, `frm.registry.cloudflare.com`, `retail` uses
+			 * `registry.cloudflare.com`, and `us` uses `us.registry.cloudflare.com`.
+			 *
+			 * An image in one registry runs from its full reference. An image in
+			 * several registries runs from a reference without a registry host,
+			 * which each Container pulls from the registry of its own jurisdiction,
+			 * with no fallback to the retail registry. `eu` and `us` Containers can
+			 * also run an image that is only in the retail registry, such as one
+			 * without `jurisdictions`, but take no snapshots while doing so.
+			 * Not supported in the FedRAMP High compliance region, which has a
+			 * single registry.
+			 */
+			jurisdictions?: DurableObjectContainerImageJurisdiction[];
 			dockerfile?: never;
 			build_context?: never;
 			build_vars?: never;
@@ -1922,6 +1969,11 @@ export interface EnvironmentNonInheritable {
 			/** The time period in seconds (10 for ten seconds, 60 for one minute). */
 			period: 10 | 60;
 		};
+		/**
+		 * `"global"` counts requests across all Cloudflare locations.
+		 * When omitted, requests are counted per location.
+		 */
+		scope?: "global";
 	}[];
 
 	/**
@@ -2001,7 +2053,115 @@ export interface EnvironmentNonInheritable {
 		audience: string;
 		/** The JWS algorithm that signs the tokens. Defaults to ES256; use RS256 for verifiers that only accept RS256. */
 		alg?: "ES256" | "RS256";
+		/**
+		 * Whether the binding signs real tokens in local development, through a remote dev session of
+		 * the deployed Worker. Their subject is `worker:<script tag>:dev`, which a trust policy that
+		 * matches `worker:<script tag>` exactly refuses. The Worker must already be deployed.
+		 */
+		remote?: boolean;
 	}[];
+
+	/**
+	 * Specifies federated credential bindings. Each one authenticates the
+	 * Worker's requests to AWS, Google Cloud, Anthropic or OpenAI with
+	 * short-lived credentials that the Worker never holds.
+	 *
+	 * NOTE: This field is not automatically inherited from the top level environment,
+	 * and so must be specified in every named environment.
+	 *
+	 * @default []
+	 * @nonInheritable
+	 */
+	federated_credentials: FederatedCredential[];
+}
+
+/** A federated credential binding: one per provider, chosen by `provider`. */
+export type FederatedCredential =
+	| AwsFederatedCredential
+	| GcpFederatedCredential
+	| AnthropicFederatedCredential
+	| OpenAiFederatedCredential;
+
+/** The providers a federated credential binding can authenticate to. */
+export type FederatedCredentialProvider = FederatedCredential["provider"];
+
+/** Each provider's fields, besides `binding`, `provider` and `audience`. */
+export const FEDERATED_CREDENTIAL_FIELDS: Record<
+	FederatedCredentialProvider,
+	{ required: string[]; optional: string[] }
+> = {
+	aws: { required: ["role_arn", "region"], optional: [] },
+	gcp: {
+		required: ["workload_identity_provider"],
+		optional: ["service_account", "scopes", "subject", "target_url"],
+	},
+	anthropic: {
+		required: ["organization_id", "federation_rule_id"],
+		optional: ["service_account_id", "workspace_id"],
+	},
+	openai: {
+		required: ["identity_provider_id", "service_account_id"],
+		optional: [],
+	},
+};
+
+interface FederatedCredentialBase {
+	/** The binding name used to refer to the federated credential binding in the Worker. */
+	binding: string;
+	/** The `aud` claim of the OIDC token the binding exchanges. Defaults to the provider's usual audience. */
+	audience?: string;
+	/**
+	 * Whether the binding gets real credentials in local development, through a remote dev session of
+	 * the deployed Worker. It exchanges a token whose subject is `worker:<script tag>:dev`, which a
+	 * trust policy that matches `worker:<script tag>` exactly refuses. The Worker must already be deployed.
+	 */
+	remote?: boolean;
+}
+
+/** Signs requests to AWS with the session of an IAM role. */
+export interface AwsFederatedCredential extends FederatedCredentialBase {
+	provider: "aws";
+	/** The IAM role to assume, such as `arn:aws:iam::123456789012:role/orders-worker`. */
+	role_arn: string;
+	/** The AWS region of the STS endpoint that the role is assumed in, such as `us-east-1`. */
+	region: string;
+}
+
+/** Sends requests to Google APIs with a federated, service account, or delegated access token, or to one private Cloud Run service with an ID token. */
+export interface GcpFederatedCredential extends FederatedCredentialBase {
+	provider: "gcp";
+	/** The workload identity pool provider that trusts the Worker. */
+	workload_identity_provider: string;
+	/** The service account to impersonate. Without it, requests use the federated token directly. */
+	service_account?: string;
+	/** The OAuth scopes of the access token. Defaults to `https://www.googleapis.com/auth/cloud-platform`; required with `subject`. */
+	scopes?: string[];
+	/** The Google Workspace user to act as through domain-wide delegation. Requires `service_account` and `scopes`. */
+	subject?: string;
+	/** The private Cloud Run service URL to call with the service account's ID token, such as `https://orders-123456789012.us-central1.run.app`. Requires `service_account`; excludes `scopes` and `subject`. */
+	target_url?: string;
+}
+
+/** Sends requests to the Claude API with an access token from a federation rule. */
+export interface AnthropicFederatedCredential extends FederatedCredentialBase {
+	provider: "anthropic";
+	/** The Anthropic organization's ID, a UUID. */
+	organization_id: string;
+	/** The federation rule that trusts the Worker. */
+	federation_rule_id: string;
+	/** The service account that the rule targets. */
+	service_account_id?: string;
+	/** The workspace to use, required when the rule covers several. */
+	workspace_id?: string;
+}
+
+/** Sends requests to the OpenAI API with an access token for a service account. */
+export interface OpenAiFederatedCredential extends FederatedCredentialBase {
+	provider: "openai";
+	/** The OpenAI workload identity provider that trusts the Worker. */
+	identity_provider_id: string;
+	/** The OpenAI service account to act as. */
+	service_account_id: string;
 }
 
 /**

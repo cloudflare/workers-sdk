@@ -22,10 +22,12 @@
  */
 
 import { existsSync, readFileSync } from "node:fs";
-import { isBuiltin } from "node:module";
+import { createRequire, isBuiltin } from "node:module";
 import { dirname, resolve } from "node:path";
 import * as esbuild from "esbuild";
 import { glob } from "tinyglobby";
+
+const require = createRequire(import.meta.url);
 
 export interface PackageJSON {
 	name: string;
@@ -45,7 +47,7 @@ export interface PackageInfo {
 	packageJson: PackageJSON;
 }
 
-if (require.main === module) {
+if (import.meta.main) {
 	console.log("::group::Checking package dependencies");
 	checkPackageDependencies()
 		.then((errors) => {
@@ -68,7 +70,7 @@ if (require.main === module) {
  * Gets all non-private package.json files under packages/
  */
 export async function getPublicPackages(): Promise<PackageInfo[]> {
-	const packagesDir = resolve(__dirname, "../../packages");
+	const packagesDir = resolve(import.meta.dirname, "../../packages");
 	const packageJsonPaths = await glob("*/package.json", {
 		cwd: packagesDir,
 		absolute: true,
@@ -152,8 +154,8 @@ function loadDepsModule(packageDir: string): {
 	if (!existsSync(depsFilePath)) {
 		return null;
 	}
-	// Use require with esbuild-register (which is already loaded)
-	// eslint-disable-next-line @typescript-eslint/no-require-imports -- dynamic require needed for esbuild-register compatibility
+	// `require` rather than `import()` keeps this synchronous, and Node does not
+	// warn about `deps.ts` living in packages without a `"type"` field.
 	return require(depsFilePath) as {
 		EXTERNAL_DEPENDENCIES?: string[];
 		IGNORED_DIST_IMPORTS?: string[];

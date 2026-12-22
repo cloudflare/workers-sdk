@@ -35,7 +35,7 @@ export * from "./constants";
 
 export { mapWorkerMetadataBindings } from "./map-worker-metadata-bindings";
 
-export { printBindings } from "./print-bindings";
+export { describeFederatedCredential, printBindings } from "./print-bindings";
 export type { PrintBindingsOptions } from "./print-bindings";
 
 export {

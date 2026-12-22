@@ -23,7 +23,7 @@
 	"module": "./dist/index.js",
 	"scripts": {
 		"build": "tsc && vite build",
-		"check:type": "tsc && tsc -p tsconfig.node.json --noEmit",
+		"check:type": "tsrs && tsrs -p tsconfig.node.json --noEmit",
 		"dev": "vite"
 	},
 	"dependencies": {

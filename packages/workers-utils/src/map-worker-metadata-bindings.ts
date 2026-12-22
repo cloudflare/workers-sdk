@@ -416,6 +416,9 @@ export function mapWorkerMetadataBindings(
 										limit: binding.simple.limit,
 										period: binding.simple.period,
 									},
+									...(binding.scope === "global"
+										? { scope: binding.scope }
+										: {}),
 								},
 							];
 						}
@@ -455,6 +458,15 @@ export function mapWorkerMetadataBindings(
 									audience: binding.audience,
 									...(binding.alg !== undefined && { alg: binding.alg }),
 								},
+							];
+						}
+						break;
+					case "federated_credential":
+						{
+							const { name, type: _type, ...credential } = binding;
+							configObj.federated_credentials = [
+								...(configObj.federated_credentials ?? []),
+								{ binding: name, ...credential },
 							];
 						}
 						break;

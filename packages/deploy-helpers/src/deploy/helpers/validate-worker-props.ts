@@ -285,7 +285,6 @@ export async function preUploadApiChecks(
 				const remoteWorkerConfig = await downloadWorkerConfig(
 					config,
 					name,
-					serviceMetaData.default_environment.environment,
 					props.entry.file,
 					accountId,
 					routesOnly.length > 0,
@@ -363,11 +362,15 @@ export async function preUploadApiChecks(
 		}
 	}
 
-	const remoteSecretsCheck = await checkRemoteSecretsOverride(
-		config,
-		name,
-		accountId
-	);
+	// A new Worker has no remote secrets to override.
+	const remoteSecretsCheck = workerExists
+		? await checkRemoteSecretsOverride(
+				config,
+				name,
+				accountId,
+				props.command === "deploy" ? props.dispatchNamespace : undefined
+			)
+		: undefined;
 
 	if (remoteSecretsCheck?.override) {
 		logger.warn(remoteSecretsCheck.deployErrorMessage);

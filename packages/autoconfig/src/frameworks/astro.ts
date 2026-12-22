@@ -90,12 +90,12 @@ export class Astro extends Framework {
 				if (semiver(astroVersion, "6.0.0") >= 0) {
 					// For Astro 6.0.0+ use the native `astro add cloudflare` command
 					await runCommand(
-						[packageManager.npx, "astro", "add", "cloudflare", "-y"],
+						[...packageManager.exec, "astro", "add", "cloudflare", "-y"],
 						{
 							silent: true,
 							startText: "Installing adapter",
 							doneText: `${brandColor("installed")} ${dim(
-								`via \`${packageManager.npx} astro add cloudflare\``
+								`via \`${packageManager.exec.join(" ")} astro add cloudflare\``
 							)}`,
 						}
 					);
@@ -121,20 +121,15 @@ export class Astro extends Framework {
 				// Before version 6 Astro required a wrangler config file
 				return {
 					buildTool: "wrangler",
-					workerConfig: {
-						entrypoint: `${outputDir}/_worker.js/index.js`,
-						compatibilityFlags: ["global_fetch_strictly_public"],
-						env: {
-							ASSETS: { type: "assets" },
-						},
-					},
-					buildConfig: { assetsDirectory: outputDir },
+					entrypoint: `${outputDir}/_worker.js/index.js`,
+					compatibilityFlags: ["global_fetch_strictly_public"],
+					assets: { directory: outputDir, binding: "ASSETS" },
 				};
 			}
 
 			// From version 6 Astro doesn't need a wrangler config file but generates a redirected config on build
 			return {
-				workerConfig: null,
+				createsWorkerConfig: true,
 			};
 		}
 
@@ -148,22 +143,23 @@ export class Astro extends Framework {
 		}
 
 		if (!dryRun) {
-			// Only the Astro beta's `astro add` writes `cloudflare.config.ts`, so run it
-			// without installing it: the project's stable Astro works with the adapter beta
+			// Astro 7.5.1 is the first version whose `astro add` writes `cloudflare.config.ts`
+			if (semiver(astroVersion, "7.5.1") < 0) {
+				await installPackages(packageManager.type, ["astro@^7.5.1"], {
+					cwd: projectPath,
+					isWorkspaceRoot,
+					startText: "Updating Astro",
+					doneText: `${brandColor("updated")} ${dim("astro")}`,
+				});
+			}
 			await runCommand(
-				[
-					...packageManager.dlx,
-					"astro@beta",
-					"add",
-					"@astrojs/cloudflare@beta",
-					"-y",
-				],
+				[...packageManager.exec, "astro", "add", "cloudflare", "-y"],
 				{
 					cwd: projectPath,
 					silent: true,
-					startText: "Installing the Cloudflare adapter beta version",
+					startText: "Installing the Cloudflare adapter",
 					doneText: `${brandColor("installed")} ${dim(
-						`via \`${packageManager.dlx.join(" ")} astro@beta add @astrojs/cloudflare@beta\``
+						`via \`${packageManager.exec.join(" ")} astro add cloudflare\``
 					)}`,
 				}
 			);
@@ -173,8 +169,7 @@ export class Astro extends Framework {
 			// The Cloudflare adapter builds with the Cloudflare Vite plugin
 			buildTool: "vite",
 			// `astro add` owns the Cloudflare configuration.
-			workerConfig: null,
-			createsCloudflareConfig: true,
+			createsWorkerConfig: true,
 		};
 	}
 

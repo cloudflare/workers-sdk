@@ -11,12 +11,12 @@ import {
 	createInstance,
 	createNamespace,
 	DEFAULT_NAMESPACE,
-	listNamespaces,
 	listTokens,
 } from "./client";
 import type {
 	AiSearchCustomMetadata,
 	AiSearchCustomMetadataDataType,
+	AiSearchNamespace,
 	AiSearchParseType,
 } from "./types";
 
@@ -377,7 +377,10 @@ export const aiSearchCreateCommand = createCommand({
 			if (isNonInteractiveOrCI() || args.json) {
 				instanceNamespace = DEFAULT_NAMESPACE;
 			} else {
-				const namespaces = await listNamespaces(config);
+				const namespaces = await fetchPagedListResult<AiSearchNamespace>(
+					config,
+					`/accounts/${accountId}/ai-search/namespaces`
+				);
 				// The list endpoint does not return the "default" namespace, so
 				// surface it explicitly so users can target it from the picker.
 				const hasDefault = namespaces.some(

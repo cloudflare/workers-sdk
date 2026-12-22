@@ -87,6 +87,7 @@ describe("normalizeAndValidateConfig()", () => {
 			vpc_services: [],
 			vpc_networks: [],
 			oidc_tokens: [],
+			federated_credentials: [],
 			services: [],
 			analytics_engine_datasets: [],
 			route: undefined,
@@ -6009,6 +6010,21 @@ describe("normalizeAndValidateConfig()", () => {
 				it.for([
 					{ registry: "registry.cloudflare.com", staging: false, fed: false },
 					{
+						registry: "eu.registry.cloudflare.com",
+						staging: false,
+						fed: false,
+					},
+					{
+						registry: "frm.registry.cloudflare.com",
+						staging: false,
+						fed: false,
+					},
+					{
+						registry: "us.registry.cloudflare.com",
+						staging: false,
+						fed: false,
+					},
+					{
 						registry: "staging.registry.cloudflare.com",
 						staging: true,
 						fed: false,
@@ -6042,6 +6058,38 @@ describe("normalizeAndValidateConfig()", () => {
 							{ env: undefined }
 						);
 						expect(diagnostics.hasErrors()).toBe(false);
+					}
+				);
+
+				it.for([
+					{ registry: "eu.registry.cloudflare.com", staging: true, fed: false },
+					{
+						registry: "frm.registry.cloudflare.com",
+						staging: false,
+						fed: true,
+					},
+					{ registry: "us.registry.cloudflare.com", staging: true, fed: true },
+				])(
+					"rejects $registry when staging=$staging fed=$fed",
+					({ registry, staging, fed }, { expect }) => {
+						vi.stubEnv(
+							"WRANGLER_API_ENVIRONMENT",
+							staging ? "staging" : "production"
+						);
+						const { diagnostics } = normalizeAndValidateConfig(
+							{
+								compliance_region: fed ? "fedramp_high" : "public",
+								containers: containers(
+									`${registry}/account/app@sha256:${digest}`
+								),
+							},
+							undefined,
+							undefined,
+							{ env: undefined }
+						);
+						expect(diagnostics.renderErrors()).toContain(
+							'"containers.images.app.image" must be a digest-pinned image in the managed registry'
+						);
 					}
 				);
 
@@ -6150,6 +6198,238 @@ describe("normalizeAndValidateConfig()", () => {
 					);
 					expect(diagnostics.renderErrors()).toContain(
 						"registry.fed.cloudflare.com/<account-id>"
+					);
+				});
+			});
+
+			describe("Durable Object-managed image jurisdictions", () => {
+				const digest = "a".repeat(64);
+				function validateImage(image: Record<string, unknown>) {
+					return normalizeAndValidateConfig(
+						{
+							containers: [
+								{
+									name: "sandbox",
+									class_name: "Sandbox",
+									scheduling_policy: "durable_object",
+									images: { app: image },
+								},
+							],
+						} as unknown as RawConfig,
+						undefined,
+						undefined,
+						{ env: undefined }
+					);
+				}
+
+				it.for([
+					{ dockerfile: "./Dockerfile", jurisdictions: ["eu"] },
+					{ dockerfile: "./Dockerfile", jurisdictions: ["fedramp"] },
+					{ dockerfile: "./Dockerfile", jurisdictions: ["us"] },
+					{
+						image: `eu.registry.cloudflare.com/account/app@sha256:${digest}`,
+						jurisdictions: ["eu"],
+					},
+					{
+						image: `frm.registry.cloudflare.com/account/app@sha256:${digest}`,
+						jurisdictions: ["fedramp"],
+					},
+					{
+						image: `us.registry.cloudflare.com/account/app@sha256:${digest}`,
+						jurisdictions: ["us"],
+					},
+					{ dockerfile: "./Dockerfile", jurisdictions: ["retail"] },
+					{
+						image: `registry.cloudflare.com/account/app@sha256:${digest}`,
+						jurisdictions: ["retail"],
+					},
+					{
+						dockerfile: "./Dockerfile",
+						jurisdictions: ["retail", "eu", "fedramp", "us"],
+					},
+					{
+						image: `us.registry.cloudflare.com/account/app@sha256:${digest}`,
+						jurisdictions: ["eu", "us"],
+					},
+					{
+						image: `account/app@sha256:${digest}`,
+						jurisdictions: ["eu", "us"],
+					},
+					{ image: `account/app@sha256:${digest}`, jurisdictions: ["fedramp"] },
+					{ image: `account/app@sha256:${digest}` },
+				])("accepts %j", (image, { expect }) => {
+					const { config, diagnostics } = validateImage(image);
+					expect(diagnostics.hasErrors()).toBe(false);
+					expect(config.containers?.[0].images?.app).toEqual(image);
+				});
+
+				it.for([
+					{ jurisdictions: [] },
+					{ jurisdictions: "fedramp" },
+					{ jurisdictions: ["ca"] },
+					{ jurisdictions: ["FEDRAMP"] },
+					{ jurisdictions: [null] },
+					{ jurisdictions: {} },
+				])(
+					"rejects invalid jurisdictions $jurisdictions",
+					({ jurisdictions }, { expect }) => {
+						const { diagnostics } = validateImage({
+							dockerfile: "./Dockerfile",
+							jurisdictions,
+						});
+						expect(diagnostics.renderErrors()).toContain(
+							'"containers.images.app.jurisdictions" must be a non-empty array of jurisdictions. Supported jurisdictions: "eu", "fedramp", "retail", "us".'
+						);
+					}
+				);
+
+				it("rejects a jurisdiction listed more than once", ({ expect }) => {
+					const { diagnostics } = validateImage({
+						dockerfile: "./Dockerfile",
+						jurisdictions: ["eu", "us", "eu"],
+					});
+					expect(diagnostics.renderErrors()).toContain(
+						'"containers.images.app.jurisdictions" must not list a jurisdiction more than once.'
+					);
+				});
+
+				it("requires an image with several jurisdictions to be in one of their registries", ({
+					expect,
+				}) => {
+					const { diagnostics } = validateImage({
+						image: `frm.registry.cloudflare.com/account/app@sha256:${digest}`,
+						jurisdictions: ["eu", "us"],
+					});
+					expect(diagnostics.renderErrors()).toContain(
+						'"containers.images.app.image" must be a digest-pinned image in one of the managed registries of its jurisdictions (eu.registry.cloudflare.com, us.registry.cloudflare.com), in the form "<registry>/<account-id>/<repository>@sha256:<64 lowercase hex characters>", or without a registry host, in the form "<account-id>/<repository>@sha256:<64 lowercase hex characters>".'
+					);
+				});
+
+				it.for([
+					"account/app:latest",
+					`app@sha256:${digest}`,
+					`docker.io/account/app@sha256:${digest}`,
+				])(
+					"rejects invalid image %s with several jurisdictions",
+					(image, { expect }) => {
+						const { diagnostics } = validateImage({
+							image,
+							jurisdictions: ["retail", "fedramp"],
+						});
+						expect(diagnostics.renderErrors()).toContain(
+							'"containers.images.app.image" must be a digest-pinned image in one of the managed registries of its jurisdictions (registry.cloudflare.com, frm.registry.cloudflare.com)'
+						);
+					}
+				);
+
+				it("requires a fedramp image to be in the FedRAMP Moderate registry", ({
+					expect,
+				}) => {
+					const { diagnostics } = validateImage({
+						image: `registry.cloudflare.com/account/app@sha256:${digest}`,
+						jurisdictions: ["fedramp"],
+					});
+					expect(diagnostics.renderErrors()).toContain(
+						'"containers.images.app.image" must be a digest-pinned image in the managed registry, in the form "frm.registry.cloudflare.com/<account-id>/<repository>@sha256:<64 lowercase hex characters>". Images in the "fedramp" jurisdiction use the frm.registry.cloudflare.com registry.'
+					);
+				});
+
+				it("requires an eu image to be in the eu registry", ({ expect }) => {
+					const { diagnostics } = validateImage({
+						image: `us.registry.cloudflare.com/account/app@sha256:${digest}`,
+						jurisdictions: ["eu"],
+					});
+					expect(diagnostics.renderErrors()).toContain(
+						'Images in the "eu" jurisdiction use the eu.registry.cloudflare.com registry.'
+					);
+				});
+
+				it("accepts a FedRAMP Moderate image without jurisdictions", ({
+					expect,
+				}) => {
+					const { diagnostics } = validateImage({
+						image: `frm.registry.cloudflare.com/account/app@sha256:${digest}`,
+					});
+					expect(diagnostics.hasErrors()).toBe(false);
+				});
+
+				it.for(["eu", "fedramp", "retail", "us"])(
+					"rejects the %s jurisdiction in staging",
+					(jurisdiction, { expect }) => {
+						vi.stubEnv("WRANGLER_API_ENVIRONMENT", "staging");
+						const { diagnostics } = validateImage({
+							dockerfile: "./Dockerfile",
+							jurisdictions: [jurisdiction],
+						});
+						expect(diagnostics.renderErrors()).toContain(
+							'"containers.images.app.jurisdictions" cannot be used in staging yet.'
+						);
+					}
+				);
+
+				it.for(["eu", "fedramp", "retail", "us"])(
+					"rejects the %s jurisdiction in FedRAMP High from the environment",
+					(jurisdiction, { expect }) => {
+						vi.stubEnv("CLOUDFLARE_COMPLIANCE_REGION", "fedramp_high");
+						const { diagnostics } = validateImage({
+							dockerfile: "./Dockerfile",
+							jurisdictions: [jurisdiction],
+						});
+						expect(diagnostics.renderErrors()).toContain(
+							'"containers.images.app.jurisdictions" isn\'t supported in the FedRAMP High compliance region, where images use registry.fed.cloudflare.com.'
+						);
+					}
+				);
+
+				it("rejects jurisdictions in FedRAMP High from the configuration", ({
+					expect,
+				}) => {
+					const { diagnostics } = normalizeAndValidateConfig(
+						{
+							compliance_region: "fedramp_high",
+							containers: [
+								{
+									name: "sandbox",
+									class_name: "Sandbox",
+									scheduling_policy: "durable_object",
+									images: {
+										app: {
+											image: `registry.fed.cloudflare.com/account/app@sha256:${digest}`,
+											jurisdictions: ["fedramp"],
+										},
+									},
+								},
+							],
+						} as unknown as RawConfig,
+						undefined,
+						undefined,
+						{ env: undefined }
+					);
+					expect(diagnostics.renderErrors()).toContain(
+						'"containers.images.app.jurisdictions" isn\'t supported in the FedRAMP High compliance region, where images use registry.fed.cloudflare.com.'
+					);
+				});
+
+				it("rejects constraints on a Durable Object-managed container", ({
+					expect,
+				}) => {
+					const { diagnostics } = normalizeAndValidateConfig(
+						{
+							containers: [
+								{
+									name: "sandbox",
+									class_name: "Sandbox",
+									scheduling_policy: "durable_object",
+									constraints: { jurisdiction: "fedramp" },
+								},
+							],
+						} as unknown as RawConfig,
+						undefined,
+						undefined,
+						{ env: undefined }
+					);
+					expect(diagnostics.renderErrors()).toContain(
+						'Unsupported fields for Durable Object-managed Containers in containers: "constraints".'
 					);
 				});
 			});
@@ -10782,6 +11062,91 @@ describe("normalizeAndValidateConfig()", () => {
 				expect(diagnostics.hasErrors()).toBe(false);
 			});
 
+			it("should accept a global scope", ({ expect }) => {
+				const { config, diagnostics } = normalizeAndValidateConfig(
+					{
+						ratelimits: [
+							{
+								name: "RATE_LIMITER",
+								namespace_id: "1001",
+								simple: { limit: 5, period: 60 },
+								scope: "global",
+							},
+						],
+					},
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.hasErrors()).toBe(false);
+				expect(diagnostics.hasWarnings()).toBe(false);
+				expect(config.ratelimits[0].scope).toBe("global");
+			});
+
+			it("should treat an undefined scope as omitted", ({ expect }) => {
+				const { config, diagnostics } = normalizeAndValidateConfig(
+					{
+						ratelimits: [
+							{
+								name: "RATE_LIMITER",
+								namespace_id: "1001",
+								simple: { limit: 5, period: 60 },
+								scope: undefined,
+							},
+						],
+					},
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.hasErrors()).toBe(false);
+				expect(diagnostics.hasWarnings()).toBe(false);
+				expect(config.ratelimits[0].scope).toBeUndefined();
+			});
+
+			it("should error if scope is not global", ({ expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						ratelimits: [
+							{
+								name: "LOCAL",
+								namespace_id: "1001",
+								simple: { limit: 5, period: 60 },
+								// @ts-expect-error Test if "local" is rejected
+								scope: "local",
+							},
+							{
+								name: "NOT_A_STRING",
+								namespace_id: "1002",
+								simple: { limit: 5, period: 60 },
+								// @ts-expect-error Test if a non-string scope is rejected
+								scope: true,
+							},
+							{
+								name: "EMPTY",
+								namespace_id: "1003",
+								simple: { limit: 5, period: 60 },
+								// @ts-expect-error Test if an empty scope is rejected
+								scope: "",
+							},
+						],
+					},
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.hasErrors()).toBe(true);
+				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - "ratelimits[0]" bindings "scope" must be "global" but got "local".
+					  - "ratelimits[1]" bindings "scope" must be "global" but got true.
+					  - "ratelimits[2]" bindings "scope" must be "global" but got ""."
+				`);
+			});
+
 			it("should error if ratelimit bindings are not valid", ({ expect }) => {
 				const { diagnostics } = normalizeAndValidateConfig(
 					{
@@ -10918,6 +11283,11 @@ describe("normalizeAndValidateConfig()", () => {
 								audience: "api://token-exchange",
 								alg: "RS256",
 							},
+							{
+								binding: "DEV_TOKEN",
+								audience: "sts.amazonaws.com",
+								remote: true,
+							},
 						],
 					} as RawConfig,
 					undefined,
@@ -10931,6 +11301,11 @@ describe("normalizeAndValidateConfig()", () => {
 						binding: "RSA_TOKEN",
 						audience: "api://token-exchange",
 						alg: "RS256",
+					},
+					{
+						binding: "DEV_TOKEN",
+						audience: "sts.amazonaws.com",
+						remote: true,
 					},
 				]);
 				expect(diagnostics.hasErrors()).toBe(false);
@@ -10983,6 +11358,11 @@ describe("normalizeAndValidateConfig()", () => {
 								audience: "https://api.example.com",
 								alg: "HS256",
 							},
+							{
+								binding: "STRING_REMOTE",
+								audience: "https://api.example.com",
+								remote: "yes",
+							},
 						],
 					} as unknown as RawConfig,
 					undefined,
@@ -11001,7 +11381,8 @@ describe("normalizeAndValidateConfig()", () => {
 					  - "oidc_tokens[4]" bindings must have an "audience" field of 1 to 2048 printable ASCII characters with no whitespace, but got {"binding":"SPACE","audience":"https://api.example.com "}.
 					  - "oidc_tokens[5]" bindings must have an "audience" field of 1 to 2048 printable ASCII characters with no whitespace, but got {"binding":"NON_ASCII","audience":"https://api.exämple.com"}.
 					  - "oidc_tokens[6]" bindings must have an "alg" field of "ES256" or "RS256" if one is set, but got {"binding":"LOWERCASE_ALG","audience":"https://api.example.com","alg":"rs256"}.
-					  - "oidc_tokens[7]" bindings must have an "alg" field of "ES256" or "RS256" if one is set, but got {"binding":"HMAC","audience":"https://api.example.com","alg":"HS256"}."
+					  - "oidc_tokens[7]" bindings must have an "alg" field of "ES256" or "RS256" if one is set, but got {"binding":"HMAC","audience":"https://api.example.com","alg":"HS256"}.
+					  - "oidc_tokens[8]" should, optionally, have a boolean "remote" field but got {"binding":"STRING_REMOTE","audience":"https://api.example.com","remote":"yes"}."
 				`);
 			});
 
@@ -11025,6 +11406,222 @@ describe("normalizeAndValidateConfig()", () => {
 				expect(diagnostics.renderWarnings()).toMatchInlineSnapshot(`
 					"Processing wrangler configuration:
 					  - Unexpected fields found in oidc_tokens[0] field: "subject""
+				`);
+			});
+		});
+
+		describe("[federated_credentials]", () => {
+			const validate = (federated_credentials: unknown[]) =>
+				normalizeAndValidateConfig(
+					{ federated_credentials } as unknown as RawConfig,
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+			it("should accept valid bindings for every provider", ({ expect }) => {
+				const bindings = [
+					{
+						binding: "ORDERS_AWS",
+						provider: "aws",
+						role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+						region: "eu-west-1",
+					},
+					{
+						binding: "DEV_AWS",
+						provider: "aws",
+						role_arn: "arn:aws:iam::123456789012:role/orders-worker-dev",
+						region: "eu-west-1",
+						remote: true,
+					},
+					{
+						binding: "VERTEX",
+						provider: "gcp",
+						workload_identity_provider:
+							"projects/123456789/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+					},
+					{
+						binding: "GMAIL",
+						provider: "gcp",
+						workload_identity_provider:
+							"projects/123456789/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+						service_account: "mailer@my-project.iam.gserviceaccount.com",
+						scopes: ["https://www.googleapis.com/auth/gmail.send"],
+						subject: "alerts@example.com",
+						audience: "https://example.com/workers",
+					},
+					{
+						binding: "ORDERS_RUN",
+						provider: "gcp",
+						workload_identity_provider:
+							"projects/123456789/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+						service_account: "orders@my-project.iam.gserviceaccount.com",
+						target_url: "https://orders-123456789.us-central1.run.app",
+					},
+					{
+						binding: "CLAUDE",
+						provider: "anthropic",
+						organization_id: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
+						federation_rule_id: "fdrl_01AbCdEfGh",
+						service_account_id: "svac_01AbCdEfGh",
+						workspace_id: "wrkspc_01AbCdEfGh",
+					},
+					{
+						binding: "OPENAI",
+						provider: "openai",
+						identity_provider_id: "idp_abc123",
+						service_account_id: "svcacct_abc123",
+					},
+				];
+				const { config, diagnostics } = validate(bindings);
+
+				expect(config.federated_credentials).toEqual(bindings);
+				expect(diagnostics.hasErrors()).toBe(false);
+				expect(diagnostics.hasWarnings()).toBe(false);
+			});
+
+			it("should error on a missing or unsupported provider", ({ expect }) => {
+				const { diagnostics } = validate([
+					"not an object",
+					{ binding: "NO_PROVIDER" },
+					{ binding: "AZURE", provider: "azure" },
+					{
+						provider: "aws",
+						role_arn: "arn:aws:iam::123456789012:role/x",
+						region: "us-east-1",
+					},
+					{ binding: "INHERITED", provider: "constructor" },
+				]);
+
+				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - "federated_credentials" bindings should be objects, but got "not an object"
+					  - "federated_credentials[1]" bindings must have a "provider" field: one of "aws", "gcp", "anthropic", "openai", but got {"binding":"NO_PROVIDER"}.
+					  - "federated_credentials[2]" bindings have an unsupported "provider" field "azure". Supported: "aws", "gcp", "anthropic", "openai".
+					  - "federated_credentials[3]" bindings should have a string "binding" field but got {"provider":"aws","role_arn":"arn:aws:iam::123456789012:role/x","region":"us-east-1"}.
+					  - "federated_credentials[4]" bindings have an unsupported "provider" field "constructor". Supported: "aws", "gcp", "anthropic", "openai"."
+				`);
+			});
+
+			it("should error on invalid provider fields", ({ expect }) => {
+				const { diagnostics } = validate([
+					{ binding: "AWS_MISSING", provider: "aws" },
+					{
+						binding: "AWS_BAD",
+						provider: "aws",
+						role_arn: "arn:aws:iam::123456789012:role/x",
+						region: 1,
+						audience: true,
+					},
+					{
+						binding: "GCP_BAD",
+						provider: "gcp",
+						workload_identity_provider:
+							"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+						scopes: "https://www.googleapis.com/auth/cloud-platform",
+					},
+					{
+						binding: "GCP_SUBJECT",
+						provider: "gcp",
+						workload_identity_provider:
+							"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+						subject: "alerts@example.com",
+					},
+					{
+						binding: "RUN_NO_SA",
+						provider: "gcp",
+						workload_identity_provider:
+							"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+						target_url: "https://orders-1.us-central1.run.app",
+					},
+					{
+						binding: "RUN_SCOPES",
+						provider: "gcp",
+						workload_identity_provider:
+							"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+						service_account: "orders@my-project.iam.gserviceaccount.com",
+						scopes: ["https://www.googleapis.com/auth/cloud-platform"],
+						subject: "alerts@example.com",
+						target_url: "https://orders-1.us-central1.run.app",
+					},
+					{
+						binding: "RUN_BAD",
+						provider: "gcp",
+						workload_identity_provider:
+							"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+						service_account: "orders@my-project.iam.gserviceaccount.com",
+						target_url: 1,
+					},
+					{
+						binding: "STRING_REMOTE",
+						provider: "aws",
+						role_arn: "arn:aws:iam::123456789012:role/x",
+						region: "us-east-1",
+						remote: "yes",
+					},
+				]);
+
+				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - "federated_credentials[0]" bindings with provider "aws" must have a string "role_arn" field, but got {"binding":"AWS_MISSING","provider":"aws"}.
+					  - "federated_credentials[0]" bindings with provider "aws" must have a string "region" field, but got {"binding":"AWS_MISSING","provider":"aws"}.
+					  - "federated_credentials[1]" bindings with provider "aws" must have a string "region" field, but got {"binding":"AWS_BAD","provider":"aws","role_arn":"arn:aws:iam::123456789012:role/x","region":1,"audience":true}.
+					  - "federated_credentials[1]" bindings with provider "aws" must have a string for "audience" if one is set, but got {"binding":"AWS_BAD","provider":"aws","role_arn":"arn:aws:iam::123456789012:role/x","region":1,"audience":true}.
+					  - "federated_credentials[2]" bindings with provider "gcp" must have an array of strings for "scopes" if one is set, but got {"binding":"GCP_BAD","provider":"gcp","workload_identity_provider":"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare","scopes":"https://www.googleapis.com/auth/cloud-platform"}.
+					  - "federated_credentials[3]" bindings that set "subject" must also set "service_account" and "scopes", but got {"binding":"GCP_SUBJECT","provider":"gcp","workload_identity_provider":"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare","subject":"alerts@example.com"}.
+					  - "federated_credentials[4]" bindings that set "target_url" must also set "service_account", and can't set "scopes" or "subject", but got {"binding":"RUN_NO_SA","provider":"gcp","workload_identity_provider":"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare","target_url":"https://orders-1.us-central1.run.app"}.
+					  - "federated_credentials[5]" bindings that set "target_url" must also set "service_account", and can't set "scopes" or "subject", but got {"binding":"RUN_SCOPES","provider":"gcp","workload_identity_provider":"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare","service_account":"orders@my-project.iam.gserviceaccount.com","scopes":["https://www.googleapis.com/auth/cloud-platform"],"subject":"alerts@example.com","target_url":"https://orders-1.us-central1.run.app"}.
+					  - "federated_credentials[6]" bindings with provider "gcp" must have a string for "target_url" if one is set, but got {"binding":"RUN_BAD","provider":"gcp","workload_identity_provider":"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare","service_account":"orders@my-project.iam.gserviceaccount.com","target_url":1}.
+					  - "federated_credentials[7]" should, optionally, have a boolean "remote" field but got {"binding":"STRING_REMOTE","provider":"aws","role_arn":"arn:aws:iam::123456789012:role/x","region":"us-east-1","remote":"yes"}."
+				`);
+			});
+
+			it("should leave field formats to the API", ({ expect }) => {
+				const { diagnostics } = validate([
+					{
+						binding: "AWS_GOV",
+						provider: "aws",
+						role_arn: "arn:aws-us-gov:iam::123456789012:role/x",
+						region: "us-gov-west-1",
+					},
+				]);
+
+				expect(diagnostics.hasErrors()).toBe(false);
+			});
+
+			it("should error on another provider's fields", ({ expect }) => {
+				const { diagnostics } = validate([
+					{
+						binding: "MIXED",
+						provider: "aws",
+						role_arn: "arn:aws:iam::123456789012:role/orders-worker",
+						region: "eu-west-1",
+						service_account: "sa@my-project.iam.gserviceaccount.com",
+					},
+				]);
+
+				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - "federated_credentials[0]" bindings with provider "aws" have unsupported fields: "service_account"."
+				`);
+			});
+
+			it("should validate previews bindings", ({ expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						previews: {
+							federated_credentials: [{ binding: "AWS", provider: "aws" }],
+						},
+					} as unknown as RawConfig,
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - "previews.federated_credentials[0]" bindings with provider "aws" must have a string "role_arn" field, but got {"binding":"AWS","provider":"aws"}.
+					  - "previews.federated_credentials[0]" bindings with provider "aws" must have a string "region" field, but got {"binding":"AWS","provider":"aws"}."
 				`);
 			});
 		});

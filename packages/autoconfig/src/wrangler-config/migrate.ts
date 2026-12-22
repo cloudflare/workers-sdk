@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { ensureCleanGitWorktree } from "@cloudflare/cli-shared-helpers/git";
 import {
 	addMigrationTodos,
@@ -17,18 +18,22 @@ import {
 	planCfDependencyInstallation,
 	planVitePluginDependencyUpgrade,
 	planWranglerDependencyUpgrade,
-	VITE_PLUGIN_VERSION_RANGE,
 } from "../dependencies/install";
 import { MINIMUM_WRANGLER_VERSION } from "../dependencies/wrangler-version";
 import { fileExists } from "../file-exists";
 import { createFollowUp } from "../follow-ups";
+import { CF_VITE_PLUGIN_VERSION_RANGE } from "../frameworks/utils/vite-plugin-version";
 import { convertWranglerBuild, convertWranglerSettings } from "./convert";
+import { call } from "./helpers";
 import { findSecretFiles, readWranglerConfig } from "./read";
 import type { DependencyToInstall } from "../dependencies/install";
+import type { ConfigurationResults } from "../frameworks/framework-class";
 import type {
 	BundlerMigrationOptions,
+	ConvertedWranglerSettings,
 	MigrationFollowUp,
 	MigrationResult,
+	OutputObject,
 	WranglerConfigMigrationOptions,
 } from "./types";
 
@@ -92,12 +97,164 @@ async function addTodosToCloudflareConfig(
 }
 
 /**
+ * Finds the `worker` object of a branch of a migrated config.
+ *
+ * @param config The branch's config, if it has one
+ * @returns The `worker` object, if the branch sets one
+ */
+function getWorkerObject(
+	config: OutputObject | undefined
+): OutputObject | undefined {
+	const worker = config?.properties.find(({ key }) => key === "worker")?.value;
+	return typeof worker === "object" &&
+		worker !== null &&
+		!Array.isArray(worker) &&
+		worker.kind === "object"
+		? worker
+		: undefined;
+}
+
+/**
+ * Applies the framework's settings to each Worker of a migrated config: the default Worker, its
+ * preview, and each environment and its preview. The framework's entry point replaces the
+ * Wrangler `main` wherever it's inherited; an environment with its own keeps it. Its other
+ * settings fill in what a Worker doesn't set. Each Worker already holds the settings it
+ * inherits, so this follows Wrangler's inheritance.
+ *
+ * @param converted The converted Worker settings to update
+ * @param results What the framework's setup returned
+ * @param configDirectory The folder of the Wrangler config, which its `main` is relative to
+ */
+function applyFrameworkSettings(
+	converted: ConvertedWranglerSettings,
+	{ entrypoint, compatibilityFlags, assets }: ConfigurationResults,
+	configDirectory: string
+): void {
+	const workers = [
+		converted.base.config,
+		converted.base.previewConfig,
+		...[...converted.environments.values()].flatMap(
+			({ config, previewConfig }) => [config, previewConfig]
+		),
+	]
+		.map(getWorkerObject)
+		.filter((worker) => worker !== undefined);
+	const wranglerEntrypoint = getWorkerObject(
+		converted.base.config
+	)?.properties.find(({ key }) => key === "entrypoint")?.value;
+	// A framework that returns the Wrangler `main`, however it writes the path, changes nothing
+	const changesEntrypoint =
+		entrypoint !== undefined &&
+		(typeof entrypoint === "string" && typeof wranglerEntrypoint === "string"
+			? path.resolve(configDirectory, entrypoint) !==
+				path.resolve(configDirectory, wranglerEntrypoint)
+			: (entrypoint ?? undefined) !== wranglerEntrypoint);
+	const { directory: _directory, binding, ...assetsHandling } = assets ?? {};
+	for (const worker of workers) {
+		const index = worker.properties.findIndex(
+			({ key }) => key === "entrypoint"
+		);
+		const current = worker.properties[index];
+		// A Worker with its own `main` runs custom code, so it keeps it
+		if (
+			changesEntrypoint &&
+			(current === undefined ||
+				isDeepStrictEqual(current.value, wranglerEntrypoint))
+		) {
+			if (entrypoint === null) {
+				if (current) {
+					worker.properties.splice(index, 1);
+				}
+			} else if (current) {
+				current.value = entrypoint;
+			} else {
+				worker.properties.push({ key: "entrypoint", value: entrypoint });
+			}
+		}
+
+		if (compatibilityFlags !== undefined) {
+			const flags = worker.properties.find(
+				({ key }) => key === "compatibilityFlags"
+			);
+			if (!flags) {
+				worker.properties.push({
+					key: "compatibilityFlags",
+					value: [...compatibilityFlags],
+				});
+			} else if (Array.isArray(flags.value)) {
+				const values = flags.value;
+				values.push(
+					...compatibilityFlags.filter((flag) => !values.includes(flag))
+				);
+			}
+		}
+
+		const handling = Object.entries(assetsHandling).filter(
+			([, value]) => value !== undefined
+		);
+		if (handling.length > 0) {
+			const runtimeAssets = getObjectProperty(worker, "assets");
+			for (const [key, value] of handling) {
+				if (
+					!runtimeAssets.properties.some((property) => property.key === key)
+				) {
+					runtimeAssets.properties.push({ key, value });
+				}
+			}
+		}
+
+		if (binding !== undefined) {
+			const env = getObjectProperty(worker, "env");
+			// A Worker has one assets binding, so one the Wrangler config names already serves it
+			const hasAssetsBinding = env.properties.some(
+				({ key, value }) =>
+					key === binding ||
+					(typeof value === "object" &&
+						value !== null &&
+						!Array.isArray(value) &&
+						value.kind === "call" &&
+						value.callee === "bindings.assets")
+			);
+			if (!hasAssetsBinding) {
+				env.properties.push({ key: binding, value: call("bindings.assets") });
+				converted.imports.add("bindings");
+			}
+		}
+	}
+}
+
+/**
+ * Finds an object setting of a Worker, adding an empty one if the Worker doesn't set it.
+ *
+ * @param worker The Worker's settings
+ * @param key The setting's key
+ * @returns The setting's object
+ */
+function getObjectProperty(worker: OutputObject, key: string): OutputObject {
+	const value = worker.properties.find(
+		(property) => property.key === key
+	)?.value;
+	if (
+		typeof value === "object" &&
+		value !== null &&
+		!Array.isArray(value) &&
+		value.kind === "object"
+	) {
+		return value;
+	}
+	const object: OutputObject = { kind: "object", properties: [] };
+	worker.properties.push({ key, value: object });
+	return object;
+}
+
+/**
  * Migrates the Worker settings of one exact Wrangler configuration file to a
  * `cloudflare.config.ts` next to it. Build settings depend on the bundler, so
  * {@link migrateBundler} migrates them afterwards.
  *
  * @param configPath Path to a Wrangler JSON, JSONC, or TOML configuration file.
- * @param options Write-safety controls, including the Git worktree check.
+ * @param options Write-safety controls, including the Git worktree check, and the framework's
+ *   settings for the migrated config.
  *
  * @returns The generated file path and any follow-up work left for the caller.
  */
@@ -105,7 +262,7 @@ export async function migrateWranglerConfig(
 	configPath: string,
 	options: WranglerConfigMigrationOptions = {}
 ): Promise<MigrationResult> {
-	const { dryRun = false, force = false } = options;
+	const { dryRun = false, force = false, frameworkSettings } = options;
 	const absoluteConfigPath = path.resolve(configPath);
 	const projectDirectory = path.dirname(absoluteConfigPath);
 	const cloudflareConfigPath = path.join(
@@ -123,17 +280,28 @@ export async function migrateWranglerConfig(
 		findSecretFiles(projectDirectory),
 	]);
 	const settings = convertWranglerSettings(rawConfig, secretFiles);
+	if (frameworkSettings) {
+		applyFrameworkSettings(settings, frameworkSettings, projectDirectory);
+	}
+	// The converted settings render their own TODOs; the framework's join the list above the config
+	const todos = frameworkSettings?.followUps ?? [];
 	if (!dryRun) {
 		await writeMigrationOutputs(
-			new Map([[cloudflareConfigPath, renderCloudflareConfig(settings)]])
+			new Map([
+				[
+					cloudflareConfigPath,
+					addMigrationTodos(renderCloudflareConfig(settings), todos),
+				],
+			])
 		);
 	}
 
+	const followUps = [...settings.followUps, ...todos];
 	return {
 		changedFiles: ["cloudflare.config.ts"],
-		followUps: settings.followUps,
+		followUps,
 		requiresInstall: false,
-		status: getMigrationStatus(settings.followUps),
+		status: getMigrationStatus(followUps),
 	};
 }
 
@@ -187,7 +355,7 @@ export async function migrateBundler(
 	const missingManifestPackages = formatDependencies([
 		"cf@latest",
 		...(bundler === "vite"
-			? [`@cloudflare/vite-plugin@${VITE_PLUGIN_VERSION_RANGE}`]
+			? [`@cloudflare/vite-plugin@${CF_VITE_PLUGIN_VERSION_RANGE}`]
 			: []),
 	]);
 	const dependenciesToInstall: DependencyToInstall[] = [];
@@ -270,7 +438,7 @@ export async function migrateBundler(
 		followUps.push(
 			createFollowUp(
 				"vite-plugin-upgrade-manual",
-				`The Vite migration requires @cloudflare/vite-plugin ${VITE_PLUGIN_VERSION_RANGE}. ${instruction}`
+				`The Vite migration requires @cloudflare/vite-plugin ${CF_VITE_PLUGIN_VERSION_RANGE}. ${instruction}`
 			)
 		);
 	}

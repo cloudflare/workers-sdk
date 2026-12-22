@@ -33,7 +33,7 @@ export type EvalFlag = Omit<FlagInput, "rules"> & { rules: EvalRule[] };
 export interface EvaluationDetails<T> {
 	flagKey: string;
 	value: T;
-	variant: string;
+	variant?: string;
 	reason: EvaluationReason;
 	metadata?: FlagMetadata;
 	errorCode?: ErrorCode;
