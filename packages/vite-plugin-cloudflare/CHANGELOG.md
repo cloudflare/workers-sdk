@@ -1,5 +1,23 @@
 # @cloudflare/vite-plugin
 
+## 1.72.4
+
+### Patch Changes
+
+- [#17793](https://github.com/cloudflare/workers-sdk/pull/17793) [`2dcf31d`](https://github.com/cloudflare/workers-sdk/commit/2dcf31dc268c3548f0c832665332be1c44b7d980) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Update to the December 21 Workers SDK release
+
+  The plugin now uses Wrangler 4.176.1 (and requires at least that version as a peer dependency), Miniflare 5.20261217.0 with workerd 1.20261217.1, `@cloudflare/workers-utils` 0.67.1 and `@cloudflare/containers-shared` 0.30.1. The local Artifacts simulator adds `repo.listRefs()` and an overloaded `repo.readTree(options?)`, and `readTree(hash)` and `readCommit(hash)` now match production's object-type handling and error codes. Miniflare keeps `Content-Encoding` and `Content-Length` on `dispatchFetch()` responses it can't decode, and asks origins only for content codings a Worker's `fetch()` can decode. The default compatibility date for projects without one is now 2026-12-17.
+
+- [#17793](https://github.com/cloudflare/workers-sdk/pull/17793) [`2dcf31d`](https://github.com/cloudflare/workers-sdk/commit/2dcf31dc268c3548f0c832665332be1c44b7d980) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Select the Container registry from the Worker's compliance configuration
+
+  Local development now pulls prebuilt images for experimental Durable Object-managed Containers that set `jurisdictions` from the registry of their first jurisdiction, and the plugin passes each Worker's compliance configuration to select the registry for prebuilt images without a registry host. Images built from a Dockerfile are still built locally, and `vite build` now keeps their `jurisdictions` in the generated Wrangler config so `wrangler deploy` pushes them to the right registries. `jurisdictions` isn't supported in the FedRAMP High compliance region.
+
+- [#17795](https://github.com/cloudflare/workers-sdk/pull/17795) [`b95f071`](https://github.com/cloudflare/workers-sdk/commit/b95f071beb84449c382505282f0a69a39bd3ae6e) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Fix `vite dev` restarting Miniflare at startup when the Worker exports a helper function
+
+  A function export now counts as a Durable Object only when it is a class, has methods on its prototype, or is declared as a Durable Object in the config.
+
+- [#17792](https://github.com/cloudflare/workers-sdk/pull/17792) [`5b0474f`](https://github.com/cloudflare/workers-sdk/commit/5b0474f0c32219128642989cd6571efb3bd12ffd) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Stop restarting the dev server when files imported with `?raw` or `?url` in a Worker change
+
 ## 1.72.3
 
 ### Patch Changes
