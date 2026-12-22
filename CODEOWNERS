@@ -1,5 +1,2 @@
-# This file exists solely for GitHub branch protection.
-# The @workers-devprod bot approves PRs when all ownership rules
-# (defined in .codeowners) are satisfied via Codeowners Plus.
-# Do NOT add rules here — all ownership logic lives in .codeowners.
-* @workers-devprod
+# Every PR into vite-plugin-v1 needs an approval from the Wrangler team.
+* @cloudflare/wrangler
