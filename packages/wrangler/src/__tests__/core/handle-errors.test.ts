@@ -1,5 +1,6 @@
+import { ApiError } from "@cloudflare/containers-shared";
 import { AuthenticationError } from "@cloudflare/workers-auth/wrangler";
-import { APIError, ParseError } from "@cloudflare/workers-utils";
+import { APIError, ParseError, UserError } from "@cloudflare/workers-utils";
 import { beforeEach, describe, it, vi } from "vitest";
 import {
 	getErrorType,
@@ -315,6 +316,55 @@ describe("getErrorType", () => {
 			error.code = 10063;
 
 			expect(getErrorType(error)).not.toBe("AuthenticationError");
+		});
+
+		it("should return 'AuthenticationError' for Containers API Gateway 403 (code 10000)", ({
+			expect,
+		}) => {
+			const cause = new ApiError(
+				{ method: "POST", url: "/image-preparations" },
+				{
+					url: "https://api.cloudflare.com/client/v4/accounts/acct/containers/image-preparations",
+					ok: false,
+					status: 403,
+					statusText: "Forbidden",
+					body: { error: "Authentication error" },
+					errors: [{ code: 10000, message: "Authentication error" }],
+				},
+				"Forbidden"
+			);
+			const error = new UserError(
+				'Failed to prepare container image: authentication or authorization failed (Authentication error [code: 10000]). Ensure your credentials or API token have the "Workers Containers Write" permission.',
+				{ cause }
+			);
+
+			expect(getErrorType(error)).toBe("AuthenticationError");
+		});
+
+		it("should NOT return 'AuthenticationError' for Containers Coordinator 403 (code 1000)", ({
+			expect,
+		}) => {
+			const encoded = JSON.stringify({
+				error: "account is not enabled for container image preparation",
+			});
+			const cause = new ApiError(
+				{ method: "POST", url: "/image-preparations" },
+				{
+					url: "https://api.cloudflare.com/client/v4/accounts/acct/containers/image-preparations",
+					ok: false,
+					status: 403,
+					statusText: "Forbidden",
+					body: { error: encoded },
+					errors: [{ code: 1000, message: encoded }],
+				},
+				"Forbidden"
+			);
+			const error = new UserError(
+				"Failed to prepare container image (HTTP 403): account is not enabled for container image preparation [code: 1000]",
+				{ cause }
+			);
+
+			expect(getErrorType(error)).toBe("UserError");
 		});
 	});
 
@@ -825,6 +875,40 @@ describe("handleError", () => {
 
 			expect(std.err).toContain("A file or directory could not be found");
 			expect(std.err).toContain("Missing file or directory: .wrangler");
+		});
+	});
+
+	describe("Containers API 403 errors", () => {
+		it("logs the UserError message without auth-token guidance for Coordinator 403", async ({
+			expect,
+		}) => {
+			const encoded = JSON.stringify({
+				error: "account is not enabled for container image preparation",
+			});
+			const cause = new ApiError(
+				{ method: "POST", url: "/image-preparations" },
+				{
+					url: "https://api.cloudflare.com/client/v4/accounts/acct/containers/image-preparations",
+					ok: false,
+					status: 403,
+					statusText: "Forbidden",
+					body: { error: encoded },
+					errors: [{ code: 1000, message: encoded }],
+				},
+				"Forbidden"
+			);
+			const error = new UserError(
+				"Failed to prepare container image (HTTP 403): account is not enabled for container image preparation [code: 1000]",
+				{ cause }
+			);
+
+			await handleError(error, {}, []);
+
+			expect(std.err).toContain(
+				"Failed to prepare container image (HTTP 403): account is not enabled for container image preparation [code: 1000]"
+			);
+			expect(std.out).not.toContain("custom API token");
+			expect(std.err).not.toContain("open an issue");
 		});
 	});
 });

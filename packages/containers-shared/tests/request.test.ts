@@ -1,6 +1,7 @@
 import { afterEach, describe, it, vi } from "vitest";
 import { OpenAPI } from "../src/client/core/OpenAPI";
 import { request } from "../src/client/core/request";
+import { ContainerImagePreparationsService } from "../src/client/services/ContainerImagePreparationsService";
 
 describe("request", () => {
 	afterEach(() => {
@@ -104,6 +105,75 @@ describe("request", () => {
 			})
 		).rejects.toMatchObject({
 			body: { error: "INVALID_INSTANCE_ID" },
+		});
+	});
+
+	it("preserves Cloudflare v4 errors array on ApiError for API Gateway 403 responses", async ({
+		expect,
+	}) => {
+		OpenAPI.BASE =
+			"https://api.cloudflare.com/client/v4/accounts/account-id/containers";
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () =>
+				Response.json(
+					{
+						success: false,
+						errors: [{ code: 10000, message: "Authentication error" }],
+						messages: [],
+						result: null,
+					},
+					{ status: 403, statusText: "Forbidden" }
+				)
+			)
+		);
+
+		await expect(
+			ContainerImagePreparationsService.prepareContainerImage({
+				image:
+					"registry.cloudflare.com/account-id/app@sha256:" + "a".repeat(64),
+			})
+		).rejects.toMatchObject({
+			status: 403,
+			message: "Forbidden",
+			body: { error: "Authentication error" },
+			errors: [{ code: 10000, message: "Authentication error" }],
+		});
+	});
+
+	it("preserves Cloudflare v4 errors array on ApiError for Coordinator 403 responses", async ({
+		expect,
+	}) => {
+		OpenAPI.BASE =
+			"https://api.cloudflare.com/client/v4/accounts/account-id/containers";
+		const encodedError = JSON.stringify({
+			error: "account is not enabled for container image preparation",
+		});
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () =>
+				Response.json(
+					{
+						success: false,
+						errors: [{ code: 1000, message: encodedError }],
+						messages: [],
+						result: null,
+					},
+					{ status: 403, statusText: "Forbidden" }
+				)
+			)
+		);
+
+		await expect(
+			ContainerImagePreparationsService.prepareContainerImage({
+				image:
+					"registry.cloudflare.com/account-id/app@sha256:" + "a".repeat(64),
+			})
+		).rejects.toMatchObject({
+			status: 403,
+			message: "Forbidden",
+			body: { error: encodedError },
+			errors: [{ code: 1000, message: encodedError }],
 		});
 	});
 });

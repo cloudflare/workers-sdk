@@ -18,6 +18,7 @@ import {
 import { http, HttpResponse } from "msw";
 import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
 import { clearCachedAccount } from "../../cloudchamber/locations";
+import { clearOutputFilePath } from "../../output";
 import * as user from "../../user";
 import { mockAccountV4 as mockContainersAccount } from "../cloudchamber/utils";
 import { mockServiceScriptData } from "../deploy/helpers";
@@ -31,6 +32,8 @@ import {
 	createFetchResult,
 	msw,
 	mswSuccessDeploymentScriptMetadata,
+	mswSuccessOauthHandlers,
+	mswSuccessUserHandlers,
 } from "../helpers/msw";
 import { mswListNewDeploymentsLatestFull } from "../helpers/msw/handlers/versions";
 import { runWrangler } from "../helpers/run-wrangler";
@@ -939,6 +942,176 @@ describe("wrangler deploy with containers", () => {
 		);
 		expect(preparationRequests).toBe(0);
 		expect(uploadRequests).toBe(0);
+	});
+	it.for([
+		{
+			name: "API Gateway missing permission (code 10000)",
+			errors: [{ code: 10000, message: "Authentication error" }],
+			isAuthError: true,
+			expected:
+				'Failed to prepare container image: authentication or authorization failed (Authentication error [code: 10000]). Ensure your credentials or API token have the "Workers Containers Write" permission.',
+		},
+		{
+			name: "Coordinator missing capability",
+			errors: [
+				{
+					code: 1000,
+					message: JSON.stringify({
+						error: "account is not enabled for container image preparation",
+					}),
+				},
+			],
+			isAuthError: false,
+			expected:
+				"Failed to prepare container image (HTTP 403): account is not enabled for container image preparation [code: 1000]",
+		},
+		{
+			name: "Coordinator new_runtime_enabled disabled",
+			errors: [
+				{
+					code: 1000,
+					message: JSON.stringify({
+						error: "new_runtime_enabled is not enabled for this account",
+					}),
+				},
+			],
+			isAuthError: false,
+			expected:
+				"Failed to prepare container image (HTTP 403): new_runtime_enabled is not enabled for this account [code: 1000]",
+		},
+		{
+			name: "Coordinator cross-account image",
+			errors: [
+				{
+					code: 1000,
+					message: JSON.stringify({
+						error: "only the image owner can prepare a container image",
+					}),
+				},
+			],
+			isAuthError: false,
+			expected:
+				"Failed to prepare container image (HTTP 403): only the image owner can prepare a container image [code: 1000]",
+		},
+	])(
+		"should distinguish 403 image preparation failures: $name",
+		async ({ errors, isAuthError, expected }, { expect }) => {
+			const image =
+				"registry.cloudflare.com/some-account-id/tools@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+			writeWranglerConfig({
+				...DEFAULT_DURABLE_OBJECTS,
+				containers: [
+					{
+						class_name: "ExampleDurableObject",
+						scheduling_policy: "durable_object",
+						images: {
+							tools: { image },
+						},
+					},
+				],
+			});
+
+			let uploadRequests = 0;
+			let verifyTokenRequests = 0;
+			msw.use(...mswSuccessOauthHandlers, ...mswSuccessUserHandlers);
+			msw.use(
+				http.post("*/image-preparations", () =>
+					HttpResponse.json(createFetchResult(null, false, errors), {
+						status: 403,
+					})
+				),
+				http.get("*/user/tokens/verify", () => {
+					verifyTokenRequests++;
+					return HttpResponse.json(createFetchResult([]));
+				}),
+				http.put("*/accounts/:accountId/workers/scripts/:scriptName", () => {
+					uploadRequests++;
+					return HttpResponse.json(createFetchResult({}));
+				})
+			);
+
+			await expect(runWrangler("deploy index.js")).rejects.toThrow(expected);
+			expect(uploadRequests).toBe(0);
+			expect(std.err).toContain(expected);
+			if (isAuthError) {
+				expect(verifyTokenRequests).toBe(1);
+				expect(std.out).toContain("custom API token");
+			} else {
+				expect(verifyTokenRequests).toBe(0);
+				expect(std.out).not.toContain("custom API token");
+			}
+		}
+	);
+	it("preserves image preparation auth error when whoami account lookup is also denied", async ({
+		expect,
+	}) => {
+		const image =
+			"registry.cloudflare.com/some-account-id/tools@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+		writeWranglerConfig({
+			...DEFAULT_DURABLE_OBJECTS,
+			containers: [
+				{
+					class_name: "ExampleDurableObject",
+					scheduling_policy: "durable_object",
+					images: {
+						tools: { image },
+					},
+				},
+			],
+		});
+
+		const expected =
+			'Failed to prepare container image: authentication or authorization failed (Authentication error [code: 10000]). Ensure your credentials or API token have the "Workers Containers Write" permission.';
+
+		let accountsRequests = 0;
+		msw.use(...mswSuccessOauthHandlers, ...mswSuccessUserHandlers);
+		msw.use(
+			http.post("*/image-preparations", () =>
+				HttpResponse.json(
+					createFetchResult(null, false, [
+						{ code: 10000, message: "Authentication error" },
+					]),
+					{ status: 403 }
+				)
+			),
+			http.get("*/user/tokens/verify", () =>
+				HttpResponse.json(createFetchResult([]))
+			),
+			http.get("*/accounts", () => {
+				accountsRequests++;
+				return HttpResponse.json(
+					createFetchResult(null, false, [
+						{ code: 10000, message: "Authentication error" },
+					]),
+					{ status: 403 }
+				);
+			})
+		);
+
+		const outputFilePath = "command-output.json";
+		vi.stubEnv("WRANGLER_OUTPUT_FILE_DIRECTORY", "");
+		vi.stubEnv("WRANGLER_OUTPUT_FILE_PATH", outputFilePath);
+		clearOutputFilePath();
+		try {
+			await expect(runWrangler("deploy index.js")).rejects.toThrow(expected);
+			expect(accountsRequests).toBe(1);
+
+			const entries = fs
+				.readFileSync(outputFilePath, "utf8")
+				.split("\n")
+				.filter(Boolean)
+				.map((line) => JSON.parse(line) as { type: string; message?: string });
+			expect(entries).toContainEqual(
+				expect.objectContaining({
+					type: "command-failed",
+					message: expected,
+				})
+			);
+			expect(std.err).toContain(expected);
+			expect(std.err).not.toContain("/accounts");
+		} finally {
+			clearOutputFilePath();
+		}
 	});
 	it("should deploy scheduler-backed and Durable Object-managed containers together", async ({
 		expect,
