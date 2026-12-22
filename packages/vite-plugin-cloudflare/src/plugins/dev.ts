@@ -85,9 +85,9 @@ export async function configureDevServer(
 	if (ctx.resolvedPluginConfig.type === "workers") {
 		const currentWorkerNameToExportTypesMap =
 			await getCurrentWorkerNameToExportTypesMap(
+				ctx,
 				ctx.resolvedPluginConfig,
-				viteDevServer,
-				ctx.miniflare
+				viteDevServer
 			);
 		const hasChanged = compareWorkerNameToExportTypesMaps(
 			ctx.workerNameToExportTypesMap,

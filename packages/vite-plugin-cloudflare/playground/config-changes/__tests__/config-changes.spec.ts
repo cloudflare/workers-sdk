@@ -111,9 +111,7 @@ describe("config-changes", () => {
 						);
 					}, WAIT_FOR_OPTIONS);
 
-					// The restart triggered by the broken config fails and keeps the
-					// current server running. A subsequent config change must still be
-					// picked up.
+					// A subsequent config change must still be picked up.
 					await changeFileAndWaitForRestart(() =>
 						fileChange.update((content) =>
 							content
