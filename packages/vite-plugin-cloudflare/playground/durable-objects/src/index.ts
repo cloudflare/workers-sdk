@@ -1,12 +1,47 @@
-import { DurableObject } from "cloudflare:workers";
+import { DurableObject, RpcTarget } from "cloudflare:workers";
 
 interface Env {
 	COUNTERS: DurableObjectNamespace<Counter>;
 	LEGACY: DurableObjectNamespace;
 }
 
+class LogReader extends RpcTarget {
+	#log: string[];
+	instanceProperty = "instance property";
+
+	constructor(log: string[]) {
+		super();
+		this.#log = log;
+	}
+
+	get size() {
+		return this.#log.length;
+	}
+
+	first() {
+		return this.#log[0];
+	}
+}
+
 export class Counter extends DurableObject {
 	#log: string[] = [];
+
+	get log() {
+		return {
+			name: "log",
+			prefix: "log: ",
+			record: (value: string) => this.record(value),
+			format(value: string) {
+				return this.prefix + value;
+			},
+			nested: { deep: () => "deep" },
+			reader: new LogReader(this.#log),
+			entries: this.#log,
+			get broken(): { method(): void } {
+				throw new Error("broken getter");
+			},
+		};
+	}
 
 	async getCounterValue() {
 		const value = ((await this.ctx.storage.get("value")) as number) || 0;
@@ -57,7 +92,41 @@ export default {
 			return stub.fetch(request);
 		}
 
+		if (url.pathname === "/rpc-nested") {
+			const stub = env.COUNTERS.get(env.COUNTERS.newUniqueId());
+			const { log } = stub;
+			await log.record("a");
+
+			const calls: Record<string, () => unknown> = {
+				name: () => log.name,
+				format: () => log.format("a"),
+				deep: () => log.nested.deep(),
+				readerSize: () => log.reader.size,
+				readerFirst: () => log.reader.first(),
+				instanceProperty: () => log.reader.instanceProperty,
+				array: () => log.entries.at(0),
+				// @ts-expect-error -- the property doesn't exist
+				missing: () => log.missing(),
+				inherited: () => log.nested.deep.call(undefined),
+				// @ts-expect-error -- the property is a string
+				notAFunction: () => log.name(),
+				broken: () => log.broken.method(),
+			};
+			const results: Record<string, unknown> = {};
+
+			for (const [name, call] of Object.entries(calls)) {
+				try {
+					results[name] = await call();
+				} catch (error) {
+					results[name] = String(error);
+				}
+			}
+
+			return Response.json(results);
+		}
+
 		if (url.pathname === "/rpc-ordering") {
+			const nested = url.searchParams.has("nested");
 			const name = url.searchParams.get("name") ?? crypto.randomUUID();
 			const calls = 100;
 			const id = env.COUNTERS.idFromName(name);
@@ -65,7 +134,11 @@ export default {
 			const promises: Promise<void>[] = [];
 
 			for (let i = 0; i < calls; i++) {
-				promises.push(stub.record(`call-${i}`));
+				promises.push(
+					nested && i % 2 === 0
+						? stub.log.record(`call-${i}`)
+						: stub.record(`call-${i}`)
+				);
 			}
 
 			await Promise.all(promises);

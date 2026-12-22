@@ -1,6 +1,10 @@
 import { onHibernate } from "cloudflare:durable-objects";
 import {
 	DurableObject,
+	RpcStub,
+	RpcTarget,
+	// @ts-expect-error -- `ServiceStub` is missing from `@cloudflare/workers-types`
+	ServiceStub,
 	WorkerEntrypoint,
 	WorkflowEntrypoint,
 } from "cloudflare:workers";
@@ -61,39 +65,60 @@ interface WorkflowEntrypointConstructor<T = Cloudflare.Env> {
 let workerEntryPath = "";
 let isEntryWorker = false;
 
+/** The property names that lead from an instance to one of its properties, e.g. `["a", "b"]` for `stub.a.b` */
+type RpcPath = [string, ...string[]];
+
+/** An RPC property and the object that it should be called on */
+interface RpcProperty {
+	parent: unknown;
+	value: unknown;
+}
+
 /**
  * Creates a callable thenable that is used to access the properties of an RPC target.
  * It can be both awaited and invoked as a function.
- * This enables RPC properties to be used both as promises and callable functions.
- * @param key - The property key name used for error messages
- * @param property - The promise that resolves to the property value
- * @returns A callable thenable that implements both Promise and function interfaces
+ * `workerd` looks up nested properties synchronously, before the user's class has loaded, so accessing a property returns another callable thenable with a longer path.
+ * @param path - The path to the property
+ * @param resolve - Loads the user's class and looks up a path on its instance
+ * @returns A callable thenable for the property at `path`
  */
 function getRpcPropertyCallableThenable(
-	key: string,
-	property: Promise<unknown>
-): Promise<unknown> & ((...args: unknown[]) => Promise<unknown>) {
-	const fn = async function (...args: unknown[]) {
-		const maybeFn = await property;
+	path: RpcPath,
+	resolve: (path: RpcPath) => Promise<RpcProperty>
+): object {
+	const call = async (...args: unknown[]) => {
+		const { parent, value } = await resolve(path);
 
-		if (typeof maybeFn !== "function") {
-			throw new TypeError(`"${key}" is not a function.`);
+		if (typeof value !== "function") {
+			throw new TypeError(`"${path.join(".")}" is not a function.`);
 		}
 
-		return maybeFn(...args);
-	} as Promise<unknown> & ((...args: unknown[]) => Promise<unknown>);
+		return Reflect.apply(value, parent, args);
+	};
+	const then: Promise<unknown>["then"] = (onFulfilled, onRejected) =>
+		resolve(path)
+			.then(({ value }) => value)
+			.then(onFulfilled, onRejected);
 
-	fn.then = (onFulfilled, onRejected) => property.then(onFulfilled, onRejected);
-	fn.catch = (onRejected) => property.catch(onRejected);
-	fn.finally = (onFinally) => property.finally(onFinally);
+	return new Proxy(call, {
+		get(_target, key) {
+			if (key === "then") {
+				return then;
+			}
 
-	return fn;
+			if (typeof key === "string") {
+				return getRpcPropertyCallableThenable([...path, key], resolve);
+			}
+		},
+		// `workerd` only looks up own properties on functions, so every name has to look like one
+		getOwnPropertyDescriptor: () => ({ configurable: true }),
+	});
 }
 
 /**
  * Retrieves an RPC property from a constructor prototype, ensuring it exists on the prototype rather than the instance to maintain RPC compatibility.
  * @param ctor - The constructor function (`WorkerEntrypoint` or `DurableObject`)
- * @param instance - The instance to bind methods to
+ * @param instance - The instance that getters run on
  * @param key - The property key to retrieve
  * @returns The property value from the prototype
  * @throws TypeError if the property doesn't exist on the prototype
@@ -126,17 +151,93 @@ function getRpcProperty(
 }
 
 /**
- * Retrieves an RPC property from a `WorkerEntrypoint` export, creating an instance and returning the bound method or property value.
+ * Looks up a path. Nested properties follow the same rules as in `workerd`, except that a `Proxy` of a stub can't be told apart from the stub.
+ * @see https://github.com/cloudflare/workerd/blob/v1.20261217.1/src/workerd/api/worker-rpc.c++ (`tryGetProperty()`)
+ * @param ctor - The constructor function (`WorkerEntrypoint` or `DurableObject`)
+ * @param instance - The instance that the path starts from
+ * @param path - The path to look up
+ * @returns The property at the end of the path
+ * @throws TypeError if a property in the path can't be accessed over RPC
+ */
+async function resolveRpcPath(
+	ctor: WorkerEntrypointConstructor | DurableObjectConstructor,
+	instance: WorkerEntrypoint | DurableObject,
+	[name, ...rest]: RpcPath
+): Promise<RpcProperty> {
+	let parent: object = instance;
+	let value = getRpcProperty(ctor, instance, name);
+	let isInStub = false;
+
+	if (rest.length === 0) {
+		// Dev binds methods, so unlike in production a method that is read first and called later keeps its `this`
+		// `.bind()` on a stub, which is callable but isn't an instance of `Function`, would be an RPC call
+		if (value instanceof Function) {
+			return { parent, value: value.bind(instance) };
+		}
+
+		// Dev awaits promises, so unlike in production a getter's promise of a function can be called directly
+		if (typeof value === "object") {
+			value = await (value as Promise<unknown> | null);
+		}
+
+		return { parent: undefined, value };
+	}
+
+	for (const key of rest) {
+		const isFunction = value instanceof Function;
+		const isStub = value instanceof ServiceStub || value instanceof RpcStub;
+		// The properties of a stub are callable but aren't instances of `Function`
+		isInStub =
+			isStub || (isInStub && typeof value === "function" && !isFunction);
+		const isClassInstance = isInStub || value instanceof RpcTarget;
+
+		if (
+			!isClassInstance &&
+			!isFunction &&
+			(value === null ||
+				value === undefined ||
+				Object.getPrototypeOf(value) !== Object.prototype)
+		) {
+			throwNotImplemented(name);
+		}
+
+		parent = value as object;
+		name = key;
+
+		// Class instances only expose the properties of their class, plain objects and functions only their own
+		if (Object.hasOwn(parent, name) === isClassInstance) {
+			throwNotImplemented(name);
+		}
+
+		value = Reflect.get(parent, name);
+
+		// Missing properties and the ones that every object inherits aren't exposed
+		if (isClassInstance && value === Reflect.get(Object.prototype, name)) {
+			throwNotImplemented(name);
+		}
+	}
+
+	return { parent, value };
+}
+
+function throwNotImplemented(name: string): never {
+	throw new TypeError(
+		`The RPC receiver does not implement the method "${name}".`
+	);
+}
+
+/**
+ * Retrieves an RPC property from a `WorkerEntrypoint` export, creating an instance and looking up the path on it.
  * @param exportName - The name of the `WorkerEntrypoint` export
- * @param key - The property key to access on the `WorkerEntrypoint` instance
- * @returns The property value, with methods bound to the instance
+ * @param path - The path to look up on the `WorkerEntrypoint` instance
+ * @returns The property at the end of the path
  * @throws TypeError if the export is not a `WorkerEntrypoint` subclass
  */
 async function getWorkerEntrypointRpcProperty(
 	this: WorkerEntrypoint<WrapperEnv>,
 	exportName: string,
-	key: string
-): Promise<unknown> {
+	path: RpcPath
+): Promise<RpcProperty> {
 	const ctor = (await getWorkerEntryExport(
 		workerEntryPath,
 		exportName
@@ -154,13 +255,7 @@ async function getWorkerEntrypointRpcProperty(
 		throw new TypeError(expectedWorkerEntrypointMessage);
 	}
 
-	const value = getRpcProperty(ctor, instance, key);
-
-	if (typeof value === "function") {
-		return value.bind(instance);
-	}
-
-	return value;
+	return resolveRpcPath(ctor, instance, path);
 }
 
 /**
@@ -194,13 +289,9 @@ export function createWorkerEntrypointWrapper(
 						return;
 					}
 
-					const property = getWorkerEntrypointRpcProperty.call(
-						receiver,
-						exportName,
-						key
+					return getRpcPropertyCallableThenable([key], (path) =>
+						getWorkerEntrypointRpcProperty.call(receiver, exportName, path)
 					);
-
-					return getRpcPropertyCallableThenable(key, property);
 				},
 			});
 		}
@@ -330,17 +421,17 @@ interface DurableObjectWrapper extends DurableObject<WrapperEnv> {
 }
 
 /**
- * Retrieves an RPC property from a `DurableObject` export, ensuring an instance is properly initialized and returning the bound method or property value.
+ * Retrieves an RPC property from a `DurableObject` export, ensuring an instance is properly initialized and looking up the path on it.
  * @param exportName - The name of the `DurableObject` export
- * @param key - The property key to access on the `DurableObject` instance
- * @returns The property value, with methods bound to the instance
+ * @param path - The path to look up on the `DurableObject` instance
+ * @returns The property at the end of the path
  * @throws TypeError if the export is not a `DurableObject` subclass
  */
 async function getDurableObjectRpcProperty(
 	this: DurableObjectWrapper,
 	exportName: string,
-	key: string
-): Promise<unknown> {
+	path: RpcPath
+): Promise<RpcProperty> {
 	const { ctor, instance } = await this[kEnsureInstance]();
 
 	if (!(instance instanceof DurableObject)) {
@@ -349,13 +440,7 @@ async function getDurableObjectRpcProperty(
 		);
 	}
 
-	const value = getRpcProperty(ctor, instance, key);
-
-	if (typeof value === "function") {
-		return value.bind(instance);
-	}
-
-	return value;
+	return resolveRpcPath(ctor, instance, path);
 }
 
 /**
@@ -394,13 +479,9 @@ export function createDurableObjectWrapper(
 						return;
 					}
 
-					const property = getDurableObjectRpcProperty.call(
-						receiver,
-						exportName,
-						key
+					return getRpcPropertyCallableThenable([key], (path) =>
+						getDurableObjectRpcProperty.call(receiver, exportName, path)
 					);
-
-					return getRpcPropertyCallableThenable(key, property);
 				},
 			});
 		}
