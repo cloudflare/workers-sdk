@@ -7,6 +7,9 @@ updates:
       interval: "weekly"
       day: "sunday"
       time: "06:00"
+    # The e2e tests copy the fixtures without installing them, so their versions don't matter.
+    exclude-paths:
+      - "**/fixtures/**"
     versioning-strategy: increase
     cooldown:
       default-days: 1
