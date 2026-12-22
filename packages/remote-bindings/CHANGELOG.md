@@ -1,5 +1,12 @@
 # @cloudflare/remote-bindings
 
+## 0.0.86
+
+### Patch Changes
+
+- Updated dependencies [[`cf28e2a`](https://github.com/cloudflare/workers-sdk/commit/cf28e2a5e7228b2993342536a0c0067794b4bb53)]:
+  - @cloudflare/deploy-helpers@0.38.1
+
 ## 0.0.85
 
 ### Patch Changes

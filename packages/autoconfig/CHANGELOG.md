@@ -1,5 +1,19 @@
 # @cloudflare/autoconfig
 
+## 0.23.0
+
+### Minor Changes
+
+- [#17750](https://github.com/cloudflare/workers-sdk/pull/17750) [`dc5cafc`](https://github.com/cloudflare/workers-sdk/commit/dc5cafc86e39f9b23f132e9dab77e1c6d1a33f06) Thanks [@edmundhung](https://github.com/edmundhung)! - Narrow what `Framework.configure()` returns to the Worker settings that frameworks set
+  
+  `configure()` now returns `entrypoint`, `compatibilityFlags` and `assets` (`directory`, `binding`, `notFoundHandling` and `htmlHandling`) in place of a whole `workerConfig` and a `buildConfig`. A framework that writes the Worker's config itself returns `createsWorkerConfig`, which replaces `workerConfig: null` and `createsCloudflareConfig`. Setup generates the same config as before.
+
+- [#17750](https://github.com/cloudflare/workers-sdk/pull/17750) [`dc5cafc`](https://github.com/cloudflare/workers-sdk/commit/dc5cafc86e39f9b23f132e9dab77e1c6d1a33f06) Thanks [@edmundhung](https://github.com/edmundhung)! - Migrate a project's Wrangler config when setting it up for cf
+  
+  On cf, setting up a project that has a Wrangler config now migrates it to `cloudflare.config.ts` in the same step. The framework's entry point replaces the Wrangler `main`, and frameworks keep a `main` that is the project's own Worker. The framework's other settings fill in the ones the Wrangler config doesn't set, in each environment and preview too. Nothing is written before setup is confirmed, and a Wrangler project without a framework is migrated without framework setup.
+  
+  `Framework.configure()` can now return `entrypoint: null` for a Worker without server code, and any `followUps` that the config needs. `migrateWranglerConfig()` takes these settings as `frameworkSettings`.
+
 ## 0.22.0
 
 ### Minor Changes
