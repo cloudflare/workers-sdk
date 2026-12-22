@@ -28,7 +28,7 @@ import {
 	virtualModulesPlugin,
 } from "./plugins/virtual-modules";
 import { wasmHelperPlugin } from "./plugins/wasm";
-import { debuglog } from "./utils";
+import { debuglog, isVitestServer } from "./utils";
 import type { SharedContext } from "./context";
 import type { PluginConfig } from "./plugin-config";
 import type { CompatDate } from "@cloudflare/workers-utils";
@@ -74,7 +74,7 @@ const sharedContext: SharedContext = {
 export function cloudflare(pluginConfig: PluginConfig = {}): vite.Plugin[] {
 	const ctx = new PluginContext(sharedContext);
 
-	return [
+	const plugins: vite.Plugin[] = [
 		{
 			name: "vite-plugin-cloudflare",
 			sharedDuringBuild: true,
@@ -137,4 +137,11 @@ export function cloudflare(pluginConfig: PluginConfig = {}): vite.Plugin[] {
 		nodeJsCompatPlugin(ctx),
 		nodeJsCompatWarningsPlugin(ctx),
 	];
+
+	// Vitest runs tests in Node.js or a browser, so its server needs neither the
+	// Workers runtime nor the Worker's build settings.
+	return plugins.map((plugin) => ({
+		...plugin,
+		apply: (config) => !isVitestServer(config),
+	}));
 }
