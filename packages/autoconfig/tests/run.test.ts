@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -2184,6 +2185,75 @@ describe("runAutoConfig()", () => {
 				)
 			).rejects.toThrow("wrangler.config.ts already exists");
 			expect(existsSync("cloudflare.config.ts")).toBe(false);
+		});
+
+		it("names uncommitted changes in its question instead of refusing", async ({
+			expect,
+		}) => {
+			await seed({
+				"package.json": JSON.stringify(packageJson),
+				"tsconfig.json": "{}",
+				"wrangler.jsonc": JSON.stringify({
+					name: "worker",
+					main: "src/index.ts",
+				}),
+			});
+			execFileSync("git", ["init", "--quiet"]);
+			const context = createMockContext();
+			vi.mocked(context.dialogs.confirm).mockImplementation(async (text) =>
+				text.endsWith("Proceed with setup?")
+			);
+
+			await runAutoConfig(
+				{
+					configured: false,
+					projectPath: process.cwd(),
+					workerName: "worker",
+					framework: new Static({ id: "static", name: "Static" }),
+					packageJson,
+					packageManager: NpmPackageManager,
+					wranglerConfig: wranglerConfig(),
+				},
+				{ context, runBuild: false }
+			);
+
+			expect(context.dialogs.confirm).toHaveBeenLastCalledWith(
+				"The Git worktree has uncommitted changes. Proceed with setup?"
+			);
+			expect(existsSync("cloudflare.config.ts")).toBe(true);
+		});
+
+		it("warns about uncommitted changes when there's nobody to ask", async ({
+			expect,
+		}) => {
+			await seed({
+				"package.json": JSON.stringify(packageJson),
+				"wrangler.jsonc": JSON.stringify({
+					name: "worker",
+					main: "src/index.ts",
+				}),
+			});
+			execFileSync("git", ["init", "--quiet"]);
+			const context = createMockContext({ isNonInteractiveOrCI: () => true });
+
+			await runAutoConfig(
+				{
+					configured: false,
+					projectPath: process.cwd(),
+					workerName: "worker",
+					framework: new Static({ id: "static", name: "Static" }),
+					packageJson,
+					packageManager: NpmPackageManager,
+					wranglerConfig: wranglerConfig(),
+				},
+				{ context, runBuild: false }
+			);
+
+			expect(context.logger.warn).toHaveBeenCalledWith(
+				"The Git worktree has uncommitted changes."
+			);
+			expect(context.dialogs.confirm).not.toHaveBeenCalled();
+			expect(existsSync("cloudflare.config.ts")).toBe(true);
 		});
 
 		it("doesn't build a migrated config that needs manual work", async ({

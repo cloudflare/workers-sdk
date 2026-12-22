@@ -80,7 +80,7 @@ async function hasGitMetadata(cwd: string): Promise<boolean> {
  *
  * @throws When Git status cannot be determined for any other reason.
  */
-async function getGitStatus(cwd: string): Promise<string | undefined> {
+export async function getGitStatus(cwd: string): Promise<string | undefined> {
 	try {
 		// Bound on use rather than on import, so importing this module (e.g. through
 		// autoconfig) doesn't touch `child_process`, which some test suites mock
