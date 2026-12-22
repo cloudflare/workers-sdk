@@ -28,6 +28,8 @@ export const MAIN_ENTRY_NAME = "index";
 interface WebSocketContainer {
 	webSocket?: WebSocket;
 	messageBuffers?: string[];
+	/** The hot channel's message listener, set while the channel is listening */
+	messageListener?: (event: MessageEvent) => void;
 }
 
 const webSocketUndefinedError = "The WebSocket is undefined";
@@ -82,12 +84,14 @@ function createHotChannel(
 			assert(webSocket, webSocketUndefinedError);
 
 			webSocket.addEventListener("message", onMessage);
+			webSocketContainer.messageListener = onMessage;
 		},
 		close() {
 			const webSocket = webSocketContainer.webSocket;
 			assert(webSocket, webSocketUndefinedError);
 
 			webSocket.removeEventListener("message", onMessage);
+			delete webSocketContainer.messageListener;
 		},
 	};
 }
@@ -133,6 +137,18 @@ export class CloudflareDevEnvironment extends vite.DevEnvironment {
 		const webSocket = response.webSocket;
 		assert(webSocket, "Failed to establish WebSocket");
 		webSocket.accept();
+
+		// The hot channel is already listening when the runner is initialized again for a
+		// running server, such as after a failed restart, so move its listener to the new WebSocket.
+		const messageListener = this.#webSocketContainer.messageListener;
+		if (messageListener) {
+			this.#webSocketContainer.webSocket?.removeEventListener(
+				"message",
+				messageListener
+			);
+			webSocket.addEventListener("message", messageListener);
+		}
+
 		this.#webSocketContainer.webSocket = webSocket;
 
 		if (this.#webSocketContainer.messageBuffers) {

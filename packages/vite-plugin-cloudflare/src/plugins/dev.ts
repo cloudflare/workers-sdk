@@ -26,6 +26,31 @@ import type { PluginContext } from "../context";
 import type { StaticRouting } from "@cloudflare/workers-shared/utils/types";
 import type * as vite from "vite";
 
+/**
+ * Configures Miniflare for `viteDevServer` again after a restart failed.
+ * The replacement server may have configured Miniflare and connected the module runners to
+ * itself before it failed. Vite then keeps `viteDevServer`, whose requests and file changes
+ * would otherwise no longer reach the runners.
+ */
+export async function restoreMiniflareAfterFailedRestart(
+	ctx: PluginContext,
+	viteDevServer: vite.ViteDevServer
+): Promise<void> {
+	if (!ctx.isMiniflareConfiguredForOtherDevServer(viteDevServer)) {
+		return;
+	}
+
+	assertIsNotPreview(ctx);
+	debuglog("Restart failed. Configuring Miniflare for the previous server");
+	ctx.setMiniflareDevServer(viteDevServer);
+	const { miniflareOptions } = await getDevMiniflareOptions(ctx, viteDevServer);
+	await ctx.startOrUpdateMiniflare(miniflareOptions);
+
+	if (ctx.resolvedPluginConfig.type === "workers") {
+		await initRunners(ctx.resolvedPluginConfig, viteDevServer, ctx.miniflare);
+	}
+}
+
 /** Configure the Cloudflare runtime for Vite development. */
 export async function configureDevServer(
 	ctx: PluginContext,
@@ -34,6 +59,7 @@ export async function configureDevServer(
 	assertIsNotPreview(ctx);
 	const initialOptions = await getDevMiniflareOptions(ctx, viteDevServer);
 	let containerOptions = initialOptions.containerOptions;
+	ctx.setMiniflareDevServer(viteDevServer);
 	await ctx.startOrUpdateMiniflare(initialOptions.miniflareOptions);
 
 	// Dispose Miniflare when the dev server shuts down.

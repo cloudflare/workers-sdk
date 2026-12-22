@@ -29,6 +29,13 @@ import type * as vite from "vite";
  */
 export interface SharedContext {
 	miniflare?: Miniflare;
+	/**
+	 * The environments of the dev server that Miniflare was last configured for.
+	 * Vite replaces a server's `environments` when a restart succeeds, so a restart that
+	 * fails after the replacement server configured Miniflare leaves these different from
+	 * those of the server that Vite keeps.
+	 */
+	miniflareDevEnvironments?: Record<string, vite.DevEnvironment>;
 	workerNameToExportTypesMap?: Map<string, ExportTypes>;
 	/** Tracks the number of in-flight dev server restarts (0 means no restart in progress) */
 	restartingDevServerCount: number;
@@ -112,6 +119,7 @@ export class PluginContext {
 	async disposeMiniflare(): Promise<void> {
 		const miniflare = this.#sharedContext.miniflare;
 		this.#sharedContext.miniflare = undefined;
+		this.#sharedContext.miniflareDevEnvironments = undefined;
 		this.#sharedContext.workerNameToExportTypesMap = undefined;
 		this.#sharedContext.auth = undefined;
 		await miniflare?.dispose();
@@ -121,6 +129,25 @@ export class PluginContext {
 		assert(this.#sharedContext.miniflare, "Expected `miniflare` to be defined");
 
 		return this.#sharedContext.miniflare;
+	}
+
+	/** Records that Miniflare is being configured for `viteDevServer`. */
+	setMiniflareDevServer(viteDevServer: vite.ViteDevServer): void {
+		this.#sharedContext.miniflareDevEnvironments = viteDevServer.environments;
+	}
+
+	/**
+	 * Whether Miniflare was last configured for a dev server other than `viteDevServer`,
+	 * such as a replacement server that failed during a restart.
+	 */
+	isMiniflareConfiguredForOtherDevServer(
+		viteDevServer: vite.ViteDevServer
+	): boolean {
+		const environments = this.#sharedContext.miniflareDevEnvironments;
+
+		return (
+			environments !== undefined && environments !== viteDevServer.environments
+		);
 	}
 
 	/**

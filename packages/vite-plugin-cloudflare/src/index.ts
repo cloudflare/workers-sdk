@@ -93,6 +93,8 @@ export function cloudflare(pluginConfig: PluginConfig = {}): vite.Plugin[] {
 				// Patch the `server.restart` method to track whether the server is restarting or not.
 				// The dev plugin keeps the Miniflare instance across a restart for the restarted
 				// server to reuse, so dispose it if the restarted config drops the dev plugin.
+				// When the restart fails, Vite keeps this server, so configure Miniflare for it again
+				// if the replacement server configured Miniflare before failing.
 				const restartServer = viteDevServer.restart.bind(viteDevServer);
 				viteDevServer.restart = async () => {
 					try {
@@ -108,6 +110,20 @@ export function cloudflare(pluginConfig: PluginConfig = {}): vite.Plugin[] {
 								await ctx.disposeMiniflare();
 							} catch (error) {
 								debuglog("Failed to dispose Miniflare instance:", error);
+							}
+						} else {
+							try {
+								const { restoreMiniflareAfterFailedRestart } =
+									await import("./plugins/dev");
+								await restoreMiniflareAfterFailedRestart(ctx, viteDevServer);
+							} catch (error) {
+								viteDevServer.config.logger.error(
+									`Failed to reconnect the Worker runtime after the restart failed: ${error instanceof Error ? error.message : String(error)}`,
+									{
+										timestamp: true,
+										error: error instanceof Error ? error : undefined,
+									}
+								);
 							}
 						}
 						debuglog("From server.restart(): Restarted server...");
