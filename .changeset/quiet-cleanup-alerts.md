@@ -2,6 +2,6 @@
 "@cloudflare/devprod-status-bot": patch
 ---
 
-Notify ANT: Alerts when the E2E Project Cleanup job fails or times out
+Notify ANT: Alerts when the E2E Project Cleanup job fails, times out, or is cancelled
 
-The status bot posts a link to the failed GitHub Actions job so maintainers can jump straight to its logs.
+The status bot links to the GitHub Actions job logs. GitHub Actions can report a timeout as a cancellation, so cancellation alerts flag a possible timeout without assuming one.

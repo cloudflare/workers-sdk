@@ -39,6 +39,7 @@ describe("E2E Project Cleanup CI alerts", () => {
 	it.for([
 		["failure", "failed"],
 		["timed_out", "timed out"],
+		["cancelled", "cancelled (possibly timed out)"],
 	])(
 		"alerts on %s with a link to the job",
 		async ([conclusion, wording], { expect }) => {
@@ -61,7 +62,6 @@ describe("E2E Project Cleanup CI alerts", () => {
 
 	it.for([
 		{ conclusion: "success" },
-		{ conclusion: "cancelled" },
 		{ conclusion: "skipped" },
 		{ name: "Another job" },
 		{ app: { slug: "another-app" } },

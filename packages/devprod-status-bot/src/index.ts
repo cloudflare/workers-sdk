@@ -309,7 +309,7 @@ function isCheckRunCompleted(
 	);
 }
 
-/** Returns the failed cleanup check and its validated GitHub Actions job URL. */
+/** Returns the cleanup outcome and its validated GitHub Actions job URL if an alert is needed. */
 function getE2EProjectCleanupFailure(message: WebhookEvent) {
 	if (
 		!isCheckRunCompleted(message) ||
@@ -322,7 +322,9 @@ function getE2EProjectCleanupFailure(message: WebhookEvent) {
 	if (
 		checkRun?.app?.slug !== "github-actions" ||
 		checkRun.name !== "Cleanup Test Projects" ||
-		(checkRun.conclusion !== "failure" && checkRun.conclusion !== "timed_out")
+		(checkRun.conclusion !== "failure" &&
+			checkRun.conclusion !== "timed_out" &&
+			checkRun.conclusion !== "cancelled")
 	) {
 		return null;
 	}
@@ -337,7 +339,7 @@ function getE2EProjectCleanupFailure(message: WebhookEvent) {
 		return null;
 	}
 
-	return { jobUrl, timedOut: checkRun.conclusion === "timed_out" };
+	return { jobUrl, conclusion: checkRun.conclusion };
 }
 
 /**
@@ -922,11 +924,16 @@ export default {
 			}
 			const cleanupFailure = getE2EProjectCleanupFailure(body);
 			if (cleanupFailure) {
-				const { jobUrl, timedOut } = cleanupFailure;
+				const { jobUrl, conclusion } = cleanupFailure;
+				const titles = {
+					failure: "❌ *E2E Project Cleanup failed*",
+					timed_out: "⏱️ *E2E Project Cleanup timed out*",
+					cancelled: "⚠️ *E2E Project Cleanup cancelled (possibly timed out)*",
+				};
 				await sendMessage(
 					env.ALERTS_WEBHOOK,
 					{
-						text: `${timedOut ? "⏱️ *E2E Project Cleanup timed out*" : "❌ *E2E Project Cleanup failed*"}\n<${jobUrl}|View Cleanup Test Projects job>`,
+						text: `${titles[conclusion]}\n<${jobUrl}|View Cleanup Test Projects job>`,
 					},
 					"-e2e-project-cleanup-failure"
 				);

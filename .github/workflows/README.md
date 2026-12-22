@@ -144,7 +144,7 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
   - Runs every two hours and can be dispatched manually.
 - Actions
   - Deletes any Workers and Pages projects that were not properly cleaned up by the E2E tests.
-  - The DevProd Status Bot posts to ANT: Alerts when the cleanup job fails or times out.
+  - The DevProd Status Bot posts to ANT: Alerts when the cleanup job fails, times out, or is cancelled. GitHub Actions can report job timeouts as cancellations, so cancellation alerts do not claim a confirmed timeout.
 
 ### Refresh shard estimates (refresh-shard-estimates.yml)
 
