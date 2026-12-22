@@ -1,8 +1,9 @@
-import { lstat, mkdir, readdir, writeFile } from "node:fs/promises";
-import path, { dirname } from "node:path";
+import { lstat, mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 import {
 	COMPLIANCE_REGION_CONFIG_UNKNOWN,
 	FatalError,
+	removeDir,
 	UserError,
 } from "@cloudflare/workers-utils";
 import { NonZeroExitError, x } from "tinyexec";
@@ -16,6 +17,7 @@ import { requireAuth } from "./user";
 import { createBatches } from "./utils/create-batches";
 import { downloadWorkerConfig } from "./utils/download-worker-config";
 import { isWorkerNotFoundError } from "./utils/worker-not-found-error";
+import type { RawConfig } from "@cloudflare/workers-utils/config";
 import type { ReadableStream } from "node:stream/web";
 
 export const init = createCommand({
@@ -92,49 +94,85 @@ export const init = createCommand({
 
 		const creationDir = path.join(process.cwd(), args.fromDash);
 
-		const { modules, config } = await downloadWorker(accountId, args.fromDash);
-		try {
-			await mkdir(creationDir);
-		} catch (err) {
-			if (!(err instanceof Error && "code" in err && err.code === "EEXIST")) {
-				throw err;
-			}
-			if (
-				!(await lstat(creationDir)).isDirectory() ||
-				(await readdir(creationDir)).length > 0
-			) {
-				throw new UserError(
-					`Cannot download into ${creationDir}: the destination must be an empty directory or not exist.`,
-					{ telemetryMessage: "init from dash occupied destination" }
-				);
-			}
+		const { modules, directories, config } = await downloadWorker(
+			accountId,
+			args.fromDash
+		);
+
+		await mkdir(creationDir, { recursive: true });
+		if (!(await lstat(creationDir)).isDirectory()) {
+			throw new UserError("Choose a real directory for the Worker import.", {
+				telemetryMessage: "init from dash invalid destination",
+			});
 		}
-
-		await mkdir(path.join(creationDir, "src"));
-
-		config.main = `src/${config.main}`;
-		config.name = args.fromDash;
-
-		// writeFile in small batches (of 10) to not exhaust system file descriptors
-		for (const files of createBatches(modules, 10)) {
-			await Promise.all(
-				files.map(async (file) => {
-					const filepath = path.join(creationDir, `./src/${file.name}`);
-					const directory = dirname(filepath);
-
-					await mkdir(directory, { recursive: true });
-					await writeFile(filepath, file.stream() as ReadableStream, {
-						flag: "wx",
-					});
-				})
+		const configPath = path.join(creationDir, "wrangler.jsonc");
+		for (const configFile of [
+			"wrangler.jsonc",
+			"wrangler.json",
+			"wrangler.toml",
+		]) {
+			try {
+				await lstat(path.join(creationDir, configFile));
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+					continue;
+				}
+				throw error;
+			}
+			throw new UserError(
+				`The Worker import cannot proceed because ${configFile} already exists.`,
+				{
+					telemetryMessage: "init from dash config already exists",
+				}
 			);
 		}
+		const sourceDir = path.join(creationDir, "src");
+		try {
+			await mkdir(sourceDir);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+				throw new UserError("The Worker import requires a new src directory.", {
+					telemetryMessage: "init from dash source directory already exists",
+				});
+			}
+			throw error;
+		}
 
-		await writeFile(
-			path.join(creationDir, "wrangler.jsonc"),
-			JSON.stringify(config, null, 2),
-			{ flag: "wx" }
-		);
+		config.name = args.fromDash;
+
+		try {
+			for (const directory of directories) {
+				await mkdir(path.join(sourceDir, directory)).catch((error) => {
+					throw dashboardPathWriteError(error, directory);
+				});
+			}
+			// writeFile in small batches (of 10) to not exhaust system file descriptors
+			for (const files of createBatches([...modules], 10)) {
+				const results = await Promise.allSettled(
+					files.map(async ([relativePath, file]) => {
+						try {
+							await writeFile(
+								path.join(sourceDir, relativePath),
+								file.stream() as ReadableStream,
+								{ flag: "wx" }
+							);
+						} catch (error) {
+							throw dashboardPathWriteError(error, relativePath);
+						}
+					})
+				);
+				const failure = results.find((result) => result.status === "rejected");
+				if (failure) {
+					throw failure.reason;
+				}
+			}
+			await writeFile(configPath, JSON.stringify(config, null, 2), {
+				flag: "wx",
+			});
+		} catch (error) {
+			await removeDir(sourceDir);
+			throw error;
+		}
 	},
 });
 
@@ -200,7 +238,7 @@ async function importWithC3(workerName: string, yes: boolean) {
 }
 
 export async function downloadWorker(accountId: string, workerName: string) {
-	const { entrypoint, modules } = await fetchWorkerDefinitionFromDash(
+	const { entrypoint, parts } = await fetchWorkerDefinitionFromDash(
 		COMPLIANCE_REGION_CONFIG_UNKNOWN,
 		`/accounts/${accountId}/workers/scripts/${workerName}/content/v2`
 	);
@@ -221,8 +259,109 @@ export async function downloadWorker(accountId: string, workerName: string) {
 		);
 	}
 
-	return {
-		modules,
-		config,
-	};
+	return { ...planDashboardFiles(entrypoint, parts, config), config };
+}
+
+function dashboardPathConflict(relativePath: string) {
+	return new UserError(
+		`Conflicting Worker module paths at ${JSON.stringify(relativePath)}.`,
+		{ telemetryMessage: "init from dash conflicting module paths" }
+	);
+}
+
+function dashboardPathWriteError(error: unknown, relativePath: string) {
+	return (error as NodeJS.ErrnoException).code === "EEXIST"
+		? dashboardPathConflict(relativePath)
+		: error;
+}
+
+function dashboardModulePath(name: string): string {
+	const normalized = name.replace(/^\.\//, "");
+	if (
+		normalized
+			.split("/")
+			.some(
+				(segment) =>
+					!segment ||
+					/[<>:"\\|?*]/.test(segment) ||
+					Array.from(segment).some(
+						(character) => character.charCodeAt(0) < 32
+					) ||
+					/[. ]$/.test(segment) ||
+					/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(segment)
+			)
+	) {
+		throw new UserError(`Invalid Worker module path ${JSON.stringify(name)}.`, {
+			telemetryMessage: "init from dash invalid module path",
+		});
+	}
+	return normalized;
+}
+
+function planDashboardFiles(
+	entrypoint: string,
+	parts: { key?: string; file: File }[],
+	config: RawConfig
+) {
+	const partsByKey = Map.groupBy(parts, ({ key }) => key);
+	const bindingFiles = new Map<string, string>();
+	const modules = new Map<string, File>();
+	for (const field of ["wasm_modules", "text_blobs", "data_blobs"] as const) {
+		const mappedBindings: [string, string][] = [];
+		for (const [binding, key] of Object.entries(config[field] ?? {})) {
+			const candidates =
+				typeof key === "string" && key !== "" ? partsByKey.get(key) : undefined;
+			if (!candidates) {
+				logger.warn(
+					`Skipping ${field} binding ${JSON.stringify(binding)}: the download did not include its file. Add the binding and its file manually.`
+				);
+				continue;
+			}
+			if (candidates.length !== 1) {
+				throw new UserError(
+					`The download included multiple files for ${field} binding ${JSON.stringify(binding)}.`,
+					{ telemetryMessage: "init from dash ambiguous binding file" }
+				);
+			}
+			let name = bindingFiles.get(key);
+			if (name === undefined) {
+				name = `.wrangler-import/part-${bindingFiles.size + 1}`;
+				bindingFiles.set(key, name);
+			}
+			mappedBindings.push([binding, `src/${name}`]);
+		}
+		config[field] =
+			mappedBindings.length > 0
+				? Object.fromEntries(mappedBindings)
+				: undefined;
+	}
+
+	const directories = new Set<string>();
+	for (const { key, file } of parts) {
+		const bindingFile = key === undefined ? undefined : bindingFiles.get(key);
+		const name = bindingFile ?? dashboardModulePath(file.name);
+		const segments = name.split("/");
+		for (let count = 1; count < segments.length; count++) {
+			const prefix = segments.slice(0, count).join("/");
+			if (modules.has(prefix)) {
+				throw dashboardPathConflict(prefix);
+			}
+			directories.add(prefix);
+		}
+		if (modules.has(name) || directories.has(name)) {
+			throw dashboardPathConflict(name);
+		}
+		modules.set(name, file);
+	}
+	const main = dashboardModulePath(entrypoint);
+	if (!modules.has(main) || [...bindingFiles.values()].includes(main)) {
+		throw new UserError(
+			`Missing Worker entrypoint ${JSON.stringify(entrypoint)}.`,
+			{
+				telemetryMessage: "init from dash missing entrypoint",
+			}
+		);
+	}
+	config.main = `src/${main}`;
+	return { modules, directories };
 }

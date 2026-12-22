@@ -465,18 +465,6 @@ describe("init", () => {
 					},
 				],
 			},
-			wasm_modules: {
-				WASM_MODULE_ONE: "./some_wasm.wasm",
-				WASM_MODULE_TWO: "./more_wasm.wasm",
-			},
-			text_blobs: {
-				TEXT_BLOB_ONE: "./my-entire-app-depends-on-this.cfg",
-				TEXT_BLOB_TWO: "./the-entirety-of-human-knowledge.txt",
-			},
-			data_blobs: {
-				DATA_BLOB_ONE: "DATA_BLOB_ONE",
-				DATA_BLOB_TWO: "DATA_BLOB_TWO",
-			},
 			logfwdr: {
 				bindings: [
 					{
@@ -685,9 +673,7 @@ describe("init", () => {
 
 			await expect(
 				runWrangler(`init --from-dash ${project} --no-delegate-c3`)
-			).rejects.toThrow(
-				"the destination must be an empty directory or not exist"
-			);
+			).rejects.toThrow("wrangler.jsonc already exists");
 			expect(fs.readFileSync(path.join(project, "src/index.js"), "utf8")).toBe(
 				"local source"
 			);
@@ -897,24 +883,12 @@ describe("init", () => {
 					      }
 					    ]
 					  },
-					  "wasm_modules": {
-					    "WASM_MODULE_ONE": "./some_wasm.wasm",
-					    "WASM_MODULE_TWO": "./more_wasm.wasm"
-					  },
-					  "text_blobs": {
-					    "TEXT_BLOB_ONE": "./my-entire-app-depends-on-this.cfg",
-					    "TEXT_BLOB_TWO": "./the-entirety-of-human-knowledge.txt"
-					  },
 					  "d1_databases": [
 					    {
 					      "binding": "DB",
 					      "database_id": "40160e84-9fdb-4ce7-8578-23893cecc5a3"
 					    }
 					  ],
-					  "data_blobs": {
-					    "DATA_BLOB_ONE": "DATA_BLOB_ONE",
-					    "DATA_BLOB_TWO": "DATA_BLOB_TWO"
-					  },
 					  "unsafe": {
 					    "bindings": [
 					      {
@@ -1037,7 +1011,7 @@ describe("init", () => {
 			);
 			expect(config).toMatchObject({
 				...mockConfigExpected,
-				main: "index.js",
+				main: "src/index.js",
 				limits: {
 					cpu_ms: 75,
 				},
@@ -1058,7 +1032,7 @@ describe("init", () => {
 				);
 				expect(config).toMatchObject({
 					...mockConfigExpected,
-					main: "index.js",
+					main: "src/index.js",
 				});
 				// @ts-expect-error This property no longer exists
 				expect(config.usage_model).toBeUndefined();
@@ -1158,6 +1132,154 @@ describe("init", () => {
 					"isolinear-optical-chip/wrangler.jsonc": false,
 				},
 			});
+		});
+
+		it("attributes downloaded binding files by multipart key", async ({
+			expect,
+		}) => {
+			const content = new FormData();
+			content.set("index.js", "addEventListener('fetch', () => {});");
+			const blobs = [
+				{
+					type: "wasm_module",
+					field: "wasm_modules",
+					bytes: [0, 97, 115, 109, 1, 0, 0, 0],
+				},
+				{ type: "text_blob", field: "text_blobs", bytes: [104, 105] },
+				{ type: "data_blob", field: "data_blobs", bytes: [0, 255] },
+			] as const;
+			for (const { type, bytes } of blobs) {
+				content.set(
+					`part-${type}`,
+					new File([Uint8Array.from(bytes)], "payload")
+				);
+			}
+			worker = makeWorker({
+				main: "./index.js",
+				content,
+				bindings: [
+					...blobs.map(({ type }) => ({
+						type,
+						name: `binding-${type}`,
+						part: `part-${type}`,
+					})),
+					{ type: "text_blob", name: "MISSING", part: "payload" },
+				],
+			});
+
+			await runWrangler(
+				"init --from-dash isolinear-optical-chip --no-delegate-c3"
+			);
+
+			const project = "isolinear-optical-chip";
+			const config: RawConfig = JSON.parse(
+				fs.readFileSync(path.join(project, "wrangler.jsonc"), "utf8")
+			);
+			expect(config.main).toBe("src/index.js");
+			expect(config.text_blobs).not.toHaveProperty("MISSING");
+			expect(std.warn).toContain('Skipping text_blobs binding "MISSING"');
+			for (const { type, field, bytes } of blobs) {
+				const filename = config[field]?.[`binding-${type}`];
+				expect(filename).toMatch(/^src\/\.wrangler-import\/part-\d+$/);
+				expect(fs.readFileSync(path.join(project, filename ?? ""))).toEqual(
+					Buffer.from(bytes)
+				);
+			}
+		});
+
+		it.for(["/other.js", "folder\\other.js", "folder/../other.js"])(
+			"rejects invalid module names before writing an import (%s)",
+			async (name, { expect }) => {
+				const content = new FormData();
+				content.set("index.js", "export default {};");
+				content.set(name, "export default {};");
+				worker = makeWorker({ main: "index.js", content, bindings: [] });
+				await expect(
+					runWrangler(
+						"init --from-dash isolinear-optical-chip --no-delegate-c3"
+					)
+				).rejects.toThrow("Invalid Worker module path");
+				expect(fs.existsSync("isolinear-optical-chip")).toBe(false);
+			}
+		);
+
+		it("rejects ambiguous binding parts before writing an import", async ({
+			expect,
+		}) => {
+			const content = new FormData();
+			content.set("index.js", "addEventListener('fetch', () => {});");
+			content.append("message", new File(["one"], "one.txt"));
+			content.append("message", new File(["two"], "two.txt"));
+			worker = makeWorker({
+				main: "index.js",
+				content,
+				bindings: [{ type: "text_blob", name: "MESSAGE", part: "message" }],
+			});
+			await expect(
+				runWrangler("init --from-dash isolinear-optical-chip --no-delegate-c3")
+			).rejects.toThrow('multiple files for text_blobs binding "MESSAGE"');
+			expect(fs.existsSync("isolinear-optical-chip")).toBe(false);
+		});
+
+		it("does not write into a pre-existing src directory", async ({
+			expect,
+		}) => {
+			const sourceDir = "isolinear-optical-chip/src";
+			fs.mkdirSync(sourceDir, { recursive: true });
+			await expect(
+				runWrangler("init --from-dash isolinear-optical-chip --no-delegate-c3")
+			).rejects.toThrow("requires a new src directory");
+			expect(fs.readdirSync(sourceDir)).toEqual([]);
+		});
+
+		it.for(["wrangler.jsonc", "wrangler.json", "wrangler.toml"])(
+			"leaves the import untouched when %s already exists",
+			async (configFile, { expect }) => {
+				const project = "isolinear-optical-chip";
+				const configPath = path.join(project, configFile);
+				const existingConfig = '{"name":"existing-worker"}';
+				fs.mkdirSync(project);
+				fs.writeFileSync(configPath, existingConfig);
+
+				await expect(
+					runWrangler(`init --from-dash ${project} --no-delegate-c3`)
+				).rejects.toThrow(`${configFile} already exists`);
+				expect(fs.existsSync(path.join(project, "src"))).toBe(false);
+				expect(fs.readdirSync(project)).toEqual([configFile]);
+				expect(fs.readFileSync(configPath, "utf8")).toBe(existingConfig);
+			}
+		);
+
+		it("uses the destination filesystem's case matching for module paths", async ({
+			expect,
+		}) => {
+			const project = "isolinear-optical-chip";
+			fs.mkdirSync(project);
+			fs.mkdirSync(path.join(project, "probe"));
+			const caseInsensitive = fs.existsSync(path.join(project, "Probe"));
+			const content = new FormData();
+			for (const name of ["index.js", "lib/one.js", "Lib/two.js"]) {
+				content.set(name, new File([name], name));
+			}
+			worker = makeWorker({ main: "index.js", id: project, content });
+
+			const result = runWrangler(
+				`init --from-dash ${project} --no-delegate-c3`
+			);
+			const source = path.join(project, "src");
+			if (caseInsensitive) {
+				await expect(result).rejects.toThrow("Conflicting Worker module paths");
+				expect(fs.existsSync(source)).toBe(false);
+				expect(fs.existsSync(path.join(project, "wrangler.jsonc"))).toBe(false);
+			} else {
+				await result;
+				expect(fs.readFileSync(path.join(source, "lib/one.js"), "utf8")).toBe(
+					"lib/one.js"
+				);
+				expect(fs.readFileSync(path.join(source, "Lib/two.js"), "utf8")).toBe(
+					"Lib/two.js"
+				);
+			}
 		});
 
 		it("should download multi-module source scripts from dashboard", async () => {
