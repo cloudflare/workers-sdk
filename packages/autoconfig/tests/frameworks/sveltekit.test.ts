@@ -26,7 +26,7 @@ describe("SvelteKit", () => {
 			context: createMockContext(),
 		});
 
-		expect(result).toEqual({ buildTool: "vite", workerConfig: {} });
+		expect(result).toEqual({ buildTool: "vite", entrypoint: null });
 		expect(runCommand).toHaveBeenCalledWith(
 			[
 				"npx",

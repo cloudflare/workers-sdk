@@ -48,8 +48,9 @@ export class SvelteKit extends Framework {
 			return {
 				// The Cloudflare adapter builds with the Cloudflare Vite plugin
 				buildTool: "vite",
-				// The adapter sets the Worker's entrypoint and assets binding itself
-				workerConfig: {},
+				// The adapter sets the Worker's entrypoint itself, and rejects a Wrangler `main` for
+				// the build output of its earlier versions
+				entrypoint: null,
 			};
 		}
 
