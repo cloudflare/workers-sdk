@@ -12,7 +12,9 @@ concurrency:
 
 jobs:
   bonk:
-    if: github.event.sender.type != 'Bot' && (contains(github.event.comment.body, '/bonk') || contains(github.event.comment.body, '@ask-bonk'))
+    # Only comments that start with the command count, so comments that merely
+    # mention Bonk don't start a run.
+    if: github.event.sender.type != 'Bot' && (startsWith(github.event.comment.body, '/bonk') || startsWith(github.event.comment.body, '@ask-bonk'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -76,6 +78,7 @@ jobs:
           model: "cloudflare-ai-gateway/openai/gpt-5.6-terra"
           variant: "high"
           mentions: "/bonk,@ask-bonk"
+          forks: "false"
           permissions: write
           agent: bonk
           opencode_dev: true
