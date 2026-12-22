@@ -38,10 +38,18 @@ export const additionalModulesPlugin = createPlugin(
 					// Strip query params from the resolved path
 					const filePath = cleanUrl(resolved.id);
 
+					// Vite resolves the file behind a `?raw` or `?url` import while processing
+					// `addWatchFile` for HMR, so skip recording that lookup.
+					const isAssetWatchLookup =
+						source === filePath &&
+						importer !== undefined &&
+						cleanUrl(importer) === filePath &&
+						/[?&](?:raw|url)(?:[&#]|$)/.test(importer);
+
 					// Add the path to the additional module so that we can identify the module in the `hotUpdate` hook
 					// Entries are skipped: in dev, Vite resolves each environment's `input`, which defaults to the
 					// client's `index.html`, so recording it would restart the server whenever `index.html` changes.
-					if (!options.isEntry) {
+					if (!options.isEntry && !isAssetWatchLookup) {
 						additionalModulePaths.add(filePath);
 					}
 
