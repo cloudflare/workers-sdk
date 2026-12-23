@@ -866,37 +866,35 @@ describe("WorkerConfigSchema", () => {
 		const fetchTrigger = { type: "fetch", pattern: "example.com/*" } as const;
 
 		it.for([
-			["email without http", { email: true }, {}],
-			["http off and email off", { http: false, email: false }, {}],
+			["email without url", { email: true }, {}],
+			["url off and email off", { url: false, email: false }, {}],
 			[
-				"http and email on with a fetch trigger",
-				{ http: true, email: true },
+				"url and email on with a fetch trigger",
+				{ url: true, email: true },
 				{ triggers: [fetchTrigger] },
 			],
 			[
-				"email on without http and a non-fetch trigger",
+				"email on without url and a non-fetch trigger",
 				{ email: true },
 				{ triggers: [{ type: "scheduled", schedule: "* * * * *" }] },
 			],
 			[
-				"email on without http and empty domains",
+				"email on without url and empty domains",
 				{ email: true },
 				{ domains: [] },
 			],
 		] as const)("accepts %s", ([, workersDev, fields], { expect }) => {
-			const result = WorkerConfigSchema.parse({
-				...baseConfig,
-				...fields,
-				workersDev,
+			const result = CloudflareConfigSchema.parse({
+				worker: { ...baseConfig, ...fields, workersDev },
 			});
-			expect(result.workersDev).toEqual(workersDev);
-			expect(WorkerConfigSchema.parse(result)).toEqual(result);
+			expect(result.worker?.workersDev).toEqual(workersDev);
+			expect(CloudflareConfigSchema.parse(result)).toEqual(result);
 		});
 
-		it("rejects email on with http off", ({ expect }) => {
+		it("rejects email on with url off", ({ expect }) => {
 			const result = WorkerConfigSchema.safeParse({
 				...baseConfig,
-				workersDev: { http: false, email: true },
+				workersDev: { url: false, email: true },
 			});
 
 			expect(result.success).toBe(false);
@@ -904,7 +902,7 @@ describe("WorkerConfigSchema", () => {
 				expect.objectContaining({
 					path: ["workersDev", "email"],
 					message:
-						'"workersDev.email" can\'t be true when "workersDev.http" is false, because the workers.dev email address needs the workers.dev URL.',
+						'"workersDev.email" can\'t be true when "workersDev.url" is false, because the workers.dev email address needs the workers.dev URL.',
 				}),
 			]);
 		});
@@ -913,7 +911,7 @@ describe("WorkerConfigSchema", () => {
 			["a fetch trigger", { triggers: [fetchTrigger] }],
 			["a domain", { domains: ["example.com"] }],
 		] as const)(
-			"rejects email on without http when the Worker has %s",
+			"rejects email on without url when the Worker has %s",
 			([, fields], { expect }) => {
 				const worker = {
 					...baseConfig,
@@ -921,11 +919,8 @@ describe("WorkerConfigSchema", () => {
 					workersDev: { email: true },
 				};
 				const message =
-					'"workersDev.email" is true, but "workersDev.http" defaults to false because the Worker has fetch triggers or "domains". Set "workersDev.http" to true, because the workers.dev email address needs the workers.dev URL.';
+					'"workersDev.email" is true, but "workersDev.url" defaults to false because the Worker has fetch triggers or "domains". Set "workersDev.url" to true, because the workers.dev email address needs the workers.dev URL.';
 
-				expect(WorkerConfigSchema.safeParse(worker).error?.issues).toEqual([
-					expect.objectContaining({ path: ["workersDev"], message }),
-				]);
 				expect(
 					CloudflareConfigSchema.safeParse({ worker }).error?.issues
 				).toEqual([
@@ -934,8 +929,14 @@ describe("WorkerConfigSchema", () => {
 			}
 		);
 
+		it("keeps the exported WorkerConfigSchema free of refinements", ({
+			expect,
+		}) => {
+			expect(() => WorkerConfigSchema.pick({ name: true })).not.toThrow();
+		});
+
 		it.for([
-			["an unknown key", { http: true, mail: true }],
+			["an unknown key", { url: true, mail: true }],
 			["a non-boolean part", { email: 1 }],
 		] as const)("rejects %s", ([, workersDev], { expect }) => {
 			expect(

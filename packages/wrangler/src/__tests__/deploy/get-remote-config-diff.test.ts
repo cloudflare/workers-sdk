@@ -855,7 +855,7 @@ describe("getRemoteConfigsDiff", () => {
 			expect,
 		}) => {
 			const { diff, nonDestructive } = diffWorkersDev(
-				{ http: true, email: true },
+				{ url: true, email: true },
 				true
 			);
 
@@ -870,20 +870,20 @@ describe("getRemoteConfigsDiff", () => {
 			`);
 			expect(nonDestructive).toBe(false);
 			expect(getConfigPatch(diff)).toEqual({
-				workers_dev: { http: true, email: true },
+				workers_dev: { url: true, email: true },
 			});
 		});
 
 		it("should show a changed email as a destructive diff", ({ expect }) => {
 			const { diff, nonDestructive } = diffWorkersDev(
-				{ http: true, email: true },
+				{ url: true, email: true },
 				{ email: false }
 			);
 
 			assert(diff);
 			expect(nonDestructive).toBe(false);
 			expect(getConfigPatch(diff)).toEqual({
-				workers_dev: { http: true, email: true },
+				workers_dev: { url: true, email: true },
 			});
 		});
 
@@ -895,7 +895,7 @@ describe("getRemoteConfigsDiff", () => {
 				diff: null,
 				nonDestructive: true,
 			});
-			expect(diffWorkersDev(true, { http: true })).toEqual({
+			expect(diffWorkersDev(true, { url: true })).toEqual({
 				diff: null,
 				nonDestructive: true,
 			});
@@ -905,7 +905,7 @@ describe("getRemoteConfigsDiff", () => {
 			expect,
 		}) => {
 			const { diff, nonDestructive } = diffWorkersDev(true, {
-				http: true,
+				url: true,
 				email: true,
 			});
 
@@ -928,7 +928,7 @@ describe("getRemoteConfigsDiff", () => {
 				{ name: "my-worker-id", workers_dev: true, preview_urls: false },
 				{
 					name: "my-worker-id",
-					workers_dev: { http: true, email: true },
+					workers_dev: { url: true, email: true },
 					preview_urls: true,
 				} as unknown as Config
 			);
@@ -940,9 +940,9 @@ describe("getRemoteConfigsDiff", () => {
 		it("should write back the remote boolean when the remote has no email part", ({
 			expect,
 		}) => {
-			// A patch with `{ http: false }` would keep the local `email: true`, which is invalid
+			// A patch with `{ url: false }` would keep the local `email: true`, which is invalid
 			// without the workers.dev URL.
-			const { diff } = diffWorkersDev(false, { http: true, email: true });
+			const { diff } = diffWorkersDev(false, { url: true, email: true });
 
 			assert(diff);
 			expect(getConfigPatch(diff)).toEqual({ workers_dev: false });

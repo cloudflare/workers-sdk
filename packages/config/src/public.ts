@@ -157,5 +157,4 @@ export type {
 	Settings,
 	StandardContainerConfig,
 	WorkerConfig,
-	WorkersDevSettings,
 } from "./types";

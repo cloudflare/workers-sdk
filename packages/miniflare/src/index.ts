@@ -4350,7 +4350,6 @@ export type {
 	SendEmailBindingOptions,
 	VpcNetworkBinding,
 	VpcNetworkBindingOptions,
-	WorkersDevSettings,
 } from "@cloudflare/config";
 export type { AssetConfig, RouterConfig } from "@cloudflare/workers-shared";
 export type {

@@ -1470,7 +1470,7 @@ describe("normalizeAndValidateConfig()", () => {
 				      }
 				    ].
 				  - Expected exactly one of the following fields ["routes","route"].
-				  - Expected "workers_dev" to be a boolean or an object with optional boolean "http" and "email" fields but got "BAD".
+				  - Expected "workers_dev" to be a boolean or an object with optional boolean "url" and "email" fields but got "BAD".
 				  - Expected "build.command" to be of type string but got 1444.
 				  - Expected "build.cwd" to be of type string but got 1555.
 				  - Expected "build.watch_dir" to be of type string but got 1666.
@@ -1510,10 +1510,10 @@ describe("normalizeAndValidateConfig()", () => {
 				true,
 				false,
 				{},
-				{ http: true },
+				{ url: true },
 				{ email: true },
-				{ http: true, email: true },
-				{ http: false, email: false },
+				{ url: true, email: true },
+				{ url: false, email: false },
 			])("should accept workers_dev = %j", (workers_dev, { expect }) => {
 				const { config, diagnostics } = normalizeAndValidateConfig(
 					{ workers_dev },
@@ -1530,7 +1530,7 @@ describe("normalizeAndValidateConfig()", () => {
 			it("should error on parts that are not booleans", ({ expect }) => {
 				const { diagnostics } = normalizeAndValidateConfig(
 					{
-						workers_dev: { http: "yes", email: 1 },
+						workers_dev: { url: "yes", email: 1 },
 					} as unknown as RawConfig,
 					undefined,
 					undefined,
@@ -1539,7 +1539,7 @@ describe("normalizeAndValidateConfig()", () => {
 
 				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
 					"Processing wrangler configuration:
-					  - Expected "workers_dev.http" to be of type boolean but got "yes".
+					  - Expected "workers_dev.url" to be of type boolean but got "yes".
 					  - Expected "workers_dev.email" to be of type boolean but got 1."
 				`);
 			});
@@ -1554,7 +1554,7 @@ describe("normalizeAndValidateConfig()", () => {
 
 				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
 					"Processing wrangler configuration:
-					  - Expected "workers_dev" to be a boolean or an object with optional boolean "http" and "email" fields but got [true]."
+					  - Expected "workers_dev" to be a boolean or an object with optional boolean "url" and "email" fields but got [true]."
 				`);
 			});
 
@@ -1562,7 +1562,7 @@ describe("normalizeAndValidateConfig()", () => {
 				expect,
 			}) => {
 				const { diagnostics } = normalizeAndValidateConfig(
-					{ workers_dev: { http: false, email: true } },
+					{ workers_dev: { url: false, email: true } },
 					undefined,
 					undefined,
 					{ env: undefined }
@@ -1570,11 +1570,11 @@ describe("normalizeAndValidateConfig()", () => {
 
 				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
 					"Processing wrangler configuration:
-					  - "workers_dev.email" cannot be true when "workers_dev.http" is false. The workers.dev email address needs the workers.dev URL to be turned on."
+					  - "workers_dev.email" cannot be true when "workers_dev.url" is false. The workers.dev email address needs the workers.dev URL to be turned on."
 				`);
 			});
 
-			it("should leave an email address without http to the deploy when routes are configured", ({
+			it("should leave an email address without url to the deploy when routes are configured", ({
 				expect,
 			}) => {
 				// The URL default depends on the routes of the deployed environment, including
@@ -1597,7 +1597,7 @@ describe("normalizeAndValidateConfig()", () => {
 			it("should warn on unexpected parts", ({ expect }) => {
 				const { diagnostics } = normalizeAndValidateConfig(
 					{
-						workers_dev: { http: true, mail: true },
+						workers_dev: { url: true, mail: true },
 					} as unknown as RawConfig,
 					undefined,
 					undefined,
@@ -1617,7 +1617,7 @@ describe("normalizeAndValidateConfig()", () => {
 				const { config, diagnostics } = normalizeAndValidateConfig(
 					{
 						name: "my-worker",
-						workers_dev: { http: true, email: true },
+						workers_dev: { url: true, email: true },
 						env: { staging: {} },
 					},
 					undefined,
@@ -1625,7 +1625,7 @@ describe("normalizeAndValidateConfig()", () => {
 					{ env: "staging" }
 				);
 
-				expect(config.workers_dev).toEqual({ http: true, email: true });
+				expect(config.workers_dev).toEqual({ url: true, email: true });
 				expect(diagnostics.hasErrors()).toBe(false);
 			});
 
@@ -1635,7 +1635,7 @@ describe("normalizeAndValidateConfig()", () => {
 				const { config, diagnostics } = normalizeAndValidateConfig(
 					{
 						name: "my-worker",
-						workers_dev: { http: true, email: true },
+						workers_dev: { url: true, email: true },
 						env: { staging: { workers_dev: { email: false } } },
 					},
 					undefined,
@@ -13050,7 +13050,7 @@ describe("normalizeAndValidateConfig()", () => {
 				        777
 				      ].
 				    - Expected exactly one of the following fields ["routes","route"].
-				    - Expected "workers_dev" to be a boolean or an object with optional boolean "http" and "email" fields but got "BAD".
+				    - Expected "workers_dev" to be a boolean or an object with optional boolean "url" and "email" fields but got "BAD".
 				    - Expected "build.command" to be of type string but got 1444.
 				    - Expected "build.cwd" to be of type string but got 1555.
 				    - Expected "build.watch_dir" to be of type string but got 1666.

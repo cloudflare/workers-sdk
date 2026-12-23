@@ -9,11 +9,7 @@ describe("validateWorkersDevEmail", () => {
 		["the boolean form", true, ["example.com/*"]],
 		["email off", { email: false }, ["example.com/*"]],
 		["email on without routes", { email: true }, []],
-		[
-			"email on with the URL on",
-			{ http: true, email: true },
-			["example.com/*"],
-		],
+		["email on with the URL on", { url: true, email: true }, ["example.com/*"]],
 	] as const)("accepts %s", ([, workersDev, routes], { expect }) => {
 		expect(() =>
 			validateWorkersDevEmail(workersDev, [...routes], "workers_dev", "test")

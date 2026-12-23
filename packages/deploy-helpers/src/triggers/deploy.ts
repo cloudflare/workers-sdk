@@ -978,13 +978,13 @@ function formatWorkersDevEmailState(
 }
 
 /**
- * Returns the HTTP part of `workers_dev`, which is the whole value in its boolean form.
+ * Returns the URL part of `workers_dev`, which is the whole value in its boolean form.
  */
-export function getWorkersDevHttp(
+export function getWorkersDevUrl(
 	config_workers_dev: Config["workers_dev"]
 ): boolean | undefined {
 	return typeof config_workers_dev === "object"
-		? config_workers_dev.http
+		? config_workers_dev.url
 		: config_workers_dev;
 }
 
@@ -1023,7 +1023,7 @@ export function validateWorkersDevEmail(
 		return;
 	}
 	throw new UserError(
-		`"${workersDevConfigFieldName}.email" is true, but the workers.dev URL is off by default because this deployment has routes. The workers.dev email address needs the workers.dev URL: set "${workersDevConfigFieldName}.http" to true.`,
+		`"${workersDevConfigFieldName}.email" is true, but the workers.dev URL is off by default because this deployment has routes. The workers.dev email address needs the workers.dev URL: set "${workersDevConfigFieldName}.url" to true.`,
 		{ telemetryMessage }
 	);
 }
@@ -1039,8 +1039,7 @@ export function getSubdomainValues(
 	preview_urls?: boolean;
 } {
 	const defaultWorkersDev = routes.length === 0; // Default to true only if there aren't any routes defined.
-	const workers_dev =
-		getWorkersDevHttp(config_workers_dev) ?? defaultWorkersDev;
+	const workers_dev = getWorkersDevUrl(config_workers_dev) ?? defaultWorkersDev;
 	const defaultPreviewUrls = undefined; // Undefined lets the API compute the default.
 	const preview_urls = config_preview_urls ?? defaultPreviewUrls;
 	return {
@@ -1060,8 +1059,7 @@ export function getSubdomainValuesAPIMock(
 	preview_urls: boolean;
 } {
 	const defaultWorkersDev = routes.length === 0; // Default to true only if there aren't any routes defined.
-	const workers_dev =
-		getWorkersDevHttp(config_workers_dev) ?? defaultWorkersDev;
+	const workers_dev = getWorkersDevUrl(config_workers_dev) ?? defaultWorkersDev;
 	const defaultPreviewUrls = defaultWorkersDev; // Default to workers_dev status.
 	const preview_urls = config_preview_urls ?? defaultPreviewUrls;
 	return {
@@ -1102,16 +1100,16 @@ export function renderWorkersDevDefaultWarning(
 
 /**
  * Renders the warning shown when the default changes the workers.dev URL and `workers_dev` is an
- * object without `http`. It names only that part, because a boolean would remove the email part. It
+ * object without `url`. It names only that part, because a boolean would remove the email part. It
  * describes the change instead of an assignment, because the syntax depends on the config file.
  */
-function renderWorkersDevHttpDefaultWarning(
+function renderWorkersDevUrlDefaultWarning(
 	beforeEnabled: boolean,
 	wantEmail: boolean | undefined,
 	configFile: string,
 	workersDevConfigFieldName: string
 ): string {
-	const field = `${workersDevConfigFieldName}.http`;
+	const field = `${workersDevConfigFieldName}.url`;
 	return [
 		`Because '${field}' is not in your ${configFile}, it will be ${beforeEnabled ? "disabled" : "enabled"} for this deployment by default.`,
 		`To override this setting, you can ${beforeEnabled ? "enable" : "disable"} workers.dev by setting '${field}' to ${beforeEnabled} in your ${configFile}.${
@@ -1144,7 +1142,7 @@ export function renderWorkersDevEmailDefaultWarning(
 		`Because '${workersDevConfigFieldName}.email' is not in your ${configFile}, the workers.dev email address of this Worker will be reset to its default (off during the beta) for this deployment. It was turned ${state}, for example in the dashboard.`,
 		`To keep it ${state}, set '${workersDevConfigFieldName}.email' to ${storedEnabled} in your ${configFile}.${
 			storedEnabled && !workersDevEnabled
-				? ` The address also needs the workers.dev URL, so set '${workersDevConfigFieldName}.http' to true.`
+				? ` The address also needs the workers.dev URL, so set '${workersDevConfigFieldName}.url' to true.`
 				: ""
 		}`,
 	].join("\n");
@@ -1361,12 +1359,12 @@ async function subdomainDeploy(
 	// Warn about mismatching config and current values.
 	if (
 		!firstDeploy &&
-		getWorkersDevHttp(config.workers_dev) === undefined &&
+		getWorkersDevUrl(config.workers_dev) === undefined &&
 		after.enabled !== before.enabled
 	) {
 		logger.warn(
 			typeof config.workers_dev === "object"
-				? renderWorkersDevHttpDefaultWarning(
+				? renderWorkersDevUrlDefaultWarning(
 						before.enabled,
 						wantEmail,
 						displayConfigFileName,

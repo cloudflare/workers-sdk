@@ -143,8 +143,8 @@ describe("deploy", () => {
 			},
 			// workers_dev object form
 			{
-				name: "workers_dev={ http: false }, routes empty",
-				config_workers_dev: { http: false },
+				name: "workers_dev={ url: false }, routes empty",
+				config_workers_dev: { url: false },
 				config_preview_urls: false,
 				config_routes: [],
 				expected: {
@@ -1814,7 +1814,7 @@ See https://developers.cloudflare.com/workers/platform/compatibility-dates for m
 		it("should send email_enabled and print the address when it receives mail", async ({
 			expect,
 		}) => {
-			setUpDeploy({ http: true, email: true });
+			setUpDeploy({ url: true, email: true });
 			const bodies = mockSubdomainPosts({
 				result: {
 					enabled: true,
@@ -1839,7 +1839,7 @@ See https://developers.cloudflare.com/workers/platform/compatibility-dates for m
 		it("should send email_enabled false when email is off", async ({
 			expect,
 		}) => {
-			setUpDeploy({ http: true, email: false });
+			setUpDeploy({ url: true, email: false });
 			const bodies = mockSubdomainPosts({
 				result: {
 					enabled: true,
@@ -1864,7 +1864,7 @@ See https://developers.cloudflare.com/workers/platform/compatibility-dates for m
 		};
 		it.for([
 			["the boolean form", true, unsetEmail],
-			["an object without email", { http: true }, unsetEmail],
+			["an object without email", { url: true }, unsetEmail],
 			["an API without the email part", true, {}],
 		] as const)(
 			"should send one request without email_enabled for %s",
@@ -1925,7 +1925,7 @@ See https://developers.cloudflare.com/workers/platform/compatibility-dates for m
 		it("should warn and reset an email setting that is off when the config does not set it", async ({
 			expect,
 		}) => {
-			setUpDeploy({ http: true });
+			setUpDeploy({ url: true });
 			const bodies = mockSubdomainPosts(
 				{
 					result: {
@@ -1997,7 +1997,7 @@ See https://developers.cloudflare.com/workers/platform/compatibility-dates for m
 				"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mBecause 'workers_dev.email' is not in your wrangler.toml, the workers.dev email address of this Worker will be reset to its default (off during the beta) for this deployment. It was turned on, for example in the dashboard.[0m
 
 				  To keep it on, set 'workers_dev.email' to true in your wrangler.toml. The address also needs the
-				  workers.dev URL, so set 'workers_dev.http' to true.
+				  workers.dev URL, so set 'workers_dev.url' to true.
 
 				"
 			`);
@@ -2010,7 +2010,7 @@ See https://developers.cloudflare.com/workers/platform/compatibility-dates for m
 				" The workers.dev email address needs the workers.dev URL, so also set 'workers_dev.email' to false.",
 			],
 		] as const)(
-			"should name the http part when %j turns the workers.dev URL on by default",
+			"should name the url part when %j turns the workers.dev URL on by default",
 			async ([workers_dev, emailAdvice], { expect }) => {
 				writeWranglerConfig({ workers_dev });
 				writeWorkerSource();
@@ -2025,10 +2025,10 @@ See https://developers.cloudflare.com/workers/platform/compatibility-dates for m
 
 				const warning = std.warn.replace(/\s+/g, " ");
 				expect(warning).toContain(
-					"Because 'workers_dev.http' is not in your wrangler.toml, it will be enabled for this deployment by default."
+					"Because 'workers_dev.url' is not in your wrangler.toml, it will be enabled for this deployment by default."
 				);
 				expect(warning).toContain(
-					`To override this setting, you can disable workers.dev by setting 'workers_dev.http' to false in your wrangler.toml.${emailAdvice} `
+					`To override this setting, you can disable workers.dev by setting 'workers_dev.url' to false in your wrangler.toml.${emailAdvice} `
 				);
 			}
 		);
@@ -2050,7 +2050,7 @@ See https://developers.cloudflare.com/workers/platform/compatibility-dates for m
 		] as const)(
 			"should print the address as off when email is on and the API gives the reason %s",
 			async ([reason, line], { expect }) => {
-				setUpDeploy({ http: true, email: true });
+				setUpDeploy({ url: true, email: true });
 				mockSubdomainPosts({
 					result: {
 						enabled: true,
@@ -2087,7 +2087,7 @@ See https://developers.cloudflare.com/workers/platform/compatibility-dates for m
 				await expect(
 					runWrangler(`deploy ./index${args}`)
 				).rejects.toThrowErrorMatchingInlineSnapshot(
-					`[Error: "workers_dev.email" is true, but the workers.dev URL is off by default because this deployment has routes. The workers.dev email address needs the workers.dev URL: set "workers_dev.http" to true.]`
+					`[Error: "workers_dev.email" is true, but the workers.dev URL is off by default because this deployment has routes. The workers.dev email address needs the workers.dev URL: set "workers_dev.url" to true.]`
 				);
 			}
 		);
@@ -2095,7 +2095,7 @@ See https://developers.cloudflare.com/workers/platform/compatibility-dates for m
 		it("should deploy without the email part when the account can't use the address", async ({
 			expect,
 		}) => {
-			setUpDeploy({ http: true, email: true });
+			setUpDeploy({ url: true, email: true });
 			const bodies = mockSubdomainPosts(
 				{
 					status: 401,
@@ -2136,7 +2136,7 @@ See https://developers.cloudflare.com/workers/platform/compatibility-dates for m
 		it("should not warn when the API does not return the email part", async ({
 			expect,
 		}) => {
-			setUpDeploy({ http: true, email: false });
+			setUpDeploy({ url: true, email: false });
 			const bodies = mockSubdomainPosts({
 				result: { enabled: true, previews_enabled: false },
 			});
@@ -2149,7 +2149,7 @@ See https://developers.cloudflare.com/workers/platform/compatibility-dates for m
 		});
 
 		it("should still fail on other subdomain errors", async ({ expect }) => {
-			setUpDeploy({ http: true, email: true });
+			setUpDeploy({ url: true, email: true });
 			mockSubdomainPosts({
 				status: 400,
 				result: null,

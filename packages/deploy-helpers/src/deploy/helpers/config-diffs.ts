@@ -2,7 +2,7 @@ import assert from "node:assert";
 import {
 	getSubdomainValuesAPIMock,
 	getWorkersDevEmail,
-	getWorkersDevHttp,
+	getWorkersDevUrl,
 } from "../../triggers/deploy";
 import {
 	diffJsonObjects,
@@ -156,7 +156,7 @@ export function getRemoteConfigDiff(
  * lacks shows as an addition, and a remote email that the deploy would reset shows as a removal.
  *
  * @param remoteConfig The normalized remote config (updated side-effectfully)
- * @param localConfig The normalized local config, whose `workers_dev` is the resolved HTTP part (updated side-effectfully)
+ * @param localConfig The normalized local config, whose `workers_dev` is the resolved URL part (updated side-effectfully)
  * @param localEmail The email part of the local `workers_dev`
  */
 function alignWorkersDevForms(
@@ -168,14 +168,14 @@ function alignWorkersDevForms(
 	if (remoteEmail === undefined && localEmail === undefined) {
 		return;
 	}
-	const remoteHttp = getWorkersDevHttp(remoteConfig.workers_dev);
-	const localHttp = getWorkersDevHttp(localConfig.workers_dev);
+	const remoteUrl = getWorkersDevUrl(remoteConfig.workers_dev);
+	const localUrl = getWorkersDevUrl(localConfig.workers_dev);
 	remoteConfig.workers_dev = {
-		http: remoteHttp,
+		url: remoteUrl,
 		...(remoteEmail !== undefined && { email: remoteEmail }),
 	};
 	localConfig.workers_dev = {
-		http: localHttp,
+		url: localUrl,
 		...(localEmail !== undefined && { email: localEmail }),
 	};
 }

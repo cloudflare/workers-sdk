@@ -39,10 +39,10 @@ describe("convertToWranglerConfig", () => {
 			expect,
 		}) => {
 			const result = convertToWranglerConfig({
-				worker: { ...baseWorker, workersDev: { http: true, email: true } },
+				worker: { ...baseWorker, workersDev: { url: true, email: true } },
 				containers: [],
 			});
-			expect(result.workers_dev).toEqual({ http: true, email: true });
+			expect(result.workers_dev).toEqual({ url: true, email: true });
 		});
 
 		it("passes placement through unchanged", ({ expect }) => {

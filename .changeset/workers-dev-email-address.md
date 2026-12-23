@@ -3,12 +3,11 @@
 "wrangler": minor
 "@cloudflare/workers-utils": minor
 "@cloudflare/deploy-helpers": minor
-"miniflare": patch
 ---
 
 Add the workers.dev email address of a Worker to `workersDev` and `workers_dev` (beta)
 
-`workersDev` in `cloudflare.config.ts` now also accepts an object that sets the workers.dev URL (`http`) and the workers.dev email address (`email`) separately. A Worker that exports an `email()` handler and has `email` turned on receives mail at `<worker-name>@<your-subdomain>.workers.dev`. This is a beta feature, and your account must be in the beta.
+`workersDev` in `cloudflare.config.ts` now also accepts an object that sets the workers.dev URL (`url`) and the workers.dev email address (`email`) separately. A Worker that exports an `email()` handler and has `email` turned on receives mail at `<worker-name>@<your-subdomain>.workers.dev`. This is a beta feature, and your account must be in the beta.
 
 ```ts
 import { defineConfig } from "cf/config";
@@ -19,7 +18,7 @@ export default defineConfig({
 		name: "my-worker",
 		compatibilityDate: "2026-12-01",
 		entrypoint,
-		workersDev: { http: true, email: true },
+		workersDev: { url: true, email: true },
 	},
 });
 ```
@@ -28,7 +27,7 @@ In Wrangler, `workers_dev` accepts the same object:
 
 ```jsonc
 {
-	"workers_dev": { "http": true, "email": true },
+	"workers_dev": { "url": true, "email": true },
 }
 ```
 

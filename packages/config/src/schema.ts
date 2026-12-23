@@ -6,7 +6,7 @@ import type {
 	SendEmailBinding,
 	VpcNetworkBinding,
 } from "./bindings";
-import type { Settings, WorkersDevSettings } from "./types";
+import type { Settings } from "./types";
 import type { ContainerConfig, WorkerConfig } from "./types";
 
 const RemoteBindingDevSchema = z.strictObject({
@@ -976,16 +976,22 @@ const WorkersDevSchema = z.union([
 	z.boolean(),
 	z
 		.strictObject({
-			http: z.boolean().optional(),
+			url: z.boolean().optional(),
 			email: z.boolean().optional(),
 		})
 		.refine(
-			(value): value is WorkersDevSettings =>
-				value.http !== false || value.email !== true,
+			// Written out, not as `WorkersDev`: that type is not exported, and packages that
+			// derive types from this schema could not name it. The drift check compares them.
+			(
+				value
+			): value is
+				| { url?: true; email?: boolean }
+				| { url?: boolean; email?: false } =>
+				value.url !== false || value.email !== true,
 			{
 				path: ["email"],
 				message:
-					'"workersDev.email" can\'t be true when "workersDev.http" is false, because the workers.dev email address needs the workers.dev URL.',
+					'"workersDev.email" can\'t be true when "workersDev.url" is false, because the workers.dev email address needs the workers.dev URL.',
 			}
 		),
 ]);
@@ -1047,7 +1053,7 @@ function misplacedFieldError(
  */
 export const WorkerConfigSchema = BaseWorkerSchema.extend({
 	entrypoint: z.string().optional(),
-}).superRefine(validateWorkerRelationships);
+});
 
 export type ParsedWorkerConfig = z.output<typeof WorkerConfigSchema>;
 
@@ -1067,7 +1073,10 @@ export type ParsedSettings = z.output<typeof SettingsSchema>;
  *
  * The workers.dev email address needs the workers.dev URL. The URL defaults to
  * off when the Worker has fetch triggers or `domains`, so `email` can only be
- * on without `http` when the Worker has neither.
+ * on without `url` when the Worker has neither.
+ *
+ * This is not on the exported `WorkerConfigSchema`, because zod does not allow
+ * `.pick()`, `.omit()` or `.partial()` on an object schema with a refinement.
  */
 function validateWorkerRelationships(
 	worker: Pick<
@@ -1080,7 +1089,7 @@ function validateWorkerRelationships(
 	if (
 		typeof workersDev !== "object" ||
 		workersDev.email !== true ||
-		workersDev.http !== undefined
+		workersDev.url !== undefined
 	) {
 		return;
 	}
@@ -1092,7 +1101,7 @@ function validateWorkerRelationships(
 			code: "custom",
 			path: ["workersDev"],
 			message:
-				'"workersDev.email" is true, but "workersDev.http" defaults to false because the Worker has fetch triggers or "domains". Set "workersDev.http" to true, because the workers.dev email address needs the workers.dev URL.',
+				'"workersDev.email" is true, but "workersDev.url" defaults to false because the Worker has fetch triggers or "domains". Set "workersDev.url" to true, because the workers.dev email address needs the workers.dev URL.',
 		});
 	}
 }
@@ -1306,7 +1315,7 @@ void _assertSchemaMatchesWorkerConfig;
 
 /**
  * Drift checks between the schema and the public `workersDev` type. The schema
- * input is broader, so that it can report `email` on with `http` off with a
+ * input is broader, so that it can report `email` on with `url` off with a
  * message that states the rule. The parsed output matches the public type.
  */
 type _AssertSchemaWorkersDevMatchesWorkerConfig = [

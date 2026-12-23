@@ -78,7 +78,7 @@ describe("triggers deploy", () => {
 		await expect(
 			runWrangler("triggers deploy --dry-run --route example.com/*")
 		).rejects.toThrowErrorMatchingInlineSnapshot(
-			`[Error: "workers_dev.email" is true, but the workers.dev URL is off by default because this deployment has routes. The workers.dev email address needs the workers.dev URL: set "workers_dev.http" to true.]`
+			`[Error: "workers_dev.email" is true, but the workers.dev URL is off by default because this deployment has routes. The workers.dev email address needs the workers.dev URL: set "workers_dev.url" to true.]`
 		);
 	});
 

@@ -84,22 +84,22 @@ export interface CustomDomain {
  * The [`workers.dev`](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)
  * settings of a Worker, set separately. A setting that is not set gets its
  * default. The email address needs the workers.dev URL, so `email` can't be
- * `true` when `http` is `false`.
+ * `true` when `url` is `false`.
  */
-export type WorkersDevSettings =
+export type WorkersDev =
 	| {
 			/**
 			 * Whether the Worker is served on its workers.dev URL,
 			 * `<name>.<subdomain>.workers.dev`. Defaults to `true` when the Worker
 			 * has no fetch triggers or `domains`, and `false` otherwise.
 			 */
-			http?: true;
+			url?: true;
 			/**
 			 * Whether a Worker that exports an `email()` handler receives mail at
 			 * `<name>@<subdomain>.workers.dev`. This is a beta feature, and the
 			 * account must be in the beta. It is off by default during the beta. It
 			 * needs the workers.dev URL, so a Worker that has fetch triggers or
-			 * `domains` must also set `http` to `true`.
+			 * `domains` must also set `url` to `true`.
 			 */
 			email?: boolean;
 	  }
@@ -109,11 +109,11 @@ export type WorkersDevSettings =
 			 * `<name>.<subdomain>.workers.dev`. Defaults to `true` when the Worker
 			 * has no fetch triggers or `domains`, and `false` otherwise.
 			 */
-			http?: boolean;
+			url?: boolean;
 			/**
 			 * Whether a Worker that exports an `email()` handler receives mail at
 			 * `<name>@<subdomain>.workers.dev`. It needs the workers.dev URL, so it
-			 * can't be `true` when `http` is `false`.
+			 * can't be `true` when `url` is `false`.
 			 */
 			email?: false;
 	  };
@@ -820,15 +820,15 @@ export interface WorkerConfig {
 	 * URL, `<name>.<subdomain>.workers.dev`. Defaults to `true` when the Worker
 	 * has no fetch triggers or `domains`, and `false` otherwise.
 	 *
-	 * Set it to an object to set the workers.dev URL (`http`) and the
+	 * Set it to an object to set the workers.dev URL (`url`) and the
 	 * workers.dev email address (`email`) separately.
 	 *
 	 * @example
 	 * ```ts
-	 * workersDev: { http: true, email: true }
+	 * workersDev: { url: true, email: true }
 	 * ```
 	 */
-	workersDev?: boolean | WorkersDevSettings;
+	workersDev?: boolean | WorkersDev;
 
 	/**
 	 * Whether [Version URLs](https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/),

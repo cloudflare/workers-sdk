@@ -73,12 +73,12 @@ describe("constructWranglerConfig", () => {
 		{
 			enabled: true,
 			email_enabled: true,
-			expected: { http: true, email: true },
+			expected: { url: true, email: true },
 		},
 		{
 			enabled: false,
 			email_enabled: false,
-			expected: { http: false, email: false },
+			expected: { url: false, email: false },
 		},
 		// The config can't express the address on with the URL off.
 		{ enabled: false, email_enabled: true, expected: false },

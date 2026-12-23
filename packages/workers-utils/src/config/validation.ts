@@ -3109,8 +3109,8 @@ const validateUnsafeSettings =
 	};
 
 /**
- * Check that `workers_dev` is a boolean, or an object whose optional `http` and `email` parts are
- * booleans. `email` can't be on while `http` is off. Other keys cause a warning.
+ * Check that `workers_dev` is a boolean, or an object whose optional `url` and `email` parts are
+ * booleans. `email` can't be on while `url` is off. Other keys cause a warning.
  */
 const validateWorkersDev: ValidatorFn = (diagnostics, field, value) => {
 	if (value === undefined || typeof value === "boolean") {
@@ -3118,32 +3118,32 @@ const validateWorkersDev: ValidatorFn = (diagnostics, field, value) => {
 	}
 	if (typeof value !== "object" || value === null || Array.isArray(value)) {
 		diagnostics.errors.push(
-			`Expected "${field}" to be a boolean or an object with optional boolean "http" and "email" fields but got ${JSON.stringify(
+			`Expected "${field}" to be a boolean or an object with optional boolean "url" and "email" fields but got ${JSON.stringify(
 				value
 			)}.`
 		);
 		return false;
 	}
 
-	const { http, email } = value as WorkersDevSettings;
+	const { url, email } = value as WorkersDevSettings;
 	let isValid = true;
 	isValid =
-		validateOptionalProperty(diagnostics, field, "http", http, "boolean") &&
+		validateOptionalProperty(diagnostics, field, "url", url, "boolean") &&
 		isValid;
 	isValid =
 		validateOptionalProperty(diagnostics, field, "email", email, "boolean") &&
 		isValid;
 
 	// The email address is reached through the workers.dev route, so it needs the URL.
-	if (http === false && email === true) {
+	if (url === false && email === true) {
 		diagnostics.errors.push(
-			`"${field}.email" cannot be true when "${field}.http" is false. The workers.dev email address needs the workers.dev URL to be turned on.`
+			`"${field}.email" cannot be true when "${field}.url" is false. The workers.dev email address needs the workers.dev URL to be turned on.`
 		);
 		isValid = false;
 	}
 
 	validateAdditionalProperties(diagnostics, field, Object.keys(value), [
-		"http",
+		"url",
 		"email",
 	]);
 

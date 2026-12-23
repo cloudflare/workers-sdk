@@ -271,7 +271,7 @@ describe("deploy", () => {
 				`);
 				expect(
 					JSON.parse(fs.readFileSync("./wrangler.json", "utf-8")).workers_dev
-				).toEqual({ http: true, email: true });
+				).toEqual({ url: true, email: true });
 			});
 		});
 

@@ -512,7 +512,7 @@ describe("experimental_patchConfig()", () => {
 
 			const result = experimental_patchConfig(
 				path,
-				{ workers_dev: { http: true, email: true } },
+				{ workers_dev: { url: true, email: true } },
 				false
 			);
 
@@ -520,7 +520,7 @@ describe("experimental_patchConfig()", () => {
 				configType === "toml" ? TOML.parse(result) : JSON.parse(result);
 			expect(parsed).toMatchObject({
 				name: "test-name",
-				workers_dev: { http: true, email: true },
+				workers_dev: { url: true, email: true },
 			});
 		}
 	);
@@ -535,12 +535,12 @@ describe("experimental_patchConfig()", () => {
 
 		const result = experimental_patchConfig(
 			"./wrangler.json",
-			{ env: { staging: { workers_dev: { http: false, email: false } } } },
+			{ env: { staging: { workers_dev: { url: false, email: false } } } },
 			false
 		);
 
 		expect(JSON.parse(result)).toMatchObject({
-			env: { staging: { workers_dev: { http: false, email: false } } },
+			env: { staging: { workers_dev: { url: false, email: false } } },
 		});
 	});
 

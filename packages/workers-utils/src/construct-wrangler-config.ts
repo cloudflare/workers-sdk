@@ -65,7 +65,7 @@ function constructWorkersDev(
 	if (typeof email_enabled !== "boolean" || (!enabled && email_enabled)) {
 		return enabled;
 	}
-	return { http: enabled, email: email_enabled };
+	return { url: enabled, email: email_enabled };
 }
 
 /**
