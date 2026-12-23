@@ -178,7 +178,10 @@ function resolveRPCPath(instance: object, path: string[]): ResolvedRPCPath {
 	let inStub = false;
 	for (const key of path.slice(0, -1)) {
 		const next = getRPCMember(parent, key, access);
-		if (!isObject(next)) {
+		if (
+			next === null ||
+			(typeof next !== "object" && typeof next !== "function")
+		) {
 			throwRPCMemberNotImplemented(key);
 		}
 		if (Object.getPrototypeOf(next) === Object.prototype) {
@@ -244,12 +247,6 @@ function getRPCMember(
 function throwRPCMemberNotImplemented(key: string): never {
 	throw new TypeError(
 		`The RPC receiver does not implement the method ${JSON.stringify(key)}.`
-	);
-}
-
-function isObject(value: unknown): value is object {
-	return (
-		(typeof value === "object" && value !== null) || typeof value === "function"
 	);
 }
 
