@@ -1,4 +1,4 @@
-import { exec } from "node:child_process";
+import { exec, execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -9,6 +9,7 @@ import { version } from "../package.json";
 import { test, vitestConfig } from "./helpers";
 
 const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 test(
 	"disk snapshots",
@@ -268,8 +269,7 @@ test.skipIf(process.platform === "win32")(
 			`,
 			"test/repro.test.ts": testFile,
 		});
-		const env = { ...process.env, CI: undefined, GITHUB_ACTIONS: undefined };
-		await execAsync("pnpm install", { cwd: tmpPath, env });
+		await execAsync("pnpm install", { cwd: tmpPath });
 		const installed = JSON.parse(
 			await fs.readFile(
 				path.join(tmpPath, "node_modules/vitest/package.json"),
@@ -279,11 +279,11 @@ test.skipIf(process.platform === "win32")(
 		expect(installed.version).toBe(SPLIT_SOURCE_MAP_VITEST_VERSION);
 
 		const runVitest = async (flags: string) => {
-			// eslint-disable-next-line workers-sdk/no-unsafe-command-execution -- test helper
-			const result = await execAsync(`pnpm exec vitest run ${flags}`, {
-				cwd: tmpPath,
-				env,
-			}).catch(
+			const result = await execFileAsync(
+				"pnpm",
+				["exec", "vitest", "run", ...(flags ? [flags] : [])],
+				{ cwd: tmpPath }
+			).catch(
 				(error: { stdout: string; stderr: string; code: number }) => error
 			);
 			return {
