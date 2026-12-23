@@ -78,6 +78,25 @@ declare module "cloudflare:test" {
 			name: string,
 			options?: { props?: unknown }
 		): Fetcher<T>;
+		/**
+		 * Returns a stub for one of the Worker's Durable Objects. The Worker's own
+		 * binding to the class reaches the same object. Each `CreatedWorker` has
+		 * its own Durable Objects, deleted when it's disposed.
+		 */
+		durableObject<T extends Rpc.DurableObjectBranded | undefined = undefined>(
+			className: string,
+			name: string
+		): Fetcher<T>;
+		/**
+		 * Shuts down a Durable Object, keeping its storage. Get a new stub with
+		 * `durableObject()`: the next call runs its constructor again.
+		 */
+		restartDurableObject(className: string, name: string): void;
+		/**
+		 * Runs a Durable Object's scheduled alarm now. Returns whether one was
+		 * scheduled.
+		 */
+		runDurableObjectAlarm(className: string, name: string): Promise<boolean>;
 	}
 
 	/**

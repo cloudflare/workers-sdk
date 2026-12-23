@@ -84,6 +84,7 @@ export default defineConfig(async () => {
 			...commonOptions,
 			entry: [
 				path.join(pkgRoot, "src", "worker", "index.ts"),
+				path.join(pkgRoot, "src", "worker", "loaded-worker.ts"),
 				...libPaths.filter((libPath) => /\.m?ts$/.test(libPath)),
 			],
 			outDir: path.join(pkgRoot, "dist", "worker"),

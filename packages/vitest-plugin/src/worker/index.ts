@@ -5,8 +5,13 @@ import * as vm from "node:vm";
 import defines from "__VITEST_POOL_WORKERS_DEFINES";
 import {
 	createWorkerEntrypointWrapper,
+	callFacet,
+	fetchFacet,
 	maybeHandleRunRequest,
 	registerHandlerAndGlobalWaitUntil,
+	registerRunnerState,
+	runDueFacetAlarms,
+	setFacetAlarm,
 	runInRunnerObject,
 } from "cloudflare:test-internal";
 import { DurableObject } from "cloudflare:workers";
@@ -260,6 +265,7 @@ export class __VITEST_POOL_WORKERS_RUNNER_DURABLE_OBJECT__ extends DurableObject
 
 	constructor(_state: DurableObjectState, doEnv: Cloudflare.Env) {
 		super(_state, doEnv);
+		registerRunnerState(_state);
 		this.vitestMajorVersion = Number(
 			doEnv.__VITEST_POOL_WORKERS_VITEST_MAJOR_VERSION
 		);
@@ -578,12 +584,49 @@ export class __VITEST_POOL_WORKERS_RUNNER_DURABLE_OBJECT__ extends DurableObject
 
 		return this.handleVitestRunRequest(request);
 	}
+
+	// The runner hosts the Durable Objects of Workers loaded by `createWorker()`
+	// as facets. These methods serve the stand-ins in those Workers' `env`.
+	__vitestCallFacet(
+		workerId: string,
+		className: string,
+		name: string,
+		method: string,
+		args: unknown[]
+	): Promise<unknown> {
+		return callFacet(this.ctx, workerId, className, name, method, args);
+	}
+
+	__vitestFetchFacet(
+		workerId: string,
+		className: string,
+		name: string,
+		request: Request
+	): Promise<Response> {
+		return fetchFacet(this.ctx, workerId, className, name, request);
+	}
+
+	__vitestSetFacetAlarm(
+		workerId: string,
+		className: string,
+		name: string,
+		time: number | null
+	): Promise<void> {
+		return setFacetAlarm(this.ctx, workerId, className, name, time);
+	}
+
+	async alarm(): Promise<void> {
+		await runDueFacetAlarms(this.ctx);
+	}
 }
 
 export default createWorkerEntrypointWrapper("default");
 
-// Receives outbound requests from Workers loaded by `createWorker()`
-export { __VITEST_POOL_WORKERS_CREATE_WORKER_OUTBOUND } from "cloudflare:test-internal";
+// Receive outbound requests and binding calls from Workers loaded by `createWorker()`
+export {
+	__VITEST_POOL_WORKERS_CREATE_WORKER_BRIDGE,
+	__VITEST_POOL_WORKERS_CREATE_WORKER_OUTBOUND,
+} from "cloudflare:test-internal";
 
 // Re-export user export wrappers
 export * from "__VITEST_POOL_WORKERS_USER_OBJECT";

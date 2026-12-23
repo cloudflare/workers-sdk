@@ -3,12 +3,17 @@ import { env } from "./env";
 
 type OutboundHandler = (request: Request) => Response | Promise<Response>;
 
+type StandIn =
+	| { type: "durable-object"; className: string }
+	| { type: "workflow" };
+
 interface CreateWorkerSource {
 	mainModule: string;
 	modules: Record<string, string>;
 	compatibilityDate: string | undefined;
 	compatibilityFlags: string[];
 	passthroughBindings: string[];
+	standIns: Record<string, StandIn>;
 }
 
 interface CreateWorkerOptions {
@@ -36,6 +41,39 @@ interface ExtraHandlersFetcher {
 	): Promise<unknown>;
 }
 
+/** The method a loaded Worker's Durable Object classes gain for alarms. */
+interface AlarmTarget {
+	__vitestRunAlarm(scheduledTime: number): Promise<void>;
+}
+
+// Must match `MARKER` in `loaded-worker.ts`
+const MARKER = "__VITEST_POOL_WORKERS_CREATE_WORKER";
+
+// Tests run inside the runner Durable Object, which hosts the Durable Objects
+// of loaded Workers as facets, so tests can hold their stubs directly.
+let runnerState: DurableObjectState | undefined;
+
+/**
+ * Records the runner Durable Object's state, which hosts facets.
+ *
+ * @param state The runner Durable Object's state.
+ */
+export function registerRunnerState(state: DurableObjectState): void {
+	runnerState = state;
+}
+
+// Code of each loaded Worker, so every path (the test, the bridge, alarms and
+// Workflows) reaches the same Worker through `LOADER.get()`.
+const loadedWorkerCode = new Map<string, WorkerLoaderWorkerCode>();
+
+function getLoadedWorker(workerId: string): WorkerStub {
+	const code = loadedWorkerCode.get(workerId);
+	if (code === undefined) {
+		throw new Error(`Worker ${workerId} has been disposed`);
+	}
+	return env.__VITEST_POOL_WORKERS_LOADER.get(workerId, () => code);
+}
+
 // Outbound handlers live in the test's isolate, keyed by the id the loaded
 // Worker's `globalOutbound` stub carries in its props.
 const outboundHandlers = new Map<string, OutboundHandler>();
@@ -54,6 +92,275 @@ export class __VITEST_POOL_WORKERS_CREATE_WORKER_OUTBOUND extends WorkerEntrypoi
 		return handler === undefined ? fetch(request) : handler(request);
 	}
 }
+
+// =============================================================================
+// Durable Objects, hosted as facets of the runner Durable Object
+// =============================================================================
+
+function facetKey(workerId: string, className: string, name: string): string {
+	return `${workerId}/${className}/${name}`;
+}
+
+// The facets each loaded Worker has used, so disposing it can delete them
+const workerFacets = new Map<string, Set<string>>();
+
+function getFacet(
+	state: DurableObjectState,
+	workerId: string,
+	className: string,
+	name: string
+): Fetcher {
+	const key = facetKey(workerId, className, name);
+	let keys = workerFacets.get(workerId);
+	if (keys === undefined) {
+		keys = new Set();
+		workerFacets.set(workerId, keys);
+	}
+	keys.add(key);
+	return state.facets.get(key, () => ({
+		class: getLoadedWorker(workerId).getDurableObjectClass(className),
+		id: name,
+	}));
+}
+
+function getRunnerState(): DurableObjectState {
+	if (runnerState === undefined) {
+		throw new Error("Durable Objects can only be used from inside a test");
+	}
+	return runnerState;
+}
+
+function getRunnerObject() {
+	return env.__VITEST_POOL_WORKERS_RUNNER_OBJECT.getByName("singleton");
+}
+
+/**
+ * Calls a method of a loaded Worker's Durable Object. Runs in the runner
+ * Durable Object, which hosts it.
+ */
+export function callFacet(
+	state: DurableObjectState,
+	workerId: string,
+	className: string,
+	name: string,
+	method: string,
+	args: unknown[]
+): Promise<unknown> {
+	const facet = getFacet(state, workerId, className, name) as unknown as Record<
+		string,
+		(...args: unknown[]) => Promise<unknown>
+	>;
+	return facet[method](...args);
+}
+
+/** Sends a request to a loaded Worker's Durable Object. */
+export function fetchFacet(
+	state: DurableObjectState,
+	workerId: string,
+	className: string,
+	name: string,
+	request: Request
+): Promise<Response> {
+	return getFacet(state, workerId, className, name).fetch(request);
+}
+
+// Facets can't set alarms, so the runner keeps them and sets its own alarm for
+// the earliest one.
+const facetAlarms = new Map<
+	string,
+	{ time: number; workerId: string; className: string; name: string }
+>();
+
+async function scheduleRunnerAlarm(state: DurableObjectState): Promise<void> {
+	let earliest: number | undefined;
+	for (const { time } of facetAlarms.values()) {
+		earliest = earliest === undefined ? time : Math.min(earliest, time);
+	}
+	if (earliest === undefined) {
+		await state.storage.deleteAlarm();
+	} else {
+		await state.storage.setAlarm(earliest);
+	}
+}
+
+/** Sets or clears the alarm of a loaded Worker's Durable Object. */
+export async function setFacetAlarm(
+	state: DurableObjectState,
+	workerId: string,
+	className: string,
+	name: string,
+	time: number | null
+): Promise<void> {
+	const key = facetKey(workerId, className, name);
+	if (time === null) {
+		facetAlarms.delete(key);
+	} else {
+		facetAlarms.set(key, { time, workerId, className, name });
+	}
+	await scheduleRunnerAlarm(state);
+}
+
+/** Returns the alarm of a loaded Worker's Durable Object. */
+export function getFacetAlarm(
+	workerId: string,
+	className: string,
+	name: string
+): number | null {
+	return facetAlarms.get(facetKey(workerId, className, name))?.time ?? null;
+}
+
+async function runFacetAlarm(
+	state: DurableObjectState,
+	key: string
+): Promise<boolean> {
+	const alarm = facetAlarms.get(key);
+	if (alarm === undefined) {
+		return false;
+	}
+	facetAlarms.delete(key);
+	const facet = getFacet(
+		state,
+		alarm.workerId,
+		alarm.className,
+		alarm.name
+	) as unknown as AlarmTarget;
+	await facet.__vitestRunAlarm(alarm.time);
+	return true;
+}
+
+/** Runs the alarms that are due. Called by the runner's own `alarm()`. */
+export async function runDueFacetAlarms(
+	state: DurableObjectState
+): Promise<void> {
+	const now = Date.now();
+	for (const [key, { time }] of [...facetAlarms]) {
+		if (time <= now) {
+			await runFacetAlarm(state, key);
+		}
+	}
+	await scheduleRunnerAlarm(state);
+}
+
+// =============================================================================
+// Workflows, run by the runner's engine and forwarded to the loaded Worker
+// =============================================================================
+
+// The loaded Worker that created each Workflow instance, so the runner's
+// Workflow class can forward `run()` to it.
+const workflowOwners = new Map<string, string>();
+
+/**
+ * Returns the loaded Worker that created a Workflow instance, if any.
+ *
+ * @param instanceId The Workflow instance's id.
+ * @returns A stub for the loaded Worker, or `undefined`.
+ */
+export function getWorkflowOwner(instanceId: string): WorkerStub | undefined {
+	const workerId = workflowOwners.get(instanceId);
+	return workerId === undefined ? undefined : getLoadedWorker(workerId);
+}
+
+function getWorkflowBinding(binding: string): Workflow {
+	return env[binding] as Workflow;
+}
+
+/**
+ * Receives calls from the stand-ins in a loaded Worker's `env`.
+ */
+export class __VITEST_POOL_WORKERS_CREATE_WORKER_BRIDGE extends WorkerEntrypoint<
+	Cloudflare.Env,
+	{ workerId: string }
+> {
+	durableObjectFetch(className: string, name: string, request: Request) {
+		return getRunnerObject().__vitestFetchFacet(
+			this.ctx.props.workerId,
+			className,
+			name,
+			request
+		);
+	}
+
+	durableObjectCall(
+		className: string,
+		name: string,
+		method: string,
+		args: unknown[]
+	) {
+		return getRunnerObject().__vitestCallFacet(
+			this.ctx.props.workerId,
+			className,
+			name,
+			method,
+			args
+		);
+	}
+
+	setAlarm(className: string, name: string, time: number | null) {
+		return getRunnerObject().__vitestSetFacetAlarm(
+			this.ctx.props.workerId,
+			className,
+			name,
+			time
+		);
+	}
+
+	getAlarm(className: string, name: string) {
+		return getFacetAlarm(this.ctx.props.workerId, className, name);
+	}
+
+	async workflowCreate(
+		binding: string,
+		options: WorkflowInstanceCreateOptions = {}
+	) {
+		// Register the owner before the engine can start the instance
+		const id = options.id ?? crypto.randomUUID();
+		workflowOwners.set(id, this.ctx.props.workerId);
+		const instance = await getWorkflowBinding(binding).create({
+			...options,
+			id,
+		});
+		return instance.id;
+	}
+
+	async workflowCreateBatch(
+		binding: string,
+		batch: WorkflowInstanceCreateOptions[]
+	) {
+		const withIds = batch.map((options) => ({
+			...options,
+			id: options.id ?? crypto.randomUUID(),
+		}));
+		for (const { id } of withIds) {
+			workflowOwners.set(id, this.ctx.props.workerId);
+		}
+		const workflow = getWorkflowBinding(binding);
+		const instances = await Promise.all(
+			withIds.map((options) => workflow.create(options))
+		);
+		return instances.map((instance) => instance.id);
+	}
+
+	async workflowGet(binding: string, id: string) {
+		const instance = await getWorkflowBinding(binding).get(id);
+		return instance.id;
+	}
+
+	async workflowCall(
+		binding: string,
+		id: string,
+		method: string,
+		args: unknown[]
+	) {
+		const instance = (await getWorkflowBinding(binding).get(
+			id
+		)) as unknown as Record<string, (...args: unknown[]) => unknown>;
+		return instance[method](...args);
+	}
+}
+
+// =============================================================================
+// createWorker()
+// =============================================================================
 
 async function getCreateWorkerSource(): Promise<CreateWorkerSource> {
 	const response = await env.__VITEST_POOL_WORKERS_LOOPBACK_SERVICE.fetch(
@@ -78,19 +385,25 @@ function toAbsoluteUrl(input: RequestInfo | URL): RequestInfo | URL {
  */
 export async function createWorker(options: CreateWorkerOptions = {}) {
 	const source = await getCreateWorkerSource();
+	const id = crypto.randomUUID();
 
 	const workerEnv: Record<string, unknown> = {};
 	for (const name of source.passthroughBindings) {
 		workerEnv[name] = env[name];
 	}
 	Object.assign(workerEnv, options.env);
+	workerEnv[MARKER] = {
+		bridge: exports.__VITEST_POOL_WORKERS_CREATE_WORKER_BRIDGE({
+			props: { workerId: id },
+		}),
+		standIns: source.standIns,
+	};
 
-	const id = crypto.randomUUID();
 	if (options.outbound !== undefined) {
 		outboundHandlers.set(id, options.outbound);
 	}
 
-	const stub = env.__VITEST_POOL_WORKERS_LOADER.load({
+	loadedWorkerCode.set(id, {
 		compatibilityDate: source.compatibilityDate ?? "2025-01-01",
 		compatibilityFlags: source.compatibilityFlags,
 		mainModule: source.mainModule,
@@ -100,6 +413,7 @@ export async function createWorker(options: CreateWorkerOptions = {}) {
 			props: { id },
 		}),
 	});
+	const stub = getLoadedWorker(id);
 	const defaultEntrypoint = stub.getEntrypoint(undefined, {
 		props: options.props,
 	});
@@ -129,8 +443,28 @@ export async function createWorker(options: CreateWorkerOptions = {}) {
 		entrypoint(name: string, entrypointOptions?: { props?: unknown }) {
 			return stub.getEntrypoint(name, { props: entrypointOptions?.props });
 		},
+		durableObject(className: string, name: string) {
+			return getFacet(getRunnerState(), id, className, name);
+		},
+		restartDurableObject(className: string, name: string) {
+			getRunnerState().facets.abort(
+				facetKey(id, className, name),
+				new Error(`${className} "${name}" was restarted`)
+			);
+		},
+		runDurableObjectAlarm(className: string, name: string) {
+			return runFacetAlarm(getRunnerState(), facetKey(id, className, name));
+		},
 		async [Symbol.asyncDispose]() {
 			outboundHandlers.delete(id);
+			const state = getRunnerState();
+			for (const key of workerFacets.get(id) ?? []) {
+				facetAlarms.delete(key);
+				state.facets.delete(key);
+			}
+			workerFacets.delete(id);
+			await scheduleRunnerAlarm(state);
+			loadedWorkerCode.delete(id);
 		},
 	};
 }
