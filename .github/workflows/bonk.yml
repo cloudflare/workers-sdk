@@ -25,24 +25,23 @@ jobs:
       allowed: ${{ steps.check.outputs.allowed }}
       attempt: ${{ github.run_attempt }}
     steps:
-      # Bonk runs for Cloudflare org members, on issues and on pull requests
-      # from branches in this repository. If either can't be confirmed, the
-      # bonk job is skipped.
+      # Bonk runs for people with write access to this repository, on issues
+      # and on pull requests from branches in this repository. If either can't
+      # be confirmed, the bonk job is skipped.
       - name: Check the comment author and where the pull request comes from
         id: check
         run: |
-          STATUS=$(GH_TOKEN="$ORG_TOKEN" gh api \
-            -H "Accept: application/vnd.github+json" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            "/orgs/cloudflare/members/${COMMENT_AUTHOR}" \
-            --silent -i 2>/dev/null | head -1 | awk '{print $2}') || true
-          if [ "$STATUS" != "204" ]; then
-            echo "User ${COMMENT_AUTHOR} is not a member of the Cloudflare organization"
+          permission=$(gh api "repos/${REPO}/collaborators/${COMMENT_AUTHOR}/permission" --jq '.permission') || permission=""
+          if [ "$permission" != "admin" ] && [ "$permission" != "write" ]; then
+            echo "Skipping: ${COMMENT_AUTHOR} does not have write access to ${REPO} (has: ${permission:-unknown})"
             echo "allowed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "User ${COMMENT_AUTHOR} is a Cloudflare org member"
+          echo "${COMMENT_AUTHOR} has ${permission} access to ${REPO}"
 
+          # An empty PR_NUMBER means the comment is on an issue, not a pull
+          # request. Issues run from the default branch, so there's no pull
+          # request source to check.
           if [ -z "$PR_NUMBER" ]; then
             echo "The comment is on an issue"
             echo "allowed=true" >> "$GITHUB_OUTPUT"
@@ -57,7 +56,6 @@ jobs:
             echo "allowed=false" >> "$GITHUB_OUTPUT"
           fi
         env:
-          ORG_TOKEN: ${{ secrets.READ_ONLY_ORG_GITHUB_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
           REPO: ${{ github.repository }}
