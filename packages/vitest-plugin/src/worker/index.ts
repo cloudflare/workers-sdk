@@ -582,5 +582,8 @@ export class __VITEST_POOL_WORKERS_RUNNER_DURABLE_OBJECT__ extends DurableObject
 
 export default createWorkerEntrypointWrapper("default");
 
+// Receives outbound requests from Workers loaded by `createWorker()`
+export { __VITEST_POOL_WORKERS_CREATE_WORKER_OUTBOUND } from "cloudflare:test-internal";
+
 // Re-export user export wrappers
 export * from "__VITEST_POOL_WORKERS_USER_OBJECT";

@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { Response } from "miniflare";
+import { handleCreateWorkerRequest } from "./create-worker";
 import { isFileNotFoundError } from "./helpers";
+import type { CreateWorkerSource } from "./create-worker";
 import type { Awaitable, Miniflare, Request } from "miniflare";
 
 // Based on https://github.com/vitest-dev/vitest/blob/v4.0.18/packages/snapshot/src/env/node.ts
@@ -88,8 +90,17 @@ export async function listDurableObjectIds(
 	return Response.json(ids);
 }
 
-/** Creates the Node-side loopback service used by the Vitest runner Worker. */
-export function createLoopbackHandler(coverageFilesDirectory: string) {
+/**
+ * Creates the Node-side loopback service used by the Vitest runner Worker.
+ *
+ * @param coverageFilesDirectory Where Istanbul coverage files are written.
+ * @param getCreateWorkerSource Returns the bundle `createWorker()` loads.
+ * @returns The loopback request handler.
+ */
+export function createLoopbackHandler(
+	coverageFilesDirectory: string,
+	getCreateWorkerSource: () => Promise<CreateWorkerSource>
+) {
 	return function handleLoopbackRequest(
 		request: Request,
 		mf: Miniflare
@@ -103,6 +114,9 @@ export function createLoopbackHandler(coverageFilesDirectory: string) {
 		}
 		if (url.pathname === "/durable-objects") {
 			return listDurableObjectIds(request, mf, url);
+		}
+		if (url.pathname === "/create-worker") {
+			return handleCreateWorkerRequest(getCreateWorkerSource);
 		}
 		return new Response(null, { status: 404 });
 	};

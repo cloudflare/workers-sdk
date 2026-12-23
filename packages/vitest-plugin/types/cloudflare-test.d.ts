@@ -13,6 +13,89 @@ declare module "cloudflare:test" {
 	export const SELF: Fetcher;
 
 	/**
+	 * What a Worker loaded by `createWorker()` sees.
+	 */
+	export interface CreateWorkerOptions<Props = unknown> {
+		/**
+		 * Values merged over the Worker's configured `env`, for this Worker only.
+		 */
+		env?: Record<string, unknown>;
+		/**
+		 * `ctx.props` for the default entrypoint.
+		 */
+		props?: Props;
+		/**
+		 * Handles the Worker's outbound `fetch()` requests. By default they go
+		 * through the test's own `fetch()`, so request mocks set up in the test
+		 * (e.g. with MSW) apply to the Worker too.
+		 */
+		outbound?: (request: Request) => Response | Promise<Response>;
+	}
+
+	/**
+	 * A message for `CreatedWorker#queue()`. Only `body` is required.
+	 */
+	export interface CreateWorkerQueueMessage<Body = unknown> {
+		body: Body;
+		id?: string;
+		timestamp?: Date;
+		attempts?: number;
+	}
+
+	/**
+	 * A Worker loaded by `createWorker()`, called the way the platform calls it.
+	 */
+	export interface CreatedWorker extends AsyncDisposable {
+		/**
+		 * Sends a request to the Worker's `fetch()` handler. Relative URLs are
+		 * resolved against `http://localhost`.
+		 */
+		fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
+		/**
+		 * Runs the Worker's `scheduled()` handler.
+		 */
+		scheduled(options?: {
+			cron?: string;
+			scheduledTime?: Date | number;
+		}): Promise<{ outcome: string; noRetry: boolean }>;
+		/**
+		 * Delivers a batch of messages to the Worker's `queue()` handler.
+		 */
+		queue<Body = unknown>(
+			queueName: string,
+			messages: CreateWorkerQueueMessage<Body>[]
+		): Promise<{
+			outcome: string;
+			ackAll: boolean;
+			retryBatch: { retry: boolean; delaySeconds?: number };
+			explicitAcks: string[];
+			retryMessages: { msgId: string; delaySeconds?: number }[];
+		}>;
+		/**
+		 * Returns a stub for one of the Worker's named entrypoints.
+		 */
+		entrypoint<T extends Rpc.WorkerEntrypointBranded | undefined = undefined>(
+			name: string,
+			options?: { props?: unknown }
+		): Fetcher<T>;
+	}
+
+	/**
+	 * Loads the Worker under test into its own isolate, with the given env,
+	 * props and outbound handler. Each call gives a fresh Worker, so module
+	 * state isn't shared between Workers. Dispose of it with `await using`.
+	 *
+	 * @example
+	 * ```ts
+	 * await using worker = await createWorker({ env: { FLAG: "on" } });
+	 * const response = await worker.fetch("/");
+	 * ```
+	 */
+	export function createWorker<Props = unknown>(
+		options?: CreateWorkerOptions<Props>
+	): Promise<CreatedWorker>;
+
+	/**
 	 * Runs `callback` inside the Durable Object pointed-to by `stub`'s context.
 	 * Conceptually, this temporarily replaces your Durable Object's `fetch()`
 	 * handler with `callback`, then sends a request to it, returning the result.

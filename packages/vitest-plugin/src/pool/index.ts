@@ -20,6 +20,7 @@ import {
 import semverMajor from "semver/functions/major.js";
 import semverSatisfies from "semver/functions/satisfies.js";
 import { CompatibilityFlagAssertions } from "./compatibility-flag-assertions";
+import { createWorkerSourceProvider } from "./create-worker";
 import { guessWorkerExports } from "./guess-exports";
 import {
 	getProjectPath,
@@ -230,6 +231,7 @@ function getWorkflowClasses(worker: WorkerOptions["config"]): Set<string> {
 const SELF_SERVICE_BINDING = "__VITEST_POOL_WORKERS_SELF_SERVICE";
 const LOOPBACK_SERVICE_BINDING = "__VITEST_POOL_WORKERS_LOOPBACK_SERVICE";
 const RUNNER_OBJECT_BINDING = "__VITEST_POOL_WORKERS_RUNNER_OBJECT";
+const LOADER_BINDING = "__VITEST_POOL_WORKERS_LOADER";
 
 async function buildProjectWorkerOptions(
 	ctx: Vitest,
@@ -251,6 +253,20 @@ async function buildProjectWorkerOptions(
 	// of the libraries it depends on expect `require()` to return
 	// `module.exports` directly, rather than `{ default: module.exports }`.
 	runnerWorker.compatibilityFlags ??= [];
+
+	// `createWorker()` loads the Worker with its own settings and the bindings
+	// the runner can pass to it as they are, before the runner's are added.
+	const getCreateWorkerSource = createWorkerSourceProvider(ctx, {
+		main,
+		compatibilityDate: runnerWorker.compatibilityDate,
+		compatibilityFlags: [...runnerWorker.compatibilityFlags],
+		passthroughBindings: Object.entries(runnerWorker.env ?? {})
+			.filter(([, binding]) =>
+				["text", "json", "worker"].includes(binding.type)
+			)
+			.map(([name]) => name),
+		defines: customOptions.defines,
+	});
 
 	// By default, workerd tracks which request context a promise was created in
 	// and rejects promises that resolve in a different request context. This is a
@@ -322,6 +338,21 @@ async function buildProjectWorkerOptions(
 	ensureFeature(runnerWorker.compatibilityFlags, "nodejs_v8_module");
 	ensureFeature(runnerWorker.compatibilityFlags, "nodejs_process_v2");
 
+	// `createWorker()` passes loopback stubs to the Worker it loads, and calls
+	// handlers other than `fetch()` on it.
+	ensureFeature(
+		runnerWorker.compatibilityFlags,
+		"ctx_exports",
+		"to support `createWorker()`",
+		runnerWorker.compatibilityDate !== undefined &&
+			runnerWorker.compatibilityDate >= "2025-11-17"
+	);
+	if (
+		!runnerWorker.compatibilityFlags.includes("service_binding_extra_handlers")
+	) {
+		runnerWorker.compatibilityFlags.push("service_binding_extra_handlers");
+	}
+
 	const vitestMajorVersion = semverMajor(getVitestVersion(ctx));
 	if (vitestMajorVersion >= 5) {
 		// Vitest 5's spy package constructs a FinalizationRegistry when imported
@@ -370,9 +401,11 @@ async function buildProjectWorkerOptions(
 	runnerWorker.env[LOOPBACK_SERVICE_BINDING] = {
 		type: "fetcher",
 		handler: createLoopbackHandler(
-			project.serializedConfig.coverage.coverageFilesDirectory
+			project.serializedConfig.coverage.coverageFilesDirectory,
+			getCreateWorkerSource
 		),
 	};
+	runnerWorker.env[LOADER_BINDING] = { type: "worker-loader" };
 
 	// Build wrappers for entrypoints and Durable Objects defined in this worker
 	const durableObjectClassNames = getDurableObjectClasses(runnerWorker);
