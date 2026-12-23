@@ -9,6 +9,9 @@ const LOCK_RETRY_MS = 50;
 // Generous enough to outlast a stale lock being reclaimed, low enough that a
 // lock we can never remove fails loudly instead of hanging startup forever.
 const LOCK_MAX_ATTEMPTS = 2 * Math.ceil(LOCK_STALE_MS / LOCK_RETRY_MS);
+// Windows reports a lock being deleted as a permission error only until the
+// deletion completes. One that lasts longer is a real permission problem.
+const LOCK_MAX_TRANSIENT_ATTEMPTS = 40;
 
 /**
  * @param error - Value caught from a filesystem call.
@@ -124,6 +127,7 @@ export async function withPersistRootStartupLock<T>(
 	const lockPath = path.join(persistRoot, LOCK_NAME);
 	const token = crypto.randomUUID();
 	let acquired = false;
+	let transientFailures = 0;
 
 	for (let attempt = 0; !acquired; attempt++) {
 		try {
@@ -131,6 +135,12 @@ export async function withPersistRootStartupLock<T>(
 			acquired = true;
 		} catch (error) {
 			if (!isLockContention(error)) {
+				throw error;
+			}
+			transientFailures = isErrnoException(error, "EEXIST")
+				? 0
+				: transientFailures + 1;
+			if (transientFailures > LOCK_MAX_TRANSIENT_ATTEMPTS) {
 				throw error;
 			}
 			if (attempt >= LOCK_MAX_ATTEMPTS) {
