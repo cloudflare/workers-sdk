@@ -423,9 +423,12 @@ export async function getDevMiniflareOptions(
 									worker.config
 								);
 
-							const preExistingRemoteProxySession = worker.config.configPath
-								? ctx.remoteProxySessions.get(worker.config.configPath)
-								: undefined;
+							// Workers without a config file are keyed by name so that their sessions are tracked too
+							const remoteProxySessionKey =
+								worker.config.configPath ?? worker.config.name;
+							const preExistingRemoteProxySession = ctx.remoteProxySessions.get(
+								remoteProxySessionKey
+							);
 
 							const remoteProxySessionData =
 								!resolvedPluginConfig.remoteBindings
@@ -449,9 +452,9 @@ export async function getDevMiniflareOptions(
 											}
 										);
 
-							if (worker.config.configPath && remoteProxySessionData) {
+							if (remoteProxySessionData) {
 								ctx.remoteProxySessions.set(
-									worker.config.configPath,
+									remoteProxySessionKey,
 									remoteProxySessionData
 								);
 							}
@@ -803,9 +806,12 @@ export async function getPreviewMiniflareOptions(
 						workerConfig
 					);
 
-				const preExistingRemoteProxySessionData = workerConfig.configPath
-					? ctx.remoteProxySessions.get(workerConfig.configPath)
-					: undefined;
+				// Workers without a config file are keyed by name (a Worker may have none) so that their sessions are tracked too
+				const remoteProxySessionKey =
+					workerConfig.configPath ?? workerConfig.name ?? "";
+				const preExistingRemoteProxySessionData = ctx.remoteProxySessions.get(
+					remoteProxySessionKey
+				);
 
 				const remoteProxySessionData = !resolvedPluginConfig.remoteBindings
 					? // if remote bindings are not enabled then the proxy session can simply be null
@@ -828,9 +834,9 @@ export async function getPreviewMiniflareOptions(
 							}
 						);
 
-				if (workerConfig.configPath && remoteProxySessionData) {
+				if (remoteProxySessionData) {
 					ctx.remoteProxySessions.set(
-						workerConfig.configPath,
+						remoteProxySessionKey,
 						remoteProxySessionData
 					);
 				}

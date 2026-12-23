@@ -41,9 +41,14 @@ vi.mock("node:fs", async (importOriginal) => {
 	};
 });
 
-test.for(["dev", "preview"] as const)(
-	"keeps remote sessions when remote bindings are disabled and disposes them with Miniflare in %s",
-	async (mode, { expect }) => {
+test.for([
+	["dev", true],
+	["dev", false],
+	["preview", true],
+	["preview", false],
+] as const)(
+	"keeps remote sessions when remote bindings are disabled and disposes them with Miniflare in %s (Worker config file: %s)",
+	async ([mode, hasConfigFile], { expect }) => {
 		const sessionData: RemoteProxySessionData = {
 			session: {
 				ready: Promise.resolve(),
@@ -68,6 +73,9 @@ test.for(["dev", "preview"] as const)(
 			undefined,
 			{}
 		).config;
+		if (!hasConfigFile) {
+			workerConfig.configPath = undefined;
+		}
 		const worker = { config: workerConfig };
 		const resolvedPluginConfig = {
 			type: mode === "dev" ? "workers" : "preview",
