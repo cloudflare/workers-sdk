@@ -23,6 +23,7 @@ jobs:
       pull-requests: read
     outputs:
       allowed: ${{ steps.check.outputs.allowed }}
+      attempt: ${{ github.run_attempt }}
     steps:
       # Bonk runs for Cloudflare org members, on issues and on pull requests
       # from branches in this repository. If either can't be confirmed, the
@@ -64,7 +65,9 @@ jobs:
 
   bonk:
     needs: authorize
-    if: needs.authorize.outputs.allowed == 'true'
+    # Re-running only this job would reuse authorize's result from an earlier
+    # attempt, so it only starts when authorize ran in this attempt.
+    if: needs.authorize.outputs.allowed == 'true' && needs.authorize.outputs.attempt == github.run_attempt
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
