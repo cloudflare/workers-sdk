@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import * as path from "node:path";
 import { removeDirSync } from "@cloudflare/workers-utils";
 import { afterEach, beforeEach, describe, test, vi } from "vitest";
@@ -896,6 +897,43 @@ describe("resolvePluginConfig", () => {
 		);
 
 		expect(result.localEnv.values.CLOUDFLARE_ACCOUNT_ID).toBeUndefined();
+	});
+
+	// Vite's own `loadEnv` skips an environment file it cannot stat (for
+	// example under a sandbox that denies reads of secret files), so a build
+	// must not fail only because the Cloudflare plugin is added.
+	test("skips an environment file that cannot be stat'ed (#17766)", async ({
+		expect,
+	}) => {
+		writeEntryConfig();
+		const deniedFile = path.join(root, ".env");
+		fs.writeFileSync(deniedFile, "SECRET=value");
+		fs.writeFileSync(path.join(root, ".env.local"), "LOCAL_VALUE=local");
+
+		const actualStat = fs.promises.stat;
+		vi.spyOn(fs.promises, "stat").mockImplementation(async (file, ...args) => {
+			if (String(file) === deniedFile) {
+				throw Object.assign(
+					new Error(`EPERM: operation not permitted, stat '${deniedFile}'`),
+					{ code: "EPERM", syscall: "stat", path: deniedFile }
+				);
+			}
+			return (actualStat as (...a: unknown[]) => Promise<unknown>)(
+				file,
+				...args
+			) as ReturnType<typeof actualStat>;
+		});
+		// Make the replaced `stat` visible to ES module imports of `node:fs/promises`
+		syncBuiltinESMExports();
+		try {
+			const result = await resolvePluginConfig({}, { root }, buildEnv);
+
+			expect(result.localEnv.values.SECRET).toBeUndefined();
+			expect(result.localEnv.values.LOCAL_VALUE).toBe("local");
+		} finally {
+			vi.restoreAllMocks();
+			syncBuiltinESMExports();
+		}
 	});
 
 	test("updates Cloudflare-prefixed values in process.env when the config is reloaded", async ({
