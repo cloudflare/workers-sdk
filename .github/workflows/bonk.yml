@@ -14,9 +14,12 @@ jobs:
   # Every check on whether Bonk may run lives in this job. The bonk job only
   # starts when all of them pass.
   authorize:
-    # Only comments that start with the command count, so comments that merely
-    # mention Bonk don't start a run.
-    if: github.event.sender.type != 'Bot' && (startsWith(github.event.comment.body, '/bonk') || startsWith(github.event.comment.body, '@ask-bonk'))
+    # Only comments that are the command alone, or start with the command and a
+    # space, count. Comments that merely mention Bonk don't start a run.
+    if: >-
+      github.event.sender.type != 'Bot' && (
+      startsWith(github.event.comment.body, '/bonk ') || github.event.comment.body == '/bonk' ||
+      startsWith(github.event.comment.body, '@ask-bonk ') || github.event.comment.body == '@ask-bonk')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
