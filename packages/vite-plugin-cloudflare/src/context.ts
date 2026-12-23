@@ -18,6 +18,7 @@ import type {
 	ParsedWorkerConfig,
 	ParsedBuildOutputWorkerConfig,
 } from "@cloudflare/config";
+import type { RemoteProxySessionData } from "@cloudflare/remote-bindings";
 import type { CloudflareAuth } from "@cloudflare/workers-auth/cf";
 import type { Logger } from "@cloudflare/workers-utils";
 import type { Miniflare, MiniflareOptions } from "miniflare";
@@ -30,6 +31,8 @@ import type * as vite from "vite";
 export interface SharedContext {
 	miniflare?: Miniflare;
 	workerNameToExportTypesMap?: Map<string, ExportTypes>;
+	/** Remote proxy sessions used by `miniflare`, keyed by Worker name. */
+	remoteProxySessions?: Map<string, RemoteProxySessionData>;
 	/** Tracks the number of in-flight dev server restarts (0 means no restart in progress) */
 	restartingDevServerCount: number;
 	/** Coordinates config changes across the PluginContext created for each restart. */
@@ -104,17 +107,29 @@ export class PluginContext {
 	}
 
 	/**
-	 * Disposes the Miniflare instance and clears the export types it was configured with.
+	 * Disposes the Miniflare instance and the remote proxy sessions it uses, and clears
+	 * the export types it was configured with.
 	 * A server created later in the same process starts again from its own config.
-	 * The shared instance is cleared before it is disposed, so that overlapping calls,
+	 * The shared state is cleared before it is disposed, so that overlapping calls,
 	 * such as from concurrent restarts, dispose it only once.
 	 */
 	async disposeMiniflare(): Promise<void> {
-		const miniflare = this.#sharedContext.miniflare;
+		const { miniflare, remoteProxySessions } = this.#sharedContext;
 		this.#sharedContext.miniflare = undefined;
+		this.#sharedContext.remoteProxySessions = undefined;
 		this.#sharedContext.workerNameToExportTypesMap = undefined;
 		this.#sharedContext.auth = undefined;
-		await miniflare?.dispose();
+		// Each session has its own server, which keeps the process running until it is disposed
+		await Promise.all([
+			miniflare?.dispose(),
+			...[...(remoteProxySessions?.values() ?? [])].map(({ session }) =>
+				session.dispose()
+			),
+		]);
+	}
+
+	get remoteProxySessions(): Map<string, RemoteProxySessionData> {
+		return (this.#sharedContext.remoteProxySessions ??= new Map());
 	}
 
 	get miniflare(): Miniflare {
