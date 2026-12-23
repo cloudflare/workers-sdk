@@ -18,6 +18,7 @@ export class InspectorProxy {
 	#log: Log;
 	#workerName: string;
 	#runtimeWs: WebSocket;
+	#disposed = false;
 
 	#devtoolsWs?: WebSocket;
 	#devtoolsHaveFileSystemAccess = false;
@@ -27,6 +28,23 @@ export class InspectorProxy {
 		this.#workerName = workerName;
 		this.#runtimeWs = runtimeWs;
 		this.#runtimeWs.once("open", () => this.#handleRuntimeWebSocketOpen());
+		// Without a listener, an error on this socket is thrown as an uncaught
+		// exception. The runtime resets the connection when it shuts down, such as
+		// when Miniflare is disposed or reloads, which is expected and not worth
+		// reporting as an error. Closing the socket on purpose, even before its
+		// handshake finishes, also makes `ws` emit an error, so ignore errors once
+		// disposed. `ws` sets the socket to closing before emitting any error, so
+		// its `readyState` can't tell these apart from failures to connect.
+		this.#runtimeWs.on("error", (error: NodeJS.ErrnoException) => {
+			if (this.#disposed) {
+				return;
+			}
+			if (error.code === "ECONNRESET") {
+				this.#log.debug(`Inspector connection to ${workerName} was reset`);
+			} else {
+				this.#log.error(error);
+			}
+		});
 	}
 
 	get workerName() {
@@ -161,6 +179,7 @@ export class InspectorProxy {
 	}
 
 	async dispose(): Promise<void> {
+		this.#disposed = true;
 		clearInterval(this.#runtimeKeepAliveInterval);
 
 		this.#devtoolsWs?.close();
