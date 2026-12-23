@@ -41,6 +41,14 @@ export const SERVICE_LOOPBACK = "loopback";
 // Service for the dev registry proxy worker (routes cross-process service bindings and DO proxies).
 export const SERVICE_DEV_REGISTRY_PROXY = "dev-registry-proxy";
 
+// Disk services backing ephemeral Durable Objects. Both point at fresh
+// subdirectories under a per-reload temp directory so state resets across
+// `workerd` reloads, while keeping internal Miniflare DOs isolated on disk from
+// user workers with `unsafeEphemeralDurableObjects`.
+export const SERVICE_EPHEMERAL_DO_STORAGE = "do:ephemeral-storage";
+export const SERVICE_INTERNAL_EPHEMERAL_DO_STORAGE =
+	"core:ephemeral-do-storage";
+
 // Special host to use for Cap'n Proto connections. This is required to use
 // JS RPC over `external` services in Wrangler's service registry.
 export const HOST_CAPNP_CONNECT = "miniflare-unsafe-internal-capnp-connect";
