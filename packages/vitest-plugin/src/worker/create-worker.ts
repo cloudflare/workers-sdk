@@ -9,9 +9,24 @@ import type {
 
 type OutboundHandler = (request: Request) => Response | Promise<Response>;
 
+// Must match `FakeShape` and `StandIn` in `loaded-worker.ts`
+type FakeShape =
+	| { kind: "function" }
+	| { kind: "object"; properties: Record<string, FakeShape> }
+	| { kind: "value"; value: unknown };
+
 type StandIn =
 	| { type: "durable-object"; className: string }
-	| { type: "workflow" };
+	| { type: "workflow" }
+	| { type: "binding" }
+	| { type: "d1" }
+	| { type: "r2" }
+	| { type: "fake"; id: string; shape: FakeShape };
+
+interface D1Query {
+	sql: string;
+	params: unknown[];
+}
 
 interface CreateWorkerSource {
 	mainModule: string;
@@ -78,6 +93,65 @@ function getLoadedWorker(workerId: string): WorkerStub {
 		throw new Error(`Worker ${workerId} has been disposed`);
 	}
 	return env.__VITEST_POOL_WORKERS_LOADER.get(workerId, () => code);
+}
+
+// =============================================================================
+// Live fakes, which stay in the test and are called through the bridge
+// =============================================================================
+
+const fakes = new Map<string, unknown>();
+
+function containsFunction(value: unknown, depth = 0): boolean {
+	if (typeof value === "function") {
+		return true;
+	}
+	if (depth > 8 || value === null || typeof value !== "object") {
+		return false;
+	}
+	return getFakeKeys(value).some((key) =>
+		containsFunction((value as Record<string, unknown>)[key], depth + 1)
+	);
+}
+
+/** Own keys plus methods from the prototype chain, so class instances work. */
+function getFakeKeys(value: object): string[] {
+	const keys = new Set(Object.keys(value));
+	for (
+		let proto = Object.getPrototypeOf(value) as object | null;
+		proto !== null && proto !== Object.prototype;
+		proto = Object.getPrototypeOf(proto) as object | null
+	) {
+		for (const key of Object.getOwnPropertyNames(proto)) {
+			if (key !== "constructor") {
+				keys.add(key);
+			}
+		}
+	}
+	return [...keys];
+}
+
+function describeFake(value: unknown, depth = 0): FakeShape {
+	if (typeof value === "function") {
+		return { kind: "function" };
+	}
+	if (
+		depth <= 8 &&
+		value !== null &&
+		typeof value === "object" &&
+		!Array.isArray(value) &&
+		containsFunction(value)
+	) {
+		return {
+			kind: "object",
+			properties: Object.fromEntries(
+				getFakeKeys(value).map((key) => [
+					key,
+					describeFake((value as Record<string, unknown>)[key], depth + 1),
+				])
+			),
+		};
+	}
+	return { kind: "value", value };
 }
 
 // Outbound handlers live in the test's isolate, keyed by the id the loaded
@@ -436,6 +510,103 @@ export class __VITEST_POOL_WORKERS_CREATE_WORKER_BRIDGE extends WorkerEntrypoint
 		>;
 		return instance[method](...args);
 	}
+
+	/** Calls a function of one of the test's live fakes. */
+	fakeCall(id: string, path: string[], args: unknown[]) {
+		let target: unknown = fakes.get(id);
+		let receiver: unknown;
+		for (const key of path) {
+			receiver = target;
+			target = (target as Record<string, unknown>)[key];
+		}
+		if (typeof target !== "function") {
+			throw new TypeError(`The fake's \`${path.join(".")}\` is not a function`);
+		}
+		return target.apply(receiver, args) as unknown;
+	}
+
+	/** Calls a method of one of the runner's local bindings (KV, queues, ...). */
+	bindingCall(name: string, method: string, args: unknown[]) {
+		const binding = env[name] as Record<
+			string,
+			(...args: unknown[]) => unknown
+		>;
+		return binding[method](...args);
+	}
+
+	d1Query(name: string, query: D1Query, method: string, args: unknown[]) {
+		const statement = (env[name] as D1Database)
+			.prepare(query.sql)
+			.bind(...query.params) as unknown as Record<
+			string,
+			(...args: unknown[]) => unknown
+		>;
+		return statement[method](...args);
+	}
+
+	d1Batch(name: string, queries: D1Query[]) {
+		const database = env[name] as D1Database;
+		return database.batch(
+			queries.map((query) => database.prepare(query.sql).bind(...query.params))
+		);
+	}
+
+	async r2Call(name: string, method: string, args: unknown[]) {
+		const bucket = env[name] as R2Bucket;
+		switch (method) {
+			case "head":
+				return toPlainR2Object(await bucket.head(args[0] as string));
+			case "get": {
+				const object = await bucket.get(
+					args[0] as string,
+					args[1] as R2GetOptions | undefined
+				);
+				return object === null
+					? null
+					: {
+							...toPlainR2Object(object),
+							body: "body" in object ? object.body : undefined,
+						};
+			}
+			case "put":
+				return toPlainR2Object(
+					await bucket.put(
+						args[0] as string,
+						args[1] as ReadableStream | ArrayBuffer | string | null,
+						args[2] as R2PutOptions | undefined
+					)
+				);
+			case "delete":
+				return bucket.delete(args[0] as string | string[]);
+			case "list": {
+				const result = await bucket.list(args[0] as R2ListOptions | undefined);
+				return { ...result, objects: result.objects.map(toPlainR2Object) };
+			}
+			default:
+				throw new Error(
+					`R2 \`${method}()\` isn't supported in \`createWorker()\``
+				);
+		}
+	}
+}
+
+/** R2 objects can't cross RPC, so send their properties instead. */
+function toPlainR2Object(object: R2Object | null) {
+	if (object === null) {
+		return null;
+	}
+	return {
+		key: object.key,
+		version: object.version,
+		size: object.size,
+		etag: object.etag,
+		httpEtag: object.httpEtag,
+		uploaded: object.uploaded,
+		httpMetadata: object.httpMetadata,
+		customMetadata: object.customMetadata,
+		range: object.range,
+		storageClass: object.storageClass,
+	};
 }
 
 // =============================================================================
@@ -471,12 +642,26 @@ export async function createWorker(options: CreateWorkerOptions = {}) {
 	for (const name of source.passthroughBindings) {
 		workerEnv[name] = env[name];
 	}
-	Object.assign(workerEnv, options.env);
+	// The test's values replace configured bindings. Values with functions
+	// (e.g. `vi.fn()`) stay here and are called through the bridge.
+	const standIns = { ...source.standIns };
+	const fakeIds: string[] = [];
+	for (const [name, value] of Object.entries(options.env ?? {})) {
+		if (containsFunction(value)) {
+			const fakeId = `${id}/${name}`;
+			fakes.set(fakeId, value);
+			fakeIds.push(fakeId);
+			standIns[name] = { type: "fake", id: fakeId, shape: describeFake(value) };
+		} else {
+			delete standIns[name];
+			workerEnv[name] = value;
+		}
+	}
 	workerEnv[MARKER] = {
 		bridge: exports.__VITEST_POOL_WORKERS_CREATE_WORKER_BRIDGE({
 			props: { workerId: id },
 		}),
-		standIns: source.standIns,
+		standIns,
 	};
 
 	if (options.outbound !== undefined) {
@@ -498,28 +683,45 @@ export async function createWorker(options: CreateWorkerOptions = {}) {
 		props: options.props,
 	});
 	const extraHandlers = defaultEntrypoint as unknown as ExtraHandlersFetcher;
+	const backgroundWork = stub.getEntrypoint(
+		"__VITEST_POOL_WORKERS_LOADED_WORKER"
+	) as unknown as { pendingWaitUntil(): Promise<number> };
+	// Polls with `scheduler.wait()`, which Vitest's fake timers don't replace
+	const settled = async () => {
+		while ((await backgroundWork.pendingWaitUntil()) > 0) {
+			await scheduler.wait(1);
+		}
+	};
+	const thenSettled = async <T>(result: Promise<T>): Promise<T> => {
+		const value = await result;
+		await settled();
+		return value;
+	};
 
 	return {
 		fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-			return defaultEntrypoint.fetch(toAbsoluteUrl(input), init);
+			return thenSettled(defaultEntrypoint.fetch(toAbsoluteUrl(input), init));
 		},
 		scheduled(scheduledOptions?: {
 			cron?: string;
 			scheduledTime?: Date | number;
 		}) {
-			return extraHandlers.scheduled(scheduledOptions);
+			return thenSettled(extraHandlers.scheduled(scheduledOptions));
 		},
 		queue(queueName: string, messages: QueueMessageInit[]) {
-			return extraHandlers.queue(
-				queueName,
-				messages.map((message) => ({
-					id: message.id ?? crypto.randomUUID(),
-					timestamp: message.timestamp ?? new Date(),
-					attempts: message.attempts ?? 1,
-					body: message.body,
-				}))
+			return thenSettled(
+				extraHandlers.queue(
+					queueName,
+					messages.map((message) => ({
+						id: message.id ?? crypto.randomUUID(),
+						timestamp: message.timestamp ?? new Date(),
+						attempts: message.attempts ?? 1,
+						body: message.body,
+					}))
+				)
 			);
 		},
+		settled,
 		entrypoint(name: string, entrypointOptions?: { props?: unknown }) {
 			return stub.getEntrypoint(name, { props: entrypointOptions?.props });
 		},
@@ -540,6 +742,9 @@ export async function createWorker(options: CreateWorkerOptions = {}) {
 		},
 		async [Symbol.asyncDispose]() {
 			outboundHandlers.delete(id);
+			for (const fakeId of fakeIds) {
+				fakes.delete(fakeId);
+			}
 			const state = getRunnerState();
 			for (const key of workerFacets.get(id) ?? []) {
 				facetAlarms.delete(key);

@@ -232,6 +232,16 @@ const SELF_SERVICE_BINDING = "__VITEST_POOL_WORKERS_SELF_SERVICE";
 const LOOPBACK_SERVICE_BINDING = "__VITEST_POOL_WORKERS_LOOPBACK_SERVICE";
 const RUNNER_OBJECT_BINDING = "__VITEST_POOL_WORKERS_RUNNER_OBJECT";
 const LOADER_BINDING = "__VITEST_POOL_WORKERS_LOADER";
+// Bindings the runner hands to Workers loaded by `createWorker()` as they are:
+// plain values, and service stubs
+const PASSTHROUGH_BINDING_TYPES = [
+	"text",
+	"json",
+	"worker",
+	"fetcher",
+	"node-handler",
+	"assets",
+];
 
 async function buildProjectWorkerOptions(
 	ctx: Vitest,
@@ -262,9 +272,7 @@ async function buildProjectWorkerOptions(
 		compatibilityDate: runnerWorker.compatibilityDate,
 		compatibilityFlags: [...runnerWorker.compatibilityFlags],
 		passthroughBindings: Object.entries(runnerWorker.env ?? {})
-			.filter(([, binding]) =>
-				["text", "json", "worker"].includes(binding.type)
-			)
+			.filter(([, binding]) => PASSTHROUGH_BINDING_TYPES.includes(binding.type))
 			.map(([name]) => name),
 		standIns: Object.fromEntries(
 			Object.entries(runnerWorker.env ?? {}).flatMap(
@@ -281,7 +289,21 @@ async function buildProjectWorkerOptions(
 					if (binding.type === "workflow" && isSelf) {
 						return [[name, { type: "workflow" }]];
 					}
-					return [];
+					if (binding.type === "d1" || binding.type === "r2") {
+						return [[name, { type: binding.type }]];
+					}
+					// Other Workers' Durable Objects and Workflows are multi-Worker,
+					// which `createWorker()` doesn't cover. Other bindings take and
+					// return values that can cross RPC, so calls are forwarded.
+					if (
+						PASSTHROUGH_BINDING_TYPES.includes(binding.type) ||
+						["durable-object", "workflow", "worker-loader"].includes(
+							binding.type
+						)
+					) {
+						return [];
+					}
+					return [[name, { type: "binding" }]];
 				}
 			)
 		),

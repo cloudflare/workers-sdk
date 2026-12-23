@@ -9,8 +9,57 @@ import type { WorkflowEvent, WorkflowStep } from "cloudflare:workers";
 declare const __APP_VERSION__: string;
 
 export default {
-	async fetch(request, env) {
+	async fetch(request, env, ctx) {
 		const url = new URL(request.url);
+		if (url.pathname === "/cached") {
+			const value = await env.CACHE.get(url.searchParams.get("key") ?? "");
+			return value === null
+				? new Response("Not Found", { status: 404 })
+				: new Response(value);
+		}
+		if (url.pathname === "/remember") {
+			const key = url.searchParams.get("key") ?? "";
+			const value = url.searchParams.get("value") ?? "";
+			// Respond straight away and store the value in the background
+			ctx.waitUntil(
+				(async () => {
+					await scheduler.wait(50);
+					await env.CACHE.put(key, value);
+				})()
+			);
+			return new Response("Accepted", { status: 202 });
+		}
+		if (url.pathname === "/notes") {
+			await env.DB.exec("CREATE TABLE IF NOT EXISTS notes (body TEXT)");
+			if (request.method === "POST") {
+				await env.DB.prepare("INSERT INTO notes (body) VALUES (?)")
+					.bind(await request.text())
+					.run();
+				return new Response(null, { status: 201 });
+			}
+			const { results } = await env.DB.prepare(
+				"SELECT body FROM notes ORDER BY rowid"
+			).all<{ body: string }>();
+			return Response.json(results.map((note) => note.body));
+		}
+		if (url.pathname.startsWith("/files/")) {
+			const key = url.pathname.slice("/files/".length);
+			if (request.method === "PUT") {
+				await env.FILES.put(key, request.body, {
+					httpMetadata: {
+						contentType: request.headers.get("Content-Type") ?? "text/plain",
+					},
+				});
+				return new Response(null, { status: 201 });
+			}
+			const object = await env.FILES.get(key);
+			if (object === null) {
+				return new Response("Not Found", { status: 404 });
+			}
+			const headers = new Headers({ ETag: object.httpEtag });
+			object.writeHttpMetadata(headers);
+			return new Response(object.body, { headers });
+		}
 		if (url.pathname === "/greet") {
 			const name = url.searchParams.get("name") ?? "World";
 			return new Response(formatGreeting(env.GREETING, name));

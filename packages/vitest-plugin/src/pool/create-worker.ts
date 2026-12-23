@@ -8,7 +8,10 @@ import type { TestProject, Vite, Vitest } from "vitest/node";
 /** A binding the runner replaces with a stand-in in the loaded Worker. */
 export type StandIn =
 	| { type: "durable-object"; className: string }
-	| { type: "workflow" };
+	| { type: "workflow" }
+	| { type: "binding" }
+	| { type: "d1" }
+	| { type: "r2" };
 
 /** What the runner Worker needs to load the Worker under test with `createWorker()`. */
 export interface CreateWorkerSource {
@@ -168,6 +171,7 @@ async function buildWorker(
 	modules["index.js"] = [
 		'import * as worker from "./worker.js";',
 		'import { wrapExport } from "./loaded-worker.js";',
+		'export { __VITEST_POOL_WORKERS_LOADED_WORKER } from "./loaded-worker.js";',
 		...entryExports.map(
 			(name, index) =>
 				`const export${index} = wrapExport(worker[${JSON.stringify(name)}], ${JSON.stringify(name)});\nexport { export${index} as ${JSON.stringify(name)} };`

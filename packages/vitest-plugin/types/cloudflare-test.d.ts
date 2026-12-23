@@ -18,6 +18,9 @@ declare module "cloudflare:test" {
 	export interface CreateWorkerOptions<Props = unknown> {
 		/**
 		 * Values merged over the Worker's configured `env`, for this Worker only.
+		 * Values containing functions (e.g. `{ charge: vi.fn() }`) are live fakes:
+		 * they stay in the test, and the Worker's calls to them are forwarded,
+		 * so spies record them. Calls to fakes are asynchronous in the Worker.
 		 */
 		env?: Record<string, unknown>;
 		/**
@@ -48,9 +51,15 @@ declare module "cloudflare:test" {
 	export interface CreatedWorker extends AsyncDisposable {
 		/**
 		 * Sends a request to the Worker's `fetch()` handler. Relative URLs are
-		 * resolved against `http://localhost`.
+		 * resolved against `http://localhost`. Resolves once `waitUntil()` work
+		 * started by the Worker has settled.
 		 */
 		fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
+		/**
+		 * Waits for `waitUntil()` work started by the Worker to settle, for
+		 * example after calling an entrypoint or Durable Object directly.
+		 */
+		settled(): Promise<void>;
 		/**
 		 * Runs the Worker's `scheduled()` handler.
 		 */

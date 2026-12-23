@@ -8,6 +8,12 @@ export default defineConfig({
 		entrypoint,
 		env: {
 			GREETING: bindings.text("Hello"),
+			CACHE: bindings.kv({ id: "00000000000000000000000000000000" }),
+			DB: bindings.d1({
+				name: "notes",
+				id: "00000000-0000-0000-0000-000000000000",
+			}),
+			FILES: bindings.r2({ name: "files" }),
 			COUNTER: bindings.durableObject({
 				worker: "create-worker",
 				exportName: "Counter",
