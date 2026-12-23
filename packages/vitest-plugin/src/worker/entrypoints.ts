@@ -1,4 +1,5 @@
 import assert from "node:assert";
+import { types } from "node:util";
 import { onHibernate } from "cloudflare:durable-objects";
 import * as cloudflareWorkers from "cloudflare:workers";
 import {
@@ -92,27 +93,43 @@ function getRPCPropertyCallableThenable(
 	receiver: Promise<RPCReceiver>,
 	queueOwner: InvocationQueueOwner
 ) {
+	// `workerd` can reject the rest of the path without using this, in which case
+	// nothing else handles an error from loading the receiver.
+	receiver.catch(() => {});
+
 	// Getters and methods run in the same queued step, so they see the effects of
 	// the operations sent before them.
 	const enqueue = (use: (resolved: ResolvedRPCPath) => unknown) =>
 		enqueueInvocation(queueOwner, async (release) => {
+			let result: unknown;
 			try {
 				const { instance, run } = await receiver;
-				return run(() => use(resolveRPCPath(instance, path)));
+				result = run(() => use(resolveRPCPath(instance, path)));
 			} finally {
 				release();
 			}
+			// Without `await`, a rejected promise has no handler until a microtask later,
+			// which older compatibility dates report as an unhandled rejection.
+			return await result;
 		});
 	const read = () => enqueue(({ member }) => member);
 
 	const fn = async function (...args: unknown[]) {
 		return enqueue(({ parent, member }) => {
-			if (typeof member !== "function") {
-				throw new TypeError(
-					`${JSON.stringify(path.join("."))} is not a function.`
-				);
+			if (typeof member === "function") {
+				return Reflect.apply(member, parent, args);
 			}
-			return Reflect.apply(member, parent, args);
+			const error = new TypeError(
+				`${JSON.stringify(path.join("."))} is not a function.`
+			);
+			if (member instanceof Promise) {
+				// `expect(stub.property).rejects` calls the property, as it looks like a
+				// function. Let it see why the property's promise rejected.
+				return member.then(() => {
+					throw error;
+				});
+			}
+			throw error;
 		});
 	} as Promise<unknown> & ((...args: unknown[]) => Promise<unknown>);
 	fn.then = (onFulfilled, onRejected) => read().then(onFulfilled, onRejected);
@@ -169,16 +186,16 @@ function resolveRPCPath(instance: object, path: string[]): ResolvedRPCPath {
 		} else if (next instanceof RpcTarget) {
 			access = "class";
 		} else if (
-			next instanceof RpcStub ||
-			next instanceof ServiceStub ||
-			(inStub && next instanceof RpcProperty)
+			isNativeInstance(next, RpcStub) ||
+			isNativeInstance(next, ServiceStub) ||
+			(inStub && isNativeInstance(next, RpcProperty))
 		) {
 			access = "class";
 			inStub = true;
 		} else if (
 			typeof next === "function" &&
-			!(next instanceof RpcProperty) &&
-			!(next instanceof RpcPromise)
+			!isNativeInstance(next, RpcProperty) &&
+			!isNativeInstance(next, RpcPromise)
 		) {
 			access = "own";
 		} else {
@@ -190,6 +207,17 @@ function resolveRPCPath(instance: object, path: string[]): ResolvedRPCPath {
 		parent,
 		member: getRPCMember(parent, path[path.length - 1], access),
 	};
+}
+
+/**
+ * `workerd` only follows the prototype chain of a `Proxy` to find `RpcTarget`. It
+ * doesn't treat a `Proxy` around one of its other classes as an instance of it.
+ */
+function isNativeInstance(
+	value: object,
+	nativeClass: abstract new () => object
+): boolean {
+	return !types.isProxy(value) && value instanceof nativeClass;
 }
 
 /**

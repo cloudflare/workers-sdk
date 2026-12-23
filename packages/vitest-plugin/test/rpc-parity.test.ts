@@ -84,16 +84,19 @@ test("RPC calls behave the same with and without the plugin", async ({
 				get object() {
 					return {
 						name: "object", number: 5, nothing: null, list: [1], instance: new Plain(),
-						nested: { target: new Target() }, count: 1, increment() { return ++this.count; },
+						missingValue: undefined, nested: { target: new Target() }, count: 1, increment() { return ++this.count; },
 					};
 				}
 				get callable() { return Object.assign((x) => x * 2, { triple: (x) => x * 3 }); }
 				get undefinedValue() { return undefined; }
 				get list() { return ["a"]; }
 				get promise() { return Promise.resolve(new Target()); }
+				get rejecting() { return Promise.reject(new RangeError("promise rejected")); }
 				get throwing() { throw new RangeError("getter failed"); }
 				get stub() { return new RpcStub(new Target()); }
 				get service() { return this.ctx.exports.Other; }
+				get proxiedStub() { return new Proxy(new RpcStub(new Target()), {}); }
+				get proxiedService() { return new Proxy(this.ctx.exports.Other, {}); }
 				get forwardedValue() { return this.ctx.exports.Other.value; }
 				get forwardedTarget() { return this.ctx.exports.Other.target; }
 				get forwardedMissing() { return this.ctx.exports.Other.missing; }
@@ -132,6 +135,7 @@ test("RPC calls behave the same with and without the plugin", async ({
 				"receiver of a plain object's method": (stub) => stub.object.increment(),
 				"receiver of a returned object's method": (stub) => stub.makeCounter().increment(),
 				"method read before it is called": async (stub) => { const method = await stub.readField; return method(); },
+				"undefined property of a plain object": (stub) => stub.object.missingValue,
 				"function": (stub) => stub.callable(2),
 				"function property": (stub) => stub.callable.triple(2),
 				"function read before its property is called": async (stub) => { const fn = await stub.callable; return fn.triple(2); },
@@ -156,6 +160,10 @@ test("RPC calls behave the same with and without the plugin", async ({
 				"member of a class instance": (stub) => stub.object.instance.method(),
 				"member of null": (stub) => stub.object.nothing.method(),
 				"member of a promise": (stub) => stub.promise.add(1, 2),
+				"calling a promise": (stub) => stub.promise(),
+				"member of a proxied stub": (stub) => stub.proxiedStub.add(1, 2),
+				"member of a proxied service binding": (stub) => stub.proxiedService.greet(),
+				"rejecting getter": (stub) => stub.rejecting,
 				"throwing getter": (stub) => stub.throwing,
 				"member of a throwing getter": (stub) => stub.throwing.method(),
 				"missing member of a stub": (stub) => stub.stub.missing(),
@@ -186,10 +194,28 @@ test("RPC calls behave the same with and without the plugin", async ({
 			}
 			const newObject = (namespace) => namespace.get(namespace.newUniqueId());
 
+			// The run fails if the error for the first member is reported as an unhandled rejection.
+			it("handles errors that workerd doesn't wait for", async () => {
+				const stub = newObject(env.OBJECT);
+				await expect(async () => await stub.field.connect).rejects.toThrow("reserved method");
+				await stub.increment();
+			});
+
 			describe.each([
 				["WorkerEntrypoint", () => [exports.Entrypoint, env.PLAIN_ENTRYPOINT], { succeeding, failing }],
 				["DurableObject", () => [newObject(env.OBJECT), newObject(env.PLAIN_OBJECT)], { succeeding: { ...succeeding, ...ordering }, failing }],
 			])("%s", (_, getStubs, cases) => {
+				// Without this, the comparisons below would pass if the plugin didn't wrap the classes.
+				it("runs in the plugin's wrapper", async () => {
+					const [wrapped, plain] = getStubs();
+					const hint = "Only properties and methods defined on the prototype can be accessed over RPC.";
+					await expect(wrapped.field).rejects.toThrow(hint);
+					await expect(plain.field).rejects.not.toThrow(hint);
+				});
+				// Vitest calls the property, since RPC properties look like functions.
+				it("reports the error of a rejecting getter to expect().rejects", async () => {
+					await expect(getStubs()[0].rejecting).rejects.toThrow("promise rejected");
+				});
 				it.each(Object.entries(cases.succeeding))("succeeds: %s", async (_, run) => {
 					const [wrapped, plain] = getStubs();
 					const expected = await getOutcome(run, plain);
