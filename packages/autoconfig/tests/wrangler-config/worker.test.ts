@@ -26,6 +26,46 @@ function convert(source: Record<string, unknown>): {
 	};
 }
 
+describe("Worker observability migration", () => {
+	it("omits legacy agent tracing without dropping Workers traces", ({
+		expect,
+	}) => {
+		const result = convert({
+			name: "app",
+			compatibility_date: "2026-09-23",
+			observability: {
+				traces: { enabled: true, head_sampling_rate: 0.5 },
+				agents: { enabled: true },
+			},
+		});
+
+		expect(result.output).not.toContain("agents:");
+		expect(result.output).toContain("traces: {");
+		expect(result.output).toContain("headSamplingRate: 0.5");
+		expect(result.followUps).toMatchObject([
+			{
+				blocking: false,
+				code: "legacy-agent-tracing",
+				sourcePath: "observability.agents",
+			},
+		]);
+		expect(result.output).toContain("`otlp` binding");
+	});
+
+	it("omits the observability block when it only contains legacy agent tracing", ({
+		expect,
+	}) => {
+		const result = convert({
+			name: "app",
+			compatibility_date: "2026-09-23",
+			observability: { agents: { enabled: false } },
+		});
+
+		expect(result.output).not.toContain("observability:");
+		expect(result.followUps).toHaveLength(1);
+	});
+});
+
 describe("Workflow event migration", () => {
 	it("attaches each event to every matching owned export, preserving crons and filters", ({
 		expect,

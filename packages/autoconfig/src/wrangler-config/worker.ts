@@ -159,9 +159,33 @@ export function convertWorkerConfig(
 	addProperty(properties, source, "cache", "cache", (value) =>
 		isRecord(value) ? camelObject(value) : undefined
 	);
-	addProperty(properties, source, "observability", "observability", (value) =>
-		isRecord(value) ? camelObject(value) : undefined
-	);
+	addProperty(properties, source, "observability", "observability", (value) => {
+		if (!isRecord(value)) {
+			return;
+		}
+		if (!hasOwn(value, "agents")) {
+			return camelObject(value);
+		}
+
+		report(
+			createFollowUp(
+				"legacy-agent-tracing",
+				"The retired `observability.agents` setting was not migrated. To use agent tracing, enable it in your account's Observability settings, add an `otlp` binding, and pass the binding to your framework's tracing option.",
+				{
+					blocking: false,
+					docsUrl:
+						"https://developers.cloudflare.com/agents/runtime/observability/tracing/",
+					sourcePath: sourcePrefix
+						? `${sourcePrefix}.observability.agents`
+						: "observability.agents",
+				}
+			)
+		);
+		const { agents: _agents, ...observability } = value;
+		return Object.keys(observability).length > 0
+			? camelObject(observability)
+			: undefined;
+	});
 	addProperty(properties, source, "access");
 
 	const images = getRecord(source, "images");
