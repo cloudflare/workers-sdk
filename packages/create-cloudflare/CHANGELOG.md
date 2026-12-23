@@ -1,5 +1,15 @@
 # create-cloudflare
 
+## 3.0.0
+
+### Major Changes
+
+- [#17504](https://github.com/cloudflare/workers-sdk/pull/17504) [`a2ca8ec`](https://github.com/cloudflare/workers-sdk/commit/a2ca8ecfd26aab9167b805167e2b536fa8b76e0b) Thanks [@petebacondarwin](https://github.com/petebacondarwin)! - Retire the Create Cloudflare scaffolding CLI
+  
+  The `create-cloudflare` executable now prints a migration notice and exits without creating a project. Use `cf init my-worker` to create a standalone Worker, or follow the [Workers framework guides](https://developers.cloudflare.com/workers/framework-guides/) for framework-based apps.
+  
+  To import a deployed Worker, run `cf init --from-worker <worker>`.
+
 ## 2.76.4
 
 ### Patch Changes

@@ -1,5 +1,17 @@
 # @cloudflare/vite-plugin
 
+## 2.2.3
+
+### Patch Changes
+
+- [#17613](https://github.com/cloudflare/workers-sdk/pull/17613) [`59d6186`](https://github.com/cloudflare/workers-sdk/commit/59d618623a8def9dcef3fdc4853a4f5210892035) Thanks [@hyfdev](https://github.com/hyfdev)! - Show a clear error for `vite build --watch`
+  
+  In projects with a Worker, these builds stopped with `Expected entry chunk with name "index"`. In assets-only projects, they crashed or missed changes to the Cloudflare config. Watch builds now fail before anything is built, and the error suggests `vite dev` or rerunning `vite build`.
+
+- [#17778](https://github.com/cloudflare/workers-sdk/pull/17778) [`ffd600b`](https://github.com/cloudflare/workers-sdk/commit/ffd600bd6b765a5a93ab2ae1c17af40c4741b33c) Thanks [@hyfdev](https://github.com/hyfdev)! - Serve HTML in `experimental.bundledDev` with Vite 8.4.4 and later
+  
+  Vite 8.4.4 renamed the bundled dev method the plugin called before serving HTML, so HTML pages from the client build failed with errors such as `Failed to load "/index.html"`. The plugin now calls the new method and falls back to the old one on earlier Vite versions.
+
 ## 2.2.2
 
 ### Patch Changes

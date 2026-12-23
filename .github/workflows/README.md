@@ -72,7 +72,8 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
   - Updates to PRs on the Cloudflare fork.
   - PRs in the merge queue.
 - Actions
-  - Runs the E2E tests for Wrangler.
+  - Runs the E2E tests for Wrangler in eight shards per OS.
+  - Reports the full matrix result under the stable `Wrangler E2E` check and names unsuccessful shards in its errors.
   - Cloudflare API credentials are only passed on Version Packages PRs (`changeset-release/main`), in the merge queue, or when the `ci:run-remote-tests` label is applied. Other PRs run the E2E suite without remote tests.
 
 ### Wrangler Autoconfig E2E tests (e2e-autoconfig.yml)
@@ -82,6 +83,7 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
   - PRs in the merge queue, or a manual workflow dispatch.
 - Actions
   - Runs the [framework starter suite](../../packages/wrangler/e2e/README.md#framework-autoconfig) in three shards per pnpm version, without Cloudflare API credentials. npm-only starters run once, alongside the workspace pnpm version.
+  - Reports the full matrix result under the stable `Wrangler Starters` check and names unsuccessful shards in its errors.
 
 ### Vite Plugin E2E tests (e2e-vite.yml)
 
@@ -139,9 +141,10 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
 ### E2E Project Cleanup (e2e-project-cleanup.yml)
 
 - Triggers
-  - Scheduled to run at 3am each day.
+  - Runs every two hours and can be dispatched manually.
 - Actions
   - Deletes any Workers and Pages projects that were not properly cleaned up by the E2E tests.
+  - The DevProd Status Bot posts to ANT: Alerts when the cleanup job fails, times out, or is cancelled. GitHub Actions can report job timeouts as cancellations, so cancellation alerts do not claim a confirmed timeout.
 
 ### Refresh shard estimates (refresh-shard-estimates.yml)
 

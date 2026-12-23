@@ -1,3 +1,5 @@
+import { workerName } from "../shared.ts";
+
 interface Env {
 	WORKER_B: Fetcher;
 }
@@ -8,6 +10,10 @@ export default {
 
 		if (url.pathname === "/worker-b") {
 			return env.WORKER_B.fetch(request);
+		}
+
+		if (url.pathname === "/worker-name") {
+			return new Response(workerName);
 		}
 
 		return new Response("Worker A response");

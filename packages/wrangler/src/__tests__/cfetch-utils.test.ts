@@ -47,6 +47,8 @@ describe("throwFetchError", () => {
 		);
 		await expect(runWrangler("whoami")).rejects.toMatchObject({
 			text: "A request to the Cloudflare API (/user) failed.",
+			code: 10001,
+			codes: [10001, 10002, 10003],
 			notes: [
 				{
 					text: "error one [code: 10001]\nTo learn more about this error, visit: https://example.com/1",

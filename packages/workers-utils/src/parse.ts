@@ -54,6 +54,8 @@ export class ParseError extends UserError implements Message {
 export class APIError extends ParseError {
 	#status?: number;
 	code?: number;
+	/** All top-level error codes from the API response envelope, in order. */
+	codes?: readonly number[];
 	accountTag?: string;
 	/**
 	 * Optional structured metadata hoisted from the first `FetchError.meta`

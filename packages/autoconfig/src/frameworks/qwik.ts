@@ -50,14 +50,9 @@ export class Qwik extends Framework {
 		return {
 			buildTool: "wrangler",
 			createsWranglerConfig: true,
-			workerConfig: {
-				entrypoint: "./dist/_worker.js",
-				compatibilityFlags: ["global_fetch_strictly_public"],
-				env: {
-					ASSET: { type: "assets" },
-				},
-			},
-			buildConfig: { assetsDirectory: "./dist" },
+			entrypoint: "./dist/_worker.js",
+			compatibilityFlags: ["global_fetch_strictly_public"],
+			assets: { directory: "./dist", binding: "ASSET" },
 			packageJsonScriptsOverrides: {
 				preview: `${packageManager.type} run build && wrangler dev`,
 				deploy: `${packageManager.type} run build && wrangler deploy`,

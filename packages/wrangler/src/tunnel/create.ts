@@ -16,12 +16,12 @@ export const tunnelCreateCommand = createCommand({
 		},
 	},
 	positionalArgs: ["name"],
-	async handler(args, { config, sdk, logger }) {
+	async handler(args, { config, logger }) {
 		const accountId = await requireAuth(config);
 
 		logger.log(`Creating tunnel "${args.name}"`);
 
-		const tunnel = await createTunnel(sdk, accountId, args.name);
+		const tunnel = await createTunnel(config, accountId, args.name);
 
 		logger.log(`Created tunnel.`);
 		logger.log(`ID: ${tunnel.id}`);

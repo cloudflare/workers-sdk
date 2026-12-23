@@ -21,6 +21,7 @@ export class TanstackStart extends Framework {
 		packageManager,
 		isWorkspaceRoot,
 		target,
+		wranglerConfig,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		if (!dryRun) {
 			await installCloudflareVitePlugin({
@@ -38,9 +39,8 @@ export class TanstackStart extends Framework {
 
 		return {
 			buildTool: "vite",
-			workerConfig: {
-				entrypoint: "@tanstack/react-start/server-entry",
-			},
+			// A Wrangler config's `main` is the project's own Worker entry, which already serves the app
+			entrypoint: wranglerConfig?.main ?? "@tanstack/react-start/server-entry",
 		};
 	}
 
