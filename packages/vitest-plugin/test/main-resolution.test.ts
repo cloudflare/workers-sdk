@@ -1,18 +1,29 @@
 import dedent from "ts-dedent";
 import { test, vitestConfig } from "./helpers";
 
-test(
-	"resolves a package in the `main` field of a Wrangler configuration file",
+const main = "@demo/framework/server-entry";
+
+test.for<[string, Record<string, unknown>, Record<string, string>]>([
+	[
+		"`main` in a Wrangler configuration file",
+		{ wrangler: { configPath: "./wrangler.jsonc" } },
+		{ "wrangler.jsonc": JSON.stringify({ name: "package-main", main }) },
+	],
+	["`main` in `cloudflareTest()`", { main }, {}],
+	[
+		"`entrypoint` in `cloudflare.config.ts`",
+		{ config: true },
+		{
+			"cloudflare.config.ts": `export default { worker: { name: "package-main", compatibilityDate: "2025-12-02", entrypoint: "${main}" } };`,
+		},
+	],
+])(
+	"resolves a package in %s",
 	{ timeout: 45_000 },
-	async ({ expect, seed, vitestRun }) => {
+	async ([, options, files], { expect, seed, vitestRun }) => {
 		await seed({
-			"vitest.config.mts": vitestConfig({
-				wrangler: { configPath: "./wrangler.jsonc" },
-			}),
-			"wrangler.jsonc": JSON.stringify({
-				name: "package-main",
-				main: "@demo/framework/server-entry",
-			}),
+			"vitest.config.mts": vitestConfig(options),
+			...files,
 			"node_modules/@demo/framework/package.json": JSON.stringify({
 				name: "@demo/framework",
 				type: "module",

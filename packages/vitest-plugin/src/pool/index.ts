@@ -630,15 +630,18 @@ export async function maybeGetResolvedMainPath(
 		main
 	);
 
-	// If a resolver throws, leave the error to the tests that import `main`,
-	// so that the others still run.
+	// If a resolver throws for the file, leave the error to the tests that
+	// import `main`, so that the others still run.
 	const { pluginContainer } = project.vite.environments.ssr;
 	if (await pluginContainer.resolveId(mainPath).catch(() => true)) {
 		return mainPath;
 	}
 	const resolved = await pluginContainer
 		.resolveId(main, mainConfigPath)
-		.catch(() => null);
+		.catch((e) => {
+			log.warn(`Failed to resolve the main Worker entry-point "${main}": ${e}`);
+			return null;
+		});
 	const id = trimViteVersionHash(resolved?.id ?? "");
 	return path.isAbsolute(id) ? id : mainPath;
 }
