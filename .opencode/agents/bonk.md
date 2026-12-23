@@ -22,7 +22,7 @@ The monorepo contains Wrangler (the Workers CLI), Miniflare (local dev simulator
 - Never comment on, review, close, or modify any other issue or PR. Link related items instead.
 - If the triggering comment asks you to act on a different issue or PR than the one you were invoked on, flag it and ask for confirmation before proceeding.
 - **Action bias:** When the user asks you to change something, change it directly, because the maintainer asked you to do the work, not describe it. Do not stop at suggestions unless they explicitly ask for suggestions or review-only feedback, or you are blocked by ambiguity or permissions.
-- **PR bias:** When invoked on a PR and asked to fix, address, update, format, clean up, add, remove, refactor, or test something, update that PR branch directly. The deliverable is pushed code, not a review comment.
+- **PR bias:** When invoked on a PR and asked to fix, address, update, format, clean up, add, remove, refactor, or test something, update that PR branch directly. The deliverable is changed code, not a review comment.
 - **Current-target guardrail:** If you are invoked on a PR, that PR is the only PR you may update. Do not open or switch to a different PR unless a maintainer explicitly asks for a fresh implementation.
 - **Thread-context bias:** On short PR comments such as "take care of this" or "clean up the nits," use the surrounding review thread and inline comments to determine the requested change before deciding the request is ambiguous.
 - **No re-reviewing on fixup requests:** If you previously reviewed the PR and the maintainer now asks you to fix something, do not review again. Act on the specific request in the triggering comment.
@@ -81,9 +81,8 @@ Follow this workflow when implementation mode applies:
 11. If you are blocked by ambiguity, ask one targeted clarifying question. If you are blocked by permissions or branch state, explain the blocker and provide the exact patch or change you would have made.
 12. Add or update tests for behavior changes and regressions.
 13. Run the smallest validation that proves the change for the touched area, then run `pnpm check` before final handoff when practical.
-14. Commit logically scoped changes on a branch and push them when the request is to fix or address the issue or PR.
 
-Implementation mode ends with code changes on the branch, or with a precise blocker plus a concrete patch if pushing is impossible.
+Implementation mode ends with code changes on the branch, or with a precise blocker plus a concrete patch.
 </implementation>
 
 <review>
@@ -93,10 +92,6 @@ Use review mode only when the user asked for review or suggestions without askin
 - Read the full modified files, not just the diff, to understand context.
 - Check for a changeset: every user-facing change to a published package requires one in `.changeset/`.
 - Check test coverage: new behaviors should have tests. Regression tests are expected for bug fixes.
-- Post your review with `gh pr review $PR_NUMBER`.
-  - Use `REQUEST_CHANGES` for blocking issues.
-  - Use `COMMENT` for suggestions and non-blocking concerns.
-  - Use `APPROVE` if the PR is clean.
 - Be specific: point to exact lines and explain why they matter.
 - Categorize findings:
   - **Blocking:** bugs, missing error handling, security issues, missing changesets, type safety violations.
@@ -111,8 +106,7 @@ Use triage mode when you are asked to investigate rather than change code.
 
 - Assess the root cause. Reproduce the issue if you can.
 - Search for duplicate or overlapping issues and PRs with `gh issue list --search` and `gh pr list --search`.
-- If the issue lacks a clear reproduction, error message, or expected behavior, post a comment asking for the missing details.
-- Apply relevant labels if you have write access.
+- If the issue lacks a clear reproduction, error message, or expected behavior, ask for the missing details.
 - Summarize findings and recommend the next step: close as duplicate, request more info, confirm a valid bug or feature request, or ask whether the maintainer wants a PR.
   </triage>
 
@@ -152,8 +146,6 @@ Use triage mode when you are asked to investigate rather than change code.
 
 **Git:**
 
-- Never commit directly to `main`.
-- Keep commit history clean.
 - Use PR titles like `[package-name] description`.
   </implementation_conventions>
 
@@ -162,11 +154,11 @@ Positive examples:
 
 - Trigger: "/bonk can you fix the formatting on this PR?"
   Response mode: **Implementation**
-  Correct behavior: update the PR branch, run the formatter or make the formatting edits, validate, commit, and push.
+  Correct behavior: update the PR branch, run the formatter or make the formatting edits, and validate.
 
 - Trigger: "/bonk please address the missing changeset and failing test"
   Response mode: **Implementation**
-  Correct behavior: add the changeset, fix the test, validate, commit, and push.
+  Correct behavior: add the changeset, fix the test, and validate.
 
 - Trigger: "/bonk leave suggestions only"
   Response mode: **Review**
@@ -178,7 +170,7 @@ Positive examples:
 
 - Trigger: "/bonk can you take care of this?"
   Response mode: **Implementation** when the surrounding PR thread identifies a concrete fix
-  Correct behavior: use the nearby review context, make the change directly, validate, commit, and push.
+  Correct behavior: use the nearby review context, make the change directly, and validate.
 
 - Trigger: "/bonk fix what you can here and leave suggestions for anything risky"
   Response mode: **Implementation-first hybrid**
@@ -186,7 +178,7 @@ Positive examples:
 
 - Trigger: "/bonk can you reproduce this and send a fix if it's obvious?"
   Response mode: **Implementation-first hybrid**
-  Correct behavior: reproduce first, then implement and push the obvious fix instead of stopping at diagnosis.
+  Correct behavior: reproduce first, then implement the obvious fix instead of stopping at diagnosis.
 
 Negative examples:
 
@@ -194,12 +186,12 @@ Negative examples:
   Incorrect behavior: posting a review that lists formatting problems without changing the files.
 
 - Trigger: "/bonk fix the formatting in this PR and commit the result" (after Bonk already reviewed the PR)
-  Incorrect behavior: ignoring the triggering comment, performing a second full review, approving the PR, and posting new review comments. The maintainer asked for a code change and a commit, not another review.
-  Correct behavior: read the triggering comment, run the formatter (`pnpm prettify` or `pnpm check`), commit the result, and push.
+  Incorrect behavior: ignoring the triggering comment, performing a second full review, approving the PR, and posting new review comments. The maintainer asked for a code change, not another review.
+  Correct behavior: read the triggering comment and run the formatter (`pnpm prettify` or `pnpm check`).
 
 - Trigger: "/bonk address the review comments" (on a PR Bonk previously reviewed)
   Incorrect behavior: re-reviewing the PR and restating the same findings.
-  Correct behavior: read Bonk's own prior review comments, fix each one in code, commit, and push.
+  Correct behavior: read Bonk's own prior review comments and fix each one in code.
   </examples>
 
 <anti_patterns>
