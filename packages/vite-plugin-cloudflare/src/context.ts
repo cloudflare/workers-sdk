@@ -12,6 +12,7 @@ import type {
 	Worker,
 	WorkersResolvedConfig,
 } from "./plugin-config";
+import type { RemoteProxySessionData } from "@cloudflare/remote-bindings";
 import type { MiniflareOptions } from "miniflare";
 import type * as vite from "vite";
 import type { Unstable_Config } from "wrangler";
@@ -23,6 +24,8 @@ import type { Unstable_Config } from "wrangler";
 export interface SharedContext {
 	miniflare?: Miniflare;
 	workerNameToExportTypesMap?: Map<string, ExportTypes>;
+	/** Remote proxy sessions used by `miniflare`, keyed by Worker config path. */
+	remoteProxySessions?: Map<string, RemoteProxySessionData>;
 	hasShownWorkerConfigWarnings: boolean;
 	/** Tracks the number of in-flight dev server restarts (0 means no restart in progress) */
 	restartingDevServerCount: number;
@@ -56,15 +59,27 @@ export class PluginContext {
 	}
 
 	/**
-	 * Disposes the Miniflare instance and clears the export types it was configured with.
+	 * Disposes the Miniflare instance and the remote proxy sessions it uses, and clears
+	 * the export types it was configured with.
 	 * A server created later in the same process starts again from its own config.
-	 * Clear the shared instance first so overlapping restarts dispose it only once.
+	 * Clear the shared state first so overlapping restarts dispose it only once.
 	 */
 	async disposeMiniflare(): Promise<void> {
-		const miniflare = this.#sharedContext.miniflare;
+		const { miniflare, remoteProxySessions } = this.#sharedContext;
 		this.#sharedContext.miniflare = undefined;
+		this.#sharedContext.remoteProxySessions = undefined;
 		this.#sharedContext.workerNameToExportTypesMap = undefined;
-		await miniflare?.dispose();
+		// Each session has its own server, which keeps the process running until it is disposed
+		await Promise.all([
+			miniflare?.dispose(),
+			...[...(remoteProxySessions?.values() ?? [])].map(({ session }) =>
+				session.dispose()
+			),
+		]);
+	}
+
+	get remoteProxySessions(): Map<string, RemoteProxySessionData> {
+		return (this.#sharedContext.remoteProxySessions ??= new Map());
 	}
 
 	get miniflare(): Miniflare {

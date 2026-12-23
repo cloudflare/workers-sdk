@@ -56,10 +56,7 @@ import type {
 	WorkersPluginContext,
 } from "./context";
 import type { PersistState } from "./plugin-config";
-import type {
-	RemoteBindingsLogger,
-	RemoteProxySessionData,
-} from "@cloudflare/remote-bindings";
+import type { RemoteBindingsLogger } from "@cloudflare/remote-bindings";
 import type {
 	MiniflareOptions,
 	V4MiniflareOptions,
@@ -151,12 +148,6 @@ const MODULE_RUNNER_PATH = "./workers/runner-worker/module-runner.js";
 const MODULE_RUNNER_LEGACY_PATH =
 	"./workers/runner-worker/module-runner-legacy.js";
 const WRAPPER_PATH = "__VITE_WORKER_ENTRY__";
-
-/** Map that maps worker configPaths to their existing remote proxy session data (if any) */
-const remoteProxySessionsDataMap = new Map<
-	string,
-	RemoteProxySessionData | null
->();
 
 function createRemoteBindingsLogger(logger: vite.Logger): RemoteBindingsLogger {
 	const write = (
@@ -433,7 +424,7 @@ export async function getDevMiniflareOptions(
 								);
 
 							const preExistingRemoteProxySession = worker.config.configPath
-								? remoteProxySessionsDataMap.get(worker.config.configPath)
+								? ctx.remoteProxySessions.get(worker.config.configPath)
 								: undefined;
 
 							const remoteProxySessionData =
@@ -459,7 +450,7 @@ export async function getDevMiniflareOptions(
 										);
 
 							if (worker.config.configPath && remoteProxySessionData) {
-								remoteProxySessionsDataMap.set(
+								ctx.remoteProxySessions.set(
 									worker.config.configPath,
 									remoteProxySessionData
 								);
@@ -813,7 +804,7 @@ export async function getPreviewMiniflareOptions(
 					);
 
 				const preExistingRemoteProxySessionData = workerConfig.configPath
-					? remoteProxySessionsDataMap.get(workerConfig.configPath)
+					? ctx.remoteProxySessions.get(workerConfig.configPath)
 					: undefined;
 
 				const remoteProxySessionData = !resolvedPluginConfig.remoteBindings
@@ -838,7 +829,7 @@ export async function getPreviewMiniflareOptions(
 						);
 
 				if (workerConfig.configPath && remoteProxySessionData) {
-					remoteProxySessionsDataMap.set(
+					ctx.remoteProxySessions.set(
 						workerConfig.configPath,
 						remoteProxySessionData
 					);

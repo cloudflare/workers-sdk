@@ -326,6 +326,7 @@ describe("Container image planning", () => {
 		const ctx = {
 			resolvedPluginConfig,
 			resolvedViteConfig,
+			remoteProxySessions: new Map(),
 		} as PreviewPluginContext;
 		const vitePreviewServer = {
 			config: resolvedViteConfig,

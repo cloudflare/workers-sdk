@@ -156,6 +156,7 @@ describe("Container registry selection by compliance region", () => {
 				tunnel: { autoStart: false },
 			},
 			resolvedViteConfig,
+			remoteProxySessions: new Map(),
 		} as unknown as PreviewPluginContext;
 
 		const { containerOptionsByWorker } = await getPreviewMiniflareOptions(ctx, {
