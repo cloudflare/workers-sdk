@@ -24,6 +24,23 @@ function isErrnoException(error: unknown, code: string): boolean {
 }
 
 /**
+ * Windows reports a lock file that another process is deleting as `EPERM`,
+ * `EACCES` or `EBUSY` rather than `EEXIST`, until the deletion completes.
+ *
+ * @param error - Value caught from a filesystem call on the lock file.
+ * @returns Whether the error means another process holds, or is releasing, the lock.
+ */
+function isLockContention(error: unknown): boolean {
+	return (
+		isErrnoException(error, "EEXIST") ||
+		(process.platform === "win32" &&
+			(isErrnoException(error, "EPERM") ||
+				isErrnoException(error, "EACCES") ||
+				isErrnoException(error, "EBUSY")))
+	);
+}
+
+/**
  * @param lockPath - Path of the lock file.
  * @returns The lock's token, or `undefined` if it doesn't exist.
  */
@@ -64,7 +81,8 @@ async function removeStaleLock(lockPath: string): Promise<void> {
 			await fs.rm(lockPath, { force: true });
 		}
 	} catch (error) {
-		if (!isErrnoException(error, "ENOENT")) {
+		// Another process may be removing the lock as we look at it
+		if (!isErrnoException(error, "ENOENT") && !isLockContention(error)) {
 			throw error;
 		}
 	}
@@ -112,7 +130,7 @@ export async function withPersistRootStartupLock<T>(
 			await fs.writeFile(lockPath, token, { flag: "wx", mode: 0o600 });
 			acquired = true;
 		} catch (error) {
-			if (!isErrnoException(error, "EEXIST")) {
+			if (!isLockContention(error)) {
 				throw error;
 			}
 			if (attempt >= LOCK_MAX_ATTEMPTS) {

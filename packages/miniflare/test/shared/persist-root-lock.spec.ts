@@ -2,7 +2,7 @@ import childProcess from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { describe, test } from "vitest";
+import { describe, test, vi } from "vitest";
 import {
 	canonicalisePersistRoot,
 	withPersistRootStartupLock,
@@ -100,6 +100,51 @@ describe("persist root startup lock", () => {
 
 		expect(called).toBe(true);
 		await expect(fs.stat(lockPath)).rejects.toMatchObject({ code: "ENOENT" });
+	});
+
+	// Windows reports a lock file another process is deleting as `EPERM`, not
+	// `EEXIST`, so a starting instance used to fail instead of waiting its turn.
+	test.for(["EPERM", "EACCES", "EBUSY"])(
+		"waits its turn when Windows reports %s for a lock being released",
+		async (code, { expect, onTestFinished }) => {
+			const platform = vi
+				.spyOn(process, "platform", "get")
+				.mockReturnValue("win32");
+			const writeFile = vi.spyOn(fs, "writeFile");
+			onTestFinished(() => {
+				platform.mockRestore();
+				writeFile.mockRestore();
+			});
+			writeFile.mockRejectedValueOnce(Object.assign(new Error(code), { code }));
+			const root = await useTmp();
+
+			let called = false;
+			await withPersistRootStartupLock(root, async () => {
+				called = true;
+			});
+
+			expect(called).toBe(true);
+			expect(writeFile).toHaveBeenCalledTimes(2);
+		}
+	);
+
+	test("still throws other errors acquiring the lock", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		const writeFile = vi.spyOn(fs, "writeFile");
+		onTestFinished(() => writeFile.mockRestore());
+		writeFile.mockRejectedValueOnce(
+			Object.assign(new Error("denied"), { code: "EPERM" })
+		);
+		const platform = vi
+			.spyOn(process, "platform", "get")
+			.mockReturnValue("linux");
+		onTestFinished(() => platform.mockRestore());
+
+		await expect(
+			withPersistRootStartupLock(await useTmp(), async () => {})
+		).rejects.toMatchObject({ code: "EPERM" });
 	});
 
 	test.runIf(process.platform !== "win32")(
