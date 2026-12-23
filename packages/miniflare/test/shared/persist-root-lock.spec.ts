@@ -140,13 +140,14 @@ describe("persist root startup lock", () => {
 			platform.mockRestore();
 			stat.mockRestore();
 		});
-		stat.mockRejectedValueOnce(
-			Object.assign(new Error("EPERM"), { code: "EPERM" })
-		);
 		const root = await useTmp();
 		const lockPath = path.join(root, ".miniflare-startup.lock");
 		await fs.writeFile(lockPath, "held by another instance");
-		setTimeout(() => void fs.rm(lockPath, { force: true }), 150);
+		// The other instance releases the lock just as we check on it
+		stat.mockImplementationOnce(async () => {
+			await fs.rm(lockPath, { force: true });
+			throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+		});
 
 		let called = false;
 		await withPersistRootStartupLock(root, async () => {
@@ -175,6 +176,32 @@ describe("persist root startup lock", () => {
 
 		await expect(
 			withPersistRootStartupLock(await useTmp(), async () => {})
+		).rejects.toMatchObject({ code: "EACCES", message: "denied" });
+	});
+
+	test("gives up on a Windows permission error checking a held lock", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		const platform = vi
+			.spyOn(process, "platform", "get")
+			.mockReturnValue("win32");
+		const stat = vi.spyOn(fs, "stat");
+		onTestFinished(() => {
+			platform.mockRestore();
+			stat.mockRestore();
+		});
+		stat.mockRejectedValue(
+			Object.assign(new Error("denied"), { code: "EACCES" })
+		);
+		const root = await useTmp();
+		await fs.writeFile(
+			path.join(root, ".miniflare-startup.lock"),
+			"held by another instance"
+		);
+
+		await expect(
+			withPersistRootStartupLock(root, async () => {})
 		).rejects.toMatchObject({ code: "EACCES", message: "denied" });
 	});
 

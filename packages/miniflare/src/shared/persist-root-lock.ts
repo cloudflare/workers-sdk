@@ -84,8 +84,7 @@ async function removeStaleLock(lockPath: string): Promise<void> {
 			await fs.rm(lockPath, { force: true });
 		}
 	} catch (error) {
-		// Another process may be removing the lock as we look at it
-		if (!isErrnoException(error, "ENOENT") && !isLockContention(error)) {
+		if (!isErrnoException(error, "ENOENT")) {
 			throw error;
 		}
 	}
@@ -128,6 +127,7 @@ export async function withPersistRootStartupLock<T>(
 	const token = crypto.randomUUID();
 	let acquired = false;
 	let transientFailures = 0;
+	let staleCheckFailures = 0;
 
 	for (let attempt = 0; !acquired; attempt++) {
 		try {
@@ -149,7 +149,18 @@ export async function withPersistRootStartupLock<T>(
 						`Another process may still be holding it -- if none is running, delete the file and retry.`
 				);
 			}
-			await removeStaleLock(lockPath);
+			try {
+				await removeStaleLock(lockPath);
+				staleCheckFailures = 0;
+			} catch (staleError) {
+				// Another process may be removing the lock as we look at it
+				if (
+					!isLockContention(staleError) ||
+					++staleCheckFailures > LOCK_MAX_TRANSIENT_ATTEMPTS
+				) {
+					throw staleError;
+				}
+			}
 			await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS));
 		}
 	}
