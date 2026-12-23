@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import { Readable, Writable } from "node:stream";
@@ -804,7 +805,19 @@ async function handleMySQLTlsConnection(
 		// The client has already answered this server's greeting, so failures from
 		// here on can't fall back to a new plain TCP connection.
 		const tlsSocket = await tlsConnect(tlsOptions, owner);
-		await relayMySQLAuth(clientSocket, tlsSocket, clientAuth, password);
+		// The greeting's challenge is split around its fixed-length fields
+		const challengeStart = greeting.indexOf(0, 5) + 5;
+		const challenge = Buffer.concat([
+			greeting.subarray(challengeStart, challengeStart + 8),
+			greeting.subarray(challengeStart + 27, challengeStart + 39),
+		]);
+		await relayMySQLAuth(
+			clientSocket,
+			tlsSocket,
+			clientAuth,
+			challenge,
+			password
+		);
 		setupTLSConnection(clientSocket, tlsSocket);
 		return;
 	}
@@ -824,6 +837,7 @@ async function relayMySQLAuth(
 	clientSocket: net.Socket,
 	tlsSocket: net.Socket,
 	clientPacket: Buffer,
+	challenge: Buffer,
 	password: string
 ) {
 	// How far the server's sequence ids are ahead, starting with the SSL request
@@ -838,8 +852,13 @@ async function relayMySQLAuth(
 		const isStatus = packet.length === 6 && packet[4] === 0x01;
 		if (isStatus && packet[5] === 0x04) {
 			// Over TLS the server wants the cleartext password, which the client
-			// won't send as it sees a plain connection. Answer on its behalf.
-			const answer = Buffer.from(`\0\0\0\0${password}\0`);
+			// won't send as it sees a plain connection. Answer on its behalf, but
+			// only if it proved it knows the password. Otherwise send an empty one
+			// for the server to reject, as any local process can connect here.
+			const verified = clientPacket.includes(
+				cachingSha2Token(password, challenge)
+			);
+			const answer = Buffer.from(`\0\0\0\0${verified ? password : ""}\0`);
 			answer.writeUIntLE(answer.length - 4, 0, 3);
 			sequenceOffset++;
 			answer[3] = packet[3] + sequenceOffset;
@@ -854,10 +873,27 @@ async function relayMySQLAuth(
 		if (isStatus) {
 			continue;
 		}
-		const reply = await readMySQLPacket(clientSocket);
-		reply[3] += sequenceOffset;
-		await writeAsync(tlsSocket, reply);
+		if (packet[4] === 0xfe) {
+			// Auth method switch: null-terminated method name, then a new challenge
+			const challengeStart = packet.indexOf(0, 5) + 1;
+			challenge = packet.subarray(challengeStart, challengeStart + 20);
+		}
+		clientPacket = await readMySQLPacket(clientSocket);
+		clientPacket[3] += sequenceOffset;
+		await writeAsync(tlsSocket, clientPacket);
 	}
+}
+
+/** What a client that knows the password sends for caching_sha2_password. */
+function cachingSha2Token(password: string, challenge: Buffer): Buffer {
+	const hash = crypto.hash("sha256", password, "buffer");
+	const doubleHash = crypto.hash("sha256", hash, "buffer");
+	const mask = crypto.hash(
+		"sha256",
+		Buffer.concat([doubleHash, challenge]),
+		"buffer"
+	);
+	return Buffer.from(hash.map((byte, i) => byte ^ mask[i]));
 }
 
 /** Reads exactly one MySQL packet, leaving any following bytes on the socket. */

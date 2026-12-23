@@ -293,22 +293,78 @@ describe("HyperdriveProxyController TLS modes", () => {
 		removeDirSync(tmpDir);
 	});
 
-	test.for([{ cached: true }, { cached: false }])(
-		"MySQL login over TLS is transparent to a plaintext client (cached: $cached)",
-		async ({ cached }, { expect }) => {
+	test.for(["cached", "uncached", "wrong password", "method switch"])(
+		"MySQL login over TLS is transparent to a plaintext client (%s)",
+		async (scenario, { expect }) => {
 			const packet = (sequence: number, payload: Uint8Array | number[]) =>
 				Buffer.from([payload.length, 0, 0, sequence, ...payload]);
-			// Protocol 10, version, thread id + salt + filler, CLIENT_SSL
-			const greeting = packet(0, [10, 0, ...Buffer.alloc(13), 0x00, 0x08]);
-			// Capabilities without CLIENT_SSL, max packet size, charset, reserved, user
+			const ok = [0, 0, 0];
+			const challenge = Buffer.from(
+				Array.from({ length: 20 }, (_, i) => i + 1)
+			);
+			const newChallenge = challenge.map((byte) => byte + 20);
+			// What mysql2 sends for the password "secret" and each challenge
+			const token = Buffer.from(
+				"746ebe205d56a0707acb3e796e834e0dd7b1d61743b26bd5202c7a623230c7c9",
+				"hex"
+			);
+			const newToken = Buffer.from(
+				"d4bc185f58a605563f3cf5c7358cd93e7c05d2028a6e29d87a84465723e50623",
+				"hex"
+			);
+			const switchMethod = [
+				0xfe,
+				...Buffer.from("caching_sha2_password\0"),
+				...newChallenge,
+				0,
+			];
+
+			const greeting = packet(0, [
+				...[10, 0], // Protocol version, empty server version
+				...Buffer.alloc(4), // Thread id
+				...challenge.subarray(0, 8),
+				0,
+				...[0x00, 0x08], // CLIENT_SSL
+				...Buffer.alloc(16),
+				...challenge.subarray(8),
+				0,
+			]);
 			const login = packet(1, [
-				...[0x00, 0x82, 0x08, 0x00],
-				...[0, 0, 0, 1],
-				0xe0,
+				...[0x00, 0x82, 0x08, 0x00], // Capabilities, without CLIENT_SSL
+				...[0, 0, 0, 1], // Max packet size
+				0xe0, // Charset
 				...Buffer.alloc(23),
 				...Buffer.from("user\0"),
+				32,
+				...(scenario === "wrong password" ? newToken : token),
 			]);
-			const ok = [0, 0, 0];
+
+			// Each entry answers one packet from the proxy
+			let serverReplies = [packet(3, [1, 4]), packet(5, ok)];
+			let expectedByClient = [packet(2, [1, 3]), packet(3, ok)];
+			let expectedByServer = [packet(4, Buffer.from("secret\0"))];
+			if (scenario === "cached") {
+				// Both packets in one write, so the proxy has to split them
+				serverReplies = [Buffer.concat([packet(3, [1, 3]), packet(4, ok)])];
+				expectedByServer = [];
+			} else if (scenario === "wrong password") {
+				expectedByServer = [packet(4, [0])];
+			} else if (scenario === "method switch") {
+				serverReplies = [
+					packet(3, switchMethod),
+					packet(5, [1, 4]),
+					packet(7, ok),
+				];
+				expectedByClient = [
+					packet(2, switchMethod),
+					packet(4, [1, 3]),
+					packet(5, ok),
+				];
+				expectedByServer = [
+					packet(4, newToken),
+					packet(6, Buffer.from("secret\0")),
+				];
+			}
 			const fromProxy: Buffer[] = [];
 
 			const server = net.createServer((socket) => {
@@ -320,25 +376,16 @@ describe("HyperdriveProxyController TLS modes", () => {
 						...certs.localhost,
 					});
 					secure.on("error", () => {});
-					secure.once("data", (data) => {
+					secure.on("data", (data) => {
+						secure.write(serverReplies[fromProxy.length - 1]);
 						fromProxy.push(data);
-						if (cached) {
-							// Both packets in one write, so the proxy has to split them
-							secure.write(Buffer.concat([packet(3, [1, 3]), packet(4, ok)]));
-							return;
-						}
-						secure.write(packet(3, [1, 4]));
-						secure.once("data", (password) => {
-							fromProxy.push(password);
-							secure.write(packet(5, ok));
-						});
 					});
 				});
 			});
 			server.listen(0, "127.0.0.1");
 			await once(server, "listening");
 			const proxyPort = await controller.createProxyServer({
-				name: `test-mysql-${cached}`,
+				name: `test-mysql-${scenario}`,
 				targetHost: "127.0.0.1",
 				targetPort: String((server.address() as net.AddressInfo).port),
 				scheme: "mysql",
@@ -353,10 +400,14 @@ describe("HyperdriveProxyController TLS modes", () => {
 				});
 				await once(client, "data");
 				client.write(login);
+				if (scenario === "method switch") {
+					await once(client, "data");
+					client.write(packet(3, newToken));
+				}
 
 				await vi.waitFor(() =>
 					expect(received).toEqual(
-						Buffer.concat([greeting, packet(2, [1, 3]), packet(3, ok)])
+						Buffer.concat([greeting, ...expectedByClient])
 					)
 				);
 				// The SSL request repeats the login's header, plus CLIENT_SSL
@@ -365,7 +416,7 @@ describe("HyperdriveProxyController TLS modes", () => {
 				expect(fromProxy).toEqual([
 					sslRequest,
 					packet(2, login.subarray(4)),
-					...(cached ? [] : [packet(4, Buffer.from("secret\0"))]),
+					...expectedByServer,
 				]);
 			} finally {
 				client.destroy();
