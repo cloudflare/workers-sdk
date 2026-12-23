@@ -1,5 +1,11 @@
+import { WorkflowInstanceIntrospectorHandle } from "@cloudflare/workflows-shared/src/introspection";
 import { exports, WorkerEntrypoint } from "cloudflare:workers";
 import { env } from "./env";
+import type {
+	ModifierCallback,
+	WorkflowBinding,
+	WorkflowInstanceIntrospector,
+} from "@cloudflare/workflows-shared/src/types";
 
 type OutboundHandler = (request: Request) => Response | Promise<Response>;
 
@@ -260,8 +266,82 @@ export function getWorkflowOwner(instanceId: string): WorkerStub | undefined {
 	return workerId === undefined ? undefined : getLoadedWorker(workerId);
 }
 
-function getWorkflowBinding(binding: string): Workflow {
+function getWorkflow(binding: string): Workflow {
 	return env[binding] as Workflow;
+}
+
+/** The same binding, typed with the test-only methods introspection uses. */
+function getWorkflowBinding(binding: string): WorkflowBinding {
+	return env[binding] as unknown as WorkflowBinding;
+}
+
+// What a test's `worker.introspectWorkflow()` applies to the instances that
+// Worker creates, and the instances it has seen, keyed by Worker and binding
+interface WorkflowScope {
+	modifiers: ModifierCallback[];
+	instanceIds: string[];
+}
+const workflowScopes = new Map<string, WorkflowScope>();
+
+/**
+ * Records which loaded Worker created a Workflow instance, and applies the
+ * test's modifications to it, before the engine can start it.
+ */
+async function prepareWorkflowInstance(
+	workerId: string,
+	binding: string,
+	instanceId: string
+): Promise<void> {
+	workflowOwners.set(instanceId, workerId);
+	const scope = workflowScopes.get(`${workerId}/${binding}`);
+	if (scope === undefined) {
+		return;
+	}
+	scope.instanceIds.push(instanceId);
+	if (scope.modifiers.length > 0) {
+		const instance = new WorkflowInstanceIntrospectorHandle(
+			getWorkflowBinding(binding),
+			instanceId
+		);
+		for (const modifier of scope.modifiers) {
+			await instance.modify(modifier);
+		}
+	}
+}
+
+function introspectOwnWorkflow(workerId: string, binding: string) {
+	const key = `${workerId}/${binding}`;
+	const scope: WorkflowScope = { modifiers: [], instanceIds: [] };
+	workflowScopes.set(key, scope);
+	const instances = new Map<string, WorkflowInstanceIntrospector>();
+	const dispose = async () => {
+		workflowScopes.delete(key);
+		await Promise.all([...instances.values()].map((i) => i.dispose()));
+		instances.clear();
+	};
+	return {
+		/** Applies `modifier` to every instance this Worker creates from now on. */
+		async modifyAll(modifier: ModifierCallback) {
+			scope.modifiers.push(modifier);
+		},
+		/** Returns introspectors for the instances this Worker has created. */
+		async get() {
+			for (const instanceId of scope.instanceIds) {
+				if (!instances.has(instanceId)) {
+					instances.set(
+						instanceId,
+						new WorkflowInstanceIntrospectorHandle(
+							getWorkflowBinding(binding),
+							instanceId
+						)
+					);
+				}
+			}
+			return [...instances.values()];
+		},
+		dispose,
+		[Symbol.asyncDispose]: dispose,
+	};
 }
 
 /**
@@ -312,10 +392,9 @@ export class __VITEST_POOL_WORKERS_CREATE_WORKER_BRIDGE extends WorkerEntrypoint
 		binding: string,
 		options: WorkflowInstanceCreateOptions = {}
 	) {
-		// Register the owner before the engine can start the instance
 		const id = options.id ?? crypto.randomUUID();
-		workflowOwners.set(id, this.ctx.props.workerId);
-		const instance = await getWorkflowBinding(binding).create({
+		await prepareWorkflowInstance(this.ctx.props.workerId, binding, id);
+		const instance = await getWorkflow(binding).create({
 			...options,
 			id,
 		});
@@ -331,9 +410,9 @@ export class __VITEST_POOL_WORKERS_CREATE_WORKER_BRIDGE extends WorkerEntrypoint
 			id: options.id ?? crypto.randomUUID(),
 		}));
 		for (const { id } of withIds) {
-			workflowOwners.set(id, this.ctx.props.workerId);
+			await prepareWorkflowInstance(this.ctx.props.workerId, binding, id);
 		}
-		const workflow = getWorkflowBinding(binding);
+		const workflow = getWorkflow(binding);
 		const instances = await Promise.all(
 			withIds.map((options) => workflow.create(options))
 		);
@@ -341,7 +420,7 @@ export class __VITEST_POOL_WORKERS_CREATE_WORKER_BRIDGE extends WorkerEntrypoint
 	}
 
 	async workflowGet(binding: string, id: string) {
-		const instance = await getWorkflowBinding(binding).get(id);
+		const instance = await getWorkflow(binding).get(id);
 		return instance.id;
 	}
 
@@ -351,9 +430,10 @@ export class __VITEST_POOL_WORKERS_CREATE_WORKER_BRIDGE extends WorkerEntrypoint
 		method: string,
 		args: unknown[]
 	) {
-		const instance = (await getWorkflowBinding(binding).get(
-			id
-		)) as unknown as Record<string, (...args: unknown[]) => unknown>;
+		const instance = (await getWorkflow(binding).get(id)) as unknown as Record<
+			string,
+			(...args: unknown[]) => unknown
+		>;
 		return instance[method](...args);
 	}
 }
@@ -451,6 +531,9 @@ export async function createWorker(options: CreateWorkerOptions = {}) {
 				facetKey(id, className, name),
 				new Error(`${className} "${name}" was restarted`)
 			);
+		},
+		async introspectWorkflow(binding: string) {
+			return introspectOwnWorkflow(id, binding);
 		},
 		runDurableObjectAlarm(className: string, name: string) {
 			return runFacetAlarm(getRunnerState(), facetKey(id, className, name));

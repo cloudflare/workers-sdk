@@ -97,6 +97,12 @@ declare module "cloudflare:test" {
 		 * scheduled.
 		 */
 		runDurableObjectAlarm(className: string, name: string): Promise<boolean>;
+		/**
+		 * Introspects the Workflow instances this Worker creates through its
+		 * `binding`, from now on. Modifications apply to this Worker's instances
+		 * only.
+		 */
+		introspectWorkflow(binding: string): Promise<WorkflowIntrospector>;
 	}
 
 	/**
