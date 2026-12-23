@@ -105,3 +105,25 @@ test(
 		expect(result.stderr).toContain("Error: plugin boom");
 	}
 );
+
+test(
+	"warns once when main is neither a file nor a package",
+	{ timeout: 45_000 },
+	async ({ expect, seed, vitestRun }) => {
+		const plainTest = dedent`
+			import { env } from "cloudflare:workers";
+			import { it } from "vitest";
+			it("runs without main", ({ expect }) => expect(env).toBeDefined());
+		`;
+		await seed({
+			"vitest.config.mts": vitestConfig({ main: "./missing.ts" }),
+			"a.test.ts": plainTest,
+			"b.test.ts": plainTest,
+		});
+		const result = await vitestRun();
+		expect(await result.exitCode).toBe(0);
+		expect(result.stdout.match(/Found no file at .*missing\.ts/g)).toHaveLength(
+			1
+		);
+	}
+);

@@ -34,6 +34,7 @@ import {
 	trimViteVersionHash,
 } from "./module-fallback";
 import type { ProjectWorkers, WorkersPoolOptionsWithDefines } from "./config";
+import type { Logger } from "@cloudflare/workers-utils";
 import type {
 	MiniflareOptions,
 	WorkerdStructuredLog,
@@ -618,7 +619,8 @@ export async function getProjectMiniflare(
 
 export async function maybeGetResolvedMainPath(
 	project: TestProject,
-	options: WorkersPoolOptionsWithDefines
+	options: WorkersPoolOptionsWithDefines,
+	logger: Logger
 ): Promise<string | undefined> {
 	const { main, mainConfigPath } = options;
 	if (main === undefined) {
@@ -636,14 +638,22 @@ export async function maybeGetResolvedMainPath(
 	if (await pluginContainer.resolveId(mainPath).catch(() => true)) {
 		return mainPath;
 	}
+	let reason = "";
 	const resolved = await pluginContainer
 		.resolveId(main, mainConfigPath)
 		.catch((e) => {
-			log.warn(`Failed to resolve the main Worker entry-point "${main}": ${e}`);
+			reason = `: ${e}`;
 			return null;
 		});
 	const id = trimViteVersionHash(resolved?.id ?? "");
-	return path.isAbsolute(id) ? id : mainPath;
+	if (path.isAbsolute(id)) {
+		return id;
+	}
+	// Every test file gets here, so only warn the first time.
+	(logger.once ?? logger).warn(
+		`Found no file at ${mainPath} and no package named "${main}" for the main Worker entry-point${reason}`
+	);
+	return mainPath;
 }
 
 export async function connectToMiniflareSocket(
