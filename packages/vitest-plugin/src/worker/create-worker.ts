@@ -1,4 +1,5 @@
 import { WorkflowInstanceIntrospectorHandle } from "@cloudflare/workflows-shared/src/introspection";
+import { connect } from "cloudflare:sockets";
 import { exports, WorkerEntrypoint } from "cloudflare:workers";
 import { env } from "./env";
 import type {
@@ -21,6 +22,7 @@ type StandIn =
 	| { type: "binding" }
 	| { type: "d1" }
 	| { type: "r2" }
+	| { type: "hyperdrive"; connection?: Record<string, unknown> }
 	| { type: "fake"; id: string; shape: FakeShape };
 
 interface D1Query {
@@ -170,6 +172,22 @@ export class __VITEST_POOL_WORKERS_CREATE_WORKER_OUTBOUND extends WorkerEntrypoi
 	fetch(request: Request): Response | Promise<Response> {
 		const handler = outboundHandlers.get(this.ctx.props.id);
 		return handler === undefined ? fetch(request) : handler(request);
+	}
+
+	// TCP connections the loaded Worker opens with `connect()` arrive here too.
+	// Open the same connection from the runner, where Hyperdrive's generated
+	// hosts resolve, and relay the bytes both ways.
+	async connect(socket: Socket): Promise<void> {
+		const { localAddress } = await socket.opened;
+		if (localAddress === undefined) {
+			await socket.close();
+			return;
+		}
+		const upstream = connect(localAddress);
+		await Promise.all([
+			socket.readable.pipeTo(upstream.writable),
+			upstream.readable.pipeTo(socket.writable),
+		]);
 	}
 }
 
@@ -511,6 +529,10 @@ export class __VITEST_POOL_WORKERS_CREATE_WORKER_BRIDGE extends WorkerEntrypoint
 		return instance[method](...args);
 	}
 
+	hyperdriveConnect(name: string, outgoing: ReadableStream<Uint8Array>) {
+		return connectHyperdrive(this.ctx, name, outgoing);
+	}
+
 	/** Calls a function of one of the test's live fakes. */
 	fakeCall(id: string, path: string[], args: unknown[]) {
 		let target: unknown = fakes.get(id);
@@ -590,6 +612,18 @@ export class __VITEST_POOL_WORKERS_CREATE_WORKER_BRIDGE extends WorkerEntrypoint
 	}
 }
 
+/** Opens a socket with the runner's Hyperdrive binding, relayed over streams. */
+function connectHyperdrive(
+	ctx: ExecutionContext,
+	name: string,
+	outgoing: ReadableStream<Uint8Array>
+): ReadableStream<Uint8Array> {
+	const socket = (env[name] as Hyperdrive).connect();
+	// Keep this request alive while the loaded Worker writes to the socket
+	ctx.waitUntil(outgoing.pipeTo(socket.writable).catch(() => {}));
+	return socket.readable;
+}
+
 /** R2 objects can't cross RPC, so send their properties instead. */
 function toPlainR2Object(object: R2Object | null) {
 	if (object === null) {
@@ -645,6 +679,23 @@ export async function createWorker(options: CreateWorkerOptions = {}) {
 	// The test's values replace configured bindings. Values with functions
 	// (e.g. `vi.fn()`) stay here and are called through the bridge.
 	const standIns = { ...source.standIns };
+	// Hyperdrive's connection details are runtime values, so copy them now
+	for (const [name, standIn] of Object.entries(standIns)) {
+		if (standIn.type === "hyperdrive") {
+			const hyperdrive = env[name] as Hyperdrive;
+			standIns[name] = {
+				type: "hyperdrive",
+				connection: {
+					connectionString: hyperdrive.connectionString,
+					host: hyperdrive.host,
+					port: hyperdrive.port,
+					user: hyperdrive.user,
+					password: hyperdrive.password,
+					database: hyperdrive.database,
+				},
+			};
+		}
+	}
 	const fakeIds: string[] = [];
 	for (const [name, value] of Object.entries(options.env ?? {})) {
 		if (containsFunction(value)) {

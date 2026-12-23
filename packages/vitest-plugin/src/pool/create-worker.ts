@@ -11,7 +11,8 @@ export type StandIn =
 	| { type: "workflow" }
 	| { type: "binding" }
 	| { type: "d1" }
-	| { type: "r2" };
+	| { type: "r2" }
+	| { type: "hyperdrive" };
 
 /** What the runner Worker needs to load the Worker under test with `createWorker()`. */
 export interface CreateWorkerSource {

@@ -289,7 +289,11 @@ async function buildProjectWorkerOptions(
 					if (binding.type === "workflow" && isSelf) {
 						return [[name, { type: "workflow" }]];
 					}
-					if (binding.type === "d1" || binding.type === "r2") {
+					if (
+						binding.type === "d1" ||
+						binding.type === "r2" ||
+						binding.type === "hyperdrive"
+					) {
 						return [[name, { type: binding.type }]];
 					}
 					// Other Workers' Durable Objects and Workflows are multi-Worker,

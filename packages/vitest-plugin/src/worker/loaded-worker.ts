@@ -45,6 +45,20 @@ interface Bridge {
 	): Promise<unknown>;
 	d1Batch(name: string, queries: D1Query[]): Promise<unknown>;
 	r2Call(name: string, method: string, args: unknown[]): Promise<unknown>;
+	hyperdriveConnect(
+		name: string,
+		outgoing: ReadableStream<Uint8Array>
+	): Promise<ReadableStream<Uint8Array>>;
+}
+
+/** A Hyperdrive binding's connection details, copied from the runner's. */
+interface HyperdriveConnection {
+	connectionString: string;
+	host: string;
+	port: number;
+	user: string;
+	password: string;
+	database: string;
 }
 
 interface D1Query {
@@ -64,6 +78,7 @@ type StandIn =
 	| { type: "binding" }
 	| { type: "d1" }
 	| { type: "r2" }
+	| { type: "hyperdrive"; connection: HyperdriveConnection }
 	| { type: "fake"; id: string; shape: FakeShape };
 
 const MARKER = "__VITEST_POOL_WORKERS_CREATE_WORKER";
@@ -109,6 +124,8 @@ function createStandIn(bridge: Bridge, name: string, standIn: StandIn) {
 			return createD1Database(bridge, name);
 		case "r2":
 			return createR2Bucket(bridge, name);
+		case "hyperdrive":
+			return createHyperdrive(bridge, name, standIn.connection);
 		case "fake":
 			return createFake(bridge, standIn.id, standIn.shape, []);
 	}
@@ -257,6 +274,52 @@ function createR2Bucket(bridge: Bridge, name: string) {
 				objects: PlainR2Object[];
 			};
 			return { ...result, objects: result.objects.map(toR2Object) };
+		},
+	};
+}
+
+// Sockets can't cross RPC, so `connect()` relays bytes over a pair of streams to
+// a socket the runner opens with its own Hyperdrive binding.
+function createHyperdrive(
+	bridge: Bridge,
+	name: string,
+	connection: HyperdriveConnection
+) {
+	return {
+		...connection,
+		connect() {
+			const outgoing = new TransformStream<Uint8Array, Uint8Array>();
+			const incoming = new TransformStream<Uint8Array, Uint8Array>();
+			let resolveClosed: () => void = () => {};
+			const closed = new Promise<void>((resolve) => {
+				resolveClosed = resolve;
+			});
+			const opened = bridge
+				.hyperdriveConnect(name, outgoing.readable)
+				.then((readable) => {
+					void readable
+						.pipeTo(incoming.writable)
+						.catch(() => {})
+						.finally(resolveClosed);
+					return {};
+				});
+			return {
+				readable: incoming.readable,
+				writable: outgoing.writable,
+				opened,
+				closed,
+				upgraded: false,
+				secureTransport: "off",
+				async close() {
+					await outgoing.writable.close().catch(() => {});
+					resolveClosed();
+				},
+				startTls() {
+					throw new Error(
+						"`startTls()` isn't supported for Hyperdrive in `createWorker()`"
+					);
+				},
+			};
 		},
 	};
 }
