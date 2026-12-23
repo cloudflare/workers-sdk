@@ -89,9 +89,47 @@ describe("named entrypoints", () => {
 		await expect(
 			async () => await exports.TestNamedEntrypoint.fruits.slice(0, 1)
 		).rejects.toThrow(
-			'The RPC receiver does not implement the method "slice".'
+			'The RPC receiver does not implement the method "fruits".'
 		);
 		expect(await exports.TestNamedEntrypoint.fruits).toEqual(["apple", "pear"]);
+	});
+
+	it("rejects pipelined calls through a getter that returns a promise", async ({
+		expect,
+	}) => {
+		await expect(
+			async () => await exports.TestNamedEntrypoint.promisedCounter.increment()
+		).rejects.toThrow(
+			'The RPC receiver does not implement the method "promisedCounter".'
+		);
+	});
+
+	it("forwards calls through stubs returned directly by a getter", async ({
+		expect,
+	}) => {
+		expect(await exports.TestNamedEntrypoint.counterStub.increment()).toBe(2);
+		// Workers types don't model bindings as RPC results yet.
+		const service = exports.TestNamedEntrypoint.service as unknown as {
+			superMethod(): Promise<string>;
+		};
+		expect(await service.superMethod()).toBe("🦸");
+	});
+
+	it("reads members that share a name with function properties", async ({
+		expect,
+	}) => {
+		expect(await exports.TestNamedEntrypoint.profile.name).toBe("Ada");
+		expect(await exports.TestNamedEntrypoint.profile.length).toBe(3);
+	});
+
+	it("calls functions attached to a function", async ({ expect }) => {
+		// Workers types don't model functions with properties as RPC results yet.
+		const double = exports.TestNamedEntrypoint.double as unknown as {
+			(value: number): Promise<number>;
+			twice(value: number): Promise<number>;
+		};
+		expect(await double(2)).toBe(4);
+		expect(await double.twice(2)).toBe(8);
 	});
 
 	it("calls methods through properties with rpc pipelining", async ({
@@ -190,6 +228,22 @@ describe("Durable Object", () => {
 		expect(values.map(([, value]) => value)).toEqual(
 			Array.from({ length: orderingCalls }, (_, i) => i)
 		);
+	});
+	it("runs getters after the calls sent before them", async ({ expect }) => {
+		for (let attempt = 0; attempt < orderingAttempts; attempt++) {
+			const stub = exports.TestObject.get(exports.TestObject.newUniqueId());
+			const increments = Array.from({ length: orderingCalls }, () =>
+				stub.increment()
+			);
+			expect(await stub.snapshot.get()).toBe(orderingCalls);
+			await Promise.all(increments);
+		}
+	});
+	it("forwards calls through a stub returned directly by a getter", async ({
+		expect,
+	}) => {
+		const stub = exports.TestObject.get(exports.TestObject.newUniqueId());
+		expect(await stub.counterStub.increment()).toBe(2);
 	});
 	it("rejects instance overrides of prototype methods", async ({ expect }) => {
 		const id = exports.TestObject.newUniqueId();

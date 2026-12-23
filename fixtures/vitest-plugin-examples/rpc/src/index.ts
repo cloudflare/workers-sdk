@@ -81,6 +81,15 @@ export class TestObject extends DurableObject<Env> {
 		});
 	}
 
+	get snapshot() {
+		const value = this.#value;
+		return { get: () => value };
+	}
+
+	get counterStub() {
+		return new RpcStub(new Counter(1));
+	}
+
 	get settings() {
 		return {
 			setValue: (value: number) => {
@@ -165,6 +174,28 @@ export class TestNamedEntrypoint extends WorkerEntrypoint<Env> {
 
 	get remote() {
 		return { counter: new RpcStub(new Counter(1)) };
+	}
+
+	get counterStub() {
+		return new RpcStub(new Counter(1));
+	}
+
+	get service() {
+		return this.ctx.exports.TestSuperEntrypoint;
+	}
+
+	get profile() {
+		return { name: "Ada", length: 3 };
+	}
+
+	get double() {
+		return Object.assign((value: number) => value * 2, {
+			twice: (value: number) => value * 4,
+		});
+	}
+
+	get promisedCounter() {
+		return Promise.resolve(new Counter(1));
 	}
 
 	get bindings() {
