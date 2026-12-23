@@ -119,6 +119,5 @@ jobs:
           forks: "false"
           permissions: write
           agent: bonk
-          opencode_dev: true
-          opencode_version: "latest"
+          opencode_version: "1.19.6"
           prompt: ${{ steps.prompt.outputs.value }}
