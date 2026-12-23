@@ -289,7 +289,7 @@ describe("Durable Object", () => {
 			// @ts-expect-error intentionally testing incorrect types
 			async () => await stub.nonExistentProperty
 		).rejects.toThrowErrorMatchingInlineSnapshot(
-			`[TypeError: The RPC receiver does not implement "nonExistentProperty".]`
+			`[TypeError: The RPC receiver does not implement the method "nonExistentProperty".]`
 		);
 	});
 	it("receives RpcTarget over RPC", async ({ expect }) => {

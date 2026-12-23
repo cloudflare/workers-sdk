@@ -1,9 +1,9 @@
 import assert from "node:assert";
 import { onHibernate } from "cloudflare:durable-objects";
+import * as cloudflareWorkers from "cloudflare:workers";
 import {
 	DurableObject as DurableObjectClass,
 	env as runtimeEnv,
-	RpcStub,
 	RpcTarget,
 	WorkerEntrypoint,
 	WorkflowEntrypoint,
@@ -12,6 +12,13 @@ import { maybeHandleRunRequest, runInRunnerObject } from "./durable-objects";
 import { getResolvedMainPath } from "./env";
 import { patchAndRunWithHandlerContext } from "./patch-ctx";
 import { createProxyPrototypeClass } from "./proxy-prototype";
+
+// `@cloudflare/workers-types` doesn't declare all of these classes as values yet
+const { RpcPromise, RpcProperty, RpcStub, ServiceStub } =
+	cloudflareWorkers as unknown as Record<
+		"RpcPromise" | "RpcProperty" | "RpcStub" | "ServiceStub",
+		abstract new () => object
+	>;
 
 // =============================================================================
 // Common Entrypoint Helpers
@@ -37,56 +44,29 @@ async function importModule(
 
 /**
  * Only properties and methods declared on the prototype can be accessed over
- * RPC. This function throws a helpful error message if a property isn't
- * defined. Note we need to distinguish between a property that returns
- * `undefined` and something not being defined at all.
+ * RPC. `workerd` reports anything else as not implemented. This function throws
+ * a more helpful error message if the instance does have the property.
  */
-function assertRPCPropertyAccessible(
+function assertRPCPropertyNotInstanceOnly(
 	ctor: WorkerEntrypointConstructor | DurableObjectConstructor,
-	instance:
-		| WorkerEntrypoint<Record<string, unknown> | Cloudflare.Env>
-		| DurableObjectClass<Record<string, unknown> | Cloudflare.Env>,
+	instance: object,
 	key: string
 ): void {
-	const prototypeHasKey = Reflect.has(ctor.prototype, key);
-	if (!prototypeHasKey) {
-		const quotedKey = JSON.stringify(key);
-		const instanceHasKey = Reflect.has(instance, key);
-		let message = "";
-		if (instanceHasKey) {
-			message = [
-				`The RPC receiver's prototype does not implement ${quotedKey}, but the receiver instance does.`,
+	if (!Reflect.has(ctor.prototype, key) && Object.hasOwn(instance, key)) {
+		throw new TypeError(
+			[
+				`The RPC receiver's prototype does not implement ${JSON.stringify(key)}, but the receiver instance does.`,
 				"Only properties and methods defined on the prototype can be accessed over RPC.",
 				`Ensure properties are declared like \`get ${key}() { ... }\` instead of \`${key} = ...\`,`,
 				`and methods are declared like \`${key}() { ... }\` instead of \`${key} = () => { ... }\`.`,
-			].join("\n");
-		} else {
-			message = `The RPC receiver does not implement ${quotedKey}.`;
-		}
-		throw new TypeError(message);
+			].join("\n")
+		);
 	}
 }
 
-function getRPCProperty(
-	ctor: WorkerEntrypointConstructor | DurableObjectConstructor,
-	instance:
-		| WorkerEntrypoint<Record<string, unknown> | Cloudflare.Env>
-		| DurableObjectClass<Record<string, unknown> | Cloudflare.Env>,
-	key: string
-): unknown {
-	assertRPCPropertyAccessible(ctor, instance, key);
-	// `receiver` is the value of `this` provided if a getter is encountered
-	return Reflect.get(/* target */ ctor.prototype, key, /* receiver */ instance);
-}
-
-/**
- * A property of a user's class that is ready to be read. Loading the class is
- * async, but `read()` is sync so a queued call can run the getter and start the
- * method in one step, after the calls sent before it.
- */
-type RPCProperty = {
+/** An instance of a user's class, once the class has been loaded. */
+type RPCReceiver = {
 	instance: object;
-	read(): unknown;
 	/** Runs user code with the handler context it expects */
 	run<T>(callback: () => T): T;
 };
@@ -97,60 +77,44 @@ type InvocationQueueOwner =
 	| WorkflowEntrypoint<Cloudflare.Env>;
 
 /**
- * When calling RPC methods dynamically, we don't know whether the `property`
- * returned from `getSELFRPCProperty()` or `getDurableObjectRPCProperty()` below
- * is just a property or a method. If we just returned `property`, but the
- * client tried to call it as a method, `workerd` would throw an "x is not a
- * function" error.
+ * `workerd` looks up RPC paths like `stub.items.list` synchronously, but we have
+ * to load the user's class with Vite first, which is async. Until then, we don't
+ * know whether a member is a property or a method, or which members it has.
  *
- * Instead, we return a *callable, custom thenable*. This behaves like a
- * function and a `Promise`! If `workerd` calls it, we'll wait for the promise
- * to resolve then forward the call. Otherwise, this just appears like a regular
- * async property. Note all client calls are async, so converting sync
- * properties and methods to async is fine here.
- *
- * Unfortunately, wrapping `property` with a `Proxy` and an `apply()` trap gives
- * `TypeError: Method Promise.prototype.then called on incompatible receiver #<Promise>`. :(
+ * Instead, we return a *callable, custom thenable* that records the path. This
+ * behaves like a function, a `Promise` and an `RpcTarget`! If `workerd` calls or
+ * awaits it, we wait for the receiver, then resolve the path on it. Note all
+ * client calls are async, so converting sync properties and methods to async is
+ * fine here.
  */
 function getRPCPropertyCallableThenable(
 	path: string[],
-	property: Promise<RPCProperty>,
+	receiver: Promise<RPCReceiver>,
 	queueOwner: InvocationQueueOwner
 ) {
-	const fn = async function (...args: unknown[]) {
-		return enqueueInvocation(queueOwner, async (release) => {
+	// Getters and methods run in the same queued step, so they see the effects of
+	// the operations sent before them.
+	const enqueue = (use: (resolved: ResolvedRPCPath) => unknown) =>
+		enqueueInvocation(queueOwner, async (release) => {
 			try {
-				const loaded = await property;
-				// Call synchronously so the method starts before the queue is released.
-				return loaded.run(() => {
-					const { parent, member } = resolveRPCPath(loaded, path);
-					if (typeof member !== "function") {
-						throw new TypeError(
-							`${JSON.stringify(path.join("."))} is not a function.`
-						);
-					}
-					return Reflect.apply(member, parent, args);
-				});
+				const { instance, run } = await receiver;
+				return run(() => use(resolveRPCPath(instance, path)));
 			} finally {
 				release();
 			}
 		});
-	} as Promise<unknown> & ((...args: unknown[]) => Promise<unknown>);
-	// A probe of a property must not start a call or create a rejected promise.
-	const read = () =>
-		property.then((loaded) => {
-			const { parent, member } = loaded.run(() => resolveRPCPath(loaded, path));
-			if (
-				path.length > 1 ||
-				typeof member !== "function" ||
-				isNativeRPCStub(member)
-			) {
-				return member;
+	const read = () => enqueue(({ member }) => member);
+
+	const fn = async function (...args: unknown[]) {
+		return enqueue(({ parent, member }) => {
+			if (typeof member !== "function") {
+				throw new TypeError(
+					`${JSON.stringify(path.join("."))} is not a function.`
+				);
 			}
-			// Keep `this` and the handler context when a method is read, then called.
-			return (...args: unknown[]) =>
-				loaded.run(() => Reflect.apply(member, parent, args));
+			return Reflect.apply(member, parent, args);
 		});
+	} as Promise<unknown> & ((...args: unknown[]) => Promise<unknown>);
 	fn.then = (onFulfilled, onRejected) => read().then(onFulfilled, onRejected);
 	fn.catch = (onRejected) => read().catch(onRejected);
 	fn.finally = (onFinally) => read().finally(onFinally);
@@ -160,7 +124,7 @@ function getRPCPropertyCallableThenable(
 	Reflect.deleteProperty(fn, "length");
 
 	return new Proxy(fn, {
-		// Let workerd traverse `stub.a.b` before the getter for `a` resolves.
+		// Let `workerd` traverse the path before the receiver is loaded.
 		getPrototypeOf: () => RpcTarget.prototype,
 		get(target, prop) {
 			if (
@@ -171,81 +135,93 @@ function getRPCPropertyCallableThenable(
 			}
 			return getRPCPropertyCallableThenable(
 				[...path, prop],
-				property,
+				receiver,
 				queueOwner
 			);
 		},
 	});
 }
 
+type ResolvedRPCPath = { parent: object; member: unknown };
+
 /**
- * Resolve a path like `items.list` on the user's instance, following the lookup
- * rules of `workerd`'s Workers RPC implementation.
+ * Resolve a path like `items.list` on an instance of a user's class.
  *
- * @param property The property the path starts with
- * @param path The names of that property and the members accessed after it
+ * This mirrors `tryGetProperty()` in `workerd`, which isn't exposed to
+ * JavaScript. `test/rpc-parity.test.ts` checks that both behave the same.
+ * https://github.com/cloudflare/workerd/blob/12d79f4236ce9115700f348e7fb9dbd31246c6fc/src/workerd/api/worker-rpc.c%2B%2B#L2531
+ *
+ * @param instance The instance the path starts from
+ * @param path The names of the members to access, with at least one name
  * @returns The resolved member and the receiver to call it with
  */
-function resolveRPCPath(
-	{ instance, read }: RPCProperty,
-	path: string[]
-): { parent: unknown; member: unknown } {
-	let parent: unknown = instance;
-	let member = read();
-	let remote = false;
-	for (let i = 1; i < path.length; i++) {
-		// Past a stub or service binding, workerd performs member lookup and forwarding itself.
-		remote ||= isNativeRPCStub(member);
-		parent = member;
-		member = remote
-			? Reflect.get(member as object, path[i])
-			: getLocalRPCMember(member, path[i], path[i - 1]);
+function resolveRPCPath(instance: object, path: string[]): ResolvedRPCPath {
+	let parent = instance;
+	let access: RPCMemberAccess = "class";
+	let inStub = false;
+	for (const key of path.slice(0, -1)) {
+		const next = getRPCMember(parent, key, access);
+		if (!isObject(next)) {
+			throwRPCMemberNotImplemented(key);
+		}
+		if (Object.getPrototypeOf(next) === Object.prototype) {
+			access = "own";
+		} else if (next instanceof RpcTarget) {
+			access = "class";
+		} else if (
+			next instanceof RpcStub ||
+			next instanceof ServiceStub ||
+			(inStub && next instanceof RpcProperty)
+		) {
+			access = "class";
+			inStub = true;
+		} else if (
+			typeof next === "function" &&
+			!(next instanceof RpcProperty) &&
+			!(next instanceof RpcPromise)
+		) {
+			access = "own";
+		} else {
+			throwRPCMemberNotImplemented(key);
+		}
+		parent = next;
 	}
-	return { parent, member };
+	return {
+		parent,
+		member: getRPCMember(parent, path[path.length - 1], access),
+	};
 }
 
-function isNativeRPCStub(value: unknown): boolean {
-	// Service bindings and Durable Object stubs are `Fetcher`s, which isn't a global.
-	const fetcherPrototype: object = Object.getPrototypeOf(
-		(runtimeEnv as Cloudflare.Env).__VITEST_POOL_WORKERS_LOOPBACK_SERVICE
-	);
-	return (
-		Object.prototype.isPrototypeOf.call(fetcherPrototype, value as object) ||
-		value instanceof RpcStub
-	);
-}
+/**
+ * Which members of an object can be accessed over RPC: its own properties, or
+ * only the ones that its class defines.
+ */
+type RPCMemberAccess = "own" | "class";
 
-function getLocalRPCMember(
-	parent: unknown,
+function getRPCMember(
+	parent: object,
 	key: string,
-	parentKey: string
+	access: RPCMemberAccess
 ): unknown {
-	let missingKey = key;
-	if (
-		typeof parent === "object" &&
-		parent !== null &&
-		Object.getPrototypeOf(parent) === Object.prototype
-	) {
-		if (Object.hasOwn(parent, key)) {
-			return Reflect.get(parent, key);
-		}
-	} else if (parent instanceof RpcTarget) {
-		if (!Object.hasOwn(parent, key)) {
-			const value: unknown = Reflect.get(parent, key);
-			if (value !== Reflect.get(Object.prototype, key)) {
-				return value;
-			}
-		}
-	} else if (typeof parent === "function") {
-		if (Object.hasOwn(parent, key)) {
-			return Reflect.get(parent, key);
-		}
-	} else {
-		// Like `workerd`, blame the value that can't be traversed.
-		missingKey = parentKey;
+	if (Object.hasOwn(parent, key) !== (access === "own")) {
+		throwRPCMemberNotImplemented(key);
 	}
+	const member: unknown = Reflect.get(parent, key);
+	if (access === "class" && member === Reflect.get(Object.prototype, key)) {
+		throwRPCMemberNotImplemented(key);
+	}
+	return member;
+}
+
+function throwRPCMemberNotImplemented(key: string): never {
 	throw new TypeError(
-		`The RPC receiver does not implement the method ${JSON.stringify(missingKey)}.`
+		`The RPC receiver does not implement the method ${JSON.stringify(key)}.`
+	);
+}
+
+function isObject(value: unknown): value is object {
+	return (
+		(typeof value === "object" && value !== null) || typeof value === "function"
 	);
 }
 
@@ -388,16 +364,16 @@ async function getWorkerEntrypointExport(
 }
 
 /**
- * Get a property named `key` from the user's `WorkerEntrypoint`. `wrapper` here
+ * Get the user's `WorkerEntrypoint` to access `key` on over RPC. `wrapper` here
  * is an instance of a `WorkerEntrypoint` wrapper (i.e. the return value of
  * `createWorkerEntrypointWrapper()`). This requires importing the `main` module
  * with Vite, so will always return a `Promise.`
  */
-async function getWorkerEntrypointRPCProperty(
+async function getWorkerEntrypointRPCReceiver(
 	wrapper: WorkerEntrypoint<Cloudflare.Env>,
 	entrypoint: string,
 	key: string
-): Promise<RPCProperty> {
+): Promise<RPCReceiver> {
 	const { ctx } = getEntrypointState(wrapper);
 	const { mainPath, entrypointValue } = await getWorkerEntrypointExport(
 		runtimeEnv as Cloudflare.Env,
@@ -418,9 +394,9 @@ async function getWorkerEntrypointRPCProperty(
 			throw new TypeError(expectedWorkerEntrypointMessage);
 		}
 
+		assertRPCPropertyNotInstanceOnly(ctor, instance, key);
 		return {
 			instance,
-			read: () => getRPCProperty(ctor, instance, key),
 			run: (callback) => patchAndRunWithHandlerContext(ctx, callback),
 		};
 	});
@@ -437,8 +413,8 @@ export function createWorkerEntrypointWrapper(
 				return;
 			}
 
-			const property = getWorkerEntrypointRPCProperty(this, entrypoint, key);
-			return getRPCPropertyCallableThenable([key], property, this);
+			const receiver = getWorkerEntrypointRPCReceiver(this, entrypoint, key);
+			return getRPCPropertyCallableThenable([key], receiver, this);
 		}
 	);
 
@@ -526,29 +502,18 @@ type DurableObjectWrapperExtraPrototype = {
 type DurableObjectWrapper = DurableObjectClass<Cloudflare.Env> &
 	DurableObjectWrapperExtraPrototype;
 
-async function getDurableObjectRPCProperty(
+async function getDurableObjectRPCReceiver(
 	wrapper: DurableObjectWrapper,
 	className: string,
 	key: string
-): Promise<RPCProperty> {
+): Promise<RPCReceiver> {
 	const { mainPath, instanceCtor, instance } = await wrapper[kEnsureInstance]();
 	if (!(instance instanceof DurableObjectClass)) {
 		const message = `Expected ${className} exported by ${mainPath} be a subclass of \`DurableObject\` for RPC`;
 		throw new TypeError(message);
 	}
-	assertRPCPropertyAccessible(instanceCtor, instance, key);
-	// `workerd` rejects constructor-assigned overrides of RPC methods, but a
-	// constructor may return a Proxy that wraps a method from its prototype.
-	if (Object.hasOwn(instance, key)) {
-		throw new TypeError(
-			`The RPC receiver does not implement the method ${JSON.stringify(key)}.`
-		);
-	}
-	return {
-		instance,
-		read: () => Reflect.get(instance, key, instance),
-		run: (callback) => callback(),
-	};
+	assertRPCPropertyNotInstanceOnly(instanceCtor, instance, key);
+	return { instance, run: (callback) => callback() };
 }
 
 export function createDurableObjectWrapper(
@@ -563,8 +528,8 @@ export function createDurableObjectWrapper(
 			return;
 		}
 
-		const property = getDurableObjectRPCProperty(this, className, key);
-		return getRPCPropertyCallableThenable([key], property, this);
+		const receiver = getDurableObjectRPCReceiver(this, className, key);
+		return getRPCPropertyCallableThenable([key], receiver, this);
 	});
 
 	Wrapper.prototype[kEnsureInstance] = async function (
@@ -719,12 +684,12 @@ export function createWorkflowEntrypointWrapper(entrypoint: string) {
 				return;
 			}
 
-			const property = getWorkerEntrypointRPCProperty(
+			const receiver = getWorkerEntrypointRPCReceiver(
 				this as unknown as WorkerEntrypoint<Cloudflare.Env>,
 				entrypoint,
 				key
 			);
-			return getRPCPropertyCallableThenable([key], property, this);
+			return getRPCPropertyCallableThenable([key], receiver, this);
 		}
 	);
 
