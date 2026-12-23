@@ -37,6 +37,7 @@ export class Counter extends DurableObject {
 			nested: { deep: () => "deep" },
 			reader: new LogReader(this.#log),
 			entries: this.#log,
+			fetch: () => "fetch",
 			get broken(): { method(): void } {
 				throw new Error("broken getter");
 			},
@@ -110,6 +111,7 @@ export default {
 				inherited: () => log.nested.deep.call(undefined),
 				// @ts-expect-error -- the property is a string
 				notAFunction: () => log.name(),
+				reserved: () => log.fetch(),
 				broken: () => log.broken.method(),
 			};
 			const results: Record<string, unknown> = {};

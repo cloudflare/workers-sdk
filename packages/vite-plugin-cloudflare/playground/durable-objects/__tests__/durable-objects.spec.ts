@@ -64,6 +64,8 @@ describe("in-worker defined durable objects", async () => {
 			inherited:
 				'TypeError: The RPC receiver does not implement the method "call".',
 			notAFunction: 'TypeError: "log.name" is not a function.',
+			reserved:
+				"TypeError: 'fetch' is a reserved method and cannot be called over RPC.",
 			broken: "Error: broken getter",
 		});
 	});
