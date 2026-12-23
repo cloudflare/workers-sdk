@@ -642,13 +642,17 @@ export default defineWorkersProject({
 		});
 	});
 
-	it("updates catalog entries and keeps the rest of the workspace file", async ({
+	it("updates catalogs and overrides and keeps the rest of the workspace file", async ({
 		expect,
 	}) => {
 		const yaml = (name: string, ranges: string[]) =>
 			[
 				"packages: [packages/*]",
+				"x-shared: &shared",
+				`  "${name}": ${ranges[2]}`,
 				"catalogs:",
+				"  shared: *shared",
+				"  same: *shared",
 				"  range:",
 				`    '${name}' : '${ranges[0]}'`,
 				`  flow: { '${name}': ${ranges[1]}, vitest: ^4.1.0 }`,
@@ -656,7 +660,11 @@ export default defineWorkersProject({
 				`  "${name}": ${ranges[2]} # Workers tests`,
 				"  vitest: ^4.1.0",
 				"overrides:",
+				`  "${name}": "catalog:"`,
+				`  "app>${name}": ${ranges[2]}`,
+				`  "lib>${name}": $${name}`,
 				"  '@cloudflare/vitest-pool-workers>zod': ^4.0.0",
+				'  "@cloudflare/vitest-pool-workers@>=0.16.0 <0.17.0>miniflare": 4.0.0',
 				"patchedDependencies:",
 				"  '@cloudflare/vitest-pool-workers@0.16.0': patches/pool.patch",
 				"",
@@ -730,6 +738,29 @@ export default defineWorkersProject({
 		).toEqual({
 			workspaces: { catalog: { "@cloudflare/vitest-plugin": "1.4.0" } },
 		});
+	});
+
+	it("replaces `catalog:` in an override whose new name is already there", async ({
+		expect,
+	}) => {
+		const yaml = (name: string, range: string, override: string) =>
+			`catalog:\n  "${name}": ${range}\noverrides:\n  "@cloudflare/vitest-plugin": ^1.4.0\n  "@cloudflare/vitest-pool-workers": "${override}"\n`;
+		const cwd = await createProject({
+			"pnpm-workspace.yaml": yaml(
+				"@cloudflare/vitest-pool-workers",
+				"^0.16.0",
+				"catalog:"
+			),
+		});
+
+		await runCodemod("vitest:pool-workers-to-vitest-plugin", {
+			cwd,
+			dryRun: false,
+		});
+
+		expect(await readFile(path.join(cwd, "pnpm-workspace.yaml"), "utf8")).toBe(
+			yaml("@cloudflare/vitest-plugin", "^1.0.0", "^1.0.0")
+		);
 	});
 
 	it("keeps a quoted path in a catalog", async ({ expect }) => {

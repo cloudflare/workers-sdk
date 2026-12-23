@@ -1,4 +1,4 @@
-import { isMap, isNode, isScalar, parseDocument } from "yaml";
+import { isAlias, isMap, isNode, isScalar, parseDocument } from "yaml";
 import { transformFiles } from "../files";
 import transformV3ToV4 from "./vitest-v3-to-v4";
 import type { Codemod } from "../types";
@@ -12,11 +12,17 @@ const WORKSPACE_YAML_PATTERNS = ["**/pnpm-workspace.yaml", "**/.yarnrc.yml"];
 const PRESERVED_PROTOCOLS = /^(?:(?:workspace|catalog|link|file|npm):|\$)/;
 // Yarn also writes a plain range as `npm:^0.16.0`. `npm:name@range` is an alias.
 const NPM_RANGE = /^npm:(?:[\^~<>=*]|\d+(?:[.\s|]|$))/;
+// `>zod` in `@cloudflare/vitest-pool-workers>zod`. After a space, `|` or `@`, `>` belongs to a version range.
+const CHILD_SELECTOR = new RegExp(`${OLD_PACKAGE}.*(?<![ |@])>`);
 
 /** Returns the v1 range while preserving package-manager protocol references. */
 function getV1Specifier(specifier: string): string {
 	if (NPM_RANGE.test(specifier)) {
 		return `npm:${V1_RANGE}`;
+	}
+	// `$name` is the version that the project itself declares for `name`.
+	if (specifier === `$${OLD_PACKAGE}`) {
+		return `$${NEW_PACKAGE}`;
 	}
 	return PRESERVED_PROTOCOLS.test(specifier) ? specifier : V1_RANGE;
 }
@@ -83,10 +89,12 @@ function renameVersionMap(value: unknown): boolean {
 	return changed;
 }
 
-/** Renames the Vitest package in the catalogs of a workspace YAML file and keeps all other text. */
-function renameYamlCatalogEntries(source: string): string {
+/** Renames the Vitest package in the catalogs and overrides of a workspace YAML file, in place. */
+function renameYamlEntries(source: string): string {
 	const document = parseDocument(source);
-	const named = document.get("catalogs");
+	const resolve = (node: unknown) =>
+		isAlias(node) ? node.resolve(document) : node;
+	const named = resolve(document.get("catalogs"));
 	const edits: { start: number; end: number; text: string }[] = [];
 	const replaceNode = ({ range }: Node, text: string) => {
 		if (range) {
@@ -95,23 +103,43 @@ function renameYamlCatalogEntries(source: string): string {
 			edits.push({ start, end: start + length, text });
 		}
 	};
-	for (const catalog of [
-		document.get("catalog"),
-		...(isMap(named) ? named.items.map((item) => item.value) : []),
-	]) {
-		// Renaming next to the new package would create a duplicate key. The old entry
-		// stays, because `overrides` in the same file can still use it through `catalog:`.
-		if (!isMap(catalog) || catalog.has(NEW_PACKAGE)) {
+	// A set, because two catalogs can share one map through an alias.
+	const maps = new Set(
+		[
+			document.get("catalog"),
+			...(isMap(named) ? named.items.map((item) => item.value) : []),
+			document.get("overrides"),
+		].map(resolve)
+	);
+	for (const map of maps) {
+		if (!isMap(map)) {
 			continue;
 		}
-		for (const { key, value } of catalog.items) {
-			if (isScalar(key) && key.value === OLD_PACKAGE && isNode(value)) {
-				replaceNode(key, NEW_PACKAGE);
-				const range = isScalar(value) ? String(value.value) : "";
-				const v1Range = getV1Specifier(range);
-				if (v1Range !== range) {
-					replaceNode(value, v1Range);
+		const renamedKeys = new Set<string>();
+		for (const { key, value } of map.items) {
+			if (!isScalar(key) || !isNode(value)) {
+				continue;
+			}
+			const selector = String(key.value);
+			const renamed = renamePackageSelector(selector);
+			// A version for a dependency of the old package may be too old for the new one.
+			if (renamed === selector || CHILD_SELECTOR.test(selector)) {
+				continue;
+			}
+			const target = resolve(value);
+			const range = isScalar(target) ? String(target.value) : "";
+			if (map.has(renamed) || renamedKeys.has(renamed)) {
+				// The old key stays, because the new one would be a duplicate. It gets a version, because its catalog entry may be renamed.
+				if (range.startsWith("catalog:")) {
+					replaceNode(value, V1_RANGE);
 				}
+				continue;
+			}
+			renamedKeys.add(renamed);
+			replaceNode(key, renamed);
+			const v1Range = getV1Specifier(range);
+			if (v1Range !== range) {
+				replaceNode(value, v1Range);
 			}
 		}
 	}
@@ -243,7 +271,7 @@ export const vitestCodemods: Codemod[] = [
 						return renamePackageDependency(source);
 					}
 					return /\.ya?ml$/.test(filePath)
-						? renameYamlCatalogEntries(source)
+						? renameYamlEntries(source)
 						: source.replaceAll(OLD_PACKAGE, NEW_PACKAGE);
 				}
 			);
