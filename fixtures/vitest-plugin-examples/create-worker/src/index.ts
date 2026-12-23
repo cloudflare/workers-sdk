@@ -1,12 +1,17 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { formatGreeting } from "./greeting";
 
+declare const __APP_VERSION__: string;
+
 export default {
 	async fetch(request, env) {
 		const url = new URL(request.url);
 		if (url.pathname === "/greet") {
 			const name = url.searchParams.get("name") ?? "World";
 			return new Response(formatGreeting(env.GREETING, name));
+		}
+		if (url.pathname === "/version") {
+			return new Response(__APP_VERSION__);
 		}
 		if (url.pathname === "/weather") {
 			const response = await fetch("https://weather.example.com/today");

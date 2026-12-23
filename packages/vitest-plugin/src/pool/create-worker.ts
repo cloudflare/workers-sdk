@@ -1,7 +1,8 @@
-import { builtinModules } from "node:module";
-import esbuild from "esbuild";
+import { builtinModules, createRequire } from "node:module";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { Response } from "miniflare";
-import type { Vitest } from "vitest/node";
+import type { TestProject, Vite, Vitest } from "vitest/node";
 
 /** What the runner Worker needs to load the Worker under test with `createWorker()`. */
 export interface CreateWorkerSource {
@@ -15,14 +16,16 @@ export interface CreateWorkerSource {
 
 interface CreateWorkerSourceOptions {
 	main: string | undefined;
+	project: TestProject;
 	compatibilityDate: string | undefined;
 	compatibilityFlags: string[];
 	passthroughBindings: string[];
 	defines: Record<string, string> | undefined;
 }
 
-// Worker Loader modules have to be provided up front, so `createWorker()`
-// loads a bundle of `main` rather than going through Vite's module runner.
+// Worker Loader modules have to be provided up front, and a loaded Worker can't
+// evaluate modules from Vite's module runner (that needs an unsafe eval
+// binding). So `createWorker()` loads a Vite build of `main` instead.
 const nodeBuiltins = [
 	...builtinModules,
 	...builtinModules.map((name) => `node:${name}`),
@@ -47,7 +50,7 @@ export function createWorkerSourceProvider(
 
 	return () => {
 		if (cached === undefined || cached.changes !== changes.value) {
-			const source = bundleWorker(options).catch((error: unknown) => {
+			const source = buildWorker(ctx, options).catch((error: unknown) => {
 				cached = undefined;
 				throw error;
 			});
@@ -74,7 +77,16 @@ function getFileChangeCounter(ctx: Vitest): { value: number } {
 	return counter;
 }
 
-async function bundleWorker(
+type ViteBuild = typeof Vite.build;
+
+/** Imports the copy of Vite that Vitest itself uses. */
+async function importVite(ctx: Vitest): Promise<{ build: ViteBuild }> {
+	const require = createRequire(path.join(ctx.distPath, "index.js"));
+	return import(pathToFileURL(require.resolve("vite")).href);
+}
+
+async function buildWorker(
+	ctx: Vitest,
 	options: CreateWorkerSourceOptions
 ): Promise<CreateWorkerSource> {
 	if (options.main === undefined) {
@@ -82,25 +94,59 @@ async function bundleWorker(
 			"`createWorker()` needs the Worker's entrypoint. Set `main` or use a Worker configuration file."
 		);
 	}
-	const result = await esbuild.build({
-		entryPoints: { index: options.main },
-		bundle: true,
-		format: "esm",
-		platform: "neutral",
-		target: "esnext",
-		conditions: ["workerd", "worker", "module", "browser"],
-		mainFields: ["browser", "module", "main"],
-		external: ["cloudflare:*", ...nodeBuiltins],
+	const { build } = await importVite(ctx);
+	const viteConfig = options.project.vite.config;
+	// Build with the project's own Vite config, so its plugins, aliases and
+	// defines apply to the Worker as they do to the tests.
+	const result = await build({
+		configFile: viteConfig.configFile ?? false,
+		root: viteConfig.root,
+		mode: viteConfig.mode,
+		logLevel: "warn",
 		define: options.defines,
-		sourcemap: "inline",
-		outdir: "/",
-		write: false,
-		logLevel: "silent",
+		ssr: {
+			target: "webworker",
+			noExternal: true,
+			resolve: {
+				conditions: ["workerd", "worker", "module", "browser"],
+				externalConditions: ["workerd", "worker", "module", "browser"],
+			},
+		},
+		build: {
+			ssr: options.main,
+			write: false,
+			minify: false,
+			sourcemap: "inline",
+			copyPublicDir: false,
+			emptyOutDir: false,
+			rolldownOptions: {
+				external: [/^cloudflare:/, ...nodeBuiltins],
+				output: { format: "es", entryFileNames: "index.js" },
+			},
+		},
 	});
-	const [output] = result.outputFiles;
+	const outputs = Array.isArray(result) ? result : [result];
+	const modules: Record<string, string> = {};
+	let mainModule: string | undefined;
+	for (const output of outputs) {
+		if (!("output" in output)) {
+			continue;
+		}
+		for (const chunk of output.output) {
+			if (chunk.type === "chunk") {
+				modules[chunk.fileName] = chunk.code;
+				if (chunk.isEntry) {
+					mainModule = chunk.fileName;
+				}
+			}
+		}
+	}
+	if (mainModule === undefined) {
+		throw new Error(`Vite didn't produce an entry module for ${options.main}`);
+	}
 	return {
-		mainModule: "index.js",
-		modules: { "index.js": output.text },
+		mainModule,
+		modules,
 		compatibilityDate: options.compatibilityDate,
 		compatibilityFlags: options.compatibilityFlags,
 		passthroughBindings: options.passthroughBindings,

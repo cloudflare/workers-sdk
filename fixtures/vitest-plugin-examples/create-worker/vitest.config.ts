@@ -6,5 +6,8 @@ export default mergeConfig(
 	configShared,
 	defineProject({
 		plugins: [cloudflareTest({ config: true })],
+		// `createWorker()` builds the Worker with this Vite config, so defines,
+		// aliases and plugins apply to it too
+		define: { __APP_VERSION__: JSON.stringify("1.2.3") },
 	})
 );

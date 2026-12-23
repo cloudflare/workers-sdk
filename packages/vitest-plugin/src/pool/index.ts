@@ -258,6 +258,7 @@ async function buildProjectWorkerOptions(
 	// the runner can pass to it as they are, before the runner's are added.
 	const getCreateWorkerSource = createWorkerSourceProvider(ctx, {
 		main,
+		project,
 		compatibilityDate: runnerWorker.compatibilityDate,
 		compatibilityFlags: [...runnerWorker.compatibilityFlags],
 		passthroughBindings: Object.entries(runnerWorker.env ?? {})

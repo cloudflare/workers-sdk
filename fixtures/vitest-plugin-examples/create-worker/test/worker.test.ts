@@ -23,6 +23,12 @@ it("uses a different greeting for this Worker only", async ({ expect }) => {
 	expect(await response.text()).toBe("Bonjour, Ada!");
 });
 
+it("builds the Worker with the project's Vite config", async ({ expect }) => {
+	await using worker = await createWorker();
+	const response = await worker.fetch("/version");
+	expect(await response.text()).toBe("1.2.3");
+});
+
 it("sends outbound requests to the test's handler", async ({ expect }) => {
 	await using worker = await createWorker({
 		outbound: (request) =>
