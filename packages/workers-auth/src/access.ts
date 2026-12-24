@@ -32,9 +32,51 @@ export function clearAccessCaches(): void {
 }
 
 /**
+ * Whether a `WWW-Authenticate` header is the challenge Cloudflare Access sends
+ * for a non-browser request when Managed OAuth is enabled: a `Bearer` challenge
+ * whose `resource_metadata` URL points at Access's well-known resource on the
+ * probed host. Other `Bearer` challenges, and metadata for another host or path,
+ * don't count, so ordinary OAuth-protected apps aren't mistaken for Access.
+ */
+function isAccessManagedOAuthChallenge(
+	wwwAuthenticate: string | null,
+	domain: string
+): boolean {
+	if (!wwwAuthenticate || !/^\s*Bearer(\s|$)/i.test(wwwAuthenticate)) {
+		return false;
+	}
+	const metadata = /[\s,]resource_metadata\s*=\s*"([^"]*)"/i.exec(
+		wwwAuthenticate
+	)?.[1];
+	if (!metadata) {
+		return false;
+	}
+	try {
+		const url = new URL(metadata);
+		return (
+			url.protocol === "https:" &&
+			url.host === domain &&
+			!url.username &&
+			!url.password &&
+			!url.search &&
+			!url.hash &&
+			(url.pathname === "/.well-known/cloudflare-access-protected-resource" ||
+				url.pathname.startsWith(
+					"/.well-known/cloudflare-access-protected-resource/"
+				))
+		);
+	} catch {
+		return false;
+	}
+}
+
+/**
  * Probe a domain to detect whether it is sitting behind Cloudflare Access.
  *
- * A 302 to `cloudflareaccess.com` is the canonical signal. Service-auth-only
+ * A 302 to `cloudflareaccess.com` is the canonical signal. With Managed OAuth
+ * enabled, Access instead answers a non-browser request with a 401 and a
+ * `WWW-Authenticate` challenge naming its protected-resource metadata, which is
+ * also recognised. Service-auth-only
  * Access applications return a hard 403 instead and are therefore not detected
  * here — see {@link getAccessHeaders} for how this is handled.
  *
@@ -73,10 +115,16 @@ export async function domainUsesAccess(
 			signal: controller.signal,
 		});
 		clearTimeout(cancel);
-		const usesAccess = !!(
-			output.status === 302 &&
-			output.headers.get("location")?.includes("cloudflareaccess.com")
-		);
+		const usesAccess =
+			!!(
+				output.status === 302 &&
+				output.headers.get("location")?.includes("cloudflareaccess.com")
+			) ||
+			(output.status === 401 &&
+				isAccessManagedOAuthChallenge(
+					output.headers.get("www-authenticate"),
+					domain
+				));
 		// A token-bearing probe can miss Access if its preview route isn't live
 		// yet, and refreshed tokens reuse the same host. Only cache positive
 		// results for those probes so a later token is probed again.
