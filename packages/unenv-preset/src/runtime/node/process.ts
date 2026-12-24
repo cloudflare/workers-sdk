@@ -5,16 +5,8 @@
 import { hrtime as UnenvHrTime } from "unenv/node/internal/process/hrtime";
 import { Process as UnenvProcess } from "unenv/node/internal/process/process";
 
-// The following is an unusual way to access the original/unpatched globalThis.process.
-// This is needed to get hold of the real process object before any of the unenv polyfills are
-// applied via `inject` or `polyfill` config in presets.
-//
-// This code relies on the that rollup/esbuild/webpack don't evaluate string concatenation
-// so they don't recognize the below as `globalThis.process` which they would try to rewrite
-// into unenv/node/process, thus creating a circular dependency, and breaking this polyfill.
-const globalProcess = (globalThis as unknown as Record<string, NodeJS.Process>)[
-	"pro" + "cess"
-];
+// Read the native global without triggering the bundler's injected process shim.
+const globalProcess = Reflect.get(globalThis, "process") as NodeJS.Process;
 
 export const getBuiltinModule: NodeJS.Process["getBuiltinModule"] =
 	globalProcess.getBuiltinModule;
