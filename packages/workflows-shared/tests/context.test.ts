@@ -1611,3 +1611,62 @@ describe("Sensitive step output", () => {
 		expect(stepLog?.metadata.result).toBe(REDACTED_STEP_OUTPUT);
 	});
 });
+
+describe("Context - ReadableStream that errors while being read (issue #17862)", () => {
+	// A stream that errors part-way through is a failure of the step attempt,
+	// like a thrown error from the step callback, so it must not surface as the
+	// fatal InvalidStepReadableStreamError that skips the step's retries.
+	it("should not surface a stream that errors while being read as a fatal error", async ({
+		expect,
+	}) => {
+		const engineId = env.ENGINE.idFromName("STREAM-READ-ERROR");
+		const engineStub = env.ENGINE.get(engineId);
+
+		await runInDurableObject(engineStub, async (_engine, state) => {
+			// eslint-disable-next-line workers-sdk/no-unsafe-command-execution -- DO SQL exec, not child_process
+			state.storage.sql.exec(`
+				CREATE TABLE IF NOT EXISTS ${STREAMING_STEP_CHUNKS_TABLE} (
+					cache_key TEXT NOT NULL,
+					attempt INTEGER NOT NULL,
+					chunk_index INTEGER NOT NULL,
+					chunk BLOB NOT NULL,
+					PRIMARY KEY (cache_key, attempt, chunk_index)
+				) WITHOUT ROWID
+			`);
+
+			let i = 0;
+			const stream = new ReadableStream<Uint8Array>(
+				{
+					pull(controller) {
+						if (i === 3) {
+							controller.error(new Error("BOOM"));
+							return;
+						}
+						controller.enqueue(encodeUtf8("chunk" + i + "\n"));
+						i++;
+					},
+				},
+				{ highWaterMark: 0 }
+			);
+
+			let error: unknown;
+			try {
+				await writeStreamOutput({
+					storage: state.storage,
+					cacheKey: "erroring-stream-test",
+					attempt: 1,
+					stream,
+				});
+			} catch (e) {
+				error = e;
+			}
+
+			expect(error).toBeInstanceOf(Error);
+			expect(error).not.toBeInstanceOf(InvalidStepReadableStreamError);
+			expect((error as Error).message).toContain("BOOM");
+
+			// The partial output of the failed attempt is rolled back
+			expect(countStreamOutputChunks(state, "erroring-stream-test")).toBe(0);
+		});
+	});
+});
