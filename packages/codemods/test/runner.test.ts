@@ -664,6 +664,7 @@ export default defineWorkersProject({
 				`  "app>${name}": ${ranges[2]}`,
 				`  "lib>${name}": $${name}`,
 				"  '@cloudflare/vitest-pool-workers>zod': ^4.0.0",
+				"  'web>@cloudflare/vitest-pool-workers': '-'",
 				'  "@cloudflare/vitest-pool-workers@>=0.16.0 <0.17.0>miniflare": 4.0.0',
 				"patchedDependencies:",
 				"  '@cloudflare/vitest-pool-workers@0.16.0': patches/pool.patch",
@@ -759,7 +760,7 @@ export default defineWorkersProject({
 		});
 
 		expect(await readFile(path.join(cwd, "pnpm-workspace.yaml"), "utf8")).toBe(
-			yaml("@cloudflare/vitest-plugin", "^1.0.0", "^1.0.0")
+			yaml("@cloudflare/vitest-plugin", "^1.0.0", "0.x")
 		);
 	});
 

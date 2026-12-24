@@ -122,16 +122,20 @@ function renameYamlEntries(source: string): string {
 			}
 			const selector = String(key.value);
 			const renamed = renamePackageSelector(selector);
-			// A version for a dependency of the old package may be too old for the new one.
-			if (renamed === selector || CHILD_SELECTOR.test(selector)) {
-				continue;
-			}
 			const target = resolve(value);
 			const range = isScalar(target) ? String(target.value) : "";
+			// A version for a dependency of the old package may be too old for the new one, and `-` keeps the old package out of another package's dependencies.
+			if (
+				renamed === selector ||
+				CHILD_SELECTOR.test(selector) ||
+				range === "-"
+			) {
+				continue;
+			}
 			if (map.has(renamed) || renamedKeys.has(renamed)) {
-				// The old key stays, because the new one would be a duplicate. It gets a version, because its catalog entry may be renamed.
+				// The old key stays, because the new one would be a duplicate. It gets a version, because its catalog entry may be renamed. All versions of the old package are 0.x.
 				if (range.startsWith("catalog:")) {
-					replaceNode(value, V1_RANGE);
+					replaceNode(value, "0.x");
 				}
 				continue;
 			}
