@@ -810,6 +810,9 @@ export class Context extends RpcTarget {
 						e instanceof OversizedStreamChunkError ||
 						e instanceof UnsupportedStreamChunkError
 					) {
+						const fatalError = new WorkflowFatalError(
+							`The execution of the Workflow instance was terminated, as the step "${name}" returned an invalid ReadableStream output. ${e.message}`
+						);
 						this.#engine.writeLog(
 							events.attemptFailure,
 							cacheKey,
@@ -826,9 +829,7 @@ export class Context extends RpcTarget {
 							{}
 						);
 						this.#engine.writeLog(InstanceEvent.WORKFLOW_FAILURE, null, null, {
-							error: new WorkflowFatalError(
-								`The execution of the Workflow instance was terminated, as the step "${name}" returned an invalid ReadableStream output. ${e.message}`
-							),
+							error: fatalError,
 						});
 
 						await this.#engine.setStatus(
@@ -837,11 +838,15 @@ export class Context extends RpcTarget {
 							InstanceStatus.Errored
 						);
 						await this.#engine.timeoutHandler.release(this.#engine);
-						await this.#engine.abort(ABORT_REASONS.NOT_SERIALISABLE);
-						return;
+						await this.#state.storage.sync();
+						this.#engine.pendingFatalAbort = ABORT_REASONS.NOT_SERIALISABLE;
+						throw fatalError;
 					}
 
 					if (e instanceof StreamOutputStorageLimitError) {
+						const fatalError = new WorkflowFatalError(
+							"The instance has exceeded the 1GiB storage limit"
+						);
 						this.#engine.writeLog(
 							events.attemptFailure,
 							cacheKey,
@@ -858,9 +863,7 @@ export class Context extends RpcTarget {
 							{}
 						);
 						this.#engine.writeLog(InstanceEvent.WORKFLOW_FAILURE, null, null, {
-							error: new WorkflowFatalError(
-								"The instance has exceeded the 1GiB storage limit"
-							),
+							error: fatalError,
 						});
 
 						await this.#engine.setStatus(
@@ -869,12 +872,17 @@ export class Context extends RpcTarget {
 							InstanceStatus.Errored
 						);
 						await this.#engine.timeoutHandler.release(this.#engine);
-						await this.#engine.abort(ABORT_REASONS.STORAGE_LIMIT_EXCEEDED);
-						return;
+						await this.#state.storage.sync();
+						this.#engine.pendingFatalAbort =
+							ABORT_REASONS.STORAGE_LIMIT_EXCEEDED;
+						throw fatalError;
 					}
 
 					// something that cannot be written to storage
 					if (e instanceof Error && e.name === "DataCloneError") {
+						const fatalError = new WorkflowFatalError(
+							`The execution of the Workflow instance was terminated, as the step "${name}" returned a value which is not serialisable`
+						);
 						this.#engine.writeLog(
 							events.attemptFailure,
 							cacheKey,
@@ -893,9 +901,7 @@ export class Context extends RpcTarget {
 							{}
 						);
 						this.#engine.writeLog(InstanceEvent.WORKFLOW_FAILURE, null, null, {
-							error: new WorkflowFatalError(
-								`The execution of the Workflow instance was terminated, as the step "${name}" returned a value which is not serialisable`
-							),
+							error: fatalError,
 						});
 
 						await this.#engine.setStatus(
@@ -904,7 +910,9 @@ export class Context extends RpcTarget {
 							InstanceStatus.Errored
 						);
 						await this.#engine.timeoutHandler.release(this.#engine);
-						await this.#engine.abort(ABORT_REASONS.NOT_SERIALISABLE);
+						await this.#state.storage.sync();
+						this.#engine.pendingFatalAbort = ABORT_REASONS.NOT_SERIALISABLE;
+						throw fatalError;
 					} else if (
 						e instanceof Error &&
 						e.message.includes("string or blob too big: SQLITE_TOOBIG")
@@ -918,7 +926,6 @@ export class Context extends RpcTarget {
 							`Storage failure for ${stepNameWithCounter} due to internal error.`
 						);
 					}
-					return;
 				}
 
 				// if we reach here, means that the closure ran successfully and we can remove the timeout from the PQ
@@ -937,6 +944,9 @@ export class Context extends RpcTarget {
 					}
 				);
 			} catch (e) {
+				if (this.#engine.pendingFatalAbort !== undefined) {
+					throw e;
+				}
 				const error = e as Error;
 				// Cancel the native timeout timer for this attempt. Removing the PQ
 				// entry alone leaves scheduler.wait() holding a workerd timer until

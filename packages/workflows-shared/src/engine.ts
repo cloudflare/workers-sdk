@@ -455,6 +455,7 @@ export class Engine extends DurableObject<Env, EngineProps> {
 	pauseController: AbortController = new AbortController();
 	rollbackPhase: RollbackPhase | undefined = undefined;
 	rollbackEligibleCacheKeys: Set<string> | undefined = undefined;
+	pendingFatalAbort: string | undefined = undefined;
 
 	waiters: Map<
 		string,
@@ -1733,6 +1734,13 @@ export class Engine extends DurableObject<Env, EngineProps> {
 				event,
 				stubStep as unknown as WorkflowStep
 			);
+			if (this.pendingFatalAbort !== undefined) {
+				const reason = this.pendingFatalAbort;
+				this.pendingFatalAbort = undefined;
+				await this.abort(reason);
+				this.isRunning = false;
+				return;
+			}
 			await this.ctx.storage.put(WORKFLOW_OUTPUT_KEY, {
 				value: normalizeForStorage(result),
 			});
@@ -1749,6 +1757,13 @@ export class Engine extends DurableObject<Env, EngineProps> {
 			this.isRunning = false;
 		} catch (err) {
 			if (isAbortError(err)) {
+				this.isRunning = false;
+				return;
+			}
+			if (this.pendingFatalAbort !== undefined) {
+				const reason = this.pendingFatalAbort;
+				this.pendingFatalAbort = undefined;
+				await this.abort(reason);
 				this.isRunning = false;
 				return;
 			}

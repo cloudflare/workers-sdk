@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, it, vi } from "vitest";
 import workerdUnsafe from "workerd:unsafe";
 import { WorkflowBinding } from "../src/binding";
-import { InstanceEvent } from "../src/instance";
+import { InstanceEvent, InstanceStatus } from "../src/instance";
 import { WorkflowInstanceIntrospectorHandle } from "../src/introspection";
 import { normalizeForStorage } from "../src/lib/serialization";
 import { WorkflowInstanceModifier } from "../src/modifier";
@@ -176,6 +176,85 @@ it.for([
 		);
 	}
 );
+
+it("runs catch and finally in run() when a step returns a non-serialisable value", async ({
+	expect,
+}) => {
+	const id = crypto.randomUUID();
+	let caughtMessage: string | undefined;
+	let finallyRan = false;
+
+	await runWorkflowAndAwait(id, async (_event, step) => {
+		try {
+			await step.do("non-serialisable", async () => {
+				return () => "a function cannot be stored";
+			});
+		} catch (error) {
+			caughtMessage = error instanceof Error ? error.message : String(error);
+			throw error;
+		} finally {
+			finallyRan = true;
+		}
+	});
+
+	expect(caughtMessage).toContain("not serialisable");
+	expect(finallyRan).toBe(true);
+
+	const engine = env.ENGINE.get(env.ENGINE.idFromName(id));
+	expect(await engine.getStatus()).toBe(InstanceStatus.Errored);
+	const { logs } = await engine.readLogs();
+	expect(logs).toContainEqual(
+		expect.objectContaining({
+			event: InstanceEvent.WORKFLOW_FAILURE,
+			metadata: expect.objectContaining({
+				error: expect.objectContaining({
+					message: expect.stringContaining("not serialisable"),
+				}),
+			}),
+		})
+	);
+});
+
+it("keeps errored status when run() catches a non-serialisable step rejection and returns", async ({
+	expect,
+}) => {
+	const id = crypto.randomUUID();
+	let caughtMessage: string | undefined;
+	let finallyRan = false;
+
+	await runWorkflowAndAwait(id, async (_event, step) => {
+		try {
+			await step.do("non-serialisable", async () => {
+				return () => "a function cannot be stored";
+			});
+		} catch (error) {
+			caughtMessage = error instanceof Error ? error.message : String(error);
+		} finally {
+			finallyRan = true;
+		}
+		return "swallowed";
+	});
+
+	expect(caughtMessage).toContain("not serialisable");
+	expect(finallyRan).toBe(true);
+
+	const engine = env.ENGINE.get(env.ENGINE.idFromName(id));
+	expect(await engine.getStatus()).toBe(InstanceStatus.Errored);
+	const { logs } = await engine.readLogs();
+	expect(logs).not.toContainEqual(
+		expect.objectContaining({ event: InstanceEvent.WORKFLOW_SUCCESS })
+	);
+	expect(logs).toContainEqual(
+		expect.objectContaining({
+			event: InstanceEvent.WORKFLOW_FAILURE,
+			metadata: expect.objectContaining({
+				error: expect.objectContaining({
+					message: expect.stringContaining("not serialisable"),
+				}),
+			}),
+		})
+	);
+});
 
 it("preserves data from class instances with prototype methods", async ({
 	expect,
