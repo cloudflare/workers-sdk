@@ -15,8 +15,14 @@ describe("validateKey", () => {
 		expect(validateKey("\t")).toBe("Key is required");
 	});
 
+	test.for([".", ".."])("rejects the reserved key %s", (key, { expect }) => {
+		expect(validateKey(key)).toBe('Key cannot be "." or ".."');
+	});
+
 	test("valid key returns null", ({ expect }) => {
 		expect(validateKey("my-key")).toBeNull();
+		expect(validateKey(".config")).toBeNull();
+		expect(validateKey("...")).toBeNull();
 	});
 
 	test("key at exactly 512 bytes returns null", ({ expect }) => {
