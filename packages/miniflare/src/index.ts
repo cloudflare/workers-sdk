@@ -838,33 +838,76 @@ function isDecodedByUndiciFetch(contentEncoding: string): boolean {
 		});
 }
 
-function safeReadableStreamFrom(iterable: AsyncIterable<Uint8Array>) {
+function safeReadableStreamFrom(
+	iterable: AsyncIterable<Uint8Array>,
+	res?: http.ServerResponse
+) {
 	// Adapted from `undici`, catches errors from `next()` to avoid unhandled
 	// rejections from aborted request body streams:
 	// https://github.com/nodejs/undici/blob/dfaec78f7a29f07bb043f9006ed0ceb0d5220b55/lib/core/util.js#L369-L392
+	//
+	// Once `res` has finished, whatever the consumer hasn't read yet is read to
+	// the end. Node only discards an unread request body if nothing has started
+	// reading it, and this stream starts reading as soon as it's created, so
+	// unread data would otherwise stay on the socket and block the next request
+	// on the same keep-alive connection. The rest is buffered in the stream's
+	// queue, so the body is still readable after the response, unless the
+	// stream was cancelled, in which case it's discarded. As that buffering has
+	// no size limit, only pass `res` for requests with the loopback secret.
 	let iterator: AsyncIterator<Uint8Array>;
-	return new ReadableStream<Uint8Array>({
-		async start() {
-			iterator = iterable[Symbol.asyncIterator]();
-		},
-		// @ts-expect-error `pull` may return anything
-		async pull(controller): Promise<boolean> {
+	let ended = false;
+	let cancelled = false;
+	function close(controller: ReadableStreamDefaultController<Uint8Array>) {
+		ended = true;
+		queueMicrotask(() => {
+			if (!cancelled) {
+				controller.close();
+			}
+		});
+	}
+	// Reads are chained, so the reads after `res` finishes can't overlap a
+	// `pull()` in progress and enqueue chunks out of order
+	let reading = Promise.resolve();
+	function read(controller: ReadableStreamDefaultController<Uint8Array>) {
+		reading = reading.then(async () => {
+			if (ended) {
+				return;
+			}
 			try {
 				const { done, value } = await iterator.next();
 				if (done) {
-					queueMicrotask(() => controller.close());
-				} else {
+					close(controller);
+				} else if (!cancelled) {
 					const buf = Buffer.isBuffer(value) ? value : Buffer.from(value);
 					controller.enqueue(new Uint8Array(buf));
 				}
 			} catch {
-				queueMicrotask(() => controller.close());
+				close(controller);
 			}
+		});
+		return reading;
+	}
+	return new ReadableStream<Uint8Array>({
+		async start(controller) {
+			iterator = iterable[Symbol.asyncIterator]();
+			res?.once("finish", async () => {
+				while (!ended) {
+					await read(controller);
+				}
+			});
+		},
+		// @ts-expect-error `pull` may return anything
+		async pull(controller): Promise<boolean> {
+			await read(controller);
 			// @ts-expect-error `pull` may return anything
 			return controller.desiredSize > 0;
 		},
 		async cancel() {
-			await iterator.return?.();
+			cancelled = true;
+			if (res === undefined) {
+				ended = true;
+				await iterator.return?.();
+			}
 		},
 	});
 }
@@ -1747,7 +1790,7 @@ export class Miniflare {
 		headers.delete(CoreHeaders.ORIGINAL_URL);
 
 		const noBody = req.method === "GET" || req.method === "HEAD";
-		const body = noBody ? undefined : safeReadableStreamFrom(req);
+		const body = noBody ? undefined : safeReadableStreamFrom(req, res);
 		const request = new Request(url, {
 			method: req.method,
 			headers,
