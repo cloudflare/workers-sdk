@@ -5509,14 +5509,18 @@ const validateBindingsHaveUniqueNames = (
 	// Add secrets to binding name validation (secrets is not a CfWorkerInit binding type,
 	// but we want to validate that secret names don't conflict with other bindings)
 	bindingsGroupedByType["Secret"] = config.secrets?.required ?? [];
-	const bindingsGroupedByName: Record<string, string[]> = {};
+	// A Map, so that names such as `__proto__` or `constructor` can't collide
+	// with properties inherited from `Object.prototype`.
+	const bindingsGroupedByName = new Map<string, string[]>();
 
 	for (const bindingType in bindingsGroupedByType) {
 		const bindingNames = bindingsGroupedByType[bindingType];
 
 		for (const bindingName of bindingNames) {
-			if (!(bindingName in bindingsGroupedByName)) {
-				bindingsGroupedByName[bindingName] = [];
+			let bindingTypesForName = bindingsGroupedByName.get(bindingName);
+			if (bindingTypesForName === undefined) {
+				bindingTypesForName = [];
+				bindingsGroupedByName.set(bindingName, bindingTypesForName);
 			}
 
 			if (bindingName === "ASSETS" && isPagesConfig(config)) {
@@ -5525,12 +5529,11 @@ const validateBindingsHaveUniqueNames = (
 				);
 			}
 
-			bindingsGroupedByName[bindingName].push(bindingType);
+			bindingTypesForName.push(bindingType);
 		}
 	}
 
-	for (const bindingName in bindingsGroupedByName) {
-		const bindingTypes = bindingsGroupedByName[bindingName];
+	for (const [bindingName, bindingTypes] of bindingsGroupedByName) {
 		if (bindingTypes.length < 2) {
 			// there's only one (or zero) binding(s) with this name, which is fine, actually
 			continue;
