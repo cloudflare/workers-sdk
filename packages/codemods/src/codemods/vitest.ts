@@ -1,11 +1,4 @@
-import {
-	isAlias,
-	isMap,
-	isNode,
-	isScalar,
-	parseDocument,
-	stringify,
-} from "yaml";
+import { isAlias, isMap, isNode, isScalar, parseDocument } from "yaml";
 import { transformFiles } from "../files";
 import transformV3ToV4 from "./vitest-v3-to-v4";
 import type { Codemod } from "../types";
@@ -98,22 +91,31 @@ function renameVersionMap(value: unknown): boolean {
 
 /** Renames the Vitest package in the catalogs and overrides of a workspace YAML file, in place. */
 function renameYamlEntries(source: string): string {
-	const document = parseDocument(source, { merge: true });
+	// As text, so that the version `0.10` doesn't become the number 0.1.
+	const document = parseDocument(source, { merge: true, schema: "failsafe" });
 	const resolve = (node: unknown) =>
 		isAlias(node) ? node.resolve(document) : node;
 	const named = resolve(document.get("catalogs"));
 	/** Returns the version that `catalog:` or `catalog:<name>` stands for in the old package's override. */
 	const getCatalogRange = (reference: string) => {
-		const name = reference.slice("catalog:".length) || "default";
+		const name = reference.slice("catalog:".length).trim() || "default";
 		const { catalog, catalogs } = document.toJS();
 		return String((catalogs?.[name] ?? catalog)?.[OLD_PACKAGE] ?? reference);
 	};
 	const edits: { start: number; end: number; text: string }[] = [];
-	const replaceNode = ({ range }: Node, text: string) => {
+	const replaceNode = (
+		{ range }: Node,
+		text: string,
+		quote = /["']/.exec(source[range?.[0] ?? 0])?.[0] ?? ""
+	) => {
 		if (range) {
 			const [start, valueEnd] = range;
 			const { length } = source.slice(start, valueEnd).trimEnd();
-			edits.push({ start, end: start + length, text });
+			edits.push({
+				start,
+				end: start + length,
+				text: `${quote}${text}${quote}`,
+			});
 		}
 	};
 	// A set, because two catalogs can share one map through an alias.
@@ -148,7 +150,8 @@ function renameYamlEntries(source: string): string {
 			if (map.has(renamed) || renamedKeys.has(renamed)) {
 				// The old key stays, because the new one would be a duplicate. It gets the version from its catalog entry, because that entry may be renamed.
 				if (range.startsWith("catalog:")) {
-					replaceNode(value, getCatalogRange(range));
+					// A JSON string is valid YAML in every place, also if the version has a comma or a line break.
+					replaceNode(value, JSON.stringify(getCatalogRange(range)), "");
 				}
 				continue;
 			}
@@ -164,14 +167,11 @@ function renameYamlEntries(source: string): string {
 	// Edit from the end, so that the positions of earlier edits stay valid.
 	return edits
 		.sort((a, b) => b.start - a.start)
-		.reduce((text, edit) => {
-			const quote = /["']/.exec(source[edit.start])?.[0];
-			// Without quotes, a range such as `>=0.16.0 <0.17.0` is not valid YAML.
-			const scalar = quote
-				? `${quote}${edit.text}${quote}`
-				: stringify(edit.text, { lineWidth: 0 }).trimEnd();
-			return `${text.slice(0, edit.start)}${scalar}${text.slice(edit.end)}`;
-		}, source);
+		.reduce(
+			(text, edit) =>
+				`${text.slice(0, edit.start)}${edit.text}${text.slice(edit.end)}`,
+			source
+		);
 }
 
 /** Renames the Vitest package and updates version-bearing package.json fields. */

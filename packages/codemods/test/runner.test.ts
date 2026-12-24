@@ -755,7 +755,7 @@ export default defineWorkersProject({
 				"    <<: *default",
 				"overrides:",
 				'  "@cloudflare/vitest-plugin": ^1.4.0',
-				`  "@cloudflare/vitest-pool-workers": "${overrides[0]}"`,
+				`  "@cloudflare/vitest-pool-workers": ${overrides[0]}`,
 				'  "app>@cloudflare/vitest-plugin": ^1.4.0',
 				`  "app>@cloudflare/vitest-pool-workers": ${overrides[1]}`,
 				'  "web>@cloudflare/vitest-plugin": ^1.4.0',
@@ -765,8 +765,8 @@ export default defineWorkersProject({
 		const cwd = await createProject({
 			"pnpm-workspace.yaml": yaml(
 				"@cloudflare/vitest-pool-workers",
-				["0.12.21", '">=0.16.0 <0.17.0"'],
-				["catalog:", "catalog:tests", "catalog:merged"]
+				["0.10", "|-\n      >=0.16.0\n      <0.17.0"],
+				['"catalog:"', '"catalog: tests"', "catalog:merged"]
 			),
 		});
 
@@ -778,8 +778,8 @@ export default defineWorkersProject({
 		expect(await readFile(path.join(cwd, "pnpm-workspace.yaml"), "utf8")).toBe(
 			yaml(
 				"@cloudflare/vitest-plugin",
-				["^1.0.0", '"^1.0.0"'],
-				["0.12.21", '">=0.16.0 <0.17.0"', "0.12.21"]
+				["^1.0.0", "^1.0.0"],
+				['"0.10"', '">=0.16.0\\n<0.17.0"', '"0.10"']
 			)
 		);
 	});
