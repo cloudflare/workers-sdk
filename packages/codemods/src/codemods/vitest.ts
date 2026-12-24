@@ -1,4 +1,11 @@
-import { isAlias, isMap, isNode, isScalar, parseDocument } from "yaml";
+import {
+	isAlias,
+	isMap,
+	isNode,
+	isScalar,
+	parseDocument,
+	stringify,
+} from "yaml";
 import { transformFiles } from "../files";
 import transformV3ToV4 from "./vitest-v3-to-v4";
 import type { Codemod } from "../types";
@@ -91,10 +98,16 @@ function renameVersionMap(value: unknown): boolean {
 
 /** Renames the Vitest package in the catalogs and overrides of a workspace YAML file, in place. */
 function renameYamlEntries(source: string): string {
-	const document = parseDocument(source);
+	const document = parseDocument(source, { merge: true });
 	const resolve = (node: unknown) =>
 		isAlias(node) ? node.resolve(document) : node;
 	const named = resolve(document.get("catalogs"));
+	/** Returns the version that `catalog:` or `catalog:<name>` stands for in the old package's override. */
+	const getCatalogRange = (reference: string) => {
+		const name = reference.slice("catalog:".length) || "default";
+		const { catalog, catalogs } = document.toJS();
+		return String((catalogs?.[name] ?? catalog)?.[OLD_PACKAGE] ?? reference);
+	};
 	const edits: { start: number; end: number; text: string }[] = [];
 	const replaceNode = ({ range }: Node, text: string) => {
 		if (range) {
@@ -133,9 +146,9 @@ function renameYamlEntries(source: string): string {
 				continue;
 			}
 			if (map.has(renamed) || renamedKeys.has(renamed)) {
-				// The old key stays, because the new one would be a duplicate. It gets a version, because its catalog entry may be renamed. All versions of the old package are 0.x.
+				// The old key stays, because the new one would be a duplicate. It gets the version from its catalog entry, because that entry may be renamed.
 				if (range.startsWith("catalog:")) {
-					replaceNode(value, "0.x");
+					replaceNode(value, getCatalogRange(range));
 				}
 				continue;
 			}
@@ -152,8 +165,12 @@ function renameYamlEntries(source: string): string {
 	return edits
 		.sort((a, b) => b.start - a.start)
 		.reduce((text, edit) => {
-			const quote = /["']/.exec(source[edit.start])?.[0] ?? "";
-			return `${text.slice(0, edit.start)}${quote}${edit.text}${quote}${text.slice(edit.end)}`;
+			const quote = /["']/.exec(source[edit.start])?.[0];
+			// Without quotes, a range such as `>=0.16.0 <0.17.0` is not valid YAML.
+			const scalar = quote
+				? `${quote}${edit.text}${quote}`
+				: stringify(edit.text, { lineWidth: 0 }).trimEnd();
+			return `${text.slice(0, edit.start)}${scalar}${text.slice(edit.end)}`;
 		}, source);
 }
 

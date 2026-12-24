@@ -741,16 +741,32 @@ export default defineWorkersProject({
 		});
 	});
 
-	it("replaces `catalog:` in an override whose new name is already there", async ({
+	it("keeps the old package's version in an override whose new name is already there", async ({
 		expect,
 	}) => {
-		const yaml = (name: string, range: string, override: string) =>
-			`catalog:\n  "${name}": ${range}\noverrides:\n  "@cloudflare/vitest-plugin": ^1.4.0\n  "@cloudflare/vitest-pool-workers": "${override}"\n`;
+		const yaml = (name: string, ranges: string[], overrides: string[]) =>
+			[
+				"catalog: &default",
+				`  "${name}": ${ranges[0]}`,
+				"catalogs:",
+				"  tests:",
+				`    "${name}": ${ranges[1]}`,
+				"  merged:",
+				"    <<: *default",
+				"overrides:",
+				'  "@cloudflare/vitest-plugin": ^1.4.0',
+				`  "@cloudflare/vitest-pool-workers": "${overrides[0]}"`,
+				'  "app>@cloudflare/vitest-plugin": ^1.4.0',
+				`  "app>@cloudflare/vitest-pool-workers": ${overrides[1]}`,
+				'  "web>@cloudflare/vitest-plugin": ^1.4.0',
+				`  "web>@cloudflare/vitest-pool-workers": ${overrides[2]}`,
+				"",
+			].join("\n");
 		const cwd = await createProject({
 			"pnpm-workspace.yaml": yaml(
 				"@cloudflare/vitest-pool-workers",
-				"^0.16.0",
-				"catalog:"
+				["0.12.21", '">=0.16.0 <0.17.0"'],
+				["catalog:", "catalog:tests", "catalog:merged"]
 			),
 		});
 
@@ -760,7 +776,11 @@ export default defineWorkersProject({
 		});
 
 		expect(await readFile(path.join(cwd, "pnpm-workspace.yaml"), "utf8")).toBe(
-			yaml("@cloudflare/vitest-plugin", "^1.0.0", "0.x")
+			yaml(
+				"@cloudflare/vitest-plugin",
+				["^1.0.0", '"^1.0.0"'],
+				["0.12.21", '">=0.16.0 <0.17.0"', "0.12.21"]
+			)
 		);
 	});
 
