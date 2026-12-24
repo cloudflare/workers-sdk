@@ -141,6 +141,12 @@ export interface PluginConfig extends EntryWorkerOptions {
 	 * (`.cloudflare/types/index.d.ts`), local state (`.cloudflare/state/`), and
 	 * temporary files (`.cloudflare/tmp/`) remain under Vite's `root`. Parallel
 	 * or read-only-root builds should set `types: { generate: false }`.
+	 *
+	 * `vite preview` reads this option automatically, but `cf deploy --prebuilt`
+	 * looks for `.cloudflare/output/` relative to its current working directory.
+	 * Run `cf deploy --prebuilt` from `buildOutputRoot` so it deploys the
+	 * intended build output instead of missing it or reading stale output under
+	 * Vite's `root`.
 	 */
 	buildOutputRoot?: string;
 	/**
