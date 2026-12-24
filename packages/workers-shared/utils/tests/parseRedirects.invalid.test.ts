@@ -368,3 +368,82 @@ test("parseRedirects should allow root patterns to index when HTML handling disa
 		],
 	});
 });
+
+test("parseRedirects should not count rejected static lines towards the static rule limit", ({
+	expect,
+}) => {
+	const result = parseRedirects("/a /b 999\n/d /e", { maxStaticRules: 1 });
+	expect(result).toEqual({
+		rules: [{ from: "/d", to: "/e", status: 302, lineNumber: 2 }],
+		invalid: [
+			{
+				line: "/a /b 999",
+				lineNumber: 1,
+				message:
+					"Valid status codes are 200, 301, 302 (default), 303, 307, or 308. Got 999.",
+			},
+		],
+	});
+});
+
+test("parseRedirects should not count rejected dynamic lines towards the dynamic rule limit", ({
+	expect,
+}) => {
+	const result = parseRedirects("/x/* /bad 999\n/d /e\n/f/* /g", {
+		maxDynamicRules: 1,
+	});
+	expect(result).toEqual({
+		rules: [
+			{ from: "/d", to: "/e", status: 302, lineNumber: 2 },
+			{ from: "/f/*", to: "/g", status: 302, lineNumber: 3 },
+		],
+		invalid: [
+			{
+				line: "/x/* /bad 999",
+				lineNumber: 1,
+				message:
+					"Valid status codes are 200, 301, 302 (default), 303, 307, or 308. Got 999.",
+			},
+		],
+	});
+});
+
+test("parseRedirects should not treat following static rules as dynamic after a rejected dynamic line", ({
+	expect,
+}) => {
+	const result = parseRedirects(
+		"/x/* https://example.com 200\n/d /e\n/f/* /g",
+		{ maxDynamicRules: 1 }
+	);
+	expect(result).toEqual({
+		rules: [
+			{ from: "/d", to: "/e", status: 302, lineNumber: 2 },
+			{ from: "/f/*", to: "/g", status: 302, lineNumber: 3 },
+		],
+		invalid: [
+			{
+				line: "/x/* https://example.com 200",
+				lineNumber: 1,
+				message:
+					"Proxy (200) redirects can only point to relative paths. Got https://example.com/",
+			},
+		],
+	});
+});
+
+test("parseRedirects should not reserve a path for a rejected proxy (200) redirect", ({
+	expect,
+}) => {
+	const result = parseRedirects("/a https://example.com/b 200\n/a /b 302");
+	expect(result).toEqual({
+		rules: [{ from: "/a", to: "/b", status: 302, lineNumber: 2 }],
+		invalid: [
+			{
+				line: "/a https://example.com/b 200",
+				lineNumber: 1,
+				message:
+					"Proxy (200) redirects can only point to relative paths. Got https://example.com/b",
+			},
+		],
+	});
+});
