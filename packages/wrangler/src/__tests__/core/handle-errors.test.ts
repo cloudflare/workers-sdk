@@ -905,6 +905,43 @@ describe("handleError", () => {
 			expect(std.err).not.toContain("If you think this is a bug");
 		});
 
+		it("should NOT treat code 10042 as R2 not enabled for a non-R2 endpoint whose path or message happens to contain r2", async ({
+			expect,
+		}) => {
+			const error = new APIError({
+				text: "A request to the Cloudflare API (/accounts/abc123/workers/scripts/r2) failed.",
+				notes: [{ text: "KV namespace 'r2' is not valid. [code: 10042]" }],
+				telemetryMessage: false,
+			});
+			error.code = 10042;
+			error.codes = [10042];
+
+			await handleError(error, {}, []);
+
+			expect(std.err).not.toContain("R2 is not enabled on this account yet");
+			expect(std.err).toContain("If you think this is a bug");
+		});
+
+		it("should treat the R2 entitlement message for code 10042 as R2 not enabled on a non-R2 endpoint", async ({
+			expect,
+		}) => {
+			const error = new APIError({
+				text: "A request to the Cloudflare API (/accounts/abc123/workers/scripts/my-worker) failed.",
+				notes: [{ text: "You are not entitled to use r2. [code: 10042]" }],
+				telemetryMessage: false,
+			});
+			error.code = 10042;
+			error.codes = [10042];
+			error.accountTag = "abc123";
+
+			await handleError(error, {}, []);
+
+			expect(std.err).toContain(
+				"https://dash.cloudflare.com/abc123/r2/overview"
+			);
+			expect(std.err).not.toContain("If you think this is a bug");
+		});
+
 		it("should NOT treat code 10042 as R2 not enabled when only an unrelated note mentions R2", async ({
 			expect,
 		}) => {

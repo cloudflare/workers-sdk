@@ -292,16 +292,17 @@ function isR2NotEnabledError(e: unknown): e is APIError {
 	if (!codes.includes(R2_NOT_ENABLED_ERROR_CODE)) {
 		return false;
 	}
-	// Guard against another API reusing this code for something else: only treat
-	// it as "R2 not enabled" for a request to an R2 endpoint, or when the API's
-	// own message for this code mentions R2 (e.g. when deploying an R2 binding).
-	const isR2Request = /\/r2(?:[/?)]|$)/.test(e.text);
-	const codeNoteMentionsR2 = e.notes.some(
+	// Other APIs reuse this code for unrelated errors (e.g. Worker uploads use it
+	// for an invalid KV namespace), so only treat it as "R2 not enabled" for a
+	// request to the account's R2 API, or when the API's own message for this
+	// code is the R2 entitlement message (e.g. when deploying an R2 binding).
+	const isR2Request = /\/accounts\/[^/]+\/r2(?:[/?)]|$)/.test(e.text);
+	const isR2EntitlementMessage = e.notes.some(
 		(note) =>
 			note.text.includes(`[code: ${R2_NOT_ENABLED_ERROR_CODE}]`) &&
-			/\br2\b/i.test(note.text)
+			/\b(?:enable R2|entitled to use R2)\b/i.test(note.text)
 	);
-	return isR2Request || codeNoteMentionsR2;
+	return isR2Request || isR2EntitlementMessage;
 }
 
 /**
