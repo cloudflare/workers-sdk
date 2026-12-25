@@ -212,7 +212,10 @@ const defaultCssTarget = "es2024";
 
 // Syntax newer than es2024 that workerd runs natively, so esbuild should emit
 // it as written. Kept in step with Wrangler's COMMON_ESBUILD_OPTIONS.
-const esbuildSupported = { using: true };
+// Standard decorators are the opposite: workerd can't parse them, but esbuild
+// leaves them as written for an es2022 or later `target` in a tsconfig, so
+// they're always lowered.
+const esbuildSupported = { using: true, decorators: false };
 
 // TODO: consider removing in next major to use default extensions
 const resolveExtensions = [
