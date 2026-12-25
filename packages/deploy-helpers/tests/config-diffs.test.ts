@@ -187,6 +187,147 @@ describe("binding fields omitted by the API", () => {
 	});
 });
 
+describe("service-binding default environment remote config diffs", () => {
+	it("ignores API-defaulted production environment when local leaves environment unset", ({
+		expect,
+	}) => {
+		const remote = mapWorkerMetadataBindings([
+			{
+				type: "service",
+				name: "TARGET",
+				service: "target-worker",
+				entrypoint: "Api",
+				environment: "production",
+			},
+		]);
+		const local = {
+			services: [
+				{ binding: "TARGET", service: "target-worker", entrypoint: "Api" },
+			],
+		} as Config;
+
+		expect(getRemoteConfigDiff(remote, local)).toEqual({
+			diff: null,
+			nonDestructive: true,
+		});
+	});
+
+	it("compares matching explicit production environment without a diff", ({
+		expect,
+	}) => {
+		const remote = mapWorkerMetadataBindings([
+			{
+				type: "service",
+				name: "TARGET",
+				service: "target-worker",
+				environment: "production",
+			},
+		]);
+		const local = {
+			services: [
+				{
+					binding: "TARGET",
+					service: "target-worker",
+					// eslint-disable-next-line @typescript-eslint/no-deprecated -- verify explicit matching legacy environment stays diff-free
+					environment: "production",
+				},
+			],
+		} as Config;
+
+		expect(getRemoteConfigDiff(remote, local)).toEqual({
+			diff: null,
+			nonDestructive: true,
+		});
+	});
+
+	it.for([
+		{
+			label: "non-default remote environment",
+			remoteEnv: "staging",
+			localBinding: {
+				binding: "TARGET",
+				service: "target-worker",
+				entrypoint: "Api",
+			},
+		},
+		{
+			label: "explicit different local environment",
+			remoteEnv: "production",
+			localBinding: {
+				binding: "TARGET",
+				service: "target-worker",
+				entrypoint: "Api",
+				environment: "staging",
+			},
+		},
+		{
+			label: "changed target service",
+			remoteEnv: "production",
+			localBinding: {
+				binding: "TARGET",
+				service: "other-worker",
+				entrypoint: "Api",
+			},
+		},
+		{
+			label: "changed entrypoint",
+			remoteEnv: "production",
+			localBinding: {
+				binding: "TARGET",
+				service: "target-worker",
+				entrypoint: "OtherApi",
+			},
+		},
+	])(
+		"keeps diff destructive for $label",
+		({ remoteEnv, localBinding }, { expect }) => {
+			const remote = mapWorkerMetadataBindings([
+				{
+					type: "service",
+					name: "TARGET",
+					service: "target-worker",
+					entrypoint: "Api",
+					environment: remoteEnv,
+				},
+			]);
+			const result = getRemoteConfigDiff(remote, {
+				services: [localBinding],
+			} as Config);
+
+			expect(result.diff).not.toBeNull();
+			expect(result.nonDestructive).toBe(false);
+		}
+	);
+
+	it("does not mutate supplied remote or local service bindings", ({
+		expect,
+	}) => {
+		const remoteService = {
+			binding: "TARGET",
+			service: "target-worker",
+			environment: "production",
+		};
+		const localService = {
+			binding: "TARGET",
+			service: "target-worker",
+		};
+		const remote = { services: [remoteService] };
+		const local = { services: [localService] } as Config;
+
+		getRemoteConfigDiff(remote, local);
+
+		expect(remoteService).toEqual({
+			binding: "TARGET",
+			service: "target-worker",
+			environment: "production",
+		});
+		expect(localService).toEqual({
+			binding: "TARGET",
+			service: "target-worker",
+		});
+	});
+});
+
 describe("local-only `remote` flag", () => {
 	it.for([
 		{

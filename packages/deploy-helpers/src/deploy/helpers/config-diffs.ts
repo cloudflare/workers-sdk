@@ -231,6 +231,41 @@ function normalizeRemoteCustomDomainRoute(
 	return normalized;
 }
 
+type ServiceBinding = NonNullable<Config["services"]>[number];
+
+/**
+ * Ignore `environment: "production"` filled in by the Cloudflare API only when
+ * the matching local service binding leaves `environment` unset. Explicit
+ * environments (local or non-default remote) and changed targets must still diff.
+ */
+function normalizeRemoteServiceBinding(
+	remoteService: ServiceBinding,
+	localServices: ServiceBinding[]
+): ServiceBinding {
+	// eslint-disable-next-line @typescript-eslint/no-deprecated -- Cloudflare API still populates deprecated `environment: "production"` on remote service bindings
+	if (remoteService.environment !== "production") {
+		return remoteService;
+	}
+
+	const matching = localServices.find(
+		(candidate) => candidate.binding === remoteService.binding
+	);
+	if (
+		matching &&
+		// eslint-disable-next-line @typescript-eslint/no-deprecated -- preserve explicit local service environment values when comparing
+		matching.environment === undefined &&
+		matching.service === remoteService.service &&
+		matching.entrypoint === remoteService.entrypoint
+	) {
+		// eslint-disable-next-line @typescript-eslint/no-deprecated -- strip only the API-defaulted field on the normalized remote copy
+		const { environment: _environment, ...withoutDefaultEnvironment } =
+			remoteService;
+		return withoutDefaultEnvironment;
+	}
+
+	return remoteService;
+}
+
 /**
  * Given a configuration object removes all the `remote` config settings from all the bindings
  * in the configuration (this is used as part of the config normalization since the `remote`
@@ -500,6 +535,9 @@ function normalizeRemoteConfigAsResolvedLocal(
 	);
 	normalizedRemote.routes = normalizedRemote.routes?.map((route) =>
 		normalizeRemoteCustomDomainRoute(route, localConfig.routes ?? [])
+	);
+	normalizedRemote.services = normalizedRemote.services?.map((service) =>
+		normalizeRemoteServiceBinding(service, localConfig.services ?? [])
 	);
 
 	// We reorder the remote config so that its ordering follows that
