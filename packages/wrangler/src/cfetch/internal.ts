@@ -2,6 +2,7 @@ import {
 	addAuthorizationHeader,
 	addCustomApiHeaders,
 	APIError,
+	extractAccountTag,
 	fetchInternalBase,
 	fetchKVGetValueBase,
 	getCloudflareApiBaseUrl,
@@ -237,6 +238,7 @@ export async function fetchR2Objects(
 		if (errorCode !== undefined) {
 			apiError.code = errorCode;
 		}
+		apiError.accountTag = extractAccountTag(resource);
 		throw apiError;
 	}
 }
