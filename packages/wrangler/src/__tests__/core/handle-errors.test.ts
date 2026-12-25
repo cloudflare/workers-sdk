@@ -827,4 +827,102 @@ describe("handleError", () => {
 			expect(std.err).toContain("Missing file or directory: .wrangler");
 		});
 	});
+
+	describe("R2 not enabled errors (code 10042)", () => {
+		function createR2NotEnabledError(accountTag?: string) {
+			const error = new APIError({
+				text: "A request to the Cloudflare API (/accounts/abc123/r2/buckets) failed.",
+				notes: [
+					{
+						text: "Please enable R2 through the Cloudflare Dashboard. [code: 10042]",
+					},
+				],
+				telemetryMessage: false,
+			});
+			error.code = 10042;
+			error.codes = [10042];
+			error.accountTag = accountTag;
+			return error;
+		}
+
+		it("should link to the account's R2 dashboard instead of asking for a bug report", async ({
+			expect,
+		}) => {
+			await handleError(createR2NotEnabledError("abc123"), {}, []);
+
+			expect(std.err).toContain("R2 is not enabled on this account yet");
+			expect(std.err).toContain(
+				"https://dash.cloudflare.com/abc123/r2/overview"
+			);
+			expect(std.err).not.toContain("If you think this is a bug");
+		});
+
+		it("should link to the R2 dashboard when the account is unknown", async ({
+			expect,
+		}) => {
+			await handleError(createR2NotEnabledError(), {}, []);
+
+			expect(std.err).toContain(
+				"https://dash.cloudflare.com/?to=/:account/r2/overview"
+			);
+			expect(std.err).not.toContain("If you think this is a bug");
+		});
+
+		it("should NOT treat code 10042 as R2 not enabled when the error is not about R2", async ({
+			expect,
+		}) => {
+			const error = new APIError({
+				text: "A request to the Cloudflare API (/accounts/abc123/other) failed.",
+				notes: [{ text: "Something else went wrong. [code: 10042]" }],
+				telemetryMessage: false,
+			});
+			error.code = 10042;
+			error.codes = [10042];
+
+			await handleError(error, {}, []);
+
+			expect(std.err).not.toContain("R2 is not enabled on this account yet");
+			expect(std.err).toContain("If you think this is a bug");
+		});
+
+		it("should treat code 10042 from an R2 endpoint as R2 not enabled even if the message does not name R2", async ({
+			expect,
+		}) => {
+			const error = new APIError({
+				text: "A request to the Cloudflare API (/accounts/abc123/r2/buckets) failed.",
+				notes: [{ text: "Please enable this product first. [code: 10042]" }],
+				telemetryMessage: false,
+			});
+			error.code = 10042;
+			error.codes = [10042];
+			error.accountTag = "abc123";
+
+			await handleError(error, {}, []);
+
+			expect(std.err).toContain(
+				"https://dash.cloudflare.com/abc123/r2/overview"
+			);
+			expect(std.err).not.toContain("If you think this is a bug");
+		});
+
+		it("should NOT treat code 10042 as R2 not enabled when only an unrelated note mentions R2", async ({
+			expect,
+		}) => {
+			const error = new APIError({
+				text: "A request to the Cloudflare API (/accounts/abc123/other) failed.",
+				notes: [
+					{ text: "Something else went wrong. [code: 10042]" },
+					{ text: "An unrelated message about R2." },
+				],
+				telemetryMessage: false,
+			});
+			error.code = 10042;
+			error.codes = [10042];
+
+			await handleError(error, {}, []);
+
+			expect(std.err).not.toContain("R2 is not enabled on this account yet");
+			expect(std.err).toContain("If you think this is a bug");
+		});
+	});
 });

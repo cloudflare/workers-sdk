@@ -268,6 +268,43 @@ function isContainersAuthenticationError(e: unknown): e is UserError {
 const AUTHENTICATION_ERROR_CODES = [9106, 10000];
 
 /**
+ * Cloudflare API error code returned when an account uses R2 before R2 has
+ * been enabled for it in the Cloudflare dashboard, e.g. "Please enable R2
+ * through the Cloudflare Dashboard." or "You are not entitled to use r2."
+ */
+const R2_NOT_ENABLED_ERROR_CODE = 10042;
+
+/**
+ * Checks whether `e` is the Cloudflare API error returned when R2 has not been
+ * enabled on the account yet.
+ *
+ * This is an expected account state rather than a Wrangler bug, so it should
+ * point the user at the dashboard instead of asking them to file an issue.
+ *
+ * @param e - the error to inspect
+ * @returns whether the error is an APIError saying R2 isn't enabled
+ */
+function isR2NotEnabledError(e: unknown): e is APIError {
+	if (!(e instanceof APIError)) {
+		return false;
+	}
+	const codes = e.codes ?? (e.code === undefined ? [] : [e.code]);
+	if (!codes.includes(R2_NOT_ENABLED_ERROR_CODE)) {
+		return false;
+	}
+	// Guard against another API reusing this code for something else: only treat
+	// it as "R2 not enabled" for a request to an R2 endpoint, or when the API's
+	// own message for this code mentions R2 (e.g. when deploying an R2 binding).
+	const isR2Request = /\/r2(?:[/?)]|$)/.test(e.text);
+	const codeNoteMentionsR2 = e.notes.some(
+		(note) =>
+			note.text.includes(`[code: ${R2_NOT_ENABLED_ERROR_CODE}]`) &&
+			/\br2\b/i.test(note.text)
+	);
+	return isR2Request || codeNoteMentionsR2;
+}
+
+/**
  * Checks whether `e` is a standard Cloudflare API authentication error.
  *
  * @param e - the error to inspect
@@ -572,6 +609,14 @@ export async function handleError(
 			// Ignore errors reading config
 		}
 		await whoami(complianceConfig, accountTag, configAccountId);
+	} else if (isR2NotEnabledError(e)) {
+		const r2DashboardUrl = e.accountTag
+			? `https://dash.cloudflare.com/${e.accountTag}/r2/overview`
+			: "https://dash.cloudflare.com/?to=/:account/r2/overview";
+		e.notes.push({
+			text: `\nR2 is not enabled on this account yet. Enable it in the Cloudflare dashboard, then try again:\n${r2DashboardUrl}`,
+		});
+		logger.error(e);
 	} else if (e instanceof ParseError) {
 		e.notes.push({
 			text: "\nIf you think this is a bug, please open an issue at: https://github.com/cloudflare/workers-sdk/issues/new/choose",
