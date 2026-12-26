@@ -44,7 +44,10 @@ function stringifyCondition(condition: Condition): string {
 	if ("logical_operator" in condition) {
 		return `(${condition.clauses.map(stringifyCondition).join(` ${condition.logical_operator} `)})`;
 	}
-	return `${condition.attribute} ${condition.operator} ${formatValue(condition.value)}`;
+	const text = `${condition.attribute} ${condition.operator} ${formatValue(condition.value)}`;
+	return condition.case_sensitive === false
+		? `${text} (case-insensitive)`
+		: text;
 }
 
 function formatPriorities(rules: Rule[]): string {

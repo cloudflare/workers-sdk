@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Miniflare, WorkerOptionsSchema } from "miniflare";
 import { describe, test } from "vitest";
 import { singleModuleManifest, useDispose, useTmp } from "../../test-shared";
+import type { Rule } from "../../../src/workers/flagship/flags";
 import type { FlagInput, MiniflareOptions } from "miniflare";
 
 function workerConfigBase(
@@ -652,6 +653,42 @@ describe("flagship plugin", () => {
 				},
 				"rollout percentage must be a number between 0 and 100",
 			],
+			...["no", 0, null, "false", {}].flatMap(
+				(case_sensitive): Array<[unknown, string]> => {
+					const leaf = { attribute: "plan", operator: "equals", value: "pro" };
+					return [
+						[
+							{
+								...BOOL_FLAG,
+								rules: [
+									{
+										...BOOL_FLAG.rules[0],
+										conditions: [{ ...leaf, case_sensitive }],
+									},
+								],
+							},
+							"condition case_sensitive must be a boolean",
+						],
+						[
+							{
+								...BOOL_FLAG,
+								rules: [
+									{
+										...BOOL_FLAG.rules[0],
+										conditions: [
+											{
+												logical_operator: "OR",
+												clauses: [{ ...leaf, case_sensitive }],
+											},
+										],
+									},
+								],
+							},
+							"condition case_sensitive must be a boolean",
+						],
+					];
+				}
+			),
 		];
 
 		for (const [input, message] of malformedInputs) {
@@ -660,6 +697,205 @@ describe("flagship plugin", () => {
 			).toContain(message);
 			expect(await admin.listFlags()).toEqual([]);
 		}
+	});
+
+	test("round-trips condition-level case_sensitive through every write path", async ({
+		expect,
+	}) => {
+		const mf = new Miniflare(options());
+		useDispose(mf);
+		const admin = await getAdmin(mf);
+		const rule = (case_sensitive?: boolean) => ({
+			...BOOL_FLAG.rules[0],
+			conditions: [
+				{
+					logical_operator: "AND" as const,
+					clauses: [
+						{
+							attribute: "plan",
+							operator: "equals" as const,
+							value: "pro",
+							...(case_sensitive === undefined ? {} : { case_sensitive }),
+						},
+					],
+				},
+				{
+					attribute: "country",
+					operator: "equals" as const,
+					value: "NZ",
+					...(case_sensitive === undefined ? {} : { case_sensitive }),
+				},
+			],
+		});
+		// The field of each leaf condition, in order, with nested groups flattened.
+		const caseSensitiveOf = (flag: { rules: Rule[] }) =>
+			flag.rules.map((r) =>
+				r.conditions
+					.flatMap((c) => ("logical_operator" in c ? c.clauses : [c]))
+					.map((c) => ("case_sensitive" in c ? c.case_sensitive : undefined))
+			);
+
+		const created = await admin.createFlag({
+			...BOOL_FLAG,
+			rules: [
+				rule(false),
+				{ ...rule(true), priority: 2 },
+				{ ...rule(), priority: 3 },
+			],
+		});
+		const expected = [
+			[false, false],
+			[true, true],
+			[undefined, undefined],
+		];
+		expect(caseSensitiveOf(created)).toEqual(expected);
+		expect(caseSensitiveOf(await admin.getFlag(BOOL_FLAG.key))).toEqual(
+			expected
+		);
+		expect(
+			(await admin.listFlags()).map((flag) => caseSensitiveOf(flag))
+		).toEqual([expected]);
+		expect(
+			JSON.stringify((await admin.getFlag(BOOL_FLAG.key)).rules[2])
+		).not.toContain("case_sensitive");
+
+		expect(
+			caseSensitiveOf(
+				await admin.updateFlag(BOOL_FLAG.key, {
+					...BOOL_FLAG,
+					rules: [rule(false)],
+				})
+			)
+		).toEqual([[false, false]]);
+		expect(
+			caseSensitiveOf(await admin.patchFlag(BOOL_FLAG.key, { enabled: false }))
+		).toEqual([[false, false]]);
+		expect(
+			caseSensitiveOf(
+				await admin.patchFlag(BOOL_FLAG.key, { rules: [rule(true)] })
+			)
+		).toEqual([[true, true]]);
+		expect(
+			caseSensitiveOf(
+				await admin.putFlag({ ...BOOL_FLAG, rules: [rule(false)] })
+			)
+		).toEqual([[false, false]]);
+		await admin.putFlags(
+			[{ ...BOOL_FLAG, key: "batch", rules: [rule(false)] }],
+			ACCOUNT_TAG
+		);
+		expect(caseSensitiveOf(await admin.getFlag("batch"))).toEqual([
+			[false, false],
+		]);
+	});
+
+	test("rejects a non-boolean condition case_sensitive on every write path", async ({
+		expect,
+	}) => {
+		const mf = new Miniflare(options());
+		useDispose(mf);
+		const admin = await getAdmin(mf);
+		const message = "condition case_sensitive must be a boolean";
+		const rules = (case_sensitive: unknown) =>
+			[
+				{
+					...BOOL_FLAG.rules[0],
+					conditions: [
+						{
+							attribute: "plan",
+							operator: "equals",
+							value: "pro",
+							case_sensitive,
+						},
+					],
+				},
+			] as never;
+
+		await admin.createFlag(BOOL_FLAG);
+		for (const invalid of ["no", 0, null]) {
+			const input = (key = BOOL_FLAG.key): FlagInput => ({
+				...BOOL_FLAG,
+				key,
+				rules: rules(invalid),
+			});
+			expect(
+				await rejection(() => admin.createFlag(input("created")))
+			).toContain(message);
+			expect(
+				await rejection(() => admin.updateFlag(BOOL_FLAG.key, input()))
+			).toContain(message);
+			expect(await rejection(() => admin.putFlag(input()))).toContain(message);
+			expect(
+				await rejection(() =>
+					admin.patchFlag(BOOL_FLAG.key, { rules: rules(invalid) })
+				)
+			).toContain(message);
+			expect(
+				await rejection(() =>
+					admin.putFlags(
+						[{ ...BOOL_FLAG, key: "batch" }, input("batch-bad")],
+						ACCOUNT_TAG
+					)
+				)
+			).toContain(message);
+		}
+
+		expect(await admin.getAccountTag()).toBeNull();
+		expect((await admin.listFlags()).map(({ key }) => key)).toEqual([
+			BOOL_FLAG.key,
+		]);
+		expect(await admin.getFlag(BOOL_FLAG.key)).toMatchObject({
+			rules: BOOL_FLAG.rules,
+		});
+	});
+
+	test("evaluates condition-level case_sensitive through the binding", async ({
+		expect,
+	}) => {
+		const mf = new Miniflare(options());
+		useDispose(mf);
+		const admin = await getAdmin(mf);
+		const withCase = (case_sensitive?: boolean) => [
+			{
+				...BOOL_FLAG.rules[0],
+				conditions: [
+					{
+						attribute: "plan",
+						operator: "equals" as const,
+						value: "pro",
+						...(case_sensitive === undefined ? {} : { case_sensitive }),
+					},
+				],
+			},
+		];
+		await admin.createFlag({
+			...BOOL_FLAG,
+			key: "insensitive",
+			rules: withCase(false),
+		});
+		await admin.createFlag({
+			...BOOL_FLAG,
+			key: "sensitive",
+			rules: withCase(),
+		});
+		// A rule-level value is not part of the contract and is ignored.
+		await admin.createFlag({
+			...BOOL_FLAG,
+			key: "rule-level",
+			rules: [{ ...withCase()[0], case_sensitive: false } as never],
+		});
+		expect(
+			await call(mf, "getBooleanValue", "insensitive", false, { plan: "PRO" })
+		).toBe(true);
+		expect(
+			await call(mf, "getBooleanValue", "sensitive", false, { plan: "PRO" })
+		).toBe(false);
+		expect(
+			await call(mf, "getBooleanValue", "sensitive", false, { plan: "pro" })
+		).toBe(true);
+		expect(
+			await call(mf, "getBooleanValue", "rule-level", false, { plan: "PRO" })
+		).toBe(false);
 	});
 
 	test("validates account tags and makes batch writes atomic", async ({
@@ -739,6 +975,21 @@ describe("flagship plugin", () => {
 				conditions: [{ logical_operator: "OR", clauses: [] }],
 				serve_variation: "on",
 				rollout: { percentage: 33.333 },
+				// Extra keys were never validated, and evaluation ignores
+				// anything other than `false`.
+				case_sensitive: false,
+			},
+			{
+				priority: 2,
+				conditions: [
+					{
+						attribute: "plan",
+						operator: "equals",
+						value: "PRO",
+						case_sensitive: "no",
+					},
+				],
+				serve_variation: "on",
 			},
 		];
 		for (const file of await readdir(persistence, { recursive: true })) {
@@ -767,6 +1018,10 @@ describe("flagship plugin", () => {
 		const second = new Miniflare(opts);
 		useDispose(second);
 		const admin = await getAdmin(second);
+		const evaluate = (plan: string) =>
+			call(second, "getBooleanValue", ROLLOUT_FLAG.key, false, { plan });
+		expect(await evaluate("PRO")).toBe(true);
+		expect(await evaluate("pro")).toBe(false);
 		expect(
 			await admin.patchFlag(ROLLOUT_FLAG.key, { enabled: false })
 		).toMatchObject({ enabled: false, rules: legacyRules });

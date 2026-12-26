@@ -8,6 +8,7 @@ import type {
 
 // Vendored from Flagship data-plane commit 3135610e4d329b35398316a9038b3af440cf8e3a.
 // Hashing and matching must remain byte-compatible with production.
+// Per-condition `case_sensitive` handling was added after that revision and mirrors the production semantics.
 
 export type EvaluationReason =
 	| "STATIC"
@@ -168,7 +169,8 @@ type OrderingOperator =
 function evaluateStringOperator(
 	operator: StringOperator,
 	attrValue: unknown,
-	target: unknown
+	target: unknown,
+	caseInsensitive: boolean
 ): boolean {
 	if (attrValue === null) {
 		return operator === "not_equals";
@@ -176,8 +178,18 @@ function evaluateStringOperator(
 	if (!isScalar(attrValue) || !isPrimitive(target)) {
 		return false;
 	}
-	const actual = String(attrValue);
-	const expected = String(target);
+	let actual = String(attrValue);
+	let expected = String(target);
+	// Only string-to-string comparisons ignore case; numbers and booleans keep
+	// comparing exactly.
+	if (
+		caseInsensitive &&
+		typeof attrValue === "string" &&
+		typeof target === "string"
+	) {
+		actual = actual.toLowerCase();
+		expected = expected.toLowerCase();
+	}
 	switch (operator) {
 		case "equals":
 			return actual === expected;
@@ -251,12 +263,51 @@ function evaluateOrderingOperator(
 	}
 }
 
-function containsValue(values: unknown[], target: unknown): boolean {
+// The case-insensitive and default loops are split, rather than sharing a
+// normalizing callback, so the default path stays allocation- and closure-free.
+// Only string-to-string pairs ignore case; other pairs compare exactly as in the
+// default loop.
+function containsValue(
+	values: unknown[],
+	target: unknown,
+	caseInsensitive: boolean
+): boolean {
+	if (caseInsensitive && typeof target === "string") {
+		const folded = target.toLowerCase();
+		for (const value of values) {
+			if (
+				typeof value === "string"
+					? value.toLowerCase() === folded
+					: value !== null && String(value) === target
+			) {
+				return true;
+			}
+		}
+		return false;
+	}
 	const expected = String(target);
 	return values.some((value) => value !== null && String(value) === expected);
 }
 
-function containsPrimitiveValue(values: unknown[], target: unknown): boolean {
+// Split loops for the same reason as containsValue.
+function containsPrimitiveValue(
+	values: unknown[],
+	target: unknown,
+	caseInsensitive: boolean
+): boolean {
+	if (caseInsensitive && typeof target === "string") {
+		const folded = target.toLowerCase();
+		for (const value of values) {
+			if (
+				typeof value === "string"
+					? value.toLowerCase() === folded
+					: isScalar(value) && String(value) === target
+			) {
+				return true;
+			}
+		}
+		return false;
+	}
 	const expected = String(target);
 	return values.some((value) => isScalar(value) && String(value) === expected);
 }
@@ -283,11 +334,14 @@ function evaluateCondition(
 		return false;
 	}
 
-	const { attribute, operator, value: target } = condition;
+	const { attribute, operator, value: target, case_sensitive } = condition;
 	const attrValue = getContextValue(context, attribute);
 	if (attrValue === undefined) {
 		return false;
 	}
+	// Strict check: only an explicit `false` opts in, so absent, `true` and
+	// malformed values stay case-sensitive. Logical groups never carry the field.
+	const caseInsensitive = case_sensitive === false;
 
 	switch (operator) {
 		case "equals":
@@ -295,7 +349,12 @@ function evaluateCondition(
 		case "contains":
 		case "starts_with":
 		case "ends_with":
-			return evaluateStringOperator(operator, attrValue, target);
+			return evaluateStringOperator(
+				operator,
+				attrValue,
+				target,
+				caseInsensitive
+			);
 		case "greater_than":
 		case "less_than":
 		case "greater_than_or_equals":
@@ -313,16 +372,16 @@ function evaluateCondition(
 				return false;
 			}
 			return operator === "in"
-				? containsValue(target, attrValue)
-				: !containsValue(target, attrValue);
+				? containsValue(target, attrValue, caseInsensitive)
+				: !containsValue(target, attrValue, caseInsensitive);
 		case "has":
 		case "not_has":
 			if (!Array.isArray(attrValue) || !isPrimitive(target)) {
 				return false;
 			}
 			return operator === "has"
-				? containsPrimitiveValue(attrValue, target)
-				: !containsPrimitiveValue(attrValue, target);
+				? containsPrimitiveValue(attrValue, target, caseInsensitive)
+				: !containsPrimitiveValue(attrValue, target, caseInsensitive);
 		default:
 			return false;
 	}
