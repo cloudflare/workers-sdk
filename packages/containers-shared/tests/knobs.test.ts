@@ -3,6 +3,7 @@ import { afterEach, describe, it, vi } from "vitest";
 import {
 	getCloudflareContainerRegistries,
 	getCloudflareContainerRegistry,
+	getCloudflareContainerRegistryConfigMode,
 	getContainerImageRegistryConfigs,
 	isCloudflareContainerRegistry,
 } from "./../src/knobs";
@@ -232,6 +233,12 @@ describe("getCloudflareContainerRegistries", () => {
 		expect(getCloudflareContainerRegistries()).toEqual([
 			"registry.example.com",
 		]);
+
+		vi.stubEnv("WRANGLER_API_ENVIRONMENT", "staging");
+		vi.stubEnv("CLOUDFLARE_CONTAINER_REGISTRY", "registry.cloudflare.com");
+		expect(getCloudflareContainerRegistries()).toEqual([
+			"registry.cloudflare.com",
+		]);
 	});
 });
 
@@ -240,18 +247,110 @@ describe("isCloudflareContainerRegistry", () => {
 		vi.unstubAllEnvs();
 	});
 
-	it("should recognise the managed and FedRAMP Moderate registries", ({
+	it("recognizes default and jurisdictional registries case-insensitively in public production", ({
 		expect,
 	}) => {
-		expect(isCloudflareContainerRegistry("registry.cloudflare.com")).toBe(true);
-		expect(isCloudflareContainerRegistry("frm.registry.cloudflare.com")).toBe(
-			true
-		);
+		for (const domain of [
+			"registry.cloudflare.com",
+			"us.registry.cloudflare.com",
+			"eu.registry.cloudflare.com",
+			"frm.registry.cloudflare.com",
+			"US.REGISTRY.CLOUDFLARE.COM",
+		]) {
+			expect(isCloudflareContainerRegistry(domain)).toBe(true);
+		}
 		expect(isCloudflareContainerRegistry("docker.io")).toBe(false);
+		expect(
+			isCloudflareContainerRegistry("us.registry.cloudflare.com.evil.com")
+		).toBe(false);
+	});
+
+	it("does not recognize jurisdictional registries in staging, FedRAMP High, or with an override", ({
+		expect,
+	}) => {
+		expect(
+			isCloudflareContainerRegistry("us.registry.cloudflare.com", {
+				compliance_region: "fedramp_high",
+			})
+		).toBe(false);
 		expect(
 			isCloudflareContainerRegistry("frm.registry.cloudflare.com", {
 				compliance_region: "fedramp_high",
 			})
 		).toBe(false);
+
+		vi.stubEnv("WRANGLER_API_ENVIRONMENT", "staging");
+		expect(isCloudflareContainerRegistry("eu.registry.cloudflare.com")).toBe(
+			false
+		);
+		expect(isCloudflareContainerRegistry("frm.registry.cloudflare.com")).toBe(
+			false
+		);
+		expect(
+			isCloudflareContainerRegistry("staging.registry.cloudflare.com")
+		).toBe(true);
+
+		vi.stubEnv("CLOUDFLARE_CONTAINER_REGISTRY", "registry.cloudflare.com");
+		expect(isCloudflareContainerRegistry("registry.cloudflare.com")).toBe(true);
+		expect(isCloudflareContainerRegistry("eu.registry.cloudflare.com")).toBe(
+			false
+		);
+	});
+});
+
+describe("getCloudflareContainerRegistryConfigMode", () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	it("classifies public production managed registries", ({ expect }) => {
+		expect(
+			getCloudflareContainerRegistryConfigMode("registry.cloudflare.com")
+		).toBe("default");
+		expect(
+			getCloudflareContainerRegistryConfigMode("us.registry.cloudflare.com")
+		).toBe("configurable");
+		expect(
+			getCloudflareContainerRegistryConfigMode("EU.REGISTRY.CLOUDFLARE.COM")
+		).toBe("configurable");
+		expect(
+			getCloudflareContainerRegistryConfigMode("frm.registry.cloudflare.com")
+		).toBe("non-configurable");
+		expect(getCloudflareContainerRegistryConfigMode("docker.io")).toBe(
+			undefined
+		);
+	});
+
+	it("only classifies the active default registry outside public production or with an override", ({
+		expect,
+	}) => {
+		expect(
+			getCloudflareContainerRegistryConfigMode("registry.fed.cloudflare.com", {
+				compliance_region: "fedramp_high",
+			})
+		).toBe("default");
+		expect(
+			getCloudflareContainerRegistryConfigMode("us.registry.cloudflare.com", {
+				compliance_region: "fedramp_high",
+			})
+		).toBe(undefined);
+
+		vi.stubEnv("WRANGLER_API_ENVIRONMENT", "staging");
+		expect(
+			getCloudflareContainerRegistryConfigMode(
+				"staging.registry.cloudflare.com"
+			)
+		).toBe("default");
+		expect(
+			getCloudflareContainerRegistryConfigMode("frm.registry.cloudflare.com")
+		).toBe(undefined);
+
+		vi.stubEnv("CLOUDFLARE_CONTAINER_REGISTRY", "registry.cloudflare.com");
+		expect(
+			getCloudflareContainerRegistryConfigMode("registry.cloudflare.com")
+		).toBe("default");
+		expect(
+			getCloudflareContainerRegistryConfigMode("eu.registry.cloudflare.com")
+		).toBe(undefined);
 	});
 });
