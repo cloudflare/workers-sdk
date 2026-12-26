@@ -540,7 +540,8 @@ class ProxyStubHandler<T extends object>
 			"__miniflareWrappedFunction",
 			this.#thisFnKnownAsync,
 			args[1] as unknown[],
-			this as Function
+			this as Function,
+			args[0] ?? _target
 		);
 		if (!this.#thisFnKnownAsync && result instanceof Promise) {
 			this.#thisFnKnownAsync = true;
@@ -705,9 +706,10 @@ class ProxyStubHandler<T extends object>
 		// `{ [key]: () => {} }[key]` evaluates to a function named `key` as opposed
 		// to `(anonymous)`. This is useful for debugging, as logging the function
 		// will include the name.
+		const handler = this;
 		const func = {
-			[key]: (...args: unknown[]) => {
-				const result = this.#call(key, knownAsync, args, func);
+			[key]: function (this: unknown, ...args: unknown[]) {
+				const result = handler.#call(key, knownAsync, args, func, this);
 				if (!knownAsync && result instanceof Promise) {
 					knownAsync = true;
 				}
@@ -720,7 +722,8 @@ class ProxyStubHandler<T extends object>
 		key: string,
 		knownAsync: boolean,
 		args: unknown[],
-		caller: Function
+		caller: Function,
+		receiver?: unknown
 	): unknown {
 		this.#assertSafe();
 
@@ -753,7 +756,7 @@ class ProxyStubHandler<T extends object>
 			stringified instanceof Promise || // (instanceof Promise if buffered `ReadableStream`/`Blob`s)
 			stringified.unbufferedStream !== undefined // (if at least one `ReadableStream` passed)
 		) {
-			return this.#asyncCall(key, stringified);
+			return this.#asyncCall(key, stringified, args, receiver);
 		} else {
 			const result = this.#syncCall(key, stringified.value, caller);
 			// See `isR2ObjectWriteHttpMetadata()` comment for why this special
@@ -790,50 +793,60 @@ class ProxyStubHandler<T extends object>
 	}
 	async #asyncCall(
 		key: string,
-		stringifiedAwaitable: Awaitable<StringifiedWithStream<ReadableStream>>
+		stringifiedAwaitable: Awaitable<StringifiedWithStream<ReadableStream>>,
+		args: unknown[],
+		receiver?: unknown
 	): Promise<unknown> {
-		const stringified = await stringifiedAwaitable;
+		try {
+			const stringified = await stringifiedAwaitable;
 
-		let resPromise: Promise<Response>;
-		if (stringified.unbufferedStream === undefined) {
-			const argsSize = Buffer.byteLength(stringified.value).toString();
-			resPromise = this.bridge.dispatchFetch(this.bridge.url, {
-				method: "POST",
-				headers: {
-					[CoreHeaders.OP_SECRET]: PROXY_SECRET_HEX,
-					[CoreHeaders.OP]: ProxyOps.CALL,
-					[CoreHeaders.OP_TARGET]: this.#stringifiedTarget,
-					[CoreHeaders.OP_KEY]: key,
-					[CoreHeaders.OP_STRINGIFIED_SIZE]: argsSize,
-					"Content-Length": argsSize,
-				},
-				body: stringified.value,
-			});
-		} else {
-			const encodedArgs = Buffer.from(stringified.value);
-			const argsSize = encodedArgs.byteLength.toString();
-			const streamSize = this.bridge.getStreamLength(
-				stringified.unbufferedStream
-			);
-			const body = prefixStream(encodedArgs, stringified.unbufferedStream);
-			resPromise = this.bridge.dispatchFetch(this.bridge.url, {
-				method: "POST",
-				headers: {
-					[CoreHeaders.OP_SECRET]: PROXY_SECRET_HEX,
-					[CoreHeaders.OP]: ProxyOps.CALL,
-					[CoreHeaders.OP_TARGET]: this.#stringifiedTarget,
-					[CoreHeaders.OP_KEY]: key,
-					[CoreHeaders.OP_STRINGIFIED_SIZE]: argsSize,
-					...(streamSize === undefined
-						? {}
-						: { [CoreHeaders.OP_STREAM_SIZE]: streamSize.toString() }),
-				},
-				duplex: "half",
-				body,
-			});
+			let resPromise: Promise<Response>;
+			if (stringified.unbufferedStream === undefined) {
+				const argsSize = Buffer.byteLength(stringified.value).toString();
+				resPromise = this.bridge.dispatchFetch(this.bridge.url, {
+					method: "POST",
+					headers: {
+						[CoreHeaders.OP_SECRET]: PROXY_SECRET_HEX,
+						[CoreHeaders.OP]: ProxyOps.CALL,
+						[CoreHeaders.OP_TARGET]: this.#stringifiedTarget,
+						[CoreHeaders.OP_KEY]: key,
+						[CoreHeaders.OP_STRINGIFIED_SIZE]: argsSize,
+						"Content-Length": argsSize,
+					},
+					body: stringified.value,
+				});
+			} else {
+				const encodedArgs = Buffer.from(stringified.value);
+				const argsSize = encodedArgs.byteLength.toString();
+				const streamSize = this.bridge.getStreamLength(
+					stringified.unbufferedStream
+				);
+				const body = prefixStream(encodedArgs, stringified.unbufferedStream);
+				resPromise = this.bridge.dispatchFetch(this.bridge.url, {
+					method: "POST",
+					headers: {
+						[CoreHeaders.OP_SECRET]: PROXY_SECRET_HEX,
+						[CoreHeaders.OP]: ProxyOps.CALL,
+						[CoreHeaders.OP_TARGET]: this.#stringifiedTarget,
+						[CoreHeaders.OP_KEY]: key,
+						[CoreHeaders.OP_STRINGIFIED_SIZE]: argsSize,
+						...(streamSize === undefined
+							? {}
+							: { [CoreHeaders.OP_STREAM_SIZE]: streamSize.toString() }),
+					},
+					duplex: "half",
+					body,
+				});
+			}
+
+			return await this.#parseAsyncResponse(resPromise);
+		} finally {
+			// Keep argument stubs and the target proxy reachable until the in-flight
+			// request settles so FinalizationRegistry cannot free them before workerd
+			// revives the call arguments.
+			void args;
+			void receiver;
 		}
-
-		return this.#parseAsyncResponse(resPromise);
 	}
 	#fetcherFetchCall(args: unknown[]) {
 		let userRequest: Request | globalThis.Request;
