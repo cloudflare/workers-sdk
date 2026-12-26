@@ -19,9 +19,27 @@ import { Miniflare } from "miniflare";
 
 // Create a new Miniflare instance, starting a workerd server
 const mf = new Miniflare({
-	script: `addEventListener("fetch", (event) => {
-    event.respondWith(new Response("Hello Miniflare!"));
-  })`,
+	workers: [
+		{
+			config: {
+				name: "hello",
+				compatibilityDate: "2025-01-01",
+				manifest: {
+					mainModule: "index.js",
+					modules: {
+						"index.js": {
+							type: "esm",
+							contents: `export default {
+								fetch() {
+									return new Response("Hello Miniflare!");
+								},
+							};`,
+						},
+					},
+				},
+			},
+		},
+	],
 });
 
 // Send a request to the workerd server, the host is ignored
