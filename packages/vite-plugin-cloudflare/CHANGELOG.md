@@ -1,5 +1,34 @@
 # @cloudflare/vite-plugin
 
+## 2.2.4
+
+### Patch Changes
+
+- [#17866](https://github.com/cloudflare/workers-sdk/pull/17866) [`acc1aba`](https://github.com/cloudflare/workers-sdk/commit/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-23
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17824](https://github.com/cloudflare/workers-sdk/pull/17824) [`1918b4c`](https://github.com/cloudflare/workers-sdk/commit/1918b4c500df2175ade044ebf5e0d65e5ba4ea05) Thanks [@hyfdev](https://github.com/hyfdev)! - Fix `vite build` never exiting when it prerenders pages with remote bindings
+  
+  When a framework prerendered pages in a preview server during `vite build` and a binding had `dev: { remote: true }`, the build wrote all of its output but the process kept running until it was killed, because closing the preview server left the connection for the remote bindings open. Closing a preview or dev server now closes that connection too, so the build exits.
+
+- [#17823](https://github.com/cloudflare/workers-sdk/pull/17823) [`bd40b52`](https://github.com/cloudflare/workers-sdk/commit/bd40b5254fa058b839cc002207211a243b685288) Thanks [@hyfdev](https://github.com/hyfdev)! - Fix `vite dev` breaking when a Durable Object or Workflow is added to the config while it runs
+  
+  If the dev server restarted before the Worker exported the new class, the Workers runtime failed to start, and every request to the Worker returned a 500 error until `vite dev` was started again. The same could happen when the class and its config were added together. Now the dev server keeps running, and calling the Durable Object or running the Workflow before its class exists reports the missing export.
+  
+  Renaming a Worker in the config while `vite dev` runs now also takes effect when the Worker exports an entrypoint that isn't in the config.
+
+- [#17779](https://github.com/cloudflare/workers-sdk/pull/17779) [`da38366`](https://github.com/cloudflare/workers-sdk/commit/da3836600f4aa808b777d560ae89bba6595bd5fc) Thanks [@pjborowiecki](https://github.com/pjborowiecki)! - Fix `vite dev` failing when the Worker imports a module that `cloudflare.config.ts` also imports
+  
+  Files imported by `cloudflare.config.ts` are added to `server.fs.deny` so that they can't be requested over HTTP. Since versions 7.3.2 and 8.0.5, Vite also applies `server.fs` to modules loaded through a custom environment's transport, so a Worker that imported one of these files failed to start with "Failed to load url … Does the file exist?".
+  
+  The plugin now sets `skipFsCheck` on the transport of its Worker environments, as Vite recommends for transports that are not exposed over the network. Requests for these files over HTTP are still denied.
+- Updated dependencies [[`acc1aba`](https://github.com/cloudflare/workers-sdk/commit/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539), [`acc1aba`](https://github.com/cloudflare/workers-sdk/commit/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539), [`f6b0459`](https://github.com/cloudflare/workers-sdk/commit/f6b0459f8873115869248c14c3f6e3ddee627322)]:
+  - @cloudflare/build-output-utils@1.0.6
+  - @cloudflare/config@1.3.2
+  - @cloudflare/runtime-types@1.0.9
+  - miniflare@5.20261223.0
+
 ## 2.2.3
 
 ### Patch Changes
