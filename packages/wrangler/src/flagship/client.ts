@@ -43,6 +43,7 @@ export type Flag = {
 	type?: FlagType;
 	description?: string | null;
 	enabled: boolean;
+	public?: boolean;
 	default_variation: string;
 	variations: Record<string, unknown>;
 	rules: Rule[];
@@ -55,6 +56,7 @@ export type FlagInput = {
 	key: string;
 	description?: string | null;
 	enabled: boolean;
+	public?: boolean;
 	default_variation: string;
 	variations: Record<string, unknown>;
 	rules: Rule[];
@@ -66,6 +68,7 @@ export function toFlagInput(flag: Flag): FlagInput {
 		key: flag.key,
 		description: flag.description,
 		enabled: flag.enabled,
+		public: flag.public,
 		default_variation: flag.default_variation,
 		variations: flag.variations,
 		rules: flag.rules,
