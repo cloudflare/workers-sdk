@@ -13,6 +13,9 @@ export default defineConfig({
 	environments: {
 		parent: { optimizeDeps: { include } },
 		child: {
+			resolve: {
+				mainFields: ["module", "jsnext:main", "jsnext", "main", "browser"],
+			},
 			optimizeDeps: { include },
 			build: {
 				rollupOptions: {

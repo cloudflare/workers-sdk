@@ -18,6 +18,28 @@ export default defineConfig({
 
 Full documentation can be found [here](https://developers.cloudflare.com/workers/vite-plugin/).
 
+## Package browser mappings
+
+A Worker can select the `browser` export condition without applying the `browser` field in `package.json`. If a dependency needs both (for example, to replace a relative import of a Node.js runtime configuration), opt in for that Worker environment in `vite.config.ts`:
+
+```ts
+import { defineConfig } from "vite";
+import { cloudflare } from "@cloudflare/vite-plugin";
+
+export default defineConfig({
+  plugins: [cloudflare()],
+  environments: {
+    ssr: {
+      resolve: {
+        mainFields: ["module", "jsnext:main", "jsnext", "main", "browser"],
+      },
+    },
+  },
+});
+```
+
+Replace `ssr` with your Worker environment name if you use a custom one. This applies to both development dependency optimization and production builds. Putting `browser` last preserves the usual entry field priority, but object mappings can still replace any matching file in dependencies throughout the environment. Check that your dependencies' browser builds do not require browser-only APIs such as `XMLHttpRequest`.
+
 ## Local Explorer allowed hosts
 
 Local Explorer trusts loopback hostnames, including `*.localhost`, and configured Worker route and upstream hostnames. It does not inherit Vite's `allowedHosts` by default.
