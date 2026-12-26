@@ -7,10 +7,9 @@ import { singleModuleManifest, useDispose } from "../../test-shared";
 // Local observability wiring.
 //
 // When `unsafeObservability` is enabled, Miniflare makes the collector workerd's
-// OTLP collector (`tracing.otlp`), so it receives every invocation's spans, and
-// attaches it to each user worker as a tail consumer for its logs, adding the
-// compatibility flags workerd needs to emit those tail events. The caller sets
-// nothing per worker; wrangler and the Vite plugin just turn on the one option.
+// OTLP collector (`tracing.otlp`, with `exportLogs`), so it receives every
+// invocation's spans and logs. The caller sets nothing per worker; wrangler and
+// the Vite plugin just turn on the one option.
 // The wiring tests below check that this produces a valid, working config. The
 // store tests call the `TraceStore` Durable Object and the collector's read API
 // directly over RPC, separately from capture.
@@ -558,11 +557,10 @@ describe("unsafeObservability (write-through capture)", () => {
 
 // A plain user worker (no manual seeding): it does some work, logs, and proxies
 // `/wobs/*` to the collector's read API. With `unsafeObservability`, workerd
-// exports the worker's spans to the collector and streams its tail there, so the
-// invocation is folded into spans/logs and persisted — nothing
-// observability-specific is wired here by hand.
+// exports the worker's spans and logs to the collector, which persists them —
+// nothing observability-specific is wired here by hand.
 const CAPTURE_WORKER = `export default {
-	async fetch(request, env) {
+	async fetch(request, env, ctx) {
 		const url = new URL(request.url);
 		if (url.pathname.startsWith("/wobs/")) {
 			return env.WOBS.fetch(
@@ -571,6 +569,12 @@ const CAPTURE_WORKER = `export default {
 		}
 		if (url.pathname === "/boom") {
 			throw new Error("boom-kaboom");
+		}
+		if (url.pathname === "/recorded") {
+			ctx.tracing.enterSpan("handled", (span) => {
+				span.recordException(new Error("handled-kaboom"));
+			});
+			return new Response("ok");
 		}
 		await env.CACHE.get("some-key");
 		console.log("handled request");
@@ -595,7 +599,7 @@ function captureWorker(): WorkerOptions {
 	};
 }
 
-/** Wait for the collector's streaming-tail persist to flush. */
+/** Wait for workerd's OTLP exports to be persisted. */
 async function flush() {
 	await new Promise((resolve) => setTimeout(resolve, 1000));
 }
@@ -696,6 +700,38 @@ describe("unsafeObservability (capture via OTLP)", () => {
 		expect(
 			logs.some((l) => l.level === "error" && l.message.includes("boom-kaboom"))
 		).toBe(true);
+	});
+
+	test("logs a recorded exception without failing its span", async ({
+		expect,
+	}) => {
+		const mf = new Miniflare({
+			unsafeObservability: true,
+			workers: [captureWorker()],
+		});
+		useDispose(mf);
+
+		await (await mf.dispatchFetch("http://localhost/recorded")).text();
+		await flush();
+
+		const [span] = await queryStore(
+			mf,
+			"SELECT trace_id, span_id, outcome, error FROM spans WHERE name = 'handled'"
+		);
+		assert(span, "expected a captured 'handled' span");
+		expect(span).toMatchObject({ outcome: "ok", error: null });
+
+		const logs = await queryStore(
+			mf,
+			"SELECT span_id, level, message FROM logs WHERE message LIKE '%handled-kaboom%'"
+		);
+		expect(logs).toEqual([
+			{
+				span_id: span.span_id,
+				level: "error",
+				message: expect.stringContaining("Error: handled-kaboom"),
+			},
+		]);
 	});
 });
 
