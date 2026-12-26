@@ -18,10 +18,14 @@ initLogger({
 	console: vi.fn(),
 });
 
-const { createPreviewSession, createWorkerPreview } = vi.hoisted(() => ({
-	createPreviewSession: vi.fn<() => Promise<CfPreviewSession>>(),
-	createWorkerPreview: vi.fn<() => Promise<CfPreviewToken>>(),
-}));
+const { createPreviewSession, createWorkerPreview, getAccessHeaders } =
+	vi.hoisted(() => ({
+		createPreviewSession: vi.fn<() => Promise<CfPreviewSession>>(),
+		createWorkerPreview: vi.fn<() => Promise<CfPreviewToken>>(),
+		getAccessHeaders: vi
+			.fn<(domain: string) => Promise<Record<string, string>>>()
+			.mockResolvedValue({}),
+	}));
 
 vi.mock("../utils/create-worker-preview", () => ({
 	createPreviewSession,
@@ -29,7 +33,7 @@ vi.mock("../utils/create-worker-preview", () => ({
 }));
 
 vi.mock("@cloudflare/workers-auth", () => ({
-	getAccessHeaders: vi.fn().mockResolvedValue({}),
+	getAccessHeaders,
 }));
 
 const { RemoteRuntimeController } = await import("./RemoteRuntimeController");
@@ -345,6 +349,82 @@ describe("RemoteRuntimeController preview token refresh", () => {
 		await vi.advanceTimersByTimeAsync(PREVIEW_TOKEN_REFRESH_RETRY_INTERVAL * 2);
 		expect(createPreviewSession).toHaveBeenCalledTimes(sessionCount);
 
+		await controller.teardown();
+	});
+});
+
+describe("RemoteRuntimeController preview origin", () => {
+	const tokenWithoutTail: CfPreviewToken = {
+		value: "preview-token",
+		host: "example.workers.dev",
+	};
+
+	beforeEach(() => {
+		createPreviewSession.mockReset();
+		createWorkerPreview.mockReset();
+		getAccessHeaders.mockClear();
+		createPreviewSession.mockResolvedValue(session);
+		createWorkerPreview.mockResolvedValue(tokenWithoutTail);
+	});
+
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	it("sends requests to the preview host with Access headers by default", async ({
+		expect,
+	}) => {
+		vi.stubEnv("WRANGLER_EDGE_PREVIEW_URL", undefined);
+		getAccessHeaders.mockResolvedValueOnce({
+			"cf-access-token": "access-token",
+		});
+		const onReloadComplete = vi.fn<(event: ReloadCompleteEvent) => void>();
+		const controller = new RemoteRuntimeController(vi.fn(), onReloadComplete);
+
+		controller.onBundleComplete({ type: "bundleComplete", config, bundle });
+		await vi.waitFor(() => expect(onReloadComplete).toHaveBeenCalledTimes(1));
+
+		expect(getAccessHeaders).toHaveBeenCalledWith(
+			"example.workers.dev",
+			expect.objectContaining({ previewToken: "preview-token" })
+		);
+		expect(onReloadComplete.mock.lastCall?.[0].proxyData).toEqual({
+			userWorkerUrl: {
+				protocol: "https:",
+				hostname: "example.workers.dev",
+				port: "443",
+			},
+			headers: {
+				"cf-workers-preview-token": "preview-token",
+				"cf-access-token": "access-token",
+				"cf-connecting-ip": "",
+			},
+		});
+		await controller.teardown();
+	});
+
+	it("sends requests to WRANGLER_EDGE_PREVIEW_URL without probing Access", async ({
+		expect,
+	}) => {
+		vi.stubEnv("WRANGLER_EDGE_PREVIEW_URL", "http://127.0.0.1:8788");
+		const onReloadComplete = vi.fn<(event: ReloadCompleteEvent) => void>();
+		const controller = new RemoteRuntimeController(vi.fn(), onReloadComplete);
+
+		controller.onBundleComplete({ type: "bundleComplete", config, bundle });
+		await vi.waitFor(() => expect(onReloadComplete).toHaveBeenCalledTimes(1));
+
+		expect(getAccessHeaders).not.toHaveBeenCalled();
+		expect(onReloadComplete.mock.lastCall?.[0].proxyData).toEqual({
+			userWorkerUrl: {
+				protocol: "http:",
+				hostname: "127.0.0.1",
+				port: "8788",
+			},
+			headers: {
+				"cf-workers-preview-token": "preview-token",
+				"cf-connecting-ip": "",
+			},
+		});
 		await controller.teardown();
 	});
 });
