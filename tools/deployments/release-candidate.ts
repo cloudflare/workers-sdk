@@ -18,6 +18,8 @@ export type VersionPR = {
 	draft: boolean;
 	labels: { name: string }[];
 	mergeable?: boolean | null;
+	mergeable_state?: string;
+	auto_merge: unknown;
 	body: string;
 	user: { login: string };
 	base: { ref: string };
@@ -26,7 +28,7 @@ export type VersionPR = {
 	merge_commit_sha: string | null;
 };
 
-type Review = {
+export type Review = {
 	id: number;
 	user: { login: string };
 	state: string;

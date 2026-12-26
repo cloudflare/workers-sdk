@@ -27,6 +27,16 @@ export function getGitHubReleaseContext(): GitHubReleaseContext {
 	};
 }
 
+/** Only the opt-in merge job has a separate reviewer identity for writes. */
+export function getReleaseApproverToken() {
+	const token = process.env.RELEASE_APPROVER_TOKEN;
+	assert(
+		token,
+		"Missing RELEASE_APPROVER_TOKEN in the release-automation environment"
+	);
+	return token;
+}
+
 /** Looks up the main-branch squash recorded after a successful publication. */
 export async function publishedMerge(
 	context: GitHubReleaseContext,

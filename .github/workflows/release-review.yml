@@ -12,6 +12,9 @@ permissions:
   checks: read
   actions: read
 
+env:
+  PREPARATION: ${{ github.event.workflow_run.id }}/${{ github.event.workflow_run.run_attempt }}
+
 jobs:
   report:
     name: Assess the daily release
@@ -22,6 +25,9 @@ jobs:
       github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 70
+    outputs:
+      pr: ${{ steps.review.outputs.pr }}
+      head: ${{ steps.review.outputs.head }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
@@ -32,7 +38,61 @@ jobs:
           node-version-file: package.json
 
       - name: Report what automatic approval would do
+        id: review
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          PREPARATION: ${{ github.event.workflow_run.id }}/${{ github.event.workflow_run.run_attempt }}
-        run: node tools/deployments/release-review.ts "$PREPARATION" >> "$GITHUB_STEP_SUMMARY"
+        run: node tools/deployments/release-review.ts "$PREPARATION" "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
+
+  merge:
+    name: Approve and squash merge the verified candidate
+    needs: report
+    if: >-
+      vars.AUTOMATIC_RELEASES == 'true' && needs.report.outputs.head != '' &&
+      github.run_attempt == 1 && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release-automation
+    concurrency:
+      group: changesets-main
+      queue: max
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version-file: package.json
+
+      - name: Revalidate, approve and merge without bypassing protections
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_APPROVER_TOKEN: ${{ secrets.RELEASE_APPROVER_TOKEN }}
+          PR_NUMBER: ${{ needs.report.outputs.pr }}
+          CANDIDATE: ${{ needs.report.outputs.head }}
+        run: node tools/deployments/merge-release.ts "$PREPARATION" "$PR_NUMBER" "$CANDIDATE"
+
+  alert:
+    name: Notify the release manager
+    needs: [report, merge]
+    if: >-
+      !cancelled() && vars.AUTOMATIC_RELEASES == 'true' &&
+      (needs.report.result == 'failure' || needs.merge.result == 'failure')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version-file: package.json
+
+      - name: Alert on failed automatic review or merge
+        run: node tools/deployments/alert-on-error.ts
+        env:
+          REVIEW_STATUS: failure
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TOKEN: ${{ secrets.STATUS_BOT_SECRET }}
