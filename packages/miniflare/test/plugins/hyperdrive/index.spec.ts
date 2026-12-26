@@ -412,6 +412,7 @@ describe("proxy server creation", () => {
 			targetPort: "3306",
 			scheme: "mysql",
 			sslmode: "require",
+			password: "pass",
 		});
 		expect(services).toEqual([
 			{
