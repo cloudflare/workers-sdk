@@ -271,6 +271,9 @@ describe("cloudflare.config.ts", () => {
 			viteEnv
 		);
 		expect(fs.existsSync(typesPath())).toBe(false);
+		expect(fs.existsSync(path.join(root, ".cloudflare/types/workers.js"))).toBe(
+			false
+		);
 
 		await resolvePluginConfig(
 			{ types: { includeRuntime: false } },
@@ -287,5 +290,19 @@ describe("cloudflare.config.ts", () => {
 		await resolvePluginConfig({}, { root }, viteBuildEnv);
 		expect(fs.existsSync(typesPath())).toBe(true);
 		expect(appendRuntimeTypesMock).toHaveBeenCalledOnce();
+	});
+
+	test("writes a module that re-exports cloudflare:workers with the Worker's types", async ({
+		expect,
+	}) => {
+		seedWorker();
+		await resolvePluginConfig({}, { root }, viteEnv);
+
+		expect(
+			fs.readFileSync(path.join(root, ".cloudflare/types/workers.js"), "utf8")
+		).toContain('from "cloudflare:workers"');
+		expect(
+			fs.readFileSync(path.join(root, ".cloudflare/types/workers.d.ts"), "utf8")
+		).toContain('import("../../cloudflare.config.js").default');
 	});
 });

@@ -46,7 +46,14 @@ export const configPlugin = createPlugin("config", (ctx) => {
 				"**/.git/**",
 				".dev.vars",
 				".dev.vars.*",
-				"**/.cloudflare/**",
+				// Everything in `.cloudflare/` except the generated Worker module,
+				// which Worker code imports through `package.json` `imports`.
+				// `@(!(types)|types?*)` matches every folder name except `types`,
+				// since `!(types)` alone also skips names that start with `types`.
+				"**/.cloudflare/*",
+				"**/.cloudflare/@(!(types)|types?*)/**",
+				"**/.cloudflare/types/*/**",
+				"**/.cloudflare/types/!(workers.js)",
 				"**/.wrangler/**",
 			];
 
