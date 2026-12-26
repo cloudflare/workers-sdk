@@ -23,6 +23,7 @@ import { isDataCatalogConflict } from "./helpers/misc";
 import {
 	deleteR2Object,
 	getR2Object,
+	parseLocalExpires,
 	putRemoteObject,
 	usingLocalBucket,
 	validateAndReturnBucketAndKey,
@@ -284,6 +285,12 @@ export const r2ObjectPutCommand = createCommand({
 
 		const { bucket, key } = validateAndReturnBucketAndKey(yArgs.objectPath);
 
+		const isLocalMode = isLocal(yArgs);
+		const localCacheExpiry =
+			isLocalMode && yArgs.expires !== undefined
+				? parseLocalExpires(yArgs.expires, "r2 object put invalid expires")
+				: undefined;
+
 		let objectStream: ReadableStream;
 		let sizeBytes: number;
 		let objectBlob: Blob | undefined;
@@ -348,8 +355,6 @@ export const r2ObjectPutCommand = createCommand({
 			`Creating object "${key}"${storageClassLog} in bucket "${fullBucketName}".`
 		);
 
-		const isLocalMode = isLocal(yArgs);
-
 		if (isLocalMode) {
 			await usingLocalBucket(
 				yArgs.persistTo,
@@ -366,10 +371,7 @@ export const r2ObjectPutCommand = createCommand({
 							// @ts-expect-error `@cloudflare/workers-types` is wrong
 							//  here, `number`'s are allowed for `Date`s
 							// TODO(now): fix
-							cacheExpiry:
-								yArgs.expires === undefined
-									? undefined
-									: parseInt(yArgs.expires),
+							cacheExpiry: localCacheExpiry,
 						},
 					};
 					// We can't use `r2Bucket.put()` here as `R2Bucket#put()`
@@ -610,6 +612,10 @@ export const r2BulkPutCommand = createCommand({
 		const entries = validateBulkPutFile(yArgs.filename);
 
 		const isLocalMode = isLocal(yArgs);
+		const localCacheExpiry =
+			isLocalMode && yArgs.expires !== undefined
+				? parseLocalExpires(yArgs.expires, "r2 object bulk put invalid expires")
+				: undefined;
 
 		let fullBucketName = yArgs.bucket;
 		if (yArgs.jurisdiction !== undefined) {
@@ -643,10 +649,7 @@ export const r2BulkPutCommand = createCommand({
 							// @ts-expect-error `@cloudflare/workers-types` is wrong
 							//  here, `number`'s are allowed for `Date`s
 							// TODO(now): fix
-							cacheExpiry:
-								yArgs.expires === undefined
-									? undefined
-									: parseInt(yArgs.expires),
+							cacheExpiry: localCacheExpiry,
 						},
 					};
 
