@@ -148,4 +148,6 @@ export interface EmailSendingSendResponse {
 	delivered: string[];
 	permanent_bounces: string[];
 	queued: string[];
+	/** Recipients dropped because they are on the suppression list. */
+	suppressed_recipients?: string[];
 }
