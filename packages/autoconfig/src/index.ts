@@ -57,3 +57,6 @@ export {
 } from "./errors";
 
 export { getInstalledPackageVersion } from "@cloudflare/workers-utils";
+
+export { resolveInstalledPackage } from "./package-resolution";
+export type { ResolvedInstalledPackage } from "./package-resolution";
