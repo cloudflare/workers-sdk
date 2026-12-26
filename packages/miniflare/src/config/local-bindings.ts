@@ -92,3 +92,39 @@ export function resolveLocalBindings(
 
 	return bindings;
 }
+
+/**
+ * Warns about keys in the selected `.dev.vars` file that no Worker declares as
+ * a secret. Only declared secrets read `.dev.vars`, so these keys would
+ * otherwise be missing from `env` without any explanation.
+ *
+ * @param devVars Values from the selected `.dev.vars` file, if any.
+ * @param configuredBindings The configured bindings of every Worker that reads
+ * the file.
+ * @param logger Receives the warning.
+ */
+export function warnForUndeclaredDevVars(
+	devVars: Record<string, string> | undefined,
+	configuredBindings: ParsedWorkerConfig["env"][],
+	logger: { warn(message: string): void }
+): void {
+	if (devVars === undefined) {
+		return;
+	}
+	const declaredSecrets = new Set(
+		configuredBindings.flatMap((env) =>
+			Object.entries(env ?? {}).flatMap(([name, binding]) =>
+				binding.type === "secret" ? [name] : []
+			)
+		)
+	);
+	const undeclared = Object.keys(devVars).filter(
+		(name) => !declaredSecrets.has(name)
+	);
+	if (undeclared.length > 0) {
+		logger.warn(
+			`\`.dev.vars\` contains keys that aren't declared as secrets, so they won't be available on \`env\`: ${undeclared.join(", ")}. ` +
+				"Declare them with `bindings.secret()` in the Worker's `env` to use them."
+		);
+	}
+}
