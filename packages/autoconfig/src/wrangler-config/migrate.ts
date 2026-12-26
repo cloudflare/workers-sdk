@@ -1,7 +1,8 @@
-import { readFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { ensureCleanGitWorktree } from "@cloudflare/cli-shared-helpers/git";
+import { parseJSONC, PATH_TO_DEPLOY_CONFIG } from "@cloudflare/workers-utils";
 import {
 	addMigrationTodos,
 	renderCloudflareConfig,
@@ -21,7 +22,11 @@ import {
 } from "../dependencies/install";
 import { MINIMUM_WRANGLER_VERSION } from "../dependencies/wrangler-version";
 import { fileExists } from "../file-exists";
-import { createFollowUp } from "../follow-ups";
+import {
+	CONFIGURATION_DOCS_URL,
+	createFollowUp,
+	ENVIRONMENTS_DOCS_URL,
+} from "../follow-ups";
 import { CF_VITE_PLUGIN_VERSION_RANGE } from "../frameworks/utils/vite-plugin-version";
 import { convertWranglerBuild, convertWranglerSettings } from "./convert";
 import { call } from "./helpers";
@@ -36,6 +41,7 @@ import type {
 	OutputObject,
 	WranglerConfigMigrationOptions,
 } from "./types";
+import type { RawConfig } from "@cloudflare/workers-utils/config";
 
 async function assertTargetsDoNotExist(filePaths: string[]): Promise<void> {
 	const targetsExist = await Promise.all(filePaths.map(fileExists));
@@ -63,6 +69,247 @@ function getMigrationStatus(
 	return followUps.some(({ blocking }) => blocking)
 		? "needs-intervention"
 		: "complete";
+}
+
+/** Whether a Wrangler `main` value names an entry point. */
+function isEntrypoint(main: unknown): boolean {
+	return typeof main === "string" && main !== "";
+}
+
+/** Whether a Wrangler `assets.directory` value names a directory. */
+function isAssetsDirectory(directory: unknown): boolean {
+	return typeof directory === "string" && directory !== "";
+}
+
+/** The Wrangler config file names Wrangler discovers, in the order it looks for them. */
+const DISCOVERED_WRANGLER_CONFIG_NAMES = [
+	"wrangler.json",
+	"wrangler.jsonc",
+	"wrangler.toml",
+];
+
+/**
+ * Whether Wrangler would apply the deploy redirect next to a Wrangler config: only when it
+ * discovers that config itself, rather than being given it with `--config`.
+ *
+ * @param configPath Absolute path to the Wrangler config being migrated.
+ *
+ * @returns Whether the config is the one Wrangler discovers in its directory.
+ */
+async function isDiscoveredWranglerConfig(
+	configPath: string
+): Promise<boolean> {
+	const directory = path.dirname(configPath);
+	for (const name of DISCOVERED_WRANGLER_CONFIG_NAMES) {
+		if (await fileExists(path.join(directory, name))) {
+			return path.basename(configPath) === name;
+		}
+	}
+	return false;
+}
+
+/**
+ * Whether a path is inside a directory, not the directory itself.
+ *
+ * @param directory The directory.
+ * @param filePath The path to check.
+ *
+ * @returns Whether `filePath` is inside `directory`.
+ */
+function isInsideDirectory(directory: string, filePath: string): boolean {
+	const relativePath = path.relative(directory, filePath);
+	return (
+		relativePath !== "" &&
+		relativePath !== ".." &&
+		!relativePath.startsWith(`..${path.sep}`) &&
+		!path.isAbsolute(relativePath)
+	);
+}
+
+/** The named environment a generated Wrangler config was built for, if any. */
+function getTargetEnvironment(
+	generatedConfig: RawConfig | undefined
+): string | undefined {
+	const { targetEnvironment } = (generatedConfig ?? {}) as {
+		targetEnvironment?: unknown;
+	};
+	return typeof targetEnvironment === "string" && targetEnvironment !== ""
+		? targetEnvironment
+		: undefined;
+}
+
+/**
+ * Reads the Wrangler config a deploy redirect (`.wrangler/deploy/config.json`) points at.
+ * It only follows a path inside the project, such as a framework build writes, so it never
+ * opens a file elsewhere, such as on a network share.
+ *
+ * @param projectDirectory The directory of the Wrangler config being migrated.
+ *
+ * @returns Whether a redirect exists, and the config it points at, if it can be read.
+ */
+async function readDeployRedirect(
+	projectDirectory: string
+): Promise<{ exists: boolean; generatedConfig?: RawConfig }> {
+	const redirectPath = path.join(projectDirectory, PATH_TO_DEPLOY_CONFIG);
+	let contents: string;
+	try {
+		contents = await readFile(redirectPath, "utf8");
+	} catch (error) {
+		if (
+			error instanceof Error &&
+			"code" in error &&
+			(error.code === "ENOENT" ||
+				error.code === "ENOTDIR" ||
+				error.code === "EISDIR")
+		) {
+			return { exists: false };
+		}
+		// A redirect that exists but can't be read, such as for lack of permission, tells us
+		// nothing about what the build generates.
+		return { exists: true };
+	}
+
+	try {
+		const { configPath } = parseJSONC(contents, redirectPath) as {
+			configPath?: unknown;
+		};
+		if (typeof configPath !== "string") {
+			return { exists: true };
+		}
+		const generatedConfigPath = path.resolve(
+			path.dirname(redirectPath),
+			configPath
+		);
+		// Checked before resolving symlinks too, so that a path elsewhere is never touched.
+		if (!isInsideDirectory(projectDirectory, generatedConfigPath)) {
+			return { exists: true };
+		}
+		const [realProjectDirectory, realGeneratedConfigPath] = await Promise.all([
+			realpath(projectDirectory),
+			realpath(generatedConfigPath),
+		]);
+		if (!isInsideDirectory(realProjectDirectory, realGeneratedConfigPath)) {
+			return { exists: true };
+		}
+		return {
+			exists: true,
+			generatedConfig: readWranglerConfig(realGeneratedConfigPath),
+		};
+	} catch {
+		// A redirect that can't be followed, such as one left over after its build output
+		// was removed, tells us nothing about what the build generates.
+		return { exists: true };
+	}
+}
+
+/**
+ * Returns follow-ups for a Wrangler config that relies on a deploy redirect
+ * (`.wrangler/deploy/config.json`), such as a framework build writes, for its entry point
+ * or assets directory. Wrangler follows that redirect to the generated config, but cf
+ * doesn't, so the migrated configuration would leave them out.
+ *
+ * @param configPath Absolute path to the Wrangler config being migrated.
+ * @param rawConfig The parsed Wrangler config.
+ *
+ * @returns The follow-ups, if any are needed.
+ */
+async function getDeployRedirectFollowUps(
+	configPath: string,
+	rawConfig: RawConfig
+): Promise<MigrationFollowUp[]> {
+	if (!(await isDiscoveredWranglerConfig(configPath))) {
+		return [];
+	}
+	const redirect = await readDeployRedirect(path.dirname(configPath));
+	if (!redirect.exists) {
+		return [];
+	}
+
+	const { generatedConfig } = redirect;
+	// A generated config built for a named environment is compared with that environment,
+	// which inherits the top-level entry point and assets.
+	const targetEnvironment = getTargetEnvironment(generatedConfig);
+	const environment = targetEnvironment
+		? (rawConfig.env?.[targetEnvironment] as RawConfig | undefined)
+		: undefined;
+	const hasEntrypoint =
+		isEntrypoint(environment?.main) ||
+		(environment?.main === undefined && isEntrypoint(rawConfig.main));
+	const hasAssetsDirectory =
+		isAssetsDirectory(environment?.assets?.directory) ||
+		(environment?.assets === undefined &&
+			isAssetsDirectory(rawConfig.assets?.directory));
+
+	const followUps: MigrationFollowUp[] = [];
+	// Wrangler applies a redirect built for a named environment even without `--env`, but
+	// `cf build` builds the top level unless a mode is selected.
+	if (
+		targetEnvironment &&
+		(hasEntrypoint || hasAssetsDirectory) &&
+		!isEntrypoint(rawConfig.main) &&
+		!isAssetsDirectory(rawConfig.assets?.directory)
+	) {
+		followUps.push(
+			createFollowUp(
+				"deploy-redirect-default-mode",
+				`Wrangler builds the \`${targetEnvironment}\` environment by default through the \`${PATH_TO_DEPLOY_CONFIG}\` redirect, but the top level of the Wrangler config has no entry point or assets directory, so \`cf build\` without \`--mode ${targetEnvironment}\` has nothing to build. Run \`cf build --mode ${targetEnvironment}\`, or set a top-level entry point or assets directory.`,
+				{ blocking: false, docsUrl: ENVIRONMENTS_DOCS_URL }
+			)
+		);
+	}
+
+	// Without a readable generated config, only flag a config `cf build` can't build at all.
+	const missingEntrypoint =
+		!hasEntrypoint &&
+		(generatedConfig
+			? isEntrypoint(generatedConfig.main)
+			: !hasAssetsDirectory);
+	const missingAssetsDirectory =
+		!hasAssetsDirectory &&
+		(generatedConfig
+			? isAssetsDirectory(generatedConfig.assets?.directory)
+			: !hasEntrypoint);
+	if (!missingEntrypoint && !missingAssetsDirectory) {
+		return followUps;
+	}
+
+	const missing = [
+		...(missingEntrypoint ? ["entry point"] : []),
+		...(missingAssetsDirectory ? ["assets directory"] : []),
+	].join(" or ");
+	const mode = targetEnvironment
+		? ` for the \`${targetEnvironment}\` mode`
+		: "";
+	// A plain object applies to every mode, so a setting for one mode needs a function.
+	const wranglerConfigExample = targetEnvironment
+		? `export default (ctx) => (ctx.mode === "${targetEnvironment}" ? { assetsDirectory: "<directory>" } : {});`
+		: 'export default { assetsDirectory: "<directory>" };';
+	const settings = [
+		...(missingEntrypoint
+			? [`\`worker.entrypoint\`${mode} in cloudflare.config.ts`]
+			: []),
+		...(missingAssetsDirectory
+			? [
+					`\`assetsDirectory\`${mode} in wrangler.config.ts (if there is none, create it as \`${wranglerConfigExample}\`)`,
+				]
+			: []),
+	].join(" and ");
+	const where = targetEnvironment
+		? `The Wrangler config has no ${missing} for the \`${targetEnvironment}\` environment`
+		: `The Wrangler config has no ${missing}`;
+	const buildFailure =
+		hasEntrypoint || hasAssetsDirectory
+			? ""
+			: ', so `cf build` fails with "Missing entry-point to Worker script or to assets directory"';
+
+	followUps.push(
+		createFollowUp(
+			"deploy-redirect-entrypoint",
+			`${where}. Wrangler may be taking it from the \`${PATH_TO_DEPLOY_CONFIG}\` redirect that a framework build writes, but cf does not follow that redirect${buildFailure}. Run the framework build if its output is missing, then set ${settings} to what it generates, as paths relative to this project rather than to the generated config.`,
+			{ docsUrl: CONFIGURATION_DOCS_URL }
+		)
+	);
+	return followUps;
 }
 
 /**
@@ -340,12 +587,14 @@ export async function migrateBundler(
 		"cloudflare.config.ts"
 	);
 
-	const build = convertWranglerBuild(
-		readWranglerConfig(absoluteConfigPath),
-		bundler,
-		outputDir
-	);
+	const rawConfig = readWranglerConfig(absoluteConfigPath);
+	const build = convertWranglerBuild(rawConfig, bundler, outputDir);
 	const followUps = [...build.followUps];
+	if (bundler === "wrangler") {
+		followUps.push(
+			...(await getDeployRedirectFollowUps(absoluteConfigPath, rawConfig))
+		);
+	}
 	const wranglerConfig = renderWranglerConfig(build);
 	const [cfDepPlan, wranglerDepPlan, vitePluginDepPlan] = await Promise.all([
 		planCfDependencyInstallation(projectDirectory),
