@@ -21,6 +21,32 @@ import type { PluginContext } from "../context";
 import type { EnvironmentOptions, UserConfig } from "vite";
 
 /**
+ * Plugin to stop the server from serving files that can contain secrets. It also
+ * runs on Vitest's own servers, because its UI and browser mode serve project files.
+ */
+export const deniedFilesPlugin = createPlugin("denied-files", () => ({
+	config: () => ({
+		server: {
+			fs: {
+				deny: [
+					".env",
+					".env.*",
+					".npmrc",
+					".yarnrc",
+					".yarnrc.yml",
+					"*.{crt,pem,key,pfx,p12,p8,jks}",
+					"**/.git/**",
+					".dev.vars",
+					".dev.vars.*",
+					"**/.cloudflare/**",
+					"**/.wrangler/**",
+				],
+			},
+		},
+	}),
+}));
+
+/**
  * Plugin to handle configuration and config file watching
  */
 export const configPlugin = createPlugin("config", (ctx) => {
@@ -36,20 +62,6 @@ export const configPlugin = createPlugin("config", (ctx) => {
 				};
 			}
 
-			const defaultDeniedFiles = [
-				".env",
-				".env.*",
-				".npmrc",
-				".yarnrc",
-				".yarnrc.yml",
-				"*.{crt,pem,key,pfx,p12,p8,jks}",
-				"**/.git/**",
-				".dev.vars",
-				".dev.vars.*",
-				"**/.cloudflare/**",
-				"**/.wrangler/**",
-			];
-
 			return {
 				appType: "custom",
 				server: {
@@ -59,13 +71,10 @@ export const configPlugin = createPlugin("config", (ctx) => {
 					),
 					watch: getServerWatchConfig(userConfig.server?.watch),
 					fs: {
-						deny: [
-							...defaultDeniedFiles,
-							...Array.from(
-								ctx.resolvedPluginConfig.configPaths,
-								(configPath) => normalizePath(configPath)
-							),
-						],
+						deny: Array.from(
+							ctx.resolvedPluginConfig.configPaths,
+							(configPath) => normalizePath(configPath)
+						),
 					},
 				},
 				environments: getEnvironmentsConfig(ctx, userConfig, env.mode),
