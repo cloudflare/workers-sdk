@@ -9,7 +9,6 @@ import * as devalue from "devalue";
 import getPort, { portNumbers } from "get-port";
 import {
 	kCurrentWorker,
-	kUnsafeEphemeralUniqueKey,
 	Log,
 	LogLevel,
 	maybeApply,
@@ -20,6 +19,7 @@ import {
 import semverMajor from "semver/functions/major.js";
 import semverSatisfies from "semver/functions/satisfies.js";
 import { CompatibilityFlagAssertions } from "./compatibility-flag-assertions";
+import { createWorkerSourceProvider } from "./create-worker";
 import { guessWorkerExports } from "./guess-exports";
 import {
 	getProjectPath,
@@ -31,6 +31,7 @@ import { createLoopbackHandler } from "./loopback";
 import { waitForMiniflareReady } from "./miniflare-startup";
 import { handleModuleFallbackRequest } from "./module-fallback";
 import type { ProjectWorkers, WorkersPoolOptionsWithDefines } from "./config";
+import type { StandIn } from "./create-worker";
 import type {
 	MiniflareOptions,
 	WorkerdStructuredLog,
@@ -230,6 +231,17 @@ function getWorkflowClasses(worker: WorkerOptions["config"]): Set<string> {
 const SELF_SERVICE_BINDING = "__VITEST_POOL_WORKERS_SELF_SERVICE";
 const LOOPBACK_SERVICE_BINDING = "__VITEST_POOL_WORKERS_LOOPBACK_SERVICE";
 const RUNNER_OBJECT_BINDING = "__VITEST_POOL_WORKERS_RUNNER_OBJECT";
+const LOADER_BINDING = "__VITEST_POOL_WORKERS_LOADER";
+// Bindings the runner hands to Workers loaded by `createWorker()` as they are:
+// plain values, and service stubs
+const PASSTHROUGH_BINDING_TYPES = [
+	"text",
+	"json",
+	"worker",
+	"fetcher",
+	"node-handler",
+	"assets",
+];
 
 async function buildProjectWorkerOptions(
 	ctx: Vitest,
@@ -251,6 +263,56 @@ async function buildProjectWorkerOptions(
 	// of the libraries it depends on expect `require()` to return
 	// `module.exports` directly, rather than `{ default: module.exports }`.
 	runnerWorker.compatibilityFlags ??= [];
+
+	// `createWorker()` loads the Worker with its own settings and the bindings
+	// the runner can pass to it as they are, before the runner's are added.
+	const getCreateWorkerSource = createWorkerSourceProvider(ctx, {
+		main,
+		project,
+		compatibilityDate: runnerWorker.compatibilityDate,
+		compatibilityFlags: [...runnerWorker.compatibilityFlags],
+		passthroughBindings: Object.entries(runnerWorker.env ?? {})
+			.filter(([, binding]) => PASSTHROUGH_BINDING_TYPES.includes(binding.type))
+			.map(([name]) => name),
+		standIns: Object.fromEntries(
+			Object.entries(runnerWorker.env ?? {}).flatMap(
+				([name, binding]): [string, StandIn][] => {
+					const isSelf =
+						"worker" in binding &&
+						(binding.worker === runnerWorker.name ||
+							binding.worker === kCurrentWorker);
+					if (binding.type === "durable-object" && isSelf) {
+						return [
+							[name, { type: "durable-object", className: binding.exportName }],
+						];
+					}
+					if (binding.type === "workflow" && isSelf) {
+						return [[name, { type: "workflow" }]];
+					}
+					if (
+						binding.type === "d1" ||
+						binding.type === "r2" ||
+						binding.type === "hyperdrive"
+					) {
+						return [[name, { type: binding.type }]];
+					}
+					// Other Workers' Durable Objects and Workflows are multi-Worker,
+					// which `createWorker()` doesn't cover. Other bindings take and
+					// return values that can cross RPC, so calls are forwarded.
+					if (
+						PASSTHROUGH_BINDING_TYPES.includes(binding.type) ||
+						["durable-object", "workflow", "worker-loader"].includes(
+							binding.type
+						)
+					) {
+						return [];
+					}
+					return [[name, { type: "binding" }]];
+				}
+			)
+		),
+		defines: customOptions.defines,
+	});
 
 	// By default, workerd tracks which request context a promise was created in
 	// and rejects promises that resolve in a different request context. This is a
@@ -322,6 +384,21 @@ async function buildProjectWorkerOptions(
 	ensureFeature(runnerWorker.compatibilityFlags, "nodejs_v8_module");
 	ensureFeature(runnerWorker.compatibilityFlags, "nodejs_process_v2");
 
+	// `createWorker()` passes loopback stubs to the Worker it loads, and calls
+	// handlers other than `fetch()` on it.
+	ensureFeature(
+		runnerWorker.compatibilityFlags,
+		"ctx_exports",
+		"to support `createWorker()`",
+		runnerWorker.compatibilityDate !== undefined &&
+			runnerWorker.compatibilityDate >= "2025-11-17"
+	);
+	if (
+		!runnerWorker.compatibilityFlags.includes("service_binding_extra_handlers")
+	) {
+		runnerWorker.compatibilityFlags.push("service_binding_extra_handlers");
+	}
+
 	const vitestMajorVersion = semverMajor(getVitestVersion(ctx));
 	if (vitestMajorVersion >= 5) {
 		// Vitest 5's spy package constructs a FinalizationRegistry when imported
@@ -370,9 +447,11 @@ async function buildProjectWorkerOptions(
 	runnerWorker.env[LOOPBACK_SERVICE_BINDING] = {
 		type: "fetcher",
 		handler: createLoopbackHandler(
-			project.serializedConfig.coverage.coverageFilesDirectory
+			project.serializedConfig.coverage.coverageFilesDirectory,
+			getCreateWorkerSource
 		),
 	};
+	runnerWorker.env[LOADER_BINDING] = { type: "worker-loader" };
 
 	// Build wrappers for entrypoints and Durable Objects defined in this worker
 	const durableObjectClassNames = getDurableObjectClasses(runnerWorker);
@@ -443,10 +522,9 @@ async function buildProjectWorkerOptions(
 	}
 
 	// Make sure we define the `__VITEST_POOL_WORKERS_RUNNER_DURABLE_OBJECT__` Durable Object,
-	// which is the singleton host for running tests. It's ephemeral (in-memory)
-	// because the runner doesn't need persistent state, and all disk-backed DOs
-	// hit a workerd bug on Windows where SQLite paths use Unix-style forward
-	// slashes (cloudflare/workerd#6110).
+	// which is the singleton host for running tests. It uses SQLite storage so
+	// it can host the Durable Objects of Workers loaded by `createWorker()` as
+	// facets, which in-memory Durable Objects can't.
 	runnerWorker.env[RUNNER_OBJECT_BINDING] = {
 		type: "durable-object",
 		worker: runnerWorker.name,
@@ -455,9 +533,8 @@ async function buildProjectWorkerOptions(
 	runnerWorker.exports ??= {};
 	runnerWorker.exports.__VITEST_POOL_WORKERS_RUNNER_DURABLE_OBJECT__ = {
 		type: "durable-object",
-		storage: "legacy-kv",
+		storage: "sqlite",
 		unsafePreventEviction: true,
-		unsafeUniqueKey: kUnsafeEphemeralUniqueKey,
 	};
 
 	// Vite has its own define mechanism, but we can't control it from custom
@@ -638,8 +715,7 @@ export async function connectToMiniflareSocket(
 		workerName
 	);
 
-	// @ts-expect-error `ColoLocalActorNamespace`s are not included in types
-	const stub = ns.get("singleton");
+	const stub = ns.getByName("singleton");
 
 	const res = await stub.fetch("http://placeholder", {
 		headers: {

@@ -200,12 +200,10 @@ export function runInRunnerObject<R>(
 		instance: __VITEST_POOL_WORKERS_RUNNER_DURABLE_OBJECT__
 	) => R | Promise<R>
 ): Promise<R> {
-	// Runner DO is ephemeral (ColoLocalActorNamespace), which has .get(name)
-	// instead of the standard idFromName()/get(id) API.
-	const ns = env["__VITEST_POOL_WORKERS_RUNNER_OBJECT"] as unknown as {
-		get(name: string): Fetcher;
-	};
-	const stub = ns.get("singleton");
+	const ns = env[
+		"__VITEST_POOL_WORKERS_RUNNER_OBJECT"
+	] as unknown as DurableObjectNamespace;
+	const stub = ns.getByName("singleton");
 	return runInStub(stub, callback);
 }
 

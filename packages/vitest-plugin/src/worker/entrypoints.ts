@@ -6,6 +6,7 @@ import {
 	WorkerEntrypoint,
 	WorkflowEntrypoint,
 } from "cloudflare:workers";
+import { getWorkflowOwner } from "./create-worker";
 import { maybeHandleRunRequest, runInRunnerObject } from "./durable-objects";
 import { getResolvedMainPath } from "./env";
 import { patchAndRunWithHandlerContext } from "./patch-ctx";
@@ -612,6 +613,16 @@ export function createWorkflowEntrypointWrapper(entrypoint: string) {
 		this: WorkflowEntrypoint<Cloudflare.Env>,
 		...args
 	) {
+		// Instances created by a Worker loaded with `createWorker()` run there
+		const [event, step] = args;
+		const owner = getWorkflowOwner(event.instanceId);
+		if (owner !== undefined) {
+			const loaded = owner.getEntrypoint(entrypoint) as unknown as {
+				run(event: unknown, step: unknown): Promise<unknown>;
+			};
+			return loaded.run(event, step);
+		}
+
 		const { mainPath, entrypointValue } = await getWorkerEntrypointExport(
 			runtimeEnv,
 			entrypoint
