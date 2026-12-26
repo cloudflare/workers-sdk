@@ -57,6 +57,102 @@ describe("named entrypoints", () => {
 		result.increment();
 		expect(await result.asObject()).toMatchObject({ val: 1 });
 	});
+
+	it("forwards calls and reads through a nested RpcStub", async ({
+		expect,
+	}) => {
+		expect(await exports.TestNamedEntrypoint.remote.counter.increment()).toBe(
+			2
+		);
+		expect(await exports.TestNamedEntrypoint.remote.counter.value).toBe(1);
+	});
+
+	it("forwards calls through service bindings and Durable Object stubs", async ({
+		expect,
+	}) => {
+		// Workers types don't model bindings and stubs as RPC results yet.
+		const bindings = exports.TestNamedEntrypoint.bindings as unknown as {
+			service: { superMethod(): Promise<string> };
+			object: { increment(by: number): Promise<number> };
+		};
+		expect(await bindings.service.superMethod()).toBe("🦸");
+		expect(await bindings.object.increment(2)).toBe(2);
+	});
+
+	it("calls methods supplied by a proxied RpcTarget", async ({ expect }) => {
+		expect(await exports.TestNamedEntrypoint.virtual.ping()).toBe("pong");
+	});
+
+	it("rejects pipelined calls through values RPC can't traverse", async ({
+		expect,
+	}) => {
+		await expect(
+			async () => await exports.TestNamedEntrypoint.fruits.slice(0, 1)
+		).rejects.toThrow(
+			'The RPC receiver does not implement the method "fruits".'
+		);
+		expect(await exports.TestNamedEntrypoint.fruits).toEqual(["apple", "pear"]);
+	});
+
+	it("rejects pipelined calls through a getter that returns a promise", async ({
+		expect,
+	}) => {
+		await expect(
+			async () => await exports.TestNamedEntrypoint.promisedCounter.increment()
+		).rejects.toThrow(
+			'The RPC receiver does not implement the method "promisedCounter".'
+		);
+	});
+
+	it("forwards calls through stubs returned directly by a getter", async ({
+		expect,
+	}) => {
+		expect(await exports.TestNamedEntrypoint.counterStub.increment()).toBe(2);
+		// Workers types don't model bindings as RPC results yet.
+		const service = exports.TestNamedEntrypoint.service as unknown as {
+			superMethod(): Promise<string>;
+		};
+		expect(await service.superMethod()).toBe("🦸");
+	});
+
+	it("reads members that share a name with function properties", async ({
+		expect,
+	}) => {
+		expect(await exports.TestNamedEntrypoint.profile.name).toBe("Ada");
+		expect(await exports.TestNamedEntrypoint.profile.length).toBe(3);
+	});
+
+	it("calls functions attached to a function", async ({ expect }) => {
+		// Workers types don't model functions with properties as RPC results yet.
+		const double = exports.TestNamedEntrypoint.double as unknown as {
+			(value: number): Promise<number>;
+			twice(value: number): Promise<number>;
+		};
+		expect(await double(2)).toBe(4);
+		expect(await double.twice(2)).toBe(8);
+	});
+
+	it("calls methods through properties with rpc pipelining", async ({
+		expect,
+	}) => {
+		expect(await exports.TestNamedEntrypoint.counter.increment(2)).toBe(3);
+		expect(await exports.TestNamedEntrypoint.counter.value).toBe(1);
+		using clone = await exports.TestNamedEntrypoint.counter.clone();
+		expect(await clone.increment()).toBe(2);
+		expect(await exports.TestNamedEntrypoint.api.greet("world")).toBe(
+			"hello world"
+		);
+		expect(await exports.TestNamedEntrypoint.api.nested.counter.value).toBe(2);
+		expect(await exports.TestNamedEntrypoint.api.makeTally().increment()).toBe(
+			2
+		);
+		await expect(
+			// @ts-expect-error intentionally testing incorrect types
+			async () => await exports.TestNamedEntrypoint.counter.missing()
+		).rejects.toThrow(
+			'The RPC receiver does not implement the method "missing".'
+		);
+	});
 });
 
 describe("Durable Object", () => {
@@ -112,6 +208,43 @@ describe("Durable Object", () => {
 		const stub = exports.ProxiedTestObject.get(id);
 		expect(await stub.readPrivateValue()).toBe("private value");
 	});
+	it("calls methods through properties with rpc pipelining", async ({
+		expect,
+	}) => {
+		const stub = exports.TestObject.get(exports.TestObject.newUniqueId());
+		await stub.increment(3);
+		expect(await stub.counter.increment(2)).toBe(5);
+		expect(await stub.getLog()).toEqual([]);
+	});
+	it("starts pipelined and direct calls in the order they were sent", async ({
+		expect,
+	}) => {
+		const stub = exports.TestObject.get(exports.TestObject.newUniqueId());
+		const values = await Promise.all(
+			Array.from({ length: orderingCalls }, (_, i) =>
+				Promise.all([stub.settings.setValue(i), stub.increment(0)])
+			)
+		);
+		expect(values.map(([, value]) => value)).toEqual(
+			Array.from({ length: orderingCalls }, (_, i) => i)
+		);
+	});
+	it("runs getters after the calls sent before them", async ({ expect }) => {
+		for (let attempt = 0; attempt < orderingAttempts; attempt++) {
+			const stub = exports.TestObject.get(exports.TestObject.newUniqueId());
+			const increments = Array.from({ length: orderingCalls }, () =>
+				stub.increment()
+			);
+			expect(await stub.snapshot.get()).toBe(orderingCalls);
+			await Promise.all(increments);
+		}
+	});
+	it("forwards calls through a stub returned directly by a getter", async ({
+		expect,
+	}) => {
+		const stub = exports.TestObject.get(exports.TestObject.newUniqueId());
+		expect(await stub.counterStub.increment()).toBe(2);
+	});
 	it("rejects instance overrides of prototype methods", async ({ expect }) => {
 		const id = exports.TestObject.newUniqueId();
 		const stub = exports.TestObject.get(id);
@@ -156,7 +289,7 @@ describe("Durable Object", () => {
 			// @ts-expect-error intentionally testing incorrect types
 			async () => await stub.nonExistentProperty
 		).rejects.toThrowErrorMatchingInlineSnapshot(
-			`[TypeError: The RPC receiver does not implement "nonExistentProperty".]`
+			`[TypeError: The RPC receiver does not implement the method "nonExistentProperty".]`
 		);
 	});
 	it("receives RpcTarget over RPC", async ({ expect }) => {

@@ -67,12 +67,12 @@ it("cannot access non-existent properties or methods", async ({ expect }) => {
 		// @ts-expect-error intentionally testing incorrect types
 		async () => await exports.default.nonExistentProperty
 	).rejects.toThrowErrorMatchingInlineSnapshot(
-		`[TypeError: The RPC receiver does not implement "nonExistentProperty".]`
+		`[TypeError: The RPC receiver does not implement the method "nonExistentProperty".]`
 	);
 	await expect(
 		// @ts-expect-error intentionally testing incorrect types
 		async () => await exports.default.nonExistentMethod()
 	).rejects.toThrowErrorMatchingInlineSnapshot(
-		`[TypeError: The RPC receiver does not implement "nonExistentMethod".]`
+		`[TypeError: The RPC receiver does not implement the method "nonExistentMethod".]`
 	);
 });
