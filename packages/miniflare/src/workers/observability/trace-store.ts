@@ -18,9 +18,9 @@
  * trace starts at zero.
  */
 import { DurableObject } from "cloudflare:workers";
-import type { LogInput, SpanClose, SpanInput } from "./trace-types";
+import type { LogInput, SpanClose, SpanInput, UsageInput } from "./trace-types";
 
-export type { LogInput, SpanClose, SpanInput } from "./trace-types";
+export type { LogInput, SpanClose, SpanInput, UsageInput } from "./trace-types";
 
 const SCHEMA = [
 	`CREATE TABLE IF NOT EXISTS spans (
@@ -58,6 +58,18 @@ const SCHEMA = [
 		PRIMARY KEY (trace_id, span_id)
 	)`,
 	`CREATE INDEX IF NOT EXISTS pending_parents_by_parent ON pending_parents (trace_id, parent_id)`,
+	`CREATE TABLE IF NOT EXISTS usage (
+		worker   TEXT NOT NULL,
+		meter    TEXT NOT NULL,
+		quantity INTEGER NOT NULL,
+		PRIMARY KEY (worker, meter)
+	)`,
+	`CREATE TABLE IF NOT EXISTS usage_requests (
+		trace_id TEXT NOT NULL,
+		span_id TEXT NOT NULL,
+		meter TEXT,
+		PRIMARY KEY (trace_id, span_id)
+	)`,
 ];
 
 /**
@@ -87,8 +99,12 @@ export class TraceStore extends DurableObject {
 		});
 	}
 
-	/** Persist one invocation's spans + logs. Called by the collector. */
-	persist(spans: SpanInput[], logs: LogInput[]): void {
+	/** Persist captured spans, logs and usage. Called by the collector. */
+	persist(
+		spans: SpanInput[],
+		logs: LogInput[],
+		usage: UsageInput[] = []
+	): void {
 		this.ctx.storage.transactionSync(() => {
 			for (
 				let offset = 0;
@@ -191,6 +207,59 @@ export class TraceStore extends DurableObject {
 				);
 			}
 
+			for (const span of spans) {
+				if (span.countRequest) {
+					this.sql.exec(
+						`INSERT INTO usage_requests (trace_id, span_id, meter)
+						VALUES (?, ?, NULL) ON CONFLICT DO NOTHING`,
+						span.traceId,
+						span.spanId
+					);
+				}
+			}
+			// A child invocation may be exported before its caller. Reconcile the
+			// meter after parent settlement so a newly attached child moves from
+			// requests to service binding calls exactly once.
+			const changedTraceIds = [...new Set(spans.map((span) => span.traceId))];
+			for (const row of this.sql.exec<{
+				trace_id: string;
+				span_id: string;
+				worker: string;
+				old_meter: string | null;
+				new_meter: string;
+			}>(
+				`SELECT r.trace_id, r.span_id, s.service AS worker,
+					r.meter AS old_meter,
+					CASE WHEN s.parent_id IS NULL THEN 'workers.requests'
+						ELSE 'workers.service_binding_calls' END AS new_meter
+				FROM usage_requests r
+				JOIN spans s ON s.trace_id = r.trace_id AND s.span_id = r.span_id
+				WHERE r.trace_id IN (SELECT value FROM json_each(?))
+					AND (r.meter IS NULL OR r.meter != CASE WHEN s.parent_id IS NULL
+					THEN 'workers.requests' ELSE 'workers.service_binding_calls' END)`,
+				JSON.stringify(changedTraceIds)
+			)) {
+				if (row.old_meter !== null) {
+					this.sql.exec(
+						`UPDATE usage SET quantity = quantity - 1 WHERE worker = ? AND meter = ?`,
+						row.worker,
+						row.old_meter
+					);
+				}
+				this.sql.exec(
+					`INSERT INTO usage (worker, meter, quantity) VALUES (?, ?, 1)
+					ON CONFLICT (worker, meter) DO UPDATE SET quantity = quantity + 1`,
+					row.worker,
+					row.new_meter
+				);
+				this.sql.exec(
+					`UPDATE usage_requests SET meter = ? WHERE trace_id = ? AND span_id = ?`,
+					row.new_meter,
+					row.trace_id,
+					row.span_id
+				);
+			}
+
 			// Sequence allocation and inserts share this transaction, so concurrent
 			// invocations for one distributed trace cannot collide.
 			const nextSeq = new Map<string, number>();
@@ -231,6 +300,26 @@ export class TraceStore extends DurableObject {
 						json_extract(value, '$.message'),
 						json_extract(value, '$.operation')
 					FROM json_each(?)`,
+					JSON.stringify(chunk)
+				);
+			}
+
+			for (
+				let offset = 0;
+				offset < usage.length;
+				offset += SQL_WRITE_CHUNK_ROWS
+			) {
+				const chunk = usage.slice(offset, offset + SQL_WRITE_CHUNK_ROWS);
+				this.sql.exec(
+					`INSERT INTO usage (worker, meter, quantity)
+					SELECT
+						json_extract(value, '$.worker'),
+						json_extract(value, '$.meter'),
+						json_extract(value, '$.quantity')
+					FROM json_each(?)
+					WHERE true
+					ON CONFLICT (worker, meter) DO UPDATE SET
+						quantity = quantity + excluded.quantity`,
 					JSON.stringify(chunk)
 				);
 			}
@@ -400,10 +489,14 @@ export class TraceStore extends DurableObject {
 		return { columns, rows };
 	}
 
-	/** Delete all captured data. An RPC method; nothing calls it yet. */
+	/** Delete all captured spans, logs and usage. */
 	clear(): void {
-		this.sql.exec("DELETE FROM logs");
-		this.sql.exec("DELETE FROM spans");
-		this.sql.exec("DELETE FROM pending_parents");
+		this.ctx.storage.transactionSync(() => {
+			this.sql.exec("DELETE FROM logs");
+			this.sql.exec("DELETE FROM spans");
+			this.sql.exec("DELETE FROM pending_parents");
+			this.sql.exec("DELETE FROM usage");
+			this.sql.exec("DELETE FROM usage_requests");
+		});
 	}
 }
