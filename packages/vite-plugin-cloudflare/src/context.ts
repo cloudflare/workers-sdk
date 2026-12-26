@@ -21,7 +21,7 @@ import type {
 import type { RemoteProxySessionData } from "@cloudflare/remote-bindings";
 import type { CloudflareAuth } from "@cloudflare/workers-auth/cf";
 import type { Logger } from "@cloudflare/workers-utils";
-import type { Miniflare, MiniflareOptions } from "miniflare";
+import type { DispatchFetch, Miniflare, MiniflareOptions } from "miniflare";
 import type * as vite from "vite";
 
 /**
@@ -30,6 +30,8 @@ import type * as vite from "vite";
  */
 export interface SharedContext {
 	miniflare?: Miniflare;
+	/** Settles, and never rejects, once the latest `connectRuntime()` call has finished. */
+	runtimeConnected?: Promise<void>;
 	workerNameToExportTypesMap?: Map<string, ExportTypes>;
 	/** Remote proxy sessions used by `miniflare`, keyed by Worker name. */
 	remoteProxySessions?: Map<string, RemoteProxySessionData>;
@@ -105,6 +107,37 @@ export class PluginContext {
 		}
 		debuglog("Miniflare is ready");
 	}
+
+	/**
+	 * Starts or updates Miniflare, then connects its module runners to a dev server.
+	 * Vite keeps the old server listening while it creates the new one, and both use
+	 * this Miniflare instance, so `dispatchToRunner()` waits for this to finish.
+	 *
+	 * @param options The Miniflare options for the dev server
+	 * @param initRunners Connects the module runners. It must call Miniflare directly,
+	 * because `dispatchToRunner()` waits for it.
+	 */
+	async connectRuntime(
+		options: MiniflareOptions,
+		initRunners: (miniflare: Miniflare) => Promise<unknown>
+	): Promise<void> {
+		const connected = this.startOrUpdateMiniflare(options).then(async () => {
+			await initRunners(this.miniflare);
+		});
+		this.#sharedContext.runtimeConnected = connected.catch(() => {});
+		await connected;
+	}
+
+	/**
+	 * Sends a request straight to a user Worker once its module runner is connected.
+	 * Requests to the router and asset Workers don't need this. They look for an asset
+	 * first, which outlasts the connection, and waiting would leave them less time to
+	 * finish before Vite closes the old server.
+	 */
+	readonly dispatchToRunner: DispatchFetch = async (input, init, options) => {
+		await this.#sharedContext.runtimeConnected;
+		return this.miniflare.dispatchFetch(input, init, options);
+	};
 
 	/**
 	 * Disposes the Miniflare instance and the remote proxy sessions it uses, and clears
