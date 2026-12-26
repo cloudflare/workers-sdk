@@ -23,6 +23,11 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 			isDirectory: () => false,
 			size: 1,
 		})) as unknown as typeof actual.stat,
+		lstat: (async () => ({
+			isSymbolicLink: () => false,
+			isDirectory: () => false,
+			size: 1,
+		})) as unknown as typeof actual.lstat,
 		readFile: (async () =>
 			Buffer.from("x")) as unknown as typeof actual.readFile,
 	};
