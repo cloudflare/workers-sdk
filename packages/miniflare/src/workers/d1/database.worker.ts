@@ -47,13 +47,24 @@ export class D1Error extends HttpError {
 	}
 
 	toResponse(): Response {
-		const error =
+		const message =
 			typeof this.cause === "object" &&
 			this.cause !== null &&
 			"message" in this.cause &&
 			typeof this.cause.message === "string"
 				? this.cause.message
 				: String(this.cause);
+		const transactionError =
+			"To execute a transaction, please use the state.storage.transaction() or " +
+			"state.storage.transactionSync() APIs instead of the SQL BEGIN TRANSACTION or SAVEPOINT " +
+			"statements. The JavaScript API is safer because it will automatically roll back on " +
+			"exceptions, and because it interacts correctly with Durable Objects' automatic atomic " +
+			"write coalescing.";
+		const error =
+			message === transactionError
+				? "Explicit SQL transactions (BEGIN TRANSACTION, COMMIT, ROLLBACK, SAVEPOINT) are not supported in D1. " +
+					"Use D1's batch() API to run multiple statements atomically."
+				: message;
 		const response: D1FailureResponse = { success: false, error };
 		return Response.json(response);
 	}

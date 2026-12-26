@@ -8,11 +8,24 @@ import { onTestFinished, test } from "vitest";
 import { singleModuleManifest, useDispose, useTmp } from "../../test-shared";
 // Import suite tests - this registers the tests with vitest
 import "./suite";
-import { setupTest } from "./test";
+import { ctx, setupTest } from "./test";
 
 // Post-wrangler 3.3, D1 bindings work directly, so use the input file
 // from the fixture, and no prefix on the binding name
 await setupTest("DB", "worker.mjs", (mf) => mf.getD1Database("DB"));
+
+test.for(["BEGIN TRANSACTION", "COMMIT", "ROLLBACK", "SAVEPOINT example"])(
+	"reports D1 transaction guidance for %s",
+	async (sql, { expect }) => {
+		const guidance =
+			"Explicit SQL transactions (BEGIN TRANSACTION, COMMIT, ROLLBACK, SAVEPOINT) are not supported in D1. " +
+			"Use D1's batch() API to run multiple statements atomically.";
+		await expect(ctx.db.prepare(sql).run()).rejects.toMatchObject({
+			message: `D1_ERROR: ${guidance}`,
+			cause: { message: guidance },
+		});
+	}
+);
 
 /** Creates a D1 database with a second connection for injecting SQLite failures. */
 async function createPersistedDatabase() {
