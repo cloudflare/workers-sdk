@@ -124,6 +124,49 @@ describe("wrangler", () => {
 		});
 	});
 
+	describe("dev --test-scheduled help", () => {
+		it.for([
+			"dev --help",
+			"dev --local --help",
+			"dev --no-remote --help",
+			"dev --remote=false --help",
+			"dev --remote false --help",
+			"dev -r=false --help",
+			"dev --help -- --remote",
+			"dev --name=--remote --help",
+		])(
+			"points to the reserved local route: %s",
+			async (command, { expect }) => {
+				await runWrangler(command);
+
+				const help = std.out.replace(/\s+/g, " ");
+				expect(help).toContain(
+					"--test-scheduled Test scheduled events at /cdn-cgi/local/scheduled"
+				);
+				expect(help).not.toContain("/__scheduled");
+			}
+		);
+
+		it.for([
+			"dev --remote --help",
+			"dev --help --remote",
+			"dev -r --help",
+			"dev --remote=true --help",
+			"dev --remote true --help",
+		])(
+			"points to the remote middleware route: %s",
+			async (command, { expect }) => {
+				await runWrangler(command);
+
+				const help = std.out.replace(/\s+/g, " ");
+				expect(help).toContain(
+					"--test-scheduled Test scheduled events at /__scheduled"
+				);
+				expect(help).not.toContain("/cdn-cgi/local/scheduled");
+			}
+		);
+	});
+
 	describe("--temporary", () => {
 		it("is rejected on commands that don't opt in", async ({ expect }) => {
 			await expect(runWrangler("whoami --temporary")).rejects.toThrow(
