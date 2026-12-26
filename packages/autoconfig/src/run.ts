@@ -2,6 +2,7 @@ import assert from "node:assert";
 import { existsSync } from "node:fs";
 import { readFile, realpath, writeFile } from "node:fs/promises";
 import { basename, relative, resolve } from "node:path";
+import { getGitStatus } from "@cloudflare/cli-shared-helpers/git";
 import {
 	maybeAppendWranglerToGitIgnoreLikeFile,
 	maybeAppendWranglerToGitIgnore,
@@ -339,6 +340,23 @@ export async function runAutoConfig(
 		autoConfigSummary.wranglerMigration = dryRunMigration;
 	}
 
+	// A migration rewrites files the project already has, so setup mentions uncommitted changes
+	// in its question rather than refusing to run. The notice only informs, so a Git status that
+	// can't be read doesn't stop setup
+	const gitStatus =
+		dryRunMigration === undefined
+			? undefined
+			: await getGitStatus(autoConfigDetails.projectPath).catch(
+					() => undefined
+				);
+	const uncommittedChangesNotice = gitStatus
+		? "The Git worktree has uncommitted changes."
+		: undefined;
+	if (uncommittedChangesNotice && skipConfirmations) {
+		logger.warn(uncommittedChangesNotice);
+		logger.log("");
+	}
+
 	if (dryRun) {
 		logger.log(`✋  ${"Autoconfig process run in dry-run mode, exiting now."}`);
 		logger.log("");
@@ -354,13 +372,16 @@ export async function runAutoConfig(
 				: scaffold?.createTsconfig === "fallback" &&
 					"tsconfig.json (if the framework doesn't create one)",
 		].filter(Boolean);
+		const notice = uncommittedChangesNotice
+			? `${uncommittedChangesNotice} `
+			: "";
 		const confirmed =
 			newProjectFiles.length > 0
 				? await context.dialogs.confirm(
-						`Proceed with setup and create ${newProjectFiles.join(" and ")}${scaffold?.createTsconfig === "fallback" ? " and install TypeScript if needed" : ""}?`,
+						`${notice}Proceed with setup and create ${newProjectFiles.join(" and ")}${scaffold?.createTsconfig === "fallback" ? " and install TypeScript if needed" : ""}?`,
 						{ defaultValue: true, fallbackValue: true }
 					)
-				: await context.dialogs.confirm("Proceed with setup?");
+				: await context.dialogs.confirm(`${notice}Proceed with setup?`);
 		if (!confirmed) {
 			throw new FatalError("Setup cancelled", {
 				telemetryMessage: "autoconfig run setup cancelled",
@@ -378,7 +399,7 @@ export async function runAutoConfig(
 		wranglerConfigPath === undefined
 			? undefined
 			: await migrateWranglerConfig(wranglerConfigPath, {
-					// Setup leaves the Git worktree check to its caller
+					// Setup mentions uncommitted changes in its question instead of refusing
 					force: true,
 					frameworkSettings: dryRunConfigurationResults,
 				});
