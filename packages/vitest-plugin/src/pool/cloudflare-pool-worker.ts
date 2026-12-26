@@ -215,9 +215,10 @@ export class CloudflarePoolWorker implements PoolWorker {
 			resolvedPoolOptions,
 			this.logger
 		);
-		this.main = maybeGetResolvedMainPath(
+		this.main = await maybeGetResolvedMainPath(
 			this.options.project,
-			this.parsedPoolOptions
+			this.parsedPoolOptions,
+			this.logger
 		);
 
 		// Find the vitest-plugin plugin and give it the path to the main file.
