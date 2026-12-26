@@ -501,6 +501,13 @@ function normalizeRemoteConfigAsResolvedLocal(
 	normalizedRemote.routes = normalizedRemote.routes?.map((route) =>
 		normalizeRemoteCustomDomainRoute(route, localConfig.routes ?? [])
 	);
+	if (
+		normalizedRemote.routes &&
+		localConfig.routes &&
+		sameRouteSet(normalizedRemote.routes, localConfig.routes)
+	) {
+		normalizedRemote.routes = localConfig.routes;
+	}
 
 	// We reorder the remote config so that its ordering follows that
 	// of the local one (this ensures that the diff users see lists
@@ -568,10 +575,10 @@ function normalizeRemoteConfigAsResolvedLocal(
 }
 
 /**
- * Generates a stable key for a binding object by JSON-serializing it with sorted keys,
+ * Generates a stable key for a config entry by JSON-serializing it with sorted keys,
  * so that objects with the same properties in different order produce the same key.
  */
-function getBindingKey(obj: unknown): string {
+function getConfigEntryKey(obj: unknown): string {
 	return JSON.stringify(obj, (_, v) =>
 		v && typeof v === "object" && !Array.isArray(v)
 			? Object.fromEntries(
@@ -589,11 +596,11 @@ function getBindingKey(obj: unknown): string {
  * followed by elements only in the remote array.
  */
 function reorderBindings<T>(remote: T[], local: T[]): T[] {
-	const remoteByKey = new Map(remote.map((el) => [getBindingKey(el), el]));
+	const remoteByKey = new Map(remote.map((el) => [getConfigEntryKey(el), el]));
 	const used = new Set<string>();
 	const result: T[] = [];
 	for (const binding of local) {
-		const key = getBindingKey(binding);
+		const key = getConfigEntryKey(binding);
 		const remoteEl = remoteByKey.get(key);
 		if (remoteEl !== undefined) {
 			result.push(remoteEl);
@@ -601,11 +608,20 @@ function reorderBindings<T>(remote: T[], local: T[]): T[] {
 		}
 	}
 	for (const binding of remote) {
-		if (!used.has(getBindingKey(binding))) {
+		if (!used.has(getConfigEntryKey(binding))) {
 			result.push(binding);
 		}
 	}
 	return result;
+}
+
+function sameRouteSet(remote: Route[], local: Route[]): boolean {
+	if (remote.length !== local.length) {
+		return false;
+	}
+	const remoteKeys = remote.map(getConfigEntryKey).sort();
+	const localKeys = local.map(getConfigEntryKey).sort();
+	return remoteKeys.every((key, index) => key === localKeys[index]);
 }
 
 /**
