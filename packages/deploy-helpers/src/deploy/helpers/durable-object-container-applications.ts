@@ -8,6 +8,9 @@ import {
 	ContainerImagePreparationsService,
 	ContainerImagePreparationStatus,
 	createDurableObjectNamespaceResolver,
+	extractContainerApiErrorDetails,
+	formatContainerApiErrorDetail,
+	isContainerApiAuthenticationError,
 	listDurableObjects,
 	pushImageIfChanged,
 	resolveImageName,
@@ -619,12 +622,66 @@ function getUploadImageReference(imageName: string, images: string[]): string {
 	return path;
 }
 
+function toImagePreparationApiError(error: ApiError): Error {
+	const details = extractContainerApiErrorDetails(error);
+	const detail = formatContainerApiErrorDetail(details);
+
+	if (isContainerApiAuthenticationError(error)) {
+		return new UserError(
+			`Failed to prepare container image: authentication or authorization failed${detail ? ` (${detail})` : ""}. Ensure your credentials or API token have the "Workers Containers Write" permission.`,
+			{
+				cause: error,
+				telemetryMessage:
+					"durable object container image preparation unauthorized",
+			}
+		);
+	}
+
+	if (error.status === 403) {
+		return new UserError(
+			detail
+				? `Failed to prepare container image (HTTP 403): ${detail}`
+				: "Failed to prepare container image: the request was forbidden (HTTP 403).",
+			{
+				cause: error,
+				telemetryMessage:
+					"durable object container image preparation forbidden",
+			}
+		);
+	}
+
+	if (error.status >= 400 && error.status < 500) {
+		return new UserError(
+			`Failed to prepare container image (HTTP ${error.status}): ${detail ?? error.message}`,
+			{
+				cause: error,
+				telemetryMessage: "durable object container image preparation invalid",
+			}
+		);
+	}
+
+	return new Error(
+		`Failed to prepare container image (HTTP ${error.status}): ${detail ?? error.message}`,
+		{ cause: error }
+	);
+}
+
 async function waitForImagePreparation(image: string): Promise<void> {
 	const deadline = Date.now() + IMAGE_PREPARATION_TIMEOUT_MS;
 
 	while (Date.now() < deadline) {
-		const preparation =
-			await ContainerImagePreparationsService.prepareContainerImage({ image });
+		let preparation;
+		try {
+			preparation =
+				await ContainerImagePreparationsService.prepareContainerImage({
+					image,
+				});
+		} catch (error) {
+			if (error instanceof ApiError) {
+				throw toImagePreparationApiError(error);
+			}
+			throw error;
+		}
 		switch (preparation.status) {
 			case ContainerImagePreparationStatus.READY:
 				return;
