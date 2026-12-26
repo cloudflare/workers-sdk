@@ -94,6 +94,19 @@ export class WranglerE2ETestHelper {
 		return runWrangler(wranglerCommand, { cwd, ...options });
 	}
 
+	/** Run a Wrangler command whose stdout should only be checked after it succeeds. */
+	async runChecked(
+		wranglerCommand: string,
+		options: WranglerCommandOptions = {}
+	) {
+		const result = await this.run(wranglerCommand, options);
+		assert(
+			result.status === 0,
+			`${wranglerCommand} exited with status ${result.status}\n${result.output}`
+		);
+		return result;
+	}
+
 	/**
 	 * Run a Wrangler command as best-effort cleanup.
 	 *

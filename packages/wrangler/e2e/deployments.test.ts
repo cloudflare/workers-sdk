@@ -17,6 +17,7 @@ import { generateResourceName } from "./helpers/generate-resource-name";
 import { normalizeOutput, validateAssetUploadLogs } from "./helpers/normalize";
 import { retry } from "./helpers/retry";
 import { waitForLong } from "./helpers/wait-for";
+import { waitForDispatchNamespace } from "./helpers/wait-for-dispatch-namespace";
 import { waitForWorkersDev } from "./helpers/wait-for-workers-dev";
 
 const TIMEOUT = 90_000;
@@ -570,7 +571,7 @@ describe.skipIf(!CLOUDFLARE_ACCOUNT_ID)("Workers + Assets deployment", () => {
 		let dispatchNamespaceName: string;
 		let dispatchWorkerName: string;
 
-		beforeEach(async () => {
+		beforeEach(async ({ expect }) => {
 			// set up a new dispatch Worker in each test
 			dispatchNamespaceName = generateResourceName("dispatch");
 			dispatchWorkerName = generateResourceName();
@@ -594,7 +595,20 @@ describe.skipIf(!CLOUDFLARE_ACCOUNT_ID)("Workers + Assets deployment", () => {
 					}
 				`,
 			});
-		});
+
+			const { stdout } = await helper.runChecked(
+				`wrangler dispatch-namespace create ${dispatchNamespaceName}`,
+				{ timeout: 15_000 }
+			);
+			expect(normalizeOutput(stdout)).toContain(
+				`Created dispatch namespace "tmp-e2e-dispatch-00000000-0000-0000-0000-000000000000" with ID "00000000-0000-0000-0000-000000000000"`
+			);
+			await waitForDispatchNamespace(
+				CLOUDFLARE_ACCOUNT_ID,
+				dispatchNamespaceName,
+				workerName
+			);
+		}, 40_000);
 
 		afterEach(async () => {
 			// clean up dispatch Worker
@@ -619,30 +633,21 @@ describe.skipIf(!CLOUDFLARE_ACCOUNT_ID)("Workers + Assets deployment", () => {
 				...generateInitialAssets(workerName),
 			});
 
-			// create a dispatch namespace && verify output
-			let output = await helper.run(
-				`wrangler dispatch-namespace create ${dispatchNamespaceName}`
-			);
-			let normalizedStdout = normalizeOutput(output.stdout);
-			expect(normalizedStdout).toContain(
-				`Created dispatch namespace "tmp-e2e-dispatch-00000000-0000-0000-0000-000000000000" with ID "00000000-0000-0000-0000-000000000000"`
-			);
-
 			// upload user Worker to the dispatch namespace && verify output
-			output = await helper.run(
+			const upload = await helper.runChecked(
 				`wrangler deploy --dispatch-namespace ${dispatchNamespaceName}`
 			);
-			validateAssetUploadLogs(expect, output, [
+			validateAssetUploadLogs(expect, upload, [
 				"/404.html",
 				"/index.html",
 				"/[boop].html",
 			]);
 
 			// deploy dispatch Worker && verify output
-			output = await helper.run(
+			const output = await helper.runChecked(
 				`wrangler deploy -c dispatch-worker/wrangler.toml`
 			);
-			normalizedStdout = normalizeOutput(output.stdout);
+			const normalizedStdout = normalizeOutput(output.stdout);
 			expect(normalizedStdout).toEqual(`Total Upload: xx KiB / gzip: xx KiB
 Your Worker has access to the following bindings:
 Binding                                                                   Resource
@@ -716,30 +721,21 @@ Current Version ID: 00000000-0000-0000-0000-000000000000`);
 				...generateInitialAssets(workerName),
 			});
 
-			// create a dispatch namespace && verify output
-			let output = await helper.run(
-				`wrangler dispatch-namespace create ${dispatchNamespaceName}`
-			);
-			let normalizedStdout = normalizeOutput(output.stdout);
-			expect(normalizedStdout).toContain(
-				`Created dispatch namespace "tmp-e2e-dispatch-00000000-0000-0000-0000-000000000000" with ID "00000000-0000-0000-0000-000000000000"`
-			);
-
 			// upload user Worker to the dispatch namespace && verify output
-			output = await helper.run(
+			const upload = await helper.runChecked(
 				`wrangler deploy --dispatch-namespace ${dispatchNamespaceName}`
 			);
-			validateAssetUploadLogs(expect, output, [
+			validateAssetUploadLogs(expect, upload, [
 				"/404.html",
 				"/index.html",
 				"/[boop].html",
 			]);
 
 			// deploy dispatch Worker && verify output
-			output = await helper.run(
+			const output = await helper.runChecked(
 				`wrangler deploy -c dispatch-worker/wrangler.toml`
 			);
-			normalizedStdout = normalizeOutput(output.stdout);
+			const normalizedStdout = normalizeOutput(output.stdout);
 			expect(normalizedStdout).toEqual(`Total Upload: xx KiB / gzip: xx KiB
 Your Worker has access to the following bindings:
 Binding                                                                   Resource
@@ -814,30 +810,21 @@ Current Version ID: 00000000-0000-0000-0000-000000000000`);
 				...generateInitialAssets(workerName),
 			});
 
-			// create a dispatch namespace && verify output
-			let output = await helper.run(
-				`wrangler dispatch-namespace create ${dispatchNamespaceName}`
-			);
-			let normalizedStdout = normalizeOutput(output.stdout);
-			expect(normalizedStdout).toContain(
-				`Created dispatch namespace "tmp-e2e-dispatch-00000000-0000-0000-0000-000000000000" with ID "00000000-0000-0000-0000-000000000000"`
-			);
-
 			// upload user Worker to the dispatch namespace && verify output
-			output = await helper.run(
+			const upload = await helper.runChecked(
 				`wrangler deploy --dispatch-namespace ${dispatchNamespaceName}`
 			);
-			validateAssetUploadLogs(expect, output, [
+			validateAssetUploadLogs(expect, upload, [
 				"/404.html",
 				"/index.html",
 				"/[boop].html",
 			]);
 
 			// deploy dispatch Worker && verify output
-			output = await helper.run(
+			const output = await helper.runChecked(
 				`wrangler deploy -c dispatch-worker/wrangler.toml`
 			);
-			normalizedStdout = normalizeOutput(output.stdout);
+			const normalizedStdout = normalizeOutput(output.stdout);
 			expect(normalizedStdout).toEqual(`Total Upload: xx KiB / gzip: xx KiB
 Your Worker has access to the following bindings:
 Binding                                                                   Resource
