@@ -69,3 +69,85 @@ test("overrides user directories and nests child environments in their parent's"
 		path.join(getWorkerBundleDir(fixturesPath), "child")
 	);
 });
+
+test("places Build Output directories under a custom buildOutputRoot", async ({
+	expect,
+}) => {
+	const relativeOutputRoot = path.resolve(fixturesPath, "out/target-a");
+	const relativeConfig = await resolveConfig(
+		{
+			root: fixturesPath,
+			logLevel: "silent",
+			build: { outDir: "custom" },
+			plugins: [
+				cloudflare({
+					buildOutputRoot: "out/target-a",
+					inspectorPort: false,
+					persistState: false,
+					viteEnvironment: { childEnvironments: ["child"] },
+				}),
+			],
+		},
+		"serve"
+	);
+
+	expect(relativeConfig.environments.client?.build.outDir).toBe(
+		getWorkerAssetsDir(relativeOutputRoot)
+	);
+	expect(relativeConfig.environments.client?.build.emptyOutDir).toBeNull();
+	expect(relativeConfig.environments.ssr?.build.outDir).toBe(
+		getWorkerBundleDir(relativeOutputRoot)
+	);
+	expect(relativeConfig.environments.ssr?.build.emptyOutDir).toBeNull();
+	expect(relativeConfig.environments.child?.build.outDir).toBe(
+		path.join(getWorkerBundleDir(relativeOutputRoot), "child")
+	);
+
+	const absoluteOutputRoot = path.resolve(fixturesPath, "../outside-out");
+	const absoluteConfig = await resolveConfig(
+		{
+			root: fixturesPath,
+			logLevel: "silent",
+			plugins: [
+				cloudflare({
+					buildOutputRoot: absoluteOutputRoot,
+					inspectorPort: false,
+					persistState: false,
+				}),
+			],
+		},
+		"serve"
+	);
+
+	expect(absoluteConfig.environments.client?.build.outDir).toBe(
+		getWorkerAssetsDir(absoluteOutputRoot)
+	);
+	expect(absoluteConfig.environments.client?.build.emptyOutDir).toBe(false);
+	expect(absoluteConfig.environments.ssr?.build.outDir).toBe(
+		getWorkerBundleDir(absoluteOutputRoot)
+	);
+	expect(absoluteConfig.environments.ssr?.build.emptyOutDir).toBe(false);
+
+	const explicitEmptyOutDirConfig = await resolveConfig(
+		{
+			root: fixturesPath,
+			logLevel: "silent",
+			build: { emptyOutDir: true },
+			plugins: [
+				cloudflare({
+					buildOutputRoot: absoluteOutputRoot,
+					inspectorPort: false,
+					persistState: false,
+				}),
+			],
+		},
+		"serve"
+	);
+
+	expect(explicitEmptyOutDirConfig.environments.client?.build.emptyOutDir).toBe(
+		true
+	);
+	expect(explicitEmptyOutDirConfig.environments.ssr?.build.emptyOutDir).toBe(
+		true
+	);
+});

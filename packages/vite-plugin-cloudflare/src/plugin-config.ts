@@ -125,6 +125,31 @@ type WorkerConfigProvider =
 
 export interface PluginConfig extends EntryWorkerOptions {
 	/**
+	 * Path to the Cloudflare configuration file, relative to Vite's `root` or
+	 * absolute. Defaults to `"cloudflare.config.ts"`.
+	 *
+	 * Relative string paths inside the loaded configuration (such as
+	 * `worker.entrypoint` and container `dockerfile` or `buildContext` paths)
+	 * still resolve against Vite's `root`.
+	 */
+	configPath?: string;
+	/**
+	 * Directory where `.cloudflare/output/` is written and read from, relative
+	 * to Vite's `root` or absolute. Defaults to Vite's `root`.
+	 *
+	 * Only `.cloudflare/output/` moves to this directory. Generated types
+	 * (`.cloudflare/types/index.d.ts`), local state (`.cloudflare/state/`), and
+	 * temporary files (`.cloudflare/tmp/`) remain under Vite's `root`. Parallel
+	 * or read-only-root builds should set `types: { generate: false }`.
+	 *
+	 * `vite preview` reads this option automatically, but `cf deploy --prebuilt`
+	 * looks for `.cloudflare/output/` relative to its current working directory.
+	 * Run `cf deploy --prebuilt` from `buildOutputRoot` so it deploys the
+	 * intended build output instead of missing it or reading stale output under
+	 * Vite's `root`.
+	 */
+	buildOutputRoot?: string;
+	/**
 	 * Customize the loaded configuration before development or building.
 	 * The loaded configuration always includes an entry Worker.
 	 * Return a new configuration object including an entry Worker, copying any settings to preserve.
@@ -147,8 +172,10 @@ export interface PluginConfig extends EntryWorkerOptions {
 	containers?: boolean;
 	tunnel?: boolean | TunnelConfig;
 	/**
-	 * Options for generating Worker types from `cloudflare.config.ts`. Type
-	 * generation is skipped when the file does not exist.
+	 * Options for generating Worker types into `<root>/.cloudflare/types/index.d.ts`
+	 * from the configured Cloudflare config file. Type generation is skipped when
+	 * the file does not exist. Parallel or read-only-root builds that share Vite's
+	 * `root` should set `types: { generate: false }`.
 	 */
 	types?: TypeGenerationOptions;
 	experimental?: Experimental;
@@ -168,6 +195,7 @@ export interface Worker {
 }
 
 interface BaseResolvedConfig {
+	buildOutputRoot: string;
 	persistState: PersistState;
 	inspectorPort: number | false | undefined;
 	types: ResolvedTypeGenerationOptions;
@@ -335,11 +363,21 @@ export async function resolvePluginConfig(
 			? userConfig.mode
 			: viteEnv.mode;
 	const root = userConfig.root ? path.resolve(userConfig.root) : process.cwd();
+	if (
+		pluginConfig.buildOutputRoot !== undefined &&
+		pluginConfig.buildOutputRoot.trim() === ""
+	) {
+		throw new Error("`buildOutputRoot` must be a non-empty path.");
+	}
+	const buildOutputRoot =
+		pluginConfig.buildOutputRoot !== undefined
+			? path.resolve(root, pluginConfig.buildOutputRoot)
+			: root;
 	const envDir = resolveEnvDir(root, userConfig.envDir);
 	// Set when a build starts a preview, e.g. to prerender pages
 	const isPrerender = !!process.env.CLOUDFLARE_VITE_BUILD;
 	const preview = viteEnv.isPreview
-		? await readBuildOutputPreview(root, isPrerender)
+		? await readBuildOutputPreview(buildOutputRoot, isPrerender)
 		: undefined;
 	const localEnvMode = preview ? preview.rootConfig.buildContext.mode : mode;
 	const [localEnv, devVars] = await Promise.all([
@@ -348,6 +386,7 @@ export async function resolvePluginConfig(
 	]);
 	const types = normalizeTypes(pluginConfig.types);
 	const shared = {
+		buildOutputRoot,
 		persistState: pluginConfig.persistState ?? true,
 		inspectorPort: pluginConfig.inspectorPort,
 		enableContainers: pluginConfig.containers ?? true,
@@ -393,6 +432,7 @@ export async function resolvePluginConfig(
 
 	const loadedConfig = await loadCloudflareConfig({
 		root,
+		configPath: pluginConfig.configPath,
 		mode,
 		types,
 	});
@@ -737,6 +777,7 @@ function quoteWranglerConfigPath(configPath: string): string {
  */
 async function loadCloudflareConfig(options: {
 	root: string;
+	configPath?: string;
 	mode: string;
 	types: { generate: boolean; includeRuntime: boolean };
 }): Promise<
@@ -747,9 +788,20 @@ async function loadCloudflareConfig(options: {
 	  }
 	| undefined
 > {
-	const configPath = path.resolve(options.root, CONFIG_FILENAME);
+	const hasExplicitConfigPath = options.configPath !== undefined;
+	const configPath = path.resolve(
+		options.root,
+		options.configPath ?? CONFIG_FILENAME
+	);
+	const configDisplayName = options.configPath ?? CONFIG_FILENAME;
 
-	if (!fs.existsSync(configPath)) {
+	if (hasExplicitConfigPath) {
+		if (!fs.statSync(configPath, { throwIfNoEntry: false })?.isFile()) {
+			throw new Error(
+				`Could not find Cloudflare configuration file at \`${configPath}\`.`
+			);
+		}
+	} else if (!fs.existsSync(configPath)) {
 		const wranglerConfigFilename = WRANGLER_CONFIG_FILENAMES.find((filename) =>
 			fs.existsSync(path.resolve(options.root, filename))
 		);
@@ -775,7 +827,7 @@ async function loadCloudflareConfig(options: {
 	const worker = config.worker;
 	if (worker === undefined) {
 		throw new Error(
-			`\`${CONFIG_FILENAME}\` must define a Worker using the \`worker\` property.`
+			`\`${configDisplayName}\` must define a Worker using the \`worker\` property.`
 		);
 	}
 
