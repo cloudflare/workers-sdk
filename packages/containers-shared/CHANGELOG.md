@@ -1,5 +1,18 @@
 # @cloudflare/containers-shared
 
+## 0.30.2
+
+### Patch Changes
+
+- [#17866](https://github.com/cloudflare/workers-sdk/pull/17866) [`acc1aba`](https://github.com/cloudflare/workers-sdk/commit/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-23
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+- Updated dependencies [[`acc1aba`](https://github.com/cloudflare/workers-sdk/commit/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539)]:
+  - @cloudflare/workers-utils@0.67.2
+  - @cloudflare/build-output-utils@1.0.6
+  - @cloudflare/cli-shared-helpers@0.4.10
+  - @cloudflare/config@1.3.2
+
 ## 0.30.1
 
 ### Patch Changes

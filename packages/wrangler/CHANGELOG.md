@@ -1,5 +1,33 @@
 # wrangler
 
+## 4.177.1
+
+### Patch Changes
+
+- [#17866](https://github.com/cloudflare/workers-sdk/pull/17866) [`acc1aba`](https://github.com/cloudflare/workers-sdk/commit/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-23
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17866](https://github.com/cloudflare/workers-sdk/pull/17866) [`acc1aba`](https://github.com/cloudflare/workers-sdk/commit/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency                | From         | To           |
+  | ------------------------- | ------------ | ------------ |
+  | @cloudflare/workers-types | 5.20261217.1 | 5.20261223.1 |
+  | workerd                   | 1.20261217.1 | 1.20261223.1 |
+
+- [#17563](https://github.com/cloudflare/workers-sdk/pull/17563) [`0825052`](https://github.com/cloudflare/workers-sdk/commit/0825052f8c6c2678a4cdc66ffa3114b4f2702742) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Include the domain in the catch-all follow-up command printed by `wrangler email routing rules list`
+  
+  The hint printed for the catch-all rule suggested `wrangler email routing rules get catch-all`, which fails because `rules get` needs both a domain and a rule ID. It now prints a command that works when copied as-is, such as `wrangler email routing rules get example.com catch-all`.
+
+- [#17755](https://github.com/cloudflare/workers-sdk/pull/17755) [`86b4249`](https://github.com/cloudflare/workers-sdk/commit/86b424997ab25e68e4d3977555f1bcd1515ea0a7) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Fix `wrangler pages download config` writing an invalid `placement` when the API returns an empty one
+  
+  Previously, if a Pages project's deployment configuration had an empty `placement` object, the generated Wrangler configuration file would contain a `placement` section with no `mode`, which Wrangler then rejected when reading the file. An empty `placement` is now treated the same as no placement.
+- Updated dependencies [[`acc1aba`](https://github.com/cloudflare/workers-sdk/commit/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539), [`acc1aba`](https://github.com/cloudflare/workers-sdk/commit/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539), [`f6b0459`](https://github.com/cloudflare/workers-sdk/commit/f6b0459f8873115869248c14c3f6e3ddee627322)]:
+  - @cloudflare/workers-utils@0.67.2
+  - miniflare@5.20261223.0
+
 ## 4.177.0
 
 ### Minor Changes
