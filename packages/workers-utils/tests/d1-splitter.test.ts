@@ -55,6 +55,22 @@ describe("mayContainMultipleStatements()", () => {
 });
 
 describe("splitSqlQuery()", () => {
+	it("trims a dump transaction preceded by a BOM after another statement", ({
+		expect,
+	}) => {
+		const sql = [
+			"PRAGMA user_version;",
+			"\uFEFFBEGIN TRANSACTION;",
+			"SELECT '\uFEFFrecord';",
+			"COMMIT;",
+		].join("\n");
+
+		expect(splitSqlQuery(sql)).toEqual([
+			"PRAGMA user_version",
+			"SELECT '\uFEFFrecord'",
+		]);
+	});
+
 	it("should trim a regular old sqlite dump", ({ expect }) => {
 		expect(
 			splitSqlQuery(`PRAGMA foreign_keys=OFF;
