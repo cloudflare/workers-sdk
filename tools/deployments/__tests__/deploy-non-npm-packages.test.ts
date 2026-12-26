@@ -332,12 +332,18 @@ describe("deployment and GitHub release retries", () => {
 			}
 			throw new Error(`Unexpected request: ${init?.method} ${path}`);
 		};
-		async function run(pkg: UpdatedPackage, sha: string, deploy = true) {
+		async function run(
+			pkg: UpdatedPackage,
+			sha: string,
+			deploy = true,
+			mergeSha?: string
+		) {
 			const context = {
 				apiUrl: "https://api.github.test",
 				repository: "cloudflare/workers-sdk",
 				token: "test-token",
 				sha,
+				mergeSha,
 				fetchImpl,
 			};
 			const { releasePackages, deploymentErrors } = await deployNonNpmPackages(
@@ -357,6 +363,7 @@ describe("deployment and GitHub release retries", () => {
 		return {
 			older,
 			newer,
+			refs,
 			run,
 			releases,
 			releaseTargets,
@@ -369,6 +376,32 @@ describe("deployment and GitHub release retries", () => {
 			},
 		};
 	}
+
+	it("orders squash merges on main but tags each deployed candidate, including on retry", async ({
+		expect,
+	}) => {
+		const { older, newer, refs, run, releaseTargets, failNextRelease } =
+			setup();
+		failNextRelease();
+		await expect(run(older, "candidate-a", true, "older")).rejects.toThrow(
+			"HTTP 500"
+		);
+		await run(older, "candidate-a", true, "older");
+		refs.set("tags/workers-sdk-published/candidate-a", "older");
+		await run(newer, "candidate-b", true, "newer");
+		expect(spawnSync).toHaveBeenCalledTimes(2);
+		expect(
+			refs.get(`tags/workers-sdk-deployments/${newer.name}/latest-attempt`)
+		).toBe("newer");
+		expect(releaseTargets.get(`${older.name}@${older.version}`)).toEqual({
+			sha: "candidate-a",
+			makeLatest: "true",
+		});
+		expect(releaseTargets.get(`${newer.name}@${newer.version}`)).toEqual({
+			sha: "candidate-b",
+			makeLatest: "true",
+		});
+	});
 
 	it("does not replace the repository's latest release when an older npm release retries", async ({
 		expect,

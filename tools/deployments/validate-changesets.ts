@@ -16,6 +16,20 @@ if (import.meta.main) {
 		}
 		process.exit(1);
 	}
+	checkReleaseFlags(changesets, process.argv.slice(2));
+}
+
+/** Reports pending releases during preparation or enforces an empty candidate before publishing. */
+export function checkReleaseFlags(changesets: ChangesetFile[], args: string[]) {
+	if (args.includes("--require-empty") && changesets.length > 0) {
+		throw new Error("The release candidate still contains pending changesets");
+	}
+	if (args.includes("--has-releases")) {
+		const pending = changesets.some(
+			({ contents }) => parseChangesetFile(contents).releases.length > 0
+		);
+		console.log(`pending=${pending}`);
+	}
 }
 
 export function validateChangesets(
