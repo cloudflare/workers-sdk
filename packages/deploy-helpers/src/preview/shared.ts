@@ -472,6 +472,9 @@ function extractBindings(
 				? { type: "plain_text", text: value }
 				: { type: "json", json: value };
 	}
+	for (const [name, value] of Object.entries(previews?.json_vars ?? {})) {
+		env[name] = { type: "json", json: value };
+	}
 
 	for (const kv of previews?.kv_namespaces ?? []) {
 		if (omitIdentifierlessBindings && kv.id === undefined) {

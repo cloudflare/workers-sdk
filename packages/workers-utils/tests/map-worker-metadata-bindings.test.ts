@@ -1,4 +1,6 @@
 import { describe, it } from "vitest";
+import { convertConfigToBindings } from "../src/binding-utils";
+import { normalizeAndValidateConfig } from "../src/config/validation";
 import { mapWorkerMetadataBindings } from "../src/map-worker-metadata-bindings";
 import type { WorkerMetadataBinding } from "../src/types";
 
@@ -38,6 +40,48 @@ describe("mapWorkerMetadataBindings", () => {
 			expect(result.vars).toEqual({
 				MY_JSON: { key: "value" },
 			});
+		});
+
+		it("preserves JSON string bindings through a serialized config", ({
+			expect,
+		}) => {
+			const raw = mapWorkerMetadataBindings([
+				{ type: "json", name: "JSON_STRING", json: "hello" },
+				{ type: "json", name: "EMPTY_JSON_STRING", json: "" },
+				{ type: "plain_text", name: "TEXT", text: "hello" },
+			]);
+			const { config, diagnostics } = normalizeAndValidateConfig(
+				JSON.parse(JSON.stringify(raw)),
+				undefined,
+				undefined,
+				{}
+			);
+			expect(diagnostics.errors).toEqual([]);
+			expect(convertConfigToBindings(config)).toEqual({
+				JSON_STRING: { type: "json", value: "hello" },
+				EMPTY_JSON_STRING: { type: "json", value: "" },
+				TEXT: { type: "plain_text", value: "hello" },
+			});
+		});
+
+		it("rejects non-string JSON vars and name collisions with plain vars", ({
+			expect,
+		}) => {
+			const { diagnostics } = normalizeAndValidateConfig(
+				{
+					json_vars: { EXTRA: 1, binding: "json" },
+					vars: { binding: "text" },
+				} as unknown as Parameters<typeof normalizeAndValidateConfig>[0],
+				undefined,
+				undefined,
+				{}
+			);
+			expect(diagnostics.errors.join("\n")).toContain(
+				'"json_vars.EXTRA" should be a string'
+			);
+			expect(diagnostics.errors.join("\n")).toContain(
+				"binding assigned to Environment Variable and JSON Environment Variable bindings."
+			);
 		});
 	});
 
