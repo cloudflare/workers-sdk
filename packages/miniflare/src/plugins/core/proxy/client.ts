@@ -188,6 +188,12 @@ class ProxyClientBridge {
 	readonly #finalizeBatch: NativeTargetHeldValue[] = [];
 	#finalizeBatchTimeout?: ReturnType<typeof setTimeout>;
 
+	// Argument lists of async calls still awaiting a response. The serialised
+	// request refers to the stubs in these lists only by address, so without a
+	// strong reference here they could be garbage collected, and their addresses
+	// freed, before `workerd` has revived them from the in-flight request.
+	readonly inFlightArgs = new Set<unknown[]>();
+
 	readonly sync = new SynchronousFetcher();
 
 	constructor(
@@ -294,7 +300,11 @@ class ProxyClientBridge {
 			address: target[kAddress],
 			version: this.#version,
 		};
-		this.#finalizationRegistry.register(proxy, held, this);
+		// Register the handler rather than the proxy. The proxy keeps its handler
+		// alive, but so do the handler's method functions and any call in flight
+		// on it, which may outlive the proxy itself. Freeing the target's address
+		// while one of those calls is still in flight would make it fail.
+		this.#finalizationRegistry.register(handler, held, this);
 		return proxy;
 	}
 
@@ -736,7 +746,7 @@ class ProxyStubHandler<T extends object>
 			stringified instanceof Promise || // (instanceof Promise if buffered `ReadableStream`/`Blob`s)
 			stringified.unbufferedStream !== undefined // (if at least one `ReadableStream` passed)
 		) {
-			return this.#asyncCall(key, stringified);
+			return this.#asyncCall(key, stringified, args);
 		} else {
 			const result = this.#syncCall(key, stringified.value, caller);
 			// See `isR2ObjectWriteHttpMetadata()` comment for why this special
@@ -772,6 +782,19 @@ class ProxyStubHandler<T extends object>
 		return this.#parseSyncResponse(syncRes, caller);
 	}
 	async #asyncCall(
+		key: string,
+		stringifiedAwaitable: Awaitable<StringifiedWithStream<ReadableStream>>,
+		args: unknown[]
+	): Promise<unknown> {
+		// Keep `args` reachable until the call settles: see `inFlightArgs`
+		this.bridge.inFlightArgs.add(args);
+		try {
+			return await this.#dispatchAsyncCall(key, stringifiedAwaitable);
+		} finally {
+			this.bridge.inFlightArgs.delete(args);
+		}
+	}
+	async #dispatchAsyncCall(
 		key: string,
 		stringifiedAwaitable: Awaitable<StringifiedWithStream<ReadableStream>>
 	): Promise<unknown> {
