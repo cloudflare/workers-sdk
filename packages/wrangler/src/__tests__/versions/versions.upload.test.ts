@@ -522,7 +522,14 @@ describe("versions upload", () => {
 
 		expect(std.out).not.toContain("Version Preview URL");
 		expect(std.warn).toMatchInlineSnapshot(`
-			"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mThis version has no preview URL, although \`preview_urls\` is enabled in your configuration. Version URLs are not generated for Workers that implement a Durable Object, including Containers and Sandboxes: https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/#limitations[0m
+			"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mPreview URLs are enabled in your configuration, but no Version URL was generated for this upload.[0m
+
+
+			  See the Version URL limitations for possible causes:
+			  [4mhttps://developers.cloudflare.com/workers/versions-and-deployments/version-urls/#limitations[0m
+
+			  To preview your changes, consider Workers Previews:
+			  [4mhttps://developers.cloudflare.com/workers/previews/[0m
 
 			"
 		`);
@@ -544,7 +551,11 @@ describe("versions upload", () => {
 
 		expect(std.out).not.toContain("Version Preview URL");
 		expect(std.warn).toMatchInlineSnapshot(`
-			"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mThis version has no preview URL, although \`preview_urls\` is enabled in your configuration, because Preview URLs are disabled for this Worker. \`wrangler versions upload\` does not apply that setting; run \`wrangler triggers deploy\` or \`wrangler deploy\` to turn them on.[0m
+			"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mPreview URLs are enabled in your configuration, but are disabled for this Worker.[0m
+
+
+			  \`wrangler versions upload\` does not apply this setting. Run \`wrangler triggers deploy\` or
+			  \`wrangler deploy\` to enable Preview URLs.
 
 			"
 		`);

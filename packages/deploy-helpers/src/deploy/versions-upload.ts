@@ -549,18 +549,19 @@ async function uploadWorkerVersion(
 			// applies them, so a newly enabled `preview_urls` stays off until a
 			// command that runs the trigger deploy does.
 			logger.warn(
-				"This version has no preview URL, although `preview_urls` is enabled in your configuration, because Preview URLs are disabled for this Worker. " +
-					`\`${options.versionsUploadCommand}\` does not apply that setting; run \`${options.triggersDeployCommand}\` or \`${options.deployCommand}\` to turn them on.`
+				"Preview URLs are enabled in your configuration, but are disabled for this Worker.\n\n" +
+					`\`${options.versionsUploadCommand}\` does not apply this setting. Run \`${options.triggersDeployCommand}\` or \`${options.deployCommand}\` to enable Preview URLs.`
 			);
 		}
 	} else if (versionId && config.preview_urls === true) {
-		// The API reports `has_preview: false` without a reason. The documented
-		// one is a Worker that implements a Durable Object (including Containers
-		// and Sandboxes), which never gets Version URLs.
+		// The API reports `has_preview: false` without a reason, so link the
+		// documented causes instead of naming one.
 		logger.warn(
-			"This version has no preview URL, although `preview_urls` is enabled in your configuration. " +
-				"Version URLs are not generated for Workers that implement a Durable Object, including Containers and Sandboxes: " +
-				"https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/#limitations"
+			"Preview URLs are enabled in your configuration, but no Version URL was generated for this upload.\n\n" +
+				"See the Version URL limitations for possible causes:\n" +
+				"https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/#limitations\n\n" +
+				"To preview your changes, consider Workers Previews:\n" +
+				"https://developers.cloudflare.com/workers/previews/"
 		);
 	}
 
