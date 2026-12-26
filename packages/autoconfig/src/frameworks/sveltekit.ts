@@ -16,7 +16,44 @@ export class SvelteKit extends Framework {
 		packageManager,
 		isWorkspaceRoot,
 		projectPath,
+		target,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
+		if (target === "cf") {
+			if (!dryRun) {
+				// sv 1.10.0 is the first version whose add-on installs version 10 of the adapter
+				await runCommand(
+					[
+						...packageManager.dlx,
+						"sv@^1.10.0",
+						"add",
+						"--no-install",
+						"--no-git-check",
+						"sveltekit-adapter=adapter:cloudflare",
+					],
+					{
+						cwd: projectPath,
+						silent: true,
+						startText: "Installing the Cloudflare adapter",
+						doneText: `${brandColor("installed")} ${dim("@sveltejs/adapter-cloudflare")}`,
+					}
+				);
+				await installPackages(packageManager.type, [], {
+					cwd: projectPath,
+					startText: "Installing packages",
+					doneText: `${brandColor("installed")}`,
+					isWorkspaceRoot,
+				});
+			}
+
+			return {
+				// The Cloudflare adapter builds with the Cloudflare Vite plugin
+				buildTool: "vite",
+				// The adapter sets the Worker's entrypoint itself, and rejects a Wrangler `main` for
+				// the build output of its earlier versions
+				entrypoint: null,
+			};
+		}
+
 		const { dlx } = packageManager;
 		if (!dryRun) {
 			await runCommand(
