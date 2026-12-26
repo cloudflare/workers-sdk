@@ -80,6 +80,44 @@ export interface CustomDomain {
 	previews: boolean;
 }
 
+/**
+ * The [`workers.dev`](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)
+ * settings of a Worker, set separately. A setting that is not set gets its
+ * default. The email address needs the workers.dev URL, so `email` can't be
+ * `true` when `url` is `false`.
+ */
+export type WorkersDev =
+	| {
+			/**
+			 * Whether the Worker is served on its workers.dev URL,
+			 * `<name>.<subdomain>.workers.dev`. Defaults to `true` when the Worker
+			 * has no fetch triggers or `domains`, and `false` otherwise.
+			 */
+			url?: true;
+			/**
+			 * Whether a Worker that exports an `email()` handler receives mail at
+			 * `<name>@<subdomain>.workers.dev`. This is a beta feature, and the
+			 * account must be in the beta. It is off by default during the beta. It
+			 * needs the workers.dev URL, so a Worker that has fetch triggers or
+			 * `domains` must also set `url` to `true`.
+			 */
+			email?: boolean;
+	  }
+	| {
+			/**
+			 * Whether the Worker is served on its workers.dev URL,
+			 * `<name>.<subdomain>.workers.dev`. Defaults to `true` when the Worker
+			 * has no fetch triggers or `domains`, and `false` otherwise.
+			 */
+			url?: boolean;
+			/**
+			 * Whether a Worker that exports an `email()` handler receives mail at
+			 * `<name>@<subdomain>.workers.dev`. It needs the workers.dev URL, so it
+			 * can't be `true` when `url` is `false`.
+			 */
+			email?: false;
+	  };
+
 /** Global settings. */
 export interface Settings {
 	/**
@@ -781,14 +819,22 @@ export interface WorkerConfig {
 	 * [`workers.dev`](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)
 	 * URL, `<name>.<subdomain>.workers.dev`. Defaults to `true` when the Worker
 	 * has no fetch triggers or `domains`, and `false` otherwise.
+	 *
+	 * Set it to an object to set the workers.dev URL (`url`) and the
+	 * workers.dev email address (`email`) separately.
+	 *
+	 * @example
+	 * ```ts
+	 * workersDev: { url: true, email: true }
+	 * ```
 	 */
-	workersDev?: boolean;
+	workersDev?: boolean | WorkersDev;
 
 	/**
 	 * Whether [Version URLs](https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/),
 	 * such as `<version-prefix>-<name>.<subdomain>.workers.dev`, and
-	 * `workers.dev` Preview URLs are enabled. Defaults to the value of
-	 * `workersDev`.
+	 * `workers.dev` Preview URLs are enabled. Defaults to whether the
+	 * workers.dev URL is on (see `workersDev`).
 	 */
 	previewUrls?: boolean;
 

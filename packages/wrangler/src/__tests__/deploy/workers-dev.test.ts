@@ -37,6 +37,7 @@ import {
 	mockPatchScriptSettings,
 	mockPublishRoutesRequest,
 } from "./helpers";
+import type { RawConfig } from "@cloudflare/workers-utils/config";
 
 vi.mock("command-exists");
 
@@ -135,6 +136,27 @@ describe("deploy", () => {
 				config_workers_dev: true,
 				config_preview_urls: false,
 				config_routes: ["https://example.com/*"],
+				expected: {
+					workers_dev: true,
+					preview_urls: false,
+				},
+			},
+			// workers_dev object form
+			{
+				name: "workers_dev={ url: false }, routes empty",
+				config_workers_dev: { url: false },
+				config_preview_urls: false,
+				config_routes: [],
+				expected: {
+					workers_dev: false,
+					preview_urls: false,
+				},
+			},
+			{
+				name: "workers_dev={ email: true }, routes empty",
+				config_workers_dev: { email: true },
+				config_preview_urls: false,
+				config_routes: [],
 				expected: {
 					workers_dev: true,
 					preview_urls: false,
@@ -1754,6 +1776,389 @@ See https://developers.cloudflare.com/workers/platform/compatibility-dates for m
 
 				"
 			`);
+		});
+	});
+	describe("workers_dev email", () => {
+		/** Mocks the Worker subdomain POST with one response per request, and returns the request bodies. */
+		function mockSubdomainPosts(
+			...responses: { status?: number; result: unknown; errors?: unknown[] }[]
+		) {
+			const bodies: Record<string, unknown>[] = [];
+			msw.use(
+				...responses.map(({ status = 200, result, errors = [] }) =>
+					http.post(
+						`*/accounts/:accountId/workers/scripts/:scriptName/subdomain`,
+						async ({ request }) => {
+							bodies.push((await request.json()) as Record<string, unknown>);
+							return HttpResponse.json(
+								{ success: errors.length === 0, errors, messages: [], result },
+								{ status }
+							);
+						},
+						{ once: true }
+					)
+				)
+			);
+			return bodies;
+		}
+
+		/** Sets up a deploy of an existing Worker whose workers.dev URL is on. */
+		function setUpDeploy(workers_dev: RawConfig["workers_dev"]) {
+			writeWranglerConfig({ workers_dev });
+			writeWorkerSource();
+			mockUploadWorkerRequest();
+			mockSubDomainRequest();
+			mockGetWorkerSubdomain({ enabled: true, previews_enabled: false });
+		}
+
+		it("should send email_enabled and print the address when it receives mail", async ({
+			expect,
+		}) => {
+			setUpDeploy({ url: true, email: true });
+			const bodies = mockSubdomainPosts({
+				result: {
+					enabled: true,
+					previews_enabled: false,
+					email_enabled: true,
+					email_active: true,
+				},
+			});
+
+			await runWrangler("deploy ./index");
+
+			expect(bodies).toEqual([{ enabled: true, email_enabled: true }]);
+			expect(std.out).toContain(
+				[
+					"  https://test-name.test-sub-domain.workers.dev",
+					"  Email: test-name@test-sub-domain.workers.dev",
+				].join("\n")
+			);
+			expect(std.warn).toMatchInlineSnapshot(`""`);
+		});
+
+		it("should send email_enabled false when email is off", async ({
+			expect,
+		}) => {
+			setUpDeploy({ url: true, email: false });
+			const bodies = mockSubdomainPosts({
+				result: {
+					enabled: true,
+					previews_enabled: false,
+					email_enabled: false,
+					email_active: false,
+					email_inactive_reason: "email_off",
+				},
+			});
+
+			await runWrangler("deploy ./index");
+
+			expect(bodies).toEqual([{ enabled: true, email_enabled: false }]);
+			expect(std.out).not.toContain("Email:");
+			expect(std.warn).toMatchInlineSnapshot(`""`);
+		});
+
+		const unsetEmail = {
+			email_enabled: null,
+			email_active: false,
+			email_inactive_reason: "email_unset",
+		};
+		it.for([
+			["the boolean form", true, unsetEmail],
+			["an object without email", { url: true }, unsetEmail],
+			["an API without the email part", true, {}],
+		] as const)(
+			"should send one request without email_enabled for %s",
+			async ([, workers_dev, email], { expect }) => {
+				setUpDeploy(workers_dev);
+				const bodies = mockSubdomainPosts({
+					result: { enabled: true, previews_enabled: false, ...email },
+				});
+
+				await runWrangler("deploy ./index");
+
+				expect(bodies).toEqual([{ enabled: true }]);
+				expect(std.out).not.toContain("Email:");
+				expect(std.warn).toMatchInlineSnapshot(`""`);
+			}
+		);
+
+		it("should warn and reset an email setting that is on when the config does not set it", async ({
+			expect,
+		}) => {
+			setUpDeploy(true);
+			const bodies = mockSubdomainPosts(
+				{
+					result: {
+						enabled: true,
+						previews_enabled: false,
+						email_enabled: true,
+						email_active: true,
+					},
+				},
+				{
+					result: {
+						enabled: true,
+						previews_enabled: false,
+						email_enabled: null,
+						email_active: false,
+						email_inactive_reason: "email_unset",
+					},
+				}
+			);
+
+			await runWrangler("deploy ./index");
+
+			expect(bodies).toEqual([
+				{ enabled: true },
+				{ enabled: true, email_enabled: null },
+			]);
+			expect(std.out).not.toContain("Email:");
+			expect(std.warn).toMatchInlineSnapshot(`
+				"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mBecause 'workers_dev.email' is not in your wrangler.toml, the workers.dev email address of this Worker will be reset to its default (off during the beta) for this deployment. It was turned on, for example in the dashboard.[0m
+
+				  To keep it on, set 'workers_dev.email' to true in your wrangler.toml.
+
+				"
+			`);
+		});
+
+		it("should warn and reset an email setting that is off when the config does not set it", async ({
+			expect,
+		}) => {
+			setUpDeploy({ url: true });
+			const bodies = mockSubdomainPosts(
+				{
+					result: {
+						enabled: true,
+						previews_enabled: false,
+						email_enabled: false,
+						email_active: false,
+						email_inactive_reason: "email_off",
+					},
+				},
+				{
+					result: {
+						enabled: true,
+						previews_enabled: false,
+						email_enabled: null,
+						email_active: false,
+						email_inactive_reason: "email_unset",
+					},
+				}
+			);
+
+			await runWrangler("deploy ./index");
+
+			expect(bodies).toEqual([
+				{ enabled: true },
+				{ enabled: true, email_enabled: null },
+			]);
+			expect(std.warn).toMatchInlineSnapshot(`
+				"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mBecause 'workers_dev.email' is not in your wrangler.toml, the workers.dev email address of this Worker will be reset to its default (off during the beta) for this deployment. It was turned off, for example in the dashboard.[0m
+
+				  To keep it off, set 'workers_dev.email' to false in your wrangler.toml.
+
+				"
+			`);
+		});
+
+		it("should tell the user to turn on the URL when it resets an email setting that is on and the URL is off", async ({
+			expect,
+		}) => {
+			setUpDeploy(false);
+			const bodies = mockSubdomainPosts(
+				{
+					result: {
+						enabled: false,
+						previews_enabled: false,
+						email_enabled: true,
+						email_active: false,
+						email_inactive_reason: "workers_dev_disabled",
+					},
+				},
+				{
+					result: {
+						enabled: false,
+						previews_enabled: false,
+						email_enabled: null,
+						email_active: false,
+						email_inactive_reason: "workers_dev_disabled",
+					},
+				}
+			);
+
+			await runWrangler("deploy ./index");
+
+			expect(bodies).toEqual([
+				{ enabled: false },
+				{ enabled: false, email_enabled: null },
+			]);
+			expect(std.warn).toMatchInlineSnapshot(`
+				"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mBecause 'workers_dev.email' is not in your wrangler.toml, the workers.dev email address of this Worker will be reset to its default (off during the beta) for this deployment. It was turned on, for example in the dashboard.[0m
+
+				  To keep it on, set 'workers_dev.email' to true in your wrangler.toml. The address also needs the
+				  workers.dev URL, so set 'workers_dev.url' to true.
+
+				"
+			`);
+		});
+
+		it.for([
+			[{ email: false }, ""],
+			[
+				{ email: true },
+				" The workers.dev email address needs the workers.dev URL, so also set 'workers_dev.email' to false.",
+			],
+		] as const)(
+			"should name the url part when %j turns the workers.dev URL on by default",
+			async ([workers_dev, emailAdvice], { expect }) => {
+				writeWranglerConfig({ workers_dev });
+				writeWorkerSource();
+				mockUploadWorkerRequest();
+				mockSubDomainRequest();
+				mockGetWorkerSubdomain({ enabled: false, previews_enabled: true });
+				mockSubdomainPosts({
+					result: { enabled: true, previews_enabled: true },
+				});
+
+				await runWrangler("deploy ./index");
+
+				const warning = std.warn.replace(/\s+/g, " ");
+				expect(warning).toContain(
+					"Because 'workers_dev.url' is not in your wrangler.toml, it will be enabled for this deployment by default."
+				);
+				expect(warning).toContain(
+					`To override this setting, you can disable workers.dev by setting 'workers_dev.url' to false in your wrangler.toml.${emailAdvice} `
+				);
+			}
+		);
+
+		it.for([
+			[
+				"version_without_email",
+				"  Email: test-name@test-sub-domain.workers.dev (off: a deployed version does not export email())",
+			],
+			[
+				"not_deployed",
+				"  Email: test-name@test-sub-domain.workers.dev (off: the Worker has no deployment)",
+			],
+			// A reason that Wrangler does not know shows as plain "off".
+			[
+				"a_future_reason",
+				"  Email: test-name@test-sub-domain.workers.dev (off)",
+			],
+		] as const)(
+			"should print the address as off when email is on and the API gives the reason %s",
+			async ([reason, line], { expect }) => {
+				setUpDeploy({ url: true, email: true });
+				mockSubdomainPosts({
+					result: {
+						enabled: true,
+						previews_enabled: false,
+						email_enabled: true,
+						email_active: false,
+						email_inactive_reason: reason,
+					},
+				});
+
+				await runWrangler("deploy ./index");
+
+				expect(std.out).toContain(
+					["  https://test-name.test-sub-domain.workers.dev", line].join("\n")
+				);
+				expect(std.warn).toMatchInlineSnapshot(`""`);
+			}
+		);
+
+		// The deploy checks the URL default, because it depends on the routes of the deployed
+		// environment, including routes from the command line.
+		it.for([
+			["the config", ["http://example.com/*"], ""],
+			["the command line", [], " --route http://example.com/*"],
+		] as const)(
+			"should error before the upload when email is on but routes from %s turn the workers.dev URL off",
+			async ([, routes, args], { expect }) => {
+				writeWranglerConfig({
+					routes: [...routes],
+					workers_dev: { email: true },
+				});
+				writeWorkerSource();
+
+				await expect(
+					runWrangler(`deploy ./index${args}`)
+				).rejects.toThrowErrorMatchingInlineSnapshot(
+					`[Error: "workers_dev.email" is true, but the workers.dev URL is off by default because this deployment has routes. The workers.dev email address needs the workers.dev URL: set "workers_dev.url" to true.]`
+				);
+			}
+		);
+
+		it("should deploy without the email part when the account can't use the address", async ({
+			expect,
+		}) => {
+			setUpDeploy({ url: true, email: true });
+			const bodies = mockSubdomainPosts(
+				{
+					status: 401,
+					result: null,
+					errors: [
+						{
+							code: 10015,
+							message:
+								"You do not have access to use workers.dev email. Please ensure it is enabled. If you are an Enterprise user, reach out to your account team.",
+						},
+					],
+				},
+				{ result: { enabled: true, previews_enabled: false } }
+			);
+
+			await runWrangler("deploy ./index");
+
+			expect(bodies).toEqual([
+				{ enabled: true, email_enabled: true },
+				{ enabled: true },
+			]);
+			expect(std.out).toContain(
+				"  https://test-name.test-sub-domain.workers.dev"
+			);
+			expect(std.out).not.toContain("Email:");
+			expect(std.warn).toMatchInlineSnapshot(`
+				"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mCould not set the workers.dev email address of this Worker, so "workers_dev.email" was not applied:[0m
+
+				    You do not have access to use workers.dev email. Please ensure it is enabled. If you are an
+				  Enterprise user, reach out to your account team. [code: 10015]
+
+				"
+			`);
+		});
+
+		// For an account without the address, the API stores `email: false` but returns no email
+		// fields, so the deploy cannot tell whether the value was applied, and does not warn.
+		it("should not warn when the API does not return the email part", async ({
+			expect,
+		}) => {
+			setUpDeploy({ url: true, email: false });
+			const bodies = mockSubdomainPosts({
+				result: { enabled: true, previews_enabled: false },
+			});
+
+			await runWrangler("deploy ./index");
+
+			expect(bodies).toEqual([{ enabled: true, email_enabled: false }]);
+			expect(std.out).not.toContain("Email:");
+			expect(std.warn).toBe("");
+		});
+
+		it("should still fail on other subdomain errors", async ({ expect }) => {
+			setUpDeploy({ url: true, email: true });
+			mockSubdomainPosts({
+				status: 400,
+				result: null,
+				errors: [{ code: 10021, message: "Some other error" }],
+			});
+
+			await expect(runWrangler("deploy ./index")).rejects.toThrow(
+				"A request to the Cloudflare API (/accounts/some-account-id/workers/scripts/test-name/subdomain) failed."
+			);
 		});
 	});
 	describe("workers_dev mixed state warnings", () => {

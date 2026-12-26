@@ -207,6 +207,74 @@ describe("deploy", () => {
 			`);
 		});
 
+		describe("workers_dev email part", () => {
+			/** Mocks a Worker last deployed from the dashboard whose stored email part is `email_enabled`. */
+			function mockDashWorker(email_enabled: boolean | null) {
+				writeWorkerSource();
+				mockGetServiceByName("test-name", "production", "dash");
+				mockSubDomainRequest();
+				mockGetServiceBindings("test-name", []);
+				mockGetServiceSubDomainData("test-name", {
+					enabled: true,
+					previews_enabled: true,
+					email_enabled,
+				});
+				mockGetServiceSchedules("test-name", { schedules: [] });
+				mockGetServiceMetadata("test-name", {
+					created_on: "2025-08-07T09:34:47.846308Z",
+					modified_on: "2025-08-08T10:48:12.688997Z",
+					script: {
+						created_on: "2025-08-07T09:34:47.846308Z",
+						modified_on: "2025-08-08T10:48:12.688997Z",
+						id: "my-worker-id",
+						compatibility_date: "2024-04-24",
+					},
+				} as unknown as ServiceMetadataRes["default_environment"]);
+			}
+
+			it("should show a dashboard email value in the diff and write it back to the local config", async ({
+				expect,
+			}) => {
+				mockDashWorker(true);
+				writeWranglerConfig(
+					{
+						compatibility_date: "2024-04-24",
+						main: "./index.js",
+						workers_dev: true,
+						preview_urls: true,
+					},
+					"./wrangler.json"
+				);
+				mockConfirm(
+					{ text: "Would you like to continue?", result: false },
+					{
+						text: "Would you like to update the local config file with the remote values?",
+						result: true,
+					}
+				);
+
+				await runWrangler("deploy");
+
+				expect(normalizeLogWithConfigDiff(std.warn)).toMatchInlineSnapshot(`
+					"▲ [WARNING] The local configuration being used (generated from your local configuration file) differs from the remote configuration of your Worker set via the Cloudflare Dashboard:
+
+					   {
+					     workers_dev: {
+					  -    email: true
+					     }
+					   }
+
+
+					  Uploading the Worker will override the remote configuration with your local one.
+
+					"
+				`);
+				expect(
+					JSON.parse(fs.readFileSync("./wrangler.json", "utf-8")).workers_dev
+				).toEqual({ url: true, email: true });
+			});
+		});
+
 		it("should not present a diff warning to the user when there are differences between the local config (json/jsonc) and the dash config in dry-run mode", async ({
 			expect,
 		}) => {

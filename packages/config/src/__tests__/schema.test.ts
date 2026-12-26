@@ -862,6 +862,89 @@ describe("WorkerConfigSchema", () => {
 		});
 	});
 
+	describe("workersDev", () => {
+		const fetchTrigger = { type: "fetch", pattern: "example.com/*" } as const;
+
+		it.for([
+			["email without url", { email: true }, {}],
+			["url off and email off", { url: false, email: false }, {}],
+			[
+				"url and email on with a fetch trigger",
+				{ url: true, email: true },
+				{ triggers: [fetchTrigger] },
+			],
+			[
+				"email on without url and a non-fetch trigger",
+				{ email: true },
+				{ triggers: [{ type: "scheduled", schedule: "* * * * *" }] },
+			],
+			[
+				"email on without url and empty domains",
+				{ email: true },
+				{ domains: [] },
+			],
+		] as const)("accepts %s", ([, workersDev, fields], { expect }) => {
+			const result = CloudflareConfigSchema.parse({
+				worker: { ...baseConfig, ...fields, workersDev },
+			});
+			expect(result.worker?.workersDev).toEqual(workersDev);
+			expect(CloudflareConfigSchema.parse(result)).toEqual(result);
+		});
+
+		it("rejects email on with url off", ({ expect }) => {
+			const result = WorkerConfigSchema.safeParse({
+				...baseConfig,
+				workersDev: { url: false, email: true },
+			});
+
+			expect(result.success).toBe(false);
+			expect(result.error?.issues).toEqual([
+				expect.objectContaining({
+					path: ["workersDev", "email"],
+					message:
+						'"workersDev.email" can\'t be true when "workersDev.url" is false, because the workers.dev email address needs the workers.dev URL.',
+				}),
+			]);
+		});
+
+		it.for([
+			["a fetch trigger", { triggers: [fetchTrigger] }],
+			["a domain", { domains: ["example.com"] }],
+		] as const)(
+			"rejects email on without url when the Worker has %s",
+			([, fields], { expect }) => {
+				const worker = {
+					...baseConfig,
+					...fields,
+					workersDev: { email: true },
+				};
+				const message =
+					'"workersDev.email" is true, but "workersDev.url" defaults to false because the Worker has fetch triggers or "domains". Set "workersDev.url" to true, because the workers.dev email address needs the workers.dev URL.';
+
+				expect(
+					CloudflareConfigSchema.safeParse({ worker }).error?.issues
+				).toEqual([
+					expect.objectContaining({ path: ["worker", "workersDev"], message }),
+				]);
+			}
+		);
+
+		it("keeps the exported WorkerConfigSchema free of refinements", ({
+			expect,
+		}) => {
+			expect(() => WorkerConfigSchema.pick({ name: true })).not.toThrow();
+		});
+
+		it.for([
+			["an unknown key", { url: true, mail: true }],
+			["a non-boolean part", { email: 1 }],
+		] as const)("rejects %s", ([, workersDev], { expect }) => {
+			expect(
+				WorkerConfigSchema.safeParse({ ...baseConfig, workersDev }).success
+			).toBe(false);
+		});
+	});
+
 	describe("vpc-network binding", () => {
 		it("accepts a binding with `tunnelId`", ({ expect }) => {
 			const result = WorkerConfigSchema.safeParse({

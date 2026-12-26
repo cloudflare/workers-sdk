@@ -1,5 +1,9 @@
 import assert from "node:assert";
-import { getSubdomainValuesAPIMock } from "../../triggers/deploy";
+import {
+	getSubdomainValuesAPIMock,
+	getWorkersDevEmail,
+	getWorkersDevUrl,
+} from "../../triggers/deploy";
 import {
 	diffJsonObjects,
 	isModifiedDiffValue,
@@ -103,6 +107,11 @@ export function getRemoteConfigDiff(
 		remoteConfig,
 		normalizedLocalConfig
 	);
+	alignWorkersDevForms(
+		normalizedRemoteConfig,
+		normalizedLocalConfig,
+		getWorkersDevEmail(localResolvedConfig.workers_dev)
+	);
 
 	// The API omits unset optional binding fields while our mapped and resolved configs
 	// can carry them as `undefined`, both mean the same thing so they must not show as a diff
@@ -114,10 +123,60 @@ export function getRemoteConfigDiff(
 			normalizedLocalConfig as unknown as Record<string, JsonLike>
 		)
 	);
+	const nonDestructive = isNonDestructive(diff);
+
+	if (
+		diff?.workers_dev !== undefined &&
+		!isModifiedDiffValue(diff.workers_dev)
+	) {
+		if (isNonDestructive(diff.workers_dev)) {
+			// Only the local config sets the email part, so there is no remote value to write back.
+			delete diff.workers_dev;
+		} else {
+			// `getConfigPatch` must write back the whole remote value: a patch of the changed parts
+			// would keep a local email part that the remote value does not have.
+			diff.workers_dev = {
+				__old: remoteConfig.workers_dev as JsonLike,
+				__new: normalizedLocalConfig.workers_dev as JsonLike,
+			};
+		}
+	}
 
 	return {
 		diff,
-		nonDestructive: isNonDestructive(diff),
+		nonDestructive,
+	};
+}
+
+/**
+ * Puts the remote and local `workers_dev` in the same form, so that their parts can be compared.
+ *
+ * Both stay booleans unless one side sets the email part. Then both use the object form, and
+ * the email part is left out of the side that does not set it: a local email that the remote
+ * lacks shows as an addition, and a remote email that the deploy would reset shows as a removal.
+ *
+ * @param remoteConfig The normalized remote config (updated side-effectfully)
+ * @param localConfig The normalized local config, whose `workers_dev` is the resolved URL part (updated side-effectfully)
+ * @param localEmail The email part of the local `workers_dev`
+ */
+function alignWorkersDevForms(
+	remoteConfig: Config,
+	localConfig: Config,
+	localEmail: boolean | undefined
+): void {
+	const remoteEmail = getWorkersDevEmail(remoteConfig.workers_dev);
+	if (remoteEmail === undefined && localEmail === undefined) {
+		return;
+	}
+	const remoteUrl = getWorkersDevUrl(remoteConfig.workers_dev);
+	const localUrl = getWorkersDevUrl(localConfig.workers_dev);
+	remoteConfig.workers_dev = {
+		url: remoteUrl,
+		...(remoteEmail !== undefined && { email: remoteEmail }),
+	};
+	localConfig.workers_dev = {
+		url: localUrl,
+		...(localEmail !== undefined && { email: localEmail }),
 	};
 }
 

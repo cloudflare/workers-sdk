@@ -67,6 +67,34 @@ describe("constructWranglerConfig", () => {
 		});
 	});
 
+	it.for([
+		{ enabled: true, email_enabled: undefined, expected: true },
+		{ enabled: true, email_enabled: null, expected: true },
+		{
+			enabled: true,
+			email_enabled: true,
+			expected: { url: true, email: true },
+		},
+		{
+			enabled: false,
+			email_enabled: false,
+			expected: { url: false, email: false },
+		},
+		// The config can't express the address on with the URL off.
+		{ enabled: false, email_enabled: true, expected: false },
+	])(
+		"maps workers.dev $enabled with email_enabled $email_enabled",
+		({ enabled, email_enabled, expected }, { expect }) => {
+			const result = constructWranglerConfig(
+				makeWorkerConfig({
+					subdomain: { enabled, previews_enabled: false, email_enabled },
+				})
+			);
+
+			expect(result.workers_dev).toEqual(expected);
+		}
+	);
+
 	describe("routes", () => {
 		it("merges API routes and custom domains into a unified routes array", ({
 			expect,

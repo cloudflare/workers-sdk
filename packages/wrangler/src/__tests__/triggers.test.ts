@@ -67,6 +67,21 @@ describe("triggers deploy", () => {
 		`);
 	});
 
+	it("rejects the workers.dev email address when command-line routes turn the workers.dev URL off", async ({
+		expect,
+	}) => {
+		writeWranglerConfig({
+			name: "configured-worker",
+			workers_dev: { email: true },
+		});
+
+		await expect(
+			runWrangler("triggers deploy --dry-run --route example.com/*")
+		).rejects.toThrowErrorMatchingInlineSnapshot(
+			`[Error: "workers_dev.email" is true, but the workers.dev URL is off by default because this deployment has routes. The workers.dev email address needs the workers.dev URL: set "workers_dev.url" to true.]`
+		);
+	});
+
 	it("previews removing all cron schedules", async ({ expect }) => {
 		writeWranglerConfig({
 			name: "configured-worker",

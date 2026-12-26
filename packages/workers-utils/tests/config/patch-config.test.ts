@@ -1,5 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { experimental_patchConfig } from "@cloudflare/workers-utils/config";
+import * as TOML from "smol-toml";
 import dedent from "ts-dedent";
 import { describe, it } from "vitest";
 import { runInTempDir, writeWranglerConfig } from "../../src/test-helpers";
@@ -500,6 +501,46 @@ describe("experimental_patchConfig()", () => {
 			compatibility_flags: ["nodejs_compat"],
 			kv_namespaces: [{ binding: "KV", id: "namespace-id" }],
 			vars: { ENVIRONMENT: "production" },
+		});
+	});
+
+	it.for(["json", "toml"])(
+		"replaces a boolean with an object in %s configuration",
+		(configType, { expect }) => {
+			const path = `./wrangler.${configType}`;
+			writeWranglerConfig({ name: "test-name", workers_dev: true }, path);
+
+			const result = experimental_patchConfig(
+				path,
+				{ workers_dev: { url: true, email: true } },
+				false
+			);
+
+			const parsed =
+				configType === "toml" ? TOML.parse(result) : JSON.parse(result);
+			expect(parsed).toMatchObject({
+				name: "test-name",
+				workers_dev: { url: true, email: true },
+			});
+		}
+	);
+
+	it("replaces a boolean with an object in a named environment", ({
+		expect,
+	}) => {
+		writeWranglerConfig(
+			{ name: "test-name", env: { staging: { workers_dev: false } } },
+			"./wrangler.json"
+		);
+
+		const result = experimental_patchConfig(
+			"./wrangler.json",
+			{ env: { staging: { workers_dev: { url: false, email: false } } } },
+			false
+		);
+
+		expect(JSON.parse(result)).toMatchObject({
+			env: { staging: { workers_dev: { url: false, email: false } } },
 		});
 	});
 

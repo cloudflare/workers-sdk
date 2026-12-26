@@ -972,6 +972,30 @@ const DomainSchema = z.union([
 		}),
 ]);
 
+const WorkersDevSchema = z.union([
+	z.boolean(),
+	z
+		.strictObject({
+			url: z.boolean().optional(),
+			email: z.boolean().optional(),
+		})
+		.refine(
+			// Written out, not as `WorkersDev`: that type is not exported, and packages that
+			// derive types from this schema could not name it. The drift check compares them.
+			(
+				value
+			): value is
+				| { url?: true; email?: boolean }
+				| { url?: boolean; email?: false } =>
+				value.url !== false || value.email !== true,
+			{
+				path: ["email"],
+				message:
+					'"workersDev.email" can\'t be true when "workersDev.url" is false, because the workers.dev email address needs the workers.dev URL.',
+			}
+		),
+]);
+
 /**
  * Base Worker schema — the set of fields shared between the user-authored
  * Worker config and the Worker config in the build output.
@@ -991,7 +1015,7 @@ const BaseWorkerSchema = z.strictObject({
 	observability: ObservabilitySchema.optional(),
 	access: AccessSchema.optional(),
 	images: ImagesSchema.optional(),
-	workersDev: z.boolean().optional(),
+	workersDev: WorkersDevSchema.optional(),
 	previewUrls: z.boolean().optional(),
 	experimental: ExperimentalSchema.optional(),
 	unsafe: UnsafeSchema.optional(),
@@ -1043,6 +1067,44 @@ export const SettingsSchema = z.object({
 });
 
 export type ParsedSettings = z.output<typeof SettingsSchema>;
+
+/**
+ * Validate relationships between the fields of a Worker.
+ *
+ * The workers.dev email address needs the workers.dev URL. The URL defaults to
+ * off when the Worker has fetch triggers or `domains`, so `email` can only be
+ * on without `url` when the Worker has neither.
+ *
+ * This is not on the exported `WorkerConfigSchema`, because zod does not allow
+ * `.pick()`, `.omit()` or `.partial()` on an object schema with a refinement.
+ */
+function validateWorkerRelationships(
+	worker: Pick<
+		z.output<typeof BaseWorkerSchema>,
+		"workersDev" | "triggers" | "domains"
+	>,
+	ctx: z.RefinementCtx
+): void {
+	const { workersDev } = worker;
+	if (
+		typeof workersDev !== "object" ||
+		workersDev.email !== true ||
+		workersDev.url !== undefined
+	) {
+		return;
+	}
+	const hasFetchTriggers =
+		worker.triggers?.some((trigger) => trigger.type === "fetch") ?? false;
+	const hasDomains = (worker.domains?.length ?? 0) > 0;
+	if (hasFetchTriggers || hasDomains) {
+		ctx.addIssue({
+			code: "custom",
+			path: ["workersDev"],
+			message:
+				'"workersDev.email" is true, but "workersDev.url" defaults to false because the Worker has fetch triggers or "domains". Set "workersDev.url" to true, because the workers.dev email address needs the workers.dev URL.',
+		});
+	}
+}
 
 /** Validate relationships after resource definitions have been resolved to names. */
 function validateConfigRelationships(
@@ -1101,14 +1163,16 @@ function validateConfigRelationships(
 }
 
 /** Project-level placement hints do not apply to standalone Worker configs. */
-const CloudflareConfigWorkerSchema = z.strictObject(WorkerConfigSchema.shape, {
-	error: (issue): string | undefined =>
-		misplacedFieldError(
-			issue,
-			CloudflareConfigSchema.shape,
-			'at the top level of the config, outside "worker"'
-		),
-});
+const CloudflareConfigWorkerSchema = z
+	.strictObject(WorkerConfigSchema.shape, {
+		error: (issue): string | undefined =>
+			misplacedFieldError(
+				issue,
+				CloudflareConfigSchema.shape,
+				'at the top level of the config, outside "worker"'
+			),
+	})
+	.superRefine(validateWorkerRelationships);
 
 /** The resolved project configuration, including relationships between resources. */
 export const CloudflareConfigSchema = z
@@ -1222,20 +1286,22 @@ export type ParsedBuildOutputWorkerConfig = z.output<
  * Bidirectional drift check between {@link WorkerConfigSchema} and the
  * public {@link WorkerConfig} interface. The public `entrypoint` type accepts a
  * `WorkerModule` namespace, which the config loader replaces with its string
- * specifier before parsing. Excludes `env` and `exports`, which deliberately
- * differ:
+ * specifier before parsing. Excludes `env`, `exports`, and `workersDev`, which
+ * deliberately differ:
  *
  * - `env`: see the separate unidirectional drift check below.
  *
  * - `exports`: see the separate resolved-reference drift check below.
+ *
+ * - `workersDev`: see the separate drift check below.
  */
 type _ComparableInput = Omit<
 	z.input<typeof WorkerConfigSchema>,
-	"env" | "exports"
+	"env" | "exports" | "workersDev"
 >;
 type _ComparableWorkerConfig = Omit<
 	WorkerConfig,
-	"entrypoint" | "env" | "exports"
+	"entrypoint" | "env" | "exports" | "workersDev"
 > & { entrypoint?: string };
 type _AssertSchemaMatchesWorkerConfig = [
 	_ComparableInput extends _ComparableWorkerConfig ? true : false,
@@ -1246,6 +1312,32 @@ const _assertSchemaMatchesWorkerConfig: _AssertSchemaMatchesWorkerConfig = [
 	true,
 ];
 void _assertSchemaMatchesWorkerConfig;
+
+/**
+ * Drift checks between the schema and the public `workersDev` type. The schema
+ * input is broader, so that it can report `email` on with `url` off with a
+ * message that states the rule. The parsed output matches the public type.
+ */
+type _AssertSchemaWorkersDevMatchesWorkerConfig = [
+	WorkerConfig["workersDev"] extends z.input<
+		typeof WorkerConfigSchema
+	>["workersDev"]
+		? true
+		: false,
+	z.output<
+		typeof WorkerConfigSchema
+	>["workersDev"] extends WorkerConfig["workersDev"]
+		? true
+		: false,
+	WorkerConfig["workersDev"] extends z.output<
+		typeof WorkerConfigSchema
+	>["workersDev"]
+		? true
+		: false,
+];
+const _assertSchemaWorkersDevMatchesWorkerConfig: _AssertSchemaWorkersDevMatchesWorkerConfig =
+	[true, true, true];
+void _assertSchemaWorkersDevMatchesWorkerConfig;
 
 type _ResolvedBinding<TBinding> = TBinding extends {
 	type: "durable-object" | "worker" | "workflow";
