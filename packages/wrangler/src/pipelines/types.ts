@@ -102,6 +102,7 @@ export interface Stream {
 	worker_binding: {
 		enabled: boolean;
 	};
+	jurisdiction?: string;
 }
 
 export interface StreamListResponse extends CloudflareAPIResponse<Stream[]> {
@@ -175,6 +176,7 @@ export type Sink = {
 	} | null;
 	config: {
 		bucket: string;
+		jurisdiction?: string;
 		path?: string;
 		partitioning?: {
 			time_pattern: string;
@@ -214,6 +216,7 @@ export interface CreateSinkRequest {
 	};
 	config: {
 		bucket: string;
+		jurisdiction?: string;
 		path?: string;
 		partitioning?: {
 			time_pattern: string;
@@ -250,4 +253,5 @@ export interface CreateStreamRequest {
 	worker_binding: {
 		enabled: boolean;
 	};
+	jurisdiction?: string;
 }

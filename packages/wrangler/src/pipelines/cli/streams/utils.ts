@@ -76,6 +76,10 @@ export function displayStreamConfiguration(
 		Name: stream.name,
 	};
 
+	if (stream.jurisdiction && stream.jurisdiction !== "default") {
+		general.Jurisdiction = stream.jurisdiction;
+	}
+
 	if (includeTimestamps) {
 		general["Created At"] = new Date(stream.created_at).toLocaleString();
 		general["Modified At"] = new Date(stream.modified_at).toLocaleString();
