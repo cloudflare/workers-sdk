@@ -1,5 +1,4 @@
 import BROWSER_RENDERING_WORKER from "worker:browser-rendering/binding";
-import { kVoid } from "../../runtime";
 import {
 	buildRemoteProxyProps,
 	getEnvBindingsOfType,
@@ -7,6 +6,7 @@ import {
 	getUserBindingServiceName,
 	ProxyNodeBinding,
 	remoteProxyClientWorker,
+	SERVICE_INTERNAL_EPHEMERAL_DO_STORAGE,
 	WORKER_BINDING_SERVICE_LOOPBACK,
 } from "../shared";
 import type { Service } from "../../runtime";
@@ -95,7 +95,9 @@ export const BROWSER_RENDERING_PLUGIN: Plugin = {
 							uniqueKey: "miniflare-BrowserSession",
 						},
 					],
-					durableObjectStorage: { inMemory: kVoid },
+					durableObjectStorage: {
+						localDisk: SERVICE_INTERNAL_EPHEMERAL_DO_STORAGE,
+					},
 				},
 			});
 		}
