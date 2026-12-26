@@ -203,7 +203,7 @@ test(
 		let result = await vitestRun();
 		expect(await result.exitCode).toBe(1);
 		let expected = dedent`
-			Error: Using service bindings to the current worker requires \`poolOptions.workers.main\` to be set to your worker's entrypoint
+			Error: Using service bindings to the current Worker requires its entrypoint. Set \`main\` in \`cloudflareTest({ main: "./src/index.ts" })\` or in your Worker configuration.
 		`;
 		expect(result.stderr).toMatch(expected);
 
