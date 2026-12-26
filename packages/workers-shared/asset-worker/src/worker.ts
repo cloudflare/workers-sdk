@@ -8,7 +8,7 @@ import { normalizeConfiguration } from "./configuration";
 import { ExperimentAnalytics } from "./experiment-analytics";
 import { canFetch, handleRequest } from "./handler";
 import { handleError, submitMetrics } from "./utils/final-operations";
-import { getAssetWithMetadataFromKV } from "./utils/kv";
+import { AssetUnavailableError, getAssetWithMetadataFromKV } from "./utils/kv";
 import type {
 	AssetConfig,
 	ColoMetadata,
@@ -158,7 +158,7 @@ async function unstableGetByETagImpl(
 			span.addLogs({
 				error: `Requested asset ${eTag} exists in the asset manifest but not in the KV namespace.`,
 			});
-			throw new Error(
+			throw new AssetUnavailableError(
 				`Requested asset ${eTag} exists in the asset manifest but not in the KV namespace.`
 			);
 		}

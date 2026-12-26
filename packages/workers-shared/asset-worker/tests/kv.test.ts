@@ -1,5 +1,8 @@
 import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
-import { getAssetWithMetadataFromKV } from "../src/utils/kv";
+import {
+	AssetUnavailableError,
+	getAssetWithMetadataFromKV,
+} from "../src/utils/kv";
 import type { AssetMetadata } from "../src/utils/kv";
 import type { MockInstance } from "vitest";
 
@@ -48,9 +51,9 @@ describe("[Asset Worker] Fetching assets from KV", () => {
 		}) => {
 			spy.mockReturnValue(Promise.reject("Oeps! Something went wrong"));
 
-			await expect(() =>
-				getAssetWithMetadataFromKV(mockKVNamespace, "abcd")
-			).rejects.toThrow("KV GET abcd failed.");
+			const result = getAssetWithMetadataFromKV(mockKVNamespace, "abcd");
+			await expect(result).rejects.toThrow("KV GET abcd failed.");
+			await expect(result).rejects.toBeInstanceOf(AssetUnavailableError);
 		});
 
 		it("should retry three times by default if something went wrong while fetching the asset", async ({
@@ -109,6 +112,10 @@ describe("[Asset Worker] Fetching assets from KV", () => {
 			expect(asset?.value).toBeTruthy();
 			// Once for the initial call, once for the 404
 			expect(spy).toHaveBeenCalledTimes(2);
+			expect(spy).toHaveBeenLastCalledWith("abcd", {
+				type: "stream",
+				cacheTtl: 60,
+			});
 		});
 	});
 });

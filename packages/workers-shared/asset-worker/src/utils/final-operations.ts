@@ -1,4 +1,8 @@
-import { InternalServerErrorResponse } from "../../../utils/responses";
+import {
+	InternalServerErrorResponse,
+	ServiceUnavailableResponse,
+} from "../../../utils/responses";
+import { ASSET_MISS_CACHE_TTL_SECONDS, AssetUnavailableError } from "./kv";
 import type { PerformanceTimer } from "../../../utils/performance";
 import type { Analytics } from "../analytics";
 import type { Toucan } from "toucan-js";
@@ -9,7 +13,10 @@ export function handleError(
 	err: unknown
 ) {
 	try {
-		const response = new InternalServerErrorResponse(err as Error);
+		const response =
+			err instanceof AssetUnavailableError
+				? new ServiceUnavailableResponse(ASSET_MISS_CACHE_TTL_SECONDS)
+				: new InternalServerErrorResponse(err as Error);
 
 		// Log to Sentry if we can
 		if (sentry) {
