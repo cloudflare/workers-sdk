@@ -143,7 +143,8 @@ export const pagesDeploymentDeleteCommand = createCommand({
 		force: {
 			type: "boolean",
 			alias: "f",
-			description: "Delete even if the deployment has an active alias",
+			description:
+				"Delete even if the deployment has an active alias. Required in non-interactive mode.",
 			default: false,
 		},
 	},
@@ -174,6 +175,15 @@ export const pagesDeploymentDeleteCommand = createCommand({
 			);
 		}
 
+		if (!force && !isInteractive) {
+			throw new UserError(
+				"The --force flag is required to delete a deployment in non-interactive mode.",
+				{
+					telemetryMessage: "pages deployments delete force required",
+				}
+			);
+		}
+
 		const confirmed =
 			force ||
 			(await confirm(
@@ -182,6 +192,7 @@ export const pagesDeploymentDeleteCommand = createCommand({
 			));
 
 		if (!confirmed) {
+			logger.log("Not deleting.");
 			return;
 		}
 
