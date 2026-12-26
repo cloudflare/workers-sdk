@@ -11472,6 +11472,12 @@ describe("normalizeAndValidateConfig()", () => {
 						identity_provider_id: "idp_abc123",
 						service_account_id: "svcacct_abc123",
 					},
+					{
+						binding: "GRAPH",
+						provider: "azure",
+						tenant_id: "cc96b2d2-d808-4ff0-a6c0-cdeecde33a9c",
+						client_id: "0f5b2c1d-3e4a-4b6c-8d7e-9f0a1b2c3d4e",
+					},
 				];
 				const { config, diagnostics } = validate(bindings);
 
@@ -11484,7 +11490,7 @@ describe("normalizeAndValidateConfig()", () => {
 				const { diagnostics } = validate([
 					"not an object",
 					{ binding: "NO_PROVIDER" },
-					{ binding: "AZURE", provider: "azure" },
+					{ binding: "GITHUB", provider: "github" },
 					{
 						provider: "aws",
 						role_arn: "arn:aws:iam::123456789012:role/x",
@@ -11496,10 +11502,10 @@ describe("normalizeAndValidateConfig()", () => {
 				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
 					"Processing wrangler configuration:
 					  - "federated_credentials" bindings should be objects, but got "not an object"
-					  - "federated_credentials[1]" bindings must have a "provider" field: one of "aws", "gcp", "anthropic", "openai", but got {"binding":"NO_PROVIDER"}.
-					  - "federated_credentials[2]" bindings have an unsupported "provider" field "azure". Supported: "aws", "gcp", "anthropic", "openai".
+					  - "federated_credentials[1]" bindings must have a "provider" field: one of "aws", "gcp", "anthropic", "openai", "azure", but got {"binding":"NO_PROVIDER"}.
+					  - "federated_credentials[2]" bindings have an unsupported "provider" field "github". Supported: "aws", "gcp", "anthropic", "openai", "azure".
 					  - "federated_credentials[3]" bindings should have a string "binding" field but got {"provider":"aws","role_arn":"arn:aws:iam::123456789012:role/x","region":"us-east-1"}.
-					  - "federated_credentials[4]" bindings have an unsupported "provider" field "constructor". Supported: "aws", "gcp", "anthropic", "openai"."
+					  - "federated_credentials[4]" bindings have an unsupported "provider" field "constructor". Supported: "aws", "gcp", "anthropic", "openai", "azure"."
 				`);
 			});
 
@@ -11559,6 +11565,17 @@ describe("normalizeAndValidateConfig()", () => {
 						region: "us-east-1",
 						remote: "yes",
 					},
+					{
+						binding: "AZURE_MISSING",
+						provider: "azure",
+						tenant_id: "cc96b2d2-d808-4ff0-a6c0-cdeecde33a9c",
+					},
+					{
+						binding: "AZURE_BAD",
+						provider: "azure",
+						tenant_id: "cc96b2d2-d808-4ff0-a6c0-cdeecde33a9c",
+						client_id: 1,
+					},
 				]);
 
 				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
@@ -11572,7 +11589,9 @@ describe("normalizeAndValidateConfig()", () => {
 					  - "federated_credentials[4]" bindings that set "target_url" must also set "service_account", and can't set "scopes" or "subject", but got {"binding":"RUN_NO_SA","provider":"gcp","workload_identity_provider":"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare","target_url":"https://orders-1.us-central1.run.app"}.
 					  - "federated_credentials[5]" bindings that set "target_url" must also set "service_account", and can't set "scopes" or "subject", but got {"binding":"RUN_SCOPES","provider":"gcp","workload_identity_provider":"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare","service_account":"orders@my-project.iam.gserviceaccount.com","scopes":["https://www.googleapis.com/auth/cloud-platform"],"subject":"alerts@example.com","target_url":"https://orders-1.us-central1.run.app"}.
 					  - "federated_credentials[6]" bindings with provider "gcp" must have a string for "target_url" if one is set, but got {"binding":"RUN_BAD","provider":"gcp","workload_identity_provider":"projects/1/locations/global/workloadIdentityPools/workers/providers/cloudflare","service_account":"orders@my-project.iam.gserviceaccount.com","target_url":1}.
-					  - "federated_credentials[7]" should, optionally, have a boolean "remote" field but got {"binding":"STRING_REMOTE","provider":"aws","role_arn":"arn:aws:iam::123456789012:role/x","region":"us-east-1","remote":"yes"}."
+					  - "federated_credentials[7]" should, optionally, have a boolean "remote" field but got {"binding":"STRING_REMOTE","provider":"aws","role_arn":"arn:aws:iam::123456789012:role/x","region":"us-east-1","remote":"yes"}.
+					  - "federated_credentials[8]" bindings with provider "azure" must have a string "client_id" field, but got {"binding":"AZURE_MISSING","provider":"azure","tenant_id":"cc96b2d2-d808-4ff0-a6c0-cdeecde33a9c"}.
+					  - "federated_credentials[9]" bindings with provider "azure" must have a string "client_id" field, but got {"binding":"AZURE_BAD","provider":"azure","tenant_id":"cc96b2d2-d808-4ff0-a6c0-cdeecde33a9c","client_id":1}."
 				`);
 			});
 
@@ -11598,11 +11617,19 @@ describe("normalizeAndValidateConfig()", () => {
 						region: "eu-west-1",
 						service_account: "sa@my-project.iam.gserviceaccount.com",
 					},
+					{
+						binding: "AZURE_MIXED",
+						provider: "azure",
+						tenant_id: "cc96b2d2-d808-4ff0-a6c0-cdeecde33a9c",
+						client_id: "0f5b2c1d-3e4a-4b6c-8d7e-9f0a1b2c3d4e",
+						service_account_id: "svcacct_abc123",
+					},
 				]);
 
 				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
 					"Processing wrangler configuration:
-					  - "federated_credentials[0]" bindings with provider "aws" have unsupported fields: "service_account"."
+					  - "federated_credentials[0]" bindings with provider "aws" have unsupported fields: "service_account".
+					  - "federated_credentials[1]" bindings with provider "azure" have unsupported fields: "service_account_id"."
 				`);
 			});
 

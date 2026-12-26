@@ -936,6 +936,13 @@ function convertFederatedCredential(
 				identityProviderId: binding.identity_provider_id,
 				serviceAccountId: binding.service_account_id,
 			};
+		case "azure":
+			return {
+				...common,
+				provider: binding.provider,
+				tenantId: binding.tenant_id,
+				clientId: binding.client_id,
+			};
 	}
 }
 

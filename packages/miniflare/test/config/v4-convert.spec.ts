@@ -375,6 +375,11 @@ describe("convertV4MiniflareOptions", () => {
 					target_url: "https://orders-123.us-central1.run.app",
 					audience: "https://example.com/run",
 				},
+				GRAPH: {
+					provider: "azure",
+					tenant_id: "cc96b2d2-d808-4ff0-a6c0-cdeecde33a9c",
+					client_id: "0f5b2c1d-3e4a-4b6c-8d7e-9f0a1b2c3d4e",
+				},
 			},
 			workflows: {
 				WORKFLOW: {
@@ -447,6 +452,13 @@ describe("convertV4MiniflareOptions", () => {
 					serviceAccount: "orders@my-project.iam.gserviceaccount.com",
 					targetUrl: "https://orders-123.us-central1.run.app",
 					audience: "https://example.com/run",
+					dev: { remote: false },
+				},
+				GRAPH: {
+					type: "federated-credential",
+					provider: "azure",
+					tenantId: "cc96b2d2-d808-4ff0-a6c0-cdeecde33a9c",
+					clientId: "0f5b2c1d-3e4a-4b6c-8d7e-9f0a1b2c3d4e",
 					dev: { remote: false },
 				},
 				ASSETS: { type: "assets" },

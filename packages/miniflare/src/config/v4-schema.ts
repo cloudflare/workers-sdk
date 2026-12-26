@@ -86,6 +86,11 @@ const V4FederatedCredentialSchema = z
 			identity_provider_id: z.string(),
 			service_account_id: z.string(),
 		}),
+		z.object({
+			provider: z.literal("azure"),
+			tenant_id: z.string(),
+			client_id: z.string(),
+		}),
 	])
 	.and(
 		z.object({
@@ -910,6 +915,7 @@ export type V4FederatedCredential = (
 			identity_provider_id: string;
 			service_account_id: string;
 	  }
+	| { provider: "azure"; tenant_id: string; client_id: string }
 ) & { audience?: string } & V4RemoteBinding;
 export type V4WorkerOptionsShape = {
 	[key: string]: unknown;

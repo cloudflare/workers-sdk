@@ -69,6 +69,8 @@ function defaultAudience(binding: FederatedCredentialBinding): string {
 			return "https://api.anthropic.com";
 		case "openai":
 			return "https://api.openai.com/v1";
+		case "azure":
+			return "api://AzureADTokenExchange";
 	}
 }
 
@@ -106,6 +108,12 @@ function trustHints(
 			return [
 				`${heading} workload identity provider for the issuer with audience ${audience}; federation rule claims:`,
 				`  "sub": "${subject}", "execution": "deployed"`,
+			];
+		// Entra has no claim conditions for other issuers; the exact subject already excludes Previews and remote dev.
+		case "azure":
+			return [
+				`${heading} federated credential on app ${binding.client_id} in tenant ${binding.tenant_id}, with the issuer, audience ${audience} and exact subject:`,
+				`  ${subject}`,
 			];
 	}
 }
