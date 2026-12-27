@@ -6,7 +6,7 @@
 		"@angular/create": "22.3.2",
 		"@tanstack/cli": "0.72.16",
 		"astro": "5.18.2",
-		"create-analog": "3.2.0",
+		"create-analog": "3.2.1",
 		"create-astro": "5.3.3",
 		"create-docusaurus": "3.10.2",
 		"create-next-app": "16.5.3",
