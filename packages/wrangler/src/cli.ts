@@ -3,6 +3,7 @@
  * It also re-exports the public API of the package.
  */
 
+import "./build-diagnostics";
 import process from "node:process";
 import { FatalError, splitSqlQuery } from "@cloudflare/workers-utils";
 import { hideBin } from "yargs/helpers";
