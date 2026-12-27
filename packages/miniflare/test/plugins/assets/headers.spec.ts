@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { brotliCompressSync } from "node:zlib";
 import { Miniflare } from "miniflare";
 import { test } from "vitest";
 import { singleModuleManifest, useDispose, useTmp } from "../../test-shared";
@@ -159,3 +160,29 @@ test.for([
 		expect(res.headers.has("x-removed")).toBe(false);
 	}
 );
+
+// https://github.com/cloudflare/workers-sdk/issues/17879
+test("_headers Content-Encoding serves a precompressed asset without compressing it again", async ({
+	expect,
+}) => {
+	const original = "console.log('precompressed asset');\n".repeat(20);
+	const tmp = await useTmp();
+	await fs.writeFile(path.join(tmp, "script.js"), brotliCompressSync(original));
+	await fs.writeFile(
+		path.join(tmp, "_headers"),
+		["/*", "  Content-Encoding: br", "  Cache-Control: no-transform", ""].join(
+			"\n"
+		)
+	);
+
+	const mf = new Miniflare(makeOptions(tmp));
+	useDispose(mf);
+
+	// The response is decoded once, according to its single `Content-Encoding: br`
+	// header, so the body must be the original file.
+	const res = await mf.dispatchFetch("http://example.com/script.js", {
+		headers: { "Accept-Encoding": "br" },
+	});
+	expect(res.status).toBe(200);
+	expect(await res.text()).toBe(original);
+});
