@@ -118,16 +118,36 @@ function releaseHeldCalls() {
 	}
 }
 
+// `batch` (default): `database.batch([database.prepare(...)])`, whose
+// statement stub is only referenced by the call's arguments.
+// `fetch`: `ns.get(id).fetch(...)`, whose Durable Object stub is only
+// referenced by the call's target.
+const mode = process.argv[2] ?? "batch";
+
 const manifest = {
 	mainModule: "index.mjs",
 	modulesRoot: pkgRoot,
-	modules: { "index.mjs": { type: "esm", contents: "export default {}" } },
+	modules: {
+		"index.mjs": {
+			type: "esm",
+			contents: `export class Obj {
+				fetch() { return new Response("ok"); }
+			}
+			export default {}`,
+		},
+	},
 };
 
 function startBatch(db, registry) {
 	const stmt = db.prepare("SELECT 1 AS one");
 	registry.register(stmt, undefined);
 	return db.batch([stmt]);
+}
+
+function startFetch(ns, registry) {
+	const stub = ns.get(ns.idFromName("name"));
+	registry.register(stub, undefined);
+	return stub.fetch("http://placeholder/").then((res) => res.text());
 }
 
 const mf = new Miniflare({
@@ -137,20 +157,28 @@ const mf = new Miniflare({
 				name: "",
 				compatibilityDate: "2025-05-01",
 				manifest,
-				env: { DB: { type: "d1", id: "db" } },
+				env: {
+					DB: { type: "d1", id: "db" },
+					OBJECT: { type: "durable-object", worker: "", exportName: "Obj" },
+				},
+				exports: { Obj: { type: "durable-object", storage: "sqlite" } },
 			},
 		},
 	],
 });
 
 try {
-	const db = await mf.getD1Database("DB");
+	const db = mode === "batch" ? await mf.getD1Database("DB") : undefined;
+	const ns =
+		mode === "fetch" ? await mf.getDurableObjectNamespace("OBJECT") : undefined;
 
 	// Prime `batch` so the next call takes the async `CALL` path (no blocking
 	// synchronous round trip). Keep the primed statement alive so its own
 	// finalizer cannot fire mid-test and confuse the ordering.
-	const primed = db.prepare("SELECT 1 AS one");
-	await db.batch([primed]);
+	const primed = db?.prepare("SELECT 1 AS one");
+	if (db !== undefined) {
+		await db.batch([primed]);
+	}
 
 	// Track collection of the doomed statement with our own registry.
 	let collected = false;
@@ -162,23 +190,28 @@ try {
 	// The statement stub is referenced only by the call's argument array: with
 	// the bug, nothing keeps it alive once the call is serialized. (It is
 	// created in a function of its own so no enclosing scope can pin it.)
-	const batchPromise = startBatch(db, registry);
+	const callPromise =
+		mode === "batch" ? startBatch(db, registry) : startFetch(ns, registry);
 
 	// Attach the outcome handlers immediately: with the bug, the call can
 	// reject while we are still waiting below, and an unhandled rejection
 	// would kill this child before it can report.
-	let batchSucceeded = true;
-	let batchError;
-	const batchOutcome = batchPromise.then(
-		(results) => {
-			if (!Array.isArray(results) || results.length !== 1) {
-				batchSucceeded = false;
-				batchError = `unexpected batch result: ${JSON.stringify(results)}`;
+	let callSucceeded = true;
+	let callError;
+	const callOutcome = callPromise.then(
+		(result) => {
+			const expected =
+				mode === "batch"
+					? Array.isArray(result) && result.length === 1
+					: result === "ok";
+			if (!expected) {
+				callSucceeded = false;
+				callError = `unexpected result: ${JSON.stringify(result)}`;
 			}
 		},
 		(error) => {
-			batchSucceeded = false;
-			batchError = `${error}`;
+			callSucceeded = false;
+			callError = `${error}`;
 		}
 	);
 
@@ -197,14 +230,14 @@ try {
 	// finalizer ran; that `FREE` completing releases the held `CALL` above.
 	await sleep(500);
 	releaseHeldCalls();
-	await batchOutcome;
+	await callOutcome;
 
 	console.log(
 		`RESULT ${JSON.stringify({
 			collected,
 			freedWhileInFlight,
-			batchSucceeded,
-			batchError,
+			callSucceeded,
+			callError,
 		})}`
 	);
 } catch (error) {
