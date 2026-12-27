@@ -580,6 +580,11 @@ export interface WorkerConfig {
 		 * @default false
 		 */
 		crossVersionCache?: boolean;
+		/**
+		 * Worker-owned shared dictionary compression mode for cacheable Worker
+		 * requests.
+		 */
+		workersSharedDictionaryMode?: "disabled" | "passthrough" | "managed";
 	};
 
 	/**

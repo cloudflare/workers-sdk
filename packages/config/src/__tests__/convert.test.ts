@@ -193,6 +193,23 @@ describe("convertToWranglerConfig", () => {
 			).toEqual({ enabled: false, cross_version_cache: true });
 		});
 
+		it("maps workers shared dictionary mode to wrangler config", ({
+			expect,
+		}) => {
+			expect(
+				convertToWranglerConfig({
+					worker: {
+						...baseWorker,
+						cache: { enabled: true, workersSharedDictionaryMode: "managed" },
+					},
+					containers: [],
+				}).cache
+			).toEqual({
+				enabled: true,
+				workers_shared_dictionary_mode: "managed",
+			});
+		});
+
 		it("maps unsafe.metadata directly", ({ expect }) => {
 			const result = convertToWranglerConfig({
 				worker: {

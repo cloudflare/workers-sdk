@@ -8783,9 +8783,31 @@ const validateCache: ValidatorFn = (diagnostics, field, value) => {
 		) && isValid;
 
 	isValid =
+		validateOptionalProperty(
+			diagnostics,
+			field,
+			"workers_shared_dictionary_mode",
+			val.workers_shared_dictionary_mode,
+			"string"
+		) && isValid;
+
+	if (
+		typeof val.workers_shared_dictionary_mode === "string" &&
+		!["disabled", "passthrough", "managed"].includes(
+			val.workers_shared_dictionary_mode
+		)
+	) {
+		diagnostics.errors.push(
+			`"${field}.workers_shared_dictionary_mode" must be one of "disabled", "passthrough", or "managed" but got ${JSON.stringify(val.workers_shared_dictionary_mode)}.`
+		);
+		isValid = false;
+	}
+
+	isValid =
 		validateAdditionalProperties(diagnostics, field, Object.keys(val), [
 			"enabled",
 			"cross_version_cache",
+			"workers_shared_dictionary_mode",
 		]) && isValid;
 
 	return isValid;
