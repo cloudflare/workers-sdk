@@ -1,4 +1,4 @@
-import { bindings, defineConfig, exports } from "cf/config";
+import { bindings, defineConfig, exports, triggers } from "cf/config";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
 export default defineConfig({
@@ -28,6 +28,7 @@ export default defineConfig({
 					period: 60,
 				},
 			}),
+			QUEUE_PRODUCER: bindings.queue({ name: "reset-queue" }),
 			// Deliberately shares namespace "1" with RATE_LIMITER: two bindings
 			// pointing at the same namespace must share a single counter.
 			RATE_LIMITER_ALIAS: bindings.rateLimit({
@@ -38,6 +39,10 @@ export default defineConfig({
 				},
 			}),
 		},
+		triggers: [
+			// Long enough that a message is still queued when `reset()` runs
+			triggers.queue({ name: "reset-queue", maxBatchTimeout: 2 }),
+		],
 		exports: {
 			Counter: exports.durableObject({ storage: "legacy-kv" }),
 		},

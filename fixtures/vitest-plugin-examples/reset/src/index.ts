@@ -17,7 +17,12 @@ export class Counter extends DurableObject {
 	}
 }
 
-export default <ExportedHandler<Env>>{
+export default <ExportedHandler<Env, string>>{
+	async queue(batch, env) {
+		for (const message of batch.messages) {
+			await env.KV_NAMESPACE.put(`consumed:${message.body}`, "true");
+		}
+	},
 	fetch(request, env) {
 		const { pathname } = new URL(request.url);
 		const id = env.COUNTER.idFromName(pathname);
