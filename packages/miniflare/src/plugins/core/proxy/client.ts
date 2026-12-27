@@ -188,6 +188,30 @@ class ProxyClientBridge {
 	readonly #finalizeBatch: NativeTargetHeldValue[] = [];
 	#finalizeBatchTimeout?: ReturnType<typeof setTimeout>;
 
+	// Objects that async calls still awaiting a response must keep reachable.
+	// The serialised request refers to the stubs it names only by address, so
+	// without a strong reference here they could be garbage collected, and their
+	// addresses freed, before `workerd` has revived them from the request.
+	readonly #inFlight = new Set<object>();
+
+	/**
+	 * Keeps `refs` reachable until `promise` settles
+	 *
+	 * @param promise Response of an async call that names `refs`
+	 * @param refs Stubs the call names, such as its arguments and its target
+	 */
+	pinUntilSettled<T>(promise: Promise<T>, ...refs: unknown[]): Promise<T> {
+		// A unique holder per call, so concurrent calls sharing a ref don't unpin
+		// each other when the first settles
+		const holder = { refs };
+		this.#inFlight.add(holder);
+		const unpin = () => {
+			this.#inFlight.delete(holder);
+		};
+		promise.then(unpin, unpin);
+		return promise;
+	}
+
 	readonly sync = new SynchronousFetcher();
 
 	constructor(
@@ -294,7 +318,11 @@ class ProxyClientBridge {
 			address: target[kAddress],
 			version: this.#version,
 		};
-		this.#finalizationRegistry.register(proxy, held, this);
+		// Register the handler rather than the proxy. The proxy keeps its handler
+		// alive, but so do the handler's method functions and any call in flight
+		// on it, which may outlive the proxy itself. Freeing the target's address
+		// while one of those calls is still in flight would make it fail.
+		this.#finalizationRegistry.register(handler, held, this);
 		return proxy;
 	}
 
@@ -736,7 +764,7 @@ class ProxyStubHandler<T extends object>
 			stringified instanceof Promise || // (instanceof Promise if buffered `ReadableStream`/`Blob`s)
 			stringified.unbufferedStream !== undefined // (if at least one `ReadableStream` passed)
 		) {
-			return this.#asyncCall(key, stringified);
+			return this.#asyncCall(key, stringified, args);
 		} else {
 			const result = this.#syncCall(key, stringified.value, caller);
 			// See `isR2ObjectWriteHttpMetadata()` comment for why this special
@@ -771,7 +799,19 @@ class ProxyStubHandler<T extends object>
 		});
 		return this.#parseSyncResponse(syncRes, caller);
 	}
-	async #asyncCall(
+	#asyncCall(
+		key: string,
+		stringifiedAwaitable: Awaitable<StringifiedWithStream<ReadableStream>>,
+		args: unknown[]
+	): Promise<unknown> {
+		// The request names `args` only by address: keep them reachable until the
+		// call settles, so they aren't freed while it's in flight
+		return this.bridge.pinUntilSettled(
+			this.#dispatchAsyncCall(key, stringifiedAwaitable),
+			args
+		);
+	}
+	async #dispatchAsyncCall(
 		key: string,
 		stringifiedAwaitable: Awaitable<StringifiedWithStream<ReadableStream>>
 	): Promise<unknown> {
@@ -863,6 +903,11 @@ class ProxyStubHandler<T extends object>
 		request.headers.set(CoreHeaders.OP, ProxyOps.CALL);
 		request.headers.set(CoreHeaders.OP_TARGET, this.#stringifiedTarget);
 		request.headers.set(CoreHeaders.OP_KEY, "fetch");
-		return this.bridge.dispatchFetch(request);
+		// Keep this handler, and so its target, reachable until the call settles:
+		// nothing else references the stub when it's only used for this `fetch()`
+		return this.bridge.pinUntilSettled(
+			this.bridge.dispatchFetch(request),
+			this
+		);
 	}
 }
