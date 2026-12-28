@@ -4,7 +4,7 @@
 	"description": "Dependabot-managed versions used by Wrangler's framework starter tests; not installed in the workspace.",
 	"dependencies": {
 		"@angular/create": "22.3.2",
-		"@tanstack/cli": "0.72.16",
+		"@tanstack/cli": "0.73.7",
 		"astro": "5.18.2",
 		"create-analog": "3.2.1",
 		"create-astro": "5.3.3",
