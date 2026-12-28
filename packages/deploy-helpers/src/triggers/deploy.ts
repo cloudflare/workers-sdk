@@ -803,6 +803,14 @@ async function normalizeRemoteRoutes(
 /**
  * Builds the normalized local trigger configuration to compare with the remote.
  */
+/** Returns `workers_dev` for the trigger diff: an object only when the email part is set. */
+function workersDevTrigger(
+	url: boolean,
+	email: boolean | null | undefined
+): JsonLike {
+	return typeof email === "boolean" ? { url, email } : url;
+}
+
 function buildLocalTriggers(
 	config: Config,
 	routes: Route[],
@@ -818,7 +826,10 @@ function buildLocalTriggers(
 	);
 	const triggers: Record<string, JsonLike> = {
 		...remoteTriggers,
-		workers_dev,
+		workers_dev: workersDevTrigger(
+			workers_dev,
+			getWorkersDevEmail(config.workers_dev)
+		),
 		preview_urls,
 	};
 
@@ -876,7 +887,11 @@ async function fetchRemoteTriggers(
 						})
 					)
 				: [],
-			getWorkerSubdomain(config, accountId, workerName),
+			// The Worker resource (`getWorkerSubdomain`) does not return the email part.
+			fetchResult<WorkerSubdomain>(
+				config,
+				`/accounts/${accountId}/workers/scripts/${workerName}/subdomain`
+			),
 			fetchResult<{ schedules: { cron: string }[] }>(
 				config,
 				`/accounts/${accountId}/workers/scripts/${workerName}/schedules`
@@ -899,7 +914,10 @@ async function fetchRemoteTriggers(
 		),
 	]);
 	return {
-		workers_dev: subdomainStatus.enabled,
+		workers_dev: workersDevTrigger(
+			subdomainStatus.enabled,
+			subdomainStatus.email_enabled
+		),
 		preview_urls: subdomainStatus.previews_enabled,
 		routes: normalizedRoutes,
 		custom_domains: normalizedCustomDomains,
@@ -916,6 +934,16 @@ function displayTriggerDiff(
 ): void {
 	if (!remoteTriggers) {
 		return;
+	}
+
+	// When only one side has the email part, compare both sides as objects, so the diff shows the email
+	// part and not a change of the whole value.
+	if (typeof remoteTriggers.workers_dev !== typeof localTriggers.workers_dev) {
+		for (const triggers of [remoteTriggers, localTriggers]) {
+			if (typeof triggers.workers_dev === "boolean") {
+				triggers.workers_dev = { url: triggers.workers_dev };
+			}
+		}
 	}
 
 	const diff = diffJsonObjects(remoteTriggers, localTriggers);

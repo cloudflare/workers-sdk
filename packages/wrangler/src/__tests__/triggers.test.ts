@@ -173,11 +173,9 @@ describe("triggers deploy", () => {
 				http.get("*/workers/domains/records", () =>
 					HttpResponse.json(createFetchResult([]))
 				),
-				http.get("*/workers/workers/test-worker", () =>
+				http.get("*/workers/scripts/test-worker/subdomain", () =>
 					HttpResponse.json(
-						createFetchResult({
-							subdomain: { enabled: false, previews_enabled: false },
-						})
+						createFetchResult({ enabled: false, previews_enabled: false })
 					)
 				),
 				http.get("*/workers/scripts/test-worker/schedules", () =>

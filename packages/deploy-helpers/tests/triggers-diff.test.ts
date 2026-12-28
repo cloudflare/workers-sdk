@@ -10,6 +10,13 @@ const WORKER_URL = `/accounts/${ACCOUNT_ID}/workers/scripts/${WORKER_NAME}`;
 const NO_TRIGGER_CHANGES_MESSAGE =
 	"No changes detected to routes, custom domains, cron schedules, workers.dev, or Preview URLs.";
 
+const baseConfig = {
+	workers_dev: false,
+	preview_urls: false,
+	queues: { producers: [], consumers: [] },
+	workflows: [],
+};
+
 function customDomain(hostname = "example.com") {
 	return {
 		hostname,
@@ -24,6 +31,7 @@ describe("triggersDeploy showDiff", () => {
 	let remoteRoutes: Route[];
 	let remoteDomains: ReturnType<typeof customDomain>[];
 	let remoteCrons: string[];
+	let remoteEmail: boolean | null | undefined;
 	const log = vi.fn();
 	const warn = vi.fn();
 	const fetchResult = vi.fn();
@@ -35,6 +43,7 @@ describe("triggersDeploy showDiff", () => {
 		remoteRoutes = [];
 		remoteDomains = [];
 		remoteCrons = [];
+		remoteEmail = undefined;
 		updateSchedules.mockResolvedValue(undefined);
 		fetchResult.mockImplementation(
 			async (_config: Config, path: string, init?: RequestInit) => {
@@ -51,8 +60,12 @@ describe("triggersDeploy showDiff", () => {
 						subdomain: { enabled: false, previews_enabled: false },
 					};
 				}
-				if (path === `${WORKER_URL}/subdomain` && init?.method === "POST") {
-					return { enabled: false, previews_enabled: false };
+				if (path === `${WORKER_URL}/subdomain`) {
+					return {
+						enabled: false,
+						previews_enabled: false,
+						email_enabled: remoteEmail,
+					};
 				}
 				throw new Error(`Unexpected request: ${init?.method ?? "GET"} ${path}`);
 			}
@@ -73,12 +86,7 @@ describe("triggersDeploy showDiff", () => {
 
 	function deploy(overrides: Partial<TriggerProps> = {}) {
 		return triggersDeploy({
-			config: {
-				workers_dev: false,
-				preview_urls: false,
-				queues: { producers: [], consumers: [] },
-				workflows: [],
-			} as unknown as Config,
+			config: baseConfig as unknown as Config,
 			accountId: ACCOUNT_ID,
 			scriptName: WORKER_NAME,
 			routes: [],
@@ -122,6 +130,58 @@ describe("triggersDeploy showDiff", () => {
 		expect(fetchPagedListResult).not.toHaveBeenCalled();
 		expect(fetchListResult).not.toHaveBeenCalled();
 	});
+
+	it.for([
+		[
+			"set for the first time",
+			null,
+			{ url: false, email: false },
+			"+    email: false",
+		],
+		["changed", true, { url: false, email: false }, "+    email: false"],
+		["reset by a config without it", true, false, "-    email: true"],
+	] as const)(
+		"shows a workers.dev email setting that is %s",
+		async ([, remote, workers_dev, line], { expect }) => {
+			remoteEmail = remote;
+
+			await deploy({
+				config: { ...baseConfig, workers_dev } as unknown as Config,
+			});
+
+			expect(log).toHaveBeenCalledWith(expect.stringContaining(line));
+			expect(log).not.toHaveBeenCalledWith(NO_TRIGGER_CHANGES_MESSAGE);
+		}
+	);
+
+	it("shows a workers.dev URL change without an email part as a boolean", async ({
+		expect,
+	}) => {
+		await deploy({
+			config: { ...baseConfig, workers_dev: true } as unknown as Config,
+		});
+
+		expect(log).toHaveBeenCalledWith(
+			expect.stringContaining("+  workers_dev: true")
+		);
+	});
+
+	it.for([
+		["unset", null, false],
+		["not available to the account", undefined, { url: false }],
+		["the same", false, { url: false, email: false }],
+	] as const)(
+		"shows no change for a workers.dev email setting that is %s",
+		async ([, remote, workers_dev], { expect }) => {
+			remoteEmail = remote;
+
+			await deploy({
+				config: { ...baseConfig, workers_dev } as unknown as Config,
+			});
+
+			expect(log).toHaveBeenCalledWith(NO_TRIGGER_CHANGES_MESSAGE);
+		}
+	);
 
 	it.for([
 		"example.com/*",
