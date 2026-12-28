@@ -41,10 +41,13 @@ import {
 } from "../r2";
 import {
 	buildRemoteProxyProps,
+	getPersistPath,
 	getRouteHostname,
 	parseRoutes,
 	ProxyNodeBinding,
 	remoteProxyClientWorker,
+	SERVICE_EPHEMERAL_DO_STORAGE,
+	SERVICE_INTERNAL_EPHEMERAL_DO_STORAGE,
 	SERVICE_LOOPBACK,
 	WORKER_BINDING_SERVICE_LOOPBACK,
 } from "../shared";
@@ -640,7 +643,7 @@ export const CORE_PLUGIN: Plugin = {
 					classNamesEntries.length === 0
 						? undefined
 						: dev?.unsafeEphemeralDurableObjects
-							? { inMemory: kVoid }
+							? { localDisk: SERVICE_EPHEMERAL_DO_STORAGE }
 							: { localDisk: DURABLE_OBJECTS_STORAGE_SERVICE_NAME },
 				globalOutbound: { name: getOutboundInterceptorName(workerIndex) },
 				cacheApiOutbound: { name: getCacheServiceName(workerIndex) },
@@ -801,6 +804,11 @@ export interface GlobalServicesOptions {
 	 * worker name each one's spans are attributed to
 	 */
 	tracedServices: TracedServices;
+	/**
+	 * Temporary directory backing ephemeral Durable Objects for this runtime
+	 * generation. Defaults to a subdirectory under `tmpPath`.
+	 */
+	ephemeralDoStoragePath?: string;
 }
 function getFirstRouteHostname(
 	routes: string[] | undefined
@@ -822,6 +830,7 @@ export function getGlobalServices({
 	allWorkerOpts,
 	artifactsExplorerNamespaces,
 	tracedServices,
+	ephemeralDoStoragePath,
 }: GlobalServicesOptions): Service[] {
 	// Collect list of workers we could route to, then parse and sort all routes
 	const workerNames = [...allWorkerRoutes.keys()];
@@ -1006,7 +1015,28 @@ export function getGlobalServices({
 		name: CoreBindings.TEXT_FALLBACK_WORKER_NAME,
 		text: workerNames[0] ?? "",
 	});
+	const resolvedEphemeralDoStoragePath =
+		ephemeralDoStoragePath ??
+		getPersistPath("ephemeral-do", tmpPath, undefined);
+	const userEphemeralDoStoragePath = path
+		.join(resolvedEphemeralDoStoragePath, "user")
+		.replaceAll("\\", "/");
+	const internalEphemeralDoStoragePath = path
+		.join(resolvedEphemeralDoStoragePath, "internal")
+		.replaceAll("\\", "/");
+	mkdirSync(resolvedEphemeralDoStoragePath, { recursive: true, mode: 0o700 });
+	mkdirSync(userEphemeralDoStoragePath, { recursive: true, mode: 0o700 });
+	mkdirSync(internalEphemeralDoStoragePath, { recursive: true, mode: 0o700 });
+
 	const services: Service[] = [
+		{
+			name: SERVICE_EPHEMERAL_DO_STORAGE,
+			disk: { path: userEphemeralDoStoragePath, writable: true },
+		},
+		{
+			name: SERVICE_INTERNAL_EPHEMERAL_DO_STORAGE,
+			disk: { path: internalEphemeralDoStoragePath, writable: true },
+		},
 		{
 			name: SERVICE_LOOPBACK,
 			external: {
@@ -1034,7 +1064,11 @@ export function getGlobalServices({
 				durableObjectNamespaces: [
 					{
 						className: "ProxyServer",
-						uniqueKey: `${SERVICE_ENTRY}-ProxyServer`,
+						// Must be a valid directory name on Windows (no colons) because
+						// workerd creates a `<uniqueKey>` subdirectory under `localDisk`,
+						// and contains no hyphen so it cannot collide with a default
+						// `<worker>-<class>` user namespace key.
+						uniqueKey: "miniflare.ProxyServer",
 						// `ProxyServer` relies on a singleton object containing of "heap"
 						// mapping addresses to native references. If the singleton object
 						// were evicted, addresses would be invalidated. Therefore, we
@@ -1043,8 +1077,11 @@ export function getGlobalServices({
 						preventEviction: true,
 					},
 				],
-				// `ProxyServer` doesn't make use of Durable Object storage
-				durableObjectStorage: { inMemory: kVoid },
+				// `ProxyServer` doesn't use `ctx.storage`, but workerd requires
+				// `durableObjectStorage` for every non-`ephemeralLocal` namespace.
+				durableObjectStorage: {
+					localDisk: SERVICE_INTERNAL_EPHEMERAL_DO_STORAGE,
+				},
 				// Always use the entrypoints cache implementation for proxying. This
 				// means if the entrypoint disables caching, proxied cache operations
 				// will be no-ops. Note we always require at least one worker to be set.

@@ -1,4 +1,5 @@
 import assert from "node:assert";
+import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
@@ -8,6 +9,8 @@ import {
 	DURABLE_OBJECTS_PLUGIN_NAME,
 	kUnsafeEphemeralUniqueKey,
 	Miniflare,
+	SERVICE_EPHEMERAL_DO_STORAGE,
+	SERVICE_INTERNAL_EPHEMERAL_DO_STORAGE,
 } from "miniflare";
 import { describe, onTestFinished, test, vi } from "vitest";
 import {
@@ -1009,4 +1012,190 @@ test("Durable Object RPC calls complete when unblocked", async ({ expect }) => {
 			{ timeout: 5_000 }
 		),
 	]);
+});
+
+test("unsafeEphemeralDurableObjects uses ephemeral SQLite storage, resets on reload, and does not write to resourcePersistencePath", async ({
+	expect,
+}) => {
+	const tmp = await useTmp();
+	const opts = (): MiniflareOptions => ({
+		resourcePersistencePath: tmp,
+		workers: [
+			{
+				config: {
+					name: "worker",
+					compatibilityDate: "2025-05-01",
+					manifest: singleModuleManifest(`
+						export class SqlCounter {
+							constructor(state) {
+								this.sql = state.storage.sql;
+								this.sql.exec("CREATE TABLE IF NOT EXISTS counts (id INTEGER PRIMARY KEY, n INTEGER)");
+							}
+							fetch() {
+								const row = this.sql.exec("SELECT n FROM counts WHERE id = 1").toArray()[0];
+								const next = (row?.n ?? 0) + 1;
+								this.sql.exec(
+									"INSERT INTO counts (id, n) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET n = excluded.n",
+									next
+								);
+								return new Response(String(next));
+							}
+						}
+						export default {
+							fetch(request, env) {
+								const id = env.COUNTER.idFromName("singleton");
+								return env.COUNTER.get(id).fetch(request);
+							}
+						}
+					`),
+					env: {
+						COUNTER: {
+							type: "durable-object",
+							worker: "worker",
+							exportName: "SqlCounter",
+						},
+					},
+					exports: {
+						SqlCounter: { type: "durable-object", storage: "sqlite" },
+					},
+				},
+				dev: { unsafeEphemeralDurableObjects: true },
+			},
+		],
+	});
+
+	const mf = new Miniflare(opts());
+	useDispose(mf);
+
+	expect(await (await mf.dispatchFetch("http://localhost")).text()).toBe("1");
+	expect(await (await mf.dispatchFetch("http://localhost")).text()).toBe("2");
+
+	// State resets across `setOptions()` reloads
+	await mf.setOptions(opts());
+	expect(await (await mf.dispatchFetch("http://localhost")).text()).toBe("1");
+
+	// No Durable Object state is written to `resourcePersistencePath`
+	const persistedEntries = await fs.readdir(tmp);
+	expect(persistedEntries).not.toContain(DURABLE_OBJECTS_PLUGIN_NAME);
+});
+
+test("ephemeral Durable Object storage rotates directories on reload, cleans up previous generations, and emits no inMemory storage", async ({
+	expect,
+}) => {
+	const tmp = await useTmp();
+	const configFilePath = path.join(tmp, "workerd-config.json");
+	const originalEnv = process.env.MINIFLARE_WORKERD_CONFIG_DEBUG;
+	process.env.MINIFLARE_WORKERD_CONFIG_DEBUG = configFilePath;
+	onTestFinished(() => {
+		if (originalEnv === undefined) {
+			delete process.env.MINIFLARE_WORKERD_CONFIG_DEBUG;
+		} else {
+			process.env.MINIFLARE_WORKERD_CONFIG_DEBUG = originalEnv;
+		}
+	});
+
+	interface DebugService {
+		name?: string;
+		disk?: { path?: string };
+		worker?: {
+			durableObjectStorage?: { inMemory?: unknown; localDisk?: string };
+		};
+	}
+
+	const readConfig = async (): Promise<{ services: DebugService[] }> =>
+		JSON.parse(await fs.readFile(configFilePath, "utf8"));
+
+	const opts = (): MiniflareOptions => ({
+		workers: [
+			{
+				config: {
+					name: "worker",
+					compatibilityDate: "2025-05-01",
+					manifest: singleModuleManifest(COUNTER_SCRIPT()),
+					env: {
+						COUNTER: {
+							type: "durable-object",
+							worker: "worker",
+							exportName: "Counter",
+						},
+						QUEUE: {
+							type: "queue",
+							name: "test-queue",
+						},
+					},
+					exports: {
+						Counter: { type: "durable-object", storage: "sqlite" },
+					},
+				},
+				dev: { unsafeEphemeralDurableObjects: true },
+			},
+		],
+	});
+
+	const mf = new Miniflare(opts());
+	useDispose(mf);
+	await mf.ready;
+
+	const config1 = await readConfig();
+	const storageByService = new Map<string, string | undefined>();
+	for (const service of config1.services) {
+		if (service.worker?.durableObjectStorage !== undefined) {
+			// `kVoid` is a Symbol omitted by `JSON.stringify`, so `{ inMemory: kVoid }`
+			// serializes to `{}` with `localDisk === undefined`. Asserting a string
+			// `localDisk` on every service that configures `durableObjectStorage`
+			// catches any reversion to `inMemory`.
+			expect(service.worker.durableObjectStorage.localDisk).toEqual(
+				expect.any(String)
+			);
+			if (service.name !== undefined) {
+				storageByService.set(
+					service.name,
+					service.worker.durableObjectStorage.localDisk
+				);
+			}
+		}
+	}
+	expect(storageByService.get("core:entry")).toBe(
+		SERVICE_INTERNAL_EPHEMERAL_DO_STORAGE
+	);
+	expect(storageByService.get("queues:queue")).toBe(
+		SERVICE_INTERNAL_EPHEMERAL_DO_STORAGE
+	);
+	expect(storageByService.get("core:user:worker")).toBe(
+		SERVICE_EPHEMERAL_DO_STORAGE
+	);
+	const userDisk1 = config1.services.find(
+		(s) => s.name === SERVICE_EPHEMERAL_DO_STORAGE
+	)?.disk?.path;
+	const internalDisk1 = config1.services.find(
+		(s) => s.name === SERVICE_INTERNAL_EPHEMERAL_DO_STORAGE
+	)?.disk?.path;
+	assert(userDisk1 !== undefined && internalDisk1 !== undefined);
+	expect(userDisk1).not.toBe(internalDisk1);
+	const genDir1 = path.dirname(userDisk1);
+	expect(path.dirname(internalDisk1)).toBe(genDir1);
+	expect(existsSync(genDir1)).toBe(true);
+
+	await mf.setOptions(opts());
+
+	const config2 = await readConfig();
+	const userDisk2 = config2.services.find(
+		(s) => s.name === SERVICE_EPHEMERAL_DO_STORAGE
+	)?.disk?.path;
+	assert(userDisk2 !== undefined);
+	const genDir2 = path.dirname(userDisk2);
+	expect(genDir2).not.toBe(genDir1);
+	expect(existsSync(genDir2)).toBe(true);
+
+	// Previous generation directory is cleaned up after reload (allow enough
+	// time for `removeDir()`'s Windows EBUSY retry backoff)
+	await vi.waitFor(
+		() => {
+			expect(existsSync(genDir1)).toBe(false);
+		},
+		{ timeout: 5_000 }
+	);
+
+	await mf.dispose();
+	expect(existsSync(genDir2)).toBe(false);
 });

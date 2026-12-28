@@ -79,6 +79,7 @@ import {
 	SECRET_STORE_PLUGIN_NAME,
 	SERVICE_DEV_REGISTRY_PROXY,
 	SERVICE_ENTRY,
+	SERVICE_INTERNAL_EPHEMERAL_DO_STORAGE,
 	SOCKET_DEBUG_PORT,
 	SOCKET_DEV_REGISTRY,
 	SOCKET_ENTRY,
@@ -993,10 +994,15 @@ export class Miniflare {
 
 	#cfObject?: Record<string, any> = {};
 
-	// Path to temporary directory for use as scratch space/"in-memory" Durable
-	// Object storage. Note this may not exist, it's up to the consumers to
-	// create this if needed. Deleted on `dispose()`.
+	// Path to temporary directory for scratch space and non-persisted storage
+	// (including ephemeral Durable Objects). Deleted on `dispose()`.
 	readonly #tmpPath: string;
+	// Counter and active directory for ephemeral Durable Object storage. Each
+	// `workerd` reload gets a fresh subdirectory under `#tmpPath` so ephemeral
+	// Durable Object state resets across `setOptions()` reloads, and the
+	// previous directory is removed only after the previous `workerd` exits.
+	#ephemeralDoStorageGeneration = 0;
+	#ephemeralDoStoragePath?: string;
 
 	// Mutual exclusion lock for runtime operations (i.e. initialisation and
 	// updating config). This essentially puts initialisation and future updates
@@ -1133,9 +1139,8 @@ export class Miniflare {
 			this.#log
 		);
 
-		// Build path for temporary directory. We don't actually want to create this
-		// unless it's needed (i.e. we have Durable Objects enabled). This means we
-		// can't use `fs.mkdtemp()`, as that always creates the directory.
+		// Build path for the per-instance temporary directory (created lazily
+		// during config assembly and deleted on `dispose()`).
 		this.#tmpPath = path.join(
 			os.tmpdir(),
 			`miniflare-${crypto.randomBytes(16).toString("hex")}`
@@ -2249,7 +2254,8 @@ export class Miniflare {
 	async #assembleConfig(
 		loopbackHost: string,
 		loopbackPort: number,
-		reusePorts: boolean
+		reusePorts: boolean,
+		ephemeralDoStoragePath: string
 	): Promise<Config> {
 		const allPreviousWorkerOpts = this.#previousWorkerOpts;
 		const sharedOpts = this.#sharedOpts;
@@ -2691,7 +2697,10 @@ export class Miniflare {
 						},
 						WORKER_BINDING_SERVICE_LOOPBACK,
 					],
-					durableObjectStorage: { inMemory: kVoid },
+					durableObjectStorage:
+						externalObjects.length > 0
+							? { localDisk: SERVICE_INTERNAL_EPHEMERAL_DO_STORAGE }
+							: undefined,
 					// uniqueKey must match the target session's key for identical DO IDs.
 					durableObjectNamespaces:
 						externalObjects.map<Worker_DurableObjectNamespace>(
@@ -2781,6 +2790,7 @@ export class Miniflare {
 			allWorkerOpts,
 			artifactsExplorerNamespaces,
 			tracedServices: getTracedServices(allWorkerOpts),
+			ephemeralDoStoragePath,
 		});
 		for (const service of globalServices) {
 			// Global services should all have unique names
@@ -2935,111 +2945,149 @@ export class Miniflare {
 			maybeGetLocallyAccessibleHost(configuredHost) ??
 			getURLSafeHost(configuredHost);
 		const loopbackPort = await this.#getLoopbackPort();
-		const config = await this.#assembleConfig(
-			loopbackHost,
-			loopbackPort,
-			reusePorts
+		const previousEphemeralDoStoragePath = this.#ephemeralDoStoragePath;
+		const nextEphemeralDoStoragePath = getPersistPath(
+			path.join("ephemeral-do", String(++this.#ephemeralDoStorageGeneration)),
+			this.#tmpPath,
+			undefined
 		);
-		const containerSession = assignContainerSession(
-			config,
-			getContainerEngine(this.#sharedOpts.containerEngine).localDocker
-				.socketPath,
-			this.#containerSession
-		);
-		const configBuffer = serializeConfig(config);
+		let previousRuntimeStopped = false;
+		let config: Config;
+		let maybeSocketPorts: SocketPorts | undefined;
+		try {
+			config = await this.#assembleConfig(
+				loopbackHost,
+				loopbackPort,
+				reusePorts,
+				nextEphemeralDoStoragePath
+			);
+			const containerSession = assignContainerSession(
+				config,
+				getContainerEngine(this.#sharedOpts.containerEngine).localDocker
+					.socketPath,
+				this.#containerSession
+			);
+			const configBuffer = serializeConfig(config);
 
-		// Get all socket names we expect to get ports for
-		assert(config.sockets !== undefined);
-		const requiredSockets: SocketIdentifier[] = config.sockets.map(
-			({ name }) => {
-				assert(name !== undefined);
-				return name;
+			// Get all socket names we expect to get ports for
+			assert(config.sockets !== undefined);
+			const requiredSockets: SocketIdentifier[] = config.sockets.map(
+				({ name }) => {
+					assert(name !== undefined);
+					return name;
+				}
+			);
+			if (this.#sharedOpts.inspectorPort !== undefined) {
+				requiredSockets.push(kInspectorSocket);
 			}
-		);
-		if (this.#sharedOpts.inspectorPort !== undefined) {
-			requiredSockets.push(kInspectorSocket);
-		}
-		if (this.#devRegistry.isEnabled()) {
-			requiredSockets.push(SOCKET_DEBUG_PORT);
-			// SOCKET_DEV_REGISTRY is already in config.sockets (and therefore
-			// requiredSockets) when external services or queues are configured.
-			// Don't add it unconditionally — if neither exists, the socket isn't
-			// defined and waiting for it would hang.
-		}
+			if (this.#devRegistry.isEnabled()) {
+				requiredSockets.push(SOCKET_DEBUG_PORT);
+				// SOCKET_DEV_REGISTRY is already in config.sockets (and therefore
+				// requiredSockets) when external services or queues are configured.
+				// Don't add it unconditionally — if neither exists, the socket isn't
+				// defined and waiting for it would hang.
+			}
 
-		// Reload runtime
-		const entryAddress = this.#getSocketAddress(
-			SOCKET_ENTRY,
-			this.#previousSharedOpts?.port,
-			configuredHost,
-			this.#sharedOpts.port,
-			reusePorts
-		);
-		let runtimeInspectorAddress: string | undefined;
-		if (this.#sharedOpts.inspectorPort !== undefined) {
-			let runtimeInspectorPort = this.#sharedOpts.inspectorPort;
-			if (this.#maybeInspectorProxyController !== undefined) {
-				// if we have an inspector proxy let's use a
-				// random port for the actual runtime inspector
-				runtimeInspectorPort = 0;
-			}
-			runtimeInspectorAddress = this.#getSocketAddress(
-				kInspectorSocket,
-				this.#previousRuntimeInspectorPort,
-				// Use "127.0.0.1" explicitly instead of "localhost" to avoid
-				// DNS resolution issues. On systems where getaddrinfo("localhost")
-				// returns ::1 but IPv6 is disabled, workerd fails to bind the
-				// inspector socket and silently continues without emitting the
-				// listen-inspector event, causing waitForPorts() to hang.
-				// See https://github.com/cloudflare/workers-sdk/issues/14077
-				"127.0.0.1",
-				runtimeInspectorPort,
+			// Reload runtime
+			const entryAddress = this.#getSocketAddress(
+				SOCKET_ENTRY,
+				this.#previousSharedOpts?.port,
+				configuredHost,
+				this.#sharedOpts.port,
 				reusePorts
 			);
-			this.#previousRuntimeInspectorPort = runtimeInspectorPort;
-		}
-		const loopbackAddress = `${loopbackHost}:${loopbackPort}`;
-		if (containerSession.ended !== undefined) {
-			// Names include the session, so the ended session's resources can be
-			// removed while the next workerd starts.
-			this.#artifactsController.detachRuntime();
-			await runtime.dispose();
-			this.#endContainerSession(containerSession.ended);
-		}
-		// Switch sessions only once the old workerd has stopped, so that a
-		// failure above leaves the running process's session tracked.
-		this.#containerSession = containerSession.session;
-		const runtimeOpts: Abortable & RuntimeOptions = {
-			signal: this.#disposeController.signal,
-			entryAddress,
-			loopbackAddress,
-			requiredSockets,
-			inspectorAddress: runtimeInspectorAddress,
-			debugPortAddress: this.#devRegistry.isEnabled()
-				? "127.0.0.1:0"
-				: undefined,
-			verbose: this.#sharedOpts.verbose,
-			handleStructuredLogs: this.#sharedOpts.handleStructuredLogs,
-			onWorkerdCrashRestart: () => this.#handleWorkerdCrash(),
-			runtimeEnv: this.#sharedOpts.unsafeRuntimeEnv,
-		};
-		const maybeSocketPorts = await withPersistRootStartupLock(
-			this.#sharedOpts.unsafeEnableSharedStorage
-				? this.#sharedOpts.resourcePersistencePath
-				: undefined,
-			() => {
-				// The new workerd's Git sockets get new ports, and the old ones are
-				// released as it stops. Detach only once the old one is sure to stop:
-				// every other path that stops workerd detaches before it, too.
-				this.#artifactsController.detachRuntime();
-				return runtime.updateConfig(
-					configBuffer,
-					runtimeOpts,
-					this.#workerOpts.map((w) => w.config.name),
-					this.#disposeController.signal
+			let runtimeInspectorAddress: string | undefined;
+			if (this.#sharedOpts.inspectorPort !== undefined) {
+				let runtimeInspectorPort = this.#sharedOpts.inspectorPort;
+				if (this.#maybeInspectorProxyController !== undefined) {
+					// if we have an inspector proxy let's use a
+					// random port for the actual runtime inspector
+					runtimeInspectorPort = 0;
+				}
+				runtimeInspectorAddress = this.#getSocketAddress(
+					kInspectorSocket,
+					this.#previousRuntimeInspectorPort,
+					// Use "127.0.0.1" explicitly instead of "localhost" to avoid
+					// DNS resolution issues. On systems where getaddrinfo("localhost")
+					// returns ::1 but IPv6 is disabled, workerd fails to bind the
+					// inspector socket and silently continues without emitting the
+					// listen-inspector event, causing waitForPorts() to hang.
+					// See https://github.com/cloudflare/workers-sdk/issues/14077
+					"127.0.0.1",
+					runtimeInspectorPort,
+					reusePorts
 				);
+				this.#previousRuntimeInspectorPort = runtimeInspectorPort;
 			}
-		);
+			const loopbackAddress = `${loopbackHost}:${loopbackPort}`;
+			if (containerSession.ended !== undefined) {
+				// Names include the session, so the ended session's resources can be
+				// removed while the next workerd starts.
+				this.#artifactsController.detachRuntime();
+				await runtime.dispose();
+				previousRuntimeStopped = true;
+				this.#endContainerSession(containerSession.ended);
+			}
+			// Switch sessions only once the old workerd has stopped, so that a
+			// failure above leaves the running process's session tracked.
+			this.#containerSession = containerSession.session;
+			const runtimeOpts: Abortable & RuntimeOptions = {
+				signal: this.#disposeController.signal,
+				entryAddress,
+				loopbackAddress,
+				requiredSockets,
+				inspectorAddress: runtimeInspectorAddress,
+				debugPortAddress: this.#devRegistry.isEnabled()
+					? "127.0.0.1:0"
+					: undefined,
+				verbose: this.#sharedOpts.verbose,
+				handleStructuredLogs: this.#sharedOpts.handleStructuredLogs,
+				onWorkerdCrashRestart: () => this.#handleWorkerdCrash(),
+				runtimeEnv: this.#sharedOpts.unsafeRuntimeEnv,
+			};
+			maybeSocketPorts = await withPersistRootStartupLock(
+				this.#sharedOpts.unsafeEnableSharedStorage
+					? this.#sharedOpts.resourcePersistencePath
+					: undefined,
+				async () => {
+					// The new workerd's Git sockets get new ports, and the old ones are
+					// released as it stops. Detach only once the old one is sure to stop:
+					// every other path that stops workerd detaches before it, too.
+					this.#artifactsController.detachRuntime();
+					try {
+						return await runtime.updateConfig(
+							configBuffer,
+							runtimeOpts,
+							this.#workerOpts.map((w) => w.config.name),
+							this.#disposeController.signal
+						);
+					} finally {
+						// `updateConfig()` awaits `this.dispose()` as its first step, so
+						// the previous `workerd` process has exited before any error here.
+						previousRuntimeStopped = true;
+					}
+				}
+			);
+		} finally {
+			if (previousRuntimeStopped) {
+				this.#ephemeralDoStoragePath = nextEphemeralDoStoragePath;
+				if (previousEphemeralDoStoragePath !== undefined) {
+					// Clean up asynchronously so Windows `EBUSY` retries never stall
+					// `setOptions()`; `dispose()` and the exit hook still remove `#tmpPath`.
+					void removeDir(previousEphemeralDoStoragePath).catch((e) => {
+						this.#log.debug(
+							`Unable to remove previous ephemeral Durable Object directory: ${String(e)}`
+						);
+					});
+				}
+			} else {
+				void removeDir(nextEphemeralDoStoragePath).catch((e) => {
+					this.#log.debug(
+						`Unable to remove unused ephemeral Durable Object directory: ${String(e)}`
+					);
+				});
+			}
+		}
 		if (this.#disposeController.signal.aborted) {
 			return;
 		}

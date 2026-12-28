@@ -1,5 +1,4 @@
 import SCRIPT_QUEUE_BROKER_OBJECT from "worker:queues/broker";
-import { kVoid } from "../../runtime";
 import {
 	getQueueServiceName,
 	QueueBindings,
@@ -14,6 +13,7 @@ import {
 	objectEntryWorker,
 	ProxyNodeBinding,
 	SERVICE_DEV_REGISTRY_PROXY,
+	SERVICE_INTERNAL_EPHEMERAL_DO_STORAGE,
 	SERVICE_LOOPBACK,
 } from "../shared";
 import type { ParsedWorkerOptions } from "../../config/schema";
@@ -88,8 +88,10 @@ export const QUEUES_PLUGIN: Plugin = {
 						preventEviction: true,
 					},
 				],
-				// Miniflare's Queue broker is in-memory only at the moment
-				durableObjectStorage: { inMemory: kVoid },
+				// Miniflare's Queue broker is ephemeral and resets on reload
+				durableObjectStorage: {
+					localDisk: SERVICE_INTERNAL_EPHEMERAL_DO_STORAGE,
+				},
 				bindings: [
 					{
 						name: SharedBindings.MAYBE_SERVICE_LOOPBACK,

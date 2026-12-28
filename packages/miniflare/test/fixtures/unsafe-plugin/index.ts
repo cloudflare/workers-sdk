@@ -1,7 +1,7 @@
 import {
 	getMiniflareObjectBindings,
-	kVoid,
 	ProxyNodeBinding,
+	SERVICE_EPHEMERAL_DO_STORAGE,
 	SERVICE_LOOPBACK,
 	SharedBindings,
 } from "miniflare";
@@ -155,7 +155,7 @@ export const plugins = {
 							},
 						],
 						durableObjectStorage: {
-							inMemory: kVoid,
+							localDisk: SERVICE_EPHEMERAL_DO_STORAGE,
 						},
 						bindings: [
 							{
