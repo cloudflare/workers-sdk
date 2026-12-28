@@ -181,6 +181,7 @@ See https://developers.cloudflare.com/workers/platform/compatibility-dates for m
 			);
 		}
 	} else {
+		validateExternalWorkflowSettings(config, name, ["type"]);
 		if (
 			props.containers.source?.some(
 				(container) => !isDurableObjectContainerApp(container)

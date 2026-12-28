@@ -1227,6 +1227,75 @@ describe("versions upload", () => {
 		});
 	});
 
+	describe("Workflow type", () => {
+		const workflow = {
+			binding: "WORKFLOW",
+			name: "my-workflow",
+			class_name: "MyWorkflow",
+			type: "example",
+		};
+
+		test("should warn that the type of the Worker's own Workflow is not applied", async () => {
+			mockGetScript();
+			mockGetSettings();
+			mockUploadVersion(false, 0);
+			msw.use(
+				http.get("*/accounts/:accountId/workflows/:workflowName", () =>
+					HttpResponse.json(createFetchResult({ script_name: "test-name" }))
+				)
+			);
+			mockGetWorkerSubdomain({ enabled: true, previews_enabled: false });
+			writeWranglerConfig({
+				name: "test-name",
+				main: "./index.js",
+				workflows: [workflow],
+			});
+			fs.writeFileSync(
+				"index.js",
+				"import { WorkflowEntrypoint } from 'cloudflare:workers';\nexport default {};\nexport class MyWorkflow extends WorkflowEntrypoint {};"
+			);
+
+			await runWrangler("versions upload");
+
+			expect(std.out).toContain("Worker Version ID:");
+			expect(std.warn).toContain(
+				'Workflow "my-workflow" has "type" configured, which `wrangler versions upload` does not apply. To apply it, deploy this version and then run `wrangler triggers deploy`.'
+			);
+		});
+
+		test("should refuse only the type on a binding to another Worker's Workflow", async () => {
+			mockGetScript();
+			mockGetSettings();
+			const uploads = mockUploadVersion(false, 0);
+			mockGetWorkerSubdomain({ enabled: true, previews_enabled: false });
+			fs.writeFileSync("index.js", "export default {};");
+			const external = {
+				...workflow,
+				script_name: "another-script",
+				limits: { steps: 5000 },
+			};
+
+			writeWranglerConfig({
+				name: "test-name",
+				main: "./index.js",
+				workflows: [external],
+			});
+			await expect(runWrangler("versions upload")).rejects.toThrow(
+				'Workflow "my-workflow" has "type" configured but references external script "another-script". Configure type on the worker that defines the workflow.'
+			);
+			expect(uploads).toHaveLength(0);
+
+			writeWranglerConfig({
+				name: "test-name",
+				main: "./index.js",
+				workflows: [{ ...external, type: undefined }],
+			});
+			await runWrangler("versions upload");
+			expect(uploads).toHaveLength(1);
+			expect(std.warn).not.toContain('"type" configured');
+		});
+	});
+
 	describe("containers", () => {
 		beforeEach(() => {
 			mockGetScript();

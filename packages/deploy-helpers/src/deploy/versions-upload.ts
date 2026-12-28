@@ -41,6 +41,7 @@ import {
 import { ACTOR_BINDING_DEPENDS_ON_EXPORT_CODE } from "./helpers/error-codes";
 import { resolveExportsUploadPayload } from "./helpers/exports";
 import { helpIfErrorIsSizeOrScriptStartup } from "./helpers/friendly-validator-errors";
+import { isWorkflowDefinedInThisScript } from "./helpers/owned-workflows";
 import { collectPackageDependencies } from "./helpers/package-dependencies";
 import { parseBulkInputToObject } from "./helpers/parse-bulk-input";
 import { parseConfigPlacement } from "./helpers/placement";
@@ -144,6 +145,13 @@ async function uploadWorkerVersion(
 		config,
 		options.versionsUploadCommand
 	);
+	for (const workflow of config.workflows) {
+		if (workflow.type && isWorkflowDefinedInThisScript(workflow, name)) {
+			logger.warn(
+				`Workflow "${workflow.name}" has "type" configured, which \`${options.versionsUploadCommand}\` does not apply. To apply it, deploy this version and then run \`${options.triggersDeployCommand}\`.`
+			);
+		}
+	}
 
 	// any validation that DOES require API calls should go in preUploadApiChecks()
 	const { workerTag, tags, aborted } = await preUploadApiChecks(
