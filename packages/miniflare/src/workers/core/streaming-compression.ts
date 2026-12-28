@@ -20,8 +20,10 @@ const MAX_UNFLUSHED_BYTES = 1024 * 1024;
  * it compresses is held back until the encoder's buffer fills or the body
  * ends: https://github.com/cloudflare/workers-sdk/issues/6577
  *
- * This encoder flushes the first chunk at once, then at most every
- * `FLUSH_INTERVAL_MS`, flushing together the chunks written in between.
+ * This encoder flushes the first chunk at once. Chunks written within
+ * `FLUSH_INTERVAL_MS` of that flush are flushed together when the window
+ * ends, or sooner each time `MAX_UNFLUSHED_BYTES` have been written since the
+ * last flush.
  * Flushing after every chunk made large bodies many times slower to compress:
  * https://github.com/cloudflare/workers-sdk/issues/17889
  *
