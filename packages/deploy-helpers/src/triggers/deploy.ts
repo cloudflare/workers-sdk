@@ -138,6 +138,9 @@ export async function triggersDeploy(
 		const eventTriggers = config.triggers?.events;
 		const targets = [
 			...(wantWorkersDev ? ["workers.dev (enabled)"] : []),
+			...(getWorkersDevEmail(config.workers_dev)
+				? ["workers.dev email (enabled)"]
+				: []),
 			...routesOnly.map(renderRoute),
 			...customDomainsOnly.map(renderRoute),
 			...(crons === undefined

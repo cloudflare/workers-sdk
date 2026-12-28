@@ -117,6 +117,19 @@ describe("triggers deploy", () => {
 		}
 	);
 
+	it("previews the workers.dev email address", async ({ expect }) => {
+		writeWranglerConfig({
+			name: "configured-worker",
+			workers_dev: { url: true, email: true },
+		});
+
+		await runWrangler("triggers deploy --dry-run");
+
+		expect(std.out).toContain(
+			"  workers.dev (enabled)\n  workers.dev email (enabled)"
+		);
+	});
+
 	it("rejects external Workflow settings during a dry run", async ({
 		expect,
 	}) => {
