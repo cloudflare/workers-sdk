@@ -7,6 +7,7 @@ import {
 } from "@cloudflare/workers-utils/test-helpers";
 import { http, HttpResponse } from "msw";
 import { afterAll, beforeEach, describe, it, vi } from "vitest";
+import { readConfig } from "../../config";
 import { saveToConfigCache } from "../../config-cache";
 import { PAGES_CONFIG_CACHE_FILENAME } from "../../pages/constants";
 import { mockAccountId, mockApiToken } from "../helpers/mock-account-id";
@@ -301,6 +302,42 @@ function mockSupportingDashRequests(
 			{ once: true }
 		),
 		http.get(
+			`*/accounts/:accountId/pages/projects/EMPTY_PLACEMENT`,
+			({ params }) => {
+				expect(params.accountId).toEqual(expectedAccountId);
+
+				return HttpResponse.json(
+					makePagesProject({ placement: {} }, { placement: {} }),
+					{ status: 200 }
+				);
+			},
+			{ once: true }
+		),
+		http.get(
+			`*/accounts/:accountId/pages/projects/EMPTY_PLACEMENT_PREVIEW_ONLY`,
+			({ params }) => {
+				expect(params.accountId).toEqual(expectedAccountId);
+
+				return HttpResponse.json(
+					makePagesProject({ placement: {} }, { placement: { mode: "smart" } }),
+					{ status: 200 }
+				);
+			},
+			{ once: true }
+		),
+		http.get(
+			`*/accounts/:accountId/pages/projects/EMPTY_PLACEMENT_PRODUCTION_ONLY`,
+			({ params }) => {
+				expect(params.accountId).toEqual(expectedAccountId);
+
+				return HttpResponse.json(
+					makePagesProject({ placement: { mode: "smart" } }, { placement: {} }),
+					{ status: 200 }
+				);
+			},
+			{ once: true }
+		),
+		http.get(
 			`*/accounts/:accountId/pages/projects/:projectName`,
 			({ params }) => {
 				expect(params.accountId).toEqual(expectedAccountId);
@@ -347,6 +384,41 @@ describe("pages download config", () => {
 	});
 	afterAll(() => {
 		clearDialogs();
+	});
+
+	it("should not write a placement without a mode when the API returns an empty placement", async ({
+		expect,
+	}) => {
+		await runWrangler(`pages download config EMPTY_PLACEMENT`);
+
+		expect(await readFile("wrangler.toml", "utf8")).not.toContain("placement");
+		expect(() => readConfig({ config: "wrangler.toml" })).not.toThrow();
+	});
+
+	it("should not write a placement without a mode when only one environment has an empty placement", async ({
+		expect,
+	}) => {
+		await runWrangler(`pages download config EMPTY_PLACEMENT_PREVIEW_ONLY`);
+
+		expect(readConfig({ config: "wrangler.toml" }).placement).toEqual({
+			mode: "off",
+		});
+		expect(
+			readConfig({ config: "wrangler.toml", env: "production" }).placement
+		).toEqual({ mode: "smart" });
+	});
+
+	it("should turn placement off in the production environment when only production has an empty placement", async ({
+		expect,
+	}) => {
+		await runWrangler(`pages download config EMPTY_PLACEMENT_PRODUCTION_ONLY`);
+
+		expect(readConfig({ config: "wrangler.toml" }).placement).toEqual({
+			mode: "smart",
+		});
+		expect(
+			readConfig({ config: "wrangler.toml", env: "production" }).placement
+		).toEqual({ mode: "off" });
 	});
 
 	it("should download full config correctly", async ({ expect }) => {

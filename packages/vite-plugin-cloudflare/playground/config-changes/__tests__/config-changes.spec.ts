@@ -93,6 +93,84 @@ describe("config-changes", () => {
 	);
 
 	test.runIf(!isBuild)(
+		"keeps running when a Durable Object is added to the Worker config before its class",
+		async () => {
+			await waitForTextResponse('The value of MY_VAR is "one"');
+
+			await withConfigChange(
+				(content) =>
+					content
+						.replace(
+							"env: {",
+							'exports: { Counter: { type: "durable-object", storage: "sqlite" } },\n\t\tenv: {\n\t\t\tCOUNTER: bindings.durableObject({ worker: "worker", exportName: "Counter" }),'
+						)
+						.replace('bindings.text("one")', 'bindings.text("two")'),
+				async () => {
+					await waitForTextResponse('The value of MY_VAR is "two"');
+
+					const entryChange = await changeFileAndWaitForRestart(() =>
+						mockFileChange(path.join(__dirname, "../src/index.ts"), (content) =>
+							`import { DurableObject } from "cloudflare:workers";\n${content}`
+								.replace(
+									"return new Response(\n",
+									'return new Response(\n\t\t\t(await env.COUNTER.getByName("a").count()) +\n'
+								)
+								.concat(
+									'export class Counter extends DurableObject {\n\tcount() {\n\t\treturn "The count is 1. ";\n\t}\n}\n'
+								)
+						)
+					);
+
+					try {
+						await waitForTextResponse("The count is 1.");
+					} finally {
+						await changeFileAndWaitForRestart(() => entryChange.restore());
+					}
+				}
+			);
+		}
+	);
+
+	test.runIf(!isBuild)(
+		"keeps running when a Workflow is added to the Worker config before its class",
+		async () => {
+			await waitForTextResponse('The value of MY_VAR is "one"');
+
+			await withConfigChange(
+				(content) =>
+					content
+						.replace(
+							"env: {",
+							'exports: { Flow: { type: "workflow", name: "flow" } },\n\t\tenv: {\n\t\t\tFLOW: bindings.workflow({ name: "flow", worker: "worker", exportName: "Flow" }),'
+						)
+						.replace('bindings.text("one")', 'bindings.text("two")'),
+				async () => {
+					await waitForTextResponse('The value of MY_VAR is "two"');
+
+					const entryChange = await changeFileAndWaitForRestart(() =>
+						mockFileChange(path.join(__dirname, "../src/index.ts"), (content) =>
+							`import { WorkflowEntrypoint } from "cloudflare:workers";\n${content}`
+								.replace(
+									"return new Response(\n",
+									'const instance = await env.FLOW.create();\n\t\tlet status = await instance.status();\n\t\twhile (status.status !== "complete" && status.status !== "errored") {\n\t\t\tawait scheduler.wait(50);\n\t\t\tstatus = await instance.status();\n\t\t}\n\t\treturn new Response(\n\t\t\t(status.output ?? status.error.message) +\n'
+								)
+								.concat(
+									'export class Flow extends WorkflowEntrypoint {\n\tasync run() {\n\t\treturn "The Workflow ran. ";\n\t}\n}\n'
+								)
+						)
+					);
+
+					try {
+						await waitForTextResponse("The Workflow ran.");
+					} finally {
+						await changeFileAndWaitForRestart(() => entryChange.restore());
+					}
+				}
+			);
+		}
+	);
+
+	test.runIf(!isBuild)(
 		"reports and recovers from errors in updates to the Worker config",
 		async ({ expect }) => {
 			await waitForTextResponse('The value of MY_VAR is "one"');

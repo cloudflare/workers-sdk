@@ -426,7 +426,60 @@ describe("email routing commands", () => {
 
 			expect(std.out).toContain("rule-id-1");
 			expect(std.out).toContain("Catch-all rule:");
-			expect(std.out).toContain("wrangler email routing rules get catch-all");
+			expect(std.out).toContain("wrangler email routing rules get");
+		});
+
+		it("should print a catch-all follow-up command that includes the domain", async ({
+			expect,
+		}) => {
+			mockListRules([
+				{
+					id: "catch-all-id",
+					actions: [{ type: "forward", value: ["catchall@example.com"] }],
+					enabled: true,
+					matchers: [{ type: "all", field: "", value: "" }],
+					name: "catch-all",
+					tag: "catch-all-tag",
+					priority: 0,
+				},
+			]);
+
+			await runWrangler(
+				"email routing rules list example.com --zone-id zone-id-1"
+			);
+
+			// The printed command must be runnable as-is: `rules get` needs both
+			// the domain and the rule ID.
+			expect(std.out).toContain(
+				"wrangler email routing rules get example.com catch-all"
+			);
+		});
+
+		it("should keep the zone override in the catch-all follow-up command", async ({
+			expect,
+		}) => {
+			mockListRules([mockCatchAllRule]);
+
+			await runWrangler(
+				"email routing rules list example.com --zone-id zone-id-1"
+			);
+
+			expect(std.out).toContain(
+				"(use `wrangler email routing rules get example.com catch-all --zone-id zone-id-1` to view details)"
+			);
+		});
+
+		it("should not add a zone override to the catch-all follow-up command when none was given", async ({
+			expect,
+		}) => {
+			mockZoneLookup("example.com", "zone-id-1");
+			mockListRules([mockCatchAllRule]);
+
+			await runWrangler("email routing rules list example.com");
+
+			expect(std.out).toContain(
+				"(use `wrangler email routing rules get example.com catch-all` to view details)"
+			);
 		});
 	});
 
@@ -1233,6 +1286,16 @@ describe("email sending commands", () => {
 });
 
 // --- Mock API handlers: Email Routing ---
+
+const mockCatchAllRule = {
+	id: "catch-all-id",
+	actions: [{ type: "forward", value: ["catchall@example.com"] }],
+	enabled: true,
+	matchers: [{ type: "all", field: "", value: "" }],
+	name: "catch-all",
+	tag: "catch-all-tag",
+	priority: 0,
+};
 
 function mockListEmailRoutingZones(settings: (typeof mockSettings)[]) {
 	msw.use(

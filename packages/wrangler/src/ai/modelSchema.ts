@@ -1,3 +1,4 @@
+import { URLSearchParams } from "node:url";
 import { createCommand } from "../core/create-command";
 import { logger } from "../logger";
 import { requireAuth } from "../user";
@@ -19,12 +20,14 @@ export const aiModelsSchemaCommand = createCommand({
 		},
 	},
 	positionalArgs: ["model"],
-	async handler({ model }, { config, sdk }) {
+	async handler({ model }, { config, fetchResult }) {
 		const accountId = await requireAuth(config);
-		const schema = await sdk.ai.models.schema.get({
-			account_id: accountId,
-			model,
-		});
+		const schema = await fetchResult(
+			config,
+			`/accounts/${accountId}/ai/models/schema`,
+			{},
+			new URLSearchParams({ model })
+		);
 
 		logger.json(schema);
 	},

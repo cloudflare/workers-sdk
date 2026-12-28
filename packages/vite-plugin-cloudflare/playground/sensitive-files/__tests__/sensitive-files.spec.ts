@@ -1,6 +1,13 @@
 import { describe, test } from "vitest";
 import { getResponse, getTextResponse, isBuild } from "../../__test-utils__";
 
+test("loads a module shared by cloudflare.config.ts and the Worker", async ({
+	expect,
+}) => {
+	const response = await getTextResponse("/worker-name");
+	expect(response).toBe("worker-a");
+});
+
 describe.skipIf(isBuild)("denies access to sensitive files in dev", () => {
 	test("denies access to .env", async ({ expect }) => {
 		const response = await getResponse("/.env");
@@ -51,6 +58,13 @@ describe.skipIf(isBuild)("denies access to sensitive files in dev", () => {
 		expect,
 	}) => {
 		const response = await getResponse("/constants.ts");
+		expect(response.status()).toBe(403);
+	});
+
+	test("denies access to files imported by both cloudflare.config.ts and the Worker", async ({
+		expect,
+	}) => {
+		const response = await getResponse("/shared.ts");
 		expect(response.status()).toBe(403);
 	});
 

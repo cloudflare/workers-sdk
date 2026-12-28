@@ -1,0 +1,11 @@
+{
+	"extends": "@cloudflare/workers-tsconfig/tsconfig.json",
+	"include": ["*.mts"],
+	"compilerOptions": {
+		"module": "preserve",
+		"allowImportingTsExtensions": true,
+		"types": ["node"],
+		"erasableSyntaxOnly": true,
+		"verbatimModuleSyntax": true
+	}
+}

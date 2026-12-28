@@ -411,7 +411,12 @@ export function createDurableObjectWrapper(
 				exportName
 			)) as DurableObjectConstructor;
 
-			if (typeof ctor !== "function") {
+			// A class with no base class is a valid Durable Object, but another entrypoint isn't
+			if (
+				typeof ctor !== "function" ||
+				ctor.prototype instanceof WorkerEntrypoint ||
+				ctor.prototype instanceof WorkflowEntrypoint
+			) {
 				throw new TypeError(
 					`Expected "${exportName}" export of "${workerEntryPath}" to be a subclass of \`DurableObject\`.`
 				);
@@ -515,7 +520,10 @@ export function createWorkflowEntrypointWrapper(
 				exportName
 			)) as WorkflowEntrypointConstructor;
 			const userEnv = stripInternalEnv(this.env);
-			const instance = new ctor(this.ctx, userEnv);
+			// A Durable Object's constructor throws when given a Workflow's context
+			const instance =
+				!(ctor.prototype instanceof DurableObject) &&
+				new ctor(this.ctx, userEnv);
 
 			if (!(instance instanceof WorkflowEntrypoint)) {
 				throw new TypeError(

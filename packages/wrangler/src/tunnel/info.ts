@@ -16,13 +16,13 @@ export const tunnelInfoCommand = createCommand({
 		},
 	},
 	positionalArgs: ["tunnel"],
-	async handler(args, { config, logger, sdk }) {
+	async handler(args, { config, logger }) {
 		const accountId = await requireAuth(config);
-		const tunnelId = await resolveTunnelId(sdk, accountId, args.tunnel);
+		const tunnelId = await resolveTunnelId(config, accountId, args.tunnel);
 
 		logger.log(`Getting tunnel details for "${args.tunnel}"`);
 
-		const tunnel = await getTunnel(sdk, accountId, tunnelId);
+		const tunnel = await getTunnel(config, accountId, tunnelId);
 
 		logger.log(`\nTunnel Information:`);
 		logger.log(`  ID: ${tunnel.id}`);

@@ -78,16 +78,16 @@ export type MTlsCertificateResponse = {
 };
 
 class ApiError extends Error {
+	readonly url: string;
+	readonly init: RequestInit;
 	readonly status: number;
 	readonly statusText: string;
 	readonly text: Promise<string>;
 
-	constructor(
-		readonly url: string,
-		readonly init: RequestInit,
-		response: Response
-	) {
+	constructor(url: string, init: RequestInit, response: Response) {
 		super();
+		this.url = url;
+		this.init = init;
 		this.status = response.status;
 		this.statusText = response.statusText;
 		this.text = response.text();

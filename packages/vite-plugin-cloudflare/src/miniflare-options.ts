@@ -43,6 +43,7 @@ import {
 	VITE_PROXY_WORKER_NAME,
 } from "./constants";
 import { getInputInspectorPort } from "./debug";
+import { getInitialWorkerNameToExportTypesMap } from "./export-types";
 import { additionalModuleRE } from "./plugins/additional-modules";
 import { ENVIRONMENT_NAME_HEADER } from "./shared";
 import { checkForNpmUpdate } from "./update-check";
@@ -67,10 +68,7 @@ import type {
 	ContainerDevOptions,
 	ContainerDevPlan,
 } from "@cloudflare/containers-shared";
-import type {
-	RemoteBindingsLogger,
-	RemoteProxySessionData,
-} from "@cloudflare/remote-bindings";
+import type { RemoteBindingsLogger } from "@cloudflare/remote-bindings";
 import type { LoadedEnv } from "@cloudflare/workers-utils/local-env";
 import type {
 	MiniflareOptions,
@@ -246,12 +244,6 @@ function getAssetsOnlyManifest(
 		},
 	};
 }
-
-/** Existing remote proxy sessions keyed by Worker name. */
-const remoteProxySessionsDataMap = new Map<
-	string,
-	RemoteProxySessionData | null
->();
 
 function createRemoteBindingsLogger(logger: vite.Logger): RemoteBindingsLogger {
 	const write = (
@@ -550,8 +542,9 @@ export async function getDevMiniflareOptions(
 			? await Promise.all(
 					[...resolvedPluginConfig.environmentNameToWorkerMap].map(
 						async ([environmentName, worker]) => {
-							const preExistingRemoteProxySession =
-								remoteProxySessionsDataMap.get(worker.config.name);
+							const preExistingRemoteProxySession = ctx.remoteProxySessions.get(
+								worker.config.name
+							);
 							const settings = resolvedPluginConfig.settings;
 
 							const remoteProxySessionData =
@@ -584,7 +577,7 @@ export async function getDevMiniflareOptions(
 										);
 
 							if (remoteProxySessionData) {
-								remoteProxySessionsDataMap.set(
+								ctx.remoteProxySessions.set(
 									worker.config.name,
 									remoteProxySessionData
 								);
@@ -596,10 +589,13 @@ export async function getDevMiniflareOptions(
 								`export default createWorkerEntrypointWrapper("default");`,
 							];
 
-							const exportTypes = ctx.workerNameToExportTypesMap.get(
-								worker.config.name
-							);
-							assert(exportTypes, `Expected exportTypes to be defined`);
+							// The types kept from before a restart can lack an export that was just added to the config, and `workerd` doesn't start without it.
+							const exportTypes = {
+								...ctx.workerNameToExportTypesMap.get(worker.config.name),
+								...getInitialWorkerNameToExportTypesMap(
+									resolvedPluginConfig
+								).get(worker.config.name),
+							};
 
 							for (const [name, type] of Object.entries(exportTypes)) {
 								wrappers.push(
@@ -896,7 +892,7 @@ export async function getPreviewMiniflareOptions(
 	const workers: WorkerOptions[] = await Promise.all(
 		resolvedPluginConfig.workers.map(async (previewWorker) => {
 			const workerConfig = previewWorker.config;
-			const preExistingRemoteProxySessionData = remoteProxySessionsDataMap.get(
+			const preExistingRemoteProxySessionData = ctx.remoteProxySessions.get(
 				workerConfig.name
 			);
 			const remoteProxySessionData = !resolvedPluginConfig.remoteBindings
@@ -927,10 +923,7 @@ export async function getPreviewMiniflareOptions(
 					);
 
 			if (remoteProxySessionData) {
-				remoteProxySessionsDataMap.set(
-					workerConfig.name,
-					remoteProxySessionData
-				);
+				ctx.remoteProxySessions.set(workerConfig.name, remoteProxySessionData);
 			}
 
 			const { manifest: _manifest, assets, exports, ...config } = workerConfig;

@@ -1,16 +1,15 @@
+import { URLSearchParams } from "node:url";
 import {
-	APIError as WorkersAPIError,
+	APIError,
 	resolveNamedTunnel as resolveNamedTunnelWithCredentials,
 	UserError,
 } from "@cloudflare/workers-utils";
-import { Cloudflare as CloudflareSDK } from "cloudflare";
 import { version as wranglerVersion } from "../../package.json";
+import { fetchResult } from "../cfetch";
 import { logger } from "../logger";
 import { requireApiToken, requireAuth } from "../user";
+import type { ComplianceConfig } from "@cloudflare/workers-utils";
 import type { Config } from "@cloudflare/workers-utils/config";
-import type Cloudflare from "cloudflare";
-import type { CloudflareTunnel } from "cloudflare/resources/shared";
-import type { CloudflaredCreateResponse } from "cloudflare/resources/zero-trust/tunnels/cloudflared";
 
 /**
  * Error message for tunnel permission issues when using OAuth login.
@@ -34,26 +33,8 @@ Then run your tunnel command again.
 `.trim();
 
 /**
- * Check if an error is a tunnel permission/authentication error
- */
-function isTunnelPermissionError(error: unknown): boolean {
-	if (
-		error instanceof CloudflareSDK.APIError ||
-		error instanceof WorkersAPIError
-	) {
-		// 403 Forbidden or 401 Unauthorized typically indicate permission issues
-		if (error.status === 403 || error.status === 401) {
-			return true;
-		}
-	}
-	return false;
-}
-
-/**
- * Wrap a tunnel API call with error handling.
- * - Permission errors get a helpful message about API token setup.
- * - Other Cloudflare API errors are wrapped as UserError to prevent Sentry spam,
- *   since these are typically user-facing issues (bad input, missing resources, etc.).
+ * Show API token guidance for permission errors and preserve API diagnostics
+ * for other user-facing tunnel failures without reporting them to Sentry.
  */
 async function withTunnelErrorHandling<T>(
 	operation: () => Promise<T>
@@ -61,116 +42,110 @@ async function withTunnelErrorHandling<T>(
 	try {
 		return await operation();
 	} catch (error) {
-		if (isTunnelPermissionError(error)) {
-			throw new UserError(TUNNEL_PERMISSION_ERROR_MESSAGE, {
-				telemetryMessage: "tunnel api permission error",
-			});
-		}
-		if (error instanceof CloudflareSDK.APIError) {
-			throw new UserError(error.message, {
-				cause: error,
-				telemetryMessage: "tunnel api error",
-			});
+		if (error instanceof APIError) {
+			if (error.status === 403 || error.status === 401) {
+				throw new UserError(TUNNEL_PERMISSION_ERROR_MESSAGE, {
+					telemetryMessage: "tunnel api permission error",
+				});
+			}
+			error.preventReport();
 		}
 		throw error;
 	}
 }
 
-/**
- * Re-export the SDK tunnel type for use by commands.
- */
-export type { CloudflareTunnel };
+/** Tunnel details used by the CLI. */
+export interface CloudflareTunnel {
+	id?: string;
+	name?: string;
+	status?: string;
+	tun_type?: string;
+	created_at?: string;
+	conns_active_at?: string | null;
+}
 
-/**
- * Create a new tunnel
- */
+/** Create a new tunnel. */
 export async function createTunnel(
-	sdk: Cloudflare,
+	complianceConfig: ComplianceConfig,
 	accountId: string,
 	name: string
 ): Promise<CloudflareTunnel> {
-	return withTunnelErrorHandling(async () => {
-		const response = (await sdk.zeroTrust.tunnels.cloudflared.create({
-			account_id: accountId,
-			name,
-			config_src: "cloudflare",
-		})) as CloudflaredCreateResponse;
-
-		// Handle both standard tunnel and WARP connector responses
-		return normalizeTunnelResponse(response);
-	});
+	return withTunnelErrorHandling(() =>
+		fetchResult(complianceConfig, `/accounts/${accountId}/cfd_tunnel`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ name, config_src: "cloudflare" }),
+		})
+	);
 }
 
-/**
- * Get a specific tunnel
- */
+/** Get a tunnel by ID. */
 export async function getTunnel(
-	sdk: Cloudflare,
+	complianceConfig: ComplianceConfig,
 	accountId: string,
 	tunnelId: string
 ): Promise<CloudflareTunnel> {
-	return withTunnelErrorHandling(async () => {
-		const response = await sdk.zeroTrust.tunnels.cloudflared.get(tunnelId, {
-			account_id: accountId,
-		});
-
-		return normalizeTunnelResponse(response);
-	});
+	return withTunnelErrorHandling(() =>
+		fetchResult(
+			complianceConfig,
+			`/accounts/${accountId}/cfd_tunnel/${encodeURIComponent(tunnelId)}`
+		)
+	);
 }
 
-/**
- * List all tunnels
- */
+/** List tunnels, optionally applying API filters. */
 export async function listTunnels(
-	sdk: Cloudflare,
-	accountId: string
+	complianceConfig: ComplianceConfig,
+	accountId: string,
+	queryParams?: URLSearchParams
 ): Promise<CloudflareTunnel[]> {
 	return withTunnelErrorHandling(async () => {
+		const params = new URLSearchParams(queryParams);
 		const tunnels: CloudflareTunnel[] = [];
-		for await (const tunnel of sdk.zeroTrust.tunnels.cloudflared.list({
-			account_id: accountId,
-		})) {
-			tunnels.push(normalizeTunnelResponse(tunnel));
+		for (let page = 1; ; page++) {
+			params.set("page", String(page));
+			const results = await fetchResult<CloudflareTunnel[] | null>(
+				complianceConfig,
+				`/accounts/${accountId}/cfd_tunnel`,
+				{},
+				params
+			);
+			// The API's total_count can include tunnels excluded by the filters.
+			if (!results?.length) {
+				return tunnels;
+			}
+			tunnels.push(...results);
 		}
-
-		return tunnels;
 	});
 }
 
-/**
- * Delete a tunnel
- */
+/** Delete a tunnel by ID. */
 export async function deleteTunnel(
-	sdk: Cloudflare,
+	complianceConfig: ComplianceConfig,
 	accountId: string,
 	tunnelId: string
 ): Promise<void> {
-	return withTunnelErrorHandling(async () => {
-		await sdk.zeroTrust.tunnels.cloudflared.delete(tunnelId, {
-			account_id: accountId,
-		});
-	});
+	await withTunnelErrorHandling(() =>
+		fetchResult(
+			complianceConfig,
+			`/accounts/${accountId}/cfd_tunnel/${encodeURIComponent(tunnelId)}`,
+			{ method: "DELETE" }
+		)
+	);
 }
 
-/**
- * Get tunnel token for running cloudflared
- */
+/** Get the token for running cloudflared. */
 export async function getTunnelToken(
-	sdk: Cloudflare,
+	complianceConfig: ComplianceConfig,
 	accountId: string,
 	tunnelId: string
 ): Promise<string> {
-	return withTunnelErrorHandling(async () => {
-		const response = await sdk.zeroTrust.tunnels.cloudflared.token.get(
-			tunnelId,
-			{
-				account_id: accountId,
-			}
-		);
-
-		// The SDK types declare this as string
-		return String(response);
-	});
+	return withTunnelErrorHandling(() =>
+		fetchResult(
+			complianceConfig,
+			`/accounts/${accountId}/cfd_tunnel/${encodeURIComponent(tunnelId)}/token`
+		)
+	);
 }
 
 /**
@@ -206,15 +181,6 @@ export async function resolveNamedTunnel(
 }
 
 /**
- * Normalize tunnel response from SDK to consistent format.
- * The SDK returns a union type (CloudflareTunnel | TunnelWARPConnectorTunnel)
- * but both share the same shape — cast to CloudflareTunnel.
- */
-function normalizeTunnelResponse(response: unknown): CloudflareTunnel {
-	return response as CloudflareTunnel;
-}
-
-/**
  * Tunnel ID regex pattern.
  * Accepts any UUID format (not restricted to v4) since tunnel IDs
  * are not guaranteed to be strictly UUID v4.
@@ -238,7 +204,7 @@ function isTunnelId(input: string): boolean {
  * This matches cloudflared's behavior in findID().
  */
 export async function resolveTunnelId(
-	sdk: Cloudflare,
+	complianceConfig: ComplianceConfig,
 	accountId: string,
 	input: string
 ): Promise<string> {
@@ -247,18 +213,11 @@ export async function resolveTunnelId(
 		return input;
 	}
 
-	// Look up tunnel by name using the SDK list filter.
-	const tunnels = await withTunnelErrorHandling(async () => {
-		const results: CloudflareTunnel[] = [];
-		for await (const tunnel of sdk.zeroTrust.tunnels.cloudflared.list({
-			account_id: accountId,
-			name: input,
-			is_deleted: false,
-		})) {
-			results.push(normalizeTunnelResponse(tunnel));
-		}
-		return results;
-	});
+	const tunnels = await listTunnels(
+		complianceConfig,
+		accountId,
+		new URLSearchParams({ name: input, is_deleted: "false" })
+	);
 
 	if (tunnels.length === 0) {
 		throw new UserError(

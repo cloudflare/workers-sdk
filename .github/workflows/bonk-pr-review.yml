@@ -67,7 +67,6 @@ jobs:
           variant: "high"
           forks: "false"
           permissions: write
-          opencode_dev: true
-          opencode_version: "latest"
+          opencode_version: "1.19.6"
           token_permissions: "NO_PUSH"
           prompt: ${{ steps.prompt.outputs.value }}

@@ -1,9 +1,16 @@
+import type { ConfigurationResults } from "../frameworks/framework-class";
+
 export type MigrationBundler = "vite" | "wrangler";
 
 export interface WranglerConfigMigrationOptions {
 	dryRun?: boolean;
 	/** Whether to migrate even if the Git worktree is not clean */
 	force?: boolean;
+	/** The settings that the framework's setup returned, for the migrated config to take on */
+	frameworkSettings?: Pick<
+		ConfigurationResults,
+		"entrypoint" | "compatibilityFlags" | "assets" | "followUps"
+	>;
 }
 
 export interface BundlerMigrationOptions {

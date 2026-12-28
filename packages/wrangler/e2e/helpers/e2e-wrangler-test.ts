@@ -1,8 +1,10 @@
 import assert from "node:assert";
 import crypto from "node:crypto";
 import { cp } from "node:fs/promises";
+import { fetchResultBase } from "@cloudflare/workers-utils";
 import { fetch } from "undici";
 import { onTestFinished } from "vitest";
+import { logger } from "../../src/logger";
 import { E2E_ACCOUNT_WORKERS_DEV_DOMAIN } from "./account-id";
 import {
 	generateLeafCertificate,
@@ -450,25 +452,26 @@ export class WranglerE2ETestHelper {
 
 	/** Create a ZeroTrust tunnel and clean it up during tear-down. */
 	async tunnel(): Promise<string> {
-		const Cloudflare = (await import("cloudflare")).default;
-
 		const name = generateResourceName("tunnel");
 		const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
-		if (!accountId) {
-			throw new Error("CLOUDFLARE_ACCOUNT_ID environment variable is required");
-		}
-
-		// Create Cloudflare client directly
-		const client = new Cloudflare({
-			apiToken: process.env.CLOUDFLARE_API_TOKEN,
-		});
-
-		// Create tunnel via Cloudflare SDK
-		const tunnel = await client.zeroTrust.tunnels.cloudflared.create({
-			account_id: accountId,
-			name,
-			config_src: "cloudflare",
-		});
+		const apiToken = process.env.CLOUDFLARE_API_TOKEN;
+		assert(accountId, "CLOUDFLARE_ACCOUNT_ID environment variable is required");
+		assert(apiToken, "CLOUDFLARE_API_TOKEN environment variable is required");
+		const resource = `/accounts/${accountId}/cfd_tunnel`;
+		const tunnel = await fetchResultBase<{ id?: string }>(
+			{},
+			resource,
+			{
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ name, config_src: "cloudflare" }),
+			},
+			"wrangler-e2e",
+			logger,
+			undefined,
+			undefined,
+			{ apiToken }
+		);
 
 		if (!tunnel.id) {
 			throw new Error("Failed to create tunnel: tunnel ID is undefined");
@@ -478,9 +481,16 @@ export class WranglerE2ETestHelper {
 
 		this.onTeardown(async () => {
 			try {
-				await client.zeroTrust.tunnels.cloudflared.delete(tunnelId, {
-					account_id: accountId,
-				});
+				await fetchResultBase(
+					{},
+					`${resource}/${encodeURIComponent(tunnelId)}`,
+					{ method: "DELETE" },
+					"wrangler-e2e",
+					logger,
+					undefined,
+					undefined,
+					{ apiToken }
+				);
 			} catch (error) {
 				// Ignore deletion errors in cleanup
 				console.warn(`Failed to delete tunnel ${tunnelId}:`, error);

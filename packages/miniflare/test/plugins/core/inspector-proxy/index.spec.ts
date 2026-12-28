@@ -1,11 +1,13 @@
 import events from "node:events";
 import http from "node:http";
+import net from "node:net";
 import { setTimeout } from "node:timers/promises";
 import getPort from "get-port";
 import { fetch, Miniflare, MiniflareCoreError } from "miniflare";
 import { beforeAll, type ExpectStatic, test, vi } from "vitest";
 import WebSocket from "ws";
 import { InspectorProxyController } from "../../../../src/plugins/core/inspector-proxy";
+import { InspectorProxy } from "../../../../src/plugins/core/inspector-proxy/inspector-proxy";
 import {
 	singleModuleManifest,
 	TestLog,
@@ -105,6 +107,91 @@ test("InspectorProxy: propagates bind failure through Miniflare", async ({
 	});
 	await expect(mf.getInspectorURL()).rejects.toBe(bindError);
 	await expect(mf.dispose()).rejects.toBe(bindError);
+});
+
+test("InspectorProxy: disposing without a DevTools client reports no errors", async ({
+	expect,
+}) => {
+	const uncaught: unknown[] = [];
+	const onUncaught = (error: unknown) => uncaught.push(error);
+	process.on("uncaughtException", onUncaught);
+	try {
+		// `TestLog#error()` throws, so an error logged during disposal is also
+		// raised as an uncaught exception
+		const mf = new Miniflare({
+			log: new TestLog(),
+			inspectorPort: 0,
+			workers: [
+				{
+					config: { name: "", compatibilityDate: "2025-05-01" },
+					legacy: { serviceWorkerScript: nullScript },
+					dev: { unsafeInspectorProxy: true },
+				},
+			],
+		});
+		await mf.ready;
+		await mf.dispose();
+		// The runtime resets the proxy's connection to it as it shuts down, which
+		// is reported asynchronously
+		await setTimeout(500);
+		expect(uncaught).toEqual([]);
+	} finally {
+		process.off("uncaughtException", onUncaught);
+	}
+});
+
+test("InspectorProxy: disposing before the runtime handshake finishes reports no errors", async ({
+	expect,
+	onTestFinished,
+}) => {
+	// A server that accepts connections but never completes the handshake
+	const sockets = new Set<net.Socket>();
+	const server = net.createServer((socket) => sockets.add(socket));
+	onTestFinished(async () => {
+		sockets.forEach((socket) => socket.destroy());
+		await new Promise((resolve) => server.close(resolve));
+	});
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+	const { port } = server.address() as net.AddressInfo;
+
+	const log = new TestLog();
+	const logError = vi.spyOn(log, "error").mockImplementation(() => {});
+	const proxy = new InspectorProxy(
+		log,
+		"worker",
+		new WebSocket(`ws://127.0.0.1:${port}/core:user:worker`)
+	);
+	await vi.waitFor(() => expect(sockets.size).toBe(1));
+
+	await proxy.dispose();
+	// `ws` reports closing a connecting socket asynchronously
+	await setTimeout(100);
+
+	expect(logError).not.toHaveBeenCalled();
+});
+
+test("InspectorProxy: reports failures to connect to the runtime", async ({
+	expect,
+}) => {
+	// Find a port nothing is listening on
+	const server = net.createServer();
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+	const { port } = server.address() as net.AddressInfo;
+	await new Promise((resolve) => server.close(resolve));
+
+	const log = new TestLog();
+	const logError = vi.spyOn(log, "error").mockImplementation(() => {});
+	const proxy = new InspectorProxy(
+		log,
+		"worker",
+		new WebSocket(`ws://127.0.0.1:${port}/core:user:worker`)
+	);
+
+	await vi.waitFor(() => expect(logError).toHaveBeenCalledOnce());
+	expect(logError).toHaveBeenCalledWith(
+		expect.objectContaining({ code: "ECONNREFUSED" })
+	);
+	await proxy.dispose();
 });
 
 test("InspectorProxy: /json/version should provide details about the inspector version", async ({

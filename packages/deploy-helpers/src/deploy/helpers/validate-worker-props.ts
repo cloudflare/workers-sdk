@@ -209,7 +209,13 @@ export async function preUploadApiChecks(
 		};
 	}
 
-	await verifyWorkerMatchesCITag(config, accountId, name, config.configPath);
+	await verifyWorkerMatchesCITag(
+		config,
+		accountId,
+		name,
+		config.configPath,
+		config.userConfigPath
+	);
 
 	const deployConfirm = getDeployConfirmFunction({
 		strictMode: props.strict,

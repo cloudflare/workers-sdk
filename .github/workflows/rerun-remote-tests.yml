@@ -33,10 +33,15 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           REPO: ${{ github.repository }}
         run: |
+          rerun_failed=0
           for workflow in e2e-wrangler.yml e2e-vite.yml; do
             # Find the most recent run of this workflow at the PR head SHA.
-            run_info=$(gh api "repos/${REPO}/actions/workflows/${workflow}/runs?head_sha=${HEAD_SHA}&per_page=1" \
-              --jq '.workflow_runs[0] | "\(.id) \(.status)"' || true)
+            if ! run_info=$(gh api "repos/${REPO}/actions/workflows/${workflow}/runs?head_sha=${HEAD_SHA}&per_page=1" \
+              --jq '.workflow_runs[0] | "\(.id) \(.status)"'); then
+              echo "::error::Failed to look up the ${workflow} run at SHA ${HEAD_SHA}"
+              rerun_failed=1
+              continue
+            fi
 
             run_id=$(echo "$run_info" | awk '{print $1}')
             status=$(echo "$run_info" | awk '{print $2}')
@@ -61,18 +66,27 @@ jobs:
               gh api "repos/${REPO}/actions/runs/${run_id}/cancel" --method POST || true
 
               # Cancellation is async; poll until the run reaches "completed".
-              for i in $(seq 1 30); do
-                current=$(gh api "repos/${REPO}/actions/runs/${run_id}" --jq '.status')
-                if [ "$current" = "completed" ]; then
+              deadline=$((SECONDS + 300))
+              while [ "$SECONDS" -lt "$deadline" ]; do
+                status=$(gh api "repos/${REPO}/actions/runs/${run_id}" --jq '.status' || true)
+                if [ "$status" = "completed" ]; then
                   echo "Run ${run_id} is now completed (cancelled)."
                   break
                 fi
-                echo "  Waiting for cancellation to finish (${i}/30, status: ${current})..."
-                sleep 2
+                sleep 5
               done
+              if [ "$status" != "completed" ]; then
+                echo "::error::${workflow} run ${run_id} did not complete within five minutes of cancellation. Rerun it manually once it completes."
+                rerun_failed=1
+                continue
+              fi
             fi
 
-            gh api "repos/${REPO}/actions/runs/${run_id}/rerun" --method POST \
-              && echo "Re-triggered ${workflow} (run ${run_id})" \
-              || echo "::warning::Failed to re-run ${workflow} (run ${run_id})"
+            if gh api "repos/${REPO}/actions/runs/${run_id}/rerun" --method POST; then
+              echo "Re-triggered ${workflow} (run ${run_id})"
+            else
+              echo "::error::Failed to re-run ${workflow} (run ${run_id})"
+              rerun_failed=1
+            fi
           done
+          exit "$rerun_failed"

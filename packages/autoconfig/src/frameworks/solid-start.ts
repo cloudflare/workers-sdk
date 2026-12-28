@@ -1,4 +1,5 @@
 import { writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { updateStatus } from "@cloudflare/cli-shared-helpers";
 import { blue } from "@cloudflare/cli-shared-helpers/colors";
 import {
@@ -8,6 +9,7 @@ import {
 import { DEFAULT_COMPAT_DATE } from "@cloudflare/workers-utils";
 import * as recast from "recast";
 import semiver from "semiver";
+import { createFollowUp } from "../follow-ups";
 import { usesTypescript } from "../uses-typescript";
 import { Framework } from "./framework-class";
 import {
@@ -32,6 +34,7 @@ export class SolidStart extends Framework {
 		packageManager,
 		isWorkspaceRoot,
 		context,
+		wranglerConfig,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		if (target === "cf") {
 			// SolidStart 2 runs on Vite environments, so its `ssr` environment can run on the
@@ -50,12 +53,32 @@ export class SolidStart extends Framework {
 				}
 			}
 
+			// cf builds SolidStart with Vite instead of Nitro, so a Wrangler `main` that points at
+			// Nitro's build output, as SolidStart's Wrangler setup writes it, is replaced. Any other
+			// `main` is the project's own Worker, which only its author can adapt
+			const customEntrypoint =
+				wranglerConfig?.main !== undefined &&
+				resolve(
+					wranglerConfig.configPath
+						? dirname(wranglerConfig.configPath)
+						: projectPath,
+					wranglerConfig.main
+				) !== resolve(projectPath, ".output/server/index.mjs")
+					? wranglerConfig.main
+					: undefined;
 			return {
 				buildTool: "vite",
-				workerConfig: {
-					// SolidStart resolves this alias to its server entry, wherever `appRoot` puts it
-					entrypoint: "@solidjs/start/server/entry",
-				},
+				// SolidStart resolves this alias to its server entry, wherever `appRoot` puts it
+				entrypoint: customEntrypoint ?? "@solidjs/start/server/entry",
+				followUps: customEntrypoint
+					? [
+							createFollowUp(
+								"custom-entrypoint",
+								"cf builds SolidStart with Vite instead of Nitro, using the server entry `@solidjs/start/server/entry`. Have this Worker delegate to it, or set `entrypoint` to it.",
+								{ sourcePath: "main" }
+							),
+						]
+					: undefined,
 			};
 		}
 
@@ -71,13 +94,8 @@ export class SolidStart extends Framework {
 
 		return {
 			buildTool: "wrangler",
-			workerConfig: {
-				entrypoint: "./.output/server/index.mjs",
-				env: {
-					ASSETS: { type: "assets" },
-				},
-			},
-			buildConfig: { assetsDirectory: "./.output/public" },
+			entrypoint: "./.output/server/index.mjs",
+			assets: { directory: "./.output/public", binding: "ASSETS" },
 		};
 	}
 }

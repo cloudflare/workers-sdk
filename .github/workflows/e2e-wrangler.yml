@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   e2e-wrangler-test:
-    name: ${{ format('Wrangler E2E ({0}, shard {1}/4)', matrix.description, matrix.shard) }}
+    name: ${{ format('Wrangler E2E ({0}, shard {1}/{2})', matrix.description, matrix.shard, matrix.shards) }}
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-${{ matrix.os }}-${{ matrix.shard }}
       cancel-in-progress: ${{ github.head_ref != 'changeset-release/main' }}
@@ -19,7 +19,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest, ubuntu-latest]
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shards: [8]
         include:
           - os: macos-latest
             description: macOS
@@ -71,7 +72,7 @@ jobs:
           TEST_REPORT_PATH: ${{ runner.temp }}/test-report/index.html
           CI_OS: ${{ matrix.os }}
           E2E_SHARD: ${{ matrix.shard }}
-          E2E_SHARD_COUNT: "4"
+          E2E_SHARD_COUNT: ${{ matrix.shards }}
 
       - name: Run getPlatformProxy() remote-bindings e2e tests
         if: steps.changes.outputs.everything_but_markdown == 'true' && matrix.shard == 1
@@ -88,3 +89,27 @@ jobs:
         with:
           name: turbo-runs-${{ matrix.os }}-shard-${{ matrix.shard }}
           path: .turbo/runs
+
+  e2e-wrangler-check:
+    name: Wrangler E2E
+    needs: e2e-wrangler-test
+    if: always()
+    permissions:
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all Wrangler E2E shards to pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEST_RESULT: ${{ needs.e2e-wrangler-test.result }}
+        run: |
+          if [ "$TEST_RESULT" = "success" ]; then
+            exit 0
+          fi
+
+          echo "::error::Wrangler E2E shards did not all pass: $TEST_RESULT"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
+            --jq '.jobs[] | select(.name | test("^Wrangler E2E \\((Linux|macOS|Windows), shard [0-9]+/[0-9]+\\)$")) | select(.conclusion != "success") | "::error::\(.name): \(.conclusion // .status)"' \
+            || echo "::warning::Could not fetch individual shard results. See the workflow run for details."
+          exit 1
