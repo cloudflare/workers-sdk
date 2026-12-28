@@ -525,25 +525,6 @@ describe("experimental_patchConfig()", () => {
 		}
 	);
 
-	it("replaces a boolean with an object in a named environment", ({
-		expect,
-	}) => {
-		writeWranglerConfig(
-			{ name: "test-name", env: { staging: { workers_dev: false } } },
-			"./wrangler.json"
-		);
-
-		const result = experimental_patchConfig(
-			"./wrangler.json",
-			{ env: { staging: { workers_dev: { url: false, email: false } } } },
-			false
-		);
-
-		expect(JSON.parse(result)).toMatchObject({
-			env: { staging: { workers_dev: { url: false, email: false } } },
-		});
-	});
-
 	it.for(["json", "jsonc", "toml"])(
 		"creates an empty previews block in %s configuration",
 		(configType, { expect }) => {

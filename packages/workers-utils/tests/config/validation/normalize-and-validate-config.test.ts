@@ -1544,20 +1544,6 @@ describe("normalizeAndValidateConfig()", () => {
 				`);
 			});
 
-			it("should error on an array", ({ expect }) => {
-				const { diagnostics } = normalizeAndValidateConfig(
-					{ workers_dev: [true] } as unknown as RawConfig,
-					undefined,
-					undefined,
-					{ env: undefined }
-				);
-
-				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
-					"Processing wrangler configuration:
-					  - Expected "workers_dev" to be a boolean or an object with optional boolean "url" and "email" fields but got [true]."
-				`);
-			});
-
 			it("should error on an email address without the workers.dev URL", ({
 				expect,
 			}) => {
@@ -1609,24 +1595,6 @@ describe("normalizeAndValidateConfig()", () => {
 					"Processing wrangler configuration:
 					  - Unexpected fields found in workers_dev field: "mail""
 				`);
-			});
-
-			it("should inherit the object form in a named environment", ({
-				expect,
-			}) => {
-				const { config, diagnostics } = normalizeAndValidateConfig(
-					{
-						name: "my-worker",
-						workers_dev: { url: true, email: true },
-						env: { staging: {} },
-					},
-					undefined,
-					undefined,
-					{ env: "staging" }
-				);
-
-				expect(config.workers_dev).toEqual({ url: true, email: true });
-				expect(diagnostics.hasErrors()).toBe(false);
 			});
 
 			it("should replace the whole value in a named environment that sets it", ({

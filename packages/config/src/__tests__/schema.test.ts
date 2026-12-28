@@ -891,40 +891,41 @@ describe("WorkerConfigSchema", () => {
 			expect(CloudflareConfigSchema.parse(result)).toEqual(result);
 		});
 
-		it("rejects email on with url off", ({ expect }) => {
-			const result = WorkerConfigSchema.safeParse({
-				...baseConfig,
-				workersDev: { url: false, email: true },
-			});
-
-			expect(result.success).toBe(false);
-			expect(result.error?.issues).toEqual([
-				expect.objectContaining({
-					path: ["workersDev", "email"],
-					message:
-						'"workersDev.email" can\'t be true when "workersDev.url" is false, because the workers.dev email address needs the workers.dev URL.',
-				}),
-			]);
-		});
-
+		const urlOff =
+			'"workersDev.email" can\'t be true when "workersDev.url" is false, because the workers.dev email address needs the workers.dev URL.';
+		const urlDefaultsToOff =
+			'"workersDev.email" is true, but "workersDev.url" defaults to false because the Worker has fetch triggers or "domains". Set "workersDev.url" to true, because the workers.dev email address needs the workers.dev URL.';
 		it.for([
-			["a fetch trigger", { triggers: [fetchTrigger] }],
-			["a domain", { domains: ["example.com"] }],
+			[
+				"url off",
+				{ workersDev: { url: false, email: true } },
+				["email"],
+				urlOff,
+			],
+			[
+				"a fetch trigger",
+				{ workersDev: { email: true }, triggers: [fetchTrigger] },
+				[],
+				urlDefaultsToOff,
+			],
+			[
+				"a domain",
+				{ workersDev: { email: true }, domains: ["example.com"] },
+				[],
+				urlDefaultsToOff,
+			],
 		] as const)(
-			"rejects email on without url when the Worker has %s",
-			([, fields], { expect }) => {
-				const worker = {
-					...baseConfig,
-					...fields,
-					workersDev: { email: true },
-				};
-				const message =
-					'"workersDev.email" is true, but "workersDev.url" defaults to false because the Worker has fetch triggers or "domains". Set "workersDev.url" to true, because the workers.dev email address needs the workers.dev URL.';
-
+			"rejects email on with %s",
+			([, fields, path, message], { expect }) => {
 				expect(
-					CloudflareConfigSchema.safeParse({ worker }).error?.issues
+					CloudflareConfigSchema.safeParse({
+						worker: { ...baseConfig, ...fields },
+					}).error?.issues
 				).toEqual([
-					expect.objectContaining({ path: ["worker", "workersDev"], message }),
+					expect.objectContaining({
+						path: ["worker", "workersDev", ...path],
+						message,
+					}),
 				]);
 			}
 		);

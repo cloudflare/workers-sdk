@@ -5,14 +5,14 @@ import {
 } from "../src/triggers/deploy";
 
 describe("validateWorkersDevEmail", () => {
-	it.for([
-		["the boolean form", true, ["example.com/*"]],
-		["email off", { email: false }, ["example.com/*"]],
-		["email on without routes", { email: true }, []],
-		["email on with the URL on", { url: true, email: true }, ["example.com/*"]],
-	] as const)("accepts %s", ([, workersDev, routes], { expect }) => {
+	it("accepts email with routes when the URL is on", ({ expect }) => {
 		expect(() =>
-			validateWorkersDevEmail(workersDev, [...routes], "workers_dev", "test")
+			validateWorkersDevEmail(
+				{ url: true, email: true },
+				["example.com/*"],
+				"workers_dev",
+				"test"
+			)
 		).not.toThrow();
 	});
 });

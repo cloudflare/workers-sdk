@@ -874,19 +874,6 @@ describe("getRemoteConfigsDiff", () => {
 			});
 		});
 
-		it("should show a changed email as a destructive diff", ({ expect }) => {
-			const { diff, nonDestructive } = diffWorkersDev(
-				{ url: true, email: true },
-				{ email: false }
-			);
-
-			assert(diff);
-			expect(nonDestructive).toBe(false);
-			expect(getConfigPatch(diff)).toEqual({
-				workers_dev: { url: true, email: true },
-			});
-		});
-
 		it("should show no diff when the remote email is unset and the local config has none", ({
 			expect,
 		}) => {

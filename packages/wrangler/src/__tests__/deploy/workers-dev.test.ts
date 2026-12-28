@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import { stripVTControlCharacters } from "node:util";
 import { getInstalledPackageVersion } from "@cloudflare/autoconfig";
 import { getSubdomainValues } from "@cloudflare/deploy-helpers";
 import { DEFAULT_COMPAT_DATE } from "@cloudflare/workers-utils";
@@ -1836,26 +1837,33 @@ See https://developers.cloudflare.com/workers/platform/compatibility-dates for m
 			expect(std.warn).toMatchInlineSnapshot(`""`);
 		});
 
-		it("should send email_enabled false when email is off", async ({
-			expect,
-		}) => {
-			setUpDeploy({ url: true, email: false });
-			const bodies = mockSubdomainPosts({
-				result: {
-					enabled: true,
-					previews_enabled: false,
+		// For an account without the address, the API stores `email: false` but returns no email
+		// fields, so the deploy cannot tell whether the value was applied, and does not warn.
+		it.for([
+			[
+				"returns the email part",
+				{
 					email_enabled: false,
 					email_active: false,
 					email_inactive_reason: "email_off",
 				},
-			});
+			],
+			["does not return the email part", {}],
+		] as const)(
+			"should send email_enabled false without a warning when the API %s",
+			async ([, email], { expect }) => {
+				setUpDeploy({ url: true, email: false });
+				const bodies = mockSubdomainPosts({
+					result: { enabled: true, previews_enabled: false, ...email },
+				});
 
-			await runWrangler("deploy ./index");
+				await runWrangler("deploy ./index");
 
-			expect(bodies).toEqual([{ enabled: true, email_enabled: false }]);
-			expect(std.out).not.toContain("Email:");
-			expect(std.warn).toMatchInlineSnapshot(`""`);
-		});
+				expect(bodies).toEqual([{ enabled: true, email_enabled: false }]);
+				expect(std.out).not.toContain("Email:");
+				expect(std.warn).toBe("");
+			}
+		);
 
 		const unsetEmail = {
 			email_enabled: null,
@@ -1882,126 +1890,61 @@ See https://developers.cloudflare.com/workers/platform/compatibility-dates for m
 			}
 		);
 
-		it("should warn and reset an email setting that is on when the config does not set it", async ({
-			expect,
-		}) => {
-			setUpDeploy(true);
-			const bodies = mockSubdomainPosts(
-				{
-					result: {
-						enabled: true,
-						previews_enabled: false,
-						email_enabled: true,
-						email_active: true,
+		it.for([
+			[
+				"on",
+				{ config: true, url: true, email: true },
+				"It was turned on, for example in the dashboard. To keep it on, set 'workers_dev.email' to true in your wrangler.toml.",
+			],
+			[
+				"off",
+				{ config: { url: true }, url: true, email: false },
+				"It was turned off, for example in the dashboard. To keep it off, set 'workers_dev.email' to false in your wrangler.toml.",
+			],
+			[
+				"on with the URL off",
+				{ config: false, url: false, email: true },
+				"It was turned on, for example in the dashboard. To keep it on, set 'workers_dev.email' to true in your wrangler.toml. The address also needs the workers.dev URL, so set 'workers_dev.url' to true.",
+			],
+		] as const)(
+			"should warn and reset an email setting that is %s when the config does not set it",
+			async ([, { config, url, email }, advice], { expect }) => {
+				setUpDeploy(config);
+				const bodies = mockSubdomainPosts(
+					{
+						result: {
+							enabled: url,
+							previews_enabled: false,
+							email_enabled: email,
+							email_active: url && email,
+						},
 					},
-				},
-				{
-					result: {
-						enabled: true,
-						previews_enabled: false,
-						email_enabled: null,
-						email_active: false,
-						email_inactive_reason: "email_unset",
-					},
-				}
-			);
+					{
+						result: {
+							enabled: url,
+							previews_enabled: false,
+							email_enabled: null,
+							email_active: false,
+						},
+					}
+				);
 
-			await runWrangler("deploy ./index");
+				await runWrangler("deploy ./index");
 
-			expect(bodies).toEqual([
-				{ enabled: true },
-				{ enabled: true, email_enabled: null },
-			]);
-			expect(std.out).not.toContain("Email:");
-			expect(std.warn).toMatchInlineSnapshot(`
-				"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mBecause 'workers_dev.email' is not in your wrangler.toml, the workers.dev email address of this Worker will be reset to its default (off during the beta) for this deployment. It was turned on, for example in the dashboard.[0m
-
-				  To keep it on, set 'workers_dev.email' to true in your wrangler.toml.
-
-				"
-			`);
-		});
-
-		it("should warn and reset an email setting that is off when the config does not set it", async ({
-			expect,
-		}) => {
-			setUpDeploy({ url: true });
-			const bodies = mockSubdomainPosts(
-				{
-					result: {
-						enabled: true,
-						previews_enabled: false,
-						email_enabled: false,
-						email_active: false,
-						email_inactive_reason: "email_off",
-					},
-				},
-				{
-					result: {
-						enabled: true,
-						previews_enabled: false,
-						email_enabled: null,
-						email_active: false,
-						email_inactive_reason: "email_unset",
-					},
-				}
-			);
-
-			await runWrangler("deploy ./index");
-
-			expect(bodies).toEqual([
-				{ enabled: true },
-				{ enabled: true, email_enabled: null },
-			]);
-			expect(std.warn).toMatchInlineSnapshot(`
-				"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mBecause 'workers_dev.email' is not in your wrangler.toml, the workers.dev email address of this Worker will be reset to its default (off during the beta) for this deployment. It was turned off, for example in the dashboard.[0m
-
-				  To keep it off, set 'workers_dev.email' to false in your wrangler.toml.
-
-				"
-			`);
-		});
-
-		it("should tell the user to turn on the URL when it resets an email setting that is on and the URL is off", async ({
-			expect,
-		}) => {
-			setUpDeploy(false);
-			const bodies = mockSubdomainPosts(
-				{
-					result: {
-						enabled: false,
-						previews_enabled: false,
-						email_enabled: true,
-						email_active: false,
-						email_inactive_reason: "workers_dev_disabled",
-					},
-				},
-				{
-					result: {
-						enabled: false,
-						previews_enabled: false,
-						email_enabled: null,
-						email_active: false,
-						email_inactive_reason: "workers_dev_disabled",
-					},
-				}
-			);
-
-			await runWrangler("deploy ./index");
-
-			expect(bodies).toEqual([
-				{ enabled: false },
-				{ enabled: false, email_enabled: null },
-			]);
-			expect(std.warn).toMatchInlineSnapshot(`
-				"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mBecause 'workers_dev.email' is not in your wrangler.toml, the workers.dev email address of this Worker will be reset to its default (off during the beta) for this deployment. It was turned on, for example in the dashboard.[0m
-
-				  To keep it on, set 'workers_dev.email' to true in your wrangler.toml. The address also needs the
-				  workers.dev URL, so set 'workers_dev.url' to true.
-
-				"
-			`);
-		});
+				expect(bodies).toEqual([
+					{ enabled: url },
+					{ enabled: url, email_enabled: null },
+				]);
+				expect(std.out).not.toContain("Email:");
+				const warnings = std.warn.split("WARNING").slice(1);
+				expect(warnings).toHaveLength(1);
+				expect(
+					stripVTControlCharacters(warnings[0]).replace(/\s+/g, " ")
+				).toContain(
+					`Because 'workers_dev.email' is not in your wrangler.toml, the workers.dev email address of this Worker will be reset to its default (off during the beta) for this deployment. ${advice}`
+				);
+			}
+		);
 
 		it.for([
 			[{ email: false }, ""],
@@ -2129,23 +2072,6 @@ See https://developers.cloudflare.com/workers/platform/compatibility-dates for m
 
 				"
 			`);
-		});
-
-		// For an account without the address, the API stores `email: false` but returns no email
-		// fields, so the deploy cannot tell whether the value was applied, and does not warn.
-		it("should not warn when the API does not return the email part", async ({
-			expect,
-		}) => {
-			setUpDeploy({ url: true, email: false });
-			const bodies = mockSubdomainPosts({
-				result: { enabled: true, previews_enabled: false },
-			});
-
-			await runWrangler("deploy ./index");
-
-			expect(bodies).toEqual([{ enabled: true, email_enabled: false }]);
-			expect(std.out).not.toContain("Email:");
-			expect(std.warn).toBe("");
 		});
 
 		it("should still fail on other subdomain errors", async ({ expect }) => {
