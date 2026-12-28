@@ -803,9 +803,6 @@ async function normalizeRemoteRoutes(
 	return normalizedRoutes.sort(byPattern);
 }
 
-/**
- * Builds the normalized local trigger configuration to compare with the remote.
- */
 /** Returns `workers_dev` for the trigger diff: an object only when the email part is set. */
 function workersDevTrigger(
 	url: boolean,
@@ -814,6 +811,9 @@ function workersDevTrigger(
 	return typeof email === "boolean" ? { url, email } : url;
 }
 
+/**
+ * Builds the normalized local trigger configuration to compare with the remote.
+ */
 function buildLocalTriggers(
 	config: Config,
 	routes: Route[],
@@ -891,9 +891,13 @@ async function fetchRemoteTriggers(
 					)
 				: [],
 			// The Worker resource (`getWorkerSubdomain`) does not return the email part.
-			fetchResult<WorkerSubdomain>(
-				config,
-				`/accounts/${accountId}/workers/scripts/${workerName}/subdomain`
+			retryOnAPIFailure(
+				() =>
+					fetchResult<WorkerSubdomain>(
+						config,
+						`/accounts/${accountId}/workers/scripts/${workerName}/subdomain`
+					),
+				logger
 			),
 			fetchResult<{ schedules: { cron: string }[] }>(
 				config,
