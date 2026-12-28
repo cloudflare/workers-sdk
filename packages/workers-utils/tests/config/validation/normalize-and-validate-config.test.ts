@@ -15803,6 +15803,22 @@ describe("normalizeAndValidateConfig()", () => {
 				`);
 			});
 
+			it.for(["my-workflow", 42])(
+				"should report malformed Workflow entry %j in previews",
+				(workflow, { expect }) => {
+					const { diagnostics } = normalizeAndValidateConfig(
+						{ previews: { workflows: [workflow] } } as unknown as RawConfig,
+						undefined,
+						undefined,
+						{ env: undefined }
+					);
+
+					expect(diagnostics.renderErrors()).toContain(
+						`"workflows" bindings should be objects, but got ${JSON.stringify(workflow)}`
+					);
+				}
+			);
+
 			it("should reject invalid targeted placement in previews config", ({
 				expect,
 			}) => {

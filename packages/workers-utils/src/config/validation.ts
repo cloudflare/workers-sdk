@@ -7368,7 +7368,7 @@ const validatePreviewsConfig =
 		// Preview deployments upload bindings only, so a Workflow's type would be ignored.
 		if (Array.isArray(previews.workflows)) {
 			for (const [index, workflow] of previews.workflows.entries()) {
-				if (hasProperty(workflow, "type")) {
+				if (workflow?.type !== undefined) {
 					diagnostics.errors.push(
 						`The field "${field}.workflows[${index}].type" is not supported in previews.`
 					);
