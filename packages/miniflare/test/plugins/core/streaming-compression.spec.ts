@@ -4,8 +4,8 @@ import { Miniflare } from "miniflare";
 import { describe, test } from "vitest";
 import { singleModuleManifest, useDispose } from "../../test-shared";
 
-// A Worker that streams html: the first chunk now, the second after
-// `SECOND_CHUNK_DELAY` ms. With
+// A Worker that streams html: two chunks now, one straight after the other,
+// and the last after `SECOND_CHUNK_DELAY` ms. With
 // `X-Content-Encoding`, it sends the html already encoded and flushed chunk by
 // chunk, like an origin whose response the Worker passes through.
 const SECOND_CHUNK_DELAY = 2_000;
@@ -29,6 +29,7 @@ export default {
 				: writer.write(new TextEncoder().encode(text));
 		(async () => {
 			await write("<p>first</p>");
+			await write("<p>next</p>");
 			await new Promise((resolve) => setTimeout(resolve, ${SECOND_CHUNK_DELAY}));
 			await write("<p>second</p>");
 			compressor ? compressor.end() : await writer.close();
@@ -119,14 +120,16 @@ describe("streaming compressed responses", () => {
 					"Accept-Encoding": acceptEncoding,
 					...(contentEncoding ? { "X-Content-Encoding": contentEncoding } : {}),
 				},
-				"<p>first</p>"
+				"<p>next</p>"
 			);
 
-			// The first chunk arrives long before the Worker writes the second one
+			// The chunks written straight away arrive long before the Worker writes
+			// the last one, though Miniflare batches their flushes
+			// https://github.com/cloudflare/workers-sdk/issues/17889
 			expect(Date.now() - start).toBeLessThan(SECOND_CHUNK_DELAY / 2);
 			expect(first.contentEncoding).toBe(expected);
-			expect(first.received).toBe("<p>first</p>");
-			expect(await first.whole).toBe("<p>first</p><p>second</p>");
+			expect(first.received).toBe("<p>first</p><p>next</p>");
+			expect(await first.whole).toBe("<p>first</p><p>next</p><p>second</p>");
 		}
 	);
 });
