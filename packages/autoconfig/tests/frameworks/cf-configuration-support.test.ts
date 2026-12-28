@@ -60,6 +60,7 @@ describe("cf framework configuration support", () => {
 		"next",
 		"nuxt",
 		"react-router",
+		"solid-js",
 		"solid-start",
 		"static",
 		"tanstack-start",

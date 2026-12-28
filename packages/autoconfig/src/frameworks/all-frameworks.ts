@@ -8,6 +8,7 @@ import { NextJs } from "./next";
 import { Nuxt } from "./nuxt";
 import { Qwik } from "./qwik";
 import { ReactRouter } from "./react-router";
+import { SolidJs } from "./solid";
 import { SolidStart } from "./solid-start";
 import { Static } from "./static";
 import { SvelteKit } from "./sveltekit";
@@ -188,6 +189,23 @@ export function getAllKnownFrameworks(target: AutoConfigTarget) {
 			supportsCf: true,
 			supported: true,
 		},
+		// Wrangler sets Solid apps up as static sites without listing them
+		...(target === "cf"
+			? [
+					{
+						id: "solid-js",
+						name: "SolidJS",
+						class: SolidJs,
+						frameworkPackageInfo: {
+							name: "solid-js",
+							minimumVersion: "1.0.0",
+							maximumKnownMajorVersion: "2",
+						},
+						supportsCf: true,
+						supported: true,
+					},
+				]
+			: []),
 		{
 			id: "solid-start",
 			name: "Solid Start",

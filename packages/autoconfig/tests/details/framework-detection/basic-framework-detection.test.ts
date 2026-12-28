@@ -72,6 +72,26 @@ describe("detectFramework() / basic framework detection", () => {
 		});
 	});
 
+	it("uses Vite commands for Solid when targeting cf", async ({ expect }) => {
+		await seed({
+			"package.json": JSON.stringify({
+				dependencies: { "solid-js": "^2.0.0" },
+				devDependencies: { "@solidjs/vite-plugin": "^3.0.0", vite: "^8.0.0" },
+			}),
+			"package-lock.json": JSON.stringify({ lockfileVersion: 3 }),
+		});
+
+		const result = await detectFramework(process.cwd(), context, {
+			target: "cf",
+		});
+
+		expect(result.detectedFramework).toMatchObject({
+			framework: { id: "solid-js" },
+			buildCommand: "vite build",
+			devCommand: "vite dev",
+		});
+	});
+
 	it("clears commands for an unknown framework when targeting cf", async ({
 		expect,
 	}) => {
