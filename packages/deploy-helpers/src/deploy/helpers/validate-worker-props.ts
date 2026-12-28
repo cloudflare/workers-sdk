@@ -26,6 +26,7 @@ import { getDeployConfirmFunction } from "./deploy-confirm";
 import { downloadWorkerConfig } from "./download-worker-config";
 import { verifyWorkerMatchesCITag } from "./match-tag";
 import {
+	validateDispatchNamespaceWorkflowTypes,
 	validateExternalWorkflowSettings,
 	validateOwnedWorkflowDeclarations,
 } from "./owned-workflows";
@@ -149,7 +150,11 @@ See https://developers.cloudflare.com/workers/platform/compatibility-dates for m
 
 	if (props.command === "deploy") {
 		validateEventTriggerTargets(config, name);
-		validateExternalWorkflowSettings(config, name);
+		if (props.dispatchNamespace === undefined) {
+			validateExternalWorkflowSettings(config, name);
+		} else {
+			validateDispatchNamespaceWorkflowTypes(config);
+		}
 		const workersDevEnabled = getSubdomainValues(
 			config.workers_dev,
 			config.preview_urls,

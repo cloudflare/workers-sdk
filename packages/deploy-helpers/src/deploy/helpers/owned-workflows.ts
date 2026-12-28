@@ -92,6 +92,27 @@ export function validateExternalWorkflowSettings(
 }
 
 /**
+ * Checks that no `workflows` binding sets a `type` in a dispatch namespace
+ * deploy, which uploads bindings but deploys no Workflows. The older settings
+ * are ignored there instead, because existing projects deploy with them.
+ *
+ * @param config - The Worker config
+ * @throws {UserError} If a binding sets a type
+ */
+export function validateDispatchNamespaceWorkflowTypes(
+	config: Pick<Config, "workflows">
+): void {
+	for (const workflow of config.workflows ?? []) {
+		if (workflow.type) {
+			throw new UserError(
+				`Workflow "${workflow.name}" has "type" configured, but deploying to a dispatch namespace does not deploy Workflows, so its type would be ignored. Remove "type" to deploy with --dispatch-namespace.`,
+				{ telemetryMessage: "deploy workflow type dispatch namespace" }
+			);
+		}
+	}
+}
+
+/**
  * Checks that each `workflows` binding owned by this script only binds the
  * `workflow` export of the same name: same class, and no settings, since the
  * export holds them. Also checks that no binding to another script's Workflow

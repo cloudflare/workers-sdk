@@ -26,6 +26,7 @@ import {
 	mockDeploymentsListRequest,
 	mockLastDeploymentRequest,
 	mockPatchScriptSettings,
+	mockServiceScriptData,
 } from "./helpers";
 import type { ExpectStatic } from "vitest";
 
@@ -1287,6 +1288,86 @@ describe("deploy", () => {
 					`Workflow "my-workflow" has "${key}" configured but references external script "another-script". Configure ${key} on the worker that defines the workflow.`
 				);
 				expect(scriptRequests).toEqual([]);
+			}
+		);
+
+		it("should deploy to a dispatch namespace with settings on a binding to another Worker's Workflow", async ({
+			expect,
+		}) => {
+			writeWranglerConfig({
+				main: "index.js",
+				workflows: [
+					{
+						binding: "WORKFLOW",
+						name: "my-workflow",
+						class_name: "MyWorkflow",
+						script_name: "another-script",
+						limits: { steps: 5000 },
+						jurisdiction: "eu",
+					},
+				],
+			});
+			await fs.promises.writeFile("index.js", "export default {};");
+			mockServiceScriptData({
+				script: { id: "test-name" },
+				dispatchNamespace: "my-namespace",
+			});
+			msw.use(
+				http.get(
+					"*/accounts/:accountId/workers/dispatch/namespaces/:namespace/scripts/:scriptName/secrets",
+					() => HttpResponse.json(createFetchResult([]))
+				)
+			);
+			mockUploadWorkerRequest({
+				expectedDispatchNamespace: "my-namespace",
+				expectedBindings: [
+					{
+						type: "workflow",
+						name: "WORKFLOW",
+						workflow_name: "my-workflow",
+						class_name: "MyWorkflow",
+						script_name: "another-script",
+					},
+				],
+			});
+
+			await runWrangler("deploy --dispatch-namespace my-namespace");
+
+			expect(std.out).toContain("Dispatch Namespace: my-namespace");
+		});
+
+		it.for([
+			{ owner: "this Worker", script_name: undefined },
+			{ owner: "another Worker", script_name: "another-script" },
+		])(
+			"should refuse the type of a Workflow defined by $owner when deploying to a dispatch namespace",
+			async ({ script_name }, { expect }) => {
+				writeWranglerConfig({
+					main: "index.js",
+					workflows: [
+						{
+							binding: "WORKFLOW",
+							name: "my-workflow",
+							class_name: "MyWorkflow",
+							type: "example",
+							...(script_name === undefined ? {} : { script_name }),
+						},
+					],
+				});
+				await fs.promises.writeFile(
+					"index.js",
+					`
+                import { WorkflowEntrypoint } from 'cloudflare:workers';
+                export default {};
+                export class MyWorkflow extends WorkflowEntrypoint {};
+            `
+				);
+
+				await expect(
+					runWrangler("deploy --dispatch-namespace my-namespace")
+				).rejects.toThrow(
+					'Workflow "my-workflow" has "type" configured, but deploying to a dispatch namespace does not deploy Workflows, so its type would be ignored. Remove "type" to deploy with --dispatch-namespace.'
+				);
 			}
 		);
 

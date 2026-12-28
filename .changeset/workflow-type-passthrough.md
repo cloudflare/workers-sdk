@@ -24,4 +24,4 @@ A `workflows` entry can set `type`, a non-empty string. Wrangler does not check 
 }
 ```
 
-Like the Workflow's other settings, `type` can only be set by the Worker that defines the Workflow. Preview deployments cannot apply it, so it is refused in `previews.workflows`. It has no effect in local development. `cf migrate` reports it as a blocking follow-up, because the new configuration format cannot express it yet.
+Like the Workflow's other settings, `type` can only be set by the Worker that defines the Workflow. Preview deployments cannot apply it, so it is refused in `previews.workflows`. Deploys to a dispatch namespace do not deploy Workflows, so `wrangler deploy --dispatch-namespace` refuses it as well. It has no effect in local development. `cf migrate` reports it as a blocking follow-up, because the new configuration format cannot express it yet.
