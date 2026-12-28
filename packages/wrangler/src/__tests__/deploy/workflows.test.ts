@@ -1291,6 +1291,31 @@ describe("deploy", () => {
 			}
 		);
 
+		it("should accept settings other than type on a binding to another Worker's Workflow in a dry run", async ({
+			expect,
+		}) => {
+			const workflow = {
+				binding: "WORKFLOW",
+				name: "my-workflow",
+				class_name: "MyWorkflow",
+				script_name: "another-script",
+				limits: { steps: 5000 },
+			};
+			await fs.promises.writeFile("index.js", "export default {};");
+
+			writeWranglerConfig({ main: "index.js", workflows: [workflow] });
+			await runWrangler("deploy --dry-run");
+			expect(std.out).toContain("--dry-run: exiting now.");
+
+			writeWranglerConfig({
+				main: "index.js",
+				workflows: [{ ...workflow, type: "example" }],
+			});
+			await expect(runWrangler("deploy --dry-run")).rejects.toThrow(
+				'Workflow "my-workflow" has "type" configured but references external script "another-script". Configure type on the worker that defines the workflow.'
+			);
+		});
+
 		it("should deploy to a dispatch namespace with settings on a binding to another Worker's Workflow", async ({
 			expect,
 		}) => {

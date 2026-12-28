@@ -5,7 +5,7 @@ import type { Config, WorkflowBinding } from "@cloudflare/workers-utils/config";
 export type OwnedWorkflow = Omit<WorkflowBinding, "binding" | "script_name">;
 
 /** The Workflow settings that only the Worker defining the Workflow can set. */
-export const WORKFLOW_SETTING_KEYS = [
+const WORKFLOW_SETTING_KEYS = [
 	"limits",
 	"concurrency",
 	"schedules",
@@ -67,17 +67,19 @@ export function getWorkflowsOwnedByScript(
  *
  * @param config - The Worker config
  * @param scriptName - The name of the script being deployed
+ * @param keys - The settings to refuse
  * @throws {UserError} If a binding to another script's Workflow sets a setting
  */
 export function validateExternalWorkflowSettings(
 	config: Pick<Config, "workflows">,
-	scriptName: string
+	scriptName: string,
+	keys: readonly (keyof OwnedWorkflow)[] = [...WORKFLOW_SETTING_KEYS, "type"]
 ): void {
 	for (const workflow of config.workflows ?? []) {
 		if (isWorkflowDefinedInThisScript(workflow, scriptName)) {
 			continue;
 		}
-		for (const key of [...WORKFLOW_SETTING_KEYS, "type"] as const) {
+		for (const key of keys) {
 			if (workflow[key]) {
 				throw new UserError(
 					`Workflow "${workflow.name}" has "${key}" configured but references external script "${workflow.script_name}". ` +

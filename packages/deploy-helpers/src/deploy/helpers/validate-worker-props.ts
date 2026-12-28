@@ -151,7 +151,12 @@ See https://developers.cloudflare.com/workers/platform/compatibility-dates for m
 	if (props.command === "deploy") {
 		validateEventTriggerTargets(config, name);
 		if (props.dispatchNamespace === undefined) {
-			validateExternalWorkflowSettings(config, name);
+			// Dry runs also bundle projects whose real deploys ignore the older settings.
+			validateExternalWorkflowSettings(
+				config,
+				name,
+				props.dryRun ? ["type"] : undefined
+			);
 		} else {
 			validateDispatchNamespaceWorkflowTypes(config);
 		}
