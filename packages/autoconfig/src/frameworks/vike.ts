@@ -67,9 +67,7 @@ export class Vike extends Framework {
 
 		return {
 			buildTool: "vite",
-			workerConfig: {
-				entrypoint: "virtual:photon:cloudflare:server-entry",
-			},
+			entrypoint: "virtual:photon:cloudflare:server-entry",
 			packageJsonScriptsOverrides: {
 				preview: "vike build && vike preview",
 				deploy: "vike build && wrangler deploy",

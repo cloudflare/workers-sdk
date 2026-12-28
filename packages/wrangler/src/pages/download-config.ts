@@ -88,7 +88,8 @@ async function toEnvironment(
 		configObj.compatibility_flags = deploymentConfig.compatibility_flags;
 	}
 
-	if (deploymentConfig.placement) {
+	// The API can return an empty `placement` object, which should be treated the same as no placement
+	if (deploymentConfig.placement?.mode) {
 		configObj.placement = deploymentConfig.placement;
 	} else {
 		configObj.placement = { mode: "off" };

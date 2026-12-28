@@ -4,10 +4,10 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
-import { getCloudflareApiBaseUrl } from "@cloudflare/workers-utils";
-import Cloudflare from "cloudflare";
+import { APIError, fetchResultBase } from "@cloudflare/workers-utils";
 import { fetch } from "undici";
 import { describe, it, onTestFinished, vi } from "vitest";
+import { logger } from "../src/logger";
 import { quote } from "../src/utils/shell-quote";
 import {
 	CLOUDFLARE_ACCOUNT_ID,
@@ -224,15 +224,8 @@ type Stream = K2Stream & { endpoint: string };
 
 /** Creates an isolated stream through the CLI and registers API cleanup. */
 async function createStream(helper: WranglerE2ETestHelper) {
-	assert(
-		process.env.CLOUDFLARE_API_TOKEN,
-		"CLOUDFLARE_API_TOKEN is required for live K2 E2E tests"
-	);
-	const client = new Cloudflare({
-		apiToken: process.env.CLOUDFLARE_API_TOKEN,
-		baseURL: getCloudflareApiBaseUrl({}),
-		maxRetries: 0,
-	});
+	const apiToken = process.env.CLOUDFLARE_API_TOKEN;
+	assert(apiToken, "CLOUDFLARE_API_TOKEN is required for live K2 E2E tests");
 	const collection = `/accounts/${CLOUDFLARE_ACCOUNT_ID}/k2/streams`;
 	const name = generateResourceName("k2").replaceAll("-", "_");
 	const created = await helper.run(
@@ -249,11 +242,18 @@ async function createStream(helper: WranglerE2ETestHelper) {
 	);
 	helper.onTeardown(async () => {
 		try {
-			await client.delete(`${collection}/${encodeURIComponent(stream.id)}`, {
-				timeout: 20_000,
-			});
+			await fetchResultBase(
+				{},
+				`${collection}/${encodeURIComponent(stream.id)}`,
+				{ method: "DELETE" },
+				"wrangler-e2e",
+				logger,
+				undefined,
+				AbortSignal.timeout(20_000),
+				{ apiToken }
+			);
 		} catch (error) {
-			if (!(error instanceof Cloudflare.NotFoundError)) {
+			if (!(error instanceof APIError && error.status === 404)) {
 				throw error;
 			}
 		}

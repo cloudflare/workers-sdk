@@ -91,7 +91,7 @@ describe("Qwik", () => {
 	}) => {
 		await expect(configure({ dryRun: true })).resolves.toMatchObject({
 			buildTool: "wrangler",
-			workerConfig: { entrypoint: "./dist/_worker.js" },
+			entrypoint: "./dist/_worker.js",
 		});
 		expect(cliCommand.runCommand).not.toHaveBeenCalled();
 		expect(cliPackages.installPackages).not.toHaveBeenCalled();

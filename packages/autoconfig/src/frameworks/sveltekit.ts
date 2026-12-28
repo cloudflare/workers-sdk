@@ -60,13 +60,8 @@ export class SvelteKit extends Framework {
 		}
 		return {
 			buildTool: "wrangler",
-			workerConfig: {
-				entrypoint: ".svelte-kit/cloudflare/_worker.js",
-				env: {
-					ASSETS: { type: "assets" },
-				},
-			},
-			buildConfig: { assetsDirectory: ".svelte-kit/cloudflare" },
+			entrypoint: ".svelte-kit/cloudflare/_worker.js",
+			assets: { directory: ".svelte-kit/cloudflare", binding: "ASSETS" },
 		};
 	}
 

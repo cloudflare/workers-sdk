@@ -1,10 +1,11 @@
 import { bindings, defineConfig } from "cf/config";
 import { compatibilityDate } from "./constants.ts";
+import { workerName } from "./shared.ts";
 import * as entrypoint from "./worker-a/index.ts" with { type: "cf-worker" };
 
 export default defineConfig({
 	worker: {
-		name: "worker-a",
+		name: workerName,
 		entrypoint,
 		compatibilityDate,
 		env: {

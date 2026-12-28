@@ -7,6 +7,7 @@ import { mockConsoleMethods } from "@cloudflare/workers-utils/test-helpers";
 import { beforeEach, describe, it, vi } from "vitest";
 import { getFrameworkPackageInfo } from "../../src/frameworks/all-frameworks";
 import { NextJs } from "../../src/frameworks/next";
+import { configureNextStaticExport } from "../../src/frameworks/next-static-export";
 import { getInstalledPackageVersion } from "../../src/frameworks/utils/packages";
 import { createMockContext } from "../helpers/mock-context";
 import type { AutoConfigTarget } from "../../src/context";
@@ -100,8 +101,7 @@ describe("Next.js framework configure()", () => {
 			);
 			expect(results).toEqual({
 				buildTool: "vite",
-				workerConfig: null,
-				createsCloudflareConfig: true,
+				createsWorkerConfig: true,
 				buildCommandOverride: "npx vite build",
 			});
 			expect(framework.configurationDescription).toBe(
@@ -176,7 +176,7 @@ describe("Next.js framework configure()", () => {
 			);
 
 			expect(runCommand).not.toHaveBeenCalled();
-			expect(results.workerConfig).toBeNull();
+			expect(results.createsWorkerConfig).toBe(true);
 			expect(framework.configurationDescription).toBe(
 				"Configuring project for Next.js with vinext by running `vinext init`"
 			);
@@ -207,7 +207,6 @@ describe("Next.js framework configure()", () => {
 				{ cwd: "/project" }
 			);
 			expect(results).toEqual({
-				workerConfig: {},
 				packageJsonScriptsOverrides: {
 					preview:
 						"opennextjs-cloudflare build && opennextjs-cloudflare preview",
@@ -229,5 +228,29 @@ describe("Next.js framework configure()", () => {
 			);
 			expect(runCommand).not.toHaveBeenCalled();
 		});
+	});
+});
+
+describe("configureNextStaticExport()", () => {
+	it("leaves routing to the project's Wrangler config", ({ expect }) => {
+		const options = {
+			target: "cf" as const,
+			projectPath: ".",
+			workerName: "my-next-app",
+			outputDir: "out",
+			dryRun: false,
+			packageManager: NpmPackageManager,
+			isWorkspaceRoot: false,
+			context,
+		};
+		expect(configureNextStaticExport(options).assets?.notFoundHandling).toBe(
+			"404-page"
+		);
+		expect(
+			configureNextStaticExport({
+				...options,
+				wranglerConfig: { configPath: "wrangler.jsonc" },
+			}).assets?.notFoundHandling
+		).toBeUndefined();
 	});
 });

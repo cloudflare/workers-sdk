@@ -73,9 +73,7 @@ export default { plugins: [analog(), ${pluginName}({ preset: "node-server", comp
 			expect(config).not.toContain("node-server");
 			expect(config).toContain("compressPublicAssets: true");
 			expect(config).toContain(`compatibilityDate: "${DEFAULT_COMPAT_DATE}"`);
-			expect(result.workerConfig?.entrypoint).toBe(
-				"./dist/analog/server/index.mjs"
-			);
+			expect(result.entrypoint).toBe("./dist/analog/server/index.mjs");
 		}
 	);
 
@@ -105,10 +103,13 @@ export default { plugins: [${plugins}] };`;
 			writeFileSync("vite.config.ts", config);
 			const dryRun = configureAnalog("3.0.0", true);
 			expect(readFileSync("vite.config.ts", "utf8")).toBe(config);
-			expect(dryRun.workerConfig).toEqual({
-				assets: { notFoundHandling: "single-page-application" },
+			expect(dryRun).toEqual({
+				buildTool: "wrangler",
+				assets: {
+					directory: "./dist/analog/public",
+					notFoundHandling: "single-page-application",
+				},
 			});
-			expect(dryRun.buildConfig?.assetsDirectory).toBe("./dist/analog/public");
 			expect(configureAnalog("3.0.0")).toEqual(dryRun);
 			expect(readFileSync("vite.config.ts", "utf8")).toContain("static: true");
 		}
@@ -123,9 +124,10 @@ export default { plugins: [${plugins}] };`;
 import nitro from "@analogjs/vite-plugin-nitro";
 export default { plugins: [analog(), nitro({ static: true, analog: { static: false } })] };`
 		);
-		expect(configureAnalog("3.0.0").workerConfig).toEqual({
+		expect(configureAnalog("3.0.0")).toEqual({
+			buildTool: "wrangler",
 			entrypoint: "./dist/analog/server/index.mjs",
-			env: { ASSETS: { type: "assets" } },
+			assets: { directory: "./dist/analog/public", binding: "ASSETS" },
 		});
 	});
 

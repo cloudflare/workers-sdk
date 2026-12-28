@@ -1,5 +1,25 @@
 # wrangler
 
+## 4.177.0
+
+### Minor Changes
+
+- [#17504](https://github.com/cloudflare/workers-sdk/pull/17504) [`a2ca8ec`](https://github.com/cloudflare/workers-sdk/commit/a2ca8ecfd26aab9167b805167e2b536fa8b76e0b) Thanks [@petebacondarwin](https://github.com/petebacondarwin)! - Update `wrangler init` guidance following Create Cloudflare's retirement
+  
+  For new projects, `wrangler init` now shows setup instructions instead of scaffolding a project. Run `cf init my-worker` to create a standalone Worker, or follow the [Workers framework guides](https://developers.cloudflare.com/workers/framework-guides/) for framework-based apps.
+  
+  To import an existing Worker from the dashboard, continue to use `wrangler init --from-dash <worker>`. Wrangler runs `create-cloudflare@^2` for this command so dashboard imports keep working after Create Cloudflare v3 is released.
+
+### Patch Changes
+
+- [#17466](https://github.com/cloudflare/workers-sdk/pull/17466) [`cf28e2a`](https://github.com/cloudflare/workers-sdk/commit/cf28e2a5e7228b2993342536a0c0067794b4bb53) Thanks [@camc314](https://github.com/camc314)! - Show the user's configuration filename in Workers Builds validation errors
+  
+  When a Workers Builds deployment fails because the Worker name, `account_id`, or target Worker does not match the build configuration, error messages now reference your actual configuration file (such as `cloudflare.config.ts`, `wrangler.jsonc`, or a custom config path) instead of `wrangler.json`.
+
+- [#17808](https://github.com/cloudflare/workers-sdk/pull/17808) [`c88368d`](https://github.com/cloudflare/workers-sdk/commit/c88368d4dbf4099555f509d587ca8fb18aa33d68) Thanks [@penalosa](https://github.com/penalosa)! - Reduce Wrangler's runtime dependencies by removing the Cloudflare TypeScript SDK.
+  
+  Installing Wrangler no longer pulls in the `cloudflare` package and its dependencies, such as the deprecated `node-domexception`.
+
 ## 4.176.2
 
 ### Patch Changes

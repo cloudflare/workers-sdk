@@ -117,6 +117,54 @@ describe("sequential dev servers", () => {
 		}
 	);
 
+	test("rejects a declared Durable Object that extends another entrypoint class", async ({
+		expect,
+	}) => {
+		const root = createWorker({
+			config: [
+				"    exports: { Room: { type: 'durable-object', storage: 'sqlite' } },",
+				"    env: { ROOM: bindings.durableObject({ worker: 'worker', exportName: 'Room' }) },",
+			],
+			entry: [
+				"import { WorkerEntrypoint } from 'cloudflare:workers';",
+				"export class Room extends WorkerEntrypoint { fetch() { return new Response('ok'); } }",
+				"export default { fetch: (request, env) => env.ROOM.getByName('a').fetch(request).catch((error) => new Response(error.message)) };",
+			],
+		});
+		expect(await fetchFromNewServer(root)).toBe(
+			'Expected "Room" export of "./src/index.ts" to be a subclass of `DurableObject`.'
+		);
+	});
+
+	test("rejects a declared Workflow that extends another entrypoint class", async ({
+		expect,
+	}) => {
+		const root = createWorker({
+			config: [
+				"    exports: { Flow: { type: 'workflow', name: 'flow' } },",
+				"    env: { FLOW: bindings.workflow({ name: 'flow', worker: 'worker', exportName: 'Flow' }) },",
+			],
+			entry: [
+				"import { DurableObject } from 'cloudflare:workers';",
+				"export class Flow extends DurableObject { run() {} }",
+				"export default {",
+				"  async fetch(request, env) {",
+				"    const instance = await env.FLOW.create();",
+				"    let status = await instance.status();",
+				"    while (status.status !== 'complete' && status.status !== 'errored') {",
+				"      await scheduler.wait(50);",
+				"      status = await instance.status();",
+				"    }",
+				"    return new Response(status.error?.message);",
+				"  },",
+				"};",
+			],
+		});
+		expect(await fetchFromNewServer(root)).toBe(
+			'Expected "Flow" export of "./src/index.ts" to be a subclass of `WorkflowEntrypoint`.'
+		);
+	});
+
 	// Reference: https://github.com/cloudflare/workers-sdk/issues/16324
 	test("a server created after another one has closed uses its own Worker exports", async ({
 		expect,

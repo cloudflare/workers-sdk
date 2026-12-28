@@ -22,7 +22,7 @@ export const tunnelDeleteCommand = createCommand({
 		},
 	},
 	positionalArgs: ["tunnel"],
-	async handler(args, { config, logger, sdk }) {
+	async handler(args, { config, logger }) {
 		const accountId = await requireAuth(config);
 
 		if (!args.force) {
@@ -36,8 +36,8 @@ export const tunnelDeleteCommand = createCommand({
 		}
 
 		logger.log(`Deleting tunnel "${args.tunnel}"`);
-		const tunnelId = await resolveTunnelId(sdk, accountId, args.tunnel);
-		await deleteTunnel(sdk, accountId, tunnelId);
+		const tunnelId = await resolveTunnelId(config, accountId, args.tunnel);
+		await deleteTunnel(config, accountId, tunnelId);
 
 		logger.log(`Tunnel deleted.`);
 	},

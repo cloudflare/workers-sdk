@@ -56,6 +56,9 @@ function createHotChannel(
 	}
 
 	return {
+		// The module runner fetches modules through a service binding, so this channel is never
+		// exposed over the network. `server.fs` still applies to files requested over HTTP.
+		skipFsCheck: true,
 		send(payload) {
 			const webSocket = webSocketContainer.webSocket;
 			const message = JSON.stringify(payload);

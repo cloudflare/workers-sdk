@@ -8,6 +8,8 @@
 		"allowImportingTsExtensions": true,
 		"allowJs": true,
 		"types": ["node"],
-		"resolveJsonModule": true
+		"resolveJsonModule": true,
+		"erasableSyntaxOnly": true,
+		"verbatimModuleSyntax": true
 	}
 }

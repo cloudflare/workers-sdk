@@ -35,7 +35,7 @@ export const tunnelRunCommand = createCommand({
 		},
 	},
 	positionalArgs: ["tunnel"],
-	async handler(args, { config, logger, sdk }) {
+	async handler(args, { config, logger }) {
 		let tokenStr = args.token;
 
 		let tunnelId: string | undefined;
@@ -50,12 +50,12 @@ export const tunnelRunCommand = createCommand({
 				);
 			}
 			const accountId = await requireAuth(config);
-			tunnelId = await resolveTunnelId(sdk, accountId, args.tunnel);
+			tunnelId = await resolveTunnelId(config, accountId, args.tunnel);
 
 			logger.log(`Running tunnel "${args.tunnel}"`);
 			logger.log(`Fetching tunnel credentials...`);
 			try {
-				tokenStr = await getTunnelToken(sdk, accountId, tunnelId);
+				tokenStr = await getTunnelToken(config, accountId, tunnelId);
 			} catch (e) {
 				// Re-throw UserErrors (e.g. permission errors) as-is so the
 				// detailed guidance from withTunnelErrorHandling isn't lost.

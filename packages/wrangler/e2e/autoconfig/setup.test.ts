@@ -1,4 +1,3 @@
-import { resolve } from "node:path";
 import { describe, test } from "vitest";
 import { WranglerE2ETestHelper } from "../helpers/e2e-wrangler-test";
 
@@ -8,7 +7,14 @@ describe("wrangler setup", () => {
 			expect,
 		}) => {
 			const helper = new WranglerE2ETestHelper();
-			await helper.seed(resolve(__dirname, "./fixtures/hono-cf-workers-app"));
+			await helper.seed({
+				"package.json": JSON.stringify({ dependencies: { hono: "^4.11.1" } }),
+				"wrangler.jsonc": JSON.stringify({
+					name: "hono-cf-workers-app",
+					main: "src/index.ts",
+					compatibility_date: "2025-12-15",
+				}),
+			});
 
 			const { status, stdout } = await helper.run("wrangler setup --yes");
 
@@ -22,7 +28,9 @@ describe("wrangler setup", () => {
 			expect,
 		}) => {
 			const helper = new WranglerE2ETestHelper();
-			await helper.seed(resolve(__dirname, "./fixtures/hono-nodejs-app"));
+			await helper.seed({
+				"package.json": JSON.stringify({ dependencies: { hono: "^4.11.1" } }),
+			});
 
 			const { status, stderr } = await helper.run("wrangler setup --yes");
 
