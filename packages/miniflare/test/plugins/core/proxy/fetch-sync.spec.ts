@@ -153,3 +153,35 @@ test("warm() settles if the worker exits before it is ready", async () => {
 	await fetcher.dispose();
 	await ready;
 });
+
+test("fetch() throws instead of blocking once the fetcher is disposed", async ({
+	expect,
+}) => {
+	const fetcher = new SynchronousFetcher();
+	await fetcher.warm();
+
+	// The worker thread is terminating, so nothing would ever publish a reply and
+	// a real `Atomics.wait()` would block the main thread forever. Fail the test
+	// if the fetcher gets as far as waiting, instead of actually hanging.
+	const wait = vi.spyOn(Atomics, "wait").mockImplementation(() => {
+		throw new Error("Atomics.wait() would block forever");
+	});
+	const fetchSync = () =>
+		fetcher.fetch("http://localhost:1/", { method: "GET" });
+	try {
+		// A binding result can be read while termination is still pending, so
+		// `fetch()` must already refuse before `dispose()` settles...
+		const disposed = fetcher.dispose();
+		expect(fetchSync).toThrow(
+			expect.objectContaining({ code: "ERR_DISPOSED" })
+		);
+		await disposed;
+		// ...and keep refusing once it has
+		expect(fetchSync).toThrow(
+			expect.objectContaining({ code: "ERR_DISPOSED" })
+		);
+		expect(wait).not.toHaveBeenCalled();
+	} finally {
+		wait.mockRestore();
+	}
+});
