@@ -312,6 +312,8 @@ function daily() {
 }
 
 describe("daily release recommendation", () => {
+	const std = mockConsoleMethods();
+
 	it("reports on the exact scheduled candidate, reads all check pages, and makes no writes", async ({
 		expect,
 	}) => {
@@ -325,7 +327,7 @@ describe("daily release recommendation", () => {
 		await expect(
 			reviewDailyRelease(context, "123/2", loadDiff)
 		).resolves.toEqual(target);
-		expect(loadDiff).toHaveBeenCalledWith(base, head);
+		expect(loadDiff).toHaveBeenCalledWith(base, head, expect.any(Number));
 		expect(writes).toEqual([]);
 	});
 
@@ -392,9 +394,46 @@ describe("daily release recommendation", () => {
 			} else {
 				await expect(result).resolves.toEqual(target);
 				expect(wait.mock.calls).toEqual([[60_000], [120_000]]);
-				expect(loadDiff).toHaveBeenCalledExactlyOnceWith(base, head);
+				expect(loadDiff).toHaveBeenCalledExactlyOnceWith(
+					base,
+					head,
+					expect.any(Number)
+				);
 			}
 			expect(writes).toEqual([]);
+		}
+	);
+
+	it.for(["diff", "gate"])(
+		"does not recommend a candidate after the deadline expires during the %s",
+		async (phase, { expect }) => {
+			const { context, loadDiff } = daily();
+			const fetchImpl = context.fetchImpl;
+			const wait = vi.fn().mockResolvedValue(undefined);
+			context.fetchImpl = (input, init) => {
+				expect(init?.signal).toBeInstanceOf(AbortSignal);
+				if (phase === "gate" && String(input).endsWith("/pulls/42")) {
+					vi.advanceTimersByTime(3_600_000);
+				}
+				return fetchImpl(input, init);
+			};
+			if (phase === "diff") {
+				loadDiff.mockImplementation(() => {
+					vi.advanceTimersByTime(3_600_000);
+					return { changesets: 2, packages: 3 };
+				});
+			}
+
+			vi.useFakeTimers({ toFake: ["performance"] });
+			try {
+				await expect(
+					reviewDailyRelease(context, "123/2", loadDiff, wait)
+				).rejects.toThrow(/Timed out waiting/);
+				expect(wait).not.toHaveBeenCalled();
+				expect(std.out).not.toContain("Would approve");
+			} finally {
+				vi.useRealTimers();
+			}
 		}
 	);
 

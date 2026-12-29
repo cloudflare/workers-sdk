@@ -19,6 +19,7 @@ import type { GitHubReleaseContext } from "./github-release-api.ts";
 
 const gitHubActionsAppId = 15368;
 const pollIntervalMs = 60_000;
+const reviewTimeoutMs = 60 * pollIntervalMs;
 
 function getRetryDelay(error: unknown): number | undefined {
 	if (error instanceof GitHubReleaseTransportError) {
@@ -171,9 +172,11 @@ export async function checkReleaseGates(
 	return { pending, checks: required.length, reviews, pr };
 }
 
-function inspectDiff(base: string, head: string) {
+function inspectDiff(base: string, head: string, timeout?: number) {
 	assert(/^[a-f0-9]{40}$/.test(head), "Invalid candidate commit");
-	execFileSync("git", ["fetch", "--no-tags", "--depth=2", "origin", head]);
+	execFileSync("git", ["fetch", "--no-tags", "--depth=2", "origin", head], {
+		timeout,
+	});
 	return verifyReleaseDiff(base, head);
 }
 
@@ -210,27 +213,52 @@ export async function reviewDailyRelease(
 	context: GitHubReleaseContext,
 	preparation: string,
 	loadDiff = inspectDiff,
-	wait: (delay: number) => Promise<void> = setTimeout
+	wait?: (delay: number) => Promise<void>
 ) {
-	let remainingMs = 60 * pollIntervalMs;
-	async function waitFor(delay: number, reason: string) {
-		assert(delay <= remainingMs, `Timed out waiting for ${reason}`);
-		console.error(`Waiting for ${reason}`);
-		await wait(delay);
-		remainingMs -= delay;
+	const deadline = performance.now() + reviewTimeoutMs;
+	const timeout = AbortSignal.timeout(reviewTimeoutMs);
+	const signal = context.signal
+		? AbortSignal.any([context.signal, timeout])
+		: timeout;
+	const readContext = { ...context, signal };
+	function remainingTime(reason: string) {
+		const remainingMs = deadline - performance.now();
+		assert(
+			!timeout.aborted && remainingMs > 0,
+			`Timed out waiting for ${reason}`
+		);
+		signal.throwIfAborted();
+		return remainingMs;
 	}
-	async function retryReads<Result>(read: () => Promise<Result>) {
+	async function waitFor(delay: number, reason: string) {
+		assert(delay < remainingTime(reason), `Timed out waiting for ${reason}`);
+		console.error(`Waiting for ${reason}`);
+		try {
+			await (wait ? wait(delay) : setTimeout(delay, undefined, { signal }));
+		} catch (error) {
+			remainingTime(reason);
+			throw error;
+		}
+	}
+	async function retryReads<Result>(
+		reason: string,
+		read: () => Promise<Result>
+	) {
 		let retryBackoffMs = pollIntervalMs;
 		for (;;) {
+			remainingTime(reason);
 			try {
-				return await read();
+				const result = await read();
+				remainingTime(reason);
+				return result;
 			} catch (error) {
+				const remainingMs = remainingTime(reason);
 				const retryDelay = getRetryDelay(error);
 				if (retryDelay === undefined) {
 					throw error;
 				}
 				const delay = Math.max(retryDelay, retryBackoffMs);
-				if (delay > remainingMs) {
+				if (delay >= remainingMs) {
 					throw error;
 				}
 				retryBackoffMs *= 2;
@@ -239,8 +267,8 @@ export async function reviewDailyRelease(
 		}
 	}
 
-	const candidate = await retryReads(() =>
-		readDailyCandidate(context, preparation)
+	const candidate = await retryReads("the release candidate", () =>
+		readDailyCandidate(readContext, preparation)
 	);
 	if (!candidate) {
 		return;
@@ -250,15 +278,21 @@ export async function reviewDailyRelease(
 	console.log(
 		`## [Version Packages #${target.number}](${link})\n\nCutoff: \`${base}\`  \nCandidate: \`${target.head}\`\n`
 	);
-	const diff = loadDiff(base, target.head);
+	const diff = loadDiff(
+		base,
+		target.head,
+		Math.ceil(remainingTime("release diff verification"))
+	);
+	remainingTime("release diff verification");
 	console.log(
 		`${diff.changesets} changeset(s) consumed; ${diff.packages} package(s) versioned.\n`
 	);
 	for (;;) {
-		const { pending, checks } = await retryReads(() =>
-			checkReleaseGates(context, target)
+		const { pending, checks } = await retryReads("release gates", () =>
+			checkReleaseGates(readContext, target)
 		);
 		if (!pending.length) {
+			remainingTime("release gates");
 			console.log(
 				`**Would approve** — ${checks} required checks satisfied, no conflicts, objections or hold.`
 			);

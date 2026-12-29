@@ -57,7 +57,10 @@ export async function readGitHub<Result>(
 	context: GitHubReleaseContext,
 	path: string
 ): Promise<Result> {
-	const response = await createGitHubReleaseRequest(context)(path);
+	const response = await createGitHubReleaseRequest(
+		context,
+		context.signal
+	)(path);
 	assert(response.ok, `GitHub resource not found: ${path}`);
 	return (await response.json()) as Result;
 }

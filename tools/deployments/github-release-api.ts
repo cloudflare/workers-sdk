@@ -8,6 +8,7 @@ export type GitHubReleaseContext = {
 	mergeSha?: string;
 	token: string;
 	fetchImpl?: typeof fetch;
+	signal?: AbortSignal;
 };
 
 /** An unsuccessful GitHub response, with the headers needed to interpret rate limits. */
