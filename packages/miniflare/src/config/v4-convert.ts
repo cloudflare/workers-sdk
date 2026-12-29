@@ -213,6 +213,7 @@ function convertWorkerOptions(
 	dev.zone = worker.zone;
 	dev.routeHostname = worker.routeHostname;
 	dev.unsafeMemoryMb = worker.unsafeMemoryMb;
+	dev.unsafeLoaderMemoryMb = worker.unsafeLoaderMemoryMb;
 	if (worker.access !== undefined) {
 		config.access = { dev: worker.access };
 	}

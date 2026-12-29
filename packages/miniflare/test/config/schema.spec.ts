@@ -426,10 +426,12 @@ describe("DevConfigSchema", () => {
 		[1.5, false],
 	] as const)(
 		"validates an isolate memory limit of %s MiB",
-		([unsafeMemoryMb, valid], { expect }) => {
-			const result = DevConfigSchema.safeParse({ unsafeMemoryMb });
+		([memoryMb, valid], { expect }) => {
+			for (const option of ["unsafeMemoryMb", "unsafeLoaderMemoryMb"]) {
+				const result = DevConfigSchema.safeParse({ [option]: memoryMb });
 
-			expect(result.success).toBe(valid);
+				expect(result.success).toBe(valid);
+			}
 		}
 	);
 });

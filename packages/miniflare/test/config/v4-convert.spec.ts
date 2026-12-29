@@ -1,6 +1,7 @@
 import path from "node:path";
 import { describe, test } from "vitest";
 import { convertV4MiniflareOptions } from "../../src/config/v4-convert";
+import { V4WorkerOptionsSchema } from "../../src/config/v4-schema";
 import type { RemoteProxyConnectionString } from "../../src/plugins/shared";
 
 describe("convertV4MiniflareOptions", () => {
@@ -961,15 +962,39 @@ describe("convertV4MiniflareOptions", () => {
 	});
 
 	test.for([undefined, 0, 128])(
-		"carries the isolate memory limit: %s",
-		(unsafeMemoryMb, { expect }) => {
+		"carries the isolate memory limits: %s",
+		(memoryMb, { expect }) => {
 			const converted = convertV4MiniflareOptions({
 				script: "export default {};",
 				modules: true,
-				unsafeMemoryMb,
+				unsafeMemoryMb: memoryMb,
+				unsafeLoaderMemoryMb: memoryMb,
 			});
 
-			expect(converted.workers[0].dev?.unsafeMemoryMb).toBe(unsafeMemoryMb);
+			expect(converted.workers[0].dev?.unsafeMemoryMb).toBe(memoryMb);
+			expect(converted.workers[0].dev?.unsafeLoaderMemoryMb).toBe(memoryMb);
+		}
+	);
+
+	test.for([
+		[0, true],
+		[128, true],
+		[3584, true],
+		[3585, false],
+		[-1, false],
+		[1.5, false],
+	] as const)(
+		"validates a v4 isolate memory limit of %s MiB",
+		([memoryMb, valid], { expect }) => {
+			for (const option of ["unsafeMemoryMb", "unsafeLoaderMemoryMb"]) {
+				const result = V4WorkerOptionsSchema.safeParse({
+					script: "export default {};",
+					modules: true,
+					[option]: memoryMb,
+				});
+
+				expect(result.success).toBe(valid);
+			}
 		}
 	);
 });
