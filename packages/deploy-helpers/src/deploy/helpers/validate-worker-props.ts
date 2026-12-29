@@ -331,7 +331,7 @@ export async function preUploadApiChecks(
 							const patchObj: RawConfig = getConfigPatch(
 								configDiff.diff,
 								props.env,
-								remoteWorkerConfig
+								configDiff.variablePatch
 							);
 
 							experimental_patchConfig(config.userConfigPath, patchObj, false, {

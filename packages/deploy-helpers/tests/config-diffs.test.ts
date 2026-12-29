@@ -155,6 +155,19 @@ describe("JSON string bindings", () => {
 		expect(getRemoteConfigDiff(text, jsonConfig).nonDestructive).toBe(false);
 	});
 
+	it("treats a local-only binding with a diff suffix as an addition", ({
+		expect,
+	}) => {
+		const remote = { vars: { MODE: "live" } };
+		const result = getRemoteConfigDiff(remote, {
+			...defaultWranglerConfig,
+			vars: { ...remote.vars, MODE__deleted: "local" },
+			observability: undefined,
+		});
+		expect(result.nonDestructive).toBe(true);
+		expect(result.variablePatch).toBeUndefined();
+	});
+
 	const localOnlyVars = { REGION: "west", LIMITS: { sites: 3 } };
 	it.for([
 		{
@@ -189,18 +202,50 @@ describe("JSON string bindings", () => {
 				json_vars: { NAME: "live" },
 			},
 		},
+		{
+			remote: { vars: { MODE: { live: true } } },
+			local: { vars: { MODE: { live: true, extra: true } } },
+			expected: { vars: { MODE: { live: true } } },
+		},
+		{
+			remote: {
+				vars: { MODE: localOnlyVars, MODE__deleted: "live", RENAMED: "live" },
+				json_vars: { LABEL: "keep", LABEL__added: "live" },
+			},
+			local: {
+				vars: {
+					MODE: localOnlyVars,
+					MODE__deleted: "test",
+					RENAMED_LOCALLY: "live",
+				},
+				json_vars: { LABEL: "keep", LABEL__added: "test" },
+			},
+			expected: {
+				vars: {
+					MODE: localOnlyVars,
+					MODE__deleted: "live",
+					RENAMED: "live",
+					RENAMED_LOCALLY: "live",
+				},
+				json_vars: { LABEL: "keep", LABEL__added: "live" },
+			},
+		},
 	])(
 		"restores remote variables without changing unrelated local variables (%#)",
 		({ remote, local, expected }, { expect }) => {
-			const { diff } = getRemoteConfigDiff(remote, {
-				...defaultWranglerConfig,
-				...local,
-				observability: undefined,
-			});
+			const { diff, nonDestructive, variablePatch } = getRemoteConfigDiff(
+				remote,
+				{
+					...defaultWranglerConfig,
+					...local,
+					observability: undefined,
+				}
+			);
+			expect(nonDestructive).toBe(false);
 			writeFileSync("wrangler.jsonc", JSON.stringify(local));
 			const restored = experimental_patchConfig(
 				"wrangler.jsonc",
-				getConfigPatch(diff, undefined, remote),
+				getConfigPatch(diff, undefined, variablePatch),
 				false,
 				{ replaceVariableValues: true }
 			);
@@ -213,7 +258,7 @@ describe("JSON string bindings", () => {
 			);
 			const restoredEnv = experimental_patchConfig(
 				"wrangler.jsonc",
-				getConfigPatch(diff, "staging", remote),
+				getConfigPatch(diff, "staging", variablePatch),
 				false,
 				{ replaceVariableValues: true }
 			);
