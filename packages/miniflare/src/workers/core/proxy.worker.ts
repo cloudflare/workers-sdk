@@ -367,7 +367,11 @@ export class ProxyServer implements DurableObject {
 					result = transform.output(args[2]);
 				} else if (["RpcProperty", "RpcStub"].includes(func.constructor.name)) {
 					rpcAwaited = true;
-					result = Promise.resolve(func(...args));
+					const rpcResult = func(...args);
+					result =
+						allowAsync || this.env[CoreBindings.DEFER_PROXY_RPC_PROPERTIES]
+							? Promise.resolve(rpcResult)
+							: await rpcResult;
 				} else {
 					result = func.apply(target, args);
 				}

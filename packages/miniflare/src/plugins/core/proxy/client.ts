@@ -110,13 +110,19 @@ function rpcProperty(
 	const resolve = () => (value ??= read());
 	return new Proxy((...args: unknown[]) => rpcResult(call(...args)), {
 		get(target, key, receiver) {
-			if (key === "then") {
-				return (
-					onFulfilled: (value: unknown) => unknown,
-					onRejected: (reason: unknown) => unknown
-				) => resolve().then(onFulfilled, onRejected);
+			if (key === "then" || key === "catch" || key === "finally") {
+				return (...args: unknown[]) => {
+					const promise = resolve();
+					return Reflect.apply(promise[key], promise, args);
+				};
 			}
-			if (typeof key === "symbol" || key === "toJSON") {
+			if (
+				typeof key === "symbol" ||
+				key === "toJSON" ||
+				key === "bind" ||
+				key === "call" ||
+				key === "apply"
+			) {
 				return Reflect.get(target, key, receiver);
 			}
 			return rpcMember(resolve, key);
@@ -597,26 +603,17 @@ class ProxyStubHandler<T extends object>
 	#thisFnKnownAsync = false;
 
 	apply(_target: T, ...args: unknown[]) {
-		if (this.target[kName] === "RpcStub") {
-			return rpcResult(
-				Promise.resolve(
-					this.#call(
-						"__miniflareWrappedFunction",
-						true,
-						args[1] as unknown[],
-						this as Function
-					)
-				)
-			);
-		}
 		const result = this.#call(
 			"__miniflareWrappedFunction",
 			this.#thisFnKnownAsync,
 			args[1] as unknown[],
 			this as Function
 		);
-		if (!this.#thisFnKnownAsync && result instanceof Promise) {
+		if (result instanceof Promise) {
 			this.#thisFnKnownAsync = true;
+			if (this.target[kName] === "RpcStub") {
+				return rpcResult(result);
+			}
 		}
 		return result;
 	}
@@ -668,11 +665,11 @@ class ProxyStubHandler<T extends object>
 		}
 		let result: unknown;
 		if (resultType === "Function") {
-			const func = this.#createFunction(key);
-			const nested =
-				syncRes.status === 200
-					? (this.#parseSyncResponse(syncRes, this.get) as object)
-					: undefined;
+			const isRpcMethod = syncRes.status === 200;
+			const func = this.#createFunction(key, isRpcMethod);
+			const nested = isRpcMethod
+				? (this.#parseSyncResponse(syncRes, this.get) as object)
+				: undefined;
 			result = nested
 				? new Proxy(func, {
 						get: (target, prop) =>
@@ -786,7 +783,7 @@ class ProxyStubHandler<T extends object>
 		);
 	}
 
-	#createFunction(key: string) {
+	#createFunction(key: string, isRpcMethod: boolean) {
 		// Optimisation: if the function returns a `Promise`, we know it must be
 		// async (assuming all async functions always return `Promise`s). When
 		// combined with the optimisation to cache known methods, this allows us to
@@ -801,8 +798,11 @@ class ProxyStubHandler<T extends object>
 		const func = {
 			[key]: (...args: unknown[]) => {
 				const result = this.#call(key, knownAsync, args, func);
-				if (!knownAsync && result instanceof Promise) {
+				if (result instanceof Promise) {
 					knownAsync = true;
+					if (isRpcMethod) {
+						return rpcResult(result);
+					}
 				}
 				return result;
 			},

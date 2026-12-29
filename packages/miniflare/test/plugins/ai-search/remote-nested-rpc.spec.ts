@@ -1,7 +1,7 @@
 import path from "node:path";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
-import { beforeAll, test } from "vitest";
+import { beforeAll, test, vi } from "vitest";
 import { singleModuleManifest, useDispose } from "../../test-shared";
 import type { RemoteProxyConnectionString } from "miniflare";
 
@@ -48,6 +48,7 @@ const AI_SEARCH_SCRIPT = /* javascript */ `
 	}
 	export default class extends WorkerEntrypoint {
 		stats() { return { ok: true }; }
+		get failing() { throw new Error("cannot read"); }
 		get items() { return new Items(""); }
 		get jobs() { return new Jobs(); }
 		get(id) { return new Instance(id); }
@@ -143,6 +144,18 @@ test("remote AI Search bindings support nested RPC namespaces", async ({
 	expect(await env.AI_SEARCH.get("abc").items.label.length).toBe(4);
 	expect(await env.AI_SEARCH.get("abc").items.list().length).toBe(1);
 	expect(await env.AI_SEARCH.get("abc").items.name).toBe("items");
+	const boundGet = env.AI_SEARCH.get.bind(env.AI_SEARCH, "def");
+	expect(await boundGet().items.label).toBe("def:");
+	expect(await env.AI_SEARCH.stats.call(env.AI_SEARCH)).toEqual({ ok: true });
+	expect(await env.AI_SEARCH.stats.apply(env.AI_SEARCH, [])).toEqual({
+		ok: true,
+	});
+	const onSettled = vi.fn();
+	expect(await env.AI_SEARCH.items.label.finally(onSettled)).toBe("");
+	expect(onSettled).toHaveBeenCalledOnce();
+	expect(
+		await env.AI_SEARCH.failing.catch((error: Error) => error.message)
+	).toContain("cannot read");
 	const items = await env.AI_SEARCH.get("abc").items;
 	expect(await items.list()).toEqual(["abc:item-1"]);
 });
