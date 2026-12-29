@@ -63,6 +63,11 @@ export interface MaybeDelegatePagesToWorkersOptions {
 	compatibilityFlags?: string[];
 	/** Pages-only CLI args that cannot be represented by the Workers deploy. */
 	unsupportedArgs?: string[];
+	/**
+	 * The account the Pages command resolved and checked the project against,
+	 * for a Workers deploy that has no configuration of its own to name one.
+	 */
+	accountId?: string;
 }
 
 export interface PagesToWorkersDeployArgs {
@@ -92,6 +97,8 @@ export type PagesToWorkersDelegateResult =
 			 * nothing outside it. See `runPagesToWorkersDeploy`.
 			 */
 			assetsDirectory?: string;
+			/** The account the Pages command resolved, when it passed one. */
+			accountId?: string;
 	  };
 
 /** The outcome recorded against the `delegate pages to workers` metrics event. */
@@ -302,6 +309,9 @@ export async function maybeDelegatePagesToWorkers(
 		deployArgs: buildWorkersDeployArgs(options),
 		...(options.assetsDirectory !== undefined
 			? { assetsDirectory: options.assetsDirectory }
+			: {}),
+		...(options.accountId !== undefined
+			? { accountId: options.accountId }
 			: {}),
 	};
 }

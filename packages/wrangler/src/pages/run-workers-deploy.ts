@@ -125,8 +125,11 @@ export async function runPagesToWorkersDeploy(
 		// A config for a different Worker must not be deployed under the new
 		// project's name: its code, bindings and routes (including Custom Domains)
 		// belong to that Worker. Deploy only the requested directory instead.
+		// It keeps the account the Pages command checked the project against.
 		const config =
-			foreignWorkerName !== undefined ? defaultWranglerConfig : foundConfig;
+			foreignWorkerName !== undefined
+				? { ...defaultWranglerConfig, account_id: delegation.accountId }
+				: foundConfig;
 		const hasWorkersConfig =
 			config.configPath !== undefined && !config.pages_build_output_dir;
 		// Existing configs skip autoconfig, so override their assets directory

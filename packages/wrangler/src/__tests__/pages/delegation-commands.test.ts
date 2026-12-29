@@ -61,6 +61,7 @@ describe("Pages-to-Workers command delegation", () => {
 			agentId: "test-agent",
 			deployArgs: { name: "new-project" },
 			assetsDirectory: "public",
+			accountId: "some-account-id",
 		});
 		expect(pagesDeploymentRequests).toBe(0);
 	});
@@ -88,6 +89,7 @@ describe("Pages-to-Workers command delegation", () => {
 			command: "create",
 			agentId: "test-agent",
 			deployArgs: { name: "new-project" },
+			accountId: "some-account-id",
 		});
 		expect(pagesCreateRequests).toBe(0);
 	});

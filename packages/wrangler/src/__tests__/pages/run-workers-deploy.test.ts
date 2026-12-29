@@ -320,6 +320,34 @@ describe("runPagesToWorkersDeploy", () => {
 			);
 		});
 
+		it("deploys the requested directory to the account the Pages command checked", async ({
+			expect,
+		}) => {
+			mocks.readConfig.mockReturnValueOnce({
+				...existingWorkerConfig,
+				account_id: "other-worker-account",
+			});
+
+			await runPagesToWorkersDeploy({
+				delegate: true,
+				command: "deploy",
+				agentId: "test-agent",
+				deployArgs: { name: "new-static-site" },
+				assetsDirectory: "public",
+				accountId: "pages-account",
+			});
+
+			expect(runDeployCommandHandler).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({
+					config: expect.objectContaining({
+						configPath: undefined,
+						account_id: "pages-account",
+					}),
+				})
+			);
+		});
+
 		it("still reuses a Workers config that names the same Worker", async ({
 			expect,
 		}) => {
