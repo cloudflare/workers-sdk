@@ -27,3 +27,8 @@ declare module '*.wasm?module' {
 	const wasm: WebAssembly.Module
 	export default wasm
 }
+
+declare module '*.wasm?source' {
+	const wasm: WebAssembly.Module
+	export default wasm
+}
