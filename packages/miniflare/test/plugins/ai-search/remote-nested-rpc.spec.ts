@@ -48,6 +48,13 @@ const AI_SEARCH_SCRIPT = /* javascript */ `
 	}
 	export default class extends WorkerEntrypoint {
 		stats() { return { ok: true }; }
+		getConfig() {
+			return {
+				catch: "recover",
+				finally: "finish",
+				options: { apply: false, bind: 0, call: "batch", catch: "backoff", finally: "cleanup" },
+			};
+		}
 		get failing() { throw new Error("cannot read"); }
 		get items() { return new Items(""); }
 		get jobs() { return new Jobs(); }
@@ -144,6 +151,17 @@ test("remote AI Search bindings support nested RPC namespaces", async ({
 	expect(await env.AI_SEARCH.get("abc").items.label.length).toBe(4);
 	expect(await env.AI_SEARCH.get("abc").items.list().length).toBe(1);
 	expect(await env.AI_SEARCH.get("abc").items.name).toBe("items");
+	const config = env.AI_SEARCH.getConfig();
+	expect(await config.options.apply).toBe(false);
+	expect(await config.options.bind).toBe(0);
+	expect(await config.options.call).toBe("batch");
+	expect(await config.options.catch).toBe("backoff");
+	expect(await config.options.finally).toBe("cleanup");
+	expect(await config.catch).toBe("recover");
+	expect(await config.finally).toBe("finish");
+	const onConfigSettled = vi.fn();
+	expect(await config.finally(onConfigSettled)).toEqual(await config);
+	expect(onConfigSettled).toHaveBeenCalledOnce();
 	const boundGet = env.AI_SEARCH.get.bind(env.AI_SEARCH, "def");
 	expect(await boundGet().items.label).toBe("def:");
 	expect(await env.AI_SEARCH.stats.call(env.AI_SEARCH)).toEqual({ ok: true });
