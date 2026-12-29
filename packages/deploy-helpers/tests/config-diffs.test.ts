@@ -206,6 +206,18 @@ describe("JSON string bindings", () => {
 			remote: { vars: { MODE: { live: true } } },
 			local: { vars: { MODE: { live: true, extra: true } } },
 			expected: { vars: { MODE: { live: true } } },
+			additive: true,
+		},
+		{
+			remote: { vars: { REGIONS: ["east"] } },
+			local: { vars: { REGIONS: ["east", "west"] } },
+			expected: { vars: { REGIONS: ["east"] } },
+			additive: true,
+		},
+		{
+			remote: { vars: { REGIONS: ["east", "west"] } },
+			local: { vars: { REGIONS: ["west"] } },
+			expected: { vars: { REGIONS: ["east", "west"] } },
 		},
 		{
 			remote: {
@@ -232,7 +244,7 @@ describe("JSON string bindings", () => {
 		},
 	])(
 		"restores remote variables without changing unrelated local variables (%#)",
-		({ remote, local, expected }, { expect }) => {
+		({ remote, local, expected, additive = false }, { expect }) => {
 			const { diff, nonDestructive, variablePatch } = getRemoteConfigDiff(
 				remote,
 				{
@@ -241,7 +253,7 @@ describe("JSON string bindings", () => {
 					observability: undefined,
 				}
 			);
-			expect(nonDestructive).toBe(false);
+			expect(nonDestructive).toBe(additive);
 			writeFileSync("wrangler.jsonc", JSON.stringify(local));
 			const restored = experimental_patchConfig(
 				"wrangler.jsonc",

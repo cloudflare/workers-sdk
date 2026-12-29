@@ -129,23 +129,24 @@ export function getRemoteConfigDiff(
 		)
 	);
 	const { vars, json_vars, ...otherDiff } = diff ?? {};
-	const variablePatch = getVariablePatch(
+	const variables = compareVariables(
 		normalizedRemoteConfig,
 		normalizedLocalConfig
 	);
 
 	return {
 		diff,
-		nonDestructive: !variablePatch && isNonDestructive(otherDiff),
-		...(variablePatch && { variablePatch }),
+		nonDestructive: variables.nonDestructive && isNonDestructive(otherDiff),
+		...(variables.patch && { variablePatch: variables.patch }),
 	};
 }
 
-/** Restores remote bindings by exact name, leaving local-only bindings intact. */
-function getVariablePatch(
+/** Compares variables by exact name and prepares a patch to restore their remote values. */
+function compareVariables(
 	remoteConfig: Pick<RawConfig, "vars" | "json_vars">,
 	localConfig: Pick<RawConfig, "vars" | "json_vars">
-): VariablePatch | undefined {
+): { nonDestructive: boolean; patch?: VariablePatch } {
+	let nonDestructive = true;
 	const edits = {
 		vars: new Map<string, JsonLike>(),
 		json_vars: new Map<string, JsonLike>(),
@@ -159,14 +160,17 @@ function getVariablePatch(
 		for (const [name, value] of Object.entries(
 			remoteConfig[restoreField] ?? {}
 		)) {
-			if (
-				Object.hasOwn(localVariables, name) &&
-				isDeepStrictEqual(
-					omitUndefinedProperties(value),
-					omitUndefinedProperties(localVariables[name])
-				)
-			) {
-				continue;
+			if (Object.hasOwn(localVariables, name)) {
+				const remoteValue = omitUndefinedProperties(value);
+				const localValue = omitUndefinedProperties(localVariables[name]);
+				if (isDeepStrictEqual(remoteValue, localValue)) {
+					continue;
+				}
+				nonDestructive &&= isNonDestructive(
+					diffJsonObjects({ value: remoteValue }, { value: localValue })
+				);
+			} else {
+				nonDestructive = false;
 			}
 			edits[restoreField].set(name, value);
 			if (Object.hasOwn(localOtherVariables, name)) {
@@ -176,12 +180,16 @@ function getVariablePatch(
 	}
 	if (edits.vars.size || edits.json_vars.size) {
 		return {
-			...(edits.vars.size && { vars: Object.fromEntries(edits.vars) }),
-			...(edits.json_vars.size && {
-				json_vars: Object.fromEntries(edits.json_vars),
-			}),
+			nonDestructive,
+			patch: {
+				...(edits.vars.size && { vars: Object.fromEntries(edits.vars) }),
+				...(edits.json_vars.size && {
+					json_vars: Object.fromEntries(edits.json_vars),
+				}),
+			},
 		};
 	}
+	return { nonDestructive };
 }
 
 /**
