@@ -6,6 +6,7 @@ import {
 	isNonDestructive,
 } from "./diff-json";
 import type { JsonLike } from "./diff-json";
+import type { Json } from "@cloudflare/workers-utils";
 import type {
 	Config,
 	ConfigBindingFieldName,
@@ -693,48 +694,78 @@ function orderObjectFields<T extends Record<string, unknown>>(
  *
  * @param configDiff The target config diff
  * @param targetEnvironment the target environment if any
+ * @param remoteConfig The remote config, used to restore whole JSON variable values from nested diffs
  * @returns The patch object to pass to `experimental_patchConfig` to revert the changes
  */
 export function getConfigPatch(
-	configDiff: {
-		diff: Record<string, JsonLike> | null;
-		nonDestructive: boolean;
-	}["diff"],
-	targetEnvironment?: string | undefined
+	configDiff: ConfigDiff["diff"],
+	targetEnvironment?: string,
+	remoteConfig: Pick<RawConfig, "vars" | "json_vars"> = {}
 ): RawConfig {
+	if (configDiff === null) {
+		return {};
+	}
+	const { vars, json_vars, ...otherDiff } = configDiff;
 	const patchObj: RawConfig = {};
-
 	populateConfigPatch(
-		configDiff,
+		otherDiff,
 		patchObj as Record<string, JsonLike>,
 		targetEnvironment
 	);
-	const envPatch = targetEnvironment
-		? patchObj.env?.[targetEnvironment]
-		: patchObj;
+	const variableDiffs = { vars, json_vars };
+	const variablePatches = {
+		vars: new Map<string, Json | undefined>(),
+		json_vars: new Map<string, string | undefined>(),
+	};
 	for (const [restoreField, removeField] of [
 		["vars", "json_vars"],
 		["json_vars", "vars"],
 	] as const) {
-		const removed = configDiff?.[restoreField];
-		const added = configDiff?.[removeField];
-		if (
-			envPatch &&
-			removed &&
-			typeof removed === "object" &&
-			added &&
-			typeof added === "object"
-		) {
-			for (const name of Object.keys(envPatch[restoreField] ?? {})) {
+		const variableDiff = variableDiffs[restoreField];
+		if (!variableDiff || typeof variableDiff !== "object") {
+			continue;
+		}
+		for (const [key, value] of Object.entries(variableDiff)) {
+			let name = key;
+			let restored: JsonLike;
+			if (key.endsWith("__deleted")) {
+				name = key.slice(0, -"__deleted".length);
+				restored = value;
+				const otherDiff = variableDiffs[removeField];
 				if (
-					Object.hasOwn(removed, `${name}__deleted`) &&
-					Object.hasOwn(added, `${name}__added`)
+					otherDiff &&
+					typeof otherDiff === "object" &&
+					Object.hasOwn(otherDiff, `${name}__added`)
 				) {
-					const variables: Record<string, JsonLike> = (envPatch[removeField] ??=
-						{});
-					variables[name] = undefined;
+					variablePatches[removeField].set(name, undefined);
 				}
+			} else if (key.endsWith("__added")) {
+				continue;
+			} else if (isModifiedDiffValue(value)) {
+				restored = value.__old;
+			} else if (!isNonDestructive(value)) {
+				restored = remoteConfig[restoreField]?.[name];
+			} else {
+				continue;
 			}
+			if (restoreField === "vars" && restored !== undefined) {
+				variablePatches.vars.set(name, restored as Json);
+			} else if (restoreField === "json_vars" && typeof restored === "string") {
+				variablePatches.json_vars.set(name, restored);
+			}
+		}
+	}
+	if (variablePatches.vars.size || variablePatches.json_vars.size) {
+		const envPatch = (
+			targetEnvironment
+				? ((patchObj.env ??= {})[targetEnvironment] ??= {})
+				: patchObj
+		) as Record<string, JsonLike>;
+		if (variablePatches.vars.size) {
+			envPatch.vars = Object.fromEntries(variablePatches.vars);
+		}
+		if (variablePatches.json_vars.size) {
+			envPatch.json_vars = Object.fromEntries(variablePatches.json_vars);
 		}
 	}
 

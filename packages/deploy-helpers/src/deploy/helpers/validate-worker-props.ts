@@ -330,10 +330,13 @@ export async function preUploadApiChecks(
 						) {
 							const patchObj: RawConfig = getConfigPatch(
 								configDiff.diff,
-								props.env
+								props.env,
+								remoteWorkerConfig
 							);
 
-							experimental_patchConfig(config.userConfigPath, patchObj, false);
+							experimental_patchConfig(config.userConfigPath, patchObj, false, {
+								replaceVariableValues: true,
+							});
 						}
 
 						return { workerTag, tags, workerExists, aborted: true };

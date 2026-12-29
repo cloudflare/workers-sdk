@@ -155,29 +155,74 @@ describe("JSON string bindings", () => {
 		expect(getRemoteConfigDiff(text, jsonConfig).nonDestructive).toBe(false);
 	});
 
-	it("restores the remote binding type without creating a duplicate", ({
-		expect,
-	}) => {
-		const remote = { json_vars: { EXAMPLE: "hello" } };
-		const local = {
-			vars: { EXAMPLE: "hello", OTHER: "keep" },
-			observability: undefined,
-		};
-		writeFileSync("wrangler.jsonc", JSON.stringify(local));
-		const { diff } = getRemoteConfigDiff(remote, {
-			...defaultWranglerConfig,
-			...local,
-		});
-		const restored = experimental_patchConfig(
-			"wrangler.jsonc",
-			getConfigPatch(diff),
-			false
-		);
-		expect(JSON.parse(restored)).toEqual({
-			json_vars: remote.json_vars,
-			vars: { OTHER: "keep" },
-		});
-	});
+	const localOnlyVars = { REGION: "west", LIMITS: { sites: 3 } };
+	it.for([
+		{
+			remote: { json_vars: { MODE: "live" } },
+			local: { vars: localOnlyVars },
+			expected: { vars: localOnlyVars, json_vars: { MODE: "live" } },
+		},
+		{
+			remote: { json_vars: { MODE: "live" } },
+			local: { vars: { ...localOnlyVars, MODE: { old: true } } },
+			expected: { vars: localOnlyVars, json_vars: { MODE: "live" } },
+		},
+		{
+			remote: { vars: { MODE: { live: true } } },
+			local: {
+				vars: localOnlyVars,
+				json_vars: { MODE: "old", EXTRA: "east" },
+			},
+			expected: {
+				vars: { ...localOnlyVars, MODE: { live: true } },
+				json_vars: { EXTRA: "east" },
+			},
+		},
+		{
+			remote: { vars: { MODE: { live: true } }, json_vars: { NAME: "live" } },
+			local: {
+				vars: { ...localOnlyVars, MODE: { live: false, old: true } },
+				json_vars: { NAME: "old" },
+			},
+			expected: {
+				vars: { ...localOnlyVars, MODE: { live: true } },
+				json_vars: { NAME: "live" },
+			},
+		},
+	])(
+		"restores remote variables without changing unrelated local variables (%#)",
+		({ remote, local, expected }, { expect }) => {
+			const { diff } = getRemoteConfigDiff(remote, {
+				...defaultWranglerConfig,
+				...local,
+				observability: undefined,
+			});
+			writeFileSync("wrangler.jsonc", JSON.stringify(local));
+			const restored = experimental_patchConfig(
+				"wrangler.jsonc",
+				getConfigPatch(diff, undefined, remote),
+				false,
+				{ replaceVariableValues: true }
+			);
+			expect(JSON.parse(restored)).toEqual(expected);
+
+			const topLevel = { vars: { GLOBAL: "keep" } };
+			writeFileSync(
+				"wrangler.jsonc",
+				JSON.stringify({ ...topLevel, env: { staging: local } })
+			);
+			const restoredEnv = experimental_patchConfig(
+				"wrangler.jsonc",
+				getConfigPatch(diff, "staging", remote),
+				false,
+				{ replaceVariableValues: true }
+			);
+			expect(JSON.parse(restoredEnv)).toEqual({
+				...topLevel,
+				env: { staging: expected },
+			});
+		}
+	);
 });
 
 describe("binding fields omitted by the API", () => {

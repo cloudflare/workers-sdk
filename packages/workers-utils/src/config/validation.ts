@@ -2797,6 +2797,17 @@ const validateJsonVars =
 				isValid = false;
 			}
 		}
+		const missingVars = Object.keys(config?.json_vars ?? {}).filter(
+			(name) => !Object.hasOwn(value, name)
+		);
+		if (missingVars.length) {
+			diagnostics.warnings.push(
+				`The following JSON vars exist at the top level, but not on "${fieldPath}".\n` +
+					`This is probably not what you want, since "json_vars" configuration is not inherited by environments.\n` +
+					`Please add these JSON vars to "env.${envName}.json_vars":\n` +
+					missingVars.map((name) => `- ${name}`).join("\n")
+			);
+		}
 		return isValid;
 	};
 
@@ -7344,20 +7355,29 @@ const validatePreviewsConfig =
 				"cache",
 			]) && isValid;
 
-		isValid =
-			validateVars(envName)(
-				diagnostics,
-				`${field}.vars`,
-				previews.vars,
-				undefined
-			) && isValid;
-		isValid =
-			validateJsonVars(envName)(
-				diagnostics,
-				`${field}.json_vars`,
-				previews.json_vars,
-				undefined
-			) && isValid;
+		const varsValid = validateVars(envName)(
+			diagnostics,
+			`${field}.vars`,
+			previews.vars,
+			undefined
+		);
+		const jsonVarsValid = validateJsonVars(envName)(
+			diagnostics,
+			`${field}.json_vars`,
+			previews.json_vars,
+			undefined
+		);
+		isValid = varsValid && jsonVarsValid && isValid;
+		if (varsValid && jsonVarsValid && previews.vars && previews.json_vars) {
+			for (const name of Object.keys(previews.json_vars)) {
+				if (Object.hasOwn(previews.vars, name)) {
+					diagnostics.errors.push(
+						`${name} is declared in both "${field}.vars" and "${field}.json_vars". Declare it in only one of these fields.`
+					);
+					isValid = false;
+				}
+			}
+		}
 
 		isValid =
 			validateDefines(envName)(
