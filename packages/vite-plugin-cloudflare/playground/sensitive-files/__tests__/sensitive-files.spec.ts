@@ -1,5 +1,12 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { describe, test } from "vitest";
-import { getResponse, getTextResponse, isBuild } from "../../__test-utils__";
+import {
+	getResponse,
+	getTextResponse,
+	isBuild,
+	rootDir,
+} from "../../__test-utils__";
 
 test("loads a module shared by cloudflare.config.ts and the Worker", async ({
 	expect,
@@ -110,6 +117,27 @@ describe.skipIf(isBuild)("denies access to sensitive files in dev", () => {
 
 	test("denies access to custom-sensitive-file", async ({ expect }) => {
 		const response = await getResponse("/custom-sensitive-file");
+		expect(response.status()).toBe(403);
+	});
+
+	test("denies access to .cloudflare/types files other than the Worker module", async ({
+		expect,
+	}) => {
+		const response = await getResponse("/.cloudflare/types/index.d.ts");
+		expect(response.status()).toBe(403);
+	});
+
+	test.for([
+		".cloudflare/local-file.txt",
+		".cloudflare/state/local-file.txt",
+		".cloudflare/types-backup/local-file.txt",
+	])("denies access to %s", async (file, { expect, onTestFinished }) => {
+		const filePath = path.join(rootDir, file);
+		fs.mkdirSync(path.dirname(filePath), { recursive: true });
+		fs.writeFileSync(filePath, "local");
+		onTestFinished(() => fs.rmSync(filePath));
+
+		const response = await getResponse(`/${file}`);
 		expect(response.status()).toBe(403);
 	});
 });
