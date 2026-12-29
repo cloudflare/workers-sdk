@@ -1,4 +1,3 @@
-import "cloudflare/shims/web";
 import { once } from "node:events";
 import { UserError } from "@cloudflare/workers-utils";
 import { logger } from "../../../logger";
