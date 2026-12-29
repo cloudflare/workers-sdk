@@ -7,6 +7,7 @@ import {
 	Worker,
 } from "node:worker_threads";
 import { Headers } from "../../../http";
+import { MiniflareCoreError } from "../../../shared/error";
 import { CoreHeaders } from "../../../workers";
 import { JsonErrorSchema, reviveError } from "../errors";
 
@@ -165,6 +166,7 @@ export class SynchronousFetcher {
 	#worker?: Worker;
 	#ready?: Promise<void>;
 	#nextId = 0;
+	#disposed = false;
 
 	constructor() {
 		this.#channel = new MessageChannel();
@@ -209,6 +211,16 @@ export class SynchronousFetcher {
 	}
 
 	fetch(url: URL | string, init: SynchronousRequestInit): SynchronousResponse {
+		// Once disposed, the worker has been terminated (or is terminating), so
+		// nothing would ever publish a reply and `receiveReply()` would block the
+		// main thread forever. Proxies created from a reply read during
+		// `dispose()` aren't poisoned, so they can still reach here.
+		if (this.#disposed) {
+			throw new MiniflareCoreError(
+				"ERR_DISPOSED",
+				"Cannot use disposed instance"
+			);
+		}
 		this.#ensureWorker();
 		const id = this.#nextId++;
 		this.#channel.port1.postMessage({
@@ -240,6 +252,7 @@ export class SynchronousFetcher {
 	}
 
 	async dispose() {
+		this.#disposed = true;
 		await this.#worker?.terminate();
 	}
 }
