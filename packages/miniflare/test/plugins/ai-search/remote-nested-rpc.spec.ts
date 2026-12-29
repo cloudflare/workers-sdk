@@ -35,6 +35,7 @@ const AI_SEARCH_SCRIPT = /* javascript */ `
 	import { RpcTarget, WorkerEntrypoint } from "cloudflare:workers";
 	class Items extends RpcTarget {
 		constructor(prefix) { super(); this.prefix = prefix; }
+		get label() { return this.prefix; }
 		list() { return [this.prefix + "item-1"]; }
 	}
 	class Jobs extends RpcTarget {
@@ -137,4 +138,7 @@ test("remote AI Search bindings support nested RPC namespaces", async ({
 	expect(await env.AI_SEARCH.jobs.create()).toEqual({ id: "job-1" });
 	expect(JSON.stringify({ stats: env.AI_SEARCH.stats })).toBe("{}");
 	expect(await env.AI_SEARCH.get("abc").items.list()).toEqual(["abc:item-1"]);
+	expect(await env.AI_SEARCH.get("abc").items.label).toBe("abc:");
+	const items = await env.AI_SEARCH.get("abc").items;
+	expect(await items.list()).toEqual(["abc:item-1"]);
 });

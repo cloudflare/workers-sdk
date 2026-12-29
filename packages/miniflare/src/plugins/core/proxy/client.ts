@@ -45,7 +45,6 @@ import type {
 const kAddress = Symbol("kAddress");
 const kName = Symbol("kName");
 const kIsFunction = Symbol("kIsFunction");
-const kSetAsyncMethods = Symbol("kSetAsyncMethods");
 // Registered globally, unlike the symbols above, as streams may be passed
 // between proxies created by different loaded copies of Miniflare (e.g. the
 // Vitest plugin and Wrangler resolving separate installs), which would
@@ -102,6 +101,67 @@ const revivers: ReducersRevivers = {
 	// `Native` reviver depends on `ProxyStubHandler` methods
 };
 
+/** Lets Node callers await an RPC property, call it, or traverse its members. */
+function rpcProperty(
+	read: () => Promise<unknown>,
+	call: (...args: unknown[]) => Promise<unknown>
+): (...args: unknown[]) => Promise<unknown> {
+	let value: Promise<unknown> | undefined;
+	const resolve = () => (value ??= read());
+	return new Proxy((...args: unknown[]) => rpcResult(call(...args)), {
+		get(target, key, receiver) {
+			if (key === "then") {
+				return (
+					onFulfilled: (value: unknown) => unknown,
+					onRejected: (reason: unknown) => unknown
+				) => resolve().then(onFulfilled, onRejected);
+			}
+			if (typeof key === "symbol" || key === "toJSON" || key in target) {
+				return Reflect.get(target, key, receiver);
+			}
+			return rpcMember(resolve, key);
+		},
+	});
+}
+
+function rpcResult(result: Promise<unknown>): Promise<unknown> {
+	return new Proxy(result, {
+		get(target, key) {
+			if (key === "then" || key === "catch" || key === "finally") {
+				return target[key].bind(target);
+			}
+			if (typeof key === "symbol" || key === "toJSON" || key in target) {
+				return Reflect.get(target, key);
+			}
+			return rpcMember(() => result, key);
+		},
+	});
+}
+
+function rpcMember(parent: () => Promise<unknown>, key: string) {
+	function getMember(value: unknown): unknown {
+		if (value === null || value === undefined) {
+			throw new TypeError(
+				`Cannot read RPC property ${JSON.stringify(key)} on ${value}`
+			);
+		}
+		return Reflect.get(Object(value), key);
+	}
+	return rpcProperty(
+		() => parent().then(getMember),
+		(...args) =>
+			parent().then((value) => {
+				const member = getMember(value);
+				if (typeof member !== "function") {
+					throw new TypeError(
+						`RPC property ${JSON.stringify(key)} is not a function`
+					);
+				}
+				return Reflect.apply(member, value, args);
+			})
+	);
+}
+
 export const PROXY_SECRET = crypto.randomBytes(16);
 const PROXY_SECRET_HEX = PROXY_SECRET.toString("hex");
 
@@ -128,18 +188,6 @@ export class ProxyClient {
 	}
 	get env(): Record<string, unknown> {
 		return (this.#envProxy ??= this.#bridge.getProxy(TARGET_ENV));
-	}
-
-	/** Gets a binding proxy, opting methods with non-pipelineable results into async calls. */
-	getBinding(name: string, asyncMethods?: readonly string[]): unknown {
-		const binding = this.env[name];
-		if (binding !== undefined && asyncMethods?.length) {
-			const proxy = binding as {
-				[kSetAsyncMethods](methods: readonly string[]): void;
-			};
-			proxy[kSetAsyncMethods](asyncMethods);
-		}
-		return binding;
 	}
 
 	poisonProxies(): void {
@@ -340,7 +388,6 @@ class ProxyStubHandler<T extends object>
 		PropertyDescriptor | undefined
 	>();
 	#knownOwnKeys?: string[];
-	#asyncMethods?: readonly string[];
 
 	revivers: ReducersRevivers = {
 		...revivers,
@@ -550,6 +597,18 @@ class ProxyStubHandler<T extends object>
 	#thisFnKnownAsync = false;
 
 	apply(_target: T, ...args: unknown[]) {
+		if (this.target[kName] === "RpcStub") {
+			return rpcResult(
+				Promise.resolve(
+					this.#call(
+						"__miniflareWrappedFunction",
+						true,
+						args[1] as unknown[],
+						this as Function
+					)
+				)
+			);
+		}
 		const result = this.#call(
 			"__miniflareWrappedFunction",
 			this.#thisFnKnownAsync,
@@ -576,11 +635,6 @@ class ProxyStubHandler<T extends object>
 		if (key === kIsFunction) {
 			return this.target[kIsFunction];
 		}
-		if (key === kSetAsyncMethods) {
-			return (methods: readonly string[]) => {
-				this.#asyncMethods = methods;
-			};
-		}
 		// Ignore all other symbol properties, or `then()`s. We should never return
 		// `Promise`s or thenables as native targets, and want to avoid the extra
 		// network call when `await`ing the proxy.
@@ -605,26 +659,17 @@ class ProxyStubHandler<T extends object>
 				[CoreHeaders.OP_KEY]: key,
 			},
 		});
-		let result: unknown;
-		if (syncRes.headers.get(CoreHeaders.OP_RESULT_TYPE) === "Function") {
-			const func = this.#createFunction(key);
-			// RPC methods may also be namespaces (e.g. `binding.items.list()`). Members that
-			// exist on functions (`name`, `length`, `call`, `toString`, ...) resolve locally.
-			const nested =
-				syncRes.status === 200
-					? (this.#parseSyncResponse(syncRes, this.get) as object)
-					: undefined;
-			result = nested
-				? new Proxy(func, {
-						get: (target, prop) =>
-							prop in target || prop === "toJSON"
-								? Reflect.get(target, prop)
-								: Reflect.get(nested, prop),
-					})
-				: func;
-		} else {
-			result = this.#parseSyncResponse(syncRes, this.get);
+		const resultType = syncRes.headers.get(CoreHeaders.OP_RESULT_TYPE);
+		if (resultType === "RpcProperty") {
+			return rpcProperty(
+				() => this.#readRpcProperty(key),
+				async (...args) => this.#call(key, true, args, this.get)
+			);
 		}
+		const result =
+			resultType === "Function"
+				? this.#createFunction(key)
+				: this.#parseSyncResponse(syncRes, this.get);
 
 		if (
 			// Optimisation: if this property is a function, we assume constant
@@ -712,6 +757,21 @@ class ProxyStubHandler<T extends object>
 		return null;
 	}
 
+	async #readRpcProperty(key: string): Promise<unknown> {
+		this.#assertSafe();
+		return this.#parseAsyncResponse(
+			this.bridge.dispatchFetch(this.bridge.url, {
+				method: "POST",
+				headers: {
+					[CoreHeaders.OP_SECRET]: PROXY_SECRET_HEX,
+					[CoreHeaders.OP]: ProxyOps.GET,
+					[CoreHeaders.OP_TARGET]: this.#stringifiedTarget,
+					[CoreHeaders.OP_KEY]: key,
+				},
+			})
+		);
+	}
+
 	#createFunction(key: string) {
 		// Optimisation: if the function returns a `Promise`, we know it must be
 		// async (assuming all async functions always return `Promise`s). When
@@ -720,7 +780,7 @@ class ProxyStubHandler<T extends object>
 		// 1) Synchronously get method
 		// 2) Synchronously call method returning `Promise`
 		// 3) Asynchronously resolve returned `Promise`
-		let knownAsync = this.#asyncMethods?.includes(key) ?? false;
+		let knownAsync = false;
 		// `{ [key]: () => {} }[key]` evaluates to a function named `key` as opposed
 		// to `(anonymous)`. This is useful for debugging, as logging the function
 		// will include the name.

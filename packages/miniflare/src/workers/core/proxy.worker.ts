@@ -248,22 +248,14 @@ export class ProxyServer implements DurableObject {
 			// If no key header is specified, just return the target
 			result = keyHeader === null ? target : target[keyHeader];
 
-			// Immediately resolve all RpcProperties
 			if (result?.constructor.name === "RpcProperty") {
-				result = await result;
-				// Also send the resolved stub, so the client can traverse nested RPC
-				// namespaces (e.g. `binding.items.list()`)
-				if (typeof result === "function") {
-					const { value } = await stringifyWithStreams(
-						WORKERS_PLATFORM_IMPL,
-						result,
-						this.reducers,
-						/* allowUnbufferedStream */ false
-					);
-					return new Response(value, {
-						headers: { [CoreHeaders.OP_RESULT_TYPE]: "Function" },
+				if (!allowAsync) {
+					return new Response(null, {
+						status: 204,
+						headers: { [CoreHeaders.OP_RESULT_TYPE]: "RpcProperty" },
 					});
 				}
+				result = Promise.resolve(result);
 			}
 
 			if (typeof result === "function") {
@@ -359,15 +351,8 @@ export class ProxyServer implements DurableObject {
 					// We intentionally don't await this `output()` call so that it's treated as a regular promise
 					result = transform.output(args[2]);
 				} else if (["RpcProperty", "RpcStub"].includes(func.constructor.name)) {
-					// let's resolve RpcPromise instances right away (to support serialization)
-					try {
-						result = await func(...args);
-					} finally {
-						// Mark that we've awaited this RPC call, so we set the Promise header
-						// below, even if the call rejected: the client must parse a rejection
-						// as an async response too.
-						rpcAwaited = true;
-					}
+					rpcAwaited = true;
+					result = Promise.resolve(func(...args));
 				} else {
 					result = func.apply(target, args);
 				}

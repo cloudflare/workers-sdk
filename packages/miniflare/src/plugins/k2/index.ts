@@ -35,7 +35,7 @@ export const K2_PLUGIN: Plugin = {
 		return Object.fromEntries(
 			getEnvBindingsOfType(options.config, "k2").map(([name]) => [
 				name,
-				new ProxyNodeBinding(undefined, ["send"]),
+				new ProxyNodeBinding(),
 			])
 		);
 	},

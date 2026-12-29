@@ -88,6 +88,84 @@ it("starts login on the first AI call and keeps unrelated requests available whi
 	expect(auth).toHaveBeenCalledTimes(2);
 });
 
+it.for(["binding", "worker export"] as const)(
+	"lets a Node caller use a cold remote binding through the %s",
+	async (source, { expect, onTestFinished }) => {
+		const login = createDeferred<void>();
+		const auth = vi.fn(async () => {
+			await login.promise;
+			throw new UserError("Login cancelled", {
+				telemetryMessage: "test login cancelled",
+			});
+		});
+		const session = await startRemoteProxySession(
+			{ SEARCH: { type: "ai_search", instance_name: "test" } },
+			{
+				lazy: true,
+				auth,
+				cliDisplayName: "Wrangler",
+				logger: {
+					loggerLevel: "none",
+					debug: vi.fn(),
+					log: vi.fn(),
+					info: vi.fn(),
+					warn: vi.fn(),
+					error: vi.fn(),
+					console: vi.fn(),
+				},
+			}
+		);
+		onTestFinished(() => session.dispose());
+		const mf = new Miniflare({
+			workers: [
+				{
+					config: {
+						name: "worker",
+						compatibilityDate: "2026-01-01",
+						manifest: {
+							mainModule: "index.mjs",
+							modules: {
+								"index.mjs": {
+									type: "esm",
+									contents: `import { WorkerEntrypoint } from "cloudflare:workers";
+										export default class extends WorkerEntrypoint {
+											list() { return this.env.SEARCH.items.list(); }
+										}`,
+								},
+							},
+						},
+						env: {
+							SEARCH: {
+								type: "ai-search",
+								name: "test",
+								dev: { remote: true },
+							},
+						},
+					},
+					dev: {
+						remoteProxyConnectionString: session.remoteProxyConnectionString,
+					},
+				},
+			],
+		});
+		onTestFinished(() => mf.dispose());
+		type Listable = { list(): Promise<unknown> };
+		const { SEARCH } = await mf.getBindings<{ SEARCH: { items: Listable } }>();
+		const entrypoint = (await mf.getWorker()) as unknown as Listable;
+		const items = source === "binding" ? SEARCH.items : entrypoint;
+		expect(auth).not.toHaveBeenCalled();
+		const rejected = expect(items.list()).rejects.toThrow(
+			"WebSocket connection failed."
+		);
+		await Promise.all([
+			rejected,
+			vi
+				.waitFor(() => expect(auth).toHaveBeenCalledOnce())
+				.finally(() => login.resolve()),
+		]);
+	}
+);
+
 it("reports an unreachable OAuth refresh endpoint without marking the failure definitive", async ({
 	expect,
 	onTestFinished,

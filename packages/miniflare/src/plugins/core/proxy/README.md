@@ -26,6 +26,12 @@ and serialise the result. If a function returns a `Promise` once, all future
 calls will send asynchronous `CALL` operations instead, that resolve the
 `Promise` without an additional round trip.
 
+Workers RPC properties are different: the synchronous `GET` only identifies
+the value as an RPC property. Reading or calling it uses an asynchronous
+request so Node can service requests from inside `workerd`, including a lazy
+remote bindings connection. The Node proxy returns a thenable that supports
+chaining member accesses before awaiting the final value.
+
 If the function call had `ReadableStream` arguments, the first will be sent
 unbuffered after the rest of the arguments. All function calls with
 `ReadableStream` or `Blob` arguments are assumed to be asynchronous. This
