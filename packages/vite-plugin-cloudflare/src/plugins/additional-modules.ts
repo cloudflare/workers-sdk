@@ -172,15 +172,18 @@ type ModuleRules = Array<{
 	pattern: RegExp;
 }>;
 
-// The default module rules, shared with Wrangler and the Vitest plugin
-const moduleRules: ModuleRules = DEFAULT_MODULE_RULES.flatMap(
-	({ type, globs }) =>
-		isAdditionalModuleType(type)
-			? globsToRegExps(globs, { endAnchor: true }).include.map((pattern) => ({
-					type,
-					pattern,
-				}))
-			: []
+const moduleRules: ModuleRules = [
+	// The default module rules, shared with Wrangler and the Vitest plugin
+	...DEFAULT_MODULE_RULES,
+	// Vite rewrites `import source` of a `.wasm` file to `.wasm?source`
+	{ type: "CompiledWasm", globs: ["**/*.wasm?source"] },
+].flatMap(({ type, globs }) =>
+	isAdditionalModuleType(type)
+		? globsToRegExps(globs, { endAnchor: true }).include.map((pattern) => ({
+				type,
+				pattern,
+			}))
+		: []
 );
 
 const subpathImportRE = /^#/;
