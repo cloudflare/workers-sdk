@@ -26,7 +26,7 @@ function setup(attempt = 2) {
 		state: "open",
 		draft: true,
 		labels: [],
-		mergeable: true,
+		mergeable: true as boolean | null,
 		mergeable_state: "clean",
 		auto_merge: null,
 		user: { login: "workers-devprod" },
@@ -86,6 +86,10 @@ function setup(attempt = 2) {
 		status: "completed",
 		conclusion: rule.context === "Check" ? "skipped" : "success",
 	}));
+	const approvalRule = {
+		require_code_owner_review: true,
+		required_approving_review_count: 1,
+	};
 	const fetchImpl: typeof fetch = async (input, init) => {
 		const url = new URL(String(input));
 		const path = url.pathname.slice(`/repos/${repository}/`.length);
@@ -116,7 +120,7 @@ function setup(attempt = 2) {
 				return Response.json([
 					{
 						type: "pull_request",
-						parameters: { require_code_owner_review: true },
+						parameters: approvalRule,
 					},
 					{
 						type: "required_status_checks",
@@ -160,6 +164,7 @@ function setup(attempt = 2) {
 	}
 	return {
 		context,
+		approvalRule,
 		pr,
 		commit,
 		refs,
@@ -560,6 +565,7 @@ describe("daily release recommendation", () => {
 
 function automatic(mergeResult = Response.json({ merged: true })) {
 	const fixture = daily(1);
+	fixture.approvalRule.required_approving_review_count = 2;
 	const { context, reviews, loadDiff, target } = fixture;
 	const approval = {
 		id: 25,
@@ -634,6 +640,59 @@ describe("automatic daily release", () => {
 		]);
 	});
 
+	it("does not approve if GitHub would accept Codeowners as the sole approval", async ({
+		expect,
+	}) => {
+		const { approvalRule, approveAndMerge, writes } = automatic();
+		approvalRule.required_approving_review_count = 1;
+		await expect(approveAndMerge()).rejects.toThrow(
+			"require at least two approvals"
+		);
+		expect(writes).toEqual([]);
+	});
+
+	it("waits for GitHub to compute mergeability before approving", async ({
+		expect,
+	}) => {
+		const { pr, approveAndMerge, wait, writes } = automatic();
+		pr.mergeable = null;
+		wait.mockImplementationOnce(async () => {
+			expect(writes).toEqual([]);
+			pr.mergeable = true;
+		});
+		await approveAndMerge();
+		expect(wait).toHaveBeenCalledTimes(2);
+		expect(writes.map(({ path }) => path)).toEqual([
+			"pulls/42/reviews",
+			"pulls/42/merge",
+		]);
+	});
+
+	it("stops without approving if GitHub does not compute mergeability", async ({
+		expect,
+	}) => {
+		const { pr, approveAndMerge, wait, writes } = automatic();
+		pr.mergeable = null;
+		wait.mockResolvedValue(undefined);
+		await expect(approveAndMerge()).rejects.toThrow(
+			"Timed out waiting for GitHub to compute mergeability"
+		);
+		expect(wait).toHaveBeenCalledTimes(4);
+		expect(writes).toEqual([]);
+	});
+
+	it("rechecks holds while waiting for GitHub to compute mergeability", async ({
+		expect,
+	}) => {
+		const { pr, approveAndMerge, wait, writes } = automatic();
+		pr.mergeable = null;
+		wait.mockImplementationOnce(async () => {
+			pr.labels.push({ name: "release:hold" });
+		});
+		await expect(approveAndMerge()).rejects.toThrow("release:hold");
+		expect(writes).toEqual([]);
+	});
+
 	it.for([
 		"manual",
 		"failed preparation",
@@ -684,10 +743,12 @@ describe("automatic daily release", () => {
 		"stale Codeowners approval",
 		"blocked branch",
 		"withdrawn approval",
+		"weakened approval rule",
 	])(
 		"stops and withdraws the release review on %s",
 		async (reason, { expect }) => {
 			const {
+				approvalRule,
 				pr,
 				checks,
 				reviews,
@@ -721,6 +782,9 @@ describe("automatic daily release", () => {
 						break;
 					case "withdrawn approval":
 						approval.state = "DISMISSED";
+						break;
+					case "weakened approval rule":
+						approvalRule.required_approving_review_count = 1;
 						break;
 				}
 				reviews.push(owner);

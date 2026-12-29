@@ -54,6 +54,7 @@ type BranchRule = {
 	type: string;
 	parameters: {
 		require_code_owner_review?: boolean;
+		required_approving_review_count?: number;
 		required_status_checks?: { context: string; integration_id: number }[];
 	};
 };
@@ -66,7 +67,10 @@ type CheckRun = {
 	conclusion: string | null;
 };
 
-async function requiredChecks(context: GitHubReleaseContext) {
+async function requiredChecks(
+	context: GitHubReleaseContext,
+	requireSeparateApprovals: boolean
+) {
 	const rules = await readGitHub<BranchRule[]>(
 		context,
 		"rules/branches/main?per_page=100"
@@ -80,6 +84,16 @@ async function requiredChecks(context: GitHubReleaseContext) {
 		),
 		"Missing Codeowners protection on main"
 	);
+	if (requireSeparateApprovals) {
+		assert(
+			rules.some(
+				(rule) =>
+					rule.type === "pull_request" &&
+					(rule.parameters.required_approving_review_count ?? 0) >= 2
+			),
+			"Automatic releases require at least two approvals enforced on main"
+		);
+	}
 	const checks = rules.flatMap((rule) => {
 		if (rule.type !== "required_status_checks") {
 			return [];
@@ -135,10 +149,11 @@ async function readChecks(context: GitHubReleaseContext, head: string) {
 /** Re-read the current protections and votes, then check that the PR still points at this unheld head. */
 export async function checkReleaseGates(
 	context: GitHubReleaseContext,
-	{ number, head }: ReleaseTarget
+	{ number, head }: ReleaseTarget,
+	{ requireSeparateApprovals = false } = {}
 ) {
 	const [required, checks, reviews] = await Promise.all([
-		requiredChecks(context),
+		requiredChecks(context, requireSeparateApprovals),
 		readChecks(context, head),
 		getCurrentReviews(context, number),
 	]);

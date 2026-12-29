@@ -17,18 +17,43 @@ type ApprovalOptions = {
 	wait?: () => Promise<void>;
 };
 
+async function readMergeGates(
+	context: GitHubReleaseContext,
+	target: ReleaseTarget
+) {
+	const gates = await checkReleaseGates(context, target, {
+		requireSeparateApprovals: true,
+	});
+	assert(
+		gates.pending.every((name) => name === "mergeability"),
+		`No longer ready: ${gates.pending.join(", ")}`
+	);
+	return gates;
+}
+
+async function waitForMergeability(
+	context: GitHubReleaseContext,
+	target: ReleaseTarget,
+	wait: () => Promise<void>
+) {
+	for (let attempt = 0; ; attempt++) {
+		const { pending } = await readMergeGates(context, target);
+		if (!pending.length) {
+			return;
+		}
+		assert(attempt < 4, "Timed out waiting for GitHub to compute mergeability");
+		await wait();
+	}
+}
+
 async function waitForApproval(
 	context: GitHubReleaseContext,
 	target: ReleaseTarget,
 	approval: Review,
-	wait = () => setTimeout(15_000)
+	wait: () => Promise<void>
 ) {
 	for (let attempt = 0; ; attempt++) {
-		const { pr, reviews, pending } = await checkReleaseGates(context, target);
-		assert(
-			pending.every((name) => name === "mergeability"),
-			`No longer ready: ${pending.join(", ")}`
-		);
+		const { pr, reviews, pending } = await readMergeGates(context, target);
 		const reviewer = reviews.find(
 			(review) => review.user.login === approval.user.login
 		);
@@ -67,7 +92,7 @@ export async function mergeDailyRelease(
 	context: GitHubReleaseContext,
 	preparation: string,
 	target: ReleaseTarget,
-	{ token, loadDiff, wait }: ApprovalOptions
+	{ token, loadDiff, wait = () => setTimeout(15_000) }: ApprovalOptions
 ) {
 	assert(
 		/^[1-9]\d*\/1$/.test(preparation),
@@ -79,8 +104,7 @@ export async function mergeDailyRelease(
 		target,
 		"The recommended release is no longer current"
 	);
-	const { pending } = await checkReleaseGates(context, target);
-	assert(!pending.length, `No longer ready: ${pending.join(", ")}`);
+	await waitForMergeability(context, target, wait);
 	const request = createGitHubReleaseRequest({ ...context, token });
 	const path = `pulls/${target.number}`;
 	const response = await request(`${path}/reviews`, {
