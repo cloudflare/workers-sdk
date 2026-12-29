@@ -329,6 +329,38 @@ describe("daily release recommendation", () => {
 		expect(writes).toEqual([]);
 	});
 
+	it.for([
+		{ status: 502, delay: 60_000 },
+		{ status: 429, headers: { "retry-after": "120" }, delay: 120_000 },
+		{ status: 403, headers: { "retry-after": "120" }, delay: 120_000 },
+		{ status: 403, delay: undefined },
+		{ status: 429, headers: { "retry-after": "3601" }, delay: undefined },
+	])(
+		"retries only transient gate reads within the deadline ($status)",
+		async ({ status, headers, delay }, { expect }) => {
+			const { context, loadDiff, target, writes } = daily();
+			const fetchImpl = context.fetchImpl;
+			const wait = vi.fn().mockResolvedValue(undefined);
+			let failed = false;
+			context.fetchImpl = (input, init) => {
+				if (!failed && String(input).includes("/rules/branches/main")) {
+					failed = true;
+					return Promise.resolve(new Response(null, { status, headers }));
+				}
+				return fetchImpl(input, init);
+			};
+			const result = reviewDailyRelease(context, "123/2", loadDiff, wait);
+			if (delay === undefined) {
+				await expect(result).rejects.toThrow(`HTTP ${status}`);
+				expect(wait).not.toHaveBeenCalled();
+			} else {
+				await expect(result).resolves.toEqual(target);
+				expect(wait).toHaveBeenCalledExactlyOnceWith(delay);
+			}
+			expect(writes).toEqual([]);
+		}
+	);
+
 	it.for(["manual", "held", "closed", "earlier attempt"])(
 		"never recommends a %s candidate",
 		async (reason, { expect }) => {

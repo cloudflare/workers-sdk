@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { setTimeout } from "node:timers/promises";
-import { getGitHubReleaseContext } from "./github-release-api.ts";
+import {
+	getGitHubReleaseContext,
+	GitHubReleaseHttpError,
+} from "./github-release-api.ts";
 import {
 	getCurrentReviews,
 	getOpenVersionPR,
@@ -14,6 +17,30 @@ import { verifyReleaseDiff } from "./release-diff.ts";
 import type { GitHubReleaseContext } from "./github-release-api.ts";
 
 const gitHubActionsAppId = 15368;
+const pollIntervalMs = 60_000;
+
+function getRetryDelay(error: unknown): number | undefined {
+	if (!(error instanceof GitHubReleaseHttpError)) {
+		return undefined;
+	}
+	if (error.status >= 500 && error.status < 600) {
+		return pollIntervalMs;
+	}
+	if (error.status !== 403 && error.status !== 429) {
+		return undefined;
+	}
+	const retryAfter = error.headers.get("retry-after");
+	const exhausted = error.headers.get("x-ratelimit-remaining") === "0";
+	if (error.status === 403 && retryAfter === null && !exhausted) {
+		return undefined;
+	}
+	const reset = exhausted ? error.headers.get("x-ratelimit-reset") : null;
+	return Math.max(
+		pollIntervalMs,
+		Number(retryAfter) * 1000 || 0,
+		Number(reset) * 1000 - Date.now() || 0
+	);
+}
 
 type BranchRule = {
 	type: string;
@@ -150,7 +177,8 @@ function inspectDiff(base: string, head: string) {
 export async function reviewDailyRelease(
 	context: GitHubReleaseContext,
 	preparation: string,
-	loadDiff = inspectDiff
+	loadDiff = inspectDiff,
+	wait: (delay: number) => Promise<void> = setTimeout
 ) {
 	const pr = await getOpenVersionPR(context);
 	if (!pr || isHeld(pr)) {
@@ -179,17 +207,37 @@ export async function reviewDailyRelease(
 	console.log(
 		`${diff.changesets} changeset(s) consumed; ${diff.packages} package(s) versioned.\n`
 	);
-	for (let minute = 0; ; minute++) {
-		const { pending, checks } = await checkReleaseGates(context, target);
-		if (!pending.length) {
-			console.log(
-				`**Would approve** — ${checks} required checks satisfied, no conflicts, objections or hold.`
-			);
-			return target;
+	let remainingMs = 60 * pollIntervalMs;
+	let retryBackoffMs = pollIntervalMs;
+	for (;;) {
+		let delay = pollIntervalMs;
+		let waitingFor: string;
+		try {
+			const { pending, checks } = await checkReleaseGates(context, target);
+			if (!pending.length) {
+				console.log(
+					`**Would approve** — ${checks} required checks satisfied, no conflicts, objections or hold.`
+				);
+				return target;
+			}
+			waitingFor = pending.join(", ");
+			retryBackoffMs = pollIntervalMs;
+		} catch (error) {
+			const retryDelay = getRetryDelay(error);
+			if (retryDelay === undefined) {
+				throw error;
+			}
+			delay = Math.max(retryDelay, retryBackoffMs);
+			if (delay > remainingMs) {
+				throw error;
+			}
+			retryBackoffMs *= 2;
+			waitingFor = "GitHub API availability";
 		}
-		assert(minute < 60, `Timed out waiting for ${pending.join(", ")}`);
-		console.error(`Waiting for ${pending.join(", ")}`);
-		await setTimeout(60_000);
+		assert(delay <= remainingMs, `Timed out waiting for ${waitingFor}`);
+		console.error(`Waiting for ${waitingFor}`);
+		await wait(delay);
+		remainingMs -= delay;
 	}
 }
 

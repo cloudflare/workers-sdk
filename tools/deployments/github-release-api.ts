@@ -10,6 +10,18 @@ export type GitHubReleaseContext = {
 	fetchImpl?: typeof fetch;
 };
 
+/** An unsuccessful GitHub response, with the headers needed to interpret rate limits. */
+export class GitHubReleaseHttpError extends Error {
+	readonly status: number;
+	readonly headers: Headers;
+
+	constructor(message: string, status: number, headers: Headers) {
+		super(message);
+		this.status = status;
+		this.headers = headers;
+	}
+}
+
 /** Reads the GitHub Actions configuration used by the release workflow. */
 export function getGitHubReleaseContext(): GitHubReleaseContext {
 	const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_TOKEN } =
@@ -82,8 +94,10 @@ export function createGitHubReleaseRequest(
 			redirect: "error",
 		});
 		if (!response.ok && (body || response.status !== 404)) {
-			throw new Error(
-				`GitHub ${method} ${path} failed: HTTP ${response.status}`
+			throw new GitHubReleaseHttpError(
+				`GitHub ${method} ${path} failed: HTTP ${response.status}`,
+				response.status,
+				response.headers
 			);
 		}
 		return response;
