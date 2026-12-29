@@ -24,6 +24,17 @@ export function createPlugin(
 	};
 }
 
+/**
+ * Whether the config belongs to one of Vitest's own servers. `process.env.VITEST`
+ * can't tell, as it is also set for dev servers that a test creates.
+ */
+export function isVitestServer(config: vite.UserConfig): boolean {
+	const plugins: unknown[] = config.plugins ?? [];
+	return (plugins.flat(Infinity) as vite.Plugin[]).some((plugin) =>
+		/^vitest(:(config|project|browser))?$/.test(plugin?.name)
+	);
+}
+
 export function getOutputDirectory(
 	userConfig: vite.UserConfig,
 	environmentName: string

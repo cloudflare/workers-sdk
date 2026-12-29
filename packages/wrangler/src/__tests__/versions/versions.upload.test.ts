@@ -511,6 +511,73 @@ describe("versions upload", () => {
 		expect(std.debug).toContain("Retrying API call after error...");
 	});
 
+	test("should warn when preview_urls is enabled but the version has no preview", async () => {
+		mockGetScript();
+		mockUploadVersion(false);
+		writeWranglerConfig({
+			name: "test-name",
+			main: "./index.js",
+			preview_urls: true,
+		});
+		writeWorkerSource();
+		setIsTTY(false);
+
+		await expect(runWrangler("versions upload")).resolves.toBeUndefined();
+
+		expect(std.out).not.toContain("Version Preview URL");
+		expect(std.warn).toMatchInlineSnapshot(`
+			"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mPreview URLs are enabled in your configuration, but no Version URL was generated for this upload.[0m
+
+
+			  See the Version URL limitations for possible causes:
+			  [4mhttps://developers.cloudflare.com/workers/versions-and-deployments/version-urls/#limitations[0m
+
+			  To preview your changes, consider Workers Previews:
+			  [4mhttps://developers.cloudflare.com/workers/previews/[0m
+
+			"
+		`);
+	});
+
+	test("should warn when preview_urls is enabled but the Worker has Preview URLs disabled", async () => {
+		mockGetScript();
+		mockUploadVersion(true);
+		mockGetWorkerSubdomain({ enabled: true, previews_enabled: false });
+		writeWranglerConfig({
+			name: "test-name",
+			main: "./index.js",
+			preview_urls: true,
+		});
+		writeWorkerSource();
+		setIsTTY(false);
+
+		await expect(runWrangler("versions upload")).resolves.toBeUndefined();
+
+		expect(std.out).not.toContain("Version Preview URL");
+		expect(std.warn).toMatchInlineSnapshot(`
+			"[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mPreview URLs are enabled in your configuration, but are disabled for this Worker.[0m
+
+
+			  \`wrangler versions upload\` does not apply this setting. Run \`wrangler triggers deploy\` or
+			  \`wrangler deploy\` to enable Preview URLs.
+
+			"
+		`);
+	});
+
+	test("should not warn about a missing preview when preview_urls is not enabled", async () => {
+		mockGetScript();
+		mockUploadVersion(false);
+		writeWranglerConfig({ name: "test-name", main: "./index.js" });
+		writeWorkerSource();
+		setIsTTY(false);
+
+		await expect(runWrangler("versions upload")).resolves.toBeUndefined();
+
+		expect(std.out).not.toContain("Version Preview URL");
+		expect(std.warn).toMatchInlineSnapshot(`""`);
+	});
+
 	test("correctly detects python workers", async () => {
 		mockGetScript();
 		mockUploadVersion(true);
