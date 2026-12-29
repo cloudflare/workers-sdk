@@ -29,47 +29,49 @@ export type CommandOptions = {
  *  - Override the current working directory or env vars (if not provided it just inherits from the current process).
  *
  * Returns the result (status, stdout and stderr) from running the command.
+ * @throws If the command cannot be started or exceeds its timeout.
  */
 export function runCommand(
 	command: string,
 	{ cwd, env, timeout = DEFAULT_TIMEOUT, silent = false }: CommandOptions = {}
 ) {
-	try {
-		if (!silent) {
-			console.log(`Running command: ${command}`);
-		}
-		const { status, stdout, stderr, output } = spawnSync(command, [], {
-			shell: true,
-			cwd,
-			stdio: "pipe",
-			env,
-			encoding: "utf8",
-			timeout,
-		});
-		if (!silent && stdout.length) {
-			console.log(`[${path.basename(cwd ?? "/unknown")}]`, stdout);
-		}
-		if (!silent && stderr.length) {
-			console.error(`[${path.basename(cwd ?? "/unknown")}]`, stderr);
-		}
-
-		return {
-			status,
-			stdout,
-			stderr,
-			output: output.filter((line) => line !== null).join("\n"),
-		};
-	} catch (e) {
-		if (isTimedOutError(e)) {
-			throw new Error(dedent`
-				Running ${JSON.stringify(command)} took too long (${timeout}).
-				stdout: ${e.stdout}
-				stderr: ${e.stderr}
-				`);
-		} else {
-			throw e;
-		}
+	if (!silent) {
+		console.log(`Running command: ${command}`);
 	}
+	const { status, stdout, stderr, output, error } = spawnSync(command, [], {
+		shell: true,
+		cwd,
+		stdio: "pipe",
+		env,
+		encoding: "utf8",
+		timeout,
+	});
+	if (error) {
+		if ("code" in error && error.code === "ETIMEDOUT") {
+			throw new Error(
+				dedent`
+					Running ${JSON.stringify(command)} took too long (${timeout}ms).
+					stdout: ${stdout}
+					stderr: ${stderr}
+				`,
+				{ cause: error }
+			);
+		}
+		throw error;
+	}
+	if (!silent && stdout.length) {
+		console.log(`[${path.basename(cwd ?? "/unknown")}]`, stdout);
+	}
+	if (!silent && stderr.length) {
+		console.error(`[${path.basename(cwd ?? "/unknown")}]`, stderr);
+	}
+
+	return {
+		status,
+		stdout,
+		stderr,
+		output: output.filter((line) => line !== null).join("\n"),
+	};
 }
 
 /**
@@ -239,15 +241,6 @@ export class LongLivedCommand {
 	async signal(signal: NodeJS.Signals) {
 		return this.commandProcess.kill(signal);
 	}
-}
-
-interface TimedOutError extends Error {
-	code: "ETIMEDOUT";
-	stdout: string;
-	stderr: string;
-}
-function isTimedOutError(e: unknown): e is TimedOutError {
-	return e instanceof Error && "code" in e && e.code === "ETIMEDOUT";
 }
 
 function createTimeoutSignal(timeout: number | undefined) {

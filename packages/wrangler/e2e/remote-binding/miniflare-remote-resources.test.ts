@@ -216,17 +216,21 @@ const testCases: TestCase[] = [
 		setup: async (helper) => {
 			const ns = await helper.kv(false);
 			const seedCommand = `wrangler kv key put --remote --namespace-id=${ns} test-remote-bindings-key existing-value`;
-			const seed = () => helper.run(seedCommand, { timeout: 10_000 });
-			let seedResult = await seed();
+			const retryDeadline = Date.now() + 60_000;
+			let seedResult = await helper.run(seedCommand);
 			for (const delay of [500, 1_000, 2_000, 4_000, 8_000, 16_000, 16_000]) {
 				if (
 					seedResult.status === 0 ||
-					!seedResult.stderr.includes("[code: 10013]")
+					!seedResult.stderr.includes("[code: 10013]") ||
+					Date.now() + delay >= retryDeadline
 				) {
 					break;
 				}
 				await setTimeout(delay);
-				seedResult = await seed();
+				if (Date.now() >= retryDeadline) {
+					break;
+				}
+				seedResult = await helper.run(seedCommand);
 			}
 			assert(
 				seedResult.status === 0,

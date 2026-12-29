@@ -69,6 +69,12 @@ it("captures cleanup failures without logging them in silent mode", ({
 	expect(std.err).toBe("");
 });
 
+it("reports synchronous command timeouts", ({ expect }) => {
+	expect(() =>
+		runCommand("node timeout.cjs", { cwd, timeout: 50, silent: true })
+	).toThrow('Running "node timeout.cjs" took too long (50ms).');
+});
+
 it("waits for buffered failure output and can stop an already exited command", async ({
 	expect,
 }) => {
