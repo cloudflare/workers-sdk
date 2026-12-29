@@ -902,6 +902,7 @@ describe("handleError", () => {
 				{ cause, telemetryMessage: false }
 			);
 
+			vi.stubEnv("CLOUDFLARE_API_TOKEN", "test-token");
 			await handleError(error, {}, []);
 
 			expect(std.err).toContain(
