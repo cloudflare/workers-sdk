@@ -116,7 +116,7 @@ function rpcProperty(
 					onRejected: (reason: unknown) => unknown
 				) => resolve().then(onFulfilled, onRejected);
 			}
-			if (typeof key === "symbol" || key === "toJSON" || key in target) {
+			if (typeof key === "symbol" || key === "toJSON") {
 				return Reflect.get(target, key, receiver);
 			}
 			return rpcMember(resolve, key);
@@ -130,7 +130,7 @@ function rpcResult(result: Promise<unknown>): Promise<unknown> {
 			if (key === "then" || key === "catch" || key === "finally") {
 				return target[key].bind(target);
 			}
-			if (typeof key === "symbol" || key === "toJSON" || key in target) {
+			if (typeof key === "symbol" || key === "toJSON") {
 				return Reflect.get(target, key);
 			}
 			return rpcMember(() => result, key);
@@ -666,10 +666,24 @@ class ProxyStubHandler<T extends object>
 				async (...args) => this.#call(key, true, args, this.get)
 			);
 		}
-		const result =
-			resultType === "Function"
-				? this.#createFunction(key)
-				: this.#parseSyncResponse(syncRes, this.get);
+		let result: unknown;
+		if (resultType === "Function") {
+			const func = this.#createFunction(key);
+			const nested =
+				syncRes.status === 200
+					? (this.#parseSyncResponse(syncRes, this.get) as object)
+					: undefined;
+			result = nested
+				? new Proxy(func, {
+						get: (target, prop) =>
+							prop in target || prop === "toJSON"
+								? Reflect.get(target, prop)
+								: Reflect.get(nested, prop),
+					})
+				: func;
+		} else {
+			result = this.#parseSyncResponse(syncRes, this.get);
+		}
 
 		if (
 			// Optimisation: if this property is a function, we assume constant

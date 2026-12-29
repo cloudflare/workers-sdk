@@ -107,6 +107,7 @@ function isInternal(value: unknown) {
 
 type Env = Record<string, unknown> & {
 	[CoreBindings.DATA_PROXY_SECRET]: ArrayBuffer;
+	[CoreBindings.DEFER_PROXY_RPC_PROPERTIES]: boolean;
 };
 
 // TODO(someday): extract `ProxyServer` into component that could be used by
@@ -249,13 +250,27 @@ export class ProxyServer implements DurableObject {
 			result = keyHeader === null ? target : target[keyHeader];
 
 			if (result?.constructor.name === "RpcProperty") {
-				if (!allowAsync) {
+				if (allowAsync) {
+					result = Promise.resolve(result);
+				} else if (this.env[CoreBindings.DEFER_PROXY_RPC_PROPERTIES]) {
 					return new Response(null, {
 						status: 204,
 						headers: { [CoreHeaders.OP_RESULT_TYPE]: "RpcProperty" },
 					});
+				} else {
+					result = await result;
+					if (typeof result === "function") {
+						const { value } = await stringifyWithStreams(
+							WORKERS_PLATFORM_IMPL,
+							result,
+							this.reducers,
+							/* allowUnbufferedStream */ false
+						);
+						return new Response(value, {
+							headers: { [CoreHeaders.OP_RESULT_TYPE]: "Function" },
+						});
+					}
 				}
-				result = Promise.resolve(result);
 			}
 
 			if (typeof result === "function") {
