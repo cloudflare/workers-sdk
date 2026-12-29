@@ -33,10 +33,11 @@ export function startSession({
 	accountId,
 	...options
 }: SessionConfig) {
+	const { hook } = getDefaultRemoteBindingsAuth(accountId);
 	return startRemoteProxySession(bindings, {
 		...options,
 		lazy: true,
-		auth: getDefaultRemoteBindingsAuth(accountId).hook,
+		auth: async () => hook({ complianceRegion: options.complianceRegion }),
 		logger,
 	});
 }
