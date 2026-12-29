@@ -337,6 +337,16 @@ export class InspectorProxyController {
 		return this.#waitForReady();
 	}
 
+	/**
+	 * Stops reporting errors on the connections to the runtime, until the next
+	 * `updateConnection()`. Call it before anything stops the runtime.
+	 */
+	detachRuntime(): void {
+		for (const proxy of this.#proxies) {
+			proxy.detachRuntime();
+		}
+	}
+
 	async dispose(): Promise<void> {
 		await Promise.all(this.#proxies.map((proxy) => proxy.dispose()));
 
