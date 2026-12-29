@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { setTimeout } from "node:timers/promises";
 import dedent from "ts-dedent";
 import { fetch } from "undici";
 import { afterAll, assert, beforeAll, describe, it, vi } from "vitest";
@@ -214,8 +215,22 @@ const testCases: TestCase[] = [
 		scriptPath: "kv.js",
 		setup: async (helper) => {
 			const ns = await helper.kv(false);
-			await helper.run(
-				`wrangler kv key put --remote --namespace-id=${ns} test-remote-bindings-key existing-value`
+			const seedCommand = `wrangler kv key put --remote --namespace-id=${ns} test-remote-bindings-key existing-value`;
+			const seed = () => helper.run(seedCommand, { timeout: 10_000 });
+			let seedResult = await seed();
+			for (const delay of [500, 1_000, 2_000, 4_000, 8_000, 16_000, 16_000]) {
+				if (
+					seedResult.status === 0 ||
+					!seedResult.stderr.includes("[code: 10013]")
+				) {
+					break;
+				}
+				await setTimeout(delay);
+				seedResult = await seed();
+			}
+			assert(
+				seedResult.status === 0,
+				`Failed to seed remote KV namespace ${ns} (exit status ${seedResult.status}):\n${seedResult.stderr}`
 			);
 			return {
 				remoteProxySessionConfig: {
@@ -245,7 +260,7 @@ const testCases: TestCase[] = [
 		setup: async (helper) => {
 			await helper.seed({ "test.txt": "existing-value" });
 			const name = await helper.r2(false);
-			await helper.run(
+			const { status, stderr } = await helper.run(
 				`wrangler r2 object put --remote ${name}/test-remote-bindings-key --file test.txt`
 			);
 			helper.onTeardown(async () => {
@@ -253,6 +268,10 @@ const testCases: TestCase[] = [
 					`wrangler r2 object delete --remote ${name}/test-remote-bindings-key`
 				);
 			});
+			assert(
+				status === 0,
+				`Failed to seed remote R2 bucket ${name} (exit status ${status}):\n${stderr}`
+			);
 			return {
 				remoteProxySessionConfig: {
 					bindings: {
@@ -286,8 +305,12 @@ const testCases: TestCase[] = [
 				`,
 			});
 			const { id, name } = await helper.d1(false);
-			await helper.run(
+			const { status, stderr } = await helper.run(
 				`wrangler d1 execute --remote ${name} --file schema.sql`
+			);
+			assert(
+				status === 0,
+				`Failed to seed remote D1 database ${name} (exit status ${status}):\n${stderr}`
 			);
 			return {
 				remoteProxySessionConfig: {
