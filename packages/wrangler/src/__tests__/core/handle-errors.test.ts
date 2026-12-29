@@ -335,7 +335,7 @@ describe("getErrorType", () => {
 			);
 			const error = new UserError(
 				'Failed to prepare container image: authentication or authorization failed (Authentication error [code: 10000]). Ensure your credentials or API token have the "Workers Containers Write" permission.',
-				{ cause }
+				{ cause, telemetryMessage: false }
 			);
 
 			expect(getErrorType(error)).toBe("AuthenticationError");
@@ -361,7 +361,7 @@ describe("getErrorType", () => {
 			);
 			const error = new UserError(
 				"Failed to prepare container image (HTTP 403): account is not enabled for container image preparation [code: 1000]",
-				{ cause }
+				{ cause, telemetryMessage: false }
 			);
 
 			expect(getErrorType(error)).toBe("UserError");
@@ -899,7 +899,7 @@ describe("handleError", () => {
 			);
 			const error = new UserError(
 				"Failed to prepare container image (HTTP 403): account is not enabled for container image preparation [code: 1000]",
-				{ cause }
+				{ cause, telemetryMessage: false }
 			);
 
 			await handleError(error, {}, []);
