@@ -681,6 +681,12 @@ export const CORE_PLUGIN: Plugin = {
 									},
 								})),
 							},
+				// Leave `limits` out entirely when unset: workerd only applies
+				// `WORKERD_ISOLATE_MEMORY_MB` to Workers without a `limits` block.
+				limits:
+					dev?.unsafeMemoryMb === undefined
+						? undefined
+						: { memoryMb: dev.unsafeMemoryMb },
 			},
 		});
 

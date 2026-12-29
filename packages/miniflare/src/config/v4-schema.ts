@@ -440,6 +440,8 @@ const V4WorkerOptionsShapeSchema = z.object({
 	stripCfConnectingIp: z.boolean().default(true),
 	zone: z.string().optional(),
 	routeHostname: z.string().optional(),
+	/** Memory limit for this Worker's isolate in MiB; `0` uses V8's own limits. */
+	unsafeMemoryMb: z.number().optional(),
 	/** Cloudflare Access authentication metadata exposed as `ctx.access` */
 	access: z
 		.object({
@@ -953,6 +955,7 @@ export type V4WorkerOptionsShape = {
 	stripCfConnectingIp?: boolean;
 	zone?: string;
 	routeHostname?: string;
+	unsafeMemoryMb?: number;
 	access?: { aud: string; identity?: Record<string, unknown> };
 	imageUrlTransformations?: { enabled: boolean; allowedOrigins?: string[] };
 	unsafeBindings?: Array<{

@@ -212,6 +212,7 @@ function convertWorkerOptions(
 	dev.stripCfConnectingIp = worker.stripCfConnectingIp;
 	dev.zone = worker.zone;
 	dev.routeHostname = worker.routeHostname;
+	dev.unsafeMemoryMb = worker.unsafeMemoryMb;
 	if (worker.access !== undefined) {
 		config.access = { dev: worker.access };
 	}

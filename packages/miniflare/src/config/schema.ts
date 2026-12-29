@@ -620,6 +620,9 @@ const OutboundServiceSchema = z.discriminatedUnion("type", [
 	WorkerBindingSchema,
 ]);
 
+/** The largest `limits.memoryMb` workerd accepts. */
+const MAX_ISOLATE_MEMORY_LIMIT_MB = 3584;
+
 export const DevConfigSchema = z.strictObject({
 	/** Absolute base directory for path options. Defaults to cwd. */
 	rootPath: AbsolutePathSchema.default(() => process.cwd()),
@@ -648,6 +651,20 @@ export const DevConfigSchema = z.strictObject({
 	// Hostname of the Worker's first route. Same-host `/cdn-cgi/image/` sources
 	// are checked against `allowedOrigins` as if they came from it.
 	routeHostname: z.string().optional(),
+	/**
+	 * Memory limit for this Worker's isolate in MiB, covering the JS heap and
+	 * external memory (e.g. ArrayBuffers and Wasm). workerd restarts an isolate
+	 * that exceeds it, losing its in-memory state. `0` uses V8's own limits, where
+	 * running out of memory can stop the whole runtime. If unset, workerd falls
+	 * back to the `WORKERD_ISOLATE_MEMORY_MB` environment variable, then to `0`.
+	 * Does not apply to Workers loaded through a Worker Loader binding.
+	 */
+	unsafeMemoryMb: z
+		.number()
+		.int()
+		.min(0)
+		.max(MAX_ISOLATE_MEMORY_LIMIT_MB)
+		.optional(),
 });
 
 export type DevConfig = z.input<typeof DevConfigSchema>;

@@ -959,4 +959,17 @@ describe("convertV4MiniflareOptions", () => {
 			"!/api/asset",
 		]);
 	});
+
+	test.for([undefined, 0, 128])(
+		"carries the isolate memory limit: %s",
+		(unsafeMemoryMb, { expect }) => {
+			const converted = convertV4MiniflareOptions({
+				script: "export default {};",
+				modules: true,
+				unsafeMemoryMb,
+			});
+
+			expect(converted.workers[0].dev?.unsafeMemoryMb).toBe(unsafeMemoryMb);
+		}
+	);
 });
