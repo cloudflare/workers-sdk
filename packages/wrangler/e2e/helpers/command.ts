@@ -29,7 +29,7 @@ export type CommandOptions = {
  *  - Override the current working directory or env vars (if not provided it just inherits from the current process).
  *
  * Returns the result (status, stdout and stderr) from running the command.
- * @throws If the command cannot be started or exceeds its timeout.
+ * @throws If the command cannot be started or exceeds its timeout or output buffer.
  */
 export function runCommand(
 	command: string,
@@ -47,17 +47,18 @@ export function runCommand(
 		timeout,
 	});
 	if (error) {
-		if ("code" in error && error.code === "ETIMEDOUT") {
-			throw new Error(
-				dedent`
-					Running ${JSON.stringify(command)} took too long (${timeout}ms).
-					stdout: ${stdout}
-					stderr: ${stderr}
-				`,
-				{ cause: error }
-			);
-		}
-		throw error;
+		const reason =
+			"code" in error && error.code === "ETIMEDOUT"
+				? `took too long (${timeout}ms).`
+				: `failed: ${error.message}`;
+		throw new Error(
+			dedent`
+				Running ${JSON.stringify(command)} ${reason}
+				stdout: ${stdout ?? ""}
+				stderr: ${stderr ?? ""}
+			`,
+			{ cause: error }
+		);
 	}
 	if (!silent && stdout.length) {
 		console.log(`[${path.basename(cwd ?? "/unknown")}]`, stdout);

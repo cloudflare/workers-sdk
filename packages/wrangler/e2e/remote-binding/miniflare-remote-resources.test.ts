@@ -264,14 +264,14 @@ const testCases: TestCase[] = [
 		setup: async (helper) => {
 			await helper.seed({ "test.txt": "existing-value" });
 			const name = await helper.r2(false);
-			const { status, stderr } = await helper.run(
-				`wrangler r2 object put --remote ${name}/test-remote-bindings-key --file test.txt`
-			);
 			helper.onTeardown(async () => {
 				await helper.run(
 					`wrangler r2 object delete --remote ${name}/test-remote-bindings-key`
 				);
 			});
+			const { status, stderr } = await helper.run(
+				`wrangler r2 object put --remote ${name}/test-remote-bindings-key --file test.txt`
+			);
 			assert(
 				status === 0,
 				`Failed to seed remote R2 bucket ${name} (exit status ${status}):\n${stderr}`
