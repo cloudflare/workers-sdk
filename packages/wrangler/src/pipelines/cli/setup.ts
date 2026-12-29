@@ -134,31 +134,30 @@ const CATALOG_NOT_FOUND_CODE = 40401;
 /** API error code for a catalog token that fails validation. */
 const CATALOG_CREDENTIAL_NOT_VALID_CODE = 30004;
 
+type R2Catalog = Awaited<ReturnType<typeof getR2Catalog>>;
+
 /**
- * Check the bucket's catalog and enable it when possible.
- *
- * A default-jurisdiction catalog is enabled here. A catalog in another
- * jurisdiction can't be created without a maintenance token, so for those this
- * returns `true` and {@link promptCatalogToken} enables the catalog once the
- * user has entered one.
+ * Look up the catalog for a bucket name and reject one that belongs to another
+ * jurisdiction.
  *
  * Catalog names are unique across jurisdictions, so an existing catalog with a
  * different jurisdiction belongs to a same-named bucket elsewhere and can't be
- * used.
+ * used. Call this before creating the bucket so a rejected name doesn't leave
+ * an unused bucket behind.
  *
  * @param config - The Wrangler config, used for API calls.
  * @param accountId - The account that owns the bucket.
- * @param bucketName - The bucket to check.
+ * @param bucketName - The bucket name to check.
  * @param jurisdiction - The bucket's jurisdiction; undefined for default.
- * @returns Whether the catalog still needs to be enabled with a token.
+ * @returns The existing catalog, or undefined when the name has none.
  */
-async function ensureCatalogEnabled(
+async function getCatalogForJurisdiction(
 	config: Config,
 	accountId: string,
 	bucketName: string,
 	jurisdiction: string | undefined
-): Promise<boolean> {
-	let catalog: Awaited<ReturnType<typeof getR2Catalog>> | undefined;
+): Promise<R2Catalog | undefined> {
+	let catalog: R2Catalog | undefined;
 	try {
 		catalog = await getR2Catalog(config, accountId, bucketName);
 	} catch (err) {
@@ -175,7 +174,31 @@ async function ensureCatalogEnabled(
 			{ telemetryMessage: "pipelines setup catalog jurisdiction mismatch" }
 		);
 	}
+	return catalog;
+}
 
+/**
+ * Enable the bucket's catalog when possible.
+ *
+ * A default-jurisdiction catalog is enabled here. A catalog in another
+ * jurisdiction can't be created without a maintenance token, so for those this
+ * returns `true` and {@link promptCatalogToken} enables the catalog once the
+ * user has entered one.
+ *
+ * @param config - The Wrangler config, used for API calls.
+ * @param accountId - The account that owns the bucket.
+ * @param bucketName - The bucket, which must already exist.
+ * @param jurisdiction - The bucket's jurisdiction; undefined for default.
+ * @param catalog - The result of {@link getCatalogForJurisdiction}.
+ * @returns Whether the catalog still needs to be enabled with a token.
+ */
+async function ensureCatalogEnabled(
+	config: Config,
+	accountId: string,
+	bucketName: string,
+	jurisdiction: string | undefined,
+	catalog: R2Catalog | undefined
+): Promise<boolean> {
 	if (catalog?.status === "active") {
 		logger.log("  Basin Catalog already enabled");
 		return false;
@@ -891,12 +914,19 @@ async function setupSimpleDataCatalogSink(
 ): Promise<void> {
 	const { jurisdiction } = setupConfig;
 	const bucket = await promptBucketName();
+	const catalog = await getCatalogForJurisdiction(
+		config,
+		accountId,
+		bucket,
+		jurisdiction
+	);
 	await ensureBucketExists(config, accountId, bucket, jurisdiction);
 	const enableWithToken = await ensureCatalogEnabled(
 		config,
 		accountId,
 		bucket,
-		jurisdiction
+		jurisdiction,
+		catalog
 	);
 
 	const tableName = await promptWithRetry(
@@ -1035,12 +1065,19 @@ async function setupDataCatalogSink(
 ): Promise<void> {
 	const { jurisdiction } = setupConfig;
 	const bucket = await promptBucketName();
+	const catalog = await getCatalogForJurisdiction(
+		config,
+		accountId,
+		bucket,
+		jurisdiction
+	);
 	await ensureBucketExists(config, accountId, bucket, jurisdiction);
 	const enableWithToken = await ensureCatalogEnabled(
 		config,
 		accountId,
 		bucket,
-		jurisdiction
+		jurisdiction,
+		catalog
 	);
 
 	const namespace = await promptWithRetry(

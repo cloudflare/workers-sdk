@@ -3,7 +3,7 @@ import { openInBrowser } from "@cloudflare/workers-utils";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { http, HttpResponse } from "msw";
 import { Request } from "undici";
-import { beforeAll, describe, it } from "vitest";
+import { afterEach, beforeAll, describe, it, vi } from "vitest";
 import { __testSkipDelays, getAccountR2Endpoint } from "../pipelines/index";
 import { mockAccountId, mockApiToken } from "./helpers/mock-account-id";
 import { mockConsoleMethods } from "./helpers/mock-console";
@@ -2549,6 +2549,32 @@ describe("wrangler pipelines", () => {
 				});
 			});
 
+			it("names the jurisdiction when the bucket isn't in it", async ({
+				expect,
+			}) => {
+				msw.use(
+					http.get(
+						`*/accounts/${accountId}/r2/buckets/my-bucket`,
+						() =>
+							HttpResponse.json(
+								createFetchResult(null, false, [
+									{ code: 10006, message: "bucket not found" },
+								]),
+								{ status: 404 }
+							),
+						{ once: true }
+					)
+				);
+
+				await expect(
+					runWrangler(
+						"pipelines sinks create my_sink --type r2 --bucket my-bucket --jurisdiction fedramp"
+					)
+				).rejects.toThrowErrorMatchingInlineSnapshot(
+					`[Error: The R2 bucket [my-bucket] doesn't exist in the fedramp jurisdiction]`
+				);
+			});
+
 			it("rejects jurisdictions that are still rolling out", async ({
 				expect,
 			}) => {
@@ -3112,17 +3138,32 @@ describe("wrangler pipelines", () => {
 });
 
 describe("getAccountR2Endpoint", () => {
+	// The endpoint host depends on WRANGLER_API_ENVIRONMENT, so each test pins
+	// it rather than inheriting the developer's shell.
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
 	it("uses the account's default endpoint without a jurisdiction", ({
 		expect,
 	}) => {
+		vi.stubEnv("WRANGLER_API_ENVIRONMENT", "production");
 		expect(getAccountR2Endpoint("abc")).toBe(
 			"https://abc.r2.cloudflarestorage.com"
 		);
 	});
 
 	it("includes the jurisdiction in the endpoint", ({ expect }) => {
+		vi.stubEnv("WRANGLER_API_ENVIRONMENT", "production");
 		expect(getAccountR2Endpoint("abc", "fedramp")).toBe(
 			"https://abc.fedramp.r2.cloudflarestorage.com"
+		);
+	});
+
+	it("includes the jurisdiction in the staging endpoint", ({ expect }) => {
+		vi.stubEnv("WRANGLER_API_ENVIRONMENT", "staging");
+		expect(getAccountR2Endpoint("abc", "fedramp")).toBe(
+			"https://abc.fedramp.r2-staging.cloudflarestorage.com"
 		);
 	});
 });

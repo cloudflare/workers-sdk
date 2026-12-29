@@ -1394,8 +1394,8 @@ describe("wrangler pipelines setup", () => {
 
 	describe("Basin Catalog full flow", () => {
 		/**
-		 * Mock the prompts and API calls of a simple FedRAMP catalog setup up to
-		 * the catalog token, recording the bucket lookup's jurisdiction header.
+		 * Mock the sink dialogs and bucket-name prompt of a simple FedRAMP
+		 * catalog setup.
 		 */
 		function mockFedrampCatalogSetupStart() {
 			setIsTTY(true);
@@ -1404,6 +1404,15 @@ describe("wrangler pipelines setup", () => {
 				text: "R2 bucket name (will be created if it doesn't exist):",
 				result: "test-bucket",
 			});
+		}
+
+		/**
+		 * Mock the lookup of an existing FedRAMP bucket, which setup reaches only
+		 * after the catalog name passes the jurisdiction check.
+		 *
+		 * @returns The jurisdiction header the lookup received.
+		 */
+		function mockFedrampBucketLookup() {
 			const received: { bucketJurisdictionHeader?: string | null } = {};
 			msw.use(
 				http.get(
@@ -1424,7 +1433,8 @@ describe("wrangler pipelines setup", () => {
 		it("puts the stream, bucket, and catalog in the --jurisdiction", async ({
 			expect,
 		}) => {
-			const bucket = mockFedrampCatalogSetupStart();
+			mockFedrampCatalogSetupStart();
+			const bucket = mockFedrampBucketLookup();
 			mockGetR2Catalog("test-bucket", { exists: false });
 			mockPrompt({
 				text: "Table name (e.g. events, user_activity):",
@@ -1470,6 +1480,7 @@ describe("wrangler pipelines setup", () => {
 			expect,
 		}) => {
 			mockFedrampCatalogSetupStart();
+			mockFedrampBucketLookup();
 			mockGetR2Catalog("test-bucket", { exists: false });
 			mockPrompt({
 				text: "Table name (e.g. events, user_activity):",
@@ -1492,6 +1503,7 @@ describe("wrangler pipelines setup", () => {
 			expect,
 		}) => {
 			mockFedrampCatalogSetupStart();
+			mockFedrampBucketLookup();
 			mockGetR2Catalog("test-bucket", { exists: false });
 			mockPrompt({
 				text: "Table name (e.g. events, user_activity):",
@@ -1526,6 +1538,38 @@ describe("wrangler pipelines setup", () => {
 			).rejects.toThrowErrorMatchingInlineSnapshot(
 				`[Error: Bucket "test-bucket" already has a Basin Catalog in the default jurisdiction. Catalog names must be unique across jurisdictions, so the fedramp bucket "test-bucket" can't have one. Choose a different bucket name.]`
 			);
+		});
+
+		it("rejects a catalog name from another jurisdiction before creating the bucket", async ({
+			expect,
+		}) => {
+			setIsTTY(true);
+			mockSinkDialogs("r2_data_catalog", "simple");
+			mockPrompt({
+				text: "R2 bucket name (will be created if it doesn't exist):",
+				result: "new-bucket",
+			});
+			mockGetR2Catalog("new-bucket", {
+				exists: true,
+				jurisdiction: "default",
+			});
+			mockGetR2Bucket("new-bucket", false);
+			const bucketRequests = { created: 0 };
+			msw.use(
+				http.post(`*/accounts/${accountId}/r2/buckets`, () => {
+					bucketRequests.created++;
+					return HttpResponse.json(createFetchResult({}));
+				})
+			);
+
+			await expect(
+				runWrangler(
+					'pipelines setup --name "test_pipeline" --jurisdiction fedramp'
+				)
+			).rejects.toThrow(
+				'Bucket "new-bucket" already has a Basin Catalog in the default jurisdiction.'
+			);
+			expect(bucketRequests.created).toBe(0);
 		});
 
 		it("enables a default catalog with no request body", async ({ expect }) => {
