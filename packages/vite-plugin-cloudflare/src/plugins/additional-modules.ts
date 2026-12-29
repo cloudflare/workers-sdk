@@ -139,7 +139,8 @@ type ModuleRules = Array<{
 }>;
 
 const moduleRules: ModuleRules = [
-	{ type: "CompiledWasm", pattern: /\.wasm(\?module)?$/ },
+	// Vite 8.4+ rewrites `import source` of a `.wasm` file to `.wasm?source`
+	{ type: "CompiledWasm", pattern: /\.wasm(\?(module|source))?$/ },
 	{ type: "Data", pattern: /\.bin$/ },
 	{ type: "Text", pattern: /\.(txt|html|sql)$/ },
 ];

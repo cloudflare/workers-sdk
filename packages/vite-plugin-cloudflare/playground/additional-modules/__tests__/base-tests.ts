@@ -62,6 +62,13 @@ test("supports CompiledWasm modules with a '.wasm?module' extension", async ({
 	expect(result).toEqual({ result: 11 });
 });
 
+test("supports CompiledWasm modules with a '.wasm?source' extension", async ({
+	expect,
+}) => {
+	const result = await getJsonResponse("/wasm-with-source-param");
+	expect(result).toEqual({ result: 19 });
+});
+
 test("supports CompiledWasm modules with a '.wasm?init' extension", async ({
 	expect,
 }) => {
