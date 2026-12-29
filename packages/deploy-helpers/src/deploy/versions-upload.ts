@@ -555,7 +555,28 @@ async function uploadWorkerVersion(
 				versionPreviewAliasUrl = `https://${props.previewAlias}${workerSubdomain.preview_url_suffix}`;
 				logger.log(`Version Preview Alias URL: ${versionPreviewAliasUrl}`);
 			}
+		} else if (
+			config.preview_urls === true &&
+			!workerSubdomain.previews_enabled
+		) {
+			// `versions upload` reads the Worker's subdomain settings but never
+			// applies them, so a newly enabled `preview_urls` stays off until a
+			// command that runs the trigger deploy does.
+			logger.warn(
+				"Preview URLs are enabled in your configuration, but are disabled for this Worker.\n\n" +
+					`\`${options.versionsUploadCommand}\` does not apply this setting. Run \`${options.triggersDeployCommand}\` or \`${options.deployCommand}\` to enable Preview URLs.`
+			);
 		}
+	} else if (versionId && config.preview_urls === true) {
+		// The API reports `has_preview: false` without a reason, so link the
+		// documented causes instead of naming one.
+		logger.warn(
+			"Preview URLs are enabled in your configuration, but no Version URL was generated for this upload.\n\n" +
+				"See the Version URL limitations for possible causes:\n" +
+				"https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/#limitations\n\n" +
+				"To preview your changes, consider Workers Previews:\n" +
+				"https://developers.cloudflare.com/workers/previews/"
+		);
 	}
 
 	const cmdVersionsDeploy = blue(options.versionsDeployCommand);
