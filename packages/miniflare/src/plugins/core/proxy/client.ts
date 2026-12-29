@@ -45,6 +45,7 @@ import type {
 const kAddress = Symbol("kAddress");
 const kName = Symbol("kName");
 const kIsFunction = Symbol("kIsFunction");
+const kSetAsyncMethods = Symbol("kSetAsyncMethods");
 // Registered globally, unlike the symbols above, as streams may be passed
 // between proxies created by different loaded copies of Miniflare (e.g. the
 // Vitest plugin and Wrangler resolving separate installs), which would
@@ -127,6 +128,18 @@ export class ProxyClient {
 	}
 	get env(): Record<string, unknown> {
 		return (this.#envProxy ??= this.#bridge.getProxy(TARGET_ENV));
+	}
+
+	/** Gets a binding proxy, opting methods with non-pipelineable results into async calls. */
+	getBinding(name: string, asyncMethods?: readonly string[]): unknown {
+		const binding = this.env[name];
+		if (binding !== undefined && asyncMethods?.length) {
+			const proxy = binding as {
+				[kSetAsyncMethods](methods: readonly string[]): void;
+			};
+			proxy[kSetAsyncMethods](asyncMethods);
+		}
+		return binding;
 	}
 
 	poisonProxies(): void {
@@ -327,6 +340,7 @@ class ProxyStubHandler<T extends object>
 		PropertyDescriptor | undefined
 	>();
 	#knownOwnKeys?: string[];
+	#asyncMethods?: readonly string[];
 
 	revivers: ReducersRevivers = {
 		...revivers,
@@ -562,6 +576,11 @@ class ProxyStubHandler<T extends object>
 		if (key === kIsFunction) {
 			return this.target[kIsFunction];
 		}
+		if (key === kSetAsyncMethods) {
+			return (methods: readonly string[]) => {
+				this.#asyncMethods = methods;
+			};
+		}
 		// Ignore all other symbol properties, or `then()`s. We should never return
 		// `Promise`s or thenables as native targets, and want to avoid the extra
 		// network call when `await`ing the proxy.
@@ -587,9 +606,8 @@ class ProxyStubHandler<T extends object>
 			},
 		});
 		let result: unknown;
-		const resultType = syncRes.headers.get(CoreHeaders.OP_RESULT_TYPE);
-		if (resultType === "Function" || resultType === "AsyncFunction") {
-			const func = this.#createFunction(key, resultType === "AsyncFunction");
+		if (syncRes.headers.get(CoreHeaders.OP_RESULT_TYPE) === "Function") {
+			const func = this.#createFunction(key);
 			// RPC methods may also be namespaces (e.g. `binding.items.list()`). Members that
 			// exist on functions (`name`, `length`, `call`, `toString`, ...) resolve locally.
 			const nested =
@@ -694,7 +712,7 @@ class ProxyStubHandler<T extends object>
 		return null;
 	}
 
-	#createFunction(key: string, knownAsync: boolean) {
+	#createFunction(key: string) {
 		// Optimisation: if the function returns a `Promise`, we know it must be
 		// async (assuming all async functions always return `Promise`s). When
 		// combined with the optimisation to cache known methods, this allows us to
@@ -702,6 +720,7 @@ class ProxyStubHandler<T extends object>
 		// 1) Synchronously get method
 		// 2) Synchronously call method returning `Promise`
 		// 3) Asynchronously resolve returned `Promise`
+		let knownAsync = this.#asyncMethods?.includes(key) ?? false;
 		// `{ [key]: () => {} }[key]` evaluates to a function named `key` as opposed
 		// to `(anonymous)`. This is useful for debugging, as logging the function
 		// will include the name.

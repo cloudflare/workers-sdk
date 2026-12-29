@@ -3733,7 +3733,10 @@ export class Miniflare {
 			for (const [name, binding] of Object.entries(pluginBindings)) {
 				if (binding instanceof ProxyNodeBinding) {
 					const proxyBindingName = getProxyBindingName(key, workerName, name);
-					let proxy = proxyClient.env[proxyBindingName];
+					let proxy = proxyClient.getBinding(
+						proxyBindingName,
+						binding.asyncMethods
+					);
 					assert(
 						proxy !== undefined,
 						`Expected ${proxyBindingName} to be bound`

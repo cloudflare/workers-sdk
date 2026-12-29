@@ -261,7 +261,7 @@ export class ProxyServer implements DurableObject {
 						/* allowUnbufferedStream */ false
 					);
 					return new Response(value, {
-						headers: { [CoreHeaders.OP_RESULT_TYPE]: "AsyncFunction" },
+						headers: { [CoreHeaders.OP_RESULT_TYPE]: "Function" },
 					});
 				}
 			}
@@ -270,12 +270,7 @@ export class ProxyServer implements DurableObject {
 				// Calling functions-which-return-functions not yet supported
 				return new Response(null, {
 					status: 204,
-					headers: {
-						[CoreHeaders.OP_RESULT_TYPE]:
-							result.constructor.name === "RpcStub"
-								? "AsyncFunction"
-								: "Function",
-					},
+					headers: { [CoreHeaders.OP_RESULT_TYPE]: "Function" },
 				});
 			}
 		} else if (opHeader === ProxyOps.GET_OWN_DESCRIPTOR) {

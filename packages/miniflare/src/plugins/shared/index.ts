@@ -168,7 +168,10 @@ export async function loadExternalPlugins(
 // Miniflare will replace it with a proxy to the binding in `workerd`, alongside applying the
 // specified overrides (if there is any)
 export class ProxyNodeBinding {
-	constructor(public proxyOverrideHandler?: ProxyHandler<any>) {}
+	constructor(
+		public proxyOverrideHandler?: ProxyHandler<any>,
+		public asyncMethods?: readonly string[]
+	) {}
 }
 
 export type RemoteProxyConnectionString = URL & {
