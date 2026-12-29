@@ -4,6 +4,7 @@ import { setTimeout } from "node:timers/promises";
 import {
 	getGitHubReleaseContext,
 	GitHubReleaseHttpError,
+	GitHubReleaseTransportError,
 } from "./github-release-api.ts";
 import {
 	getCurrentReviews,
@@ -20,6 +21,9 @@ const gitHubActionsAppId = 15368;
 const pollIntervalMs = 60_000;
 
 function getRetryDelay(error: unknown): number | undefined {
+	if (error instanceof GitHubReleaseTransportError) {
+		return pollIntervalMs;
+	}
 	if (!(error instanceof GitHubReleaseHttpError)) {
 		return undefined;
 	}
@@ -173,12 +177,9 @@ function inspectDiff(base: string, head: string) {
 	return verifyReleaseDiff(base, head);
 }
 
-/** Only assess the candidate created by this scheduled preparation, never a manual replacement. */
-export async function reviewDailyRelease(
+async function readDailyCandidate(
 	context: GitHubReleaseContext,
-	preparation: string,
-	loadDiff = inspectDiff,
-	wait: (delay: number) => Promise<void> = setTimeout
+	preparation: string
 ) {
 	const pr = await getOpenVersionPR(context);
 	if (!pr || isHeld(pr)) {
@@ -198,46 +199,72 @@ export async function reviewDailyRelease(
 		source.event === "schedule" && source.conclusion === "success",
 		"Expected a successful daily preparation"
 	);
-	const target = { number: pr.number, head: pr.head.sha };
-	const link = `https://github.com/${context.repository}/pull/${pr.number}`;
-	console.log(
-		`## [Version Packages #${pr.number}](${link})\n\nCutoff: \`${source.base}\`  \nCandidate: \`${target.head}\`\n`
+	return {
+		target: { number: pr.number, head: pr.head.sha },
+		base: source.base,
+	};
+}
+
+/** Only assess the candidate created by this scheduled preparation, never a manual replacement. */
+export async function reviewDailyRelease(
+	context: GitHubReleaseContext,
+	preparation: string,
+	loadDiff = inspectDiff,
+	wait: (delay: number) => Promise<void> = setTimeout
+) {
+	let remainingMs = 60 * pollIntervalMs;
+	async function waitFor(delay: number, reason: string) {
+		assert(delay <= remainingMs, `Timed out waiting for ${reason}`);
+		console.error(`Waiting for ${reason}`);
+		await wait(delay);
+		remainingMs -= delay;
+	}
+	async function retryReads<Result>(read: () => Promise<Result>) {
+		let retryBackoffMs = pollIntervalMs;
+		for (;;) {
+			try {
+				return await read();
+			} catch (error) {
+				const retryDelay = getRetryDelay(error);
+				if (retryDelay === undefined) {
+					throw error;
+				}
+				const delay = Math.max(retryDelay, retryBackoffMs);
+				if (delay > remainingMs) {
+					throw error;
+				}
+				retryBackoffMs *= 2;
+				await waitFor(delay, "GitHub API availability");
+			}
+		}
+	}
+
+	const candidate = await retryReads(() =>
+		readDailyCandidate(context, preparation)
 	);
-	const diff = loadDiff(source.base, target.head);
+	if (!candidate) {
+		return;
+	}
+	const { target, base } = candidate;
+	const link = `https://github.com/${context.repository}/pull/${target.number}`;
+	console.log(
+		`## [Version Packages #${target.number}](${link})\n\nCutoff: \`${base}\`  \nCandidate: \`${target.head}\`\n`
+	);
+	const diff = loadDiff(base, target.head);
 	console.log(
 		`${diff.changesets} changeset(s) consumed; ${diff.packages} package(s) versioned.\n`
 	);
-	let remainingMs = 60 * pollIntervalMs;
-	let retryBackoffMs = pollIntervalMs;
 	for (;;) {
-		let delay = pollIntervalMs;
-		let waitingFor: string;
-		try {
-			const { pending, checks } = await checkReleaseGates(context, target);
-			if (!pending.length) {
-				console.log(
-					`**Would approve** — ${checks} required checks satisfied, no conflicts, objections or hold.`
-				);
-				return target;
-			}
-			waitingFor = pending.join(", ");
-			retryBackoffMs = pollIntervalMs;
-		} catch (error) {
-			const retryDelay = getRetryDelay(error);
-			if (retryDelay === undefined) {
-				throw error;
-			}
-			delay = Math.max(retryDelay, retryBackoffMs);
-			if (delay > remainingMs) {
-				throw error;
-			}
-			retryBackoffMs *= 2;
-			waitingFor = "GitHub API availability";
+		const { pending, checks } = await retryReads(() =>
+			checkReleaseGates(context, target)
+		);
+		if (!pending.length) {
+			console.log(
+				`**Would approve** — ${checks} required checks satisfied, no conflicts, objections or hold.`
+			);
+			return target;
 		}
-		assert(delay <= remainingMs, `Timed out waiting for ${waitingFor}`);
-		console.error(`Waiting for ${waitingFor}`);
-		await wait(delay);
-		remainingMs -= delay;
+		await waitFor(pollIntervalMs, pending.join(", "));
 	}
 }
 

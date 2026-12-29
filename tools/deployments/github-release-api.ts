@@ -22,6 +22,9 @@ export class GitHubReleaseHttpError extends Error {
 	}
 }
 
+/** A GitHub API read failed before a response was available. */
+export class GitHubReleaseTransportError extends Error {}
+
 /** Reads the GitHub Actions configuration used by the release workflow. */
 export function getGitHubReleaseContext(): GitHubReleaseContext {
 	const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_TOKEN } =
@@ -82,7 +85,8 @@ export function createGitHubReleaseRequest(
 		body?: Record<string, unknown>,
 		method = body ? "POST" : "GET"
 	) {
-		const response = await fetchImpl(`${apiUrl}/repos/${repository}/${path}`, {
+		const url = `${apiUrl}/repos/${repository}/${path}`;
+		const init: RequestInit = {
 			signal,
 			method,
 			headers: {
@@ -92,7 +96,22 @@ export function createGitHubReleaseRequest(
 			},
 			body: body ? JSON.stringify(body) : undefined,
 			redirect: "error",
-		});
+		};
+		let response: Response;
+		try {
+			response = await fetchImpl(url, init);
+		} catch (error) {
+			if (
+				method !== "GET" ||
+				signal?.aborted ||
+				!(error instanceof TypeError)
+			) {
+				throw error;
+			}
+			throw new GitHubReleaseTransportError(`GitHub ${method} ${path} failed`, {
+				cause: error,
+			});
+		}
 		if (!response.ok && (body || response.status !== 404)) {
 			throw new GitHubReleaseHttpError(
 				`GitHub ${method} ${path} failed: HTTP ${response.status}`,

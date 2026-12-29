@@ -361,6 +361,43 @@ describe("daily release recommendation", () => {
 		}
 	);
 
+	it.for([
+		{ path: "/pulls?", status: 502 },
+		{ path: "/pulls?", status: 401 },
+		{ path: "/actions/runs/123/attempts/2" },
+		{ path: "/rules/branches/main" },
+	])(
+		"handles transient reads at $path",
+		async ({ path, status }, { expect }) => {
+			const { context, loadDiff, target, writes } = daily();
+			const fetchImpl = context.fetchImpl;
+			const wait = vi.fn().mockResolvedValue(undefined);
+			let failures = 0;
+			context.fetchImpl = async (input, init) => {
+				if (String(input).includes(path) && failures < 2) {
+					failures++;
+					if (status !== undefined) {
+						return new Response(null, { status });
+					}
+					throw new TypeError("fetch failed");
+				}
+				return fetchImpl(input, init);
+			};
+
+			const result = reviewDailyRelease(context, "123/2", loadDiff, wait);
+			if (status === 401) {
+				await expect(result).rejects.toThrow("HTTP 401");
+				expect(wait).not.toHaveBeenCalled();
+				expect(loadDiff).not.toHaveBeenCalled();
+			} else {
+				await expect(result).resolves.toEqual(target);
+				expect(wait.mock.calls).toEqual([[60_000], [120_000]]);
+				expect(loadDiff).toHaveBeenCalledExactlyOnceWith(base, head);
+			}
+			expect(writes).toEqual([]);
+		}
+	);
+
 	it.for(["manual", "held", "closed", "earlier attempt"])(
 		"never recommends a %s candidate",
 		async (reason, { expect }) => {
