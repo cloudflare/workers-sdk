@@ -1,0 +1,19 @@
+{
+	"name": "@playground/vitest-browser-mode",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"check:type": "tsrs --build"
+	},
+	"devDependencies": {
+		"@cloudflare/vite-plugin": "workspace:*",
+		"@cloudflare/workers-tsconfig": "workspace:*",
+		"@cloudflare/workers-types": "catalog:default",
+		"@vitest/browser-playwright": "catalog:default",
+		"cf": "catalog:default",
+		"playwright": "catalog:default",
+		"typescript": "catalog:default",
+		"vite": "catalog:default",
+		"vitest": "catalog:default"
+	}
+}

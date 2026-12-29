@@ -67,24 +67,31 @@ test("runs Vitest in a project whose Worker imports a CommonJS module", async ({
 	expect(stdout).toMatch(/Tests\s+1 passed/);
 });
 
-test("only keeps sensitive files private on Vitest's own servers", async ({
-	expect,
-}) => {
-	const root = createProject(
-		`test: { projects: [{ extends: true, test: { name: "inline" } }] },`
-	);
-	const vitest = await createVitest({ root, watch: false });
-	onTestFinished(() => vitest.close());
+test.for([true, false])(
+	"only keeps sensitive files private on Vitest's own servers (`sharedViteServer: %s`)",
+	async (sharedViteServer, { expect }) => {
+		const root = createProject(
+			`test: {
+				projects: [{ extends: true, test: { name: "inline" } }],
+				sharedViteServer: ${sharedViteServer},
+			},`
+		);
+		const vitest = await createVitest({ root, watch: false });
+		onTestFinished(() => vitest.close());
 
-	for (const { config } of [
-		vitest.vite,
-		...vitest.projects.map((project) => project.vite),
-	]) {
-		expect(
-			config.plugins
-				.map((plugin) => plugin.name)
-				.filter((name) => name.startsWith("vite-plugin-cloudflare"))
-		).toEqual(["vite-plugin-cloudflare:denied-files"]);
-		expect(config.server.fs.deny).toContain(".dev.vars");
+		const servers = new Set([
+			vitest.vite,
+			...vitest.projects.map((project) => project.vite),
+		]);
+		expect(servers.size).toBe(sharedViteServer ? 1 : 2);
+
+		for (const { config } of servers) {
+			expect(
+				config.plugins
+					.map((plugin) => plugin.name)
+					.filter((name) => name.startsWith("vite-plugin-cloudflare"))
+			).toEqual(["vite-plugin-cloudflare:denied-files"]);
+			expect(config.server.fs.deny).toContain(".dev.vars");
+		}
 	}
-});
+);
