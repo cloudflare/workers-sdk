@@ -1221,6 +1221,18 @@ describe("init", () => {
 			expect(fs.existsSync("isolinear-optical-chip")).toBe(false);
 		});
 
+		it("reports a user error when the import destination is a file", async ({
+			expect,
+		}) => {
+			const project = "isolinear-optical-chip";
+			fs.writeFileSync(project, "existing file");
+
+			await expect(
+				runWrangler(`init --from-dash ${project} --no-delegate-c3`)
+			).rejects.toThrow("Choose a real directory for the Worker import.");
+			expect(fs.readFileSync(project, "utf8")).toBe("existing file");
+		});
+
 		it("does not write into a pre-existing src directory", async ({
 			expect,
 		}) => {

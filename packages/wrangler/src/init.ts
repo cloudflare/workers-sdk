@@ -99,7 +99,13 @@ export const init = createCommand({
 			args.fromDash
 		);
 
-		await mkdir(creationDir, { recursive: true });
+		try {
+			await mkdir(creationDir, { recursive: true });
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+				throw error;
+			}
+		}
 		if (!(await lstat(creationDir)).isDirectory()) {
 			throw new UserError("Choose a real directory for the Worker import.", {
 				telemetryMessage: "init from dash invalid destination",
@@ -291,13 +297,19 @@ function dashboardModulePath(name: string): string {
 					/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(segment)
 			)
 	) {
-		throw new UserError(`Invalid Worker module path ${JSON.stringify(name)}.`, {
-			telemetryMessage: "init from dash invalid module path",
-		});
+		throw new UserError(
+			`Invalid Worker module path ${JSON.stringify(name)}. Imports require paths that are portable across operating systems.`,
+			{ telemetryMessage: "init from dash invalid module path" }
+		);
 	}
 	return normalized;
 }
 
+/**
+ * Plans an import under `src/`, rewriting the config's entrypoint and file binding paths.
+ *
+ * @returns Downloaded files by relative path and the parent directories to create.
+ */
 function planDashboardFiles(
 	entrypoint: string,
 	parts: { key?: string; file: File }[],
