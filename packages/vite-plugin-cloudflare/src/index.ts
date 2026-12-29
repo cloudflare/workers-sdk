@@ -4,7 +4,7 @@ import { PluginContext } from "./context";
 import { resolvePluginConfig } from "./plugin-config";
 import { additionalModulesPlugin } from "./plugins/additional-modules";
 import { agentHintPlugin } from "./plugins/agent-hint";
-import { configPlugin } from "./plugins/config";
+import { configPlugin, deniedFilesPlugin } from "./plugins/config";
 import { debugPlugin } from "./plugins/debug";
 import { devPlugin } from "./plugins/dev";
 import {
@@ -23,7 +23,7 @@ import {
 	virtualModulesPlugin,
 } from "./plugins/virtual-modules";
 import { wasmHelperPlugin } from "./plugins/wasm";
-import { debuglog } from "./utils";
+import { debuglog, isVitestServer } from "./utils";
 import type { SharedContext } from "./context";
 import type { PluginConfig } from "./plugin-config";
 import type { CompatDate } from "@cloudflare/workers-utils";
@@ -68,7 +68,7 @@ await assertWranglerVersion();
 export function cloudflare(pluginConfig: PluginConfig = {}): vite.Plugin[] {
 	const ctx = new PluginContext(sharedContext);
 
-	return [
+	const plugins: vite.Plugin[] = [
 		{
 			name: "vite-plugin-cloudflare",
 			sharedDuringBuild: true,
@@ -124,5 +124,15 @@ export function cloudflare(pluginConfig: PluginConfig = {}): vite.Plugin[] {
 		nodeJsAlsPlugin(ctx),
 		nodeJsCompatPlugin(ctx),
 		nodeJsCompatWarningsPlugin(ctx),
+	];
+
+	// Vitest runs tests in Node.js or a browser, so its server needs neither the
+	// Workers runtime nor the Worker's build settings.
+	return [
+		...plugins.map((plugin) => ({
+			...plugin,
+			apply: (config: vite.UserConfig) => !isVitestServer(config),
+		})),
+		deniedFilesPlugin(ctx),
 	];
 }
