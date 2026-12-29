@@ -247,4 +247,97 @@ describe("runPagesToWorkersDeploy", () => {
 			);
 		});
 	});
+
+	describe("a Workers config for a different Worker", () => {
+		runInTempDir();
+
+		// A directory holding an unrelated Worker's config, with a Custom Domain
+		// route. Deploying it under the new Pages project's name would upload the
+		// other Worker's code and reassign its Custom Domain (#17906).
+		const existingWorkerConfig = {
+			configPath: "/project/wrangler.jsonc",
+			name: "existing-worker",
+			main: "src/index.js",
+			routes: [{ pattern: "api.example.com", custom_domain: true }],
+		};
+
+		beforeEach(() => {
+			mkdirSync("public");
+		});
+
+		it("refuses to create a differently named project from another Worker's config", async ({
+			expect,
+		}) => {
+			mocks.readConfig.mockReturnValueOnce(existingWorkerConfig);
+
+			await expect(
+				runPagesToWorkersDeploy({
+					delegate: true,
+					command: "create",
+					agentId: "test-agent",
+					deployArgs: { name: "new-static-site" },
+				})
+			).rejects.toThrow(/existing-worker/);
+
+			expect(runDeployCommandHandler).not.toHaveBeenCalled();
+			expect(mocks.recordPagesToWorkersDelegateFailure).toHaveBeenCalledWith(
+				"create",
+				{ name: "new-static-site" },
+				"test-agent",
+				expect.any(Error)
+			);
+		});
+
+		it("deploys only the requested directory, ignoring another Worker's config", async ({
+			expect,
+		}) => {
+			mocks.readConfig.mockReturnValueOnce(existingWorkerConfig);
+
+			await runPagesToWorkersDeploy({
+				delegate: true,
+				command: "deploy",
+				agentId: "test-agent",
+				deployArgs: { name: "new-static-site" },
+				assetsDirectory: "public",
+			});
+
+			expect(runDeployCommandHandler).toHaveBeenCalledOnce();
+			expect(runDeployCommandHandler).toHaveBeenCalledWith(
+				// Autoconfig would rewrite the other Worker's config file, so it is off.
+				expect.objectContaining({ name: "new-static-site", autoconfig: false }),
+				expect.objectContaining({
+					pagesToWorkersDelegation: true,
+					autoConfigOutputDir: "public",
+					config: expect.objectContaining({
+						configPath: undefined,
+						main: undefined,
+					}),
+				})
+			);
+			expect(runDeployCommandHandler).not.toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ config: existingWorkerConfig })
+			);
+		});
+
+		it("still reuses a Workers config that names the same Worker", async ({
+			expect,
+		}) => {
+			const ownConfig = { ...existingWorkerConfig, name: "new-static-site" };
+			mocks.readConfig.mockReturnValueOnce(ownConfig);
+
+			await runPagesToWorkersDeploy({
+				delegate: true,
+				command: "deploy",
+				agentId: "test-agent",
+				deployArgs: { name: "new-static-site" },
+				assetsDirectory: "public",
+			});
+
+			expect(runDeployCommandHandler).toHaveBeenCalledWith(
+				expect.objectContaining({ assets: "public" }),
+				expect.objectContaining({ config: ownConfig })
+			);
+		});
+	});
 });
