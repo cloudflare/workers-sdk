@@ -33,7 +33,7 @@ Workflow changes should avoid unsuppressed `zizmor` findings. In particular:
   - Uses `pull_request_target` so the token can comment on and close fork PRs.
   - Checks out the current head of the repository's default branch (`main`) to read the response template, including for PRs targeting older branches. The Vouch action also reads the contributor list from the default branch.
   - Does not check out or execute PR head code. Checkout credentials are not persisted, and `GITHUB_TOKEN` permissions are limited to reading contents and writing PRs.
-  - Checks only public membership and does not send a token for that lookup. If the lookup errors, the workflow stops without automatically closing the PR.
+  - Uses the built-in `GITHUB_TOKEN` to avoid the unauthenticated rate limit for the public membership lookup, without needing an organization-scoped secret. If the lookup errors, the workflow stops without automatically closing the PR.
 - Maintaining the list
   - Add or remove GitHub usernames in `.github/VOUCHED.td` through a reviewed PR. Public Cloudflare organization members, write-access collaborators, and bots do not need list entries.
 
