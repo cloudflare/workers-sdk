@@ -1639,6 +1639,8 @@ function normalizeAndValidateEnvironment(
 		configPath
 	);
 
+	warnMissingEnvironmentVars(diagnostics, envName, rawEnv, topLevelEnv);
+
 	const environment: Environment = {
 		// Inherited fields
 		account_id,
@@ -1757,7 +1759,7 @@ function normalizeAndValidateEnvironment(
 		vars: notInheritable(
 			diagnostics,
 			topLevelEnv,
-			rawConfig,
+			rawEnv.json_vars === undefined ? rawConfig : undefined,
 			rawEnv,
 			envName,
 			"vars",
@@ -1767,7 +1769,7 @@ function normalizeAndValidateEnvironment(
 		json_vars: notInheritable(
 			diagnostics,
 			topLevelEnv,
-			rawConfig,
+			rawEnv.vars === undefined ? rawConfig : undefined,
 			rawEnv,
 			envName,
 			"json_vars",
@@ -2728,6 +2730,39 @@ const validateDefines =
 		return isValid;
 	};
 
+function warnMissingEnvironmentVars(
+	diagnostics: Diagnostics,
+	envName: string,
+	rawEnv: RawEnvironment,
+	topLevelEnv: Environment | undefined
+) {
+	if (
+		!topLevelEnv ||
+		(rawEnv.vars === undefined && rawEnv.json_vars === undefined)
+	) {
+		return;
+	}
+	const fields = ["vars", "json_vars"] as const;
+	const declared = new Set(
+		fields.flatMap((field) => Object.keys(rawEnv[field] ?? {}))
+	);
+	for (const field of fields) {
+		const missing = Object.keys(topLevelEnv[field] ?? {}).filter(
+			(name) => !declared.has(name)
+		);
+		if (missing.length) {
+			const label = field === "vars" ? "vars" : "JSON vars";
+			const fieldPath = `env.${envName}.${field}`;
+			diagnostics.warnings.push(
+				`The following ${label} exist at the top level, but not on "${fieldPath}".\n` +
+					`This is probably not what you want, since "${field}" configuration is not inherited by environments.\n` +
+					`Please add these ${label} to "${fieldPath}":\n` +
+					missing.map((name) => `- ${name}`).join("\n")
+			);
+		}
+	}
+}
+
 const validateVars =
 	(envName: string): ValidatorFn =>
 	(diagnostics, field, value, config) => {
@@ -2758,22 +2793,6 @@ const validateVars =
 			}
 		}
 
-		// Check for vars that exist at top level but not in the current environment
-		const configVars = Object.keys(config?.vars ?? {});
-		if (configVars.length > 0) {
-			if (typeof value === "object" && value !== null) {
-				const missingVars = configVars.filter((varName) => !(varName in value));
-
-				if (missingVars.length > 0) {
-					diagnostics.warnings.push(
-						`The following vars exist at the top level, but not on "${fieldPath}".\n` +
-							`This is probably not what you want, since "vars" configuration is not inherited by environments.\n` +
-							`Please add these vars to "env.${envName}.vars":\n` +
-							missingVars.map((varName) => `- ${varName}`).join("\n")
-					);
-				}
-			}
-		}
 		return isValid;
 	};
 
@@ -2796,17 +2815,6 @@ const validateJsonVars =
 				);
 				isValid = false;
 			}
-		}
-		const missingVars = Object.keys(config?.json_vars ?? {}).filter(
-			(name) => !Object.hasOwn(value, name)
-		);
-		if (missingVars.length) {
-			diagnostics.warnings.push(
-				`The following JSON vars exist at the top level, but not on "${fieldPath}".\n` +
-					`This is probably not what you want, since "json_vars" configuration is not inherited by environments.\n` +
-					`Please add these JSON vars to "env.${envName}.json_vars":\n` +
-					missingVars.map((name) => `- ${name}`).join("\n")
-			);
 		}
 		return isValid;
 	};

@@ -122,6 +122,23 @@ describe("Wrangler binding conversion", () => {
 		]);
 	});
 
+	it("reports non-string values in json_vars without dropping valid bindings", ({
+		expect,
+	}) => {
+		const followUps: MigrationFollowUp[] = [];
+		const bindings = convertBindings(
+			{ json_vars: { LIMIT: 1, MODE: "test" } },
+			"env.staging",
+			new Set(),
+			(followUp) => followUps.push(followUp)
+		);
+
+		expect(bindings?.properties.map(({ key }) => key)).toEqual(["MODE"]);
+		expect(followUps).toMatchObject([
+			{ code: "invalid-binding", sourcePath: "env.staging.json_vars.LIMIT" },
+		]);
+	});
+
 	it("converts a federated credential with its provider's options", ({
 		expect,
 	}) => {

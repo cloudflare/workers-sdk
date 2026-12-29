@@ -12735,6 +12735,33 @@ describe("normalizeAndValidateConfig()", () => {
 			);
 		});
 
+		it.for([
+			{ vars: { MODE: "test" }, json_vars: { REGION: "east" } },
+			{ vars: { MODE: "test", REGION: "east" } },
+			{ json_vars: { MODE: "test", REGION: "east" } },
+		])(
+			"warns only about missing names across variable types (%j)",
+			(staging, { expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						vars: { REGION: "west", MISSING_TEXT: "text" },
+						json_vars: { MODE: "live", MISSING_JSON: "json" },
+						env: { staging },
+					},
+					undefined,
+					undefined,
+					{ env: "staging" }
+				);
+
+				expect(diagnostics.hasErrors()).toBe(false);
+				const warnings = diagnostics.renderWarnings();
+				expect(warnings).toContain("- MISSING_TEXT");
+				expect(warnings).toContain("- MISSING_JSON");
+				expect(warnings).not.toContain("- MODE");
+				expect(warnings).not.toContain("- REGION");
+			}
+		);
+
 		it("should only emit one unsafe experimental warning when unsafe exists at the top level and in the environment", ({
 			expect,
 		}) => {

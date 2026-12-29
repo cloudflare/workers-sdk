@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { describe, it, vi } from "vitest";
+import { unstable_getVarsForDev } from "../../api";
 import { getVarsForDev } from "../../dev/dev-vars";
 import { mockConsoleMethods } from "../helpers/mock-console";
 
@@ -81,6 +82,28 @@ describe("getVarsForDev", () => {
 			MY_VARIABLE_A: { type: "secret_text", value: "900" },
 		});
 		expect(std.warn).toContain("Missing required secrets: MY_MISSING_SECRET");
+	});
+
+	it("loads json_vars through Wrangler's API and lets explicit secrets override them", ({
+		expect,
+	}) => {
+		fs.writeFileSync(".dev.vars", "OVERWRITTEN=local\nUNDECLARED=ignored");
+
+		expect(
+			unstable_getVarsForDev(
+				path.resolve("wrangler.jsonc"),
+				undefined,
+				{ PLAIN: "hello" },
+				undefined,
+				true,
+				{ required: [] },
+				{ JSON_STRING: "hello", OVERWRITTEN: "configured" }
+			)
+		).toEqual({
+			PLAIN: { type: "plain_text", value: "hello" },
+			JSON_STRING: { type: "json", value: "hello" },
+			OVERWRITTEN: { type: "secret_text", value: "local" },
+		});
 	});
 
 	it("falls back to .env files when CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV is not false", ({

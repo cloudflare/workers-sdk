@@ -15,7 +15,8 @@ export function getVarsForDev(
 	vars: Config["vars"],
 	env: string | undefined,
 	silent = false,
-	secrets?: Config["secrets"]
+	secrets?: Config["secrets"],
+	jsonVars?: Config["json_vars"]
 ): Record<
 	string,
 	Extract<Binding, { type: "plain_text" | "json" | "secret_text" }>
@@ -23,6 +24,7 @@ export function getVarsForDev(
 	return getSharedVarsForDev(configPath, envFiles, vars, env, {
 		silent,
 		secrets,
+		jsonVars,
 		logger,
 	});
 }
