@@ -107,7 +107,6 @@ it.for(["binding", "worker export"] as const)(
 		const session = await startRemoteProxySession(
 			{ SEARCH: { type: "ai_search", instance_name: "test" } },
 			{
-				lazy: true,
 				auth,
 				cliDisplayName: "Wrangler",
 				logger: {
