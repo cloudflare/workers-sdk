@@ -2110,11 +2110,11 @@ describe("versions deploy", () => {
 
 		test("fails if version-spec percentage > 100", async ({ expect }) => {
 			const result = runWrangler(
-				"versions deploy 10000000-0000-0000-0000-000000000000 --percentage 101 --yes"
+				"versions deploy 10000000-0000-0000-0000-000000000000@101 --yes"
 			);
 
 			await expect(result).rejects.toMatchInlineSnapshot(
-				`[Error: The --percentage value 101% is out of range. Percentages must be between 0 and 100.]`
+				`[Error: Percentage value 101% (from version-spec positional arg "10000000-0000-0000-0000-000000000000@101") is out of range. Percentages must be between 0 and 100.]`
 			);
 
 			expect(normalizeOutput(cliStd.out)).toMatchInlineSnapshot(`""`);
@@ -2122,11 +2122,11 @@ describe("versions deploy", () => {
 
 		test("fails if version-spec percentage < 0", async ({ expect }) => {
 			const result = runWrangler(
-				"versions deploy 10000000-0000-0000-0000-000000000000 --percentage -1 --yes"
+				"versions deploy 10000000-0000-0000-0000-000000000000@-1 --yes"
 			);
 
 			await expect(result).rejects.toMatchInlineSnapshot(
-				`[Error: The --percentage value -1% is out of range. Percentages must be between 0 and 100.]`
+				`[Error: Percentage value -1% (from version-spec positional arg "10000000-0000-0000-0000-000000000000@-1") is out of range. Percentages must be between 0 and 100.]`
 			);
 
 			expect(normalizeOutput(cliStd.out)).toMatchInlineSnapshot(`""`);
