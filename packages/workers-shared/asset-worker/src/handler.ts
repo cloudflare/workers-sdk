@@ -361,7 +361,20 @@ export const handleRequest = async (
 					analytics
 				);
 
-	return attachCustomHeaders(request, response, configuration, env);
+	const responseWithHeaders = attachCustomHeaders(
+		request,
+		response,
+		configuration,
+		env
+	);
+	if (responseWithHeaders.status === NotFoundResponse.status) {
+		// A 404 can be transient, e.g. while a new deployment propagates, so it
+		// must not be cached by a `_headers` rule such as
+		// `/*  Cache-Control: max-age=31536000, immutable`. Matches Pages.
+		responseWithHeaders.headers.set("Cache-Control", "no-store");
+	}
+
+	return responseWithHeaders;
 };
 
 type Resolver = "html-handling" | "not-found";
