@@ -127,27 +127,28 @@ export function getHostnameFromRoute(route: Route): string | undefined {
  * Given something that resembles a URL, try to extract a host from it.
  */
 export function getHostFromUrl(urlLike: string): string | undefined {
-	// if the urlLike-pattern uses a splat for the entire host and is only concerned with the pathname, we cannot infer a host
-	if (
-		urlLike.startsWith("*/") ||
-		urlLike.startsWith("http://*/") ||
-		urlLike.startsWith("https://*/")
-	) {
-		return undefined;
-	}
+	// split off the protocol, if any: protocols are case-insensitive, so match "HTTP://" too
+	const protocolMatch = /^https?:\/\//i.exec(urlLike);
+	const protocol = protocolMatch ? protocolMatch[0].toLowerCase() : "http://";
+	const rest = protocolMatch ? urlLike.slice(protocolMatch[0].length) : urlLike;
+
+	// the host is everything before the first "/"
+	const slashIndex = rest.indexOf("/");
+	const authority = slashIndex === -1 ? rest : rest.slice(0, slashIndex);
+	const pathname = slashIndex === -1 ? "" : rest.slice(slashIndex);
 
 	// if the urlLike-pattern uses a splat for the sub-domain (*.example.com) or for the root-domain (*example.com), remove the wildcard parts
-	urlLike = urlLike.replace(/\*(\.)?/g, "");
+	const host = authority.replace(/\*(\.)?/g, "");
 
-	// prepend a protocol if the pattern did not specify one
-	if (!(urlLike.startsWith("http://") || urlLike.startsWith("https://"))) {
-		urlLike = "http://" + urlLike;
+	// if nothing is left of the host (e.g. `*/*`, `**/foo` or `/foo`), the pattern is only concerned with the pathname, so we cannot infer a host
+	if (host === "") {
+		return undefined;
 	}
 
 	// now we've done our best to make urlLike a valid url string which we can pass to `new URL()` to get the host
 	// if it still isn't, return undefined to indicate we couldn't infer a host
 	try {
-		return new URL(urlLike).host;
+		return new URL(protocol + host + pathname).host;
 	} catch {
 		return undefined;
 	}
