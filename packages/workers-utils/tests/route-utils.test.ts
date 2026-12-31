@@ -1,5 +1,7 @@
 import { describe, it } from "vitest";
 import {
+	getHostFromRoute,
+	getHostFromUrl,
 	getHostnameFromRoute,
 	getWorkerRouteHostname,
 	getWorkerZone,
@@ -84,5 +86,47 @@ describe("getHostnameFromRoute", () => {
 
 	it("returns undefined for routes without a hostname", ({ expect }) => {
 		expect(getHostnameFromRoute("*/*")).toBeUndefined();
+	});
+});
+
+describe("getHostFromUrl", () => {
+	it("returns the host of ordinary and wildcard-subdomain patterns", ({
+		expect,
+	}) => {
+		expect(getHostFromUrl("https://www.example.com/*")).toBe("www.example.com");
+		expect(getHostFromUrl("*.example.com/*")).toBe("example.com");
+		expect(getHostFromUrl("HTTPS://www.example.com/*")).toBe("www.example.com");
+		expect(getHostFromUrl("//www.example.com/*")).toBe("www.example.com");
+	});
+
+	for (const pattern of [
+		"*/api/users",
+		"http://*/api/users",
+		"https://*/api/users",
+		"HTTP://*/api/users",
+		"HTTPS://*/api/users",
+		"**/api/users",
+		"*./api/users",
+		"/api/users",
+		"///api/users",
+		"HTTP:///api/users",
+	]) {
+		it(`returns undefined for the hostless pattern ${pattern}`, ({
+			expect,
+		}) => {
+			expect(getHostFromUrl(pattern)).toBeUndefined();
+		});
+	}
+
+	it("falls back to the zone name for a hostless pattern", ({ expect }) => {
+		expect(
+			getHostFromRoute({
+				pattern: "HTTP://*/api/users",
+				zone_name: "example.com",
+			})
+		).toBe("example.com");
+		expect(
+			getHostFromRoute({ pattern: "**/api/users", zone_name: "example.com" })
+		).toBe("example.com");
 	});
 });
