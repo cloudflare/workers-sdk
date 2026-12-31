@@ -154,6 +154,7 @@ catalog:
   "@hey-api/openapi-ts": "0.94.0"
   "@types/node": "22.15.17"
 
+  "@vitest/browser-playwright": "5.0.4"
   "@vitest/ui": "5.0.4"
   typescript: "6.0.3"
   undici: "8.13.1"
@@ -166,6 +167,7 @@ catalog:
   esbuild: "0.28.2"
   tsdown: "0.23.8"
   "@playwright/test": "1.61.0"
+  playwright: "1.61.0"
   playwright-chromium: "1.61.0"
   "@cloudflare/workers-types": "5.20261223.1"
   workerd: "1.20261223.1"

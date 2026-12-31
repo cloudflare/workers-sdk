@@ -9,6 +9,8 @@ export async function createServer(root = process.cwd()) {
 		await import("vite")
 	).createServer({
 		root,
+		// Vitest's own servers also use the mode "test", but this one must run the Worker.
+		mode: isTest ? "test" : undefined,
 		server: {
 			middlewareMode: true,
 		},
