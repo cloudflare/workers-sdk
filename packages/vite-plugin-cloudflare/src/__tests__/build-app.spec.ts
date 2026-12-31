@@ -7,7 +7,7 @@ import {
 	readBuildOutput,
 } from "@cloudflare/build-output-utils";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
-import { createBuilder } from "vite";
+import { createBuilder, preview } from "vite";
 import { test } from "vitest";
 import { cloudflare } from "../index";
 import type { PluginConfig } from "../index";
@@ -501,5 +501,74 @@ test.for(["worker", "assets-only"])(
 			buildFixture({ viteConfig: { build: { watch: {} } } })
 		).rejects.toThrow("`vite build --watch` isn't supported");
 		expect(await readBuildOutput(process.cwd())).toEqual(previousOutput);
+	}
+);
+
+test.for([
+	{ viteConfig: {}, minified: true },
+	{ viteConfig: { build: { minify: false } }, minified: false },
+	{
+		viteConfig: { environments: { ssr: { build: { minify: false } } } },
+		minified: false,
+	},
+	{
+		viteConfig: {
+			build: { minify: false },
+			environments: { ssr: { build: { minify: true } } },
+		},
+		minified: true,
+	},
+])(
+	"respects Worker build minification options: %j",
+	async ({ viteConfig, minified }, { expect }) => {
+		createFixture();
+		fs.unlinkSync("index.html");
+		fs.writeFileSync(
+			"worker.ts",
+			`import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
+		export class ExampleObject extends DurableObject {}
+		export class ExampleEntrypoint extends WorkerEntrypoint {}
+		function getFunctionName() {
+			return getFunctionName.name;
+		}
+		export default {
+			fetch() {
+				return Response.json([
+					ExampleObject.name,
+					ExampleEntrypoint.name,
+					getFunctionName(),
+				]);
+			},
+		};`
+		);
+		await buildFixture({ viteConfig });
+		const { bundleDir, config } = (await readBuildOutput(process.cwd())).workers
+			.default;
+		assert(bundleDir && config.manifest);
+		const bundle = fs.readFileSync(
+			path.join(bundleDir, config.manifest.mainModule),
+			"utf8"
+		);
+		// Unminified output contains indented return statements.
+		expect(/\n[ \t]+return /.test(bundle)).toBe(!minified);
+
+		const server = await preview({
+			root: process.cwd(),
+			configFile: false,
+			logLevel: "silent",
+			preview: { port: 0 },
+			plugins: [cloudflare({ inspectorPort: false, persistState: false })],
+		});
+		try {
+			const url = server.resolvedUrls?.local[0];
+			assert(url);
+			expect(await (await fetch(url)).json()).toEqual([
+				"ExampleObject",
+				"ExampleEntrypoint",
+				"getFunctionName",
+			]);
+		} finally {
+			await server.close();
+		}
 	}
 );

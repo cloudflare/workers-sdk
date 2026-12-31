@@ -219,6 +219,38 @@ test.for([
 	}
 );
 
+test("preserves names only in Worker environments without overriding explicit output options", async ({
+	expect,
+}) => {
+	const config = await resolveConfig(
+		{
+			root: fileURLToPath(new URL("./fixtures", import.meta.url)),
+			logLevel: "silent",
+			plugins: [
+				cloudflare({
+					inspectorPort: false,
+					persistState: false,
+					viteEnvironment: { childEnvironments: ["child"] },
+				}),
+			],
+			environments: {
+				ssr: { build: { rolldownOptions: { output: { keepNames: false } } } },
+			},
+		},
+		"build"
+	);
+
+	expect(config.environments.ssr?.build.rolldownOptions.output).toEqual(
+		expect.objectContaining({ keepNames: false })
+	);
+	expect(config.environments.child?.build.rolldownOptions.output).toEqual(
+		expect.objectContaining({ keepNames: true })
+	);
+	expect(
+		config.environments.client?.build.rolldownOptions.output
+	).toBeUndefined();
+});
+
 test("converts `require` calls to excluded dependencies in child environments", ({
 	expect,
 }) => {

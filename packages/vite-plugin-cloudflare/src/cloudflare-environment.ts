@@ -329,6 +329,12 @@ export function createCloudflareEnvironmentOptions({
 			},
 			target,
 			cssTarget: getWorkerCssTarget(userConfig, environmentName),
+			// Vite defaults to no minification for server environments, but Workers
+			// benefit from smaller scripts at startup.
+			minify:
+				userConfig.environments?.[environmentName]?.build?.minify ??
+				userConfig.build?.minify ??
+				true,
 			emitAssets: true,
 			outDir: getOutputDirectory(userConfig, environmentName),
 			sourcemap: getWorkerSourcemap(userConfig, environmentName, workerConfig),
@@ -440,13 +446,26 @@ function getProcessEnvReplacements(
  * also leave `using` unlowered in the client bundle. Each environment's
  * `config` reads its own resolved options before falling back to the top
  * level, so giving the Worker environments their own `esbuild` scopes the
- * override to them.
+ * override to them. Also preserve function and class names when minifying
+ * Worker bundles, without changing the client or overriding user options.
  */
-export function applyWorkerEsbuildSupported(
+export function applyWorkerBuildOptions(
 	resolvedViteConfig: vite.ResolvedConfig,
 	environmentNames: Iterable<string>
 ): void {
 	if (isRolldown) {
+		for (const environmentName of environmentNames) {
+			const build = resolvedViteConfig.environments[environmentName]?.build;
+			if (build?.minify !== "oxc") {
+				continue;
+			}
+			const options = build.rolldownOptions;
+			const output = options.output;
+			// Apply defaults to each output without modifying shared client options.
+			options.output = Array.isArray(output)
+				? output.map((entry) => ({ keepNames: true, ...entry }))
+				: { keepNames: true, ...output };
+		}
 		return;
 	}
 
@@ -466,7 +485,12 @@ export function applyWorkerEsbuildSupported(
 	for (const environmentName of environmentNames) {
 		const environment = resolvedViteConfig.environments[environmentName];
 		if (environment) {
-			Object.assign(environment, { esbuild });
+			Object.assign(environment, {
+				esbuild:
+					environment.build.minify === "esbuild"
+						? { keepNames: true, ...esbuild }
+						: esbuild,
+			});
 		}
 	}
 }

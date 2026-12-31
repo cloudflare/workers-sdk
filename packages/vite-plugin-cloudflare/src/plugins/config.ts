@@ -5,7 +5,7 @@ import {
 } from "@cloudflare/build-output-utils";
 import { normalizePath } from "vite";
 import {
-	applyWorkerEsbuildSupported,
+	applyWorkerBuildOptions,
 	cloudflareBuiltInModules,
 	createCloudflareEnvironmentOptions,
 } from "../cloudflare-environment";
@@ -134,7 +134,7 @@ export const configPlugin = createPlugin("config", (ctx) => {
 				...environmentNameToWorkerMap.keys(),
 				...[...environmentNameToChildEnvironmentNamesMap.values()].flat(),
 			];
-			applyWorkerEsbuildSupported(resolvedViteConfig, workerEnvironmentNames);
+			applyWorkerBuildOptions(resolvedViteConfig, workerEnvironmentNames);
 
 			for (const environmentName of workerEnvironmentNames) {
 				const environment = resolvedViteConfig.environments[environmentName];
