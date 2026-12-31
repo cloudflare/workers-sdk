@@ -27,6 +27,7 @@ export interface Config {
 
 export interface TracingOptions {
 	otlp?: ServiceDesignator;
+	exportLogs?: boolean;
 }
 
 export type Socket = {
