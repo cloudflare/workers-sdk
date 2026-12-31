@@ -285,6 +285,10 @@ export const HYPERDRIVE_PLUGIN: Plugin = {
 					scheme,
 					sslmode,
 					sslrootcert: parseSslRootCert(url),
+					// Needed to complete MySQL logins whose client doesn't know about TLS
+					password: hasMysqlProtocol(url)
+						? decodeURIComponent(url.password)
+						: undefined,
 				});
 				address = `127.0.0.1:${proxyPort}`;
 			}
