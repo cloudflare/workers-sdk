@@ -341,7 +341,9 @@ export function getCloudflareContainerRegistryConfigMode(
 	complianceConfig: ComplianceConfig = COMPLIANCE_REGION_CONFIG_UNKNOWN
 ): CloudflareContainerRegistryConfigMode | undefined {
 	const normalizedDomain = domain.toLowerCase();
-	const defaultRegistry = getCloudflareContainerRegistry(complianceConfig);
+	const defaultRegistry = getCloudflareContainerRegistry({
+		compliance_region: complianceConfig.compliance_region,
+	});
 	if (normalizedDomain === defaultRegistry.toLowerCase()) {
 		return "default";
 	}

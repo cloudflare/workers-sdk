@@ -316,6 +316,12 @@ describe("getCloudflareContainerRegistryConfigMode", () => {
 		expect(
 			getCloudflareContainerRegistryConfigMode("frm.registry.cloudflare.com")
 		).toBe("non-configurable");
+		expect(
+			getCloudflareContainerRegistryConfigMode("us.registry.cloudflare.com", {
+				compliance_region: "public",
+				jurisdiction: "us",
+			} as Parameters<typeof getCloudflareContainerRegistry>[0])
+		).toBe("configurable");
 		expect(getCloudflareContainerRegistryConfigMode("docker.io")).toBe(
 			undefined
 		);

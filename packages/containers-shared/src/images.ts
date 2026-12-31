@@ -350,6 +350,9 @@ export const getAndValidateRegistryType = (
 	const cloudflareRegistryPattern = new RegExp(
 		`^(?:${getCloudflareContainerRegistries(complianceConfig)
 			.map((registry) =>
+				// Escape regex metacharacters (such as `.` in hostnames or special
+				// characters in a custom CLOUDFLARE_CONTAINER_REGISTRY override) so
+				// each registry host is matched literally.
 				registry.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 			)
 			.join("|")})$`

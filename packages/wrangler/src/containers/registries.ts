@@ -180,6 +180,10 @@ async function registryConfigureCommand(
 			log(`Configuring Cloudflare managed registry: ${domain}\n`);
 
 			try {
+				// Self-service jurisdictional managed registries (us/eu) have no
+				// dedicated enable endpoint; the API lazily enables them for the
+				// account on first credential generation, so request a short-lived
+				// pull-only credential for that side effect and discard the token.
 				await promiseSpinner(
 					ImageRegistriesService.generateImageRegistryCredentials(domain, {
 						expiration_minutes: 1,
