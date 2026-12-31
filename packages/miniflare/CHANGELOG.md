@@ -1,5 +1,53 @@
 # miniflare
 
+## 5.20261223.0
+
+### Minor Changes
+
+- [#17653](https://github.com/cloudflare/workers-sdk/pull/17653) [`22d6e6d`](https://github.com/cloudflare/workers-sdk/commit/22d6e6d40ff236ef345adfe232043c8ee93735d5) Thanks [@vaibhavshn](https://github.com/vaibhavshn)! - Support `case_sensitive` on conditions in the local Flagship implementation
+  
+  Flagship conditions can now carry an optional `case_sensitive` boolean. When it is `false`, that condition compares string operands case-insensitively for the `equals`, `not_equals`, `contains`, `starts_with`, `ends_with`, `in`, `not_in`, `has` and `not_has` operators. When it is absent or `true`, the comparison stays case-sensitive. Only string-to-string comparisons ignore case; numbers, booleans and other non-string values compare exactly. Ordering operators and percentage rollout bucketing are not affected.
+  
+  ```json
+  {
+  	"priority": 1,
+  	"conditions": [
+  		{
+  			"attribute": "plan",
+  			"operator": "equals",
+  			"value": "Pro",
+  			"case_sensitive": false
+  		}
+  	],
+  	"serve_variation": "on"
+  }
+  ```
+  
+  The field is read from each condition, so conditions inside nested `AND` and `OR` groups are independent. `AND` and `OR` groups themselves do not take the field, and a `case_sensitive` set on a rule is ignored. Local flags keep the field when they are created, replaced or read through the Flagship binding or the Local Explorer API, and a non-boolean value is rejected. Editing a flag in the Local Explorer no longer drops it from existing conditions.
+
+### Patch Changes
+
+- [#17866](https://github.com/cloudflare/workers-sdk/pull/17866) [`acc1aba`](https://github.com/cloudflare/workers-sdk/commit/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-23
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17866](https://github.com/cloudflare/workers-sdk/pull/17866) [`acc1aba`](https://github.com/cloudflare/workers-sdk/commit/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency                | From         | To           |
+  | ------------------------- | ------------ | ------------ |
+  | @cloudflare/workers-types | 5.20261217.1 | 5.20261223.1 |
+  | workerd                   | 1.20261217.1 | 1.20261223.1 |
+
+- [#17895](https://github.com/cloudflare/workers-sdk/pull/17895) [`9ef6f5f`](https://github.com/cloudflare/workers-sdk/commit/9ef6f5f5aa3176c5ce3800724f1affce6029d5cc) Thanks [@danlapid](https://github.com/danlapid)! - Don't report an error when the runtime stops while the inspector proxy is still connecting to it
+  
+  Disposing or reloading Miniflare right after it became ready could log `connect ECONNREFUSED`, because the inspector proxy's connection to the runtime was still being made when the runtime stopped.
+
+- [#17794](https://github.com/cloudflare/workers-sdk/pull/17794) [`f6b0459`](https://github.com/cloudflare/workers-sdk/commit/f6b0459f8873115869248c14c3f6e3ddee627322) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Handle errors on the inspector proxy's connection to the runtime
+  
+  The inspector proxy now handles errors on its WebSocket to the runtime, such as a connection reset as the runtime shuts down, instead of letting them surface as an uncaught exception.
+
 ## 5.20261217.1
 
 ### Minor Changes

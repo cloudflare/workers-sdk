@@ -1,5 +1,13 @@
 # @cloudflare/workers-shared
 
+## 0.20.5
+
+### Patch Changes
+
+- [#17762](https://github.com/cloudflare/workers-sdk/pull/17762) [`089de3a`](https://github.com/cloudflare/workers-sdk/commit/089de3ac528c1f03ff30d760680914a69dec4ca5) Thanks [@for-the-kidz](https://github.com/for-the-kidz)! - Return an uncacheable 503 instead of an empty 500 when a static asset in the manifest can't be read from storage
+  
+  The asset worker previously returned an empty 500 with no headers when KV had no value for an asset listed in the manifest, or when every KV read for it failed. Both are temporary storage faults: KV can briefly report a stored asset as missing and caches that miss in the colo for up to 60 seconds. These requests now get a 503 with `Retry-After: 60` and `Cache-Control: no-store`, so clients and caches treat them as retryable and never store them. Other unexpected errors still return a 500.
+
 ## 0.20.4
 
 ### Patch Changes

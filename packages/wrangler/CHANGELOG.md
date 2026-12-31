@@ -1,5 +1,49 @@
 # wrangler
 
+## 4.178.0
+
+### Minor Changes
+
+- [#17653](https://github.com/cloudflare/workers-sdk/pull/17653) [`22d6e6d`](https://github.com/cloudflare/workers-sdk/commit/22d6e6d40ff236ef345adfe232043c8ee93735d5) Thanks [@vaibhavshn](https://github.com/vaibhavshn)! - Accept, preserve and display `case_sensitive` on Flagship conditions in `wrangler flagship`
+  
+  Flagship conditions can carry an optional `case_sensitive` boolean. When it is `false`, that condition compares string operands case-insensitively. Wrangler now accepts the field on conditions in rules passed with `--rule-json` or `--add-rule-json`, preserves it, and shows it when it is `false`:
+  
+  ```sh
+  wrangler flagship flags update <APP_ID> my-flag --add-rule-json '{"serve_variation":"on","conditions":[{"attribute":"plan","operator":"equals","value":"Pro","case_sensitive":false}]}'
+  ```
+  
+  The field is set per condition, including conditions inside `AND` and `OR` groups; the groups themselves and the rule do not take it. A condition's `case_sensitive` value is preserved when you change a flag with commands such as `rules update`, `rollout` and `split`, unless you replace the conditions with `--when`. Conditions with `case_sensitive: false` are marked `(case-insensitive)` in `flags get` and `flags rules list` output, and the field appears in `--json` output.
+
+### Patch Changes
+
+- [#17866](https://github.com/cloudflare/workers-sdk/pull/17866) [`acc1aba`](https://github.com/cloudflare/workers-sdk/commit/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-23
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17866](https://github.com/cloudflare/workers-sdk/pull/17866) [`acc1aba`](https://github.com/cloudflare/workers-sdk/commit/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update dependencies of "miniflare", "wrangler"
+  
+  The following dependency versions have been updated:
+  
+  | Dependency                | From         | To           |
+  | ------------------------- | ------------ | ------------ |
+  | @cloudflare/workers-types | 5.20261217.1 | 5.20261223.1 |
+  | workerd                   | 1.20261217.1 | 1.20261223.1 |
+
+- [#17563](https://github.com/cloudflare/workers-sdk/pull/17563) [`0825052`](https://github.com/cloudflare/workers-sdk/commit/0825052f8c6c2678a4cdc66ffa3114b4f2702742) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Include the domain in the catch-all follow-up command printed by `wrangler email routing rules list`
+  
+  The hint printed for the catch-all rule suggested `wrangler email routing rules get catch-all`, which fails because `rules get` needs both a domain and a rule ID. It now prints a command that works when copied as-is, such as `wrangler email routing rules get example.com catch-all`.
+
+- [#17755](https://github.com/cloudflare/workers-sdk/pull/17755) [`86b4249`](https://github.com/cloudflare/workers-sdk/commit/86b424997ab25e68e4d3977555f1bcd1515ea0a7) Thanks [@workers-devprod](https://github.com/workers-devprod)! - Fix `wrangler pages download config` writing an invalid `placement` when the API returns an empty one
+  
+  Previously, if a Pages project's deployment configuration had an empty `placement` object, the generated Wrangler configuration file would contain a `placement` section with no `mode`, which Wrangler then rejected when reading the file. An empty `placement` is now treated the same as no placement.
+
+- [#16023](https://github.com/cloudflare/workers-sdk/pull/16023) [`d402f37`](https://github.com/cloudflare/workers-sdk/commit/d402f37b2d7f63af833f9b8cdace8a348a95a92c) Thanks [@oddharsh](https://github.com/oddharsh)! - Warn when `wrangler versions upload` gets no preview URL while Preview URLs are enabled
+  
+  Until now `wrangler versions upload` printed nothing when a version came back without a preview URL, so a Worker with Preview URLs enabled in its configuration looked like it had them when it didn't. It now warns in two cases. When no Version URL was generated, the warning links the documented limitations and Workers Previews. When the Worker has Preview URLs disabled, the warning says to run `wrangler triggers deploy` or `wrangler deploy`, since `versions upload` doesn't apply that setting.
+- Updated dependencies [[`acc1aba`](https://github.com/cloudflare/workers-sdk/commit/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539), [`acc1aba`](https://github.com/cloudflare/workers-sdk/commit/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539), [`22d6e6d`](https://github.com/cloudflare/workers-sdk/commit/22d6e6d40ff236ef345adfe232043c8ee93735d5), [`9ef6f5f`](https://github.com/cloudflare/workers-sdk/commit/9ef6f5f5aa3176c5ce3800724f1affce6029d5cc), [`f6b0459`](https://github.com/cloudflare/workers-sdk/commit/f6b0459f8873115869248c14c3f6e3ddee627322)]:
+  - @cloudflare/workers-utils@0.67.2
+  - miniflare@5.20261223.0
+
 ## 4.177.0
 
 ### Minor Changes
