@@ -409,22 +409,24 @@ export class CloudflarePoolWorker implements PoolWorker {
 					}
 
 					// Vite 8.4+ rewrites `import source mod from "./mod.wasm"` to
-					// `./mod.wasm?source`, keeping any other query params. A source
-					// phase import of a `.wasm` file is always a compiled WebAssembly
-					// module, whatever the module rules.
+					// `./mod.wasm?source`, putting `source` before any other query
+					// params. A source phase import of a `.wasm` file is always a
+					// compiled WebAssembly module, whatever the module rules.
 					const queryIndex = specifier.indexOf("?");
 					const specifierPath =
 						queryIndex === -1 ? specifier : specifier.slice(0, queryIndex);
+					const query =
+						queryIndex === -1 ? "" : specifier.slice(queryIndex + 1);
 					const isWasmSourceSpecifier =
-						queryIndex !== -1 &&
 						specifierPath.endsWith(".wasm") &&
-						new URLSearchParams(specifier.slice(queryIndex + 1)).has("source");
+						(query === "source" || query.startsWith("source&"));
 					const maybeRule = isWasmSourceSpecifier
 						? ({ type: "CompiledWasm" } as const)
 						: compiledRules.find((rule) =>
 								testRegExps(rule.include, specifier)
 							);
 					const isWasmModuleSpecifier =
+						!isWasmSourceSpecifier &&
 						maybeRule?.type === "CompiledWasm" &&
 						specifier.endsWith(".wasm?module");
 					// Skip most query params (e.g. `?raw`), letting Vite handle them.
