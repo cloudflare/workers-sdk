@@ -17,18 +17,23 @@ const { miniflareInstances, remoteProxySession } = vi.hoisted(() => ({
 	},
 }));
 
-vi.mock("../api/remoteBindings", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("../api/remoteBindings")>();
-	return {
-		...actual,
-		maybeStartOrUpdateRemoteProxySession: (
-			...args: Parameters<typeof actual.maybeStartOrUpdateRemoteProxySession>
-		) =>
-			remoteProxySession.current
-				? Promise.resolve({ session: remoteProxySession.current })
-				: actual.maybeStartOrUpdateRemoteProxySession(...args),
-	};
-});
+vi.mock(
+	"../api/integrations/platform/remote-session",
+	async (importOriginal) => {
+		const actual =
+			await importOriginal<
+				typeof import("../api/integrations/platform/remote-session")
+			>();
+		return {
+			...actual,
+			startPlatformProxyRemoteSession: async (
+				...args: Parameters<typeof actual.startPlatformProxyRemoteSession>
+			) =>
+				remoteProxySession.current ??
+				actual.startPlatformProxyRemoteSession(...args),
+		};
+	}
+);
 
 vi.mock("miniflare", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("miniflare")>();
@@ -161,6 +166,7 @@ describe("getPlatformProxy", () => {
 			{
 				name: "test-worker",
 				compatibility_date: "2026-11-02",
+				kv_namespaces: [{ binding: "KV", id: "kv-id", remote: true }],
 				hyperdrive: [
 					{
 						binding: "HYPERDRIVE",

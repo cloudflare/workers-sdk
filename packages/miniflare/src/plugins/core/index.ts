@@ -862,6 +862,14 @@ export function getGlobalServices({
 			data: PROXY_SECRET,
 		},
 		{
+			name: CoreBindings.DEFER_PROXY_RPC_PROPERTIES,
+			json: JSON.stringify(
+				allWorkerOpts?.some(
+					(worker) => worker.dev?.remoteProxyConnectionString !== undefined
+				) ?? false
+			),
+		},
+		{
 			name: CoreBindings.STRIP_DISABLE_PRETTY_ERROR,
 			json: JSON.stringify(sharedOptions.stripDisablePrettyError),
 		},

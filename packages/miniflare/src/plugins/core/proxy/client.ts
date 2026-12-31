@@ -101,6 +101,81 @@ const revivers: ReducersRevivers = {
 	// `Native` reviver depends on `ProxyStubHandler` methods
 };
 
+type RpcInvocation = (...args: unknown[]) => unknown;
+
+/** Lets Node callers await an RPC property, call it, or traverse its members. */
+function rpcProperty(
+	read: () => Promise<unknown>,
+	invoke: RpcInvocation
+): RpcInvocation {
+	let value: Promise<unknown> | undefined;
+	const resolve = () => (value ??= read());
+	return new Proxy(invoke, {
+		get(target, key, receiver) {
+			if (typeof key === "symbol" || key === "toJSON") {
+				return Reflect.get(target, key, receiver);
+			}
+			if (key === "bind" || key === "call" || key === "apply") {
+				return rpcMember(resolve, key, Function.prototype[key]);
+			}
+			return rpcPromiseProperty(resolve, key);
+		},
+	});
+}
+
+function rpcResult(result: Promise<unknown>): Promise<unknown> {
+	const resolve = () => result;
+	return new Proxy(result, {
+		get(target, key) {
+			if (typeof key === "symbol" || key === "toJSON") {
+				return Reflect.get(target, key);
+			}
+			return rpcPromiseProperty(resolve, key);
+		},
+	});
+}
+
+function rpcPromiseProperty(resolve: () => Promise<unknown>, key: string) {
+	if (key === "then" || key === "catch" || key === "finally") {
+		const invoke = (...args: unknown[]) => {
+			const promise = resolve();
+			return Reflect.apply(promise[key], promise, args);
+		};
+		return key === "then" ? invoke : rpcMember(resolve, key, invoke);
+	}
+	return rpcMember(resolve, key);
+}
+
+/** Keeps member reads on the RPC value even when invocation uses a local helper. */
+function rpcMember(
+	parent: () => Promise<unknown>,
+	key: string,
+	invoke?: RpcInvocation
+) {
+	function getMember(value: unknown): unknown {
+		if (value === null || value === undefined) {
+			throw new TypeError(
+				`Cannot read RPC property ${JSON.stringify(key)} on ${value}`
+			);
+		}
+		return Reflect.get(Object(value), key);
+	}
+	async function callMember(...args: unknown[]): Promise<unknown> {
+		const value = await parent();
+		const member = getMember(value);
+		if (typeof member !== "function") {
+			throw new TypeError(
+				`RPC property ${JSON.stringify(key)} is not a function`
+			);
+		}
+		return Reflect.apply(member, value, args);
+	}
+	return rpcProperty(
+		() => parent().then(getMember),
+		invoke ?? ((...args) => rpcResult(callMember(...args)))
+	);
+}
+
 export const PROXY_SECRET = crypto.randomBytes(16);
 const PROXY_SECRET_HEX = PROXY_SECRET.toString("hex");
 
@@ -542,8 +617,11 @@ class ProxyStubHandler<T extends object>
 			args[1] as unknown[],
 			this as Function
 		);
-		if (!this.#thisFnKnownAsync && result instanceof Promise) {
+		if (result instanceof Promise) {
 			this.#thisFnKnownAsync = true;
+			if (this.target[kName] === "RpcStub") {
+				return rpcResult(result);
+			}
 		}
 		return result;
 	}
@@ -586,15 +664,22 @@ class ProxyStubHandler<T extends object>
 				[CoreHeaders.OP_KEY]: key,
 			},
 		});
+		const resultType = syncRes.headers.get(CoreHeaders.OP_RESULT_TYPE);
+		if (resultType === "RpcProperty") {
+			const call = async (...args: unknown[]) =>
+				this.#call(key, true, args, this.get);
+			return rpcProperty(
+				() => this.#readRpcProperty(key),
+				(...args) => rpcResult(call(...args))
+			);
+		}
 		let result: unknown;
-		if (syncRes.headers.get(CoreHeaders.OP_RESULT_TYPE) === "Function") {
-			const func = this.#createFunction(key);
-			// RPC methods may also be namespaces (e.g. `binding.items.list()`). Members that
-			// exist on functions (`name`, `length`, `call`, `toString`, ...) resolve locally.
-			const nested =
-				syncRes.status === 200
-					? (this.#parseSyncResponse(syncRes, this.get) as object)
-					: undefined;
+		if (resultType === "Function") {
+			const isRpcMethod = syncRes.status === 200;
+			const func = this.#createFunction(key, isRpcMethod);
+			const nested = isRpcMethod
+				? (this.#parseSyncResponse(syncRes, this.get) as object)
+				: undefined;
 			result = nested
 				? new Proxy(func, {
 						get: (target, prop) =>
@@ -693,7 +778,22 @@ class ProxyStubHandler<T extends object>
 		return null;
 	}
 
-	#createFunction(key: string) {
+	async #readRpcProperty(key: string): Promise<unknown> {
+		this.#assertSafe();
+		return this.#parseAsyncResponse(
+			this.bridge.dispatchFetch(this.bridge.url, {
+				method: "POST",
+				headers: {
+					[CoreHeaders.OP_SECRET]: PROXY_SECRET_HEX,
+					[CoreHeaders.OP]: ProxyOps.GET,
+					[CoreHeaders.OP_TARGET]: this.#stringifiedTarget,
+					[CoreHeaders.OP_KEY]: key,
+				},
+			})
+		);
+	}
+
+	#createFunction(key: string, isRpcMethod: boolean) {
 		// Optimisation: if the function returns a `Promise`, we know it must be
 		// async (assuming all async functions always return `Promise`s). When
 		// combined with the optimisation to cache known methods, this allows us to
@@ -708,8 +808,11 @@ class ProxyStubHandler<T extends object>
 		const func = {
 			[key]: (...args: unknown[]) => {
 				const result = this.#call(key, knownAsync, args, func);
-				if (!knownAsync && result instanceof Promise) {
+				if (result instanceof Promise) {
 					knownAsync = true;
+					if (isRpcMethod) {
+						return rpcResult(result);
+					}
 				}
 				return result;
 			},

@@ -1434,9 +1434,9 @@ test("Miniflare: service binding to named entrypoint that implements a method re
 	useDispose(mf);
 
 	const bindings = await mf.getBindings<{ RPC_SERVICE: any }>();
-	const o = await bindings.RPC_SERVICE.getObject();
-	expect(o.isPlainObject).toEqual(true);
-	expect(o.value).toEqual(123);
+	const object = bindings.RPC_SERVICE.getObject();
+	expect(object).toEqual({ isPlainObject: true, value: 123 });
+	expect(bindings.RPC_SERVICE.getObject().value).toBe(123);
 });
 
 test("Miniflare: service binding to named entrypoint that implements a method returning an RpcTarget instance", async ({
@@ -1477,6 +1477,10 @@ test("Miniflare: service binding to named entrypoint that implements a method re
 						getRpcTarget() {
 							return new SubService("test-id");
 						}
+
+						getLabelFactory() {
+							return () => () => "label";
+						}
 					}
 
 					class SubService extends RpcTarget {
@@ -1499,8 +1503,10 @@ test("Miniflare: service binding to named entrypoint that implements a method re
 	useDispose(mf);
 
 	const bindings = await mf.getBindings<{ RPC_SERVICE: any }>();
-	const rpcTarget = await bindings.RPC_SERVICE.getRpcTarget();
+	const rpcTarget = bindings.RPC_SERVICE.getRpcTarget();
 	expect(rpcTarget.id).toEqual("test-id");
+	expect(bindings.RPC_SERVICE.getRpcTarget().id).toBe("test-id");
+	expect(bindings.RPC_SERVICE.getLabelFactory()()()).toBe("label");
 });
 
 test("Miniflare: tail consumer called", async ({ expect }) => {

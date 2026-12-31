@@ -99,14 +99,14 @@ export type RemoteBindingsContext = {
 };
 
 /**
- * Potentially starts or updates a remote proxy session.
+ * Starts or updates a remote proxy session, deferring connection when possible.
  *
  * For a `cloudflare.config.ts`, the compliance region is resolved with
  * `resolveCfComplianceRegion` once a session is needed, and that region is used
  * for its credentials, its preview and deciding whether it can be reused.
  *
- * When the credentials or the region change, the existing session is disposed
- * only once its replacement is ready, so it stays live if this throws.
+ * When a new session is needed, the existing session is disposed only after
+ * its replacement is ready, so it stays live if startup throws.
  */
 export async function maybeStartOrUpdateRemoteProxySession(
 	workerConfigObject: WorkerConfigObject,
@@ -146,21 +146,18 @@ export async function maybeStartOrUpdateRemoteProxySession(
 		complianceRegion === preExistingRemoteProxySessionData?.complianceRegion;
 	let remoteProxySession = preExistingRemoteProxySessionData?.session;
 
-	if (!authSameAsBefore || !regionSameAsBefore) {
-		// Start the replacement before disposing the existing session. Callers
-		// keep their session data when this throws (for example, when the new
-		// credentials fail), so that session must stay live for a later call with
-		// the original credentials and region to reuse.
+	if (!remoteProxySession || !authSameAsBefore || !regionSameAsBefore) {
 		const replacement = await startSession(remoteBindings, {
 			workerName: workerConfigObject.name,
 			complianceRegion,
 			cliDisplayName: context.cliDisplayName,
 			auth: hook,
+			lazy: true,
 			logger: context.logger,
 		});
 		await replacement.ready;
 		try {
-			await preExistingRemoteProxySessionData?.session?.dispose();
+			await remoteProxySession?.dispose();
 		} catch (error) {
 			// Throwing now would leak the replacement and leave the caller with the
 			// session it failed to dispose.
@@ -170,33 +167,16 @@ export async function maybeStartOrUpdateRemoteProxySession(
 			);
 		}
 		remoteProxySession = replacement;
-	} else {
-		const remoteBindingsAreSameAsBefore = deepStrictEqual(
+	} else if (
+		!deepStrictEqual(
 			remoteBindings,
 			preExistingRemoteProxySessionData?.remoteBindings
-		);
-
-		if (!remoteBindingsAreSameAsBefore) {
-			if (!remoteProxySession) {
-				if (Object.keys(remoteBindings).length > 0) {
-					remoteProxySession = await startSession(remoteBindings, {
-						workerName: workerConfigObject.name,
-						complianceRegion,
-						cliDisplayName: context.cliDisplayName,
-						auth: hook,
-						logger: context.logger,
-					});
-				}
-			} else {
-				await remoteProxySession.updateBindings(remoteBindings);
-			}
-		}
+		)
+	) {
+		await remoteProxySession.updateBindings(remoteBindings);
 	}
 
-	await remoteProxySession?.ready;
-	if (!remoteProxySession) {
-		return null;
-	}
+	await remoteProxySession.ready;
 	return {
 		session: remoteProxySession,
 		remoteBindings,

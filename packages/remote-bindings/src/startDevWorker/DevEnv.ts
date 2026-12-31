@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { UserError } from "@cloudflare/workers-utils";
+import { ErrorAuthServerUnreachable } from "@cloudflare/workers-auth";
+import { APIError, UserError } from "@cloudflare/workers-utils";
 import { MiniflareCoreError } from "miniflare";
 import { logger } from "../logger";
+import { RemoteSessionAuthenticationError } from "../utils/remote";
 import { ProxyController } from "./ProxyController";
 import { RemoteRuntimeController } from "./RemoteRuntimeController";
 import type { ErrorEvent, ReloadCompleteEvent } from "./events";
@@ -17,15 +19,24 @@ export class DevEnv extends EventEmitter {
 	start() {
 		this.proxy.start(this.#config);
 		this.update(this.#config);
+		if (this.#config.lazy) {
+			this.proxy.localServerReady.resolve();
+		}
 	}
 
 	update(config: StartDevWorkerOptions) {
 		this.#config = config;
 		this.proxy.pause(config);
 		this.runtime.onUpdateStart();
+		if (!config.lazy) {
+			this.connect();
+		}
+	}
+
+	private connect() {
 		this.runtime.onBundleComplete({
 			type: "bundleComplete",
-			config,
+			config: this.#config,
 			bundle: {
 				...this.#bundle,
 				// Ensure binding-only updates cannot reuse the previous edge-preview artifact.
@@ -46,7 +57,12 @@ export class DevEnv extends EventEmitter {
 		};
 		this.proxy = new ProxyController(
 			(event) => this.handleErrorEvent(event),
-			() => this.runtime.onPreviewTokenExpired()
+			() => this.runtime.onPreviewTokenExpired(),
+			() => {
+				if (this.#config.lazy) {
+					this.connect();
+				}
+			}
 		);
 		this.runtime = new RemoteRuntimeController(
 			(event) => this.handleErrorEvent(event),
@@ -65,6 +81,30 @@ export class DevEnv extends EventEmitter {
 	}
 
 	private handleErrorEvent(event: ErrorEvent): void {
+		if (this.#config.lazy && event.source === "RemoteRuntimeController") {
+			const { cause } = event;
+			const apiError =
+				cause instanceof RemoteSessionAuthenticationError ? cause.cause : cause;
+			const definitive =
+				apiError instanceof APIError
+					? !apiError.isRetryable() &&
+						apiError.status !== 429 &&
+						(cause instanceof RemoteSessionAuthenticationError ||
+							apiError.status === 401 ||
+							apiError.status === 403 ||
+							apiError.status === 404)
+					: cause instanceof UserError &&
+						!(cause instanceof ErrorAuthServerUnreachable);
+			const message =
+				definitive && apiError instanceof APIError
+					? [
+							...(cause === apiError ? [] : [cause.message]),
+							apiError.message,
+							...apiError.notes.map(({ text }) => text),
+						].join("\n")
+					: cause.message;
+			this.proxy.connectionFailed(message, definitive);
+		}
 		if (
 			event.cause instanceof MiniflareCoreError &&
 			event.cause.isUserError()
