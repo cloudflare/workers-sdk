@@ -8,7 +8,7 @@ import { logger } from "../../../logger";
 import { requireAuth } from "../../../user";
 import { createSink } from "../../client";
 import { applyDefaultsToSink, SINK_DEFAULTS } from "../../defaults";
-import { authorizeR2Bucket } from "../../index";
+import { authorizeR2Bucket, JURISDICTION_CHOICES } from "../../index";
 import { validateEntityName } from "../../validate";
 import { displaySinkConfiguration } from "./utils";
 import type {
@@ -69,6 +69,12 @@ export const pipelinesSinksCreateCommand = createCommand({
 			describe: "R2 bucket name",
 			type: "string",
 			demandOption: true,
+		},
+		jurisdiction: {
+			describe: "The jurisdiction where the R2 bucket exists",
+			alias: "J",
+			type: "string",
+			choices: JURISDICTION_CHOICES,
 		},
 		format: {
 			describe: "Output format",
@@ -206,12 +212,14 @@ export const pipelinesSinksCreateCommand = createCommand({
 		const accountId = await requireAuth(config);
 		const sinkName = args.sink;
 		const sinkType = parseSinkType(args.type);
+		const { jurisdiction } = args;
 
 		const sinkConfig: CreateSinkRequest = {
 			name: sinkName,
 			type: sinkType,
 			config: {
 				bucket: args.bucket,
+				...(jurisdiction && { jurisdiction }),
 			},
 		};
 
@@ -282,7 +290,8 @@ export const pipelinesSinksCreateCommand = createCommand({
 					config,
 					sinkName,
 					accountId,
-					args.bucket
+					args.bucket,
+					{ jurisdiction }
 				);
 				sinkConfig.config.credentials = {
 					access_key_id: auth.accessKeyId,
