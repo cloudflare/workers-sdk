@@ -856,6 +856,12 @@ export class LifecycleWorkflow extends WorkflowEntrypoint {
 			throw new Error("continued after self-delete");
 		}
 
+		if (event.payload?.sleep) {
+			await step.do("before sleep", async () => "before-sleep-done");
+			await step.sleep("sleep", "1 second");
+			return "slept";
+		}
+
 		const first = await step.do("first step", async () => "step-1-done");
 
 		await step.do("long step", async () => {
@@ -873,10 +879,17 @@ export default {
 		const url = new URL(request.url);
 		const id = url.searchParams.get("id") || "lifecycle-test";
 
-		if (url.pathname === "/create" || url.pathname === "/selfDelete") {
+		if (
+			url.pathname === "/create" ||
+			url.pathname === "/selfDelete" ||
+			url.pathname === "/sleep"
+		) {
 			const instance = await env.LIFECYCLE_WORKFLOW.create({
 				id,
-				params: { selfDelete: url.pathname === "/selfDelete" },
+				params: {
+					selfDelete: url.pathname === "/selfDelete",
+					sleep: url.pathname === "/sleep",
+				},
 			});
 			const status = await instance.status();
 			return Response.json({ id: instance.id, status });
@@ -1027,6 +1040,33 @@ async function waitForStepOutput(
 	}
 	throw new Error(
 		`Timed out waiting for step output "${expectedOutput}" after ${timeoutMs}ms`
+	);
+}
+
+async function waitForSleepStart(
+	mf: Miniflare,
+	id: string,
+	timeoutMs = 5000
+): Promise<void> {
+	const begin = performance.now();
+	while (performance.now() - begin < timeoutMs) {
+		const res = await mf.dispatchFetch(
+			`http://localhost${CorePaths.EXPLORER}/api/workflows/LIFECYCLE_WORKFLOW/instances/${id}`
+		);
+		const data = (await res.json()) as {
+			result?: { steps?: { type: string; finished: boolean }[] };
+		};
+		if (
+			data.result?.steps?.some(
+				(step) => step.type === "sleep" && !step.finished
+			)
+		) {
+			return;
+		}
+		await scheduler.wait(100);
+	}
+	throw new Error(
+		`Timed out waiting for the sleep of "${id}" after ${timeoutMs}ms`
 	);
 }
 
@@ -1300,6 +1340,41 @@ describe("workflow instance lifecycle methods", () => {
 		expect(statusResponse.status).toBe(500);
 		expect(await statusResponse.text()).toContain("instance.not_found");
 	});
+
+	test.for(["binding", "Explorer"])(
+		"does not recreate a sleeping workflow deleted through the %s",
+		async (via, { expect }) => {
+			const tmp = await useTmp();
+			const mf = new Miniflare({
+				...lifecycleMiniflareOpts(tmp),
+				unsafeLocalExplorer: true,
+			});
+			useDispose(mf);
+
+			const createResponse = await mf.dispatchFetch(
+				"http://localhost/sleep?id=delete-sleeping"
+			);
+			await createResponse.text();
+			// Delete once the instance is in its sleep, which set the alarm under test
+			await waitForSleepStart(mf, "delete-sleeping");
+
+			const deleteResponse =
+				via === "binding"
+					? await mf.dispatchFetch("http://localhost/delete?id=delete-sleeping")
+					: await mf.dispatchFetch(
+							`http://localhost${CorePaths.EXPLORER}/api/workflows/LIFECYCLE_WORKFLOW/instances/delete-sleeping`,
+							{ method: "DELETE" }
+						);
+			expect(deleteResponse.status).toBe(200);
+			await deleteResponse.text();
+			expect(await getPersistedInstanceFiles(tmp)).toHaveLength(0);
+
+			// The alarm set for the end of the sleep must not wake the deleted
+			// instance up again, which would recreate its storage file
+			await scheduler.wait(1500);
+			expect(await getPersistedInstanceFiles(tmp)).toHaveLength(0);
+		}
+	);
 
 	test("delete multiple workflows", async ({ expect }) => {
 		const tmp = await useTmp();
