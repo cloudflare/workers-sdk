@@ -1,5 +1,8 @@
 import { getAccessHeaders } from "@cloudflare/workers-auth";
-import { retryOnAPIFailure } from "@cloudflare/workers-utils";
+import {
+	getEdgePreviewOriginFromEnv,
+	retryOnAPIFailure,
+} from "@cloudflare/workers-utils";
 import chalk from "chalk";
 import { Mutex } from "miniflare";
 import { WebSocket } from "ws";
@@ -246,14 +249,20 @@ export class RemoteRuntimeController {
 			return false;
 		}
 
-		const accessHeaders = await getAccessHeaders(token.host, {
-			logger,
-			cliDisplayName: config.cliDisplayName,
-			previewToken: token.value,
-		});
+		const edgePreviewOrigin = getEdgePreviewOriginFromEnv();
+		// A local server standing in for Cloudflare's network has no Access
+		// policy, and probing the real preview host would make tests that use
+		// one depend on the network.
+		const accessHeaders = edgePreviewOrigin
+			? {}
+			: await getAccessHeaders(token.host, {
+					logger,
+					cliDisplayName: config.cliDisplayName,
+					previewToken: token.value,
+				});
 
 		const proxyData: ProxyData = {
-			userWorkerUrl: {
+			userWorkerUrl: edgePreviewOrigin ?? {
 				protocol: "https:",
 				hostname: token.host,
 				port: "443",

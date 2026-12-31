@@ -840,6 +840,78 @@ describe("RemoteRuntimeController", () => {
 		});
 	});
 
+	describe("preview origin", () => {
+		it("should send requests to the preview host with Access headers by default", async ({
+			expect,
+		}) => {
+			vi.stubEnv("WRANGLER_EDGE_PREVIEW_URL", undefined);
+			vi.mocked(getAccessHeaders).mockResolvedValue({
+				"cf-access-token": "access-token",
+			});
+			const { controller, bus } = setup();
+			const config = makeConfig();
+
+			controller.onBundleStart({ type: "bundleStart", config });
+			controller.onBundleComplete({
+				type: "bundleComplete",
+				config,
+				bundle: makeBundle(),
+			});
+			const reloadEvent = await bus.waitFor("reloadComplete");
+
+			expect(getAccessHeaders).toHaveBeenCalledWith(
+				"test.workers.dev",
+				expect.any(AbortSignal),
+				"test-preview-token"
+			);
+			expect(reloadEvent.proxyData).toMatchObject({
+				userWorkerUrl: {
+					protocol: "https:",
+					hostname: "test.workers.dev",
+					port: "443",
+				},
+				headers: {
+					"cf-workers-preview-token": "test-preview-token",
+					"cf-access-token": "access-token",
+					"cf-connecting-ip": "",
+				},
+			});
+		});
+
+		it("should send requests to WRANGLER_EDGE_PREVIEW_URL without probing Access", async ({
+			expect,
+		}) => {
+			vi.stubEnv("WRANGLER_EDGE_PREVIEW_URL", "http://127.0.0.1:8788");
+			vi.mocked(getAccessHeaders).mockClear();
+			const { controller, bus } = setup();
+			const config = makeConfig();
+
+			controller.onBundleStart({ type: "bundleStart", config });
+			controller.onBundleComplete({
+				type: "bundleComplete",
+				config,
+				bundle: makeBundle(),
+			});
+			const reloadEvent = await bus.waitFor("reloadComplete");
+
+			expect(getAccessHeaders).not.toHaveBeenCalled();
+			expect(reloadEvent.proxyData).toMatchObject({
+				userWorkerUrl: {
+					protocol: "http:",
+					hostname: "127.0.0.1",
+					port: "8788",
+				},
+				headers: {
+					"cf-workers-preview-token": "test-preview-token",
+					"cf-connecting-ip": "",
+				},
+			});
+			expect(reloadEvent.proxyData.headers).not.toHaveProperty(
+				"cf-access-token"
+			);
+		});
+	});
+
 	describe("authentication error handling", () => {
 		/**
 		 * Creates an APIError that simulates a Cloudflare API authentication failure.

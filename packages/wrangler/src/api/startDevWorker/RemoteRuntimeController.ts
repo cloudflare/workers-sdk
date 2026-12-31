@@ -1,5 +1,6 @@
 import assert from "node:assert";
 import {
+	getEdgePreviewOriginFromEnv,
 	MissingConfigError,
 	retryOnAPIFailure,
 } from "@cloudflare/workers-utils";
@@ -337,14 +338,20 @@ export class RemoteRuntimeController extends RuntimeController {
 			return false;
 		}
 
-		const accessHeaders = await getAccessHeaders(
-			token.host,
-			this.#abortController.signal,
-			token.value
-		);
+		const edgePreviewOrigin = getEdgePreviewOriginFromEnv();
+		// A local server standing in for Cloudflare's network has no Access
+		// policy, and probing the real preview host would make tests that use
+		// one depend on the network.
+		const accessHeaders = edgePreviewOrigin
+			? {}
+			: await getAccessHeaders(
+					token.host,
+					this.#abortController.signal,
+					token.value
+				);
 
 		const proxyData: ProxyData = {
-			userWorkerUrl: {
+			userWorkerUrl: edgePreviewOrigin ?? {
 				protocol: "https:",
 				hostname: token.host,
 				port: "443",

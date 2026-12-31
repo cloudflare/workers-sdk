@@ -136,6 +136,58 @@ export const getCloudflareApiBaseUrl = (complianceConfig: ComplianceConfig) =>
 	getCloudflareApiBaseUrlFromEnv() ??
 	`https://api${getComplianceRegionSubdomain(complianceConfig)}${getStagingSubdomain()}.cloudflare.com/client/v4`;
 
+const getEdgePreviewUrlFromEnv = getEnvironmentVariableFactory({
+	variableName: "WRANGLER_EDGE_PREVIEW_URL",
+});
+
+/**
+ * Reads the origin set by `WRANGLER_EDGE_PREVIEW_URL`. Remote previews send
+ * requests there instead of to the Worker's preview host.
+ *
+ * This is for internal testing. It lets tests run remote previews and remote
+ * bindings against a local server that stands in for Cloudflare's network.
+ *
+ * @returns The origin's protocol, hostname and port, or `undefined` when the variable is unset or empty.
+ * @throws {UserError} If the value is not an `https:` origin, or an `http:` origin on a loopback address.
+ */
+export function getEdgePreviewOriginFromEnv():
+	| Pick<URL, "protocol" | "hostname" | "port">
+	| undefined {
+	const value = getEdgePreviewUrlFromEnv();
+	if (!value) {
+		return undefined;
+	}
+
+	const url = URL.parse(value);
+	if (
+		url === null ||
+		// Parsing resolves dot segments, so check the raw value for a path too.
+		!/^https?:\/\/[^/?#]+\/?$/i.test(value) ||
+		url.href !== `${url.origin}/` ||
+		// Plain HTTP would expose the preview token to anyone on the network path.
+		(url.protocol === "http:" && !isLoopbackHostname(url.hostname))
+	) {
+		throw new UserError(
+			`\`WRANGLER_EDGE_PREVIEW_URL\` must be an https origin, or an http origin on a loopback address such as \`http://127.0.0.1:8787\`, but got \`${value}\`.`,
+			{ telemetryMessage: "dev remote preview origin invalid" }
+		);
+	}
+
+	return {
+		protocol: url.protocol,
+		hostname: url.hostname,
+		port: url.port || (url.protocol === "https:" ? "443" : "80"),
+	};
+}
+
+function isLoopbackHostname(hostname: string): boolean {
+	return (
+		hostname === "localhost" ||
+		hostname === "[::1]" ||
+		/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname)
+	);
+}
+
 /**
  * Compute the subdomain for the compliance region.
  */
