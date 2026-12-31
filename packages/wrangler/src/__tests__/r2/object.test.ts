@@ -254,6 +254,44 @@ describe("r2", () => {
 
 				expect(std.out).toContain("Upload complete");
 			});
+
+			describe("when R2 is not enabled", () => {
+				const accountId = "0123456789abcdef0123456789abcdef";
+				mockAccountId({ accountId });
+
+				it("should link to the account's R2 dashboard (code 10042)", async ({
+					expect,
+				}) => {
+					msw.use(
+						http.get(
+							"*/accounts/:accountId/r2/buckets/:bucketName/objects/:objectName",
+							() =>
+								HttpResponse.json(
+									createFetchResult(null, false, [
+										{
+											code: 10042,
+											message:
+												"Please enable R2 through the Cloudflare Dashboard.",
+										},
+									]),
+									{ status: 403 }
+								),
+							{ once: true }
+						)
+					);
+
+					await expect(
+						runWrangler(
+							`r2 object get --remote bucket-object-test/wormhole-img.png --pipe`
+						)
+					).rejects.toThrow("Failed to fetch");
+
+					expect(std.err).toContain(
+						`https://dash.cloudflare.com/${accountId}/r2/overview`
+					);
+					expect(std.err).not.toContain("If you think this is a bug");
+				});
+			});
 		});
 	});
 });

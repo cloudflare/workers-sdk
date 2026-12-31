@@ -194,6 +194,45 @@ describe("r2", () => {
 			});
 		});
 
+		describe("list when R2 is not enabled", () => {
+			const accountId = "0123456789abcdef0123456789abcdef";
+			mockAccountId({ accountId });
+
+			it("should explain how to enable R2 instead of asking for a bug report (code 10042)", async ({
+				expect,
+			}) => {
+				msw.use(
+					http.get(
+						"*/accounts/:accountId/r2/buckets",
+						() =>
+							HttpResponse.json(
+								createFetchResult(null, false, [
+									{
+										code: 10042,
+										message:
+											"Please enable R2 through the Cloudflare Dashboard.",
+									},
+								])
+							),
+						{ once: true }
+					)
+				);
+
+				await expect(runWrangler(`r2 bucket list`)).rejects.toThrow(
+					"A request to the Cloudflare API"
+				);
+
+				// An account that hasn't enabled R2 is an expected account state, not a
+				// Wrangler bug, so the user shouldn't be asked to file an issue...
+				expect(std.err).not.toContain("If you think this is a bug");
+				expect(std.err).not.toContain("issues/new/choose");
+				// ...and should be pointed at the R2 section of the dashboard.
+				expect(std.err).toContain(
+					`https://dash.cloudflare.com/${accountId}/r2/overview`
+				);
+			});
+		});
+
 		describe("info", () => {
 			const bucketName = "my-bucket";
 
