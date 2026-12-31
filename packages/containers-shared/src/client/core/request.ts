@@ -261,6 +261,8 @@ const parseResponseSchemaV4 = <T>(
 		status: response.status,
 		statusText: response.statusText,
 		body: responseHeader ?? result,
+		errors:
+			ok || !Array.isArray(fetchResult.errors) ? undefined : fetchResult.errors,
 	};
 };
 
