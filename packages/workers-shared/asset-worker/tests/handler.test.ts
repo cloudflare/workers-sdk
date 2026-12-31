@@ -1113,6 +1113,66 @@ describe("[Asset Worker] `handleRequest`", () => {
 				expect(location).not.toMatch(/^https?:\/\//);
 			}
 		);
+
+		it("keeps a same-origin redirect path to a single leading slash", async ({
+			expect,
+		}) => {
+			const configuration = normalizeConfiguration({
+				redirects: {
+					version: 1,
+					staticRules: {},
+					rules: {
+						"/docs/*": { status: 302, to: "https://example.com/:splat" },
+					},
+				},
+			});
+			const response = await handleRequest(
+				new Request("https://example.com/docs//a/b"),
+				// @ts-expect-error Empty config default to using mocked jaeger
+				mockEnv,
+				configuration,
+				vi.fn().mockReturnValue(null),
+				vi.fn(),
+				analytics
+			);
+
+			expect(response.status).toBe(302);
+			expect(response.headers.get("Location")).toBe("/a/b");
+		});
+
+		it.for(["/docs-../a/b", "/docs-%2e%2e/a/b"])(
+			"doesn't rewrite %s when the placeholder resolves to `..`",
+			async (path, { expect }) => {
+				const configuration = normalizeConfiguration({
+					html_handling: "none",
+					not_found_handling: "none",
+					redirects: {
+						version: 1,
+						staticRules: {},
+						rules: {
+							"/docs-*": { status: 200, to: "/documentation/:splat" },
+						},
+					},
+				});
+				const exists = vi.fn((pathname: string) =>
+					pathname === "/a/b" ? "etag" : null
+				);
+				const response = await handleRequest(
+					new Request(`https://example.com${path}`),
+					// @ts-expect-error Empty config default to using mocked jaeger
+					mockEnv,
+					configuration,
+					exists,
+					vi.fn().mockReturnValue({
+						readableStream: new ReadableStream(),
+						contentType: "text/html",
+					}),
+					analytics
+				);
+
+				expect(response.status).toBe(404);
+			}
+		);
 	});
 });
 

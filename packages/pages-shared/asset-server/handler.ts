@@ -225,10 +225,10 @@ export async function generateHandler<
 			metadata.redirects?.version === REDIRECTS_VERSION
 				? metadata.redirects.rules
 				: {},
-			({ status, to }, replacements) => ({
-				status,
-				to: normalizeRedirectTarget(to, replacements),
-			})
+			({ status, to }, replacements) => {
+				const target = normalizeRedirectTarget(to, replacements);
+				return target === undefined ? undefined : { status, to: target };
+			}
 		);
 
 	let assetEntry: AssetEntry | null;
@@ -255,7 +255,7 @@ export async function generateHandler<
 				const destination = new URL(to, request.url);
 				const location =
 					destination.origin === new URL(request.url).origin
-						? `${destination.pathname}${destination.search || search}${
+						? `${destination.pathname.replace(/^\/+/, "/")}${destination.search || search}${
 								destination.hash
 							}`
 						: `${destination.href.slice(0, destination.href.length - (destination.search.length + destination.hash.length))}${

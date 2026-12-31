@@ -1201,7 +1201,7 @@ const handleRedirects = (
 				const destination = new URL(to, request.url);
 				const location =
 					destination.origin === new URL(request.url).origin
-						? `${destination.pathname}${destination.search || search}${
+						? `${destination.pathname.replace(/^\/+/, "/")}${destination.search || search}${
 								destination.hash
 							}`
 						: `${destination.href.slice(0, destination.href.length - (destination.search.length + destination.hash.length))}${

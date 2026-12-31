@@ -42,6 +42,26 @@ describe("rules engine", () => {
 		}
 	);
 
+	test.for(["$&", "$'", "$`", "$$"])(
+		"inserts %s characters from the URL literally",
+		(chars, { expect }) => {
+			expect(
+				normalizeRedirectTarget("/documentation/:splat", {
+					splat: `a${chars}b`,
+				})
+			).toBe(`/documentation/a${chars}b`);
+		}
+	);
+
+	test.for([".", "..", "../a/b", "a/../../a/b", "%2e%2e/a/b", ".%2E/a/b"])(
+		"doesn't match when a placeholder resolves to `.` or `..` (%s)",
+		(splat, { expect }) => {
+			expect(
+				normalizeRedirectTarget("/documentation/:splat", { splat })
+			).toBeUndefined();
+		}
+	);
+
 	test("it should match simple pathname hosts", ({ expect }) => {
 		const matcher = generateRulesMatcher({ "/test": 1, "/some%20page": 2 });
 		expect(
