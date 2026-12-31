@@ -1,9 +1,19 @@
+import assert from "node:assert";
 import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
-import { watch } from "chokidar";
-import { DeferredPromise, getWorkerRegistry, Miniflare } from "miniflare";
+import { FSWatcher, watch } from "chokidar";
+import {
+	DeferredPromise,
+	getWorkerRegistry,
+	LogLevel,
+	Miniflare,
+} from "miniflare";
 import { describe, onTestFinished, test, vi } from "vitest";
-import { DevRegistry } from "../src/shared/dev-registry";
+import {
+	DevRegistry,
+	getStorageCandidateName,
+} from "../src/shared/dev-registry";
 import {
 	singleModuleManifest,
 	TestLog,
@@ -15,6 +25,8 @@ import type {
 	WorkerDefinition,
 	WorkerRegistry,
 } from "miniflare";
+
+vi.mock("chokidar", { spy: true });
 
 describe("DevRegistry", { concurrent: false }, () => {
 	test("waits for the filesystem watcher to be ready", async ({ expect }) => {
@@ -38,6 +50,208 @@ describe("DevRegistry", { concurrent: false }, () => {
 		} finally {
 			await registry.dispose();
 		}
+	});
+
+	test(
+		"finishes startup when the initial registry scan fails",
+		{ timeout: 5_000 },
+		async ({ expect }) => {
+			const unsafeDevRegistryPath = await useTmp();
+			const log = new TestLog();
+			const registry = new DevRegistry(unsafeDevRegistryPath, undefined, log);
+			onTestFinished(() => registry.dispose());
+
+			const read = vi.spyOn(fs, "readdir").mockRejectedValueOnce(
+				Object.assign(new Error("EMFILE: too many open files, scandir"), {
+					code: "EMFILE",
+				})
+			);
+			// Readdirp imports readdir as a named ESM export.
+			syncBuiltinESMExports();
+			onTestFinished(() => {
+				read.mockRestore();
+				syncBuiltinESMExports();
+			});
+
+			const watching = registry.watch(new Map(), true);
+			const watcher = vi.mocked(watch).mock.results.at(-1)?.value;
+			await vi.waitFor(() => {
+				expect(log.logsAtLevel(LogLevel.WARN)).toEqual([
+					expect.stringContaining("EMFILE: too many open files, scandir"),
+				]);
+			});
+			expect(read).toHaveBeenCalledWith(
+				unsafeDevRegistryPath,
+				expect.anything()
+			);
+			await watching;
+			expect(watcher).toMatchObject({ closed: true });
+		}
+	);
+
+	test(
+		"ignores a second metadata error after retiring the watcher",
+		{ timeout: 5_000 },
+		async ({ expect }) => {
+			const unsafeDevRegistryPath = await useTmp();
+			const firstPath = path.join(unsafeDevRegistryPath, "first");
+			const secondPath = path.join(unsafeDevRegistryPath, "second");
+			await Promise.all([fs.mkdir(firstPath), fs.mkdir(secondPath)]);
+			const log = new TestLog();
+			const registry = new DevRegistry(unsafeDevRegistryPath, undefined, log);
+			onTestFinished(() => registry.dispose());
+
+			const first = new DeferredPromise<never>();
+			const second = new DeferredPromise<never>();
+			const originalRealpath = fs.realpath;
+			const realpath = vi
+				.spyOn(fs, "realpath")
+				.mockImplementation((file, options) => {
+					if (file === firstPath) {
+						return first;
+					}
+					if (file === secondPath) {
+						return second;
+					}
+					return originalRealpath(file, options);
+				});
+			syncBuiltinESMExports();
+			onTestFinished(() => {
+				realpath.mockRestore();
+				syncBuiltinESMExports();
+			});
+
+			const watching = registry.watch(new Map(), true);
+			const result = vi.mocked(watch).mock.results.at(-1);
+			assert(result?.type === "return");
+			const watcher = result.value;
+			const emit = vi.spyOn(watcher, "emit");
+			await vi.waitFor(() => {
+				expect(realpath.mock.calls.map(([file]) => file)).toEqual(
+					expect.arrayContaining([firstPath, secondPath])
+				);
+			});
+			const firstError = Object.assign(new Error("EIO reading first entry"), {
+				code: "EIO",
+			});
+			first.reject(firstError);
+			await watching;
+			expect(watcher.closed).toBe(true);
+
+			const secondError = Object.assign(new Error("EIO reading second entry"), {
+				code: "EIO",
+			});
+			second.reject(secondError);
+			await vi.waitFor(() => {
+				expect(emit).toHaveBeenCalledWith("error", secondError);
+			});
+			expect(log.logsAtLevel(LogLevel.WARN)).toEqual([
+				expect.stringContaining(firstError.message),
+			]);
+		}
+	);
+
+	const watcherError = new Error("EMFILE: too many open files, watch");
+
+	function writeEntry(
+		directory: string,
+		name: string,
+		fields: Partial<WorkerDefinition>
+	) {
+		const entry: WorkerDefinition = {
+			debugPortAddress: "127.0.0.1:1234",
+			defaultEntrypointService: "core:user:worker",
+			userWorkerService: "core:user:worker",
+			...fields,
+		};
+		return fs.writeFile(path.join(directory, name), JSON.stringify(entry));
+	}
+
+	async function useMockedRegistry(sharedStorage = false) {
+		const log = new TestLog();
+		const registryPath = await useTmp();
+		const onUpdate = vi.fn();
+		const registry = new DevRegistry(registryPath, onUpdate, log);
+		const watcher = new FSWatcher();
+		const mockWatch = vi.mocked(watch).mockReturnValueOnce(watcher);
+		mockWatch.mockClear();
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		onTestFinished(async () => {
+			await registry.dispose();
+			vi.useRealTimers();
+			mockWatch.mockReset();
+		});
+
+		const watching = registry.watch(new Map(), !sharedStorage, sharedStorage);
+		return { registryPath, log, onUpdate, registry, watcher, watching };
+	}
+
+	test.for(["before", "after"])(
+		"polls after a watcher error %s ready and stops on disposal",
+		async (timing, { expect }) => {
+			const { registryPath, log, onUpdate, registry, watcher, watching } =
+				await useMockedRegistry();
+			if (timing === "after") {
+				watcher.emit("ready");
+				await watching;
+			}
+			watcher.emit("error", watcherError);
+			await watching;
+			expect(() => watcher.emit("error", watcherError)).not.toThrow();
+
+			await writeEntry(registryPath, "worker", { queueConsumers: ["queue"] });
+			vi.advanceTimersByTime(2_000);
+
+			expect(onUpdate).toHaveBeenCalledExactlyOnceWith({
+				worker: expect.objectContaining({ queueConsumers: ["queue"] }),
+			});
+			expect(watcher.closed).toBe(true);
+			expect(log.logsAtLevel(LogLevel.WARN)).toEqual([
+				expect.stringContaining(`(${watcherError.message}). Polling`),
+			]);
+			expect(vi.getTimerCount()).toBe(1);
+			await registry.dispose();
+			expect(vi.getTimerCount()).toBe(0);
+		}
+	);
+
+	test("watches a new path after a watcher error", async ({ expect }) => {
+		const { registryPath, log, onUpdate, registry, watcher, watching } =
+			await useMockedRegistry();
+		watcher.emit("error", watcherError);
+		await watching;
+
+		await registry.updateRegistryPath(registryPath, onUpdate);
+		await registry.watch(new Map(), true);
+		expect(watch).toHaveBeenCalledTimes(1);
+		expect(log.logsAtLevel(LogLevel.WARN)).toHaveLength(1);
+		expect(vi.getTimerCount()).toBe(1);
+
+		const nextPath = await useTmp();
+		await registry.updateRegistryPath(nextPath, onUpdate);
+		expect(vi.getTimerCount()).toBe(0);
+		await registry.watch(new Map(), true);
+		expect(watch).toHaveBeenCalledTimes(2);
+		expect(watch).toHaveBeenLastCalledWith(nextPath, expect.anything());
+	});
+
+	test("reuses the storage poll after a watcher error", async ({ expect }) => {
+		const { registryPath, onUpdate, watcher, watching } =
+			await useMockedRegistry(true);
+		watcher.emit("ready");
+		await watching;
+		vi.advanceTimersByTime(1_000);
+
+		watcher.emit("error", watcherError);
+		const name = getStorageCandidateName("peer");
+		await writeEntry(registryPath, name, { storageScope: registryPath });
+		vi.advanceTimersByTime(1_000);
+
+		expect(onUpdate).toHaveBeenCalledExactlyOnceWith({
+			[name]: expect.objectContaining({ storageScope: registryPath }),
+		});
+		expect(vi.getTimerCount()).toBe(1);
+		expect(watcher.closed).toBe(true);
 	});
 
 	test("leaves no filesystem watcher behind with shared storage", async ({
