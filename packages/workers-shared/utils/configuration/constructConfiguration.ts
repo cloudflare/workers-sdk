@@ -89,7 +89,7 @@ export function constructRedirects({
 		redirects: {
 			version: REDIRECTS_VERSION,
 			staticRules: staticRedirects,
-			rules: dynamicRedirects,
+			rules: orderRulesByUtf8Bytes(dynamicRedirects),
 		},
 	};
 }
@@ -98,14 +98,20 @@ export function constructRedirects({
  * Match the Workers deploy pipeline's Go JSON encoding, which sorts path keys
  * by UTF-8 bytes before the asset worker reads the rules in key order.
  */
-function orderHeaderRulesForAssetWorker(
-	rules: MetadataHeaders
-): MetadataHeaders {
+function orderRulesByUtf8Bytes<T>(
+	rules: Record<string, T>
+): Record<string, T> {
 	return Object.fromEntries(
 		Object.entries(rules).sort(([left], [right]) =>
 			Buffer.compare(Buffer.from(left), Buffer.from(right))
 		)
 	);
+}
+
+function orderHeaderRulesForAssetWorker(
+	rules: MetadataHeaders
+): MetadataHeaders {
+	return orderRulesByUtf8Bytes(rules);
 }
 
 /**
