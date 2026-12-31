@@ -259,4 +259,57 @@ describe("Pages-to-Workers delegated deploy assets directory", () => {
 
 		expect(summary.wranglerConfig?.assets?.directory).toBe(".");
 	});
+
+	it("deploys only the requested directory when the config belongs to another Worker", async ({
+		expect,
+	}) => {
+		const workerConfig = JSON.stringify({
+			name: "existing-worker",
+			main: "worker.js",
+			compatibility_date: "2026-10-01",
+			routes: [{ pattern: "api.example.com", custom_domain: true }],
+		});
+		writeFileSync("wrangler.jsonc", workerConfig);
+		writeFileSync("worker.js", "export default {};");
+		const configure = vi
+			.spyOn(autoconfig, "runAutoConfigLogic")
+			.mockRejectedValue(
+				new Error("Another Worker's configuration must not be rewritten")
+			);
+		const actualHandler = runDeployCommandHandler;
+		const handler = vi
+			.spyOn(deploy, "runDeployCommandHandler")
+			.mockImplementationOnce(async (args, options) => {
+				await actualHandler({ ...args, dryRun: true }, options);
+			});
+		const actualMergeConfigArgs = mergeDeployConfigArgs;
+		const mergeConfigArgs = vi
+			.spyOn(configArgs, "mergeDeployConfigArgs")
+			.mockImplementationOnce(async (args, config) => {
+				const result = await actualMergeConfigArgs(args, config);
+				expect(result.props.name).toBe("new-static-site");
+				expect(result.props.assetsDir?.directory).toBe(resolve("public"));
+				expect(result.props.routes).toEqual([]);
+				expect(result.props.entry.file).not.toBe(resolve("worker.js"));
+				expect(result.props.compatibilityDate).toBe(DEFAULT_COMPAT_DATE);
+				return result;
+			});
+		try {
+			await runPagesToWorkersDeploy({
+				delegate: true,
+				command: "deploy",
+				agentId: "test-agent",
+				deployArgs: { name: "new-static-site" },
+				assetsDirectory: "public",
+			});
+			expect(handler).toHaveBeenCalledOnce();
+			expect(mergeConfigArgs).toHaveBeenCalledOnce();
+			expect(configure).not.toHaveBeenCalled();
+			expect(readFileSync("wrangler.jsonc", "utf8")).toBe(workerConfig);
+		} finally {
+			mergeConfigArgs.mockRestore();
+			handler.mockRestore();
+			configure.mockRestore();
+		}
+	});
 });

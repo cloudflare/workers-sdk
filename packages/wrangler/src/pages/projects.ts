@@ -210,6 +210,7 @@ export const pagesProjectCreateCommand = createCommand({
 			// existing project is left on Pages, which reports the clash, rather
 			// than being deployed to Workers under that name.
 			projectExists: () => pagesProjectExists({ accountId, projectName }),
+			accountId,
 			force,
 			projectName,
 			compatibilityDate,

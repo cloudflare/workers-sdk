@@ -339,6 +339,26 @@ describe("maybeDelegatePagesToWorkers", () => {
 		expect(result.deployArgs).not.toHaveProperty("path");
 	});
 
+	it("carries the Pages account across separately from the deploy argv", async ({
+		expect,
+	}) => {
+		const result = await maybeDelegatePagesToWorkers({
+			command: "deploy",
+			projectPath: process.cwd(),
+			projectExists: false,
+			projectName: "my-app",
+			accountId: "pages-account",
+		});
+
+		expect(result).toEqual({
+			delegate: true,
+			command: "deploy",
+			agentId: "test-agent",
+			deployArgs: { name: "my-app" },
+			accountId: "pages-account",
+		});
+	});
+
 	it("carries name and compatibility settings across on create", async ({
 		expect,
 	}) => {

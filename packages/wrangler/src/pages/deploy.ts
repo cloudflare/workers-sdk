@@ -240,6 +240,7 @@ export const pagesDeployCommand = createCommand({
 				: undefined,
 			force: args.force,
 			projectName,
+			accountId,
 			unsupportedArgs: getUnsupportedDeployDelegateArgs(args),
 		});
 		if (delegation.delegate) {
