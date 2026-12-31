@@ -15056,6 +15056,52 @@ describe("normalizeAndValidateConfig()", () => {
 				});
 			});
 
+			it("should accept workers_shared_dictionary_mode with an allowed value", ({
+				expect,
+			}) => {
+				const { config, diagnostics } = normalizeAndValidateConfig(
+					{
+						cache: {
+							enabled: true,
+							workers_shared_dictionary_mode: "managed",
+						},
+					} as unknown as RawConfig,
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.hasWarnings()).toBe(false);
+				expect(diagnostics.hasErrors()).toBe(false);
+				expect(config.cache).toEqual({
+					enabled: true,
+					workers_shared_dictionary_mode: "managed",
+				});
+			});
+
+			it("should error when cache.workers_shared_dictionary_mode is not an allowed value", ({
+				expect,
+			}) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						cache: {
+							enabled: true,
+							workers_shared_dictionary_mode: "compress",
+						},
+					} as unknown as RawConfig,
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.hasWarnings()).toBe(false);
+				expect(diagnostics.hasErrors()).toBe(true);
+				expect(diagnostics.renderErrors()).toMatchInlineSnapshot(`
+					"Processing wrangler configuration:
+					  - "cache.workers_shared_dictionary_mode" must be one of "disabled", "passthrough", or "managed" but got "compress"."
+				`);
+			});
+
 			it("should error when cache.cross_version_cache is not a boolean", ({
 				expect,
 			}) => {

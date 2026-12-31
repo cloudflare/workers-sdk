@@ -399,6 +399,9 @@ export function isParsedUnsafeBinding(
 const CacheSchema = z.strictObject({
 	enabled: z.boolean(),
 	crossVersionCache: z.boolean().optional(),
+	workersSharedDictionaryMode: z
+		.enum(["disabled", "passthrough", "managed"])
+		.optional(),
 });
 
 /**

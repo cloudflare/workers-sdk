@@ -2327,6 +2327,8 @@ export interface CacheOptions {
 	enabled: boolean;
 	/** Whether cached assets may be reused across Worker versions. */
 	cross_version_cache?: boolean;
+	/** Worker-owned shared dictionary compression mode for CacheW requests. */
+	workers_shared_dictionary_mode?: "disabled" | "passthrough" | "managed";
 }
 
 export type DockerConfiguration = {

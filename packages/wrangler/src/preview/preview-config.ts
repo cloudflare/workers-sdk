@@ -277,6 +277,8 @@ export function convertTopLevelSetting(
 				converted.cache = omitNullish({
 					enabled: settings.cache.enabled,
 					cross_version_cache: settings.cache.cross_version_cache,
+					workers_shared_dictionary_mode:
+						settings.cache.workers_shared_dictionary_mode,
 				});
 			}
 			break;

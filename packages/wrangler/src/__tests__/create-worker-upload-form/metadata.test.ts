@@ -208,6 +208,20 @@ describe("createWorkerUploadForm — optional metadata fields", () => {
 			expected: { enabled: false, cross_version_cache: true },
 		},
 		{
+			label: "cache with workers shared dictionary mode",
+			overrides: {
+				cache: {
+					enabled: true,
+					workers_shared_dictionary_mode: "managed",
+				},
+			},
+			key: "cache_options",
+			expected: {
+				enabled: true,
+				workers_shared_dictionary_mode: "managed",
+			},
+		},
+		{
 			label: "exports",
 			overrides: {
 				exports: {

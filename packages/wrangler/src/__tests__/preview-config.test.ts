@@ -247,7 +247,10 @@ describe("Preview configuration conversion", () => {
 				logpush: false,
 				limits: { subrequests: 100 },
 				placement: { mode: "smart" },
-				cache: { enabled: false },
+				cache: {
+					enabled: false,
+					workers_shared_dictionary_mode: "managed",
+				},
 				tail_consumers: [{ name: "preview-tail" }],
 				env: {
 					TEXT: { type: "plain_text", text: "preview-text" },
@@ -266,7 +269,10 @@ describe("Preview configuration conversion", () => {
 				logpush: false,
 				limits: { subrequests: 100 },
 				placement: { mode: "smart" },
-				cache: { enabled: false },
+				cache: {
+					enabled: false,
+					workers_shared_dictionary_mode: "managed",
+				},
 				tail_consumers: [{ service: "preview-tail" }],
 				vars: { TEXT: "preview-text" },
 				d1_databases: [{ binding: "D1", database_id: "preview-database" }],

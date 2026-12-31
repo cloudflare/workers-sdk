@@ -285,6 +285,10 @@ function convertTopLevel(config: ParsedWorkerConfig, result: RawConfig): void {
 		if (config.cache.crossVersionCache !== undefined) {
 			cache.cross_version_cache = config.cache.crossVersionCache;
 		}
+		if (config.cache.workersSharedDictionaryMode !== undefined) {
+			cache.workers_shared_dictionary_mode =
+				config.cache.workersSharedDictionaryMode;
+		}
 		result.cache = cache;
 	}
 	if (config.unsafe !== undefined) {
