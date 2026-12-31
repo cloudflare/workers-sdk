@@ -84,6 +84,11 @@ export const d1ExportCommand = createCommand({
 				"Only output table schema, not the contents of the DBs themselves",
 			conflicts: "no-schema",
 		},
+		"skip-unsupported-virtual-tables": {
+			type: "boolean",
+			description:
+				"Omit unsupported virtual tables, their data, and dependent schema objects from a D1-format export",
+		},
 		compatibility: {
 			type: "string",
 			choices: DUMP_COMPATIBILITY_CHOICES,
@@ -115,6 +120,7 @@ export const d1ExportCommand = createCommand({
 			table,
 			skipConfirmation,
 			compatibility,
+			skipUnsupportedVirtualTables = false,
 		} = args;
 
 		if (!schema && !data) {
@@ -142,6 +148,12 @@ export const d1ExportCommand = createCommand({
 				}
 			);
 		}
+		if (compatibility === "sqlite3_cli_only" && skipUnsupportedVirtualTables) {
+			throw new UserError(
+				"Cannot combine --skip-unsupported-virtual-tables with --compatibility sqlite3_cli_only. Use D1 format to skip virtual tables, or remove the skip flag to export them for the SQLite CLI.",
+				{ telemetryMessage: "d1 export conflicting virtual table options" }
+			);
+		}
 
 		const stats = statSync(output, { throwIfNoEntry: false });
 		if (stats?.isDirectory()) {
@@ -165,17 +177,31 @@ export const d1ExportCommand = createCommand({
 				}
 			}
 
-			return await exportRemotely(
+			await exportRemotely(
 				config,
 				name,
 				output,
 				tables,
 				!schema,
 				!data,
-				compatibility
+				compatibility,
+				skipUnsupportedVirtualTables
 			);
 		} else {
-			return await exportLocal(config, name, output, tables, !schema, !data);
+			await exportLocal(
+				config,
+				name,
+				output,
+				tables,
+				!schema,
+				!data,
+				skipUnsupportedVirtualTables
+			);
+		}
+		if (skipUnsupportedVirtualTables) {
+			logger.warn(
+				"With --skip-unsupported-virtual-tables, the export leaves out unsupported virtual tables, their shadow tables and data, and may leave out dependent indexes, triggers, and views. Do not rely on it as a complete backup."
+			);
 		}
 	},
 });
@@ -186,7 +212,8 @@ async function exportLocal(
 	output: string,
 	tables: string[],
 	noSchema: boolean,
-	noData: boolean
+	noData: boolean,
+	skipUnsupportedVirtualTables: boolean
 ) {
 	const localDB = getDatabaseInfoFromConfig(config, name);
 	if (!localDB) {
@@ -228,7 +255,11 @@ async function exportLocal(
 	try {
 		// Special local-only export pragma. Query must be exactly this string to work.
 		const dump = await db
-			.prepare(`PRAGMA miniflare_d1_export(?,?,?);`)
+			.prepare(
+				skipUnsupportedVirtualTables
+					? "PRAGMA miniflare_d1_export_skip_unsupported_virtual_tables(?,?,?);"
+					: "PRAGMA miniflare_d1_export(?,?,?);"
+			)
 			.bind(noSchema, noData, ...tables)
 			.raw();
 		await fs.writeFile(output, dump[0].join("\n"));
@@ -250,7 +281,8 @@ async function exportRemotely(
 	tables: string[],
 	noSchema: boolean,
 	noData: boolean,
-	compatibility: DumpCompatibility | undefined
+	compatibility: DumpCompatibility | undefined,
+	skipUnsupportedVirtualTables: boolean
 ) {
 	const accountId = await requireAuth(config);
 	const db: Database = await getDatabaseByNameOrBinding(
@@ -265,6 +297,7 @@ async function exportRemotely(
 		no_data: noData,
 		tables,
 		compatibility,
+		skip_unsupported_virtual_tables: skipUnsupportedVirtualTables || undefined,
 	};
 
 	const s = spinner();
@@ -312,6 +345,7 @@ async function pollExport(
 		no_schema?: boolean;
 		no_data?: boolean;
 		compatibility?: DumpCompatibility;
+		skip_unsupported_virtual_tables?: boolean;
 	},
 	currentBookmark: string | undefined,
 	num_parts_uploaded = 0

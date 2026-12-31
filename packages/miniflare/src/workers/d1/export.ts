@@ -4,10 +4,17 @@ import type { D1Query, D1RpcResultData } from "./schemas";
 
 /** Local-only pragma used to export a database's SQL schema and data. */
 export const D1_EXPORT_PRAGMA = "PRAGMA miniflare_d1_export(?,?,?);";
+export const D1_EXPORT_SKIP_UNSUPPORTED_VIRTUAL_TABLES_PRAGMA =
+	"PRAGMA miniflare_d1_export_skip_unsupported_virtual_tables(?,?,?);";
 
 /** Export flags followed by an optional list of table names. */
 export type D1ExportPragma = [
-	{ sql: typeof D1_EXPORT_PRAGMA; params: [number, number, ...string[]] },
+	{
+		sql:
+			| typeof D1_EXPORT_PRAGMA
+			| typeof D1_EXPORT_SKIP_UNSUPPORTED_VIRTUAL_TABLES_PRAGMA;
+		params: [number, number, ...string[]];
+	},
 ];
 
 /** Matches the database worker's existing local export dispatch rules. */
@@ -16,7 +23,8 @@ export function isD1ExportPragma(
 ): queries is D1ExportPragma {
 	return (
 		queries.length === 1 &&
-		queries[0].sql === D1_EXPORT_PRAGMA &&
+		(queries[0].sql === D1_EXPORT_PRAGMA ||
+			queries[0].sql === D1_EXPORT_SKIP_UNSUPPORTED_VIRTUAL_TABLES_PRAGMA) &&
 		(queries[0].params?.length || 0) >= 2
 	);
 }
