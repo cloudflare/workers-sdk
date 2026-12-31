@@ -408,24 +408,48 @@ export class CloudflarePoolWorker implements PoolWorker {
 						);
 					}
 
-					const maybeRule = compiledRules.find((rule) =>
-						testRegExps(rule.include, specifier)
-					);
+					// Vite 8.4+ rewrites `import source mod from "./mod.wasm"` to
+					// `./mod.wasm?source`, keeping any other query params. A source
+					// phase import of a `.wasm` file is always a compiled WebAssembly
+					// module, whatever the module rules.
+					const queryIndex = specifier.indexOf("?");
+					const specifierPath =
+						queryIndex === -1 ? specifier : specifier.slice(0, queryIndex);
+					const isWasmSourceSpecifier =
+						queryIndex !== -1 &&
+						specifierPath.endsWith(".wasm") &&
+						new URLSearchParams(specifier.slice(queryIndex + 1)).has("source");
+					const maybeRule = isWasmSourceSpecifier
+						? ({ type: "CompiledWasm" } as const)
+						: compiledRules.find((rule) =>
+								testRegExps(rule.include, specifier)
+							);
 					const isWasmModuleSpecifier =
 						maybeRule?.type === "CompiledWasm" &&
 						specifier.endsWith(".wasm?module");
 					// Skip most query params (e.g. `?raw`), letting Vite handle them.
-					// `.wasm?module` is an alias for a compiled WebAssembly module, so
-					// we still need to externalize it through the fallback service.
+					// `.wasm?module` and `.wasm?source` are aliases for a compiled
+					// WebAssembly module, so we still need to externalize them through
+					// the fallback service.
 					if (
 						maybeRule !== undefined &&
-						(!specifier.includes("?") || isWasmModuleSpecifier)
+						(!specifier.includes("?") ||
+							isWasmModuleSpecifier ||
+							isWasmSourceSpecifier)
 					) {
 						// Vite uses `/@fs/` for absolute dependency paths outside the
 						// project root. Convert those back to real filesystem paths.
-						let externalize = specifier.startsWith("/@fs/")
-							? specifier.substring("/@fs".length)
-							: path.join(this.options.project.config.root, specifier);
+						// The compiled module is loaded from the `.wasm` file itself, so
+						// drop the query of a source phase import.
+						const externalizeSpecifier = isWasmSourceSpecifier
+							? specifierPath
+							: specifier;
+						let externalize = externalizeSpecifier.startsWith("/@fs/")
+							? externalizeSpecifier.substring("/@fs".length)
+							: path.join(
+									this.options.project.config.root,
+									externalizeSpecifier
+								);
 
 						if (isWasmModuleSpecifier) {
 							externalize = externalize.slice(0, -"?module".length);
