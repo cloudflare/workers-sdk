@@ -4,13 +4,7 @@ import {
 	validateFrameworkTargetSupport,
 } from "../../src/frameworks";
 
-const WRANGLER_ONLY_FRAMEWORKS = [
-	"analog",
-	"qwik",
-	"svelte-kit",
-	"vike",
-	"waku",
-] as const;
+const WRANGLER_ONLY_FRAMEWORKS = ["analog", "qwik", "vike", "waku"] as const;
 
 describe("cf framework configuration support", () => {
 	it("only allows Angular setup on cf for a detected static site", ({
@@ -62,6 +56,7 @@ describe("cf framework configuration support", () => {
 		"react-router",
 		"solid-start",
 		"static",
+		"svelte-kit",
 		"tanstack-start",
 		"vite",
 	] as const)("allows %s projects when targeting cf", (id, { expect }) => {
