@@ -39,4 +39,34 @@ describe("in-worker defined durable objects", async () => {
 			expect(result).toMatchObject({ inOrder: true });
 		}
 	);
+	test("preserves the order of nested and direct RPC calls", async ({
+		expect,
+	}) => {
+		const result = await getJsonResponse(
+			`/rpc-ordering?nested&name=${crypto.randomUUID()}`
+		);
+
+		expect(result).toMatchObject({ inOrder: true });
+	});
+	test("supports nested properties in RPC calls", async ({ expect }) => {
+		expect(await getJsonResponse("/rpc-nested")).toEqual({
+			name: "log",
+			format: "log: a",
+			deep: "deep",
+			readerSize: 1,
+			readerFirst: "a",
+			instanceProperty:
+				'TypeError: The RPC receiver does not implement the method "instanceProperty".',
+			array:
+				'TypeError: The RPC receiver does not implement the method "entries".',
+			missing:
+				'TypeError: The RPC receiver does not implement the method "missing".',
+			inherited:
+				'TypeError: The RPC receiver does not implement the method "call".',
+			notAFunction: 'TypeError: "log.name" is not a function.',
+			reserved:
+				"TypeError: 'fetch' is a reserved method and cannot be called over RPC.",
+			broken: "Error: broken getter",
+		});
+	});
 });

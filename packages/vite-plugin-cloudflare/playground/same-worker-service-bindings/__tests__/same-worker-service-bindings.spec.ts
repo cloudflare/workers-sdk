@@ -13,3 +13,14 @@ test("calls an RPC method on a named entrypoint in the same worker", async ({
 	const result = await getJsonResponse();
 	expect(result).toEqual({ result: 20 });
 });
+
+test("supports nested properties in RPC calls to a named entrypoint", async ({
+	expect,
+}) => {
+	expect(await getJsonResponse("/rpc-nested")).toEqual({
+		object: 8,
+		stub: -1,
+		binding: 6,
+		awaitedStub: -2,
+	});
+});
