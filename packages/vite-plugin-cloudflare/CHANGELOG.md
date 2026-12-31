@@ -1,5 +1,42 @@
 # @cloudflare/vite-plugin
 
+## 2.2.4
+
+### Patch Changes
+
+- [#17866](https://github.com/cloudflare/workers-sdk/pull/17866) [`acc1aba`](https://github.com/cloudflare/workers-sdk/commit/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-23
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17824](https://github.com/cloudflare/workers-sdk/pull/17824) [`1918b4c`](https://github.com/cloudflare/workers-sdk/commit/1918b4c500df2175ade044ebf5e0d65e5ba4ea05) Thanks [@hyfdev](https://github.com/hyfdev)! - Fix `vite build` never exiting when it prerenders pages with remote bindings
+  
+  When a framework prerendered pages in a preview server during `vite build` and a binding had `dev: { remote: true }`, the build wrote all of its output but the process kept running until it was killed, because closing the preview server left the connection for the remote bindings open. Closing a preview or dev server now closes that connection too, so the build exits.
+
+- [#17823](https://github.com/cloudflare/workers-sdk/pull/17823) [`bd40b52`](https://github.com/cloudflare/workers-sdk/commit/bd40b5254fa058b839cc002207211a243b685288) Thanks [@hyfdev](https://github.com/hyfdev)! - Fix `vite dev` breaking when a Durable Object or Workflow is added to the config while it runs
+  
+  If the dev server restarted before the Worker exported the new class, the Workers runtime failed to start, and every request to the Worker returned a 500 error until `vite dev` was started again. The same could happen when the class and its config were added together. Now the dev server keeps running, and calling the Durable Object or running the Workflow before its class exists reports the missing export.
+  
+  Renaming a Worker in the config while `vite dev` runs now also takes effect when the Worker exports an entrypoint that isn't in the config.
+
+- [#17779](https://github.com/cloudflare/workers-sdk/pull/17779) [`da38366`](https://github.com/cloudflare/workers-sdk/commit/da3836600f4aa808b777d560ae89bba6595bd5fc) Thanks [@pjborowiecki](https://github.com/pjborowiecki)! - Fix `vite dev` failing when the Worker imports a module that `cloudflare.config.ts` also imports
+  
+  Files imported by `cloudflare.config.ts` are added to `server.fs.deny` so that they can't be requested over HTTP. Since versions 7.3.2 and 8.0.5, Vite also applies `server.fs` to modules loaded through a custom environment's transport, so a Worker that imported one of these files failed to start with "Failed to load url … Does the file exist?".
+  
+  The plugin now sets `skipFsCheck` on the transport of its Worker environments, as Vite recommends for transports that are not exposed over the network. Requests for these files over HTTP are still denied.
+
+- [#17905](https://github.com/cloudflare/workers-sdk/pull/17905) [`d60b13a`](https://github.com/cloudflare/workers-sdk/commit/d60b13aa4ecf7a240ec745423cbc956915d152ed) Thanks [@niklhut](https://github.com/niklhut)! - Fix source phase imports of WebAssembly modules with Vite 8.4.0 and later
+  
+  Workers that use `import source mod from "./mod.wasm"`, including the output of Rust's `worker-build`, built without errors but failed to start. Since version 8.4.0, Vite rewrites these imports to `./mod.wasm?source`, and its loader reads and compiles the file at runtime, which the Workers runtime doesn't allow. The plugin now handles `.wasm?source` as well, so `mod` is a compiled `WebAssembly.Module`.
+
+- [#17837](https://github.com/cloudflare/workers-sdk/pull/17837) [`4fa1085`](https://github.com/cloudflare/workers-sdk/commit/4fa10854e23682635d4e6e4308754a8d1c607dae) Thanks [@hyfdev](https://github.com/hyfdev)! - Fix Vitest failing to start in projects that use the Vite plugin
+  
+  The plugin configured Vitest's own server as a Worker development server. Vitest 5 then failed with `ReferenceError: module is not defined` when the Worker imported a CommonJS package, and hung in browser mode. Vitest 4 on Node.js 24 failed because the plugin rejected the options that Vitest sets. The plugin now does nothing on Vitest's server, except to stop it from serving files such as `.dev.vars`. Development servers created inside a test still run the Worker.
+- Updated dependencies [[`acc1aba`](https://github.com/cloudflare/workers-sdk/commit/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539), [`acc1aba`](https://github.com/cloudflare/workers-sdk/commit/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539), [`22d6e6d`](https://github.com/cloudflare/workers-sdk/commit/22d6e6d40ff236ef345adfe232043c8ee93735d5), [`9ef6f5f`](https://github.com/cloudflare/workers-sdk/commit/9ef6f5f5aa3176c5ce3800724f1affce6029d5cc), [`f6b0459`](https://github.com/cloudflare/workers-sdk/commit/f6b0459f8873115869248c14c3f6e3ddee627322)]:
+  - @cloudflare/build-output-utils@1.0.6
+  - @cloudflare/config@1.3.2
+  - @cloudflare/runtime-types@1.0.9
+  - miniflare@5.20261223.0
+
 ## 2.2.3
 
 ### Patch Changes

@@ -1,5 +1,19 @@
 # @cloudflare/cli
 
+## 0.4.10
+
+### Patch Changes
+
+- [#17866](https://github.com/cloudflare/workers-sdk/pull/17866) [`acc1aba`](https://github.com/cloudflare/workers-sdk/commit/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-23
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#17393](https://github.com/cloudflare/workers-sdk/pull/17393) [`7e6f5ca`](https://github.com/cloudflare/workers-sdk/commit/7e6f5caf49254411164d47ff9c5f7c0cb78f3d3c) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `cross-spawn` to 7.1.2 to fix command injection vulnerabilities on Windows while preserving package manager batch launchers
+  
+  Commands launched through `cmd.exe` now always quote the executable. Pass the executable and its arguments separately when using the command helpers.
+- Updated dependencies [[`acc1aba`](https://github.com/cloudflare/workers-sdk/commit/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539)]:
+  - @cloudflare/workers-utils@0.67.2
+
 ## 0.4.9
 
 ### Patch Changes

@@ -1,5 +1,23 @@
 # @cloudflare/deploy-helpers
 
+## 0.38.2
+
+### Patch Changes
+
+- [#17866](https://github.com/cloudflare/workers-sdk/pull/17866) [`acc1aba`](https://github.com/cloudflare/workers-sdk/commit/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `DEFAULT_COMPAT_DATE` to 2026-12-23
+  
+  Use the bundled workerd release's compatibility date by default when scaffolding new projects or when no compatibility date is configured.
+
+- [#16023](https://github.com/cloudflare/workers-sdk/pull/16023) [`d402f37`](https://github.com/cloudflare/workers-sdk/commit/d402f37b2d7f63af833f9b8cdace8a348a95a92c) Thanks [@oddharsh](https://github.com/oddharsh)! - Warn when `wrangler versions upload` gets no preview URL while Preview URLs are enabled
+  
+  Until now `wrangler versions upload` printed nothing when a version came back without a preview URL, so a Worker with Preview URLs enabled in its configuration looked like it had them when it didn't. It now warns in two cases. When no Version URL was generated, the warning links the documented limitations and Workers Previews. When the Worker has Preview URLs disabled, the warning says to run `wrangler triggers deploy` or `wrangler deploy`, since `versions upload` doesn't apply that setting.
+- Updated dependencies [[`acc1aba`](https://github.com/cloudflare/workers-sdk/commit/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539), [`acc1aba`](https://github.com/cloudflare/workers-sdk/commit/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539), [`22d6e6d`](https://github.com/cloudflare/workers-sdk/commit/22d6e6d40ff236ef345adfe232043c8ee93735d5), [`9ef6f5f`](https://github.com/cloudflare/workers-sdk/commit/9ef6f5f5aa3176c5ce3800724f1affce6029d5cc), [`f6b0459`](https://github.com/cloudflare/workers-sdk/commit/f6b0459f8873115869248c14c3f6e3ddee627322), [`7e6f5ca`](https://github.com/cloudflare/workers-sdk/commit/7e6f5caf49254411164d47ff9c5f7c0cb78f3d3c)]:
+  - @cloudflare/workers-utils@0.67.2
+  - @cloudflare/cli-shared-helpers@0.4.10
+  - @cloudflare/config@1.3.2
+  - @cloudflare/containers-shared@0.30.2
+  - miniflare@5.20261223.0
+
 ## 0.38.1
 
 ### Patch Changes
