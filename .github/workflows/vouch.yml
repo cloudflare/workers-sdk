@@ -15,6 +15,28 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Check public Cloudflare organization membership
+        id: org-membership
+        if: ${{ github.event.pull_request.user.type != 'Bot' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --max-time 30 \
+            --header "Authorization: Bearer ${GITHUB_TOKEN}" \
+            --header 'Accept: application/vnd.github+json' \
+            --header 'X-GitHub-Api-Version: 2022-11-28' \
+            "https://api.github.com/orgs/cloudflare/public_members/${PR_AUTHOR}")
+          case "$status" in
+            204) echo 'member=true' >> "$GITHUB_OUTPUT" ;;
+            404) echo 'member=false' >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "::error::Public Cloudflare membership lookup returned HTTP ${status}"
+              exit 1
+              ;;
+          esac
+
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
@@ -27,6 +49,7 @@ jobs:
         uses: mitchellh/vouch/action/check-pr@d66fa29a64600490892131ad87597c30c91fcac4 # v1
         with:
           pr-number: ${{ github.event.pull_request.number }}
+          require-vouch: ${{ steps.org-membership.outputs.member != 'true' }}
           auto-close: true
           template-file: .github/vouch-pr-response.md
         env:
