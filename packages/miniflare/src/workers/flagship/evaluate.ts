@@ -264,7 +264,7 @@ function evaluateOrderingOperator(
 }
 
 // The case-insensitive and default loops are split, rather than sharing a
-// normalizing callback, so the default path stays allocation- and closure-free.
+// normalizing callback, so the default path does no extra work per element.
 // Only string-to-string pairs ignore case; other pairs compare exactly as in the
 // default loop.
 function containsValue(
