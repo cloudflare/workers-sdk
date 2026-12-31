@@ -7,13 +7,16 @@ export {
 	getCloudflareApiBaseUrl,
 	getCloudflareContainerRegistries,
 	getCloudflareContainerRegistry,
+	getCloudflareContainerRegistryConfigMode,
 	getCloudflareComplianceRegion,
 	getComplianceRegionSubdomain,
 	getContainerImageRegistryConfigs,
 	isCloudflareContainerRegistry,
+	JURISDICTIONAL_CLOUDFLARE_CONTAINER_REGISTRIES,
 	splitContainerImageRegistry,
 } from "./environment-variables/misc-variables";
 export type {
+	CloudflareContainerRegistryConfigMode,
 	ComplianceConfig,
 	ContainerRegistryConfig,
 } from "./environment-variables/misc-variables";

@@ -3,10 +3,15 @@ import { MF_DEV_CONTAINER_PREFIX } from "./registry";
 export {
 	getCloudflareContainerRegistries,
 	getCloudflareContainerRegistry,
+	getCloudflareContainerRegistryConfigMode,
 	getContainerImageRegistryConfigs,
 	isCloudflareContainerRegistry,
+	JURISDICTIONAL_CLOUDFLARE_CONTAINER_REGISTRIES,
 } from "@cloudflare/workers-utils/compliance";
-export type { ContainerRegistryConfig } from "@cloudflare/workers-utils/compliance";
+export type {
+	CloudflareContainerRegistryConfigMode,
+	ContainerRegistryConfig,
+} from "@cloudflare/workers-utils/compliance";
 
 /** Prefixes with the cloudflare-dev namespace. The name should be the container's DO classname, and the tag a build uuid. */
 export const getDevContainerImageName = (name: string, tag: string) => {

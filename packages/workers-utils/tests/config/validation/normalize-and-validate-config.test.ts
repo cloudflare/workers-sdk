@@ -5991,8 +5991,11 @@ describe("normalizeAndValidateConfig()", () => {
 					`registry.cloudflare.com/account/app@sha512:${digest}`,
 					`docker.io/account/app@sha256:${digest}`,
 					`registry.cloudflare.com.evil.com/account/app@sha256:${digest}`,
+					`us.registry.cloudflare.com.evil.com/account/app@sha256:${digest}`,
 					`https://registry.cloudflare.com/account/app@sha256:${digest}`,
 					`registry.cloudflare.com/app@sha256:${digest}`,
+					`us.registry.cloudflare.com/app@sha256:${digest}`,
+					`us.registry.cloudflare.com/account/app:latest`,
 					`registry.cloudflare.com/account//app@sha256:${digest}`,
 					`registry.cloudflare.com/account/app@sha256:${digest}\n`,
 				])("rejects invalid image %s", (image, { expect }) => {
