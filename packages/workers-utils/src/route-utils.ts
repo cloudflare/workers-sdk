@@ -127,8 +127,8 @@ export function getHostnameFromRoute(route: Route): string | undefined {
  * Given something that resembles a URL, try to extract a host from it.
  */
 export function getHostFromUrl(urlLike: string): string | undefined {
-	// split off the protocol and the slashes before the host, if any (e.g. "https://" or "//"): protocols are case-insensitive, so match "HTTP://" too
-	const prefixMatch = /^(?:(https?):)?\/\/+/i.exec(urlLike);
+	// split off the protocol and the two slashes before the host, if any (e.g. "https://" or "//"): protocols are case-insensitive, so match "HTTP://" too
+	const prefixMatch = /^(?:(https?):)?\/\//i.exec(urlLike);
 	const protocol = `${prefixMatch?.[1]?.toLowerCase() ?? "http"}://`;
 	const rest = prefixMatch ? urlLike.slice(prefixMatch[0].length) : urlLike;
 
