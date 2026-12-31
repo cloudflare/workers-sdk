@@ -115,6 +115,183 @@ describe("rule drafts", () => {
 		]);
 	});
 
+	describe("case_sensitive on conditions", () => {
+		const caseRules: FlagshipRule[] = [
+			{
+				conditions: [
+					{
+						attribute: "plan",
+						case_sensitive: false,
+						operator: "equals",
+						value: "Pro",
+					},
+					{
+						clauses: [
+							{
+								attribute: "country",
+								case_sensitive: true,
+								operator: "in",
+								value: ["NZ", "AU"],
+							},
+							{
+								attribute: "region",
+								case_sensitive: false,
+								operator: "starts_with",
+								value: "Oce",
+							},
+						],
+						logical_operator: "OR",
+					},
+					{ attribute: "tier", operator: "equals", value: "gold" },
+				],
+				priority: 1,
+				serve_variation: "on",
+			},
+		];
+
+		test("keeps the field on untouched rules", ({ expect }) => {
+			const drafts = ruleDraftsFrom(caseRules, variationIdByName);
+			expect(ruleDraftsToRules(drafts, variationNameById)).toEqual(caseRules);
+		});
+
+		test("keeps the field on every condition when a rule is rebuilt", ({
+			expect,
+		}) => {
+			const draft = first(ruleDraftsFrom(caseRules, variationIdByName));
+			const edited = {
+				...draft,
+				conditions: draft.conditions.map((condition, index) =>
+					index === 0
+						? { ...condition, value: "Enterprise", valueEdited: true }
+						: condition
+				),
+			};
+			const rebuilt = first(ruleDraftsToRules([edited], variationNameById));
+			expect(rebuilt.conditions).toEqual([
+				{
+					clauses: [
+						{
+							attribute: "plan",
+							case_sensitive: false,
+							operator: "equals",
+							value: "Enterprise",
+						},
+						{
+							clauses: [
+								{
+									attribute: "country",
+									case_sensitive: true,
+									operator: "in",
+									value: ["NZ", "AU"],
+								},
+								{
+									attribute: "region",
+									case_sensitive: false,
+									operator: "starts_with",
+									value: "Oce",
+								},
+							],
+							logical_operator: "OR",
+						},
+						{ attribute: "tier", operator: "equals", value: "gold" },
+					],
+					logical_operator: "AND",
+				},
+			]);
+		});
+
+		test("does not add the field to conditions that never had it", ({
+			expect,
+		}) => {
+			const drafts = ruleDraftsFrom(rules, variationIdByName);
+			expect(
+				JSON.stringify(ruleDraftsToRules(drafts, variationNameById))
+			).not.toContain("case_sensitive");
+		});
+
+		test("treats a change to case_sensitive as a rule change", ({ expect }) => {
+			const insensitive: FlagshipRule[] = [
+				{
+					...first(rules),
+					conditions: [
+						{
+							attribute: "plan",
+							case_sensitive: false,
+							operator: "equals",
+							value: "pro",
+						},
+					],
+				},
+			];
+			const sensitive: FlagshipRule[] = [
+				{
+					...first(rules),
+					conditions: [{ attribute: "plan", operator: "equals", value: "pro" }],
+				},
+			];
+			const explicitTrue: FlagshipRule[] = [
+				{
+					...first(rules),
+					conditions: [
+						{
+							attribute: "plan",
+							case_sensitive: true,
+							operator: "equals",
+							value: "pro",
+						},
+					],
+				},
+			];
+			expect(canonicalRules(sensitive)).not.toBe(canonicalRules(insensitive));
+			expect(canonicalRules(sensitive)).toBe(canonicalRules(explicitTrue));
+		});
+
+		test("canonical form ignores key order and looks inside groups", ({
+			expect,
+		}) => {
+			const grouped = (key: "a" | "b"): FlagshipRule[] => [
+				{
+					conditions: [
+						{
+							clauses: [
+								key === "a"
+									? {
+											attribute: "x",
+											case_sensitive: false,
+											operator: "equals",
+											value: "v",
+										}
+									: {
+											value: "v",
+											operator: "equals",
+											case_sensitive: false,
+											attribute: "x",
+										},
+							],
+							logical_operator: "OR",
+						},
+					],
+					priority: 1,
+					serve_variation: "on",
+				},
+			];
+			expect(canonicalRules(grouped("a"))).toBe(canonicalRules(grouped("b")));
+			expect(canonicalRules(grouped("a"))).not.toBe(
+				canonicalRules([
+					{
+						...first(grouped("a")),
+						conditions: [
+							{
+								clauses: [{ attribute: "x", operator: "equals", value: "v" }],
+								logical_operator: "OR",
+							},
+						],
+					},
+				])
+			);
+		});
+	});
+
 	test("keeps group boundaries when removing a condition", ({ expect }) => {
 		const condition = first(
 			first(ruleDraftsFrom(rules, variationIdByName)).conditions

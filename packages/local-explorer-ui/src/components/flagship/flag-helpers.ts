@@ -38,6 +38,8 @@ export const FLAGSHIP_OPERATOR_LABELS: Record<FlagshipOperator, string> = {
 
 export interface RuleConditionDraft {
 	attribute: string;
+	/** Carried through untouched; the editor has no control for it. */
+	caseSensitive?: boolean;
 	id: string;
 	joinOperator: "AND" | "OR";
 	operator: FlagshipOperator;
@@ -99,6 +101,10 @@ function draftCondition(
 ): RuleConditionDraft {
 	return {
 		attribute: condition.attribute,
+		caseSensitive:
+			typeof condition.case_sensitive === "boolean"
+				? condition.case_sensitive
+				: undefined,
 		id: crypto.randomUUID(),
 		joinOperator,
 		operator: condition.operator,
@@ -205,6 +211,9 @@ function baseCondition(condition: RuleConditionDraft): FlagshipBaseCondition {
 	}
 	return {
 		attribute: condition.attribute.trim(),
+		...(typeof condition.caseSensitive === "boolean"
+			? { case_sensitive: condition.caseSensitive }
+			: {}),
 		operator: condition.operator,
 		value,
 	};
@@ -276,12 +285,28 @@ function comparableConditions(conditions: RuleConditionDraft[]): unknown {
 	);
 }
 
+/** `true` is the default, so it must not distinguish a condition. */
+function canonicalCondition(condition: FlagshipCondition): unknown {
+	if (isLogicalCondition(condition)) {
+		return {
+			clauses: condition.clauses.map(canonicalCondition),
+			logical_operator: condition.logical_operator,
+		};
+	}
+	return {
+		attribute: condition.attribute,
+		...(condition.case_sensitive === false ? { case_sensitive: false } : {}),
+		operator: condition.operator,
+		value: condition.value,
+	};
+}
+
 export function canonicalRules(rules: FlagshipRule[] = []): string {
 	return JSON.stringify(
 		[...rules]
 			.sort((a, b) => a.priority - b.priority)
 			.map((rule, index) => ({
-				conditions: rule.conditions,
+				conditions: rule.conditions.map(canonicalCondition),
 				priority: index + 1,
 				rollout:
 					rule.rollout === undefined

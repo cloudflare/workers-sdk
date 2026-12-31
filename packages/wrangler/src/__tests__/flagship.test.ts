@@ -2000,6 +2000,110 @@ describe("flagship", () => {
 			).rejects.toThrow(/Unexpected field "bogus"/);
 		});
 
+		for (const caseSensitive of [true, false]) {
+			it(`accepts case_sensitive: ${caseSensitive} on conditions in --rule-json`, async ({
+				expect,
+			}) => {
+				const body = captureBody("post", "apps/app-1/flags", { key: "f" });
+				const conditions = [
+					{
+						attribute: "plan",
+						operator: "equals",
+						value: "Pro",
+						case_sensitive: caseSensitive,
+					},
+					{
+						logical_operator: "OR",
+						clauses: [
+							{
+								attribute: "country",
+								operator: "in",
+								value: ["US"],
+								case_sensitive: caseSensitive,
+							},
+							{ attribute: "email", operator: "ends_with", value: ".com" },
+						],
+					},
+				];
+				await runWrangler(
+					`flagship flags create app-1 f -V on=true -V off=false --default off --rule-json '${JSON.stringify({ serve_variation: "on", conditions })}'`
+				);
+				await expect(body).resolves.toMatchObject({
+					rules: [{ priority: 1, serve_variation: "on", conditions }],
+				});
+			});
+		}
+
+		it("accepts case_sensitive: false on a condition in --add-rule-json", async ({
+			expect,
+		}) => {
+			mockGet("apps/app-1/flags/new-ui", {
+				key: "new-ui",
+				enabled: true,
+				default_variation: "off",
+				variations: { on: true, off: false },
+				rules: [],
+			});
+			const body = captureBody("put", "apps/app-1/flags/new-ui", {
+				key: "new-ui",
+			});
+			await runWrangler(
+				`flagship flags update app-1 new-ui --add-rule-json '{"serve_variation":"on","conditions":[{"attribute":"plan","operator":"equals","value":"Pro","case_sensitive":false}]}'`
+			);
+			await expect(body).resolves.toMatchObject({
+				rules: [
+					{
+						priority: 1,
+						serve_variation: "on",
+						conditions: [
+							{
+								attribute: "plan",
+								operator: "equals",
+								value: "Pro",
+								case_sensitive: false,
+							},
+						],
+					},
+				],
+			});
+		});
+
+		for (const value of ['"false"', "0", "1", "null", "{}", "[]"]) {
+			it(`rejects a non-boolean condition case_sensitive (${value}) in --rule-json`, async ({
+				expect,
+			}) => {
+				await expect(
+					runWrangler(
+						`flagship flags create app-1 f -V on=true -V off=false --default off --rule-json '{"serve_variation":"on","conditions":[{"attribute":"plan","operator":"equals","value":"Pro","case_sensitive":${value}}]}'`
+					)
+				).rejects.toThrow(
+					/Expected condition "case_sensitive" to be a boolean/
+				);
+				await expect(
+					runWrangler(
+						`flagship flags create app-1 f -V on=true -V off=false --default off --rule-json '{"serve_variation":"on","conditions":[{"logical_operator":"AND","clauses":[{"attribute":"plan","operator":"equals","value":"Pro","case_sensitive":${value}}]}]}'`
+					)
+				).rejects.toThrow(
+					/Expected condition "case_sensitive" to be a boolean/
+				);
+			});
+		}
+
+		it("rejects case_sensitive on a rule or a logical group in --rule-json", async ({
+			expect,
+		}) => {
+			await expect(
+				runWrangler(
+					`flagship flags create app-1 f -V on=true -V off=false --default off --rule-json '{"serve_variation":"on","case_sensitive":false,"conditions":[]}'`
+				)
+			).rejects.toThrow(/Unexpected field "case_sensitive"/);
+			await expect(
+				runWrangler(
+					`flagship flags create app-1 f -V on=true -V off=false --default off --rule-json '{"serve_variation":"on","conditions":[{"logical_operator":"AND","case_sensitive":false,"clauses":[{"attribute":"plan","operator":"equals","value":"Pro"}]}]}'`
+				)
+			).rejects.toThrow(/Unexpected field "case_sensitive"/);
+		});
+
 		it("rejects a --rule-json condition mixing logical and base fields", async ({
 			expect,
 		}) => {
@@ -2458,6 +2562,350 @@ describe("flagship", () => {
 			});
 		});
 
+		describe("case_sensitive", () => {
+			const insensitiveRule = {
+				priority: 1,
+				serve_variation: "on",
+				conditions: [
+					{
+						attribute: "plan",
+						operator: "equals",
+						value: "Pro",
+						case_sensitive: false,
+					},
+				],
+			};
+			const nestedInsensitiveRule = {
+				priority: 2,
+				serve_variation: "off",
+				conditions: [
+					{
+						logical_operator: "OR",
+						clauses: [
+							{
+								attribute: "country",
+								operator: "in",
+								value: ["US", "CA"],
+								case_sensitive: false,
+							},
+							{
+								attribute: "email",
+								operator: "ends_with",
+								value: "@Example.com",
+								case_sensitive: true,
+							},
+							{ attribute: "tier", operator: "equals", value: "Gold" },
+						],
+					},
+				],
+			};
+			const plainRule = { priority: 1, serve_variation: "off", conditions: [] };
+			const flagWithRules = (rules: unknown[], enabled = true) => ({
+				key: "new-ui",
+				enabled,
+				default_variation: "off",
+				variations: { on: true, off: false },
+				rules,
+			});
+			function captureUpdate() {
+				return captureBody("put", "apps/app-1/flags/new-ui", {
+					key: "new-ui",
+				}) as Promise<{ rules: Array<Record<string, unknown>> }>;
+			}
+			// Runs a command and returns only the output it produced, without the
+			// banner.
+			async function outputOf(command: string): Promise<string> {
+				const before = std.out.length;
+				await runWrangler(command);
+				return std.out.slice(before).replace(/^[\s\S]*?─+\n/, "");
+			}
+
+			it("keeps case_sensitive on untouched rules when appending a rule", async ({
+				expect,
+			}) => {
+				mockGet("apps/app-1/flags/new-ui", flagWithRules([insensitiveRule]));
+				const body = captureUpdate();
+				await runWrangler(
+					`flagship flags update app-1 new-ui --add-rule "serve=off; when=plan equals free"`
+				);
+				const sent = await body;
+				expect(sent.rules).toHaveLength(2);
+				expect(sent.rules[0]).toEqual(insensitiveRule);
+				expect(JSON.stringify(sent.rules[1])).not.toContain("case_sensitive");
+			});
+
+			it("keeps condition case_sensitive when updating other parts of the rule", async ({
+				expect,
+			}) => {
+				mockGet("apps/app-1/flags/new-ui", flagWithRules([insensitiveRule]));
+				const body = captureUpdate();
+				await runWrangler(
+					"flagship flags rules update app-1 new-ui --priority 1 --serve off --rollout 25%"
+				);
+				await expect(body).resolves.toMatchObject({
+					rules: [
+						{
+							priority: 1,
+							serve_variation: "off",
+							rollout: { percentage: 25 },
+							conditions: insensitiveRule.conditions,
+						},
+					],
+				});
+			});
+
+			it("replaces the conditions, and their case_sensitive, with --when", async ({
+				expect,
+			}) => {
+				mockGet("apps/app-1/flags/new-ui", flagWithRules([insensitiveRule]));
+				const body = captureUpdate();
+				await runWrangler(
+					`flagship flags rules update app-1 new-ui --priority 1 --when "plan equals team"`
+				);
+				const { rules } = await body;
+				expect(rules[0].conditions).toEqual([
+					{ attribute: "plan", operator: "equals", value: "team" },
+				]);
+			});
+
+			it("keeps case_sensitive when deleting another rule", async ({
+				expect,
+			}) => {
+				mockGet(
+					"apps/app-1/flags/new-ui",
+					flagWithRules([insensitiveRule, { ...plainRule, priority: 2 }])
+				);
+				const body = captureUpdate();
+				await runWrangler(
+					"flagship flags rules delete app-1 new-ui --priority 2"
+				);
+				expect((await body).rules).toEqual([insensitiveRule]);
+			});
+
+			it("keeps case_sensitive on a rule that is renumbered after a delete", async ({
+				expect,
+			}) => {
+				mockGet(
+					"apps/app-1/flags/new-ui",
+					flagWithRules([plainRule, { ...insensitiveRule, priority: 2 }])
+				);
+				const body = captureUpdate();
+				await runWrangler(
+					"flagship flags rules delete app-1 new-ui --priority 1"
+				);
+				expect((await body).rules).toEqual([
+					{ ...insensitiveRule, priority: 1 },
+				]);
+			});
+
+			it("keeps case_sensitive when reordering rules", async ({ expect }) => {
+				mockGet(
+					"apps/app-1/flags/new-ui",
+					flagWithRules([insensitiveRule, { ...plainRule, priority: 2 }])
+				);
+				const body = captureUpdate();
+				await runWrangler(
+					"flagship flags rules reorder app-1 new-ui --order 2,1"
+				);
+				expect((await body).rules).toEqual([
+					{ ...plainRule, priority: 1 },
+					{ ...insensitiveRule, priority: 2 },
+				]);
+			});
+
+			describe("rollout", () => {
+				const percentageRule = {
+					priority: 2,
+					serve_variation: "on",
+					conditions: [],
+					rollout: { percentage: 25, attribute: "user_id" },
+				};
+
+				it("keeps case_sensitive when appending a rollout", async ({
+					expect,
+				}) => {
+					mockGet("apps/app-1/flags/new-ui", flagWithRules([insensitiveRule]));
+					const body = captureUpdate();
+					await runWrangler(
+						"flagship flags rollout app-1 new-ui --to on --percentage 25"
+					);
+					const { rules } = await body;
+					expect(rules).toHaveLength(2);
+					expect(rules[0]).toEqual(insensitiveRule);
+				});
+
+				it("keeps case_sensitive when updating a percentage rule in place", async ({
+					expect,
+				}) => {
+					mockGet(
+						"apps/app-1/flags/new-ui",
+						flagWithRules([insensitiveRule, percentageRule])
+					);
+					const body = captureUpdate();
+					await runWrangler(
+						"flagship flags rollout app-1 new-ui --to on --percentage 50"
+					);
+					expect((await body).rules).toEqual([
+						insensitiveRule,
+						{
+							...percentageRule,
+							rollout: { percentage: 50, attribute: "user_id" },
+						},
+					]);
+				});
+
+				it("keeps case_sensitive on remaining rules when removing the rollout", async ({
+					expect,
+				}) => {
+					mockGet(
+						"apps/app-1/flags/new-ui",
+						flagWithRules([insensitiveRule, percentageRule])
+					);
+					const body = captureUpdate();
+					await runWrangler(
+						"flagship flags rollout app-1 new-ui --to on --percentage 0"
+					);
+					expect((await body).rules).toEqual([insensitiveRule]);
+				});
+			});
+
+			it("keeps case_sensitive on targeting rules when splitting", async ({
+				expect,
+			}) => {
+				mockGet("apps/app-1/flags/new-ui", flagWithRules([insensitiveRule]));
+				const body = captureUpdate();
+				await runWrangler(
+					"flagship flags split app-1 new-ui --by user_id -w on=50 -w off=50"
+				);
+				const { rules } = await body;
+				expect(rules).toHaveLength(3);
+				expect(rules[0]).toEqual(insensitiveRule);
+			});
+
+			for (const [name, command, enabled] of [
+				["enable", "flagship flags enable app-1 new-ui", false],
+				["disable", "flagship flags disable app-1 new-ui", true],
+				["set", "flagship flags set app-1 new-ui --variation=on", true],
+			] as const) {
+				it(`keeps rules unchanged on ${name}`, async ({ expect }) => {
+					const rules = [insensitiveRule, nestedInsensitiveRule];
+					mockGet("apps/app-1/flags/new-ui", flagWithRules(rules, enabled));
+					const body = captureUpdate();
+					await runWrangler(command);
+					expect((await body).rules).toEqual(rules);
+				});
+			}
+
+			it("marks case-insensitive conditions in flags get", async ({
+				expect,
+			}) => {
+				mockGet("apps/app-1/flags/new-ui", flagWithRules([insensitiveRule]));
+				const output = await outputOf("flagship flags get app-1 new-ui");
+				const lines = output.split("\n");
+				expect(lines).toContain(
+					'    1. serve "on" when plan equals "Pro" (case-insensitive)'
+				);
+			});
+
+			it("marks only the case-insensitive conditions in nested groups", async ({
+				expect,
+			}) => {
+				const nested = flagWithRules([
+					{ ...nestedInsensitiveRule, priority: 1 },
+				]);
+				mockGet("apps/app-1/flags/new-ui", nested);
+				const list = await outputOf("flagship flags rules list app-1 new-ui");
+				expect(list).toContain(
+					'(country in ["US","CA"] (case-insensitive) OR email ends_with "@Example.com" OR tier equals "Gold")'
+				);
+				expect(list.match(/case-insensitive/g)).toHaveLength(1);
+				mockGet("apps/app-1/flags/new-ui", nested);
+				const get = await outputOf("flagship flags get app-1 new-ui");
+				expect(get.match(/case-insensitive/g)).toHaveLength(1);
+			});
+
+			it("marks case-insensitive conditions in rules list", async ({
+				expect,
+			}) => {
+				mockGet(
+					"apps/app-1/flags/new-ui",
+					flagWithRules([insensitiveRule, { ...plainRule, priority: 2 }])
+				);
+				const output = await outputOf("flagship flags rules list app-1 new-ui");
+				expect(output).toContain('plan equals "Pro" (case-insensitive)');
+				expect(output.match(/case-insensitive/g)).toHaveLength(1);
+			});
+
+			it("includes case_sensitive in rules list --json", async ({ expect }) => {
+				mockGet("apps/app-1/flags/new-ui", flagWithRules([insensitiveRule]));
+				const output = await outputOf(
+					"flagship flags rules list app-1 new-ui --json"
+				);
+				expect(JSON.parse(output)).toEqual([insensitiveRule]);
+			});
+
+			describe("when absent or true", () => {
+				const absent = {
+					...insensitiveRule,
+					conditions: [{ attribute: "plan", operator: "equals", value: "Pro" }],
+				};
+				const explicitTrue = {
+					...absent,
+					conditions: [
+						{
+							attribute: "plan",
+							operator: "equals",
+							value: "Pro",
+							case_sensitive: true,
+						},
+					],
+				};
+
+				it("renders flags get the same as a rule without the field", async ({
+					expect,
+				}) => {
+					mockGet("apps/app-1/flags/new-ui", flagWithRules([absent]));
+					const withoutField = await outputOf(
+						"flagship flags get app-1 new-ui"
+					);
+					mockGet("apps/app-1/flags/new-ui", flagWithRules([explicitTrue]));
+					const withTrue = await outputOf("flagship flags get app-1 new-ui");
+					expect(withTrue).toEqual(withoutField);
+					expect(withoutField).toMatchInlineSnapshot(`
+						"🚩 new-ui  [boolean]  ● enabled
+
+						  VARIATIONS
+						    on   true
+						    off  false  default
+
+						  RULES
+						    1. serve "on" when plan equals "Pro""
+					`);
+				});
+
+				it("renders rules list the same as a rule without the field", async ({
+					expect,
+				}) => {
+					mockGet("apps/app-1/flags/new-ui", flagWithRules([absent]));
+					const withoutField = await outputOf(
+						"flagship flags rules list app-1 new-ui"
+					);
+					mockGet("apps/app-1/flags/new-ui", flagWithRules([explicitTrue]));
+					const withTrue = await outputOf(
+						"flagship flags rules list app-1 new-ui"
+					);
+					expect(withTrue).toEqual(withoutField);
+					expect(withoutField).toMatchInlineSnapshot(`
+						"┌─┬─┬─┬─┐
+						│ priority │ serve │ rollout │ when │
+						├─┼─┼─┼─┤
+						│ 1 │ on │ │ plan equals "Pro" │
+						└─┴─┴─┴─┘"
+					`);
+				});
+			});
+		});
+
 		it("deletes one rule by priority", async ({ expect }) => {
 			mockGet("apps/app-1/flags/new-ui", {
 				key: "new-ui",
@@ -2700,6 +3148,32 @@ describe("flagship", () => {
 				}),
 			]);
 			expect(std.out).toContain("Pulled 1 flag from app-1");
+		});
+
+		it("keeps case_sensitive on pulled rules", async ({ expect }) => {
+			const rules = [
+				{
+					priority: 1,
+					conditions: [
+						{
+							attribute: "plan",
+							operator: "equals",
+							value: "Pro",
+							case_sensitive: false,
+						},
+					],
+					serve_variation: "on",
+				},
+			];
+			mockGet("apps/app-1/flags", [{ ...REMOTE_FLAG, rules }], {
+				count: 1,
+				cursor: null,
+			});
+
+			await runWrangler("flagship flags pull app-1");
+
+			const { flags } = await readLocalState();
+			expect(flags[0].rules).toEqual(rules);
 		});
 
 		it("leaves local-only flags untouched and reports them", async ({
