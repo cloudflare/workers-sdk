@@ -116,6 +116,7 @@ export function getAssetsConfig(
 				}),
 				redirectsFile,
 				logger,
+				mode: "workers-static-assets",
 			}).redirects
 		);
 

@@ -184,6 +184,7 @@ export const ASSETS_PLUGIN: Plugin = {
 					redirects,
 					redirectsFile,
 					logger: assetParserLogger,
+					mode: "workers-static-assets",
 				}).redirects
 			);
 		}

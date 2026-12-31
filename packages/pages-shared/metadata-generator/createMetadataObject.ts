@@ -38,7 +38,7 @@ export function createMetadataObject({
 	logger?: Logger;
 }): Metadata {
 	return {
-		...constructRedirects({ redirects, redirectsFile, logger }),
+		...constructRedirects({ redirects, redirectsFile, logger, mode: "pages" }),
 		...constructHeaders({ headers, headersFile, logger, mode: "pages" }),
 		...constructWebAnalytics({ webAnalyticsToken, logger }),
 		deploymentId,

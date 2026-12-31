@@ -18,10 +18,12 @@ export function constructRedirects({
 	redirects,
 	redirectsFile,
 	logger,
+	mode,
 }: {
 	redirects?: ParsedRedirects;
 	redirectsFile?: string;
 	logger: Logger;
+	mode: "pages" | "workers-static-assets";
 }): Pick<AssetConfig, "redirects"> {
 	if (!redirects) {
 		return {};
@@ -89,7 +91,10 @@ export function constructRedirects({
 		redirects: {
 			version: REDIRECTS_VERSION,
 			staticRules: staticRedirects,
-			rules: dynamicRedirects,
+			rules:
+				mode === "workers-static-assets"
+					? orderRulesForAssetWorker(dynamicRedirects)
+					: dynamicRedirects,
 		},
 	};
 }
@@ -98,9 +103,9 @@ export function constructRedirects({
  * Match the Workers deploy pipeline's Go JSON encoding, which sorts path keys
  * by UTF-8 bytes before the asset worker reads the rules in key order.
  */
-function orderHeaderRulesForAssetWorker(
-	rules: MetadataHeaders
-): MetadataHeaders {
+function orderRulesForAssetWorker<T>(
+	rules: Record<string, T>
+): Record<string, T> {
 	return Object.fromEntries(
 		Object.entries(rules).sort(([left], [right]) =>
 			Buffer.compare(Buffer.from(left), Buffer.from(right))
@@ -192,7 +197,7 @@ export function constructHeaders({
 			version: HEADERS_VERSION,
 			rules:
 				mode === "workers-static-assets"
-					? orderHeaderRulesForAssetWorker(rules)
+					? orderRulesForAssetWorker(rules)
 					: rules,
 		},
 	};
