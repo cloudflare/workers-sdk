@@ -4,6 +4,7 @@ import { brandColor, dim } from "@cloudflare/cli-shared-helpers/colors";
 import { installPackages } from "@cloudflare/cli-shared-helpers/packages";
 import {
 	mergeObjectProperties,
+	parseFile,
 	transformFile,
 } from "@cloudflare/shared-ast-primitives";
 import { parseJSONC } from "@cloudflare/workers-utils";
@@ -13,12 +14,15 @@ import dedent from "ts-dedent";
 import { AutoConfigFrameworkConfigurationError } from "../errors";
 import { createFollowUp } from "../follow-ups";
 import { Framework } from "./framework-class";
+import { configureStaticSite } from "./static";
 import { getStaticPropertyName } from "./utils/vite-config";
 import { installCloudflareVitePlugin } from "./utils/vite-plugin";
 import { CF_VITE_PLUGIN_VERSION_RANGE } from "./utils/vite-plugin-version";
 import type {
 	ConfigurationOptions,
 	ConfigurationResults,
+	StaticSite,
+	StaticSiteDetectionOptions,
 } from "./framework-class";
 
 const updateNuxtConfig = (projectPath: string) => {
@@ -86,6 +90,97 @@ function findNuxtConfigFile(projectPath: string): string {
 		"Could not find a Nuxt config file (nuxt.config.ts, nuxt.config.mts, nuxt.config.js or nuxt.config.mjs)",
 		{ telemetryMessage: "autoconfig nuxt config file not found" }
 	);
+}
+
+/**
+ * Finds the folders whose server routes, middleware and plugins Nuxt runs on its server.
+ *
+ * @param projectPath The path of the project
+ * @returns The folders the project has, relative to it
+ */
+function findServerDirectories(projectPath: string): string[] {
+	return [
+		"server/api",
+		"server/routes",
+		"server/middleware",
+		"server/plugins",
+	].filter((directory) => existsSync(path.join(projectPath, directory)));
+}
+
+/**
+ * Checks whether a Wrangler `main` is the project's own Worker, rather than the Nitro server build
+ * that Nuxt's Wrangler setup points it at, which cf replaces.
+ *
+ * @param projectPath The path of the project
+ * @param main The Wrangler `main`
+ * @param configDirectory The folder of the Wrangler config, which `main` is relative to
+ * @returns Whether `main` is a Worker of the project's own
+ */
+function isCustomEntrypoint(
+	projectPath: string,
+	main: string,
+	configDirectory = projectPath
+): boolean {
+	return (
+		path.resolve(configDirectory, main) !==
+		path.resolve(projectPath, ".output/server/index.mjs")
+	);
+}
+
+/**
+ * Checks whether the object passed to `defineNuxtConfig()` sets a literal `ssr: false`, in which
+ * case Nuxt builds a single-page app and no server.
+ *
+ * @param config The object passed to `defineNuxtConfig()`
+ * @returns Whether the config sets `ssr: false`
+ */
+function disablesSsr(
+	config: recast.types.namedTypes.ObjectExpression
+): boolean {
+	return config.properties.some(
+		(prop) =>
+			prop.type === "ObjectProperty" &&
+			getStaticPropertyName(prop) === "ssr" &&
+			prop.value.type === "BooleanLiteral" &&
+			prop.value.value === false
+	);
+}
+
+/**
+ * Reads, without running it, the object that the project's Nuxt config passes to
+ * `defineNuxtConfig()`.
+ *
+ * @param projectPath The path of the project
+ * @returns The object, or `undefined` if the config can't be found or parsed, or doesn't pass an
+ * object literal
+ */
+function readNuxtConfig(
+	projectPath: string
+): recast.types.namedTypes.ObjectExpression | undefined {
+	let program: ReturnType<typeof parseFile> = null;
+	try {
+		program = parseFile(findNuxtConfigFile(projectPath));
+	} catch {}
+	// Setup reports a config it can't find or parse
+	if (program === null) {
+		return undefined;
+	}
+
+	let config: recast.types.namedTypes.ObjectExpression | undefined;
+	recast.visit(program, {
+		visitCallExpression(n) {
+			const callee = n.node.callee as recast.types.namedTypes.Identifier;
+			if (callee.name !== "defineNuxtConfig") {
+				return this.traverse(n);
+			}
+
+			const argument = n.node.arguments[0];
+			config = argument?.type === "ObjectExpression" ? argument : undefined;
+			// A `defineNuxtConfig()` call inside the config, such as in a spread or a condition, isn't the config
+			return false;
+		},
+	});
+	return config;
 }
 
 /**
@@ -209,16 +304,7 @@ function renderNuxtConfigForCf(
 		return null;
 	}
 
-	return {
-		code,
-		ssrDisabled: config.properties.some(
-			(prop) =>
-				prop.type === "ObjectProperty" &&
-				getStaticPropertyName(prop) === "ssr" &&
-				prop.value.type === "BooleanLiteral" &&
-				prop.value.value === false
-		),
-	};
+	return { code, ssrDisabled: disablesSsr(config) };
 }
 
 /**
@@ -254,6 +340,46 @@ function removeServerTsconfigReference(projectPath: string): void {
 }
 
 export class Nuxt extends Framework {
+	override findStaticSite(
+		projectPath: string,
+		options?: StaticSiteDetectionOptions
+	): StaticSite | undefined {
+		// Only cf sets up a static Nuxt site. Server routes, middleware and plugins, and a Worker of
+		// the project's own, need a server.
+		if (
+			options?.target !== "cf" ||
+			findServerDirectories(projectPath).length > 0 ||
+			(options.wranglerMain !== undefined &&
+				isCustomEntrypoint(projectPath, options.wranglerMain))
+		) {
+			return undefined;
+		}
+		const config = readNuxtConfig(projectPath);
+		if (!config || !disablesSsr(config)) {
+			return undefined;
+		}
+		// Without SSR, `nuxt build` writes no index.html. `nuxt generate` writes one to Nitro's public
+		// folder. It also tries to link `dist` to that folder, but leaves a real `dist` folder alone.
+		return { outputDir: ".output/public", buildCommand: "nuxt generate" };
+	}
+
+	override configureStaticSite(
+		options: ConfigurationOptions
+	): ConfigurationResults {
+		const results = configureStaticSite(options);
+		return {
+			...results,
+			// The site has no server code, so this drops a Wrangler `main` that pointed at Nitro's server
+			entrypoint: null,
+			// `cf deploy <directory>` reads this from cloudflare.config.ts, so deep links load the app
+			assets: {
+				...results.assets,
+				notFoundHandling: "single-page-application",
+			},
+			optionalCloudflareConfig: false,
+		};
+	}
+
 	async configure({
 		dryRun,
 		projectPath,
@@ -263,12 +389,7 @@ export class Nuxt extends Framework {
 		wranglerConfig,
 	}: ConfigurationOptions): Promise<ConfigurationResults> {
 		if (target === "cf") {
-			const serverDirectories = [
-				"server/api",
-				"server/routes",
-				"server/middleware",
-				"server/plugins",
-			].filter((directory) => existsSync(path.join(projectPath, directory)));
+			const serverDirectories = findServerDirectories(projectPath);
 			// Nuxt's Vite server builder has no server runtime, so these would stop running after deploy
 			if (serverDirectories.length > 0) {
 				throw new AutoConfigFrameworkConfigurationError(
@@ -307,12 +428,13 @@ export class Nuxt extends Framework {
 			// project's own Worker, which only its author can adapt
 			const customEntrypoint =
 				wranglerConfig?.main !== undefined &&
-				path.resolve(
+				isCustomEntrypoint(
+					projectPath,
+					wranglerConfig.main,
 					wranglerConfig.configPath
 						? path.dirname(wranglerConfig.configPath)
-						: projectPath,
-					wranglerConfig.main
-				) !== path.resolve(projectPath, ".output/server/index.mjs")
+						: projectPath
+				)
 					? wranglerConfig.main
 					: undefined;
 			if (nuxtConfig.ssrDisabled) {

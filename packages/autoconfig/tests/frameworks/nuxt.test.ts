@@ -35,6 +35,22 @@ function configureForCf(main?: string) {
 	});
 }
 
+/**
+ * Finds the static site of the project in the current directory.
+ *
+ * @param target The configuration target
+ * @param wranglerMain The `main` of the project's Wrangler config, if it has one
+ * @returns The static site, if the project builds one
+ */
+function findStaticSite(target: "cf" | "wrangler", wranglerMain?: string) {
+	return new Nuxt({ id: "nuxt", name: "Nuxt" }).findStaticSite(process.cwd(), {
+		target,
+		packageJson: undefined,
+		configured: false,
+		wranglerMain,
+	});
+}
+
 describe("Nuxt", () => {
 	runInTempDir();
 
@@ -178,6 +194,76 @@ describe("Nuxt", () => {
 					sourcePath: "main",
 				}),
 			]);
+		}
+	);
+
+	it.for([undefined, "./.output/server/index.mjs"])(
+		"deploys an app that sets ssr: false as a static single-page app on cf (Wrangler main: %s)",
+		async (wranglerMain, { expect }) => {
+			await seed({
+				"nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
+			});
+
+			expect(findStaticSite("cf", wranglerMain)).toEqual({
+				outputDir: ".output/public",
+				buildCommand: "nuxt generate",
+			});
+			expect(
+				new Nuxt({ id: "nuxt", name: "Nuxt" }).configureStaticSite({
+					target: "cf",
+					projectPath: process.cwd(),
+					outputDir: ".output/public",
+					buildCommand: "nuxt generate",
+					workerName: "my-nuxt-app",
+					dryRun: false,
+					packageManager: NpmPackageManager,
+					isWorkspaceRoot: false,
+					context: createMockContext(),
+				})
+			).toEqual({
+				buildTool: undefined,
+				entrypoint: null,
+				assets: {
+					directory: ".output/public",
+					notFoundHandling: "single-page-application",
+				},
+				optionalCloudflareConfig: false,
+				packageJsonScriptsOverrides: {
+					deploy: "nuxt generate && cf deploy .output/public",
+				},
+			});
+		}
+	);
+
+	it.for<{
+		label: string;
+		target: "cf" | "wrangler";
+		files?: Record<string, string>;
+		wranglerMain?: string;
+	}>([
+		{ label: "on Wrangler", target: "wrangler" },
+		{
+			label: "with server routes",
+			target: "cf",
+			files: {
+				"server/api/hello.ts":
+					"export default defineEventHandler(() => 'hello')",
+			},
+		},
+		{
+			label: "with a custom Worker",
+			target: "cf",
+			wranglerMain: "./worker.ts",
+		},
+	])(
+		"doesn't deploy an app that sets ssr: false as a static site $label",
+		async ({ target, files, wranglerMain }, { expect }) => {
+			await seed({
+				"nuxt.config.ts": "export default defineNuxtConfig({ ssr: false })",
+				...files,
+			});
+
+			expect(findStaticSite(target, wranglerMain)).toBeUndefined();
 		}
 	);
 
