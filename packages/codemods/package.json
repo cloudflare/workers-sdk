@@ -53,7 +53,8 @@
 		"tinyglobby": "catalog:default",
 		"tsdown": "catalog:default",
 		"typescript": "catalog:default",
-		"vitest": "catalog:default"
+		"vitest": "catalog:default",
+		"yaml": "^2.8.3"
 	},
 	"volta": {
 		"extends": "../../package.json"

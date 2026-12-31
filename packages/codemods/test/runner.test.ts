@@ -609,6 +609,198 @@ export default defineWorkersProject({
 		).toBe("file:../vitest-plugin");
 	});
 
+	it("keeps npm aliases and nested overrides", async ({ expect }) => {
+		const cwd = await createProject({
+			"package.json": JSON.stringify({
+				devDependencies: {
+					"@cloudflare/vitest-pool-workers": "npm:3d-vitest-pool@^1.0.0",
+				},
+				overrides: {
+					"@cloudflare/vitest-plugin": "^1.0.0",
+					"@cloudflare/vitest-pool-workers": {
+						".": "^0.16.0",
+						miniflare: "^4.0.0",
+					},
+				},
+			}),
+		});
+
+		await runCodemod("vitest:pool-workers-to-vitest-plugin", {
+			cwd,
+			dryRun: false,
+		});
+
+		expect(
+			JSON.parse(await readFile(path.join(cwd, "package.json"), "utf8"))
+		).toEqual({
+			devDependencies: {
+				"@cloudflare/vitest-plugin": "npm:3d-vitest-pool@^1.0.0",
+			},
+			overrides: {
+				"@cloudflare/vitest-plugin": { ".": "^1.0.0", miniflare: "^4.0.0" },
+			},
+		});
+	});
+
+	it("updates catalogs and overrides and keeps the rest of the workspace file", async ({
+		expect,
+	}) => {
+		const yaml = (name: string, ranges: string[]) =>
+			[
+				"packages: [packages/*]",
+				"x-shared: &shared",
+				`  "${name}": ${ranges[2]}`,
+				"catalogs:",
+				"  shared: *shared",
+				"  same: *shared",
+				"  range:",
+				`    '${name}' : '${ranges[0]}'`,
+				`  flow: { '${name}': ${ranges[1]}, vitest: ^4.1.0 }`,
+				"catalog:",
+				`  "${name}": ${ranges[2]} # Workers tests`,
+				"  vitest: ^4.1.0",
+				"overrides:",
+				`  "${name}": "catalog:"`,
+				`  "app>${name}": ${ranges[2]}`,
+				`  "lib>${name}": $${name}`,
+				"  '@cloudflare/vitest-pool-workers>zod': ^4.0.0",
+				"  'web>@cloudflare/vitest-pool-workers': '-'",
+				'  "@cloudflare/vitest-pool-workers@>=0.16.0 <0.17.0>miniflare": 4.0.0',
+				"patchedDependencies:",
+				"  '@cloudflare/vitest-pool-workers@0.16.0': patches/pool.patch",
+				"",
+			].join("\n");
+		const cwd = await createProject({
+			"pnpm-workspace.yaml": yaml("@cloudflare/vitest-pool-workers", [
+				">=0.16.0 <0.20.0",
+				"~0.18.0",
+				"^0.16.0",
+			]),
+			".yarnrc.yml":
+				'catalog:\n  "@cloudflare/vitest-pool-workers": npm:^0.16.0\n',
+			"package.json": JSON.stringify({
+				workspaces: {
+					catalog: { "@cloudflare/vitest-pool-workers": "^0.16.0" },
+					catalogs: {
+						tests: { "@cloudflare/vitest-pool-workers": "~0.18.0" },
+					},
+				},
+			}),
+		});
+
+		await runCodemod("vitest:pool-workers-to-vitest-plugin", {
+			cwd,
+			dryRun: false,
+		});
+
+		expect(await readFile(path.join(cwd, "pnpm-workspace.yaml"), "utf8")).toBe(
+			yaml("@cloudflare/vitest-plugin", ["^1.0.0", "^1.0.0", "^1.0.0"])
+		);
+		expect(await readFile(path.join(cwd, ".yarnrc.yml"), "utf8")).toBe(
+			'catalog:\n  "@cloudflare/vitest-plugin": npm:^1.0.0\n'
+		);
+		expect(
+			JSON.parse(await readFile(path.join(cwd, "package.json"), "utf8"))
+		).toEqual({
+			workspaces: {
+				catalog: { "@cloudflare/vitest-plugin": "^1.0.0" },
+				catalogs: { tests: { "@cloudflare/vitest-plugin": "^1.0.0" } },
+			},
+		});
+	});
+
+	it("keeps the new package's version in a catalog that already lists it", async ({
+		expect,
+	}) => {
+		const migrated =
+			'  migrated:\n    "@cloudflare/vitest-plugin": ^1.4.0\n    "@cloudflare/vitest-pool-workers": ^0.16.0\n';
+		const cwd = await createProject({
+			"pnpm-workspace.yaml": `catalogs:\n  tests:\n    "@cloudflare/vitest-pool-workers": ^0.16.0\n${migrated}`,
+			"package.json": JSON.stringify({
+				workspaces: {
+					catalog: {
+						"@cloudflare/vitest-plugin": "1.4.0",
+						"@cloudflare/vitest-pool-workers": "^0.16.0",
+					},
+				},
+			}),
+		});
+
+		await runCodemod("vitest:pool-workers-to-vitest-plugin", {
+			cwd,
+			dryRun: false,
+		});
+
+		expect(await readFile(path.join(cwd, "pnpm-workspace.yaml"), "utf8")).toBe(
+			`catalogs:\n  tests:\n    "@cloudflare/vitest-plugin": ^1.0.0\n${migrated}`
+		);
+		expect(
+			JSON.parse(await readFile(path.join(cwd, "package.json"), "utf8"))
+		).toEqual({
+			workspaces: { catalog: { "@cloudflare/vitest-plugin": "1.4.0" } },
+		});
+	});
+
+	it("keeps the old package's version in an override whose new name is already there", async ({
+		expect,
+	}) => {
+		const yaml = (name: string, ranges: string[], overrides: string[]) =>
+			[
+				"catalog: &default",
+				`  "${name}": ${ranges[0]}`,
+				"catalogs:",
+				"  tests:",
+				`    "${name}": ${ranges[1]}`,
+				"  merged:",
+				"    <<: *default",
+				"overrides:",
+				'  "@cloudflare/vitest-plugin": ^1.4.0',
+				`  "@cloudflare/vitest-pool-workers": ${overrides[0]}`,
+				'  "app>@cloudflare/vitest-plugin": ^1.4.0',
+				`  "app>@cloudflare/vitest-pool-workers": ${overrides[1]}`,
+				'  "web>@cloudflare/vitest-plugin": ^1.4.0',
+				`  "web>@cloudflare/vitest-pool-workers": ${overrides[2]}`,
+				"",
+			].join("\n");
+		const cwd = await createProject({
+			"pnpm-workspace.yaml": yaml(
+				"@cloudflare/vitest-pool-workers",
+				["0.10", "|-\n      >=0.16.0\n      <0.17.0"],
+				['"catalog:"', '"catalog: tests"', "catalog:merged"]
+			),
+		});
+
+		await runCodemod("vitest:pool-workers-to-vitest-plugin", {
+			cwd,
+			dryRun: false,
+		});
+
+		expect(await readFile(path.join(cwd, "pnpm-workspace.yaml"), "utf8")).toBe(
+			yaml(
+				"@cloudflare/vitest-plugin",
+				["^1.0.0", "^1.0.0"],
+				['"0.10"', '">=0.16.0\\n<0.17.0"', '"0.10"']
+			)
+		);
+	});
+
+	it("keeps a quoted path in a catalog", async ({ expect }) => {
+		const yaml = (name: string) =>
+			`catalog:\n  "${name}": 'file:../O''Brien/plugin.tgz'\n`;
+		const cwd = await createProject({
+			"pnpm-workspace.yaml": yaml("@cloudflare/vitest-pool-workers"),
+		});
+
+		await runCodemod("vitest:pool-workers-to-vitest-plugin", {
+			cwd,
+			dryRun: false,
+		});
+
+		expect(await readFile(path.join(cwd, "pnpm-workspace.yaml"), "utf8")).toBe(
+			yaml("@cloudflare/vitest-plugin")
+		);
+	});
+
 	it("throws for an unknown codemod", async ({ expect }) => {
 		const cwd = await createProject({});
 		await expect(
