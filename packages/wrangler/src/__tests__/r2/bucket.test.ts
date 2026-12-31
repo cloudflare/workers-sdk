@@ -1001,6 +1001,97 @@ describe("r2", () => {
 					);
 				});
 
+				it("should send no request body when no jurisdiction or token is given", async ({
+					expect,
+				}) => {
+					let requestBody: string | undefined;
+					msw.use(
+						http.post(
+							"*/accounts/some-account-id/r2-catalog/testBucket/enable",
+							async ({ request }) => {
+								requestBody = await request.text();
+								return HttpResponse.json(
+									createFetchResult({
+										id: "test-warehouse-id",
+										name: "test-account-id_testBucket",
+									})
+								);
+							},
+							{ once: true }
+						)
+					);
+					await runWrangler("basin catalog enable testBucket");
+					expect(requestBody).toEqual("");
+				});
+
+				it("should enable a catalog in a jurisdiction and print the catalog URI from the API", async ({
+					expect,
+				}) => {
+					let requestBody: unknown;
+					msw.use(
+						http.post(
+							"*/accounts/some-account-id/r2-catalog/testBucket/enable",
+							async ({ request }) => {
+								requestBody = await request.json();
+								return HttpResponse.json(
+									createFetchResult({
+										id: "test-warehouse-id",
+										name: "test-account-id_testBucket",
+										catalog_uri:
+											"https://fedramp.catalog.cloudflarestorage.com/test-account-id/testBucket",
+									})
+								);
+							},
+							{ once: true }
+						)
+					);
+					await runWrangler(
+						"basin catalog enable testBucket -J fedramp --token some-token"
+					);
+					expect(requestBody).toEqual({
+						jurisdiction: "fedramp",
+						credential: { token: "some-token" },
+					});
+					expect(std.out).toContain(
+						"Catalog URI: 'https://fedramp.catalog.cloudflarestorage.com/test-account-id/testBucket'"
+					);
+				});
+
+				it("should send only the credential when a token is given without a jurisdiction", async ({
+					expect,
+				}) => {
+					let requestBody: unknown;
+					msw.use(
+						http.post(
+							"*/accounts/some-account-id/r2-catalog/testBucket/enable",
+							async ({ request }) => {
+								requestBody = await request.json();
+								return HttpResponse.json(
+									createFetchResult({
+										id: "test-warehouse-id",
+										name: "test-account-id_testBucket",
+									})
+								);
+							},
+							{ once: true }
+						)
+					);
+					await runWrangler(
+						"basin catalog enable testBucket --token some-token"
+					);
+					expect(requestBody).toEqual({ credential: { token: "some-token" } });
+				});
+
+				it("should error if a jurisdiction is given without a token", async ({
+					expect,
+				}) => {
+					await expect(
+						runWrangler("basin catalog enable testBucket -J fedramp")
+					).rejects.toThrow();
+					expect(std.err).toContain("Missing dependent arguments");
+					expect(std.err).toContain("jurisdiction -> token");
+				});
+
 				it("should error if no bucket name is given", async () => {
 					await expect(
 						runWrangler("r2 bucket catalog enable")
@@ -1144,6 +1235,42 @@ describe("r2", () => {
 						Catalog URI:  https://catalog.cloudflarestorage.com/test-account-id/test-name
 						Warehouse:    test-account-id_test-name
 						Status:       active"
+					`);
+				});
+
+				it("should show the jurisdiction and the catalog URI from the API", async ({
+					expect,
+				}) => {
+					msw.use(
+						http.get(
+							"*/accounts/some-account-id/r2-catalog/test-bucket",
+							async () => {
+								return HttpResponse.json(
+									createFetchResult({
+										id: "test-id",
+										name: "test-account-id_test-bucket",
+										bucket: "test-bucket",
+										status: "active",
+										jurisdiction: "fedramp",
+										catalog_uri:
+											"https://fedramp.catalog.cloudflarestorage.com/test-account-id/test-bucket",
+									})
+								);
+							},
+							{ once: true }
+						)
+					);
+					await runWrangler("basin catalog get test-bucket");
+					expect(std.out).toMatchInlineSnapshot(`
+						"
+						 ⛅️ wrangler x.x.x
+						──────────────────
+						Getting Basin Catalog status for 'test-bucket'...
+
+						Catalog URI:   https://fedramp.catalog.cloudflarestorage.com/test-account-id/test-bucket
+						Warehouse:     test-account-id_test-bucket
+						Jurisdiction:  fedramp
+						Status:        active"
 					`);
 				});
 
