@@ -5,6 +5,7 @@
 // This registers a dependency on `main`, ensuring integration tests using
 // `SELF` re-run when `main` changes.
 export {
+	createWorker,
 	env,
 	SELF,
 	runInDurableObject,
