@@ -38,7 +38,7 @@ Local dev simulator for Cloudflare Workers, powered by workerd runtime. Main cla
 
 ## TypeScript
 
-- Does NOT extend shared `@cloudflare/workers-tsconfig` — has its own full config
+- The main `tsconfig.json` is standalone; `scripts/tsconfig.json` extends `@cloudflare/workers-tsconfig`
 - Uses `experimentalDecorators`
 - Path aliases: `miniflare:shared`, `miniflare:zod`
 - `declaration: true` (emits .d.ts)

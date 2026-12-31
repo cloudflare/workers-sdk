@@ -121,20 +121,15 @@ export class Astro extends Framework {
 				// Before version 6 Astro required a wrangler config file
 				return {
 					buildTool: "wrangler",
-					workerConfig: {
-						entrypoint: `${outputDir}/_worker.js/index.js`,
-						compatibilityFlags: ["global_fetch_strictly_public"],
-						env: {
-							ASSETS: { type: "assets" },
-						},
-					},
-					buildConfig: { assetsDirectory: outputDir },
+					entrypoint: `${outputDir}/_worker.js/index.js`,
+					compatibilityFlags: ["global_fetch_strictly_public"],
+					assets: { directory: outputDir, binding: "ASSETS" },
 				};
 			}
 
 			// From version 6 Astro doesn't need a wrangler config file but generates a redirected config on build
 			return {
-				workerConfig: null,
+				createsWorkerConfig: true,
 			};
 		}
 
@@ -174,8 +169,7 @@ export class Astro extends Framework {
 			// The Cloudflare adapter builds with the Cloudflare Vite plugin
 			buildTool: "vite",
 			// `astro add` owns the Cloudflare configuration.
-			workerConfig: null,
-			createsCloudflareConfig: true,
+			createsWorkerConfig: true,
 		};
 	}
 

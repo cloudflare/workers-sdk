@@ -3003,6 +3003,7 @@ export class Miniflare {
 			// Names include the session, so the ended session's resources can be
 			// removed while the next workerd starts.
 			this.#artifactsController.detachRuntime();
+			this.#maybeInspectorProxyController?.detachRuntime();
 			await runtime.dispose();
 			this.#endContainerSession(containerSession.ended);
 		}
@@ -3032,6 +3033,7 @@ export class Miniflare {
 				// released as it stops. Detach only once the old one is sure to stop:
 				// every other path that stops workerd detaches before it, too.
 				this.#artifactsController.detachRuntime();
+				this.#maybeInspectorProxyController?.detachRuntime();
 				return runtime.updateConfig(
 					configBuffer,
 					runtimeOpts,
@@ -4209,6 +4211,7 @@ export class Miniflare {
 		try {
 			// The Git listeners close only after other cleanup below.
 			this.#artifactsController.detachRuntime();
+			this.#maybeInspectorProxyController?.detachRuntime();
 			runtimeDisposePromise = Promise.resolve(this.#runtime?.dispose());
 		} catch (error) {
 			runtimeDisposePromise = Promise.reject(error);

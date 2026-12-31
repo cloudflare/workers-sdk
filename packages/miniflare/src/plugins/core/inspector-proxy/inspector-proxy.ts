@@ -18,6 +18,7 @@ export class InspectorProxy {
 	#log: Log;
 	#workerName: string;
 	#runtimeWs: WebSocket;
+	#runtimeDetached = false;
 
 	#devtoolsWs?: WebSocket;
 	#devtoolsHaveFileSystemAccess = false;
@@ -27,6 +28,23 @@ export class InspectorProxy {
 		this.#workerName = workerName;
 		this.#runtimeWs = runtimeWs;
 		this.#runtimeWs.once("open", () => this.#handleRuntimeWebSocketOpen());
+		// Without a listener, an error on this socket is thrown as an uncaught
+		// exception. The runtime resets the connection when it shuts down, which is
+		// expected and not worth reporting as an error. Closing the socket on
+		// purpose, even before its handshake finishes, also makes `ws` emit an
+		// error, so ignore errors once detached. `ws` sets the socket to closing
+		// before emitting any error, so its `readyState` can't tell these apart
+		// from failures to connect.
+		this.#runtimeWs.on("error", (error: NodeJS.ErrnoException) => {
+			if (this.#runtimeDetached) {
+				return;
+			}
+			if (error.code === "ECONNRESET") {
+				this.#log.debug(`Inspector connection to ${workerName} was reset`);
+			} else {
+				this.#log.error(error);
+			}
+		});
 	}
 
 	get workerName() {
@@ -160,7 +178,17 @@ export class InspectorProxy {
 		this.#runtimeWs.send(JSON.stringify(message));
 	}
 
+	/**
+	 * Ignores errors on the runtime connection from now on. Call it before
+	 * anything stops the runtime: if the connection is still being made, it fails
+	 * once the runtime is gone.
+	 */
+	detachRuntime(): void {
+		this.#runtimeDetached = true;
+	}
+
 	async dispose(): Promise<void> {
+		this.detachRuntime();
 		clearInterval(this.#runtimeKeepAliveInterval);
 
 		this.#devtoolsWs?.close();

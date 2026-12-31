@@ -153,6 +153,7 @@ describe("kv", () => {
 									result: null,
 									success: false,
 									errors: [
+										{ code: 1000, message: "Could not create namespace" },
 										{
 											code: 10014,
 											message:
@@ -386,6 +387,7 @@ describe("kv", () => {
 							expect(url.searchParams.get("direction")).toEqual("asc");
 
 							const pageSize = Number(url.searchParams.get("per_page"));
+							expect(pageSize).toBe(1000);
 							const page = Number(url.searchParams.get("page") ?? 1);
 							return HttpResponse.json(
 								createFetchResult(
@@ -415,14 +417,14 @@ describe("kv", () => {
 			}) => {
 				// Create a lot of mock namespaces, so that the fetch requests will be paginated
 				const kvNamespaces: KVNamespaceInfo[] = [];
-				for (let i = 0; i < 550; i++) {
+				for (let i = 0; i < 1050; i++) {
 					kvNamespaces.push({ title: "title-" + i, id: "id-" + i });
 				}
 				const requests = mockListRequest(expect, kvNamespaces);
 				await runWrangler("kv namespace list");
 
 				expect(JSON.parse(std.out)).toEqual(kvNamespaces);
-				expect(requests.count).toBeGreaterThan(1);
+				expect(requests.count).toBe(2);
 			});
 		});
 

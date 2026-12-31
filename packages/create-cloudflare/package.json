@@ -1,6 +1,6 @@
 {
 	"name": "create-cloudflare",
-	"version": "2.76.4",
+	"version": "3.0.0",
 	"description": "A migration notice for the retired Create Cloudflare CLI.",
 	"keywords": [
 		"cloudflare",

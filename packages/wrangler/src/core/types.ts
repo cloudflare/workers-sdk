@@ -11,7 +11,6 @@ import type { CommonYargsOptions, RemoveIndex } from "../yargs-types";
 import type { Teams } from "./teams";
 import type { FatalError, UserError } from "@cloudflare/workers-utils";
 import type { Config } from "@cloudflare/workers-utils/config";
-import type Cloudflare from "cloudflare";
 import type {
 	ArgumentsCamelCase,
 	InferredOptionType,
@@ -141,10 +140,6 @@ export type HandlerContext = {
 
 		// TODO: extend with other categories of error
 	};
-	/**
-	 * API SDK
-	 */
-	sdk: Cloudflare;
 
 	// TODO: experiments
 

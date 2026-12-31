@@ -342,9 +342,10 @@ describe("Angular framework configure()", () => {
 			const framework = new Angular({ id: "angular", name: "Angular" });
 			const result = await framework.configure(BASE_OPTIONS);
 
-			expect(result.workerConfig).toEqual({});
-			expect(result.buildConfig?.assetsDirectory).toBe("dist/my-angular-app/");
-			expect(result.workerConfig).not.toHaveProperty("entrypoint");
+			expect(result).toEqual({
+				buildTool: "wrangler",
+				assets: { directory: "dist/my-angular-app/" },
+			});
 		});
 
 		it("does not support Cloudflare modes", ({ expect }) => {
@@ -403,8 +404,10 @@ describe("Angular framework configure()", () => {
 				dryRun: true,
 			});
 
-			expect(result.workerConfig).toEqual({});
-			expect(result.buildConfig?.assetsDirectory).toBe("dist/my-angular-app/");
+			expect(result).toEqual({
+				buildTool: "wrangler",
+				assets: { directory: "dist/my-angular-app/" },
+			});
 			expect(installSpy).not.toHaveBeenCalled();
 		});
 	});
@@ -443,9 +446,10 @@ describe("Angular framework configure()", () => {
 			const framework = new Angular({ id: "angular", name: "Angular" });
 			const result = await framework.configure(BASE_OPTIONS);
 
-			expect(result.workerConfig).toEqual({});
-			expect(result.buildConfig?.assetsDirectory).toBe("dist/my-angular-app/");
-			expect(result.workerConfig).not.toHaveProperty("entrypoint");
+			expect(result).toEqual({
+				buildTool: "wrangler",
+				assets: { directory: "dist/my-angular-app/" },
+			});
 		});
 
 		it("sets SPA configurationDescription when ssr is false", async ({
@@ -498,15 +502,11 @@ describe("Angular framework configure()", () => {
 			);
 			const result = await framework.configure(BASE_OPTIONS);
 
-			expect(result.workerConfig).toEqual({
+			expect(result).toEqual({
+				buildTool: "wrangler",
 				entrypoint: "./dist/server/server.mjs",
-				env: {
-					ASSETS: { type: "assets" },
-				},
+				assets: { directory: "dist/my-angular-app/browser", binding: "ASSETS" },
 			});
-			expect(result.buildConfig?.assetsDirectory).toBe(
-				"dist/my-angular-app/browser"
-			);
 		});
 
 		it("sets experimentalPlatform in angular.json when ssr was true (Angular <22)", async ({
@@ -597,15 +597,11 @@ describe("Angular framework configure()", () => {
 			);
 			const result = await framework.configure(BASE_OPTIONS);
 
-			expect(result.workerConfig).toEqual({
+			expect(result).toEqual({
+				buildTool: "wrangler",
 				entrypoint: "./dist/server/server.mjs",
-				env: {
-					ASSETS: { type: "assets" },
-				},
+				assets: { directory: "dist/my-angular-app/browser", binding: "ASSETS" },
 			});
-			expect(result.buildConfig?.assetsDirectory).toBe(
-				"dist/my-angular-app/browser"
-			);
 		});
 
 		it("sets SSR configurationDescription", async ({ expect }) => {
@@ -707,10 +703,26 @@ describe("Angular framework configure()", () => {
 			});
 
 			// Config is still returned
-			expect(result.workerConfig).toHaveProperty("entrypoint");
+			expect(result).toHaveProperty("entrypoint");
 			// But side effects are skipped
 			expect(existsSync(resolve("src/server.ts"))).toBe(false);
 			expect(installSpy).not.toHaveBeenCalled();
 		});
+	});
+});
+
+describe("Angular framework configureStaticSite()", () => {
+	it("leaves routing to the project's Wrangler config", ({ expect }) => {
+		const framework = new Angular({ id: "angular", name: "Angular" });
+		const options = { ...BASE_OPTIONS, target: "cf" as const };
+		expect(
+			framework.configureStaticSite(options).assets?.notFoundHandling
+		).toBe("single-page-application");
+		expect(
+			framework.configureStaticSite({
+				...options,
+				wranglerConfig: { configPath: "wrangler.jsonc" },
+			}).assets?.notFoundHandling
+		).toBeUndefined();
 	});
 });

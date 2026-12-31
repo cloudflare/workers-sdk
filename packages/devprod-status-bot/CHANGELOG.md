@@ -1,5 +1,13 @@
 # devprod-status-bot
 
+## 1.5.2
+
+### Patch Changes
+
+- [#17832](https://github.com/cloudflare/workers-sdk/pull/17832) [`0ff10e5`](https://github.com/cloudflare/workers-sdk/commit/0ff10e515f672f1010596f558ecc086dd0b7e980) Thanks [@petebacondarwin](https://github.com/petebacondarwin)! - Notify ANT: Alerts when the E2E Project Cleanup job fails, times out, or is cancelled
+  
+  The status bot links to the GitHub Actions job logs. GitHub Actions can report a timeout as a cancellation, so cancellation alerts flag a possible timeout without assuming one.
+
 ## 1.5.1
 
 ### Patch Changes

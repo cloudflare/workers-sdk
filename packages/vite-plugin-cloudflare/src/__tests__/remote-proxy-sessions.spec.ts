@@ -37,7 +37,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 
 test.for(["dev", "preview"] as const)(
-	"preserves shared remote sessions when remote bindings are disabled in %s",
+	"keeps remote sessions when remote bindings are disabled and disposes them with Miniflare in %s",
 	async (mode, { expect }) => {
 		const sessionData: RemoteProxySessionData = {
 			session: {
@@ -123,5 +123,13 @@ test.for(["dev", "preview"] as const)(
 				(candidate) => candidate.config.name === worker.config.name
 			)?.dev?.remoteProxyConnectionString
 		).toBe(sessionData.session.remoteProxyConnectionString);
+		expect(sessionData.session.dispose).not.toHaveBeenCalled();
+
+		await ctx.disposeMiniflare();
+		expect(sessionData.session.dispose).toHaveBeenCalledOnce();
+
+		// A server created later in the same process starts its own session
+		await getOptions();
+		expect(startSession.mock.calls[2]?.[1]).toBeNull();
 	}
 );

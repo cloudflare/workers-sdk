@@ -67,8 +67,7 @@ describe("Astro framework", () => {
 			);
 			expect(result).toEqual({
 				buildTool: "vite",
-				workerConfig: null,
-				createsCloudflareConfig: true,
+				createsWorkerConfig: true,
 			});
 		}
 	);
@@ -92,8 +91,7 @@ describe("Astro framework", () => {
 		expect(cliCommand.runCommand).not.toHaveBeenCalled();
 		expect(result).toEqual({
 			buildTool: "vite",
-			workerConfig: null,
-			createsCloudflareConfig: true,
+			createsWorkerConfig: true,
 		});
 	});
 
@@ -113,7 +111,7 @@ describe("Astro framework", () => {
 		);
 		expect(cliPackages.installPackages).not.toHaveBeenCalled();
 		expect(existsSync(join(projectPath, "public", ".assetsignore"))).toBe(true);
-		expect(result).toEqual({ workerConfig: null });
+		expect(result).toEqual({ createsWorkerConfig: true });
 	});
 
 	it("keeps the Wrangler configuration for Astro 5", async ({ expect }) => {
@@ -123,12 +121,9 @@ describe("Astro framework", () => {
 
 		expect(result).toEqual({
 			buildTool: "wrangler",
-			workerConfig: {
-				entrypoint: "dist/_worker.js/index.js",
-				compatibilityFlags: ["global_fetch_strictly_public"],
-				env: { ASSETS: { type: "assets" } },
-			},
-			buildConfig: { assetsDirectory: "dist" },
+			entrypoint: "dist/_worker.js/index.js",
+			compatibilityFlags: ["global_fetch_strictly_public"],
+			assets: { directory: "dist", binding: "ASSETS" },
 		});
 	});
 

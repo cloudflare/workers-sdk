@@ -1,5 +1,8 @@
 import { describe, test } from "vitest";
-import { getInitialWorkerNameToExportTypesMap } from "../export-types";
+import {
+	compareWorkerNameToExportTypesMaps,
+	getInitialWorkerNameToExportTypesMap,
+} from "../export-types";
 import type { Worker, WorkersResolvedConfig } from "../plugin-config";
 
 function createWorker(
@@ -208,4 +211,13 @@ describe("initial Worker export types", () => {
 			])
 		);
 	});
+});
+
+test("treats a Worker with no old export types as changed", ({ expect }) => {
+	expect(
+		compareWorkerNameToExportTypesMaps(
+			new Map([["old-name", { Api: "WorkerEntrypoint" }]]),
+			new Map([["new-name", { Api: "WorkerEntrypoint" }]])
+		)
+	).toBe(true);
 });

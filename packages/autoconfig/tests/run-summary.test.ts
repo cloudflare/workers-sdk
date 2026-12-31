@@ -88,7 +88,7 @@ describe("autoconfig run - buildOperationsSummary()", () => {
 					packageManager: NpmPackageManager,
 				},
 				testWorkerConfig,
-				{ workerConfig: testWorkerConfig },
+				{},
 				{
 					build: "npm run build",
 					deploy: "npx wrangler deploy",
@@ -150,7 +150,7 @@ describe("autoconfig run - buildOperationsSummary()", () => {
 					packageManager: NpmPackageManager,
 				},
 				testWorkerConfig,
-				{ workerConfig: testWorkerConfig },
+				{},
 				{
 					build: "npm run build",
 					deploy: "npx wrangler deploy",
@@ -210,7 +210,7 @@ describe("autoconfig run - buildOperationsSummary()", () => {
 					packageManager: NpmPackageManager,
 				},
 				testWorkerConfig,
-				{ workerConfig: testWorkerConfig },
+				{},
 				{
 					build: "npm run build",
 					deploy: "npx wrangler deploy",
@@ -254,7 +254,6 @@ describe("autoconfig run - buildOperationsSummary()", () => {
 		test("uses cf scripts and previews package installation and generated config files", async ({
 			expect,
 		}) => {
-			const buildConfig = { assetsDirectory: "dist" };
 			const summary = await buildOperationsSummary(
 				{
 					workerName: "worker-name",
@@ -267,11 +266,7 @@ describe("autoconfig run - buildOperationsSummary()", () => {
 					packageManager: NpmPackageManager,
 				},
 				testWorkerConfig,
-				{
-					buildTool: "wrangler",
-					workerConfig: testWorkerConfig,
-					buildConfig,
-				},
+				{ buildTool: "wrangler", assets: { directory: "dist" } },
 				{
 					build: "npm run build",
 					deploy: "cf deploy",
@@ -323,7 +318,7 @@ describe("autoconfig run - buildOperationsSummary()", () => {
 						packageManager: NpmPackageManager,
 					},
 					testWorkerConfig,
-					{ buildTool: "vite", workerConfig: testWorkerConfig },
+					{ buildTool: "vite" },
 					{ build: "npm run build", deploy: `${target} deploy` },
 					false,
 					target,
@@ -347,7 +342,7 @@ describe("autoconfig run - buildOperationsSummary()", () => {
 					packageManager: NpmPackageManager,
 				},
 				testWorkerConfig,
-				{ workerConfig: testWorkerConfig },
+				{},
 				{
 					build: "npm run build",
 					deploy: "npx wrangler deploy",
@@ -381,7 +376,7 @@ describe("autoconfig run - buildOperationsSummary()", () => {
 					packageManager: NpmPackageManager,
 				},
 				testWorkerConfig,
-				{ workerConfig: testWorkerConfig },
+				{},
 				{
 					build: "npm run build",
 					deploy: "npx wrangler deploy",
