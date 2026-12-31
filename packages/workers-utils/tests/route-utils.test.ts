@@ -1,5 +1,6 @@
 import { describe, it } from "vitest";
 import {
+	getHostFromUrl,
 	getHostnameFromRoute,
 	getWorkerRouteHostname,
 	getWorkerZone,
@@ -84,5 +85,20 @@ describe("getHostnameFromRoute", () => {
 
 	it("returns undefined for routes without a hostname", ({ expect }) => {
 		expect(getHostnameFromRoute("*/*")).toBeUndefined();
+	});
+});
+
+describe("getHostFromUrl", () => {
+	it("returns undefined for hostless wildcard and path-only patterns", ({
+		expect,
+	}) => {
+		expect(getHostFromUrl("**/api/users")).toBeUndefined();
+		expect(getHostFromUrl("*./api/users")).toBeUndefined();
+		expect(getHostFromUrl("/api/users")).toBeUndefined();
+		expect(getHostFromUrl("HTTP://*/api/users")).toBeUndefined();
+	});
+
+	it("handles uppercase http(s) schemes", ({ expect }) => {
+		expect(getHostFromUrl("HTTPS://example.com/api")).toBe("example.com");
 	});
 });
