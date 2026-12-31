@@ -194,6 +194,29 @@ test("InspectorProxy: reports failures to connect to the runtime", async ({
 	await proxy.dispose();
 });
 
+test("InspectorProxy: stopping the runtime before the proxy connects reports no errors", async ({
+	expect,
+}) => {
+	// Find a port nothing is listening on
+	const server = net.createServer();
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+	const { port } = server.address() as net.AddressInfo;
+	await new Promise((resolve) => server.close(resolve));
+
+	const log = new TestLog();
+	const logError = vi.spyOn(log, "error").mockImplementation(() => {});
+	const runtimeWs = new WebSocket(`ws://127.0.0.1:${port}/core:user:worker`);
+	const proxy = new InspectorProxy(log, "worker", runtimeWs);
+	const runtimeWsClosed = new Promise((resolve) =>
+		runtimeWs.once("close", resolve)
+	);
+	proxy.detachRuntime();
+	await runtimeWsClosed;
+
+	expect(logError).not.toHaveBeenCalled();
+	await proxy.dispose();
+});
+
 test("InspectorProxy: /json/version should provide details about the inspector version", async ({
 	expect,
 }) => {

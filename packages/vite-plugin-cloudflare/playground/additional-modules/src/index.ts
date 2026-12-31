@@ -6,6 +6,7 @@ import text2 from "./modules/text__example__2.txt";
 import wasm from "./modules/wasm-example.wasm";
 import init from "./modules/wasm-example.wasm?init";
 import wasmWithModuleParam from "./modules/wasm-example.wasm?module";
+import wasmWithSourceParam from "./modules/wasm-example.wasm?source";
 import subpathHtml from "#html";
 import subpathHtmlWithExt from "#modules/html-example.html";
 
@@ -56,6 +57,14 @@ export default {
 					wasmWithModuleParam
 				)) as Instance;
 				const result = instance.exports.add(5, 6);
+
+				return Response.json({ result });
+			}
+			case "/wasm-with-source-param": {
+				const instance = (await WebAssembly.instantiate(
+					wasmWithSourceParam
+				)) as Instance;
+				const result = instance.exports.add(9, 10);
 
 				return Response.json({ result });
 			}

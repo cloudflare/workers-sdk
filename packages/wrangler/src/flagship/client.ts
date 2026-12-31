@@ -15,6 +15,12 @@ export type BaseCondition = {
 	attribute: string;
 	operator: Operator;
 	value: unknown;
+	/**
+	 * When `false`, this condition compares string operands case-insensitively.
+	 * Absent or `true` means the comparison is case-sensitive. Logical groups do
+	 * not carry it.
+	 */
+	case_sensitive?: boolean;
 };
 
 export type LogicalCondition = {
