@@ -1,5 +1,7 @@
 ---
 "@cloudflare/workers-utils": patch
+"@cloudflare/vite-plugin": patch
+"@cloudflare/vitest-plugin": patch
 ---
 
 Stop inferring a bogus host from hostless or uppercase-scheme route patterns
