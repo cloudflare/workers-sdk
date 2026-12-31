@@ -206,10 +206,14 @@ export class InspectorProxyWorker implements DurableObject {
 			});
 			return res.ok ? await res.text() : undefined;
 		} catch (e) {
-			this.sendDebugLog(
-				"FAILED TO SEND PROXY CONTROLLER REQUEST",
-				serialiseError(e)
-			);
+			// Debug logs are themselves sent with this request, so reporting a
+			// failed debug log would retry it without bound. Drop it instead.
+			if (message.type !== "debug-log") {
+				this.sendDebugLog(
+					"FAILED TO SEND PROXY CONTROLLER REQUEST",
+					serialiseError(e)
+				);
+			}
 			return undefined;
 		}
 	}
