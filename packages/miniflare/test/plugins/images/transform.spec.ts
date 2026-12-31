@@ -14,8 +14,17 @@ export default {
 		if (url.pathname === "/info") {
 			return Response.json(await env.IMAGES.info(request.body));
 		}
-		const transform = JSON.parse(url.searchParams.get("transform") || "{}");
 		const format = url.searchParams.get("format") || "image/png";
+		if (url.pathname === "/chain") {
+			const steps = JSON.parse(url.searchParams.get("steps") || "[]");
+			let chain = env.IMAGES.input(request.body);
+			for (const step of steps) {
+				chain = chain.transform(step);
+			}
+			const result = await chain.output({ format });
+			return result.response();
+		}
+		const transform = JSON.parse(url.searchParams.get("transform") || "{}");
 		const result = await env.IMAGES.input(request.body)
 			.transform(transform)
 			.output({ format });
@@ -88,6 +97,23 @@ describe("Images binding local transforms", () => {
 			format,
 		});
 		const res = await mf.dispatchFetch(`http://localhost/?${params}`, {
+			method: "POST",
+			body: source,
+		});
+		const body = Buffer.from(await res.arrayBuffer());
+		return { res, body };
+	}
+
+	async function transformChain(
+		steps: Record<string, unknown>[],
+		format = "image/png",
+		source: Buffer = sourcePng
+	) {
+		const params = new URLSearchParams({
+			steps: JSON.stringify(steps),
+			format,
+		});
+		const res = await mf.dispatchFetch(`http://localhost/chain?${params}`, {
 			method: "POST",
 			body: source,
 		});
@@ -261,6 +287,74 @@ describe("Images binding local transforms", () => {
 		expect(meta.width).toBe(50);
 		expect(meta.height).toBe(100);
 	});
+	test("trim extracts a region by coordinates or edge insets", async ({
+		expect,
+	}) => {
+		// Top half (0..49) is white, bottom half (50..99) is red.
+		const { body: bottomRect } = await transform({
+			trim: { left: 20, top: 50, width: 80, height: 50 },
+		});
+		const bottomMeta = await sharp(bottomRect).metadata();
+		expect(bottomMeta.width).toBe(80);
+		expect(bottomMeta.height).toBe(50);
+		expect(await pixelAt(bottomRect, 40, 25)).toEqual({ r: 255, g: 0, b: 0 });
+
+		// Edge insets: cut 50px off bottom, 40px off left, 60px off right -> 100x50 white region.
+		const { body: topInset } = await transform({
+			trim: { left: 40, right: 60, bottom: 50 },
+		});
+		const topMeta = await sharp(topInset).metadata();
+		expect(topMeta.width).toBe(100);
+		expect(topMeta.height).toBe(50);
+		expect(await pixelAt(topInset, 50, 25)).toEqual({
+			r: 255,
+			g: 255,
+			b: 255,
+		});
+
+		// right + width and bottom + height positioning.
+		const { body: rightBottom } = await transform({
+			trim: { right: 10, width: 60, bottom: 0, height: 40 },
+		});
+		const rightBottomMeta = await sharp(rightBottom).metadata();
+		expect(rightBottomMeta.width).toBe(60);
+		expect(rightBottomMeta.height).toBe(40);
+		expect(await pixelAt(rightBottom, 30, 20)).toEqual({ r: 255, g: 0, b: 0 });
+	});
+
+	test("chained transforms execute in pipeline order (resize -> trim -> resize)", async ({
+		expect,
+	}) => {
+		// 1) resize 200x100 -> 100x50 (top 0..24 white, bottom 25..49 red)
+		// 2) trim bottom red half in the resized 100x50 coordinate space
+		// 3) resize 100x25 -> 40x40 (cover)
+		const { body } = await transformChain([
+			{ width: 100, height: 50, fit: "contain" },
+			{ trim: { left: 0, top: 25, width: 100, height: 25 } },
+			{ width: 40, height: 40, fit: "cover" },
+		]);
+		const meta = await sharp(body).metadata();
+		expect(meta.width).toBe(40);
+		expect(meta.height).toBe(40);
+		expect(await pixelAt(body, 20, 20)).toEqual({ r: 255, g: 0, b: 0 });
+	});
+
+	test("EXIF orientation composes with trim", async ({ expect }) => {
+		// Upright image is 100x200 with red left half (0..49) and white right half (50..99).
+		const { body } = await transform(
+			{ trim: { left: 0, top: 0, width: 50, height: 100 } },
+			"image/png",
+			await exifRotatedJpeg(expect)
+		);
+		const meta = await sharp(body).metadata();
+		expect(meta.width).toBe(50);
+		expect(meta.height).toBe(100);
+		const center = await pixelAt(body, 25, 50);
+		expect(center.r).toBeGreaterThan(240);
+		expect(center.g).toBeLessThan(15);
+		expect(center.b).toBeLessThan(15);
+	});
+
 	test("info reports stored dimensions for an EXIF-rotated image", async ({
 		expect,
 	}) => {
