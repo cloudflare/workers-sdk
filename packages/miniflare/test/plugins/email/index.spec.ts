@@ -341,6 +341,108 @@ This is a random email body.
 	expect(res.status).toBe(500);
 });
 
+// https://github.com/cloudflare/workers-sdk/issues/17362
+test("Single allowed destination send_email binding uses the configured address for a raw EmailMessage with an empty recipient", async ({
+	expect,
+}) => {
+	const mf = new Miniflare({
+		workers: [
+			{
+				config: {
+					name: "",
+					compatibilityDate: "2025-03-17",
+					manifest: singleModuleManifest(SEND_EMAIL_WORKER),
+					env: {
+						SEND_EMAIL: {
+							type: "send-email",
+							destinationAddress: "someone-else@example.com",
+						},
+					},
+				},
+			},
+		],
+	});
+
+	useDispose(mf);
+
+	const res = await mf.dispatchFetch(
+		"http://localhost/?" +
+			new URLSearchParams({
+				from: "someone@example.com",
+				to: "",
+			}).toString(),
+		{
+			body: dedent`
+				From: someone <someone@example.com>
+				To: someone else <someone-else@example.com>
+				Message-ID: <im-a-random-message-id@example.com>
+				MIME-Version: 1.0
+				Content-Type: text/plain
+
+				This is a random email body.
+			`,
+			method: "POST",
+		}
+	);
+
+	expect(await res.text()).toBe("ok");
+	expect(res.status).toBe(200);
+});
+
+test("Single allowed destination send_email binding captures the configured address for a raw EmailMessage with an empty recipient", async ({
+	expect,
+}) => {
+	const mf = new Miniflare({
+		unsafeLocalExplorer: true,
+		workers: [
+			{
+				config: {
+					name: "",
+					compatibilityDate: "2025-03-17",
+					manifest: singleModuleManifest(SEND_EMAIL_WORKER),
+					env: {
+						SEND_EMAIL: {
+							type: "send-email",
+							destinationAddress: "someone-else@example.com",
+						},
+					},
+				},
+			},
+		],
+	});
+
+	useDispose(mf);
+
+	const res = await mf.dispatchFetch(
+		"http://localhost/?" +
+			new URLSearchParams({
+				from: "someone@example.com",
+				to: "",
+			}).toString(),
+		{
+			body: dedent`
+				From: someone <someone@example.com>
+				To: someone else <someone-else@example.com>
+				Message-ID: <im-a-random-message-id@example.com>
+				MIME-Version: 1.0
+				Content-Type: text/plain
+
+				This is a random email body.
+			`,
+			method: "POST",
+		}
+	);
+	expect(await res.text()).toBe("ok");
+
+	const list = await mf.dispatchFetch(
+		"http://localhost/cdn-cgi/local/explorer/api/local/email/sending"
+	);
+	expect(list.status).toBe(200);
+	const { result } = (await list.json()) as { result: { to: string[] }[] };
+	expect(result).toHaveLength(1);
+	expect(result[0].to).toEqual(["someone-else@example.com"]);
+});
+
 test("Multiple allowed destination send_email binding works", async ({
 	expect,
 }) => {
