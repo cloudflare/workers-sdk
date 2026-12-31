@@ -1,0 +1,75 @@
+name: Prepare Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    if: github.repository == 'cloudflare/workers-sdk' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: changesets-main
+      queue: max
+    env:
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+    steps:
+      - name: Check out the main snapshot
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          fetch-depth: 500
+          persist-credentials: false
+
+      - uses: ./.github/actions/install-dependencies
+        with:
+          node-version: 24.18.0
+
+      - name: Check for pending releases
+        id: changesets
+        run: node tools/deployments/validate-changesets.ts --has-releases >> "$GITHUB_OUTPUT"
+
+      - name: Check the last publication and find the current PR
+        if: steps.changesets.outputs.pending == 'true'
+        id: previous
+        env:
+          GITHUB_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
+        run: node tools/deployments/release-candidate.ts prepare >> "$GITHUB_OUTPUT"
+
+      - name: Prevent merging during a refresh
+        if: steps.previous.outputs.draft != ''
+        env:
+          GH_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
+          PR_NUMBER: ${{ steps.previous.outputs.draft }}
+        run: gh pr ready "$PR_NUMBER" --undo
+
+      - name: Create or refresh Version Packages
+        if: steps.changesets.outputs.pending == 'true'
+        id: version
+        uses: changesets/action/version@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        with:
+          github-token: ${{ secrets.GH_ACCESS_TOKEN }}
+          script: node tools/deployments/changeset-version.ts
+          commit-message: Version Packages (prepare ${{ github.run_id }}/${{ github.run_attempt }})
+          pr-draft: create
+
+      - name: Verify and record the generated candidate, then request fresh review
+        if: steps.version.outputs.pr-number != ''
+        id: candidate
+        env:
+          GITHUB_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
+          PR_NUMBER: ${{ steps.version.outputs.pr-number }}
+        run: |
+          node tools/deployments/validate-changesets.ts --require-empty
+          node tools/deployments/release-candidate.ts record "$PR_NUMBER" "$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          gh pr ready "$PR_NUMBER"
+
+      - name: Alert on failed preparation
+        if: failure()
+        run: node tools/deployments/alert-on-error.ts
+        env:
+          JOB_STATUS: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TOKEN: ${{ secrets.STATUS_BOT_SECRET }}

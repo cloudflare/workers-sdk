@@ -9,7 +9,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import dedent from "ts-dedent";
 import { afterEach, beforeEach, describe, it } from "vitest";
+import { mockConsoleMethods } from "../../../packages/workers-utils/src/test-helpers/mock";
 import {
+	checkReleaseFlags,
 	findPackages,
 	readChangesets,
 	validateChangesets,
@@ -99,6 +101,50 @@ describe("readChangesets()", () => {
 			  },
 			]
 		`);
+	});
+});
+
+describe("release flags", () => {
+	const std = mockConsoleMethods();
+	const empty = { file: "empty.md", contents: "---\n{}\n---\n" };
+	const bump = {
+		file: "bump.md",
+		contents: '---\n"wrangler": patch\n---\nFix.',
+	};
+
+	it.for([
+		{ changesets: [], pending: false },
+		{ changesets: [empty], pending: false },
+		{ changesets: [empty, bump], pending: true },
+	])(
+		"--has-releases reports pending=$pending for $changesets",
+		({ changesets, pending }, { expect }) => {
+			checkReleaseFlags(changesets, ["--has-releases"]);
+			expect(std.out).toBe(`pending=${pending}`);
+		}
+	);
+
+	it.for([empty, bump])(
+		"--require-empty rejects a remaining $file",
+		(changeset, { expect }) => {
+			expect(() => checkReleaseFlags([changeset], ["--require-empty"])).toThrow(
+				"The release candidate still contains pending changesets"
+			);
+		}
+	);
+
+	it("--require-empty accepts a clean candidate without writing outputs", ({
+		expect,
+	}) => {
+		checkReleaseFlags([], ["--require-empty"]);
+		expect(std.out).toBe("");
+	});
+
+	it("leaves ordinary validation silent when releases are pending", ({
+		expect,
+	}) => {
+		checkReleaseFlags([bump], []);
+		expect(std.out).toBe("");
 	});
 });
 

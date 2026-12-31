@@ -54,6 +54,30 @@ jobs:
           verbose: true
           quiet: ${{ github.event.pull_request.draft }}
 
+      - name: Require a current Version Packages review
+        id: release-review
+        if: >-
+          github.event.pull_request.user.login == 'workers-devprod' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.head_ref == 'changeset-release/main'
+        env:
+          GH_TOKEN: ${{ secrets.CODEOWNERS_GITHUB_PAT }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          CHECKED_SHA: ${{ steps.head.outputs.sha }}
+        run: |
+          reviews=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/reviews")
+          reviewers=$(jq -r --arg sha "$CHECKED_SHA" '
+            add | map(select(.state != "COMMENTED" and .state != "PENDING"))
+            | group_by(.user.login)[] | last
+            | select(.state == "APPROVED" and .commit_id == $sha and .user.login != "ant-approval-bot")
+            | .user.login' <<< "$reviews")
+          for reviewer in $reviewers; do
+            if [ "$(gh api "orgs/cloudflare/teams/wrangler/memberships/$reviewer" --jq .state)" = active ]; then
+              echo 'approved=true' >> "$GITHUB_OUTPUT"
+              break
+            fi
+          done
+
       # Codeowners Plus runs as @workers-devprod, which can read team
       # membership, with enforcement.approval off. @ant-approval-bot, the only
       # code owner in CODEOWNERS, then approves when Codeowners Plus reports the
@@ -67,7 +91,7 @@ jobs:
           GH_TOKEN: "${{ secrets.CODEOWNERS_APPROVER_PAT }}"
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          SATISFIED: ${{ fromJSON(steps.codeowners.outputs.data).success }}
+          SATISFIED: ${{ fromJSON(steps.codeowners.outputs.data).success && (steps.release-review.outcome == 'skipped' || steps.release-review.outputs.approved == 'true') }}
           CHECKED_SHA: ${{ steps.head.outputs.sha }}
         run: |
           bot_login=$(gh api user --jq .login)

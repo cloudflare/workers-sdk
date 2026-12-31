@@ -7,6 +7,7 @@ import {
 	createGitHubReleaseRequest,
 	encodeRef,
 	getGitHubReleaseContext,
+	releaseOrderSha,
 } from "./github-release-api.ts";
 import type { ReleasePackage } from "./deploy-non-npm-packages.ts";
 import type { GitHubReleaseContext } from "./github-release-api.ts";
@@ -106,8 +107,10 @@ export async function finalizeGitHubReleases(
 		if (latestTarget.sha === sha) {
 			return true;
 		}
+		const previous = await releaseOrderSha(context, latestTarget.sha);
+		const next = await releaseOrderSha(context, sha);
 		const comparison = await request(
-			`compare/${latestTarget.sha}...${sha}?per_page=1`
+			`compare/${previous}...${next}?per_page=1`
 		);
 		return (
 			comparison.ok &&
