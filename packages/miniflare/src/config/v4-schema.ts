@@ -406,6 +406,15 @@ const V4RemoteBindingWithNameSchema = z.object({
 	remoteProxyConnectionString: RemoteProxyConnectionStringSchema.optional(),
 });
 
+/** The largest `limits.memoryMb` workerd accepts. */
+const MAX_ISOLATE_MEMORY_LIMIT_MB = 3584;
+
+const V4MemoryLimitMbSchema = z
+	.number()
+	.int()
+	.min(0)
+	.max(MAX_ISOLATE_MEMORY_LIMIT_MB);
+
 const V4WorkerOptionsShapeSchema = z.object({
 	name: z.string().optional(),
 	/** Base directory for relative worker path options; may itself be relative to cwd. */
@@ -440,6 +449,10 @@ const V4WorkerOptionsShapeSchema = z.object({
 	stripCfConnectingIp: z.boolean().default(true),
 	zone: z.string().optional(),
 	routeHostname: z.string().optional(),
+	/** Memory limit for this Worker's isolate in MiB; `0` uses V8's own limits. */
+	unsafeMemoryMb: V4MemoryLimitMbSchema.optional(),
+	/** Like `unsafeMemoryMb`, for Workers loaded through Worker Loader bindings. */
+	unsafeLoaderMemoryMb: V4MemoryLimitMbSchema.optional(),
 	/** Cloudflare Access authentication metadata exposed as `ctx.access` */
 	access: z
 		.object({
@@ -953,6 +966,8 @@ export type V4WorkerOptionsShape = {
 	stripCfConnectingIp?: boolean;
 	zone?: string;
 	routeHostname?: string;
+	unsafeMemoryMb?: number;
+	unsafeLoaderMemoryMb?: number;
 	access?: { aud: string; identity?: Record<string, unknown> };
 	imageUrlTransformations?: { enabled: boolean; allowedOrigins?: string[] };
 	unsafeBindings?: Array<{

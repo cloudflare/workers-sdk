@@ -1,5 +1,6 @@
 import { describe, test, vi } from "vitest";
 import {
+	DevConfigSchema,
 	MiniflareOptionsSchema,
 	MiniflareWorkerConfigSchema,
 	WorkerOptionsSchema,
@@ -413,4 +414,24 @@ describe("MiniflareOptionsSchema", () => {
 
 		expect(parsed.isolatedResourcePersistencePath).toBeUndefined();
 	});
+});
+
+describe("DevConfigSchema", () => {
+	test.for([
+		[0, true],
+		[128, true],
+		[3584, true],
+		[3585, false],
+		[-1, false],
+		[1.5, false],
+	] as const)(
+		"validates an isolate memory limit of %s MiB",
+		([memoryMb, valid], { expect }) => {
+			for (const option of ["unsafeMemoryMb", "unsafeLoaderMemoryMb"]) {
+				const result = DevConfigSchema.safeParse({ [option]: memoryMb });
+
+				expect(result.success).toBe(valid);
+			}
+		}
+	);
 });

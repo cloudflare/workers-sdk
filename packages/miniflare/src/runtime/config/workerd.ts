@@ -99,7 +99,12 @@ export type Worker = (
 	accessBlobHeader?: string;
 	accessBindingService?: ServiceDesignator;
 	workflowsEngine?: WorkflowsEngine;
+	limits?: Worker_Limits;
 };
+
+export interface Worker_Limits {
+	memoryMb?: number;
+}
 
 export interface WorkflowsEngine {
 	actorClass?: ServiceDesignator;
@@ -212,6 +217,7 @@ export interface Worker_Binding_Hyperdrive {
 
 export interface Worker_Binding_WorkerLoader {
 	id?: string;
+	limits?: Worker_Limits;
 }
 
 export interface Worker_Binding_MemoryCache {

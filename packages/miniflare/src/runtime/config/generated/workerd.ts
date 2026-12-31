@@ -9,7 +9,7 @@ export class Config extends $.Struct {
 	static readonly _capnp = {
 		displayName: "Config",
 		id: "8794486c76aaa7d6",
-		size: new $.ObjectSize(8, 8),
+		size: new $.ObjectSize(8, 9),
 		defaultStructuredLogging: $.getBitMask(false, 0),
 		defaultShutdownDelayMs: $.getUint32Mask(0),
 	};
@@ -204,8 +204,8 @@ export class Config extends $.Struct {
 	 *
 	 * A wrangler config joined this way defines the disk service `do-storage`, which holds its
 	 * Durable Objects and those of the cluster's deployments, even if it has none of its own (see
-	 * `ClusterConfig`), in `do/` of its state directory: `.wrangler/state/workerd` next to it, or
-	 * the one that `--data-dir` names.
+	 * `ClusterConfig`), in `do/` of its state directory: `.cloudflare/state/workerd/v1` in its
+	 * project, or the one that `--data-dir` names.
 	 *
 	 */
 	get cluster(): ClusterConfig {
@@ -268,8 +268,79 @@ export class Config extends $.Struct {
 	set shutdownDelayMs(value: number) {
 		$.utils.setUint32(4, value, this, Config._capnp.defaultShutdownDelayMs);
 	}
+	_adoptInternetProxy(value: $.Orphan<InternetProxy>): void {
+		$.utils.adopt(value, $.utils.getPointer(8, this));
+	}
+	_disownInternetProxy(): $.Orphan<InternetProxy> {
+		return $.utils.disown(this.internetProxy);
+	}
+	/**
+	 * Forward proxy for fetch() on the implicit "internet" service. If omitted, serve and
+	 * compiled binaries read HTTP_PROXY, HTTPS_PROXY and NO_PROXY. Set to () to ignore them.
+	 * An explicit "internet" service always takes precedence. Raw sockets are unaffected.
+	 *
+	 */
+	get internetProxy(): InternetProxy {
+		return $.utils.getStruct(8, InternetProxy, this);
+	}
+	_hasInternetProxy(): boolean {
+		return !$.utils.isNull($.utils.getPointer(8, this));
+	}
+	_initInternetProxy(): InternetProxy {
+		return $.utils.initStructAt(8, InternetProxy, this);
+	}
+	set internetProxy(value: InternetProxy) {
+		$.utils.copyFrom(value, $.utils.getPointer(8, this));
+	}
 	toString(): string {
 		return "Config_" + super.toString();
+	}
+}
+/**
+ * Both proxies take an http://host[:port] URL without credentials. The proxy resolves
+ * destination names and must enforce the destination IP policy for those names.
+ *
+ */
+export class InternetProxy extends $.Struct {
+	static readonly _capnp = {
+		displayName: "InternetProxy",
+		id: "93785bed263a535c",
+		size: new $.ObjectSize(0, 3),
+	};
+	/**
+	 * HTTP_PROXY. Send the full HTTP URL.
+	 *
+	 */
+	get http(): string {
+		return $.utils.getText(0, this);
+	}
+	set http(value: string) {
+		$.utils.setText(0, value, this);
+	}
+	/**
+	 * HTTPS_PROXY. Use CONNECT and negotiate TLS with the origin.
+	 *
+	 */
+	get https(): string {
+		return $.utils.getText(1, this);
+	}
+	set https(value: string) {
+		$.utils.setText(1, value, this);
+	}
+	/**
+	 * NO_PROXY. Comma-separated domains or IP addresses with optional ports, CIDR ranges
+	 * or * for all. A domain includes subdomains. Use *.example.com for subdomains only.
+	 * Direct connections keep the public address filter.
+	 *
+	 */
+	get noProxy(): string {
+		return $.utils.getText(2, this);
+	}
+	set noProxy(value: string) {
+		$.utils.setText(2, value, this);
+	}
+	toString(): string {
+		return "InternetProxy_" + super.toString();
 	}
 }
 /**
@@ -277,10 +348,10 @@ export class Config extends $.Struct {
  * Each Durable Object runs on one instance at a time, its leader; any instance routes requests
  * for it there.
  *
- * The cluster's shared state lives in a bucket, S3-compatible or Google Cloud Storage (`bucket`):
- * each instance renews a lease record naming its address, and each Durable Object's leader is a
- * record claimed by a conditional write. Taking an object over from a leader whose lease expired
- * bumps its leadership epoch. Instances need no shared filesystem:
+ * The cluster's shared state lives in a bucket, S3-compatible, Google Cloud Storage or Azure Blob
+ * Storage (`bucket`): each instance renews a lease record naming its address, and each Durable
+ * Object's leader is a record claimed by a conditional write. Taking an object over from a
+ * leader whose lease expired bumps its leadership epoch. Instances need no shared filesystem:
  * `durableObjectStorage.localDisk` is each instance's own disk. Durable Objects stored in memory
  * stay local to each instance. The bucket's copy of an object replaces the instance's, so a
  * `localDisk` already holding Durable Objects from before cluster mode is refused at startup; they
@@ -375,10 +446,13 @@ export class ClusterConfig extends $.Struct {
 	};
 	/**
 	 * The bucket that holds the cluster's shared state: `s3://bucket/prefix` for S3 or an
-	 * S3-compatible store (R2, MinIO), or `gs://bucket/prefix` for Google Cloud Storage. Give the
+	 * S3-compatible store (R2, MinIO), `gs://bucket/prefix` for Google Cloud Storage, or
+	 * `az://container/prefix` for a container of Azure Blob Storage. Give an S3 or Cloud Storage
 	 * bucket a lifecycle rule that aborts incomplete multipart uploads: a `bucket` service's upload
 	 * that is never completed or aborted, such as an R2 put cut off mid-stream, otherwise keeps its
-	 * parts, and their storage, forever.
+	 * parts, and their storage, forever. Azure drops such an upload's parts after a week, but not its
+	 * record (see below): give an Azure container a lifecycle management rule that deletes blobs
+	 * under `<prefix>/uploads/` some days after they were last modified.
 	 *
 	 * `serve` takes it from the environment variable `WORKERD_CLUSTER_BUCKET` instead when that is
 	 * set, ignoring trailing whitespace; a blank variable counts as unset. A bucket set nowhere is an
@@ -411,6 +485,39 @@ export class ClusterConfig extends $.Struct {
 	 * instead, without a token unless `GOOGLE_APPLICATION_CREDENTIALS` or `GCE_METADATA_HOST` is
 	 * set.
 	 *
+	 * An `az://` container is reached through Blob Storage's REST API, whose writes are conditional
+	 * on ETags. Requests are signed with the storage account's key when one is set; else they carry
+	 * a Microsoft Entra ID token from AKS Workload Identity, which the instance requests with the
+	 * pod's service account token (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
+	 * `AZURE_FEDERATED_TOKEN_FILE`, and `AZURE_AUTHORITY_HOST`, which defaults to
+	 * `https://login.microsoftonline.com/`), rereading the token file for each request. Without
+	 * either, the instance stops with an error. The managed identity of a VM, through its instance
+	 * metadata service, is not a source. The identity needs the role Storage Blob Data Contributor
+	 * on the container or its account.
+	 *
+	 * Blob Storage has no S3 multipart uploads. A `bucket` service's multipart upload keeps each part
+	 * as an uncommitted block of the object's own blob, and a small record of the upload, with the
+	 * object's content headers and metadata, under `<prefix>/uploads/`, beside the cluster's state,
+	 * which no listing shows. Its completion commits the blocks in one request, and deletes the
+	 * record; an abort deletes the record, and Azure drops the blocks at the blob's next write, or
+	 * after a week. It differs from S3's as follows. Any write or delete of the key, and the
+	 * completion of another upload of it, discards an upload in progress, whose completion then fails
+	 * with 400 `InvalidPart`. A `PUT` of over 8 MiB is such an upload, so it fails that way too when
+	 * the key is written or deleted while it streams, where S3 keeps the last write. A part uploaded
+	 * again with other bytes is kept beside the first, and listed beside it, and a completion may
+	 * name either. The object's etag, S3's `<MD5 of the parts' MD5s>-<parts>`, is kept in the
+	 * metadata `workerdetag`. The upload's metadata, with room for that etag, must fit Azure's 8 KiB,
+	 * or the upload is refused when it begins.
+	 *
+	 * A metadata name of a `bucket` service write (`x-meta-<name>`) must be a C# identifier, ASCII
+	 * letters, digits and `_`, not starting with a digit, and not `workerdetag`; any other is
+	 * refused with 400 `InvalidArgument`. R2's custom metadata is not affected, as it travels in one
+	 * record, `workerd-r2`, which Azure keeps as `workerdr2`: that name, in any case, is refused too.
+	 * Names that differ only in case are one name on Azure, and a write that gives one name twice is
+	 * refused. Azure lists names in the order of their UTF-16 code units,
+	 * R2 in that of their UTF-8 bytes, which differ only for names that hold both a character beyond
+	 * U+FFFF and one from U+E000 to U+FFFF.
+	 *
 	 */
 	get bucket(): string {
 		return $.utils.getText(0, this);
@@ -425,13 +532,33 @@ export class ClusterConfig extends $.Struct {
 		return $.utils.disown(this.bucketOptions);
 	}
 	/**
-	 * `key=value` settings for an `s3://` bucket: `aws_endpoint=https://...`, `aws_region=auto`,
-	 * `aws_access_key_id=...`, `aws_secret_access_key=...`, and `aws_token=...`. In place of the
-	 * last three, `aws_credentials_file=<path>` names a file of `AWS_ACCESS_KEY_ID=`,
-	 * `AWS_SECRET_ACCESS_KEY=` and `AWS_SESSION_TOKEN=` lines, reread whenever it changes, so
-	 * short-lived credentials rotate without a restart. Replace it by rename, not in place. Each
-	 * setting not given falls back to an environment variable: `AWS_ENDPOINT_URL`, `AWS_REGION`,
-	 * `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_CREDENTIALS_FILE`.
+	 * `key=value` settings for an `s3://` bucket: `aws_endpoint=https://...`,
+	 * `aws_virtual_hosted_style_request=true` or `false` (or, in any case, `1`, `yes`, `y`, `on`, `0`,
+	 * `no`, `n`, `off`), `aws_region=auto`, `aws_access_key_id=...`, `aws_secret_access_key=...`, and
+	 * `aws_token=...`. In place of the last three, `aws_credentials_file=<path>` names a file of
+	 * `AWS_ACCESS_KEY_ID=`, `AWS_SECRET_ACCESS_KEY=` and `AWS_SESSION_TOKEN=` lines, reread whenever
+	 * it changes, so short-lived credentials rotate without a restart. Replace it by rename, not in
+	 * place. Each omitted setting falls back as follows: `aws_endpoint` to `AWS_ENDPOINT_URL_S3`, then
+	 * `AWS_ENDPOINT_URL`, then `https://s3.<region>.amazonaws.com`; `aws_virtual_hosted_style_request`
+	 * to `AWS_VIRTUAL_HOSTED_STYLE_REQUEST`; and the other settings to `AWS_REGION`,
+	 * `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, and `AWS_CREDENTIALS_FILE`,
+	 * respectively. A setting given empty is unset, and so is an empty variable. Any other setting is
+	 * an error that stops the instance.
+	 *
+	 * Requests name the bucket path-style, `<endpoint>/<bucket>/<key>`, or virtual-hosted-style,
+	 * `<scheme>://<bucket>.<host>[:<port>][/<endpoint path>]/<key>`. With
+	 * `aws_virtual_hosted_style_request=true`, they are virtual-hosted-style. An endpoint whose host
+	 * starts with `<bucket>.` is used as given; otherwise, `<bucket>.` is prepended to its host. The
+	 * host must be a name rather than an IP address, and the bucket name may contain only lowercase
+	 * letters, digits, hyphens and dots. With `false`, requests are always path-style. When the
+	 * setting is unset, requests are virtual-hosted-style only to the default AWS endpoint and only
+	 * for a bucket whose name is 3 to 63 lowercase letters, digits and hyphens, starting and ending
+	 * with a letter or digit. Other bucket names use path-style requests, as does every configured
+	 * endpoint. Some S3-compatible stores, such as Volcengine TOS, take only virtual-hosted-style
+	 * requests. At startup and during `workerd deploy`, workerd lists the probe object it writes to
+	 * the bucket and fails if the listing does not show it, as when such a store gets path-style
+	 * requests.
+	 *
 	 * Without keys or a credentials file, an instance gets temporary keys from the container
 	 * credentials endpoint that the environment names, as the AWS SDKs do: EKS Pod Identity's
 	 * (`AWS_CONTAINER_CREDENTIALS_FULL_URI` with `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`) or an
@@ -442,7 +569,23 @@ export class ClusterConfig extends $.Struct {
 	 * `workerd deploy --endpoint` or `--region` is for the command. The `AWS_*` environment
 	 * variables do not apply to it.
 	 *
-	 * For either scheme, an entry without `=` is ignored.
+	 * An `az://` container takes `azure_storage_account=...`, the storage account;
+	 * `azure_endpoint=https://...`, by default `https://<account>.blob.core.windows.net`; and
+	 * `azure_storage_key=...`, the account's base64 key. Each setting not given falls back to the
+	 * environment variable the az CLI reads: `AZURE_STORAGE_ACCOUNT`,
+	 * `AZURE_STORAGE_SERVICE_ENDPOINT`, `AZURE_STORAGE_KEY`. As for S3, a setting given empty is
+	 * unset. Any other setting is an error that stops the instance. The endpoint may have a path,
+	 * which comes before the container's, as for Azurite, which takes its account in the path:
+	 * `http://127.0.0.1:10000/devstoreaccount1`. Azurite must be 3.37.0 or later: requests ask for API
+	 * version 2025-11-05, and a listing that resumes after a key asks for `startFrom`, which older
+	 * versions ignore, listing from the start again. The endpoint must be http or https, without a
+	 * query or fragment, and a token goes over plain HTTP only to a loopback address. `workerd deploy`
+	 * takes neither `--endpoint` nor `--region` for it.
+	 *
+	 * An `s3://` endpoint may have a path too, which comes before the bucket's and is signed with
+	 * it.
+	 *
+	 * For any scheme, an entry without `=` is ignored.
 	 *
 	 */
 	get bucketOptions(): $.List<string> {
@@ -3058,6 +3201,29 @@ export class Worker_Binding_WorkerLoader extends $.Struct {
 	set id(value: string) {
 		$.utils.setText(1, value, this);
 	}
+	_adoptLimits(value: $.Orphan<Worker_Limits>): void {
+		$.utils.adopt(value, $.utils.getPointer(2, this));
+	}
+	_disownLimits(): $.Orphan<Worker_Limits> {
+		return $.utils.disown(this.limits);
+	}
+	/**
+	 * Optional resource limits for Workers loaded through this binding. Bindings sharing an
+	 * `id` must specify matching limits.
+	 *
+	 */
+	get limits(): Worker_Limits {
+		return $.utils.getStruct(2, Worker_Limits, this);
+	}
+	_hasLimits(): boolean {
+		return !$.utils.isNull($.utils.getPointer(2, this));
+	}
+	_initLimits(): Worker_Limits {
+		return $.utils.initStructAt(2, Worker_Limits, this);
+	}
+	set limits(value: Worker_Limits) {
+		$.utils.copyFrom(value, $.utils.getPointer(2, this));
+	}
 	toString(): string {
 		return "Worker_Binding_WorkerLoader_" + super.toString();
 	}
@@ -4278,6 +4444,30 @@ export class Worker_DockerConfiguration extends $.Struct {
 		return "Worker_DockerConfiguration_" + super.toString();
 	}
 }
+export class Worker_Limits extends $.Struct {
+	static readonly _capnp = {
+		displayName: "Limits",
+		id: "fa9f5f50ecbfb837",
+		size: new $.ObjectSize(8, 0),
+		defaultMemoryMb: $.getUint32Mask(0),
+	};
+	/**
+	 * Per-isolate limit in MiB (at most 3584). At 0 (the default), V8 uses its own limits
+	 * and can terminate the entire process if it runs out of memory. V8 can temporarily exceed
+	 * a positive limit. If GC cannot reclaim enough heap and external memory (ArrayBuffers,
+	 * Wasm), workerd restarts the isolate or unloads the dynamic Worker.
+	 *
+	 */
+	get memoryMb(): number {
+		return $.utils.getUint32(0, this, Worker_Limits._capnp.defaultMemoryMb);
+	}
+	set memoryMb(value: number) {
+		$.utils.setUint32(0, value, this, Worker_Limits._capnp.defaultMemoryMb);
+	}
+	toString(): string {
+		return "Worker_Limits_" + super.toString();
+	}
+}
 /**
  * Specifies where this worker's Durable Objects are stored.
  *
@@ -4291,11 +4481,8 @@ export const Worker_DurableObjectStorage_Which = {
 	 */
 	NONE: 0,
 	/**
-	 * The `state.storage` API stores in-memory only. All stored data will persist for the
-	 * lifetime of the process, but will be lost upon process exit.
-	 *
-	 * Individual objects will still shut down when idle as normal -- only data stored with the
-	 * `state.storage` interface is persistent for the lifetime of the process.
+	 * The `state.storage` API stores data in memory only. Recycling the Worker's isolate after
+	 * a memory limit error can discard that data. All data is lost when the process exits.
 	 *
 	 * This mode is intended for local testing purposes.
 	 *
@@ -4328,7 +4515,7 @@ export class Worker_DurableObjectStorage extends $.Struct {
 	static readonly _capnp = {
 		displayName: "durableObjectStorage",
 		id: "cc72b3faa57827d4",
-		size: new $.ObjectSize(8, 16),
+		size: new $.ObjectSize(8, 17),
 	};
 	get _isNone(): boolean {
 		return $.utils.getUint16(2, this) === 0;
@@ -4393,7 +4580,7 @@ export class Worker_ContainerEngine extends $.Struct {
 	static readonly _capnp = {
 		displayName: "containerEngine",
 		id: "82de68f58dc2eb24",
-		size: new $.ObjectSize(8, 16),
+		size: new $.ObjectSize(8, 17),
 	};
 	get _isNone(): boolean {
 		return $.utils.getUint16(4, this) === 0;
@@ -4487,10 +4674,11 @@ export class Worker extends $.Struct {
 	static readonly Binding = Worker_Binding;
 	static readonly DurableObjectNamespace = Worker_DurableObjectNamespace;
 	static readonly DockerConfiguration = Worker_DockerConfiguration;
+	static readonly Limits = Worker_Limits;
 	static readonly _capnp = {
 		displayName: "Worker",
 		id: "acfa77e88fd97d1c",
-		size: new $.ObjectSize(8, 16),
+		size: new $.ObjectSize(8, 17),
 		defaultGlobalOutbound: $.readRawPointer(
 			new Uint8Array([
 				16, 7, 80, 1, 3, 0, 0, 17, 9, 74, 0, 1, 255, 105, 110, 116, 101, 114,
@@ -4877,6 +5065,28 @@ export class Worker extends $.Struct {
 	}
 	set workflowsEngine(value: WorkflowsEngine) {
 		$.utils.copyFrom(value, $.utils.getPointer(15, this));
+	}
+	_adoptLimits(value: $.Orphan<Worker_Limits>): void {
+		$.utils.adopt(value, $.utils.getPointer(16, this));
+	}
+	_disownLimits(): $.Orphan<Worker_Limits> {
+		return $.utils.disown(this.limits);
+	}
+	/**
+	 * Resource limits for this Worker's isolate.
+	 *
+	 */
+	get limits(): Worker_Limits {
+		return $.utils.getStruct(16, Worker_Limits, this);
+	}
+	_hasLimits(): boolean {
+		return !$.utils.isNull($.utils.getPointer(16, this));
+	}
+	_initLimits(): Worker_Limits {
+		return $.utils.initStructAt(16, Worker_Limits, this);
+	}
+	set limits(value: Worker_Limits) {
+		$.utils.copyFrom(value, $.utils.getPointer(16, this));
 	}
 	toString(): string {
 		return "Worker_" + super.toString();
