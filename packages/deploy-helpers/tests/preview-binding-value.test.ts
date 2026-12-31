@@ -1,5 +1,31 @@
+import { normalizeAndValidateConfig } from "@cloudflare/workers-utils/config";
 import { describe, it } from "vitest";
-import { getBindingValue } from "../src/preview/shared";
+import {
+	extractBuildOutputBindings,
+	extractConfigBindings,
+	getBindingValue,
+} from "../src/preview/shared";
+
+describe("preview variable bindings", () => {
+	it("preserves string-valued JSON separately from plain text", ({
+		expect,
+	}) => {
+		const bindings = { vars: { TEXT: "hello" }, json_vars: { JSON: "hello" } };
+		const { config } = normalizeAndValidateConfig(
+			{ previews: bindings },
+			undefined,
+			undefined,
+			{}
+		);
+		const expected = {
+			TEXT: { type: "plain_text", text: "hello" },
+			JSON: { type: "json", json: "hello" },
+		};
+
+		expect(extractConfigBindings(config)).toEqual(expected);
+		expect(extractBuildOutputBindings(bindings)).toEqual(expected);
+	});
+});
 
 describe("getBindingValue", () => {
 	it("shows an OIDC token binding's audience", ({ expect }) => {

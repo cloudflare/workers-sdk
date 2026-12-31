@@ -1,6 +1,15 @@
+import { writeFileSync } from "node:fs";
 import { mapWorkerMetadataBindings } from "@cloudflare/workers-utils";
+import {
+	defaultWranglerConfig,
+	experimental_patchConfig,
+} from "@cloudflare/workers-utils/config";
+import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
 import { describe, it } from "vitest";
-import { getRemoteConfigDiff } from "../src/deploy/helpers/config-diffs";
+import {
+	getConfigPatch,
+	getRemoteConfigDiff,
+} from "../src/deploy/helpers/config-diffs";
 import type { Config, Route } from "@cloudflare/workers-utils/config";
 
 function compareRoutes(remoteRoutes: Route[], localRoutes: Route[]) {
@@ -128,6 +137,149 @@ describe("custom-domain remote config diffs", () => {
 	it("preserves absent routes", ({ expect }) => {
 		expect(getRemoteConfigDiff({}, {} as Config).diff).toBeNull();
 	});
+});
+
+describe("JSON string bindings", () => {
+	runInTempDir();
+
+	it("detects changes to the binding type even if the value is unchanged", ({
+		expect,
+	}) => {
+		const observability = { enabled: false };
+		const json = { vars: {}, json_vars: { EXAMPLE: "hello" }, observability };
+		const text = { vars: { EXAMPLE: "hello" }, observability };
+		const jsonConfig = { ...defaultWranglerConfig, ...json };
+		const textConfig = { ...defaultWranglerConfig, ...text };
+		expect(getRemoteConfigDiff(json, jsonConfig).diff).toBeNull();
+		expect(getRemoteConfigDiff(json, textConfig).nonDestructive).toBe(false);
+		expect(getRemoteConfigDiff(text, jsonConfig).nonDestructive).toBe(false);
+	});
+
+	it("treats a local-only binding with a diff suffix as an addition", ({
+		expect,
+	}) => {
+		const remote = { vars: { MODE: "live" } };
+		const result = getRemoteConfigDiff(remote, {
+			...defaultWranglerConfig,
+			vars: { ...remote.vars, MODE__deleted: "local" },
+			observability: undefined,
+		});
+		expect(result.nonDestructive).toBe(true);
+		expect(result.variablePatch).toBeUndefined();
+	});
+
+	const localOnlyVars = { REGION: "west", LIMITS: { sites: 3 } };
+	it.for([
+		{
+			remote: { json_vars: { MODE: "live" } },
+			local: { vars: localOnlyVars },
+			expected: { vars: localOnlyVars, json_vars: { MODE: "live" } },
+		},
+		{
+			remote: { json_vars: { MODE: "live" } },
+			local: { vars: { ...localOnlyVars, MODE: { old: true } } },
+			expected: { vars: localOnlyVars, json_vars: { MODE: "live" } },
+		},
+		{
+			remote: { vars: { MODE: { live: true } } },
+			local: {
+				vars: localOnlyVars,
+				json_vars: { MODE: "old", EXTRA: "east" },
+			},
+			expected: {
+				vars: { ...localOnlyVars, MODE: { live: true } },
+				json_vars: { EXTRA: "east" },
+			},
+		},
+		{
+			remote: { vars: { MODE: { live: true } }, json_vars: { NAME: "live" } },
+			local: {
+				vars: { ...localOnlyVars, MODE: { live: false, old: true } },
+				json_vars: { NAME: "old" },
+			},
+			expected: {
+				vars: { ...localOnlyVars, MODE: { live: true } },
+				json_vars: { NAME: "live" },
+			},
+		},
+		{
+			remote: { vars: { MODE: { live: true } } },
+			local: { vars: { MODE: { live: true, extra: true } } },
+			expected: { vars: { MODE: { live: true } } },
+			additive: true,
+		},
+		{
+			remote: { vars: { REGIONS: ["east"] } },
+			local: { vars: { REGIONS: ["east", "west"] } },
+			expected: { vars: { REGIONS: ["east"] } },
+			additive: true,
+		},
+		{
+			remote: { vars: { REGIONS: ["east", "west"] } },
+			local: { vars: { REGIONS: ["west"] } },
+			expected: { vars: { REGIONS: ["east", "west"] } },
+		},
+		{
+			remote: {
+				vars: { MODE: localOnlyVars, MODE__deleted: "live", RENAMED: "live" },
+				json_vars: { LABEL: "keep", LABEL__added: "live" },
+			},
+			local: {
+				vars: {
+					MODE: localOnlyVars,
+					MODE__deleted: "test",
+					RENAMED_LOCALLY: "live",
+				},
+				json_vars: { LABEL: "keep", LABEL__added: "test" },
+			},
+			expected: {
+				vars: {
+					MODE: localOnlyVars,
+					MODE__deleted: "live",
+					RENAMED: "live",
+					RENAMED_LOCALLY: "live",
+				},
+				json_vars: { LABEL: "keep", LABEL__added: "live" },
+			},
+		},
+	])(
+		"restores remote variables without changing unrelated local variables (%#)",
+		({ remote, local, expected, additive = false }, { expect }) => {
+			const { diff, nonDestructive, variablePatch } = getRemoteConfigDiff(
+				remote,
+				{
+					...defaultWranglerConfig,
+					...local,
+					observability: undefined,
+				}
+			);
+			expect(nonDestructive).toBe(additive);
+			writeFileSync("wrangler.jsonc", JSON.stringify(local));
+			const restored = experimental_patchConfig(
+				"wrangler.jsonc",
+				getConfigPatch(diff, undefined, variablePatch),
+				false,
+				{ replaceVariableValues: true }
+			);
+			expect(JSON.parse(restored)).toEqual(expected);
+
+			const topLevel = { vars: { GLOBAL: "keep" } };
+			writeFileSync(
+				"wrangler.jsonc",
+				JSON.stringify({ ...topLevel, env: { staging: local } })
+			);
+			const restoredEnv = experimental_patchConfig(
+				"wrangler.jsonc",
+				getConfigPatch(diff, "staging", variablePatch),
+				false,
+				{ replaceVariableValues: true }
+			);
+			expect(JSON.parse(restoredEnv)).toEqual({
+				...topLevel,
+				env: { staging: expected },
+			});
+		}
+	);
 });
 
 describe("binding fields omitted by the API", () => {

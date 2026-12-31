@@ -18,52 +18,6 @@ describe("getConfigPatch", () => {
 		});
 	});
 
-	test("env var present remotely but deleted locally", ({ expect }) => {
-		expect(
-			getConfigPatch({
-				vars: {
-					MY_VAR__deleted: "ABC",
-				},
-			})
-		).toEqual({
-			vars: {
-				MY_VAR: "ABC",
-			},
-		});
-	});
-
-	test("updated value of env var", ({ expect }) => {
-		expect(
-			getConfigPatch({
-				vars: {
-					MY_VAR: {
-						__old: "ABC",
-						__new: "123",
-					},
-				},
-			})
-		).toEqual({
-			vars: {
-				MY_VAR: "ABC",
-			},
-		});
-	});
-
-	test("env var renamed", ({ expect }) => {
-		expect(
-			getConfigPatch({
-				vars: {
-					MY_VAR__deleted: "ABC",
-					VAR__added: "ABC",
-				},
-			})
-		).toEqual({
-			vars: {
-				MY_VAR: "ABC",
-			},
-		});
-	});
-
 	test("deleted version metadata binding", ({ expect }) => {
 		expect(
 			getConfigPatch({

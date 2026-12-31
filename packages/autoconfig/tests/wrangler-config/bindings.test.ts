@@ -80,6 +80,27 @@ describe("Wrangler binding conversion", () => {
 		}).toMatchSnapshot();
 	});
 
+	it("converts string-valued JSON without turning it into text", ({
+		expect,
+	}) => {
+		const bindings = convertBindings(
+			{ json_vars: { JSON_STRING: "hello" }, vars: { TEXT: "hello" } },
+			"",
+			new Set(),
+			() => {}
+		);
+		expect(bindings?.properties).toEqual([
+			{
+				key: "TEXT",
+				value: { kind: "call", callee: "bindings.text", args: ["hello"] },
+			},
+			{
+				key: "JSON_STRING",
+				value: { kind: "call", callee: "bindings.json", args: ["hello"] },
+			},
+		]);
+	});
+
 	it("reports invalid and duplicate binding names", ({ expect }) => {
 		const followUps: MigrationFollowUp[] = [];
 		convertBindings(
@@ -98,6 +119,23 @@ describe("Wrangler binding conversion", () => {
 		expect(followUps.map(({ code }) => code)).toEqual([
 			"invalid-binding",
 			"binding-name-collision",
+		]);
+	});
+
+	it("reports non-string values in json_vars without dropping valid bindings", ({
+		expect,
+	}) => {
+		const followUps: MigrationFollowUp[] = [];
+		const bindings = convertBindings(
+			{ json_vars: { LIMIT: 1, MODE: "test" } },
+			"env.staging",
+			new Set(),
+			(followUp) => followUps.push(followUp)
+		);
+
+		expect(bindings?.properties.map(({ key }) => key)).toEqual(["MODE"]);
+		expect(followUps).toMatchObject([
+			{ code: "invalid-binding", sourcePath: "env.staging.json_vars.LIMIT" },
 		]);
 	});
 

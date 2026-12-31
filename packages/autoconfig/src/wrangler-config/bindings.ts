@@ -324,6 +324,30 @@ export function convertBindings(
 		}
 	}
 
+	for (const [name, value] of Object.entries(
+		getRecord(source, "json_vars") ?? {}
+	)) {
+		const sourcePath = `${pathFor("json_vars")}.${name}`;
+		if (typeof value !== "string") {
+			report(
+				createFollowUp(
+					"invalid-binding",
+					`\`${sourcePath}\` is not a string and was not migrated. Use \`vars\` for non-string JSON values.`,
+					{ sourcePath }
+				)
+			);
+			continue;
+		}
+		imports.add("bindings");
+		addBinding(
+			bindings,
+			name,
+			call("bindings.json", value),
+			sourcePath,
+			report
+		);
+	}
+
 	const secrets = getRecord(source, "secrets");
 	if (secrets) {
 		for (const name of getStrings(secrets, "required")) {

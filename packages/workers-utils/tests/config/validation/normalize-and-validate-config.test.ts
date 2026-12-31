@@ -109,6 +109,7 @@ describe("normalizeAndValidateConfig()", () => {
 			dispatch_namespaces: [],
 			mtls_certificates: [],
 			vars: {},
+			json_vars: undefined,
 			define: {},
 			definedEnvironments: [],
 			targetEnvironment: undefined,
@@ -12715,6 +12716,52 @@ describe("normalizeAndValidateConfig()", () => {
 			`);
 		});
 
+		it("warns about JSON variables missing from a partial environment map", ({
+			expect,
+		}) => {
+			const { config, diagnostics } = normalizeAndValidateConfig(
+				{
+					json_vars: { MODE: "live", REGION: "west" },
+					env: { staging: { json_vars: { MODE: "test" } } },
+				},
+				undefined,
+				undefined,
+				{ env: "staging" }
+			);
+
+			expect(config.json_vars).toEqual({ MODE: "test" });
+			expect(diagnostics.renderWarnings()).toContain(
+				'Please add these JSON vars to "env.staging.json_vars":\n      - REGION'
+			);
+		});
+
+		it.for([
+			{ vars: { MODE: "test" }, json_vars: { REGION: "east" } },
+			{ vars: { MODE: "test", REGION: "east" } },
+			{ json_vars: { MODE: "test", REGION: "east" } },
+		])(
+			"warns only about missing names across variable types (%j)",
+			(staging, { expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						vars: { REGION: "west", MISSING_TEXT: "text" },
+						json_vars: { MODE: "live", MISSING_JSON: "json" },
+						env: { staging },
+					},
+					undefined,
+					undefined,
+					{ env: "staging" }
+				);
+
+				expect(diagnostics.hasErrors()).toBe(false);
+				const warnings = diagnostics.renderWarnings();
+				expect(warnings).toContain("- MISSING_TEXT");
+				expect(warnings).toContain("- MISSING_JSON");
+				expect(warnings).not.toContain("- MODE");
+				expect(warnings).not.toContain("- REGION");
+			}
+		);
+
 		it("should only emit one unsafe experimental warning when unsafe exists at the top level and in the environment", ({
 			expect,
 		}) => {
@@ -15665,6 +15712,24 @@ describe("normalizeAndValidateConfig()", () => {
 		});
 
 		describe("[previews]", () => {
+			it("rejects a variable declared as both text and JSON", ({ expect }) => {
+				const { diagnostics } = normalizeAndValidateConfig(
+					{
+						previews: {
+							vars: { MODE: "preview" },
+							json_vars: { MODE: "preview" },
+						},
+					},
+					undefined,
+					undefined,
+					{ env: undefined }
+				);
+
+				expect(diagnostics.renderErrors()).toContain(
+					'MODE is declared in both "previews.vars" and "previews.json_vars".'
+				);
+			});
+
 			it("should validate top-level previews config", ({ expect }) => {
 				const rawConfig = {
 					previews: {

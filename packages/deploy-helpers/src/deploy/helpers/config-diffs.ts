@@ -1,4 +1,5 @@
 import assert from "node:assert";
+import { isDeepStrictEqual } from "node:util";
 import { getSubdomainValuesAPIMock } from "../../triggers/deploy";
 import {
 	diffJsonObjects,
@@ -52,6 +53,7 @@ const reorderableBindings = {
 
 	// Non-array bindings (nothing to reorder)
 	vars: false,
+	json_vars: false,
 	wasm_modules: false,
 	text_blobs: false,
 	data_blobs: false,
@@ -78,6 +80,8 @@ type ReorderableKeys<T extends Record<string, boolean>> = {
 type ConfigDiff = {
 	/** The actual (raw) computed diff of the two objects */
 	diff: Record<string, JsonLike> | null;
+	/** Variable edits, keyed by exact binding name rather than by display diff key. */
+	variablePatch?: VariablePatch;
 	/**
 	 * Flag indicating whether the difference includes some destructive changes.
 	 *
@@ -85,6 +89,10 @@ type ConfigDiff = {
 	 */
 	nonDestructive: boolean;
 };
+
+type VariablePatch = Partial<
+	Record<"vars" | "json_vars", Record<string, JsonLike>>
+>;
 
 /**
  * Computes the difference between a remote representation of a Worker's config and a local configuration.
@@ -99,6 +107,12 @@ export function getRemoteConfigDiff(
 ): ConfigDiff {
 	const normalizedLocalConfig =
 		normalizeLocalResolvedConfigAsRemote(localResolvedConfig);
+	if (
+		remoteConfig.json_vars !== undefined ||
+		localResolvedConfig.json_vars !== undefined
+	) {
+		normalizedLocalConfig.json_vars ??= {};
+	}
 	const normalizedRemoteConfig = normalizeRemoteConfigAsResolvedLocal(
 		remoteConfig,
 		normalizedLocalConfig
@@ -114,11 +128,68 @@ export function getRemoteConfigDiff(
 			normalizedLocalConfig as unknown as Record<string, JsonLike>
 		)
 	);
+	const { vars, json_vars, ...otherDiff } = diff ?? {};
+	const variables = compareVariables(
+		normalizedRemoteConfig,
+		normalizedLocalConfig
+	);
 
 	return {
 		diff,
-		nonDestructive: isNonDestructive(diff),
+		nonDestructive: variables.nonDestructive && isNonDestructive(otherDiff),
+		...(variables.patch && { variablePatch: variables.patch }),
 	};
+}
+
+/** Compares variables by exact name and prepares a patch to restore their remote values. */
+function compareVariables(
+	remoteConfig: Pick<RawConfig, "vars" | "json_vars">,
+	localConfig: Pick<RawConfig, "vars" | "json_vars">
+): { nonDestructive: boolean; patch?: VariablePatch } {
+	let nonDestructive = true;
+	const edits = {
+		vars: new Map<string, JsonLike>(),
+		json_vars: new Map<string, JsonLike>(),
+	};
+	for (const [restoreField, removeField] of [
+		["vars", "json_vars"],
+		["json_vars", "vars"],
+	] as const) {
+		const localVariables = localConfig[restoreField] ?? {};
+		const localOtherVariables = localConfig[removeField] ?? {};
+		for (const [name, value] of Object.entries(
+			remoteConfig[restoreField] ?? {}
+		)) {
+			if (Object.hasOwn(localVariables, name)) {
+				const remoteValue = omitUndefinedProperties(value);
+				const localValue = omitUndefinedProperties(localVariables[name]);
+				if (isDeepStrictEqual(remoteValue, localValue)) {
+					continue;
+				}
+				nonDestructive &&= isNonDestructive(
+					diffJsonObjects({ value: remoteValue }, { value: localValue })
+				);
+			} else {
+				nonDestructive = false;
+			}
+			edits[restoreField].set(name, value);
+			if (Object.hasOwn(localOtherVariables, name)) {
+				edits[removeField].set(name, undefined);
+			}
+		}
+	}
+	if (edits.vars.size || edits.json_vars.size) {
+		return {
+			nonDestructive,
+			patch: {
+				...(edits.vars.size && { vars: Object.fromEntries(edits.vars) }),
+				...(edits.json_vars.size && {
+					json_vars: Object.fromEntries(edits.json_vars),
+				}),
+			},
+		};
+	}
+	return { nonDestructive };
 }
 
 /**
@@ -494,6 +565,13 @@ function normalizeRemoteConfigAsResolvedLocal(
 			(normalizedRemote as unknown as Record<string, unknown>)[key] = value;
 		}
 	});
+	if (
+		remoteConfig.json_vars !== undefined ||
+		localConfig.json_vars !== undefined
+	) {
+		normalizedRemote.vars = remoteConfig.vars ?? {};
+		normalizedRemote.json_vars = remoteConfig.json_vars ?? {};
+	}
 
 	normalizedRemote.observability = normalizeObservability(
 		normalizedRemote.observability
@@ -679,22 +757,27 @@ function orderObjectFields<T extends Record<string, unknown>>(
  *
  * @param configDiff The target config diff
  * @param targetEnvironment the target environment if any
+ * @param variablePatch The exact variable edits computed alongside the display diff
  * @returns The patch object to pass to `experimental_patchConfig` to revert the changes
  */
 export function getConfigPatch(
-	configDiff: {
-		diff: Record<string, JsonLike> | null;
-		nonDestructive: boolean;
-	}["diff"],
-	targetEnvironment?: string | undefined
+	configDiff: ConfigDiff["diff"],
+	targetEnvironment?: string,
+	variablePatch?: VariablePatch
 ): RawConfig {
+	const { vars, json_vars, ...otherDiff } = configDiff ?? {};
 	const patchObj: RawConfig = {};
-
 	populateConfigPatch(
-		configDiff,
+		otherDiff,
 		patchObj as Record<string, JsonLike>,
 		targetEnvironment
 	);
+	if (variablePatch) {
+		const envPatch = targetEnvironment
+			? ((patchObj.env ??= {})[targetEnvironment] ??= {})
+			: patchObj;
+		Object.assign(envPatch, variablePatch);
+	}
 
 	return patchObj;
 }

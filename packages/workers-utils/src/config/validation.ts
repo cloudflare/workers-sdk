@@ -124,6 +124,7 @@ export type ConfigBindingFieldName =
 	| "version_metadata"
 	| "unsafe"
 	| "vars"
+	| "json_vars"
 	| "wasm_modules"
 	| "dispatch_namespaces"
 	| "mtls_certificates"
@@ -170,6 +171,7 @@ export const friendlyBindingNames: Record<ConfigBindingFieldName, string> = {
 	version_metadata: "Worker Version Metadata",
 	unsafe: "Unsafe Metadata",
 	vars: "Environment Variable",
+	json_vars: "JSON Environment Variable",
 	wasm_modules: "Wasm Module",
 	dispatch_namespaces: "Dispatch Namespace",
 	mtls_certificates: "mTLS Certificate",
@@ -1637,6 +1639,8 @@ function normalizeAndValidateEnvironment(
 		configPath
 	);
 
+	warnMissingEnvironmentVars(diagnostics, envName, rawEnv, topLevelEnv);
+
 	const environment: Environment = {
 		// Inherited fields
 		account_id,
@@ -1755,12 +1759,22 @@ function normalizeAndValidateEnvironment(
 		vars: notInheritable(
 			diagnostics,
 			topLevelEnv,
-			rawConfig,
+			rawEnv.json_vars === undefined ? rawConfig : undefined,
 			rawEnv,
 			envName,
 			"vars",
 			validateVars(envName),
 			{}
+		),
+		json_vars: notInheritable(
+			diagnostics,
+			topLevelEnv,
+			rawEnv.vars === undefined ? rawConfig : undefined,
+			rawEnv,
+			envName,
+			"json_vars",
+			validateJsonVars(envName),
+			undefined
 		),
 		secrets: notInheritable(
 			diagnostics,
@@ -2716,6 +2730,39 @@ const validateDefines =
 		return isValid;
 	};
 
+function warnMissingEnvironmentVars(
+	diagnostics: Diagnostics,
+	envName: string,
+	rawEnv: RawEnvironment,
+	topLevelEnv: Environment | undefined
+) {
+	if (
+		!topLevelEnv ||
+		(rawEnv.vars === undefined && rawEnv.json_vars === undefined)
+	) {
+		return;
+	}
+	const fields = ["vars", "json_vars"] as const;
+	const declared = new Set(
+		fields.flatMap((field) => Object.keys(rawEnv[field] ?? {}))
+	);
+	for (const field of fields) {
+		const missing = Object.keys(topLevelEnv[field] ?? {}).filter(
+			(name) => !declared.has(name)
+		);
+		if (missing.length) {
+			const label = field === "vars" ? "vars" : "JSON vars";
+			const fieldPath = `env.${envName}.${field}`;
+			diagnostics.warnings.push(
+				`The following ${label} exist at the top level, but not on "${fieldPath}".\n` +
+					`This is probably not what you want, since "${field}" configuration is not inherited by environments.\n` +
+					`Please add these ${label} to "${fieldPath}":\n` +
+					missing.map((name) => `- ${name}`).join("\n")
+			);
+		}
+	}
+}
+
 const validateVars =
 	(envName: string): ValidatorFn =>
 	(diagnostics, field, value, config) => {
@@ -2746,20 +2793,27 @@ const validateVars =
 			}
 		}
 
-		// Check for vars that exist at top level but not in the current environment
-		const configVars = Object.keys(config?.vars ?? {});
-		if (configVars.length > 0) {
-			if (typeof value === "object" && value !== null) {
-				const missingVars = configVars.filter((varName) => !(varName in value));
+		return isValid;
+	};
 
-				if (missingVars.length > 0) {
-					diagnostics.warnings.push(
-						`The following vars exist at the top level, but not on "${fieldPath}".\n` +
-							`This is probably not what you want, since "vars" configuration is not inherited by environments.\n` +
-							`Please add these vars to "env.${envName}.vars":\n` +
-							missingVars.map((varName) => `- ${varName}`).join("\n")
-					);
-				}
+const validateJsonVars =
+	(envName: string): ValidatorFn =>
+	(diagnostics, field, value, config) => {
+		if (value === undefined) {
+			return true;
+		}
+		const fieldPath = config === undefined ? field : `env.${envName}.${field}`;
+		if (typeof value !== "object" || value === null || Array.isArray(value)) {
+			diagnostics.errors.push(`The field "${fieldPath}" should be an object.`);
+			return false;
+		}
+		let isValid = true;
+		for (const [name, variable] of Object.entries(value)) {
+			if (typeof variable !== "string") {
+				diagnostics.errors.push(
+					`The field "${fieldPath}.${name}" should be a string. Use "vars" for non-string JSON values.`
+				);
+				isValid = false;
 			}
 		}
 		return isValid;
@@ -6093,13 +6147,15 @@ const validateBindingsHaveUniqueNames = (
 	const bindingsGroupedByType = Object.fromEntries(
 		bindingNamesArray.map(([bindingType, binding]) => [
 			binding,
-			getBindingNames(
-				bindingType === "queues"
-					? config[bindingType]?.producers
-					: bindingType === "images" && config.images?.binding === undefined
-						? undefined
-						: config[bindingType]
-			),
+			bindingType === "vars" || bindingType === "json_vars"
+				? Object.keys(config[bindingType] ?? {})
+				: getBindingNames(
+						bindingType === "queues"
+							? config[bindingType]?.producers
+							: bindingType === "images" && config.images?.binding === undefined
+								? undefined
+								: config[bindingType]
+					),
 		])
 	);
 
@@ -7259,6 +7315,7 @@ const validatePreviewsConfig =
 		isValid =
 			validateAdditionalProperties(diagnostics, field, Object.keys(previews), [
 				"vars",
+				"json_vars",
 				"define",
 				"durable_objects",
 				"workflows",
@@ -7306,13 +7363,29 @@ const validatePreviewsConfig =
 				"cache",
 			]) && isValid;
 
-		isValid =
-			validateVars(envName)(
-				diagnostics,
-				`${field}.vars`,
-				previews.vars,
-				undefined
-			) && isValid;
+		const varsValid = validateVars(envName)(
+			diagnostics,
+			`${field}.vars`,
+			previews.vars,
+			undefined
+		);
+		const jsonVarsValid = validateJsonVars(envName)(
+			diagnostics,
+			`${field}.json_vars`,
+			previews.json_vars,
+			undefined
+		);
+		isValid = varsValid && jsonVarsValid && isValid;
+		if (varsValid && jsonVarsValid && previews.vars && previews.json_vars) {
+			for (const name of Object.keys(previews.json_vars)) {
+				if (Object.hasOwn(previews.vars, name)) {
+					diagnostics.errors.push(
+						`${name} is declared in both "${field}.vars" and "${field}.json_vars". Declare it in only one of these fields.`
+					);
+					isValid = false;
+				}
+			}
+		}
 
 		isValid =
 			validateDefines(envName)(

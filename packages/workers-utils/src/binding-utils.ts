@@ -46,6 +46,12 @@ export function convertConfigToBindings(
 				}
 				break;
 			}
+			case "json_vars": {
+				for (const [key, value] of Object.entries(info)) {
+					output[key] = { type: "json", value };
+				}
+				break;
+			}
 			case "kv_namespaces": {
 				for (const { binding, ...x } of info) {
 					output[binding] = {

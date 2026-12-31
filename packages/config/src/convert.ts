@@ -427,6 +427,7 @@ function convertBindingsAndAssets(
 		NonNullable<RawConfig["unsafe"]>["bindings"]
 	> = [];
 	const vars: Record<string, string | Json> = {};
+	const jsonVars: Record<string, string> = {};
 	const secretsRequired: string[] = [];
 
 	for (const [name, binding] of Object.entries(env)) {
@@ -592,7 +593,11 @@ function convertBindingsAndAssets(
 				break;
 			}
 			case "json": {
-				vars[name] = binding.value as Json;
+				if (typeof binding.value === "string") {
+					jsonVars[name] = binding.value;
+				} else {
+					vars[name] = binding.value as Json;
+				}
 				break;
 			}
 			case "kv": {
@@ -966,6 +971,9 @@ function convertBindingsAndAssets(
 	}
 	if (Object.keys(vars).length) {
 		result.vars = vars;
+	}
+	if (Object.keys(jsonVars).length > 0) {
+		result.json_vars = jsonVars;
 	}
 	if (secretsRequired.length) {
 		result.secrets = { required: secretsRequired };

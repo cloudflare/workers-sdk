@@ -615,6 +615,23 @@ describe("generate types - CLI", () => {
 		);
 	});
 
+	it("includes string-valued JSON bindings in the generated environment types", async ({
+		expect,
+	}) => {
+		fs.writeFileSync(
+			"wrangler.jsonc",
+			JSON.stringify({
+				json_vars: { MODE: "live" },
+				env: { staging: { json_vars: { MODE: "test" } } },
+			})
+		);
+
+		await runWrangler("types --include-runtime=false");
+		expect(fs.readFileSync("worker-configuration.d.ts", "utf-8")).toContain(
+			'MODE: "test" | "live";'
+		);
+	});
+
 	describe("main module inference", () => {
 		it.for(["src/index.ts", ".worker-src/index.ts", ".worker.ts"])(
 			"includes the main module by default for %s",

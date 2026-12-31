@@ -46,7 +46,7 @@ import type {
 /**
  * Resolve local variable bindings from a Wrangler config and development env files.
  *
- * This wrapper keeps the bundled helper out of Wrangler's published type imports.
+ * Pass `config.json_vars` as `jsonVars` to preserve string-valued JSON bindings.
  */
 export function unstable_getVarsForDev(
 	configPath: string | undefined,
@@ -54,12 +54,21 @@ export function unstable_getVarsForDev(
 	vars: Config["vars"],
 	env: string | undefined,
 	silent = false,
-	secrets?: Config["secrets"]
+	secrets?: Config["secrets"],
+	jsonVars?: Config["json_vars"]
 ): Record<
 	string,
 	Extract<Binding, { type: "plain_text" | "json" | "secret_text" }>
 > {
-	return getVarsForDev(configPath, envFiles, vars, env, silent, secrets);
+	return getVarsForDev(
+		configPath,
+		envFiles,
+		vars,
+		env,
+		silent,
+		secrets,
+		jsonVars
+	);
 }
 export { readConfig as unstable_readConfig };
 export { getDurableObjectClassNameToUseSQLiteMap as unstable_getDurableObjectClassNameToUseSQLiteMap };

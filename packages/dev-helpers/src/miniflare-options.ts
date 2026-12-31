@@ -1275,7 +1275,7 @@ export function getBindings(
 		envFiles,
 		configParam.vars,
 		env,
-		{ silent: false, secrets, logger }
+		{ silent: false, secrets, jsonVars: configParam.json_vars, logger }
 	);
 	for (const [name, binding] of Object.entries(vars)) {
 		// Only override plain_text/json/secret_text vars, not other binding types like kv_namespace

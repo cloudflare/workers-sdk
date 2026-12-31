@@ -16,7 +16,13 @@ export const experimental_patchConfig = (
 	 * and set isArrayInsertion = false
 	 */
 	patch: RawConfig,
-	isArrayInsertion: boolean = true
+	isArrayInsertion: boolean = true,
+	{
+		replaceVariableValues = false,
+	}: {
+		/** Replace each patched variable's entire value rather than merging its properties. */
+		replaceVariableValues?: boolean;
+	} = {}
 ) => {
 	let configString = readFileSync(configPath);
 
@@ -34,7 +40,7 @@ export const experimental_patchConfig = (
 	}
 
 	const patchPaths: JSONPath[] = [];
-	getJSONPath(patch, patchPaths, isArrayInsertion);
+	getJSONPath(patch, patchPaths, isArrayInsertion, replaceVariableValues);
 	for (const patchPath of patchPaths) {
 		const value = patchPath.pop();
 		const edit = modify(configString, patchPath, value, {
@@ -68,11 +74,19 @@ const getJSONPath = (
 	obj: RawConfig,
 	allPaths: JSONPath[],
 	isArrayInsertion: boolean,
+	replaceVariableValues: boolean,
 	prevPath: JSONPath = []
 ) => {
+	const isVariableMap =
+		replaceVariableValues &&
+		(prevPath.length === 1 ||
+			(prevPath.length === 3 && prevPath[0] === "env")) &&
+		["vars", "json_vars"].includes(String(prevPath.at(-1)));
 	for (const [k, v] of Object.entries(obj)) {
 		const currentPath = [...prevPath, k];
-		if (Array.isArray(v)) {
+		if (isVariableMap) {
+			allPaths.push([...currentPath, v]);
+		} else if (Array.isArray(v)) {
 			if (v.length === 0 && !isArrayInsertion) {
 				allPaths.push([...currentPath, v as unknown as JSONPath[number]]);
 			}
@@ -81,7 +95,10 @@ const getJSONPath = (
 					// makes sure we insert new array items at the end
 					allPaths.push([...currentPath, -1, x]);
 				} else if (typeof x === "object" && x !== null) {
-					getJSONPath(x, allPaths, isArrayInsertion, [...currentPath, i]);
+					getJSONPath(x, allPaths, isArrayInsertion, replaceVariableValues, [
+						...currentPath,
+						i,
+					]);
 				} else {
 					allPaths.push([...currentPath, i, x]);
 				}
@@ -92,7 +109,13 @@ const getJSONPath = (
 					allPaths.push([...currentPath, v]);
 				}
 			} else {
-				getJSONPath(v, allPaths, isArrayInsertion, currentPath);
+				getJSONPath(
+					v,
+					allPaths,
+					isArrayInsertion,
+					replaceVariableValues,
+					currentPath
+				);
 			}
 		} else {
 			allPaths.push([...currentPath, v]);
