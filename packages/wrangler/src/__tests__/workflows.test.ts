@@ -2025,11 +2025,15 @@ describe("wrangler workflows", () => {
 
 		it("should be able to terminate - job exists", async ({ expect }) => {
 			writeWranglerConfig();
-			await mockInstancesTerminateAll(expect, "some-workflow", "ok");
+			await mockInstancesTerminateAll(
+				expect,
+				"some-workflow",
+				"already_running"
+			);
 
 			await runWrangler(`workflows instances terminate-all some-workflow`);
 			expect(std.info).toMatchInlineSnapshot(
-				`"🥷 A job to terminate instances from Workflow "some-workflow"  has been started. It might take a few minutes to complete."`
+				`"🥷 A job to terminate instances from Workflow "some-workflow"  is already running. It might take a few minutes to complete."`
 			);
 		});
 
