@@ -1287,6 +1287,36 @@ describe("asset-server handler", () => {
 			}
 		);
 
+		test("keeps a same-origin redirect path to a single leading slash", async ({
+			expect,
+		}) => {
+			const { response } = await getTestResponse({
+				request: "https://foo.com/docs//a/b",
+				metadata: createMetadataObjectWithRedirects([
+					{ from: "/docs/*", to: "https://foo.com/:splat", status: 302 },
+				]),
+			});
+
+			expect(response.status).toBe(302);
+			expect(response.headers.get("Location")).toBe("/a/b");
+		});
+
+		test.for(["/docs-../a/b", "/docs-%2e%2e/a/b"])(
+			"doesn't rewrite %s when the placeholder resolves to `..`",
+			async (path, { expect }) => {
+				const { response } = await getTestResponse({
+					request: `https://foo.com${path}`,
+					metadata: createMetadataObjectWithRedirects([
+						{ from: "/docs-*", to: "/documentation/:splat", status: 200 },
+					]),
+					findAssetEntryForPath: async (assetPath: string) =>
+						assetPath.startsWith("/a/b") ? "a/b" : null,
+				});
+
+				expect(response.status).toBe(404);
+			}
+		);
+
 		test("it should redirect uri-encoded paths", async ({ expect }) => {
 			const { response, spies } = await getTestResponse({
 				request: "https://foo.com/some%20page",

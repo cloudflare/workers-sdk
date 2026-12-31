@@ -23,7 +23,7 @@ export type Removals = string[];
 
 export const replacer = (str: string, replacements: Replacements) => {
 	for (const [replacement, value] of Object.entries(replacements)) {
-		str = str.replaceAll(`:${replacement}`, value);
+		str = str.replaceAll(`:${replacement}`, () => value);
 	}
 	return str;
 };
@@ -67,7 +67,9 @@ export const generateRuleRegExp = (rule: string) => {
 
 export const generateRulesMatcher = <T>(
 	rules?: Record<string, T>,
-	replacerFn: (match: T, replacements: Replacements) => T = (match) => match
+	replacerFn: (match: T, replacements: Replacements) => T | undefined = (
+		match
+	) => match
 ) => {
 	if (!rules) {
 		return () => [];
@@ -140,10 +142,10 @@ export const generateRedirectsMatcher = (
 		configuration.redirects.version === REDIRECTS_VERSION
 			? configuration.redirects.rules
 			: {},
-		({ status, to }, replacements) => ({
-			status,
-			to: normalizeRedirectTarget(to, replacements),
-		})
+		({ status, to }, replacements) => {
+			const target = normalizeRedirectTarget(to, replacements);
+			return target === undefined ? undefined : { status, to: target };
+		}
 	);
 
 /**
@@ -152,12 +154,13 @@ export const generateRedirectsMatcher = (
  *
  * @param value The configured redirect target before placeholder replacement.
  * @param replacements Placeholder values captured from the request.
- * @returns A substituted target with repeated relative pathname separators collapsed.
+ * @returns A substituted target with repeated relative pathname separators collapsed,
+ * or `undefined` if the relative pathname has a `.` or `..` segment.
  */
 export function normalizeRedirectTarget(
 	value: string,
 	replacements: Replacements
-): string {
+): string | undefined {
 	// Captured slashes must not turn a relative target into an external redirect.
 	// Scheme-less targets need a host immediately after the two slashes.
 	const isExternal = /^(?:\w+:\/\/|\/\/[^/\\\s?#])/.test(value.trim());
@@ -169,6 +172,10 @@ export function normalizeRedirectTarget(
 	const suffixStart = target.search(/[?#]/);
 	const pathname = suffixStart === -1 ? target : target.slice(0, suffixStart);
 	const suffix = suffixStart === -1 ? "" : target.slice(suffixStart);
+	// URL resolution would remove `.` and `..` segments, including encoded forms.
+	if (/(?:^|[/\\])(?:\.|%2e){1,2}(?:[/\\]|$)/i.test(pathname)) {
+		return undefined;
+	}
 	return pathname.replace(/[/\\]+/g, "/") + suffix;
 }
 
