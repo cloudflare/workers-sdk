@@ -1,3 +1,4 @@
+import assert from "node:assert";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, test } from "vitest";
 import { CorePaths } from "../../../src/workers/core/constants";
@@ -219,6 +220,94 @@ describe("R2 API", () => {
 			expect(await response.text()).toBe("test content for download");
 			expect(response.headers.get("Content-Type")).toBe("text/plain");
 			expect(response.headers.get("ETag")).toBeTruthy();
+		});
+
+		test("honors conditional download headers", async ({ expect }) => {
+			const r2 = await mf.getR2Bucket("TEST_BUCKET");
+			const object = await r2.put("conditional-download.txt", "sample");
+			assert(object !== null);
+			const url = `${BASE_URL}/r2/buckets/test-bucket/objects/conditional-download.txt`;
+			const lastModified = object.uploaded.toUTCString();
+
+			const conditions: [string, string][] = [
+				["If-None-Match", object.httpEtag],
+				["If-None-Match", object.etag],
+				["If-None-Match", `"different", W/${object.httpEtag}`],
+				["If-None-Match", "*"],
+				["If-Modified-Since", lastModified],
+				["If-Modified-Since", "Fri, 01 Jan 2100 00:00:00 GMT"],
+				["If-Modified-Since", "Sunday, 01-Jan-40 00:00:00 GMT"],
+				["If-Modified-Since", "Fri Jan  1 00:00:00 2100"],
+			];
+			for (const [name, value] of conditions) {
+				const response = await mf.dispatchFetch(url, {
+					headers: { [name]: value },
+				});
+				expect(response.status).toBe(304);
+				expect(response.body).toBeNull();
+				expect(response.headers.get("ETag")).toBe(object.etag);
+				expect(response.headers.get("Last-Modified")).toBe(lastModified);
+			}
+
+			const response = await mf.dispatchFetch(url, {
+				headers: {
+					"If-None-Match": '"different"',
+					"If-Modified-Since": lastModified,
+				},
+			});
+			expect(response.status).toBe(200);
+			expect(await response.text()).toBe("sample");
+		});
+
+		test("ignores invalid If-Modified-Since dates", async ({ expect }) => {
+			const r2 = await mf.getR2Bucket("TEST_BUCKET");
+			await r2.put("invalid-date.txt", "sample");
+			const url = `${BASE_URL}/r2/buckets/test-bucket/objects/invalid-date.txt`;
+			for (const value of [
+				"2100-01-01",
+				"2100-01-01T00:00:00Z",
+				"Wed, 31 Feb 2100 00:00:00 GMT",
+			]) {
+				const response = await mf.dispatchFetch(url, {
+					headers: { "If-Modified-Since": value },
+				});
+				expect(response.status).toBe(200);
+				expect(await response.text()).toBe("sample");
+			}
+		});
+
+		test("exposes the ETag for cross-origin download and revalidation", async ({
+			expect,
+		}) => {
+			const r2 = await mf.getR2Bucket("TEST_BUCKET");
+			await r2.put("cors-download.txt", "sample");
+			const url = `${BASE_URL}/r2/buckets/test-bucket/objects/cors-download.txt`;
+			const origin = "http://localhost:5173";
+			const download = await mf.dispatchFetch(url, {
+				headers: { Origin: origin },
+			});
+			const etag = download.headers.get("ETag");
+			assert(etag);
+			expect(download.status).toBe(200);
+			expect(await download.text()).toBe("sample");
+
+			const revalidated = await mf.dispatchFetch(url, {
+				headers: { Origin: origin, "If-None-Match": etag },
+			});
+			expect(revalidated.status).toBe(304);
+			expect(revalidated.body).toBeNull();
+			for (const response of [download, revalidated]) {
+				expect(response.headers.get("Access-Control-Allow-Origin")).toBe(
+					origin
+				);
+				expect(
+					response.headers
+						.get("Access-Control-Expose-Headers")
+						?.toLowerCase()
+						.split(/,\s*/)
+				).toContain("etag");
+				expect(response.headers.get("ETag")).toBe(etag);
+			}
 		});
 
 		test("returns metadata only when cf-metadata-only header is set", async ({
