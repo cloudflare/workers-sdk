@@ -26,6 +26,11 @@ export interface BaseCondition {
 	attribute: string;
 	operator: Operator;
 	value: unknown;
+	/**
+	 * When `false`, this condition compares string operands case-insensitively.
+	 * Absent or `true` is case-sensitive. Logical groups do not carry it.
+	 */
+	case_sensitive?: boolean;
 }
 
 export interface LogicalCondition {
@@ -206,10 +211,16 @@ function validateCondition(
 		return;
 	}
 
-	const { attribute, operator, value } = condition as {
+	const {
+		attribute,
+		operator,
+		value,
+		case_sensitive: caseSensitive,
+	} = condition as {
 		attribute?: unknown;
 		operator?: unknown;
 		value?: unknown;
+		case_sensitive?: unknown;
 	};
 	if (typeof attribute !== "string" || attribute === "") {
 		throw new Error(
@@ -237,6 +248,15 @@ function validateCondition(
 	}
 	if (value === undefined) {
 		throw new Error(`Flag '${key}' has a condition without a value`);
+	}
+	// Evaluation only honours a literal `false`, so flags stored with another
+	// value may be kept by unrelated patches.
+	if (
+		caseSensitive !== undefined &&
+		typeof caseSensitive !== "boolean" &&
+		!allowLegacyRules
+	) {
+		throw new Error(`Flag '${key}' condition case_sensitive must be a boolean`);
 	}
 	if (!isJsonValue(value)) {
 		throw new Error(

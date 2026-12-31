@@ -72,6 +72,7 @@ export const zFlagshipBaseCondition = z.object({
 		"not_has",
 	]),
 	value: zFlagshipJsonValue,
+	case_sensitive: z.boolean().optional(),
 });
 
 export const zFlagshipLogicalCondition4 = z.object({

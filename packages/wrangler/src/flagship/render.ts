@@ -99,7 +99,10 @@ function renderCondition(condition: Condition): string {
 	if ("logical_operator" in condition) {
 		return `(${condition.clauses.map(renderCondition).join(dim(` ${condition.logical_operator} `))})`;
 	}
-	return `${condition.attribute} ${brandColor(condition.operator)} ${formatValue(condition.value)}`;
+	const text = `${condition.attribute} ${brandColor(condition.operator)} ${formatValue(condition.value)}`;
+	return condition.case_sensitive === false
+		? `${text} ${dim("(case-insensitive)")}`
+		: text;
 }
 
 export function renderChangelogEntry(entry: ChangelogEntry): string {

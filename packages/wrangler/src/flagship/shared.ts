@@ -456,7 +456,11 @@ function assertJsonCondition(value: unknown, spec: string): void {
 		}
 		return;
 	}
-	assertNoUnknownKeys(value, ["attribute", "operator", "value"], spec);
+	assertNoUnknownKeys(
+		value,
+		["attribute", "operator", "value", "case_sensitive"],
+		spec
+	);
 	if (typeof value.attribute !== "string" || value.attribute === "") {
 		invalid(
 			`Invalid --rule-json "${spec}". Expected condition "attribute" to be a non-empty string.`,
@@ -482,6 +486,16 @@ function assertJsonCondition(value: unknown, spec: string): void {
 		invalid(
 			`Invalid --rule-json "${spec}". Expected condition "value" to be an array for ${value.operator}.`,
 			"flagship rule-json invalid array value"
+		);
+	}
+	if (
+		"case_sensitive" in value &&
+		value.case_sensitive !== undefined &&
+		typeof value.case_sensitive !== "boolean"
+	) {
+		invalid(
+			`Invalid --rule-json "${spec}". Expected condition "case_sensitive" to be a boolean.`,
+			"flagship rule-json invalid case sensitive"
 		);
 	}
 	if (
