@@ -66,6 +66,7 @@ describe("convertToWranglerConfig", () => {
 						headSamplingRate: 0.5,
 						redactQueryString: true,
 						issues: { enabled: true },
+						profiling: { enabled: true },
 						logs: {
 							enabled: true,
 							headSamplingRate: 0.25,
@@ -88,6 +89,7 @@ describe("convertToWranglerConfig", () => {
 				head_sampling_rate: 0.5,
 				redact_query_string: true,
 				issues: { enabled: true },
+				profiling: { enabled: true },
 				logs: {
 					enabled: true,
 					head_sampling_rate: 0.25,
