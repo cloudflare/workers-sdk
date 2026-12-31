@@ -34,8 +34,10 @@ file:
 - `wrangler: { configPath, environment }` — a Wrangler configuration file, via
   `readConfig()` from `@cloudflare/workers-utils/config`, then `getMiniflareWorkerOptions()`
   from `@cloudflare/dev-helpers/miniflare-options` (remote
-  proxy session, `main`, defines, module rules, tails) merged into the V4 `miniflare`
-  options. Remote bindings use Wrangler credentials (`src/pool/auth.ts`)
+  proxy session, defines, module rules, tails) merged into the V4 `miniflare`
+  options. `main` comes from the configuration itself, and `maybeGetResolvedMainPath()` in
+  `src/pool/index.ts` resolves it. Remote bindings use Wrangler credentials
+  (`src/pool/auth.ts`)
 - `config: true | "<path>"` — a `cloudflare.config.ts`, via `src/pool/new-config.ts`
   (`@cloudflare/config`'s `loadAndParseConfig()`), never through Wrangler. `miniflare`
   options are merged over the config's Worker. Secrets and Hyperdrive values are resolved

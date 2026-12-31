@@ -29,8 +29,12 @@ import {
 } from "./helpers";
 import { createLoopbackHandler } from "./loopback";
 import { waitForMiniflareReady } from "./miniflare-startup";
-import { handleModuleFallbackRequest } from "./module-fallback";
+import {
+	handleModuleFallbackRequest,
+	trimViteVersionHash,
+} from "./module-fallback";
 import type { ProjectWorkers, WorkersPoolOptionsWithDefines } from "./config";
+import type { Logger } from "@cloudflare/workers-utils";
 import type {
 	MiniflareOptions,
 	WorkerdStructuredLog,
@@ -613,20 +617,43 @@ export async function getProjectMiniflare(
 	return waitForMiniflareReady(new Miniflare(mfOptions));
 }
 
-export function maybeGetResolvedMainPath(
+export async function maybeGetResolvedMainPath(
 	project: TestProject,
-	options: WorkersPoolOptionsWithDefines
-): string | undefined {
-	const projectPath = getProjectPath(project);
-	const main = options.main;
+	options: WorkersPoolOptionsWithDefines,
+	logger: Logger
+): Promise<string | undefined> {
+	const { main, mainConfigPath } = options;
 	if (main === undefined) {
 		return;
 	}
-	if (typeof projectPath === "string") {
-		return path.resolve(projectPath, main);
-	} else {
-		return path.resolve(main);
+	const mainPath = path.resolve(
+		getProjectPath(project),
+		path.dirname(mainConfigPath ?? "."),
+		main
+	);
+
+	// If a resolver throws for the file, leave the error to the tests that
+	// import `main`, so that the others still run.
+	const { pluginContainer } = project.vite.environments.ssr;
+	if (await pluginContainer.resolveId(mainPath).catch(() => true)) {
+		return mainPath;
 	}
+	let reason = "";
+	const resolved = await pluginContainer
+		.resolveId(main, mainConfigPath)
+		.catch((e) => {
+			reason = `: ${e}`;
+			return null;
+		});
+	const id = trimViteVersionHash(resolved?.id ?? "");
+	if (path.isAbsolute(id)) {
+		return id;
+	}
+	// Every test file gets here, so only warn the first time.
+	(logger.once ?? logger).warn(
+		`Found no file at ${mainPath} and no package named "${main}" for the main Worker entry-point${reason}`
+	);
+	return mainPath;
 }
 
 export async function connectToMiniflareSocket(

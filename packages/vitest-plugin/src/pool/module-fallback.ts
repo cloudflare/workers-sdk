@@ -56,7 +56,7 @@ function trimSuffix(suffix: string, value: string) {
  */
 const versionHashRegExp = /\?v=[0-9a-f]+$/;
 
-function trimViteVersionHash(filePath: string) {
+export function trimViteVersionHash(filePath: string) {
 	return filePath.replace(versionHashRegExp, "");
 }
 
