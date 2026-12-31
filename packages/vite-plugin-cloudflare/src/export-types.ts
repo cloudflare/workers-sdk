@@ -1,8 +1,8 @@
 import assert from "node:assert";
 import { debuglog } from "./utils";
 import type { CloudflareDevEnvironment } from "./cloudflare-environment";
+import type { PluginContext } from "./context";
 import type { Worker, WorkersResolvedConfig } from "./plugin-config";
-import type { Miniflare } from "miniflare";
 import type * as vite from "vite";
 
 export type ExportTypes = Record<
@@ -176,9 +176,9 @@ export function getInitialWorkerNameToExportTypesMap(
  * Fetches the export types for all Workers and returns them in a Map
  */
 export async function getCurrentWorkerNameToExportTypesMap(
+	ctx: PluginContext,
 	resolvedPluginConfig: WorkersResolvedConfig,
-	viteDevServer: vite.ViteDevServer,
-	miniflare: Miniflare
+	viteDevServer: vite.ViteDevServer
 ): Promise<Map<string, ExportTypes>> {
 	// Vite's internal CSS plugins rely on `buildStart` being called for the client environment before modules are transformed in server environments
 	// Vite calls this method when initialising the dev server but we need to make requests before that happens
@@ -192,7 +192,21 @@ export async function getCurrentWorkerNameToExportTypesMap(
 					viteDevServer.environments[
 						environmentName
 					] as CloudflareDevEnvironment
-				).fetchWorkerExportTypes(miniflare, worker.config);
+				)
+					.fetchWorkerExportTypes(ctx.miniflare, worker.config)
+					.catch((error: Error) => {
+						if (!ctx.isRestartingDevServer) {
+							throw error;
+						}
+
+						// Miniflare already uses the new server, so if the restart failed here, the previous server could no longer update the Worker.
+						// Keep the known export types, and let requests report the error until the Worker is repaired.
+						viteDevServer.config.logger.error(error.message, {
+							timestamp: true,
+							error,
+						});
+						return ctx.workerNameToExportTypesMap.get(worker.config.name) ?? {};
+					});
 
 				return [worker.config.name, exportTypes] as const;
 			}

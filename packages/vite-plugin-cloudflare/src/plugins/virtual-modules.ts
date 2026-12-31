@@ -65,10 +65,9 @@ import * as mod from "${VIRTUAL_USER_ENTRY}";
 export * from "${VIRTUAL_USER_ENTRY}";
 export default mod.default ?? {};
 if (import.meta.hot) {
-	import.meta.hot.accept((module) => {
-		const exportTypes = getExportTypes(module);
-		import.meta.hot.send("vite-plugin-cloudflare:worker-export-types", exportTypes);
-	});
+	import.meta.hot.accept();
+	// An \`accept\` callback would miss the first evaluation that succeeds after a restart while the Worker throws.
+	import.meta.hot.send("vite-plugin-cloudflare:worker-export-types", getExportTypes(mod));
 }
 					`;
 				}
