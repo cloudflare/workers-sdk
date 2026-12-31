@@ -8,7 +8,23 @@ export type GitHubReleaseContext = {
 	mergeSha?: string;
 	token: string;
 	fetchImpl?: typeof fetch;
+	signal?: AbortSignal;
 };
+
+/** An unsuccessful GitHub response, with the headers needed to interpret rate limits. */
+export class GitHubReleaseHttpError extends Error {
+	readonly status: number;
+	readonly headers: Headers;
+
+	constructor(message: string, status: number, headers: Headers) {
+		super(message);
+		this.status = status;
+		this.headers = headers;
+	}
+}
+
+/** A GitHub API read failed before a response was available. */
+export class GitHubReleaseTransportError extends Error {}
 
 /** Reads the GitHub Actions configuration used by the release workflow. */
 export function getGitHubReleaseContext(): GitHubReleaseContext {
@@ -70,7 +86,8 @@ export function createGitHubReleaseRequest(
 		body?: Record<string, unknown>,
 		method = body ? "POST" : "GET"
 	) {
-		const response = await fetchImpl(`${apiUrl}/repos/${repository}/${path}`, {
+		const url = `${apiUrl}/repos/${repository}/${path}`;
+		const init: RequestInit = {
 			signal,
 			method,
 			headers: {
@@ -80,10 +97,27 @@ export function createGitHubReleaseRequest(
 			},
 			body: body ? JSON.stringify(body) : undefined,
 			redirect: "error",
-		});
+		};
+		let response: Response;
+		try {
+			response = await fetchImpl(url, init);
+		} catch (error) {
+			if (
+				method !== "GET" ||
+				signal?.aborted ||
+				!(error instanceof TypeError)
+			) {
+				throw error;
+			}
+			throw new GitHubReleaseTransportError(`GitHub ${method} ${path} failed`, {
+				cause: error,
+			});
+		}
 		if (!response.ok && (body || response.status !== 404)) {
-			throw new Error(
-				`GitHub ${method} ${path} failed: HTTP ${response.status}`
+			throw new GitHubReleaseHttpError(
+				`GitHub ${method} ${path} failed: HTTP ${response.status}`,
+				response.status,
+				response.headers
 			);
 		}
 		return response;
