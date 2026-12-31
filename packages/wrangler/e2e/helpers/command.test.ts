@@ -20,6 +20,9 @@ beforeAll(async () => {
 			process.stderr.write("deployment failed at the end of the output\\n");
 			process.exitCode = 1;
 		`,
+		"excess-output.cjs": `
+			process.stdout.write("captured stdout\\n" + "x".repeat(2 * 1024 * 1024));
+		`,
 		"late-error.cjs": `
 			process.stdout.end("uploading\\n");
 			setTimeout(() => process.stderr.write("deployment failed after stdout closed"), 20);
@@ -67,6 +70,20 @@ it("captures cleanup failures without logging them in silent mode", ({
 	expect(result.stderr).toBe("cleanup stderr\n");
 	expect(std.out).toBe("");
 	expect(std.err).toBe("");
+});
+
+it("reports synchronous command timeouts", ({ expect }) => {
+	expect(() =>
+		runCommand("node timeout.cjs", { cwd, timeout: 50, silent: true })
+	).toThrow('Running "node timeout.cjs" took too long (50ms).');
+});
+
+it("preserves output when a synchronous command exhausts its buffer", ({
+	expect,
+}) => {
+	expect(() =>
+		runCommand("node excess-output.cjs", { cwd, silent: true })
+	).toThrow(/ENOBUFS.*stdout: captured stdout/s);
 });
 
 it("waits for buffered failure output and can stop an already exited command", async ({
