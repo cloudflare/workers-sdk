@@ -238,6 +238,23 @@ export async function buildWorker(
 			})
 		: undefined;
 
+	if (props.outdir) {
+		// Additional modules are copied to `--outdir` with their JavaScript
+		// source maps. Copy the source maps uploaded for WebAssembly modules
+		// beside them too, so the directory shows what is uploaded.
+		for (const module of modules) {
+			const sourceMap = sourceMaps?.find(
+				({ name }) => name === `${module.name}.map`
+			);
+			if (module.type === "compiled-wasm" && sourceMap) {
+				writeFileSync(
+					path.resolve(props.outdir, sourceMap.name),
+					sourceMap.content
+				);
+			}
+		}
+	}
+
 	return {
 		modules,
 		sourceMaps,
