@@ -1,0 +1,5 @@
+{
+	"private": true,
+	"main": "./main.cjs",
+	"exports": "./exports.cjs"
+}

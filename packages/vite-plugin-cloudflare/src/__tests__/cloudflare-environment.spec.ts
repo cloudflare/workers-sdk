@@ -45,7 +45,12 @@ test.for([
 				}),
 			],
 			environments: {
-				worker: override ? { optimizeDeps } : { resolve: { mainFields } },
+				worker: {
+					resolve: {
+						mainFields: override ? ["module", "browser"] : mainFields,
+					},
+					optimizeDeps: override ? optimizeDeps : undefined,
+				},
 			},
 		},
 		"serve"
@@ -57,7 +62,83 @@ test.for([
 			: "esbuildOptions.mainFields",
 		mainFields
 	);
+	if (isRolldown) {
+		expect(
+			config.environments.worker?.optimizeDeps.rolldownOptions?.resolve
+				?.aliasFields
+		).toEqual(override ? undefined : [["browser"]]);
+	} else if (override) {
+		expect(config.environments.worker?.optimizeDeps).not.toHaveProperty(
+			"esbuildOptions.plugins"
+		);
+	}
 });
+
+test("only enables browser mappings for Workers that opt in, including child environments", async ({
+	expect,
+}) => {
+	const config = await resolveConfig(
+		{
+			root: fileURLToPath(new URL("./fixtures", import.meta.url)),
+			logLevel: "silent",
+			plugins: [
+				cloudflare({
+					inspectorPort: false,
+					persistState: false,
+					viteEnvironment: { name: "parent", childEnvironments: ["child"] },
+				}),
+				{
+					name: "child-browser-mappings",
+					configEnvironment(name) {
+						if (name === "child") {
+							return { resolve: { mainFields: ["module", "main", "browser"] } };
+						}
+					},
+				},
+			],
+		},
+		"serve"
+	);
+
+	const parent = config.environments.parent?.optimizeDeps;
+	const child = config.environments.child?.optimizeDeps;
+	if (isRolldown) {
+		expect(parent?.rolldownOptions?.resolve?.aliasFields).toBeUndefined();
+		expect(child?.rolldownOptions?.resolve?.aliasFields).toEqual([["browser"]]);
+	} else {
+		expect(parent).not.toHaveProperty("esbuildOptions.plugins");
+		expect(child).toHaveProperty(
+			"esbuildOptions.plugins.0.name",
+			"cloudflare:browser-mappings"
+		);
+	}
+});
+
+test
+	.runIf(isRolldown)
+	.for([{ aliasFields: [] }, { aliasFields: [["custom"]] }])(
+	"preserves explicit optimizer aliasFields $aliasFields",
+	async ({ aliasFields }, { expect }) => {
+		const config = await resolveConfig(
+			{
+				root: fileURLToPath(new URL("./fixtures", import.meta.url)),
+				logLevel: "silent",
+				plugins: [cloudflare({ inspectorPort: false, persistState: false })],
+				environments: {
+					ssr: {
+						resolve: { mainFields: ["module", "browser"] },
+						optimizeDeps: { rolldownOptions: { resolve: { aliasFields } } },
+					},
+				},
+			},
+			"serve"
+		);
+		expect(
+			config.environments.ssr?.optimizeDeps.rolldownOptions?.resolve
+				?.aliasFields
+		).toEqual(aliasFields);
+	}
+);
 
 test("surfaces the response body when fetching Worker export types fails", async ({
 	expect,
