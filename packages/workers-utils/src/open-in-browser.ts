@@ -2,9 +2,9 @@ import type { Logger } from "./logger";
 
 /**
  * Wrapper around the `open` package that gracefully handles environments where
- * a browser opener (e.g. `xdg-open` on Linux) is unavailable. In those cases
- * the URL is printed so the user can copy-paste it manually, rather than
- * crashing with a confusing "file not found" error.
+ * a browser opener (e.g. `xdg-open` on Linux) is unavailable or fails to
+ * launch. In those cases the URL is printed so the user can copy-paste it
+ * manually, rather than crashing the flow.
  *
  * The consumer's `logger` is passed in rather than imported: this package is
  * shared across CLIs and has no logger singleton of its own.
@@ -26,12 +26,16 @@ export async function openInBrowser(
 			handleBrowserOpenError(url, err, logger);
 		});
 	} catch (err) {
-		if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-			handleBrowserOpenError(url, err, logger);
-		} else {
-			throw err;
-		}
+		handleBrowserOpenError(url, err, logger);
 	}
+}
+
+function getErrorCode(err: unknown): string | undefined {
+	if (typeof err === "object" && err !== null && "code" in err) {
+		const code = (err as { code?: unknown }).code;
+		return typeof code === "string" ? code : undefined;
+	}
+	return undefined;
 }
 
 function handleBrowserOpenError(
@@ -39,7 +43,7 @@ function handleBrowserOpenError(
 	err: unknown,
 	logger: Logger
 ): void {
-	const isEnoent = (err as NodeJS.ErrnoException).code === "ENOENT";
+	const isEnoent = getErrorCode(err) === "ENOENT";
 	const hint =
 		process.platform === "linux" && isEnoent
 			? " You may need to install `xdg-utils` (e.g. `apt install xdg-utils`) or set a default browser."
