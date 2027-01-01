@@ -18,7 +18,7 @@ export function mayContainMultipleStatements(sql: string): boolean {
  * Split an SQLQuery into an array of statements
  */
 export function splitSqlQuery(sql: string): string[] {
-	const trimmedSql = trimSqlQuery(sql);
+	const trimmedSql = trimSqlQuery(sql, findCompleteStatementEnd);
 	if (!mayContainMultipleStatements(trimmedSql)) {
 		return [trimmedSql];
 	}
@@ -126,15 +126,15 @@ function splitSqlIntoStatements(sql: string): string[] {
 	const statements: string[] = [];
 	let start = 0;
 	while (start < sql.length) {
-		const { end, hasUsefulToken } = findCompleteStatementEnd(sql, start);
+		const { end, statementStart } = findCompleteStatementEnd(sql, start);
 		if (end === undefined) {
-			if (hasUsefulToken) {
+			if (statementStart !== undefined) {
 				statements.push(sql.slice(start).trim());
 			}
 			break;
 		}
 		const statement = sql.slice(start, end - 1).trim();
-		if (hasUsefulToken && statement.length > 0) {
+		if (statementStart !== undefined && statement.length > 0) {
 			statements.push(statement);
 		}
 		start = end;
@@ -246,17 +246,24 @@ const transitions: Record<State, Record<Token, State>> = {
 	},
 };
 
-function findCompleteStatementEnd(
+/**
+ * Finds the next statement terminator and first SQL token.
+ * @param sql the SQL string to scan
+ * @param start the offset to start scanning from
+ * @returns the statement bounds, with no end for an unfinished statement
+ */
+export function findCompleteStatementEnd(
 	sql: string,
 	start: number
 ): {
 	end: number | undefined;
-	hasUsefulToken: boolean;
+	statementStart: number | undefined;
 } {
 	let state: State = "INVALID";
-	let hasUsefulToken = false;
+	let statementStart: number | undefined;
 	for (let index = start; index < sql.length; index++) {
 		const char = sql[index];
+		const tokenStart = index;
 		let token: Token;
 		if (char === ";") {
 			token = "tkSEMI";
@@ -265,34 +272,35 @@ function findCompleteStatementEnd(
 			char === "\r" ||
 			char === "\t" ||
 			char === "\n" ||
-			char === "\f"
+			char === "\f" ||
+			char === "\uFEFF"
 		) {
 			token = "tkWS";
 		} else if (char === "/" && sql[index + 1] === "*") {
 			const end = sql.indexOf("*/", index + 2);
 			if (end === -1) {
-				return { end: undefined, hasUsefulToken };
+				return { end: undefined, statementStart };
 			}
 			index = end + 1;
 			token = "tkWS";
 		} else if (char === "-" && sql[index + 1] === "-") {
 			const end = sql.indexOf("\n", index + 2);
 			if (end === -1) {
-				return { end: undefined, hasUsefulToken };
+				return { end: undefined, statementStart };
 			}
 			index = end;
 			token = "tkWS";
 		} else if (char === "[") {
 			const end = sql.indexOf("]", index + 1);
 			if (end === -1) {
-				return { end: undefined, hasUsefulToken: true };
+				return { end: undefined, statementStart: statementStart ?? tokenStart };
 			}
 			index = end;
 			token = "tkOTHER";
 		} else if (char === "'" || char === '"' || char === "`") {
 			const end = sql.indexOf(char, index + 1);
 			if (end === -1) {
-				return { end: undefined, hasUsefulToken: true };
+				return { end: undefined, statementStart: statementStart ?? tokenStart };
 			}
 			index = end;
 			token = "tkOTHER";
@@ -306,13 +314,15 @@ function findCompleteStatementEnd(
 			token = "tkOTHER";
 		}
 
-		hasUsefulToken ||= token !== "tkSEMI" && token !== "tkWS";
+		if (token !== "tkSEMI" && token !== "tkWS") {
+			statementStart ??= tokenStart;
+		}
 		state = getNextState(state, token);
 		if (state === "START") {
-			return { end: index + 1, hasUsefulToken };
+			return { end: index + 1, statementStart };
 		}
 	}
-	return { end: undefined, hasUsefulToken };
+	return { end: undefined, statementStart };
 }
 
 function getNextState(state: State, token: Token): State {

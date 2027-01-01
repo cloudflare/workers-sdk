@@ -1,37 +1,63 @@
-// Note that sqlite has many ways to trigger a transaction: https://www.sqlite.org/lang_transaction.html
-// this files (initial?) aim is to detect SQL files created by sqlite's .dump CLI command, and strip out the wrapping transaction in the sql file.
-
 import { UserError } from "./errors";
 
 /**
- * A function to remove transaction statements from the start and end of SQL files, as the D1 API already does it for us.
+ * Removes SQLite's dump wrapper because D1 already runs the SQL in a transaction.
  * @param sql a potentially large string of SQL statements
- * @returns the initial input, without `BEGIN TRANSACTION`/`COMMIT`
+ * @param scanStatement locates the next complete SQL statement outside comments and literals
+ * @returns the initial input without the transaction wrapper or leading BOM
  */
-export function trimSqlQuery(sql: string): string {
+export function trimSqlQuery(
+	sql: string,
+	scanStatement: (
+		sql: string,
+		start: number
+	) => { end: number | undefined; statementStart: number | undefined }
+): string {
+	if (sql.startsWith("\uFEFF")) {
+		sql = sql.slice(1);
+	}
 	if (!mayContainTransaction(sql)) {
 		return sql;
 	}
 
-	//note that we are intentionally not using greedy replace here, as we're targeting sqlite's dump command
-	const trimmedSql = sql
-		.replace("BEGIN TRANSACTION;", "")
-		.replace("COMMIT;", "");
-	//if the trimmed output STILL contains transactions, we should just tell them to remove them and try again.
-	if (mayContainTransaction(trimmedSql)) {
-		throw new UserError(
-			"Wrangler could not process the provided SQL file, as it contains several transactions.\nD1 runs your SQL in a transaction for you.\nPlease export an SQL file from your SQLite database and try again.",
-			{
-				telemetryMessage: "d1 execute sql file contains multiple transactions",
+	let begin: [number, number] | undefined;
+	let commit: [number, number] | undefined;
+	for (let start = 0; start < sql.length;) {
+		const { end, statementStart } = scanStatement(sql, start);
+		if (end === undefined) {
+			break;
+		}
+		if (statementStart !== undefined) {
+			const statement = sql.slice(statementStart, end);
+			if (statement === "BEGIN TRANSACTION;") {
+				if (begin) {
+					throw new UserError(
+						"Wrangler could not process the provided SQL file, as it contains several transactions.\nD1 runs your SQL in a transaction for you.\nPlease export an SQL file from your SQLite database and try again.",
+						{
+							telemetryMessage:
+								"d1 execute sql file contains multiple transactions",
+						}
+					);
+				}
+				begin = [statementStart, end];
+			} else if (begin && !commit && statement === "COMMIT;") {
+				commit = [statementStart, end];
 			}
-		);
+		}
+		start = end;
 	}
-
-	return trimmedSql;
+	if (!begin) {
+		return sql;
+	}
+	return (
+		sql.slice(0, begin[0]) +
+		(commit
+			? sql.slice(begin[1], commit[0]) + sql.slice(commit[1])
+			: sql.slice(begin[1]))
+	);
 }
 
-// sqlite may start an sql dump file with pragmas,
-// so we can't just use sql.startsWith here.
+// SQLite dumps can start with PRAGMA statements before the transaction.
 export function mayContainTransaction(sql: string): boolean {
 	return sql.includes("BEGIN TRANSACTION");
 }
