@@ -1100,6 +1100,49 @@ describe("resolvePluginConfig", () => {
 		expect(result.enableContainers).toBe(true);
 	});
 
+	test("resolves buildOutputRoot relative to root and passes it to preview", async ({
+		expect,
+	}) => {
+		readBuildOutputPreviewMock.mockResolvedValue({
+			rootConfig: { buildContext: { isPreview: false } },
+			containers: [],
+			workers: [],
+		});
+
+		const previewResult = await resolvePluginConfig(
+			{ buildOutputRoot: "out/target-a" } satisfies PluginConfig,
+			{ root },
+			{ mode: "production", command: "serve", isPreview: true }
+		);
+
+		const expectedOutputRoot = path.join(root, "out/target-a");
+		expect(previewResult.buildOutputRoot).toBe(expectedOutputRoot);
+		expect(readBuildOutputPreviewMock).toHaveBeenCalledWith(
+			expectedOutputRoot,
+			false
+		);
+
+		const buildResult = await resolvePluginConfig(
+			{ buildOutputRoot: path.join(root, "abs-out") } satisfies PluginConfig,
+			{ root },
+			buildEnv
+		);
+		expect(buildResult.buildOutputRoot).toBe(path.join(root, "abs-out"));
+
+		const defaultResult = await resolvePluginConfig({}, { root }, buildEnv);
+		expect(defaultResult.buildOutputRoot).toBe(root);
+	});
+
+	test("throws when buildOutputRoot is empty or whitespace", async ({
+		expect,
+	}) => {
+		for (const buildOutputRoot of ["", "   "]) {
+			await expect(
+				resolvePluginConfig({ buildOutputRoot }, { root }, buildEnv)
+			).rejects.toThrow("`buildOutputRoot` must be a non-empty path.");
+		}
+	});
+
 	test("preview loads local env using the mode recorded in Build Output", async ({
 		expect,
 	}) => {

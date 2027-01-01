@@ -630,6 +630,191 @@ describe("buildAndWriteContainerOutput", () => {
 		).resolves.toBeUndefined();
 		expect(verifyDockerInstalled).not.toHaveBeenCalled();
 	});
+
+	it("resolves Dockerfiles from root while writing, tagging, and cleaning under outputRoot", async ({
+		expect,
+	}) => {
+		const outputRoot = fs.mkdtempSync(
+			path.join(os.tmpdir(), "container-build-output-dest-")
+		);
+		try {
+			const config = ContainerConfigSchema.parse({
+				name: "api",
+				image: {
+					dockerfile: "./container/Dockerfile",
+					buildContext: "./container",
+				},
+			});
+			const staleTag = expectedBuildOutputTag(
+				outputRoot,
+				"old-api",
+				BUILD_IDS[1]
+			);
+			vi.mocked(runDockerCmdWithOutput).mockReturnValue(staleTag);
+			seedWorkerOutput(root);
+
+			await buildAndWriteContainerOutput({
+				containers: [config],
+				root,
+				outputRoot,
+				pathToDocker: "/usr/bin/docker",
+			});
+
+			const localTag = expectedBuildOutputTag(outputRoot, "api", BUILD_IDS[0]);
+			expect(runDockerCmdWithOutput).toHaveBeenCalledWith("/usr/bin/docker", [
+				"image",
+				"ls",
+				"--filter",
+				`reference=${path.posix.dirname(staleTag)}/*`,
+				"--format",
+				"{{.Repository}}:{{.Tag}}",
+			]);
+			expect(cleanupBuiltImages).toHaveBeenCalledWith(
+				[{ localTag: staleTag }],
+				"/usr/bin/docker"
+			);
+			expect(startContainerBuild).toHaveBeenCalledWith({
+				build: {
+					tag: localTag,
+					pathToDockerfile: path.resolve(root, "container/Dockerfile"),
+					buildContext: path.resolve(root, "container"),
+					args: undefined,
+					platform: "linux/amd64",
+				},
+				pathToDocker: "/usr/bin/docker",
+				verifyDockerIsRunning: false,
+			});
+			expect(
+				JSON.parse(
+					fs.readFileSync(getContainerConfigPath(outputRoot, "api"), "utf8")
+				)
+			).toEqual({
+				...config,
+				image: { localReference: localTag },
+			});
+			expect(fs.existsSync(getContainerConfigPath(root, "api"))).toBe(false);
+			expect(fs.existsSync(getBuildOutputPath(root))).toBe(true);
+		} finally {
+			removeDirSync(outputRoot);
+		}
+	});
+
+	it("cleans outputRoot without touching root when a build fails", async ({
+		expect,
+	}) => {
+		const outputRoot = fs.mkdtempSync(
+			path.join(os.tmpdir(), "container-build-output-fail-")
+		);
+		try {
+			const config = ContainerConfigSchema.parse({
+				name: "api",
+				image: { dockerfile: "./Dockerfile" },
+			});
+			vi.mocked(startContainerBuild).mockResolvedValueOnce({
+				abort: vi.fn(),
+				ready: Promise.reject(new Error("build failed")),
+			});
+			seedWorkerOutput(root);
+			seedWorkerOutput(outputRoot);
+
+			await expect(
+				buildAndWriteContainerOutput({
+					containers: [config],
+					root,
+					outputRoot,
+					pathToDocker: "docker",
+				})
+			).rejects.toThrow("build failed");
+			expect(fs.existsSync(getBuildOutputPath(outputRoot))).toBe(false);
+			expect(fs.existsSync(getBuildOutputPath(root))).toBe(true);
+		} finally {
+			removeDirSync(outputRoot);
+		}
+	});
+
+	it("resolves a relative outputRoot against root rather than process.cwd()", async ({
+		expect,
+	}) => {
+		expect(process.cwd()).not.toBe(root);
+		const relativeOutputRoot = "nested/target-a";
+		const resolvedOutputRoot = path.resolve(root, relativeOutputRoot);
+		const config = ContainerConfigSchema.parse({
+			name: "api",
+			image: {
+				dockerfile: "./container/Dockerfile",
+				buildContext: "./container",
+			},
+		});
+
+		await buildAndWriteContainerOutput({
+			containers: [config],
+			root,
+			outputRoot: relativeOutputRoot,
+			pathToDocker: "/usr/bin/docker",
+		});
+
+		const localTag = expectedBuildOutputTag(
+			resolvedOutputRoot,
+			"api",
+			BUILD_IDS[0]
+		);
+		expect(startContainerBuild).toHaveBeenCalledWith({
+			build: {
+				tag: localTag,
+				pathToDockerfile: path.resolve(root, "container/Dockerfile"),
+				buildContext: path.resolve(root, "container"),
+				args: undefined,
+				platform: "linux/amd64",
+			},
+			pathToDocker: "/usr/bin/docker",
+			verifyDockerIsRunning: false,
+		});
+		expect(
+			JSON.parse(
+				fs.readFileSync(
+					getContainerConfigPath(resolvedOutputRoot, "api"),
+					"utf8"
+				)
+			)
+		).toEqual({
+			...config,
+			image: { localReference: localTag },
+		});
+		expect(
+			fs.existsSync(
+				getContainerConfigPath(
+					path.resolve(process.cwd(), relativeOutputRoot),
+					"api"
+				)
+			)
+		).toBe(false);
+	});
+
+	it("throws when outputRoot is empty or whitespace without modifying root", async ({
+		expect,
+	}) => {
+		const config = ContainerConfigSchema.parse({
+			name: "api",
+			image: { dockerfile: "./Dockerfile" },
+		});
+		seedWorkerOutput(root);
+
+		for (const invalidOutputRoot of ["", "   "]) {
+			await expect(
+				buildAndWriteContainerOutput({
+					containers: [config],
+					root,
+					outputRoot: invalidOutputRoot,
+					pathToDocker: "docker",
+				})
+			).rejects.toThrow("`outputRoot` must be a non-empty path.");
+		}
+
+		expect(fs.existsSync(getBuildOutputPath(root))).toBe(true);
+		expect(runDockerCmdWithOutput).not.toHaveBeenCalled();
+		expect(verifyDockerInstalled).not.toHaveBeenCalled();
+		expect(startContainerBuild).not.toHaveBeenCalled();
+	});
 });
 
 function expectedBuildOutputTag(

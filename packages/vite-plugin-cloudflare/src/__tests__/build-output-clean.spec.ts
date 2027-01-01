@@ -88,3 +88,37 @@ test("cleans the Build Output directory before other plugins' pre buildApp hooks
 	expect(fs.existsSync(staleFile)).toBe(false);
 	expect(fs.existsSync(frameworkFile)).toBe(true);
 });
+
+test("cleans only buildOutputRoot when configured, leaving root Build Output untouched", async ({
+	expect,
+}) => {
+	const customOutputRoot = path.join(process.cwd(), "out/target-a");
+	const customStaleFile = path.join(
+		customOutputRoot,
+		BUILD_OUTPUT_ROOT,
+		"stale.txt"
+	);
+	fs.mkdirSync(path.dirname(customStaleFile), { recursive: true });
+	fs.writeFileSync(customStaleFile, "left by a previous custom build");
+
+	const builder = await createBuilder(
+		{
+			root: process.cwd(),
+			configFile: false,
+			logLevel: "silent",
+			plugins: [
+				cloudflare({
+					buildOutputRoot: customOutputRoot,
+					types: { generate: false },
+				}),
+			],
+		},
+		null
+	);
+	await builder.buildApp();
+
+	expect(fs.existsSync(customStaleFile)).toBe(false);
+	expect(fs.existsSync(getRootConfigPath(customOutputRoot))).toBe(true);
+	expect(fs.existsSync(staleFile)).toBe(true);
+	expect(fs.existsSync(getRootConfigPath(process.cwd()))).toBe(false);
+});

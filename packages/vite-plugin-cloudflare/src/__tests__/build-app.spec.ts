@@ -1,13 +1,16 @@
 import assert from "node:assert";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import {
+	BUILD_OUTPUT_ROOT,
 	getWorkerAssetsDir,
 	getWorkerBundleDir,
 	readBuildOutput,
 } from "@cloudflare/build-output-utils";
+import { removeDirSync } from "@cloudflare/workers-utils";
 import { runInTempDir } from "@cloudflare/workers-utils/test-helpers";
-import { createBuilder } from "vite";
+import { createBuilder, createLogger } from "vite";
 import { test } from "vitest";
 import { cloudflare } from "../index";
 import type { PluginConfig } from "../index";
@@ -503,3 +506,118 @@ test.for(["worker", "assets-only"])(
 		expect(await readBuildOutput(process.cwd())).toEqual(previousOutput);
 	}
 );
+
+test("builds a Worker with custom configPath and buildOutputRoot without writing to root", async ({
+	expect,
+}) => {
+	fs.mkdirSync("configs", { recursive: true });
+	fs.writeFileSync(
+		"configs/target-a.config.ts",
+		`export default { worker: {
+			name: "target-a",
+			entrypoint: "./worker.ts",
+			compatibilityDate: "2024-12-30",
+		} };`
+	);
+	fs.writeFileSync(
+		"worker.ts",
+		`import asset from "./worker-asset.txt?url";
+		import message from "./message.txt";
+		export default { fetch() { return new Response(asset + ":" + message); } };`
+	);
+	fs.writeFileSync("worker-asset.txt", "Asset imported by target-a");
+	fs.writeFileSync("message.txt", "Additional module text");
+	fs.writeFileSync("index.html", "<h1>Target A</h1>");
+
+	const customOutputRoot = path.join(process.cwd(), "out/target-a");
+	await buildFixture({
+		pluginConfig: {
+			configPath: "./configs/target-a.config.ts",
+			buildOutputRoot: customOutputRoot,
+		},
+	});
+
+	expect(fs.existsSync(path.join(process.cwd(), ".cloudflare/output"))).toBe(
+		false
+	);
+
+	const output = await readBuildOutput(customOutputRoot);
+	const { config, bundleDir, assetsDir } = output.workers.default;
+	expect(config.name).toBe("target-a");
+	expect(bundleDir).toBe(getWorkerBundleDir(customOutputRoot));
+	expect(assetsDir).toBe(getWorkerAssetsDir(customOutputRoot));
+
+	const textModule = Object.entries(config.manifest?.modules ?? {}).find(
+		([, module]) => module.type === "text"
+	);
+	assert(bundleDir && textModule, "Expected a text module in the bundle");
+	expect(fs.readFileSync(path.join(bundleDir, textModule[0]), "utf8")).toBe(
+		"Additional module text"
+	);
+
+	assert(assetsDir, "Expected an assets directory");
+	const assetFiles = fs.readdirSync(path.join(assetsDir, "assets"));
+	expect(assetFiles).toHaveLength(1);
+	const assetFile = assetFiles[0];
+	assert(assetFile);
+	expect(
+		fs.readFileSync(path.join(assetsDir, "assets", assetFile), "utf8")
+	).toBe("Asset imported by target-a");
+});
+
+test("builds a Worker with buildOutputRoot outside Vite's root without emptyOutDir warnings", async ({
+	expect,
+}) => {
+	createFixture();
+	const outsideOutputRoot = fs.realpathSync(
+		fs.mkdtempSync(path.join(os.tmpdir(), "vite-build-output-outside-"))
+	);
+	try {
+		const staleFile = path.join(
+			outsideOutputRoot,
+			BUILD_OUTPUT_ROOT,
+			"stale.txt"
+		);
+		fs.mkdirSync(path.dirname(staleFile), { recursive: true });
+		fs.writeFileSync(staleFile, "stale output");
+
+		const warnings: string[] = [];
+		const baseLogger = createLogger("warn");
+		const customLogger = {
+			...baseLogger,
+			warn(msg: string) {
+				warnings.push(msg);
+			},
+			warnOnce(msg: string) {
+				warnings.push(msg);
+			},
+		};
+
+		await buildFixture({
+			pluginConfig: {
+				buildOutputRoot: outsideOutputRoot,
+			},
+			viteConfig: {
+				logLevel: "warn",
+				customLogger,
+			},
+		});
+
+		expect(warnings).toEqual([]);
+		expect(fs.existsSync(staleFile)).toBe(false);
+		expect(fs.existsSync(path.join(process.cwd(), ".cloudflare/output"))).toBe(
+			false
+		);
+
+		const output = await readBuildOutput(outsideOutputRoot);
+		expect(output.workers.default.config.name).toBe("build-app");
+		expect(output.workers.default.bundleDir).toBe(
+			getWorkerBundleDir(outsideOutputRoot)
+		);
+		expect(output.workers.default.assetsDir).toBe(
+			getWorkerAssetsDir(outsideOutputRoot)
+		);
+	} finally {
+		removeDirSync(outsideOutputRoot);
+	}
+});
