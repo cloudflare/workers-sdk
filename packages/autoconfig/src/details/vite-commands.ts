@@ -1,4 +1,4 @@
-import { existsSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parsePackageJSON, readFileSync } from "@cloudflare/workers-utils";
 import { hasViteConfig } from "../frameworks/utils/vite-config";
@@ -6,6 +6,7 @@ import {
 	CF_VITE_PLUGIN_VERSION_RANGE,
 	isCompatibleVitePluginVersion,
 } from "../frameworks/utils/vite-plugin-version";
+import { resolveInstalledPackage } from "../package-resolution";
 import type { AutoConfigCommandError } from "../types";
 import type { PackageJSON, PackageManager } from "@cloudflare/workers-utils";
 
@@ -78,7 +79,7 @@ export function getViteProjectCommands({
 		return;
 	}
 
-	const plugin = readProjectPackage(
+	const plugin = resolveInstalledPackage(
 		nodeModulesPaths,
 		"@cloudflare/vite-plugin"
 	);
@@ -144,7 +145,7 @@ export function resolveViteRunnerExecutable(
 	nodeModulesPaths: readonly string[],
 	runner: ViteRunner
 ): string | undefined {
-	const tool = readProjectPackage(nodeModulesPaths, runner);
+	const tool = resolveInstalledPackage(nodeModulesPaths, runner);
 	const commandName = runner === "vite-plus" ? "vp" : "vite";
 	const bin = tool?.packageJson.bin;
 	const relativeBinary = typeof bin === "string" ? bin : bin?.[commandName];
@@ -190,33 +191,6 @@ export function readWorkspacePackage(
 		return parsePackageJSON(readFileSync(packageJsonPath), packageJsonPath);
 	} catch {
 		return;
-	}
-}
-
-function readProjectPackage(
-	nodeModulesPaths: readonly string[],
-	packageName: string
-):
-	| {
-			directory: string;
-			packageJson: PackageJSON & { bin?: string | Record<string, string> };
-	  }
-	| undefined {
-	for (const nodeModules of nodeModulesPaths) {
-		const directory = join(nodeModules, packageName);
-		const path = join(directory, "package.json");
-		if (!existsSync(path)) {
-			continue;
-		}
-		try {
-			return {
-				directory,
-				packageJson: parsePackageJSON(readFileSync(path), path),
-			};
-		} catch {
-			// A broken nearer install must not silently select another version.
-			return;
-		}
 	}
 }
 
