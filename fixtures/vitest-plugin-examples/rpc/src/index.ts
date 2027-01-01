@@ -1,4 +1,9 @@
-import { DurableObject, RpcTarget, WorkerEntrypoint } from "cloudflare:workers";
+import {
+	DurableObject,
+	RpcStub,
+	RpcTarget,
+	WorkerEntrypoint,
+} from "cloudflare:workers";
 import { Counter } from "./counter";
 
 export class TestObject extends DurableObject<Env> {
@@ -70,6 +75,29 @@ export class TestObject extends DurableObject<Env> {
 		return { hello: "world" };
 	}
 
+	get counter() {
+		return Object.assign(new Counter(this.#value), {
+			[Symbol.dispose]: () => this.record("disposed"),
+		});
+	}
+
+	get snapshot() {
+		const value = this.#value;
+		return { get: () => value };
+	}
+
+	get counterStub() {
+		return new RpcStub(new Counter(1));
+	}
+
+	get settings() {
+		return {
+			setValue: (value: number) => {
+				this.#value = value;
+			},
+		};
+	}
+
 	alarm() {
 		this.#value = 0;
 		void this.ctx.storage.put("count", this.#value);
@@ -125,6 +153,71 @@ export class TestNamedEntrypoint extends WorkerEntrypoint<Env> {
 
 	getCounter() {
 		return new Counter(0);
+	}
+
+	get counter() {
+		return new Counter(1);
+	}
+
+	get api() {
+		return {
+			greet: (name: string) => `hello ${name}`,
+			makeTally: () => ({
+				count: 1,
+				increment() {
+					return ++this.count;
+				},
+			}),
+			nested: { counter: new Counter(2) },
+		};
+	}
+
+	get remote() {
+		return { counter: new RpcStub(new Counter(1)) };
+	}
+
+	get counterStub() {
+		return new RpcStub(new Counter(1));
+	}
+
+	get service() {
+		return this.ctx.exports.TestSuperEntrypoint;
+	}
+
+	get profile() {
+		return { name: "Ada", length: 3 };
+	}
+
+	get double() {
+		return Object.assign((value: number) => value * 2, {
+			twice: (value: number) => value * 4,
+		});
+	}
+
+	get promisedCounter() {
+		return Promise.resolve(new Counter(1));
+	}
+
+	get bindings() {
+		const { TestSuperEntrypoint, TestObject } = this.ctx.exports;
+		return {
+			service: TestSuperEntrypoint,
+			object: TestObject.get(TestObject.newUniqueId()),
+		};
+	}
+
+	get virtual() {
+		return new Proxy(new Counter(1), {
+			get(target, key, receiver) {
+				return key === "ping"
+					? () => "pong"
+					: Reflect.get(target, key, receiver);
+			},
+		}) as Counter & { ping(): string };
+	}
+
+	get fruits() {
+		return ["apple", "pear"];
 	}
 
 	async recordFromWorkerEntrypoint(targetName: string, calls: number) {

@@ -234,7 +234,7 @@ test("works without the experimental flag without exposing an undefined method",
 						await (stub as unknown as Record<string, () => Promise<unknown>>)[
 							"undefined"
 						]()
-				).rejects.toThrow('The RPC receiver does not implement "undefined".');
+				).rejects.toThrow('The RPC receiver does not implement the method "undefined".');
 			});
 		`,
 	});
