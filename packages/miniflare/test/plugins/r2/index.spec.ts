@@ -290,6 +290,32 @@ test("get: range using object", async ({ expect }) => {
 	// offset or length:
 	// https://github.com/cloudflare/workerd/blob/4290f9717bc94647d9c8afd29602cdac97fdff1b/src/workerd/api/r2-bucket.c%2B%2B#L239-L265
 });
+test("get: range with offset at end of object is unsatisfiable", async ({
+	expect,
+}) => {
+	const { r2 } = ctx;
+	await r2.put("key", "value");
+	await r2.put("empty", "");
+	const unsatisfiable = new Error(
+		"get: The requested range is not satisfiable (10039)"
+	);
+
+	// Check offset equal to size, with and without length
+	await expect(r2.get("key", { range: { offset: 5 } })).rejects.toThrow(
+		unsatisfiable
+	);
+	await expect(
+		r2.get("key", { range: { offset: 5, length: 3 } })
+	).rejects.toThrow(unsatisfiable);
+
+	// Check zero-byte objects, with and without length
+	await expect(r2.get("empty", { range: { offset: 0 } })).rejects.toThrow(
+		unsatisfiable
+	);
+	await expect(
+		r2.get("empty", { range: { offset: 0, length: 1 } })
+	).rejects.toThrow(unsatisfiable);
+});
 test('get: range using "Range" header', async ({ expect }) => {
 	const { r2 } = ctx;
 	const value = "abcdefghijklmnopqrstuvwxyz";
