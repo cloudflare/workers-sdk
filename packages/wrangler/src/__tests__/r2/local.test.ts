@@ -247,6 +247,63 @@ describe("r2", () => {
 				`);
 			});
 
+			it("should reject a local --expires value that is not a date", async ({
+				expect,
+			}) => {
+				fs.writeFileSync("payload", "hello");
+				await expect(() =>
+					runWrangler(
+						`r2 object put bucket-object-test/bad-expires --file ./payload --expires tomorrow`
+					)
+				).rejects.toThrowErrorMatchingInlineSnapshot(
+					`[Error: The --expires value "tomorrow" is not a valid date. Use an HTTP-date in the form "Wed, 21 Oct 2026 07:28:00 GMT", an ISO 8601 date such as "2026-10-21", or milliseconds since the Unix epoch.]`
+				);
+				expect(std.out).not.toContain("Creating object");
+				std.getAndClearOut();
+			});
+
+			it.for([
+				"2026-02-31",
+				"2026-10-21T25:00:00Z",
+				"Wed, 31 Feb 2026 07:28:00 GMT",
+				"Mon, 21 Oct 2026 07:28:00 GMT",
+				"99999999999999999999",
+				"Wednesday, 21-Oct-26 07:28:00 GMT",
+			])(
+				"should reject a local --expires value %j that is not a real date",
+				async (expires, { expect }) => {
+					fs.writeFileSync("payload", "hello");
+					await expect(() =>
+						runWrangler(
+							`r2 object put bucket-object-test/bad-expires --file ./payload --expires "${expires}"`
+						)
+					).rejects.toThrow(
+						`The --expires value "${expires}" is not a valid date.`
+					);
+					expect(std.out).not.toContain("Creating object");
+					std.getAndClearOut();
+				}
+			);
+
+			it("should reject a local bulk put --expires value that is not a date", async ({
+				expect,
+			}) => {
+				fs.writeFileSync("payload", "hello");
+				fs.writeFileSync(
+					"list.json",
+					JSON.stringify([{ key: "bad-expires", file: "payload" }])
+				);
+				await expect(() =>
+					runWrangler(
+						`r2 bulk put bucket-object-test --filename ./list.json --expires "1 2"`
+					)
+				).rejects.toThrowErrorMatchingInlineSnapshot(
+					`[Error: The --expires value "1 2" is not a valid date. Use an HTTP-date in the form "Wed, 21 Oct 2026 07:28:00 GMT", an ISO 8601 date such as "2026-10-21", or milliseconds since the Unix epoch.]`
+				);
+				expect(std.out).not.toContain("Starting bulk upload");
+				std.getAndClearOut();
+			});
+
 			it("should delete R2 object from local bucket", async ({ expect }) => {
 				fs.writeFileSync("wormhole-img.png", "passageway");
 				await runWrangler(

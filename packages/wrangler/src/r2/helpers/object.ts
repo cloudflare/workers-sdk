@@ -232,3 +232,132 @@ export function validateAndReturnBucketAndKey(objectPath: string): {
 
 	return { bucket, key };
 }
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = [
+	"Jan",
+	"Feb",
+	"Mar",
+	"Apr",
+	"May",
+	"Jun",
+	"Jul",
+	"Aug",
+	"Sep",
+	"Oct",
+	"Nov",
+	"Dec",
+];
+
+/** An HTTP-date in the IMF-fixdate format, e.g. "Wed, 21 Oct 2026 07:28:00 GMT". */
+const IMF_FIXDATE =
+	/^(?<weekday>[A-Z][a-z]{2}), (?<day>\d{2}) (?<month>[A-Z][a-z]{2}) (?<year>\d{4}) (?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2}) GMT$/;
+
+/**
+ * An ISO 8601 date, e.g. "2026-10-21", or a date-time with an explicit time
+ * zone, e.g. "2026-10-21T07:28:00Z" or "2026-10-21T07:28:00,123+0200". A
+ * date-time without a time zone is left out, as it would be read in the
+ * machine's local time zone.
+ */
+const ISO_8601 =
+	/^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})(T(?<hour>\d{2}):(?<minute>\d{2})(:(?<second>\d{2})([.,](?<fraction>\d+))?)?(Z|(?<offsetSign>[+-])(?<offsetHour>\d{2}):?(?<offsetMinute>\d{2})))?$/;
+
+/**
+ * Builds the time named by the fields of a date matched by `IMF_FIXDATE` or
+ * `ISO_8601`. It is built from the fields, rather than with `Date.parse()`,
+ * which rolls over values such as 31 February and reads some years below 100
+ * as 19xx or 20xx.
+ *
+ * @param fields the named groups of the match
+ * @returns the time as milliseconds since the Unix epoch, or `NaN` if a field is
+ * out of range or the weekday doesn't match the date
+ */
+function toEpochMilliseconds(
+	fields: Record<string, string | undefined>
+): number {
+	const year = Number(fields.year);
+	const month = /^\d+$/.test(fields.month ?? "")
+		? Number(fields.month) - 1
+		: MONTHS.indexOf(fields.month ?? "");
+	const day = Number(fields.day);
+	const hour = Number(fields.hour ?? 0);
+	const minute = Number(fields.minute ?? 0);
+	const second = Number(fields.second ?? 0);
+	const millisecond = Number(
+		(fields.fraction ?? "").padEnd(3, "0").slice(0, 3)
+	);
+	const offsetHour = Number(fields.offsetHour ?? 0);
+	const offsetMinute = Number(fields.offsetMinute ?? 0);
+	if (
+		month < 0 ||
+		month > 11 ||
+		hour > 23 ||
+		minute > 59 ||
+		second > 59 ||
+		offsetHour > 23 ||
+		offsetMinute > 59
+	) {
+		return Number.NaN;
+	}
+	const date = new Date(0);
+	date.setUTCFullYear(year, month, day);
+	date.setUTCHours(hour, minute, second, millisecond);
+	if (
+		date.getUTCFullYear() !== year ||
+		date.getUTCMonth() !== month ||
+		date.getUTCDate() !== day ||
+		(fields.weekday !== undefined &&
+			WEEKDAYS[date.getUTCDay()] !== fields.weekday)
+	) {
+		return Number.NaN;
+	}
+	const offsetSign = fields.offsetSign === "-" ? -1 : 1;
+	return (
+		date.getTime() - offsetSign * (offsetHour * 60 + offsetMinute) * 60_000
+	);
+}
+
+/**
+ * Converts an `--expires` value into the epoch milliseconds a local R2 bucket
+ * stores as `cacheExpiry`.
+ *
+ * Remote uploads send `--expires` verbatim as the `Expires` header, so local
+ * uploads accept the dates that header is usually given: an HTTP-date in the
+ * IMF-fixdate format, or an ISO 8601 date. A plain number is kept as epoch
+ * milliseconds, as before.
+ *
+ * @param expires the value passed to `--expires`
+ * @param telemetryMessage the telemetry label for the command being run
+ * @returns the expiry as milliseconds since the Unix epoch
+ * @throws {UserError} if the value is not a real date in one of those formats
+ */
+export function parseLocalExpires(
+	expires: string,
+	telemetryMessage: string
+): number {
+	const value = expires.trim();
+	let time = Number.NaN;
+	if (/^[+-]?\d+(\.\d+)?$/.test(value)) {
+		// Only the whole part is read, as the `parseInt()` this replaced did, so a
+		// long fraction can't round the value up.
+		const milliseconds = Number(value.split(".")[0]);
+		if (
+			Number.isSafeInteger(milliseconds) &&
+			!Number.isNaN(new Date(milliseconds).getTime())
+		) {
+			time = milliseconds;
+		}
+	} else {
+		const match = IMF_FIXDATE.exec(value) ?? ISO_8601.exec(value);
+		if (match?.groups) {
+			time = toEpochMilliseconds(match.groups);
+		}
+	}
+	if (Number.isNaN(time)) {
+		throw new UserError(
+			`The --expires value "${expires}" is not a valid date. Use an HTTP-date in the form "Wed, 21 Oct 2026 07:28:00 GMT", an ISO 8601 date such as "2026-10-21", or milliseconds since the Unix epoch.`,
+			{ telemetryMessage }
+		);
+	}
+	return time;
+}
