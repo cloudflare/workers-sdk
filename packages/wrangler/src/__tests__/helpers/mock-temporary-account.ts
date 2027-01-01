@@ -36,11 +36,11 @@ export function mockTemporaryPreviewAccount(): { eventCode?: string }[] {
 						id: "preview-account-id",
 						name: "Preview Account Alpha",
 						apiToken: "preview-account-token",
-						expiresAt: "2027-01-01T00:00:00.000Z",
+						expiresAt: "2099-01-01T00:00:00.000Z",
 					},
 					claim: {
 						url: "https://dash.cloudflare.com/claim-preview",
-						expiresAt: "2027-01-02T00:00:00.000Z",
+						expiresAt: "2099-01-02T00:00:00.000Z",
 					},
 					...(body.eventCode ? { eventCodeAccepted: true } : {}),
 				})
