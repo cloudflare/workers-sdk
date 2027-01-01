@@ -29,7 +29,11 @@ import {
 } from "../frameworks/utils/vite-config";
 import { readWranglerConfig } from "../wrangler-config/read";
 import { detectFramework } from "./framework-detection";
-import { getViteProjectCommands, usesVitePlus } from "./vite-commands";
+import {
+	getViteProjectCommands,
+	readWorkspacePackage,
+	usesVitePlus,
+} from "./vite-commands";
 import { findUnsupportedWorkerLanguage } from "./worker-languages";
 import type { AutoConfigContext, AutoConfigTarget } from "../context";
 import type {
@@ -229,8 +233,13 @@ export async function getDetailsForAutoConfig({
 		};
 	}
 
-	const { detectedFramework, packageManager, isWorkspaceRoot, workspaceRoot } =
-		await detectFramework(projectPath, context, { wranglerConfig, target });
+	const {
+		detectedFramework,
+		packageManager,
+		isWorkspaceRoot,
+		workspaceRoot,
+		workspacePackagePath,
+	} = await detectFramework(projectPath, context, { wranglerConfig, target });
 	const nodeModulesPaths = getNodeModulesPaths(projectPath, workspaceRoot);
 
 	// On cf, a framework that autoconfig doesn't list is reported as itself, not as a static site
@@ -311,10 +320,23 @@ export async function getDetailsForAutoConfig({
 		});
 	const useNativeCommands =
 		!detectedFramework.devCommand && !detectedFramework.buildCommand;
+	// A configured application inside a workspace package, without a package.json
+	// of its own, uses the Vite plugin and runner that package declares. Its own
+	// default-named Vite config must opt it in, as the package's declarations may
+	// be for another application in it.
+	const vitePackageJson =
+		packageJson ??
+		(configured &&
+		hasViteConfig(projectPath) &&
+		workspaceRoot !== undefined &&
+		workspacePackagePath !== undefined &&
+		resolve(workspacePackagePath) !== resolve(projectPath)
+			? readWorkspacePackage(workspacePackagePath)
+			: undefined);
 	const viteCommands = inspectViteProject
 		? getViteProjectCommands({
 				projectPath,
-				packageJson,
+				packageJson: vitePackageJson,
 				workspaceRoot: configured ? workspaceRoot : undefined,
 				packageManager,
 				isWorkspaceRoot,
