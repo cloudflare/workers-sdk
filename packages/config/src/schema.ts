@@ -323,6 +323,14 @@ export const KnownBindingSchema = z.discriminatedUnion("type", [
 			audience: z.string().optional(),
 			dev: RemoteBindingDevSchema.optional(),
 		}),
+		z.strictObject({
+			type: z.literal("federated-credential"),
+			provider: z.literal("azure"),
+			tenantId: z.string(),
+			clientId: z.string(),
+			audience: z.string().optional(),
+			dev: RemoteBindingDevSchema.optional(),
+		}),
 	]),
 	z
 		.strictObject({

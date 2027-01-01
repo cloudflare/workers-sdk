@@ -2536,6 +2536,63 @@ describe("deploy", () => {
 				expect(std.out).not.toContain("OIDC tokens for this Worker");
 			});
 
+			it("should upload Azure bindings and print the trust setup with the default and a custom audience", async ({
+				expect,
+			}) => {
+				const tenantId = "cc96b2d2-d808-4ff0-a6c0-cdeecde33a9c";
+				writeWranglerConfig({
+					federated_credentials: [
+						{
+							binding: "GRAPH",
+							provider: "azure",
+							tenant_id: tenantId,
+							client_id: "0f5b2c1d-3e4a-4b6c-8d7e-9f0a1b2c3d4e",
+						},
+						{
+							binding: "ARM",
+							provider: "azure",
+							tenant_id: tenantId,
+							client_id: "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d",
+							audience: "api://orders-worker",
+						},
+					],
+				});
+				writeWorkerSource();
+				mockServiceScriptData({});
+				mockSubDomainRequest("test-sub-domain", true, false);
+				mockUploadWorkerRequest({
+					expectedBindings: [
+						{
+							name: "GRAPH",
+							type: "federated_credential",
+							provider: "azure",
+							tenant_id: tenantId,
+							client_id: "0f5b2c1d-3e4a-4b6c-8d7e-9f0a1b2c3d4e",
+						},
+						{
+							name: "ARM",
+							type: "federated_credential",
+							provider: "azure",
+							tenant_id: tenantId,
+							client_id: "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d",
+							audience: "api://orders-worker",
+						},
+					],
+					useOldUploadApi: true,
+				});
+
+				await runWrangler("deploy index.js");
+				expect(std.out).toContain(
+					"env.GRAPH (azure, 0f5b2c1d-3e4a-4b6c-8d7e-9f0a1b2c3d4e)"
+				);
+				expect(std.out).toContain(
+					`  env.GRAPH (azure): federated credential on app 0f5b2c1d-3e4a-4b6c-8d7e-9f0a1b2c3d4e in tenant ${tenantId}, with the issuer, audience api://AzureADTokenExchange and exact subject:\n` +
+						"    worker:sample-tag\n" +
+						`  env.ARM (azure): federated credential on app 5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d in tenant ${tenantId}, with the issuer, audience api://orders-worker and exact subject:\n` +
+						"    worker:sample-tag\n"
+				);
+			});
+
 			it("should not print the trust setup when a --var replaces the binding", async ({
 				expect,
 			}) => {

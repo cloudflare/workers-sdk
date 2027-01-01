@@ -104,6 +104,13 @@ describe("getRemoteBindings", () => {
 						serviceAccountId: "svcacct_abc123",
 						dev: { remote: false },
 					},
+					GRAPH: {
+						type: "federated-credential",
+						provider: "azure",
+						tenantId: "cc96b2d2-d808-4ff0-a6c0-cdeecde33a9c",
+						clientId: "0f5b2c1d-3e4a-4b6c-8d7e-9f0a1b2c3d4e",
+						dev: { remote: true },
+					},
 				},
 			})
 		).toEqual({
@@ -144,6 +151,14 @@ describe("getRemoteBindings", () => {
 				service_account_id: "svcacct_abc123",
 				audience: undefined,
 				remote: false,
+			},
+			GRAPH: {
+				type: "federated_credential",
+				provider: "azure",
+				tenant_id: "cc96b2d2-d808-4ff0-a6c0-cdeecde33a9c",
+				client_id: "0f5b2c1d-3e4a-4b6c-8d7e-9f0a1b2c3d4e",
+				audience: undefined,
+				remote: true,
 			},
 		});
 	});

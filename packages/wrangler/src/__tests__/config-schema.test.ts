@@ -158,6 +158,7 @@ describe("config schema", () => {
 			"gcp",
 			"anthropic",
 			"openai",
+			"azure",
 		]);
 		expect(
 			credential?.allOf?.map((branch) => [
@@ -169,6 +170,7 @@ describe("config schema", () => {
 			["gcp", "#/definitions/GcpFederatedCredential"],
 			["anthropic", "#/definitions/AnthropicFederatedCredential"],
 			["openai", "#/definitions/OpenAiFederatedCredential"],
+			["azure", "#/definitions/AzureFederatedCredential"],
 		]);
 		expect(
 			readSchema().definitions?.GcpFederatedCredential?.properties

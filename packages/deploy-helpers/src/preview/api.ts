@@ -73,6 +73,8 @@ export interface Binding {
 	service_account_id?: string;
 	workspace_id?: string;
 	identity_provider_id?: string;
+	tenant_id?: string;
+	client_id?: string;
 	destination?: string;
 	staging?: boolean;
 	enable_timer?: boolean;

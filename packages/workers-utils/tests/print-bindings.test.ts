@@ -223,6 +223,12 @@ describe("printBindings", () => {
 				organization_id: "6b1f7c2e-8d3a-4f5b-9c0d-1e2f3a4b5c6d",
 				federation_rule_id: "fdrl_01AbCdEfGh",
 			},
+			GRAPH: {
+				type: "federated_credential",
+				provider: "azure",
+				tenant_id: "cc96b2d2-d808-4ff0-a6c0-cdeecde33a9c",
+				client_id: "0f5b2c1d-3e4a-4b6c-8d7e-9f0a1b2c3d4e",
+			},
 		});
 
 		expect(output).toMatch(
@@ -236,6 +242,9 @@ describe("printBindings", () => {
 		);
 		expect(output).toMatch(
 			/env\.CLAUDE \(anthropic, fdrl_01AbCdEfGh\)\s+Federated Credential/
+		);
+		expect(output).toMatch(
+			/env\.GRAPH \(azure, 0f5b2c1d-3e4a-4b6c-8d7e-9f0a1b2c3d4e\)\s+Federated Credential/
 		);
 	});
 

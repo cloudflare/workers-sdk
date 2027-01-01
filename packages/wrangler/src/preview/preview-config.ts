@@ -25,6 +25,7 @@ const FEDERATED_CREDENTIAL_IDS: Record<FederatedCredentialProvider, string[]> =
 		gcp: ["workload_identity_provider"],
 		anthropic: ["organization_id", "federation_rule_id"],
 		openai: ["identity_provider_id", "service_account_id"],
+		azure: ["tenant_id", "client_id"],
 	};
 
 export type PreviewTopLevelSettings = {

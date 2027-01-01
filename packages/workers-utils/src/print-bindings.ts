@@ -1152,6 +1152,7 @@ export function describeFederatedCredential(credential: {
 	target_url?: string;
 	federation_rule_id?: string;
 	service_account_id?: string;
+	client_id?: string;
 }): string {
 	return `${credential.provider ?? ""}, ${federatedCredentialTarget(credential) ?? ""}`;
 }
@@ -1170,7 +1171,9 @@ function federatedCredentialTarget(
 			);
 		case "anthropic":
 			return credential.federation_rule_id;
-		default:
+		case "openai":
 			return credential.service_account_id;
+		case "azure":
+			return credential.client_id;
 	}
 }

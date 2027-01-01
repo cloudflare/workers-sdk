@@ -60,6 +60,13 @@ function federatedCredentialBinding(
 				identity_provider_id: binding.identityProviderId,
 				service_account_id: binding.serviceAccountId,
 			};
+		case "azure":
+			return {
+				...common,
+				provider: binding.provider,
+				tenant_id: binding.tenantId,
+				client_id: binding.clientId,
+			};
 	}
 }
 

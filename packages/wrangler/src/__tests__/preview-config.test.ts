@@ -400,7 +400,30 @@ describe("Preview configuration conversion", () => {
 				],
 			},
 		});
-		for (const provider of ["azure", "constructor"]) {
+		expect(
+			convertBinding(
+				"GRAPH",
+				{
+					type: "federated_credential",
+					provider: "azure",
+					tenant_id: "00000000-0000-0000-0000-000000000001",
+					client_id: "00000000-0000-0000-0000-000000000002",
+				},
+				true
+			)
+		).toEqual({
+			config: {
+				federated_credentials: [
+					{
+						binding: "GRAPH",
+						provider: "azure",
+						tenant_id: "<REPLACE_ME>",
+						client_id: "<REPLACE_ME>",
+					},
+				],
+			},
+		});
+		for (const provider of ["oracle", "constructor"]) {
 			expect(
 				convertBinding(
 					"UNKNOWN",

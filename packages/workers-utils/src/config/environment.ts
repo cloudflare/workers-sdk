@@ -2063,7 +2063,7 @@ export interface EnvironmentNonInheritable {
 
 	/**
 	 * Specifies federated credential bindings. Each one authenticates the
-	 * Worker's requests to AWS, Google Cloud, Anthropic or OpenAI with
+	 * Worker's requests to AWS, Google Cloud, Anthropic, OpenAI or Azure with
 	 * short-lived credentials that the Worker never holds.
 	 *
 	 * NOTE: This field is not automatically inherited from the top level environment,
@@ -2080,7 +2080,8 @@ export type FederatedCredential =
 	| AwsFederatedCredential
 	| GcpFederatedCredential
 	| AnthropicFederatedCredential
-	| OpenAiFederatedCredential;
+	| OpenAiFederatedCredential
+	| AzureFederatedCredential;
 
 /** The providers a federated credential binding can authenticate to. */
 export type FederatedCredentialProvider = FederatedCredential["provider"];
@@ -2103,6 +2104,7 @@ export const FEDERATED_CREDENTIAL_FIELDS: Record<
 		required: ["identity_provider_id", "service_account_id"],
 		optional: [],
 	},
+	azure: { required: ["tenant_id", "client_id"], optional: [] },
 };
 
 interface FederatedCredentialBase {
@@ -2162,6 +2164,15 @@ export interface OpenAiFederatedCredential extends FederatedCredentialBase {
 	identity_provider_id: string;
 	/** The OpenAI service account to act as. */
 	service_account_id: string;
+}
+
+/** Sends requests to Microsoft Graph and Azure APIs with an access token from a Microsoft Entra federated credential. */
+export interface AzureFederatedCredential extends FederatedCredentialBase {
+	provider: "azure";
+	/** The Microsoft Entra directory (tenant) ID, a GUID. */
+	tenant_id: string;
+	/** The application (client) ID of the app registration or user-assigned managed identity that trusts the Worker, a GUID. */
+	client_id: string;
 }
 
 /**

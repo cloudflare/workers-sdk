@@ -49,6 +49,10 @@ const FEDERATED_CREDENTIAL_OPTIONS: Record<
 		["identity_provider_id", "identityProviderId"],
 		["service_account_id", "serviceAccountId"],
 	],
+	azure: [
+		["tenant_id", "tenantId"],
+		["client_id", "clientId"],
+	],
 };
 
 /** Written in place of a legacy pipeline name, which isn't a stream ID. */
