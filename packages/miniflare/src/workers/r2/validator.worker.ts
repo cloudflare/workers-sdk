@@ -170,7 +170,9 @@ export class Validator {
 			if (length === undefined) {
 				length = size - offset;
 			}
-			if (offset < 0 || offset > size || length <= 0) {
+			// An offset at (or past) the end of the object selects no bytes, so the
+			// range is unsatisfiable even if a positive length was requested
+			if (offset < 0 || offset >= size || length <= 0) {
 				throw new InvalidRange();
 			}
 			// Clamp length to maximum
