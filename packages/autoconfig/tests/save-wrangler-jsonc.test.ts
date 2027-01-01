@@ -17,6 +17,68 @@ function readWrittenConfig(): RawConfig {
 describe("autoconfig run - saveWranglerJsonc()", () => {
 	runInTempDir();
 
+	test("updates scaffolded self-references when overriding the Worker name", async ({
+		expect,
+	}) => {
+		const otherServices = [
+			{ binding: "API", service: "api-worker" },
+			{
+				binding: "STAGING",
+				service: "ecommerce-pos",
+				environment: "staging",
+			},
+		];
+		await seed({
+			"wrangler.jsonc": JSON.stringify({
+				name: "ecommerce-pos",
+				services: [
+					{ binding: "WORKER_SELF_REFERENCE", service: "ecommerce-pos" },
+					{
+						binding: "SELF_ENTRYPOINT",
+						service: "ecommerce-pos",
+						entrypoint: "RevalidationHandler",
+						props: { retries: 3 },
+					},
+					...otherServices,
+				],
+			}),
+		});
+
+		await saveWranglerJsonc(process.cwd(), { name: "pos" });
+
+		expect(readWrittenConfig()).toMatchObject({
+			name: "pos",
+			services: [
+				{ binding: "WORKER_SELF_REFERENCE", service: "pos" },
+				{
+					binding: "SELF_ENTRYPOINT",
+					service: "pos",
+					entrypoint: "RevalidationHandler",
+					props: { retries: 3 },
+				},
+				...otherServices,
+			],
+		});
+	});
+
+	test("preserves explicit service binding overrides when changing the Worker name", async ({
+		expect,
+	}) => {
+		const services = [{ binding: "PREVIOUS_WORKER", service: "ecommerce-pos" }];
+		await seed({
+			"wrangler.jsonc": JSON.stringify({
+				name: "ecommerce-pos",
+				services: [
+					{ binding: "WORKER_SELF_REFERENCE", service: "ecommerce-pos" },
+				],
+			}),
+		});
+
+		await saveWranglerJsonc(process.cwd(), { name: "pos", services });
+
+		expect(readWrittenConfig().services).toStrictEqual(services);
+	});
+
 	test("drops a nodejs_compat left behind by the framework's own scaffolder", async ({
 		expect,
 	}) => {
