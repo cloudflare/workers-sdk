@@ -1,15 +1,16 @@
 {
-	"defaultSeconds": 9,
+	"defaultSeconds": 8,
 	"seconds": {
-		"dev-registry": 100,
-		"vitest-plugin-examples": 91,
-		"entrypoints-rpc-tests": 80,
-		"worker-logs": 58,
-		"get-platform-proxy": 41,
-		"create-test-server-example": 33,
-		"workflow": 27,
-		"pages-workerjs-app": 26,
-		"node-env": 23,
-		"browser-run": 23
+		"dev-registry": 95,
+		"vitest-plugin-examples": 81,
+		"entrypoints-rpc-tests": 73,
+		"worker-logs": 48,
+		"create-test-server-example": 39,
+		"get-platform-proxy": 34,
+		"workflow": 28,
+		"node-env": 21,
+		"browser-run": 21,
+		"worker-with-resources": 21,
+		"additional-modules": 20
 	}
 }
