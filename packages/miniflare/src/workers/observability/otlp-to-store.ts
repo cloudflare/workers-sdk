@@ -29,7 +29,8 @@ export type TracedServices = Record<string, string>;
  */
 export function decodeExportTraceServiceRequest(
 	body: Uint8Array,
-	tracedServices: TracedServices
+	tracedServices: TracedServices,
+	onSpan?: (span: SpanInput, sourceService: string) => void
 ): SpanInput[] {
 	const rows: SpanInput[] = [];
 	const request = new Reader(body);
@@ -41,6 +42,7 @@ export function decodeExportTraceServiceRequest(
 		// ResourceSpans
 		const resourceSpans = request.message();
 		let service: string | undefined;
+		let sourceService: string | undefined;
 		const scopeSpans: Reader[] = [];
 		while (resourceSpans.next()) {
 			if (resourceSpans.field === 1) {
@@ -48,6 +50,7 @@ export function decodeExportTraceServiceRequest(
 				const name = attributes["service.name"];
 				if (typeof name === "string" && Object.hasOwn(tracedServices, name)) {
 					service = tracedServices[name];
+					sourceService = name;
 				}
 			} else if (resourceSpans.field === 2) {
 				scopeSpans.push(resourceSpans.message());
@@ -55,13 +58,15 @@ export function decodeExportTraceServiceRequest(
 				resourceSpans.skip();
 			}
 		}
-		if (service === undefined) {
+		if (service === undefined || sourceService === undefined) {
 			continue;
 		}
 		for (const scope of scopeSpans) {
 			while (scope.next()) {
 				if (scope.field === 2) {
-					rows.push(decodeSpan(scope.message(), service));
+					const span = decodeSpan(scope.message(), service);
+					rows.push(span);
+					onSpan?.(span, sourceService);
 				} else {
 					scope.skip();
 				}
