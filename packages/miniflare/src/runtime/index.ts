@@ -36,6 +36,11 @@ export type SocketPorts = Map<SocketIdentifier, number /* port */>;
 
 export type { StructuredLogsHandler } from "./structured-logs";
 
+interface RuntimeExit {
+	code: number | null;
+	signal: NodeJS.Signals | null;
+}
+
 export interface RuntimeOptions {
 	entryAddress: string;
 	loopbackAddress: string;
@@ -45,7 +50,10 @@ export interface RuntimeOptions {
 	verbose?: boolean;
 	handleStructuredLogs?: StructuredLogsHandler;
 	// Called when workerd crashes after the initial ready signal
-	onWorkerdCrashRestart?: () => void;
+	onUnexpectedWorkerdExit?: (
+		code: number | null,
+		signal: NodeJS.Signals | null
+	) => void;
 	// Extra environment variables to set on the spawned `workerd` subprocess.
 	// Merged on top of `process.env` and Miniflare's own defaults
 	// (e.g. `TZ=UTC`, `FORCE_COLOR`), so callers can override those defaults.
@@ -94,9 +102,9 @@ async function waitForPorts(
 	}
 }
 
-function waitForExit(process: childProcess.ChildProcess): Promise<void> {
+function waitForExit(process: childProcess.ChildProcess): Promise<RuntimeExit> {
 	return new Promise((resolve) => {
-		process.once("exit", () => resolve());
+		process.once("exit", (code, signal) => resolve({ code, signal }));
 	});
 }
 
@@ -255,7 +263,7 @@ class StartupLogBuffer {
 
 export class Runtime {
 	#process?: childProcess.ChildProcess;
-	#processExitPromise?: Promise<void>;
+	#processExitPromise?: Promise<RuntimeExit>;
 
 	async updateConfig(
 		configBuffer: Buffer,
@@ -373,7 +381,7 @@ export class Runtime {
 			// workerd is now listening. Watch for unexpected exits so we can
 			// restart.
 			const currentProcess = this.#process;
-			void processExitPromise.then(() => {
+			void processExitPromise.then(({ code, signal }) => {
 				if (this.#process !== currentProcess) {
 					// We got here because dispose() set this.#process to
 					// undefined before sending SIGKILL
@@ -384,7 +392,7 @@ export class Runtime {
 				}
 				// Crash: clear stale #process and notify the caller.
 				this.#process = undefined;
-				options.onWorkerdCrashRestart?.();
+				options.onUnexpectedWorkerdExit?.(code, signal);
 			});
 		}
 
@@ -421,7 +429,7 @@ export class Runtime {
 		// See https://github.com/cloudflare/workerd/pull/244.
 		runtimeProcess.kill("SIGKILL");
 
-		return this.#processExitPromise;
+		return this.#processExitPromise?.then(() => undefined);
 	}
 }
 
