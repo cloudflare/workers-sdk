@@ -566,9 +566,8 @@ describe("wrangler secret", () => {
 				[Error: Secret edit failed. You attempted to modify a secret, but the latest version of your Worker isn't currently deployed.
 				This limitation exists to prevent accidental deployment when using Worker versions and secrets together.
 				To resolve this, you have two options:
-				(1) use the \`wrangler versions secret put\` instead, which allows you to update secrets without deploying; or
-				(2) deploy the latest version first, then modify secrets.
-				Alternatively, you can use the Cloudflare dashboard to modify secrets and deploy the version.]
+				(1) use \`wrangler versions secret put\` to modify secrets on a new version without deploying, then deploy it with \`wrangler versions deploy --name test-script\` when ready; or
+				(2) deploy the latest version first with \`wrangler versions deploy --name test-script\`, then modify secrets.]
 			`);
 		});
 	});
@@ -712,6 +711,83 @@ describe("wrangler secret", () => {
 			expect(error).toMatchInlineSnapshot(
 				`[Error: Required Worker name missing. Please specify the Worker name in your Wrangler configuration file, or pass it as an argument with \`--name <worker-name>\`]`
 			);
+		});
+
+		it("should error if the latest version is not deployed", async ({
+			expect,
+		}) => {
+			msw.use(
+				http.delete(
+					`*/accounts/:accountId/workers/scripts/:scriptName/secrets/:secretName`,
+					({ params }) => {
+						expect(params.accountId).toEqual("some-account-id");
+						expect(params.scriptName).toEqual("script-name");
+						expect(params.secretName).toEqual("the-key");
+
+						return HttpResponse.json(
+							createFetchResult(null, false, [
+								{
+									code: VERSION_NOT_DEPLOYED_ERR_CODE,
+									message: "latest is not deployed",
+								},
+							])
+						);
+					},
+					{ once: true }
+				)
+			);
+			mockConfirm({
+				text: "Are you sure you want to permanently delete the secret the-key on the Worker script-name?",
+				result: true,
+			});
+
+			await expect(runWrangler("secret delete the-key --name script-name"))
+				.rejects.toThrowErrorMatchingInlineSnapshot(`
+				[Error: Secret edit failed. You attempted to modify a secret, but the latest version of your Worker isn't currently deployed.
+				This limitation exists to prevent accidental deployment when using Worker versions and secrets together.
+				To resolve this, you have two options:
+				(1) use \`wrangler versions secret delete\` to modify secrets on a new version without deploying, then deploy it with \`wrangler versions deploy --name script-name\` when ready; or
+				(2) deploy the latest version first with \`wrangler versions deploy --name script-name\`, then modify secrets.]
+			`);
+		});
+
+		it("should include the resolved Worker name when --name and --env are both passed and the latest version is not deployed", async ({
+			expect,
+		}) => {
+			msw.use(
+				http.delete(
+					`*/accounts/:accountId/workers/scripts/:scriptName/secrets/:secretName`,
+					({ params }) => {
+						expect(params.accountId).toEqual("some-account-id");
+						expect(params.scriptName).toEqual("script-name-some-env");
+						expect(params.secretName).toEqual("the-key");
+
+						return HttpResponse.json(
+							createFetchResult(null, false, [
+								{
+									code: VERSION_NOT_DEPLOYED_ERR_CODE,
+									message: "latest is not deployed",
+								},
+							])
+						);
+					},
+					{ once: true }
+				)
+			);
+			mockConfirm({
+				text: "Are you sure you want to permanently delete the secret the-key on the Worker script-name-some-env?",
+				result: true,
+			});
+
+			await expect(
+				runWrangler("secret delete the-key --name script-name --env some-env")
+			).rejects.toThrowErrorMatchingInlineSnapshot(`
+				[Error: Secret edit failed. You attempted to modify a secret, but the latest version of your Worker isn't currently deployed.
+				This limitation exists to prevent accidental deployment when using Worker versions and secrets together.
+				To resolve this, you have two options:
+				(1) use \`wrangler versions secret delete\` to modify secrets on a new version without deploying, then deploy it with \`wrangler versions deploy --name script-name-some-env\` when ready; or
+				(2) deploy the latest version first with \`wrangler versions deploy --name script-name-some-env\`, then modify secrets.]
+			`);
 		});
 
 		describe("multi-env warning", () => {
@@ -1344,9 +1420,8 @@ describe("wrangler secret", () => {
 				[Error: Secret edit failed. You attempted to modify a secret, but the latest version of your Worker isn't currently deployed.
 				This limitation exists to prevent accidental deployment when using Worker versions and secrets together.
 				To resolve this, you have two options:
-				(1) use the \`wrangler versions secret bulk\` instead, which allows you to update secrets without deploying; or
-				(2) deploy the latest version first, then modify secrets.
-				Alternatively, you can use the Cloudflare dashboard to modify secrets and deploy the version.]
+				(1) use \`wrangler versions secret bulk\` to modify secrets on a new version without deploying, then deploy it with \`wrangler versions deploy --name script-name\` when ready; or
+				(2) deploy the latest version first with \`wrangler versions deploy --name script-name\`, then modify secrets.]
 			`);
 		});
 

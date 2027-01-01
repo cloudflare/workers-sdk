@@ -33,12 +33,14 @@ const VERSION_NOT_DEPLOYED_ERR_CODES = [
  * @param e - Error thrown by the secrets API.
  * @param versionsCommand - The `wrangler versions secret …` command that
  *   updates secrets without deploying.
+ * @param scriptName - Resolved target Worker name (including any `--env` suffix).
  * @param telemetryMessage - Telemetry identifier for the rewritten error.
  * @throws {UserError} When `e` is a version-not-deployed API error.
  */
 function throwIfLatestVersionNotDeployed(
 	e: unknown,
 	versionsCommand: string,
+	scriptName: string,
 	telemetryMessage: string
 ): void {
 	if (
@@ -46,13 +48,13 @@ function throwIfLatestVersionNotDeployed(
 		e.code !== undefined &&
 		VERSION_NOT_DEPLOYED_ERR_CODES.includes(e.code)
 	) {
+		const deployCommand = `wrangler versions deploy --name ${scriptName}`;
 		throw new UserError(
 			"Secret edit failed. You attempted to modify a secret, but the latest version of your Worker isn't currently deployed.\n" +
 				"This limitation exists to prevent accidental deployment when using Worker versions and secrets together.\n" +
 				"To resolve this, you have two options:\n" +
-				`(1) use the \`${versionsCommand}\` instead, which allows you to update secrets without deploying; or\n` +
-				"(2) deploy the latest version first, then modify secrets.\n" +
-				"Alternatively, you can use the Cloudflare dashboard to modify secrets and deploy the version.",
+				`(1) use \`${versionsCommand}\` to modify secrets on a new version without deploying, then deploy it with \`${deployCommand}\` when ready; or\n` +
+				`(2) deploy the latest version first with \`${deployCommand}\`, then modify secrets.`,
 			{ telemetryMessage }
 		);
 	}
@@ -181,8 +183,8 @@ export const secretPutCommand = createCommand({
 
 		logger.log(`🌀 Creating the secret for the Worker "${scriptName}"`);
 
-		async function submitSecret() {
-			const url = `/accounts/${accountId}/workers/scripts/${scriptName}/secrets`;
+		async function submitSecret(targetScriptName: string) {
+			const url = `/accounts/${accountId}/workers/scripts/${targetScriptName}/secrets`;
 
 			try {
 				return await fetchResult(config, url, {
@@ -198,6 +200,7 @@ export const secretPutCommand = createCommand({
 				throwIfLatestVersionNotDeployed(
 					e,
 					"wrangler versions secret put",
+					targetScriptName,
 					"secret put version not deployed"
 				);
 				throw e;
@@ -205,7 +208,7 @@ export const secretPutCommand = createCommand({
 		}
 
 		try {
-			await submitSecret();
+			await submitSecret(scriptName);
 			metrics.sendMetricsEvent(
 				"create encrypted variable",
 				{
@@ -228,7 +231,7 @@ export const secretPutCommand = createCommand({
 				if (result === null) {
 					return;
 				}
-				await submitSecret();
+				await submitSecret(scriptName);
 				// TODO: delete the draft worker if this failed too?
 			} else {
 				throw e;
@@ -294,14 +297,24 @@ export const secretDeleteCommand = createCommand({
 
 			const url = `/accounts/${accountId}/workers/scripts/${scriptName}/secrets`;
 
-			await fetchResult(
-				config,
-				`${url}/${encodeURIComponent(args.key)}`,
-				{ method: "DELETE" },
-				new URLSearchParams({
-					url_encoded: "true",
-				})
-			);
+			try {
+				await fetchResult(
+					config,
+					`${url}/${encodeURIComponent(args.key)}`,
+					{ method: "DELETE" },
+					new URLSearchParams({
+						url_encoded: "true",
+					})
+				);
+			} catch (e) {
+				throwIfLatestVersionNotDeployed(
+					e,
+					"wrangler versions secret delete",
+					scriptName,
+					"secret delete version not deployed"
+				);
+				throw e;
+			}
 			metrics.sendMetricsEvent("delete encrypted variable", {
 				sendMetrics: config.send_metrics,
 			});
@@ -418,6 +431,7 @@ async function putBulkSecrets(
 		throwIfLatestVersionNotDeployed(
 			e,
 			"wrangler versions secret bulk",
+			scriptName,
 			"secret bulk version not deployed"
 		);
 		throw e;
