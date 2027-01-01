@@ -8,7 +8,7 @@ vi.mock("../src/shared/context", () => ({
 	logger: { warn: vi.fn() },
 }));
 
-describe("container scheduling warning command", () => {
+describe("validateWorkerProps client names", () => {
 	beforeEach(() => vi.clearAllMocks());
 
 	const props = {
@@ -77,4 +77,27 @@ describe("container scheduling warning command", () => {
 			);
 		}
 	);
+
+	it("names the client's field in the workers.dev email error", ({
+		expect,
+	}) => {
+		expect(() =>
+			validateWorkerProps(
+				{
+					...props,
+					command: "deploy",
+					legacyAssetPaths: undefined,
+					triggers: undefined,
+					routes: ["example.com/*"],
+					logpush: undefined,
+					dispatchNamespace: undefined,
+					oldAssetTtl: undefined,
+					containersRollout: undefined,
+				},
+				{ ...defaultWranglerConfig, workers_dev: { email: true } },
+				"cf deploy",
+				"workersDev"
+			)
+		).toThrow('set "workersDev.url" to true');
+	});
 });

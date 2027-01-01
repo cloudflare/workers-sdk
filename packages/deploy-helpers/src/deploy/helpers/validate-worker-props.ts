@@ -56,7 +56,8 @@ type ValidateWorkerPropsInput =
 export function validateWorkerProps<T extends ValidateWorkerPropsInput>(
 	props: T,
 	config: ContainerlessConfig,
-	command: string
+	command: string,
+	workersDevConfigFieldName = "workers_dev"
 ): T & { name: string } {
 	const { name, compatibilityDate } = props;
 	const { format } = props.entry;
@@ -156,7 +157,7 @@ See https://developers.cloudflare.com/workers/platform/compatibility-dates for m
 		validateWorkersDevEmail(
 			config.workers_dev,
 			props.routes,
-			"workers_dev",
+			workersDevConfigFieldName,
 			"deploy workers.dev email without workers.dev URL"
 		);
 		assert(
