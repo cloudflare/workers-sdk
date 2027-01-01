@@ -71,6 +71,10 @@ export const flagshipFlagsCreateCommand = createCommand({
 			default: false,
 			description: "Create the flag in a disabled state",
 		},
+		public: {
+			type: "boolean",
+			description: "Make the flag public",
+		},
 		rule: {
 			type: "string",
 			array: true,
@@ -108,6 +112,7 @@ export const flagshipFlagsCreateCommand = createCommand({
 				key,
 				description: args.description,
 				enabled: !args.disabled,
+				public: args.public,
 				default_variation,
 				variations,
 				rules,

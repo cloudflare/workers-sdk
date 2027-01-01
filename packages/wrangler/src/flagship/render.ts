@@ -40,7 +40,7 @@ export function renderFlag(flag: Flag): string {
 
 	const type = flag.type ?? inferType(variations);
 	lines.push(
-		`🚩 ${bold(white(flag.key))}  ${dim(`[${type}]`)}  ${statusBadge(flag.enabled)}`
+		`🚩 ${bold(white(flag.key))}  ${dim(`[${type}]`)}  ${statusBadge(flag.enabled)}${flag.public ? `  ${dim("public")}` : ""}`
 	);
 	if (flag.description) {
 		lines.push(`${INDENT}${dim(flag.description)}`);
