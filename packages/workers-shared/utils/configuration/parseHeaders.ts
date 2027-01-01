@@ -24,7 +24,8 @@ export function parseHeaders(
 	const rules: HeadersRule[] = [];
 	const invalid: InvalidHeadersRule[] = [];
 
-	let rule: (HeadersRule & { line: string }) | undefined = undefined;
+	let rule: (HeadersRule & { line: string; lineNumber: number }) | undefined =
+		undefined;
 	// When a path line is rejected (invalid URL, multiple wildcards, etc.),
 	// we silently skip subsequent header lines until the next path line
 	// rather than emitting confusing "Path should come before header" errors.
@@ -48,15 +49,8 @@ export function parseHeaders(
 		if (LINE_IS_PROBABLY_A_PATH.test(line)) {
 			skipUntilNextPath = false;
 
-			if (rules.length >= maxRules) {
-				invalid.push({
-					message: `Maximum number of rules supported is ${maxRules}. Skipping remaining ${
-						lines.length - i
-					} lines of file.`,
-				});
-				break;
-			}
-
+			// Settle the pending block before checking the limit, so that the
+			// block still pending can't be added beyond `maxRules`.
 			if (rule) {
 				if (isValidRule(rule)) {
 					rules.push({
@@ -67,10 +61,20 @@ export function parseHeaders(
 				} else {
 					invalid.push({
 						line: rule.line,
-						lineNumber: i + 1,
+						lineNumber: rule.lineNumber,
 						message: "No headers specified",
 					});
 				}
+				rule = undefined;
+			}
+
+			if (rules.length >= maxRules) {
+				invalid.push({
+					message: `Maximum number of rules supported is ${maxRules}. Skipping remaining ${
+						lines.length - i
+					} lines of file.`,
+				});
+				break;
 			}
 
 			const [path, pathError] = validateUrl(line, false, true);
@@ -100,6 +104,7 @@ export function parseHeaders(
 			rule = {
 				path: path as string,
 				line,
+				lineNumber: i + 1,
 				headers: {},
 				unsetHeaders: [],
 			};
@@ -185,7 +190,11 @@ export function parseHeaders(
 				unsetHeaders: rule.unsetHeaders,
 			});
 		} else {
-			invalid.push({ line: rule.line, message: "No headers specified" });
+			invalid.push({
+				line: rule.line,
+				lineNumber: rule.lineNumber,
+				message: "No headers specified",
+			});
 		}
 	}
 
