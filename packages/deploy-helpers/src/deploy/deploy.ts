@@ -216,7 +216,8 @@ async function deployWorker(
 	const { name } = validateWorkerProps(
 		{ ...props, assetsOptions },
 		config,
-		options.deployCommand
+		options.deployCommand,
+		options.workersDevConfigFieldName
 	);
 	const scriptName = name;
 	let latestDeployment: ApiDeployment | undefined;

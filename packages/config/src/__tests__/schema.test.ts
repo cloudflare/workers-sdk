@@ -862,6 +862,90 @@ describe("WorkerConfigSchema", () => {
 		});
 	});
 
+	describe("workersDev", () => {
+		const fetchTrigger = { type: "fetch", pattern: "example.com/*" } as const;
+
+		it.for([
+			["email without url", { email: true }, {}],
+			["url off and email off", { url: false, email: false }, {}],
+			[
+				"url and email on with a fetch trigger",
+				{ url: true, email: true },
+				{ triggers: [fetchTrigger] },
+			],
+			[
+				"email on without url and a non-fetch trigger",
+				{ email: true },
+				{ triggers: [{ type: "scheduled", schedule: "* * * * *" }] },
+			],
+			[
+				"email on without url and empty domains",
+				{ email: true },
+				{ domains: [] },
+			],
+		] as const)("accepts %s", ([, workersDev, fields], { expect }) => {
+			const result = CloudflareConfigSchema.parse({
+				worker: { ...baseConfig, ...fields, workersDev },
+			});
+			expect(result.worker?.workersDev).toEqual(workersDev);
+			expect(CloudflareConfigSchema.parse(result)).toEqual(result);
+		});
+
+		const urlOff =
+			'"workersDev.email" can\'t be true when "workersDev.url" is false, because the workers.dev email address needs the workers.dev URL.';
+		const urlDefaultsToOff =
+			'"workersDev.email" is true, but "workersDev.url" defaults to false because the Worker has fetch triggers or "domains". Set "workersDev.url" to true, because the workers.dev email address needs the workers.dev URL.';
+		it.for([
+			[
+				"url off",
+				{ workersDev: { url: false, email: true } },
+				["email"],
+				urlOff,
+			],
+			[
+				"a fetch trigger",
+				{ workersDev: { email: true }, triggers: [fetchTrigger] },
+				[],
+				urlDefaultsToOff,
+			],
+			[
+				"a domain",
+				{ workersDev: { email: true }, domains: ["example.com"] },
+				[],
+				urlDefaultsToOff,
+			],
+		] as const)(
+			"rejects email on with %s",
+			([, fields, path, message], { expect }) => {
+				expect(
+					CloudflareConfigSchema.safeParse({
+						worker: { ...baseConfig, ...fields },
+					}).error?.issues
+				).toEqual([
+					expect.objectContaining({
+						path: ["worker", "workersDev", ...path],
+						message,
+					}),
+				]);
+			}
+		);
+
+		it("keeps the exported WorkerConfigSchema free of refinements", ({
+			expect,
+		}) => {
+			expect(() => WorkerConfigSchema.pick({ name: true })).not.toThrow();
+		});
+
+		it.for([
+			["an unknown key", { url: true, mail: true }],
+			["a non-boolean part", { email: 1 }],
+		] as const)("rejects %s", ([, workersDev], { expect }) => {
+			expect(
+				WorkerConfigSchema.safeParse({ ...baseConfig, workersDev }).success
+			).toBe(false);
+		});
+	});
+
 	describe("vpc-network binding", () => {
 		it("accepts a binding with `tunnelId`", ({ expect }) => {
 			const result = WorkerConfigSchema.safeParse({

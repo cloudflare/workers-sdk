@@ -233,6 +233,21 @@ describe("Wrangler Worker configuration conversion", () => {
 		expect(result).toMatchSnapshot();
 	});
 
+	it("migrates an object-form `workers_dev` with an email part", ({
+		expect,
+	}) => {
+		const result = convert({
+			compatibility_date: "2026-09-23",
+			name: "example-worker",
+			workers_dev: { url: true, email: true },
+		});
+
+		expect(result.output).toContain("workersDev: {");
+		expect(result.output).toContain("url: true,");
+		expect(result.output).toContain("email: true,");
+		expect(result.followUps).toEqual([]);
+	});
+
 	it("reports invalid dependency instrumentation configuration", ({
 		expect,
 	}) => {

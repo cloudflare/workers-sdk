@@ -1,5 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { experimental_patchConfig } from "@cloudflare/workers-utils/config";
+import * as TOML from "smol-toml";
 import dedent from "ts-dedent";
 import { describe, it } from "vitest";
 import { runInTempDir, writeWranglerConfig } from "../../src/test-helpers";
@@ -502,6 +503,27 @@ describe("experimental_patchConfig()", () => {
 			vars: { ENVIRONMENT: "production" },
 		});
 	});
+
+	it.for(["json", "toml"])(
+		"replaces a boolean with an object in %s configuration",
+		(configType, { expect }) => {
+			const path = `./wrangler.${configType}`;
+			writeWranglerConfig({ name: "test-name", workers_dev: true }, path);
+
+			const result = experimental_patchConfig(
+				path,
+				{ workers_dev: { url: true, email: true } },
+				false
+			);
+
+			const parsed =
+				configType === "toml" ? TOML.parse(result) : JSON.parse(result);
+			expect(parsed).toMatchObject({
+				name: "test-name",
+				workers_dev: { url: true, email: true },
+			});
+		}
+	);
 
 	it.for(["json", "jsonc", "toml"])(
 		"creates an empty previews block in %s configuration",

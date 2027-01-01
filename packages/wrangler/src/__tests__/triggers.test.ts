@@ -67,6 +67,21 @@ describe("triggers deploy", () => {
 		`);
 	});
 
+	it("rejects the workers.dev email address when command-line routes turn the workers.dev URL off", async ({
+		expect,
+	}) => {
+		writeWranglerConfig({
+			name: "configured-worker",
+			workers_dev: { email: true },
+		});
+
+		await expect(
+			runWrangler("triggers deploy --dry-run --route example.com/*")
+		).rejects.toThrowErrorMatchingInlineSnapshot(
+			`[Error: "workers_dev.email" is true, but the workers.dev URL is off by default because this deployment has routes. The workers.dev email address needs the workers.dev URL: set "workers_dev.url" to true.]`
+		);
+	});
+
 	it("previews removing all cron schedules", async ({ expect }) => {
 		writeWranglerConfig({
 			name: "configured-worker",
@@ -101,6 +116,19 @@ describe("triggers deploy", () => {
 			expect(std.out).not.toContain("No targets to deploy");
 		}
 	);
+
+	it("previews the workers.dev email address", async ({ expect }) => {
+		writeWranglerConfig({
+			name: "configured-worker",
+			workers_dev: { url: true, email: true },
+		});
+
+		await runWrangler("triggers deploy --dry-run");
+
+		expect(std.out).toContain(
+			"  workers.dev (enabled)\n  workers.dev email (enabled)"
+		);
+	});
 
 	it("rejects external Workflow settings during a dry run", async ({
 		expect,
@@ -158,11 +186,9 @@ describe("triggers deploy", () => {
 				http.get("*/workers/domains/records", () =>
 					HttpResponse.json(createFetchResult([]))
 				),
-				http.get("*/workers/workers/test-worker", () =>
+				http.get("*/workers/scripts/test-worker/subdomain", () =>
 					HttpResponse.json(
-						createFetchResult({
-							subdomain: { enabled: false, previews_enabled: false },
-						})
+						createFetchResult({ enabled: false, previews_enabled: false })
 					)
 				),
 				http.get("*/workers/scripts/test-worker/schedules", () =>

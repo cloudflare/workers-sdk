@@ -23,6 +23,7 @@ type CustomDomainsRes = {
 type WorkerSubdomainRes = {
 	enabled: boolean;
 	previews_enabled: boolean;
+	email_enabled?: boolean | null;
 };
 type CronTriggersRes = {
 	schedules: {

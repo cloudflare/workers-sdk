@@ -29,6 +29,10 @@ export type WorkerSubdomain = {
 	url?: string;
 	/** Includes the leading "-" separator. */
 	preview_url_suffix?: string;
+	/** The email fields are returned only for an account that has the workers.dev email address. */
+	email_enabled?: boolean | null;
+	email_active?: boolean;
+	email_inactive_reason?: string;
 };
 
 function toValidSubdomain(input: string): string {
