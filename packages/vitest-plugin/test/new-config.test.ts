@@ -276,6 +276,70 @@ test("binds the config's own Durable Objects, Worker and secrets", async ({
 	expect(result.stdout).toMatch("5 passed");
 });
 
+test("lists Durable Object IDs from namespaces on `exports`", async ({
+	expect,
+	seed,
+	vitestRun,
+}) => {
+	await seed({
+		"vitest.config.mts": vitestConfig({
+			config: true,
+		}),
+		"cloudflare.config.ts": dedent`
+			export default {
+				worker: {
+					name: "test-worker",
+					compatibilityDate: "2025-12-02",
+					entrypoint: "./index.ts",
+					env: {
+						COUNTER: { type: "durable-object", worker: "test-worker", exportName: "Counter" },
+					},
+					exports: {
+						Counter: { type: "durable-object", storage: "sqlite" },
+						Unbound: { type: "durable-object", storage: "sqlite" },
+					},
+				},
+			};
+		`,
+		"index.ts": dedent`
+			import { DurableObject } from "cloudflare:workers";
+			export class Counter extends DurableObject {
+				increment() { return 1; }
+			}
+			export class Unbound extends Counter {}
+			export default {
+				async fetch() {
+					return new Response("ok");
+				},
+			}
+		`,
+		"index.test.ts": dedent`
+			import { listDurableObjectIds } from "cloudflare:test";
+			import { exports } from "cloudflare:workers";
+			import { it } from "vitest";
+
+			it("lists IDs for an exported Durable Object without a binding", async ({ expect }) => {
+				const stub = exports.Unbound.getByName("a");
+				await stub.increment();
+				const ids = await listDurableObjectIds(exports.Unbound);
+				expect(ids.some((id) => id.equals(stub.id))).toBe(true);
+			});
+
+			it("lists IDs for an exported Durable Object that also has a binding", async ({ expect }) => {
+				const stub = exports.Counter.getByName("b");
+				await stub.increment();
+				const ids = await listDurableObjectIds(exports.Counter);
+				expect(ids.some((id) => id.equals(stub.id))).toBe(true);
+			});
+		`,
+	});
+
+	const result = await vitestRun();
+
+	await expect(result.exitCode).resolves.toBe(0);
+	expect(result.stdout).toMatch("2 passed");
+});
+
 test("wraps Workflows bound to the config's own Worker and connects tail consumers", async ({
 	expect,
 	seed,

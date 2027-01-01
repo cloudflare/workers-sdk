@@ -243,6 +243,39 @@ export async function maybeHandleRunRequest(
 	}
 }
 
+/**
+ * Finds the designator of the Durable Object class `namespace` points to, from
+ * either an `env` binding or a class exported by the current Worker.
+ */
+function findDesignator(
+	namespace: DurableObjectNamespace,
+	options: ReturnType<typeof getSerializedOptions>
+) {
+	const designators = options.durableObjectBindingDesignators;
+	if (designators === undefined) {
+		return undefined;
+	}
+	const boundName = Object.entries(env).find(
+		(entry) => namespace === entry[1]
+	)?.[0];
+	if (boundName !== undefined) {
+		return designators.get(boundName);
+	}
+	// Not bound in `env`: check the Durable Objects the current Worker exports.
+	// Classes without a binding are keyed by class name, and classes with one by
+	// the bound name, so look up by class name for both.
+	for (const designator of designators.values()) {
+		if (designator.scriptName !== undefined) {
+			continue;
+		}
+		const exported = (exports as Record<string, unknown>)[designator.className];
+		if (exported === namespace) {
+			return designator;
+		}
+	}
+	return undefined;
+}
+
 export async function listDurableObjectIds(
 	namespace: DurableObjectNamespace
 ): Promise<DurableObjectId[]> {
@@ -252,23 +285,19 @@ export async function listDurableObjectIds(
 		);
 	}
 
-	// To get an instance of `DurableObjectNamespace`, the user must've bound the
-	// namespace to the test runner worker, since `DurableObjectNamespace` has no
-	// user-accessible constructor. This means `namespace` must be in `globalEnv`.
-	// We can use this to find the bound name for this binding. We inject a
-	// mapping between bound names and Durable Object designators. We pass the
-	// exported class and its Worker to Miniflare's Node-side loopback to find
-	// all IDs on disk.
-	const boundName = Object.entries(env).find(
-		(entry) => namespace === entry[1]
-	)?.[0];
-	assert(boundName !== undefined, "Expected to find bound name for namespace");
-
+	// To get an instance of `DurableObjectNamespace`, the user must've either
+	// bound the namespace to the test runner worker (found in `env`), or got it
+	// from `exports`, since `DurableObjectNamespace` has no user-accessible
+	// constructor. We inject a mapping between bound names and Durable Object
+	// designators, including exported classes without a binding keyed by class
+	// name. We use this to find the designator for `namespace`, then pass the
+	// exported class and its Worker to Miniflare's Node-side loopback to find all
+	// IDs on disk.
 	const options = getSerializedOptions();
-	const designator = options.durableObjectBindingDesignators?.get(boundName);
+	const designator = findDesignator(namespace, options);
 	assert(
 		designator !== undefined,
-		`Expected to find the exported class for ${boundName}`
+		"Expected to find the Durable Object class for namespace. `listDurableObjectIds()` only supports namespaces from `env` bindings, or from `exports` for classes defined in the current Worker."
 	);
 	const searchParams = new URLSearchParams({
 		class_name: designator.className,
