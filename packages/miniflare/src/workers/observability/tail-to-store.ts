@@ -8,7 +8,8 @@
  * Each log is submitted to the collector-wide bounded persistence batch as soon
  * as it arrives.
  */
-import type { LogInput } from "./trace-types";
+import { InvocationUsage } from "./usage";
+import type { LogInput, TailSource } from "./trace-types";
 import type { BatchStore, TraceWriter, TraceWriterOwner } from "./trace-writer";
 
 /** A tail event's `timestamp` is a `Date` (or ms number); normalise to epoch ms. */
@@ -33,12 +34,27 @@ export class TailToStoreHandler implements TailStream.TailEventHandlerObject {
 	#invocationBody: string;
 	#errored = false;
 	#owner: TraceWriterOwner;
+	#usage: InvocationUsage | undefined;
+	#worker: string;
 
 	constructor(
 		private readonly writer: TraceWriter,
 		store: BatchStore,
-		onset: TailStream.TailEvent<TailStream.Onset>
+		onset: TailStream.TailEvent<TailStream.Onset>,
+		source: TailSource = {}
 	) {
+		this.#worker = source.worker ?? "";
+		this.#usage =
+			source.countUsage === false ? undefined : new InvocationUsage();
+		this.#usage?.start({
+			executionModel: onset.event.executionModel,
+			entrypoint: onset.event.entrypoint,
+			countRequest: onset.event.info.type !== "fetch",
+			hasParent:
+				onset.spanContext.spanId !== undefined &&
+				onset.spanContext.spanId !== onset.event.spanId,
+			info: onset.event.info,
+		});
 		this.#owner = this.writer.createOwner(store);
 		this.#traceId = onset.spanContext.traceId;
 		this.#rootSpanId = onset.event.spanId;
@@ -89,6 +105,13 @@ export class TailToStoreHandler implements TailStream.TailEventHandlerObject {
 	}
 
 	async outcome(event: TailStream.TailEvent<TailStream.Outcome>) {
+		if (this.#usage !== undefined) {
+			this.#usage.end({
+				cpuTimeMs: event.event.cpuTime,
+				wallTimeMs: event.event.wallTime,
+			});
+			this.writer.addUsage(this.#owner, this.#worker, this.#usage.usage);
+		}
 		// Every `EventOutcome` other than "ok" is a failure (canceled, exception,
 		// exceededCpu, …), as the read side's `outcome != 'ok'` has it.
 		if (event.event.outcome !== "ok") {

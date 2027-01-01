@@ -202,6 +202,12 @@ export const WORKFLOWS_PLUGIN: Plugin = {
 						streamingTails: [
 							{
 								name: getUserServiceName(OBSERVABILITY_COLLECTOR_SERVICE_NAME),
+								props: {
+									json: JSON.stringify({
+										worker: config.name,
+										countUsage: false,
+									}),
+								},
 							},
 						],
 					}

@@ -8,11 +8,14 @@
  * endpoint for querying that store is also defined here.
  */
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { getUserServiceName } from "../../plugins/core/constants";
 import { decodeExportTraceServiceRequest } from "./otlp-to-store";
 import { TailToStoreHandler } from "./tail-to-store";
 import { TraceStore } from "./trace-store";
 import { TraceWriter } from "./trace-writer";
+import { InvocationUsage } from "./usage";
 import type { TracedServices } from "./otlp-to-store";
+import type { TailSource } from "./trace-types";
 
 // Re-export so the embedded worker registers the DO class under its namespace.
 export { TraceStore };
@@ -32,12 +35,17 @@ export default class LocalObservabilityCollector extends WorkerEntrypoint<Env> {
 			this.env.TRACE_STORE.idFromName("singleton")
 		);
 		writer ??= new TraceWriter(this.env.TRACE_BATCH_SIZE);
-		return new TailToStoreHandler(writer, store, onset);
+		return new TailToStoreHandler(
+			writer,
+			store,
+			onset,
+			(this.ctx.props ?? {}) as TailSource
+		);
 	}
 
 	/**
 	 * Reads from the trace store. A single `POST /query` runs read-only SQL against
-	 * the `spans` and `logs` tables. The Local Explorer's Observability API
+	 * the `spans`, `logs` and `usage` tables. The Local Explorer's Observability API
 	 * forwards requests here, so the UI's built-in views and any coding agent all
 	 * go through this one endpoint. The query validation lives in
 	 * `TraceStore.query`.
@@ -50,14 +58,37 @@ export default class LocalObservabilityCollector extends WorkerEntrypoint<Env> {
 		// workerd's OTLP exporter (`tracing.otlp`) posts every traced invocation's
 		// spans here.
 		if (url.pathname === "/v1/traces" && request.method === "POST") {
+			const usageByWorker = new Map<string, InvocationUsage>();
 			const spans = decodeExportTraceServiceRequest(
 				new Uint8Array(await request.arrayBuffer()),
-				this.env.TRACED_SERVICES
+				this.env.TRACED_SERVICES,
+				(span, sourceService) => {
+					const worker = span.service;
+					if (
+						worker === null ||
+						span.name === null ||
+						sourceService !== getUserServiceName(worker)
+					) {
+						return;
+					}
+					let usage = usageByWorker.get(worker);
+					if (usage === undefined) {
+						usage = new InvocationUsage();
+						usageByWorker.set(worker, usage);
+					}
+					usage.span(span.name, span.attributes ?? {});
+					if (span.kind === "http") {
+						span.countRequest = true;
+					}
+				}
 			);
 			if (spans.length > 0) {
 				writer ??= new TraceWriter(this.env.TRACE_BATCH_SIZE);
 				const owner = writer.createOwner(store);
 				try {
+					for (const [worker, usage] of usageByWorker) {
+						writer.addUsage(owner, worker, usage.usage);
+					}
 					await writer.enqueueCompletedSpans(owner, spans);
 				} finally {
 					await writer.drain(owner);
