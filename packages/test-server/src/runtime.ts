@@ -262,6 +262,24 @@ async function resolveWorker(
 		remoteBindings,
 		logger: console,
 	});
+	// A test's own Hyperdrive connection string wins over the one `.env` or the
+	// process environment sets for `cf dev`
+	for (const [name, binding] of Object.entries(testBindings ?? {})) {
+		const resolved = env[name];
+		if (
+			binding.type === "hyperdrive" &&
+			binding.dev?.connectionString !== undefined &&
+			resolved?.type === "hyperdrive"
+		) {
+			env[name] = {
+				...resolved,
+				dev: {
+					...resolved.dev,
+					connectionString: binding.dev.connectionString,
+				},
+			};
+		}
+	}
 	// Before starting a remote session, so a failure here can't leave it running
 	const exports = createMiniflareExports({
 		exports: worker.config.exports,
