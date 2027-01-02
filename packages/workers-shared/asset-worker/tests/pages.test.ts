@@ -1,0 +1,155 @@
+import { describe, it } from "vitest";
+import { mockJaegerBinding } from "../../utils/tracing";
+import { Analytics } from "../src/analytics";
+import { normalizeConfiguration } from "../src/configuration";
+import { handlePagesRequest } from "../src/pages";
+import type { PagesMetadata } from "../../utils/types";
+import type { SharedBindings } from "../src/worker";
+
+const ROOT_404 = ["/index.html", "/about.html", "/404.html"];
+
+/** Serves `path` from a deployment whose files contain their own path. */
+async function serve(
+	path: string,
+	{
+		files = ROOT_404,
+		pages = {},
+		contentType = "text/html",
+		host = "example.com",
+		...init
+	}: RequestInit & {
+		files?: string[];
+		pages?: PagesMetadata;
+		contentType?: string;
+		host?: string;
+	} = {}
+) {
+	const response = await handlePagesRequest(
+		new Request(`https://${host}${path}`, { redirect: "manual", ...init }),
+		{ JAEGER: mockJaegerBinding() } as SharedBindings,
+		normalizeConfiguration({ pages }),
+		async (pathname) => (files.includes(pathname) ? pathname : null),
+		async (eTag) => ({
+			readableStream: new Response(eTag).body as ReadableStream,
+			contentType,
+			cacheStatus: "HIT",
+		}),
+		new Analytics()
+	);
+	return { response, status: response.status, body: await response.text() };
+}
+
+describe("[Asset Worker] `handlePagesRequest`", () => {
+	const files = [
+		"/index.html",
+		"/about.html",
+		"/dir/index.html",
+		"/both",
+		"/both.html",
+		"/[slug].html",
+		"/a+b.txt",
+		"/a/b.txt",
+		"/blog/404.html",
+		"/404.html",
+	];
+
+	it.for([
+		["/", "/index.html"],
+		["/about", "/about.html"],
+		["/dir/", "/dir/index.html"],
+		["/both.html", "/both.html"],
+		// Served under the spelling that was requested, without a redirect.
+		["/[slug]", "/[slug].html"],
+		["/%5Bslug%5D", "/[slug].html"],
+		["/a+b.txt", "/a+b.txt"],
+		["/a%2Fb.txt", "/a/b.txt"],
+		["//a//b.txt", "/a/b.txt"],
+	] as const)("serves %s", async ([path, file], { expect }) => {
+		expect(await serve(path, { files })).toMatchObject({
+			status: 200,
+			body: file,
+		});
+	});
+
+	it.for([
+		["/index", "/"],
+		["/index.html?a=1", "/?a=1"],
+		["/about.html", "/about"],
+		["/about/", "/about"],
+		["/dir", "/dir/"],
+		["/dir/index", "/dir/"],
+		["/dir/index/", "/dir/"],
+		["/[slug].html", "/%5Bslug%5D"],
+		// Redirects without checking that the target exists.
+		["/missing/index", "/missing/"],
+		["/%2F%2Fevil.com/index", "/evil.com/"],
+	] as const)("redirects %s", async ([path, location], { expect }) => {
+		const { response, status } = await serve(path, { files });
+		expect(status).toBe(308);
+		expect(response.headers.get("Location")).toBe(location);
+	});
+
+	it.for([
+		["/missing", "/404.html"],
+		["/dir.html", "/404.html"],
+		["/%zz", "/404.html"],
+		["/blog/missing/page", "/blog/404.html"],
+	] as const)("returns a 404 for %s", async ([path, file], { expect }) => {
+		expect(await serve(path, { files })).toMatchObject({
+			status: 404,
+			body: file,
+		});
+	});
+
+	it("serves /index.html where no 404.html applies", async ({ expect }) => {
+		const spa = { files: ["/index.html", "/blog/404.html"] };
+		expect((await serve("/missing", spa)).body).toBe("/index.html");
+		expect((await serve("/blog/missing", spa)).status).toBe(404);
+		expect(await serve("/missing", { files: [] })).toMatchObject({
+			status: 404,
+			body: "",
+		});
+	});
+
+	it("rejects other methods, even for missing paths", async ({ expect }) => {
+		expect((await serve("/missing", { method: "POST" })).status).toBe(405);
+	});
+
+	it("validates assets but not the 404 page", async ({ expect }) => {
+		const validate = (path: string, eTag: string) =>
+			serve(path, { headers: { "If-None-Match": eTag } });
+		expect((await validate("/about", '"/about.html"')).status).toBe(304);
+		expect((await validate("/about", 'W/"/about.html"')).status).toBe(304);
+		expect((await validate("/missing", '"/404.html"')).status).toBe(404);
+	});
+
+	it("applies redirects and headers, ignoring repeated slashes", async ({
+		expect,
+	}) => {
+		const pages: PagesMetadata = {
+			redirects: {
+				version: 1,
+				staticRules: { "/old": { status: 301, to: "/about", lineNumber: 1 } },
+				rules: { "/proxy/*": { status: 200, to: "/:splat" } },
+			},
+			headers: { version: 2, rules: { "/proxy/*": { set: { "X-A": "1" } } } },
+		};
+		const { response } = await serve("//old", { pages });
+		expect(response.status).toBe(301);
+		expect(response.headers.get("Location")).toBe("/about");
+
+		const proxied = await serve("/proxy//about", { pages });
+		expect(proxied.body).toBe("/about.html");
+		expect(proxied.response.headers.get("X-A")).toBe("1");
+	});
+
+	it("reads the metadata format of old deployments", async ({ expect }) => {
+		const pages: PagesMetadata = {
+			redirects: { version: 1, rules: { "/o": { status: 302, to: "/" } } },
+			headers: { version: 1, rules: { "/*": { "X-A": "1" } } },
+		};
+		const { response } = await serve("/o", { pages });
+		expect(response.status).toBe(302);
+		expect(response.headers.get("X-A")).toBe("1");
+	});
+});

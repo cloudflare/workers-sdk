@@ -1,0 +1,203 @@
+import {
+	MethodNotAllowedResponse,
+	NotFoundResponse,
+	NotModifiedResponse,
+	OkResponse,
+	PermanentRedirectResponse,
+} from "../../utils/responses";
+import { encodePath, handleRedirects, notFound } from "./handler";
+import { attachCustomHeaders, getAssetHeaders } from "./utils/headers";
+import type { Analytics } from "./analytics";
+import type { Intent } from "./handler";
+import type { NormalizedAssetConfig } from "./types";
+import type EntrypointType from "./worker";
+import type { SharedBindings } from "./worker";
+
+type Exists = typeof EntrypointType.prototype.unstable_exists;
+type GetByETag = typeof EntrypointType.prototype.unstable_getByETag;
+
+/**
+ * Serves a request with the URLs, redirects and not-found behavior of Pages.
+ * Used instead of `handleRequest` when the configuration has `pages` metadata.
+ */
+export async function handlePagesRequest(
+	request: Request,
+	env: SharedBindings,
+	configuration: NormalizedAssetConfig,
+	exists: Exists,
+	getByETag: GetByETag,
+	analytics: Analytics
+): Promise<Response> {
+	const url = new URL(request.url);
+	if (url.pathname.includes("//")) {
+		// Pages ignores repeated slashes, in asset paths and in rules.
+		url.pathname = url.pathname.replace(/\/+/g, "/");
+		request = new Request(url, request);
+	}
+
+	const response = await getResponse(
+		request,
+		url,
+		env,
+		configuration,
+		exists,
+		getByETag,
+		analytics
+	);
+	return attachCustomHeaders(request, response, configuration, env);
+}
+
+async function getResponse(
+	request: Request,
+	url: URL,
+	env: SharedBindings,
+	configuration: NormalizedAssetConfig,
+	exists: Exists,
+	getByETag: GetByETag,
+	analytics: Analytics
+): Promise<Response> {
+	const redirect = handleRedirects(
+		env,
+		request,
+		configuration,
+		url.host,
+		url.pathname,
+		url.search
+	);
+	if (redirect instanceof Response) {
+		analytics.setData({ servedBy: "redirect" });
+		return redirect;
+	}
+
+	if (!["GET", "HEAD"].includes(request.method.toUpperCase())) {
+		analytics.setData({ servedBy: "method-not-allowed" });
+		return new MethodNotAllowedResponse();
+	}
+
+	let { pathname } = redirect;
+	try {
+		pathname = decodeURIComponent(pathname);
+	} catch {}
+
+	const intent = await getPagesIntent(pathname, request, configuration, exists);
+	if (!intent) {
+		analytics.setData({ servedBy: "none" });
+		return new NotFoundResponse();
+	}
+	if (!intent.asset) {
+		analytics.setData({ servedBy: "redirect" });
+		// A decoded `%2F` must not turn this into a redirect to another host.
+		const location = encodePath(intent.redirect).replace(/^\/+/, "/");
+		return new PermanentRedirectResponse(location + url.search);
+	}
+
+	const { eTag, status } = intent.asset;
+	const ifNoneMatch = request.headers.get("If-None-Match");
+	if (
+		status === OkResponse.status &&
+		(ifNoneMatch === `"${eTag}"` || ifNoneMatch === `W/"${eTag}"`)
+	) {
+		analytics.setData({ servedBy: "not-modified" });
+		return new NotModifiedResponse();
+	}
+
+	const asset = await getByETag(eTag, request);
+	const headers = getAssetHeaders(
+		{ ...intent.asset, resolver: intent.resolver },
+		asset.contentType,
+		asset.cacheStatus,
+		request,
+		configuration
+	);
+	const body = request.method === "HEAD" ? null : asset.readableStream;
+	analytics.setData({ cacheStatus: asset.cacheStatus });
+
+	if (status === NotFoundResponse.status) {
+		analytics.setData({ servedBy: "404-page" });
+		return new NotFoundResponse(body, { headers });
+	}
+	analytics.setData({
+		servedBy: intent.resolver === "not-found" ? "spa" : "asset",
+	});
+	return new OkResponse(body, { headers });
+}
+
+/**
+ * Finds what to serve for a decoded path. This is close to the
+ * `auto-trailing-slash` HTML handling, but redirects different paths.
+ */
+async function getPagesIntent(
+	pathname: string,
+	request: Request,
+	configuration: NormalizedAssetConfig,
+	exists: Exists
+): Promise<Intent> {
+	const findAsset = async (path: string): Promise<Intent> => {
+		const eTag = await exists(path, request);
+		return eTag
+			? {
+					asset: { eTag, status: OkResponse.status },
+					redirect: null,
+					resolver: "html-handling",
+				}
+			: null;
+	};
+	const redirectTo = (redirect: string): Intent => ({
+		asset: null,
+		redirect,
+		resolver: "html-handling",
+	});
+	// The nearest 404.html wins. A site without one is a single-page app.
+	const findNotFound = async () =>
+		(await notFound(
+			pathname,
+			request,
+			{ ...configuration, not_found_handling: "404-page" },
+			exists
+		)) ??
+		notFound(
+			pathname,
+			request,
+			{ ...configuration, not_found_handling: "single-page-application" },
+			exists
+		);
+
+	if (pathname.endsWith("/")) {
+		const index = await findAsset(`${pathname}index.html`);
+		if (index) {
+			return index;
+		}
+		if (pathname.endsWith("/index/")) {
+			return redirectTo(pathname.slice(0, -"index/".length));
+		}
+		const withoutSlash = pathname.slice(0, -1);
+		return (await exists(`${withoutSlash}.html`, request))
+			? redirectTo(withoutSlash)
+			: findNotFound();
+	}
+
+	const asset = await findAsset(pathname);
+	if (asset && pathname.endsWith(".html")) {
+		const withoutExtension = pathname.slice(0, -".html".length);
+		if (withoutExtension.endsWith("/index")) {
+			return redirectTo(withoutExtension.slice(0, -"index".length));
+		}
+		// Don't redirect to a path where another asset is served.
+		return withoutExtension === "/" || (await exists(withoutExtension, request))
+			? asset
+			: redirectTo(withoutExtension);
+	}
+	if (asset) {
+		return asset;
+	}
+	if (pathname.endsWith("/index")) {
+		return redirectTo(pathname.slice(0, -"index".length));
+	}
+	const html = await findAsset(`${pathname}.html`);
+	if (html) {
+		return html;
+	}
+	return (await exists(`${pathname}/index.html`, request))
+		? redirectTo(`${pathname}/`)
+		: findNotFound();
+}

@@ -387,7 +387,7 @@ function servedByForResolver(
 	}
 }
 
-type Intent =
+export type Intent =
 	| {
 			asset: AssetIntent;
 			redirect: null;
@@ -1031,7 +1031,7 @@ const htmlHandlingNone = async (
 	}
 };
 
-const notFound = async (
+export const notFound = async (
 	pathname: string,
 	request: Request,
 	configuration: NormalizedAssetConfig,
@@ -1151,7 +1151,7 @@ const decodePath = (pathname: string) => {
  * Use the encoded path as the canonical path for sometimes-encoded characters
  * e.g. /[boop] -> /%5Bboop%5D 307
  */
-const encodePath = (pathname: string) => {
+export const encodePath = (pathname: string) => {
 	return pathname
 		.split("/")
 		.map((x) => {
@@ -1165,7 +1165,7 @@ const encodePath = (pathname: string) => {
 		.join("/");
 };
 
-const handleRedirects = (
+export const handleRedirects = (
 	env: SharedBindings,
 	request: Request,
 	configuration: NormalizedAssetConfig,

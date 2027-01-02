@@ -1,6 +1,7 @@
 import type { AssetConfig } from "../../utils/types";
 
-export type NormalizedAssetConfig = Required<AssetConfig>;
+export type NormalizedAssetConfig = Required<Omit<AssetConfig, "pages">> &
+	Pick<AssetConfig, "pages">;
 
 export type Environment = "production" | "staging" | "fed-prod";
 
