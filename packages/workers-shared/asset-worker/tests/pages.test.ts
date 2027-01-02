@@ -107,6 +107,8 @@ describe("[Asset Worker] `handlePagesRequest`", () => {
 		const spa = { files: ["/index.html", "/blog/404.html"] };
 		expect((await serve("/missing", spa)).body).toBe("/index.html");
 		expect((await serve("/blog/missing", spa)).status).toBe(404);
+		const headers = { "CF-Worker": "deprecated-pages=disable-spa-mode" };
+		expect((await serve("/missing", { ...spa, headers })).status).toBe(404);
 		expect(await serve("/missing", { files: [] })).toMatchObject({
 			status: 404,
 			body: "",

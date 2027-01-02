@@ -202,19 +202,25 @@ async function getPagesIntent(
 		resolver: "html-handling",
 	});
 	// The nearest 404.html wins. A site without one is a single-page app.
-	const findNotFound = async () =>
-		(await notFound(
+	const findNotFound = async () => {
+		const page = await notFound(
 			pathname,
 			request,
 			{ ...configuration, not_found_handling: "404-page" },
 			exists
-		)) ??
-		notFound(
-			pathname,
-			request,
-			{ ...configuration, not_found_handling: "single-page-application" },
-			exists
 		);
+		// Sent by Workers that handle missing pages themselves.
+		const disableSpa =
+			request.headers.get("CF-Worker") === "deprecated-pages=disable-spa-mode";
+		return page || disableSpa
+			? page
+			: notFound(
+					pathname,
+					request,
+					{ ...configuration, not_found_handling: "single-page-application" },
+					exists
+				);
+	};
 
 	if (pathname.endsWith("/")) {
 		const index = await findAsset(`${pathname}index.html`);
