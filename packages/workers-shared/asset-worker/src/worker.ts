@@ -7,6 +7,7 @@ import { AssetsManifest } from "./assets-manifest";
 import { normalizeConfiguration } from "./configuration";
 import { ExperimentAnalytics } from "./experiment-analytics";
 import { canFetch, handleRequest } from "./handler";
+import { handlePagesRequest } from "./pages";
 import { handleError, submitMetrics } from "./utils/final-operations";
 import { AssetUnavailableError, getAssetWithMetadataFromKV } from "./utils/kv";
 import type {
@@ -317,13 +318,15 @@ async function runFetchRequest(
 				version: env.VERSION_METADATA?.id,
 			});
 
-			const response = await handleRequest(
+			const handle = config.pages ? handlePagesRequest : handleRequest;
+			const response = await handle(
 				request,
 				env,
 				config,
 				exists,
 				getByETag,
-				analytics
+				analytics,
+				ctx
 			);
 
 			analytics.setData({ status: response.status });

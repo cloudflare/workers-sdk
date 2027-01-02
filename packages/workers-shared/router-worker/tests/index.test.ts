@@ -387,6 +387,61 @@ describe("inner entrypoint unit tests", () => {
 		expect(await response.text()).toEqual("hello from user worker");
 	});
 
+	describe("static_routing with an asset_worker fallback", () => {
+		const fetchPath = (
+			pathname: string,
+			config: Partial<Env["CONFIG"]> = {},
+			limitedAssetsOnly = false
+		) =>
+			fetchFromInnerEntrypoint(
+				new Request(`https://example.com${pathname}`),
+				{
+					CONFIG: {
+						has_user_worker: true,
+						static_routing: {
+							user_worker: ["/api/*"],
+							asset_worker: ["/api/docs/*"],
+							fallback: "asset_worker",
+						},
+						...config,
+					},
+					EYEBALL_CONFIG: { limitedAssetsOnly },
+					USER_WORKER: {
+						fetch: async () => new Response("hello from user worker"),
+					},
+					ASSET_WORKER: {
+						fetch: async () => new Response("hello from asset worker"),
+						unstable_canFetch: async () => false,
+					},
+				} as unknown as Env,
+				createExecutionContext()
+			);
+
+		it.for([
+			["/somemissingasset", "hello from asset worker"],
+			["/api/docs/x", "hello from asset worker"],
+			["/api/x", "hello from user worker"],
+		] as const)("routes %s", async ([pathname, body], { expect }) => {
+			expect(await (await fetchPath(pathname)).text()).toBe(body);
+		});
+
+		it("takes precedence over invoke_user_worker_ahead_of_assets", async ({
+			expect,
+		}) => {
+			const response = await fetchPath("/somemissingasset", {
+				invoke_user_worker_ahead_of_assets: true,
+			});
+			expect(await response.text()).toBe("hello from asset worker");
+		});
+
+		it("still limits requests that match a user_worker rule", async ({
+			expect,
+		}) => {
+			expect((await fetchPath("/api/x", {}, true)).status).toBe(429);
+			expect((await fetchPath("/somemissingasset", {}, true)).status).toBe(200);
+		});
+	});
+
 	describe.each(["/some/subpath/", "/"])(
 		"blocking /_next/image requests hosted at %s with remote URLs",
 		(subpath) => {

@@ -9,6 +9,9 @@ const InternalConfigSchema = z.object({
 const StaticRoutingSchema = z.object({
 	user_worker: z.array(z.string()),
 	asset_worker: z.array(z.string()).optional(),
+	// Where requests that match no rule go. By default the router looks for a
+	// matching asset first, then falls back to the user Worker.
+	fallback: z.literal("asset_worker").optional(),
 });
 
 export type StaticRouting = z.infer<typeof StaticRoutingSchema>;
@@ -69,6 +72,32 @@ export const HeadersSchema = z
 	})
 	.optional();
 
+// The metadata of a Pages deployment. Old deployments have no `staticRules`, and
+// store header rules as `{ name: value }` under version 1.
+const PagesMetadataSchema = z.object({
+	redirects: z
+		.object({
+			version: z.number(),
+			staticRules: MetadataStaticRedirects.optional(),
+			rules: MetadataRedirects,
+		})
+		.optional(),
+	headers: z
+		.discriminatedUnion("version", [
+			z.object({
+				version: z.literal(1),
+				rules: z.record(z.string(), z.record(z.string(), z.string())),
+			}),
+			z.object({ version: z.literal(2), rules: MetadataHeaders }),
+		])
+		.optional(),
+	analytics: z.object({ version: z.number(), token: z.string() }).optional(),
+	failOpen: z.boolean().optional(),
+	deploymentId: z.string().optional(),
+});
+
+export type PagesMetadata = z.infer<typeof PagesMetadataSchema>;
+
 export const AssetConfigSchema = z.object({
 	compatibility_date: z.string().optional(),
 	compatibility_flags: z.array(z.string()).optional(),
@@ -86,6 +115,9 @@ export const AssetConfigSchema = z.object({
 	base_path: z.string().optional(),
 	redirects: RedirectsSchema,
 	headers: HeadersSchema,
+	// Turns on serving like Pages, using only these rules. `redirects`, `headers`,
+	// `html_handling`, `not_found_handling` and `base_path` have no effect.
+	pages: PagesMetadataSchema.optional(),
 	has_static_routing: z.boolean().optional(),
 	...InternalConfigSchema.shape,
 });

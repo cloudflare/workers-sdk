@@ -1,5 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { generateStaticRoutingRuleMatcher } from "../../asset-worker/src/utils/rules-engine";
+import { renderLimitedResponse } from "../../utils/limited-response";
 import { PerformanceTimer } from "../../utils/performance";
 import { TemporaryRedirectResponse } from "../../utils/responses";
 import { setupSentry } from "../../utils/sentry";
@@ -9,7 +10,6 @@ import {
 	applyEyeballConfigDefaults,
 	applyRouterConfigDefaults,
 } from "./configuration";
-import { renderLimitedResponse } from "./limited-response";
 import type AssetWorker from "../../asset-worker";
 import type {
 	EyeballRouterConfig,
@@ -321,6 +321,10 @@ export class RouterInnerEntrypoint extends WorkerEntrypoint<Env> {
 						? STATIC_ROUTING_DECISION.NOT_ROUTED
 						: STATIC_ROUTING_DECISION.NOT_PROVIDED,
 				});
+
+				if (config.static_routing.fallback === "asset_worker") {
+					return await routeToAssets({ asset: "static_routing" });
+				}
 			}
 
 			// User's configuration indicates they want user-Worker to run ahead of any
