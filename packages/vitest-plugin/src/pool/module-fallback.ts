@@ -5,6 +5,7 @@ import platformPath from "node:path";
 import posixPath from "node:path/posix";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import util from "node:util";
+import vm from "node:vm";
 import * as cjsModuleLexer from "cjs-module-lexer";
 import * as esModuleLexer from "es-module-lexer";
 import { parseModuleFallbackRequest, Response } from "miniflare";
@@ -110,9 +111,35 @@ await esModuleLexer.init;
 function hasModuleSyntax(contents: string): boolean {
 	try {
 		const [, , , result] = esModuleLexer.parse(contents);
-		return result;
+		return result || hasTopLevelAwait(contents);
 	} catch {
 		// Not parseable as an ES module
+		return false;
+	}
+}
+
+// `es-module-lexer` doesn't report top-level `await`, which can be the only
+// module syntax of a file that is imported for its side effects.
+function hasTopLevelAwait(contents: string): boolean {
+	if (!/\bawait\b/.test(contents)) {
+		return false;
+	}
+	// These only compile the code, they don't run it.
+	try {
+		vm.compileFunction(contents, [
+			"exports",
+			"require",
+			"module",
+			"__filename",
+			"__dirname",
+		]);
+		// Valid CommonJS, so any `await` is inside an async function
+		return false;
+	} catch {}
+	try {
+		new vm.Script(`(async () => {\n${contents}\n})`);
+		return true;
+	} catch {
 		return false;
 	}
 }

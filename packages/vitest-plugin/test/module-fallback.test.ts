@@ -1187,10 +1187,14 @@ describe("handleModuleFallbackRequest dual-format packages", () => {
 			})
 		);
 		const files = {
-			"index.esm.js": 'export { value } from "./chunk-esm.js";',
+			"index.esm.js":
+				'import "./init-esm.js"; export { value } from "./chunk-esm.js";',
 			"chunk-esm.js": "export const value = 1;",
+			// Top-level `await` is the only module syntax of this file
+			"init-esm.js": "await Promise.resolve();",
 			"index.cjs.js": 'module.exports = require("./chunk-cjs.js");',
 			"chunk-cjs.js": "exports.value = 1;",
+			"async-cjs.js": "exports.load = async () => { await null; };",
 		};
 		for (const [fileName, contents] of Object.entries(files)) {
 			fs.writeFileSync(path.join(distDir, fileName), contents);
@@ -1198,10 +1202,14 @@ describe("handleModuleFallbackRequest dual-format packages", () => {
 
 		expect(await load(distDir, "index.esm.js")).toHaveProperty("esModule");
 		expect(await load(distDir, "chunk-esm.js")).toHaveProperty("esModule");
+		expect(await load(distDir, "init-esm.js")).toHaveProperty("esModule");
 		expect(await load(distDir, "index.cjs.js")).toHaveProperty(
 			"commonJsModule"
 		);
 		expect(await load(distDir, "chunk-cjs.js")).toHaveProperty(
+			"commonJsModule"
+		);
+		expect(await load(distDir, "async-cjs.js")).toHaveProperty(
 			"commonJsModule"
 		);
 	});
