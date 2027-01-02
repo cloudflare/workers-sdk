@@ -325,7 +325,8 @@ async function runFetchRequest(
 				config,
 				exists,
 				getByETag,
-				analytics
+				analytics,
+				ctx
 			);
 
 			analytics.setData({ status: response.status });

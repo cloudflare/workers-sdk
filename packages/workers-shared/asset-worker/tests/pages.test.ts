@@ -1,3 +1,7 @@
+import {
+	createExecutionContext,
+	waitOnExecutionContext,
+} from "cloudflare:test";
 import { describe, it } from "vitest";
 import { mockJaegerBinding } from "../../utils/tracing";
 import { Analytics } from "../src/analytics";
@@ -26,6 +30,7 @@ async function serve(
 		wrap?: (file: string) => string;
 	} = {}
 ) {
+	const ctx = createExecutionContext();
 	const response = await handlePagesRequest(
 		new Request(`https://${host}${path}`, { redirect: "manual", ...init }),
 		{ JAEGER: mockJaegerBinding() } as SharedBindings,
@@ -36,9 +41,12 @@ async function serve(
 			contentType: contentType || undefined,
 			cacheStatus: "HIT",
 		}),
-		new Analytics()
+		new Analytics(),
+		ctx
 	);
-	return { response, status: response.status, body: await response.text() };
+	const body = await response.text();
+	await waitOnExecutionContext(ctx);
+	return { response, status: response.status, body };
 }
 
 describe("[Asset Worker] `handlePagesRequest`", () => {
@@ -239,6 +247,27 @@ describe("[Asset Worker] `handlePagesRequest`", () => {
 		expect(await getStatus({ headers, pages: { failOpen: true } })).toBe(200);
 		expect(await getStatus({ headers })).toBe(200);
 		expect(await getStatus({ pages: { failOpen: false } })).toBe(200);
+	});
+
+	it("serves assets that a later deployment removed", async ({ expect }) => {
+		const host = "preserved.example.com";
+		await serve("/app.js", { host, files: ["/app.js"], contentType: "a/b" });
+
+		const { response, body } = await serve("/app.js", { host });
+		expect(response.status).toBe(200);
+		expect(body).toBe("/app.js");
+		expect(response.headers.get("Content-Type")).toBe("a/b");
+		expect(response.headers.get("X-Robots-Tag")).toBe("noindex");
+
+		const headers = { "If-None-Match": '"/app.js"' };
+		expect((await serve("/app.js", { host, headers })).status).toBe(304);
+		expect((await serve("/other.js", { host })).status).toBe(404);
+	});
+
+	it("does not preserve the SPA fallback", async ({ expect }) => {
+		const host = "spa.example.com";
+		await serve("/missing", { host, files: ["/index.html"] });
+		expect((await serve("/missing", { host })).status).toBe(404);
 	});
 
 	it("reads the metadata format of old deployments", async ({ expect }) => {

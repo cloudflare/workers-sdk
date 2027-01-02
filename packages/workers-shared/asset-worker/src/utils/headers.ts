@@ -57,6 +57,12 @@ export function getAssetHeaders(
 	return headers;
 }
 
+/** Whether the client already has the asset with this ETag. */
+export function matchesETag(request: Request, eTag: string) {
+	const ifNoneMatch = request.headers.get("If-None-Match");
+	return ifNoneMatch === `"${eTag}"` || ifNoneMatch === `W/"${eTag}"`;
+}
+
 function isCacheable(request: Request) {
 	return !request.headers.has("Authorization") && !request.headers.has("Range");
 }

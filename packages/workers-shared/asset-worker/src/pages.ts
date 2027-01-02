@@ -7,7 +7,12 @@ import {
 	PermanentRedirectResponse,
 } from "../../utils/responses";
 import { encodePath, handleRedirects, notFound } from "./handler";
-import { attachCustomHeaders, getAssetHeaders } from "./utils/headers";
+import {
+	attachCustomHeaders,
+	getAssetHeaders,
+	matchesETag,
+} from "./utils/headers";
+import { preserveAsset, servePreservedAsset } from "./utils/preservation-cache";
 import type { Analytics } from "./analytics";
 import type { Intent } from "./handler";
 import type { NormalizedAssetConfig } from "./types";
@@ -27,7 +32,8 @@ export async function handlePagesRequest(
 	configuration: NormalizedAssetConfig,
 	exists: Exists,
 	getByETag: GetByETag,
-	analytics: Analytics
+	analytics: Analytics,
+	ctx: ExecutionContext
 ): Promise<Response> {
 	// The Functions of this project are over their limit, and it opted out of
 	// serving assets in their place.
@@ -55,7 +61,8 @@ export async function handlePagesRequest(
 		configuration,
 		exists,
 		getByETag,
-		analytics
+		analytics,
+		ctx
 	);
 
 	// Set before the custom headers, so that those can replace or remove them.
@@ -80,7 +87,8 @@ async function getResponse(
 	configuration: NormalizedAssetConfig,
 	exists: Exists,
 	getByETag: GetByETag,
-	analytics: Analytics
+	analytics: Analytics,
+	ctx: ExecutionContext
 ): Promise<Response> {
 	const redirect = handleRedirects(
 		env,
@@ -106,6 +114,13 @@ async function getResponse(
 	} catch {}
 
 	const intent = await getPagesIntent(pathname, request, configuration, exists);
+	if (!intent || intent.resolver === "not-found") {
+		const preserved = await servePreservedAsset(request, getByETag);
+		if (preserved) {
+			analytics.setData({ servedBy: "asset" });
+			return preserved;
+		}
+	}
 	if (!intent) {
 		analytics.setData({ servedBy: "none" });
 		return new NotFoundResponse();
@@ -118,11 +133,7 @@ async function getResponse(
 	}
 
 	const { eTag, status } = intent.asset;
-	const ifNoneMatch = request.headers.get("If-None-Match");
-	if (
-		status === OkResponse.status &&
-		(ifNoneMatch === `"${eTag}"` || ifNoneMatch === `W/"${eTag}"`)
-	) {
+	if (status === OkResponse.status && matchesETag(request, eTag)) {
 		analytics.setData({ servedBy: "not-modified" });
 		return new NotModifiedResponse();
 	}
@@ -151,9 +162,12 @@ async function getResponse(
 		// Keep preview deployments out of search results.
 		headers.set("X-Robots-Tag", "noindex");
 	}
-	analytics.setData({
-		servedBy: intent.resolver === "not-found" ? "spa" : "asset",
-	});
+	if (intent.resolver === "not-found") {
+		analytics.setData({ servedBy: "spa" });
+	} else {
+		analytics.setData({ servedBy: "asset" });
+		ctx.waitUntil(preserveAsset(request.url, eTag, new Headers(headers)));
+	}
 	const response = new OkResponse(body, { headers });
 	const token = configuration.pages?.analytics?.token;
 	return token && contentType.startsWith("text/html")
