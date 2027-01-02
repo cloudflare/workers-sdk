@@ -126,13 +126,7 @@ function hasTopLevelAwait(contents: string): boolean {
 	}
 	// These only compile the code, they don't run it.
 	try {
-		vm.compileFunction(contents, [
-			"exports",
-			"require",
-			"module",
-			"__filename",
-			"__dirname",
-		]);
+		vm.compileFunction(contents);
 		// Valid CommonJS, so any `await` is inside an async function
 		return false;
 	} catch {}

@@ -1195,6 +1195,9 @@ describe("handleModuleFallbackRequest dual-format packages", () => {
 			"index.cjs.js": 'module.exports = require("./chunk-cjs.js");',
 			"chunk-cjs.js": "exports.value = 1;",
 			"async-cjs.js": "exports.load = async () => { await null; };",
+			// CommonJS files can redeclare the names that are in scope for them
+			"dirname-cjs.js":
+				'const __dirname = "/"; exports.load = async () => { await null; };',
 		};
 		for (const [fileName, contents] of Object.entries(files)) {
 			fs.writeFileSync(path.join(distDir, fileName), contents);
@@ -1210,6 +1213,9 @@ describe("handleModuleFallbackRequest dual-format packages", () => {
 			"commonJsModule"
 		);
 		expect(await load(distDir, "async-cjs.js")).toHaveProperty(
+			"commonJsModule"
+		);
+		expect(await load(distDir, "dirname-cjs.js")).toHaveProperty(
 			"commonJsModule"
 		);
 	});
