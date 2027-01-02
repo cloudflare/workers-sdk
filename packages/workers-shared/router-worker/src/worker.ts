@@ -1,5 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { generateStaticRoutingRuleMatcher } from "../../asset-worker/src/utils/rules-engine";
+import { renderLimitedResponse } from "../../utils/limited-response";
 import { PerformanceTimer } from "../../utils/performance";
 import { TemporaryRedirectResponse } from "../../utils/responses";
 import { setupSentry } from "../../utils/sentry";
@@ -9,7 +10,6 @@ import {
 	applyEyeballConfigDefaults,
 	applyRouterConfigDefaults,
 } from "./configuration";
-import { renderLimitedResponse } from "./limited-response";
 import type AssetWorker from "../../asset-worker";
 import type {
 	EyeballRouterConfig,

@@ -227,6 +227,18 @@ describe("[Asset Worker] `handlePagesRequest`", () => {
 		expect((await analytics("/missing")).body).not.toContain("abc");
 	});
 
+	it("limits requests over the limit unless the project fails open", async ({
+		expect,
+	}) => {
+		const headers = { "Cloudflare-Pages-Error-Code": "1046" };
+		const getStatus = async (init: Parameters<typeof serve>[1]) =>
+			(await serve("/about", init)).status;
+		expect(await getStatus({ headers, pages: { failOpen: false } })).toBe(429);
+		expect(await getStatus({ headers, pages: { failOpen: true } })).toBe(200);
+		expect(await getStatus({ headers })).toBe(200);
+		expect(await getStatus({ pages: { failOpen: false } })).toBe(200);
+	});
+
 	it("reads the metadata format of old deployments", async ({ expect }) => {
 		const pages: PagesMetadata = {
 			redirects: { version: 1, rules: { "/o": { status: 302, to: "/" } } },

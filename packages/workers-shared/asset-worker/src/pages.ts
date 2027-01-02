@@ -1,3 +1,4 @@
+import { renderLimitedResponse } from "../../utils/limited-response";
 import {
 	MethodNotAllowedResponse,
 	NotFoundResponse,
@@ -28,6 +29,18 @@ export async function handlePagesRequest(
 	getByETag: GetByETag,
 	analytics: Analytics
 ): Promise<Response> {
+	// The Functions of this project are over their limit, and it opted out of
+	// serving assets in their place.
+	if (
+		request.headers.get("Cloudflare-Pages-Error-Code") === "1046" &&
+		configuration.pages?.failOpen === false
+	) {
+		return new Response(renderLimitedResponse(request), {
+			status: 429,
+			headers: { "Content-Type": "text/html" },
+		});
+	}
+
 	const url = new URL(request.url);
 	if (url.pathname.includes("//")) {
 		// Pages ignores repeated slashes, in asset paths and in rules.
