@@ -246,6 +246,13 @@ export class CloudflarePoolWorker implements PoolWorker {
 	}
 
 	async stop(): Promise<void> {
+		// Vitest doesn't call `off("message")` before stopping, and closing a
+		// WebSocket takes a handshake, so messages already in flight can still
+		// arrive. Remove our listeners first, so they're dropped rather than
+		// handled without a socket to reply on.
+		this.off("message");
+		this.off("error");
+		this.off("exit");
 		this.socket?.close();
 		this.socket = undefined;
 		this.moduleFetchRequestIds.clear();
@@ -473,7 +480,7 @@ export class CloudflarePoolWorker implements PoolWorker {
 		}
 	}
 
-	off(event: string, _callback: (_arg: unknown) => void): void {
+	off(event: string, _callback?: (_arg: unknown) => void): void {
 		if (event === "message" && this.messageListener) {
 			this.socket?.removeEventListener("message", this.messageListener);
 			this.messageListener = undefined;
