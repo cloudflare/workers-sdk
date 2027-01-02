@@ -504,8 +504,11 @@ function readSendMetricsFromConfigFile(
 	args: Parameters<typeof experimental_readRawConfig>[0]
 ): boolean | undefined {
 	try {
-		return experimental_readRawConfig(args, { hideWarnings: true }).rawConfig
-			.send_metrics;
+		const { send_metrics } = experimental_readRawConfig(args, {
+			hideWarnings: true,
+		}).rawConfig;
+		// The raw config is unvalidated, and only a boolean is a valid setting
+		return typeof send_metrics === "boolean" ? send_metrics : undefined;
 	} catch (e) {
 		// The command reports an unreadable config itself, if it needs it
 		logger.debug("Failed to read send_metrics from the Wrangler config.", e);

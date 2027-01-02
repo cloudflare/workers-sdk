@@ -2758,7 +2758,12 @@ export async function main(argv: string[]): Promise<void> {
 		configArgs = args;
 
 		try {
-			const { rawConfig, configPath } = experimental_readRawConfig(args);
+			// Commands that take several `--config` flags use the first as their own
+			const config: unknown = args.config;
+			const { rawConfig, configPath } = experimental_readRawConfig({
+				...args,
+				config: Array.isArray(config) ? config[0] : args.config,
+			});
 			dispatcher = getMetricsDispatcher({
 				sendMetrics: rawConfig.send_metrics,
 				hasAssets: !!rawConfig.assets?.directory,
