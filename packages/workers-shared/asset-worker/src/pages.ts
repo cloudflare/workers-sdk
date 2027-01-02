@@ -7,6 +7,7 @@ import {
 	PermanentRedirectResponse,
 } from "../../utils/responses";
 import { encodePath, handleRedirects, notFound } from "./handler";
+import { addEarlyHints } from "./utils/early-hints";
 import {
 	attachCustomHeaders,
 	getAssetHeaders,
@@ -70,6 +71,10 @@ export async function handlePagesRequest(
 	response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
 	if (response.headers.has("Content-Type")) {
 		response.headers.set("X-Content-Type-Options", "nosniff");
+	}
+	if (configuration.pages?.deploymentId) {
+		const { deploymentId } = configuration.pages;
+		await addEarlyHints(request, response, deploymentId, ctx);
 	}
 	attachCustomHeaders(request, response, configuration, env);
 	if (response.status === NotFoundResponse.status) {

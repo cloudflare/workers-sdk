@@ -270,6 +270,35 @@ describe("[Asset Worker] `handlePagesRequest`", () => {
 		expect((await serve("/missing", { host })).status).toBe(404);
 	});
 
+	it("adds a Link header from the second response on", async ({ expect }) => {
+		const getLink = async (head: string) => {
+			const init = {
+				host: `${crypto.randomUUID()}.example.com`,
+				pages: { deploymentId: "d1" },
+				wrap: () => `<head>${head}</head>`,
+			};
+			const first = await serve("/about", init);
+			expect(first.response.headers.get("Link")).toBeNull();
+			return (await serve("/about", init)).response.headers.get("Link");
+		};
+
+		expect(
+			await getLink(
+				`<link rel="preload" as="style" href="/a.css"><link rel="preconnect" href="https://b.example">`
+			)
+		).toBe(
+			`</a.css>; rel="preload"; as=style, <https://b.example>; rel="preconnect"`
+		);
+		expect(
+			await getLink(`<base href="/dir/"><link rel="modulepreload" href="a.js">`)
+		).toMatch(/^<https:\/\/[^/]+\/dir\/a\.js>; rel="modulepreload"$/);
+		expect(
+			await getLink(
+				`<link rel="stylesheet" href="/a.css"><link rel="preload" href="/b" crossorigin>`
+			)
+		).toBeNull();
+	});
+
 	it("reads the metadata format of old deployments", async ({ expect }) => {
 		const pages: PagesMetadata = {
 			redirects: { version: 1, rules: { "/o": { status: 302, to: "/" } } },
