@@ -284,7 +284,10 @@ function createHandler(def: InternalCommandDefinition, argv: string[]) {
 				const sendMetrics =
 					(def.behaviour?.provideConfig ?? true)
 						? config.send_metrics
-						: readSendMetricsFromConfigFile(args);
+						: readSendMetricsFromConfigFile({
+								...args,
+								config: firstConfigPath,
+							});
 
 				return runWithProjectSendMetrics(sendMetrics, async () => {
 					const dispatcher = getMetricsDispatcher({
