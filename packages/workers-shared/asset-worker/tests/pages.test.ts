@@ -31,7 +31,7 @@ async function serve(
 		async (pathname) => (files.includes(pathname) ? pathname : null),
 		async (eTag) => ({
 			readableStream: new Response(eTag).body as ReadableStream,
-			contentType,
+			contentType: contentType || undefined,
 			cacheStatus: "HIT",
 		}),
 		new Analytics()
@@ -141,6 +141,71 @@ describe("[Asset Worker] `handlePagesRequest`", () => {
 		const proxied = await serve("/proxy//about", { pages });
 		expect(proxied.body).toBe("/about.html");
 		expect(proxied.response.headers.get("X-A")).toBe("1");
+	});
+
+	describe("headers", () => {
+		const getHeaders = async (...args: Parameters<typeof serve>) =>
+			Object.fromEntries((await serve(...args)).response.headers);
+
+		it("sets the default headers", async ({ expect }) => {
+			expect(await getHeaders("/about")).toEqual({
+				"access-control-allow-origin": "*",
+				"cache-control": "public, max-age=0, must-revalidate",
+				"cf-cache-status": "HIT",
+				"content-type": "text/html; charset=utf-8",
+				etag: '"/about.html"',
+				"referrer-policy": "strict-origin-when-cross-origin",
+				"x-content-type-options": "nosniff",
+			});
+			expect(await getHeaders("/about.html")).toEqual({
+				"access-control-allow-origin": "*",
+				location: "/about",
+				"referrer-policy": "strict-origin-when-cross-origin",
+			});
+		});
+
+		it("lets custom headers replace and remove the defaults", async ({
+			expect,
+		}) => {
+			const rules = {
+				"/*": {
+					set: { "access-control-allow-origin": "https://a.example" },
+					unset: ["referrer-policy"],
+				},
+			};
+			const headers = await getHeaders("/about", {
+				pages: { headers: { version: 2, rules } },
+			});
+			expect(headers["access-control-allow-origin"]).toBe("https://a.example");
+			expect(headers).not.toHaveProperty("referrer-policy");
+		});
+
+		it("never lets a 404 be stored", async ({ expect }) => {
+			const rules = { "/*": { set: { "cache-control": "max-age=500" } } };
+			const headers = await getHeaders("/missing", {
+				pages: { headers: { version: 2, rules } },
+			});
+			expect(headers["cache-control"]).toBe("no-store");
+			expect(headers).not.toHaveProperty("etag");
+		});
+
+		it("completes the content type", async ({ expect }) => {
+			const getType = async (contentType?: string) =>
+				(await getHeaders("/about", { contentType }))["content-type"];
+			expect(await getType("text/css; charset=ascii")).toBe(
+				"text/css; charset=ascii"
+			);
+			expect(await getType("image/png")).toBe("image/png");
+			expect(await getType("")).toBe("application/octet-stream");
+		});
+
+		it("marks only preview hosts as noindex", async ({ expect }) => {
+			const getRobots = async (host: string) =>
+				(await getHeaders("/about", { host }))["x-robots-tag"];
+			expect(await getRobots("branch.project.pages.dev")).toBe("noindex");
+			expect(await getRobots("project.pages.dev")).toBeUndefined();
+			expect(await getRobots("a.b.example.com")).toBeUndefined();
+		});
 	});
 
 	it("reads the metadata format of old deployments", async ({ expect }) => {

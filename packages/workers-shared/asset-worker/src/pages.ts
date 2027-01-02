@@ -44,7 +44,20 @@ export async function handlePagesRequest(
 		getByETag,
 		analytics
 	);
-	return attachCustomHeaders(request, response, configuration, env);
+
+	// Set before the custom headers, so that those can replace or remove them.
+	response.headers.set("Access-Control-Allow-Origin", "*");
+	response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+	if (response.headers.has("Content-Type")) {
+		response.headers.set("X-Content-Type-Options", "nosniff");
+	}
+	attachCustomHeaders(request, response, configuration, env);
+	if (response.status === NotFoundResponse.status) {
+		// Not even a custom header can make a 404 cacheable, because the next
+		// deployment may have the page.
+		response.headers.set("Cache-Control", "no-store");
+	}
+	return response;
 }
 
 async function getResponse(
@@ -102,9 +115,13 @@ async function getResponse(
 	}
 
 	const asset = await getByETag(eTag, request);
+	let contentType = asset.contentType ?? "application/octet-stream";
+	if (contentType.startsWith("text/") && !contentType.includes("charset")) {
+		contentType += "; charset=utf-8";
+	}
 	const headers = getAssetHeaders(
 		{ ...intent.asset, resolver: intent.resolver },
-		asset.contentType,
+		contentType,
 		asset.cacheStatus,
 		request,
 		configuration
@@ -114,7 +131,12 @@ async function getResponse(
 
 	if (status === NotFoundResponse.status) {
 		analytics.setData({ servedBy: "404-page" });
+		headers.delete("ETag");
 		return new NotFoundResponse(body, { headers });
+	}
+	if (/\..+\.pages\.dev$/.test(url.hostname)) {
+		// Keep preview deployments out of search results.
+		headers.set("X-Robots-Tag", "noindex");
 	}
 	analytics.setData({
 		servedBy: intent.resolver === "not-found" ? "spa" : "asset",
