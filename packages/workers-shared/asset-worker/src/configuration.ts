@@ -1,10 +1,6 @@
 import { normalizeBasePath } from "../../utils/base-path";
 import { resolveCompatibilityOptions } from "./compatibility-flags";
-import type {
-	AssetConfig,
-	MetadataHeaders,
-	PagesMetadata,
-} from "../../utils/types";
+import type { AssetConfig, PagesMetadata } from "../../utils/types";
 import type { NormalizedAssetConfig } from "./types";
 
 /** Converts the rules of any Pages deployment to their current format. */
@@ -20,7 +16,7 @@ function getPagesRules({
 			: headers?.rules;
 	return {
 		redirects: redirects && { staticRules: {}, ...redirects, version: 1 },
-		headers: headers && { version: 2, rules: headerRules as MetadataHeaders },
+		headers: headers && { version: 2, rules: headerRules ?? {} },
 	};
 }
 

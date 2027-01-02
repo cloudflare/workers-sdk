@@ -83,13 +83,13 @@ const PagesMetadataSchema = z.object({
 		})
 		.optional(),
 	headers: z
-		.object({
-			version: z.number(),
-			rules: z.union([
-				MetadataHeaders,
-				z.record(z.string(), z.record(z.string(), z.string())),
-			]),
-		})
+		.discriminatedUnion("version", [
+			z.object({
+				version: z.literal(1),
+				rules: z.record(z.string(), z.record(z.string(), z.string())),
+			}),
+			z.object({ version: z.literal(2), rules: MetadataHeaders }),
+		])
 		.optional(),
 	analytics: z.object({ version: z.number(), token: z.string() }).optional(),
 	failOpen: z.boolean().optional(),

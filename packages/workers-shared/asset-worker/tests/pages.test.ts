@@ -4,8 +4,10 @@ import {
 } from "cloudflare:test";
 import { describe, it } from "vitest";
 import { mockJaegerBinding } from "../../utils/tracing";
+import { AssetConfigSchema } from "../../utils/types";
 import { Analytics } from "../src/analytics";
 import { normalizeConfiguration } from "../src/configuration";
+import { canFetch } from "../src/handler";
 import { handlePagesRequest } from "../src/pages";
 import type { PagesMetadata } from "../../utils/types";
 import type { SharedBindings } from "../src/worker";
@@ -300,12 +302,26 @@ describe("[Asset Worker] `handlePagesRequest`", () => {
 	});
 
 	it("reads the metadata format of old deployments", async ({ expect }) => {
-		const pages: PagesMetadata = {
-			redirects: { version: 1, rules: { "/o": { status: 302, to: "/" } } },
-			headers: { version: 1, rules: { "/*": { "X-A": "1" } } },
-		};
+		const { pages } = AssetConfigSchema.parse({
+			pages: {
+				redirects: { version: 1, rules: { "/o": { status: 302, to: "/" } } },
+				headers: { version: 1, rules: { "/*": { "X-A": "1" } } },
+			},
+		});
 		const { response } = await serve("/o", { pages });
 		expect(response.status).toBe(302);
 		expect(response.headers.get("X-A")).toBe("1");
+	});
+
+	it("claims every request that no route sends to a Function", async ({
+		expect,
+	}) => {
+		const claimed = await canFetch(
+			new Request("https://example.com/missing", { method: "POST" }),
+			{ JAEGER: mockJaegerBinding() } as SharedBindings,
+			normalizeConfiguration({ pages: {} }),
+			async () => null
+		);
+		expect(claimed).toBe(true);
 	});
 });

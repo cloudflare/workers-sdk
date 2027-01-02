@@ -287,6 +287,12 @@ export const canFetch = async (
 	configuration: NormalizedAssetConfig,
 	exists: typeof EntrypointType.prototype.unstable_exists
 ): Promise<boolean> => {
+	if (configuration.pages) {
+		// Pages only runs its Functions on the routes they ask for. It serves
+		// everything else itself, including missing pages.
+		return true;
+	}
+
 	const requestPath = getRequestBasePath(request, configuration.base_path);
 	if (!requestPath.inPrefix) {
 		return false;

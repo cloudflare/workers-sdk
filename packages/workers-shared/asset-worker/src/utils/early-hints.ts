@@ -55,7 +55,7 @@ async function getLinks(page: Response, url: string): Promise<string[]> {
 			element(element) {
 				const href = element.getAttribute("href");
 				const as = element.getAttribute("as");
-				const isSupported = [...element.attributes].every(([name]) =>
+				const isSupported = [...element.attributes].every(([name = ""]) =>
 					LINK_ATTRIBUTES.includes(name)
 				);
 				if (isSupported && href && !href.startsWith("data:")) {
