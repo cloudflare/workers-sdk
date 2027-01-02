@@ -535,6 +535,19 @@ describe("metrics", () => {
 				expect(std.err).toMatchInlineSnapshot(`""`);
 			});
 
+			it("should not send events for a command that does not read its config if send_metrics is false in the project config (#17939)", async ({
+				expect,
+			}) => {
+				writeWranglerConfig({ send_metrics: false });
+				const requests = mockMetricRequest();
+
+				// `types` has `provideConfig: false`
+				await runWrangler("types --include-runtime=false");
+
+				expect(requests.count).toBe(0);
+				expect(std.debug).not.toContain("Metrics dispatcher: Posting data");
+			});
+
 			it("should not send arguments with wrangler login", async ({
 				expect,
 			}) => {
