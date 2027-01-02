@@ -9,6 +9,9 @@ const InternalConfigSchema = z.object({
 const StaticRoutingSchema = z.object({
 	user_worker: z.array(z.string()),
 	asset_worker: z.array(z.string()).optional(),
+	// Where requests that match no rule go. By default the router looks for a
+	// matching asset first, then falls back to the user Worker.
+	fallback: z.literal("asset_worker").optional(),
 });
 
 export type StaticRouting = z.infer<typeof StaticRoutingSchema>;
