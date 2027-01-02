@@ -141,7 +141,26 @@ async function getResponse(
 	analytics.setData({
 		servedBy: intent.resolver === "not-found" ? "spa" : "asset",
 	});
-	return new OkResponse(body, { headers });
+	const response = new OkResponse(body, { headers });
+	const token = configuration.pages?.analytics?.token;
+	return token && contentType.startsWith("text/html")
+		? addAnalytics(response, token)
+		: response;
+}
+
+/** Adds the Web Analytics script to a page. */
+function addAnalytics(response: Response, token: string): Response {
+	response.headers.set("X-CF-Pages-Analytics", "1");
+	return new HTMLRewriter()
+		.on("body", {
+			element(body) {
+				body.append(
+					`<!-- Cloudflare Pages Analytics --><script defer src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "${token}"}'></script><!-- Cloudflare Pages Analytics -->`,
+					{ html: true }
+				);
+			},
+		})
+		.transform(response);
 }
 
 /**

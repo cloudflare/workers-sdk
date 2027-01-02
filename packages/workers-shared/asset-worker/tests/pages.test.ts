@@ -16,12 +16,14 @@ async function serve(
 		pages = {},
 		contentType = "text/html",
 		host = "example.com",
+		wrap = (file) => file,
 		...init
 	}: RequestInit & {
 		files?: string[];
 		pages?: PagesMetadata;
 		contentType?: string;
 		host?: string;
+		wrap?: (file: string) => string;
 	} = {}
 ) {
 	const response = await handlePagesRequest(
@@ -30,7 +32,7 @@ async function serve(
 		normalizeConfiguration({ pages }),
 		async (pathname) => (files.includes(pathname) ? pathname : null),
 		async (eTag) => ({
-			readableStream: new Response(eTag).body as ReadableStream,
+			readableStream: new Response(wrap(eTag)).body as ReadableStream,
 			contentType: contentType || undefined,
 			cacheStatus: "HIT",
 		}),
@@ -206,6 +208,23 @@ describe("[Asset Worker] `handlePagesRequest`", () => {
 			expect(await getRobots("project.pages.dev")).toBeUndefined();
 			expect(await getRobots("a.b.example.com")).toBeUndefined();
 		});
+	});
+
+	it("adds the analytics script to HTML assets only", async ({ expect }) => {
+		const analytics = (path: string, contentType?: string) =>
+			serve(path, {
+				pages: { analytics: { version: 1, token: "abc" } },
+				contentType,
+				wrap: (file) => `<body>${file}</body>`,
+			});
+
+		const page = await analytics("/about");
+		expect(page.body).toContain(`data-cf-beacon='{"token": "abc"}'`);
+		expect(page.response.headers.get("X-CF-Pages-Analytics")).toBe("1");
+		expect(page.response.headers.get("ETag")).toBe('"/about.html"');
+
+		expect((await analytics("/about", "text/css")).body).not.toContain("abc");
+		expect((await analytics("/missing")).body).not.toContain("abc");
 	});
 
 	it("reads the metadata format of old deployments", async ({ expect }) => {

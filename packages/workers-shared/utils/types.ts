@@ -91,6 +91,7 @@ const PagesMetadataSchema = z.object({
 			]),
 		})
 		.optional(),
+	analytics: z.object({ version: z.number(), token: z.string() }).optional(),
 });
 
 export type PagesMetadata = z.infer<typeof PagesMetadataSchema>;
