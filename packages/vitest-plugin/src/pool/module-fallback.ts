@@ -5,6 +5,7 @@ import platformPath from "node:path";
 import posixPath from "node:path/posix";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import util from "node:util";
+import vm from "node:vm";
 import * as cjsModuleLexer from "cjs-module-lexer";
 import * as esModuleLexer from "es-module-lexer";
 import { parseModuleFallbackRequest, Response } from "miniflare";
@@ -106,28 +107,79 @@ function getParentPaths(filePath: string): string[] {
 	}
 }
 
-const dirPathTypeModuleCache = new Map<string, boolean>();
-function isWithinTypeModuleContext(filePath: string): boolean {
+await esModuleLexer.init;
+function hasModuleSyntax(contents: string): boolean {
+	try {
+		const [, , , result] = esModuleLexer.parse(contents);
+		return result || hasTopLevelAwait(contents);
+	} catch {
+		// Not parseable as an ES module
+		return false;
+	}
+}
+
+// `es-module-lexer` doesn't report top-level `await`, which can be the only
+// module syntax of a file that is imported for its side effects.
+function hasTopLevelAwait(contents: string): boolean {
+	if (!/\bawait\b/.test(contents)) {
+		return false;
+	}
+	// These only compile the code, they don't run it.
+	try {
+		vm.compileFunction(contents);
+		// Valid CommonJS, so any `await` is inside an async function
+		return false;
+	} catch {}
+	try {
+		new vm.Script(`(async () => {\n${contents}\n})`);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+// Note the cached value must stay file-independent: it is keyed by directory
+// and reused for every file resolved out of that directory. Anything that
+// depends on the file itself belongs in `isPackageFileEsModule()`.
+type DirPathPackageInfo = { typeModule: boolean; modulePath: string };
+const dirPathPackageCache = new Map<string, DirPathPackageInfo>();
+function isPackageFileEsModule(
+	{ typeModule, modulePath }: DirPathPackageInfo,
+	filePath: string,
+	contents: string
+): boolean {
+	if (typeModule || modulePath === filePath) {
+		return true;
+	}
+	// A package with a `module` entry point can split its ES module build across
+	// several `.js` files, and ship CommonJS `.js` files right next to them. Only
+	// the syntax of each file tells the two apart.
+	return modulePath !== "" && hasModuleSyntax(contents);
+}
+
+function isWithinTypeModuleContext(
+	filePath: string,
+	contents: string
+): boolean {
 	// Walk from the nearest directory outwards. The nearest `package.json` decides
 	// the answer, so a cached answer for a farther ancestor must not be used until
 	// every nearer directory has been checked for its own `package.json`.
 	for (const parentPath of getParentPaths(filePath)) {
-		const cache = dirPathTypeModuleCache.get(parentPath);
-		if (cache !== undefined) {
-			return cache;
+		const cached = dirPathPackageCache.get(parentPath);
+		if (cached !== undefined) {
+			return isPackageFileEsModule(cached, filePath, contents);
 		}
 
 		try {
 			const pkgPath = posixPath.join(parentPath, "package.json");
 			const pkgJson = fs.readFileSync(pkgPath, "utf8");
 			const pkg = JSON.parse(pkgJson);
-			const maybeModulePath = pkg.module
-				? posixPath.join(parentPath, pkg.module)
-				: "";
-			const isTypeModule =
-				pkg.type === "module" || maybeModulePath === filePath;
-			dirPathTypeModuleCache.set(parentPath, isTypeModule);
-			return isTypeModule;
+			const info: DirPathPackageInfo = {
+				typeModule: pkg.type === "module",
+				modulePath: pkg.module ? posixPath.join(parentPath, pkg.module) : "",
+			};
+			dirPathPackageCache.set(parentPath, info);
+			return isPackageFileEsModule(info, filePath, contents);
 		} catch (e: unknown) {
 			if (!isFileNotFoundError(e)) {
 				throw e;
@@ -593,7 +645,7 @@ function loadJavaScriptOrJsonModule(
 	const contents = fs.readFileSync(filePath, "utf8");
 	const isEsm =
 		filePath.endsWith(".mjs") ||
-		(filePath.endsWith(".js") && isWithinTypeModuleContext(filePath));
+		(filePath.endsWith(".js") && isWithinTypeModuleContext(filePath, contents));
 	return { kind: isEsm ? "esm" : "cjs", contents };
 }
 // `name` must exactly match the literal `specifier` string `workerd` sent for

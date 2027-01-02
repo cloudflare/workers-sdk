@@ -1113,3 +1113,110 @@ describe("resolving the runner's Vitest entry point", () => {
 		);
 	});
 });
+
+describe("handleModuleFallbackRequest dual-format packages", () => {
+	let tmp: string;
+
+	beforeEach(() => {
+		tmp = fs.realpathSync(
+			fs.mkdtempSync(path.join(os.tmpdir(), "mf-fallback-dual-"))
+		);
+	});
+
+	afterEach(() => {
+		removeDirSync(tmp);
+	});
+
+	async function load(dir: string, fileName: string): Promise<unknown> {
+		const response = await handleModuleFallbackRequest(
+			fakeVite(),
+			moduleFallbackRequest({
+				method: "require",
+				specifier: toWorkerdSpecifier(path.join(dir, fileName)),
+				referrer: toWorkerdSpecifier(path.join(tmp, "entry.js")),
+			})
+		);
+		return await response.json();
+	}
+
+	it("keeps a package's CommonJS entry CommonJS after its ES module entry is loaded", async ({
+		expect,
+	}) => {
+		// A dual-format package with no `type` field: `module` points at the ESM
+		// build, `main` at the CommonJS one, both `.js` and in the same directory.
+		const pkgDir = path.join(tmp, "node_modules", "dual-pkg");
+		fs.mkdirSync(path.join(pkgDir, "dist"), { recursive: true });
+		fs.writeFileSync(
+			path.join(pkgDir, "package.json"),
+			JSON.stringify({
+				name: "dual-pkg",
+				main: "dist/index.cjs.js",
+				module: "dist/index.esm.js",
+			})
+		);
+		fs.writeFileSync(
+			path.join(pkgDir, "dist", "index.esm.js"),
+			"export const value = 1;"
+		);
+		fs.writeFileSync(
+			path.join(pkgDir, "dist", "index.cjs.js"),
+			"module.exports = { value: 1 };"
+		);
+
+		const distDir = path.join(pkgDir, "dist");
+		expect(await load(distDir, "index.esm.js")).toHaveProperty("esModule");
+		expect(await load(distDir, "index.cjs.js")).toHaveProperty(
+			"commonJsModule"
+		);
+	});
+
+	it("loads every file of a multi-file ES module build as an ES module", async ({
+		expect,
+	}) => {
+		// A package with no `type` field whose ESM and CommonJS builds are both
+		// split into chunks, emitted as `.js` files in the same directory.
+		const pkgDir = path.join(tmp, "node_modules", "multi-file-pkg");
+		const distDir = path.join(pkgDir, "dist");
+		fs.mkdirSync(distDir, { recursive: true });
+		fs.writeFileSync(
+			path.join(pkgDir, "package.json"),
+			JSON.stringify({
+				name: "multi-file-pkg",
+				main: "dist/index.cjs.js",
+				module: "dist/index.esm.js",
+			})
+		);
+		const files = {
+			"index.esm.js":
+				'import "./init-esm.js"; export { value } from "./chunk-esm.js";',
+			"chunk-esm.js": "export const value = 1;",
+			// Top-level `await` is the only module syntax of this file
+			"init-esm.js": "await Promise.resolve();",
+			"index.cjs.js": 'module.exports = require("./chunk-cjs.js");',
+			"chunk-cjs.js": "exports.value = 1;",
+			"async-cjs.js": "exports.load = async () => { await null; };",
+			// CommonJS files can redeclare the names that are in scope for them
+			"dirname-cjs.js":
+				'const __dirname = "/"; exports.load = async () => { await null; };',
+		};
+		for (const [fileName, contents] of Object.entries(files)) {
+			fs.writeFileSync(path.join(distDir, fileName), contents);
+		}
+
+		expect(await load(distDir, "index.esm.js")).toHaveProperty("esModule");
+		expect(await load(distDir, "chunk-esm.js")).toHaveProperty("esModule");
+		expect(await load(distDir, "init-esm.js")).toHaveProperty("esModule");
+		expect(await load(distDir, "index.cjs.js")).toHaveProperty(
+			"commonJsModule"
+		);
+		expect(await load(distDir, "chunk-cjs.js")).toHaveProperty(
+			"commonJsModule"
+		);
+		expect(await load(distDir, "async-cjs.js")).toHaveProperty(
+			"commonJsModule"
+		);
+		expect(await load(distDir, "dirname-cjs.js")).toHaveProperty(
+			"commonJsModule"
+		);
+	});
+});
