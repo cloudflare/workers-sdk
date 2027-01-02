@@ -106,20 +106,47 @@ function getParentPaths(filePath: string): string[] {
 	}
 }
 
+await esModuleLexer.init;
+function hasModuleSyntax(contents: string): boolean {
+	try {
+		const [, , , result] = esModuleLexer.parse(contents);
+		return result;
+	} catch {
+		// Not parseable as an ES module
+		return false;
+	}
+}
+
 // Note the cached value must stay file-independent: it is keyed by directory
-// and reused for every file resolved out of that directory. Only `type` is a
-// property of the package; whether a file is the `module` entry point is not,
-// so that comparison happens per call against the cached path.
+// and reused for every file resolved out of that directory. Anything that
+// depends on the file itself belongs in `isPackageFileEsModule()`.
 type DirPathPackageInfo = { typeModule: boolean; modulePath: string };
 const dirPathPackageCache = new Map<string, DirPathPackageInfo>();
-function isWithinTypeModuleContext(filePath: string): boolean {
+function isPackageFileEsModule(
+	{ typeModule, modulePath }: DirPathPackageInfo,
+	filePath: string,
+	contents: string
+): boolean {
+	if (typeModule || modulePath === filePath) {
+		return true;
+	}
+	// A package with a `module` entry point can split its ES module build across
+	// several `.js` files, and ship CommonJS `.js` files right next to them. Only
+	// the syntax of each file tells the two apart.
+	return modulePath !== "" && hasModuleSyntax(contents);
+}
+
+function isWithinTypeModuleContext(
+	filePath: string,
+	contents: string
+): boolean {
 	// Walk from the nearest directory outwards. The nearest `package.json` decides
 	// the answer, so a cached answer for a farther ancestor must not be used until
 	// every nearer directory has been checked for its own `package.json`.
 	for (const parentPath of getParentPaths(filePath)) {
 		const cached = dirPathPackageCache.get(parentPath);
 		if (cached !== undefined) {
-			return cached.typeModule || cached.modulePath === filePath;
+			return isPackageFileEsModule(cached, filePath, contents);
 		}
 
 		try {
@@ -131,7 +158,7 @@ function isWithinTypeModuleContext(filePath: string): boolean {
 				modulePath: pkg.module ? posixPath.join(parentPath, pkg.module) : "",
 			};
 			dirPathPackageCache.set(parentPath, info);
-			return info.typeModule || info.modulePath === filePath;
+			return isPackageFileEsModule(info, filePath, contents);
 		} catch (e: unknown) {
 			if (!isFileNotFoundError(e)) {
 				throw e;
@@ -597,7 +624,7 @@ function loadJavaScriptOrJsonModule(
 	const contents = fs.readFileSync(filePath, "utf8");
 	const isEsm =
 		filePath.endsWith(".mjs") ||
-		(filePath.endsWith(".js") && isWithinTypeModuleContext(filePath));
+		(filePath.endsWith(".js") && isWithinTypeModuleContext(filePath, contents));
 	return { kind: isEsm ? "esm" : "cjs", contents };
 }
 // `name` must exactly match the literal `specifier` string `workerd` sent for
