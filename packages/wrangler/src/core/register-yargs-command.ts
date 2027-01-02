@@ -31,6 +31,7 @@ import { confirm, prompt, select } from "../dialogs";
 import { run } from "../experimental-flags";
 import { logger } from "../logger";
 import { getMetricsDispatcher } from "../metrics";
+import { runWithProjectSendMetrics } from "../metrics/metrics-config";
 import {
 	categoriseArgs,
 	COMMAND_ARG_ALLOW_LIST,
@@ -278,185 +279,194 @@ function createHandler(def: InternalCommandDefinition, argv: string[]) {
 								})
 						: defaultWranglerConfig;
 
-				const dispatcher = getMetricsDispatcher({
-					sendMetrics: config.send_metrics,
-					hasAssets: !!config.assets?.directory,
-					configPath: config.configPath,
-					argv,
-				});
+				// Commands with `provideConfig: false` read their config themselves,
+				// but the project's `send_metrics` setting still applies to them.
+				const sendMetrics =
+					(def.behaviour?.provideConfig ?? true)
+						? config.send_metrics
+						: readSendMetricsFromConfigFile(args);
 
-				// Skip the multi-envs warning under `--experimental-new-config`: it re-reads
-				// `wrangler.json[c]` to enumerate envs, which is not applicable
-				// when the flag is on
-				if (
-					def.behaviour?.warnIfMultipleEnvsConfiguredButNoneSpecified &&
-					!newConfigEnabled
-				) {
+				return runWithProjectSendMetrics(sendMetrics, async () => {
+					const dispatcher = getMetricsDispatcher({
+						sendMetrics,
+						hasAssets: !!config.assets?.directory,
+						configPath: config.configPath,
+						argv,
+					});
+
+					// Skip the multi-envs warning under `--experimental-new-config`: it re-reads
+					// `wrangler.json[c]` to enumerate envs, which is not applicable
+					// when the flag is on
 					if (
-						!("env" in args) &&
-						getCloudflareEnv() === undefined &&
-						config.configPath
+						def.behaviour?.warnIfMultipleEnvsConfiguredButNoneSpecified &&
+						!newConfigEnabled
 					) {
-						const { rawConfig } = experimental_readRawConfig(
-							{
-								config: config.configPath,
-							},
-							{ hideWarnings: true }
-						);
-						const availableEnvs = Object.keys(rawConfig.env ?? {});
-						if (availableEnvs.length > 0) {
-							logger.warn(
-								dedent`
-										Multiple environments are defined in the Wrangler configuration file, but no target environment was specified for the ${sanitizedCommand} command.
-										To avoid unintentional changes to the wrong environment, it is recommended to explicitly specify the target environment using the \`-e|--env\` flag or CLOUDFLARE_ENV env variable.
-										If your intention is to use the top-level environment of your configuration simply pass an empty string to the flag to target such environment. For example \`--env=""\`.
-									`
+						if (
+							!("env" in args) &&
+							getCloudflareEnv() === undefined &&
+							config.configPath
+						) {
+							const { rawConfig } = experimental_readRawConfig(
+								{
+									config: config.configPath,
+								},
+								{ hideWarnings: true }
 							);
-						}
-					}
-				}
-
-				const allowedArgs = getAllowedArgs(
-					COMMAND_ARG_ALLOW_LIST,
-					sanitizedCommand
-				);
-				const argsWithSanitizedKeys = sanitizeArgKeys(args, argv);
-				const sanitizedArgs = {
-					...sanitizeArgValues(argsWithSanitizedKeys, allowedArgs),
-					// Categorised positional args (e.g. the deploy path) are added
-					// separately because positionals are excluded by sanitizeArgKeys.
-					...categoriseArgs(args, allowedArgs),
-				};
-				const argsUsed = Object.keys(argsWithSanitizedKeys).sort();
-
-				dispatcher.sendCommandEvent(
-					"wrangler command started",
-					{
-						sanitizedCommand,
-						sanitizedArgs,
-						argsUsed,
-					},
-					def.behaviour
-				);
-
-				try {
-					// sets these values in the scope of deploy-helpers
-					initDeployHelpersContext({
-						logger,
-						fetchResult,
-						fetchListResult,
-						fetchPagedListResult,
-						fetchKVGetValue,
-						confirm,
-						prompt,
-						select,
-					});
-
-					const result = await def.handler(args, {
-						config,
-						errors: { UserError, FatalError },
-						logger,
-						fetchResult,
-						fetchListResult,
-						fetchPagedListResult,
-						fetchKVGetValue,
-						prompt,
-						confirm,
-						isNonInteractiveOrCI,
-					});
-
-					const durationMs = Date.now() - startTime;
-					dispatcher.sendCommandEvent(
-						"wrangler command completed",
-						{
-							sanitizedCommand,
-							sanitizedArgs,
-							argsUsed,
-							durationMs,
-						},
-						def.behaviour
-					);
-
-					const shouldSuggestSkills =
-						def.behaviour?.suggestSkillsAfterHandler ?? false;
-					const suggestSkillsEnabled =
-						shouldSuggestSkills === true ||
-						(typeof shouldSuggestSkills === "function" &&
-							shouldSuggestSkills(args) === true);
-					// We are currently not sure whether the automatic skills installation is beneficial
-					// so we are skipping it for the time being (we might potentially re-enable it later on)
-					const shouldInstall = false;
-
-					if (suggestSkillsEnabled) {
-						try {
-							const justInstalled = shouldInstall
-								? await runSkillsInstallFlow({
-										force: false,
-										command: sanitizedCommand,
-										promptMessage:
-											skillInstallPromptMessageAfterWranglerCommandHandler,
-									})
-								: false;
-
-							// Only check for updates when the install flow did not
-							// just perform a fresh install — a brand-new install
-							// already has the latest content — and the user has
-							// not opted out via environment variable.
-							if (
-								!justInstalled &&
-								getNoSkillsUpdatePromptsFromEnv() !== true
-							) {
-								await runSkillsUpdateFlow({
-									command: sanitizedCommand,
-								});
+							const availableEnvs = Object.keys(rawConfig.env ?? {});
+							if (availableEnvs.length > 0) {
+								logger.warn(
+									dedent`
+											Multiple environments are defined in the Wrangler configuration file, but no target environment was specified for the ${sanitizedCommand} command.
+											To avoid unintentional changes to the wrong environment, it is recommended to explicitly specify the target environment using the \`-e|--env\` flag or CLOUDFLARE_ENV env variable.
+											If your intention is to use the top-level environment of your configuration simply pass an empty string to the flag to target such environment. For example \`--env=""\`.
+										`
+								);
 							}
-						} catch (skillsErr) {
-							logger.debug(
-								`Skills suggestion failed: ${skillsErr instanceof Error ? skillsErr.message : skillsErr}`
-							);
 						}
 					}
 
-					return result;
-				} catch (err) {
-					// If the error is already a CommandHandledError (e.g., from a nested wrangler.parse() call),
-					// don't wrap it again; just rethrow.
-					if (err instanceof CommandHandledError) {
-						throw err;
-					}
+					const allowedArgs = getAllowedArgs(
+						COMMAND_ARG_ALLOW_LIST,
+						sanitizedCommand
+					);
+					const argsWithSanitizedKeys = sanitizeArgKeys(args, argv);
+					const sanitizedArgs = {
+						...sanitizeArgValues(argsWithSanitizedKeys, allowedArgs),
+						// Categorised positional args (e.g. the deploy path) are added
+						// separately because positionals are excluded by sanitizeArgKeys.
+						...categoriseArgs(args, allowedArgs),
+					};
+					const argsUsed = Object.keys(argsWithSanitizedKeys).sort();
 
-					const durationMs = Date.now() - startTime;
 					dispatcher.sendCommandEvent(
-						"wrangler command errored",
+						"wrangler command started",
 						{
 							sanitizedCommand,
 							sanitizedArgs,
 							argsUsed,
-							durationMs,
-							errorType: getErrorType(err),
-							errorMessage:
-								err instanceof UserError ? err.telemetryMessage : undefined,
 						},
 						def.behaviour
 					);
 
-					// For commands that support `--temporary`, nudge users towards a
-					// temporary account when they hit the non-interactive auth error.
-					if (
-						def.behaviour?.supportTemporary &&
-						err instanceof UserError &&
-						err.telemetryMessage ===
-							"user auth missing api token non interactive"
-					) {
-						err.message +=
-							"\n\nTo continue without logging in, rerun this command with `--temporary`. Wrangler will use a temporary account and print a claim URL.";
+					try {
+						// sets these values in the scope of deploy-helpers
+						initDeployHelpersContext({
+							logger,
+							fetchResult,
+							fetchListResult,
+							fetchPagedListResult,
+							fetchKVGetValue,
+							confirm,
+							prompt,
+							select,
+						});
+
+						const result = await def.handler(args, {
+							config,
+							errors: { UserError, FatalError },
+							logger,
+							fetchResult,
+							fetchListResult,
+							fetchPagedListResult,
+							fetchKVGetValue,
+							prompt,
+							confirm,
+							isNonInteractiveOrCI,
+						});
+
+						const durationMs = Date.now() - startTime;
+						dispatcher.sendCommandEvent(
+							"wrangler command completed",
+							{
+								sanitizedCommand,
+								sanitizedArgs,
+								argsUsed,
+								durationMs,
+							},
+							def.behaviour
+						);
+
+						const shouldSuggestSkills =
+							def.behaviour?.suggestSkillsAfterHandler ?? false;
+						const suggestSkillsEnabled =
+							shouldSuggestSkills === true ||
+							(typeof shouldSuggestSkills === "function" &&
+								shouldSuggestSkills(args) === true);
+						// We are currently not sure whether the automatic skills installation is beneficial
+						// so we are skipping it for the time being (we might potentially re-enable it later on)
+						const shouldInstall = false;
+
+						if (suggestSkillsEnabled) {
+							try {
+								const justInstalled = shouldInstall
+									? await runSkillsInstallFlow({
+											force: false,
+											command: sanitizedCommand,
+											promptMessage:
+												skillInstallPromptMessageAfterWranglerCommandHandler,
+										})
+									: false;
+
+								// Only check for updates when the install flow did not
+								// just perform a fresh install — a brand-new install
+								// already has the latest content — and the user has
+								// not opted out via environment variable.
+								if (
+									!justInstalled &&
+									getNoSkillsUpdatePromptsFromEnv() !== true
+								) {
+									await runSkillsUpdateFlow({
+										command: sanitizedCommand,
+									});
+								}
+							} catch (skillsErr) {
+								logger.debug(
+									`Skills suggestion failed: ${skillsErr instanceof Error ? skillsErr.message : skillsErr}`
+								);
+							}
+						}
+
+						return result;
+					} catch (err) {
+						// If the error is already a CommandHandledError (e.g., from a nested wrangler.parse() call),
+						// don't wrap it again; just rethrow.
+						if (err instanceof CommandHandledError) {
+							throw err;
+						}
+
+						const durationMs = Date.now() - startTime;
+						dispatcher.sendCommandEvent(
+							"wrangler command errored",
+							{
+								sanitizedCommand,
+								sanitizedArgs,
+								argsUsed,
+								durationMs,
+								errorType: getErrorType(err),
+								errorMessage:
+									err instanceof UserError ? err.telemetryMessage : undefined,
+							},
+							def.behaviour
+						);
+
+						// For commands that support `--temporary`, nudge users towards a
+						// temporary account when they hit the non-interactive auth error.
+						if (
+							def.behaviour?.supportTemporary &&
+							err instanceof UserError &&
+							err.telemetryMessage ===
+								"user auth missing api token non interactive"
+						) {
+							err.message +=
+								"\n\nTo continue without logging in, rerun this command with `--temporary`. Wrangler will use a temporary account and print a claim URL.";
+						}
+
+						await handleError(err, args, argv);
+
+						// Wrap the error to signal that the telemetry has already been sent and the error reporting handled.
+						throw new CommandHandledError(err);
 					}
-
-					await handleError(err, args, argv);
-
-					// Wrap the error to signal that the telemetry has already been sent and the error reporting handled.
-					throw new CommandHandledError(err);
-				}
+				});
 			});
 		} catch (err) {
 			// Write handler failure to output file if one exists
@@ -481,4 +491,21 @@ function createHandler(def: InternalCommandDefinition, argv: string[]) {
 			throw err;
 		}
 	};
+}
+
+/**
+ * Reads `send_metrics` from the Wrangler config file, for commands that are
+ * not given their config (`provideConfig: false`).
+ */
+function readSendMetricsFromConfigFile(
+	args: Parameters<typeof experimental_readRawConfig>[0]
+): boolean | undefined {
+	try {
+		return experimental_readRawConfig(args, { hideWarnings: true }).rawConfig
+			.send_metrics;
+	} catch (e) {
+		// The command reports an unreadable config itself, if it needs it
+		logger.debug("Failed to read send_metrics from the Wrangler config.", e);
+		return undefined;
+	}
 }

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -26,7 +27,8 @@ export interface MetricsConfigOptions {
 	/**
 	 * Defines whether to send metrics to Cloudflare:
 	 * If defined, then use this value for whether the dispatch is enabled.
-	 * Otherwise, infer the enabled value from the user configuration.
+	 * Otherwise, use the running command's project setting, if any,
+	 * else infer the enabled value from the user configuration.
 	 */
 	sendMetrics?: boolean;
 	/**
@@ -37,6 +39,22 @@ export interface MetricsConfigOptions {
 	 * Path to wrangler configuration file, if it exists. Used for configFileType property
 	 */
 	configPath?: string | undefined;
+}
+
+/**
+ * The `send_metrics` setting of the project whose Wrangler command is running.
+ */
+const projectSendMetrics = new AsyncLocalStorage<boolean | undefined>();
+
+/**
+ * Runs `cb` with the project's `send_metrics` setting as the default for metrics
+ * sent within it, including by events that don't pass `sendMetrics` themselves.
+ */
+export function runWithProjectSendMetrics<V>(
+	sendMetrics: boolean | undefined,
+	cb: () => V
+): V {
+	return projectSendMetrics.run(sendMetrics, cb);
 }
 
 /**
@@ -62,7 +80,7 @@ export interface MetricsConfig {
  *
  */
 export function getMetricsConfig({
-	sendMetrics,
+	sendMetrics = projectSendMetrics.getStore(),
 }: MetricsConfigOptions): MetricsConfig {
 	const config = readMetricsConfig();
 	const deviceId = getDeviceId(config);
